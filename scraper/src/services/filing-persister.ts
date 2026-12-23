@@ -67,6 +67,7 @@ import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
 import { periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
+import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import {
   STATEMENT_COLUMNS, STATEMENT_SERIES, FINANCIAL_DATA_STATEMENT_COLUMNS, statementCell, blankStatementCells,
@@ -1347,6 +1348,40 @@ export async function persistFilingExtraction(
     }
   };
 
+  /** The receipts to rank this write against; null when they cannot be read, so the stored values stay. */
+  const rankingInputs = async (tableName: string) => {
+    if (!deps.ocrPrecedence?.tableReceipts) return { receipts: [] as TableReceipt[], incoming: { docType: options.docType } };
+    const receipts = await tableReceipts(tableName);
+    if (receipts === undefined) return null;
+    const incoming = { docType: options.docType, documentId: options.documentId ?? null, filingDate: (await loadOcrDocument()).filingDate ?? null };
+    return { receipts, incoming };
+  };
+  /** True when replacing this table would lose what a higher-ranked document printed (OD-30, OD-154). */
+  const keptForHigherDocument = async (
+    tableName: string,
+    rows: ReadonlyArray<readonly [string, object]>,
+    rankOptions: TableRankOptions = {}
+  ): Promise<boolean> => {
+    const inputs = await rankingInputs(tableName);
+    const why = inputs
+      ? higherDocumentWouldLose(inputs.receipts, inputs.incoming, tableName, new Map(rows as ReadonlyArray<readonly [string, Record<string, unknown>]>), rankOptions)
+      : 'which document printed the stored rows is unreadable';
+    if (why) skippedLowerPriority.push(`${tableName} (${why}; kept the stored rows)`);
+    return why !== null;
+  };
+  /** Removes from `candidate` every column a higher-ranked document printed differently. */
+  const dropHeldColumns = async (tableName: string, rowKey: string, candidate: Record<string, unknown>): Promise<void> => {
+    if (Object.keys(candidate).length === 0) return;
+    const inputs = await rankingInputs(tableName);
+    const held = inputs
+      ? columnsHeldByHigherDocument(inputs.receipts, inputs.incoming, tableName, rowKey, candidate)
+      : Object.keys(candidate).map((column) => ({ column, docType: 'document that cannot be read' }));
+    for (const { column, docType } of held) {
+      delete candidate[column];
+      skippedLowerPriority.push(`${tableName}.${column} (a ${docType} printed it; kept the stored value, OD-30)`);
+    }
+  };
+
   /** Whether this document writes a list table, leaves it, or empties the draft's rows. */
   const listTableAction = async (tableName: string, rowsRead: number, extractorFields: readonly string[]) => {
     const attempted = extractorFields.some((f) => extraction.fields?.[f] != null);
@@ -2331,20 +2366,6 @@ export async function persistFilingExtraction(
     }
   }
 
-  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved.
-  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
-  const ruleDrops = documentFieldRuleDrops(
-    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
-    existing as unknown as Record<string, unknown>,
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
-  );
-  for (const [col, code] of ruleDrops) {
-    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
-    refusals.push({ tableName: table, fieldName: col, ruleId: `FIELD_RULE:${code}`, value: col === 'initiationOfRefundsDate' ? refundRead : iposCandidate[col], cause: 'the value fails the date, price or lot rules' });
-    delete iposCandidate[col];
-    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
-  }
-
   dropFinalRefused('ipos', iposCandidate);
 
   // W-147: drop any headline column a price band advertisement already owns,
@@ -2420,6 +2441,24 @@ export async function persistFilingExtraction(
     'lotSize',
     'faceValue',
   ]);
+
+  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved. Judged
+  // after the OCR, advert and cover drops, so a value that was never going to be written cannot refuse another.
+  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
+  const ruleDrops = documentFieldRuleDrops(
+    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
+    existing as unknown as Record<string, unknown>,
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
+  for (const [col, code] of ruleDrops) {
+    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    refusals.push({ tableName: table, fieldName: col, ruleId: `FIELD_RULE:${code}`, value: col === 'initiationOfRefundsDate' ? refundRead : iposCandidate[col], cause: 'the value fails the date, price or lot rules' });
+    delete iposCandidate[col];
+    // A refused value leaves no receipt either: the field-plan walk would offer it again.
+    const receipted = receiptFields.findIndex((r) => r.tableName === table && r.fieldName === col);
+    if (receipted !== -1) receiptFields.splice(receipted, 1);
+    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
+  }
 
   // The row's own dates are a legitimate fallback (they stop a filing that did
   // not carry a date from nulling one that is already there); TODAY is not.
@@ -2902,6 +2941,8 @@ export async function persistFilingExtraction(
       skippedLowerPriority.push(`ipo_details.${col} (a final document printed it)`);
     }
   }
+
+  await dropHeldColumns('ipo_details', '', detailsWritable);
 
   // W-151: the row exists for every IPO whose filing was persisted, even when
   // the extraction yielded ZERO writable detail columns (which is the norm for
@@ -3693,8 +3734,11 @@ export async function persistFilingExtraction(
     const pricingEvent: 'PRICE_BAND_AD' | 'PROSPECTUS' =
       options.docType === 'PRICE_BAND_AD' ? 'PRICE_BAND_AD' : 'PROSPECTUS';
     childReceipts('ipo_valuation', ipoValuationRowKey(pricingEvent), valuation, Object.keys(valuation));
+    await dropHeldColumns('ipo_valuation', ipoValuationRowKey(pricingEvent) ?? '', valuation);
     const valuationWritable = await filterFields('ipo_valuation', valuation);
-    if (Object.keys(valuationWritable).length === 0) {
+    if (Object.keys(valuation).length === 0) {
+      // every column is a higher document's
+    } else if (Object.keys(valuationWritable).length === 0) {
       skippedProtected.push('ipo_valuation (every field protected)');
     } else if (apply) {
       // The payload is built from `valuationWritable`, NEVER from `valuation`.
@@ -3853,7 +3897,11 @@ export async function persistFilingExtraction(
     rows.forEach((row, i) =>
       childReceipts('promoters', namesWithKeys[i].key, row as unknown as Record<string, unknown>, ['name', 'waca'])
     );
-    if (promoterAction === 'write' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
+    if (
+      promoterAction === 'write' &&
+      !(await keptForHigherDocument('promoters', rows.map((row, i) => [namesWithKeys[i].key as string, row] as const))) &&
+      (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))
+    ) {
       if (apply) {
         // Item 1 slice s7a. Row key = `rowKeyForName(name)`, matching
         // `unique_promoters_ipo_id_normalized_name` on (ipo_id, normalized_name).
@@ -3931,7 +3979,10 @@ export async function persistFilingExtraction(
     await clearDraftRows('promoter_acquisition_ranges', () => deps.promoters.replaceAcquisitionRanges(ipoId, []));
     await recordEmptySection('promoter_acquisition_ranges', ACQUISITION_PERIODS.map((p) => p.wacaField));
   }
-  if (acquisitionAction === 'write') {
+  if (
+    acquisitionAction === 'write' &&
+    !(await keptForHigherDocument('promoter_acquisition_ranges', acquisitionRows.map((row) => [row.period, row] as const)))
+  ) {
     if (
       await replaceAllowed('promoter_acquisition_ranges', {
         period: null,
@@ -4039,7 +4090,12 @@ export async function persistFilingExtraction(
     await clearDraftRows('ipo_risk_factors', () => deps.riskFactors!.replaceForIpo(ipoId, []));
     await recordEmptySection('ipo_risk_factors', ['risk_factors']);
   }
-  if (riskAction === 'write') {
+  const riskByKey = riskRows.flatMap((row) => {
+    const key = headingHashForRiskFactor(row.heading);
+    return key === null ? [] : [[key, row] as const];
+  });
+  // The first row of a repeated heading is the one the repository keeps.
+  if (riskAction === 'write' && !(await keptForHigherDocument('ipo_risk_factors', [...riskByKey].reverse()))) {
     if (!deps.riskFactors) {
       skippedNoColumn.push(
         `risk_factors (${riskRows.length} rows: no ipo_risk_factors repository wired into this run)`
@@ -4251,7 +4307,18 @@ export async function persistFilingExtraction(
       'grievanceEmail',
     ], INTERMEDIARY_ROLE_FIELDS[row.role as string] ?? []);
   }
-  if (intermediariesWithKeys.length > 0) {
+  // BRLM and registrar rows follow the `ipos` columns (item 39); every other role is this document's list.
+  if (
+    intermediariesWithKeys.length > 0 &&
+    !(await keptForHigherDocument(
+      'ipo_intermediaries',
+      intermediariesWithKeys.map(({ row, key }) => [`${row.role}:${key as string}`, row] as const),
+      {
+        groupOf: (rowKey) => rowKey.slice(0, rowKey.indexOf(':')),
+        followsColumn: (rowKey) => rowKey.startsWith('BRLM:') || rowKey.startsWith('REGISTRAR:'),
+      }
+    ))
+  ) {
     if (
       await replaceAllowed('ipo_intermediaries', { name: null, role: null, sebiRegNo: null })
     ) {
@@ -4335,14 +4402,18 @@ export async function persistFilingExtraction(
   }
   if (holding.length > 0 && holdingAction === 'write' && deps.shareholding) {
     const issues = shareholdingIssues(holding);
-    if (issues.length > 0) {
-      skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
-    } else if (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null })) {
+    if (issues.length === 0) {
       for (const row of holding) {
         childReceipts('ipo_shareholding', row.holderClass, row as unknown as Record<string, unknown>, [
           'sharesPre', 'pctPre', 'sharesPost', 'pctPost',
         ]);
       }
+    }
+    if (issues.length > 0) {
+      skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
+    } else if (await keptForHigherDocument('ipo_shareholding', holding.map((row) => [row.holderClass, row] as const))) {
+      // Recorded by the helper.
+    } else if (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null })) {
       if (apply) {
         await deps.shareholding.replaceForIpo(ipoId, holding);
         await trackField('ipo_shareholding', 'rows');
@@ -4461,7 +4532,11 @@ export async function persistFilingExtraction(
         'pbvRatio',
       ]);
     }
-    if (peerRows.length > 0 && peerAction === 'write') {
+    if (
+      peerRows.length > 0 &&
+      peerAction === 'write' &&
+      !(await keptForHigherDocument('peer_companies', peerRows.map((row) => [row.normalizedName, row] as const), { nullKeeps: true }))
+    ) {
       if (
         await replaceAllowed('peer_companies', {
           companyName: null,
@@ -4527,9 +4602,16 @@ export async function persistFilingExtraction(
     }
   }
 
+  for (const row of textFacts.sellers) {
+    childReceipts('ipo_selling_shareholders', row.normalizedName, row as unknown as Record<string, unknown>, [
+      'name', 'holderType', 'sharesOffered', 'amountInr',
+    ]);
+  }
   if ((textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
     if (options.docType === 'DRHP' && (await finalDocumentRead())) {
       skippedLowerPriority.push('ipo_selling_shareholders (a final document is on file)');
+    } else if (await keptForHigherDocument('ipo_selling_shareholders', textFacts.sellers.map((row) => [row.normalizedName, row] as const))) {
+      // Recorded by the helper.
     } else if (await replaceAllowed('ipo_selling_shareholders', { sellingShareholders: true })) {
       if (apply) await deps.sellingShareholders.replaceForIpo(ipoId, textFacts.sellers);
       bump(written, 'ipo_selling_shareholders', textFacts.sellers.length);
