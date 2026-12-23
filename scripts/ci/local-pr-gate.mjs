@@ -130,6 +130,7 @@ export const LINUX_ONLY = {
 export const JOB_TABLE = {
   'test-first': { mode: 'ci-only', reason: 'needs the PR body; run `npm run test:first` on a clean tree' },
   'scraper-document-integration': { mode: 'ci-only', reason: 'needs the postgres service container (DB-backed integration tests)' },
+  'web-integration': { mode: 'ci-only', reason: 'needs the postgres and redis service containers; locally: cd web && npm run test:integration' },
   'deploy-script-tests': { tree: 'deploy' },
 };
 // The only step `if:` the gate understands: the web-build path filter, which
