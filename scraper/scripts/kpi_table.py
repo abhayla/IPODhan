@@ -62,12 +62,30 @@ def page_tails(page_texts):
     return {i: (text or "").split("\n")[-_PRO_FORMA_REACH:] for i, text in page_texts}
 
 
+# What a table heading names. A data row or a sentence that only says "restated" ends no pro forma carry-over.
+_HEADING_NOUN = re.compile(
+    r"statements?|information|financials?|summary|indicators?|ratios?|assets|liabilit|profit|cash\s+flows?|results|\bbasis\b", re.I)
+_SENTENCE_WORD = re.compile(r"\b(?:is|are|was|were|has|have|been|derived|prepared|refer|see)\b", re.I)
+
+
+def _restated_heading(line):
+    text = line.strip()
+    first = next((c for c in text if c.isalpha()), "")
+    return bool(
+        len(text) <= 120 and first.isupper() and not text.endswith((".", ",", ";"))
+        and re.search(r"restated", text, re.I) and not _PRO_FORMA.search(text)
+        and not re.search(r"\d[.,]\d", text) and _HEADING_NOUN.search(text)
+        and (text.endswith("below:") or not _SENTENCE_WORD.search(text)))
+
+
 def _pro_forma(lines, n, before=()):
-    """True when line `n` sits under a pro forma heading, on its page or at the end of the one before."""
-    if _PRO_FORMA.search(" ".join(lines[max(0, n - _PRO_FORMA_REACH):n])):
+    """True when line `n` says pro forma itself, or sits under a pro forma heading on its page or at the
+    end of the page before."""
+    if _PRO_FORMA.search(" ".join(lines[max(0, n - _PRO_FORMA_REACH):n + 1])):
         return True
     carried = list(before)[-(_PRO_FORMA_REACH - n):] if n < _PRO_FORMA_REACH else []
-    return bool(_PRO_FORMA.search(" ".join(carried))) and not re.search(r"restated", " ".join(lines[:n]), re.I)
+    last = next((i for i in range(len(carried) - 1, -1, -1) if _PRO_FORMA.search(" ".join(carried[i:]))), None)
+    return last is not None and not any(_restated_heading(x) for x in carried[last + 1:] + lines[:n])
 
 
 def _wrong_unit(key, line):

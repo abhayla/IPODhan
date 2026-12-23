@@ -1739,8 +1739,16 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         emit.null("pe_at_floor", "not_ascertainable_loss", page_for(pi))
         emit.null("pe_at_cap", "not_ascertainable_loss", page_for(pi))
     ri = _find(lines, re.compile(r"WEIGHTED AVERAGE RETURN ON NET WORTH", re.I))
+    # E-ronw-old-reader-pro-forma: the advert's return table is refused under a pro forma heading, as kpi_table's is.
+    tails = kpi_table.page_tails(page_texts)
+
+    def pro_forma(idx):
+        page = page_for(idx)
+        first = page_of.index(page)
+        return kpi_table._pro_forma(lines[first:idx + 1], idx - first, tails.get(page - 1, ()))
+
     ronw = None
-    if ri >= 0:
+    if ri >= 0 and not pro_forma(ri):
         m = re.search(r"IS\s*(\(?)\s*([\d.]+)\s*%?\s*\)?", lines[ri], re.I)
         if m:
             ronw = -float(m.group(2)) if m.group(1) else float(m.group(2))
@@ -2033,15 +2041,18 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                  check_weighted_average(eps_basic, eps_weight, weighted_eps, "weighted EPS"))
 
     # RoNW year series: "Fiscal 2026 56.45% 3".
-    ronw_series, ronw_weight, ronw_page = {}, {}, None
+    ronw_series, ronw_weight, ronw_page, pro_forma_rows = {}, {}, None, False
     for idx, ln in enumerate(lines):
         m = re.match(r"\s*Fiscal\s+(20\d{2})\s+([\d.]+)\s*%\s+(\d+)(?!\S)", ln)
-        if m and m.group(1) not in ronw_series:
+        if m and pro_forma(idx):
+            pro_forma_rows = True
+        elif m and m.group(1) not in ronw_series:
             ronw_series[m.group(1)] = float(m.group(2))
             ronw_weight[m.group(1)] = float(m.group(3))
             ronw_page = page_for(idx)
     if not ronw_series:
-        emit.null("ronw_by_fy", "ronw_year_table_not_in_document")
+        emit.null("ronw_by_fy", "ronw_year_table_is_pro_forma" if pro_forma_rows
+                  else "ronw_year_table_not_in_document")
     else:
         emit.put("ronw_by_fy", ronw_series, ronw_page, "weighted_ronw_matches_year_series",
                  check_weighted_average(ronw_series, ronw_weight, ronw, "weighted RoNW"))
