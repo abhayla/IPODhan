@@ -25,6 +25,7 @@ import memory_guard  # noqa: E402 — light (no heavy deps), safe to import firs
 import box_lock  # noqa: E402 — light, safe to import first (W-178c round 2)
 import peer_companies  # noqa: E402 — pure-python, no heavy deps (item 8a)
 import shareholding_tables  # noqa: E402 — pure-python, no heavy deps (part 4b)
+import kpi_table_layout  # noqa: E402 — pure-python (document reading 4a3)
 import kpi_table  # noqa: E402 — pure-python (document reading 4a)
 import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
@@ -3099,37 +3100,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
              share_check)
 
 
-def _emit_offer_text_facts(page_texts, emit, lines_for_page):
-    """The company's own summary, its strengths and who is selling (document reading PR 3b)."""
-    def read(name, reader):
-        # One reader failing on an odd layout must not lose the price, dates and financials of the document.
-        try:
-            return reader(page_texts, lines_for_page)
-        except Exception as exc:  # noqa: BLE001 - the cause is kept in the null's reason
-            emit.null(name, "reader_error: %s: %s" % (type(exc).__name__, exc))
-            return None
-
-    about = read("about_company", offer_text_facts.read_about)
-    if about and about["value"]:
-        emit.put("about_company", about["value"], about["page"], "business_summary_read", (True, "read"))
-        emit.fields["about_company"]["quote"] = about["quote"]
-    elif about:
-        emit.null("about_company", about["reason"])
-    strengths = read("competitive_strengths", offer_text_facts.read_strengths)
-    if strengths and strengths["items"]:
-        emit.put("competitive_strengths", strengths["items"], strengths["page"], "strengths_section_read",
-                 (True, "%d strengths" % len(strengths["items"])))
-    elif strengths:
-        emit.null("competitive_strengths", strengths["reason"])
-    sellers = read("selling_shareholders", offer_text_facts.read_selling_shareholders)
-    if sellers and sellers["state"] == "TABLE":
-        emit.put("selling_shareholders", sellers["items"], sellers["page"], "offer_for_sale_table_read",
-                 (True, "%d sellers" % len(sellers["items"])))
-    elif sellers:
-        emit.null("selling_shareholders", sellers["reason"], sellers["page"])
-
-
-def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
+def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", words_by_page=None,
                 doc_type=None, tables_for_page=None, lines_for_page=None):
     # Strip the rupee glyphs before the shared core: prospectuses write
     # "(<glyph> in million)", and the unit detector's "in <unit>" pattern will not
@@ -3361,7 +3332,8 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
     # and the ratio is a named miss, never a stale year's value.
     # Document reading 4a: ratios and balance-sheet totals per period, each kept only when the
     # document prints the same figure twice (kpi_table.py).
-    figures, _refused = kpi_table.period_rows(page_texts)
+    figures, _refused = (kpi_table_layout.figures(page_texts, words_by_page) if words_by_page
+                         else kpi_table.period_rows(page_texts))
     figures = [f for f in figures if f["cells"]]
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
@@ -3522,7 +3494,7 @@ OFFER_TERM_DOC_TYPES = ("DRHP", "RHP", "PROSPECTUS")
 
 def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=None,
         issue_size_rupees=None, tables_for_page=None, unread_pages=None,
-        ocr_render=None, lines_for_page=None):
+        ocr_render=None, words_by_page=None, lines_for_page=None):
     """`ocr_confidence` (D6/W-57): {page_index: confidence} for pages whose text
     came from OCR rather than from the PDF's own text layer. `issue_size_rupees`
     (W-129) backs the net_worth_vs_issue_size / unit_matches_magnitude checks —
@@ -3546,7 +3518,7 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
     else:
         meta = extract_rhp(page_texts, emit, issue_size_rupees=issue_size_rupees,
                            segment=segment, doc_type=doc_type,
-                           tables_for_page=tables_for_page,
+                           tables_for_page=tables_for_page, words_by_page=words_by_page,
                            lines_for_page=lines_for_page)
         # F-242 / OD-164: an offer document prints the offer terms the advert reader reads
         # (designated exchange, book-building regulation, UPI mandate end time, allocation
@@ -3645,13 +3617,17 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
         if _is_pdf_password_error(exc):
             return _password_protected_envelope(pdf_path, doc_type, exc)
         raise
+    words_by_page = {}
     with pdf_ctx as pdf:
         # W-137: pdfplumber caches every page's chars/objects for the life of
         # `pdf.pages` — for a 400-page prospectus that pins gigabytes. Extract
         # one page's text, keep only the string, then release that page's
         # cache immediately (`close()` also clears the shared textmap cache).
         for i, p in enumerate(pdf.pages):
-            page_texts.append((i, p.extract_text() or ""))
+            text = p.extract_text() or ""
+            page_texts.append((i, text))
+            if doc_type != "PRICE_BAND_AD":
+                words_by_page[i] = kpi_table_layout.page_words(p, text)
             p.close()
 
     ocr_confidence = {}
@@ -3796,7 +3772,8 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
                    ocr_confidence or None, issue_size_rupees=issue_size_rupees,
                    tables_for_page=tables_for_page,
                    unread_pages=unread_pages or None,
-                   ocr_render=ocr_render or None, lines_for_page=lines_for_page)
+                   ocr_render=ocr_render or None,
+                   words_by_page=words_by_page, lines_for_page=lines_for_page)
     finally:
         for handle in open_pdf:
             getattr(handle, "close", lambda: None)()
