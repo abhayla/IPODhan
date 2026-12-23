@@ -25,7 +25,7 @@ export const PUBLIC_PAGE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ipo_risk_factors: ['body', 'heading', 'kpis', 'seq'],
   ipo_valuation: ['freshSharesAtCap', 'freshSharesAtFloor', 'mcapAtCap', 'mcapAtFloor', 'ofsShares', 'peAtCap', 'peAtFloor', 'peNotAscertainableReason', 'priceCap', 'priceFloor', 'ronwWeighted3y', 'sharesAtCap', 'sharesAtFloor', 'totalSharesAtCap', 'totalSharesAtFloor'],
   ipos: ['allotmentDate', 'cin', 'closeDate', 'companyDescription', 'companyName', 'companyWebsite', 'delistedAt', 'faceValue', 'isin', 'issueSize', 'leadManagers', 'listingDate', 'listingExchanges', 'lotSize', 'objectives', 'offeringType', 'openDate', 'priceRangeMax', 'priceRangeMin', 'registrar', 'sector', 'segment', 'status', 'symbol'],
-  listing_performance: ['currentPrice', 'issuePrice', 'lastTradedPrice', 'listingClosePrice', 'listingGainPercent', 'listingHighPrice', 'listingLowPrice', 'listingOpenPrice', 'listingPrice'],
+  listing_performance: ['currentPrice', 'issuePrice', 'listingClosePrice', 'listingGainPercent', 'listingHighPrice', 'listingLowPrice', 'listingOpenPrice', 'listingPrice'],
   peer_companies: ['companyName', 'eps', 'isListed', 'nav', 'pbvRatio', 'peRatio', 'ronw'],
   promoter_acquisition_ranges: ['capMultiple', 'period', 'priceHigh', 'priceLow', 'waca'],
   promoters: ['isPromoterGroup', 'name', 'sharesHeld', 'waca'],

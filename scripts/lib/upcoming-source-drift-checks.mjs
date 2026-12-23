@@ -24,6 +24,11 @@
 const TOTAL_ISSUE_SIZE_RE =
   /Total Issue Size[\s\S]{0,60}?<span class="text-end">\s*([\d,]+)\s*<!-- -->[\s\S]{0,40}?up to\s*₹\s*<!-- -->\s*([\d,]+(?:\.\d+)?)\s*<!-- -->\s*<!-- -->\s*(Cr|Crore|Lakh)/i;
 
+// The page redesign seen 23 Dec 2026: a stat block, label "Issue Size" (the full name only in the title
+// attribute). Anchored to the value span directly after the label, so an empty stat never borrows a neighbour's.
+const ISSUE_SIZE_STAT_RE =
+  /title="Total Issue Size"[^>]*>[^<]*<\/a>(?:<\/span>){1,3}<span class="ipo-stat__value">₹\s*([\d,]+(?:\.\d+)?)\s*(Cr|Crore|Lakh)<\/span>(?:<span class="ipo-stat__sub">\s*([\d,]+)\s*shares)?/i;
+
 function toNumber(raw) {
   if (raw === null || raw === undefined) return null;
   const cleaned = String(raw).replace(/,/g, '').trim();
@@ -43,12 +48,13 @@ function toNumber(raw) {
  */
 export function parseChittorgarhIssueSizeDetail(html) {
   if (typeof html !== 'string' || html.length === 0) return null;
-  const m = TOTAL_ISSUE_SIZE_RE.exec(html);
-  if (!m) return null;
-  const shares = toNumber(m[1]);
-  const amount = toNumber(m[2]);
+  const stat = ISSUE_SIZE_STAT_RE.exec(html.replace(/<!--[\s\S]*?-->/g, ''));
+  const m = stat ? null : TOTAL_ISSUE_SIZE_RE.exec(html);
+  if (!stat && !m) return null;
+  const shares = toNumber(stat ? stat[3] : m[1]);
+  const amount = toNumber(stat ? stat[1] : m[2]);
   if (amount === null) return null;
-  const unit = /lakh/i.test(m[3]) ? 'Lakh' : 'Cr';
+  const unit = /lakh/i.test(stat ? stat[2] : m[3]) ? 'Lakh' : 'Cr';
   const amountRupees = unit === 'Cr' ? amount * 1_00_00_000 : amount * 1_00_000;
   return { shares, amountRupees, unit };
 }
@@ -77,12 +83,14 @@ export function evaluateUpcomingSourceDrift({ ipoRows, pageResultsByKey, toleran
   let unparseable = 0;
   const violations = [];
   const unmatchedSlugs = [];
+  const unreadable = [];
 
   for (const ipo of ipoRows) {
     const result = pageResultsByKey.get(ipo.normalizedKey);
     if (!result) { unmatchedSlugs.push(ipo.slug ?? ipo.companyName); continue; } // not matched on the dashboard at all — outside this check's reach, not a violation
     examined += 1;
     if (!result.ok) {
+      unreadable.push(`${ipo.slug ?? ipo.companyName} (${result.reason})`);
       if (result.reason === 'unparseable') unparseable += 1;
       else unreachable += 1;
       continue;
@@ -126,6 +134,7 @@ export function evaluateUpcomingSourceDrift({ ipoRows, pageResultsByKey, toleran
     totalLiveIpos,
     noneMatched,
     unmatchedSlugs,
+    unreadable,
     violations,
   };
 }
