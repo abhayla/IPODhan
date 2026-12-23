@@ -221,10 +221,10 @@
     },
     "RHP.eps_basic_by_fy": {
       "expected": 8,
-      "correct": 4,
+      "correct": 3,
       "wrong": 0,
-      "missed": 4,
-      "score": 0.5
+      "missed": 5,
+      "score": 0.375
     },
     "RHP.lead_managers": {
       "expected": 13,

@@ -9,7 +9,7 @@ import os
 import pytest
 
 import extract_filing
-from extract_financials_pdf import detect_unit_detail, extract_from_texts
+from extract_financials_pdf import detect_unit_detail, extract_from_texts, prove_eps
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "extractor")
 
@@ -192,3 +192,25 @@ def test_a_table_with_years_oldest_first_is_not_mapped_by_newest_first_columns()
             "Revenue from operations 4,506.12 2,766.90 3,037.68\n")
     other = "Particulars FY23 FY24 FY25\nEBITDA 283.59 310.72 933.92"
     assert series(extract_from_texts([[1, head], [2, other]]), "ebitda") == {}
+
+
+# Review reviews/20261223-R-2043-3: EPS is stored only when a second place in the document agrees.
+def test_a_split_and_short_scanned_eps_row_gives_the_basis_for_price_figures_wiscon():
+    got = prove_eps(pages("wiscon-eps"), {2024: 2.37, 2025: 3.56, 2026: 1.0}, 282)
+    assert got == {2026: 13.56, 2025: 2.37, 2024: -28.51}
+
+
+def test_the_bonus_adjusted_eps_wins_over_the_pre_bonus_row_paptech():
+    got = prove_eps(pages("paptech-eps"), {2024: 815.39, 2025: 387.13, 2026: 711.92}, 181)
+    assert got == {2026: 7.05, 2025: 3.46, 2024: 0.81}
+
+
+def test_an_eps_with_no_second_place_is_blank():
+    head = [(1, "Basic earnings per share 8.75 2.39 2.26")]
+    assert prove_eps(head, {2025: 8.75, 2024: 2.39, 2023: 2.26}, 1) == {}
+
+
+def test_a_basis_table_that_nothing_else_confirms_leaves_a_differing_eps_blank():
+    page = ("BASIS FOR ISSUE PRICE\nBasic earnings per share (EPS)\nParticulars Basic EPS Weight\n"
+            "Fiscal 2025 4.10 2\nFiscal 2024 3.20 1\n")
+    assert prove_eps([(5, page)], {2025: 41.0, 2024: 32.0}, 1) == {}

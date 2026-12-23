@@ -83,6 +83,7 @@ try:
         money_values,
         _normalize_numbers,
         extract_from_texts as extract_pnl_from_texts,
+        prove_eps,
         check_pat_not_above_revenue,
         check_ebitda_at_least_pat,
         check_yoy_ratio_within_bounds,
@@ -2995,6 +2996,8 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
                       ("profit", "pat_by_fy"), ("eps", "eps_basic_by_fy"),
                       ("ebitda", "ebitda_by_fy"), ("netWorth", "net_worth_by_fy")):
         values = metrics.get(key) or {}
+        if key == "eps":
+            values = prove_eps(cleaned, values, (pnl.get("metricPages") or {}).get(key))
         if unit is not None and table_unit is not None:
             values = _in_unit(key, values, table_unit, unit)
         series = {str(k): v for k, v in values.items()}

@@ -630,6 +630,84 @@ def _in_other_table(lines, i, columns):
     return False
 
 
+# A P&L row is one reading of EPS, and a scanned row can split a figure and lose a cell (Wiscon read
+# 2.37 / 3.56 / 1 for 13.56 / 2.37 / -28.51) or print the pre-bonus figure (Paptech 711.92 for 7.05).
+# An EPS series is emitted only when a second place in the same document agrees; else it is blank.
+_BASIS_HEADING = re.compile(r"BASIS\s+(?:FOR|OF)\s+(?:THE\s+)?(?:ISSUE|OFFER)\s+PRICE")
+_EPS_WORDS = re.compile(r"earnings?\s*(?:/\s*\(?loss\)?\s*)?per|\bEPS\b", re.I)
+_EPS_TABLE_END = re.compile(
+    r"P\s*/\s*E\b|price\s*/?\s*earning|return\s+on|net\s+asset|\bRoNW\b|industry", re.I)
+_EPS_YEAR_ROW = re.compile(
+    r"^\s*(?:\d{1,2}\.\s+)?(?:(?:for\s+the\s+)?(?:financial\s+|fiscal\s+)?year(?:\s+ended)?\s*,?\s*)?"
+    r"(?:(?:march\s*31|31(?:st)?\s*march)\s*,?\s*|fiscal\s*|FY\s*)?"
+    r"(20\d\d)(?:\s*-\s*(\d\d))?(?:\s*\([A-Za-z ]+\))?[*^#\s)]*\s(\(\s*-?[\d,]*\.\d+\s*\)|-?[\d,]*\.\d+)", re.I)
+_DECIMAL = re.compile(r"\(\s*[\d,]*\.\d+\s*\)|-?(?<![\d.])[\d,]*\.\d+")
+_EPS_TOLERANCE = 0.015
+
+
+def _signed(token):
+    number = float(token.strip("() ").replace(",", ""))
+    return -number if token.startswith("(") else number
+
+
+def _basis_eps(page_texts):
+    """({year: basic EPS}, page) from the Basis for Issue Price table, which restates for bonus issues."""
+    texts = dict(page_texts)
+    for index, text in page_texts:
+        if not _BASIS_HEADING.search(text or ""):
+            continue
+        lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
+        # The section names EPS in its preamble first (Atharva); the table is under a later mention.
+        for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
+            found = {}
+            for ln in lines[start + 1:start + 16]:
+                row = _EPS_YEAR_ROW.match(ln)
+                if row:
+                    year = 2000 + int(row.group(2)) if row.group(2) else int(row.group(1))
+                    found.setdefault(year, _signed(row.group(3)))
+                elif found and _EPS_TABLE_END.search(ln):
+                    break
+            if len(found) >= 2:
+                return found, index
+    return {}, None
+
+
+def _row_elsewhere(page_texts, values, skip):
+    """True when an EPS row outside the pages in `skip` prints these figures side by side."""
+    for index, text in page_texts:
+        if index in skip or not _EPS_WORDS.search(text or ""):
+            continue
+        for ln in (text or "").split("\n"):
+            if not re.search(r"\bbasic\b|\bdiluted\b|\bEPS\b|earnings", ln, re.I):
+                continue
+            row = [_signed(t) for t in _DECIMAL.findall(ln)]
+            for at in range(len(row) - len(values) + 1):
+                if all(abs(a - b) <= _EPS_TOLERANCE for a, b in zip(row[at:], values)):
+                    return True
+    return False
+
+
+def prove_eps(page_texts, series, source_page):
+    """The EPS series a second place in the document agrees with, or {}.
+
+    `series` is the P&L reading {year: value}. The Basis for Issue Price table is the second place;
+    when it differs from the P&L row it wins only if another EPS row prints the same figures."""
+    if not series:
+        return {}
+    basis, page = _basis_eps(page_texts)
+    years = sorted((int(y) for y in series), reverse=True)
+    if not basis or any(y not in basis for y in years):
+        return {}
+    proven = {y: basis[y] for y in years}
+    if all(abs(proven[int(y)] - v) <= _EPS_TOLERANCE for y, v in series.items()):
+        return proven
+    values = [proven[y] for y in years]
+    skip = {page, page + 1, page + 2, page + 3, source_page}
+    if _row_elsewhere(page_texts, values, skip) or _row_elsewhere(page_texts, values[::-1], skip):
+        return proven
+    return {}
+
+
 def _too_small_for_profit(net_worth, profit):
     """A net worth under half of a year's profit is another entity's or another table's figure
     (LCC Projects p221 "Net worth 11.53" beside a profit of 2,864)."""
