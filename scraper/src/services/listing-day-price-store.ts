@@ -17,7 +17,9 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
            NULLIF(i.symbol, '') AS symbol, COALESCE(p.issue_price,
              CASE WHEN i.price_range_min = i.price_range_max THEN i.price_range_max END)::float8 AS "issuePrice",
            i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
-           p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen"
+           p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen",
+           EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
+             AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS "adminHeld"
       FROM ipos i
       LEFT JOIN ipo_details d ON d.ipo_id = i.id
       LEFT JOIN listing_performance p ON p.ipo_id = i.id

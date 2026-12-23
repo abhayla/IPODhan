@@ -40,3 +40,15 @@ export function keepExchangeListingDay<T extends ListingDayFields & { issuePrice
   const gain = listingGain(Number(stored!.listingOpenPrice), issue);
   return (gain === null ? rest : { ...rest, issuePrice: issue, listingGainPercent: gain.toFixed(2) }) as Partial<T>;
 }
+
+/**
+ * The listing price is the opening price, so a figure an admin types is both, and the gain beside it is worked from
+ * it. An emptied price blanks all three.
+ */
+export function adminListingFigures(price: string | number | null | undefined, issuePrice: string | number | null | undefined) {
+  const open = Number(price);
+  if (!(open > 0)) return { listingPrice: null, listingOpenPrice: null, listingGainPercent: null };
+  const issue = Number(issuePrice);
+  const gain = issue > 0 ? listingGain(open, issue) : null;
+  return { listingPrice: open, listingOpenPrice: open.toFixed(2), listingGainPercent: gain === null ? null : gain.toFixed(2) };
+}

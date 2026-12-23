@@ -42,6 +42,7 @@ import {
 } from '../db/schema';
 import { IPORepository } from '../repositories/ipo-repository';
 import { validateIPOData } from '../utils/ipo-field-checks';
+import { adminListingFigures } from '../utils/listing-day';
 import { rowKeyForName } from '../utils/company-name-normalizer';
 import { protectionTableName } from './field-hold';
 import { isIdentifierAliasField, keepReplacedIdentifier, type IdentifierMove } from './admin-identifier-alias';
@@ -428,6 +429,25 @@ async function readCurrentValue(tx: Db, ipoId: string, tableName: string, fieldN
   const cols = getTableColumns(t) as unknown as Record<string, never>;
   const rows = (await tx.select({ v: cols[fieldName] }).from(t as never).where(rowWhere(tableName, ipoId, target)).limit(1)) as Array<{ v: unknown }>;
   return rows[0]?.v ?? null;
+}
+
+const isListingPriceField = (tableName: string, fieldName: string) =>
+  tableName === 'listing_performance' && (fieldName === 'listingPrice' || fieldName === 'listingOpenPrice');
+
+/** Listing price and opening price become the admin's figure, and the gain is worked from that same figure. */
+async function writeAdminListingFigures(tx: Db, ipoId: string, price: unknown): Promise<void> {
+  const [row] = await tx
+    .select({ stored: listingPerformance.issuePrice, low: schema.ipos.priceRangeMin, high: schema.ipos.priceRangeMax })
+    .from(listingPerformance)
+    .innerJoin(schema.ipos, eq(schema.ipos.id, listingPerformance.ipoId))
+    .where(eq(listingPerformance.ipoId, ipoId))
+    .limit(1);
+  // The stored issue price, else a fixed price; a price band alone states no issue price.
+  const issuePrice = row?.stored ?? (row && Number(row.low) === Number(row.high) ? row.high : null);
+  await tx
+    .update(listingPerformance)
+    .set(adminListingFigures(price as string | number | null, issuePrice))
+    .where(eq(listingPerformance.ipoId, ipoId));
 }
 
 /**
@@ -838,6 +858,7 @@ export async function writeAdminFieldValue(
           if ('dataSource' in tcols && fieldName !== 'dataSource') values.dataSource = 'MANUAL';
           await tx.insert(t).values(values as never);
         }
+        if (isListingPriceField(tableName, fieldName)) await writeAdminListingFigures(tx, ipoId, newValue);
       }
 
       // OD-106/OD-117: on an E-1 field, record what each exchange said at this save, so a later
@@ -964,6 +985,18 @@ export async function writeAdminFieldValue(
           target: [fieldProtectionMetadata.tableName, fieldProtectionMetadata.fieldName, fieldProtectionMetadata.ipoId],
           set: { isProtected: true, autoProtected: true, manuallyEditedAt: now, manuallyEditedBy: actor.name, editNote, updatedAt: now },
         });
+
+      // The typed listing price is also the opening price (or blank), so no daily-file read may refill its twin.
+      if (isListingPriceField(tableName, fieldName)) {
+        const twin = fieldName === 'listingPrice' ? 'listingOpenPrice' : 'listingPrice';
+        await tx
+          .insert(fieldProtectionMetadata)
+          .values({ ipoId, tableName: holdTable, fieldName: twin, isProtected: true, autoProtected: true, manuallyEditedAt: now, manuallyEditedBy: actor.name, editNote, createdAt: now, updatedAt: now })
+          .onConflictDoUpdate({
+            target: [fieldProtectionMetadata.tableName, fieldProtectionMetadata.fieldName, fieldProtectionMetadata.ipoId],
+            set: { isProtected: true, autoProtected: true, manuallyEditedAt: now, manuallyEditedBy: actor.name, editNote, updatedAt: now },
+          });
+      }
 
       // OD-142: the field is the admin's now (§2.7), so a "source no longer first" item on it is moot.
       await clearSourceNoLongerFirstOnAdminSave(tx as never, { ipoId, tableName, rowKey, fieldName });

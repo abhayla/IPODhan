@@ -72,6 +72,7 @@ async function getSegmentPerformanceData(
         slug: ipo.slug,
         listedOn: ipo.listingDate,
         issuePrice: toNumber(ipo.issuePrice) ?? 0,
+        listingPrice: toNumber(ipo.listingPrice),
         listingDayClose: toNumber(ipo.listingClose) ?? 0,
         listingDayGain: ipo.listingGainPercent as number,
         currentPrice: quotes.price,

@@ -27,6 +27,7 @@ describe('selectListingDayCandidates', () => {
       at({ id: 'future', listingDate: '2026-12-30' }),
       at({ id: 'rights', offeringType: 'RIGHTS' }),
       at({ id: 'admin', storedSource: 'MANUAL' }),
+      at({ id: 'admin-held-on-a-scraper-row', adminHeld: true }),
     ];
     expect(selectListingDayCandidates(list, '2026-12-23', 45).map((c) => c.id)).toEqual(['due']);
   });
