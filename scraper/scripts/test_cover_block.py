@@ -569,3 +569,35 @@ def test_mutation_without_the_unquoted_row_end_the_orient_brlms_are_lost(monkeyp
     monkeypatch.setattr(cover_block, "_starts_unquoted_row", lambda _p, _l: False)
     rec = read("orient-mainboard-drhp")["lead_managers"]
     assert rec["value"] is None and rec["check"]["detail"] == "lead_managers_row_overrun"
+
+
+# E-fl-lm-brlmcount (23 Dec 2026): two upcoming mainboard IPOs showed no lead manager because the reader
+# missed the name both documents print. Oswal Cables DRHP: a sentence on page 1 beginning "Book Running Lead
+# Manager, in accordance with ..." was taken for the table heading, so the real table on page 2 was never
+# reached. Shriram Food DRHP: the Definitions row ends ", SEBI registered Category-I Merchant Banker.", so it
+# never ended on a firm suffix and the whole field failed closed although the cover table read clean.
+@pytest.mark.parametrize("name, want", [
+    ("oswal-cables-drhp-cover", ["Pantomath Capital Advisors Private Limited"]),
+    ("shriram-food-drhp-cover", ["Choice Capital Advisors Private Limited"]),
+])
+def test_the_lead_manager_both_upcoming_drhps_print_is_read(name, want):
+    assert v(read(name), "lead_managers") == want
+
+
+def test_a_banker_description_between_two_names_fails_closed_and_is_never_part_of_a_name():
+    """Only a description that closes the row is dropped. One between two names must not cut the second
+    name, and must not be stored as part of it."""
+    row = ("\u201cBook Running Lead Manager\u201d The book running lead managers namely, Alpha Capital Limited, "
+           "SEBI registered merchant banker and Beta Securities Limited.")
+    emit = Emitter("x")
+    cover_block.read_cover_block([(0, ""), (1, ""), (2, ""), (3, row)], emit)
+    assert emit.fields["lead_managers"]["value"] is None
+
+
+def test_a_prose_sentence_starting_with_the_heading_words_is_not_a_heading():
+    assert not cover_block.BRLM_COVER_HEADING.match(
+        "Book Running Lead Manager, in accordance with the SEBI ICDR Regulations and on the basis of the assessment")
+    for heading in ("BOOK RUNNING LEAD MANAGER", "BOOK RUNNING LEAD MANAGERS",
+                    "BOOK RUNNING LEAD MANAGER REGISTRAR TO THE OFFER", "BOOK RUNNING LEAD MANAGERS TO THE OFFER",
+                    "Book Running Lead Manager"):
+        assert cover_block.BRLM_COVER_HEADING.match(heading), heading
