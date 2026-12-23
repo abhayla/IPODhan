@@ -33,6 +33,8 @@ export interface IPOComparison {
     roe: number | null;
     revenueGrowth: number | null;
     eps: number | null;
+    /** The full fiscal year behind each period figure. */
+    periodYears?: Partial<Record<'roe' | 'eps' | 'peRatio', number>>;
   };
   // Story 4.10: Enhanced financial metrics from ipo_financials table
   ipoFinancials?: {

@@ -16,14 +16,14 @@ const adroit: ValuationInputs = {
 
 describe('computeValuation (D51, OD-284)', () => {
   it('market cap is shares after the issue x upper price, P/E is upper price / diluted EPS', () => {
-    expect(computeValuation(adroit)).toEqual({ marketCapCr: 600.43, peRatio: 17.91 });
+    expect(computeValuation(adroit)).toEqual({ marketCapCr: 600.43, peRatio: 17.91, peFiscalYear: 2026 });
   });
   it('blank when the printed market cap or P/E disagrees', () => {
     expect(computeValuation({ ...adroit, printed: { priceCap: '134', mcapAtCap: '5645850000', peAtCap: '17.91' } }).marketCapCr).toBeNull();
     expect(computeValuation({ ...adroit, printed: { priceCap: '134', mcapAtCap: '6004320000', peAtCap: '12.00' } }).peRatio).toBeNull();
   });
   it('computes without a printed figure to compare', () => {
-    expect(computeValuation({ ...adroit, printed: null })).toEqual({ marketCapCr: 600.43, peRatio: 17.91 });
+    expect(computeValuation({ ...adroit, printed: null })).toEqual({ marketCapCr: 600.43, peRatio: 17.91, peFiscalYear: 2026 });
   });
   it('no share count or no price: no market cap, never a stored one', () => {
     expect(computeValuation({ ...adroit, sharesPostIssue: null }).marketCapCr).toBeNull();

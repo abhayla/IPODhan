@@ -63,6 +63,7 @@ import {
   type ExchangeBaselineOrigin,
   type ExchangeOverrideSource,
 } from './exchange-override-rule';
+import { PERIOD_FIELDS } from '../utils/kpi-period';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -884,6 +885,14 @@ export async function writeAdminFieldValue(
           const values: Record<string, unknown> = { ipoId, [fieldName]: newValue };
           if ('dataSource' in tcols && fieldName !== 'dataSource') values.dataSource = 'MANUAL';
           await tx.insert(t).values(values as never);
+        }
+        // OD-102 + OD-285: the admin's return or earnings figure is final, so it is shown without a proven year.
+        if (tableName === 'financial_data' && (PERIOD_FIELDS as readonly string[]).includes(fieldName) && newValue !== null) {
+          const stamp = JSON.stringify({ [fieldName]: { fy: null, v: Number(newValue) } });
+          await tx
+            .update(financialData)
+            .set({ kpiPeriods: sql`coalesce(${financialData.kpiPeriods}, '{}'::jsonb) || ${stamp}::jsonb` })
+            .where(eq(financialData.ipoId, ipoId));
         }
         if (isListingPriceField(tableName, fieldName)) await writeAdminListingFigures(tx, ipoId, newValue);
         else if (tableName === 'listing_performance' && fieldName === 'issuePrice') await reworkListingGain(tx, ipoId);

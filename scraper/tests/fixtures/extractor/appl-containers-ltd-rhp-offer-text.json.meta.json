@@ -5,5 +5,5 @@
   "capturedAt": "2026-12-23",
   "ipoId": "appl-containers",
   "company": "Appl Containers",
-  "note": "E-DOC-pr3b. The four offer-text fields of extract_filing.py's real output on this RHP (--no-ocr)."
+  "note": "E-DOC-pr3b. The offer-text fields, and objects_table from the ruled table, of extract_filing.py's real output on this RHP (--no-ocr)."
 }

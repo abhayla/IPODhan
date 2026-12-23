@@ -142,6 +142,14 @@ describe.skipIf(!DATABASE_URL)('A2 admin field write (ipodhan_test)', () => {
     expect(prot).toMatchObject({ tableName: 'ipo_details', fieldName: 'designatedExchange', isProtected: true, editNote: 'Picked from NSE, read 2026-09-28' });
   });
 
+  it('OD-102 + OD-285: an admin-saved return is stamped as final, so readers see it without a proven year', async () => {
+    const v = await readAdminFieldVersion(db as never, IPO, 'financial_data', 'roe');
+    const r = await writeAdminFieldValue(db as never, base({ tableName: 'financial_data', fieldName: 'roe', value: '36.1', expectedVersion: v!.version }));
+    expect(r.kind).toBe('OK');
+    const [f] = await db.select({ periods: schema.financialData.kpiPeriods }).from(schema.financialData).where(eq(schema.financialData.ipoId, IPO));
+    expect(f.periods).toEqual({ roe: { fy: null, v: 36.1 } });
+  });
+
   it('#1159: a value the column refuses returns INVALID and writes nothing', async () => {
     const v = await readAdminFieldVersion(db as never, IPO, 'ipos', 'lotSize');
     const r = await writeAdminFieldValue(db as never, base({ fieldName: 'lotSize', value: 'twelve', expectedVersion: v!.version }));

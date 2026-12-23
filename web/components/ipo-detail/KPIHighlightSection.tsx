@@ -35,6 +35,8 @@ export interface FinancialData {
   ronw?: number | null;
   roe?: number | null;
   netWorth?: number | null;
+  /** The full fiscal year behind each period figure (`hideUnprovenPeriodFigures`). */
+  periodYears?: Partial<Record<'roe' | 'ronw' | 'preIpoEps' | 'postIpoEps' | 'peRatio', number>>;
 }
 
 export interface IPOData {
@@ -123,7 +125,9 @@ export function KPIHighlightSection({
     ronw,
     roe,
     netWorth,
+    periodYears = {},
   } = financialData ?? ({} as FinancialData);
+  const named = (label: string, year: number | undefined) => (year ? `${label}, FY${year}` : label);
 
   // Calculate derived metrics
   const epsChange = calculateEPSChange(preIpoEps ?? null, postIpoEps ?? null);
@@ -183,7 +187,7 @@ export function KPIHighlightSection({
           {showRoe && (
             <KPICard
               icon={TrendingUp}
-              title="Return on Equity (ROE)"
+              title={named('Return on Equity (ROE)', periodYears.roe)}
               value={formatPercentage(num(roe))}
               tooltip="Return on Equity - measures profitability relative to shareholder equity."
             />
@@ -193,7 +197,7 @@ export function KPIHighlightSection({
           {showRonw && (
             <KPICard
               icon={DollarSign}
-              title="Return on Net Worth (RoNW)"
+              title={named('Return on Net Worth (RoNW)', periodYears.ronw)}
               value={formatPercentage(num(ronw))}
               tooltip="Return on Net Worth - net profit as percentage of net worth. Similar to ROE, it shows how effectively the company uses its net worth to generate profits."
             />
@@ -204,9 +208,9 @@ export function KPIHighlightSection({
             <KPIComparisonCard
               icon={Signal}
               title="EPS Comparison"
-              preLabel="Pre-IPO EPS"
+              preLabel={named('Pre-IPO EPS', periodYears.preIpoEps)}
               preValue={formatEPS(num(preIpoEps))}
-              postLabel="Post-IPO EPS"
+              postLabel={named('Post-IPO EPS', periodYears.postIpoEps)}
               postValue={formatEPS(num(postIpoEps))}
               changePercent={epsChange}
               tooltip="Earnings Per Share comparison before and after IPO. This shows the impact of IPO dilution on per-share earnings."
@@ -217,7 +221,7 @@ export function KPIHighlightSection({
           {showPe && (
             <KPICard
               icon={BarChart}
-              title="Price-to-Earnings (P/E)"
+              title={named('Price-to-Earnings (P/E)', periodYears.peRatio)}
               value={formatPE(num(peRatio))}
               tooltip="Upper price of the band divided by the diluted earnings per share of the latest full financial year. Not shown for a loss."
             />
