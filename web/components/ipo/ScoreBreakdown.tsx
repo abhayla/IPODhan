@@ -24,7 +24,6 @@ export interface ScoreBreakdownData {
   marketPerformance: number;  // 0-2
   fundamentals: number;       // 0-1
   total: number;              // 0-10
-  rating: string;             // "Exceptional", "Strong", etc.
   confidence: number;         // 0-100
 }
 
@@ -236,9 +235,6 @@ export function ScoreBreakdown({
         <div className="text-center mb-4">
           <div className="text-4xl font-bold text-primary font-serif">
             {data.total.toFixed(1)}
-          </div>
-          <div className="text-sm text-muted-foreground font-medium">
-            {data.rating}
           </div>
           <div className="text-xs text-muted-foreground mt-1">
             {data.confidence}% confidence

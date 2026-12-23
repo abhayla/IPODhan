@@ -4,14 +4,26 @@ name: Document reader accuracy
 # document reader and fails when any field scores worse than scraper/tests/doc-readers/baseline.json.
 # Read-only: it downloads public exchange/SEBI PDFs and writes nothing anywhere. A reader change that lowers a field
 # is blocked; a change that raises one must refresh baseline.json in the same PR (node run-doc-readers.mjs --update-baseline).
-# Slow (about 1 min per document, 3 at a time), so it runs only when a reader or the test set changes, plus on demand.
+# Slow (about 1 min per document), so the documents are split over parallel jobs, and it runs only when a reader or the
+# test set changes, plus on demand. A push to main only fills the document cache that every PR restores.
 on:
   pull_request:
     paths:
       - 'scraper/scripts/*.py'
       - 'scraper/tests/doc-readers/**'
       - '.github/workflows/doc-reader-accuracy.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scraper/tests/doc-readers/manifest.json'
+      - 'scraper/tests/doc-readers/doc-fetch.mjs'
+      - '.github/workflows/doc-reader-accuracy.yml'
   workflow_dispatch:
+    inputs:
+      offline:
+        description: 'Use only cached documents (proves the run does not depend on live downloads)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,11 +32,52 @@ concurrency:
   group: doc-reader-accuracy-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DOC_TESTSET_CACHE: ${{ github.workspace }}/.doc-testset
+  DOC_TESTSET_OFFLINE: ${{ inputs.offline && '1' || '0' }}
+
 jobs:
-  accuracy:
-    name: Reader accuracy vs baseline
+  documents:
+    name: Cache the test documents
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Restore the cached documents
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          restore-keys: doc-testset-v2-
+
+      - name: Download the documents not yet cached
+        id: fetch
+        run: node scraper/tests/doc-readers/run-doc-readers.mjs --fetch-only
+
+      # An incomplete set is saved under its own key: the next run restores it and downloads only what is missing.
+      - name: Save the documents
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}${{ steps.fetch.outputs.complete != 'true' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+
+  read:
+    name: Read documents (${{ matrix.shard }}/6)
+    needs: documents
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
 
@@ -46,18 +99,53 @@ jobs:
       - name: Install the reader's dependencies (same pins as the VPS, OCR included)
         run: python -m pip install -r scraper/scripts/requirements.txt -c scraper/scripts/requirements-constraints.txt
 
-      - name: Cache the downloaded documents
-        uses: actions/cache@v4
+      - name: Restore the cached documents
+        uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/ipodhan-doc-testset/docs
-          key: doc-testset-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          restore-keys: |
+            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}-partial-
+            doc-testset-v2-
 
-      - name: Score the reader against the answers
+      - name: Read this share of the documents
         env:
-          DOC_TESTSET_CACHE: ${{ runner.temp }}/ipodhan-doc-testset/docs
           PYTHONDONTWRITEBYTECODE: '1'
           EXTRACTOR_MAX_RSS_MB: '6000'
-        run: node scraper/tests/doc-readers/run-doc-readers.mjs --jobs 3 --check --out "$RUNNER_TEMP/doc-reader-report.json"
+        run: node scraper/tests/doc-readers/run-doc-readers.mjs --jobs 3 --shard ${{ matrix.shard }}/6 --out "$RUNNER_TEMP/shard-${{ matrix.shard }}.json"
+
+      - name: Upload this share's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doc-reader-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          overwrite: true
+
+  accuracy:
+    name: Reader accuracy vs baseline
+    needs: [documents, read]
+    # Runs even when a share failed: the merge then names the documents that were not run and fails.
+    if: ${{ !cancelled() && github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: doc-reader-shard-*
+          path: ${{ runner.temp }}/shards
+
+      - name: Score the reader against the answers
+        run: |
+          mkdir -p "$RUNNER_TEMP/shards"
+          node scraper/tests/doc-readers/run-doc-readers.mjs --merge "$RUNNER_TEMP/shards" --check --out "$RUNNER_TEMP/doc-reader-report.json"
 
       - name: Upload the per-document report
         if: always()

@@ -90,6 +90,16 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
       const v = row.values[c];
       if (v !== undefined) printed[c] = v.toString();
     }
+    // Another period end or basis on the same year row: the figures stored under the old one do not carry over.
+    const relabelled =
+      !!prior &&
+      ((!!prior.periodEnd && prior.periodEnd !== row.periodEnd) ||
+        (typeof prior.isConsolidated === 'boolean' && prior.isConsolidated !== row.isConsolidated));
+    // A later document's figures stand under its own label, so nothing from this one joins them.
+    if (relabelled && PERIOD_FIGURE_COLUMNS.some((c) => prior[c] != null && ctx.rank(rowKey ?? '', c).keepStored)) {
+      ctx.skipped.push(`financial_statements FY${row.fiscalYear}/${ctx.basis} (${ctx.docType}: a later document printed another period or basis)`);
+      continue;
+    }
     const patch: Record<string, unknown> = {};
     for (const column of PERIOD_FIGURE_COLUMNS) {
       // With no stored row there is nothing for the admin's lock to protect.
@@ -105,7 +115,7 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
       }
       if (column in printed) patch[column] = printed[column];
       // A re-read of the same kind of document that now refuses a value takes it back.
-      else if (prior && (EXPLICIT_NULL.has(column) || rank.storedDocument?.docType === ctx.docType)) patch[column] = null;
+      else if (prior && (relabelled || EXPLICIT_NULL.has(column) || rank.storedDocument?.docType === ctx.docType)) patch[column] = null;
     }
     ctx.receipts(rowKey, printed, PERIOD_FIGURE_COLUMNS);
     if (Object.keys(patch).length === 0) continue;

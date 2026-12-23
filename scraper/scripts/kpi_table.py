@@ -41,6 +41,23 @@ _FOOTNOTE = re.compile(
 _BRACKETED = re.compile(r"\[[^\]]*[A-Za-z][^\]]*\]")
 
 _STATUTORY_ROW = re.compile(r"trade\s+payables?\s+turnover|debt\s+service\s+coverage", re.I)
+# A return is kept only when it is printed as a percentage; a debt to equity printed as one is not.
+_RETURNS = ("roe", "ronw", "roce")
+_AS_MULTIPLE = re.compile(r"\btimes\b|\(x\)", re.I)
+# Money is read only from the issuer's own statement or summary pages: a subsidiary's, associate's or
+# joint venture's highlights, a component audit note or an insurance table print the same labels.
+_OWN_STATEMENT = re.compile(
+    r"statements?\s+of\s+(?:restated\s+)?(?:consolidated\s+|standalone\s+)?assets\s+and\s+liabilities|balance\s+sheet|"
+    r"(?:summary|restated)[^\n]{0,60}(?:financial\s+(?:information|statements?|data)|assets\s+and\s+liabilities)", re.I)
+_NOT_OWN_STATEMENT = re.compile(r"did\s+not\s+audit|Ind\s*AS\s*105|insured\s+assets", re.I)
+
+
+def _wrong_unit(key, line):
+    if key in _RETURNS:
+        return "%" not in line or bool(_AS_MULTIPLE.search(line))
+    return key == "debtToEquity" and "%" in line
+
+
 _STUB = re.compile(r"\b(June|September|December)\s*(30|31),?\s*(20\d{2})", re.I)
 _MONTH_NUMBER = {m: n for n, m in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
@@ -153,9 +170,16 @@ def _other_company(line, issuer):
     return " limited " in rest or " ltd " in rest
 
 
+# A long line still names whose statement follows: "Balance sheet of <subsidiary> Limited as at ...".
+_SHEET_OF = re.compile(
+    r"(?:balance\s+sheet|financial\s+(?:statements?|information|data)|assets\s+and\s+liabilities)\s+of\s+[^\n]*?\b(?:limited|ltd)\b",
+    re.I)
+
+
 def _names_a_company(lines, issuer):
     """A short heading line naming another company marks a listed-peer table, not the issuer's own."""
-    return any(_other_company(x, issuer) and len(x) < 90 and not x.rstrip().endswith((".", ",")) for x in lines)
+    return any(_other_company(x, issuer) and (_SHEET_OF.search(x) or (len(x) < 90 and not x.rstrip().endswith((".", ","))))
+               for x in lines)
 
 
 # A year and the day printed before it on the same line ("31, 2025"); the day decides if it is a period end.
@@ -328,8 +352,9 @@ def _down_rows(lines):
                 break
             named = [k for k, rx in _DOWN_HEADING.items() if rx.search(lines[j])]
             if named:
-                if len(named) == 1 and not (named[0] == "nav" and any(
-                        _PRE_BONUS.search(x) for x in lines[max(0, j - 1):n + 1])):
+                # The same unit rule as a row across: a return needs its percent sign, on the row or its heading.
+                if len(named) == 1 and not _wrong_unit(named[0], " ".join(lines[j:n + 1])) and not (
+                        named[0] == "nav" and any(_PRE_BONUS.search(x) for x in lines[max(0, j - 1):n + 1])):
                     value = _values("%s %s" % (m.group("value"), m.group("value")), False)
                     if value:
                         yield named[0], period[0], value[0], n
@@ -377,9 +402,10 @@ def _rows(page_texts):
         lines = _join_wrapped(text.split("\n"))
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
+        own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
         for key, period, value, n in _down_rows(lines):
             yield key, period, value, basis, page, n, lines[n].strip(), False, False
-        if unit in UNIT_CRORE:
+        if own_statement and unit in UNIT_CRORE:
             for n, values in _balance_totals(lines):
                 columns = _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
                 for period, value in zip(columns or (), values):
@@ -388,11 +414,14 @@ def _rows(page_texts):
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
-                if not m or (key == "nav" and _PRE_BONUS.search(line)) or (money and _narrowed(line[m.end():])):
+                if (not m or (key == "nav" and _PRE_BONUS.search(line))
+                        or (money and (not own_statement or _narrowed(line[m.end():])))):
                     continue
                 # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.
                 statutory = not money and bool(_STATUTORY_ROW.search(" ".join(lines[max(0, n - 10):n + 11])))
+                if not money and _wrong_unit(key, line):
+                    continue
                 rest = line[m.end():].lstrip("”\"'’)")
                 values = _values(rest, money)
                 if values is None or (money and unit not in UNIT_CRORE):

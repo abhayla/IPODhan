@@ -249,7 +249,7 @@ describe('T-299 createSubscriptionSnapshot honours the persisted-row guard', () 
   it('rejects a snapshot that would reduce the persisted total, without inserting', async () => {
     const createSnapshot = vi.fn().mockImplementation(async () => ({ id: 'snap-1' }));
     const findLatest = vi.fn().mockResolvedValue({ totalSubscription: '21.66' });
-    const repo = { createSnapshot, findLatest } as any;
+    const repo = { createSnapshot, findLatest, findIssueContext: async () => null } as any;
 
     const id = await createSubscriptionSnapshot(
       repo,
@@ -265,7 +265,7 @@ describe('T-299 createSubscriptionSnapshot honours the persisted-row guard', () 
   it('writes a snapshot that is >= the persisted total', async () => {
     const createSnapshot = vi.fn().mockImplementation(async () => ({ id: 'snap-2' }));
     const findLatest = vi.fn().mockResolvedValue({ totalSubscription: '2.74' });
-    const repo = { createSnapshot, findLatest } as any;
+    const repo = { createSnapshot, findLatest, findIssueContext: async () => null } as any;
 
     const id = await createSubscriptionSnapshot(
       repo,
@@ -281,7 +281,7 @@ describe('T-299 createSubscriptionSnapshot honours the persisted-row guard', () 
   it('writes the first-ever snapshot for an IPO (findLatest returns null)', async () => {
     const createSnapshot = vi.fn().mockImplementation(async () => ({ id: 'snap-3' }));
     const findLatest = vi.fn().mockResolvedValue(null);
-    const repo = { createSnapshot, findLatest } as any;
+    const repo = { createSnapshot, findLatest, findIssueContext: async () => null } as any;
 
     const id = await createSubscriptionSnapshot(
       repo,

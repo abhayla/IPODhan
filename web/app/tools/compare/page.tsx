@@ -274,10 +274,10 @@ function CompareIPOsContent() {
         <div className="pt-4 border-t">
           <h3 className="font-medium text-foreground mb-2">Comparison Tips</h3>
           <ul className="space-y-1 text-sm text-muted-foreground list-disc list-inside">
-            <li>Lower P/E ratio generally indicates better value</li>
-            <li>Higher ROE suggests better profitability</li>
-            <li>Strong subscription indicates high investor demand</li>
-            <li>Consider all metrics together, not in isolation</li>
+            <li>P/E is the issue price divided by earnings per share</li>
+            <li>ROE is profit as a share of shareholders&apos; equity</li>
+            <li>Subscription is how many times the shares on offer were applied for</li>
+            <li>No single figure describes an issue on its own</li>
           </ul>
         </div>
         </div>

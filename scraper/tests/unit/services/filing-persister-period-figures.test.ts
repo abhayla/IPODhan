@@ -76,4 +76,22 @@ describe('period figures', () => {
       expect.objectContaining({ periodEnd: '2026-03-31', values: expect.objectContaining({ roe: 18.5 }) }),
     ]);
   });
+
+  const DRAFT_ROW = {
+    fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2025-09-30', isConsolidated: true,
+    totalBorrowing: '41.41', reserves: '258.99', totalAssets: '500.00',
+  };
+
+  it('clears what this document does not print when the period end changes on a stored row', async () => {
+    const [row] = await persist(extraction([{ fiscalYear: 2026, periodEnd: '2026-03-31', partYear: false, isConsolidated: true, roe: 28.1 }]), [DRAFT_ROW]);
+    expect(row).toMatchObject({ periodEnd: '2026-03-31', roe: '28.1', totalBorrowing: null, reserves: null, totalAssets: null });
+  });
+
+  it('clears the other basis figures when the basis changes', async () => {
+    const [row] = await persist(
+      extraction([{ fiscalYear: 2026, periodEnd: '2025-09-30', partYear: true, isConsolidated: false, roe: 9 }]),
+      [DRAFT_ROW]
+    );
+    expect(row).toMatchObject({ isConsolidated: false, roe: '9', totalBorrowing: null, reserves: null, totalAssets: null });
+  });
 });

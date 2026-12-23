@@ -153,7 +153,10 @@ describe('Category 8.1: 1000 Concurrent Updates Performance', () => {
         const updateData: Record<string, number> = {};
 
         // Each update touches 2-3 random fields
-        updateData.issueSize = 5000000000 + (j * 100000000);
+        // An exchange sends no issue size here: it is never stored for a public issue (OD-263), and on a stale
+        // row snapshot (all ten updates share one) its update writes blank over the size another source stored.
+        // That is tracker row E-exchange-size-stale-blank; sending it made this test depend on write order.
+        if (source !== 'NSE' && source !== 'BSE') updateData.issueSize = 5000000000 + (j * 100000000);
         updateData.lotSize = 100 + (j * 10);
 
         if (j % 3 === 0) {

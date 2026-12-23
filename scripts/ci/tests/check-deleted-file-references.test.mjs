@@ -168,3 +168,36 @@ test('no files deleted in range exits 0', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('an applied migration comment naming a deleted file is not a hit (the .sql file is immutable)', () => {
+  const root = makeRepo();
+  try {
+    writeFile(root, 'src/score-writer.ts', 'export const w = 1;\n');
+    writeFile(root, 'web/drizzle/migrations/0001_widen.sql', '-- written by src/score-writer.ts\nSELECT 1;\n');
+    commitAll(root, 'base');
+    sh(root, ['git', 'branch', '--quiet', 'base']);
+    rmSync(join(root, 'src', 'score-writer.ts'));
+    commitAll(root, 'delete the writer');
+
+    const result = runCheck(root, 'base', 'HEAD');
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a migration line that is not a comment still counts', () => {
+  const root = makeRepo();
+  try {
+    writeFile(root, 'src/score-writer.ts', 'export const w = 1;\n');
+    writeFile(root, 'web/drizzle/migrations/0001_widen.sql', "SELECT 'src/score-writer.ts';\n");
+    commitAll(root, 'base');
+    sh(root, ['git', 'branch', '--quiet', 'base']);
+    rmSync(join(root, 'src', 'score-writer.ts'));
+    commitAll(root, 'delete the writer');
+
+    assert.equal(runCheck(root, 'base', 'HEAD').status, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -9,10 +9,6 @@ import {
   getScoreBgClass,
   getScoreTextClass,
   getScoreBorderClass,
-  getScoreCategory,
-  getVerdictBgClass,
-  getVerdictTextClass,
-  getVerdictBorderClass,
   getConfidenceClass,
   getConfidenceText,
   // Format functions
@@ -58,41 +54,6 @@ describe('score-utils', () => {
       expect(getScoreBgClass(10)).toContain('bg-green');
       expect(getScoreTextClass(9)).toContain('text-green');
       expect(getScoreBorderClass(9.5)).toContain('border-green');
-    });
-
-    it('should return correct score categories', () => {
-      expect(getScoreCategory(1)).toBe('Poor');
-      expect(getScoreCategory(3.5)).toBe('Below Average');
-      expect(getScoreCategory(6.5)).toBe('Good');
-      expect(getScoreCategory(8.5)).toBe('Excellent');
-    });
-
-    it('should handle edge cases', () => {
-      expect(getScoreCategory(-1)).toBe('Poor');
-      expect(getScoreCategory(10.1)).toBe('Excellent');
-    });
-  });
-
-  describe('Verdict Color Functions', () => {
-    it('should return green classes for APPLY verdict', () => {
-      const verdict: IPOVerdict = 'APPLY';
-      expect(getVerdictBgClass(verdict)).toContain('bg-green');
-      expect(getVerdictTextClass(verdict)).toContain('text-green');
-      expect(getVerdictBorderClass(verdict)).toContain('border-green');
-    });
-
-    it('should return yellow classes for CONSIDER verdict', () => {
-      const verdict: IPOVerdict = 'CONSIDER';
-      expect(getVerdictBgClass(verdict)).toContain('bg-yellow');
-      expect(getVerdictTextClass(verdict)).toContain('text-yellow');
-      expect(getVerdictBorderClass(verdict)).toContain('border-yellow');
-    });
-
-    it('should return red classes for SKIP verdict', () => {
-      const verdict: IPOVerdict = 'SKIP';
-      expect(getVerdictBgClass(verdict)).toContain('bg-red');
-      expect(getVerdictTextClass(verdict)).toContain('text-red');
-      expect(getVerdictBorderClass(verdict)).toContain('border-red');
     });
   });
 

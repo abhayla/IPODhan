@@ -28,7 +28,7 @@ import {
   formatEPS,
   formatPE,
 } from '@/lib/utils/kpi-formatters';
-import { UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
+import { hasStatementFigure, UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
 
 export interface FinancialData {
   marketCap?: number | null;
@@ -81,9 +81,10 @@ function toNumberOrNull(v: string | null): number | null {
 export function KPIHighlightSection({
   financialData,
   ipoData,
-  statements = [],
+  statements: allStatements = [],
   concentrationKpis = [],
 }: KPIHighlightSectionProps) {
+  const statements = allStatements.filter(hasStatementFigure);
   const statementExtras = (
     <StatementAndConcentrationKpis
       statements={statements}
@@ -199,7 +200,7 @@ export function KPIHighlightSection({
               icon={TrendingUp}
               title="Return on Equity (ROE)"
               value={formatPercentage(num(roe))}
-              tooltip="Return on Equity - measures profitability relative to shareholder equity. Higher ROE indicates better efficiency in generating profits from investments."
+              tooltip="Return on Equity - measures profitability relative to shareholder equity."
             />
           )}
 
@@ -233,7 +234,7 @@ export function KPIHighlightSection({
               postLabel="Post-IPO EPS"
               postValue={formatEPS(num(postIpoEps))}
               changePercent={epsChange}
-              tooltip="Earnings Per Share comparison before and after IPO. This shows the impact of IPO dilution on per-share earnings. Higher post-IPO EPS is generally positive."
+              tooltip="Earnings Per Share comparison before and after IPO. This shows the impact of IPO dilution on per-share earnings."
             />
           )}
 
@@ -247,7 +248,7 @@ export function KPIHighlightSection({
               postLabel="Post-IPO P/E"
               postValue={formatPE(postIPO_PE)}
               changePercent={peChange}
-              tooltip="Price-to-Earnings ratio comparison before and after IPO. Lower post-IPO P/E (due to dilution) is generally viewed positively as it indicates better valuation for new investors."
+              tooltip="Price-to-Earnings ratio comparison before and after IPO. The new shares change earnings per share, so the two figures differ."
             />
           )}
         </div>

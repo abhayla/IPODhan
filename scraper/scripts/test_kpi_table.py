@@ -62,7 +62,7 @@ def test_a_row_with_a_missing_cell_is_refused_not_shifted():
     assert rows(broken, broken) == []
 
 
-BALANCE = """Statement of assets and liabilities
+BALANCE = "Restated Statement of Assets and Liabilities\n" + """Statement of assets and liabilities
 (Rs in lakhs)
 Particulars March 31, 2026 March 31, 2025
 Total assets 1,000.00 900.00
@@ -106,7 +106,7 @@ Net Asset Value Per Share (Rs) (Pre Bonus Issue) 25.67 18.40"""
 # Page shapes below are copied from the period-figure answer set (tests/doc-readers/period-figures).
 
 # Annu Projects prospectus p67: each column's year wraps to the next line.
-WRAPPED = """Annu Projects Limited
+WRAPPED = "Restated Statement of Assets and Liabilities\n" + """Annu Projects Limited
 (in Rs million)
 Particulars As at March 31, As at March 31, 2025 As at March 31,
 2026 (Consolidated) 2024
@@ -121,7 +121,7 @@ def test_years_wrapped_under_their_months_keep_column_order():
 
 
 # Govindah Nutrition RHP p258: dashed dates.
-DASHED = """(Rs. in Lakhs)
+DASHED = "Restated Statement of Assets and Liabilities\n" + """(Rs. in Lakhs)
 PARTICULARS 31-03-2026 31-03-2025
 (b) Reserves & Surplus A 2,720.05 2,099.21
 Reserves and Surplus 2,720.05 2,099.21"""
@@ -148,7 +148,7 @@ def test_a_table_with_periods_down_the_side_is_a_second_place():
 
 
 # Vectras Enprocon RHP p56.
-SHEET = """(Rs in lakhs)
+SHEET = "Restated Statement of Assets and Liabilities\n" + """(Rs in lakhs)
 Particulars March 31, 2026 March 31, 2025
 I. EQUITY AND LIABILITIES:
 TOTAL 7,493.52 4,649.54
@@ -190,7 +190,7 @@ def test_a_differing_statutory_row_neither_confirms_nor_refuses():
 
 
 # Dhaval Packaging p248: the statement page is headed by the issuer's own name.
-OWN_NAME = """Dhaval Packaging Limited
+OWN_NAME = "Restated Statement of Assets and Liabilities\n" + """Dhaval Packaging Limited
 (formerly known as Dhaval Packaging Private Limited)
 INR in Lakhs
 Particulars As at 31.03.2026 As at 31.03.2025
@@ -272,3 +272,31 @@ def test_more_narrowing_brackets_are_refused():
                   "Total assets* (Segment A)", "Total assets [Segment A]", "Total borrowings (NC)"):
         page = "(Rs in lakhs)\nParticulars March 31, 2026 March 31, 2025\n%s 6,642.35 4,789.29" % label
         assert rows(page, page) == [], label
+def test_a_return_printed_as_a_multiple_or_without_a_percent_sign_is_not_read():
+    head = "Particulars March 31, 2026 March 31, 2025\n"
+    assert rows(head + "Return on Equity (in times) 0.35 0.27", head + "Return on Equity (in times) 0.35 0.27") == []
+    assert rows(head + "Return on Equity 0.35 0.27", head + "Return on Equity 0.35 0.27") == []
+    pct = head + "Debt to Equity Ratio 25.92% 29.86%"
+    assert rows(pct, pct) == []
+
+
+# LCC Projects prospectus p222: a subsidiary's summary is not the issuer's statement.
+def test_money_on_a_subsidiary_summary_page_is_not_read():
+    page = """The financial information for Fiscal 2026, Fiscal 2025 and Fiscal 2024 of LCC Engineering Private Limited, as derived
+from its audited standalone financial statements are as follows:
+(in ₹ million)
+Sr. No Particulars March 31, 2026 March 31, 2025 March 31, 2024
+5. Total borrowings (including lease liabilities) 33.83 37.77 51.58"""
+    assert rows(page, page) == []
+
+
+# Augmont Enterprises prospectus p370: a subsidiary's balance sheet in the issuer's notes, under the issuer's name.
+def test_a_subsidiary_balance_sheet_in_the_issuers_notes_is_not_the_issuers():
+    page = """Augmont Enterprises Limited
+Amount (INR) in millions unless otherwise stated
+Balance sheet of Augmont Goldtech Private Limited as at 31 March 2025 & 31 March 2024 considered for Restated Consolidated Statements
+Particulars
+As at 31st March 2025 As at 31st March 2024
+Total Assets 978.39 787.91
+Total equity and liabilities 978.39 787.91"""
+    assert rows("AUGMONT ENTERPRISES LIMITED", page) == []

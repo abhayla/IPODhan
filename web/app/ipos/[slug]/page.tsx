@@ -45,6 +45,8 @@ import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
 import { InfoSection } from '@/components/ipo/InfoSection';
+import { FieldExtractionFailuresRepository } from '@/lib/repositories/field-extraction-failures-repository';
+import { blankLabels, refusedColumns, TO_BE_DECLARED } from '@/lib/ipo-detail/blank-label';
 import { PeerComparisonSection } from '@/components/ipo/PeerComparisonSection';
 import { SectorAverageComparison } from '@/components/ipo/SectorAverageComparison';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
@@ -81,13 +83,6 @@ import { cache } from 'react';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
-import { IPOScoreRealtimeRepository } from '@/lib/repositories/ipo-score-realtime-repository';
-import {
-  adaptStoredScore,
-  adaptRealtimeScore,
-  type IPOScoreDisplayModel,
-} from '@/lib/adapters/ipo-score-display-adapter';
-import type { IPOScore } from '@/lib/db/types';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
@@ -96,7 +91,7 @@ import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
-import { documentFinancialTablesOn, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
+import { documentFinancialTablesOn, hasStatementFigure, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
 import { BrlmTrackRecordRepository } from '@ipodhan/shared/repositories/brlm-track-record-repository';
 import { SEARCH_CONFIG, SLUG_FALLBACK_MIN_SIMILARITY } from '@/lib/config/search';
 import { FieldProvenanceLine, LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
@@ -120,7 +115,6 @@ import {
   toJsonLdScript,
 } from '@/lib/seo/structured-data';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
-import { SCORE_ALGORITHM_VERSION, isCurrentScoreVersion } from '@/lib/services/score-algorithm-version';
 
 // ==================== CONSTANTS ====================
 
@@ -211,34 +205,6 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: 'IPO Details | IPODhan',
       description: 'View comprehensive IPO information on IPODhan.',
     };
-  }
-}
-
-/**
- * Resolve the IPO score for display (T-489): prefer a stored editorial
- * `ipo_scores` row (future manual overrides) and otherwise fall back to the
- * realtime financial-data score — via the repository directly, never the
- * `/api/ipos/[slug]/score` HTTP route (CLAUDE.md: Server Components use
- * repositories directly). Never throws — a scoring failure renders the
- * existing "Score Pending" empty state rather than breaking the page.
- */
-async function getScoreDisplayModel(
-  ipoId: string,
-  storedScore: IPOScore | null,
-  db: ConstructorParameters<typeof IPOScoreRealtimeRepository>[0],
-  redis: ConstructorParameters<typeof IPOScoreRealtimeRepository>[1]
-): Promise<IPOScoreDisplayModel | null> {
-  if (storedScore && isCurrentScoreVersion(storedScore.algorithmVersion)) {
-    return adaptStoredScore(storedScore);
-  }
-
-  try {
-    const scoreRepo = new IPOScoreRealtimeRepository(db, redis);
-    const realtime = await scoreRepo.getOrCalculateScore(ipoId);
-    return adaptRealtimeScore(realtime, new Date(), SCORE_ALGORITHM_VERSION);
-  } catch (error) {
-    console.error(`[IPOScoreSection] Failed to calculate realtime score for ${ipoId}:`, error);
-    return null;
   }
 }
 
@@ -402,7 +368,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // A41: everything below depends only on the IPO row, so it is awaited together, not one after another.
   const [
     admin,
-    scoreDisplay,
     sectorAverageGain,
     valuationRows,
     promoterRows,
@@ -413,11 +378,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     brlmTrackRecordRows,
     minApplicationRows,
     fieldProvenance,
+    openFailures,
   ] = await Promise.all([
     adminLookup,
-    // T-489: one score display model regardless of source (stored editorial
-    // row vs. realtime financial-data score) — see getScoreDisplayModel above.
-    getScoreDisplayModel(ipo.id, ipoWithRelations.ipoScore ?? null, db, redis),
     // Sector average for listed IPOs (Story 6.3)
     ipo.status === 'LISTED' && ipo.sector ? getSectorAverage(ipo.sector) : Promise.resolve(null),
     // §9.2 item 18 / §1.11: every child table the page reads directly hides the fields the IPO's
@@ -435,7 +398,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // still shows the number. The provenance line is a caveat on the facts, not
     // a gate on them (safeLoad, same as every other block above).
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
+    // Empty on any failure: a blank then reads by the IPO's status alone.
+    safeLoad(() => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipo.id), []),
   ]);
+  const blank = blankLabels(ipo.status, refusedColumns(openFailures));
 
   // A stored figure that fails the shared check is never printed.
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
@@ -689,6 +655,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 registrar: ipo.registrarRelation?.shortName || ipo.registrar || null,
                 status: ipo.status,
                 todayIst: istDayIso(new Date()),
+                blank,
               }}
             />
 
@@ -705,7 +672,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               />
             )}
 
-            {/* 3. IPO details: five tiles; an undeclared value reads "To be declared" */}
+            {/* 3. IPO details: five tiles; an empty one says whose gap it is */}
             {!isFrozen && (
               <>
                 <IpoDetailsTiles
@@ -716,6 +683,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   minRetailLots={minRetailLots}
                   issueSize={ipo.issueSize ? Number(ipo.issueSize) : null}
                   marketCap={financialData?.marketCap ? Number(financialData.marketCap) : null}
+                  blank={blank}
                 />
                 <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
               </>
@@ -836,7 +804,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </section>
             )}
 
-            {/* 8. IPO lot size. Upcoming with no lot yet says so; a withdrawn offer never reached it. */}
+            {/* 8. IPO lot size. With no lot it says whose gap it is; a withdrawn offer never reached it. */}
             {!isFrozen && (ipo.lotSize && ipo.priceRangeMax ? (
               <section id="lot" className="scroll-mt-28 space-y-5">
                 <LotDetailsSection
@@ -866,7 +834,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             ) : (
               <section id="lot" className="ds-card scroll-mt-28">
                 <h2 className="ds-card-title">IPO lot size</h2>
-                <p className="text-sm italic text-muted-foreground">Not announced yet. The lot table appears here when the company declares the lot size.</p>
+                <p className="text-sm italic text-muted-foreground">
+                  {(ipo.lotSize ? blank.price : blank.lot) === TO_BE_DECLARED
+                    ? 'Not announced yet. The lot table appears here when the company declares the lot size.'
+                    : 'Not available yet. The lot table appears here once we have the lot size and price.'}
+                </p>
               </section>
             ))}
 
@@ -897,6 +869,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     closeDate={ipo.closeDate ? new Date(ipo.closeDate) : null}
                     status={ipo.status}
                     bothExchanges={(ipo.listingExchanges?.length ?? 0) > 1}
+                    isSme={ipo.segment === 'SME'}
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
@@ -928,7 +901,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             </div>
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
-            {(hasObjectives || hasKpis || financialStatementRows.length > 0 || concentrationKpis.length > 0) && (
+            {(hasObjectives || hasKpis || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {hasObjectives && (
                   <IPOObjectivesSection
@@ -936,7 +909,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     totalIssueSize={ipo.issueSize ? Number(ipo.issueSize) : undefined}
                   />
                 )}
-                {(hasKpis || financialStatementRows.length > 0 || concentrationKpis.length > 0) && (
+                {(hasKpis || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
                   <KPIHighlightSection
                     financialData={financialData ? {
                       marketCap: financialData.marketCap ? Number(financialData.marketCap) : null,
@@ -1039,7 +1012,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               ) : null}
               reference={(
                 <>
-                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
+                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} blank={blank} />
                   {hasDocuments && (
                     <section id="documents" className="scroll-mt-28">
                       <div className="ds-card">

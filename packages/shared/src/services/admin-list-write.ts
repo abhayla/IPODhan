@@ -14,6 +14,7 @@
  * Lead managers also get the `field_sources` ADMIN provenance row, as any `ipos` field does (§2.7).
  * Cache keys are dropped AFTER commit by the web wrapper, as for a field save (F-171).
  */
+import { gateStoredNewFields } from '../write-path/new-field-context-db';
 import { isHiddenIpo, IPO_HIDDEN_ADMIN_REASON } from './scraper-write-block';
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -83,6 +84,12 @@ export type AdminListChangeResult =
   | { kind: 'HIDDEN'; reason: string };
 
 /** Child tables whose rows ARE the list (one row per list entry). */
+const NEW_FIELD_LIST_KEYS: Partial<Record<AdminListName, string>> = {
+  anchor_investors: 'anchorInvestors',
+  peer_companies: 'peerCompanies',
+  financial_statements: 'financialStatements',
+};
+
 const ROW_TABLES: Partial<Record<AdminListName, PgTable & { ipoId: unknown }>> = {
   promoters: promoters as never,
   peer_companies: peerCompanies as never,
@@ -218,6 +225,13 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
       }
       const next = applyListOp(list, before, op);
       if ('invalid' in next) throw new Refusal({ kind: 'INVALID', reason: next.invalid });
+      // D56: an added or edited row of a new page list passes its value check (anchor: the whole list, for its 100% rule).
+      const newListKey = NEW_FIELD_LIST_KEYS[list];
+      if (newListKey && op.kind !== 'remove') {
+        const changed = next.rows.filter((r) => !before.includes(r));
+        const verdict = await gateStoredNewFields(db, { door: 'admin-list-write', source: 'ADMIN', ipoId, values: { [newListKey]: list === 'anchor_investors' ? next.rows : changed } });
+        if (verdict.refused.length > 0) throw new Refusal({ kind: 'INVALID', reason: `${list}: ${verdict.findings.map((f) => f.message).join('; ')}` });
+      }
       const now = await readDatabaseNow(tx);
       await writeList(tx, ipoId, list, before, next.rows, now);
 

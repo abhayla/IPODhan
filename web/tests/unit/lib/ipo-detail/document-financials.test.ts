@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { restatedStatementTable } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
 import { documentFinancialColumns, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
 
 const row = (over: Record<string, unknown>) =>
@@ -32,5 +33,14 @@ describe('document financial figures', () => {
     expect(columns.map((c) => c.label)).toEqual(['FY26', '30 Jun 2026']);
     expect(metrics.find((m) => m.key === 'totalAssets')?.values).toEqual(['300', '329.49']);
     expect(metrics.map((m) => m.key)).toEqual(['totalAssets']);
+  });
+});
+
+describe('a year that holds only document ratios', () => {
+  const full = row({ fiscalYear: 2026, revenue: '10', pat: '2', netWorth: '20' });
+  const ratiosOnly = row({ fiscalYear: 2027, periodEnd: '2026-06-30', roe: '4' });
+
+  it('adds no column to the restated statements table', () => {
+    expect(restatedStatementTable([full, ratiosOnly]).years.map((y) => y.fiscalYear)).toEqual([2026]);
   });
 });
