@@ -42,8 +42,12 @@
  *
  * E-rhp-tables-not-replaced bumped it to '@2026-12-24': a peer table split over two pages is read,
  * and a final document now replaces or empties the draft's tables.
+ *
+ * E-doc-ebitda-peer-table bumped it to '@2026-12-24c': a peer comparison table's columns were read as
+ * the company's own years (Transline DRHP EBITDA), so stored offer documents are read again. ("b" is
+ * E-DOC-pr1b's, PR 2040.)
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24c';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -98,6 +102,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-23b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // E-rhp-tables-not-replaced: peer tables split over two pages; final documents replace draft tables.
   'extract_filing.py@2026-12-24': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-doc-ebitda-peer-table: the restated-figure reader refuses peer comparison tables and reads a KPI
+  // table with a "Units" column. The price-band advert has its own series reader, unchanged.
+  'extract_filing.py@2026-12-24c': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

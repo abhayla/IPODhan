@@ -731,6 +731,19 @@
       "scanned": false,
       "pagesWithoutText": 0,
       "capturedAt": "2026-12-23"
+    },
+    {
+      "id": "transline-technologies-ltd-drhp",
+      "docType": "DRHP",
+      "segment": "MAINBOARD",
+      "ipoSlug": "transline-technologies",
+      "company": "Transline Technologies Limited",
+      "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/aug-2025/1755070204199_915.pdf",
+      "sha256": "aedb0d56e64e63aa9132485be6a3a94fa380be90222de7332f4847cfc28b9d93",
+      "pages": 456,
+      "scanned": false,
+      "bytes": 7345052,
+      "capturedAt": "2026-12-23"
     }
   ]
 }
