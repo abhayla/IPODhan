@@ -5,12 +5,13 @@
  * Implements cache-aside pattern with Redis for optimized performance.
  */
 
-import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns } from 'drizzle-orm';
+import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns, isNotNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import {
   ipos,
+  ipoDetails,
   financialData,
   documents,
   subscriptions,
@@ -1987,6 +1988,17 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    */
   async applySanitizedCompanyName(id: string, companyName: string): Promise<{ ipo: IPO; dropped: string[] }> {
     return this.updateReportingHolds(id, { companyName });
+  }
+
+  /**
+   * Keeps a filled `ipo_details.exchanges` equal to `ipos.listing_exchanges` (spec row 41), under the admin's hold,
+   * inside the caller's `ipos` write transaction. A row whose column is empty is left empty.
+   */
+  async mirrorListingExchangesToDetails(tx: NodePgDatabase<typeof schema>, id: string, exchanges: string[]): Promise<void> {
+    const filtered = await filterPatchUnderHold(tx, id, 'ipo_details', { exchanges }, { honourScraperLock: true });
+    if (!filtered.hold || filtered.dropped.length > 0) return;
+    await tx.update(ipoDetails).set({ exchanges, updatedAt: sql`now()` })
+      .where(and(eq(ipoDetails.ipoId, id), isNotNull(ipoDetails.exchanges)));
   }
 
   /**

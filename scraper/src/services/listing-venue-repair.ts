@@ -1,5 +1,5 @@
 /** Row E-nse-listed-flag-wrong: the database half of scripts/repair-listing-venues.ts. */
-import { sql, eq, and, isNotNull } from 'drizzle-orm';
+import { sql, eq, and } from 'drizzle-orm';
 import { db, IPORepository } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
 import { rebuildIpoPlanInTx, type PlanManifest } from '@ipodhan/shared/services/plan-invalidating-rebuild';
@@ -34,7 +34,8 @@ export async function applyListingVenueRepair(
   row: StoredVenueRow,
   value: ListingExchange[],
 ): Promise<'WRITTEN' | 'HELD'> {
-  const { dropped } = await new IPORepository(database, redis).updateReportingHolds(row.id, { listingExchanges: value }, {
+  const repo = new IPORepository(database, redis);
+  const { dropped } = await repo.updateReportingHolds(row.id, { listingExchanges: value }, {
     inTx: async (txRaw, before) => {
       // Throwing rolls the whole write back.
       if (JSON.stringify(before.listingExchanges) !== JSON.stringify(row.stored)) throw new Error(`${row.slug}: changed since it was planned`);
@@ -49,8 +50,7 @@ export async function applyListingVenueRepair(
           dataLineage: { tool: LISTING_VENUE_REPAIR_TOOL, method: 'EXCHANGE_LISTS' } as never,
         });
       }
-      await tx.update(schema.ipoDetails).set({ exchanges: value, updatedAt: new Date() })
-        .where(and(eq(schema.ipoDetails.ipoId, row.id), isNotNull(schema.ipoDetails.exchanges)));
+      await repo.mirrorListingExchangesToDetails(txRaw, row.id, value);
     },
   });
   return dropped.includes('listingExchanges') ? 'HELD' : 'WRITTEN';
