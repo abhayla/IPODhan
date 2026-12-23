@@ -66,14 +66,21 @@ describe('D56 issue size in shares against the stored rupee size (accuracy docum
   const check = (total: number, priceMax: number, issueSizeInr: number, lotSize: number) =>
     gateNewFieldWrite({ door: 't', source: 'RHP', env: ON, context: { priceMax, issueSizeInr, lotSize }, values: { issueSizeShares: { total } } }).refused;
 
+  it('accepts a count whose size is within one lot', () => {
+    expect(check(5_833_200, 120, 700_000_000, 1200)).toEqual([]);
+  });
+
+  // R-GROUP9-1 W1: these counts are right, but their stored size is more than a lot away (rounding or an
+  // employee discount). Shown blank rather than allowing a percentage gap that passes a wrong count.
   it.each([
     // RHP cover count, upper band, stored issue size, lot.
     ['Appl Containers: the stored size is rounded to the lakh', 3745000, 819, 3067200000, 18],
     ['NSE: an employee discount puts the size below shares x cap', 126436650, 1785, 225627100000, 8],
     ['Jio Platforms: the same', 270000000, 1119, 301876500000, 12],
     ['Apar Advertisers: the stored size is above shares x cap by 0.3%', 2499200, 75, 188000000, 1600],
-  ])('accepts %s', (_why, total, priceMax, size, lot) => {
-    expect(check(total, priceMax, size, lot)).toEqual([]);
+    ['a wrong count 0.4% off on a large issue', 126_942_397, 1785, 225627100000, 8],
+  ])('refuses %s', (_why, total, priceMax, size, lot) => {
+    expect(check(total, priceMax, size, lot)).toEqual(['issueSizeShares']);
   });
 
   it.each([
