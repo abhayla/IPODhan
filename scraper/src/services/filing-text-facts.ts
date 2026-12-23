@@ -90,10 +90,10 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     // The total cannot be checked against the fresh issue, so the switch's promise is not met.
     out.dropObjectives = true;
     out.refused.push('objectives: the fresh issue amount is not read, the total cannot be checked');
-  } else if (objects?.some((r) => r.check === 'no_amount_printed')) {
+  } else if (objects?.some((r) => r.check === 'no_amount_printed' || !/^[A-Z]/.test(String(r.label)))) {
     // A row whose amount was not read: the table is not whole, so none of it is shown.
     out.dropObjectives = true;
-    out.refused.push('objectives: a row has no amount read from its own line');
+    out.refused.push('objectives: a row is broken (no amount from its own line, or a cut label)');
   } else if (objects) {
     const page = input.fields.objects_of_offer?.page;
     cells.objectives = listCell(

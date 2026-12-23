@@ -43,7 +43,7 @@ describe('textFactSwitches', () => {
 describe('textFactsFromExtraction', () => {
   it('passes the real About, strengths, sellers and objects', () => {
     const facts = textFactsFromExtraction(input());
-    expect(facts.refused).toEqual(['objectives: a row has no amount read from its own line']);
+    expect(facts.refused).toEqual(['objectives: a row is broken (no amount from its own line, or a cut label)']);
     expect(facts.about).toContain('container manufacturing');
     expect(facts.strengths![0]).toMatch(/^Experienced promoters and professional management/);
     expect(facts.sellers).toHaveLength(8);
@@ -61,6 +61,12 @@ describe('textFactsFromExtraction', () => {
     field(fields, 'objects_of_offer').value = [field(fields, 'objects_of_offer').value[0]];
     return fields;
   };
+
+  it('drops a table with a cut label', () => {
+    const fields = priced();
+    field(fields, 'objects_of_offer').value[0].label = '1. subsidiaries) for expenditure';
+    expect(textFactsFromExtraction(input({ fields })).dropObjectives).toBe(true);
+  });
 
   it('keeps a table whose every amount is in its row', () => {
     expect(textFactsFromExtraction(input({ fields: priced() })).dropObjectives).toBe(false);
