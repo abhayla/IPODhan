@@ -6,7 +6,7 @@
 //   2. share of merges of main into PR branches that conflicted (replayed with git merge-tree).
 //   3. share of PR Gate and Document reader job minutes spent while the PR was a draft.
 // Limits: median under 45 minutes, conflicts under 10%, drafts under 20%. Exit 1 when any line is FAIL.
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
@@ -44,18 +44,28 @@ export function report({ waits, mergesTotal, mergesConflicted, minutesTotal, min
   ];
 }
 
-const gh = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+const run = promisify(execFile);
 
-const ghAsync = async (path) => JSON.parse((await promisify(execFile)('gh', ['api', path], { maxBuffer: 64 * 1024 * 1024 })).stdout);
+/** GitHub answers the odd 502 in a few hundred calls: three tries, then fail with the real error. */
+async function gh(path) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return JSON.parse((await run('gh', ['api', path], { maxBuffer: 64 * 1024 * 1024 })).stdout);
+    } catch (err) {
+      if (attempt === 3) throw err;
+      await new Promise((r) => setTimeout(r, 5000 * attempt));
+    }
+  }
+}
 
 /** Jobs of one run; a PR run never has more than one page. */
-const jobsOf = async (run) => (await ghAsync(`repos/${REPO}/actions/runs/${run.id}/jobs?filter=all&per_page=100`)).jobs;
+const jobsOf = async (r) => (await gh(`repos/${REPO}/actions/runs/${r.id}/jobs?filter=all&per_page=100`)).jobs;
 
 /** Pages until a short page, or until `done(page)` says the rest is out of the window. */
-function pages(path, pick = (r) => r, done = () => false) {
+async function pages(path, pick = (r) => r, done = () => false) {
   const out = [];
   for (let page = 1; page <= 20; page += 1) {
-    const items = pick(gh(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`));
+    const items = pick(await gh(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`));
     out.push(...items);
     if (items.length < 100 || done(items)) return out;
   }
@@ -65,10 +75,13 @@ function pages(path, pick = (r) => r, done = () => false) {
 async function collect(now, hours) {
   const since = now - hours * 3_600_000;
   const inWindow = (iso) => iso && Date.parse(iso) >= since && Date.parse(iso) <= now;
-  const prs = pages(`repos/${REPO}/pulls?state=all&sort=updated&direction=desc`, (r) => r, (p) => Date.parse(p.at(-1).updated_at) < since);
+  const prs = await pages(`repos/${REPO}/pulls?state=all&sort=updated&direction=desc`, (r) => r, (p) => Date.parse(p.at(-1).updated_at) < since);
   const active = prs.filter((p) => Date.parse(p.updated_at) >= since);
-  const events = new Map(active.map((p) => [p.number, pages(`repos/${REPO}/issues/${p.number}/timeline`)
-    .filter((e) => e.event === 'ready_for_review' || e.event === 'convert_to_draft')]));
+  const events = new Map();
+  for (const p of active) {
+    events.set(p.number, (await pages(`repos/${REPO}/issues/${p.number}/timeline`))
+      .filter((e) => e.event === 'ready_for_review' || e.event === 'convert_to_draft'));
+  }
 
   const waits = active.filter((p) => inWindow(p.merged_at) && /^Review: PASS\b/m.test(p.body ?? '')).flatMap((p) => {
     const ready = events.get(p.number).filter((e) => e.event === 'ready_for_review').map((e) => Date.parse(e.created_at));
@@ -79,7 +92,7 @@ async function collect(now, hours) {
   let mergesConflicted = 0;
   const seen = new Set();
   for (const p of active) {
-    const merges = pages(`repos/${REPO}/pulls/${p.number}/commits`)
+    const merges = (await pages(`repos/${REPO}/pulls/${p.number}/commits`))
       .filter((c) => c.parents.length === 2 && inWindow(c.commit.committer.date) && !seen.has(c.sha));
     if (!merges.length) continue;
     spawnSync('git', ['fetch', '-q', 'origin', `pull/${p.number}/head`]);
@@ -97,7 +110,7 @@ async function collect(now, hours) {
   const runs = [];
   for (let from = since; from < now; from += 3_600_000) {
     const slice = `${new Date(from).toISOString().slice(0, 19)}Z..${new Date(Math.min(now, from + 3_599_000)).toISOString().slice(0, 19)}Z`;
-    runs.push(...pages(`repos/${REPO}/actions/runs?event=pull_request&created=${slice}`, (r) => r.workflow_runs));
+    runs.push(...await pages(`repos/${REPO}/actions/runs?event=pull_request&created=${slice}`, (r) => r.workflow_runs));
   }
   if (!runs.length) console.error('no pull_request runs in the window');
 
