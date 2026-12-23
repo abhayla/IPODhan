@@ -1588,6 +1588,8 @@ jobs:
           tests/integration/delisting-strikes.integration.test.ts
           tests/integration/repair-bse-subscription-ist-shift.integration.test.ts
           tests/integration/rhp-promoters-peers-persist.integration.test.ts
+          tests/integration/final-figure-evidence.integration.test.ts
+          tests/integration/final-refusal-clear.integration.test.ts
           tests/integration/financial-data-numeric-fit.integration.test.ts
           tests/integration/phase-1-e2e.test.ts
           tests/integration/create-provenance-atomic-1196.integration.test.ts
