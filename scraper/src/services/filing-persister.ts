@@ -1572,7 +1572,7 @@ export async function persistFilingExtraction(
   // D56: what this document states beside a value, for the new-field checks. Filled once the headline is read.
   let documentFacts: NewFieldContext = {};
   const newFieldWrite = (values: Record<string, unknown>) => ({
-    door: 'filing-persister', source: winnerSourceForDocType(options.docType), ipoId, values, context: documentFacts,
+    door: 'filing-persister.persistFilingExtraction', source: winnerSourceForDocType(options.docType), ipoId, values, context: documentFacts,
   });
   const checkDb = (deps.ipoRepository as unknown as { db?: unknown }).db;
 
