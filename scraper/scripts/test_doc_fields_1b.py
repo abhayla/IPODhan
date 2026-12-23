@@ -153,3 +153,11 @@ def test_an_and_glued_to_a_surname_splits_when_the_document_prints_both_names():
 def test_a_name_that_ends_in_and_is_left_alone():
     cover = "OUR PROMOTERS: SURESH RAMANAND PATIL AND MEENA PATIL"
     assert cover_names(cover, "Suresh Ramanand Patil is our Promoter. Meena Patil.") == ["Suresh Ramanand Patil", "Meena Patil"]
+
+
+# Shriram Food DRHP cover: the first copy wraps inside the last company's name.
+def test_a_copy_cut_inside_a_name_does_not_beat_the_copy_that_prints_it_whole():
+    head = "OUR PROMOTERS: ANUP GOYAL, ORIENT DEALTRADE PRIVATE LIMITED AND GRETA"
+    cut = head + "\nINDUSTRIES PTE LIMITED"
+    whole = head + " INDUSTRIES PTE LIMITED"
+    assert cover_names(cut, whole)[-1] == "Greta Industries Pte Limited"

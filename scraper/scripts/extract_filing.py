@@ -1408,7 +1408,8 @@ def read_cover_promoters(page_texts):
             names = _split_promoter_statement(statement, evidence)
             if names is None:
                 return [], index
-            if len(names) > len(best):
+            # More names first, then more of each name: a copy that wraps inside the last one is cut short.
+            if (len(names), sum(map(len, names))) > (len(best), sum(map(len, best))):
                 best, best_page = names, index
     return best, best_page
 
