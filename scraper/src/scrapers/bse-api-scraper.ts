@@ -483,7 +483,7 @@ export function mapBSESubscription(rows: BSESubscriptionRow[], companyName: stri
   };
 }
 
-async function fetchBSEJson<T>(path: string): Promise<T> {
+export async function fetchBSEJson<T>(path: string): Promise<T> {
   const res = await fetch(BSE_API_BASE + path, { headers: BSE_HEADERS });
   if (!res.ok) throw new Error(`BSE API HTTP ${res.status} for ${path}`);
   return (await res.json()) as T;

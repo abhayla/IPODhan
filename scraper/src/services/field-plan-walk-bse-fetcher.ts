@@ -39,6 +39,9 @@ import {
   parseBSEDate,
   type BSEListRow,
 } from '../scrapers/bse-api-scraper.js';
+import { fetchBSEListings, findBseListing, parseBseListingDay, assertListingShape, type BSEListingRow, type ListingSubject } from '../scrapers/bse-listings.js';
+import { listingDateForIssue } from '../utils/exchange-listing-date.js';
+import { istDateIso } from '../scheduler/due-step-cycle.js';
 // `plan.fieldName` is the manifest's snake_case key; `mapBSEToScrapedIPO`'s
 // ScrapedIPO fields are camelCase.
 import { columnToCamelCase } from '@ipodhan/shared/utils/duplicate-ipo-merge';
@@ -63,12 +66,15 @@ export const BSE_SERVEABLE_FIELDS: ReadonlySet<string> = new Set([
   'ipos.registrar', // detail Registrar (name part)
   'ipos.leadManagers', // detail Book_Running_Lead_Manager + Co_Book_Running_Lead_Manager
   'ipos.symbol', // detail Symbol
+  'ipos.listingDate', // `Listing/w`, not the IPO board (the IPO has left it by then)
 ]);
 
 export interface BseFetcherDeps {
   ipoRepository: IPORepository;
   /** Manifest lookup: is `${tableName}.${fieldName}` marked capability.BSE.capable? */
   isBseCapable: (tableName: string, fieldName: string) => boolean;
+  /** `Listing/w`; THROWS when BSE could not be read. Defaults to the live read. */
+  fetchListings?: () => Promise<BSEListingRow[]>;
 }
 
 /**
@@ -80,6 +86,13 @@ export interface BseFetcherDeps {
 export class BseFieldFetcherState {
   private board: Promise<BSEListRow[]> | null = null;
   private detailByIpoNo = new Map<number, Promise<Awaited<ReturnType<typeof fetchBSEDetail>>>>();
+
+  private listings: Promise<BSEListingRow[]> | null = null;
+
+  getListings(deps: BseFetcherDeps): Promise<BSEListingRow[]> {
+    if (!this.listings) this.listings = (deps.fetchListings ?? fetchBSEListings)();
+    return this.listings;
+  }
 
   private getBoard(): Promise<BSEListRow[]> {
     if (!this.board) this.board = fetchBSEBoard();
@@ -163,6 +176,22 @@ export class BseFieldFetcherState {
   }
 }
 
+async function answerListingDate(deps: BseFetcherDeps, state: BseFieldFetcherState, ipoId: string): Promise<FieldFetcherAnswer> {
+  try {
+    const ipo = (await deps.ipoRepository.findById(ipoId)) as (ListingSubject & { closeDate?: unknown }) | null;
+    if (!ipo) return { outcome: 'NOT_AVAILABLE_YET' };
+    const rows = await state.getListings(deps);
+    assertListingShape(rows);
+    const row = findBseListing(rows, ipo);
+    const value = row && listingDateForIssue(parseBseListingDay(row.LISTING_DATE), ipo.closeDate);
+    // Only on or after the listing day: a scheduled listing can be postponed, the answer settles the plan
+    // row, and a passed listing date makes the IPO LISTED, which does not go back.
+    return value && value <= istDateIso(new Date()) ? { outcome: 'SUPPLIED', value } : { outcome: 'NOT_AVAILABLE_YET' };
+  } catch (error) {
+    return { outcome: 'CHECK_FAILED', reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherState): FieldFetcher {
   return async function bseFetcher(
     ipoId: string,
@@ -191,6 +220,8 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
         transient: true,
       };
     }
+
+    if (key === 'ipos.listingDate') return answerListingDate(deps, state, ipoId);
 
     let resolved: Awaited<ReturnType<BseFieldFetcherState['resolveRow']>>;
     try {
