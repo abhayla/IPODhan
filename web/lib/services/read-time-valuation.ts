@@ -9,34 +9,11 @@ import { logger } from '@/lib/logger';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IpoDetailsRepository } from '@/lib/repositories/ipo-details-repository';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
+import { printedValuation } from './printed-valuation';
+
+export { printedValuation };
 
 type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] & GatedIpo & { id: string; priceRangeMax: number | null };
-
-type PrintedRow = {
-  pricingEvent: string;
-  mcapAtFloor?: unknown;
-  mcapAtCap?: unknown;
-  peAtFloor?: unknown;
-  peAtCap?: unknown;
-};
-
-/**
- * The prospectus supersedes the price band advert, figure by figure: an offer document that prints
- * only share counts must not hide the advert's market cap and P/E from the cross-check (OD-284).
- */
-export function printedValuation<T extends PrintedRow>(rows: readonly T[]): T | null {
-  const ordered = ['PROSPECTUS', 'PRICE_BAND_AD'].flatMap((e) => rows.filter((v) => v.pricingEvent === e));
-  if (ordered.length === 0) return null;
-  const mcap = ordered.find((v) => v.mcapAtCap != null) ?? ordered[0];
-  const pe = ordered.find((v) => v.peAtCap != null) ?? ordered[0];
-  return {
-    ...ordered[0],
-    mcapAtFloor: mcap.mcapAtFloor,
-    mcapAtCap: mcap.mcapAtCap,
-    peAtFloor: pe.peAtFloor,
-    peAtCap: pe.peAtCap,
-  };
-}
 
 /** Market cap and P/E for one IPO, loaded for an API route. A read that fails shows blank. */
 export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeValuation> {
