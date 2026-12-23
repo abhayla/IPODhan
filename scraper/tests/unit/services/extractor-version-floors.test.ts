@@ -70,3 +70,11 @@ describe('DOC_FETCHER_LOGIC_SINCE / buildDocFetcherChangeReask', () => {
     expect(() => floors.buildDocFetcherChangeReask({}, 'not-a-date')).toThrow(/not an ISO instant/);
   });
 });
+
+describe('group merge 2: price band adverts are read again', () => {
+  it("the advert's floor is the version that changed its reader (PRs 2103 and 2135)", async () => {
+    const floors = await import('../../../src/services/extractor-version-floors.js');
+    expect(floors.EXTRACTOR_VERSION_CHANGES['extract_filing.py@2026-12-24f']).toContain('PRICE_BAND_AD');
+    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24f');
+  });
+});

@@ -130,7 +130,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // "e" sorts above 24d, which more than one branch of the group merge had taken.
   'extract_filing.py@2026-12-24e': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Group merge 2: E-DOC-pr3b, E-DOC-pr4a2, E-DOC-pr1c, E-peer-table-incomplete, E-doc-city-country-word.
-  'extract_filing.py@2026-12-24f': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24f': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
