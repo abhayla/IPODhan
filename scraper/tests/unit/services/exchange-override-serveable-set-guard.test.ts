@@ -7,11 +7,13 @@ import { NSE_SERVEABLE_FIELDS } from '../../../src/services/field-plan-walk-nse-
 import { BSE_SERVEABLE_FIELDS } from '../../../src/services/field-plan-walk-bse-fetcher.js';
 
 describe('exchange serveable sets (manifest-flip guard)', () => {
-  it('NSE serves exactly the E-1 date fields {openDate, closeDate}', () => {
+  // OD-145 revisit 23 Dec 2026 (E-exchange-dates-unread): `listingDate` added to both exchanges. Until
+  // now it answered CHECK_FAILED (NO_MAPPING, so UNKNOWN), never NOT_PRINTED: no null baseline exists.
+  it('NSE serves exactly the E-1 date fields {openDate, closeDate, listingDate}', () => {
     const dateFields = [...NSE_SERVEABLE_FIELDS.keys()]
       .filter((k) => k.startsWith('ipos.') && k.endsWith('Date'))
       .sort();
-    const expected = ['ipos.closeDate', 'ipos.openDate'];
+    const expected = ['ipos.closeDate', 'ipos.listingDate', 'ipos.openDate'];
     const added = dateFields.filter((f) => !expected.includes(f));
     expect(
       dateFields,
@@ -25,7 +27,7 @@ describe('exchange serveable sets (manifest-flip guard)', () => {
   // baseline as usual. Release stays gated by the E-1 list (EXCHANGE_OVERRIDE_FIELDS): of the fields
   // below only openDate and closeDate can release an admin hold, and only when BSE is the
   // highest-ranked exchange that states them (OD-141). Pinned by exchange-override-bse-dates.test.ts.
-  it('BSE serves exactly the 11 mapped fields', () => {
+  it('BSE serves exactly the 12 mapped fields', () => {
     const fields = [...BSE_SERVEABLE_FIELDS].sort();
     const expected = [
       'ipos.closeDate',
@@ -33,6 +35,7 @@ describe('exchange serveable sets (manifest-flip guard)', () => {
       'ipos.faceValue',
       'ipos.issueSize',
       'ipos.leadManagers',
+      'ipos.listingDate',
       'ipos.lotSize',
       'ipos.openDate',
       'ipos.priceRangeMax',
