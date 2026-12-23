@@ -50,6 +50,15 @@ export interface BseKeyChange {
   after: string | null;
 }
 
+/**
+ * BSE states no Price_Band on a fixed-price issue (Meta Tech Ventures, IPO_NO 8144). Its detail record still reads as
+ * a new issue when it offers equity in a real market lot with a lead manager: a rights issue has lot 1 and no lead
+ * manager, an offer for sale is Security_Type "OFS", debt is not "Equity".
+ */
+function isUnpricedEquityIssue(raw: BSEDetailRow, lot: number): boolean {
+  return String(raw.Security_Type ?? '').trim() === 'Equity' && lot > 1 && !!String(raw.Book_Running_Lead_Manager ?? '').trim();
+}
+
 /** BSE's detail record reduced to what the plan compares. Null when it is not an IPO with a readable issue period. */
 export function detailOf(ipoNo: number, raw: BSEDetailRow): BseDetail | null {
   const period = String(raw.Issue_Period ?? '');
@@ -59,7 +68,8 @@ export function detailOf(ipoNo: number, raw: BSEDetailRow): BseDetail | null {
   const band = parsePriceBand(String(raw.Price_Band ?? ''), {
     fixedPrice: true,
   });
-  if (band.max === undefined) return null;
+  const lot = Number(String(raw.Market_Lot ?? '').replace(/[,\s]/g, '')) || 0;
+  if (band.max === undefined && !isUnpricedEquityIssue(raw, lot)) return null;
   return {
     ipoNo,
     name,
@@ -67,6 +77,7 @@ export function detailOf(ipoNo: number, raw: BSEDetailRow): BseDetail | null {
     close,
     extended: period.includes('|'),
     priceMax: band.max ?? null,
+    lot: lot > 0 ? lot : null,
   };
 }
 
@@ -74,7 +85,7 @@ export async function loadKeyRows(db: Db): Promise<KeyRow[]> {
   const raw = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
       SELECT i.id::text AS id, i.slug, i.company_name AS "companyName", i.status::text AS status,
-             i.open_date::text AS "openDate", i.close_date::text AS "closeDate", i.price_range_max::text AS "priceMax",
+             i.open_date::text AS "openDate", i.close_date::text AS "closeDate", i.price_range_max::text AS "priceMax", i.lot_size AS "lotSize",
              (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS "inScope",
              ${scraperWriteBlockSqlColumns()},
              EXISTS (SELECT 1 FROM ipo_source_keys k WHERE k.ipo_id = i.id AND k.source = 'BSE' AND k.key_type = 'BSE_IPO_NO') AS "hasBseKey",
@@ -91,6 +102,7 @@ export async function loadKeyRows(db: Db): Promise<KeyRow[]> {
     openDate: r.openDate ? String(r.openDate).slice(0, 10) : null,
     closeDate: r.closeDate ? String(r.closeDate).slice(0, 10) : null,
     priceMax: r.priceMax != null && Number.isFinite(Number(r.priceMax)) && Number(r.priceMax) > 0 ? Number(r.priceMax) : null,
+    lotSize: r.lotSize != null && Number(r.lotSize) > 0 ? Number(r.lotSize) : null,
     inScope: Boolean(r.inScope),
     held: scraperWriteBlockedRaw(r as never).blocked,
     hasBseKey: Boolean(r.hasBseKey),

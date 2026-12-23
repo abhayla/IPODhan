@@ -1,0 +1,6 @@
+{
+  "sourceUrl": "https://api.bseindia.com/BseIndiaAPI/api/GetMkt_ISSUE_BBS_IPO/w?IPO_NO=8144",
+  "capturedAt": "2026-12-23",
+  "company": "Minolta Finance (rights: lot 1, no lead manager), Hindustan Copper (OFS), Apana Logistics (fixed price), Meta Tech Ventures (fixed price, listed), ICL Fincorp (no lot: not an IPO)",
+  "note": "Detail records with an empty Price_Band, unchanged, keyed by IPO_NO (same endpoint, numbers 8144, 7942, 8160, 7857, 7912)."
+}
