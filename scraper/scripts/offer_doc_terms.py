@@ -92,10 +92,10 @@ BID_DATE_RX = {
 }
 # "one Working Day prior to the Bid/Offer Opening Date, Friday, ..." names the anchor day.
 # ... or the label is the anchor investors' own.
-_ANCHOR_DAY_RX = re.compile(r"(?:prior\s+to\s+(?:the\s+)?|anchor(?:\s+investors?)?\s+)$", re.I)
+_ANCHOR_DAY_RX = re.compile(r"(?:prior\s+to\s+(?:the\s+)?|anchor(?:\s+investors?)?(?:\s+portion)?[\s:#*^()\d]*)$", re.I)
 # A label right after another label is a column header row: the dates that follow belong to all the
 # columns, and the first one is usually the anchor day.
-_LABEL_BEFORE_RX = re.compile(r"(?:Bidding\s+Date|(?:Opens?|Closes?)\s+on|(?:Opening|Closing)\s+Date)[\s:#*^()\d]*$",
+_LABEL_BEFORE_RX = re.compile(r"(?:Bidding\s+Date|(?:Open(?:s|ed)?|Close[sd]?)\s+on|(?:Opening|Closing)\s+Date)[\s:#*^()\d]*$",
                               re.I)
 # "Issue opened on" without "Bid/" also tells the story of earlier issues.
 _PAST_TENSE_RX = re.compile(r"^(?:ISSUE|OFFER)\s+(?:OPENED|CLOSED)\b", re.I)

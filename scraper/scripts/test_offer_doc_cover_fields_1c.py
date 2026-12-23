@@ -173,3 +173,14 @@ def test_a_footnoted_offer_for_sale_count_is_not_read_as_a_fresh_issue_only():
     f = ef.run([(0, text)], "PROSPECTUS", "x")["fields"]
     assert _value(f, "issue_structure") != "FRESH_ONLY"
     assert _value(f, "ofs_amount") != 0
+
+
+def test_a_past_tense_header_row_never_gives_the_anchor_day_as_the_closing_date():
+    text = ("BID/OFFER PROGRAMME ANCHOR INVESTOR BIDDING DATE: BID/OFFER OPENED ON: BID/OFFER CLOSED ON: "
+            "MONDAY, NOVEMBER 30, 2026 TUESDAY, DECEMBER 1, 2026 THURSDAY, DECEMBER 3, 2026")
+    assert _dates(text) == (None, None)
+
+
+@pytest.mark.parametrize("label", ["ANCHOR INVESTOR* ", "ANCHOR INVESTORS: ", "ANCHOR INVESTOR PORTION "])
+def test_an_anchor_label_with_marks_or_more_words_is_not_the_opening_date(label):
+    assert _dates(label + "BID/OFFER OPENS ON: WEDNESDAY, DECEMBER 2, 2026")[0] is None
