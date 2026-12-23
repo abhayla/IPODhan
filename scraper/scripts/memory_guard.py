@@ -208,7 +208,7 @@ _MEMORY_EXHAUSTION_ERRNOS = frozenset({11, 12})
 _MEMORY_EXHAUSTION_MESSAGE_RE = re.compile(
     r"bad_alloc|bad allocation|allocate memory|memory allocation|cannot allocate"
     r"|out of memory|can't start new thread"
-    r"|error return without exception set",
+    r"|error return without exception set|failed to map segment from shared object",
     re.IGNORECASE,
 )
 
