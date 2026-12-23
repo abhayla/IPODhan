@@ -103,4 +103,22 @@ describe.skipIf(!DATABASE_URL)('OD-245: a reader change makes an IPO with exhaus
     await set('SUPPLIED', null, null);
     expect(await unreachable()).toBe(false);
   }, 60000);
+
+  it('reader lane: re-picks a recently closed IPO whose row the writer refused while child consolidation was off, even after the job attempted it', async () => {
+    const lane = await import('../../src/scheduler/closed-ipo-reader-lane.js');
+    const ids = async (childWriterOn: boolean) => (await lane.selectReaderChangePicks(db as never, 100000, MAP, childWriterOn)).map((c) => c.id);
+    const refused = '[gap-key:v1|child|cc0|s1] rank1:CHITTORGARH:WRITE_REFUSED:CHILD_TABLE_CONSOLIDATION_DISABLED [gap:WRITER_CANNOT_ACCEPT]';
+    const park = (cause: string, closedDaysAgo: number) =>
+      db.execute(sql`
+        WITH c AS (UPDATE ipos SET close_date = CURRENT_DATE - ${closedDaysAgo}::int WHERE id = ${IPO}::uuid)
+        UPDATE ipo_field_plan SET cause = ${cause} WHERE ipo_id = ${IPO}::uuid`);
+    await seed({ state: 'CHECK_FAILED', jobAgoMs: DAY / 2, rowAgoMs: DAY / 2 });
+    await park(refused, 10);
+    expect(await ids(true)).toContain(IPO);
+    expect(await ids(false)).not.toContain(IPO); // the writer would refuse again
+    await park('rank1:NSE:CHECK_FAILED:HTTP 503', 10); // re-asked: the refusal is gone, so the pick ends
+    expect(await ids(true)).not.toContain(IPO);
+    await park(refused, 90); // older than a month: postponed by the owner
+    expect(await ids(true)).not.toContain(IPO);
+  }, 60000);
 });
