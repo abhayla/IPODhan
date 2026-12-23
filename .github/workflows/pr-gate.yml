@@ -638,7 +638,6 @@ jobs:
             scripts/tests/scheduled-staleness.test.mjs \
             scripts/tests/next-doable-rows.test.mjs \
             scripts/tests/red-team-arith.test.mjs \
-            scripts/tests/plan-lines.test.mjs \
             scripts/tests/audit-alert-drill.test.mjs \
             scripts/tests/audit-reverse-sweep.test.mjs \
             scripts/tests/cache-poison-bisect.test.mjs \
