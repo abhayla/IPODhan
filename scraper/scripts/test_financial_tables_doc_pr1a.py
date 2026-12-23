@@ -173,3 +173,22 @@ def test_a_note_number_is_not_glued_to_the_next_figure_hd_fire():
 def test_a_unit_after_a_share_count_exception_is_still_read():
     assert detect_unit_detail("(except number of shares, ₹ in million)")[0] == "millions"
     assert detect_unit_detail("Number of shares in lakhs")[0] is None
+
+
+# Found comparing every changed value with a second site, then opening the page.
+def test_a_peer_companys_ebitda_in_an_industry_report_is_not_read_kanohar():
+    out = extract_from_texts(pages("kanohar-peer"))
+    assert series(out, "ebitda") == {2025: 933.92, 2024: 310.72, 2023: 283.59}
+
+
+def test_tangible_net_worth_is_not_net_worth_paras():
+    out = extract_from_texts(pages("paras"))
+    assert series(out, "netWorth") == {}
+
+
+def test_a_table_with_years_oldest_first_is_not_mapped_by_newest_first_columns():
+    head = ("Restated Statement of Profit and Loss (₹ in million)\n"
+            "Particulars March 31, March 31, March 31,\n2025 2024 2023\n"
+            "Revenue from operations 4,506.12 2,766.90 3,037.68\n")
+    other = "Particulars FY23 FY24 FY25\nEBITDA 283.59 310.72 933.92"
+    assert series(extract_from_texts([[1, head], [2, other]]), "ebitda") == {}

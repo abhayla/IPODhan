@@ -205,7 +205,7 @@ OTHER_METRICS = [
     # not the amount. Only the amount label is net worth: any return / ratio /
     # times / per-share / debt / percent shape on the line is refused.
     (re.compile(r"^(?!.*(?:\breturn\b|\bRoNW\b|%|\bratio\b|\btimes\b|\bper\b|"
-                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|net\s*worth\s*\+|\+\s*(?:total\s+)?net\s*worth)).*?net\s*worth", re.I), "netWorth"),
+                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|\btangible\b|\badjusted\b|net\s*worth\s*\+|\+\s*(?:total\s+)?net\s*worth)).*?net\s*worth", re.I), "netWorth"),
 ]
 
 # ---------------------------------------------------------------- item 8b ---
@@ -607,6 +607,27 @@ def _in_peer_table(lines, i):
     per year (LCC Projects: "Net Worth 8,884.11 6,299.50 12,327.07" is three companies)."""
     return any(len(_COMPANY_SUFFIX.findall(ln)) >= 2 and len(ln.split()) < 20
                for ln in lines[max(0, i - 40):i])
+
+
+_HEADER_YEAR = re.compile(r"\bFY\s?'?(\d{2})\b|\b(20[12]\d)\b")
+
+
+def _in_other_table(lines, i, columns):
+    """A row whose own table header is not this statement's: it names a company beside its years
+    (a peer in an industry report: Kanohar read Hitachi Energy's EBITDA), or lists the years in the
+    opposite order, so mapping by the statement's columns would swap them."""
+    years = [y for y in columns if y is not None]
+    for ln in reversed(lines[max(0, i - 40):i]):
+        found = [int(b) if b else 2000 + int(a) for a, b in _HEADER_YEAR.findall(ln)]
+        if len(set(found)) < 2 or len(ln.split()) > 14:
+            continue
+        if _COMPANY_SUFFIX.search(ln):
+            return True
+        if len(years) < 2:
+            return False
+        ascending = found[0] < found[1]
+        return ascending != (years[0] < years[1])
+    return False
 
 
 def _too_small_for_profit(net_worth, profit):
@@ -1230,7 +1251,8 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
         page_lines = t.split("\n")
         for n, ln in enumerate(page_lines):
             for rx, key in OTHER_METRICS:
-                if key in result["metrics"] or _in_peer_table(page_lines, n):
+                if (key in result["metrics"] or _in_peer_table(page_lines, n)
+                        or _in_other_table(page_lines, n, best["years"])):
                     continue
                 m = rx.search(ln)
                 if m and _is_clean_data_row(ln, m.end()):

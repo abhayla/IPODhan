@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "documents": 52,
   "fields": {
     "DRHP.cin": {
@@ -221,10 +221,10 @@
     },
     "RHP.eps_basic_by_fy": {
       "expected": 8,
-      "correct": 3,
+      "correct": 4,
       "wrong": 0,
-      "missed": 5,
-      "score": 0.375
+      "missed": 4,
+      "score": 0.5
     },
     "RHP.lead_managers": {
       "expected": 13,
