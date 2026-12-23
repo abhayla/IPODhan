@@ -1393,7 +1393,7 @@ async function runDueStepCycle(
 
   // OD-241: the issuer's registered office and contact from the IPO's own Chittorgarh page, fill-only, every status.
   // Its own step so a page problem never fails (and so never retries) the report-82 fills above. Cap per cycle in
-  // ISSUER_CONTACT_PAGES_PER_CYCLE; a row the page cannot fill is not re-read for 24 h.
+  // ISSUER_CONTACT_PAGES_PER_CYCLE, least recently tried row first.
   if (fillDue) {
     await runCycleStep('aggregator:CHITTORGARH_ISSUER_CONTACT', async () => {
       const summary = await runIssuerContactFillJob(
@@ -1403,7 +1403,7 @@ async function runDueStepCycle(
           fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
         })
       );
-      // A dead page is memoised and named in the log; only a systemic failure (most reads failed) fails the step.
+      // A dead page goes to the back of the queue and is named in the log; only a systemic failure (most reads failed) fails the step.
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issuer contact fill: ${f.slug}: ${f.cause}`) };
       return { success: true };
     });
