@@ -201,13 +201,23 @@ export const checkSharesPostIssue: NewFieldCheck = (post: number, ctx) =>
     ? [reject('shares_post_issue', 'POST_NOT_PRE_PLUS_FRESH', `post ${post} is not pre ${ctx.sharesPreIssue} + fresh ${ctx.freshShares}`)]
     : [];
 
-// D56: shares x upper band within one lot of the rupee issue size.
+// A stored rupee size is rounded to 0.01 crore.
+const SIZE_ROUNDING_INR = 100_000;
+// An employee discount puts the printed size below shares x cap (NSE 0.03%, Jio 0.08% in the accuracy set).
+const DISCOUNT_SHARE_OF_SIZE = 0.005;
+
+// D56: shares x upper band is the rupee issue size: within one lot, and also above it by no more than an
+// employee discount or below it by no more than the size's own rounding.
 export const checkIssueSizeShares: NewFieldCheck = (v: { total?: number; fresh?: number; ofs?: number }, ctx) => {
   const f = 'issue_size_shares';
   const out: FieldRuleIssue[] = [];
   if (v.total != null && v.fresh != null && v.ofs != null && v.fresh + v.ofs !== v.total) out.push(reject(f, 'SIZE_PARTS_NOT_SUM', `fresh ${v.fresh} + OFS ${v.ofs} is not ${v.total}`));
-  if (v.total != null && ctx.priceMax && ctx.issueSizeInr && ctx.lotSize && !near(v.total * ctx.priceMax, ctx.issueSizeInr, ctx.lotSize * ctx.priceMax)) {
-    out.push(reject(f, 'SHARES_X_BAND_NOT_SIZE', `${v.total} x ${ctx.priceMax} is more than one lot from ${ctx.issueSizeInr}`));
+  if (v.total != null && ctx.priceMax && ctx.issueSizeInr && ctx.lotSize) {
+    const oneLot = ctx.lotSize * ctx.priceMax;
+    const gap = v.total * ctx.priceMax - ctx.issueSizeInr;
+    if (gap > Math.max(oneLot, ctx.issueSizeInr * DISCOUNT_SHARE_OF_SIZE) || -gap > Math.max(oneLot, SIZE_ROUNDING_INR)) {
+      out.push(reject(f, 'SHARES_X_BAND_NOT_SIZE', `${v.total} x ${ctx.priceMax} does not give ${ctx.issueSizeInr}`));
+    }
   }
   return out;
 };

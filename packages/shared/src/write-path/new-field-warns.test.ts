@@ -61,3 +61,26 @@ describe('strengths are stored as strings', () => {
     expect(r.findings).toEqual([]);
   });
 });
+
+describe('D56 issue size in shares against the stored rupee size (accuracy documents)', () => {
+  const check = (total: number, priceMax: number, issueSizeInr: number, lotSize: number) =>
+    gateNewFieldWrite({ door: 't', source: 'RHP', env: ON, context: { priceMax, issueSizeInr, lotSize }, values: { issueSizeShares: { total } } }).refused;
+
+  it.each([
+    // RHP cover count, upper band, stored issue size, lot.
+    ['Appl Containers: the stored size is rounded to the lakh', 3745000, 819, 3067200000, 18],
+    ['NSE: an employee discount puts the size below shares x cap', 126436650, 1785, 225627100000, 8],
+    ['Jio Platforms: the same', 270000000, 1119, 301876500000, 12],
+  ])('accepts %s', (_why, total, priceMax, size, lot) => {
+    expect(check(total, priceMax, size, lot)).toEqual([]);
+  });
+
+  it.each([
+    ['the Appl Containers draft count, replaced before pricing', 3810000, 819, 3067200000, 18],
+    ['the NSE draft count, cut before pricing', 148905525, 1785, 225627100000, 8],
+    ['the Mehta Hitech draft count, raised before pricing', 6200000, 240, 1532400000, 60],
+    ['a count with a digit dropped', 374500, 819, 3067200000, 18],
+  ])('refuses %s', (_why, total, priceMax, size, lot) => {
+    expect(check(total, priceMax, size, lot)).toEqual(['issueSizeShares']);
+  });
+});
