@@ -54,6 +54,7 @@ import { chittorgarhAllowedPayloads } from '../src/services/document-only-fields
 import { PeerCompanyRepository } from '../src/repositories/peer-company-repository.js';
 import type { ScrapedPeerCompany } from '../src/scrapers/peer-companies-scraper.js';
 import logger from '../src/utils/logger.js';
+import { webClaim } from '../src/services/write-source-claims.js';
 
 const APPLY = process.argv.includes('--apply');
 const TOOL = 'backfill-financials-chittorgarh-detail';
@@ -249,7 +250,9 @@ export async function main() {
         stats.fin++;
       }
       if (willObj) {
-        await updateIPOObjectives(ipoRepo, c.id, objectives as never);
+        await updateIPOObjectives(ipoRepo, c.id, objectives as never,
+          // app-clock-ok: gate-only read time of the detail page, never stored
+          webClaim('CHITTORGARH', `https://www.chittorgarh.com/ipo/${c.disc.slug}/${c.disc.id}/`, new Date()));
         stats.objectives++;
       }
       if (willPeers) {

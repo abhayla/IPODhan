@@ -22,6 +22,17 @@
  * docs/ops/prod-ops-recipes.md, section 12 "Integration tests: the only
  * sanctioned target" (issue #690).
  */
-import { assertSafeIntegrationTargets } from './tests/helpers/db-safety-guard';
+import { assertSafeIntegrationTargets, resolveTestPoolTarget } from './tests/helpers/db-safety-guard';
+import { findUnmigrated } from '../scripts/lib/migrated-test-db.mjs';
+import { createUtcPool } from '../scripts/lib/pg-utc.mjs';
 
 assertSafeIntegrationTargets('vitest.integration.setup.ts (global guard)');
+
+// Schema drift (the npm pretest hook) passes a `drizzle-kit push` database, on
+// which seeded tests fail for reasons that say nothing about the code. This runs
+// under `npm run` and `npx vitest` alike.
+const { host, port, database, user, password } = resolveTestPoolTarget();
+const pool = createUtcPool({ host, port, database, user, password, max: 1, connectionTimeoutMillis: 5000 });
+const unmigrated = await findUnmigrated(pool);
+await pool.end();
+if (unmigrated && process.env.IPODHAN_ACCEPT_TEST_DB_DRIFT !== '1') throw new Error(unmigrated);

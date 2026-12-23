@@ -1589,6 +1589,7 @@ jobs:
           tests/integration/brlm-child-rows-follow-column.integration.test.ts
           tests/integration/segment-writers-rebuild-plan-1402.integration.test.ts
           tests/integration/field-plan-walk-held-field-read.integration.test.ts
+          tests/integration/held-read-stamp-release.integration.test.ts
           tests/integration/field-plan-walk-doc-reader-miss-1246.integration.test.ts
           tests/integration/field-plan-walk-receipt-reopen-1498.integration.test.ts
           tests/integration/field-plan-walk-fetcher-change-reask.integration.test.ts
