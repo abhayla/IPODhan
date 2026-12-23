@@ -1236,22 +1236,80 @@ _CORPORATE_NAME_END_RX = re.compile(r"\b(?:LIMITED|LTD\.?|LLP)[\s.]*$", re.I)
 _AFTER_COMPANY_SUFFIX_AND_RX = re.compile(r"\b(LIMITED|LTD\.?|LLP)\s+AND\b", re.I)
 
 
-def _company_printed_on_its_own(name, document):
-    """True when `name` (without its suffix) is printed somewhere it does not follow "AND" or a comma,
-    so it is one company's name and not the tail of a list."""
-    core = _CORPORATE_NAME_TAIL_WORDS_RX.sub("", " ".join(name.split()))
-    text = " ".join(document.split())
-    return any(not re.search(r"(?:\bAND|,)\s*$", text[:m.start()], re.I)
-               for m in re.finditer(re.escape(core), text, re.I))
-
-
 _CORPORATE_NAME_TAIL_WORDS_RX = re.compile(r"(?:\s+(?:PRIVATE|PVT\.?|LIMITED|LTD\.?|LLP))+[\s.]*$", re.I)
 
 
+# The body section that profiles each promoter; a contents line ends in a page number and does not match.
+_PROMOTER_SECTION_RX = re.compile(r"^\s*(?:SECTION\s+\S+\s*[:\-\u2013]\s*)?OUR\s+PROMOTERS?\s+AND\s+PROMOTER\s+GROUP\s*$",
+                                  re.I | re.M)
+_PROMOTER_SECTION_PAGES = 10
+
+PROMOTERS_AND_JOIN_UNCLEAR = "promoters_and_join_unclear"
+
+
+def promoter_evidence(page_texts):
+    """The text an ambiguous "A AND B" is checked against: the promoter section, else the whole document."""
+    pages = [t or "" for _i, t in page_texts]
+    starts = [n for n, t in enumerate(pages) if _PROMOTER_SECTION_RX.search(t)]
+    keep = sorted({n + k for n in starts for k in range(_PROMOTER_SECTION_PAGES) if n + k < len(pages)})
+    return "\n".join(pages[n] for n in keep) if keep else "\n".join(pages)
+
+
+def _name_rx(name):
+    words = _CORPORATE_NAME_TAIL_WORDS_RX.sub("", " ".join(name.split())).split()
+    return re.compile(r"(?<![A-Za-z])" + r"\s+".join(map(re.escape, words)) + r"(?![A-Za-z])", re.I)
+
+
+def _resolve_and_join(name, evidence):
+    """[name] when it is one company, its parts when they are separate promoters, None when neither shows.
+
+    A part counts as its own only where it is printed without its partner, so a sentence that merely
+    joins two promoters ("held by A and B") cannot make them one, and a company's own "and" cannot
+    split it."""
+    pieces = re.split(r"\bAND\b", name, maxsplit=1, flags=re.I)
+    if len(pieces) == 1:
+        return [name]
+    head, tail = pieces[0].strip(), pieces[1].strip()
+    if not head or not tail:
+        return None
+    text = " ".join(evidence.split())
+    first = re.escape(tail.split()[0])
+    head_alone = any(not re.match(r"\s+AND\s+" + first, text[m.end():], re.I)
+                     for m in _name_rx(head).finditer(text))
+    joined_before = re.compile(r"(?<![A-Za-z])" + r"\s+".join(map(re.escape, head.split())) + r"\s+AND\s*$", re.I)
+    tail_alone = any(not joined_before.search(text[:m.start()]) for m in _name_rx(tail).finditer(text))
+    if head_alone and tail_alone:
+        rest = _resolve_and_join(tail, evidence)
+        return None if rest is None else [head] + rest
+    whole_alone = any(not re.search(r"(?:\bAND|,)\s*$", text[:m.start()], re.I)
+                      for m in _name_rx(name).finditer(text))
+    return [name] if whole_alone and not head_alone else None
+
+
+_GLUED_AND_RX = re.compile(r"([A-Za-z]{3,})AND(?=\s+[A-Za-z])", re.I)
+
+
+def _unglue_and(raw, evidence):
+    """"PUNEET TALERAAND GAURAV TALERA": restore the lost space when the document prints both names."""
+    text = " ".join(evidence.split())
+    for m in reversed(list(_GLUED_AND_RX.finditer(raw))):
+        head = re.split(r",|\bAND\b", raw[:m.end(1)], flags=re.I)[-1].strip()
+        tail = re.split(r",|\bAND\b", raw[m.end():], flags=re.I)[0].strip()
+        if len(head.split()) > 1 and len(tail.split()) > 1 and _name_rx(head).search(text) and _name_rx(tail).search(text):
+            raw = raw[:m.end(1)] + " " + raw[m.end(1):]
+    return raw
+
+
 def promoter_names_from_statement(raw, document=""):
-    """Split the text after "OUR PROMOTER(S):" into title-cased names."""
+    """Split the text after "OUR PROMOTER(S):" into title-cased names; [] when a join is unclear."""
+    return _split_promoter_statement(raw, document) or []
+
+
+def _split_promoter_statement(raw, document):
+    """The names, or None when which "AND" separates two promoters cannot be told."""
     raw = (raw or "").strip()
     raw = re.split(r"\s{2,}|(?<=[a-z])\s+INITIAL PUBLIC", raw)[0]
+    raw = _unglue_and(raw, document)
     names = []
     segments = raw.split(",")
     parts = []
@@ -1266,8 +1324,11 @@ def promoter_names_from_statement(raw, document=""):
             many = len(re.findall(r"\bAND\b", chunk, re.I)) > 1
             once = closing and many and _CORPORATE_NAME_END_RX.search(chunk)
             split = re.split(r"\bAND\b", chunk, maxsplit=1 if once else 0, flags=re.I)
-            if once and not _company_printed_on_its_own(split[-1].strip(), document):
-                return []  # which "AND" separates two promoters cannot be told: blank
+            if once:
+                resolved = _resolve_and_join(split[-1].strip(), document)
+                if resolved is None:
+                    return None
+                split = split[:-1] + resolved
             parts += split
     for part in parts:
         name = part.strip().title()
@@ -1327,8 +1388,10 @@ def read_cover_promoters(page_texts):
     pages, and one of them may wrap the list onto a second line. Each occurrence
     is read with its continuation joined, and the fullest reading wins, so a
     wrapped copy can never shorten the list another copy prints whole.
+    A copy whose join is unclear gives ([], its page): a shorter copy never stands in for it.
     """
     best, best_page = [], None
+    evidence = promoter_evidence(page_texts)
     for index, text in page_texts[:_PROMOTER_COVER_PAGES]:
         lines = (text or "").split("\n")
         for i, line in enumerate(lines):
@@ -1337,13 +1400,35 @@ def read_cover_promoters(page_texts):
                 continue
             j = i
             while j + 1 < len(lines) and (_PROMOTER_LIST_CONTINUES.search(statement)
-                                          or re.match(r"\s*(?:LIMITED|LTD)\b", lines[j + 1], re.I)):
+                                          or re.match(r"\s*(?:LIMITED|LTD|AND)\b", lines[j + 1], re.I)):
                 j += 1
                 statement = statement + " " + lines[j]
-            names = promoter_names_from_statement(statement, "\n".join(t or "" for _i, t in page_texts))
+            names = _split_promoter_statement(statement, evidence)
+            if names is None:
+                return [], index
             if len(names) > len(best):
                 best, best_page = names, index
     return best, best_page
+
+
+def emit_cover_promoters(page_texts, emit):
+    cover_names, cover_page = read_cover_promoters(page_texts)
+    stated_none_page = cover_states_no_identifiable_promoter(page_texts)
+    if not cover_names and stated_none_page is not None:
+        # Item 46 (OD-165, OD-158): the cover STATES there is no promoter (NSE RHP
+        # p0/p2) - a stated absence, never the cover-miss reason.
+        emit.null("promoter_name", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
+        emit.null("promoter_names", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
+    elif cover_names:
+        emit.put("promoter_name", cover_names[0], cover_page, "promoter_name_present",
+                 (True, cover_names[0]))
+        emit.put("promoter_names", cover_names, cover_page, "promoter_names_present",
+                 (True, "%s" % cover_names))
+    else:
+        reason = (PROMOTERS_AND_JOIN_UNCLEAR if cover_page is not None
+                  else "our_promoters_statement_not_on_cover")
+        emit.null("promoter_name", reason, cover_page)
+        emit.null("promoter_names", reason, cover_page)
 
 
 def promoter_group_transactions(lines):
@@ -1981,11 +2066,15 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     prom, prom_names = None, []
     pn = next((i for i, ln in enumerate(lines) if promoter_statement_tail(ln) is not None), -1)
     if pn >= 0:
-        prom_names = promoter_names_from_statement(promoter_statement_tail(lines[pn]))
+        prom_names = _split_promoter_statement(promoter_statement_tail(lines[pn]), promoter_evidence(page_texts))
         prom = prom_names[0] if prom_names else None
-    emit.put("promoter_name", prom, page_for(pn), "promoter_name_present", (bool(prom), "%s" % prom))
-    emit.put("promoter_names", prom_names or None, page_for(pn), "promoter_names_present",
-             (bool(prom_names), "%s" % prom_names))
+    if prom_names is None:
+        emit.null("promoter_name", PROMOTERS_AND_JOIN_UNCLEAR, page_for(pn))
+        emit.null("promoter_names", PROMOTERS_AND_JOIN_UNCLEAR, page_for(pn))
+    else:
+        emit.put("promoter_name", prom, page_for(pn), "promoter_name_present", (bool(prom), "%s" % prom))
+        emit.put("promoter_names", prom_names or None, page_for(pn), "promoter_names_present",
+                 (bool(prom_names), "%s" % prom_names))
 
     # Promoter selling shareholders: name, shares offered and WACA per share. The
     # share counts must add up to the offer for sale — a real arithmetic tie
@@ -3177,21 +3266,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
     # Only the price band ad read it before, so an IPO filed as RHP/DRHP alone
     # never got a `promoters` row. Same field names as the ad, so the persister's
     # existing promoters block writes them unchanged.
-    cover_names, cover_page = read_cover_promoters(page_texts)
-    stated_none_page = cover_states_no_identifiable_promoter(page_texts)
-    if not cover_names and stated_none_page is not None:
-        # Item 46 (OD-165, OD-158): the cover STATES there is no promoter (NSE RHP
-        # p0/p2) - a stated absence, never the cover-miss reason.
-        emit.null("promoter_name", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
-        emit.null("promoter_names", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
-    elif cover_names:
-        emit.put("promoter_name", cover_names[0], cover_page, "promoter_name_present",
-                 (True, cover_names[0]))
-        emit.put("promoter_names", cover_names, cover_page, "promoter_names_present",
-                 (True, "%s" % cover_names))
-    else:
-        emit.null("promoter_name", "our_promoters_statement_not_on_cover")
-        emit.null("promoter_names", "our_promoters_statement_not_on_cover")
+    emit_cover_promoters(page_texts, emit)
 
     # The series are in the TABLE's own unit; the persister multiplies every amount by the one
     # document unit, so they are restated in it (and the table's page carries the OCR floor).
