@@ -62,6 +62,7 @@ export const COLUMN_EXTRACTOR_FIELDS: Readonly<Record<string, Readonly<Record<st
     listingDate: ['listing_date'],
     companyDescription: ['business_description'],
     cin: ['cin'],
+    isin: ['isin'],
     // Item 39 (OD-161 (b)): the walk reads this mark off the receipt; an OCR or MIXED cover read
     // never replaces a website's stored value, so the mark must be known, not null.
     leadManagers: ['lead_managers'],
