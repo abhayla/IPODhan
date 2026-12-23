@@ -28,6 +28,7 @@ import { openRepairDb, assertNoSchemaDrift, guardCacheInvalidation, createNoopRe
 import { readReport82ForLinkCheck, unsafeSetForTool } from './lib/unsafe-link-for-tools.js';
 import { report82Years } from './repair-issue-size-from-report82.js';
 import { parseChittorgarhDate } from '../src/scrapers/chittorgarh-scraper.js';
+import { report82ListingDate } from '../src/utils/report82-listing-date.js';
 import { upsertIPO } from '../src/services/data-persister.js';
 import { withReadAttribution, CHITTORGARH_REPORT_82_URL } from '../src/services/write-source-claims.js';
 import {
@@ -88,7 +89,7 @@ export function listRowsFromRecords(records: ReadonlyArray<Record<string, unknow
       companyName: company.replace(/<[^>]*>/g, '').trim(),
       verifierUrl,
       closeDate: parseChittorgarhDate(r['Closing Date'], r['~IssueCloseDate']) ?? null,
-      listingDate: parseChittorgarhDate(String(r['Listing Date'] ?? '').replace(/<.*/, ''), r['~ListingDate']) ?? null,
+      listingDate: report82ListingDate(r) ?? null,
     };
     byPage.set(verifierUrl ?? `${entry.companyName}|${entry.closeDate}`, entry);
   }
