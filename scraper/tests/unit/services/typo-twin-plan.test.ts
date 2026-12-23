@@ -82,10 +82,11 @@ describe('planTypoTwins: identifier proof only (OD-254)', () => {
     expect(verdict(proof)).toMatchObject({ verdict: 'MERGE', correctedName: 'Global Ocean Logistics India Limited' });
     expect(verdict(proof).proof).toContain('INE1ITY01011');
   });
-  it('a survivor newer than the dropped row would lose the older page link: HELD (OD-253)', () => {
+  it('a survivor newer than the dropped row merges and takes the older page link (OD-253)', () => {
     const older = { ...page, createdAt: new Date('2025-12-10T00:00:00Z') };
     const newer = { ...exch, createdAt: new Date('2025-12-16T00:00:00Z') };
-    expect(verdict(proof, [older, newer]).verdict).toBe('HOLD');
+    expect(verdict(proof, [older, newer])).toMatchObject({ verdict: 'MERGE', takeOlderSlug: true });
+    expect(verdict(proof, [{ ...older, createdAt: newer.createdAt }, { ...newer, createdAt: older.createdAt }]).takeOlderSlug).toBeUndefined();
   });
 });
 

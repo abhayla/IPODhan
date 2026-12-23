@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { reconcileMarketHolidayYear, type NseFetchResult } from '../../src/services/market-holidays-reconcile';
+import { syncHolidayLists } from '../../src/services/holiday-list-sync';
 
 /**
  * F-220 / F-221 / #1380: market_holidays 2026 reconciled to NSE's own list, against a REAL Postgres
@@ -251,5 +252,57 @@ describe.runIf(!!DATABASE_URL)('market_holidays reconcile to NSE (F-220/F-221, l
     const out = await run({ ok: true, body: NSE_BODY }, true, undefined, dry.planSha);
     expect(out.exitCode).toBe(7);
     expect(await readYear()).toEqual(before);
+  });
+
+  // E-holiday-list-wrong: the daily step on the wrong 2026 rows production holds, with no 2027 rows at all.
+  const sync = async (apply: boolean) => {
+    const warnings: string[] = [];
+    let changed = 0;
+    const out = await syncHolidayLists({
+      db: db as never, todayIst: '2026-12-23', apply, fetchAnswer: async () => ({ ok: true, body: NSE_BODY }),
+      onChanged: async () => { changed += 1; }, warn: (m) => warnings.push(m), log: () => {},
+    });
+    return { ...out, warnings, changed };
+  };
+  const clear2027 = () => pool.query(`DELETE FROM market_holidays WHERE date >= '2027-01-01' AND date <= '2027-12-31'`);
+
+  it('daily step, writing off: warns for both years and writes nothing', async () => {
+    await seedStaging();
+    await clear2027();
+    const r = await sync(false);
+    expect(r.changedYears).toEqual([]);
+    expect(r.warnings).toHaveLength(2);
+    expect((await readYear()).map((x) => x.date)).toContain('2026-11-25');
+  });
+
+  it('daily step, writing on: corrects 2026, adds 2027, drops the cache once, then is a no-op', async () => {
+    await seedStaging();
+    await clear2027();
+    const first = await sync(true);
+    expect(first.changedYears).toEqual([2026, 2027]);
+    expect(first.changed).toBe(1);
+    expect((await readYear()).map((x) => x.date)).toEqual(NSE_ALL_2026);
+    const n = await pool.query(`SELECT count(*)::int AS n FROM market_holidays WHERE date >= '2027-01-01' AND date <= '2027-12-31'`);
+    expect(n.rows[0].n).toBe(19);
+    expect(await sync(true)).toMatchObject({ changedYears: [], changed: 0, warnings: [] });
+    await clear2027();
+  });
+
+  it('a failure on the second year still drops the cache for the year already written', async () => {
+    await seedStaging();
+    await clear2027();
+    let changed = 0;
+    let transactions = 0;
+    const failSecond = {
+      execute: (q: unknown) => (db as any).execute(q),
+      transaction: (fn: any) => (++transactions === 2 ? Promise.reject(new Error('boom')) : (db as any).transaction(fn)),
+    };
+    await expect(
+      syncHolidayLists({
+        db: failSecond as never, todayIst: '2026-12-23', apply: true, fetchAnswer: async () => ({ ok: true, body: NSE_BODY }),
+        onChanged: async () => { changed += 1; }, warn: () => {}, log: () => {},
+      })
+    ).rejects.toThrow('boom');
+    expect(changed).toBe(1);
   });
 });

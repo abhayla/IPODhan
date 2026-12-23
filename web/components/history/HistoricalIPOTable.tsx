@@ -109,7 +109,7 @@ export function HistoricalIPOTable({ ipos }: HistoricalIPOTableProps) {
   };
 
   // Screener/Levels-style quiet header cell classes (R16 #1)
-  const th = 'whitespace-nowrap border-b border-border text-[11px] font-medium uppercase tracking-wider text-gray-500';
+  const th = 'whitespace-nowrap border-b border-border h-11! text-[11px] font-medium uppercase tracking-wider text-gray-500';
   const thSort = `${th} cursor-pointer transition-colors hover:text-gray-800`;
 
   // Company column stays pinned while the rest scrolls horizontally on mobile
@@ -170,13 +170,13 @@ export function HistoricalIPOTable({ ipos }: HistoricalIPOTableProps) {
               }`}
             >
               <TableCell className={`${stickyFirst} max-w-[144px] bg-inherit sm:max-w-[240px] md:max-w-none`}>
-                <Link href={`/ipos/${ipo.slug}`} className="group flex items-center gap-2.5">
+                <Link href={`/ipos/${ipo.slug}`} className="group flex min-h-11 items-center gap-2.5">
                   <MonogramChip name={ipo.companyName} />
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-gray-900 group-hover:text-primary group-hover:underline" title={ipo.companyName}>
                       {ipo.companyName}
                     </span>
-                    <span className="block text-xs text-muted-foreground">
+                    <span className="block whitespace-normal text-xs text-muted-foreground">
                       {companySubline(ipo)}
                     </span>
                   </span>

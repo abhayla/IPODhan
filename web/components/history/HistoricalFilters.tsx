@@ -54,9 +54,8 @@ export function HistoricalFilters({ availableSectors, availableYears }: Historic
         <div className="pb-4 border-b">
           <Button
             variant="outline"
-            size="sm"
             onClick={clearFilters}
-            className="w-full"
+            className="min-h-11 w-full"
           >
             <X className="h-4 w-4 mr-2" />
             Clear All Filters
@@ -69,9 +68,9 @@ export function HistoricalFilters({ availableSectors, availableYears }: Historic
           row was 2026 (2026-07-02 blind review, twice). */}
       <div className="space-y-3">
         <Label className="text-base font-semibold">Year</Label>
-        <div className="space-y-2">
+        <div>
           {(availableYears.length > 0 ? ['All', ...availableYears] : [...YEAR_OPTIONS]).map((year) => (
-            <div key={year} className="flex items-center space-x-2">
+            <div key={year} className="flex min-h-11 items-center space-x-2">
               <Checkbox
                 id={`year-${year}`}
                 checked={filters.year === year}
@@ -83,7 +82,7 @@ export function HistoricalFilters({ availableSectors, availableYears }: Historic
               />
               <Label
                 htmlFor={`year-${year}`}
-                className="text-sm font-normal cursor-pointer"
+                className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal"
               >
                 {year}
               </Label>
@@ -95,9 +94,9 @@ export function HistoricalFilters({ availableSectors, availableYears }: Historic
       {/* Sector Filter */}
       <div className="space-y-3">
         <Label className="text-base font-semibold">Sector</Label>
-        <div className="space-y-2">
+        <div>
           {SECTOR_OPTIONS.map((sector) => (
-            <div key={sector} className="flex items-center space-x-2">
+            <div key={sector} className="flex min-h-11 items-center space-x-2">
               <Checkbox
                 id={`sector-${sector}`}
                 checked={filters.sector === sector}
@@ -109,7 +108,7 @@ export function HistoricalFilters({ availableSectors, availableYears }: Historic
               />
               <Label
                 htmlFor={`sector-${sector}`}
-                className="text-sm font-normal cursor-pointer"
+                className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal"
               >
                 {sector}
               </Label>
@@ -122,17 +121,18 @@ export function HistoricalFilters({ availableSectors, availableYears }: Historic
       <div className="space-y-3">
         <Label className="text-base font-semibold">Listing Performance</Label>
         <RadioGroup
+          className="gap-0"
           value={filters.performance}
           onValueChange={(value) =>
             setPerformance(value as 'All' | 'Positive' | 'Negative')
           }
         >
           {PERFORMANCE_OPTIONS.map((option) => (
-            <div key={option.value} className="flex items-center space-x-2">
+            <div key={option.value} className="flex min-h-11 items-center space-x-2">
               <RadioGroupItem value={option.value} id={`perf-${option.value}`} />
               <Label
                 htmlFor={`perf-${option.value}`}
-                className="text-sm font-normal cursor-pointer"
+                className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal"
               >
                 {option.label}
               </Label>
@@ -149,7 +149,7 @@ export function HistoricalFilters({ availableSectors, availableYears }: Historic
       <div className="lg:hidden">
         <Sheet open={isOpen} onOpenChange={setIsOpen}>
           <SheetTrigger asChild>
-            <Button variant="outline" className="w-full sm:w-auto">
+            <Button variant="outline" className="min-h-11 w-full sm:w-auto">
               <Filter className="h-4 w-4 mr-2" />
               Filters
               {hasActiveFilters && (

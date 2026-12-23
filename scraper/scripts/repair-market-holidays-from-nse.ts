@@ -8,6 +8,7 @@
  *
  *   cd scraper && npx tsx scripts/repair-market-holidays-from-nse.ts --year 2026 --expect-db ipodhan_staging
  *   cd scraper && npx tsx scripts/repair-market-holidays-from-nse.ts --year 2026 --expect-db ipodhan_staging --apply
+ *   ... --from-notices   (the typed exchange notices; the only source for a year NSE's API does not publish yet)
  *   ... --answer-file tests/fixtures/nse/holiday-master-trading-2026-10-02.json   (a saved NSE answer, no fetch)
  *
  * `--apply` of a plan that retires+moves more than 2 rows or more than 20% of the stored rows needs
@@ -36,6 +37,7 @@ import {
   type ExecuteLike,
   type RepairLedgerFieldChange,
 } from './lib/repair-tool';
+import { exchangeHolidays } from '../../scripts/lib/exchange-holiday-lists.mjs';
 import { fetchNseHolidayMaster } from '../../scripts/lib/nse-holiday-calendar.mjs';
 import {
   checkAnswerFileAge,
@@ -98,12 +100,20 @@ async function main(): Promise<number> {
   }
   const { dbName } = await openRepairDb(db as unknown as ExecuteLike, { apply, allowProd, toolName: TOOL, expectDb });
 
-  const answer: NseFetchResult = answerFile
-    ? { ok: true, body: fs.readFileSync(path.resolve(answerFile), 'utf8') }
-    : await fetchNseHolidayMaster();
-  console.log(`${TOOL}: ${apply ? 'APPLY' : 'DRY RUN'} year ${year} on "${dbName}", NSE answer from ${answerFile ?? 'live holiday-master'}.`);
+  const fromNotices = argv.includes('--from-notices');
+  const notices = fromNotices ? exchangeHolidays(year) : null;
+  if (fromNotices && !notices) {
+    console.error(`${TOOL}: no exchange notice is recorded for ${year} (awaited). Nothing was written.`);
+    return 4;
+  }
+  const answer: NseFetchResult | undefined = fromNotices
+    ? undefined
+    : answerFile
+      ? { ok: true, body: fs.readFileSync(path.resolve(answerFile), 'utf8') }
+      : await fetchNseHolidayMaster();
+  console.log(`${TOOL}: ${apply ? 'APPLY' : 'DRY RUN'} year ${year} on "${dbName}", list from ${fromNotices ? 'the exchange notices' : (answerFile ?? 'NSE live holiday-master')}.`);
 
-  const outcome = await reconcileMarketHolidayYear({ db: db as never, year, apply, answer, acceptPlan });
+  const outcome = await reconcileMarketHolidayYear({ db: db as never, year, apply, answer, holidays: notices ?? undefined, acceptPlan });
   if (outcome.exitCode !== 0) {
     console.error(`${TOOL}: ${outcome.state} — ${outcome.cause}. Nothing was written.`);
     return outcome.exitCode;

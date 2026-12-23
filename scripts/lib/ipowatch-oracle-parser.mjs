@@ -26,28 +26,33 @@ function toNumber(raw) {
   return Number.isFinite(n) ? n : null;
 }
 
-/**
- * Parses the "Upcoming Mainboard IPO" + "Upcoming SME IPO" tables on
- * https://ipowatch.in/upcoming-ipo-list/ into {companyName, detailUrl} pairs.
- * These are the only two tables shaped `<td class="column-1"><a href=...>`
- * on that page — every live (OPEN/UPCOMING) IPO the site tracks has a row here.
- */
-export function parseIpowatchListIndex(html) {
+// The IPO index is ipowatch's own sitemap: its list page shows upcoming IPOs only and renders the rest in the
+// browser, while the sitemaps name every IPO page, open ones included.
+function sitemapLocs(xml) {
+  return [...String(xml).matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((m) => m[1]);
+}
+
+/** https://ipowatch.in/sitemap.xml -> the URLs of the IPO sitemaps. */
+export function parseIpowatchSitemapIndex(xml) {
+  return sitemapLocs(xml).filter((u) => /\/ipo-sitemap\d*\.xml$/.test(u));
+}
+
+/** One IPO sitemap -> {companyName, detailUrl}; the name is the URL slug ("x-and-y" reads as "x & y"). */
+export function parseIpowatchIpoSitemap(xml) {
   const out = [];
-  const rowRe = /<td class="column-1"><a href="([^"]+)"[^>]*>([^<]+)<\/a><\/td>/g;
-  let m;
-  while ((m = rowRe.exec(html))) {
-    out.push({ companyName: decodeEntities(m[2]), detailUrl: m[1] });
+  for (const detailUrl of sitemapLocs(xml)) {
+    const m = /\/([a-z0-9-]+)-ipo-details\/?$/.exec(detailUrl);
+    if (m) out.push({ companyName: m[1].replace(/-and-/g, ' & ').replace(/-/g, ' '), detailUrl });
   }
   return out;
 }
 
-// "₹104 Per Share" (fixed-price issue) -> min=max=104.
-// "₹71 to ₹75 Per Share" (book-built) -> min=71, max=75.
-// "₹[.] to ₹[.] Per Share" (not priced yet) -> null, null.
+// "₹84.00" or "₹104 Per Share" (fixed price) -> min=max.
+// "₹100.00 - ₹106.00" or "₹71 to ₹75" (book-built) -> min, max.
+// "TBA" or "₹[.]" (not priced yet) -> null, null.
 export function parsePriceBand(raw) {
   if (!raw || /\[\.\]/.test(raw)) return { min: null, max: null };
-  const rangeM = raw.match(/₹\s*([\d,]+(?:\.\d+)?)\s*to\s*₹\s*([\d,]+(?:\.\d+)?)/i);
+  const rangeM = raw.match(/₹\s*([\d,]+(?:\.\d+)?)\s*(?:to|-|–)\s*₹\s*([\d,]+(?:\.\d+)?)/i);
   if (rangeM) return { min: toNumber(rangeM[1]), max: toNumber(rangeM[2]) };
   const singleM = raw.match(/₹\s*([\d,]+(?:\.\d+)?)/);
   if (singleM) {
@@ -57,47 +62,40 @@ export function parsePriceBand(raw) {
   return { min: null, max: null };
 }
 
-// "Approx ₹40.88 Crores" -> 408800000 rupees. "Approx ₹[.] Crores" -> null.
+// "Approx 47.47 Cr 56,51,200 Equity Shares" -> 474700000 rupees. Zero or unstated -> null.
 export function parseRupeeAmount(raw) {
   if (!raw || /\[\.\]/.test(raw)) return null;
-  const croreM = raw.match(/₹\s*([\d,]+(?:\.\d+)?)\s*Cr(?:ore)?s?/i);
-  if (croreM) return toNumber(croreM[1]) * 1_00_00_000;
-  const lakhM = raw.match(/₹\s*([\d,]+(?:\.\d+)?)\s*Lakh?s?/i);
-  if (lakhM) return toNumber(lakhM[1]) * 1_00_000;
-  return null;
-}
-
-const MONTHS = {
-  january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6,
-  august: 7, september: 8, october: 9, november: 10, december: 11,
-};
-
-// "September 9, 2026" -> UTC midnight for that calendar day, built from the
-// Y/M/D parts rather than `new Date(raw)`. `new Date('September 9, 2026')` is
-// LOCAL-TIME parsing (implementation-defined for non-ISO strings): on a UTC
-// box it returns 2026-09-09T00:00:00Z, but on an IST box it returns
-// 2026-09-08T18:30:00Z — a different calendar day once compared via
-// `.toISOString().slice(0,10)` (how valuesDisagree compares dates). A nightly
-// cron and a laptop dev run must never disagree with each other about what
-// day ipowatch published; only the explicit Y/M/D construction guarantees that.
-export function parseIpowatchDate(raw) {
-  if (!raw) return null;
-  const m = String(raw).match(/([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})/);
+  const m = raw.match(/([\d,]+(?:\.\d+)?)\s*(Cr(?:ore)?s?|Lakhs?)\b/i);
   if (!m) return null;
-  const month = MONTHS[m[1].toLowerCase()];
-  if (month === undefined) return null;
-  const day = Number(m[2]);
-  const year = Number(m[3]);
-  const ms = Date.UTC(year, month, day);
-  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+  const value = toNumber(m[1]);
+  if (!value) return null;
+  return Math.round(value * (/^cr/i.test(m[2]) ? 1_00_00_000 : 1_00_000));
 }
 
-const KEY_FACTS_START = /<figure class="wp-block-table has-medium-font-size"><table><tbody><tr><td>IPO Open Date<\/td>[\s\S]*?<\/figure>/;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-function extractRow(block, label) {
-  const re = new RegExp(`<td>${label}<\\/td><td>([^<]*)<\\/td>`);
-  const m = block.match(re);
-  return m ? decodeEntities(m[1]) : null;
+// "22 Dec 2026" -> UTC midnight for that calendar day, built from the Y/M/D parts. `new Date(raw)` on such a
+// string is LOCAL-TIME parsing, so an IST box would read back the previous day.
+export function parseIpowatchDate(raw) {
+  const m = String(raw ?? '').match(/(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})/);
+  if (!m) return null;
+  const month = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase());
+  if (month === -1) return null;
+  return new Date(Date.UTC(Number(m[3]), month, Number(m[1]))).toISOString();
+}
+
+// {first cell: remaining cells} for the table that has a row labelled `marker`; null when no table does.
+function tableByRow(html, marker) {
+  for (const [table] of String(html).matchAll(/<table[\s\S]*?<\/table>/g)) {
+    const rows = new Map();
+    for (const [row] of table.matchAll(/<tr[\s\S]*?<\/tr>/g)) {
+      const cells = [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)]
+        .map((c) => decodeEntities(c[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')));
+      if (cells.length > 1) rows.set(cells[0], cells.slice(1));
+    }
+    if (rows.has(marker)) return rows;
+  }
+  return null;
 }
 
 /**
@@ -124,7 +122,7 @@ function extractRow(block, label) {
 // healthy.
 export function computeOracleCoverageWarning({ liveCount, matched, unparseable }, threshold = 0.5) {
   if (liveCount > 0 && matched === 0) {
-    return `oracle coverage degraded (0 of ${liveCount} live IPOs matched the ipowatch index — name-matching or the list-index page shape may have changed)`;
+    return `oracle coverage degraded (0 of ${liveCount} live IPOs matched the ipowatch index — name-matching or the sitemap shape may have changed)`;
   }
   if (matched > 0 && unparseable / matched > threshold) {
     return `oracle coverage degraded (${unparseable} unparseable of ${matched} matched — detail-page template likely changed)`;
@@ -132,21 +130,27 @@ export function computeOracleCoverageWarning({ liveCount, matched, unparseable }
   return null;
 }
 
+/**
+ * Parses one ipowatch.in IPO page into the six fields the a_b_live_conflict checks compare.
+ *
+ * Returns null when the key-facts table is missing (wrong page, redesign, 404 rendered as 200): the caller MUST
+ * treat that as unreadable, never as "fields absent". `lotSize` is the MINIMUM APPLICATION in shares (the
+ * "Retail (Min)" row: 2 lots on SME), not the printed exchange lot; the lot checks divide it by segment.
+ */
 export function parseIpowatchDetail(html) {
-  const blockMatch = html.match(KEY_FACTS_START);
-  if (!blockMatch) return null;
-  const block = blockMatch[0];
-  const blockEnd = blockMatch.index + block.length;
-
-  const openDate = parseIpowatchDate(extractRow(block, 'IPO Open Date'));
-  const closeDate = parseIpowatchDate(extractRow(block, 'IPO Close Date'));
-  const { min: priceRangeMin, max: priceRangeMax } = parsePriceBand(extractRow(block, 'IPO Price Band'));
-  const issueSize = parseRupeeAmount(extractRow(block, 'Issue Size'));
-
-  let lotSize = null;
-  const lotRe = /minimum bid is\s*(?:&nbsp;)?\s*([\d,]+)\s*Shares/i;
-  const lotM = lotRe.exec(html.slice(blockEnd));
-  if (lotM) lotSize = toNumber(lotM[1]);
-
-  return { openDate, closeDate, priceRangeMin, priceRangeMax, lotSize, issueSize };
+  const facts = tableByRow(html, 'IPO Date');
+  if (!facts) return null;
+  const value = (label) => facts.get(label)?.[0] ?? null;
+  const [openRaw, closeRaw] = String(value('IPO Date') ?? '').split(/\s+to\s+/i);
+  const { min: priceRangeMin, max: priceRangeMax } = parsePriceBand(value('Price Band'));
+  const retailMin = 'Individual investors (Retail) (Min)';
+  const minimum = tableByRow(html, retailMin)?.get(retailMin);
+  return {
+    openDate: parseIpowatchDate(openRaw),
+    closeDate: parseIpowatchDate(closeRaw),
+    priceRangeMin,
+    priceRangeMax,
+    lotSize: minimum ? toNumber(minimum[1]) : null,
+    issueSize: parseRupeeAmount(value('Total Issue Size')),
+  };
 }

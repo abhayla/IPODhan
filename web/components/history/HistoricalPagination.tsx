@@ -90,8 +90,8 @@ export function HistoricalPagination({
             onClick={() => handlePageChange(currentPage - 1)}
             className={
               !hasPrev
-                ? 'pointer-events-none opacity-50'
-                : 'cursor-pointer'
+                ? 'min-h-11 min-w-11 pointer-events-none opacity-50'
+                : 'min-h-11 min-w-11 cursor-pointer'
             }
             aria-disabled={!hasPrev}
           />
@@ -105,7 +105,7 @@ export function HistoricalPagination({
               <PaginationLink
                 onClick={() => handlePageChange(page)}
                 isActive={currentPage === page}
-                className="cursor-pointer"
+                className="min-h-11 min-w-11 cursor-pointer"
               >
                 {page}
               </PaginationLink>
@@ -118,8 +118,8 @@ export function HistoricalPagination({
             onClick={() => handlePageChange(currentPage + 1)}
             className={
               !hasNext
-                ? 'pointer-events-none opacity-50'
-                : 'cursor-pointer'
+                ? 'min-h-11 min-w-11 pointer-events-none opacity-50'
+                : 'min-h-11 min-w-11 cursor-pointer'
             }
             aria-disabled={!hasNext}
           />
