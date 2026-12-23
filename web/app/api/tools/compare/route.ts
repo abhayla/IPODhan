@@ -20,6 +20,8 @@
 
 import { readTimeValuationFor } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
+import { statementsOf } from '@/lib/services/financial-statements-read';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
 // import * as Sentry from '@sentry/nextjs';
@@ -106,10 +108,11 @@ async function fetchIPOComparisonData(
     ipoFinancialsRepo.findByIPO(ipo.id).catch(() => null),
   ]);
   // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
-  const financialData = sanitizeFinancialRatios(
+  const statements = await statementsOf(ipo.id);
+  const financialData = hideUnprovenPeriodFigures(sanitizeFinancialRatios(
     hideNotApplicableRows(ipo, 'financial_data', rawFinancialData),
-    { priceCap: ipo.priceRangeMax }
-  );
+    { priceCap: ipo.priceRangeMax, statements }
+  ), statements);
   const ipoFinancialsData = hideNotApplicableRows(ipo, 'ipo_financials', rawIpoFinancials);
 
   // Parse a numeric/string DB value to a finite number, else null (empty string
@@ -119,6 +122,10 @@ async function fetchIPOComparisonData(
     const n = parseFloat(String(v));
     return Number.isFinite(n) && n !== 0 ? n : null;
   };
+
+  const valuation = await readTimeValuationFor(ipo);
+  // The P/E is computed now, so the year named beside it is the computed one.
+  const periodYears = { ...financialData?.periodYears, peRatio: valuation.peFiscalYear };
 
   // Build comparison object
   const comparison: IPOComparison = {
@@ -141,10 +148,12 @@ async function fetchIPOComparisonData(
       total: num(latestSubscription?.totalSubscription) ?? num(ipo.subscriptionTotal),
     },
     financials: {
-      peRatio: (await readTimeValuationFor(ipo)).peRatio,
+      peRatio: valuation.peRatio,
       roe: financialData?.roe ? parseFloat(financialData.roe) : null,
       revenueGrowth: calculateRevenueGrowth(financialData),
       eps: financialData?.eps ? parseFloat(financialData.eps) : null,
+      // Left out when no figure has a proven year.
+      periodYears: Object.values(periodYears).some((y) => y !== undefined) ? periodYears : undefined,
     },
     // Story 4.10: Enhanced financial metrics
     ipoFinancials: ipoFinancialsData

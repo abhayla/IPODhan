@@ -169,6 +169,45 @@
     "detail": "priced objects 55.00 Cr; gross and net proceeds are unpriced ([bullet]), 3 object(s) unpriced: F4 not verifiable before the price is set"
    },
    "state": "VALUE"
+  },
+  "objects_table": {
+   "value": [
+    {
+     "serial": 1,
+     "label": "Funding of incremental working capital requirements of the Company",
+     "printed_amount": 5500.0,
+     "printed_unit": "lakhs",
+     "amount_cr": 55.0,
+     "check": "priced",
+     "quote": "Funding of incremental working capital requirements of the Company 5,500.00"
+    },
+    {
+     "serial": 2,
+     "label": "Pre-payment or re-payment, in full or in part, of all or a portion of certain outstanding borrowings availed by our Company",
+     "printed_amount": 1600.0,
+     "printed_unit": "lakhs",
+     "amount_cr": 16.0,
+     "check": "priced",
+     "quote": "Pre-payment or re-payment, in full or in part, of all or a portion of certain outstanding borrowings availed by our Company 1,600.00"
+    },
+    {
+     "serial": 3,
+     "label": "General corporate purposes",
+     "printed_amount": null,
+     "printed_unit": "lakhs",
+     "amount_cr": null,
+     "check": "not_priced_yet",
+     "quote": "General corporate purposes (1) [●]"
+    }
+   ],
+   "page": 127,
+   "source_doc": "7846b01501029d41cd566520694556c4e39842700612526358b5a90f355d139a.pdf",
+   "check": {
+    "name": "objects_ruled_table_read",
+    "passed": true,
+    "detail": "3 objects"
+   },
+   "state": "VALUE"
   }
  }
 }

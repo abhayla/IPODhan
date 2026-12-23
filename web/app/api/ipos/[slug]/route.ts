@@ -12,6 +12,7 @@ import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
 // import * as Sentry from '@sentry/nextjs';
@@ -172,6 +173,7 @@ export async function GET(
     // Extract IPO data without relations for the ipo field
     const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
+    const statements = await statementsOf(ipoWithRelations.id);
     const [shownIpo] = markListingNotConfirmed([ipoData], await loadListingNotConfirmedIds(db));
     const response: IPODetailResponse = {
       ipo: {
@@ -179,10 +181,10 @@ export async function GET(
         registrarRelation,
       },
       financialData: withReadTimeValuation(
-        sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
+        hideUnprovenPeriodFigures(sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
           priceCap: ipoWithRelations.priceRangeMax,
-          statements: await statementsOf(ipoWithRelations.id),
-        }),
+          statements,
+        }), statements),
         await readTimeValuationFor(ipoWithRelations)
       ),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10

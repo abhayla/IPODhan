@@ -92,6 +92,8 @@ describe('PUBLIC_PAGE_FIELDS (two-way): the page never shows an untracked field'
   const NOT_A_FIELD: Record<string, readonly string[]> = {
     '*': ['length', 'find', 'map', 'flatMap', 'filter', 'some', 'every', 'reduce', 'forEach', 'slice', 'join', 'includes'],
     ipos: ['id', 'slug', 'registrarRelation'],
+    // Derived on read (hideUnprovenPeriodFigures): the fiscal year behind each figure, not a stored value.
+    financial_data: ['periodYears'],
   };
   const isKnownNonField = (table: string, field: string) =>
     NOT_A_FIELD['*'].includes(field) || (NOT_A_FIELD[table] ?? []).includes(field);

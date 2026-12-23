@@ -43,7 +43,8 @@ describe('textFactSwitches', () => {
 describe('textFactsFromExtraction', () => {
   it('passes the real About, strengths, sellers and objects', () => {
     const facts = textFactsFromExtraction(input());
-    expect(facts.refused).toEqual(['objectives: a row is broken (no amount from its own line, or a cut label)']);
+    expect(facts.refused).toEqual([]);
+    expect(facts.objectives!.map((o) => o.amount)).toEqual([55, 16, null]);
     expect(facts.about).toContain('container manufacturing');
     expect(facts.strengths![0]).toMatch(/^Experienced promoters and professional management/);
     expect(facts.sellers).toHaveLength(8);
@@ -52,28 +53,33 @@ describe('textFactsFromExtraction', () => {
     });
   });
 
-  it('drops the real objects table: two of its rows were read without their amounts', () => {
-    expect(textFactsFromExtraction(input()).dropObjectives).toBe(true);
+  it('keeps the stored objects when the switch is on and no ruled table was read', () => {
+    const fields = structuredClone(REAL.fields!);
+    delete (fields as Record<string, unknown>).objects_table;
+    const facts = textFactsFromExtraction(input({ fields }));
+    expect(facts.dropObjectives).toBe(true);
+    expect(facts.objectives).toBeNull();
+    expect(textFactsFromExtraction(input({ fields, switches: ALL_OFF })).dropObjectives).toBe(false);
   });
 
   const priced = () => {
     const fields = structuredClone(REAL.fields!);
-    field(fields, 'objects_of_offer').value = [field(fields, 'objects_of_offer').value[0]];
+    field(fields, 'objects_table').value = [field(fields, 'objects_table').value[0]];
     return fields;
   };
 
   it('drops a table with a cut label', () => {
     const fields = priced();
-    field(fields, 'objects_of_offer').value[0].label = '1. subsidiaries) for expenditure';
+    field(fields, 'objects_table').value[0].label = '1. subsidiaries) for expenditure';
     expect(textFactsFromExtraction(input({ fields })).dropObjectives).toBe(true);
   });
 
   it('keeps a table whose every amount is in its row', () => {
-    expect(textFactsFromExtraction(input({ fields: priced() })).dropObjectives).toBe(false);
+    expect(textFactsFromExtraction(input({ fields: priced() })).objectives).toEqual([{ sno: 1, description: expect.any(String), amount: 55 }]);
   });
 
   it('gives nothing with the switches off, and nothing from the price band advertisement', () => {
-    const empty = { about: null, strengths: null, sellers: [], clearSellers: false, dropObjectives: false, refused: [] };
+    const empty = { about: null, strengths: null, sellers: [], clearSellers: false, dropObjectives: false, objectives: null, refused: [] };
     expect(textFactsFromExtraction(input({ switches: ALL_OFF }))).toEqual(empty);
     expect(textFactsFromExtraction(input({ docType: 'PRICE_BAND_AD' }))).toEqual(empty);
   });
@@ -133,7 +139,7 @@ describe('textFactsFromExtraction', () => {
 
   it('drops the objects table when an amount is not the printed one, or above the fresh issue', () => {
     const fields = priced();
-    field(fields, 'objects_of_offer').value[0].printed_amount = 550;
+    field(fields, 'objects_table').value[0].printed_amount = 550;
     expect(textFactsFromExtraction(input({ fields })).dropObjectives).toBe(true);
     expect(textFactsFromExtraction(input({ fields: priced(), context: { freshIssueInr: 100_000_000, ofsShares: 3_000_000 } })).dropObjectives).toBe(true);
     expect(textFactsFromExtraction(input({ fields: priced(), context: { ofsShares: 3_000_000 } })).dropObjectives).toBe(true);
