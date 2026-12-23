@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readChittorgarhFinancialPeriods } from '../../../src/scrapers/chittorgarh-detail-financials.js';
@@ -6,7 +6,10 @@ import {
   applySecondSiteHold,
   compareWithSecondSite,
   secondSiteFindings,
+  createSecondSiteCheck,
+  recordSecondSiteFindings,
   type DocumentStatementRow,
+  type OpenSecondSiteFailure,
 } from '../../../src/services/second-site-financials.js';
 
 const page = (slug: string) =>
@@ -161,5 +164,93 @@ describe('secondSiteFindings: what the nightly list is told', () => {
     const u = findings.filter((f) => f.ruleId === 'SECOND_SITE_UNWITNESSED');
     expect(u).toHaveLength(1);
     expect(u[0].cause).toContain('FY2023 totalIncome');
+  });
+});
+
+const open = (over: Partial<OpenSecondSiteFailure> = {}): OpenSecondSiteFailure => ({
+  tableName: 'financial_statements',
+  fieldName: 'ebitda',
+  rowKey: '2024:RESTATED',
+  ruleId: 'SECOND_SITE_MISMATCH',
+  extractedValue: '39.48',
+  cause: 'document 39.48 vs second site 34.28 (Rs crore), period ending 2024-03-31, document page 133',
+  ...over,
+});
+const statement = () => ({ fiscalYear: 2024, basis: 'RESTATED', unit: 'CRORE', totalIncome: '504.46', ebitda: '39.48' as string | null });
+const DOWN = { refused: 'HTTP 503' };
+
+describe('the hold when the second site cannot be read (W2)', () => {
+  const check = (failures: OpenSecondSiteFailure[], witness = DOWN as Parameters<typeof createSecondSiteCheck>[0]['witness']) =>
+    createSecondSiteCheck({ witness, open: failures, enabled: true, status: 'OPEN' });
+
+  it('keeps a value with an open mismatch blank', () => {
+    expect(check([open()]).hold(statement()).row).toMatchObject({ ebitda: null, totalIncome: '504.46' });
+  });
+
+  it('does not hold a value the document now reads differently, or one with no open mismatch', () => {
+    expect(check([open({ extractedValue: '34.28' })]).hold(statement()).held).toEqual([]);
+    expect(check([open({ ruleId: 'some_other_rule' })]).hold(statement()).held).toEqual([]);
+    expect(check([]).hold(statement()).held).toEqual([]);
+  });
+
+  it('keeps it blank when the page no longer prints that period', () => {
+    const other = { periods: [{ end: '2025-03-31', values: {} }], consolidated: null };
+    expect(check([open()], other).hold(statement()).held).toEqual(['ebitda']);
+  });
+});
+
+describe('recordSecondSiteFindings', () => {
+  const store = (failures: OpenSecondSiteFailure[]) => ({
+    recordFailure: vi.fn(async (r: unknown) => r),
+    markResolved: vi.fn(async () => 1),
+    findUnresolvedForIPO: vi.fn(async () => failures),
+  });
+  const args = (s: ReturnType<typeof store>, rows: DocumentStatementRow[], o: { witness?: typeof OSWAL; held?: string[] } = {}) => ({
+    store: s,
+    ipoId: 'ipo',
+    documentId: null,
+    documentSha256: null,
+    rankAttempted: 'DRHP',
+    result: compareWithSecondSite(rows, o.witness ?? OSWAL),
+    pageOf: () => 133,
+    presentRowKeys: new Set(rows.map((r) => `${r.fiscalYear}:${r.basis}`)),
+    heldCells: new Set(o.held ?? []),
+  });
+  const ebitdaRow: DocumentStatementRow = { fiscalYear: 2024, basis: 'RESTATED', unit: 'CRORE', ebitda: 39.48 };
+
+  it('a repeated mismatch adds no second open row (W4)', async () => {
+    const s = store([open({ cause: 'document 39.48 vs second site 34.28 (Rs crore), period ending 2024-03-31, document page 133' })]);
+    await recordSecondSiteFindings(args(s, [ebitdaRow]));
+    expect(s.recordFailure.mock.calls.filter(([r]) => (r as OpenSecondSiteFailure).ruleId === 'SECOND_SITE_MISMATCH')).toEqual([]);
+    expect(s.markResolved).not.toHaveBeenCalled();
+  });
+
+  it('a mismatch with new numbers replaces the old open row, for its own rule only (W4, W5)', async () => {
+    const s = store([open({ cause: 'document 41 vs second site 34.28', extractedValue: '41' })]);
+    await recordSecondSiteFindings(args(s, [ebitdaRow]));
+    expect(s.markResolved).toHaveBeenCalledWith('ipo', 'financial_statements', 'ebitda', '2024:RESTATED', 'SECOND_SITE_MISMATCH');
+  });
+
+  it('closes a mismatch whose year is gone, or whose value is no longer stored (W3)', async () => {
+    const gone = store([open({ rowKey: '2019:RESTATED' })]);
+    await recordSecondSiteFindings(args(gone, [ebitdaRow]));
+    expect(gone.markResolved).toHaveBeenCalledWith('ipo', 'financial_statements', 'ebitda', '2019:RESTATED', 'SECOND_SITE_MISMATCH');
+
+    const emptied = store([open()]);
+    await recordSecondSiteFindings(args(emptied, [{ ...ebitdaRow, ebitda: null }]));
+    expect(emptied.markResolved).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a mismatch open when the value is blank because it was held (W3)', async () => {
+    const s = store([open({ cause: 'document 39.48 vs second site 34.28; held blank' })]);
+    await recordSecondSiteFindings(args(s, [{ ...ebitdaRow, ebitda: null }]));
+    expect(s.markResolved).not.toHaveBeenCalled();
+  });
+
+  it('a value held while the page is down is marked held, so a later run does not close it', async () => {
+    const s = store([open()]);
+    await recordSecondSiteFindings(args(s, [ebitdaRow], { witness: DOWN as never, held: ['2024:RESTATED|ebitda'] }));
+    const written = s.recordFailure.mock.calls.map(([r]) => r as OpenSecondSiteFailure);
+    expect(written.find((r) => r.ruleId === 'SECOND_SITE_MISMATCH')?.cause).toContain('held blank');
   });
 });
