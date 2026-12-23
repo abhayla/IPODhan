@@ -16,15 +16,23 @@ test('draft state at a moment comes from the ready and back-to-draft events', ()
   assert.equal(draftAt([], '2026-12-23T13:00:00Z', true), true);
 });
 
-test('each measure passes under its limit and fails at it', () => {
-  const at = report({ waits: [45], mergesTotal: 10, mergesConflicted: 1, minutesTotal: 100, minutesDraft: 20 });
-  assert.deepEqual(at.map((l) => l.split(':')[0]), ['FAIL', 'FAIL', 'FAIL']);
-  const under = report({ waits: [44, 10, 200], mergesTotal: 11, mergesConflicted: 1, minutesTotal: 100, minutesDraft: 19 });
-  assert.deepEqual(under.map((l) => l.split(':')[0]), ['PASS', 'PASS', 'PASS']);
-  assert.match(under[0], /median 44 min, longest 200 min, 3 PRs/);
+const ok = { waits: [44, 10, 200], mergesTotal: 11, mergesConflicted: 1, minutesTotal: 100, minutesDraft: 19 };
+
+test('one line: PASS only when every measure is under its limit', () => {
+  assert.match(report(ok), /^PASS: .*drafts 19%.*conflicted 9%.*median 44 min, longest 200 min, 3 PRs/);
+  for (const bad of [{ waits: [45] }, { mergesConflicted: 2 }, { minutesDraft: 20 }]) {
+    assert.match(report({ ...ok, ...bad }), /^FAIL: /);
+  }
+  assert.ok(!report(ok).includes('\n'));
+});
+
+test('group sizes and single merges with their reasons are on the line', () => {
+  const line = report({ ...ok, groups: [6, 3], singles: [{ number: 2110, reason: 'for the 07:00 train' }] });
+  assert.match(line, /group merges 2 \(sizes 6, 3\); single merges with a reason 1: #2110 \(for the 07:00 train\)/);
+  assert.match(report(ok), /no group merge; no single merge with a reason/);
 });
 
 test('nothing to measure is never a PASS', () => {
-  const none = report({ waits: [], mergesTotal: 0, mergesConflicted: 0, minutesTotal: 0, minutesDraft: 0 });
-  assert.ok(none.every((l) => l.startsWith('NO DATA')));
+  assert.match(report({ waits: [], mergesTotal: 0, mergesConflicted: 0, minutesTotal: 0, minutesDraft: 0 }), /^NO DATA: /);
+  assert.match(report({ ...ok, waits: [] }), /^NO DATA: /);
 });

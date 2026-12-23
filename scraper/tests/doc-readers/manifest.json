@@ -746,6 +746,48 @@
       "capturedAt": "2026-12-23"
     },
     {
+      "id": "a-j-packaging-ltd-rhp",
+      "docType": "RHP",
+      "segment": "SME",
+      "ipoSlug": "a-j-packaging-ltd",
+      "company": "A J Packaging",
+      "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_AJPACK.zip",
+      "sha256": "a456066c598eec89259f1c5e8123da9205fa37a9e327c30cdce28e9c9052c232",
+      "zipMember": "RHP_AJPACK/RHP.pdf",
+      "pages": 400,
+      "scanned": false,
+      "bytes": 5025306,
+      "capturedAt": "2026-12-23"
+    },
+    {
+      "id": "yogiraj-powertech-ltd-prospectus",
+      "docType": "PROSPECTUS",
+      "segment": "SME",
+      "ipoSlug": "yogiraj-powertech-ltd",
+      "company": "Yogiraj Powertech",
+      "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/PROSPECTUS_YOGIRAJ.zip",
+      "sha256": "7efb4f45722a1c128899c0608bfa4a40f17669703e90681c77206bf055d2f45d",
+      "zipMember": "PROSPECTUS_YOGIRAJ/Prospectus_Yogiraj.pdf",
+      "pages": 327,
+      "scanned": false,
+      "bytes": 3104592,
+      "capturedAt": "2026-12-23"
+    },
+    {
+      "id": "dasra-healthcare-ltd-rhp",
+      "docType": "RHP",
+      "segment": "SME",
+      "ipoSlug": "dasra-healthcare-ltd",
+      "company": "Dasra Healthcare",
+      "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_DASRA.zip",
+      "sha256": "a2e736327acd2199c4b60cb6fd9aa04c9706e5a0e2f985bee511e64b40dff757",
+      "zipMember": "RHP_DASRA/DASRA HEALTHCARE LIMITED - RHP.pdf",
+      "pages": 374,
+      "scanned": false,
+      "bytes": 13095819,
+      "capturedAt": "2026-12-23"
+    },
+    {
       "id": "ecofuel-systems-india-rhp",
       "docType": "RHP",
       "segment": "SME",

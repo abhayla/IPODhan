@@ -24,7 +24,7 @@
  *     per class (signal-ownership R1), not a string someone greps.
  */
 
-import { selectReaderChangePicks, readerFieldsUnreachable, CLOSED_IPO_READER_LANE_CAP, READER_LANE_MIN_SAMPLE, READER_LANE_MAX_UNREACHABLE_RATE } from './closed-ipo-reader-lane.js';
+import { selectReaderChangePicks, selectWriterRefusedPicks, WRITER_REFUSED_CAP, readerFieldsUnreachable, CLOSED_IPO_READER_LANE_CAP, READER_LANE_MIN_SAMPLE, READER_LANE_MAX_UNREACHABLE_RATE } from './closed-ipo-reader-lane.js';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
@@ -411,8 +411,11 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
   const mainPicks = await selectClosedIpoCandidates(deps.db, deps.resourcedAtVersion, cap, Boolean(deps.runAnswersRound));
   // OD-245: reader-change backlog rides its own cap, after the ordinary picks, so it never displaces them.
   const taken = new Set(mainPicks.map((c) => c.id));
+  // OD-290: rows refused while a writer flag was off, on their own cap; not in the reader lane, so its stop cannot drop them.
+  const refusedPicks = (await selectWriterRefusedPicks(deps.db, WRITER_REFUSED_CAP)).filter((c) => !taken.has(c.id));
+  for (const c of refusedPicks) taken.add(c.id);
   const readerPicks = (await selectReaderChangePicks(deps.db, CLOSED_IPO_READER_LANE_CAP)).filter((c) => !taken.has(c.id));
-  const candidates = [...mainPicks, ...readerPicks.map((c) => ({ ...c, readerLane: true }))] as typeof mainPicks;
+  const candidates = [...mainPicks, ...refusedPicks, ...readerPicks.map((c) => ({ ...c, readerLane: true }))] as typeof mainPicks;
   summary.candidatesConsidered = candidates.length;
 
   if (candidates.length > 0) {

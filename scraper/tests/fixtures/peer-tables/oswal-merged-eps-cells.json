@@ -1,0 +1,134 @@
+{
+ "table": [
+  [
+   "Name of the",
+   "Face",
+   "Closing",
+   "Revenue from",
+   "EPS",
+   "NAV",
+   "P/E",
+   "RoNW"
+  ],
+  [
+   "company",
+   "value",
+   "Price as on",
+   "operations for",
+   "(Basic &",
+   "per",
+   "Ratio",
+   "(%)"
+  ],
+  [
+   "",
+   "per",
+   "September",
+   "Fiscal 2025",
+   "Diluted)",
+   "Equity",
+   "",
+   "Fiscal"
+  ],
+  [
+   null,
+   "equity",
+   "26, 2025",
+   "(in ₹ million)",
+   "for Fiscal",
+   "share on",
+   null,
+   "2025"
+  ],
+  [
+   null,
+   "share",
+   "",
+   "",
+   "2025",
+   "March",
+   null,
+   ""
+  ],
+  [
+   null,
+   "(₹)",
+   null,
+   null,
+   "(₹)",
+   "31, 2025",
+   null,
+   null
+  ],
+  [
+   "Oswal Cables Limited",
+   "5.00",
+   "[●]#",
+   "6,354.66",
+   "1.58",
+   "5.74",
+   "[●]#",
+   "27.42"
+  ],
+  [
+   "Peer Group",
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  [
+   "Dynamic Cables Limited",
+   "10.00",
+   "398.05",
+   "10,253.73",
+   "27.31",
+   "154.31",
+   "14.58",
+   "17.34"
+  ],
+  [
+   "Universal Cables Limited",
+   "10.00",
+   "717.90",
+   "24,083.86",
+   "25.76",
+   "510.73",
+   "27.87",
+   "5.04"
+  ],
+  [
+   "Diamond Power Infrastructure Limited",
+   "1.00",
+   "150.80",
+   "11,153.93",
+   "0.65",
+   "(16.67)",
+   "232.00",
+   "(3.93)"
+  ],
+  [
+   "Apar Industries Limited",
+   "10.00",
+   "8,360.50",
+   "185,812.10",
+   "204.47",
+   "1,121.17",
+   "40.89",
+   "18.24"
+  ],
+  [
+   "KEI Industries Limited",
+   "2.00",
+   "4,049.30",
+   "97,358.77",
+   "75.65",
+   "605.50",
+   "53.53",
+   "12.04"
+  ]
+ ]
+}

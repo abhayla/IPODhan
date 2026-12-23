@@ -1,0 +1,36 @@
+{
+ "docId": "vectras-enprocon-ltd-price-band-ad",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100.0,
+   "page": 2,
+   "quote": "Total Promoters & Promoters Group Shareholding (A+B)"
+  },
+  "promoter_shares_pre": {
+   "value": 15000000,
+   "page": 2,
+   "quote": "Total Promoters & Promoters Group Shareholding (A+B)"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 2,
+   "quote": "Total Promoters & Promoters Group Shareholding (A+B)"
+  },
+  "public_shares_pre": {
+   "value": null,
+   "reason": "not printed: price band advertisement has no shareholding table"
+  },
+  "promoter_pct_post": {
+   "value": 73.49,
+   "page": 2,
+   "quote": "Total Promoters & Promoters Group Shareholding (A+B)"
+  },
+  "promoter_shares_post": {
+   "value": 14004000,
+   "page": 2,
+   "quote": "Total Promoters & Promoters Group Shareholding (A+B)"
+  }
+ },
+ "shareholdingNotes": "Text layer checked on all 3 pages: no Capital Structure shareholding table and no Pre-/Post-Offer promoter table. The ad lists promoter selling shareholders' offer quantities (4,98,000 shares each) and offer-size percentages of post-offer capital, which are not promoter holding figures. The full RHP (vectras-enprocon-ltd-rhp) is the source for these fields. | corrected after page check by the builder"
+}

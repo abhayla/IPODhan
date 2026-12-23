@@ -1,0 +1,258 @@
+{
+ "docId": "wiscon-industries-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": -1.81,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt-Equity Ratio (8) 0.96 0.83 0.11 (1.81)"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.11,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt-Equity Ratio (8) 0.96 0.83 0.11 (1.81)"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.83,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt-Equity Ratio (8) 0.96 0.83 0.11 (1.81)"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-06-30",
+   "value": 0.96,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt-Equity Ratio (8) 0.96 0.83 0.11 (1.81)"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": -0.64,
+   "unit": null,
+   "page": 151,
+   "quote": "March 31, 2024** (0.64)"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 2.78,
+   "unit": null,
+   "page": 151,
+   "quote": "March 31, 2025** 2.78"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 19.53,
+   "unit": null,
+   "page": 151,
+   "quote": "March 31, 2026* 19.53"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-06-30",
+   "value": 24.56,
+   "unit": null,
+   "page": 151,
+   "quote": "For the period ended June 30, 2026 (Not annualised)* 24.56"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": -208.77,
+   "unit": "lakhs",
+   "page": 92,
+   "quote": "Reserves and Surplus 2,281.87 2,538.05 (83.48) (208.77)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": -83.48,
+   "unit": "lakhs",
+   "page": 92,
+   "quote": "Reserves and Surplus 2,281.87 2,538.05 (83.48) (208.77)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-06-30",
+   "value": 2281.87,
+   "unit": "lakhs",
+   "page": 92,
+   "quote": "Reserves and Surplus 2,281.87 2,538.05 (83.48) (208.77)"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 38.03,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on capital employed (%) (7) 14.72% 51.82% 38.03% (658.97) %"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 51.82,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on capital employed (%) (7) 14.72% 51.82% 38.03% (658.97) %"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-06-30",
+   "value": 14.72,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on capital employed (%) (7) 14.72% 51.82% 38.03% (658.97) %"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 295.75,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on equity (%) (6) 22.83% 117.37% 65.47% 295.75%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 65.47,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on equity (%) (6) 22.83% 117.37% 65.47% 295.75%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 117.37,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on equity (%) (6) 22.83% 117.37% 65.47% 295.75%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-06-30",
+   "value": 22.83,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on equity (%) (6) 22.83% 117.37% 65.47% 295.75%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 401.97,
+   "unit": null,
+   "page": 151,
+   "quote": "March 31, 2024** 401.97% 1"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 30.08,
+   "unit": null,
+   "page": 151,
+   "quote": "March 31, 2025** 30.08% 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 66.67,
+   "unit": null,
+   "page": 151,
+   "quote": "March 31, 2026* 66.67% 3"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-06-30",
+   "value": 20.49,
+   "unit": null,
+   "page": 151,
+   "quote": "For the period ended June 30, 2026 (Not annualised)* 20.49%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 127.46,
+   "unit": "lakhs",
+   "page": 92,
+   "quote": "TOTAL 14,478.52 9,074.92 950.67 127.46"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 950.67,
+   "unit": "lakhs",
+   "page": 92,
+   "quote": "TOTAL 14,478.52 9,074.92 950.67 127.46"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 9074.92,
+   "unit": "lakhs",
+   "page": 92,
+   "quote": "TOTAL 14,478.52 9,074.92 950.67 127.46"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-06-30",
+   "value": 14478.52,
+   "unit": "lakhs",
+   "page": 92,
+   "quote": "TOTAL 14,478.52 9,074.92 950.67 127.46"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": 61.12,
+   "unit": "lakhs",
+   "page": 354,
+   "quote": "Total Debt 2,525.79 45.18 61.12"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": 45.18,
+   "unit": "lakhs",
+   "page": 354,
+   "quote": "Total Debt 2,525.79 45.18 61.12"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 2525.79,
+   "unit": "lakhs",
+   "page": 354,
+   "quote": "Total Debt 3,697.27 2,525.79 61.12"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-06-30",
+   "value": 3697.27,
+   "unit": "lakhs",
+   "page": 307,
+   "quote": "Total Debt 3 ,697.27 2,525 79 61 12"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 2,538.04 p282"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "why": "two places differ: -653.97% p347"
+  }
+ ]
+}

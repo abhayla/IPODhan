@@ -927,6 +927,32 @@ def _share_count_lines(lines):
     return out
 
 
+_SHARE_UNIT_RX = re.compile(r"\(\s*(?:(?:number|no\.)\s+)?(?:of\s+shares\s+)?in\s+(thousands?|lakhs?|lacs?|millions?|crores?)\s*\)"
+                            r"|\bin\s+(thousands?|lakhs?|lacs?|millions?|crores?)\s*\)", re.I)
+_SHARE_UNIT = {"thousand": 1e3, "lakh": 1e5, "lac": 1e5, "million": 1e6, "crore": 1e7}
+# A count this small without a stated unit is a unit we did not read, not a company's shares.
+_MIN_SHARE_COUNT = 10_000
+
+
+def _weighted_shares(lines, share_count, align):
+    """{year: shares} from the basic row under the "Number of shares" heading, in shares; {} when the
+    statement does not print it or the unit of a small figure is unknown."""
+    scale = 1
+    for i in sorted(share_count):
+        ln = lines[i]
+        unit = _SHARE_UNIT_RX.search(ln)
+        if unit:
+            scale = _SHARE_UNIT[(unit.group(1) or unit.group(2)).lower().rstrip("s")]
+        if re.search(r"dilut", ln, re.I) and not re.search(r"basic", ln, re.I):
+            continue
+        mapped = align(_rejoin_split_initial(ln))
+        if not mapped or not all(v > 0 for v in mapped.values()):
+            continue
+        if all(v * scale >= _MIN_SHARE_COUNT for v in mapped.values()):
+            return {y: v * scale for y, v in mapped.items()}
+    return {}
+
+
 def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     align = _align_factory(column_fy, annual_years)
 
@@ -959,6 +985,7 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
                 break
     if not metrics:
         return None
+    weighted_shares = _weighted_shares(lines, share_count, align)
     unit, phrase = detect_unit_detail(text)
     return {
         "unit": unit or "lakhs",
@@ -969,6 +996,7 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
         "quotes": quotes,
         "align": align,
         "score": len(metrics),
+        "weightedShares": weighted_shares,
         "isKpiTable": is_kpi_table,
     }
 
@@ -1109,9 +1137,9 @@ def check_yoy_ratio_within_bounds(metrics, segment="MAINBOARD"):
     return True, detail, []
 
 
-def check_eps_times_shares_matches_pat(metrics, weighted_shares, tol=0.02):
-    """EPS x weighted average shares must reproduce PAT. Skipped (not failed)
-    when the share count is not available to this document."""
+def check_eps_times_shares_matches_pat(metrics, weighted_shares, tol=0.02, unit=None):
+    """EPS x weighted average shares must reproduce PAT (in `unit`; rupees when None). Skipped (not
+    failed) when the share count is not available to this document."""
     eps, pat = metrics.get("eps") or {}, metrics.get("profit") or {}
     if not weighted_shares:
         return True, "skipped: weighted share count unavailable", []
@@ -1123,8 +1151,10 @@ def check_eps_times_shares_matches_pat(metrics, weighted_shares, tol=0.02):
         shares = weighted_shares.get(y) or weighted_shares.get(str(y))
         if not shares or pat[y] == 0:
             continue
-        implied = eps[y] * shares
-        if abs(implied - pat[y]) / abs(pat[y]) > tol:
+        implied = eps[y] * shares / UNIT_TO_RUPEES.get(unit, 1)
+        # EPS is printed to two decimals, so a small EPS carries a rounding band of its own.
+        rounding = 0.005 * shares / UNIT_TO_RUPEES.get(unit, 1)
+        if abs(implied - pat[y]) > tol * abs(pat[y]) + rounding:
             bad.append("%s: EPS %s x %s shares = %.2f vs PAT %s" % (y, eps[y], shares, implied, pat[y]))
     if bad:
         return False, "; ".join(bad), ["eps"]
@@ -1402,8 +1432,9 @@ def run_plausibility(metrics, unit_stated, unit_phrase, unit_page, table_page,
         ("pat_not_above_revenue",) + check_pat_not_above_revenue(metrics),
         ("ebitda_at_least_pat",) + check_ebitda_at_least_pat(metrics),
         ("yoy_ratio_within_bounds",) + check_yoy_ratio_within_bounds(metrics, segment),
+        # D62: within 5%.
         ("eps_times_shares_matches_pat",) + check_eps_times_shares_matches_pat(
-            metrics, weighted_shares),
+            metrics, weighted_shares, tol=0.05, unit=unit),
         ("min_two_fiscal_years",) + check_min_two_fiscal_years(metrics),
         ("years_from_header_only",) + check_years_from_header_only(
             metrics, annual_years),
@@ -1576,9 +1607,13 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     # 3. Plausibility gate (W-33): a metric that fails a named check is DROPPED,
     #    so the consumer sees null-with-a-reason rather than a confident wrong
     #    number. `rejected` carries the failing check and its detail per metric.
+    # The share count printed beside the EPS the check is run on.
+    eps_page = result["metricPages"].get("eps")
+    weighted_shares = next((c["weightedShares"] for c in candidates
+                            if c["page"] == eps_page and c["weightedShares"]), None)
     checks, kept, rejected = run_plausibility(
         result["metrics"], result["unitStated"], result["unitPhrase"],
-        result["unitPage"], result.get("pnlPage"),
+        result["unitPage"], result.get("pnlPage"), weighted_shares=weighted_shares,
         annual_years=result["annualYears"], unit=result["unit"],
         issue_size_rupees=issue_size_rupees, extra_checks=extra_checks,
         segment=segment)

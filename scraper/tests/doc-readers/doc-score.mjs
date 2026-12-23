@@ -52,6 +52,8 @@ function scoreSeries(field, expected, got, unit) {
   return Object.keys(expected).every((year) => year in got) ? 'CORRECT' : 'MISSED';
 }
 
+const NIL_LEG_OF = { ofs_amount: 'FRESH_ONLY', fresh_issue_amount: 'OFS_ONLY' };
+
 export function scoreDocument(answers, readerFields, readerUnit) {
   const out = {};
   for (const [field, exp] of Object.entries(answers)) {
@@ -65,7 +67,8 @@ export function scoreDocument(answers, readerFields, readerUnit) {
     if (AMOUNT_FIELDS.has(field) && got !== null && got !== undefined) got = readerAmountInMillions(got, readerUnit) ?? Symbol('unit-unknown').toString();
     const has = got !== null && got !== undefined && !(Array.isArray(got) && got.length === 0);
     if (exp.status === 'STATED') out[field] = !has ? 'MISSED' : valuesMatch(exp.value, got) ? 'CORRECT' : 'WRONG';
-    else if (exp.status === 'NOT_PRINTED') out[field] = has ? 'FALSE_POSITIVE' : 'CORRECT';
+    // An offer that is entirely the other kind has 0 of this leg, printed as "Not applicable".
+    else if (exp.status === 'NOT_PRINTED') out[field] = !has || (answers.issue_structure?.value === NIL_LEG_OF[field] && got === 0) ? 'CORRECT' : 'FALSE_POSITIVE';
   }
   return out;
 }

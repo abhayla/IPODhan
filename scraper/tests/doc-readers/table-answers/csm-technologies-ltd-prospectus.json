@@ -1,0 +1,83 @@
+{
+ "docId": "csm-technologies-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 94.9,
+   "page": 110,
+   "quote": "(A) Promoter 2 3,67,30,332 - - 3,67,30,332 94.90"
+  },
+  "promoter_shares_pre": {
+   "value": 36730332,
+   "page": 110,
+   "quote": "(A) Promoter 2 3,67,30,332 - - 3,67,30,332 94.90"
+  },
+  "public_pct_pre": {
+   "value": 5.1,
+   "page": 110,
+   "quote": "(B) Public 35 19,72,140 - - 19,72,140 5.10"
+  },
+  "public_shares_pre": {
+   "value": 1972140,
+   "page": 110,
+   "quote": "(B) Public 35 19,72,140 - - 19,72,140 5.10"
+  },
+  "promoter_pct_post": {
+   "value": 71.18,
+   "page": 113,
+   "quote": "Total 3,67,30,332 94.90 3,67,30,332 71.18"
+  },
+  "promoter_shares_post": {
+   "value": 36730332,
+   "page": 113,
+   "quote": "Total 3,67,30,332 94.90 3,67,30,332 71.18"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.110, extracted from the decoded text layer): (A) Promoter (2 holders) 3,67,30,332 / 94.90%; (B) Public (35) 19,72,140 / 5.10%; total 3,87,02,472. Pre/post table (p.112): Sub-total (A) promoter Priyadarshi Pany 3,62,26,332 / 93.60% pre, 70.20% post; Promoter Group (other than promoters) Sub-total (B) 5,04,000 / 1.30% pre, 0.98% post; these add to 3,67,30,332 / 94.90% pre, matching p.110. Additional top 10 (C) 18,06,190 is not promoter. Post-issue is shown at lower band (Rs 107) and upper band (Rs 113); p.113 prints the combined promoter-and-group Total at 3,67,30,332 / 71.18% (the sum 70.20 + 0.98 at both ends), so the upper-end value 71.18% is used. Pre-issue promoter pct is the capital-table figure from pdfplumber; the pdftotext layer has the row as garbled.",
+ "peers": {
+  "page": 147,
+  "rows": [
+   {
+    "name": "Trigyn Technologies Limited",
+    "face_value": 10,
+    "closing_price": 54.7,
+    "pe": 14.32,
+    "eps_basic": 3.82,
+    "eps_diluted": 3.82,
+    "ronw_pct": 1.59,
+    "nav": 240.71
+   },
+   {
+    "name": "Allied Digital Services Limited",
+    "face_value": 5,
+    "closing_price": 128.62,
+    "pe": 26.2,
+    "eps_basic": 4.98,
+    "eps_diluted": 4.91,
+    "ronw_pct": 5.34,
+    "nav": 106.73
+   },
+   {
+    "name": "Dev Information Technology Limited",
+    "face_value": 2,
+    "closing_price": 26.24,
+    "pe": 3.84,
+    "eps_basic": 6.85,
+    "eps_diluted": 6.84,
+    "ronw_pct": 21.54,
+    "nav": 30.45
+   },
+   {
+    "name": "Silver Touch Technologies Limited",
+    "face_value": 10,
+    "closing_price": 190.68,
+    "pe": 10.9,
+    "eps_basic": 17.5,
+    "eps_diluted": 17.5,
+    "ronw_pct": 16.6,
+    "nav": 105.44
+   }
+  ]
+ },
+ "peerNotes": "Table 'E. Comparison of accounting ratios with Listed Industry Peers' (heading p146, table p147). Issuer row (CSM Technologies) excluded. Closing prices as on June 25, 2026 (NSE). Highest 26.20 and lowest 3.84 reconcile to the table; the printed average 15.02 does not match the mean of the four table P/E values (13.82), so the printed figure is kept and the difference is unexplained in the document. Peer P/E statistics are printed on p145."
+}

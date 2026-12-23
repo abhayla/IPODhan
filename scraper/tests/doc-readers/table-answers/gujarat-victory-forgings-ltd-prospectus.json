@@ -1,0 +1,53 @@
+{
+ "docId": "gujarat-victory-forgings-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 99.94,
+   "page": 105,
+   "quote": "(A) Promoters 6 67,408,400 - - 67,408,40 99.94%"
+  },
+  "promoter_shares_pre": {
+   "value": 67408400,
+   "page": 105,
+   "quote": "(A) Promoters 6 67,408,400 - - 67,408,40 99.94%"
+  },
+  "public_pct_pre": {
+   "value": 0.06,
+   "page": 105,
+   "quote": "(B) Public 1 39,100 - - 39,100 0.06%"
+  },
+  "public_shares_pre": {
+   "value": 39100,
+   "page": 105,
+   "quote": "(B) Public 1 39,100 - - 39,100 0.06%"
+  },
+  "promoter_pct_post": {
+   "value": 74.93,
+   "page": 110,
+   "quote": "Total (A) + (B) 6,74,08,400 99.94 55,408,400 74.93"
+  },
+  "promoter_shares_post": {
+   "value": 55408400,
+   "page": 107,
+   "quote": "1. Vijendrakumar 4,55,12,400 67.47 33,512,400 45.32% 33,512,400 45.32%"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.105): (A) Promoters (6 holders) 67,408,400 / 99.94%; (B) Public (1 holder) 39,100 / 0.06%; total 67,447,500. The (A) figure includes the three promoter-group members (39,100 shares each), as the sum of the p.107 rows shows: 45,512,400 + 9,032,100 + 12,746,600 + 3 x 39,100 = 67,408,400. Pre/post table (p.107): promoters Vijendrakumar Bishamber Gupta 45,512,400 / 67.47% pre, 33,512,400 / 45.32% post; Manjuben 9,032,100 / 13.39% pre, 12.21% post; Rahul Vijendra Agrawal 12,746,600 / 18.90% pre, 17.24% post; promoter group (other than promoters) Priyanka Rajkumar, Priyanka Agrawal, Riddesh Agarwal 39,100 each, 0.06% pre, 0.05% post. Post-offer printed at lower band (Rs 142) and upper band (Rs 152), identical in each row; the upper end is used. Promoter plus promoter group post-offer is the sum of printed rows: 55,408,400 shares and 74.92% (45.32+12.21+17.24+0.05+0.05+0.05). The printed 'Total' row on p.107 (55,447,500 / 74.98%) includes the top-10 holder Garg Vaibhav (39,100), so it is not used. The quote shows the Vijendrakumar row, one of the rows added. | corrected after page check by the builder",
+ "peers": {
+  "page": 136,
+  "rows": [
+   {
+    "name": "Jain Resource Recycling Limited",
+    "face_value": 2,
+    "closing_price": 290.1,
+    "pe": 27.52,
+    "eps_basic": 10.54,
+    "eps_diluted": 10.54,
+    "ronw_pct": 22.5,
+    "nav": 45.24
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of Accounting Ratios with Listed industry Peer Company' (text p136). Issuer row (Gujarat Victory Forgings) excluded. Only one listed peer remains: Bhagyanagar India was dropped after its copper business was demerged (footnote on p136). Closing price is on NSE as on November 18, 2026. Source column order included net worth (Rs mn 15,612.49), which is not part of this schema. Highest, lowest and average are the single peer's P/E (p135)."
+}
