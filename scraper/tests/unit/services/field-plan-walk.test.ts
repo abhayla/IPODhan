@@ -306,6 +306,24 @@ describe('field-plan walk -- report mode logs both values of a difference (OD-26
   it('logs nothing when the sources agree', async () => {
     expect((await run(100, 100)).lines).toHaveLength(0);
   });
+
+  it('compares the lower sources while the first one has not published', async () => {
+    const info = vi.spyOn(logger, 'info');
+    const repo = makeRepo([planRow({ fieldName: 'lot_size', rank1Source: 'DOC', rank2Source: 'BSE', rank3Source: 'NSE' })]);
+    const answering = (value: number) => async () => ({ ...(await (supplied as any)()), value });
+    await walkFieldPlanForIPO(
+      IPO_ID,
+      deps({
+        fieldPlanRepository: repo as any,
+        rankOrderDeps: { ...bseListed, loadContext: async () => ({ ...(await bseListed.loadContext()), designatedExchange: 'NSE' }) },
+        sourceFetchers: { DOC: async () => ({ outcome: 'NOT_AVAILABLE_YET' }), BSE: answering(100), NSE: answering(200) } as any,
+      }),
+      openBudget()
+    );
+    const lines = info.mock.calls.filter((c) => String(c[1]).startsWith('[rank-order report]'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0][0]).toMatchObject({ shown: { source: 'BSE', value: '100' }, ownersOrder: { source: 'NSE', value: '200' } });
+  });
 });
 
 describe('field-plan walk -- the SUPPLIED path', () => {
