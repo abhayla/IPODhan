@@ -23,6 +23,7 @@ import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { notPartialBook } from '@ipodhan/shared/utils/subscription-book';
 import { servedGainSql, servedListingGainSql } from '@/lib/repositories/served-gain-sql';
 import { loadListingNotConfirmedIds } from '@/lib/services/listing-not-confirmed-rows';
 
@@ -221,7 +222,7 @@ export async function GET(request: NextRequest) {
           retailSubscription: subscriptions.retailSubscription,
         })
         .from(subscriptions)
-        .where(inArray(subscriptions.ipoId, ipoIds))
+        .where(and(inArray(subscriptions.ipoId, ipoIds), notPartialBook()))
         .orderBy(desc(subscriptions.timestamp));
     }
 

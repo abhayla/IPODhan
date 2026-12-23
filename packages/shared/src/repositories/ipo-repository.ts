@@ -7,6 +7,7 @@
 
 import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns, isNotNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { notPartialBook } from '../utils/subscription-book';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import {
@@ -666,7 +667,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(subscriptions)
-              .where(eq(subscriptions.ipoId, ipo.id))
+              .where(and(eq(subscriptions.ipoId, ipo.id), notPartialBook()))
               .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
               .limit(10),
             this.db

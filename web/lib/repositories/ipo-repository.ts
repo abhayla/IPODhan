@@ -11,6 +11,7 @@ import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { toPublicIpo } from '@/lib/db/public-ipo-view';
 import { eq, and, or, gte, lte, sql, desc, asc, inArray, like, notInArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { notPartialBook } from '@ipodhan/shared/utils/subscription-book';
 import type Redis from 'ioredis';
 import Fuse from 'fuse.js';
 import { SLUG_FALLBACK_MIN_SIMILARITY } from '../config/search';
@@ -455,7 +456,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(subscriptions)
-              .where(eq(subscriptions.ipoId, ipo.id))
+              .where(and(eq(subscriptions.ipoId, ipo.id), notPartialBook()))
               // #358: timestamp ties (bulk-scraped rows at the same instant)
               // reshuffled which 10 rows this "latest" limit returned; id breaks ties.
               .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id))
@@ -1994,7 +1995,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
                 retailSubscription: subscriptions.retailSubscription,
               })
               .from(subscriptions)
-              .where(inArray(subscriptions.ipoId, ipoIds))
+              .where(and(inArray(subscriptions.ipoId, ipoIds), notPartialBook()))
               // #358: the map below keeps the first row per ipoId ("latest wins");
               // timestamp ties reshuffled which row was "first" between requests.
               .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id));

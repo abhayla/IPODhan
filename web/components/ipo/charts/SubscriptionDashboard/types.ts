@@ -81,6 +81,8 @@ export interface SubscriptionDashboardProps {
   defaultExpanded?: boolean;
   /** The issue lists on both NSE and BSE, so a one-exchange reading is labelled. */
   bothExchanges?: boolean;
+  /** SME issue: the exchange's total includes the market maker's reserved shares. */
+  isSme?: boolean;
 }
 
 /**

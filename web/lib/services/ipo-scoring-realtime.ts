@@ -14,8 +14,9 @@
 
 import { getDb } from '@/lib/db';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { notPartialBook } from '@ipodhan/shared/utils/subscription-book';
 import { ipos, financialData, subscriptions, listingPerformance, ipoFinancials } from '@/lib/db';
-import { eq, desc } from 'drizzle-orm';
+import { eq, desc, and } from 'drizzle-orm';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
@@ -189,7 +190,7 @@ export class IPOScoringService {
     const [financial, enhancedFinancial, subscriptionsData, listing] = await Promise.all([
       this.db.select().from(financialData).where(eq(financialData.ipoId, ipoId)).limit(1),
       this.db.select().from(ipoFinancials).where(eq(ipoFinancials.ipoId, ipoId)).limit(1),
-      this.db.select().from(subscriptions).where(eq(subscriptions.ipoId, ipoId)).orderBy(desc(subscriptions.timestamp)).limit(1),
+      this.db.select().from(subscriptions).where(and(eq(subscriptions.ipoId, ipoId), notPartialBook())).orderBy(desc(subscriptions.timestamp)).limit(1),
       this.db.select().from(listingPerformance).where(eq(listingPerformance.ipoId, ipoId)).limit(1),
     ]);
 

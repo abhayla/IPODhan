@@ -464,6 +464,24 @@ const BSE_CATEGORY_FIELDS = {
 } as const;
 
 /**
+ * The SME market maker's reserved shares from the IPO's own BSE detail: the issue's shares less the
+ * largest bid a QIB may place, which is the net offer (Dove Soft 66,00,000 - 62,70,000 = 3,30,000,
+ * Pind 91,200, Shivchem 1,14,000). Employee shares are reserved too and come off. Anything outside
+ * 4.5%-10.5% of the issue is not a market maker portion. Only an SME writer uses it.
+ */
+export function bseMarketMakerShares(
+  detail: Pick<BSEDetailRow, 'Issue_Size_No_of_shares'> & Record<string, unknown>,
+  reading: { employeeSharesOffered?: number }
+): number | undefined {
+  const issue = parseSubCell(detail.Issue_Size_No_of_shares);
+  const net = parseSubCell(detail.Maximum_Bid_Quantity_For_Qualified_Institutional_Investors);
+  if (!issue || !net) return undefined;
+  const reserved = issue - net - (reading.employeeSharesOffered ?? 0);
+  const share = reserved / issue;
+  return share >= 0.045 && share <= 0.105 ? reserved : undefined;
+}
+
+/**
  * Map BSE bid-demand category rows (Pubissues_GetBkbldgCatdem_ng/w `table2`)
  * into a ScrapedSubscription: `col3` = shares offered, `col4` = shares bid,
  * `col5` = multiple, `Maxdt` = the exchange's time. A blank cell stays absent,
@@ -574,13 +592,22 @@ export async function fetchBSEDetail(ipoNo: number): Promise<BSEDetailRow | null
 }
 
 /** Fetch + map the bid-demand subscription for one IPO; null if unavailable. */
-export async function fetchBSESubscription(ipoNo: number, companyName: string): Promise<ScrapedSubscription | null> {
+export async function fetchBSESubscription(
+  ipoNo: number,
+  companyName: string,
+  knownDetail?: BSEDetailRow
+): Promise<ScrapedSubscription | null> {
   const subJson = await retryWithExponentialBackoff(
     () => fetchBSEJson<unknown>(`Pubissues_GetBkbldgCatdem_ng/w?IPO_NO=${ipoNo}`),
     3,
     1000,
   );
-  return mapBSESubscription(asArray<BSESubscriptionRow>(subJson), companyName);
+  const reading = mapBSESubscription(asArray<BSESubscriptionRow>(subJson), companyName);
+  if (!reading) return null;
+  // A failed detail read only leaves the reserved count unknown (an SME's NII then stays blank).
+  const detail = knownDetail ?? (await fetchBSEDetail(ipoNo).catch(() => null));
+  const marketMakerShares = detail ? bseMarketMakerShares(detail, reading) : undefined;
+  return marketMakerShares ? { ...reading, marketMakerShares } : reading;
 }
 
 /** Scrape the current BSE IPO board + per-IPO detail + subscription via the JSON API. */
@@ -612,7 +639,7 @@ export async function scrapeBSEViaAPI(): Promise<BSEApiScrapeResult> {
 
         // Stage C: best-effort subscription capture (a failure must not drop the IPO).
         try {
-          const sub = await fetchBSESubscription(row.IPO_NO, ipo.companyName);
+          const sub = await fetchBSESubscription(row.IPO_NO, ipo.companyName, detail);
           if (sub) result.subscriptions.push(sub);
         } catch (subErr) {
           const msg = subErr instanceof Error ? subErr.message : String(subErr);

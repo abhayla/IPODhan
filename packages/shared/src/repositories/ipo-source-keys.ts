@@ -90,6 +90,18 @@ export function nseIssueKeyValue(symbol: unknown, series: unknown): string | nul
   return s && ser ? `${s}|${ser}` : null;
 }
 
+/**
+ * NSE spells the mainboard series "EQ" in one list and "EQUITY" in another (both seen on 23 Dec 2026),
+ * so SYMBOL|EQ and SYMBOL|EQUITY are ONE key. Treating them as two held every mainboard record as a
+ * relaunch and dropped its consolidated subscription. Returns the value's other spellings, itself first.
+ */
+export function keyValueSpellings(keyType: string, keyValue: string): string[] {
+  const m = keyType === 'NSE_ISSUE' ? keyValue.match(/^(.*)\|(EQ|EQUITY)$/) : null;
+  return m ? [keyValue, `${m[1]}|${m[2] === 'EQ' ? 'EQUITY' : 'EQ'}`] : [keyValue];
+}
+
+const sameKeyValue = (keyType: string, a: string, b: string): boolean => keyValueSpellings(keyType, a).includes(b);
+
 /** The Chittorgarh page id from a page URL "/ipo/<slug>/<id>/" — the slug is ignored (F-148). */
 export function chittorgarhPageId(url: unknown): string | null {
   if (typeof url !== 'string') return null;
@@ -282,14 +294,17 @@ export function od83Supersedes(
 export async function findSourceKeyHits(db: DbOrTx, refs: readonly SourceKeyRef[]): Promise<SourceKeyRow[]> {
   const norm = normalizeSourceKeyRefs(refs);
   if (norm.length === 0) return [];
-  const values = [...new Set(norm.map((r) => r.keyValue))];
+  const values = [...new Set(norm.flatMap((r) => keyValueSpellings(r.keyType, r.keyValue)))];
   const rows = await db
     .select()
     .from(ipoSourceKeys)
     .where(and(inArray(ipoSourceKeys.bindingValue, values), inArray(ipoSourceKeys.state, ['ACTIVE', 'SUPERSEDED'])));
-  return rows.filter((row) =>
-    norm.some((r) => r.source === row.source && r.keyType === row.keyType && r.keyValue === row.bindingValue)
-  );
+  const hits = norm.flatMap((r) => {
+    const mine = rows.filter((row) => r.source === row.source && r.keyType === row.keyType && row.bindingValue != null && sameKeyValue(r.keyType, r.keyValue, row.bindingValue));
+    const exact = mine.filter((row) => row.bindingValue === r.keyValue);
+    return exact.length > 0 ? exact : mine;
+  });
+  return [...new Set(hits)];
 }
 
 /** Keys (any state) of one IPO. */
@@ -312,7 +327,7 @@ export async function findDisputedKeysOnRow(
   if (norm.length === 0) return [];
   const onRow = await findSourceKeysForIpo(db, ipoId);
   return onRow.filter(
-    (k) => k.state === 'DISPUTED' && norm.some((r) => r.source === k.source && r.keyType === k.keyType && r.keyValue === k.keyValue)
+    (k) => k.state === 'DISPUTED' && norm.some((r) => r.source === k.source && r.keyType === k.keyType && sameKeyValue(r.keyType, r.keyValue, k.keyValue))
   );
 }
 
@@ -425,7 +440,7 @@ export async function planSourceKeyWrite(
   const existing = await findSourceKeysForIpo(db, ipoId);
   for (const ref of norm) {
     const active = existing.filter(
-      (k) => k.state === 'ACTIVE' && k.source === ref.source && k.keyType === ref.keyType && k.keyValue !== ref.keyValue
+      (k) => k.state === 'ACTIVE' && k.source === ref.source && k.keyType === ref.keyType && !sameKeyValue(ref.keyType, ref.keyValue, k.keyValue)
     );
     for (const old of active) {
       const test = od83Supersedes(old, ref);
@@ -466,7 +481,7 @@ export async function recordSourceKeys(
   }
   const existing = await findSourceKeysForIpo(tx, ipoId);
   const disputed = existing.filter(
-    (k) => k.state === 'DISPUTED' && norm.some((r) => r.source === k.source && r.keyType === k.keyType && r.keyValue === k.keyValue)
+    (k) => k.state === 'DISPUTED' && norm.some((r) => r.source === k.source && r.keyType === k.keyType && sameKeyValue(r.keyType, r.keyValue, k.keyValue))
   );
   if (disputed.length > 0) {
     const reasons = disputed.map((k) => `${k.source} ${k.keyType} ${k.keyValue} is DISPUTED on this row (${k.stateReason ?? 'no reason'})`);
@@ -479,7 +494,7 @@ export async function recordSourceKeys(
     opts.boundVia !== 'CREATE' && hits.some((h) => h.ipoId === ipoId) ? 'KEY' : opts.boundVia;
 
   for (const ref of norm) {
-    const same = hits.find((h) => h.ipoId === ipoId && h.source === ref.source && h.keyType === ref.keyType && h.keyValue === ref.keyValue);
+    const same = hits.find((h) => h.ipoId === ipoId && h.source === ref.source && h.keyType === ref.keyType && sameKeyValue(ref.keyType, ref.keyValue, h.keyValue));
     if (same) {
       out.keptIds.push(same.id);
       if (same.state === 'ACTIVE' && ref.attrs) {
@@ -491,7 +506,7 @@ export async function recordSourceKeys(
       continue;
     }
     const olderActive = existing.filter(
-      (k) => k.state === 'ACTIVE' && k.source === ref.source && k.keyType === ref.keyType && k.keyValue !== ref.keyValue
+      (k) => k.state === 'ACTIVE' && k.source === ref.source && k.keyType === ref.keyType && !sameKeyValue(ref.keyType, ref.keyValue, k.keyValue)
     );
     const failing = olderActive
       .map((old) => ({ old, test: od83Supersedes(old, ref) }))

@@ -183,6 +183,7 @@ export interface ISubscriptionRepository {
   findByIPO(filters: SubscriptionFilters): Promise<Subscription[]>;
   findLatest(ipoId: string): Promise<Subscription | null>;
   createSnapshot(data: SubscriptionInsert): Promise<Subscription>;
+  findIssueContext(ipoId: string): Promise<{ segment: string | null; listingExchanges: string[] | null } | null>;
   deleteByIPO(ipoId: string): Promise<void>;
 }
 

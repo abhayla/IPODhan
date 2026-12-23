@@ -9,7 +9,7 @@ import { eq, and, gte, lte, desc, or, isNull, isNotNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
-import { subscriptions } from '../db/schema';
+import { ipos, subscriptions } from '../db/schema';
 import type * as schema from '../db/schema';
 import {
   CacheTTL,
@@ -177,6 +177,20 @@ export class SubscriptionRepository
       return rows.length > 0;
     } catch (error) {
       throw new DatabaseError(`Failed to check exchange subscription readings for IPO: ${ipoId}`, undefined, error);
+    }
+  }
+
+  /** The IPO's segment and exchanges, which decide what a subscription reading may claim. Not cached. */
+  async findIssueContext(ipoId: string): Promise<{ segment: string | null; listingExchanges: string[] | null } | null> {
+    try {
+      const [row] = await this.db
+        .select({ segment: ipos.segment, listingExchanges: ipos.listingExchanges })
+        .from(ipos)
+        .where(eq(ipos.id, ipoId))
+        .limit(1);
+      return row ?? null;
+    } catch (error) {
+      throw new DatabaseError(`Failed to read the IPO of a subscription reading: ${ipoId}`, undefined, error);
     }
   }
 
