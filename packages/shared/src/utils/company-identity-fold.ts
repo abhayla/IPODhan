@@ -111,6 +111,19 @@ export function foldCompanyIdentity(name: string | null | undefined): string {
 }
 
 /**
+ * One SPELLING of a name: case, punctuation and legal suffixes aside. Stricter than `foldCompanyIdentity`, which
+ * also drops words such as "India" and "Company"; the typo-twin plan and the OD-254 name refusal compare spellings.
+ */
+export function foldCompanySpelling(name: string | null | undefined): string {
+  return String(name ?? '')
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\b(limited|ltd|private|pvt|the)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+/**
  * The shared name set the `.mjs` parity test folds through BOTH implementations.
  * Real Indian IPO names, chosen to cover the cases that matter: the ARCIL
  * suffix pair, near-miss names that must stay apart, embedded keywords, and

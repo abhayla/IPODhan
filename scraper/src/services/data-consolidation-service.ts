@@ -2318,6 +2318,7 @@ export class DataConsolidationService {
             storedSource: existingSource,
             incoming: normalizedIncoming as string[],
             incomingSource,
+            segment: params.segment,
           });
           if (od129.kind === 'DOCUMENT_WRITES' || (od129.kind === 'DOCUMENT_CONFIRMS' && existingSource !== incomingSource)) {
             await this.trackFieldSource({

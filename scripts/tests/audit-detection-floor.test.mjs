@@ -14,7 +14,7 @@ import * as os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { judgePromotersPeersYield } from '../lib/prospectus-yield-checks.mjs';
-import { parseIpowatchDetail, parseIpowatchDate, parsePriceBand, parseRupeeAmount, computeOracleCoverageWarning } from '../lib/ipowatch-oracle-parser.mjs';
+import { parseIpowatchDetail, parseIpowatchDate, parseIpowatchSitemapIndex, parseIpowatchIpoSitemap, parsePriceBand, parseRupeeAmount, computeOracleCoverageWarning } from '../lib/ipowatch-oracle-parser.mjs';
 import { parseChittorgarhIssueSizeDetail, evaluateUpcomingSourceDrift, ROUNDING_TOLERANCE_RUPEES } from '../lib/upcoming-source-drift-checks.mjs';
 import {
   checkNoUnresolvedConflictOnLiveIpo,
@@ -79,6 +79,7 @@ import {
   notPrintedReasonNotStatedSql,
   readStatedAbsenceReasons,
   CHILD_PROVENANCE_ORPHAN_SQL,
+  readIdentityTables,
 } from '../lib/detection-floor-checks.mjs';
 import { resolveColumn, isBlankCurrentValue, hadPreviousValue, isSafeTableName, toSnake, evaluatePullNoblank } from '../lib/pull-noblank-checks.mjs';
 
@@ -1714,84 +1715,78 @@ test('m_extraction_stuck query: every i./d./fs.<col> reference is a real column 
 // ---- T-472: a_b_live_conflict extended to 6 fields against a NON-INGESTED
 // oracle (ipowatch.in — the scraper never reads it) instead of Chittorgarh
 // (which the scraper DOES ingest, so comparing against it proved nothing).
-// The fixtures below are REAL pages captured 2026-09-07 (see file headers for
-// URL + date), not typed from memory — same discipline the defect-fix
-// contract requires for any parser/extractor brief.
+// The fixtures below are REAL captures of 2026-12-23 (see file headers), taken after ipowatch.in
+// rebuilt its site: the old list page markup was gone, so both checks had gone blind.
 
 const FIXTURES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'ipowatch');
-const INFRAX_HTML = readFileSync(join(FIXTURES_DIR, 'infrax-renewable-detail.html'), 'utf8');
-const AMTECH_HTML = readFileSync(join(FIXTURES_DIR, 'amtech-esters-detail.html'), 'utf8');
+const fixture = (name) => readFileSync(join(FIXTURES_DIR, name), 'utf8');
+const OSWAL_HTML = fixture('oswal-cables-detail.html');
+const MAHARAJA_HTML = fixture('maharaja-polyfab-detail.html');
 
-test('(a/b oracle parser) extracts all six fields from the real Infrax Renewable fixture', () => {
-  const v = parseIpowatchDetail(INFRAX_HTML);
-  assert.ok(v, 'parser returned null on a real, well-formed page');
-  assert.equal(v.openDate.slice(0, 10), '2026-09-09');
-  assert.equal(v.closeDate.slice(0, 10), '2026-09-11');
-  // Infrax is a FIXED-PRICE SME issue ("₹104 Per Share") -> min === max.
-  assert.equal(v.priceRangeMin, 104);
-  assert.equal(v.priceRangeMax, 104);
-  assert.equal(v.lotSize, 2400, 'must read the FAQ answer AFTER the key-facts block, not the "related IPO" sidebar excerpt (Q-Line Biotech, 800 shares) that appears BEFORE it in the same document');
-  assert.equal(v.issueSize, 40_88_00_00_0 /* Approx Rs 40.88 Cr */);
+test('(a/b oracle index) the sitemap index names every IPO sitemap and nothing else', () => {
+  const urls = parseIpowatchSitemapIndex(fixture('sitemap-index.xml'));
+  assert.equal(urls.length, 10);
+  assert.ok(urls.every((u) => /\/ipo-sitemap\d+\.xml$/.test(u)));
 });
 
-test('(a/b oracle parser) extracts a real book-built band from the Amtech Esters fixture', () => {
-  const v = parseIpowatchDetail(AMTECH_HTML);
-  assert.equal(v.priceRangeMin, 71);
-  assert.equal(v.priceRangeMax, 75);
+test('(a/b oracle index) an IPO sitemap yields a name and detail URL per IPO, open ones included', () => {
+  const rows = parseIpowatchIpoSitemap(fixture('ipo-sitemap.xml'));
+  assert.equal(rows.length, 3, "subscription-status and other pages are not IPO pages");
+  assert.deepEqual(rows.find((r) => r.companyName === 'maharaja polyfab'), {
+    companyName: 'maharaja polyfab', detailUrl: 'https://ipowatch.in/maharaja-polyfab-ipo-details/',
+  });
+});
+
+test('(a/b oracle parser) book-built mainboard page: all six fields', () => {
+  assert.deepEqual(parseIpowatchDetail(OSWAL_HTML), {
+    openDate: '2026-12-28T00:00:00.000Z', closeDate: '2026-12-30T00:00:00.000Z',
+    priceRangeMin: 100, priceRangeMax: 106, lotSize: 141, issueSize: 4_350_000_000,
+  });
+});
+
+test('(a/b oracle parser) fixed-price SME page: one price, and lotSize is the MINIMUM APPLICATION (2 lots), not the exchange lot', () => {
+  const v = parseIpowatchDetail(MAHARAJA_HTML);
+  assert.equal(v.priceRangeMin, 84);
+  assert.equal(v.priceRangeMax, 84);
   assert.equal(v.lotSize, 3200);
-  assert.equal(v.issueSize, 17_88_00_00_0 /* Approx Rs 17.88 Cr */);
+  assert.equal(v.issueSize, 474_700_000);
 });
 
 test('(a/b oracle parser) date parsing is TZ-independent (calendar day, not local midnight)', () => {
-  // Regression for the class this fix caught in dev: `new Date('September 9,
-  // 2026')` returns a DIFFERENT calendar day on a UTC box vs an IST box once
-  // read back via .toISOString().slice(0,10) -- a nightly cron (UTC) and a
-  // laptop run (IST) must never disagree about what day was published.
-  assert.equal(parseIpowatchDate('September 9, 2026'), '2026-09-09T00:00:00.000Z');
-  assert.equal(parseIpowatchDate('January 1, 2027'), '2027-01-01T00:00:00.000Z');
+  assert.equal(parseIpowatchDate('22 Dec 2026'), '2026-12-22T00:00:00.000Z');
+  assert.equal(parseIpowatchDate('1 January 2027'), '2027-01-01T00:00:00.000Z');
+  assert.equal(parseIpowatchDate('TBA'), null);
 });
 
 test('(a/b oracle parser) TBA/not-yet-priced fields parse to null, not zero or a false band', () => {
+  assert.deepEqual(parsePriceBand('TBA'), { min: null, max: null });
   assert.deepEqual(parsePriceBand('₹[.] to ₹[.] Per Share'), { min: null, max: null });
-  assert.equal(parseRupeeAmount('Approx ₹[.] Crores'), null);
+  assert.equal(parseRupeeAmount('Approx Cr TBA Equity Shares'), null);
+  assert.equal(parseRupeeAmount('Approx 0.00 Cr 0 Equity Shares'), null);
 });
 
-test('(a/b oracle parser) UNVERIFIABLE (null), never a fabricated PASS, when the key-facts block is missing', () => {
+test('(a/b oracle parser) UNVERIFIABLE (null), never a fabricated PASS, when the key-facts table is missing', () => {
   assert.equal(parseIpowatchDetail('<html><body>this is not an ipowatch IPO detail page</body></html>'), null);
 });
 
-test('(a/b, GitHub #199 real-data proof) Amtech Esters UPCOMING issue_size disagreement: ours=0 (data gap) vs ipowatch=Rs 17.88 Cr — FAILs, not silently skipped', () => {
-  const oracleValues = parseIpowatchDetail(AMTECH_HTML);
-  const ipoRows = [{
-    id: 'staging-amtech', companyName: 'Amtech Esters Ltd.', status: 'UPCOMING',
-    values: {
-      openDate: oracleValues.openDate, closeDate: oracleValues.closeDate, // dates agree on staging
-      priceRangeMin: 71, priceRangeMax: 75, // band agrees on staging
-      lotSize: null, // not stored on staging -- null is skipped, not compared
-      issueSize: 0, // REAL staging value, measured via the tunnel 2026-09-07 -- a data gap
-    },
-  }];
+test('(a/b) a live IPO with no stored issue size FAILs against the oracle, not silently skipped', () => {
+  const oracleValues = parseIpowatchDetail(MAHARAJA_HTML);
   const violations = findLiveCrossSourceDisagreements({
-    ipoRows,
-    oracleRows: [{ companyName: 'Amtech Esters', values: oracleValues }],
-    conflictRows: [],
-    oracleName: 'IPOWATCH',
+    ipoRows: [{ id: 'm', companyName: 'Maharaja Polyfab Limited', status: 'OPEN', values: { ...oracleValues, lotSize: null, issueSize: 0 } }],
+    oracleRows: [{ companyName: 'maharaja polyfab', values: oracleValues }],
+    conflictRows: [], oracleName: 'IPOWATCH',
   });
   assert.equal(violations.length, 1, 'only issueSize should disagree');
   assert.equal(violations[0].fieldName, 'issueSize');
-  assert.match(violations[0].message, /issueSize=0.*IPOWATCH currently says 178800000/);
 });
 
-test('(a/b, band FAILs) a wrong price band on a live IPO is caught against the real Infrax oracle values', () => {
-  const oracleValues = parseIpowatchDetail(INFRAX_HTML);
-  const ipoRows = [{
-    id: 'i-wrong-band', companyName: 'Infrax Renewable Ltd.', status: 'OPEN',
-    values: { ...oracleValues, priceRangeMin: 90, priceRangeMax: 90 }, // corrupted band, everything else agrees
-  }];
+test('(a/b, band FAILs) a wrong price band on a live IPO is caught against real oracle values', () => {
+  const oracleValues = parseIpowatchDetail(MAHARAJA_HTML);
   const violations = findLiveCrossSourceDisagreements({
-    ipoRows, oracleRows: [{ companyName: 'Infrax Renewable', values: oracleValues }], conflictRows: [], oracleName: 'IPOWATCH',
+    ipoRows: [{ id: 'w', companyName: 'Maharaja Polyfab', status: 'OPEN', values: { ...oracleValues, priceRangeMin: 90, priceRangeMax: 90 } }],
+    oracleRows: [{ companyName: 'maharaja polyfab', values: oracleValues }], conflictRows: [], oracleName: 'IPOWATCH',
   });
-  assert.equal(violations.length, 2, 'both priceRangeMin and priceRangeMax disagree (90 vs 104)');
+  assert.equal(violations.length, 2, 'both priceRangeMin and priceRangeMax disagree (90 vs 84)');
   assert.ok(violations.every((v) => v.fieldName === 'priceRangeMin' || v.fieldName === 'priceRangeMax'));
 });
 
@@ -3155,6 +3150,26 @@ test('d_listed_but_not_on_exchange counts the exchange-list witness (OD-259, war
   assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-08', closeDate: '2026-12-10' }), true);
   assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-08', closeDate: '2026-12-17' }), false);
   assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-18' }), false);
+});
+
+// E-floor-identity-holds: the nightly audit runs from origin/main, so it can be AHEAD of the database it reads
+// (23 Dec 2026: prod had not applied 20261222190353 and two identity checks threw, hiding the held claims).
+test('identity tables not yet applied: held claims are still judged from audit_logs, nothing queries a missing table', async () => {
+  const asked = [];
+  const q = async (sql) => { asked.push(sql); return []; };
+  const res = await readIdentityTables({ q, tableExists: async () => false });
+  assert.deepEqual(res.tracked, []);
+  assert.equal(res.unreadable, null);
+  assert.match(res.missing, /identity_holds.*identity_link_verdicts.*20261222190353_identity_matching/);
+  assert.equal(asked.length, 0);
+});
+
+test('identity tables present: both are read and their rows returned', async () => {
+  const q = async (sql) => (sql.includes('FROM identity_holds') ? [{ slug: 'a', state: 'OPEN' }] : [{ slug: 'b', pageId: '1' }]);
+  const res = await readIdentityTables({ q, tableExists: async () => true });
+  assert.deepEqual(res.tracked, [{ slug: 'a', state: 'OPEN' }]);
+  assert.deepEqual(res.unreadable, [{ slug: 'b', pageId: '1' }]);
+  assert.equal(res.missing, null);
 });
 
 import { detailBodySlug } from '../lib/detection-floor-checks.mjs';

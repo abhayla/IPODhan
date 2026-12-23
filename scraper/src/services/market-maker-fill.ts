@@ -73,16 +73,22 @@ async function inReadOrder(all: MarketMakerCandidate[], deps: MarketMakerFillDep
   return [...live.slice(0, LIVE_FIRST_READS), ...closed.slice(0, 1), ...live.slice(LIVE_FIRST_READS), ...closed.slice(1)];
 }
 
+/** The NSE read a row supports: one NSE key, and an issue size and cap to judge the answer against. */
+function nseRead(c: MarketMakerCandidate): { symbol: string; series: 'EQ' | 'SME' } | null {
+  const [symbol, rawSeries] = (c.nseIssueKeys.length === 1 ? c.nseIssueKeys[0] : '').split('|');
+  const series = canonicalNseSeries(rawSeries);
+  return symbol && series !== null && c.issueSize && c.priceMax ? { symbol, series } : null;
+}
+
 export async function runMarketMakerFillJob(deps: MarketMakerFillDeps): Promise<MarketMakerFillSummary> {
   const parse = deps.parse ?? parseNseDetailFields;
   const s: MarketMakerFillSummary = { candidates: 0, read: 0, filledIds: [], notPrinted: [], refused: [], failed: [], systemicFailure: false };
   const all = await deps.loadCandidates();
   s.candidates = all.length;
-  for (const c of await inReadOrder(all, deps)) {
+  // Unreadable rows leave before ordering: never stamped, they would sort as never tried and hold the closed turn.
+  for (const c of await inReadOrder(all.filter((row) => nseRead(row) !== null), deps)) {
     if (s.read >= MARKET_MAKER_READS_PER_CYCLE) break;
-    const [symbol, rawSeries] = (c.nseIssueKeys.length === 1 ? c.nseIssueKeys[0] : '').split('|');
-    const series = canonicalNseSeries(rawSeries);
-    if (!symbol || series === null || !c.issueSize || !c.priceMax) continue;
+    const { symbol, series } = nseRead(c)!;
     s.read++;
     try {
       // Before the read, so a read or write that throws still goes to the back of the queue.
@@ -105,7 +111,7 @@ export async function runMarketMakerFillJob(deps: MarketMakerFillDeps): Promise<
         link: url,
         // app-clock-ok: validator input only, never stored or compared with a database time
         readAt: new Date().toISOString(),
-        context: { segment: 'SME', issueSizeInr: c.issueSize, priceMax: c.priceMax },
+        context: { segment: 'SME', issueSizeInr: c.issueSize!, priceMax: c.priceMax! },
         today: istDayIso(),
       }).market_maker_shares;
       // The gate only reports; this door refuses.

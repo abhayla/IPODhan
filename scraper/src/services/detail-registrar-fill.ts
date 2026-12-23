@@ -303,6 +303,10 @@ async function resolveId(db: Db, redis: Redis | null, name: string): Promise<str
 
 interface Planned { registrar: string | null; lot: number | null; lotReplace: boolean; faceValue: number | null }
 
+export function registrarFillWriteOptions(caller: string, pageUrl: string | null, readAt: string) {
+  return { honourProtection: { source: caller }, door: 'ipo-repository.update:fill' as const, claim: webClaim('CHITTORGARH', pageUrl, readAt) };
+}
+
 async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, planned: Planned, pageId: string, readAt: string): Promise<boolean> {
   const registrarId = planned.registrar ? await resolveId(deps.db, deps.redis, planned.registrar) : null;
   const changed = await deps.db.transaction(async (tx) => {
@@ -322,7 +326,7 @@ async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, planned:
     if (registrar !== null) { patch.registrar = registrar; if (registrarId) patch.registrarId = registrarId; }
     if (lot !== null) patch.lotSize = lot;
     if (faceValue !== null) patch.faceValue = faceValue;
-    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller }, claim: webClaim('CHITTORGARH', cur.verifierUrl, readAt) });
+    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, registrarFillWriteOptions(deps.caller, cur.verifierUrl, readAt));
     if (dropped.length > 0) throw new HeldByAdminError(row.id, dropped);
     const stamp = async (fieldName: string, incoming: string, od: string, previous: string | null = null, method = 'CHITTORGARH_DETAIL_PAGE') => {
       // app-clock-ok: readAt is a lineage note, not an ordering timestamp

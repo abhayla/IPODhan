@@ -20,14 +20,14 @@ const cand = (o: Partial<IssuerContactCandidate> = {}): IssuerContactCandidate =
   verifierUrl: 'https://www.chittorgarh.com/ipo/infrax-renewable-ipo/3163/', blank: ISSUER_CONTACT_COLUMNS, ...o,
 });
 
-function deps(cands: IssuerContactCandidate[], o: { html?: string; written?: string[]; tried?: Set<string>; own?: boolean } = {}) {
-  const tried = o.tried ?? new Set<string>();
+function deps(cands: IssuerContactCandidate[], o: { html?: string; written?: string[]; own?: boolean } = {}) {
+  const tried = new Map<string, number>();
   const fill = vi.fn(async (_id: string, values: Record<string, string>) => (o.written ?? Object.keys(values)) as never);
   const track = vi.fn(async () => undefined);
   const d: IssuerContactFillDeps = {
     loadCandidates: async () => cands,
-    wasTriedRecently: async (id) => tried.has(id),
-    markTried: async (id) => void tried.add(id),
+    lastTriedAt: async (id) => tried.get(id) ?? null,
+    markTried: async (id, at) => void tried.set(id, at),
     fetchHtml: vi.fn(async () => o.html ?? PAGE),
     pageIsOwn: vi.fn(async () => o.own ?? true),
     fillIfNull: fill as never,

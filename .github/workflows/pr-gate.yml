@@ -1521,6 +1521,7 @@ jobs:
           tests/integration/fresh-ofs-exchange-reading.integration.test.ts
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts
           tests/integration/repair-exchange-issue-size.integration.test.ts
+          tests/integration/repair-listing-venues.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
           tests/integration/document-decides-board-1233.integration.test.ts
@@ -1545,6 +1546,7 @@ jobs:
           tests/integration/merge-repoint-conflict.integration.test.ts
           tests/integration/typo-twin-field-rule.integration.test.ts
           tests/integration/twin-merge-proof-and-slug-rename.integration.test.ts
+          tests/integration/twin-merge-holds.integration.test.ts tests/integration/twin-merge-child-rows.integration.test.ts
           tests/integration/nse-scraper.integration.test.ts
           tests/integration/identity-matching-od68.integration.test.ts
           tests/integration/source-record-keys-od85.integration.test.ts
@@ -1592,6 +1594,7 @@ jobs:
           tests/integration/brlm-child-rows-follow-column.integration.test.ts
           tests/integration/segment-writers-rebuild-plan-1402.integration.test.ts
           tests/integration/field-plan-walk-held-field-read.integration.test.ts
+          tests/integration/held-read-stamp-release.integration.test.ts
           tests/integration/field-plan-walk-doc-reader-miss-1246.integration.test.ts
           tests/integration/field-plan-walk-receipt-reopen-1498.integration.test.ts
           tests/integration/field-plan-walk-fetcher-change-reask.integration.test.ts

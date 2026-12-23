@@ -1,7 +1,8 @@
 /**
  * OD-241 (spec Appendix A rows 61-66): fill the six `ipo_details.company_*` columns from the IPO's own
  * Chittorgarh page, rank 2 below the offer document. One job serves the live cycle and the catch-up of stored
- * rows (OD-187: one decision, two callers): a row with a blank column is read once per cycle until it is filled.
+ * rows (OD-187: one decision, two callers): a row with a blank column is read again until it is filled. The step
+ * runs about once a day and is capped, so reads rotate: the least recently tried row goes first.
  *
  * Guards: fill-only (a stored value, from a document or an admin, is never touched); the page must name the same
  * company as the stored row; only what the page prints is stored; an admin hold or hidden row is left alone.
@@ -23,6 +24,11 @@ export const ISSUER_CONTACT_COLUMNS: readonly IssuerContactColumn[] = [
 ];
 export const ISSUER_CONTACT_CONFIDENCE = 80;
 export const ISSUER_CONTACT_PAGES_PER_CYCLE = 25;
+/** Shorter than the daily step, so the next day may retry; a rerun on the same day reads nothing twice. */
+const REREAD_AFTER_MS = 20 * 60 * 60 * 1000;
+const TRIED_MEMO_SECONDS = 90 * 24 * 60 * 60;
+/** Share of a run's reads that other issues get while open and upcoming ones lead. */
+const OTHER_ISSUES_SHARE = 0.2;
 
 export interface IssuerContactCandidate {
   id: string;
@@ -31,14 +37,16 @@ export interface IssuerContactCandidate {
   verifierUrl: string;
   /** The columns that are blank now. */
   blank: readonly IssuerContactColumn[];
+  /** Open or upcoming: read ahead of other issues. */
+  live?: boolean;
 }
 
 export interface IssuerContactFillDeps {
   loadCandidates(): Promise<IssuerContactCandidate[]>;
-  /** True when this IPO was read without a write recently (page prints nothing, or the read failed). */
-  wasTriedRecently(ipoId: string): Promise<boolean>;
-  /** `failed` (the page could not be read) is memoised for a shorter period than `read` (page read, nothing to write). */
-  markTried(ipoId: string, kind?: 'read' | 'failed'): Promise<void>;
+  /** Epoch ms of the last read attempt; null when never tried. */
+  lastTriedAt(ipoId: string): Promise<number | null>;
+  markTried(ipoId: string, at: number): Promise<void>;
+  now?: () => number;
   fetchHtml(url: string): Promise<string>;
   /** OD-252: the stored-link judgement of the page just read. False = write nothing from it. */
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
@@ -66,6 +74,23 @@ export interface IssuerContactFillSummary {
   systemicFailure: boolean;
 }
 
+/**
+ * Least recently tried first (never tried counts as oldest; ties keep the query's order). Open and upcoming issues
+ * lead, but part of the cap is left for the others. Rows read within the last 20 h are left out.
+ */
+async function inReadOrder(all: IssuerContactCandidate[], deps: IssuerContactFillDeps, cap: number): Promise<IssuerContactCandidate[]> {
+  const now = (deps.now ?? Date.now)();
+  const due = (await Promise.all(all.map(async (c) => ({ c, last: (await deps.lastTriedAt(c.id)) ?? 0 }))))
+    .filter((r) => now - r.last >= REREAD_AFTER_MS)
+    .sort((a, b) => a.last - b.last)
+    .map((r) => r.c);
+  const live = due.filter((c) => c.live);
+  const others = due.filter((c) => !c.live);
+  const reserved = Math.floor(cap * OTHER_ISSUES_SHARE);
+  const lead = cap - reserved;
+  return [...live.slice(0, lead), ...others.slice(0, reserved), ...live.slice(lead), ...others.slice(reserved)];
+}
+
 export async function runIssuerContactFillJob(
   deps: IssuerContactFillDeps,
   opts: { pagesPerCycle?: number } = {}
@@ -77,22 +102,22 @@ export async function runIssuerContactFillJob(
   };
   const all = await deps.loadCandidates();
   s.candidates = all.length;
-  for (let i = 0; i < all.length; i++) {
-    const c = all[i];
-    if (s.read >= cap) { s.deferredToNextCycle = all.length - i; break; }
-    if (await deps.wasTriedRecently(c.id)) { s.skippedTriedRecently++; continue; }
+  const due = await inReadOrder(all, deps, cap);
+  s.skippedTriedRecently = all.length - due.length;
+  s.deferredToNextCycle = Math.max(0, due.length - cap);
+  for (const c of due.slice(0, cap)) {
     s.read++;
     try {
+      // Before the read, so a page or write that throws still goes to the back of the queue.
+      await deps.markTried(c.id, (deps.now ?? Date.now)());
       const html = await deps.fetchHtml(c.verifierUrl);
       const pageName = readChittorgarhIssuerPageName(html);
       if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName)) {
         s.identityMismatch.push({ slug: c.slug, pageName });
-        await deps.markTried(c.id);
         continue;
       }
       if (!(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
         s.linkRefused.push(c.slug);
-        await deps.markTried(c.id);
         continue;
       }
       const values: Partial<Record<IssuerContactColumn, string>> = {};
@@ -104,7 +129,6 @@ export async function runIssuerContactFillJob(
       const wrote = Object.keys(values).length > 0 ? await deps.fillIfNull(c.id, values) : [];
       if (wrote.length === 0) {
         s.nothingPrinted.push(c.slug);
-        await deps.markTried(c.id);
         continue;
       }
       s.filledIds.push(c.id);
@@ -119,11 +143,9 @@ export async function runIssuerContactFillJob(
           deps.logger.warn({ ipoId: c.id, col, err }, 'issuer contact fill: value written but its provenance row was NOT');
         }
       }
-      if (wrote.length < c.blank.length) await deps.markTried(c.id);
     } catch (err) {
       s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
       deps.logger.warn({ ipoId: c.id, slug: c.slug, err }, 'issuer contact fill: failed');
-      try { await deps.markTried(c.id, 'failed'); } catch { /* memo is best effort; the per-cycle cap still bounds the cost */ }
     }
   }
   s.systemicFailure = s.read >= 3 && s.failed.length * 2 >= s.read;
@@ -147,18 +169,18 @@ export function makeIssuerContactJobDeps(args: {
   logger: IssuerContactFillDeps['logger'];
 }): IssuerContactFillDeps {
   const { db } = args;
-  const triedKey = (id: string) => `issuer-contact-fill:tried:${id}`;
-  const FAILED_MEMO_SECONDS = 6 * 60 * 60;
+  const triedKey = (id: string) => `issuer-contact-fill:last-tried:${id}`;
   return {
     async loadCandidates() {
       const res = await db.execute(
         sql`select i.id::text as id, i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
                    d.company_address is null or d.company_address = '' as "a", d.company_city is null or d.company_city = '' as "c",
                    d.company_state is null or d.company_state = '' as "s", d.company_pincode is null or d.company_pincode = '' as "p",
-                   d.company_phone is null or d.company_phone = '' as "ph", d.company_email is null or d.company_email = '' as "e"
+                   d.company_phone is null or d.company_phone = '' as "ph", d.company_email is null or d.company_email = '' as "e",
+                   i.status::text in ('OPEN','UPCOMING') as "live"
             from ${schema.ipos} i left join ${schema.ipoDetails} d on d.ipo_id = i.id
             where i.verifier_url like 'https://www.chittorgarh.com/ipo/%'
-            order by (i.status::text in ('OPEN','UPCOMING')) desc, i.open_date desc nulls last`
+            order by i.open_date desc nulls last`
       );
       const out: IssuerContactCandidate[] = [];
       for (const r of res.rows) {
@@ -168,12 +190,12 @@ export function makeIssuerContactJobDeps(args: {
         // No details row yet: every column is blank (the left join yields null flags).
         const blank = flags.filter(([, f]) => f === true || f === null || f === undefined).map(([c]) => c);
         if (blank.length === 0) continue;
-        out.push({ id: String(r.id), slug: String(r.slug), companyName: String(r.companyName), verifierUrl: String(r.verifierUrl), blank });
+        out.push({ id: String(r.id), slug: String(r.slug), companyName: String(r.companyName), verifierUrl: String(r.verifierUrl), blank, live: r.live === true });
       }
       return out;
     },
-    async wasTriedRecently(id) { return (await args.redis.get(triedKey(id))) !== null; },
-    async markTried(id, kind) { await args.redis.set(triedKey(id), '1', 'EX', kind === 'failed' ? FAILED_MEMO_SECONDS : 24 * 60 * 60); },
+    async lastTriedAt(id) { return Number(await args.redis.get(triedKey(id))) || null; },
+    async markTried(id, at) { await args.redis.set(triedKey(id), String(at), 'EX', TRIED_MEMO_SECONDS); },
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db as never, args.listPages),
     async fillIfNull(ipoId, values) {
