@@ -19,8 +19,6 @@ import { and, desc, inArray } from 'drizzle-orm';
 import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
-import { gateFinancialData } from '@ipodhan/shared/utils/final-figures';
-import { figureEvidenceFor, UNREADABLE_EVIDENCE } from './final-figures-read';
 import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
@@ -162,9 +160,6 @@ export class IPOScoringService {
       this.db.select().from(listingPerformance).where(inArray(listingPerformance.ipoId, ipoIds)),
     ]);
 
-    // A figure not tied to a final document neither scores nor shows, as on the IPO page.
-    const evidence = await figureEvidenceFor(this.db, ipoIds);
-
     const first = <T extends { ipoId: string | null }>(rows: T[], id: string): T | null =>
       rows.find((r) => r.ipoId === id) ?? null;
 
@@ -173,10 +168,7 @@ export class IPOScoringService {
       bundles.set(ipo.id, {
         ipo: ipo as IPO,
         // The same figure check the pages use: an impossible ratio neither scores nor shows.
-        financial: sanitizeFinancialRatios(
-          gateFinancialData(ipo as IPO, first(financial, ipo.id), evidence.get(ipo.id) ?? UNREADABLE_EVIDENCE),
-          {}
-        ),
+        financial: sanitizeFinancialRatios(first(financial, ipo.id), {}),
         enhancedFinancial: enhancedRow
           ? { ...enhancedRow, roePercentage: sanitizeFinancialRatios({ roe: enhancedRow.roePercentage }, {})!.roe }
           : null,

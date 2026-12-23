@@ -27,8 +27,6 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { SubscriptionRepository } from '@/lib/repositories/subscription-repository';
 import { FinancialDataRepository } from '@/lib/repositories/financial-data-repository';
-import { gateFinancialData } from '@ipodhan/shared/utils/final-figures';
-import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { IpoFinancialsRepository } from '@/lib/repositories/ipo-financials-repository'; // Story 4.10
 import { DatabaseError, EntityNotFoundError } from '@/lib/errors/repository-errors';
 import { logger } from '@/lib/logger';
@@ -108,7 +106,7 @@ async function fetchIPOComparisonData(
   ]);
   // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
   const financialData = sanitizeFinancialRatios(
-    gateFinancialData(ipo, hideNotApplicableRows(ipo, 'financial_data', rawFinancialData), await figureEvidenceOf(ipo)),
+    hideNotApplicableRows(ipo, 'financial_data', rawFinancialData),
     { priceCap: ipo.priceRangeMax }
   );
   const ipoFinancialsData = hideNotApplicableRows(ipo, 'ipo_financials', rawIpoFinancials);
