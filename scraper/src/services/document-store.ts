@@ -295,6 +295,7 @@ export type PurgeDecision =
       reason:
         | 'not_due'
         | 'unread_within_hard_cap'
+        | 'reread_pending'
         | 'no_close_date'
         | typeof PURGE_TEXTLESS_REASON;
     };
@@ -347,6 +348,8 @@ export function decidePurge(params: {
    * read (`document-purge-policy.test.ts`'s existing arms are unaffected).
    */
   lastExtractedAt?: Date | string | null;
+  /** OD-279: a stored document is still waiting for an extractor-version re-read. */
+  rereadPending?: boolean;
   retentionDays?: number;
   maxRetentionDays?: number;
   now?: Date;
@@ -381,6 +384,8 @@ export function decidePurge(params: {
 
   if (elapsed > hard) return { purge: true, reason: 'hard_cap' };
   if (elapsed <= soft) return { purge: false, reason: 'not_due' };
+  // OD-279 (amends OD-32): the files stay until the re-read has had them, at most to the hard cap.
+  if (params.rereadPending) return { purge: false, reason: 'reread_pending' };
   return params.allDocumentsRead
     ? { purge: true, reason: 'read_and_expired' }
     : { purge: false, reason: 'unread_within_hard_cap' };
@@ -405,6 +410,8 @@ export interface IpoPurgeInputs {
   unextractedCount: number;
   /** False when the purge never considers this IPO at all (not an IPO, hidden by an admin). */
   eligible?: boolean;
+  /** A stored document is waiting for a re-read (OD-279). */
+  rereadPending?: boolean;
 }
 
 export type IpoPurgeDecision =
@@ -429,6 +436,7 @@ export function decideIpoPurge(
     allDocumentsRead: inputs.unreadCount === 0,
     textlessCount: inputs.textlessCount,
     lastExtractedAt: inputs.latestExtractedAt,
+    rereadPending: inputs.rereadPending,
     retentionDays,
     maxRetentionDays: opts.maxRetentionDays,
     now,

@@ -34,7 +34,7 @@
  * (objects of the offer), 44 (OCR amount and CIN guards) and 46 (peer, ratio and promoter table
  * readers) changed what a stored offer document yields, and documents already re-read at
  * '@2026-10-02' were read before those readers existed. Same cycle bounds as above; the re-read
- * passes order IPOs by how soon their files are purged (document-cycle.ts `orderForRereads`).
+ * passes visit IPOs in document-cycle.ts `orderForRereads` order.
  *
  * E-doc-eps-share-count bumped it to '@2026-12-23': the restated P&L reader took the share count under
  * "Number of shares used in computing earnings per share" as EPS (Oswal Cables DRHP p285), and the

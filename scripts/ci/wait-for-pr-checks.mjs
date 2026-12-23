@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 export const SELF = '.github/workflows/review-gate.yml';
 // Has no path filter, so its run exists on every PR head: its absence means runs are not created yet.
 const ALWAYS_RUNS = '.github/workflows/secret-scan.yml';
+// doc-reader-accuracy.yml puts this in a draft run's name: its reader shards were skipped, so its green says nothing.
+export const DRAFT_SKIP_MARK = '[draft: reader shards not run]';
 const OK = new Set(['success', 'skipped', 'neutral']);
 const GRACE_MS = 60_000;
 const RETRY_MS = 15_000;
@@ -16,8 +18,12 @@ const MAX_API_ERRORS = 5;
 
 export function evaluate(runs) {
   const newest = new Map();
+  // A concurrency group can cancel the HIGHER id and keep the lower one. A cancelled run says nothing when another run
+  // of the same workflow was still alive after it ended.
+  const outlived = (r) => r.conclusion === 'cancelled'
+    && runs.some((o) => o.workflow_id === r.workflow_id && o.conclusion !== 'cancelled' && Date.parse(o.updated_at) > Date.parse(r.updated_at));
   for (const r of runs) {
-    if (r.path === SELF) continue;
+    if (r.path === SELF || outlived(r)) continue;
     if (!newest.has(r.workflow_id) || newest.get(r.workflow_id).id < r.id) newest.set(r.workflow_id, r);
   }
   const all = [...newest.values()];
@@ -25,6 +31,8 @@ export function evaluate(runs) {
   if (bad.length) return { state: 'fail', detail: bad.map((r) => `${r.name}: ${r.conclusion}`).join('; ') };
   const open = all.filter((r) => r.status !== 'completed');
   if (open.length) return { state: 'wait', detail: open.map((r) => `${r.name}: ${r.status}`).join('; ') };
+  const draftOnly = all.filter((r) => r.display_title?.includes(DRAFT_SKIP_MARK));
+  if (draftOnly.length) return { state: 'wait', detail: draftOnly.map((r) => `${r.name}: reader shards not run (draft run)`).join('; ') };
   if (!all.some((r) => r.path === ALWAYS_RUNS)) return { state: 'wait', detail: 'no secret scan run for this head yet' };
   return { state: 'pass', detail: all.map((r) => `${r.name}: ${r.conclusion}`).join('; ') };
 }

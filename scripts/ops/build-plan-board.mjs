@@ -20,7 +20,7 @@
 //
 // USAGE
 //   node scripts/ops/build-plan-board.mjs            # write the generated file
-//   node scripts/ops/build-plan-board.mjs --check    # exit 1 if it would differ
+//   node scripts/ops/build-plan-board.mjs --check    # parse the sources, write nothing
 //   node scripts/ops/build-plan-board.mjs --stdout   # print the HTML, write nothing
 //
 // OUTPUT
@@ -59,7 +59,12 @@ const OUT = join(REPO_ROOT, 'docs/design/board/plan-sections.generated.html');
 // Expected counts, verified against the sources on 2026-09-20. A change here
 // must be a deliberate edit accompanying a real source change, never a shrug
 // at a failing assertion.
-export const EXPECT = { items: 40, decisions: 276, fields: 174 };
+//
+// Owner decisions have NO exact count here (row E-ci-runner-queue): every PR adding an OD row had to bump it, two PRs
+// bumping it to the same number merged cleanly and left main red. parseDecisions refuses a duplicate or unreadable row;
+// the floor only catches a truncated spec and is never bumped.
+export const EXPECT = { items: 40, fields: 174 };
+export const DECISIONS_FLOOR = 277;
 
 // ---------------------------------------------------------------- formatting
 
@@ -147,7 +152,11 @@ export function parseDecisions(md) {
   const rows = [];
   const seen = new Set();
   for (const line of md.split(/\r?\n/)) {
-    if (!OD_ROW.test(line)) continue;
+    if (!OD_ROW.test(line)) {
+      // A table row that starts like a decision but is not one would silently drop out of the list.
+      if (/^\|[\s*_`]*OD[\s_-]*\d/i.test(line)) fail(`unreadable OD row: ${line.slice(0, 90)}`);
+      continue;
+    }
     const cells = splitRow(line);
     // Real column layout, read from the source (line 54):
     //   | id | Your words | Date | Lives in | What D10 checks |
@@ -298,8 +307,8 @@ export function build({ itemsMd, specMd, manifest, stamp }) {
   if (items.length !== EXPECT.items) {
     fail(`parsed ${items.length} build items, expected ${EXPECT.items} — the parse is wrong, or the source changed. Refusing to emit a short table.`);
   }
-  if (decisions.length !== EXPECT.decisions) {
-    fail(`parsed ${decisions.length} owner decisions, expected ${EXPECT.decisions} — refusing to emit a short table.`);
+  if (decisions.length < DECISIONS_FLOOR) {
+    fail(`parsed ${decisions.length} owner decisions, expected at least ${DECISIONS_FLOOR} — refusing to emit a short table.`);
   }
   if (fields.length !== EXPECT.fields) {
     fail(`parsed ${fields.length} fields, expected ${EXPECT.fields} — refusing to emit a short table.`);
@@ -326,11 +335,7 @@ function main() {
     if (!existsSync(p)) fail(`source missing: ${p}`);
   }
 
-  // A fixed stamp under --check, so the idempotence check is about content and
-  // not about the clock. A real write stamps the date it ran (IST).
-  const stamp = check
-    ? (/(<span class="stamp">generated )([^<]*)/.exec(existsSync(OUT) ? readFileSync(OUT, 'utf8') : '') || [, , ''])[2]
-    : new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10) + ' IST';
+  const stamp = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10) + ' IST';
 
   const { html, counts } = build({
     itemsMd: readFileSync(ITEMS_MD, 'utf8'),
@@ -341,12 +346,9 @@ function main() {
 
   if (toStdout) { process.stdout.write(html); return; }
 
+  // The output is not committed, so --check proves the sources parse and writes nothing.
   if (check) {
-    const current = existsSync(OUT) ? readFileSync(OUT, 'utf8') : '';
-    if (current !== html) {
-      fail(`${OUT} is stale — re-run: node scripts/ops/build-plan-board.mjs`);
-    }
-    console.log(`build-plan-board --check: up to date (${counts.items} items, ${counts.decisions} decisions, ${counts.fields} fields)`);
+    console.log(`build-plan-board --check: sources parse (${counts.items} items, ${counts.decisions} decisions, ${counts.fields} fields)`);
     return;
   }
 
