@@ -2723,7 +2723,10 @@ export async function persistFilingExtraction(
     const stored = await loadStoredDetails();
     const filled = stored.row?.[col] !== null && stored.row?.[col] !== undefined;
     const prior = filled ? await deps.fieldSources.findByField(ipoId, 'ipo_details', col).catch(() => null) : null;
-    if (!stored.ok || (filled && !prior)) delete details[col];
+    // Read the source, not the document type: field_sources merges lineage, so an exchange value that
+    // replaced a document's still carries the old docType. Documents are recorded as DRHP.
+    const by = prior?.source as string | undefined;
+    if (!stored.ok || (filled && by !== 'DRHP' && by !== 'CHITTORGARH')) delete details[col];
   }
   // The reservation rows and the offered-share columns come from the same table of one document.
   const reservationOutranked = proposed.some((col) => col.endsWith('SharesOffered') && !(col in details));

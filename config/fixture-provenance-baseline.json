@@ -173,6 +173,7 @@
     "scraper/tests/fixtures/historical/ather-cg-detail.html",
     "scraper/tests/fixtures/historical/ather-cg-report118.json",
     "scraper/tests/fixtures/ipo-alerts-api-response.json",
+    "scraper/tests/fixtures/issue-share-facts/amagi-media-labs-ltd-prospectus.json",
     "scraper/tests/fixtures/issue-share-facts/annu-projects-ltd-prospectus.json",
     "scraper/tests/fixtures/issue-share-facts/apar-advertisers-rhp.json",
     "scraper/tests/fixtures/issue-share-facts/cells.json",

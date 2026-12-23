@@ -93,6 +93,16 @@ describe('filing-persister: share facts', () => {
     expect(written).not.toHaveProperty('marketMakerShares');
   });
 
+  it('keeps an exchange count whose source record still carries an older document type', async () => {
+    // field_sources merges lineage, so NSE replacing a document's value leaves the docType behind.
+    const { written } = await run({
+      docType: 'PROSPECTUS',
+      stored: { marketMakerShares: 1 },
+      receipts: { marketMakerShares: { source: 'NSE', docType: 'RHP' } },
+    });
+    expect(written).not.toHaveProperty('marketMakerShares');
+  });
+
   it('keeps a stored market maker count that has no source record', async () => {
     const { written } = await run({ stored: { marketMakerShares: 1 } });
     expect(written).not.toHaveProperty('marketMakerShares');

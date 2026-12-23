@@ -33,6 +33,19 @@ class IssueShareFactsTest(unittest.TestCase):
         for name in ("offer_shares_total", "offer_shares_fresh", "offer_shares_ofs"):
             self.assertNotIn(name, got)
 
+    def test_a_printed_fresh_count_is_not_the_whole_offer_when_there_is_also_a_sale(self):
+        pages = [(i, t.replace("49,546,221", "[\u25cf]").replace("26,942,343", "[\u25cf]"))
+                 for i, t in pages_of("amagi-media-labs-ltd-prospectus")]
+        self.assertNotIn("offer_shares_total", read_issue_share_facts(pages))
+
+    def test_blank_fresh_and_sale_counts_are_not_taken_from_other_rows(self):
+        # Employee portion plus net offer also add to the offer.
+        pages = [(i, t.replace("59,732,655", "[\u25cf]").replace("24,875,621", "[\u25cf]"))
+                 for i, t in pages_of("lalithaa-jewellery-mart-ltd-prospectus")]
+        got = read_issue_share_facts(pages)
+        self.assertNotIn("offer_shares_fresh", got)
+        self.assertNotIn("offer_shares_ofs", got)
+
     def test_a_blank_post_issue_count_does_not_borrow_the_row_above_for_pre_issue(self):
         pages = [(i, t.replace("95,09,200", "[\u25cf]")) for i, t in pages_of("apar-advertisers-rhp")]
         self.assertEqual(7010000, read_issue_share_facts(pages)["shares_pre_issue"]["value"])

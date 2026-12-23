@@ -42,6 +42,9 @@ _DISCOUNT_RX = re.compile(
     r"discount\s+of\s+(?:₹|`|Rs\.?)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(?:\([^)]*\)\s*)?per\s+equity\s+share"
     r"[^.]{0,80}?eligible\s+employees", re.I)
 _DISCOUNT_PAGES = 6
+# A fresh issue or offer for sale row whose share count is printed as "[\u25cf]".
+_BLANK_PART_RX = re.compile(
+    r"(?:fresh\s+(?:issue|offer)|offer\s+for\s+sale)[^\n\u20b9]{0,20}?\[[\u25cf\u2022]?\]\s*\^?\s*(?:equity|$)", re.I | re.M)
 _FRESH_WORDS_RX = re.compile(
     r"fresh\s+(?:issue|offer)\s+(?:of\s+)?(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+)(?:\s*\^?\s*equity\s+shares)?", re.I)
 _FRESH_PAGES = 12
@@ -127,7 +130,11 @@ def read_issue_share_facts(page_texts):
     printed = counts[0][0]
     total, total_k = printed, 0
     proven = False
-    pairs = [(f, o) for f in options("fresh", 1, 4) for o in options("ofs", 1, 4) if f[1] < o[1]]
+    text = "\n".join(t for _p, t in lines)
+    has_ofs = re.search(_LABELS["ofs"], text, re.I)
+    # With a blank count on either row, two other figures adding to the offer are not these two.
+    pairs = [] if _BLANK_PART_RX.search(text) else [
+        (f, o) for f in options("fresh", 1, 4) for o in options("ofs", 1, 4) if f[1] < o[1]]
     # The two add to the offer the table prints first, or are its first two rows. The earliest
     # such pair: further down, the employee portion and net offer add to the same total.
     parts = next(iter(sorted([(f, o) for f, o in pairs if f[0] + o[0] == total], key=lambda x: (x[0][1], x[1][1]))
@@ -141,8 +148,6 @@ def read_issue_share_facts(page_texts):
             proven = fk > 0
         take("offer_shares_fresh", fk)
         take("offer_shares_ofs", ok)
-    text = "\n".join(t for _p, t in lines)
-    has_ofs = re.search(_LABELS["ofs"], text, re.I)
     if not parts:
         # One side only: the table repeats the whole offer against its label.
         for side, other, name in (("fresh", has_ofs, "offer_shares_fresh"),
@@ -154,7 +159,7 @@ def read_issue_share_facts(page_texts):
                      for _n, page in page_texts[:_FRESH_PAGES]
                      for m in _OFFER_WORDS_RX.finditer(" ".join((page or "").split())))
     proven = proven or said_whole
-    if "offer_shares_fresh" not in found and "offer_shares_ofs" not in found:
+    if not has_ofs and "offer_shares_fresh" not in found and "offer_shares_ofs" not in found:
         # A fresh-only issue: the document says in words that the fresh issue is the whole offer.
         for number, page in page_texts[:_FRESH_PAGES]:
             said = next((m for m in _FRESH_WORDS_RX.finditer(" ".join((page or "").split()))
