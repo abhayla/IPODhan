@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1796106339237.PDF",
+  "sourceUrlFrom": "staging.ipodhan.com /api/ipos/<slug>/documents (public read, 2026-12-23)",
+  "capturedAt": "2026-12-23",
+  "ipoId": "integris-medtech-ltd",
+  "company": "Integris Medtech",
+  "note": "E-diluted-eps-blank fixture. [pageIndex, text] pairs from pdfplumber page.extract_text() of the public RHP: the Basis for Issue Price EPS table pages and, where one exists, a second page printing the same EPS row."
+}

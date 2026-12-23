@@ -43,6 +43,10 @@ describe('findAll scoreRange', () => {
     expect(await countQueryParams('5-7.4')).toContain('ipo-53');
   });
 
+  it('reads an old 0-100 link as the matching 0-10 range', async () => {
+    expect(await countQueryParams('51-75')).toContain('ipo-53');
+  });
+
   it('leaves it out of the 7.5 to 10 range', async () => {
     expect(await countQueryParams('7.5-10')).not.toContain('ipo-53');
   });

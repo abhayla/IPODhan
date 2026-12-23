@@ -45,6 +45,7 @@ describe('printedValuation (OD-284 cross-check)', () => {
   it('keeps the advert figures when the prospectus row prints none, so a mismatch stays blank', () => {
     const out = computeValuation({
       priceCap: 150,
+      issueSize: null,
       sharesPostIssue: 44808340,
       printed: printedValuation([sharesOnly, advert]),
       statements,

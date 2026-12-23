@@ -108,7 +108,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, checkRefusedBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
   detailBodySlug,
@@ -1069,7 +1069,21 @@ async function checkD_intermediaryBankNames() {
       notify('d_intermediary_bank_names', 'P3', r.id, `joined bank name: ${r.company_name}`, v);
     }
   }
-  record('d_intermediary_bank_names', 'no sponsor, escrow or public-issue bank name holds a label or a separator glyph (A31)', offenders.length === 0 ? 'PASS' : 'FAIL',
+  // E-c21: a refused name is stored nowhere, so it is read from the refused values, only while the role is blank.
+  const refused = await q(
+    `SELECT i.id, i.company_name, i.slug, f.field_name AS role, f.extracted_value AS value
+       FROM field_extraction_failures f JOIN ipos i ON i.id = f.ipo_id
+      WHERE f.rule_id = 'DOC_HOLD:BANK_NAME' AND f.resolved_at IS NULL AND i.hidden_at IS NULL AND ${REAL_IPO}
+        AND NOT EXISTS (SELECT 1 FROM ipo_intermediaries m WHERE m.ipo_id = f.ipo_id AND m.role::text = f.field_name)`
+  );
+  for (const r of refused) {
+    const v = checkRefusedBankName(r);
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) ${v}`);
+      notify('d_intermediary_bank_names', 'P3', r.id, `refused bank name: ${r.company_name}`, v);
+    }
+  }
+  record('d_intermediary_bank_names', 'no sponsor, escrow or public-issue bank name is garbled, off SEBI\'s register or refused and left blank (A31, E-c21)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 

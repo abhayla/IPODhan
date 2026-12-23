@@ -206,7 +206,7 @@ OTHER_METRICS = [
     # not the amount. Only the amount label is net worth: any return / ratio /
     # times / per-share / debt / percent shape on the line is refused.
     (re.compile(r"^(?!.*(?:\breturn\b|\bRoNW\b|%|\bratio\b|\btimes\b|\bper\b|"
-                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|\btangible\b|\badjusted\b|net\s*worth\s*\+|\+\s*(?:total\s+)?net\s*worth)).*?net\s*worth", re.I), "netWorth"),
+                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|\btangible\b|\badjusted\b|\baccruals?\b|net\s*worth\s*\+|\+\s*(?:total\s+)?net\s*worth)).*?net\s*worth", re.I), "netWorth"),
 ]
 
 # ---------------------------------------------------------------- item 8b ---
@@ -289,6 +289,9 @@ def _normalize_numbers(line):
     # "4 ,089" on a line shows its cells were split, so a lone "7 59.66" beside it is one too
     # (Augmont p82, profit after tax).
     split_cells = bool(re.search(r"\d\s+,\d", line))
+    # "IV-21" and "(8-9)" are a note and a formula reference; their "-21" was read as a figure and the row then had too many cells.
+    line = re.sub(r"\b[IVX]{1,5}-\d{1,2}\b", " ", line)
+    line = re.sub(r"\(\s*\d{1,2}(?:\s*[-+]\s*\d{1,2})+\s*\)", " ", line)   # the row's formula, "(8-9)"
     line = re.sub(r"\(\s+", "(", line)            # "( 23)"  -> "(23)"
     line = re.sub(r"\s+\)", ")", line)            # "(23 )"  -> "(23)"
     line = re.sub(r"(\d)\s+,(\d)", r"\1,\2", line)  # "4 ,089" -> "4,089"
@@ -480,7 +483,7 @@ def _parse_pnl_page(text):
     # total income) and would otherwise outscore and displace the KPI table
     # entirely, rather than merely filling its gaps.
     is_kpi_table = bool(re.search(r"key\s+performance\s+indicators", text, re.I))
-    if not (is_kpi_table or re.search(r"(statement|information)\s+of\s+profit\s+and\s+loss", text, re.I)):
+    if not (is_kpi_table or re.search(r"(statement|information)\s+of\s+profit\s*(?:and|&)\s*loss", text, re.I)):
         return None
 
     lines = text.split("\n")
@@ -505,7 +508,11 @@ def _parse_pnl_page(text):
     # the page ("... as required for FY 2018-19") must never inject a phantom
     # column into a table it has nothing to do with.
     window = _repair_wrapped_header(lines[max(0, data_start - 8):data_start])
-    stacked = _stacked_header_columns(window)
+    stacked = _numeric_date_columns(window)
+    if stacked is None:
+        stacked = _part_date_then_years(window)
+    if stacked is None:
+        stacked = _stacked_header_columns(window)
     if stacked == "UNRESOLVED":
         # Item 46 round 2 (OD-165, fail closed): a stacked header whose period
         # line and year line do not pair column for column is not guessed at.
@@ -566,6 +573,68 @@ _PROSE_LINE = re.compile(r"\b(?:our|we|are|were|has|have|been|below)\b", re.I)
 # so "total\s+income" missed the row. Only the label is rejoined, only a single
 # capital followed by a lowercase word; the figures are untouched.
 _SPLIT_INITIAL = re.compile(r"^(\s*[A-Z]) (?=[a-z]{2,}\b)")
+
+
+# SME statements head their columns with numeric dates ("30.06.2026 31.03.2026 31.03.2025"), or with
+# "30-Sep-26 31-Mar- 31-Mar-" and the two-digit years wrapped onto the next line. Neither is a form the
+# year reader knows, so no column was found and the document gave no figures at all.
+_MONTH_NUM = {m: i for i, m in enumerate(
+    "jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+_NUMERIC_DATE = re.compile(
+    r"(?<![\d./-])(\d{1,2})(?:([./-])(0?[1-9]|1[0-2])\2(20\d{2}|\d{2}(?!\d))"
+    r"|-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*-(20\d{2}|\d{2}(?!\d))?)(?![\d./])",
+    re.I)
+# The only words a date header line may carry beside its dates. Anything else is prose, not a header.
+_HEADER_WORDS = re.compile(r"\b(?:particulars?|notes?|no|sr|as|at|on|for|the|period|year|ended|unit)\b", re.I)
+_WRAPPED_YEARS = re.compile(r"^[^0-9]*((?:(?:20)?\d{2}(?:\s+|$))+)$")
+# "Particulars on August 31,2026 2026 2025 2024": the part period carries its own year and the
+# March years stand bare beside it, under a "31st March" or "Fiscal" title.
+_PART_DATE_THEN_YEARS = re.compile(
+    r"(?:\b(?:January|February|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s*"
+    r"|\b\d{1,2}(?:st|nd|rd|th)?[./-](?:0?[124-9]|1[012])[./-])20\d{2}[\^*#]*((?:\s+20\d{2}[\^*#]*){2,})\s*$", re.I)
+_MARCH_TITLE = re.compile(r"31(?:st)?\s+March|March\s+31|\bFiscals?\b", re.I)
+
+
+def _part_date_then_years(window):
+    for i in range(len(window) - 1, -1, -1):
+        m = _PART_DATE_THEN_YEARS.search(window[i])
+        if not m or re.search(r"[A-Za-z0-9]", _HEADER_WORDS.sub(" ", window[i][:m.start()])):
+            continue
+        if not any(_MARCH_TITLE.search(ln) for ln in window[max(0, i - 4):i]):
+            continue
+        years = [int(y) for y in re.findall(r"20\d{2}", m.group(1))]
+        if years != sorted(set(years), reverse=True):
+            return "UNRESOLVED"
+        return [None] + years
+    return None
+
+
+def _numeric_date_columns(window):
+    """column_fy for a numeric-date header line in `window` (left to right; None for a part period),
+    None when there is none, "UNRESOLVED" when there is one that does not read cleanly."""
+    for i in range(len(window) - 1, -1, -1):
+        dates = list(_NUMERIC_DATE.finditer(window[i]))
+        if len(dates) < 2 or re.search(r"[A-Za-z0-9]", _HEADER_WORDS.sub(" ", _NUMERIC_DATE.sub(" ", window[i]))):
+            continue
+        bare = sum(1 for m in dates if m.group(5) and not m.group(6))
+        wrapped = []
+        if bare:
+            below = _WRAPPED_YEARS.match(window[i + 1]) if i + 1 < len(window) else None
+            wrapped = below.group(1).split() if below else []
+            if len(wrapped) != bare:
+                return "UNRESOLVED"
+        column_fy = []
+        for m in dates:
+            month = int(m.group(3)) if m.group(3) else _MONTH_NUM[m.group(5)[:3].lower()]
+            year = m.group(4) or m.group(6) or wrapped.pop(0)
+            year = int(year) + (2000 if len(year) == 2 else 0)
+            column_fy.append(year if (month, int(m.group(1))) == (3, 31) else None)
+        years = [y for y in column_fy if y is not None]
+        # A restated table carries at least two fiscal years, newest first, each once.
+        if len(years) < 2 or years != sorted(set(years), reverse=True):
+            return "UNRESOLVED"
+        return column_fy
+    return None
 
 
 def _rejoin_split_initial(line):
@@ -731,6 +800,11 @@ def _in_other_table(lines, i, columns):
     for ln in reversed(lines[max(0, i - 40):i]):
         found = [int(b) if b else 2000 + int(a)
                  for a, b in _HEADER_YEAR.findall(_YEAR_SPAN.sub(" ", ln))]
+        # "31-Mar-24 31-Mar-25 31-Mar-26" heads its columns too (ECO Fuel's working capital table).
+        dated = [int(y) + (2000 if len(y) == 2 else 0)
+                 for y in (m.group(4) or m.group(6) for m in _NUMERIC_DATE.finditer(ln)) if y]
+        if len(set(dated)) >= 2:
+            found = dated
         if len(set(found)) < 2 or len(ln.split()) > 14:
             continue
         if _COMPANY_SUFFIX.search(ln):
@@ -850,10 +924,98 @@ def prove_eps(page_texts, series, source_page):
     return {}
 
 
+# The diluted half of the same table: two columns headed Basic then Diluted, or one headed both.
+_TWO_EPS_COLUMNS = re.compile(
+    r"\bbasic(?:\s+(?:EPS|earnings\s+per\s+share))?(?:\s*\([^)]*\))?[\s*^#]+diluted\b", re.I)
+_ONE_EPS_COLUMN = re.compile(r"\bbasic(?:\s+earnings)?\s*(?:and|&|/)\s*diluted\b", re.I)
+_DILUTED_SUBTABLE = re.compile(r"^\W*diluted\s+(?:eps|earnings)[^:=]*$", re.I)
+_PRO_FORMA = re.compile(r"pro[\s-]*forma", re.I)
+
+
+def _basis_diluted_eps(page_texts):
+    """({year: diluted EPS}, page) from the first EPS table of the Basis for Issue Price section.
+    A pro forma table, a pre-bonus table and any shape not recognised give ({}, None)."""
+    texts = dict(page_texts)
+    for index, text in page_texts:
+        if not _BASIS_HEADING.search(text or ""):
+            continue
+        lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
+        for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
+            rows, first, last = {}, None, None
+            for at in range(start + 1, min(start + 16, len(lines))):
+                row = _EPS_YEAR_ROW.match(lines[at])
+                if row:
+                    year = 2000 + int(row.group(2)) if row.group(2) else int(row.group(1))
+                    cells = [_signed(t) for t in _DECIMAL.findall(lines[at][row.start(3):])]
+                    rows.setdefault(year, cells)
+                    first, last = at if first is None else first, at
+                elif rows and _EPS_TABLE_END.search(lines[at]):
+                    break
+            if len(rows) < 2:
+                continue
+            header = " ".join(lines[start:first])
+            half = _bonus_columns(lines[max(0, first - 6):first])
+            if _PRO_FORMA.search(header) or (half is None and _PRE_ISSUE_OF_SHARES.search(header)):
+                return {}, None
+            if half:
+                if any(len(c) % 2 for c in rows.values()):
+                    return {}, None
+                rows = {y: c[len(c) // 2:] if half == "second" else c[:len(c) // 2]
+                        for y, c in rows.items()}
+            cells = list(rows.values())
+            if _TWO_EPS_COLUMNS.search(header) and all(len(c) == 2 for c in cells):
+                if all((b < 0) == (d < 0) and abs(d) <= abs(b) + _EPS_TOLERANCE for b, d in cells):
+                    return {y: c[1] for y, c in rows.items()}, index
+            elif (_ONE_EPS_COLUMN.search(header) and all(len(c) == 1 for c in cells)
+                  and not any(_DILUTED_SUBTABLE.match(ln) for ln in lines[last + 1:last + 8])):
+                return {y: c[0] for y, c in rows.items()}, index
+            return {}, None
+    return {}, None
+
+
+def prove_diluted_eps(page_texts, annual_years):
+    """({year: diluted EPS}, page) from the Basis for Issue Price table when another EPS row of the
+    document prints the same figures side by side; ({}, None) otherwise. Full years only."""
+    table, page = _basis_diluted_eps(page_texts)
+    if not table:
+        return {}, None
+    years = sorted((int(y) for y in annual_years or table), reverse=True)
+    # With no statement header to name the years, only a whole three-year table is taken.
+    if (not annual_years and len(years) != 3) or any(y not in table for y in years):
+        return {}, None
+    values = [table[y] for y in years]
+    skip = {page, page + 1, page + 2, page + 3}
+    if _row_elsewhere(page_texts, values, skip) or _row_elsewhere(page_texts, values[::-1], skip):
+        return {y: table[y] for y in years}, page
+    return {}, None
+
+
 def _too_small_for_profit(net_worth, profit):
     """A net worth under half of a year's profit is another entity's or another table's figure
     (LCC Projects p221 "Net worth 11.53" beside a profit of 2,864)."""
     return any(p > 0 and net_worth[y] < p / 2 for y, p in (profit or {}).items() if y in net_worth)
+
+
+def _net_worth_contradicted(page_texts, series):
+    """True when a table with a part period before the same years prints the newest year's figure with
+    a different figure for the year before: two tables disagree, so neither is proven (Appl
+    Containers: "9,670.22 9,347.79 2,453.46" in the KPI table, "9,347.79 8,757.26" in a later
+    calculation). Only that shape is compared; a peer table's columns are other companies."""
+    years = sorted(series, reverse=True)
+    if len(years) < 2:
+        return False
+    newest, before = series[years[0]], series[years[1]]
+    label = next(rx for rx, key in OTHER_METRICS if key == "netWorth")
+    for _i, text in page_texts:
+        for ln in (text or "").split("\n"):
+            m = label.search(ln)
+            if not m or not _is_clean_data_row(ln, m.end()):
+                continue
+            values = money_values(re.sub(r"\(\d{1,2}\)", " ", ln[m.end():]))
+            if (len(values) == len(years) + 1 and abs(values[1] - newest) < 0.005
+                    and abs(values[2] - before) > 0.01 * abs(before)):
+                return True
+    return False
 
 
 # The label often wraps before "Operations" (GSP Crop p98). "Continuing and discontinued" is the total.
@@ -1529,6 +1691,9 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                         result["metricQuotes"][key] = ln.strip()
         if all(k2 in result["metrics"] for _, k2 in OTHER_METRICS):
             break
+
+    if "netWorth" in result["metrics"] and _net_worth_contradicted(page_texts, result["metrics"]["netWorth"]):
+        del result["metrics"]["netWorth"], result["metricPages"]["netWorth"], result["metricQuotes"]["netWorth"]
 
     # 2.4 (item 8b). The balance-sheet lines, read from the LOCATED statement
     # rather than doc-wide. See BALANCE_SHEET_METRICS for why the difference

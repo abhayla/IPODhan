@@ -2421,6 +2421,18 @@
       "source": "review reviews/20261217-R-A53-1; chittorgarh-issuer-contact-fill.ts",
       "date": "2026-12-17",
       "fix_in": "E-A53-followups"
+    },
+    {
+      "id": "F-253",
+      "sev": "P2",
+      "area": "data",
+      "phase1": "E-listing-date-hannah",
+      "status": "FIXED",
+      "title": "Report 82's hidden ~ListingDate disagrees with the listing date the list shows",
+      "detail": "Read 24 Dec 2026: on 5 of 653 rows with both, the hidden ~ListingDate differs from the shown 'Listing Date' cell; open and close dates agreed on all 664. In the 4 rows the exchange daily files could judge, the shown date was the first trading day (Hannah Joseph: shown 02-Feb-2026, hidden 2026-02-01, a Sunday session it did not trade in). Fix: readers use the shown date, and the listing-day step moves a stored listing date to the first trading day in the NSE/BSE daily files. Of 425 IPOs listed since 1 Jan 2025 on production, 1 stored date was wrong.",
+      "source": "live report 82 read and NSE/BSE daily files; scraper/tests/unit/scrapers/listing-date-first-trading-day.test.ts",
+      "date": "2026-12-24",
+      "fix_in": "E-listing-date-hannah"
     }
   ],
   "false_assertions": [

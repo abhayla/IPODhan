@@ -77,8 +77,19 @@
  * Group merge 6 takes '@2026-12-24j': ratio rows of a pro forma table are refused (E-roe-tile-blank), and
  * a price-band advert's percent line or split figure is no longer read as money
  * (E-listed-figures-far-too-small).
+ *
+ * Group merge 7 takes '@2026-12-24k' (group merge 6 has '24j'): E-DOC-pr3, E-bse-market-maker-doc (PR 2128) read the share counts of the
+ * offer document's issue table. They are stored only while their switches are on.
+ *
+ * Group merge 8 takes '@2026-12-24l' (after '24k'): diluted EPS is read from the Basis for
+ * Issue Price table (E-diluted-eps-blank), and statements headed by numeric dates are read
+ * (E-doc-sme-lakhs-no-figures), and the older RoNW reader refuses pro forma tables. That reader is the price
+ * band advert's, so adverts are read again as well (R-GROUP8-1 W4).
+ *
+ * Group merge 9 takes '@2026-12-24m': the lead managers' track record is read from the price band
+ * advert's sentence and table (E-lm-track-record-unread). Only adverts are read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24j';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24m';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -156,6 +167,12 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24i': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Group merge 6: E-roe-tile-blank (pro forma ratio tables), E-listed-figures-far-too-small (advert money rows).
   'extract_filing.py@2026-12-24j': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 7: PR 2128's share counts come from the issue table of the prospectus family.
+  'extract_filing.py@2026-12-24k': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // Group merge 8: diluted EPS from the Basis for Issue Price table; numeric-date statement headers.
+  'extract_filing.py@2026-12-24l': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 9: the price band advert's lead manager track record (E-lm-track-record-unread).
+  'extract_filing.py@2026-12-24m': ['PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

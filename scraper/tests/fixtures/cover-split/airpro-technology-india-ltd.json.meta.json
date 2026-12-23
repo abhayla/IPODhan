@@ -1,0 +1,7 @@
+{
+ "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/PROSPECTUS_AIRPRO.zip",
+ "capturedAt": "2026-12-24",
+ "company": "AIRPRO TECHNOLOGY INDIA LIMITED",
+ "doc_type": "PROSPECTUS",
+ "method": "pdfplumber extract_text of PDF pages 1-4, unedited"
+}

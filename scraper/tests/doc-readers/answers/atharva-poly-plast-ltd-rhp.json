@@ -106,6 +106,93 @@
       "value": "17:00",
       "page": 1,
       "quote": "The UPI mandate end time and date shall be at 5:00 p.m. on Bid/Issue Closing Day."
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 4500000,
+      "page": 55,
+      "quote": "Equity Shares Offered through Public Issue (1)(2)     45,00,000 Equity shares of face value of Rs. 10 of our"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 226000,
+      "page": 55,
+      "quote": "Issue Reserved for the Market Maker                   Issue of 2,26,000 Equity Shares having face value of"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 55,
+      "quote": "THE ISSUE"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 2130000,
+      "page": 55,
+      "quote": "A. QIB Portion(4) (5)                                 Not more than 21,30,000 Equity Shares aggregating"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 1274000,
+      "page": 55,
+      "quote": "i. Anchor Investor Portion                            12,74,000 Equity Shares aggregating up to Rs. [●]"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 856000,
+      "page": 55,
+      "quote": "ii. Net QIB Portion (assuming Anchor Investor 8,56,000 Equity Shares aggregating up to Rs. [●]"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 642000,
+      "page": 55,
+      "quote": "B. Non-Institutional Portion(3)                       Not less than 6,42,000 Equity Shares aggregating up"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 428000,
+      "page": 55,
+      "quote": "Two-third of the Non-Institutional Portion shall be Up to 4,28,000 Equity Shares of Rs. 10 each"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 214000,
+      "page": 55,
+      "quote": "One-third of the Non-Institutional Portion shall be Up to 2,14,000 Equity Shares of Rs. 10 each"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 1502000,
+      "page": 55,
+      "quote": "C. Individual Investor Portion                        Not less than 15,02,000 Equity Shares aggregating up"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 12349998,
+      "page": 55,
+      "quote": "Equity Shares outstanding prior to the Issue          1,23,49,998 Equity Shares of face value of Rs. 10 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 16849998,
+      "page": 55,
+      "quote": "Equity Shares outstanding after the Issue                      1,68,49,998 Equity Shares of face value Rs. 10 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 55,
+      "quote": "SECTION III – INTRODUCTION"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 4500000,
+      "page": 1,
+      "quote": "Fresh Issue of 45,00,000"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": []

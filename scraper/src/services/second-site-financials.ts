@@ -3,8 +3,11 @@
  *
  * The document stays the source. The other site is only a witness: its number is never stored, and the most a
  * disagreement can do is leave the document value blank, behind `ENABLE_SECOND_SITE_HOLD` (default OFF).
- * Upcoming and open IPOs only: older rows carry ratios that came from that site, so it cannot witness them.
+ * Upcoming, open and closed IPOs, and listed ones for 30 days after listing (OD-293). Only statement money
+ * figures read from our document are compared, never the ratios that older rows took from that site.
  */
+import { RECENT_LISTING_DAYS } from '@ipodhan/shared/utils/final-figures';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import {
   readChittorgarhFinancialPeriods,
   type WitnessMetric,
@@ -12,6 +15,7 @@ import {
 } from '../scrapers/chittorgarh-detail-financials.js';
 import logger from '../utils/logger.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
+import { statementCell } from './final-document-figures.js';
 
 export interface DocumentStatementRow extends Partial<Record<WitnessMetric, number | string | null>> {
   fiscalYear: number;
@@ -58,8 +62,20 @@ function agrees(ours: number, theirs: number): boolean {
 
 const isFullYear = (end: string) => end.endsWith('-03-31');
 
+/**
+ * Net worth is share capital plus reserves. A table that prints less net worth than reserves in any period
+ * contradicts itself (swapped years, or another definition), so its net worth row witnesses nothing.
+ */
+function netWorthRowUnusable(table: Extract<WitnessTable, { periods: unknown }>): boolean {
+  return table.periods.some(({ values: { netWorth, reserves } }) => {
+    if (netWorth === undefined || reserves === undefined) return false;
+    return netWorth < reserves && !agrees(netWorth, reserves);
+  });
+}
+
 export function compareWithSecondSite(rows: DocumentStatementRow[], witness: WitnessTable): SecondSiteResult {
   const table = 'periods' in witness ? witness : null;
+  const noNetWorth = table !== null && netWorthRowUnusable(table);
   const cells: SecondSiteCell[] = [];
   const ourEnds: string[] = [];
   for (const row of rows) {
@@ -74,7 +90,7 @@ export function compareWithSecondSite(rows: DocumentStatementRow[], witness: Wit
       if (raw === null || raw === undefined || raw === '') continue;
       const ours = Math.round(Number(raw) * TO_CRORE[row.unit] * 100) / 100;
       if (!Number.isFinite(ours)) continue;
-      const theirs = column?.values[field] ?? null;
+      const theirs = field === 'netWorth' && noNetWorth ? null : (column?.values[field] ?? null);
       const verdict = theirs === null ? 'unwitnessed' : agrees(ours, theirs) ? 'match' : 'mismatch';
       cells.push({ fiscalYear: row.fiscalYear, basis: row.basis, periodEnd, field, verdict, ours, theirs });
       ourEnds.push(periodEnd);
@@ -97,15 +113,56 @@ export function compareWithSecondSite(rows: DocumentStatementRow[], witness: Wit
   };
 }
 
-export interface SecondSiteHoldOptions {
-  enabled: boolean;
-  status: string;
-  /** Admin-locked columns keep what is stored. */
-  protectedColumns?: ReadonlySet<string>;
+export const SECOND_SITE_HELD = 'held blank';
+
+export interface OpenSecondSiteFailure {
+  tableName: string;
+  fieldName: string;
+  rowKey: string;
+  ruleId: string;
+  extractedValue?: string | null;
+  cause?: string;
 }
 
-export function secondSiteApplies(status: string): boolean {
-  return status === 'UPCOMING' || status === 'OPEN';
+const statementKey = (fiscalYear: number, basis: string) => financialStatementsRowKey(fiscalYear, basis) ?? '';
+
+export interface SecondSiteHoldOptions {
+  enabled: boolean;
+  ipo: SecondSiteSubject;
+  /** Admin-locked columns keep what is stored. */
+  protectedColumns?: ReadonlySet<string>;
+  openFailures?: readonly OpenSecondSiteFailure[];
+}
+
+export interface SecondSiteSubject {
+  status: string;
+  listingDate?: string | Date | null;
+  closeDate?: string | Date | null;
+}
+
+/** The window of OD-287: every stage up to listing, then 30 IST days. No date on a listed row counts as recent. */
+export function secondSiteApplies(ipo: SecondSiteSubject, now: Date = new Date()): boolean {
+  if (['UPCOMING', 'OPEN', 'CLOSED'].includes(ipo.status)) return true;
+  if (ipo.status !== 'LISTED') return false;
+  const since = ipo.listingDate ?? ipo.closeDate;
+  if (!since) return true;
+  const listed = since instanceof Date ? istDayIso(since) : since.slice(0, 10);
+  return listed >= istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
+}
+
+/** A listed mismatch still stands while their page cannot confirm the same figure: their silence clears nothing. */
+function stillMismatched(cell: SecondSiteCell, open: readonly OpenSecondSiteFailure[]): boolean {
+  return (
+    cell.verdict === 'unwitnessed' &&
+    open.some(
+      (f) =>
+        f.ruleId === 'SECOND_SITE_MISMATCH' &&
+        f.tableName === 'financial_statements' &&
+        f.fieldName === cell.field &&
+        f.rowKey === statementKey(cell.fiscalYear, cell.basis) &&
+        f.extractedValue === String(cell.ours)
+    )
+  );
 }
 
 /** Blank the mismatched values of this one statement row. Returns the row untouched unless the switch is on. */
@@ -114,11 +171,11 @@ export function applySecondSiteHold<T extends Record<string, unknown>>(
   cells: SecondSiteCell[],
   options: SecondSiteHoldOptions
 ): { row: T; held: WitnessMetric[] } {
-  if (!options.enabled || !secondSiteApplies(options.status)) return { row: statementRow, held: [] };
+  if (!options.enabled || !secondSiteApplies(options.ipo)) return { row: statementRow, held: [] };
   const held = cells
     .filter(
       (c) =>
-        c.verdict === 'mismatch' &&
+        (c.verdict === 'mismatch' || stillMismatched(c, options.openFailures ?? [])) &&
         c.fiscalYear === statementRow.fiscalYear &&
         c.basis === statementRow.basis &&
         !options.protectedColumns?.has(c.field)
@@ -126,6 +183,54 @@ export function applySecondSiteHold<T extends Record<string, unknown>>(
     .map((c) => c.field);
   return { row: { ...statementRow, ...Object.fromEntries(held.map((f) => [f, null])) }, held };
 }
+
+const present = (row: object) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null && v !== undefined));
+
+/**
+ * One document's check: every statement write passes through `hold`, so a figure the second site
+ * contradicts is never stored, whichever step writes it. `rows` is what the findings are judged on.
+ */
+export function createSecondSiteCheck(args: {
+  witness: WitnessTable;
+  open: readonly OpenSecondSiteFailure[];
+  enabled: boolean;
+  ipo: SecondSiteSubject;
+}) {
+  /** As the document gave them, before any hold. */
+  const given = new Map<string, DocumentStatementRow>();
+  const heldCells = new Set<string>();
+  return {
+    witness: args.witness,
+    /** `rowKey|column` cells blanked by this run. */
+    heldCells,
+    /** `periodEnd` is the stored row's, used where this write does not name one. */
+    hold<T extends Record<string, unknown>>(
+      row: T,
+      protectedColumns?: ReadonlySet<string>,
+      periodEnd?: string | null
+    ): { row: T; held: WitnessMetric[] } {
+      const key = statementKey(row.fiscalYear as number, row.basis as string);
+      const merged = { periodEnd, ...given.get(key), ...present(row) } as unknown as DocumentStatementRow;
+      given.set(key, merged);
+      const out = applySecondSiteHold(row, compareWithSecondSite([merged], args.witness).cells, {
+        enabled: args.enabled,
+        ipo: args.ipo,
+        protectedColumns,
+        openFailures: args.open,
+      });
+      for (const field of out.held) heldCells.add(statementCell(key, field));
+      return out;
+    },
+    /** The stored rows with this document's own figures laid over them, held ones included. */
+    rows(stored: readonly DocumentStatementRow[]): DocumentStatementRow[] {
+      const all = new Map(stored.map((r) => [statementKey(r.fiscalYear, r.basis), r]));
+      for (const [key, row] of given) all.set(key, { ...all.get(key), ...row });
+      return [...all.values()];
+    },
+  };
+}
+
+export type SecondSiteCheck = ReturnType<typeof createSecondSiteCheck>;
 
 export interface SecondSiteFinding {
   tableName: 'financial_statements';
@@ -189,11 +294,11 @@ export function secondSiteFindings(
 
 /** The second site's table for this IPO, or null when the check does not apply (status, or no page link). */
 export async function loadWitness(
-  ipo: { status: string; verifierUrl?: string | null },
+  ipo: SecondSiteSubject & { verifierUrl?: string | null },
   fetchHtml: (url: string) => Promise<string>
 ): Promise<WitnessTable | null> {
   const url = ipo.verifierUrl ?? '';
-  if (!secondSiteApplies(ipo.status) || !/^https:\/\/www\.chittorgarh\.com\/ipo\//.test(url)) return null;
+  if (!secondSiteApplies(ipo) || !/^https:\/\/www\.chittorgarh\.com\/ipo\//.test(url)) return null;
   try {
     return readChittorgarhFinancialPeriods(await fetchHtml(url));
   } catch (error) {
@@ -203,23 +308,18 @@ export async function loadWitness(
 
 const OUR_RULES: ReadonlySet<string> = new Set(['SECOND_SITE_MISMATCH', 'NEWER_DOCUMENT_MISSING', 'SECOND_SITE_UNWITNESSED']);
 
-interface OpenFailure {
-  tableName: string;
-  fieldName: string;
-  rowKey: string;
-  ruleId: string;
-}
-
 export interface SecondSiteFailureStore {
   recordFailure(input: SecondSiteFinding & Record<string, unknown>): Promise<unknown>;
-  markResolved(ipoId: string, tableName: string, fieldName: string, rowKey: string): Promise<unknown>;
-  findUnresolvedForIPO?(ipoId: string): Promise<OpenFailure[]>;
+  markResolved(ipoId: string, tableName: string, fieldName: string, rowKey: string, ruleId?: string): Promise<unknown>;
+  findUnresolvedForIPO?(ipoId: string): Promise<OpenSecondSiteFailure[]>;
 }
 
+const findingKey = (f: { ruleId: string; fieldName: string; rowKey: string }) => `${f.ruleId}|${f.fieldName}|${f.rowKey}`;
+
 /**
- * Replace what the nightly list knows about this IPO with this check's answer. A listed mismatch is resolved
- * only when the value is now compared and agrees; an unreadable page resolves nothing. Best effort: a failure
- * to write the list never fails the persist.
+ * Bring the nightly list up to this check's answer, one open row per finding. A mismatch is closed when the
+ * value now agrees, or when we no longer store it (other than because it was held); an unreadable page
+ * closes nothing. Best effort: a failure to write the list never fails the persist.
  */
 export async function recordSecondSiteFindings(args: {
   store: SecondSiteFailureStore;
@@ -229,22 +329,62 @@ export async function recordSecondSiteFindings(args: {
   rankAttempted: string;
   result: SecondSiteResult;
   pageOf: SecondSitePageOf;
+  /** `year:basis` of every statement row that exists. */
+  presentRowKeys: ReadonlySet<string>;
+  heldCells: ReadonlySet<string>;
 }): Promise<void> {
-  const { store, ipoId, result } = args;
+  const { store, ipoId, result, heldCells } = args;
   try {
-    if (!result.witnessProblem) {
-      const agreeing = new Set(
-        result.cells
-          .filter((c) => c.verdict === 'match')
-          .map((c) => `${c.field}|${financialStatementsRowKey(c.fiscalYear, c.basis)}`)
-      );
-      for (const open of (await store.findUnresolvedForIPO?.(ipoId)) ?? []) {
-        if (open.tableName !== 'financial_statements' || !OUR_RULES.has(open.ruleId)) continue;
-        if (open.ruleId === 'SECOND_SITE_MISMATCH' && !agreeing.has(`${open.fieldName}|${open.rowKey}`)) continue;
-        await store.markResolved(ipoId, open.tableName, open.fieldName, open.rowKey);
-      }
+    const open = ((await store.findUnresolvedForIPO?.(ipoId)) ?? []).filter(
+      (f) => f.tableName === 'financial_statements' && OUR_RULES.has(f.ruleId)
+    );
+    const held = (f: { rowKey: string; fieldName: string }) => heldCells.has(statementCell(f.rowKey, f.fieldName));
+    const marked = (cause: string) => (cause.includes(SECOND_SITE_HELD) ? cause : `${cause}; ${SECOND_SITE_HELD}`);
+    const findings = new Map(
+      secondSiteFindings(result, args.pageOf).map((f) => [
+        findingKey(f),
+        f.ruleId === 'SECOND_SITE_MISMATCH' && held(f) ? { ...f, cause: marked(f.cause) } : f,
+      ])
+    );
+    // A value held on an earlier mismatch, with their page silent today, must stay known as held.
+    for (const f of open) {
+      if (f.ruleId !== 'SECOND_SITE_MISMATCH' || findings.has(findingKey(f)) || !held(f)) continue;
+      findings.set(findingKey(f), {
+        tableName: 'financial_statements',
+        fieldName: f.fieldName,
+        rowKey: f.rowKey,
+        ruleId: 'SECOND_SITE_MISMATCH',
+        extractedValue: f.extractedValue ?? null,
+        cause: marked(f.cause ?? 'mismatch with the second site'),
+      });
     }
-    for (const finding of secondSiteFindings(result, args.pageOf)) {
+
+    const cells = new Map(result.cells.map((c) => [`${c.field}|${statementKey(c.fiscalYear, c.basis)}`, c.verdict]));
+    // Newest first: only the latest open row of a finding decides.
+    const seen = new Set<string>();
+    const unchanged = new Set<string>();
+    for (const f of open) {
+      const key = findingKey(f);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const next = findings.get(key);
+      if (next && next.cause === f.cause) {
+        unchanged.add(key);
+        continue;
+      }
+      if (!next) {
+        if (result.witnessProblem) continue;
+        if (f.ruleId === 'SECOND_SITE_MISMATCH') {
+          const verdict = cells.get(`${f.fieldName}|${f.rowKey}`);
+          const heldBlank = f.cause?.includes(SECOND_SITE_HELD) && args.presentRowKeys.has(f.rowKey);
+          if (verdict === 'unwitnessed' || (verdict === undefined && heldBlank)) continue;
+        }
+      }
+      await store.markResolved(ipoId, f.tableName, f.fieldName, f.rowKey, f.ruleId);
+    }
+
+    for (const [key, finding] of findings) {
+      if (unchanged.has(key)) continue;
       await store.recordFailure({
         ...finding,
         ipoId,

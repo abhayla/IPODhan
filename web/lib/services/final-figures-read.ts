@@ -3,8 +3,16 @@ import { loadFigureEvidence, loadFigureEvidenceFor } from '@ipodhan/shared/repos
 import type { FigureEvidence } from '@ipodhan/shared/utils/final-figures';
 import { logger } from '@/lib/logger';
 
-/** Unknown is not final: with no readable record, a recent or unlisted IPO shows its figures blank. */
-export const UNREADABLE_EVIDENCE: FigureEvidence = { documentTypes: ['RHP'], receipts: [], adminHeld: new Set() };
+/**
+ * Unknown is not proven: with no readable record every figure shows blank, on any IPO. Only a page or
+ * API answer built while the read fails is blank, and it is rebuilt within its own cache window.
+ */
+export const UNREADABLE_EVIDENCE: FigureEvidence = {
+  documentTypes: [],
+  receipts: [],
+  adminHeld: new Set(),
+  unreadable: true,
+};
 
 function logUnreadable(ipoId: string, error: unknown): void {
   const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;

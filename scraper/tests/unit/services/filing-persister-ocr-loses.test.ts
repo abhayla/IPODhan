@@ -360,3 +360,38 @@ describe('Item 44 — an OCR CIN that disagrees with any text CIN is not written
     expect(scrapedOf().cin).toBe(OCR_CIN);
   });
 });
+
+// E-doc-rules-before-precedence: the date, price and lot rules ran before the OCR-only value was dropped, so
+// one misread open date got the document's own correct close date refused with it.
+describe('field rules judge what survives the OCR and advert order', () => {
+  const dates = (openRead: 'OCR' | 'TEXT'): FilingExtraction =>
+    ({
+      unit: 'MILLION',
+      ocr_pages: openRead === 'OCR' ? [0] : [],
+      fields: {
+        open_date: {
+          value: '2026-09-09',
+          check: { passed: true },
+          ...(openRead === 'OCR' ? { page: 0, source_text: 'OCR', ocr_confidence: 0.7 } : { page: 1 }),
+        },
+        close_date: { value: '2026-09-05', page: 1, check: { passed: true } },
+      },
+    }) as never;
+  const harness = () => makeDeps({ stored: { openDate: '2026-09-02', closeDate: '2026-09-04' }, textReceipts: { 'ipos.openDate': ['2026-09-02'] } });
+  const written = () => (upsertIPOMock.mock.calls[0] as unknown[] | undefined)?.[1] as Record<string, unknown> | undefined;
+
+  beforeEach(() => upsertIPOMock.mockClear());
+
+  it('writes the close date when the misread OCR open date loses to the text read', async () => {
+    const summary = await run(dates('OCR'), harness());
+    expect(written()?.closeDate).toBe('2026-09-05');
+    expect(written()?.openDate).toBe('2026-09-02');
+    expect(summary.skipped_failed_check.filter((s) => s.includes('field rule failed'))).toEqual([]);
+  });
+
+  it('still refuses both dates, and records neither, when the open date is not dropped', async () => {
+    const summary = await run(dates('TEXT'), harness());
+    expect(summary.skipped_failed_check.filter((s) => s.includes('field rule failed'))).toHaveLength(2);
+    expect(summary.receipt_fields.map((r) => r.fieldName).filter((n) => n === 'openDate' || n === 'closeDate')).toEqual([]);
+  });
+});

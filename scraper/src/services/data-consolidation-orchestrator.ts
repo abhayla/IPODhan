@@ -25,7 +25,7 @@ import type {
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
-import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, newFieldContext, withoutRefused } from '@ipodhan/shared/write-path';
+import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import type { ScrapedIPO } from '../utils/validators.js';
@@ -1112,11 +1112,11 @@ export class DataConsolidationOrchestrator {
         }
       }
 
-      // D56: an ipo_details value landed by this call is checked first; a refused one files no provenance.
+      // D56: a value landed by this call is checked first; a refused one files no provenance.
       let incomingRow: Record<string, unknown> = row.data ?? {};
       let refusedByCheck: string[] = [];
-      if (options?.writeRow && tableName === 'ipo_details') {
-        const gate = await gateStoredNewFields((this.ipoRepository as unknown as { db: unknown }).db, { door: 'consolidation.child-row', source, ipoId, values: incomingRow });
+      if (options?.writeRow) {
+        const gate = await gateStoredChildColumns((this.ipoRepository as unknown as { db: unknown }).db, { door: 'consolidation.child-row', source, ipoId, table: tableName, values: incomingRow });
         incomingRow = withoutRefused(incomingRow, gate.refused);
         refusedByCheck = gate.refused;
       }

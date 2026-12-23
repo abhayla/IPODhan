@@ -74,7 +74,7 @@ export function ScoreBadge({
             IPODhan Score
           </p>
           <p className="text-xs text-muted-foreground mt-1">
-            Worked out from financials, valuation, subscription, listing and issue size
+            Worked out from financials, price-to-earnings, subscription and issue size
           </p>
         </TooltipContent>
       </Tooltip>

@@ -32,8 +32,10 @@ import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
 import company_isin  # noqa: E402 — pure-python, stdlib only
 import advert_market_cap  # noqa: E402 — pure-python, stdlib only
+import cover_share_split  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
+from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib only
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
@@ -92,6 +94,7 @@ try:
         _normalize_numbers,
         extract_from_texts as extract_pnl_from_texts,
         prove_eps,
+        prove_diluted_eps,
         check_pat_not_above_revenue,
         check_ebitda_at_least_pat,
         check_yoy_ratio_within_bounds,
@@ -444,6 +447,126 @@ def check_category_sum(parts, total, tol=0.0):
     if abs(s - total) > tol:
         return refused("parts sum %s != printed total %s" % (s, total))
     return True, "parts sum %s == total %s" % (s, total)
+
+
+# ---- lead manager track record (section E) ----------------------------------
+# The advertisement prints a sentence ("... have handled N public issues ..., out of which M issues
+# closed below the issue price on listing date") and usually a table. The sentence is often broken
+# over lines with the neighbouring column's text between its halves.
+_TR_HANDLED_RX = re.compile(r"handled\s*(\d(?:[ ]?\d){0,3})\s*public\b", re.I)
+# "... have handled" at the end of a line: the neighbouring column sits before the number.
+_TR_HANDLED_SPLIT_RX = re.compile(r"(?<!\d)(\d(?:[ ]?\d){0,3})\s*public\s*issues\s*in\b", re.I)
+_TR_CLOSED_RX = re.compile(r"of[\s.]*which\s*,?\s*(\d(?:[ ]?\d){0,2}(?!\d)|nil\b|none\b)", re.I)
+# The word that must follow the count on its own line. A count at the end of a line can have lost a
+# digit there, so it is believed only when the table prints the same figures.
+# A second count before "out of which" means the sentence splits its total (this year and the earlier
+# ones, or SME and main board): the first number alone is not the total.
+_TR_SECOND_COUNT_RX = re.compile(r"(?:\d|\bnil)\s*(?:SME\s+|main\s*board\s+)?(?:public\s*)?issues?\b", re.I)
+_TR_ADDED_COUNT_RX = re.compile(r"\band\s+(?:\d{1,3}|nil)(?=\s*(?:$|public|SME|main|issues?))", re.I | re.M)
+_TR_AFTER_CLOSED_RX = re.compile(r"[ ]*(?:issues?|public|offers?|closed|have|were)\b", re.I)
+_TR_TOTAL_RX = re.compile(r"(?:^|\s)Total\s+(\d+)\s+(\d+)\s*$")
+_TR_COMMON_RX = re.compile(r"Common\s*Issues?\b", re.I)
+_TR_ROW_RX = re.compile(
+    r"((?:[A-Z&(][\w&.,()'-]*\s+|and\s+|of\s+(?=India)){0,9}(?:Limited|Ltd\.?|LLP)\)?)"
+    r"\s*[*#^@A]{0,3}\s+(\d+|Nil)\s+(\d+|Nil)\s*$")
+_TR_NAME_JUNK_RX = re.compile(r"^(?:(?:Red|Herring|Prospectus|Heming|Last|of|and|the)\s+)+")
+
+
+def _tr_int(text):
+    t = re.sub(r"\s", "", text).lower()
+    return 0 if t in ("nil", "none") else int(t)
+
+
+def _track_sentences(lines):
+    """[(line index, total, closed below, names one manager, count is whole)] per readable sentence."""
+    found = []
+    for i, line in enumerate(lines):
+        window = "\n".join(lines[i:i + 5])
+        m = _TR_HANDLED_RX.search(window)
+        if not m or m.start() > len(line):
+            m = _TR_HANDLED_SPLIT_RX.search(window, len(line)) if re.search(r"handled\s*$", line, re.I) else None
+            if not m:
+                continue
+        c = _TR_CLOSED_RX.search(window, m.end())
+        if not c or not re.search(r"closed|below", window[c.end():c.end() + 400], re.I):
+            continue
+        between = window[m.end():c.start()]
+        if _TR_SECOND_COUNT_RX.search(between) or _TR_ADDED_COUNT_RX.search(between):
+            continue
+        before = " ".join(lines[max(0, i - 2):i] + [window[:min(m.start(), len(line))]])
+        sole = (not re.search(r"BRLMs|Lead\s*Managers", before, re.I)
+                and bool(re.search(r"\bBRLM\b|Lead\s*Manager\b|\bhas\s*(?:handled)?\s*$", before, re.I)))
+        whole = bool(_TR_AFTER_CLOSED_RX.match(window, c.end()))
+        found.append((i, _tr_int(m.group(1)), _tr_int(c.group(1)), sole, whole))
+    return found
+
+
+def _track_rows(lines, start, total_at, total, closed):
+    """The per-manager rows above the Total line, only when BOTH columns add up to it."""
+    rows, common = [], (0, 0)
+    for line in lines[start:total_at]:
+        if _TR_COMMON_RX.search(line):
+            m = re.search(r"\s(\d+|Nil)\s+(\d+|Nil)\s*$", line, re.I)
+            if not m:
+                return [], missed("common issues line lost a figure")
+            common = (_tr_int(m.group(1)), _tr_int(m.group(2)))
+            continue
+        m = _TR_ROW_RX.search(line)
+        if m:
+            # A sentence of the neighbouring column can end just before the name ("Equity Share. Axis ...").
+            name = re.split(r"(?<=[a-z]{4}\.)\s+", m.group(1).strip())[-1]
+            rows.append({"brlm": _TR_NAME_JUNK_RX.sub("", name),
+                         "issues_3y": _tr_int(m.group(2)), "closed_below": _tr_int(m.group(3))})
+    if not rows:
+        return [], missed("no manager rows")
+    over = [r["brlm"] for r in rows if r["closed_below"] > r["issues_3y"]]
+    if over:
+        return [], refused("closed below issue price > issues for %s" % over)
+    for key, shared, printed in (("issues_3y", common[0], total), ("closed_below", common[1], closed)):
+        check = check_category_sum([r[key] for r in rows] + [shared], printed)
+        if not check[0]:
+            return [], check
+    return rows, check
+
+
+def read_track_record(lines):
+    """(rows, rows check, line index, total issues, closed below, sentence names one manager).
+
+    Anything that cannot be verified is blank: rows that do not add up, sentences that print
+    different figures, or a table that adds up to something other than the sentence."""
+    blank = ([], missed("no readable track record"), -1, None, None, False)
+    sentences = _track_sentences(lines)
+    totals = [(i, int(m.group(1)), int(m.group(2)))
+              for i, m in ((i, _TR_TOTAL_RX.search(ln)) for i, ln in enumerate(lines)) if m]
+    if not sentences:
+        # Table only: a line that is nothing but the total.
+        for i, total, closed in totals:
+            if re.match(r"\s*Total\s", lines[i]) and closed <= total:
+                rows, check = _track_rows(lines, max(0, i - 14), i, total, closed)
+                return rows, check, i, total, closed, False
+        return blank
+    if len({(t, c) for _, t, c, _, _ in sentences}) != 1:
+        return blank
+    at, total, closed, _, _ = sentences[0]
+    sole = all(s[3] for s in sentences)
+    if closed > total:
+        return [], missed("sentence refused"), at, total, closed, sole  # check_track_record refuses it
+    near = [(t, c) for i, t, c in totals if at < i <= at + 30]
+    if any(t == total and c != closed for t, c in near):
+        return blank  # the table prints another closed-below count for the same issues
+    if not any(s[4] for s in sentences) and (total, closed) not in near:
+        return blank
+    check = missed("no table total")
+    for i, t, c in totals:
+        if at < i <= at + 30:
+            rows, check = _track_rows(lines, at, i, t, c)
+            if rows and (t, c) != (total, closed):
+                return blank
+            if (t, c) != (total, closed):
+                check = refused("table total %s %s != sentence %s %s" % (t, c, total, closed))
+                rows = []
+            return rows, check, at, total, closed, sole
+    return [], check, at, total, closed, sole
 
 
 def check_track_record(total_issues, closed_below):
@@ -1252,22 +1375,80 @@ _CORPORATE_NAME_END_RX = re.compile(r"\b(?:LIMITED|LTD\.?|LLP)[\s.]*$", re.I)
 _AFTER_COMPANY_SUFFIX_AND_RX = re.compile(r"\b(LIMITED|LTD\.?|LLP)\s+AND\b", re.I)
 
 
-def _company_printed_on_its_own(name, document):
-    """True when `name` (without its suffix) is printed somewhere it does not follow "AND" or a comma,
-    so it is one company's name and not the tail of a list."""
-    core = _CORPORATE_NAME_TAIL_WORDS_RX.sub("", " ".join(name.split()))
-    text = " ".join(document.split())
-    return any(not re.search(r"(?:\bAND|,)\s*$", text[:m.start()], re.I)
-               for m in re.finditer(re.escape(core), text, re.I))
-
-
 _CORPORATE_NAME_TAIL_WORDS_RX = re.compile(r"(?:\s+(?:PRIVATE|PVT\.?|LIMITED|LTD\.?|LLP))+[\s.]*$", re.I)
 
 
+# The body section that profiles each promoter; a contents line ends in a page number and does not match.
+_PROMOTER_SECTION_RX = re.compile(r"^\s*(?:SECTION\s+\S+\s*[:\-\u2013]\s*)?OUR\s+PROMOTERS?\s+AND\s+PROMOTER\s+GROUP\s*$",
+                                  re.I | re.M)
+_PROMOTER_SECTION_PAGES = 10
+
+PROMOTERS_AND_JOIN_UNCLEAR = "promoters_and_join_unclear"
+
+
+def promoter_evidence(page_texts):
+    """The text an ambiguous "A AND B" is checked against: the promoter section, else the whole document."""
+    pages = [t or "" for _i, t in page_texts]
+    starts = [n for n, t in enumerate(pages) if _PROMOTER_SECTION_RX.search(t)]
+    keep = sorted({n + k for n in starts for k in range(_PROMOTER_SECTION_PAGES) if n + k < len(pages)})
+    return "\n".join(pages[n] for n in keep) if keep else "\n".join(pages)
+
+
+def _name_rx(name):
+    words = _CORPORATE_NAME_TAIL_WORDS_RX.sub("", " ".join(name.split())).split()
+    return re.compile(r"(?<![A-Za-z])" + r"\s+".join(map(re.escape, words)) + r"(?![A-Za-z])", re.I)
+
+
+def _resolve_and_join(name, evidence):
+    """[name] when it is one company, its parts when they are separate promoters, None when neither shows.
+
+    A part counts as its own only where it is printed without its partner, so a sentence that merely
+    joins two promoters ("held by A and B") cannot make them one, and a company's own "and" cannot
+    split it."""
+    pieces = re.split(r"\bAND\b", name, maxsplit=1, flags=re.I)
+    if len(pieces) == 1:
+        return [name]
+    head, tail = pieces[0].strip(), pieces[1].strip()
+    if not head or not tail:
+        return None
+    text = " ".join(evidence.split())
+    first = re.escape(tail.split()[0])
+    head_alone = any(not re.match(r"\s+AND\s+" + first, text[m.end():], re.I)
+                     for m in _name_rx(head).finditer(text))
+    joined_before = re.compile(r"(?<![A-Za-z])" + r"\s+".join(map(re.escape, head.split())) + r"\s+AND\s*$", re.I)
+    tail_alone = any(not joined_before.search(text[:m.start()]) for m in _name_rx(tail).finditer(text))
+    if head_alone and tail_alone:
+        rest = _resolve_and_join(tail, evidence)
+        return None if rest is None else [head] + rest
+    whole_alone = any(not re.search(r"(?:\bAND|,)\s*$", text[:m.start()], re.I)
+                      for m in _name_rx(name).finditer(text))
+    return [name] if whole_alone and not head_alone else None
+
+
+_GLUED_AND_RX = re.compile(r"([A-Za-z]{3,})AND(?=\s+[A-Za-z])", re.I)
+
+
+def _unglue_and(raw, evidence):
+    """"PUNEET TALERAAND GAURAV TALERA": restore the lost space when the document prints both names."""
+    text = " ".join(evidence.split())
+    for m in reversed(list(_GLUED_AND_RX.finditer(raw))):
+        head = re.split(r",|\bAND\b", raw[:m.end(1)], flags=re.I)[-1].strip()
+        tail = re.split(r",|\bAND\b", raw[m.end():], flags=re.I)[0].strip()
+        if len(head.split()) > 1 and len(tail.split()) > 1 and _name_rx(head).search(text) and _name_rx(tail).search(text):
+            raw = raw[:m.end(1)] + " " + raw[m.end(1):]
+    return raw
+
+
 def promoter_names_from_statement(raw, document=""):
-    """Split the text after "OUR PROMOTER(S):" into title-cased names."""
+    """Split the text after "OUR PROMOTER(S):" into title-cased names; [] when a join is unclear."""
+    return _split_promoter_statement(raw, document) or []
+
+
+def _split_promoter_statement(raw, document):
+    """The names, or None when which "AND" separates two promoters cannot be told."""
     raw = (raw or "").strip()
     raw = re.split(r"\s{2,}|(?<=[a-z])\s+INITIAL PUBLIC", raw)[0]
+    raw = _unglue_and(raw, document)
     names = []
     segments = raw.split(",")
     parts = []
@@ -1282,8 +1463,11 @@ def promoter_names_from_statement(raw, document=""):
             many = len(re.findall(r"\bAND\b", chunk, re.I)) > 1
             once = closing and many and _CORPORATE_NAME_END_RX.search(chunk)
             split = re.split(r"\bAND\b", chunk, maxsplit=1 if once else 0, flags=re.I)
-            if once and not _company_printed_on_its_own(split[-1].strip(), document):
-                return []  # which "AND" separates two promoters cannot be told: blank
+            if once:
+                resolved = _resolve_and_join(split[-1].strip(), document)
+                if resolved is None:
+                    return None
+                split = split[:-1] + resolved
             parts += split
     for part in parts:
         name = part.strip().title()
@@ -1343,8 +1527,10 @@ def read_cover_promoters(page_texts):
     pages, and one of them may wrap the list onto a second line. Each occurrence
     is read with its continuation joined, and the fullest reading wins, so a
     wrapped copy can never shorten the list another copy prints whole.
+    A copy whose join is unclear gives ([], its page): a shorter copy never stands in for it.
     """
     best, best_page = [], None
+    evidence = promoter_evidence(page_texts)
     for index, text in page_texts[:_PROMOTER_COVER_PAGES]:
         lines = (text or "").split("\n")
         for i, line in enumerate(lines):
@@ -1353,13 +1539,36 @@ def read_cover_promoters(page_texts):
                 continue
             j = i
             while j + 1 < len(lines) and (_PROMOTER_LIST_CONTINUES.search(statement)
-                                          or re.match(r"\s*(?:LIMITED|LTD)\b", lines[j + 1], re.I)):
+                                          or re.match(r"\s*(?:LIMITED|LTD|AND)\b", lines[j + 1], re.I)):
                 j += 1
                 statement = statement + " " + lines[j]
-            names = promoter_names_from_statement(statement, "\n".join(t or "" for _i, t in page_texts))
-            if len(names) > len(best):
+            names = _split_promoter_statement(statement, evidence)
+            if names is None:
+                return [], index
+            # More names first, then more of each name: a copy that wraps inside the last one is cut short.
+            if (len(names), sum(map(len, names))) > (len(best), sum(map(len, best))):
                 best, best_page = names, index
     return best, best_page
+
+
+def emit_cover_promoters(page_texts, emit):
+    cover_names, cover_page = read_cover_promoters(page_texts)
+    stated_none_page = cover_states_no_identifiable_promoter(page_texts)
+    if not cover_names and stated_none_page is not None:
+        # Item 46 (OD-165, OD-158): the cover STATES there is no promoter (NSE RHP
+        # p0/p2) - a stated absence, never the cover-miss reason.
+        emit.null("promoter_name", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
+        emit.null("promoter_names", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
+    elif cover_names:
+        emit.put("promoter_name", cover_names[0], cover_page, "promoter_name_present",
+                 (True, cover_names[0]))
+        emit.put("promoter_names", cover_names, cover_page, "promoter_names_present",
+                 (True, "%s" % cover_names))
+    else:
+        reason = (PROMOTERS_AND_JOIN_UNCLEAR if cover_page is not None
+                  else "our_promoters_statement_not_on_cover")
+        emit.null("promoter_name", reason, cover_page)
+        emit.null("promoter_names", reason, cover_page)
 
 
 def promoter_group_transactions(lines):
@@ -1651,8 +1860,16 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         emit.null("pe_at_floor", "not_ascertainable_loss", page_for(pi))
         emit.null("pe_at_cap", "not_ascertainable_loss", page_for(pi))
     ri = _find(lines, re.compile(r"WEIGHTED AVERAGE RETURN ON NET WORTH", re.I))
+    # E-ronw-old-reader-pro-forma: the advert's return table is refused under a pro forma heading, as kpi_table's is.
+    tails = kpi_table.page_tails(page_texts)
+
+    def pro_forma(idx):
+        page = page_for(idx)
+        first = page_of.index(page)
+        return kpi_table._pro_forma(lines[first:idx + 1], idx - first, tails.get(page - 1, ()))
+
     ronw = None
-    if ri >= 0:
+    if ri >= 0 and not pro_forma(ri):
         m = re.search(r"IS\s*(\(?)\s*([\d.]+)\s*%?\s*\)?", lines[ri], re.I)
         if m:
             ronw = -float(m.group(2)) if m.group(1) else float(m.group(2))
@@ -1945,15 +2162,18 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                  check_weighted_average(eps_basic, eps_weight, weighted_eps, "weighted EPS"))
 
     # RoNW year series: "Fiscal 2026 56.45% 3".
-    ronw_series, ronw_weight, ronw_page = {}, {}, None
+    ronw_series, ronw_weight, ronw_page, pro_forma_rows = {}, {}, None, False
     for idx, ln in enumerate(lines):
         m = re.match(r"\s*Fiscal\s+(20\d{2})\s+([\d.]+)\s*%\s+(\d+)(?!\S)", ln)
-        if m and m.group(1) not in ronw_series:
+        if m and pro_forma(idx):
+            pro_forma_rows = True
+        elif m and m.group(1) not in ronw_series:
             ronw_series[m.group(1)] = float(m.group(2))
             ronw_weight[m.group(1)] = float(m.group(3))
             ronw_page = page_for(idx)
     if not ronw_series:
-        emit.null("ronw_by_fy", "ronw_year_table_not_in_document")
+        emit.null("ronw_by_fy", "ronw_year_table_is_pro_forma" if pro_forma_rows
+                  else "ronw_year_table_not_in_document")
     else:
         emit.put("ronw_by_fy", ronw_series, ronw_page, "weighted_ronw_matches_year_series",
                  check_weighted_average(ronw_series, ronw_weight, ronw, "weighted RoNW"))
@@ -1997,11 +2217,15 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     prom, prom_names = None, []
     pn = next((i for i, ln in enumerate(lines) if promoter_statement_tail(ln) is not None), -1)
     if pn >= 0:
-        prom_names = promoter_names_from_statement(promoter_statement_tail(lines[pn]))
+        prom_names = _split_promoter_statement(promoter_statement_tail(lines[pn]), promoter_evidence(page_texts))
         prom = prom_names[0] if prom_names else None
-    emit.put("promoter_name", prom, page_for(pn), "promoter_name_present", (bool(prom), "%s" % prom))
-    emit.put("promoter_names", prom_names or None, page_for(pn), "promoter_names_present",
-             (bool(prom_names), "%s" % prom_names))
+    if prom_names is None:
+        emit.null("promoter_name", PROMOTERS_AND_JOIN_UNCLEAR, page_for(pn))
+        emit.null("promoter_names", PROMOTERS_AND_JOIN_UNCLEAR, page_for(pn))
+    else:
+        emit.put("promoter_name", prom, page_for(pn), "promoter_name_present", (bool(prom), "%s" % prom))
+        emit.put("promoter_names", prom_names or None, page_for(pn), "promoter_names_present",
+                 (bool(prom_names), "%s" % prom_names))
 
     # Promoter selling shareholders: name, shares offered and WACA per share. The
     # share counts must add up to the offer for sale — a real arithmetic tie
@@ -2144,28 +2368,14 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     emit.put("registrar_sebi_reg", registrar_reg, page_for(ei), "registrar_reg_number_found",
              (registrar_reg is not None, "%s" % registrar_reg))
 
-    tr_rows, tr_page = [], None
-    ti = _find(lines, re.compile(r"^\s*Total\s+\d+\s+\d+\s*$"))
-    total_issues = closed_below = None
-    if ti >= 0:
-        vals = money_values(lines[ti])
-        if len(vals) >= 2:
-            total_issues, closed_below = vals[-2:]
-        tr_page = page_for(ti)
-        for idx in range(max(0, ti - 14), ti):
-            m = re.match(r"\s*(.{4,}?(?:Limited|Ltd\.?)\)?)\*?\s+(\d+)\s+(\d+)\s*$",
-                         lines[idx])
-            if m:
-                tr_rows.append({"brlm": m.group(1).strip(), "issues_3y": int(m.group(2)),
-                                "closed_below": int(m.group(3))})
-    ci = _find(lines, re.compile(r"^\s*Common Issues\s+\d+\s+\d+"))
-    common = money_values(lines[ci])[:2] if ci >= 0 else []
-    emit.put("brlm_track_record", tr_rows or None, tr_page, "brlm_rows_reconcile_with_total",
-             check_category_sum([r["issues_3y"] for r in tr_rows] + ([common[0]] if common else []),
-                                total_issues))
+    tr_rows, tr_check, tr_page, total_issues, closed_below, sole = read_track_record(lines)
+    tr_page = page_for(tr_page)
+    emit.put("brlm_track_record", tr_rows or None, tr_page, "brlm_rows_reconcile_with_total", tr_check)
     trec = check_track_record(total_issues, closed_below)
     emit.put("brlm_issues_3y_total", total_issues, tr_page, "closed_below_le_total", trec)
     emit.put("brlm_closed_below_total", closed_below, tr_page, "closed_below_le_total", trec)
+    emit.put("brlm_sole_manager_sentence", True if sole else None, tr_page,
+             "brlm_sentence_names_one_manager", (True, "sole" if sole else "not stated"))
 
     # Listed-peer comparison table. A peer row is a company name followed by the
     # full 10-column accounting-ratio set; the issuer's own row is excluded by the
@@ -2588,7 +2798,8 @@ COVER_BAND_RX = re.compile(
     + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:/?\s*-?\s*)?PER\s+EQUITY\s+SHARE", re.I)
 COVER_OFFER_SHARES_RX = re.compile(
     r"(?:INITIAL\s+PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)|PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)"
-    r"|THE\s+ISSUE|THE\s+OFFER)\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)([\d,]+)\s*[\^&*#@~$]*\s+EQUITY\s+SHARES",
+    # A footnote mark may sit against "EQUITY" with no space ("60,02,400 *EQUITY", Eco Fuel).
+    r"|THE\s+ISSUE|THE\s+OFFER)\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)([\d,]+)(?:\s*[\^&*#@~$]+\s*|\s+)EQUITY\s+SHARES",
     re.I)
 COVER_AGGREGATING_RX = re.compile(
     r"AGGREGAT(?:ING|E|ES)\s+(?:UP\s*TO|UPTO|TO)?\s*" + _CV_CCY +
@@ -2916,6 +3127,24 @@ def _drhp_price_independent(blob, cover_page, emit):
     emit.put("issue_structure", kind, cover_page, "offer_type_named_on_cover", nil)
 
 
+_COVER_SPLIT_FIELDS = ("cover_fresh_shares", "cover_ofs_shares", "cover_market_maker_shares")
+
+
+def _emit_cover_split(blob, total_shares, states_no_ofs, cover_page, emit):
+    """The cover's own fresh / offer for sale share counts, for a split printed before any amount (D75)."""
+    split, why = cover_share_split.read_split(blob, total_shares, states_no_ofs)
+    if split is None:
+        for name in _COVER_SPLIT_FIELDS:
+            emit.null(name, why, cover_page)
+        return
+    proof = (True, "fresh %d + offer for sale %d = total %d" % (split["fresh"], split["ofs"], total_shares))
+    for name, leg in zip(_COVER_SPLIT_FIELDS, ("fresh", "ofs", "market_maker")):
+        if split[leg] is None:
+            emit.null(name, "no single market maker reservation count on the cover", cover_page)
+        else:
+            emit.put(name, split[leg], cover_page, "cover_fresh_plus_ofs_equals_total_shares", proof)
+
+
 def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=None,
                                doc_type=None):
     """The SEBI ICDR cover-page offering headline, emitted under the SAME field
@@ -2989,7 +3218,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
         for name in (("price_band_floor", "price_band_cap", "lot_size",
                       "shares_at_floor", "shares_at_cap", "ofs_shares",
                       "total_offer_shares_at_cap", "issue_structure")
-                     + _HEADLINE_MONEY_FIELDS):
+                     + _HEADLINE_MONEY_FIELDS + _COVER_SPLIT_FIELDS):
             emit.null(name, why, cover_page)
         return
 
@@ -3051,6 +3280,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     ofs_only = kind == "OFS_ONLY" and not COVER_NO_OFS_RX.search(blob)
     if kind in ("OFS_ONLY", "FRESH_AND_OFS"):
         entirely_fresh = False
+    _emit_cover_split(blob, shares, entirely_fresh, cover_page, emit)
     # W-147 round 2 / MAJOR-1: an UNCHECKED identity is not a passed identity.
     # Round 1 treated `arithmetic_ok is None` (price or share count unparseable —
     # e.g. a cover printing "AT A PRICE OF Rs [*]" beside a real aggregate) as
@@ -3197,6 +3427,9 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # `unit` (the document-level unit the persister multiplies by) is passed in so
     # the cover's own lakh/crore figures are converted into it exactly.
     extract_offering_headline(page_texts, emit, segment, unit, doc_type=doc_type)
+    for name, cell in read_issue_share_facts(page_texts).items():
+        emit.put(name, cell["value"], cell["page"], "issue_table_arithmetic", (True, "figures add up"))
+        emit.fields[name]["quote"] = cell["quote"]
 
     # A placement can still happen after a DRHP, so only a final document answers.
     if doc_type in pre_ipo_placement.FINAL_DOC_TYPES:
@@ -3212,21 +3445,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # Only the price band ad read it before, so an IPO filed as RHP/DRHP alone
     # never got a `promoters` row. Same field names as the ad, so the persister's
     # existing promoters block writes them unchanged.
-    cover_names, cover_page = read_cover_promoters(page_texts)
-    stated_none_page = cover_states_no_identifiable_promoter(page_texts)
-    if not cover_names and stated_none_page is not None:
-        # Item 46 (OD-165, OD-158): the cover STATES there is no promoter (NSE RHP
-        # p0/p2) - a stated absence, never the cover-miss reason.
-        emit.null("promoter_name", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
-        emit.null("promoter_names", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
-    elif cover_names:
-        emit.put("promoter_name", cover_names[0], cover_page, "promoter_name_present",
-                 (True, cover_names[0]))
-        emit.put("promoter_names", cover_names, cover_page, "promoter_names_present",
-                 (True, "%s" % cover_names))
-    else:
-        emit.null("promoter_name", "our_promoters_statement_not_on_cover")
-        emit.null("promoter_names", "our_promoters_statement_not_on_cover")
+    emit_cover_promoters(page_texts, emit)
 
     # The series are in the TABLE's own unit; the persister multiplies every amount by the one
     # document unit, so they are restated in it (and the table's page carries the OCR floor).
@@ -3245,6 +3464,13 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
                           check_fy_series(series, fiscal_years))
         if series and emit.fields[name]["value"] is not None:
             emit.fields[name]["quote"] = (pnl.get("metricQuotes") or {}).get(key)
+
+    # The P&L reader above takes basic EPS only; diluted comes from the Basis for Issue Price table.
+    diluted, diluted_page = prove_diluted_eps(cleaned, fiscal_years)
+    if diluted:
+        emit.put_c_money(unit, "eps_diluted_by_fy", {str(k): v for k, v in diluted.items()},
+                         diluted_page, "eps_diluted_by_fy_year_series",
+                         check_fy_series(diluted, fiscal_years or list(diluted)))
 
     # The RHP cover states its own date: "RED HERRING PROSPECTUS / Dated: August 25, 2026".
     rhp_date = None

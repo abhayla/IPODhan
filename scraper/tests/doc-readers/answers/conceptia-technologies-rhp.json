@@ -1,0 +1,109 @@
+{
+  "docId": "conceptia-technologies-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 681.925,
+        "2025": 621.953,
+        "2026": 917.814
+      },
+      "page": 59,
+      "quote": "Revenue from operations (net) 27 1,604.73 9,178.14 6,219.53 6,819.25",
+      "unit": "lakh",
+      "printed": {
+        "2024": "6,819.25",
+        "2025": "6,219.53",
+        "2026": "9,178.14"
+      }
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 688.025,
+        "2025": 634.359,
+        "2026": 923.429
+      },
+      "page": 99,
+      "quote": "Total Income (₹ in Lakhs) (3) 1,630.79 9,234.29 6,343.59 6,880.25",
+      "unit": "lakh",
+      "printed": {
+        "2024": "6,880.25",
+        "2025": "6,343.59",
+        "2026": "9,234.29"
+      }
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 31.284,
+        "2025": 17.904,
+        "2026": 60.299
+      },
+      "page": 59,
+      "quote": "V Profit/(loss) for the period/year (III-IV) 109.08 602.99 179.04 312.84",
+      "unit": "lakh",
+      "printed": {
+        "2024": "312.84",
+        "2025": "179.04",
+        "2026": "602.99"
+      }
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 4.46,
+        "2025": 2.55,
+        "2026": 8.57
+      },
+      "page": 59,
+      "quote": "(1) Basic (Face Value of Rs. 10 each) 1.55 8.57 2.55 4.46",
+      "unit": "rupee",
+      "printed": {
+        "2024": "4.46",
+        "2025": "2.55",
+        "2026": "8.57"
+      }
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 59.534,
+        "2025": 42.417,
+        "2026": 101.846
+      },
+      "page": 99,
+      "quote": "EBITDA (₹ in Lakhs) (4) 208.89 1,018.46 424.17 595.34",
+      "unit": "lakh",
+      "printed": {
+        "2024": "595.34",
+        "2025": "424.17",
+        "2026": "1,018.46"
+      }
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 135.961,
+        "2025": 154.131,
+        "2026": 212.446
+      },
+      "page": 99,
+      "quote": "Net Worth (₹ in Lakhs) (8) 2,239.32 2,124.46 1,541.31 1,359.61",
+      "unit": "lakh",
+      "printed": {
+        "2024": "1,359.61",
+        "2025": "1,541.31",
+        "2026": "2,124.46"
+      }
+    }
+  },
+  "leftOut": [
+    {
+      "field": "other fields",
+      "reason": "added for the financial series only (E-doc-sme-lakhs-no-figures)"
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import { SegmentFilter } from '@/components/filters/SegmentFilter';
 import { OfferingTypeFilter } from '@/components/filters/OfferingTypeFilter';
 import { SectorFilter } from '@/components/filters/SectorFilter';
 import { ScoreRangeFilter } from '@/components/filters/ScoreRangeFilter';
+import { parseScoreRange } from '@/lib/utils/score-utils';
 import { ClearFiltersButton } from '@/components/filters/ClearFiltersButton';
 import { Filter } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,8 @@ export function FilterBar({ sectors }: FilterBarProps) {
   const status = searchParams.get('status') || 'OPEN';
   const segment = searchParams.get('segment') || 'ALL';
   const sector = searchParams.get('sector') || 'ALL';
-  const scoreRange = searchParams.get('scoreRange') || 'all';
+  const scoreBounds = parseScoreRange(searchParams.get('scoreRange'));
+  const scoreRange = scoreBounds ? scoreBounds.join('-') : 'all';
 
   // Story 11.8: offeringType as comma-separated string, default to IPO+FPO to hide TENDER
   const offeringTypeParam = searchParams.get('offeringType');

@@ -1,11 +1,12 @@
 /**
- * A31b: remove stored sponsor / escrow / public-issue bank names the old advertisement reader joined
- * (PR 1714 fixed the reader; these rows were written before it and their sources are gone).
+ * A31b / E-c21: remove stored sponsor / escrow / public-issue bank names the live write would refuse today: names the
+ * old advertisement reader joined, and scan misreads such as "ICICE Bank Limited".
  *
- * Root fix: PR 1714 (merged, live on prod). This is the REPAIR follow-up, scan-all, and it only DELETES: a
- * joined name cannot be attributed to one role with certainty, so the role shows blank until a later read.
- * The decision is scraper/src/services/bank-name-shape.ts, the same rule as the nightly floor check
- * d_intermediary_bank_names. The full deleted name is kept in the ledger and in field_sources_retired.
+ * Root fix: PR 1714 (joined names) and the E-c21 register test in the live write. This is the REPAIR follow-up,
+ * scan-all, and it only DELETES: a joined or misread name cannot be resolved with certainty, so the role shows blank
+ * until a later read. The decision is scraper/src/services/bank-name-rule.mjs, the same function the live write and the
+ * nightly floor check d_intermediary_bank_names call. The full deleted name is kept in the ledger and in
+ * field_sources_retired. Widened from the A31b shape rule by coordinator decision of 24 Dec 2026 (OD-228).
  *
  * DRY-RUN by default. `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
  * `--ipo <uuid[,uuid]>` limits the run to those IPOs (tests use it; the default is scan-all).
@@ -38,7 +39,7 @@ import {
 configureUtcTimestampParsing();
 
 const TOOL_NAME = 'repair-bank-names';
-const REASON = 'A31b: bank name joined by the advertisement reader before PR 1714 (name holds a label or separator glyph); row removed, shows blank until a later read';
+const REASON = 'A31b/E-c21: stored bank name the live write refuses (joined, garbled or not on SEBI\'s register); row removed, shows blank until a later read';
 
 async function main() {
   const APPLY = process.argv.includes('--apply');
@@ -62,20 +63,27 @@ async function main() {
 
   // Same population as the floor check: visible rows of real IPOs (scripts/audit-detection-floor.mjs checkD_intermediaryBankNames).
   const scopeCond = buildIpoScopeCondition(scope.ipoIds, 'm.ipo_id');
-  const found = await db.execute(sql`
+  const readRows = async () => (await db.execute(sql`
     SELECT m.id::text AS id, m.ipo_id::text AS "ipoId", i.slug, m.role::text AS role, m.name, m.normalized_name AS "normalizedName"
       FROM ipo_intermediaries m JOIN ipos i ON i.id = m.ipo_id
      WHERE m.role::text IN ('SPONSOR_BANK','ESCROW_BANK','PUBLIC_ISSUE_BANK') AND i.hidden_at IS NULL AND i.offering_type = 'IPO'
        ${scopeCond ? sql`AND ${scopeCond}` : sql``}
-     ORDER BY i.slug, m.role, m.name`);
-  const rows = found.rows as unknown as Array<BankNameRow & { normalizedName: string | null }>;
+     ORDER BY i.slug, m.role, m.name`)).rows as unknown as Array<BankNameRow & { normalizedName: string | null }>;
+  const counts = (all: readonly BankNameRow[]) => {
+    const bad = planBankNameRepair(all).delete;
+    const ipos = (list: readonly BankNameRow[]) => new Set(list.map((r) => r.ipoId)).size;
+    return `bank rows=${all.length} ipos=${ipos(all)}; offending rows=${bad.length} on ${ipos(bad)} ipos`;
+  };
+  const rows = await readRows();
   const plan = planBankNameRepair(rows);
   const normalizedById = new Map(rows.map((r) => [r.id, r.normalizedName ?? '']));
   console.log(`db=${dbName} bank rows read: ${rows.length}, offending: ${plan.delete.length}`);
+  console.log(`BEFORE ${counts(rows)}`);
 
   const changes: RepairLedgerFieldChange[] = [];
   const touchedSlugs = new Set<string>();
   const touchedIpoIds = new Set<string>();
+  const heldRowIds = new Set<string>();
   let held = 0;
   let deleted = 0;
   let failed = 0;
@@ -86,6 +94,7 @@ async function main() {
       await db.transaction(async (tx) => {
         if ((await lockAndReadListOwnership(tx as never, r.ipoId, 'ipo_intermediaries')).owned) {
           held++;
+          heldRowIds.add(r.id);
           console.log(`  ${r.slug} ${r.role} "${r.name}" -> HELD (admin-owned list, OD-107): left alone`);
           return;
         }
@@ -118,6 +127,13 @@ async function main() {
       const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
       logger.error({ slug: r.slug, id: r.id, error: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code }, `${TOOL_NAME} row failed`);
     }
+  }
+
+  if (APPLY) {
+    console.log(`AFTER ${counts(await readRows())}`);
+  } else {
+    const removed = new Set(plan.delete.filter((r) => !heldRowIds.has(r.id)).map((r) => r.id));
+    console.log(`AFTER (projected) ${counts(rows.filter((r) => !removed.has(r.id)))}`);
   }
 
   // The ledger is written before the cache step, so a Redis failure after the deletes cannot lose the before-image.

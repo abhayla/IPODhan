@@ -100,6 +100,81 @@
       "value": "17:00",
       "page": 2,
       "quote": "UPI mandate end time and date was at 5:00 pm on the Bid/Issue Closing Date."
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 12901000,
+      "page": 81,
+      "quote": "Issue of Equity Shares of face value of ₹ 10 each (1) *            1,29,01,000* Equity Shares of face value of ₹ 10 each"
+    },
+    "rsv_employee": {
+      "status": "STATED",
+      "value": 130000,
+      "page": 81,
+      "quote": "Employee Reservation Portion(2)                                    1,30,000* Equity Shares of face value ₹ 10 each"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 6385500,
+      "page": 81,
+      "quote": "A) QIB Portion(3)(4)                                               63,85,500* Equity Shares of face value of ₹ 10 each"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 1770120,
+      "page": 81,
+      "quote": "(i) Anchor Investor Portion(3)                                17,70,120* Equity Shares of face value of ₹ 10 each"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 4615380,
+      "page": 81,
+      "quote": "(b) Balance of net QIB for all QIBs including Mutual 46,15,380* Equity Shares of face value of ₹ 10 each"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 1915650,
+      "page": 81,
+      "quote": "B) Non-Institutional Portion(4)(5)(6)                         19,15,650* Equity Shares of face value of ₹ 10 each"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 1277100,
+      "page": 81,
+      "quote": "(b) Two-third of the Non-Institutional Portion available 12,77,100* Equity Shares of face value of ₹ 10 each"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 638550,
+      "page": 81,
+      "quote": "(a) One-third of the Non-Institutional Portion available for 6,38,550* Equity Shares of face value of ₹ 10 each"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 4469850,
+      "page": 81,
+      "quote": "C) Retail Portion(4)(5)(6)                                    44,69,850* Equity Shares of face value of ₹ 10 each"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 38702472,
+      "page": 81,
+      "quote": "Equity Shares of face value of ₹ 10 each outstanding prior to 3,87,02,472 Equity Shares of face value of ₹ 10 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 51603472,
+      "page": 81,
+      "quote": "Equity Shares of face value of ₹ 10 each outstanding after 5,16,03,472* Equity Shares of face value of ₹ 10 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 81,
+      "quote": "SECTION III: INTRODUCTION"
+    },
+    "market_maker_shares": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

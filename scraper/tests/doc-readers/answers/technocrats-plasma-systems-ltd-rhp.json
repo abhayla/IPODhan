@@ -156,6 +156,66 @@
       },
       "page": 78,
       "quote": "(a) Basic (in ₹) 11.63 7.46 2.05"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 4620000,
+      "page": 74,
+      "quote": "(1) Public issue of up to 46,20,000 Equity Shares face value of ₹10 each for cash at a price of ₹ [●] including premium of ₹"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 231000,
+      "page": 74,
+      "quote": "Market Maker Reservation Portion              Up to 2,31,000 Equity Shares having face value of ₹10 each at a price of ₹ [●]"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 74,
+      "quote": "Equity Shares outstanding prior to the 1,28,80,000 Equity Shares having face value ₹10 per Equity Share"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 2191000,
+      "page": 74,
+      "quote": "A. QIB Portion (6)                            Not more than 21,91,000 Equity Shares (not more the 50%) aggregating up to"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 1314000,
+      "page": 74,
+      "quote": "(i) Anchor Investor Portion                   Up to 13,14,000 Equity Shares aggregating up to ₹ [●] Lakhs"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 877000,
+      "page": 74,
+      "quote": "(ii) Net QIB Portion                          Up to 8,77,000 Equity Shares aggregating up to ₹ [●] Lakhs"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 660000,
+      "page": 74,
+      "quote": "B. Non-Institutional Portion                  Not Less than 6,60,000 Equity Shares aggregating to ₹ [●] Lakhs"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 440000,
+      "page": 74,
+      "quote": "Two-third of the Non-Institutional Up to 4,40,000 Equity Shares aggregating up to ₹ [●] Lakhs"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 220000,
+      "page": 74,
+      "quote": "One-third of the Non-Institutional Portion Up to 2,20,000 Equity Shares aggregating up to ₹ [●] Lakhs"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 74,
+      "quote": "SECTION IV – INTRODUCTION"
     }
   },
   "leftOut": [

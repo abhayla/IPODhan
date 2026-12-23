@@ -13,6 +13,7 @@ import { AlertCircle, TrendingUp } from 'lucide-react';
 import { formatIstDateTime } from '@/lib/utils/date-formatter';
 import type { IPOScoreDisplayModel } from '@/lib/adapters/ipo-score-display-adapter';
 import { ScoreBreakdown } from './ScoreBreakdown';
+import { SCORE_MAX_TOTAL_POINTS } from '@/lib/services/score-points';
 
 interface IPOScoreSectionProps {
   score: IPOScoreDisplayModel | null;
@@ -32,12 +33,10 @@ function ScoreBreakdownBar({
   label,
   score,
   maxScore,
-  note,
 }: {
   label: string;
   score: number;
   maxScore: number;
-  note?: string;
 }) {
   const percentage = maxScore > 0 ? Math.min(100, Math.round((score / maxScore) * 100)) : 0;
   const tone = scoreToneClass(percentage);
@@ -56,7 +55,6 @@ function ScoreBreakdownBar({
           style={{ width: `${percentage}%` }}
         />
       </div>
-      {note && <p className="text-xs text-muted-foreground italic">{note}</p>}
     </div>
   );
 }
@@ -72,7 +70,7 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
         <div className="flex flex-col items-center justify-center gap-3 text-center">
           <AlertCircle className="h-10 w-10 text-muted-foreground/50" />
           <div>
-            <h3 className="text-lg font-semibold text-foreground">Not available yet</h3>
+            <h3 className="text-lg font-semibold text-foreground">Score awaited</h3>
             <p className="text-sm text-muted-foreground mt-1">
               An IPODhan score is shown once all its inputs are in and current.
             </p>
@@ -94,7 +92,7 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
             <h3 className="text-xl font-bold text-foreground">IPODhan Score</h3>
           </div>
           <p className="text-sm text-muted-foreground">
-            Computed from financial data, subscription demand and listing performance
+            Computed from financial data, price-to-earnings, subscription demand and issue size
           </p>
         </div>
         <div
@@ -104,17 +102,12 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
         </div>
       </div>
 
-      {/* Confidence */}
-      <div className="flex flex-wrap items-center gap-3 pt-2 border-t">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-muted-foreground">Confidence:</span>
-          <span className="text-sm font-medium text-foreground">{score.confidencePercent}%</span>
-        </div>
-      </div>
-
       {/* Score Breakdown */}
       <div className="space-y-4 pt-4">
         <h4 className="text-sm font-semibold text-foreground">Score Breakdown</h4>
+        <p className="text-xs text-muted-foreground">
+          The four parts add up to at most {SCORE_MAX_TOTAL_POINTS} points, shown as a score out of 10.
+        </p>
         <div className="grid gap-4 md:grid-cols-2">
           {score.components.map((component) => (
             <ScoreBreakdownBar
@@ -122,13 +115,12 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
               label={component.label}
               score={component.score}
               maxScore={component.maxScore}
-              note={component.note}
             />
           ))}
         </div>
       </div>
 
-      {/* 5-Component Radar Chart (Phase 2: Data Intelligence) */}
+      {/* Radar chart (Phase 2: Data Intelligence) */}
       <div className="space-y-4 pt-4 border-t">
         <h4 className="text-sm font-semibold text-foreground">Component Analysis</h4>
         <div className="flex justify-center">
@@ -137,10 +129,8 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
               financialStrength: score.components[0]?.score ?? 0,
               valuation: score.components[1]?.score ?? 0,
               subscriptionDemand: score.components[2]?.score ?? 0,
-              marketPerformance: score.components[3]?.score ?? 0,
-              fundamentals: score.components[4]?.score ?? 0,
+              fundamentals: score.components[3]?.score ?? 0,
               total: score.totalScore,
-              confidence: score.confidencePercent,
             }}
           />
         </div>

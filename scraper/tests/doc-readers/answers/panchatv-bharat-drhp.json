@@ -13,7 +13,7 @@
       "status": "STATED",
       "value": 10,
       "page": 1,
-      "quote": "The face value of our Equity Shares is \u20b910/- each"
+      "quote": "The face value of our Equity Shares is ₹10/- each"
     },
     "issue_structure": {
       "status": "STATED",
@@ -49,7 +49,82 @@
         "unit": "lakh"
       },
       "page": 2,
-      "quote": "AGGREGATING TO \u20b91,809.22 LAKHS"
+      "quote": "AGGREGATING TO ₹1,809.22 LAKHS"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 1675200,
+      "page": 50,
+      "quote": "Fresh Issue of Equity Shares by our 16,75,200 Equity Shares of face value of ₹10/- each fully paid-up for"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 84000,
+      "page": 50,
+      "quote": "Reserved for Market Makers                 84,000 Equity Shares of face value of ₹10/- each fully paid-up for cash"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 50,
+      "quote": "THE ISSUE"
+    },
+    "rsv_qib": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 50,
+      "quote": "THE ISSUE"
+    },
+    "rsv_anchor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 50,
+      "quote": "THE ISSUE"
+    },
+    "rsv_net_qib": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 50,
+      "quote": "THE ISSUE"
+    },
+    "rsv_bnii": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 50,
+      "quote": "THE ISSUE"
+    },
+    "rsv_snii": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 50,
+      "quote": "THE ISSUE"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 795600,
+      "page": 50,
+      "quote": "7,95,600 Equity Shares of ₹10/- each at a price of ₹108.00 per Equity"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 4095000,
+      "page": 50,
+      "quote": "Equity Shares outstanding prior to the 40,95,000 Equity Shares of ₹10/- each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 5770200,
+      "page": 50,
+      "quote": "Equity Shares outstanding after the 57,70,200 Equity Shares of ₹10/- each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 50,
+      "quote": "SECTION IV – INTRODUCTION"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [
@@ -68,6 +143,10 @@
     {
       "field": "ofs_amount",
       "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    },
+    {
+      "field": "offer_shares_total",
+      "reason": "the two readings disagreed"
     }
   ]
 }

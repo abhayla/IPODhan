@@ -172,6 +172,93 @@
       },
       "page": 56,
       "quote": "a) Basic EPS 7.86 6.17 5.18"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 2940000,
+      "page": 53,
+      "quote": "Equity Shares Issued through Public                Issue of up to 29,40,000 Equity Shares of face value of ₹10/- each fully paid-"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 150000,
+      "page": 53,
+      "quote": "1,50,000 Equity Shares of face value of ₹10/- each fully paid- up for cash at"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 53,
+      "quote": "THE ISSUE"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 1389000,
+      "page": 53,
+      "quote": "Not more than 13,89,000 Equity Shares of face value of ₹10/- each fully paid-"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 831000,
+      "page": 53,
+      "quote": "Anchor Investors                                   Not more than 8,31,000 Equity Shares of face value of ₹10/- each fully paid-"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 558000,
+      "page": 53,
+      "quote": "Net QIB (assuming the anchor Investor              Not more than 5,58,000 Equity Shares of face value of ₹10/- each fully paid-"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 423000,
+      "page": 53,
+      "quote": "Allocation       to    Non-Institutional           Not less than 4,23,000 Equity Shares of face value of ₹10/- each at an Issue"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 282000,
+      "page": 53,
+      "quote": "Two third of the Non-Institutional Portion         Not less than 2,82,000 Equity Shares of face value of ₹ 10/- each at an Issue"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 141000,
+      "page": 53,
+      "quote": "One third of the Non-Institutional Portion         Not less than 1,41,000 Equity Shares of face value of ₹ 10/- each at an Issue"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 978000,
+      "page": 53,
+      "quote": "Allocation to Individual Investor who              Not less than 9,78,000 Equity Shares of face value of ₹ 10/- each at an Issue"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 8160545,
+      "page": 53,
+      "quote": "Equity Shares outstanding prior to the             81,60,545 Equity Shares of ₹ 10/- each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 11100545,
+      "page": 53,
+      "quote": "Equity Shares outstanding after the Issue          1,11,00,545 Equity Shares of ₹ [●]/- each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 53,
+      "quote": "SECTION III – INTRODUCTION"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 2940000,
+      "page": 9,
+      "quote": "Fresh Issue up to 29,40,000 Equity Shares"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

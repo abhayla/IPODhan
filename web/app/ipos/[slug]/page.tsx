@@ -437,6 +437,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // Market cap and P/E are worked out now from their inputs, never read from a stored figure (OD-284).
   const readTime = computeValuation({
     priceCap: ipo.priceRangeMax,
+    issueSize: ipo.issueSize,
     sharesPostIssue: ipoDetails?.sharesPostIssue,
     printed: printedValuation(valuationRows),
     statements: financialStatementRows,
@@ -790,6 +791,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 capPrice={ipo.priceRangeMax}
                 employeeDiscount={toNum(ipoDetails?.employeeDiscount ?? null)}
                 exchanges={ipo.listingExchanges ?? null}
+                shareCounts={
+                  // Off by default: switched on after live IPOs are checked against their documents.
+                  process.env.ENABLE_IPO_SHARE_COUNTS === 'true'
+                    ? {
+                        issue: toNum(valuation?.totalSharesAtCap ?? null),
+                        preIssue: toNum(ipoDetails?.sharesPreIssue ?? null),
+                        postIssue: toNum(ipoDetails?.sharesPostIssue ?? null),
+                      }
+                    : null
+                }
                 isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
               />
               <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
@@ -866,6 +877,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     anchorSharesOffered: ipoDetails.anchorSharesOffered,
                   }}
                   allocationPct={allocationPct}
+                  marketMakerShares={isMainboard || process.env.ENABLE_IPO_SHARE_COUNTS !== 'true' ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
                 />
                 {isMainboard && <BidLimitsTable />}
@@ -1013,7 +1025,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {valuation && (
                   <ValuationSection
-                    valuation={shownValuation(valuation, readTime)}
+                    valuation={shownValuation(valuation, readTime, ipo.priceRangeMax, ipo.issueSize)}
+                    peFiscalYear={readTime.peFiscalYear}
                     faceValue={ipo.faceValue ?? null}
                   />
                 )}
