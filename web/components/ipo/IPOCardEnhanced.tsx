@@ -21,7 +21,7 @@ import { useMagneticHover } from '@/hooks/use-magnetic-hover';
 interface IPOCardEnhancedProps {
   ipo: IPO & {
     listingPerformance?: ListingPerformance | null;
-    ipoScore?: IPOScore | null;
+    ipoScore?: import('@/lib/services/ipo-current-score').CurrentScore | null;
     listingNotConfirmed?: boolean;
     subscriptions?: Subscription[];
     financialData?: FinancialData | null;

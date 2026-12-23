@@ -29,8 +29,8 @@ describe('realtime score', () => {
   function scoreWith(financialRoe: string | null, enhancedRoe: string | null) {
     const results = [
       [{ id: 'ipo-1', issueSize: null }],
-      [{ roe: financialRoe }],
-      enhancedRoe === null ? [] : [{ roePercentage: enhancedRoe }],
+      [{ ipoId: 'ipo-1', roe: financialRoe }],
+      enhancedRoe === null ? [] : [{ ipoId: 'ipo-1', roePercentage: enhancedRoe }],
       [],
       [],
     ];
@@ -38,7 +38,7 @@ describe('realtime score', () => {
       const rows = results.shift() ?? [];
       const step: Record<string, unknown> = {};
       for (const name of ['from', 'where', 'orderBy']) step[name] = () => step;
-      step.limit = () => Promise.resolve(rows);
+      step.then = (resolve: (v: unknown) => unknown) => Promise.resolve(rows).then(resolve);
       return step;
     };
     return new IPOScoringService({ select: chain } as never).calculateScore('ipo-1');
