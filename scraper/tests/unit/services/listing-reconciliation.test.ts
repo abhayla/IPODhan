@@ -163,10 +163,11 @@ describe('buildListingPerformanceRecord', () => {
     expect(parseFloat(rec.listingGainPercent as string)).toBeCloseTo(-8.3, 1); // computed from the true close
     expect(rec.dataSource).toBe('SCRAPER');
   });
-  it('falls back to price_range_max for issue price when CG lacks it', () => {
-    const rec = buildListingPerformanceRecord(stuck({ priceRangeMax: 200 }), cgRow({ issuePrice: null, listingClose: 250 }));
-    expect(rec.issuePrice).toBe(200);
-    expect(parseFloat(rec.listingGainPercent as string)).toBeCloseTo(25, 0);
+  it('stores no issue price and no gain when the report states none: the band cap is not an issue price', () => {
+    const rec = buildListingPerformanceRecord(stuck({ priceRangeMax: 200 }), cgRow({ issuePrice: null, listingClose: 250, listingGainPct: 25 }));
+    expect(rec).not.toHaveProperty('issuePrice');
+    expect(rec.listingGainPercent).toBeNull();
+    expect(rec.listingPrice).toBe(250);
   });
   it('#79: keeps a decimal ₹ price (145.78) and writes no current quote (OD-246)', () => {
     // The exact class that failed 36/42 upserts: decimal price (rejected by integer col)

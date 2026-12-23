@@ -19,6 +19,7 @@ const mockIPO: HistoricalIPO = {
   subscriptionOverall: 45.5,
   listingOpen: 120,
   listingHigh: 130,
+  listingPrice: 121.25,
   listingClose: 125.5,
   year: 2024,
   priceRangeMin: 95,
@@ -88,6 +89,13 @@ describe('HistoricalIPOCardList', () => {
 
     expect(screen.getByText('Issue Price')).toBeInTheDocument();
     expect(screen.getByText('₹100')).toBeInTheDocument();
+  });
+
+  it('shows the listing price (the open) under "Listing Price", not the day close', () => {
+    render(<HistoricalIPOCardList ipos={[mockIPO]} />);
+
+    expect(screen.getByText('₹121.25')).toBeInTheDocument();
+    expect(screen.queryByText('₹125.50')).not.toBeInTheDocument();
   });
 
   it('displays subscription', () => {

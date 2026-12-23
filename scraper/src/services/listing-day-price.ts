@@ -24,6 +24,8 @@ export interface DailyRow {
   low: number;
   close: number;
   prevClose: number;
+  /** Shares traded; absent when the file leaves it empty. */
+  volume?: number;
 }
 
 export type DailyFileRead =
@@ -55,7 +57,7 @@ export type ListingDayDecision =
 
 /** Block and institutional windows trade the same ISIN outside the market's open. */
 const NOT_THE_MARKET = new Set(['BL', 'IL']);
-const COLUMNS = ['TradDt', 'FinInstrmTp', 'FinInstrmId', 'ISIN', 'TckrSymb', 'SctySrs', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'PrvsClsgPric'];
+const COLUMNS = ['TradDt', 'FinInstrmTp', 'FinInstrmId', 'ISIN', 'TckrSymb', 'SctySrs', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'PrvsClsgPric', 'TtlTradgVol'];
 
 /** The equity rows of one daily file; null for anything that is not that file. */
 export function parseDailyFile(text: string, exchange: Exchange): DailyRow[] | null {
@@ -66,11 +68,11 @@ export function parseDailyFile(text: string, exchange: Exchange): DailyRow[] | n
   const rows: DailyRow[] = [];
   for (const line of lines) {
     const cells = line.split(',');
-    const [date, type, scripCode, isin, symbol, series, open, high, low, close, prev] = at.map((i) => (cells[i] ?? '').trim());
+    const [date, type, scripCode, isin, symbol, series, open, high, low, close, prev, volume] = at.map((i) => (cells[i] ?? '').trim());
     if (type !== 'STK' || NOT_THE_MARKET.has(series) || !isin) continue;
     rows.push({
       exchange, date, isin, scripCode, symbol, series,
-      open: Number(open), high: Number(high), low: Number(low), close: Number(close), prevClose: Number(prev),
+      open: Number(open), high: Number(high), low: Number(low), close: Number(close), prevClose: Number(prev), ...(volume === '' ? {} : { volume: Number(volume) }),
     });
   }
   return rows;
@@ -92,11 +94,13 @@ export function exchangeOrder(ipo: Pick<ListingDayIpo, 'designatedExchange' | 'l
   return own === 'NSE' ? ['NSE', 'BSE'] : ['BSE', 'NSE'];
 }
 
+/** This security's rows of a file: by ISIN, or by scrip code on BSE. */
+export function isSecurity(row: DailyRow, isin: string, bseScripCode: string | null): boolean {
+  return (isin !== '' && row.isin === isin) || (row.exchange === 'BSE' && !!bseScripCode && row.scripCode === bseScripCode.trim());
+}
+
 function findRow(ipo: ListingDayIpo, isin: string, rows: DailyRow[]): DailyRow | undefined {
-  return rows.find(
-    (r) => r.date === ipo.listingDate &&
-      ((isin !== '' && r.isin === isin) || (r.exchange === 'BSE' && !!ipo.bseScripCode && r.scripCode === ipo.bseScripCode.trim()))
-  );
+  return rows.find((r) => r.date === ipo.listingDate && isSecurity(r, isin, ipo.bseScripCode));
 }
 
 /** The ISIN to look for: stored, else read off the BSE scrip-code row, else off a first-day NSE symbol row. */

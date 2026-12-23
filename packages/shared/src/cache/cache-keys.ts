@@ -123,6 +123,11 @@ export function getDocumentsKey(ipoId: string): string {
   return `documents:${ipoId}`;
 }
 
+/** End-of-day price history of a listed IPO. */
+export function getDailyClosesKey(ipoId: string): string {
+  return `listing:closes:${ipoId}`;
+}
+
 /**
  * Generate cache key for listing performance
  */

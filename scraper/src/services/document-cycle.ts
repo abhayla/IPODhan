@@ -1170,6 +1170,45 @@ export const CANDIDATE_IPOS_SQL = `
        i.id
 `;
 
+/**
+ * E-fl-plan: the IPOs the field-plan walk (PASS 3) must visit that the DOCUMENT worklist left out. PASS 1 drops
+ * an IPO with no document work and caps LISTED ones (`listedCap`); neither says anything about missing fields, so
+ * a newly listed or document-complete IPO was not asked for days (prod 23 Dec 2026: 757 plan rows unclaimed).
+ * Least recently walked first, so a walk cut by its budget reaches everyone over the next wakes.
+ */
+export const FIELD_WALK_WINDOW_SQL = `
+    /* field-walk-window */
+    SELECT i.id, i.slug, i.status, i.listing_date
+      FROM ipos i
+      LEFT JOIN (
+        SELECT ipo_id, MAX(last_attempt_at) AS last_walked
+          FROM ipo_field_plan
+         GROUP BY ipo_id
+      ) p ON p.ipo_id = i.id
+     WHERE i.offering_type = 'IPO'
+       AND i.hidden_at IS NULL
+       AND (i.status IN ('UPCOMING', 'OPEN', 'CLOSED')
+            OR (i.status = 'LISTED' AND i.listing_date >= CURRENT_DATE - ${LIVE_WINDOW_DAYS_AFTER_LISTING + 1}))
+     ORDER BY p.last_walked ASC NULLS FIRST, i.id
+`;
+
+export async function loadFieldWalkRemainder(
+  alreadyListed: ReadonlySet<string>,
+  calendarGated: boolean
+): Promise<Array<{ id: string; slug: string | null }>> {
+  const result = await db.execute(sql.raw(FIELD_WALK_WINDOW_SQL));
+  const rows = ((result as unknown as { rows?: Record<string, unknown>[] }).rows ?? []) as Record<string, unknown>[];
+  return rows
+    .filter((r) => !alreadyListed.has(String(r.id)))
+    .filter((r) => {
+      const status = String(r.status ?? '').toUpperCase();
+      // Cadence D-13: a calendar-gated wake asks only issues still moving toward listing.
+      if (calendarGated) return status === 'UPCOMING' || status === 'OPEN';
+      return isInLiveWindow({ status, listingDate: (r.listing_date as Date | string | null) ?? null });
+    })
+    .map((r) => ({ id: String(r.id), slug: (r.slug as string | null) ?? null }));
+}
+
 /** Candidate IPOs: live-window only (R10 — history is WP F's job, not the cycle's). */
 export async function loadCandidateIpos(deps: {
   store: Pick<DocumentFetchStateRepository, 'listForIpo'>;
@@ -2915,7 +2954,18 @@ export async function runDocumentCycle(
         const fieldPlanReceiptDocTypes = buildFieldPlanReceiptDocTypes();
         // OD-171 amended: a DOC-fetcher logic change (DOC_FETCHER_LOGIC_SINCE) re-asks rows attempted before it, once.
         const fieldPlanFetcherChange = buildDocFetcherChangeReask(fieldPlanReceiptDocTypes);
-        for (const ipo of candidates) {
+        // The document worklist goes first (it holds the open and upcoming issues), then every other IPO in
+        // the live window: a field can be missing on an IPO that has no document work (E-fl-plan).
+        const walkList: Array<{ id: string; slug?: string | null }> = [...candidates];
+        try {
+          walkList.push(...(await loadFieldWalkRemainder(new Set(candidates.map((c) => c.id)), calendarGate.gated)));
+        } catch (error) {
+          logger.warn(
+            { cause: error instanceof Error ? error.message : String(error) },
+            'PASS 3: could not load the live-window IPOs outside the document worklist (non-fatal) — walking the worklist only'
+          );
+        }
+        for (const ipo of walkList) {
           if (now() >= fieldPlanDeadlineMs) {
             fieldPlanWalkExhausted = true;
             logger.warn(
