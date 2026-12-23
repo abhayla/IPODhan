@@ -275,3 +275,15 @@ def test_a_scanned_letter_keeps_every_name_whole(letter):
     rows = [line for page in pages for line in page.split("\n") if line.startswith("# ")]
     want = [line.split(" | ")[1:4] for line in LINES[letter]["lines"]]
     assert [r.split(" | ")[1:4] for r in rows] == want
+
+
+@pytest.mark.parametrize("exact,words,printed", [
+    # Line reads and word reads taken from the Sagar Defence and Anjali Labtech letters.
+    ("SUBHKAM VENTURES (I) PRIVATE", ["SUBHKAM", "VENTURES", "()", "PRIVATE"],
+     "SUBHKAM VENTURES (I) PRIVATE"),
+    ("INVESTMENTS L.L.C.- (WANDA)", ["INVESTMENTS", "L.L.C.", "", "(WANDA)"],
+     "INVESTMENTS L.L.C. - (WANDA)"),
+    ("(SINGAPORE) PTE-ODI)", ["(SINGAPORE)", "PTE-ODI", ""], "(SINGAPORE) PTE-ODI)"),
+])
+def test_a_printed_gap_never_lands_inside_a_bracket(exact, words, printed):
+    assert anchor_grid.spaced_as_printed(exact, words) == printed

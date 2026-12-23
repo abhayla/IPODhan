@@ -305,9 +305,14 @@ def spaced_as_printed(exact, words):
             # line read's own space counts.
             digits = c.isdigit() and out and out[-1].isdigit()
             if seen in breaks and out and out[-1] != " " and (not digits or seen in own):
-                out.append(" ")
+                # A gap before "(I)" belongs outside the bracket.
+                at = len(out)
+                while at and out[at - 1] in "([":
+                    at -= 1
+                if not at or out[at - 1] != " ":
+                    out.insert(at, " ")
             seen += 1
-        elif seen in marks and out and out[-1].isalnum():
+        elif seen in marks and c in "-&" and out and (out[-1].isalnum() or out[-1] == "."):
             # A dash or ampersand printed on its own keeps its space.
             out.append(" ")
         out.append(c)
