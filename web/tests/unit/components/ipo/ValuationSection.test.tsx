@@ -80,4 +80,24 @@ describe('ValuationSection', () => {
     expect(screen.queryByText('Peer average P/E')).not.toBeInTheDocument();
     expect(screen.queryByText('156.36x')).not.toBeInTheDocument();
   });
+
+  describe('the year behind the computed P/E (E-valuation-pe-year-missing)', () => {
+    const valuation = {
+      pricingEvent: 'PRICE_BAND_AD',
+      priceFloor: '93',
+      priceCap: '98',
+      peAtFloor: '20.1',
+      peAtCap: '21.18',
+    } as unknown as Parameters<typeof ValuationSection>[0]['valuation'];
+
+    it('names the financial year on the P/E row', () => {
+      render(<ValuationSection valuation={valuation} faceValue={2} peFiscalYear={2026} />);
+      expect(screen.getByText('P/E ratio, FY2026')).toBeInTheDocument();
+    });
+
+    it('keeps the plain label when no year is known', () => {
+      render(<ValuationSection valuation={valuation} faceValue={2} />);
+      expect(screen.getByText('P/E ratio')).toBeInTheDocument();
+    });
+  });
 });

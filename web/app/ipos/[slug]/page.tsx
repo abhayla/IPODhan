@@ -1014,6 +1014,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 {valuation && (
                   <ValuationSection
                     valuation={shownValuation(valuation, readTime)}
+                    peFiscalYear={readTime.peFiscalYear}
                     faceValue={ipo.faceValue ?? null}
                   />
                 )}
