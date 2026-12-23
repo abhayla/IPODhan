@@ -1,0 +1,37 @@
+name: Document URL read (read-only)
+
+# READ-ONLY. Fetches stored exchange/SEBI document URLs on the VPS runner (BSE's CDN refuses curl and the sandbox IP)
+# and prints status, bytes and sha256 (zip members too). Writes nothing. Hosts are limited to BSE listing, NSE archives
+# and SEBI inside the script. Tracker rows A11, E-fl-otherdoc-2.
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'One to ten document URLs, separated by commas or spaces'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: document-url-read
+  cancel-in-progress: false
+
+jobs:
+  read:
+    name: Document URL read
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Check out main (read-only)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Fetch and hash
+        shell: bash
+        env:
+          URLS: ${{ inputs.urls }}
+        run: |
+          node scripts/ops/document-url-read.mjs $URLS
