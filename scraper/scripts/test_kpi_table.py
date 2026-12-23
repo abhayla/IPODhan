@@ -101,3 +101,101 @@ def test_a_pre_bonus_net_asset_value_is_not_read():
     page = """Particulars March 31, 2026 March 31, 2025
 Net Asset Value Per Share (Rs) (Pre Bonus Issue) 25.67 18.40"""
     assert rows(page, page) == []
+
+
+# Page shapes below are copied from the period-figure answer set (tests/doc-readers/period-figures).
+
+# Annu Projects prospectus p67: each column's year wraps to the next line.
+WRAPPED = """Annu Projects Limited
+(in Rs million)
+Particulars As at March 31, As at March 31, 2025 As at March 31,
+2026 (Consolidated) 2024
+(Standalone) (Consolidated)
+Total Assets 3,418.23 2,333.66 1,613.39"""
+
+
+def test_years_wrapped_under_their_months_keep_column_order():
+    out = rows(WRAPPED, WRAPPED)
+    assert [(r["periodEnd"], r["totalAssets"]) for r in out] == [
+        ("2026-03-31", 341.82), ("2025-03-31", 233.37), ("2024-03-31", 161.34)]
+
+
+# Govindah Nutrition RHP p258: dashed dates.
+DASHED = """(Rs. in Lakhs)
+PARTICULARS 31-03-2026 31-03-2025
+(b) Reserves & Surplus A 2,720.05 2,099.21
+Reserves and Surplus 2,720.05 2,099.21"""
+
+
+def test_dashed_month_end_dates_head_columns():
+    assert [r["reserves"] for r in rows(DASHED, DASHED)] == [27.2, 20.99]
+
+
+# Gujarat Victory Forgings p135: Basis for Issue Price lists the periods down the side.
+DOWN = """4. Return on Net Worth (RoNW):
+Period Return on Net Worth (%) Weights
+Weighted Average 28.81
+Fiscal 2026 37.19 3
+Fiscal 2025 23.42 2"""
+
+ACROSS = """Particulars March 31, 2026 March 31, 2025
+Return on Net Worth (%) 37.19 23.42"""
+
+
+def test_a_table_with_periods_down_the_side_is_a_second_place():
+    assert [(r["periodEnd"], r["ronw"]) for r in rows(DOWN, ACROSS)] == [
+        ("2026-03-31", 37.19), ("2025-03-31", 23.42)]
+
+
+# Vectras Enprocon RHP p56.
+SHEET = """(Rs in lakhs)
+Particulars March 31, 2026 March 31, 2025
+I. EQUITY AND LIABILITIES:
+TOTAL 7,493.52 4,649.54
+II. ASSETS:
+TOTAL 7,493.52 4,649.54"""
+
+
+def test_the_two_balance_sheet_totals_are_total_assets():
+    assert [r["totalAssets"] for r in rows(SHEET)] == [74.94, 46.5]
+
+
+def test_two_equal_total_rows_of_a_note_are_not_total_assets():
+    # CSM Technologies p357 shape: a segment note, no balance sheet side headings.
+    note = """(Rs in lakhs)
+Segment assets and liabilities
+Particulars March 31, 2026 March 31, 2025
+Total 19,924.42 19,671.05
+Total 19,924.42 19,671.05"""
+    assert rows(note) == []
+
+
+STATUTORY = """Particulars March 31, 2026 March 31, 2025
+Trade payables turnover ratio 4.10 3.90
+Return on equity ratio 34.95% 43.13%"""
+
+
+def test_a_statutory_ratio_row_confirms_an_equal_figure():
+    assert [r["roe"] for r in rows(KRATIKAL, STATUTORY)] == [34.95, 43.13]
+
+
+def test_statutory_rows_alone_never_give_a_figure():
+    assert rows(STATUTORY, STATUTORY) == []
+
+
+def test_a_differing_statutory_row_neither_confirms_nor_refuses():
+    other = STATUTORY.replace("34.95%", "30.00%")
+    assert "2026-03-31" not in [r["periodEnd"] for r in rows(KRATIKAL, other) if "roe" in r]
+    assert [r["roe"] for r in rows(KRATIKAL, KRATIKAL_AGAIN, other) if "roe" in r] == [34.95, 43.13, 66.29]
+
+
+# Dhaval Packaging p248: the statement page is headed by the issuer's own name.
+OWN_NAME = """Dhaval Packaging Limited
+(formerly known as Dhaval Packaging Private Limited)
+INR in Lakhs
+Particulars As at 31.03.2026 As at 31.03.2025
+Total Equity and Liabilities 6,642.35 4,789.29"""
+
+
+def test_the_issuers_own_name_over_a_statement_is_not_a_peer_table():
+    assert [r["totalAssets"] for r in rows(OWN_NAME, OWN_NAME)] == [66.42, 47.89]
