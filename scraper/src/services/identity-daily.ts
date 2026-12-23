@@ -5,7 +5,9 @@ import type { Redis } from 'ioredis';
 import { IPORepository, FieldSourcesRepository } from '@ipodhan/shared';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { DEFAULT_IDENTITY_RULES, decideEarlyBind, nameSimilarity, proveKeys, type EarlyRow, type IdentityRules, type ProofReading } from '@ipodhan/shared/write-path';
-import type { BseScripMaster, BseScripRow } from '../scrapers/bse-scrip-master.js';
+import { indexBseScrips, type BseScripMaster, type BseScripRow } from '../scrapers/bse-scrip-master.js';
+import { fetchBseTrustUnits } from '../scrapers/bse-trust-units.js';
+import { isTrustUnits } from './listing-existence-match.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { pageIdOfLink } from './chittorgarh-page-link-plan.js';
 import { loadPageLinkRows } from './chittorgarh-page-link.js';
@@ -18,11 +20,15 @@ import { webClaim } from './write-source-claims.js';
 export const BSE_FILL_TOOL = 'identity-bse-key-fill';
 /** An exchange or cover name proves a key only when it is the same name. */
 const SAME_NAME = 0.97;
+/** The kinds whose BSE code and ISIN are filled, and among which one code or ISIN belongs to one row. */
+const KEY_FILL_TYPES_SQL = "('IPO', 'REITS', 'INVITS')";
+/** An SM REIT is "<trust> - <scheme>" on the offer and only the scheme on BSE. */
+const SCHEME_OF_TRUST = /\btrust\s*[-–—]\s*(.+)$/i;
 const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as never;
 
 export interface KeyRowLite {
   id: string; slug: string; name: string; status: string; isin: string | null; bseScripCode: string | null; cin: string | null;
-  bseIpoNo: number | null; verifierUrl: string | null; isinTaken?: boolean; blocked?: boolean;
+  bseIpoNo: number | null; verifierUrl: string | null; isinTaken?: boolean; blocked?: boolean; offeringType?: string;
 }
 
 /** The one active scrip that is this IPO's company: by the row's ISIN (else the list page's), else one near-exact name. */
@@ -34,6 +40,13 @@ export function scripFor(row: Pick<KeyRowLite, 'name' | 'isin'>, master: BseScri
   return hits.length === 1 ? hits[0] : null;
 }
 
+/** The row and the scrip name the same issue. Only a trust unit may be named by its scheme alone, near-exactly. */
+function sameIssue(rowName: string, scrip: BseScripRow): boolean {
+  if (nameSimilarity(rowName, scrip.name) >= DEFAULT_IDENTITY_RULES['link.name_min']) return true;
+  const scheme = scrip.group === 'IF' ? SCHEME_OF_TRUST.exec(rowName)?.[1] : undefined;
+  return !!scheme && nameSimilarity(scheme, scrip.name) >= SAME_NAME;
+}
+
 /**
  * Pure: the blanks this scrip may fill. A name alone never joins two records (OD-69): the scrip's ISIN must also be
  * the row's stored ISIN or the linked list page's, and the two names must be the same company.
@@ -41,7 +54,7 @@ export function scripFor(row: Pick<KeyRowLite, 'name' | 'isin'>, master: BseScri
 export function planKeyFill(row: KeyRowLite, scrip: BseScripRow | null, listIsin: string | null): { bseScripCode?: string; isin?: string } {
   if (!scrip || !scrip.scripCode || !scrip.isin) return {};
   if (![row.isin, listIsin].some((i) => i?.toUpperCase() === scrip.isin)) return {};
-  if (nameSimilarity(row.name, scrip.name) < DEFAULT_IDENTITY_RULES['link.name_min']) return {};
+  if (!sameIssue(row.name, scrip)) return {};
   if (listIsin && listIsin.toUpperCase() !== scrip.isin) return {};
   if (row.isin && row.isin.toUpperCase() !== scrip.isin) return {};
   return {
@@ -50,13 +63,13 @@ export function planKeyFill(row: KeyRowLite, scrip: BseScripRow | null, listIsin
   };
 }
 
-async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = sql`TRUE`): Promise<KeyRowLite[]> {
+async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = sql`TRUE`, types = "('IPO')"): Promise<KeyRowLite[]> {
   const days = Math.ceil(rules['fill.recent_days']);
   return sqlRows<Record<string, unknown>>(await db.execute(sql`
     SELECT i.id::text AS id, i.slug, i.company_name AS name, i.status::text AS status, i.isin, i.bse_scrip_code AS "bseScripCode",
-           i.cin, i.bse_ipo_no AS "bseIpoNo", i.verifier_url AS "verifierUrl", ${scraperWriteBlockSqlColumns()}
+           i.cin, i.bse_ipo_no AS "bseIpoNo", i.verifier_url AS "verifierUrl", i.offering_type::text AS "offeringType", ${scraperWriteBlockSqlColumns()}
       FROM ipos i
-     WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL
+     WHERE i.offering_type IN ${sql.raw(types)} AND i.hidden_at IS NULL
        AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '' OR COALESCE(i.cin, '') = '')
        AND COALESCE(i.listing_date, i.open_date) >= current_date - ${days}::int
        AND ${extraWhere}
@@ -64,7 +77,7 @@ async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = 
     id: String(r.id), slug: String(r.slug), name: String(r.name), status: String(r.status), isin: (r.isin as string) || null,
     bseScripCode: (r.bseScripCode as string) || null, cin: (r.cin as string) || null,
     bseIpoNo: r.bseIpoNo == null ? null : Number(r.bseIpoNo), verifierUrl: (r.verifierUrl as string) ?? null,
-    blocked: scraperWriteBlockedRaw(r as never).blocked,
+    blocked: scraperWriteBlockedRaw(r as never).blocked, offeringType: String(r.offeringType),
   }));
 }
 
@@ -73,7 +86,8 @@ async function ownListIsins(db: IdentityDb, rules: IdentityRules, pages: readonl
   const out = new Map<string, string>();
   const byId = new Map(pages.filter((p) => p.isin).map((p) => [p.pageId, p]));
   if (byId.size === 0) return out;
-  const rows = await loadPageLinkRows(db);
+  // Trust rows are checked for a shared or relaunched page exactly as IPO rows are.
+  const rows = (await loadPageLinkRows(db)).map((r) => (r.trustRow ? { ...r, inScope: true } : r));
   const verdicts = new Map(planLinkedPageChecks(rows, pages, foldListIdentity).map((c) => [c.row.id, c.verdict]));
   for (const row of rows) {
     const pageId = pageIdOfLink(row.verifierUrl);
@@ -84,19 +98,39 @@ async function ownListIsins(db: IdentityDb, rules: IdentityRules, pages: readonl
   return out;
 }
 
-export interface KeyFillResult { candidates: number; filled: Array<{ slug: string; fields: string[] }>; failed: string[]; refused: string[]; unproven: string[] }
+export interface KeyFillResult {
+  candidates: number; filled: Array<{ slug: string; fields: string[] }>; failed: string[]; refused: string[]; unproven: string[];
+  /** A source read that failed: the cycle reports it and does not mark the day done. */
+  sourceError?: string;
+}
 
 /** P2.5: BSE scrip code and ISIN of recent listed IPOs from BSE's scrip master. Fills blanks only; admin holds win. */
-export async function runBseKeyFill(db: IdentityDb, redis: Redis | null, rules: IdentityRules, master: BseScripMaster, pages: readonly ReportPage[], today: string): Promise<KeyFillResult> {
+export async function runBseKeyFill(
+  db: IdentityDb, redis: Redis | null, rules: IdentityRules, master: BseScripMaster, pages: readonly ReportPage[], today: string,
+  fetchTrustUnits: typeof fetchBseTrustUnits = fetchBseTrustUnits
+): Promise<KeyFillResult> {
   const listIsins = await ownListIsins(db, rules, pages);
-  const rows = (await recentKeyRows(db, rules, sql`i.status = 'LISTED' AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '')`)).filter((r) => !r.blocked);
+  const rows = (await recentKeyRows(db, rules, sql`i.status = 'LISTED' AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '')`, KEY_FILL_TYPES_SQL)).filter((r) => !r.blocked);
   const out: KeyFillResult = { candidates: rows.length, filled: [], failed: [], refused: [], unproven: [] };
   const recorded = new Set(sqlRows<{ key: string }>(await db.execute(sql`SELECT claim_key AS key FROM identity_observations WHERE kind = 'KEY_UNPROVEN'`)).map((r) => r.key));
   // app-clock-ok: read time of the scrip master for the gate's provenance, never ordered against a database time
   const readAt = new Date();
+  // BSE's scrip master has no trust units; they are read only when a trust row has an ISIN to look for.
+  const isTrust = (r: KeyRowLite) => isTrustUnits({ company_name: r.name, offering_type: r.offeringType ?? 'IPO' });
+  const wanted = new Set(rows.filter(isTrust).map((r) => (r.isin ?? listIsins.get(r.id))?.toUpperCase()).filter((i): i is string => !!i && !master.byIsin.has(i)));
+  let trustMaster = master;
+  if (wanted.size > 0) {
+    try {
+      const read = await fetchTrustUnits(today, wanted);
+      trustMaster = indexBseScrips([...master.rows, ...read.units]);
+      if (read.problem) out.sourceError = read.problem;
+    } catch (error) {
+      out.sourceError = error instanceof Error ? error.message : String(error);
+    }
+  }
   for (const row of rows) {
     const listIsin = listIsins.get(row.id) ?? null;
-    const scrip = scripFor(row, master, listIsin);
+    const scrip = scripFor(row, isTrust(row) ? trustMaster : master, listIsin);
     const patch = planKeyFill(row, scrip, listIsin);
     if (Object.keys(patch).length === 0) {
       // A scrip that looks like this IPO but has no second reading is held and recorded once, never written.
@@ -111,7 +145,7 @@ export async function runBseKeyFill(db: IdentityDb, redis: Redis | null, rules: 
         // Blank means blank at write time, and one ISIN or scrip code belongs to one IPO row.
         const cur = sqlRows<{ isin: string | null; code: string | null; taken: boolean }>(await tx.execute(sql`
           SELECT isin, bse_scrip_code AS code,
-                 EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type = 'IPO' AND (o.isin = ${scrip!.isin || null} OR o.bse_scrip_code = ${scrip!.scripCode})) AS taken
+                 EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${scrip!.isin || null} OR o.bse_scrip_code = ${scrip!.scripCode})) AS taken
             FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
         if (!cur) return [];
         if (cur.taken) { out.refused.push(row.slug); return []; }
@@ -120,13 +154,13 @@ export async function runBseKeyFill(db: IdentityDb, redis: Redis | null, rules: 
         if (patch.isin && !cur.isin) blank.isin = patch.isin;
         if (Object.keys(blank).length === 0) return [];
         const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, {
-          honourProtection: { source: BSE_FILL_TOOL }, claim: webClaim('BSE', 'https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w', readAt),
+          honourProtection: { source: BSE_FILL_TOOL }, claim: webClaim('BSE', scrip!.sourceUrl ?? 'https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w', readAt),
         });
         const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
         for (const fieldName of stored) {
           const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
             ipoId: row.id, tableName: 'ipos', fieldName, source: 'BSE', confidence: 95, previousValue: null, incomingValue: blank[fieldName],
-            dataLineage: { tool: BSE_FILL_TOOL, method: 'BSE_SCRIP_MASTER', scripName: scrip!.name, od: 'OD-248' }, updatedBy: BSE_FILL_TOOL,
+            dataLineage: { tool: BSE_FILL_TOOL, method: scrip!.sourceUrl ? 'BSE_BHAVCOPY' : 'BSE_SCRIP_MASTER', scripName: scrip!.name, od: 'OD-248' }, updatedBy: BSE_FILL_TOOL,
           });
           if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
         }
