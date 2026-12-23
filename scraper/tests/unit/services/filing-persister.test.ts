@@ -2762,6 +2762,7 @@ describe('PR 1b: in enforce, the documents door refuses one field, not the docum
     expect(scraped).not.toHaveProperty('faceValue');
     expect(scraped).not.toHaveProperty('priceRangeMin');
     expect(summary.ipos_fields).toEqual(['lotSize']);
+    expect((summary.receipt_fields ?? []).some((r) => r.tableName === 'ipos' && r.fieldName === 'faceValue')).toBe(false);
     expect(summary.skipped_failed_check.join(' ')).toContain('ipos.faceValue');
     expect(s.detailsUpsert).toHaveBeenCalled();
   });
@@ -2786,5 +2787,10 @@ describe('PR 1b: a document value that fails the field rules is not saved', () =
     expect(summary.ipos_fields).not.toContain('closeDate');
     expect(summary.ipos_fields).toContain('lotSize');
     expect(summary.skipped_failed_check.join(' ')).toContain('CLOSE_BEFORE_OPEN');
+    // A dropped value leaves no receipt, so the field-plan walk cannot offer it again.
+    const receipted = (summary.receipt_fields ?? []).filter((r) => r.tableName === 'ipos').map((r) => r.fieldName);
+    expect(receipted).not.toContain('openDate');
+    expect(receipted).not.toContain('closeDate');
+    expect(receipted).toContain('lotSize');
   });
 });

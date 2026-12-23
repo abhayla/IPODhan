@@ -70,3 +70,14 @@ def test_a_misread_face_value_is_blank(name):
 def test_a_risk_factor_is_not_the_company_description():
     value = advert("oravel-advert-page-ocr.json")["business_description"].get("value")
     assert value is None or "legal proceedings" not in value
+
+
+def test_three_promoters_joined_only_by_and_are_not_merged():
+    assert extract_filing.promoter_names_from_statement("RAM KUMAR AND SITA DEVI AND ABC HOLDINGS PRIVATE LIMITED") == [
+        "Ram Kumar", "Sita Devi", "Abc Holdings Private Limited"]
+
+
+def test_an_and_after_a_company_suffix_always_separates_two_promoters():
+    assert extract_filing.promoter_names_from_statement(
+        "RAM KUMAR, SITA DEVI AND ABC HOLDINGS PRIVATE LIMITED AND XYZ TRADERS PRIVATE LIMITED") == [
+        "Ram Kumar", "Sita Devi", "Abc Holdings Private Limited", "Xyz Traders Private Limited"]

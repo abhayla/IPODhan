@@ -1193,6 +1193,9 @@ _CORPORATE_SUFFIX_RX = re.compile(r"\b(?:Ltd|Pte|Pvt|Inc|Co|Corp|Llp|Llc|Bv|Plc)
 _CORPORATE_NAME_END_RX = re.compile(r"\b(?:LIMITED|LTD\.?|LLP)[\s.]*$", re.I)
 
 
+_AFTER_COMPANY_SUFFIX_AND_RX = re.compile(r"\b(LIMITED|LTD\.?|LLP)\s+AND\b", re.I)
+
+
 def promoter_names_from_statement(raw):
     """Split the text after "OUR PROMOTER(S):" into title-cased names."""
     raw = (raw or "").strip()
@@ -1201,11 +1204,16 @@ def promoter_names_from_statement(raw):
     segments = raw.split(",")
     parts = []
     for n, segment in enumerate(segments):
-        # A company's own name can hold "AND" ("... AND VANDANA RUBBER AND CHEMICALS PRIVATE
-        # LIMITED"): in a closing corporate segment only the first AND separates two promoters.
-        last_company = n == len(segments) - 1 and _CORPORATE_NAME_END_RX.search(segment)
-        many = len(re.findall(r"\bAND\b", segment, re.I)) > 1
-        parts += re.split(r"\bAND\b", segment, maxsplit=1 if last_company and many else 0, flags=re.I)
+        # An "AND" right after a company suffix always separates two promoters.
+        chunks = _AFTER_COMPANY_SUFFIX_AND_RX.sub(r"\1\n", segment).split("\n")
+        for m, chunk in enumerate(chunks):
+            # "A, B AND VANDANA RUBBER AND CHEMICALS PRIVATE LIMITED": in the closing company of a
+            # comma list only the first "AND" separates; the rest belong to its own name. Without
+            # commas that cannot be told, so every "AND" separates, as before.
+            closing = len(segments) > 1 and n == len(segments) - 1 and m == len(chunks) - 1
+            many = len(re.findall(r"\bAND\b", chunk, re.I)) > 1
+            once = closing and many and _CORPORATE_NAME_END_RX.search(chunk)
+            parts += re.split(r"\bAND\b", chunk, maxsplit=1 if once else 0, flags=re.I)
     for part in parts:
         name = part.strip().title()
         # A corporate promoter ends in an abbreviation ("Starfish I Pte. Ltd.");

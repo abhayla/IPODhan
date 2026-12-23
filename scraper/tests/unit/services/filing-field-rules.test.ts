@@ -32,4 +32,7 @@ describe('documentFieldRuleDrops (plan PR 1 row 9: a failing document value is n
   it('never drops a field the document did not write', () => {
     expect(drops({ lotSize: 84 }, { ...stored, closeDate: '2026-08-01' })).toEqual([]);
   });
+  it('keeps an extended close date when the stored listing or allotment date is the stale one', () => {
+    expect(drops({ closeDate: '2026-09-10' }, { ...stored, listingDate: '2026-09-08', allotmentDate: '2026-09-04' })).toEqual([]);
+  });
 });

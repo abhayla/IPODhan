@@ -2169,6 +2169,19 @@ export async function persistFilingExtraction(
     }
   }
 
+  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved.
+  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
+  const ruleDrops = documentFieldRuleDrops(
+    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
+    existing as unknown as Record<string, unknown>,
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
+  for (const [col, code] of ruleDrops) {
+    delete iposCandidate[col];
+    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
+  }
+
   // W-147: drop any headline column a price band advertisement already owns,
   // BEFORE the admin-protection gate and the write.
   for (const [col, v] of Object.entries(iposCandidate)) receiptFields.push(receipt('ipos', col, v));
@@ -2243,19 +2256,6 @@ export async function persistFilingExtraction(
     'faceValue',
   ]);
 
-  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved.
-  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
-  const ruleDrops = documentFieldRuleDrops(
-    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
-    existing as unknown as Record<string, unknown>,
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
-  );
-  for (const [col, code] of ruleDrops) {
-    delete iposCandidate[col];
-    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
-    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
-  }
-
   // The row's own dates are a legitimate fallback (they stop a filing that did
   // not carry a date from nulling one that is already there); TODAY is not.
   // Read AFTER the OD-97 drop: an OCR-only date that lost to a text read must
@@ -2312,6 +2312,9 @@ export async function persistFilingExtraction(
         const at = iposFields.indexOf(col);
         if (at === -1) continue;
         iposFields.splice(at, 1);
+        // A refused value leaves no receipt either: the field-plan walk would offer it again.
+        const receipted = receiptFields.findIndex((r) => r.tableName === 'ipos' && r.fieldName === col);
+        if (receipted !== -1) receiptFields.splice(receipted, 1);
         const stored = col === 'openDate' ? toIsoOrUndefined(existing.openDate) : col === 'closeDate' ? toIsoOrUndefined(existing.closeDate) : rowSeed[col];
         if (stored === undefined) delete scraped[col];
         else scraped[col] = stored;

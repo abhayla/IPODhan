@@ -16,13 +16,6 @@ const WRITTEN_FOR_RULE_FIELD: Readonly<Record<string, readonly string[]>> = {
   lot_size: ['lotSize'],
 };
 
-// When the value the rule names was not written by this document, the other side of the pair was.
-const OTHER_SIDE: Readonly<Record<string, readonly string[]>> = {
-  ALLOTMENT_BEFORE_CLOSE: ['closeDate'],
-  REFUND_BEFORE_ALLOTMENT: ['allotmentDate'],
-  LISTING_BEFORE_CLOSE: ['closeDate'],
-};
-
 const day = (v: unknown): string | null =>
   v instanceof Date ? (Number.isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10)) : typeof v === 'string' && v ? v : null;
 const amount = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -50,9 +43,9 @@ export function documentFieldRuleDrops(
   const drops = new Map<string, string>();
   for (const issue of rejects(validateFieldRules(input, { segment, limits: [], today }))) {
     const named = issue.code === 'CLOSE_BEFORE_OPEN' ? ['openDate', 'closeDate'] : (WRITTEN_FOR_RULE_FIELD[issue.field] ?? []);
-    let cols = named.filter((c) => c in written);
-    if (!cols.length) cols = (OTHER_SIDE[issue.code] ?? []).filter((c) => c in written);
-    for (const col of cols) drops.set(col, issue.code);
+    // Only the value the rule names: when that one is stored (a listing date left stale by an
+    // extended bid window), the document's earlier date is kept.
+    for (const col of named) if (col in written) drops.set(col, issue.code);
   }
   return drops;
 }
