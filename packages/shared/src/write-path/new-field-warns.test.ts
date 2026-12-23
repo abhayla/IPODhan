@@ -84,3 +84,13 @@ describe('D56 issue size in shares against the stored rupee size (accuracy docum
     expect(check(total, priceMax, size, lot)).toEqual(['issueSizeShares']);
   });
 });
+
+describe('a count the PDF text runs into the word after it (Augmont prospectus, page 78)', () => {
+  const quote = 'Employee Reservation Portion(7)(8) 50,761equity shares* of face value 5 each, aggregating to';
+  it('is in its quote', () => {
+    expect(checkFieldCell('reservation_shares', { status: 'STATED', value: 50761, quote, page: 78 })).toBeNull();
+  });
+  it('is still not matched by a part of it', () => {
+    expect(checkFieldCell('reservation_shares', { status: 'STATED', value: 5076, quote, page: 78 })?.code).toBe('VALUE_NOT_IN_QUOTE');
+  });
+});

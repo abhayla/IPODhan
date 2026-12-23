@@ -31,6 +31,8 @@ function normalise(text: string): string {
   return text
     .toLowerCase()
     .replace(/(?<=\d),(?=\d)/g, '')
+    // PDF text can run a share count into its unit ("50,761equity shares").
+    .replace(/(?<=\d)(?=equity\b)/g, ' ')
     .replace(/(\d+\.\d*?)0+(?!\d)/g, '$1')
     .replace(/(\d)\.(?!\d)/g, '$1')
     .replace(/₹|\brs\.?(?=\s*\d)/g, '')
