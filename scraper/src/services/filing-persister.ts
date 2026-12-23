@@ -83,11 +83,12 @@ import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { recordDocumentRefusals, type DocumentRefusal } from './document-refusals.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import {
-  applySecondSiteHold,
   compareWithSecondSite,
+  createSecondSiteCheck,
   loadWitness,
   recordSecondSiteFindings,
   type DocumentStatementRow,
+  type SecondSiteCheck,
   type SecondSiteFailureStore,
 } from './second-site-financials.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
@@ -3049,8 +3050,7 @@ export async function persistFilingExtraction(
   const refusedCells = new Set<string>();
   /** Balance sheet and ratio columns this document printed, by `year:basis`. */
   const periodGiven = new Map<string, Set<string>>();
-  let witness: Awaited<ReturnType<typeof loadWitness>> | null = null;
-  const checkedRows: DocumentStatementRow[] = [];
+  let secondSite: SecondSiteCheck | null = null;
   const suppliedHere = new Set<string>();
   // A final document restates the draft, so the draft's figures do not vouch against it. An advert
   // is not excused: its OCR misreads are what this check catches.
@@ -3264,7 +3264,16 @@ export async function persistFilingExtraction(
       }
     }
     // E-DOC-pr2: what is about to be stored is compared with a second site's table (upcoming and open only).
-    witness = deps.secondSiteFetch && fyKeys.size > 0 ? await loadWitness(existing, deps.secondSiteFetch) : null;
+    const witness = deps.secondSiteFetch && fyKeys.size > 0 ? await loadWitness(existing, deps.secondSiteFetch) : null;
+    if (witness) {
+      secondSite = createSecondSiteCheck({
+        witness,
+        open: ((await (deps.fieldExtractionFailures as unknown as SecondSiteFailureStore | undefined)
+          ?.findUnresolvedForIPO?.(ipoId)) ?? []),
+        enabled: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
+        status: existing.status,
+      });
+    }
     let n = 0;
     for (const fy of [...fyKeys].sort()) {
       const fiscalYear = Number(fy);
@@ -3465,15 +3474,13 @@ export async function persistFilingExtraction(
         });
         for (const c of blankedHere) if (refusedSeries.has(c)) refusedCells.add(statementCell(rowKey, c));
       }
-      if (witness) {
-        const row = statementRow as unknown as DocumentStatementRow;
-        checkedRows.push({ ...row });
+      if (secondSite) {
         for (const column of Object.keys(carried)) suppliedHere.add(`${fiscalYear}|${column}`);
-        const { row: heldRow, held } = applySecondSiteHold(statementRow, compareWithSecondSite([row], witness).cells, {
-          enabled: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
-          status: existing.status,
-          protectedColumns: prior ? statementProtected : undefined,
-        });
+        const { row: heldRow, held } = secondSite.hold(
+          statementRow,
+          prior ? statementProtected : undefined,
+          (prior as { periodEnd?: string | null } | undefined)?.periodEnd
+        );
         Object.assign(statementRow, heldRow);
         for (const column of held) {
           skippedFailedCheck.push(`financial_statements FY${fiscalYear}.${column} (held: second site differs)`);
@@ -3502,7 +3509,7 @@ export async function persistFilingExtraction(
       basis,
       apply,
       listByIpo: (id) => deps.financialStatements.listByIpo(id),
-      upsert: (row) => deps.financialStatements.upsert(row as never),
+      upsert: (row) => deps.financialStatements.upsert((secondSite ? secondSite.hold(row).row : row) as never),
       rank: statementRank,
       writable: (columns) => filterFields('financial_statements', columns),
       receipts: (rowKey, row, fields) => childReceipts('financial_statements', rowKey, row, fields),
@@ -3552,28 +3559,6 @@ export async function persistFilingExtraction(
     for (const b of new Set(emptied.map((e) => e.basis))) {
       await deps.financialStatements.deleteYears!(ipoId, b, emptied.filter((e) => e.basis === b).map((e) => e.fiscalYear));
     }
-  }
-
-  // After the draft-only figures are blanked, so a figure no longer stored is not reported as differing.
-  if (witness && apply && deps.fieldExtractionFailures) {
-    // Stored years this document does not print are checked too, so "newer document" is judged on all of them.
-    const untouched = (await deps.financialStatements.listByIpo(ipoId)).filter(
-      (r) => !checkedRows.some((c) => c.fiscalYear === r.fiscalYear && c.basis === r.basis)
-    ) as unknown as DocumentStatementRow[];
-    await recordSecondSiteFindings({
-      store: deps.fieldExtractionFailures as unknown as SecondSiteFailureStore,
-      ipoId,
-      documentId: options.documentId ?? null,
-      documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
-      rankAttempted: source,
-      result: compareWithSecondSite([...checkedRows, ...untouched], witness),
-      // A page is named only for a figure this document supplied, not one kept from another filing.
-      pageOf: ({ fiscalYear, field }) => {
-        const extracted = SECOND_SITE_PAGE_FIELDS[field];
-        const page = extracted ? extraction.fields?.[extracted]?.page : null;
-        return suppliedHere.has(`${fiscalYear}|${field}`) && typeof page === 'number' ? page + 1 : null;
-      },
-    });
   }
 
   // ------------------------------------------------------- 4. ipo_valuation
@@ -4591,7 +4576,10 @@ export async function persistFilingExtraction(
     for (const [col, value] of Object.entries(fdFieldsOnly)) receiptFields.push(receipt('financial_data', col, value));
     const fdAllowed = await filterFields('financial_data', fdFieldsOnly);
     const fdRank = await financialRanker('financial_data');
-    const heldColumns = new Set(heldFinancialDataColumns(heldCells, latestFy, basis));
+    const heldColumns = new Set([
+      ...heldFinancialDataColumns(heldCells, latestFy, basis),
+      ...heldFinancialDataColumns(secondSite?.heldCells ?? new Set(), latestFy, basis),
+    ]);
     const fdWritable = Object.fromEntries(
       Object.entries(fdAllowed).filter(([col]) => !fdRank('', col).keepStored && !heldColumns.has(col))
     ) as typeof fdAllowed;
@@ -4638,6 +4626,39 @@ export async function persistFilingExtraction(
       await deps.financialData.upsert({ ipoId, ...Object.fromEntries([...blank].map((c) => [c, null])) } as never);
       logger.info({ ipoId, blanked: [...blank], documentId: options.documentId ?? null }, '[FilingPersister] draft figures no longer shown in financial_data');
     }
+  }
+
+  // E-DOC-pr2: a value the second site contradicts is blank in financial_data too, an earlier one included.
+  if (apply && secondSite) {
+    const blank = new Set(heldFinancialDataColumns(secondSite.heldCells, latestFy, basis));
+    for (const column of await adminHeld('financial_data', FINANCIAL_DATA_STATEMENT_COLUMNS)) blank.delete(column);
+    if (blank.size > 0) {
+      await deps.financialData.upsert({ ipoId, ...Object.fromEntries([...blank].map((c) => [c, null])) } as never);
+    }
+  }
+
+  // After the draft-only figures are blanked, so a figure no longer stored is not reported as differing.
+  if (secondSite && apply && deps.fieldExtractionFailures) {
+    // Stored years this document does not print are checked too, so "newer document" is judged on all of them.
+    const rows = secondSite.rows(
+      (await deps.financialStatements.listByIpo(ipoId)) as unknown as DocumentStatementRow[]
+    );
+    await recordSecondSiteFindings({
+      store: deps.fieldExtractionFailures as unknown as SecondSiteFailureStore,
+      ipoId,
+      documentId: options.documentId ?? null,
+      documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
+      rankAttempted: source,
+      result: compareWithSecondSite(rows, secondSite.witness),
+      presentRowKeys: new Set(rows.map((r) => `${r.fiscalYear}:${r.basis}`)),
+      heldCells: secondSite.heldCells,
+      // A page is named only for a figure this document supplied, not one kept from another filing.
+      pageOf: ({ fiscalYear, field }) => {
+        const extracted = SECOND_SITE_PAGE_FIELDS[field];
+        const page = extracted ? extraction.fields?.[extracted]?.page : null;
+        return suppliedHere.has(`${fiscalYear}|${field}`) && typeof page === 'number' ? page + 1 : null;
+      },
+    });
   }
 
   // ------------------------------------------------- unmapped-but-extracted
