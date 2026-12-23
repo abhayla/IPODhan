@@ -40,6 +40,10 @@ const mockIPOData = mockIPO({
   updatedAt: new Date(),
 });
 
+function provenRoe(v: number) {
+  return { kpiPeriods: { roe: { fy: 2024, v } } };
+}
+
 const mockFinancialData: FinancialData = {
   id: 'fin-id',
   ipoId: 'test-ipo-id',
@@ -53,6 +57,8 @@ const mockFinancialData: FinancialData = {
   peRatio: 22,
   eps: 15,
   roe: 25, // 25% ROE
+  // A return prints, and so scores, only with its full year proven (E-kpi-part-year-return).
+  ...provenRoe(25),
   debtToEquity: 0.5,
   reservesAndSurplus: 300,
   totalAssets: 1200,
@@ -129,7 +135,7 @@ describe('IPOScoringService', () => {
 
     it('should award partial points for moderate financials', () => {
       // Revenue growth 10% (0.4) + Profit margin 8% (0.4) + ROE 12% (0.5)
-      const result = strength({ ...mockFinancialData, revenueFy2024: 1100, profitFy2024: 88, roe: 12 });
+      const result = strength({ ...mockFinancialData, revenueFy2024: 1100, profitFy2024: 88, roe: 12, ...provenRoe(12) });
 
       expect(result.financialStrength).toBe(1.3);
     });
@@ -386,6 +392,7 @@ describe('IPOScoringService', () => {
           revenueFy2024: 900,    // Negative growth
           profitFy2024: 30,      // Low profitability
           roe: 5,                // Low ROE
+          ...provenRoe(5),
         },
         industryPe: null,
         valuationRows: [],

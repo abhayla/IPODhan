@@ -26,7 +26,7 @@ const sagar = {
 const full = {
   ...sagar,
   ipo: { ...sagar.ipo, priceRangeMax: 90 },
-  financial: { revenueFy2023: '312.74', revenueFy2024: '239.76', profitFy2024: '25.59', roe: '12.5' },
+  financial: { revenueFy2023: '312.74', revenueFy2024: '239.76', profitFy2024: '25.59', roe: '12.5', kpiPeriods: { roe: { fy: 2026, v: 12.5 } } },
   statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', epsDiluted: '5.00', pat: '25.59' }],
 } as unknown as IPODataBundle;
 

@@ -23,10 +23,13 @@ const statements = [
   year(2026, { revenue: '2600.00', pat: '300.00', epsDiluted: '10.00' }),
 ];
 
+// A return prints only with the full year it was proven for (E-kpi-part-year-return).
+const proven = (roe: string) => ({ roe, kpiPeriods: { roe: { fy: 2026, v: Number(roe) } } });
+
 const bundle = (over: Record<string, unknown> = {}) =>
   ({
     ipo: { id: 'x', status: 'OPEN', closeDate: '2026-12-24', issueSize: '350000000', priceRangeMax: 200, segment: 'MAINBOARD' },
-    financial: { roe: '18' },
+    financial: proven('18'),
     industryPe: null,
     statements,
     valuationRows: [],
@@ -47,7 +50,7 @@ describe('score inputs are the page figures', () => {
 
   it('a stored P/E never scores (OD-284): with no EPS the P/E is missing', () => {
     const noEps = statements.map((s) => ({ ...s, epsDiluted: null }));
-    expect(currentScore(bundle({ statements: noEps, financial: { roe: '18', peRatio: '20' } }), NOW).missing).toEqual(['peRatio']);
+    expect(currentScore(bundle({ statements: noEps, financial: { ...proven('18'), peRatio: '20' } }), NOW).missing).toEqual(['peRatio']);
   });
 
   it('a printed P/E that contradicts the computed one blanks it', () => {
@@ -58,6 +61,10 @@ describe('score inputs are the page figures', () => {
   it('a part-year period is not a year: neither revenue nor P/E is read from it', () => {
     const rows = [...statements, year(2027, { periodEnd: '2026-09-30', revenue: '9000.00', pat: '900.00', epsDiluted: '50.00' })];
     expect(scoreFigures(bundle({ statements: rows }), NOW)).toMatchObject({ revenueLatest: 260, peRatio: 20 });
+  });
+
+  it('a return with no proven full year does not print, so it does not score', () => {
+    expect(scoreFigures(bundle({ financial: { roe: '18' } }), NOW).roe).toBeNull();
   });
 
   it('two years that are not consecutive give no growth', () => {
@@ -71,7 +78,7 @@ describe('score inputs are the page figures', () => {
   });
 
   it('with no statement pair, the two years the page charts from financial_data are used', () => {
-    const financial = { roe: '18', revenueFy2023: '100', revenueFy2024: '150', profitFy2024: '15' };
+    const financial = { ...proven('18'), revenueFy2023: '100', revenueFy2024: '150', profitFy2024: '15' };
     expect(scoreFigures(bundle({ statements: [], financial }), NOW)).toEqual({
       revenuePrior: 100, revenueLatest: 150, profitLatest: 15, roe: 18, peRatio: null,
     });

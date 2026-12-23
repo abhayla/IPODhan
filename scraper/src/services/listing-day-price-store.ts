@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import type Redis from 'ioredis';
 import { db } from '@ipodhan/shared/db';
 import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import type { ListingDayCandidate, ListingDayPrice } from '../scrapers/listing-day-price-step.js';
 import { sqlRows } from './identity-db.js';
@@ -21,8 +22,8 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
            EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
              AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS "adminHeld",
            i.close_date::text AS "closeDate",
-           (COALESCE(i.scraper_locked, false)
-             OR EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'ipos'
+           ${scraperWriteBlockSqlColumns()},
+           (EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'ipos'
                   AND h.field_name = 'listingDate' AND h.is_protected)
              OR EXISTS (SELECT 1 FROM field_sources s WHERE s.ipo_id = i.id AND s.table_name = 'ipos' AND s.row_key = ''
                   AND s.field_name = 'listingDate' AND s.source = 'ADMIN')) AS "dateHeld"
@@ -31,7 +32,8 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
       LEFT JOIN listing_performance p ON p.ipo_id = i.id
      WHERE i.listing_date IS NOT NULL AND i.status IN ('LISTED', 'CLOSED')
      ORDER BY i.listing_date DESC, i.id`));
-  return rows as unknown as ListingDayCandidate[];
+  // An admin's lock or hide holds the date as well as a hand-set value (OD-102, §9.2 item 23).
+  return rows.map((r) => ({ ...r, dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked })) as unknown as ListingDayCandidate[];
 }
 
 /** Writes the open (as the listing price), high, low, close and gain; fills a blank ISIN from the same file row. */
