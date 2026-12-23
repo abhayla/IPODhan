@@ -38,7 +38,7 @@ import { createUtcPool, installUtcTimestampParsing, assertUtcSession } from './l
 import { resolveDiscreteDbParams } from './lib/pg-connection-params.mjs';
 import { istDayIso } from './lib/ist-day.mjs';
 import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-holiday-calendar.mjs';
-import { mostRecentFieldPlanSlotBoundary, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS, classifyStuckReclaimRow } from './lib/field-plan-slot.mjs';
+import { stuckReclaimCutoff, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS, classifyStuckReclaimRow } from './lib/field-plan-slot.mjs';
 import { columnToCamelCase, DIGIT_AFTER_UNDERSCORE_COLUMNS } from './lib/column-camel-case.mjs';
 const DIGIT_COLUMN_CASE_SQL = Object.entries(DIGIT_AFTER_UNDERSCORE_COLUMNS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ');
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
@@ -3816,9 +3816,7 @@ async function checkPullPlanGapStalled() {
 // offer; pull_plan_closed_ipo_unasked lists the LISTED/CLOSED rows only the closed-IPO job asks (OD-81
 // events); gap-stamped rows stay with pull_plan_gap_stalled. Nothing is dropped from view.
 async function readUnclaimedNonTerminalRows() {
-  const twoSlotsAgo = mostRecentFieldPlanSlotBoundary(
-    mostRecentFieldPlanSlotBoundary(new Date())
-  );
+  const cutoff = stuckReclaimCutoff(new Date());
   const rows = await q(
     `SELECT p.id, i.slug, p.table_name AS "tableName", p.row_key AS "rowKey", p.field_name AS "fieldName",
             p.state, p.attempts, p.last_attempt_at AS "lastAttemptAt", p.cause,
@@ -3833,7 +3831,7 @@ async function readUnclaimedNonTerminalRows() {
         AND (i.id IS NULL OR i.hidden_at IS NULL)
         AND p.claimed_at IS NULL
         AND (p.last_attempt_at IS NULL OR p.last_attempt_at < $2::timestamptz)`,
-    [PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, twoSlotsAgo]
+    [PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, cutoff]
   );
   const now = new Date();
   return rows.map((r) => ({ ...r, kind: classifyStuckReclaimRow(r, now) }));
