@@ -117,7 +117,7 @@ export class ListingPerformanceRepository
       if (hold?.hidden || Object.keys(patch).length === 0) return;
       await tx
         .update(listingPerformance)
-        .set({ ...(patch as Partial<ListingPerformanceInsert>), updatedAt: new Date() })
+        .set({ ...(patch as Partial<ListingPerformanceInsert>), updatedAt: sql`now()` })
         .where(eq(listingPerformance.ipoId, ipoId));
     });
     await this.deleteCache(getListingPerformanceKey(ipoId));
@@ -133,13 +133,13 @@ export class ListingPerformanceRepository
       // §9.2 item 19: the conflict-update never replaces an admin-held listing_performance field;
       // the hold is re-read under the ipos row lock inside this transaction (field-hold.ts).
       const result = await this.db.transaction(async (tx) => {
-        const { patch, hold } = await filterPatchUnderHold(tx as never, data.ipoId, 'listing_performance', data as Record<string, unknown>);
+        const { patch, hold } = await filterPatchUnderHold(tx as never, data.ipoId!, 'listing_performance', data as Record<string, unknown>);
         // §9.2 item 23 (OD-151): a hidden IPO's row is left as stored (no insert, no update).
         if (hold?.hidden) {
-          const [cur] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId)).limit(1);
+          const [cur] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId!)).limit(1);
           return cur as ListingPerformance;
         }
-        const [stored] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId)).limit(1);
+        const [stored] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId!)).limit(1);
         const [row] = await tx
           .insert(listingPerformance)
           .values(data)
@@ -155,7 +155,7 @@ export class ListingPerformanceRepository
       });
 
       // Invalidate cache
-      await this.deleteCache(getListingPerformanceKey(data.ipoId));
+      await this.deleteCache(getListingPerformanceKey(data.ipoId!));
 
       return result;
     } catch (error) {
@@ -163,7 +163,7 @@ export class ListingPerformanceRepository
       // was a bare constant, so 243 identical log lines said nothing about which
       // column or constraint Postgres actually rejected.
       throw new DatabaseError(
-        `Failed to upsert listing performance for IPO ${data.ipoId}: ${formatDbCause(error)}`,
+        `Failed to upsert listing performance for IPO ${data.ipoId!}: ${formatDbCause(error)}`,
         undefined,
         error
       );
