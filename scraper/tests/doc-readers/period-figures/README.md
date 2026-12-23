@@ -13,5 +13,5 @@ Score: put each document's page text at `<dir>/<docId>.json` as `{"pages": [[ind
 Verdicts per cell: CORRECT, WRONG (a different value), MISSED (blank), EXTRA (read but not in the
 answers). WRONG and EXTRA must be 0.
 
-Read rate on 23 Dec 2026: 295 of 591, 0 wrong, 0 extra. Ten further documents outside the set gave
-103 values, each checked against its cited page by an AI reader, with no wrong value.
+Read rate on 23 Dec 2026: 305 of 591, 0 wrong, 0 extra. Ten further documents outside the set gave
+106 values, each checked against its cited page by an AI reader, with no wrong value.

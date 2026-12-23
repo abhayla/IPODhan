@@ -4,7 +4,6 @@ A value is kept only when a SECOND row of the same document prints the same numb
 period (decision_eps, row E-DOC-pr1), and no row prints a different one. Anything else stays blank:
 a wrong figure on the page is worse than a missing one. EBITDA, ratios and totals are never computed.
 """
-import collections
 import re
 
 import financial_ratios
@@ -125,20 +124,32 @@ def _march(year):
 
 
 _COMPANY = re.compile(r"\b(?:Limited|Ltd)\b\.?", re.I)
-_NAMED = re.compile(r"\b((?:[A-Z][A-Za-z0-9&'.-]*[ \t]+){1,5})(?:Limited|LIMITED)\b")
+_COVER_NAME = re.compile(r"([A-Z][A-Z0-9&'.-]*(?:[ \t]+[A-Z0-9&'().-]+)*?)[ \t]+LIMITED\W*$")
+
+
+def _name_key(text):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower().replace("&", " and ")).split())
 
 
 def _issuer_key(page_texts):
-    """The first two words of the company named most often: statement pages repeat the issuer's name."""
-    names = collections.Counter()
-    for _page, text in page_texts:
-        for m in _NAMED.finditer(text or ""):
-            names[" ".join(m.group(1).lower().split()[:2])] += 1
-    return names.most_common(1)[0][0] if names else None
+    """The issuer as the cover prints it in capitals. The most-named company can be a customer."""
+    for _page, text in page_texts[:3]:
+        for line in (text or "").split("\n"):
+            m = _COVER_NAME.search(line.strip())
+            if m and not re.search(r"\bPRIVATE$", m.group(1).strip()):
+                return _name_key(m.group(1))
+    return None
 
 
 def _other_company(line, issuer):
-    return bool(_COMPANY.search(line)) and not (issuer and issuer in " ".join(line.lower().split()))
+    if not _COMPANY.search(line):
+        return False
+    rest = " %s " % _name_key(line)
+    if issuer:
+        # Only the whole name followed by its own suffix: a subsidiary "X Dalmia Limited" stays other.
+        for suffix in ("limited", "ltd", "private limited", "pvt ltd"):
+            rest = rest.replace(" %s %s " % (issuer, suffix), "  ")
+    return " limited " in rest or " ltd " in rest
 
 
 def _names_a_company(lines, issuer):
@@ -177,6 +188,8 @@ def _zip_years(lines, i, row_at):
         month = _MONTH_NUMBER[m.group("month")[:3].lower()]
         year = int(m.group("y")) if m.group("y") else next(rest)
         day = m.group("d") or m.group("d2")
+        if not day and not m.group("y") and re.match(r"[\^*#]*\s*\d{1,2}(?!\d)", lines[i][m.end():]):
+            return None  # "April 1," is a first day, not a month end
         day = int(day) if day else _MONTH_LAST[month]
         if day not in (_MONTH_LAST[month], 29 if month == 2 else 0):
             return None
@@ -278,6 +291,12 @@ _DOWN_ROW = re.compile(
     r"November|December)\s+\d{1,2}\s*,?\s*)?20\d{2}(?:-\d{2})?)\s*[*^#]*\s+"
     r"(?P<value>\(?-?\d[\d,]*\.\d+\s*%?\)?)\s*[*^#]*(?:\s+[1-9])?\s*$", re.I)
 _DOWN_REACH = 14
+# A heading of any other measure between the row and its own heading means the column is that measure.
+_OTHER_MEASURE = re.compile(
+    r"\b(?:eps|earnings?\s+per|return\s+on\s+(?:equity|capital|assets)|roe|roce|price\s*(?:/|-|to)\s*(?:earnings?|book)|"
+    r"p\s*/\s*[eb]|ebitda|margin|debt|peer)\b", re.I)
+# A bracket holding a word narrows a total ("Segment A", "net of cash"); a unit or "(A+B)" does not.
+_NARROWED = re.compile(r"\s*\((?![^)]*(?:lakh|lac|crore|million|₹))[^)]*[A-Za-z]{3,}[^)]*\)", re.I)
 
 
 def _down_rows(lines):
@@ -291,9 +310,12 @@ def _down_rows(lines):
             continue
         # The nearest heading above says which measure the column is.
         for j in range(n - 1, max(0, n - _DOWN_REACH) - 1, -1):
+            if _OTHER_MEASURE.search(lines[j]):
+                break
             named = [k for k, rx in _DOWN_HEADING.items() if rx.search(lines[j])]
             if named:
-                if len(named) == 1:
+                if len(named) == 1 and not (named[0] == "nav" and any(
+                        _PRE_BONUS.search(x) for x in lines[max(0, j - 1):n + 1])):
                     value = _values("%s %s" % (m.group("value"), m.group("value")), False)
                     if value:
                         yield named[0], period[0], value[0], n
@@ -352,7 +374,7 @@ def _rows(page_texts):
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
-                if not m or (key == "nav" and _PRE_BONUS.search(line)):
+                if not m or (key == "nav" and _PRE_BONUS.search(line)) or (money and _NARROWED.match(line[m.end():])):
                     continue
                 # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.

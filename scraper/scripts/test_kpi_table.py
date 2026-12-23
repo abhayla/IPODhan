@@ -115,7 +115,7 @@ Total Assets 3,418.23 2,333.66 1,613.39"""
 
 
 def test_years_wrapped_under_their_months_keep_column_order():
-    out = rows(WRAPPED, WRAPPED)
+    out = rows("ANNU PROJECTS LIMITED", WRAPPED, WRAPPED)
     assert [(r["periodEnd"], r["totalAssets"]) for r in out] == [
         ("2026-03-31", 341.82), ("2025-03-31", 233.37), ("2024-03-31", 161.34)]
 
@@ -198,4 +198,50 @@ Total Equity and Liabilities 6,642.35 4,789.29"""
 
 
 def test_the_issuers_own_name_over_a_statement_is_not_a_peer_table():
-    assert [r["totalAssets"] for r in rows(OWN_NAME, OWN_NAME)] == [66.42, 47.89]
+    assert [r["totalAssets"] for r in rows("DHAVAL PACKAGING LIMITED", OWN_NAME, OWN_NAME)] == [66.42, 47.89]
+
+
+def test_a_company_named_more_often_than_the_issuer_is_still_another_company():
+    other = PEER.replace("Jyoti CNC Automation LTD", "Tata Consumer Products Limited")
+    cover = "VISHWAS REFOILS & CONSUMER LIMITED\n" + "Sold to Tata Consumer Products Limited.\n" * 5
+    assert rows(cover, other, other) == []
+
+
+def test_a_subsidiary_of_the_issuer_is_another_company():
+    other = PEER.replace("Jyoti CNC Automation LTD", "Wiscon Dalmia Technologies Limited")
+    assert rows("WISCON INDUSTRIES LIMITED", other, other) == []
+
+
+def test_a_down_table_under_another_measure_is_not_return_on_net_worth():
+    table = """Return on Net Worth (RoNW)
+Return on Capital Employed (%)
+Fiscal 2026 18.20
+Fiscal 2025 17.10"""
+    pe = """Net asset value per Equity Share
+Price to earnings ratio (P/E)
+Fiscal 2026 18.20"""
+    assert rows(table, table) == []
+    assert rows(pe, pe) == []
+
+
+def test_a_pre_bonus_down_table_is_not_net_asset_value():
+    table = """Net Asset Value per Equity Share (pre-bonus)
+Fiscal 2026 118.20
+Fiscal 2025 97.10"""
+    assert rows(table, table) == []
+
+
+def test_a_narrowed_total_is_not_the_total():
+    page = """(Rs in lakhs)
+Particulars March 31, 2026 March 31, 2025
+Total assets (Segment A) 6,642.35 4,789.29
+Total debt (net of cash) 1,200.00 900.00"""
+    assert rows(page, page) == []
+
+
+def test_the_first_day_of_a_month_is_not_a_period_end():
+    page = """(Rs in lakhs)
+Particulars As at April 1, As at April 1,
+2023 2022
+Total assets 6,642.35 4,789.29"""
+    assert rows(page, page) == []
