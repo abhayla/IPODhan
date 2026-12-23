@@ -1,0 +1,34 @@
+/**
+ * E-roe-tile-blank: a stored ROE or RoNW is shown only when a current offer document printed that very
+ * figure to a reader that refuses pro forma tables. Older reads stored some from them (Integris Medtech
+ * FY25 ROE 4.45, restated 5.35), and those stay blank until the document is read again.
+ */
+export const RETURNS_READER_SINCE = 'extract_filing.py@2026-12-24j';
+
+export interface ReturnProof {
+  rowKey: string;
+  fieldName: string;
+  value: string | null;
+}
+
+interface ReturnRow {
+  fiscalYear: number;
+  basis: string;
+  roe?: string | null;
+  ronw?: string | null;
+}
+
+export function withProvenReturns<T extends ReturnRow>(rows: readonly T[], proofs: readonly ReturnProof[]): T[] {
+  return rows.map((row) => {
+    const rowKey = `${row.fiscalYear}:${row.basis}`;
+    const kept = (field: 'roe' | 'ronw'): string | null => {
+      const stored = row[field];
+      if (stored === null || stored === undefined) return null;
+      const proven = proofs.some(
+        (p) => p.rowKey === rowKey && p.fieldName === field && p.value !== null && Number(p.value) === Number(stored)
+      );
+      return proven ? stored : null;
+    };
+    return { ...row, roe: kept('roe'), ronw: kept('ronw') };
+  });
+}

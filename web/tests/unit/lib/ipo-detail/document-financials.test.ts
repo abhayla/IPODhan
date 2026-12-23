@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { restatedStatementTable } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
-import { documentFinancialColumns, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
+import { documentFinancialColumns, statedReturns, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
 
 const row = (over: Record<string, unknown>) =>
   ({ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2026-03-31', isConsolidated: true, ...over }) as never;
@@ -42,5 +42,41 @@ describe('a year that holds only document ratios', () => {
 
   it('adds no column to the restated statements table', () => {
     expect(restatedStatementTable([full, ratiosOnly]).years.map((y) => y.fiscalYear)).toEqual([2026]);
+  });
+});
+
+describe('returns the offer document states (E-roe-tile-blank)', () => {
+  it('reads ROE and RoNW of the latest full year with its basis, with the tables switch off', () => {
+    expect(
+      statedReturns([row({ fiscalYear: 2025, periodEnd: '2025-03-31', roe: '11' }), row({ roe: '18.50', ronw: '0.00' }), row({ fiscalYear: 2027, periodEnd: '2026-06-30', roe: '4' })])
+    ).toEqual({ roe: 18.5, ronw: 0, fiscalYear: 2026, basis: 'consolidated' });
+  });
+
+  it('never takes an older year when the latest full year states no return', () => {
+    expect(statedReturns([row({ fiscalYear: 2025, periodEnd: '2025-03-31', roe: '4.45' }), row({ periodEnd: null, revenue: '10' })])).toBeNull();
+  });
+
+  it('never takes a part year, or a year whose period the document did not give', () => {
+    expect(statedReturns([row({ periodEnd: '2026-09-30', roe: '9' })])).toBeNull();
+    expect(statedReturns([row({ periodEnd: null, ronw: '9' })])).toBeNull();
+  });
+});
+
+describe('return on net worth in the restated statements', () => {
+  const year = (over: Record<string, unknown>) => row({ revenue: '10', pat: '2', netWorth: '20', ...over });
+  const returns = (rows: never[]) => restatedStatementTable(rows).rows.filter((r) => /net worth \(%\)|RoNW/.test(r.label));
+
+  it('prints the stated figure, not the worked-out one', () => {
+    const [only, ...more] = returns([year({ ronw: '17.30' })]);
+    expect(more).toEqual([]);
+    expect(only).toMatchObject({ label: 'RoNW (%), as stated in the offer document', values: [17.3] });
+  });
+
+  it('labels a worked-out figure and never works one out for a part year', () => {
+    const [only] = returns([year({}), year({ fiscalYear: 2027, periodEnd: '2026-06-30' })]);
+    expect(only).toMatchObject({
+      label: 'Return on net worth (%), worked out: profit after tax ÷ year-end net worth',
+      values: [10, null],
+    });
   });
 });

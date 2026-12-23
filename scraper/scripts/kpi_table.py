@@ -52,6 +52,15 @@ _OWN_STATEMENT = re.compile(
 _NOT_OWN_STATEMENT = re.compile(r"did\s+not\s+audit|Ind\s*AS\s*105|insured\s+assets", re.I)
 
 
+# A pro forma table restates the year as if an acquisition had already happened: not the year's figure.
+_PRO_FORMA = re.compile(r"pro[\s-]*forma", re.I)
+_PRO_FORMA_REACH = 45
+
+
+def _pro_forma(lines, n):
+    return bool(_PRO_FORMA.search(" ".join(lines[max(0, n - _PRO_FORMA_REACH):n])))
+
+
 def _wrong_unit(key, line):
     if key in _RETURNS:
         return "%" not in line or bool(_AS_MULTIPLE.search(line))
@@ -404,18 +413,22 @@ def _rows(page_texts):
         unit = detect_unit_detail(text)[0]
         own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
         for key, period, value, n in _down_rows(lines, issuer):
-            yield key, period, value, basis, page, n, lines[n].strip(), False, False
+            if not _pro_forma(lines, n):
+                yield key, period, value, basis, page, n, lines[n].strip(), False, False
         if own_statement and unit in UNIT_CRORE:
             for n, values in _balance_totals(lines):
                 columns = _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
                 for period, value in zip(columns or (), values):
                     if value is not None:
-                        yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
+                        if not _pro_forma(lines, n):
+                            yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
                 if (not m or (key == "nav" and _PRE_BONUS.search(line))
                         or (money and (not own_statement or _narrowed(line[m.end():])))):
+                    continue
+                if _pro_forma(lines, n):
                     continue
                 # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.

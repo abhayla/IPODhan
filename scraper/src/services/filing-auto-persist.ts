@@ -1784,6 +1784,19 @@ export interface AutoPersistDeps {
 }
 
 /**
+ * A re-read that no longer prints a return must not leave the earlier read's receipt behind: the page
+ * shows a stored ROE or RoNW only beside a receipt of it (E-roe-tile-blank). The receipts this read
+ * did print are written again right after.
+ */
+export async function dropReturnReceipts(tx: { execute: (q: any) => Promise<any> }, documentId: string): Promise<void> {
+  const { sql } = await import('drizzle-orm');
+  await tx.execute(sql`
+    DELETE FROM document_field_receipts
+    WHERE document_id = ${documentId}::uuid AND table_name = 'financial_statements' AND field_name IN ('roe', 'ronw')
+  `);
+}
+
+/**
  * Item 6 (OD-91): write this document's receipt, then reopen the plan rows it
  * supersedes for the fields in that receipt. Runs inside the COMPLETED
  * transaction (`tx`). A receipt is not provenance: nothing here touches
@@ -1910,7 +1923,7 @@ export function buildAutoPersistDeps(
       // Item 6 (spec §2.5, OD-91): with a receipt, the status, the receipt and
       // the plan-row reopen commit together (one transaction); every other
       // status write keeps the single UPDATE below.
-      const withReceipt = status === 'COMPLETED' && receiptFields && receiptFields.length > 0;
+      const withReceipt = status === 'COMPLETED' && receiptFields !== undefined;
       // #634: a failed attempt (FAILED / MANUAL_REVIEW with a cause) also APPENDS its cause to
       // document_extraction_attempts in the same transaction, so the next attempt's overwrite of
       // `extraction_error` no longer erases it. The attempt number is the row's own retry_count
@@ -1923,7 +1936,8 @@ export function buildAutoPersistDeps(
         ? await db.transaction(async (tx) => {
             const updated = await tx.update(documentsTable).set(patch as never).where(eq(documentsTable.id, documentId))
               .returning({ ipoId: documentsTable.ipoId, type: documentsTable.type, filingDate: documentsTable.filingDate, sha256: documentsTable.sha256 });
-            if (updated[0]) {
+            if (updated[0]) await dropReturnReceipts(tx as never, documentId);
+            if (updated[0] && receiptFields.length > 0) {
               const written = await writeReceiptAndReopen(tx as never, { id: documentId, ...updated[0] }, receiptFields);
               relaunchCleared = written.relaunchCleared ?? null;
             }

@@ -323,3 +323,22 @@ Tata Consumer Products Limited
 Fiscal 2026 18.20
 Fiscal 2025 17.10"""
     assert rows("VISHWAS REFOILS & CONSUMER LIMITED", table, table) == []
+
+
+# Integris Medtech RHP p177: the KPI table of an unaudited pro forma is not the restated figure.
+def test_a_pro_forma_table_is_not_read():
+    page = """Key Performance Indicators based on Unaudited Pro Forma Consolidated Financial Information
+Key performance Units March 31, 2026 March 31, 2025
+Return on Equity (%) NA 4.45%"""
+    page = page.replace("March 31, 2026 March 31, 2025\n", "March 31, 2026 March 31, 2025\nGross Margin (%) 43.65% 43.34%\n")
+    assert rows(page, page) == []
+
+
+# The rows-are-periods table of a pro forma set is refused like the rows-across one (E-roe-tile-blank).
+def test_a_pro_forma_down_table_is_not_read():
+    page = """Unaudited Pro Forma Consolidated Financial Information
+Return on Net Worth (RoNW) (%)
+Fiscal 2026 18.20
+Fiscal 2025 4.45"""
+    assert rows(page, page) == []
+    assert rows(page.replace("Unaudited Pro Forma", "Restated"), page.replace("Unaudited Pro Forma", "Restated"))
