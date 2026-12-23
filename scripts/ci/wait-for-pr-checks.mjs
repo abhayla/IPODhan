@@ -18,8 +18,12 @@ const MAX_API_ERRORS = 5;
 
 export function evaluate(runs) {
   const newest = new Map();
+  // A concurrency group can cancel the HIGHER id and keep the lower one. A cancelled run says nothing when another run
+  // of the same workflow was still alive after it ended.
+  const outlived = (r) => r.conclusion === 'cancelled'
+    && runs.some((o) => o.workflow_id === r.workflow_id && o.conclusion !== 'cancelled' && Date.parse(o.updated_at) > Date.parse(r.updated_at));
   for (const r of runs) {
-    if (r.path === SELF) continue;
+    if (r.path === SELF || outlived(r)) continue;
     if (!newest.has(r.workflow_id) || newest.get(r.workflow_id).id < r.id) newest.set(r.workflow_id, r);
   }
   const all = [...newest.values()];
