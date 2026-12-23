@@ -2,7 +2,7 @@
  * Page 1 of a SCANNED filing, read by OCR so the issuer proof can judge it (OD-275).
  *
  * Returns the OCR text, or null when OCR itself could not run (no Python, no backend, out of
- * memory, timeout). null is a fact about the machine, not about the document: the caller keeps
+ * memory, box lock busy, timeout). null is a fact about the machine, not about the document: the caller keeps
  * the old skip, so an OCR outage never stops documents arriving.
  */
 import { execFile } from 'node:child_process';
@@ -25,8 +25,8 @@ export const ocrCoverText: CoverOcr = async (pdf) => {
     dir = await mkdtemp(path.join(tmpdir(), 'cover-ocr-'));
     const file = path.join(dir, 'cover.pdf');
     await writeFile(file, pdf);
-    const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'ocr_pages.py');
-    const wrapped = withLowPriority(pythonBin(), [script, file, '--pages', '0']);
+    const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'read_cover_ocr.py');
+    const wrapped = withLowPriority(pythonBin(), [script, file]);
     const { stdout } = await promisify(execFile)(wrapped.bin, wrapped.args, {
       encoding: 'utf8',
       env: { ...process.env, PYTHONIOENCODING: 'utf-8' },

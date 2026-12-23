@@ -73,7 +73,7 @@ describe('the refusal says only what is known', () => {
   });
 
   it('a scanned page that OCR cannot read is unreadable, never wrong company', () => {
-    expect(reason('~~ 12 ~~', { ...shree, coverFromOcr: true })).toBe('unreadable_cover');
+    expect(reason('~~ 12 ~~', { ...shree, coverFromOcr: true, coverOcrUnreadable: true })).toBe('unreadable_cover');
   });
 
   it('a scanned page when OCR could not run is stored as before', () => {

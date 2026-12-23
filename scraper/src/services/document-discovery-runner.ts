@@ -57,7 +57,7 @@ import { coverWebsiteEvidence } from './filing-field-evidence.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import { storeDocument, getStoreDir } from './document-store.js';
 import { verifyDocumentIdentity } from './document-identity-binding.js';
-import { extractCoverText as extractCoverTextFromPdf } from './pdf-cover-text.js';
+import { extractCoverText as extractCoverTextFromPdf, judgeCoverText } from './pdf-cover-text.js';
 import { ocrCoverText, type CoverOcr } from './document-cover-ocr.js';
 import {
   parseSebiListing,
@@ -1449,6 +1449,7 @@ export class DocumentDiscoveryRunner {
           expectedSymbol: ipo.symbol,
           coverText: cover.usable ? cover.text : (ocrText ?? undefined),
           coverFromOcr: ocrText !== null,
+          coverOcrUnreadable: ocrText !== null && !judgeCoverText(ocrText).usable,
           coverExtractFailed,
         }
       );

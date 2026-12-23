@@ -25,7 +25,6 @@
 import { createHash } from 'node:crypto';
 import { proveIssuer } from './document-issuer-proof.js';
 import { readCins } from './document-identity-binding.js';
-import { countAlphanumeric, MIN_COVER_ALNUM_CHARS } from './pdf-cover-text.js';
 import { extractPdfMembersFromZip, looksLikePdf, type ZipPdfMember } from './primary-source-discovery.js';
 import { classifyByTitle, isNseRatiosArchiveUrl } from './document-classifier.js';
 import type { DocumentType } from './document-types.js';
@@ -87,6 +86,8 @@ export interface VerifyOptions {
   expectedSymbol?: string | null;
   /** True when `coverText` came from OCR of a scanned page 1 (`document-cover-ocr.ts`). */
   coverFromOcr?: boolean;
+  /** True when OCR ran and still read too little to judge (the caller's `judgeCoverText`). */
+  coverOcrUnreadable?: boolean;
   /**
    * Size ceiling override. Injectable so the F20 refusal can be exercised
    * without allocating 150 MB in a unit test, and so a future per-source cap
@@ -546,7 +547,7 @@ export function verifyDownload(
 
   if (options.expectedCompanyName) {
     const cover = (options.coverText ?? '').trim();
-    if (options.coverFromOcr === true && countAlphanumeric(cover) < MIN_COVER_ALNUM_CHARS) {
+    if (options.coverOcrUnreadable === true) {
       return fail('unreadable_cover', `page 1 of ${meta.url} is unreadable even by OCR — not stored, will be asked again`);
     }
     if (cover === '') {
