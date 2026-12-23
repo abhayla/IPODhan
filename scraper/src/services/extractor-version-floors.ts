@@ -83,8 +83,8 @@
  *
  * Group merge 8 takes '@2026-12-24l' (after '24k'): diluted EPS is read from the Basis for
  * Issue Price table (E-diluted-eps-blank), and statements headed by numeric dates are read
- * (E-doc-sme-lakhs-no-figures), and the older RoNW reader refuses pro forma tables. Prospectus family only;
- * the price band advert has its own readers.
+ * (E-doc-sme-lakhs-no-figures), and the older RoNW reader refuses pro forma tables. That reader is the price
+ * band advert's, so adverts are read again as well (R-GROUP8-1 W4).
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24l';
 
@@ -167,7 +167,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 7: PR 2128's share counts come from the issue table of the prospectus family.
   'extract_filing.py@2026-12-24k': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Group merge 8: diluted EPS from the Basis for Issue Price table; numeric-date statement headers.
-  'extract_filing.py@2026-12-24l': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24l': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
