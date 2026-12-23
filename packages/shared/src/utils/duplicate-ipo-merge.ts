@@ -409,8 +409,9 @@ export function verifyMergeReadback(input: MergeReadbackInput): MergeReadbackChe
     // committed (2026-09-16 staging dedupe: gulflloyds, hrhygieneproducts). Read by the column
     // name exactly as `p.column` names it — that is what the row actually has.
     const actual = input.survivor ? input.survivor[p.column] : undefined;
-    const pass =
-      input.survivor != null && actual !== null && actual !== undefined && valuesAgreeByMeaning(actual, p.value);
+    // a 'blank' entry wants the column empty; every other one wants the carried value there
+    const empty = actual === null || actual === undefined;
+    const pass = input.survivor != null && (p.mode === 'blank' ? empty : !empty && valuesAgreeByMeaning(actual, p.value));
     checks.push({
       name: `carried field ${p.column}`,
       pass,

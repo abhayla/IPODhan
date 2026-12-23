@@ -88,6 +88,7 @@ import {
   lostMovedRows,
   missingMovedRows,
   refetchedMovedRows,
+  releaseSurvivorDocumentPointers,
   movedRowsJson,
   restoreFill,
   type KeptNewer,
@@ -403,6 +404,8 @@ export interface UnmergeResult {
   keptNewer: KeptNewer[];
   /** Moved rows the survivor fetched again since the merge: the new row goes back to the dropped IPO. */
   refetched: { table: string; id: string }[];
+  /** Survivor rows that pointed at a document which went back, reopened or removed; empty on a dry run. */
+  released: { table: string; count: number }[];
   applied: boolean;
 }
 
@@ -3453,6 +3456,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         restoredDeleted: countByTable(absent.filter((g) => !g.row.duplicate).map((g) => g.row.table)),
         keptNewer,
         refetched: refetched.map((r) => ({ table: r.table, id: r.newId })),
+        released: [],
         applied: false,
       };
       if (!opts.apply) return out;
@@ -3535,11 +3539,16 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         `);
       }
       // 3. references a SET NULL cascade cleared
+      const asBeforeMerge = (rd?.deletedRows ?? []).flatMap((t) => t.rows.map((r) => String(r.id)));
       for (const n of [...(rd?.nulledRefs ?? []), ...gone.flatMap((g) => g.row.nulledRefs)]) {
-        await tx.execute(sql`
-          update ${sql.identifier(n.table)} t set ${sql.identifier(n.col)} = ${newIdOf.get(n.value) ?? n.value}
-          where (to_jsonb(t.*) ->> 'id') = ${n.id} and t.${sql.identifier(n.col)} is null
-        `);
+        const back = rows<{ id: string }>(
+          await tx.execute(sql`
+            update ${sql.identifier(n.table)} t set ${sql.identifier(n.col)} = ${newIdOf.get(n.value) ?? n.value}
+            where (to_jsonb(t.*) ->> 'id') = ${n.id} and t.${sql.identifier(n.col)} is null
+            returning to_jsonb(t.*) ->> 'id' as id
+          `)
+        );
+        asBeforeMerge.push(...back.map((r) => r.id));
       }
       // 4. person-created rows back to the dropped IPO; conflict-deleted twins re-inserted
       for (const [i, r] of repointedEntries.entries()) {
@@ -3657,6 +3666,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         );
         await exactOrThrow(keepId, keepBeforeExpr, restoreCols, 'the survivor');
       }
+      // after the plan rebuild above, which may re-plant the survivor's rows
+      out.released = await releaseSurvivorDocumentPointers(tx as never, keepId, dropId, asBeforeMerge);
       // 8. no redirect may sit on a link that now serves its own row: the merge's, and a later rename's
       await tx
         .delete(ipoSlugRedirects)
