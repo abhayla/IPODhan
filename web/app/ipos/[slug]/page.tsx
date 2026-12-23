@@ -90,6 +90,8 @@ import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulat
 import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
+import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
+import { documentFinancialTablesOn, hasStatementFigure, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
 import { BrlmTrackRecordRepository } from '@ipodhan/shared/repositories/brlm-track-record-repository';
 import { SEARCH_CONFIG, SLUG_FALLBACK_MIN_SIMILARITY } from '@/lib/config/search';
 import { FieldProvenanceLine, LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
@@ -402,10 +404,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const blank = blankLabels(ipo.status, refusedColumns(openFailures));
 
   // A stored figure that fails the shared check is never printed.
-  const financialData = sanitizeFinancialRatios(storedFinancialData, {
-    priceCap: ipo.priceRangeMax,
-    statements: financialStatementRows,
-  });
+  // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
+  const financialData = withDocumentRatios(
+    sanitizeFinancialRatios(storedFinancialData, {
+      priceCap: ipo.priceRangeMax,
+      statements: financialStatementRows,
+    }),
+    financialStatementRows
+  );
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -895,7 +901,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             </div>
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
-            {(hasObjectives || hasKpis || financialStatementRows.length > 0 || concentrationKpis.length > 0) && (
+            {(hasObjectives || hasKpis || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {hasObjectives && (
                   <IPOObjectivesSection
@@ -903,7 +909,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     totalIssueSize={ipo.issueSize ? Number(ipo.issueSize) : undefined}
                   />
                 )}
-                {(hasKpis || financialStatementRows.length > 0 || concentrationKpis.length > 0) && (
+                {(hasKpis || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
                   <KPIHighlightSection
                     financialData={financialData ? {
                       marketCap: financialData.marketCap ? Number(financialData.marketCap) : null,
@@ -923,6 +929,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 )}
               </div>
             )}
+
+            {documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} />}
 
             {/* 13 and 14. Valuation beside the shareholding */}
             {(valuation || hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) && !isFrozen && (

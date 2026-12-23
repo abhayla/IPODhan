@@ -64,6 +64,7 @@ import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/reposito
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
+import { periodFiguresFor, persistPeriodFigures } from './filing-period-figures.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
@@ -3290,6 +3291,23 @@ export async function persistFilingExtraction(
       writtenYears.add(fiscalYear);
       n += 1;
     }
+    // 4a: ratios and balance-sheet totals the document prints twice, on the same year rows.
+    const periodFigures = withholdAll ? null : trusted(extraction, 'period_figures');
+    // A year this document printed is never removed as draft-only.
+    for (const r of periodFiguresFor(periodFigures, basis)) fyKeys.add(String(r.fiscalYear));
+    n += await persistPeriodFigures(periodFigures, {
+      ipoId,
+      docType: options.docType,
+      basis,
+      apply,
+      listByIpo: (id) => deps.financialStatements.listByIpo(id),
+      upsert: (row) => deps.financialStatements.upsert(row as never),
+      rank: statementRank,
+      writable: (columns) => filterFields('financial_statements', columns),
+      receipts: (rowKey, row, fields) => childReceipts('financial_statements', rowKey, row, fields),
+      skipped: skippedLowerPriority,
+      convert: convertUnit,
+    });
     if (n > 0) {
       bump(written, 'financial_statements', n);
       await trackField('financial_statements', 'rows');

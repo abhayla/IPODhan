@@ -5,6 +5,7 @@
  * for financial chart components.
  */
 
+import { hasStatementFigure } from '@/lib/ipo-detail/document-financials';
 import { sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { calculateGrowth } from '@/lib/utils/chart-data';
 import type {
@@ -605,7 +606,7 @@ export function restatedStatementTable(stored: FinancialStatementView[], priceCa
   // A stored figure that is impossible or contradicts its neighbours is never printed.
   const { rows: statements } = sanitizeStatementRows(stored, { priceCap });
 
-  const years = [...statements].sort((a, b) => a.fiscalYear - b.fiscalYear);
+  const years = statements.filter(hasStatementFigure).sort((a, b) => a.fiscalYear - b.fiscalYear);
 
   const toNumber = (v: string | null): number | null => {
     if (v === null || v === '') return null;
