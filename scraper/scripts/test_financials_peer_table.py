@@ -68,3 +68,11 @@ def test_the_peer_heading_alone_marks_the_table_as_a_comparison():
     out = efp.extract_from_texts(_peer_page(
         lambda ln: ln.startswith("(FY ") or "Revenue from Operations" in ln or "Total Income" in ln))
     assert "ebitda" not in out["metrics"]
+
+
+def test_a_ratio_row_does_not_make_the_companys_own_table_another_companys():
+    """Hy-Tech p282 prints "EBITDA to Total Income 0.22 0.21 0.16" under its own EBITDA."""
+    path = os.path.join(HERE, "..", "tests", "fixtures", "hytech-prospectus-ebitda-pages.json")
+    with open(path, encoding="utf-8") as f:
+        out = efp.extract_from_texts([(int(i), t) for i, t in json.load(f)])
+    assert out["metrics"]["ebitda"] == {2026: 416.86, 2025: 357.88, 2024: 225.51}

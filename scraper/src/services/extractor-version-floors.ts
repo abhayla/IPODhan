@@ -44,9 +44,7 @@
  * and a final document now replaces or empties the draft's tables.
  *
  * E-doc-ebitda-peer-table bumped it to '@2026-12-24c': a peer comparison table's columns were read as
- * the company's own years (Transline DRHP EBITDA), so stored offer documents are read again. ("b" is
- * E-DOC-pr1b's, PR 2040.)
- */
+ * the company's own years (Transline DRHP EBITDA), so stored offer documents are read again.  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24c';
 
 /**
@@ -102,6 +100,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-23b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // E-rhp-tables-not-replaced: peer tables split over two pages; final documents replace draft tables.
   'extract_filing.py@2026-12-24': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-DOC-pr1b: lead manager, registrar, city, promoter, advert face value and About refusals changed.
+  // "b" sorts above the peer-table bump it merged with, so documents read at that one are read again.
+  'extract_filing.py@2026-12-24b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // E-doc-ebitda-peer-table: the restated-figure reader refuses peer comparison tables and reads a KPI
   // table with a "Units" column. The price-band advert has its own series reader, unchanged.
   'extract_filing.py@2026-12-24c': ['RHP', 'DRHP', 'PROSPECTUS'],

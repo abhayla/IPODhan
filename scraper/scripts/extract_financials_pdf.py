@@ -636,6 +636,8 @@ _PEER_HEADING = re.compile(
     r"(?:(?:listed\s+)?(?:industry\s+)?peers?\s+(?:group\s+)?(?:comparison|profiling|analysis)"
     r"|comparison\s+(?:of|with)\b[^.]{0,90}?\bpeers?\b)", re.I)
 _NOT_AN_AMOUNT_ROW = re.compile(r"%|\bmargin\b|\bratio\b|\bper\b|\bbefore\b", re.I)
+# "EBITDA to Total Income 0.22" or "PAT / Revenue": the metric named there is a denominator.
+_DENOMINATOR = re.compile(r"(?:\bto|\bof|\bon|\bper|\bover|\bby|/)\s*$", re.I)
 
 
 def _in_comparison_table(lines, i):
@@ -663,7 +665,7 @@ def _table_disagrees_with_statement(lines, i, align, statement, page_unit, unit)
             if key == "eps" or key not in statement:
                 continue
             match = rx.search(ln)
-            if not match:
+            if not match or _DENOMINATOR.search(ln[:match.start()]):
                 continue
             mapped = align(ln)
             if not mapped:

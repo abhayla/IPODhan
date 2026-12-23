@@ -8,7 +8,7 @@
  * writing something the DOCUMENT does not say, not merely something the
  * extractor stopped saying.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { spawnSync } from 'node:child_process';
@@ -2736,5 +2736,61 @@ describe('filing-persister — #1420 re-read answer clear wiring (OD-153/158/160
     await persistFilingExtraction(IPO_ID, extractionFromOracle('PRICE_BAND_AD'), { docType: 'PRICE_BAND_AD', apply: false }, { ...s.deps, rereadAnswerDb: {} as never });
     await persistFilingExtraction(IPO_ID, extractionFromOracle('PRICE_BAND_AD'), { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
     expect(clearRereadAnswersMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PR 1b: in enforce, the documents door refuses one field, not the document', () => {
+  beforeEach(() => {
+    upsertIPOMock.mockClear();
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) process.env[`WRITE_GATE_ENFORCE_${g}`] = 'enforce';
+  });
+  afterEach(() => {
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) delete process.env[`WRITE_GATE_ENFORCE_${g}`];
+  });
+
+  const run = async (pageText: string) => {
+    const s = makeDeps();
+    const extraction = { ...extractionFromOracle('PRICE_BAND_AD'), page_texts: [[1, pageText]] as Array<[number, string]> };
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const scraped = upsertIPOMock.mock.calls.length ? (upsertIPOMock.mock.calls[0] as unknown as [unknown, Record<string, unknown>])[1] : null;
+    return { s, summary, scraped };
+  };
+
+  it('writes the quoted fields, leaves out the unquoted one, and still writes the rest of the document', async () => {
+    const { s, summary, scraped } = await run('Bids can be made for a minimum of 84 Equity Shares');
+    expect(scraped?.lotSize).toBe(84);
+    expect(scraped).not.toHaveProperty('faceValue');
+    expect(scraped).not.toHaveProperty('priceRangeMin');
+    expect(summary.ipos_fields).toEqual(['lotSize']);
+    expect((summary.receipt_fields ?? []).some((r) => r.tableName === 'ipos' && r.fieldName === 'faceValue')).toBe(false);
+    expect(summary.skipped_failed_check.join(' ')).toContain('ipos.faceValue');
+    expect(s.detailsUpsert).toHaveBeenCalled();
+  });
+
+  it('does not call the ipos write when every claimed field is refused, and still writes the rest', async () => {
+    const { s, scraped } = await run('nothing that prints a value');
+    expect(scraped).toBeNull();
+    expect(s.detailsUpsert).toHaveBeenCalled();
+  });
+});
+
+describe('PR 1b: a document value that fails the field rules is not saved', () => {
+  it('keeps an upside-down bid window out of the ipos write and still writes the rest', async () => {
+    upsertIPOMock.mockClear();
+    const s = makeDeps();
+    const extraction = extractionFromOracle('PRICE_BAND_AD', {
+      open_date: { value: '2026-09-09', passed: true },
+      close_date: { value: '2026-09-02', passed: true },
+    });
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    expect(summary.ipos_fields).not.toContain('openDate');
+    expect(summary.ipos_fields).not.toContain('closeDate');
+    expect(summary.ipos_fields).toContain('lotSize');
+    expect(summary.skipped_failed_check.join(' ')).toContain('CLOSE_BEFORE_OPEN');
+    // A dropped value leaves no receipt, so the field-plan walk cannot offer it again.
+    const receipted = (summary.receipt_fields ?? []).filter((r) => r.tableName === 'ipos').map((r) => r.fieldName);
+    expect(receipted).not.toContain('openDate');
+    expect(receipted).not.toContain('closeDate');
+    expect(receipted).toContain('lotSize');
   });
 });
