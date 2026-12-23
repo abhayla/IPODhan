@@ -4,11 +4,12 @@
  * Handles financial data access with upsert operations.
  * Implements caching for frequently accessed financial metrics.
  */
+import type { KpiPeriods } from '../utils/kpi-period';
 
 import { filterPatchUnderHold } from '../services/field-hold';
 import { logger } from '../logger';
 import { fitNumericColumns } from '../utils/numeric-fit';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
@@ -57,6 +58,20 @@ export class FinancialDataRepository
       },
       CacheTTL.FINANCIAL_DATA
     );
+  }
+
+  /** Merge fiscal-year stamps into `kpi_periods`; a row that does not exist is left missing. */
+  async stampKpiPeriods(ipoId: string, periods: KpiPeriods): Promise<void> {
+    if (Object.keys(periods).length === 0) return;
+    try {
+      await this.db
+        .update(financialData)
+        .set({ kpiPeriods: sql`coalesce(${financialData.kpiPeriods}, '{}'::jsonb) || ${JSON.stringify(periods)}::jsonb` })
+        .where(eq(financialData.ipoId, ipoId));
+      await this.deleteCache(getFinancialDataKey(ipoId));
+    } catch (error) {
+      throw new DatabaseError('Failed to stamp financial data periods', undefined, error);
+    }
   }
 
   /**

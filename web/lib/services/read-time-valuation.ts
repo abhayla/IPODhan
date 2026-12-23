@@ -67,8 +67,11 @@ export function withReadTimeValuation<T extends object>(
   valuation: ReadTimeValuation
 ): (T & { marketCap: string | null; peRatio: string | null }) | null {
   if (!financialData) return null;
+  const years = (financialData as { periodYears?: Record<string, number | undefined> }).periodYears;
   return {
     ...financialData,
+    // The P/E is the computed one, so its year is the computed one too.
+    ...(years ? { periodYears: { ...years, peRatio: valuation.peFiscalYear } } : {}),
     marketCap: valuation.marketCapCr === null ? null : valuation.marketCapCr.toFixed(2),
     peRatio: valuation.peRatio === null ? null : valuation.peRatio.toFixed(2),
   };

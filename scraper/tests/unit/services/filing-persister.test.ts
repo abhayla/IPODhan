@@ -42,6 +42,7 @@ import {
   type FilingPersisterDeps,
   emptySectionRuleId,
 } from '../../../src/services/filing-persister';
+import { FEATURE_FLAGS } from '../../../src/config/feature-flags';
 
 const IPO_ID = '0b7e81cd-3426-4376-9bc8-1b3b07fa9a93';
 
@@ -271,6 +272,32 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     expect(values.dataSource).toBe('DRHP');
     // fresh + ofs MUST sum to the issue_size sent to ipos (GitHub #8 unit rule).
     expect(Number(values.freshIssue) + Number(values.ofsIssue)).toBe(4_597_160_000);
+  });
+
+  describe('pre-IPO placement read from the offer document (ENABLE_DOC_PRE_IPO_PLACEMENT)', () => {
+    afterEach(() => {
+      FEATURE_FLAGS.ENABLE_DOC_PRE_IPO_PLACEMENT = false;
+    });
+
+    const writtenFlag = async (docType: 'RHP' | 'PRICE_BAND_AD') => {
+      const s = makeDeps();
+      const extraction = extractionFromOracle(docType, { pre_ipo_placement: { value: true, passed: true } });
+      await persistFilingExtraction(IPO_ID, extraction, { docType, apply: true }, s.deps);
+      return s.detailsUpsert.mock.calls.map((c) => (c[1] as Record<string, unknown>).preIpoPlacement);
+    };
+
+    it('writes nothing from an offer document while the switch is off', async () => {
+      expect((await writtenFlag('RHP')).filter((v) => v !== undefined)).toEqual([]);
+    });
+
+    it('writes the offer document answer when the switch is on', async () => {
+      FEATURE_FLAGS.ENABLE_DOC_PRE_IPO_PLACEMENT = true;
+      expect(await writtenFlag('RHP')).toContain(true);
+    });
+
+    it('keeps writing the price band advert answer with the switch off', async () => {
+      expect(await writtenFlag('PRICE_BAND_AD')).toContain(true);
+    });
   });
 
   it('#1294 item 6: a year the repository did not store (admin-owned list without it) is not counted as written', async () => {
@@ -1428,6 +1455,8 @@ describe('filing-persister — field protection on EVERY child table (MAJOR-4)',
 
   it('keeps an admin-protected financial_data.ronw out of the write', async () => {
     const s = makeDeps();
+    const stamp = vi.fn(async () => {});
+    (s.deps.financialData as { stampKpiPeriods?: unknown }).stampKpiPeriods = stamp;
     s.deps.protectionFilter = protectFields({ financial_data: ['ronw'] });
     const summary = await persistFilingExtraction(
       IPO_ID,
@@ -1443,6 +1472,8 @@ describe('filing-persister — field protection on EVERY child table (MAJOR-4)',
     expect(summary.skipped_protected).toContain('financial_data.ronw');
     const tracked = s.trackField.mock.calls.map((c) => (c[0] as Record<string, unknown>).fieldName);
     expect(tracked).not.toContain('ronw');
+    // A protected column keeps the admin's own stamp: the filing must not overwrite it with its figure.
+    expect(Object.keys((stamp.mock.calls[0] as unknown[])[1] as object)).not.toContain('ronw');
   });
 
   it('runs the gate for every table it writes, not just ipo_details', async () => {
