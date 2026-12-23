@@ -159,7 +159,7 @@ export function IPOCard({ ipo, searchQuery, onClick }: IPOCardProps) {
               {ipo.ipoScore ? (
                 <ScoreBadge score={adaptStoredScore(ipo.ipoScore).totalScore} size="sm" />
               ) : (
-                <span className="text-xs text-muted-foreground text-right">Score: Not available yet</span>
+                <span className="text-xs text-muted-foreground text-right">Score: awaited</span>
               )}
               {/* Listing Performance Badge for LISTED IPOs (Story 6.3) */}
               {ipo.status === 'LISTED' && listingGainPercent !== null && (

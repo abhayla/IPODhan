@@ -108,7 +108,7 @@ export interface IPOFilters {
   offeringType?: string | string[];
   sector?: string;
   search?: string;
-  scoreRange?: string; // "0-25" | "26-50" | "51-75" | "76-100" | "all"
+  scoreRange?: string; // 0-10 bounds, e.g. "7.5-10", or "all"; see parseScoreRange
   minIssueSize?: number;
   maxIssueSize?: number;
   openDateFrom?: Date;

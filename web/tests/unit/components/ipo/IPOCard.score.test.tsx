@@ -13,7 +13,7 @@ const ipo = mockIPO({ companyName: 'Sagar Defence Engineering', slug: 'sagar-def
 describe('IPOCard score', () => {
   it('says "Not available yet" when there is no current score', () => {
     render(<IPOCard ipo={{ ...ipo, ipoScore: null }} />);
-    expect(screen.getByText('Score: Not available yet')).toBeInTheDocument();
+    expect(screen.getByText('Score: awaited')).toBeInTheDocument();
   });
 
   it('shows the number and no verdict word', () => {
