@@ -55,6 +55,7 @@ describe('/api/ipos/listings hides the fields a row type makes not applicable', 
     expect(ncd).toMatchObject({ lotSize: null, issuePrice: null, issueSize: 5000000, marketCap: null });
     expect(buyback).toMatchObject({ lotSize: null, issuePrice: null, issueSize: null, marketCap: null });
     expect(ipo).toMatchObject({ lotSize: 150, issuePrice: 100, issueSize: 9000000 });
-    expect(ipo.marketCap).not.toBeNull();
+    // The column held rupees that were not market cap; blank until it is computed from shares after issue.
+    expect(ipo.marketCap).toBeNull();
   });
 });

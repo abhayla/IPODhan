@@ -33,6 +33,8 @@ export interface IPOListingData {
   subscriptionRetail: number | null;
 
   // Listing performance
+  /** The opening price on listing day. */
+  listingPrice: number | null;
   listingDayClosePrice: number | null;
   listingDayGainPercent: number | null;
   currentPriceBSE: number | null;
