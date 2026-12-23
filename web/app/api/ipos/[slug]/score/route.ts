@@ -6,7 +6,7 @@
  * Returns the score worked out from the inputs stored now, or `score: null` when one is missing
  * or out of date. No verdict, rating word or advice (OD-280). Writes nothing.
  * - Total score (0-10)
- * - Component breakdown (Financial, Valuation, Subscription, Market, Fundamentals)
+ * - Component points (Financial, Valuation, Subscription, Issue size), scaled to the total (OD-291)
  * - Confidence score based on data completeness
  *
  * @route GET /api/ipos/:slug/score
@@ -88,11 +88,10 @@ export async function GET(
               },
               valuation: {
                 score: score.valuation,
-                maxScore: 2,
-                percentage: Math.round((score.valuation / 2) * 100),
+                maxScore: 1,
+                percentage: Math.round(score.valuation * 100),
                 breakdown: {
                   peValuation: score.breakdown.peValuation,
-                  priceToBook: score.breakdown.priceToBook,
                 },
               },
               subscriptionDemand: {
@@ -104,21 +103,12 @@ export async function GET(
                   qibSubscription: score.breakdown.qibSubscription,
                 },
               },
-              marketPerformance: {
-                score: score.marketPerformance,
-                maxScore: 2,
-                percentage: Math.round((score.marketPerformance / 2) * 100),
-                breakdown: {
-                            listingGains: score.breakdown.listingGains,
-                },
-              },
               fundamentals: {
                 score: score.fundamentals,
-                maxScore: 1,
-                percentage: Math.round((score.fundamentals / 1) * 100),
+                maxScore: 0.5,
+                percentage: Math.round((score.fundamentals / 0.5) * 100),
                 breakdown: {
                   issueSize: score.breakdown.issueSize,
-                  companyAge: score.breakdown.companyAge,
                 },
               },
             },

@@ -136,6 +136,90 @@
       },
       "page": 28,
       "quote": "Net worth(1) 2,664.54 2463.37 1026.46 601.92"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 9832000,
+      "page": 80,
+      "quote": "The Issue(1) consists of:                    98,32,000* Equity Shares of face value of ₹10 each aggregating to ₹3,795.15"
+    },
+    "rsv_employee": {
+      "status": "STATED",
+      "value": 9984,
+      "page": 80,
+      "quote": "Employee Reservation Portion(2)         9,984* Equity Shares of face value of ₹10 each aggregating to ₹3.85 million*"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 7388800,
+      "page": 80,
+      "quote": "A. QIB Category (3)                    73,88,800* Equity Shares of face value of ₹10 each"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 4419200,
+      "page": 80,
+      "quote": "Anchor Investor Portion(4)         44,19,200 Equity Shares of face value of ₹10 each"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 2969600,
+      "page": 80,
+      "quote": "Net QIB Category (assuming 29,69,600* Equity Shares of face value of ₹10 each"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 1456000,
+      "page": 80,
+      "quote": "B. Non-Institutional Category(5)          14,56,000* Equity Shares of face value of ₹10 each"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 970667,
+      "page": 80,
+      "quote": "Two-thirds available for allocation 9,70,667* Equity Shares of face value of ₹10 each"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 485333,
+      "page": 80,
+      "quote": "One-third available for allocation to 4,85,333* Equity Shares of face value of ₹10 each"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 977216,
+      "page": 80,
+      "quote": "C.   Retail Category                         9,77,216* Equity Shares of face value of ₹10 each"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 21866400,
+      "page": 80,
+      "quote": "Equity Shares outstanding prior to the 21,866,400* Equity Shares of face value of ₹10 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 31698400,
+      "page": 80,
+      "quote": "Equity Shares outstanding after the Issue 3,16,98,400* Equity Shares of face value of ₹10 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 80,
+      "quote": "SECTION III – INTRODUCTION"
+    },
+    "market_maker_shares": {
+      "status": "NOT_PRINTED"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 9832000,
+      "page": 1,
+      "quote": "Fresh Issue 98,32,000"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

@@ -146,6 +146,93 @@
       },
       "page": 143,
       "quote": "PAT 72.81 273.66 505.65 71.05"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 2864000,
+      "page": 53,
+      "quote": "Issue of Equity Shares by our Company (1)(2)                    Upto 28,64,000* Equity Shares of face value of ₹10/- each fully"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 144000,
+      "page": 53,
+      "quote": "Market Maker Reservation Portion                                Upto 1,44,000 Equity Shares of face value of ₹10/- each fully"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 53,
+      "quote": "THE ISSUE"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 1331200,
+      "page": 53,
+      "quote": "A. QIB Portion(4)(5)                                             Not more than 13,31,200 Equity Shares of face value of ₹10/-"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 798400,
+      "page": 53,
+      "quote": "Anchor Investor Portion                                         Up to 7,98,400 Equity Shares of face value of ₹10/- each fully"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 532800,
+      "page": 53,
+      "quote": "Net QIB Portion (assuming Anchor Investor Portion is fully Up to 5,32,800 Equity Shares of face value of ₹10/- each fully"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 432000,
+      "page": 53,
+      "quote": "B. Non-Institutional Portion                                     Not less than 4,32,000 Equity Shares of face value of ₹10/- each"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 288000,
+      "page": 53,
+      "quote": "Two third of the portion available to Non-Institutional Up to 2,88,000 Equity Shares of face value of ₹10/- each fully"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 144000,
+      "page": 53,
+      "quote": "One third of the portion available to Non-Institutional Up to 1,44,000 Equity Shares of face value of ₹10/- each fully"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 956800,
+      "page": 53,
+      "quote": "C. Individual Investor Portion                                   Not less than 9,56,800 Equity Shares of face value of ₹10/- each"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 6685060,
+      "page": 53,
+      "quote": "Equity Shares outstanding prior to the Issue                    66,85,060 Equity Shares of face value of ₹10/- each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 9549060,
+      "page": 53,
+      "quote": "Equity Shares outstanding after the Issue                       Up to 95,49,060 Equity Shares of face value ₹10 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 53,
+      "quote": "SECTION III – INTRODUCTION"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 2864000,
+      "page": 10,
+      "quote": "Fresh Issue of up to 28,64,000 Equity Shares"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

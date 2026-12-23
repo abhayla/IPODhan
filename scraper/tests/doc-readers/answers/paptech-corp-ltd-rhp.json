@@ -128,6 +128,93 @@
       },
       "page": 62,
       "quote": "(IV) Profit/(Loss) After Tax 180.78 711.92 348.94 81.54"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 3996000,
+      "page": 59,
+      "quote": "Present Issue of Equity Shares by our             Upto 39,96,000* Equity Shares of face value of ₹ 10 each for"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 204000,
+      "page": 59,
+      "quote": "Upto 2,04,000 Equity Shares of face value of ₹10 each for cash"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 59,
+      "quote": "THE ISSUE"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 379200,
+      "page": 59,
+      "quote": "Not more than 3,79,200 Equity Shares aggregating up to ₹ [●]"
+    },
+    "rsv_anchor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 59,
+      "quote": "THE ISSUE"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 379200,
+      "page": 59,
+      "quote": "Not more than 3,79,200 Equity Shares aggregating up to ₹ [●]"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 1706400,
+      "page": 59,
+      "quote": "Not less than 17,06,400 Equity Shares aggregating up to ₹ [●]"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 1137600,
+      "page": 59,
+      "quote": "reserved for applicants with an application size of   Up to 11,37,600 Equity Shares aggregating to ₹ [●] Lakhs"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 568800,
+      "page": 59,
+      "quote": "Up to 5,68,800 Equity Shares aggregating to ₹ [●] Lakhs"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 1706400,
+      "page": 59,
+      "quote": "Not less than 17,06,400 Equity Shares aggregating up to ₹ [●]"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 10099899,
+      "page": 59,
+      "quote": "Equity shares outstanding prior to the Issue          1,00,99,899 Equity Shares of face value of ₹ 10 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 14095899,
+      "page": 59,
+      "quote": "Equity shares outstanding after the Issue             Upto 1,40,95,899 Equity Shares of face value of ₹ 10 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 59,
+      "quote": "SECTION III: INTRODUCTION"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 3996000,
+      "page": 11,
+      "quote": "Fresh Issue of upto 39,96,000 Equity Shares"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

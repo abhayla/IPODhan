@@ -56,6 +56,42 @@
       "value": null,
       "page": 1,
       "quote": "Details of OFS by Promoter(s)/Promoter Group/Other Selling Shareholders: - NIL -"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 46960000,
+      "page": 46,
+      "quote": "The present Issue of up to 4,69,60,000 Equity Shares in terms of draft prospectus has been authorized pursuant to a resolution"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 2352000,
+      "page": 46,
+      "quote": "Up to 23,52,000 Equity Shares of ₹1/- each fully paid-up of our"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 46,
+      "quote": "THE ISSUE"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 94535000,
+      "page": 46,
+      "quote": "Equity Shares outstanding prior to the Issue             9,45,35,000 Equity Shares having face value of ₹1/- each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 141495000,
+      "page": 46,
+      "quote": "Equity Shares outstanding after the Issue*               14,14,95,000 Equity Shares having face value of ₹1/- each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 46,
+      "quote": "Draft Prospectus"
     }
   },
   "leftOut": [

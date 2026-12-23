@@ -5,9 +5,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { adaptStoredScore } from '@/lib/adapters/ipo-score-display-adapter';
-import type { IPOScore } from '@/lib/db/types';
+import type { CurrentScore } from '@/lib/services/ipo-current-score';
 
-function makeStoredScore(overrides: Partial<IPOScore> = {}): IPOScore {
+function makeStoredScore(overrides: Partial<CurrentScore> = {}): CurrentScore {
   return {
     id: 'score-1',
     ipoId: 'ipo-1',
@@ -15,10 +15,8 @@ function makeStoredScore(overrides: Partial<IPOScore> = {}): IPOScore {
     fundamentalScore: 20,
     sentimentScore: 23,
     subscriptionScore: 22,
-    sectorScore: 21,
-    verdict: 'APPLY',
+    issueSizeScore: 20,
     confidence: 'HIGH',
-    reasoning: 'Strong fundamentals and positive market sentiment',
     algorithmVersion: '1.0.0',
     calculatedAt: new Date('2026-09-01T10:00:00Z'),
     createdAt: new Date('2026-09-01T10:00:00Z'),
@@ -43,39 +41,17 @@ describe('adaptStoredScore', () => {
     expect(display.calculatedAt).toEqual(row.calculatedAt);
   });
 
-  it.each([
-    ['HIGH', 85],
-    ['MEDIUM', 65],
-    ['LOW', 40],
-  ] as const)('maps confidence %s to %i%%', (confidence, expected) => {
-    const display = adaptStoredScore(makeStoredScore({ confidence }));
-    expect(display.confidencePercent).toBe(expected);
-  });
-
-  it('produces four real components scaled from the 0-25 component columns', () => {
+  // OD-291: the four bars are the four inputs that score, at the points they really carry.
+  it('shows the four scored inputs with their real points and no placeholder or confidence', () => {
     const display = adaptStoredScore(
-      makeStoredScore({ fundamentalScore: 25, sentimentScore: 25, subscriptionScore: 25, sectorScore: 25 })
+      makeStoredScore({ fundamentalScore: 25, sentimentScore: 25, subscriptionScore: 25, issueSizeScore: 22.5 })
     );
-    expect(display.components.slice(0, 4)).toEqual([
+    expect(display.components).toEqual([
       { label: 'Financial Strength', score: 3, maxScore: 3 },
-      { label: 'Valuation', score: 2, maxScore: 2 },
+      { label: 'Valuation (P/E)', score: 1, maxScore: 1 },
       { label: 'Subscription Demand', score: 2, maxScore: 2 },
-      { label: 'Market Performance', score: 2, maxScore: 2 },
+      { label: 'Issue Size', score: 0.45, maxScore: 0.5 },
     ]);
-  });
-
-  it('does NOT double-count fundamentalScore into a fabricated Fundamentals bar — uses the honest placeholder instead', () => {
-    // Regression (round 2): fundamentalScore already backs "Financial
-    // Strength"; the stored schema has no 5th column, so reusing it for
-    // "Fundamentals" too would double-count one real column as two bars and
-    // make the five bars sum to more than the headline total.
-    const display = adaptStoredScore(makeStoredScore({ fundamentalScore: 25 }));
-    const fundamentals = display.components.find((c) => c.label === 'Fundamentals');
-    expect(fundamentals).toEqual({
-      label: 'Fundamentals',
-      score: 0.5,
-      maxScore: 1,
-      note: 'Not tracked yet: placeholder',
-    });
+    expect(display).not.toHaveProperty('confidencePercent');
   });
 });

@@ -1,0 +1,182 @@
+{
+ "hd-fire-protect-ltd-prospectus": {
+  "employee_discount": {
+   "value": 25,
+   "page": 2,
+   "quote": "DISCOUNT OF ₹ 25.00 PER EQUITY SHARE TO ELIGIBLE EMPLOYEES",
+   "check": {
+    "passed": true
+   }
+  },
+  "offer_shares_ofs": {
+   "value": 26284500,
+   "page": 79,
+   "quote": "26,284,500^ Equity Shares of face value ₹5 each aggregating to",
+   "check": {
+    "passed": true
+   }
+  },
+  "offer_shares_total": {
+   "value": 26284500,
+   "page": 79,
+   "quote": "26,284,500^ Equity Shares of face value ₹5 each, aggregating to",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_employee": {
+   "value": 71138,
+   "page": 79,
+   "quote": "71,138^ Equity Shares of face value ₹5 each aggregating to ₹17.50",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_qib": {
+   "value": 13106680,
+   "page": 79,
+   "quote": "13,106,680^ Equity Shares of face value ₹5 each aggregating to",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_nii": {
+   "value": 3932005,
+   "page": 79,
+   "quote": "B) Non-Institutional Portion(4)(5)(7) 39,32,005^ Equity Shares of face value ₹5 each",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_retail": {
+   "value": 9174677,
+   "page": 79,
+   "quote": "C) Retail Portion(4)(7) 91,74,677^ Equity Shares of face value ₹5 each",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_anchor": {
+   "value": 7864008,
+   "page": 79,
+   "quote": "(i) Anchor Investor Portion(4) 78,64,008^ Equity Shares of face value ₹5 each",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_net_qib": {
+   "value": 5242672,
+   "page": 79,
+   "quote": "(ii) Net QIB Portion (assuming Anchor Investor Portion is fully 52,42,672^ Equity Shares of face value ₹5 each",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_snii": {
+   "value": 1310668,
+   "page": 79,
+   "quote": "One-third was available for allocation to Bidders with an application 13,10,668^ Equity Shares of face value ₹5 each",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_bnii": {
+   "value": 2621337,
+   "page": 79,
+   "quote": "Two-thirds was available for allocation to Bidders with an 26,21,337^ Equity Shares of face value ₹5 each",
+   "check": {
+    "passed": true
+   }
+  },
+  "shares_pre_issue": {
+   "value": 175230000,
+   "page": 79,
+   "quote": "Equity Shares outstanding prior to the Offer (as at the date of this 175,230,000 Equity Shares of face value ₹5 each",
+   "check": {
+    "passed": true
+   }
+  },
+  "shares_post_issue": {
+   "value": 175230000,
+   "page": 79,
+   "quote": "Equity Shares outstanding after the Offer 175,230,000^ Equity Shares of face value ₹5 each",
+   "check": {
+    "passed": true
+   }
+  }
+ },
+ "paptech-corp-ltd-rhp": {
+  "offer_shares_total": {
+   "value": 3996000,
+   "page": 58,
+   "quote": "Present Issue of Equity Shares by our Upto 39,96,000* Equity Shares of face value of ₹ 10 each for",
+   "check": {
+    "passed": true
+   }
+  },
+  "market_maker_shares": {
+   "value": 204000,
+   "page": 58,
+   "quote": "Upto 2,04,000 Equity Shares of face value of ₹10 each for cash",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_qib": {
+   "value": 379200,
+   "page": 58,
+   "quote": "Not more than 3,79,200 Equity Shares aggregating up to ₹ [●]",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_nii": {
+   "value": 1706400,
+   "page": 58,
+   "quote": "Not less than 17,06,400 Equity Shares aggregating up to ₹ [●]",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_retail": {
+   "value": 1706400,
+   "page": 58,
+   "quote": "Not less than 17,06,400 Equity Shares aggregating up to ₹ [●]",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_snii": {
+   "value": 568800,
+   "page": 58,
+   "quote": "Up to 5,68,800 Equity Shares aggregating to ₹ [●] Lakhs",
+   "check": {
+    "passed": true
+   }
+  },
+  "rsv_bnii": {
+   "value": 1137600,
+   "page": 58,
+   "quote": "reserved for applicants with an application size of Up to 11,37,600 Equity Shares aggregating to ₹ [●] Lakhs",
+   "check": {
+    "passed": true
+   }
+  },
+  "shares_pre_issue": {
+   "value": 10099899,
+   "page": 58,
+   "quote": "Equity shares outstanding prior to the Issue 1,00,99,899 Equity Shares of face value of ₹ 10 each",
+   "check": {
+    "passed": true
+   }
+  },
+  "shares_post_issue": {
+   "value": 14095899,
+   "page": 58,
+   "quote": "Equity shares outstanding after the Issue Upto 1,40,95,899 Equity Shares of face value of ₹ 10 each",
+   "check": {
+    "passed": true
+   }
+  }
+ }
+}

@@ -165,3 +165,28 @@ describe('LotDetailsSection retail rows', () => {
     expect(container.textContent).toContain('Retail (max)');
   });
 });
+
+describe('share counts (document reading PR 3a)', () => {
+  const base = {
+    segment: 'SME', issueSize: 405000000, issueType: null, faceValue: 10, freshIssueSize: null,
+    offerForSaleSize: null, employeeDiscount: null, exchanges: null, isin: null,
+  };
+
+  it('shows the counts the offer document prints', () => {
+    const { container } = render(
+      <IssueFactsCards {...base} shareCounts={{ issue: 4049600, preIssue: 11241098, postIssue: 15290698 }} />
+    );
+    expect(container.textContent).toContain('Issue size in shares40,49,600 shares');
+    expect(container.textContent).toContain('Shares before the issue1,12,41,098');
+    expect(container.textContent).toContain('Shares after the issue1,52,90,698');
+  });
+
+  it('leaves out a count that is not known, and shows none while the switch is off', () => {
+    const { container } = render(<IssueFactsCards {...base} shareCounts={{ issue: null, preIssue: 4214000, postIssue: null }} />);
+    expect(container.textContent).toContain('Shares before the issue42,14,000');
+    expect(container.textContent).not.toContain('Shares after the issue');
+    expect(container.textContent).not.toContain('Issue size in shares');
+    const off = render(<IssueFactsCards {...base} />);
+    expect(off.container.textContent).not.toContain('Shares before the issue');
+  });
+});

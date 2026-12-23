@@ -14,6 +14,7 @@ vi.mock('../../../src/scrapers/chittorgarh-scraper.js', async (orig) => ({
 
 import { buildChittorgarhFetcher, ChittorgarhFieldFetcherState } from '../../../src/services/field-plan-walk-chittorgarh-fetcher.js';
 import * as gate from '../../../src/services/page-link-gate.js';
+import { judgedRowKey } from '../../../src/services/page-link-judge.js';
 import { reportPagesOf } from '../../../src/services/chittorgarh-page-link.js';
 import type { StoredRow } from '../../../src/services/chittorgarh-page-link-plan.js';
 
@@ -31,7 +32,7 @@ const row = (over: Partial<StoredRow> = {}): StoredRow => ({
 /** The earlier offering: another stored row that holds the page. */
 const OLD = row({ id: '00000000-0000-4000-8000-000000000001', slug: 'dove-soft-old', status: 'WITHDRAWN', verifierUrl: URL_P });
 
-function walk(rows: StoredRow[], records = RECORDS, listPages?: () => Promise<never>, verdicts: unknown[] = []) {
+function walk(rows: StoredRow[], records = RECORDS, listPages?: () => Promise<never>, verdicts: unknown[] = [], reads: string[] = [], readDetail: () => Promise<string> = async () => HTML) {
   listMock.mockResolvedValue({ ipos: [LIST_ROW], errors: [] });
   const mine = rows.find((r) => r.id === IPO_ID)!;
   const db = {
@@ -49,7 +50,7 @@ function walk(rows: StoredRow[], records = RECORDS, listPages?: () => Promise<ne
       isChittorgarhCapable: () => true,
       fetchDetailHtml: async () => HTML,
       judgePage: gate.makePageJudge(db, pages, loadRows),
-      checkNamedPage: gate.makeNamedPageCheck?.(db, pages, loadRows, () => '2026-10-03'),
+      checkNamedPage: gate.makeNamedPageCheck?.(db, pages, loadRows, () => '2026-10-03', async (u) => { reads.push(u); return readDetail(); }),
     } as never,
     new ChittorgarhFieldFetcherState()
   );
@@ -127,8 +128,35 @@ describe('a page whose dates contradict the row is refused', () => {
   });
 
   it('refuses the stored link when its page verdict is FAIL', async () => {
-    const verdicts = [{ ipoId: IPO_ID, pageId: '2424', pageVerdict: 'FAIL', attemptedAt: '2026-10-02' }];
-    expect(await answers(walk([row({ verifierUrl: URL_P, ...PAGE_DATES })], RECORDS, undefined, verdicts))).toEqual(none);
+    const stored = row({ verifierUrl: URL_P, ...PAGE_DATES });
+    const verdicts = [{ ipoId: IPO_ID, pageId: '2424', pageVerdict: 'FAIL', judgedRow: judgedRowKey(stored), attemptedAt: '2026-10-02' }];
+    const reads: string[] = [];
+    expect(await answers(walk([stored], RECORDS, undefined, verdicts, reads))).toEqual(none);
+    expect(reads).toEqual([]); // the facts it was judged on still stand: the page is not read for the check
+  });
+
+  // E-id-fail-verdict-sticks: a FAIL was given to the row as it then was.
+  const failedOn = (before: StoredRow | null) => [{ ipoId: IPO_ID, pageId: '2424', pageVerdict: 'FAIL', judgedRow: before && judgedRowKey(before), attemptedAt: '2026-10-02' }];
+  const proven = row({ openDate: '2026-09-30', closeDate: '2026-10-05' });
+
+  it.each([
+    ['its dates changed (no stored link)', row({ openDate: '2027-02-01', closeDate: '2027-02-03' })],
+    ['its link was dropped', row({ ...PAGE_DATES, verifierUrl: URL_P })],
+    ['the verdict does not say what was judged', null],
+  ])('judges the page again when %s', async (_n, before) => {
+    const reads: string[] = [];
+    expect((await walk([proven], RECORDS, undefined, failedOn(before), reads)('issue_size')).outcome).toBe('SUPPLIED');
+    expect(reads).toEqual([URL_P]);
+  });
+
+  it('keeps refusing when the page read again still fails', async () => {
+    const other = HTML.replace(/(<h1[^>]*class="title-header"[^>]*>)[\s\S]*?(<\/h1>)/i, '$1Meta Tech IPO$2');
+    expect((await walk([proven], RECORDS, undefined, failedOn(null), [], async () => other)('issue_size')).outcome).toBe('NOT_AVAILABLE_YET');
+  });
+
+  it('keeps refusing when the page cannot be read again', async () => {
+    const down = async (): Promise<string> => { throw new Error('page down'); };
+    expect((await walk([proven], RECORDS, undefined, failedOn(null), [], down)('issue_size')).outcome).toBe('NOT_AVAILABLE_YET');
   });
 
   it('keeps the stored link when the FAIL verdict belongs to another page', async () => {

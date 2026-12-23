@@ -196,6 +196,93 @@
       },
       "page": 84,
       "quote": "Basic & Diluted (in₹)* 1.36 6.66 6.26 5.01"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 26284500,
+      "page": 80,
+      "quote": "26,284,500^ Equity Shares of face value ₹5 each aggregating to"
+    },
+    "offer_shares_fresh": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 80,
+      "quote": "THE OFFER"
+    },
+    "offer_shares_ofs": {
+      "status": "STATED",
+      "value": 26284500,
+      "page": 80,
+      "quote": "26,284,500^ Equity Shares of face value ₹5 each aggregating to"
+    },
+    "rsv_employee": {
+      "status": "STATED",
+      "value": 71138,
+      "page": 80,
+      "quote": "71,138^ Equity Shares of face value ₹5 each aggregating to ₹17.50"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 13106680,
+      "page": 80,
+      "quote": "13,106,680^ Equity Shares of face value ₹5 each aggregating to"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 7864008,
+      "page": 80,
+      "quote": "(i) Anchor Investor Portion(4)                                  78,64,008^ Equity Shares of face value ₹5 each"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 5242672,
+      "page": 80,
+      "quote": "(ii) Net QIB Portion (assuming Anchor Investor Portion is fully 52,42,672^ Equity Shares of face value ₹5 each"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 3932005,
+      "page": 80,
+      "quote": "B) Non-Institutional Portion(4)(5)(7)                                             39,32,005^ Equity Shares of face value ₹5 each"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 2621337,
+      "page": 80,
+      "quote": "Two-thirds was available for allocation to Bidders with an 26,21,337^ Equity Shares of face value ₹5 each"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 1310668,
+      "page": 80,
+      "quote": "One-third was available for allocation to Bidders with an application 13,10,668^ Equity Shares of face value ₹5 each"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 9174677,
+      "page": 80,
+      "quote": "C) Retail Portion(4)(7)                                                           91,74,677^ Equity Shares of face value ₹5 each"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 175230000,
+      "page": 80,
+      "quote": "Equity Shares outstanding after the Offer                            175,230,000^ Equity Shares of face value ₹5 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 175230000,
+      "page": 80,
+      "quote": "Equity Shares outstanding after the Offer                            175,230,000^ Equity Shares of face value ₹5 each"
+    },
+    "employee_discount": {
+      "status": "STATED",
+      "value": 25,
+      "page": 3,
+      "quote": "CAPITAL), FOR SUBSCRIPTION BY ELIGIBLE EMPLOYEES (THE “EMPLOYEE RESERVATION PORTION”). OUR COMPANY IN CONSULTATION WITH THE BRLMS, OFFERED A DISCOUNT OF ₹ 25.00 PER EQUITY"
+    },
+    "market_maker_shares": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

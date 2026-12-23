@@ -9,34 +9,11 @@ import { logger } from '@/lib/logger';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IpoDetailsRepository } from '@/lib/repositories/ipo-details-repository';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
+import { printedValuation } from './printed-valuation';
+
+export { printedValuation };
 
 type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] & GatedIpo & { id: string; priceRangeMax: number | null };
-
-type PrintedRow = {
-  pricingEvent: string;
-  mcapAtFloor?: unknown;
-  mcapAtCap?: unknown;
-  peAtFloor?: unknown;
-  peAtCap?: unknown;
-};
-
-/**
- * The prospectus supersedes the price band advert, figure by figure: an offer document that prints
- * only share counts must not hide the advert's market cap and P/E from the cross-check (OD-284).
- */
-export function printedValuation<T extends PrintedRow>(rows: readonly T[]): T | null {
-  const ordered = ['PROSPECTUS', 'PRICE_BAND_AD'].flatMap((e) => rows.filter((v) => v.pricingEvent === e));
-  if (ordered.length === 0) return null;
-  const mcap = ordered.find((v) => v.mcapAtCap != null) ?? ordered[0];
-  const pe = ordered.find((v) => v.peAtCap != null) ?? ordered[0];
-  return {
-    ...ordered[0],
-    mcapAtFloor: mcap.mcapAtFloor,
-    mcapAtCap: mcap.mcapAtCap,
-    peAtFloor: pe.peAtFloor,
-    peAtCap: pe.peAtCap,
-  };
-}
 
 /** Market cap and P/E for one IPO, loaded for an API route. A read that fails shows blank. */
 export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeValuation> {
@@ -84,14 +61,17 @@ export function withReadTimeValuation<T extends object>(
 /**
  * The printed valuation block agrees with the tiles above it: the cap column is the computed figure,
  * and the floor column (only the document states it) shows only when the cap side was proven.
+ * `capCalculated` tells the block that its cap figures are ours, so it never calls them the issuer's.
  */
 export function shownValuation<T extends { mcapAtFloor: string | null; mcapAtCap: string | null; peAtFloor: string | null; peAtCap: string | null }>(
   printed: T,
-  computed: ReadTimeValuation
-): T {
+  computed: ReadTimeValuation,
+  priceCap: number | null
+): T & { capCalculated: { priceCap: number | null } } {
   const { marketCapCr, peRatio } = computed;
   return {
     ...printed,
+    capCalculated: { priceCap },
     mcapAtCap: marketCapCr === null ? null : String(Math.round(marketCapCr * 10_000_000)),
     mcapAtFloor: marketCapCr === null || printed.mcapAtCap === null ? null : printed.mcapAtFloor,
     peAtCap: peRatio === null ? null : String(peRatio),

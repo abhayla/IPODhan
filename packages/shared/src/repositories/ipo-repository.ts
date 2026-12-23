@@ -96,6 +96,7 @@ import {
   type KeptNewer,
   type LoggedMovedRow,
 } from './merge-moved-rows';
+import { planReturnedDocumentValues, blankReturnedDocumentValues, type ReturnedDocumentValues } from './unmerge-document-values';
 import { foldCompanySpelling } from '../utils/company-identity-fold';
 
 import { registrarIdForNameChange } from '../utils/registrar-matcher';
@@ -408,6 +409,8 @@ export interface UnmergeResult {
   refetched: { table: string; id: string }[];
   /** Survivor rows that pointed at a document which went back, reopened or removed; empty on a dry run. */
   released: { table: string; count: number }[];
+  /** Values the survivor read from a document that goes back (row E-id-unmerge-doc-values). */
+  documentValues: ReturnedDocumentValues;
   applied: boolean;
 }
 
@@ -3472,6 +3475,19 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         );
       }
 
+      const returningDocumentIds = [
+        ...(rd?.movedRows ?? []).filter((m) => m.table === 'documents').map((m) => m.id),
+        ...repointedEntries.filter((r) => r.table === 'documents').flatMap((r) => r.repointedIds),
+        ...refetched.filter((r) => r.table === 'documents').map((r) => r.newId),
+      ];
+      // read before the first write: the restore moves provenance rows back with their tables
+      const documentValues = await planReturnedDocumentValues(tx as never, {
+        mergeId,
+        keepId,
+        returningDocumentIds,
+        carriedFields: fieldNames,
+      });
+
       const out: UnmergeResult = {
         mergeId,
         keepId,
@@ -3489,6 +3505,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         keptNewer,
         refetched: refetched.map((r) => ({ table: r.table, id: r.newId })),
         released: [],
+        documentValues: documentValues.report,
         applied: false,
       };
       if (!opts.apply) return out;
@@ -3700,6 +3717,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       }
       // after the plan rebuild above, which may re-plant the survivor's rows
       out.released = await releaseSurvivorDocumentPointers(tx as never, keepId, dropId, asBeforeMerge);
+      await blankReturnedDocumentValues(tx as never, keepId, documentValues, opts.planManifest);
       // 8. no redirect may sit on a link that now serves its own row: the merge's, and a later rename's
       await tx
         .delete(ipoSlugRedirects)

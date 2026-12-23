@@ -16,6 +16,7 @@ import { sanitizeText, retryWithExponentialBackoff } from '../utils/scraper-util
 import type { ChittorgarhIPO } from '../utils/validators.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { report82ListingDate } from '../utils/report82-listing-date.js';
 
 /** OD-85: the CG_PAGE_ID key from the row's page URL, or none when the URL carries no numeric id. */
 export function chittorgarhSourceKeys(
@@ -625,10 +626,7 @@ export async function scrapeChittorgarhIPOs(readOpts: Report82ReadOptions = {}):
           record['Closing Date'],
           record['~IssueCloseDate']
         );
-        const listingDate = parseChittorgarhDate(
-          record['Listing Date'],
-          record['~ListingDate']
-        );
+        const listingDate = report82ListingDate(record as unknown as Record<string, unknown>);
 
         // Skip if missing open date (close date can be empty for far-future IPOs)
         if (!openDate) {

@@ -74,6 +74,93 @@
       "value": "2026-09-10",
       "page": 3,
       "quote": "Thursday, September 10, 2026"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 16704750,
+      "page": 70,
+      "quote": "Offer of Equity Shares (1)                                             16,704,750^ Equity Shares of face value of ₹ 2 each, aggregating to ₹"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 4746835,
+      "page": 70,
+      "quote": "Fresh Issue(1)                                                         4,746,835^ Equity Shares of face value of ₹ 2 each, aggregating to ₹ 3,000"
+    },
+    "offer_shares_ofs": {
+      "status": "STATED",
+      "value": 11957915,
+      "page": 70,
+      "quote": "1.      K Sons Family Trust      Promoter        Selling 11,957,915^ Equity Shares of face value of ₹2          August 21, 2026      August 21, 2026"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 70,
+      "quote": "THE OFFER"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 8352374,
+      "page": 70,
+      "quote": "A) QIB Portion(4)(5)(6)                                                8,352,374^ Equity Shares of face value of ₹ 2 each aggregating to ₹ 5,278.70"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 5011424,
+      "page": 70,
+      "quote": "(i) Anchor Investor Portion(6)                             5,011,424^ Equity Shares of face value of ₹ 2 each"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 3340950,
+      "page": 70,
+      "quote": "(ii) Net QIB Portion (assuming Anchor Investor Portion is 3,340,950^ Equity Shares of face value of ₹ 2 each"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 2505713,
+      "page": 70,
+      "quote": "B) Non-Institutional Portion(4)(5)                                     2,505,713^ Equity Shares of face value of ₹ 2 each aggregating to ₹ 1,583.61"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 1670476,
+      "page": 70,
+      "quote": "(b) Two-third available for allocation to Bidders with an 1,670,476^ Equity Shares of face value of ₹ 2 each"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 835237,
+      "page": 70,
+      "quote": "(a) One-third available for allocation to Bidders with an 835,237^ Equity Shares of face value of ₹ 2 each"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 5846663,
+      "page": 70,
+      "quote": "C) Retail Portion(4)(5)                                                5,846,663^ Equity Shares of face value of ₹ 2 each aggregating to ₹ 3,695.09"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 74440000,
+      "page": 70,
+      "quote": "Equity Shares outstanding prior to the Offer (as on the date 74,440,000^ Equity Shares of face value of ₹ 2 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 79186835,
+      "page": 70,
+      "quote": "Equity Shares outstanding after the Offer^                   79,186,835^ Equity Shares of face value of ₹ 2 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 70,
+      "quote": "SECTION III – INTRODUCTION"
+    },
+    "market_maker_shares": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [
