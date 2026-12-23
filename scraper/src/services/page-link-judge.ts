@@ -21,6 +21,12 @@ export const subjectOf = (row: StoredRow): ScoreSubject => ({
   openDateUnwitnessed: row.openDateUnwitnessed === true && (row.status === 'CLOSED' || row.status === 'LISTED'),
 });
 
+/** What a stored verdict was read against: the row's dates and link. */
+export function judgedRowKey(row: Pick<StoredRow, 'openDate' | 'closeDate' | 'listingDate' | 'verifierUrl'>): string {
+  const day = (d: string | null | undefined) => d?.slice(0, 10) ?? '';
+  return [day(row.openDate), day(row.closeDate), day(row.listingDate), pageIdOfLink(row.verifierUrl) ?? ''].join('|');
+}
+
 export const scorePageOf = (p: ReportPage): ScorePage => ({
   name: p.name, altName: p.altName, openDate: p.openDate, closeDate: p.closeDate, listingDate: p.listingDate, isin: p.isin, issueSize: p.issueSize,
 });
@@ -125,7 +131,7 @@ export async function judgeLinkedChecks(deps: JudgeDeps): Promise<LinkedPageDeci
     const j = judgeStoredLink(subjectOf(d.row), page, priorVerdict, second.has(d.row.id), rules);
     if (deps.apply && (page || readFailed)) {
       const pageVerdict = page ? (j.verdict === 'FAIL' ? 'FAIL' : 'PASS') : null;
-      await savePageVerdict(deps.db, d.row.id, pageId, pageVerdict, j.score);
+      await savePageVerdict(deps.db, d.row.id, pageId, pageVerdict, j.score, judgedRowKey(d.row));
     }
     const judged = applyJudgement(d, j, sharesADate(d.row, page));
     // Dates that contradict the row outrank any score: this set is what the bulk list fills skip.
@@ -150,7 +156,7 @@ export async function judgeFetchedPage(
   if (!pageId) return true;
   const row = sqlRows<Record<string, unknown>>(await db.execute(sql`
     SELECT i.company_name AS "companyName", i.status::text AS status, i.open_date::text AS "openDate", i.close_date::text AS "closeDate",
-           i.listing_date::text AS "listingDate", i.isin, i.segment::text AS segment, i.issue_size::float8 AS "issueSize",
+           i.listing_date::text AS "listingDate", i.verifier_url AS "verifierUrl", i.isin, i.segment::text AS segment, i.issue_size::float8 AS "issueSize",
            ${openDateUnwitnessedSql(sql`i.id`)} AS "openDateUnwitnessed", ${hasSecondSourceSql('i')} AS second
       FROM ipos i WHERE i.id = ${ipoId}`))[0];
   if (!row) return false;
@@ -160,7 +166,7 @@ export async function judgeFetchedPage(
   const page = readDetailPage(html);
   // The same subject the list pass scores, so the two callers cannot disagree about one row.
   const j = judgeStoredLink(subjectOf(row as unknown as StoredRow), page, prior, row.second === true, rules);
-  await savePageVerdict(db, ipoId, pageId, page ? (j.verdict === 'FAIL' ? 'FAIL' : 'PASS') : null, j.score);
+  await savePageVerdict(db, ipoId, pageId, page ? (j.verdict === 'FAIL' ? 'FAIL' : 'PASS') : null, j.score, judgedRowKey(row as unknown as StoredRow));
   // A hidden or non-IPO row has no list decision: the score alone speaks, as for the other fills.
   const listed = await listCheck();
   const verdict = listed ? applyJudgement(listed, j, sharesADate(row as unknown as StoredRow, page)).verdict : null;

@@ -1,0 +1,1 @@
+ALTER TABLE "identity_link_verdicts" ADD COLUMN "judged_row" varchar(64);
