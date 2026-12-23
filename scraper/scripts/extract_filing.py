@@ -30,6 +30,7 @@ import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
 import company_isin  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
+import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 from answer_states import judge, missed, refused  # noqa: E402
 
@@ -3024,8 +3025,38 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
              share_check)
 
 
+def _emit_offer_text_facts(page_texts, emit, lines_for_page):
+    """The company's own summary, its strengths and who is selling (document reading PR 3b)."""
+    def read(name, reader):
+        # One reader failing on an odd layout must not lose the price, dates and financials of the document.
+        try:
+            return reader(page_texts, lines_for_page)
+        except Exception as exc:  # noqa: BLE001 - the cause is kept in the null's reason
+            emit.null(name, "reader_error: %s: %s" % (type(exc).__name__, exc))
+            return None
+
+    about = read("about_company", offer_text_facts.read_about)
+    if about and about["value"]:
+        emit.put("about_company", about["value"], about["page"], "business_summary_read", (True, "read"))
+        emit.fields["about_company"]["quote"] = about["quote"]
+    elif about:
+        emit.null("about_company", about["reason"])
+    strengths = read("competitive_strengths", offer_text_facts.read_strengths)
+    if strengths and strengths["items"]:
+        emit.put("competitive_strengths", strengths["items"], strengths["page"], "strengths_section_read",
+                 (True, "%d strengths" % len(strengths["items"])))
+    elif strengths:
+        emit.null("competitive_strengths", strengths["reason"])
+    sellers = read("selling_shareholders", offer_text_facts.read_selling_shareholders)
+    if sellers and sellers["state"] == "TABLE":
+        emit.put("selling_shareholders", sellers["items"], sellers["page"], "offer_for_sale_table_read",
+                 (True, "%d sellers" % len(sellers["items"])))
+    elif sellers:
+        emit.null("selling_shareholders", sellers["reason"], sellers["page"])
+
+
 def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
-                doc_type=None, tables_for_page=None):
+                doc_type=None, tables_for_page=None, lines_for_page=None):
     # Strip the rupee glyphs before the shared core: prospectuses write
     # "(<glyph> in million)", and the unit detector's "in <unit>" pattern will not
     # match across the glyph, so it would silently fall back to the SME default.
@@ -3133,6 +3164,9 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
                 "ebitda": "ebitda_by_fy", "netWorth": "net_worth_by_fy"}.get(key)
         if name:
             emit.put(name, None, None, "plausibility_rejected", (False, reason))
+
+    if lines_for_page is not None:
+        _emit_offer_text_facts(page_texts, emit, lines_for_page)
 
     # E5: objects of the offer — the price band advertisement has no objects
     # section at all, so this is an RHP-only field.
@@ -3397,7 +3431,7 @@ OFFER_TERM_DOC_TYPES = ("DRHP", "RHP", "PROSPECTUS")
 
 def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=None,
         issue_size_rupees=None, tables_for_page=None, unread_pages=None,
-        ocr_render=None):
+        ocr_render=None, lines_for_page=None):
     """`ocr_confidence` (D6/W-57): {page_index: confidence} for pages whose text
     came from OCR rather than from the PDF's own text layer. `issue_size_rupees`
     (W-129) backs the net_worth_vs_issue_size / unit_matches_magnitude checks —
@@ -3421,7 +3455,8 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
     else:
         meta = extract_rhp(page_texts, emit, issue_size_rupees=issue_size_rupees,
                            segment=segment, doc_type=doc_type,
-                           tables_for_page=tables_for_page)
+                           tables_for_page=tables_for_page,
+                           lines_for_page=lines_for_page)
         # F-242 / OD-164: an offer document prints the offer terms the advert reader reads
         # (designated exchange, book-building regulation, UPI mandate end time, allocation
         # portions), and those fields' manifest family includes it. Read with the offer
@@ -3643,11 +3678,37 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
             finally:
                 page.close()
 
-    return run(page_texts, doc_type, os.path.basename(pdf_path), segment,
-               ocr_confidence or None, issue_size_rupees=issue_size_rupees,
-               tables_for_page=tables_for_page,
-               unread_pages=unread_pages or None,
-               ocr_render=ocr_render or None)
+    lines_by_page = {}
+    open_pdf = []  # one handle for all the pages asked for; each page's cache is released after it
+
+    def lines_for_page(index):
+        """The printed lines of one page with each word's position and weight, read once. A page read
+        by OCR has none: its words carry no weight and its layout is not the print's."""
+        if index not in lines_by_page:
+            lines = []
+            if index not in ocr_confidence:
+                if not open_pdf:
+                    open_pdf.append(pdfplumber.open(pdf_path))
+                page = open_pdf[0].pages[index]
+                # A stand-in page with no word positions has no lines: nothing is read from it.
+                words_of = getattr(page, "extract_words", None)
+                try:
+                    if words_of:
+                        lines = offer_text_facts.lines_from_words(words_of(extra_attrs=["fontname"]))
+                finally:
+                    getattr(page, "close", lambda: None)()
+            lines_by_page[index] = lines
+        return lines_by_page[index]
+
+    try:
+        return run(page_texts, doc_type, os.path.basename(pdf_path), segment,
+                   ocr_confidence or None, issue_size_rupees=issue_size_rupees,
+                   tables_for_page=tables_for_page,
+                   unread_pages=unread_pages or None,
+                   ocr_render=ocr_render or None, lines_for_page=lines_for_page)
+    finally:
+        for handle in open_pdf:
+            getattr(handle, "close", lambda: None)()
 
 
 def main():

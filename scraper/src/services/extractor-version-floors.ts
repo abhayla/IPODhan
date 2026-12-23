@@ -54,8 +54,11 @@
  * those read at 24c or 24d too.
  *
  * E-link-check-refuses-good-pages shares '@2026-12-24e': the offer document's ISIN reader.
+ *
+ * Group merge 2 takes '@2026-12-24f' for all its members; stored offer documents are read again:
+ * - E-DOC-pr3b (PR 2144): About, strengths, objects quotes and selling shareholders (offer_text_facts.py).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24e';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24f';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -122,6 +125,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // E-link-check-refuses-good-pages: the company's own equity ISIN is read from the offer document (OD-286).
   // "e" sorts above 24d, which more than one branch of the group merge had taken.
   'extract_filing.py@2026-12-24e': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // Group merge 2: E-DOC-pr3b, E-DOC-pr4a2, E-DOC-pr1c, E-peer-table-incomplete, E-doc-city-country-word.
+  'extract_filing.py@2026-12-24f': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

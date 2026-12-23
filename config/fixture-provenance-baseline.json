@@ -144,6 +144,8 @@
     "scraper/tests/fixtures/extractor/a-one-steels-india-ltd-rhp-cover-pages.json",
     "scraper/tests/fixtures/extractor/a-one-steels-india-ltd-rhp-peer-pages.json",
     "scraper/tests/fixtures/extractor/acevector-ltd-rhp-cover-pages.json",
+    "scraper/tests/fixtures/extractor/appl-containers-ltd-rhp-offer-text-pages.json",
+    "scraper/tests/fixtures/extractor/appl-containers-ltd-rhp-offer-text.json",
     "scraper/tests/fixtures/extractor/ather-rhp-real.json",
     "scraper/tests/fixtures/extractor/augmont-financial-pages.json",
     "scraper/tests/fixtures/extractor/augmont-pnl-financial-pages.json",

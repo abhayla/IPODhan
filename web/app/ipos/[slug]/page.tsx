@@ -23,6 +23,9 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { IPOHeader } from '@/components/ipo/IPOHeader';
 import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
 import { CompanyOverview } from '@/components/ipo/CompanyOverview';
+import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
+import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
+import { SellingShareholderRepository } from '@/lib/repositories/selling-shareholder-repository';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { BidLimitsTable } from '@/components/ipo-detail/BidLimitsTable';
@@ -379,6 +382,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     minApplicationRows,
     fieldProvenance,
     openFailures,
+    sellerRows,
   ] = await Promise.all([
     adminLookup,
     // Sector average for listed IPOs (Story 6.3)
@@ -400,6 +404,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
     // Empty on any failure: a blank then reads by the IPO's status alone.
     safeLoad(() => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipo.id), []),
+    // Mainboard only, and only while its switch is on (hand-checked on live IPOs first).
+    process.env.ENABLE_IPO_SELLING_SHAREHOLDERS === 'true' && ipo.segment !== 'SME'
+      ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), [])
+      : Promise.resolve([]),
   ]);
   const blank = blankLabels(ipo.status, refusedColumns(openFailures));
 
@@ -785,6 +793,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </section>
             )}
 
+            {/* 6b. The company's own strengths, only while its switch is on (hides when empty) */}
+            {process.env.ENABLE_IPO_STRENGTHS === 'true' && (
+              <CompanyStrengths strengths={(ipoDetails?.competitiveStrengths as string[] | null) ?? []} />
+            )}
+
             {/* 7. Issue reservation, with the bid limits on a mainboard issue (hides when empty) */}
             {!isFrozen && hasReservationData && ipoDetails && (
               <section id="reservation" className="scroll-mt-28 space-y-5">
@@ -899,6 +912,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 </section>
               )}
             </div>
+
+            {/* 10b. Who is selling in the offer for sale (hides when empty) */}
+            <SellingShareholders sellers={sellerRows} />
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
             {(hasObjectives || hasKpis || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
