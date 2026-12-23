@@ -38,6 +38,43 @@ interface HistoricalFiltersProviderProps {
   initialFilters?: Partial<HistoricalFiltersState>;
 }
 
+function filtersFromParams(
+  params: { get: (key: string) => string | null },
+  initialFilters?: Partial<HistoricalFiltersState>
+): HistoricalFiltersState {
+  const urlYear = params.get('year');
+  const urlSector = params.get('sector');
+  const urlPerformance = params.get('performance');
+  const urlSort = params.get('sort');
+  const urlSortOrder = params.get('sortOrder');
+  const urlSearch = params.get('search');
+  const urlPage = params.get('page');
+  const urlLimit = params.get('limit');
+
+  const searchQuery = urlSearch || initialFilters?.searchQuery || defaultFiltersState.searchQuery;
+
+  return {
+    year: urlYear || initialFilters?.year || defaultFiltersState.year,
+    sector: urlSector || initialFilters?.sector || defaultFiltersState.sector,
+    performance:
+      (urlPerformance as 'All' | 'Positive' | 'Negative') ||
+      initialFilters?.performance ||
+      defaultFiltersState.performance,
+    sort:
+      (urlSort as 'listing_date' | 'listing_gain' | 'subscription') ||
+      initialFilters?.sort ||
+      defaultFiltersState.sort,
+    sortOrder:
+      (urlSortOrder as 'ASC' | 'DESC') ||
+      initialFilters?.sortOrder ||
+      defaultFiltersState.sortOrder,
+    searchQuery,
+    search: searchQuery, // Alias for compatibility
+    page: urlPage ? parseInt(urlPage, 10) : initialFilters?.page || defaultFiltersState.page,
+    limit: urlLimit ? parseInt(urlLimit, 10) : initialFilters?.limit || defaultFiltersState.limit,
+  };
+}
+
 export function HistoricalFiltersProvider({
   children,
   initialFilters,
@@ -47,39 +84,19 @@ export function HistoricalFiltersProvider({
   const searchParams = useSearchParams();
 
   // Initialize state from URL params or defaults
-  const [filters, setFilters] = useState<HistoricalFiltersState>(() => {
-    const urlYear = searchParams.get('year');
-    const urlSector = searchParams.get('sector');
-    const urlPerformance = searchParams.get('performance');
-    const urlSort = searchParams.get('sort');
-    const urlSortOrder = searchParams.get('sortOrder');
-    const urlSearch = searchParams.get('search');
-    const urlPage = searchParams.get('page');
-    const urlLimit = searchParams.get('limit');
+  const [filters, setFilters] = useState<HistoricalFiltersState>(() =>
+    filtersFromParams(searchParams, initialFilters)
+  );
 
-    const searchQuery = urlSearch || initialFilters?.searchQuery || defaultFiltersState.searchQuery;
-
-    return {
-      year: urlYear || initialFilters?.year || defaultFiltersState.year,
-      sector: urlSector || initialFilters?.sector || defaultFiltersState.sector,
-      performance:
-        (urlPerformance as 'All' | 'Positive' | 'Negative') ||
-        initialFilters?.performance ||
-        defaultFiltersState.performance,
-      sort:
-        (urlSort as 'listing_date' | 'listing_gain' | 'subscription') ||
-        initialFilters?.sort ||
-        defaultFiltersState.sort,
-      sortOrder:
-        (urlSortOrder as 'ASC' | 'DESC') ||
-        initialFilters?.sortOrder ||
-        defaultFiltersState.sortOrder,
-      searchQuery,
-      search: searchQuery, // Alias for compatibility
-      page: urlPage ? parseInt(urlPage, 10) : initialFilters?.page || defaultFiltersState.page,
-      limit: urlLimit ? parseInt(urlLimit, 10) : initialFilters?.limit || defaultFiltersState.limit,
+  // Back and Forward change the URL without remounting this provider, so read it again.
+  useEffect(() => {
+    const syncFromURL = () => {
+      if (window.location.pathname !== pathname) return;
+      setFilters(filtersFromParams(new URLSearchParams(window.location.search)));
     };
-  });
+    window.addEventListener('popstate', syncFromURL);
+    return () => window.removeEventListener('popstate', syncFromURL);
+  }, [pathname]);
 
   // Sync filters to URL
   const updateURL = useCallback(
