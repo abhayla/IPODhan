@@ -1619,6 +1619,8 @@ jobs:
           tests/integration/status-forward-only.integration.test.ts
           tests/integration/hide-row-scraper-writes.integration.test.ts
           tests/integration/exchange-override-od106.integration.test.ts
+          tests/integration/filing-persister-kpi-stamp.integration.test.ts
+          tests/integration/listing-date-first-trading-day.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child
       # consolidation ON (the file's default). Production runs it OFF, so run it OFF too.
       - name: Document peer persist proof with child consolidation OFF (production mode, #1166)

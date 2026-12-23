@@ -29,7 +29,8 @@ describe.skipIf(!DATABASE_URL)('score inputs read from the rows the page shows',
       VALUES
         (${ID}::uuid, 'Score Probe Ltd', 'score-probe-ltd', 'IPO', 'MAINBOARD', 'MAINBOARD', 'CLOSED', '2026-01-05', '2026-01-07', 200, 3000000000),
         (${BARE}::uuid, 'Score Bare Ltd', 'score-bare-ltd', 'IPO', 'MAINBOARD', 'MAINBOARD', 'CLOSED', '2026-01-05', '2026-01-07', 200, 3000000000)`);
-    await db.execute(sql`INSERT INTO financial_data (ipo_id, roe, pe_ratio) VALUES (${ID}::uuid, 18, 999)`);
+    await db.execute(sql`INSERT INTO financial_data (ipo_id, roe, pe_ratio, kpi_periods)
+      VALUES (${ID}::uuid, 18, 999, '{"roe":{"fy":2025,"v":18}}'::jsonb)`);
     await db.execute(sql`
       INSERT INTO financial_statements (ipo_id, fiscal_year, basis, unit, revenue, pat, eps_diluted)
       VALUES (${ID}::uuid, 2024, 'RESTATED', 'MILLION', 2000, 150, 6), (${ID}::uuid, 2025, 'RESTATED', 'MILLION', 2600, 300, 10)`);
