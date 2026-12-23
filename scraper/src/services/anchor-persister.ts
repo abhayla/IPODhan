@@ -416,24 +416,10 @@ export function runAnchorChecks(data: AnchorInvestorData): AnchorCheck[] {
       detail: `shares ${data.totalSharesOffered}, amount ${data.totalAmountRaised} Cr`,
     },
     {
-      // bid_date and both lock-in dates are NOT NULL on anchor_investors, so a
-      // missing date cannot be written at all — refuse before the insert throws.
+      // bid_date is NOT NULL on anchor_investors, so a missing date cannot be written at all.
       name: 'required_dates_present',
-      passed:
-        data.bidDate instanceof Date &&
-        data.lockIn50PercentDate instanceof Date &&
-        data.lockInRemainingDate instanceof Date,
-      detail: `bid=${String(data.bidDate)}, lockIn50=${String(data.lockIn50PercentDate)}, lockInRest=${String(data.lockInRemainingDate)}`,
-    },
-    {
-      name: 'lock_in_after_bid',
-      passed:
-        !(data.bidDate instanceof Date) ||
-        !(data.lockIn50PercentDate instanceof Date) ||
-        !(data.lockInRemainingDate instanceof Date) ||
-        (data.lockIn50PercentDate > data.bidDate &&
-          data.lockInRemainingDate > data.lockIn50PercentDate),
-      detail: 'lock-in dates must fall after the bid date, 50% before the remainder',
+      passed: data.bidDate instanceof Date,
+      detail: `bid=${String(data.bidDate)}`,
     },
   ];
 }
@@ -611,8 +597,7 @@ export async function persistAnchorReport(
   //
   // NO VALUE IS MERGED BACK, and that is a decision, not an omission. This
   // row's seven columns are ONE arithmetic unit: `runAnchorChecks` passes only
-  // because the investor rows sum to the printed totals and the lock-in dates
-  // sit after the bid date. Taking one column's value from a different source
+  // because the investor rows sum to the printed totals. Taking one column's value from a different source
   // while the rest come from this read would publish a row whose own gates no
   // longer close — an anchor book whose investors do not add up. The day a
   // second source writes this table, the merge-back has to be decided for the

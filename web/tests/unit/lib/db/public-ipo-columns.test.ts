@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { getTableColumns } from 'drizzle-orm';
 import { ipos, ipoDetails } from '@ipodhan/shared/db/schema';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
+import { INTERNAL_IPO_COLUMNS } from '@/lib/db/internal-ipo-columns';
 import { RETIRED_IPO_COLUMNS } from '@/lib/db/retired-ipo-columns';
 import { adminVisibleColumns, retiredColumnsIn } from '@/lib/admin/admin-visible-columns';
 
@@ -29,20 +30,22 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('PUBLIC_IPO_COLUMNS', () => {
-  it('holds every ipos column except the three retired GMP columns', () => {
+  it('holds every ipos column except the retired GMP and internal source columns', () => {
     const all = Object.keys(getTableColumns(ipos));
     const kept = Object.keys(PUBLIC_IPO_COLUMNS);
     for (const retired of RETIRED_IPO_COLUMNS) {
       expect(all).toContain(retired);
       expect(kept).not.toContain(retired);
     }
-    expect(kept.length).toBe(all.length - RETIRED_IPO_COLUMNS.length);
+    expect(kept.length).toBe(all.length - RETIRED_IPO_COLUMNS.length - INTERNAL_IPO_COLUMNS.length);
   });
 });
 
 describe('admin column helpers', () => {
   it('hides the retired columns for ipos and leaves other tables whole', () => {
-    expect(Object.keys(adminVisibleColumns(ipos))).toEqual(Object.keys(PUBLIC_IPO_COLUMNS));
+    expect(Object.keys(adminVisibleColumns(ipos))).toEqual(
+      Object.keys(getTableColumns(ipos)).filter((key) => !(RETIRED_IPO_COLUMNS as readonly string[]).includes(key)),
+    );
     expect(Object.keys(adminVisibleColumns(ipoDetails))).toEqual(Object.keys(getTableColumns(ipoDetails)));
   });
 

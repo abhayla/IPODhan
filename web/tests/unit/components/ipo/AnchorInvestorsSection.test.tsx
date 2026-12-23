@@ -100,8 +100,8 @@ describe('AnchorInvestorsSection - Lock-in Dates', () => {
   it('should display lock-in period explanation text', () => {
     render(<AnchorInvestorsSection {...mockAnchorData} />);
 
-    expect(screen.getByText(/30 days from bid date/)).toBeInTheDocument();
-    expect(screen.getByText(/90 days from bid date/)).toBeInTheDocument();
+    expect(screen.getByText(/30 days from allotment/)).toBeInTheDocument();
+    expect(screen.getByText(/90 days from allotment/)).toBeInTheDocument();
   });
 
   it('should display lock-in period details section title', () => {
@@ -447,7 +447,6 @@ describe('AnchorInvestorsSection - Formatting Functions', () => {
       />
     );
 
-    const naTexts = screen.getAllByText('N/A');
-    expect(naTexts.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Awaited')).toHaveLength(2);
   });
 });
