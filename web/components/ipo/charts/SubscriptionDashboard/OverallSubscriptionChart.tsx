@@ -40,7 +40,7 @@ export function OverallSubscriptionChart({
   const chartData = data.map((point) => ({
     date: point.dateLabel,
     QIB: point.qibSubscription || 0,
-    NII: point.niiSubscription || 0,
+    NII: point.niiSubscription ?? undefined,
     Retail: point.retailSubscription || 0,
     Total: point.totalSubscription,
   }));

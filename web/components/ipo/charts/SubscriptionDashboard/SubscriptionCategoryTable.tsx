@@ -17,6 +17,20 @@ const present = (v: unknown): boolean => v !== null && v !== undefined && v !== 
 const shares = (v: unknown): string => (present(v) ? Number(v).toLocaleString('en-IN') : '–');
 const times = (v: unknown): string => (present(v) ? `${Number(v).toFixed(2)}x` : '–');
 
+/**
+ * SME only: the exchange's total offered includes the market maker's reserved shares, which the NII
+ * row leaves out. The difference is shown as its own row, so the rows add up to the total. A reading
+ * stored with the market maker still inside NII leaves no difference and gets no row.
+ */
+function marketMakerShares(snapshot: SubscriptionDataRaw): number | null {
+  // A fixed-price issue reserves nothing for QIB, so only NII and retail must be there.
+  const parts = [snapshot.niiSharesOffered, snapshot.retailSharesOffered];
+  if (!present(snapshot.sharesOffered) || !parts.every(present)) return null;
+  const total = Number(snapshot.sharesOffered);
+  const rest = total - [...parts, snapshot.qibSharesOffered ?? 0, snapshot.employeeSharesOffered ?? 0].reduce((sum: number, v) => sum + Number(v), 0);
+  return rest >= total * 0.045 && rest <= total * 0.105 ? rest : null;
+}
+
 function categoryRows(snapshot: SubscriptionDataRaw) {
   return CATEGORIES.map(([label, timesKey, offeredKey, bidKey]) => ({
     label,
@@ -25,7 +39,10 @@ function categoryRows(snapshot: SubscriptionDataRaw) {
     bid: snapshot[bidKey],
   })).filter(
     // Rows stored before the share counts carry a filled-in 0.00 for a category that was never read.
-    (r) => present(r.times) && (Number(r.times) > 0 || present(r.offered) || present(r.bid))
+    // NII keeps its row with blank times when only the offered count is known (market maker rule).
+    (r) =>
+      (present(r.times) && (Number(r.times) > 0 || present(r.offered) || present(r.bid))) ||
+      (r.label === 'NII' && present(r.offered))
   );
 }
 
@@ -36,9 +53,11 @@ function categoryRows(snapshot: SubscriptionDataRaw) {
 export function SubscriptionCategoryTable({
   snapshots,
   bothExchanges,
+  isSme = false,
 }: {
   snapshots: SubscriptionDataRaw[];
   bothExchanges: boolean;
+  isSme?: boolean;
 }) {
   const newestFirst = [...snapshots].sort(
     (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
@@ -48,8 +67,10 @@ export function SubscriptionCategoryTable({
 
   const older = new Date(snapshot.timestamp).getTime() < new Date(newestFirst[0].timestamp).getTime();
   const oneBook = snapshot.scope === 'BSE_ONLY' ? 'BSE' : snapshot.scope === 'NSE_ONLY' ? 'NSE' : null;
+  const reserved = isSme ? marketMakerShares(snapshot) : null;
   const rows = [
     ...categoryRows(snapshot),
+    ...(reserved ? [{ label: 'Market maker (reserved)', times: null, offered: reserved, bid: null }] : []),
     { label: 'Total', times: snapshot.totalSubscription, offered: snapshot.sharesOffered, bid: snapshot.totalSharesBid },
   ];
 

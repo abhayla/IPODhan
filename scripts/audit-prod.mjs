@@ -334,7 +334,7 @@ async function run() {
       '/mainboard-ipo-performance-tracker', '/sme-ipo-performance-tracker',
       '/api/ipos?limit=100', '/api/ipos/listings', '/api/ipos/history', '/api/calendar',
       '/api/calendar/mainboard', '/api/calendar/sme',
-      ...(slug ? [`/ipos/${slug}`, `/api/ipos/${slug}`, `/api/ipos/${slug}/score`, `/api/ipos/${slug}/rating`] : [])];
+      ...(slug ? [`/ipos/${slug}`, `/api/ipos/${slug}`, `/api/ipos/${slug}/score`] : [])];
     const hits = [];
     for (const s of surfaces) {
       const { status, text } = await get(s);

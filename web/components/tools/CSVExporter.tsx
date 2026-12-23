@@ -4,7 +4,7 @@ import React, { useState, useCallback } from 'react';
 import { istDateIso } from '@/lib/utils/ist-date';
 import { Download, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import type { IPO, ListingPerformance, IPOScore, Subscription, FinancialData } from '@/lib/db/types';
+import type { IPO, ListingPerformance, Subscription, FinancialData } from '@/lib/db/types';
 
 /**
  * CSVExporter Component - Phase 5: Personalization Engine
@@ -41,7 +41,7 @@ export interface CSVExporterProps {
   ipos: Array<
     IPO & {
       listingPerformance?: ListingPerformance | null;
-      ipoScore?: IPOScore | null;
+      ipoScore?: import('@/lib/services/ipo-current-score').CurrentScore | null;
       subscriptions?: Subscription[];
       financialData?: FinancialData | null;
     }

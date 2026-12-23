@@ -4,15 +4,19 @@
 // Read-only: it prints, and never edits the tracker.
 //
 // Usage: node scripts/ops/decision-coverage.mjs --decisions <designlog export> --rows <issues export> --plans <fixplan export>
-//        [--prs <file>] [--now ISO] [--days 14] [--since-hours 48]
+//        [--prs <file>] [--checklists <config json>] [--now ISO] [--days 14] [--since-hours 48]
 // Exports: db_list with as_file true. Without --prs the last 500 PRs are read with `gh api` (needs repo access).
 // A decision is covered when a row, plan or PR names its id (D64), or its designlog document has `covered_by`
 // (a row id, plan id or PR number, or "none: <why no work is needed>").
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { readExport, isDone, hoursSince } from './lib/tracker-rows.mjs';
+import { checkPlanLines, waitingRows, needsAbhay, closedWithoutProof } from './lib/plan-lines.mjs';
 
 const MAX_LINES = 20;
+const MAX_IDS = 40;
+const DEFAULT_CHECKLISTS = fileURLToPath(new URL('./plan-checklists.json', import.meta.url));
 const REPO = 'abhayla/IPODhan';
 
 const names = (text, id) => new RegExp(`\\b${id}\\b`).test(text);
@@ -53,6 +57,25 @@ export function checkCoverage({ decisions, rows, plans, prs }, { now = new Date(
   const untagged = rows.filter((r) => (!r.module || !r.issue_type) && !isDone(r) && recent(r.created ?? r.updated_ts, sinceHours));
 
   return { uncovered, stalePlans, staleRows, unnamedPrs, untagged };
+}
+
+const idLine = (label, ids) => (ids.length
+  ? [`${label} (${ids.length}): ${ids.slice(0, MAX_IDS).join(', ')}${ids.length > MAX_IDS ? `, +${ids.length - MAX_IDS} more` : ''}`]
+  : []);
+
+// The three plan-line reports: counts first, then ids. An unreadable input is always printed.
+export function formatPlanReport({ plan, waiting, abhay, unproved }) {
+  return [
+    `PLAN CHECK: lines with no task ${plan.missing.length}, rows waiting on a merged PR ${waiting.length}, `
+      + `waiting on Abhay over 2 days ${abhay.length}, decisions closed without proof ${unproved.length}, unreadable ${plan.unreadable.length}`,
+    ...plan.unreadable.map((u) => `UNREADABLE, not checked: ${u}`),
+    ...idLine('NO TASK', plan.missing),
+    ...idLine('WAITS ON A MERGED PR', waiting.map((r) => r.id)),
+    ...idLine('NEEDS ABHAY', abhay.map((r) => r.id)),
+    ...idLine('NO PROOF', unproved),
+    ...idLine('PLAN CHANGED, update its checklist', plan.changed),
+    ...idLine('PLAN WITH NO CHECKLIST', plan.unlisted),
+  ].join('\n');
 }
 
 export function formatReport({ uncovered, stalePlans, staleRows, unnamedPrs, untagged }) {
@@ -101,6 +124,14 @@ function main(argv) {
     return 1;
   }
   console.log(formatReport(checkCoverage(input, { now, days: Number(opt.days ?? 14), sinceHours: Number(opt['since-hours'] ?? 48) })));
+  const config = JSON.parse(readFileSync(opt.checklists ?? DEFAULT_CHECKLISTS, 'utf8'));
+  const merged = new Set(input.prs.filter((p) => p.merged_at).map((p) => p.number));
+  console.log(formatPlanReport({
+    plan: checkPlanLines({ config, rows: input.rows, fixplans: input.plans }),
+    waiting: waitingRows(input.rows, merged),
+    abhay: needsAbhay(input.rows, now),
+    unproved: closedWithoutProof(input.decisions, input.rows),
+  }));
   return 0;
 }
 

@@ -56,6 +56,7 @@ export function SubscriptionDashboard({
   showAdvanced = false,
   defaultExpanded = false,
   bothExchanges = false,
+  isSme = false,
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -111,6 +112,13 @@ export function SubscriptionDashboard({
               {stats.total > 0 && (
                 <p className="text-[34px] font-bold leading-none">{stats.total.toFixed(2)}x</p>
               )}
+              {stats.total > 0 && (
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {isSme
+                    ? "As the exchange counts it: the total includes the market maker's reserved shares."
+                    : 'Total and shares offered as the exchange counts them.'}
+                </p>
+              )}
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {isStillBidding ? 'Real-time tracking' : 'Final subscription data'} for {companyName}
               </p>
@@ -129,7 +137,7 @@ export function SubscriptionDashboard({
           </button>
         </div>
 
-        <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} />
+        <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} isSme={isSme} />
 
         {/* Unlabeled "90% data" meter removed — an opaque meter erodes trust
             on a finance page (round-8 scorer; spec deletion list). */}

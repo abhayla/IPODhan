@@ -16,7 +16,6 @@ import {
   getScoreTextClass,
   getScoreBorderClass,
   formatScore,
-  getScoreCategory,
 } from '@/lib/utils/score-utils';
 
 interface ScoreBadgeProps {
@@ -72,10 +71,10 @@ export function ScoreBadge({
         </TooltipTrigger>
         <TooltipContent className="max-w-xs shadow-lg">
           <p className="text-sm font-medium">
-            IPODhan Score: {getScoreCategory(score)}
+            IPODhan Score
           </p>
           <p className="text-xs text-muted-foreground mt-1">
-            Based on fundamentals, sentiment, subscription, and sector analysis
+            Worked out from financials, valuation, subscription, listing and issue size
           </p>
         </TooltipContent>
       </Tooltip>
