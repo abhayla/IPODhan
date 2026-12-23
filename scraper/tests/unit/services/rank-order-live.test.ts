@@ -35,6 +35,29 @@ describe('judgeByOwnersOrder', () => {
   });
 });
 
+// Integris: the RHP prints face value 1, BSE states 10. The advert read after the RHP owns the stored value.
+describe('judgeByOwnersOrder: the filed offer document keeps holding after an advert was read', () => {
+  const face = { ...input, fieldName: 'faceValue', existingSource: 'DRHP', existingDocType: 'PRICE_BAND_AD', incomingValue: '10' };
+  const run = (filed: string | null, over: Partial<typeof face> = {}) => {
+    const loadFiledDocumentValue = vi.fn(async () => filed);
+    return judgeByOwnersOrder({ ...face, ...over }, { ...deps, loadFiledDocumentValue }, { ENABLE_RANK_TABLE_ORDER: 'on' }).then((out) => ({ out, loadFiledDocumentValue }));
+  };
+
+  it('holds the exchange while the RHP on file disagrees', async () => {
+    expect((await run('1')).out).toMatchObject({ verdict: { winner: 'HELD' } });
+  });
+
+  it('lets the exchange in when the filed document agrees with it, or states nothing', async () => {
+    expect((await run('10.00')).out).toMatchObject({ verdict: { winner: 'INCOMING' } });
+    expect((await run(null)).out).toMatchObject({ verdict: { winner: 'INCOMING' } });
+  });
+
+  it('reads no document for a field that is never held, or for a website claim', async () => {
+    expect((await run('1', { fieldName: 'openDate' })).loadFiledDocumentValue).not.toHaveBeenCalled();
+    expect((await run('1', { incomingSource: 'CHITTORGARH' })).loadFiledDocumentValue).not.toHaveBeenCalled();
+  });
+});
+
 describe('orderWalkRanks (the order the field-by-field walk asks sources in)', () => {
   const ask = (env: Record<string, string>, d = deps) => orderWalkRanks({ ipoId: 'ipo-1', fieldName: 'lot_size', ranks: ['DOC', 'NSE', 'BSE'] }, d, env);
 

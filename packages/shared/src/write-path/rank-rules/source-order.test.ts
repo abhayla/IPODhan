@@ -124,6 +124,20 @@ describe("Abhay's source order (D26-D30, D63)", () => {
       expect(run('CHITTORGARH')?.winner).toBe('EXISTING');
       expect(sourceTypeForWrite('DRHP', null)).toBe('RHP');
     });
+    // Row E-rank-order-hold-advert (review 20261223-R-PR2048-2 W1): RHP, then the advert, then BSE. The advert now
+    // holds the field, but the RHP on file still disagrees with the exchange, so the exchange may not be shown.
+    it.each(['priceRangeMin', 'lotSize', 'faceValue'])('%s stays held when an advert was read after the RHP and the RHP still disagrees', (field) => {
+      for (const existing of ['advert', 'DRHP']) {
+        const run = decideByOrder({ snapshot: SEED_RANK_RULES, ctx, field, existing: claim(existing), incoming: claim('BSE'), holdExchangeAgainstDocument: true, filedDocumentDisagrees: true });
+        expect(run?.winner, existing).toBe('HELD');
+      }
+    });
+    it('a filed document that agrees with the exchange releases it, and the switch still turns the hold off', () => {
+      const run = (filedDocumentDisagrees: boolean, holdExchangeAgainstDocument: boolean) =>
+        decideByOrder({ snapshot: SEED_RANK_RULES, ctx, field: 'faceValue', existing: claim('advert'), incoming: claim('BSE'), holdExchangeAgainstDocument, filedDocumentDisagrees })?.winner;
+      expect(run(false, true)).toBe('INCOMING');
+      expect(run(true, false)).toBe('INCOMING');
+    });
     it('is off when the hold switch is off', () => {
       expect(decide(ctx, 'priceRangeMin', 'RHP', 'BSE', false)?.winner).toBe('INCOMING');
     });

@@ -1,6 +1,7 @@
 {
   "_doc": "Constructor arguments still passed through a type-erasing cast (#1187). Each entry needs a reason; the check fails on any new one and on any entry no longer present. Keyed by file + expression text, with an optional count.",
   "entries": [
+    { "file": "scraper/src/services/exchange-issue-size-repair.ts", "text": "tx", "reason": "the repository write must run on the transaction handle, which Drizzle types as PgTransaction, not the NodePgDatabase the constructor names; same shape as the other repair tools." },
     { "file": "scraper/src/index.ts", "text": "tx as never", "reason": "createIpoTypeShareLock types its writer callback (tx: unknown) (field-plan-planting.ts:66); retyping TxCapableDb's transaction handle is a separate types change." },
     { "file": "scraper/src/services/document-cycle.ts", "text": "tx as never", "reason": "createIpoTypeShareLock types its writer callback (tx: unknown) (field-plan-planting.ts:66); retyping TxCapableDb's transaction handle is a separate types change." },
     { "file": "scraper/src/services/plan-supersession.ts", "text": "tx as never", "reason": "the transaction arrives as the narrow ExecuteLike interface, not a NodePgDatabase; retyping the caller chain is a separate types change." },
