@@ -868,6 +868,28 @@ def _too_small_for_profit(net_worth, profit):
     return any(p > 0 and net_worth[y] < p / 2 for y, p in (profit or {}).items() if y in net_worth)
 
 
+def _net_worth_contradicted(page_texts, series):
+    """True when a table with a part period before the same years prints the newest year's figure with
+    a different figure for the year before: two tables disagree, so neither is proven (Appl
+    Containers: "9,670.22 9,347.79 2,453.46" in the KPI table, "9,347.79 8,757.26" in a later
+    calculation). Only that shape is compared; a peer table's columns are other companies."""
+    years = sorted(series, reverse=True)
+    if len(years) < 2:
+        return False
+    newest, before = series[years[0]], series[years[1]]
+    label = next(rx for rx, key in OTHER_METRICS if key == "netWorth")
+    for _i, text in page_texts:
+        for ln in (text or "").split("\n"):
+            m = label.search(ln)
+            if not m or not _is_clean_data_row(ln, m.end()):
+                continue
+            values = money_values(re.sub(r"\(\d{1,2}\)", " ", ln[m.end():]))
+            if (len(values) == len(years) + 1 and abs(values[1] - newest) < 0.005
+                    and abs(values[2] - before) > 0.01 * abs(before)):
+                return True
+    return False
+
+
 # The label often wraps before "Operations" (GSP Crop p98). "Continuing and discontinued" is the total.
 _SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\b(?!\s+and\b)", re.I)
 
@@ -1507,6 +1529,9 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                         result["metricQuotes"][key] = ln.strip()
         if all(k2 in result["metrics"] for _, k2 in OTHER_METRICS):
             break
+
+    if "netWorth" in result["metrics"] and _net_worth_contradicted(page_texts, result["metrics"]["netWorth"]):
+        del result["metrics"]["netWorth"], result["metricPages"]["netWorth"], result["metricQuotes"]["netWorth"]
 
     # 2.4 (item 8b). The balance-sheet lines, read from the LOCATED statement
     # rather than doc-wide. See BALANCE_SHEET_METRICS for why the difference

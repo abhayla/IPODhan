@@ -75,3 +75,13 @@ def test_prose_or_unordered_dates_give_nothing():
     row = "Revenue from operations 100.00 200.00 300.00"
     assert read(statement("We restated 31.03.2026 31.03.2025 31.03.2024 as follows", row)) == {}
     assert read(statement("31.03.2024 31.03.2026 31.03.2025", row)) == {}
+
+
+# Appl Containers RHP p156 and p488 print different net worth for the year before: neither is stored.
+def test_two_disagreeing_net_worth_tables_give_no_net_worth():
+    pnl = statement("31.03.2026 31.03.2025 31.03.2024", "Revenue from operations 11756.38 32581.96 24394.14")
+    kpi = "Net Worth (20) (in Lakhs) 9,670.22 9,347.79 2,453.46 (2,738.20)"
+    later = "Net worth 9,347.79 8,757.26 3,565.60"
+    assert "netWorth" not in read(pnl, later, kpi)
+    peers = "Net Worth (in Lakhs) 9,347.79 6,299.50 12,327.07"
+    assert read(pnl, later, peers)["netWorth"] == {2026: 9347.79, 2025: 8757.26, 2024: 3565.60}
