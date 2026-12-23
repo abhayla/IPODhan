@@ -184,7 +184,8 @@ describe('Category 3.1: Simultaneous Scraper Updates', () => {
           ipoId: testIPO[0].id,
           tableName: 'ipos',
           incomingData: { issue_size: data.issueSize },
-          source: 'NSE',
+          // Not an exchange: an exchange's issue size is never stored or tracked for a public issue (OD-263).
+          source: 'CHITTORGARH',
           existingData: testIPO[0],
           shadowMode: false,
           confidence: 90,
