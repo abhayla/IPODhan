@@ -300,3 +300,26 @@ As at 31st March 2025 As at 31st March 2024
 Total Assets 978.39 787.91
 Total equity and liabilities 978.39 787.91"""
     assert rows("AUGMONT ENTERPRISES LIMITED", page) == []
+
+
+def test_an_april_opening_column_is_never_a_period_end():
+    one_line = """Restated Statement of Assets and Liabilities
+(Rs in lakhs)
+Particulars 31 March 2025 31 March 2024 01 April 2023
+Total assets 6,642.35 4,789.29 3,000.00"""
+    wrapped = """Restated Statement of Assets and Liabilities
+(Rs in lakhs)
+Particulars As at March As at March As at April
+31, 31, 1,
+2025 2024 2023
+Total assets 6,642.35 4,789.29 3,000.00"""
+    for page in (one_line, wrapped):
+        assert all(r["periodEnd"] != "2023-04-30" for r in rows(page, page)), page
+
+
+def test_a_company_named_between_a_down_heading_and_its_rows_is_not_the_issuer():
+    table = """Net Asset Value per Equity Share
+Tata Consumer Products Limited
+Fiscal 2026 18.20
+Fiscal 2025 17.10"""
+    assert rows("VISHWAS REFOILS & CONSUMER LIMITED", table, table) == []

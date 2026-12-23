@@ -64,8 +64,8 @@ _MONTH_NUMBER = {m: n for n, m in enumerate(
 _MONTH_LAST = {1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
 # A month heading with its optional day and year: "March 31, 2025", "31st March", "September^".
 _MONTH_MARK = re.compile(
-    r"(?:\b(?P<d2>[12]?\d|3[01])(?:st|nd|rd|th)?\s+)?"
-    r"\b(?P<month>January|February|March|April|May(?=\s*\d)|June|July|August|September|October|November|December)\b"
+    r"(?:\b(?P<d2>[0-2]?\d|3[01])(?:st|nd|rd|th)?\s+)?"
+    r"\b(?P<month>January|February|March|May(?=\s*\d)|June|July|August|September|October|November|December)\b"
     r"[\^*#]*(?:\s*(?P<d>3[01]|28|29)(?!\d))?(?:\s*,?\s*(?P<y>20\d{2}))?", re.I)
 # "30-06-2026 31-03-2026": month-end dates written with dashes.
 _DASHED = re.compile(r"\b(30|31)-(0[369]|12|0?3)-(20\d{2})\b")
@@ -317,7 +317,7 @@ _DOWN_HEADING = {
 }
 _DOWN_ROW = re.compile(
     r"^\s*(?:(?:as\s+(?:on|at|of)|(?:for\s+the\s+)?(?:fiscal(?:\s+year)?|financial\s+year|year(?:/period)?\s+ended(?:\s+on)?|"
-    r"period\s+ended)|f\.?y\.?)\s*)?(?P<period>(?:(?:January|February|March|April|May|June|July|August|September|October|"
+    r"period\s+ended)|f\.?y\.?)\s*)?(?P<period>(?:(?:January|February|March|May|June|July|August|September|October|"
     r"November|December)\s+\d{1,2}\s*,?\s*)?20\d{2}(?:-\d{2})?)\s*[*^#]*\s+"
     r"(?P<value>\(?-?\d[\d,]*\.\d+\s*%?\)?)\s*[*^#]*(?:\s+[1-9])?\s*$", re.I)
 _DOWN_REACH = 14
@@ -337,7 +337,7 @@ def _narrowed(rest):
 
 
 
-def _down_rows(lines):
+def _down_rows(lines, issuer):
     """(metric, period, value, line number) for a table whose rows are periods."""
     for n, line in enumerate(lines):
         m = _DOWN_ROW.match(line)
@@ -348,7 +348,7 @@ def _down_rows(lines):
             continue
         # The nearest heading above says which measure the column is.
         for j in range(n - 1, max(0, n - _DOWN_REACH) - 1, -1):
-            if _OTHER_MEASURE.search(lines[j]):
+            if _OTHER_MEASURE.search(lines[j]) or _other_company(lines[j], issuer):
                 break
             named = [k for k, rx in _DOWN_HEADING.items() if rx.search(lines[j])]
             if named:
@@ -403,7 +403,7 @@ def _rows(page_texts):
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
         own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
-        for key, period, value, n in _down_rows(lines):
+        for key, period, value, n in _down_rows(lines, issuer):
             yield key, period, value, basis, page, n, lines[n].strip(), False, False
         if own_statement and unit in UNIT_CRORE:
             for n, values in _balance_totals(lines):
