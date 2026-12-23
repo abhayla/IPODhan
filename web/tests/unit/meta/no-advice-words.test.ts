@@ -26,7 +26,8 @@ const BANNED: RegExp[] = [
   /verdict-?badge/i,
   /\.verdict\b.*(<|label|text)/i,
   /\b(Excellent|Good|Fair|Poor) \(\d/,
-  /indicates better value|suggests better/i,
+  /indicates better (value|valuation)|suggests better/i,
+  /generally (viewed )?(positive|positively)/i,
 ];
 
 function files(dir: string): string[] {

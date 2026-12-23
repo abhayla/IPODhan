@@ -300,10 +300,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .select({ id: ipos.id })
               .from(ipos)
               .where(conditions.length > 0 ? and(...conditions) : undefined);
-            const scores = await loadCurrentScores(this.db, candidates.map((c) => c.id));
-            const inRange = [...scores]
-              .filter(([, s]) => s.totalScore >= minScore && s.totalScore <= maxScore)
-              .map(([id]) => id);
+            const inRange = await this.idsWithScoreBetween(candidates.map((c) => c.id), minScore, maxScore);
             conditions.push(inRange.length > 0 ? inArray(ipos.id, inRange) : sql`false`);
           }
 
@@ -868,6 +865,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     }
   }
 
+  /** Filter bounds are on the 0-10 scale a reader sees; the current score is held as 0-100. */
+  private async idsWithScoreBetween(ids: string[], min: number, max: number): Promise<string[]> {
+    const scores = await loadCurrentScores(this.db, ids);
+    return [...scores].filter(([, s]) => s.totalScore / 10 >= min && s.totalScore / 10 <= max).map(([id]) => id);
+  }
+
   /**
    * Count IPOs with optional filters
    * Used for getting total count without fetching all data
@@ -971,14 +974,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Score range filter
       if (scoreRange && scoreRange !== 'all') {
         const [minScore, maxScore] = scoreRange.split('-').map(Number);
-        conditions.push(
-          sql`EXISTS (
-            SELECT 1 FROM ipo_scores
-            WHERE ipo_scores.ipo_id = ${ipos.id}
-            AND ipo_scores.total_score >= ${minScore}
-            AND ipo_scores.total_score <= ${maxScore}
-          )`
-        );
+        const candidates = await this.db
+          .select({ id: ipos.id })
+          .from(ipos)
+          .where(conditions.length > 0 ? and(...conditions) : undefined);
+        const inRange = await this.idsWithScoreBetween(candidates.map((c) => c.id), minScore, maxScore);
+        conditions.push(inRange.length > 0 ? inArray(ipos.id, inRange) : sql`false`);
       }
 
       const whereClause =
