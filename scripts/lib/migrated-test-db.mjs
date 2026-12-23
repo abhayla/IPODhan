@@ -1,6 +1,7 @@
 // Was this test database built by the migrations? Schema drift cannot answer
 // that: `drizzle-kit push` matches schema.ts but lacks columns only migrations
 // create (ipos.category), so seeded tests fail for reasons no product code has.
+// Builtins only: its self-test runs in CI before `npm ci`.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,16 +21,12 @@ export function describeUnmigrated(entries, applied) {
   );
 }
 
-/** Reads the ledger of `connection` (a pg client config). An unreachable database returns null: the tests report that themselves. */
-export async function checkTestDbMigrated(connection) {
-  // Imported here so this module's importers load pg only when the check runs.
-  const { createUtcPool } = await import('./pg-utc.mjs');
-  const pool = createUtcPool({ ...connection, max: 1, connectionTimeoutMillis: 5000 });
+/** Reads the ledger through an open pg pool. An unreachable database returns null: the tests report that themselves. */
+export async function findUnmigrated(pool) {
   let client;
   try {
     client = await pool.connect();
   } catch {
-    await pool.end();
     return null;
   }
   try {
@@ -40,6 +37,5 @@ export async function checkTestDbMigrated(connection) {
     return describeUnmigrated(entries, rows.map((r) => r.created_at));
   } finally {
     client.release();
-    await pool.end();
   }
 }

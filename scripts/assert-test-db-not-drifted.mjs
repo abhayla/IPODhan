@@ -47,7 +47,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkTestDbMigrated } from './lib/migrated-test-db.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -131,7 +130,7 @@ function runDriftCheck(databaseUrl) {
   }
 }
 
-async function main() {
+function main() {
   const resolved = resolveDatabaseUrl();
   if (!resolved) {
     console.log('assert-test-db-not-drifted: no DATABASE_URL (env var or scraper/.env.test) — nothing to check; the integration suite\'s own guard governs an unset database.');
@@ -139,8 +138,7 @@ async function main() {
   }
 
   console.log(`assert-test-db-not-drifted: checking schema drift against ${resolved.source} before the seeded integration run...`);
-  const unmigrated = await checkTestDbMigrated({ connectionString: resolved.url });
-  const { hadDrift, findingsText } = unmigrated ? { hadDrift: true, findingsText: unmigrated } : runDriftCheck(resolved.url);
+  const { hadDrift, findingsText } = runDriftCheck(resolved.url);
   const outcome = decideOutcome({ hadDrift, findingsText, overrideSet: process.env[OVERRIDE_ENV_VAR] === '1' });
   const print = hadDrift ? console.error : console.log;
   for (const line of outcome.lines) print(line);
@@ -148,5 +146,5 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await main();
+  main();
 }
