@@ -39,6 +39,23 @@ _FOOTNOTE = re.compile(
 _BRACKETED = re.compile(r"\[[^\]]*[A-Za-z][^\]]*\]")
 
 _STATUTORY_ROW = re.compile(r"trade\s+payables?\s+turnover|debt\s+service\s+coverage", re.I)
+# A return is kept only when it is printed as a percentage; a debt to equity printed as one is not.
+_RETURNS = ("roe", "ronw", "roce")
+_AS_MULTIPLE = re.compile(r"\btimes\b|\(x\)", re.I)
+# Money is read only from the issuer's own statement or summary pages: a subsidiary's, associate's or
+# joint venture's highlights, a component audit note or an insurance table print the same labels.
+_OWN_STATEMENT = re.compile(
+    r"statements?\s+of\s+(?:restated\s+)?(?:consolidated\s+|standalone\s+)?assets\s+and\s+liabilities|balance\s+sheet|"
+    r"(?:summary|restated)[^\n]{0,60}(?:financial\s+(?:information|statements?|data)|assets\s+and\s+liabilities)", re.I)
+_NOT_OWN_STATEMENT = re.compile(r"did\s+not\s+audit|Ind\s*AS\s*105|insured\s+assets", re.I)
+
+
+def _wrong_unit(key, line):
+    if key in _RETURNS:
+        return "%" not in line or bool(_AS_MULTIPLE.search(line))
+    return key == "debtToEquity" and "%" in line
+
+
 _STUB = re.compile(r"\b(June|September|December)\s*(30|31),?\s*(20\d{2})", re.I)
 _DAY_MONTH = re.compile(
     r"\b(?:(June|September|December|March)\s*(30|31)|(30|31)(?:st|th)?\s+(June|September|December|March))"
@@ -176,14 +193,17 @@ def _rows(page_texts):
         lines = _join_wrapped(text.split("\n"))
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
+        own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
-                if not m or (key == "nav" and _PRE_BONUS.search(line)):
+                if not m or (key == "nav" and _PRE_BONUS.search(line)) or (money and not own_statement):
                     continue
                 # The statutory (Schedule III) ratio table defines ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses; mixing the two would refuse or misstate both.
                 if not money and _STATUTORY_ROW.search(" ".join(lines[max(0, n - 10):n + 11])):
+                    continue
+                if not money and _wrong_unit(key, line):
                     continue
                 rest = line[m.end():].lstrip("”\"'’)")
                 values = _values(rest, money)

@@ -9,6 +9,17 @@ export const documentFinancialTablesOn = (): boolean => process.env.ENABLE_DOCUM
 /** Amounts are stored in the unit the document printed; divide to read them in crore. */
 export const UNIT_DIVISOR: Record<string, number> = { MILLION: 10, LAKH: 100, CRORE: 1 };
 
+const STATEMENT_FIGURES = [
+  'revenue', 'totalIncome', 'ebitda', 'pat', 'netWorth', 'epsBasic', 'epsDiluted', 'opCashFlow', 'dscr', 'rentExpense',
+] as const;
+
+/** A year row holding only document ratios adds no column to the statement tables. */
+export const hasStatementFigure = (row: object): boolean =>
+  STATEMENT_FIGURES.some((key) => {
+    const v = (row as Record<string, unknown>)[key];
+    return v !== null && v !== undefined && v !== '';
+  });
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const METRICS = [

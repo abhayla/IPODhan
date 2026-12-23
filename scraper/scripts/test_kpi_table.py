@@ -62,7 +62,7 @@ def test_a_row_with_a_missing_cell_is_refused_not_shifted():
     assert rows(broken, broken) == []
 
 
-BALANCE = """Statement of assets and liabilities
+BALANCE = "Restated Statement of Assets and Liabilities\n" + """Statement of assets and liabilities
 (Rs in lakhs)
 Particulars March 31, 2026 March 31, 2025
 Total assets 1,000.00 900.00
@@ -100,4 +100,22 @@ def test_returns_on_negative_net_worth_or_beyond_sane_bounds_stay_blank():
 def test_a_pre_bonus_net_asset_value_is_not_read():
     page = """Particulars March 31, 2026 March 31, 2025
 Net Asset Value Per Share (Rs) (Pre Bonus Issue) 25.67 18.40"""
+    assert rows(page, page) == []
+
+
+def test_a_return_printed_as_a_multiple_or_without_a_percent_sign_is_not_read():
+    head = "Particulars March 31, 2026 March 31, 2025\n"
+    assert rows(head + "Return on Equity (in times) 0.35 0.27", head + "Return on Equity (in times) 0.35 0.27") == []
+    assert rows(head + "Return on Equity 0.35 0.27", head + "Return on Equity 0.35 0.27") == []
+    pct = head + "Debt to Equity Ratio 25.92% 29.86%"
+    assert rows(pct, pct) == []
+
+
+# LCC Projects prospectus p222: a subsidiary's summary is not the issuer's statement.
+def test_money_on_a_subsidiary_summary_page_is_not_read():
+    page = """The financial information for Fiscal 2026, Fiscal 2025 and Fiscal 2024 of LCC Engineering Private Limited, as derived
+from its audited standalone financial statements are as follows:
+(in ₹ million)
+Sr. No Particulars March 31, 2026 March 31, 2025 March 31, 2024
+5. Total borrowings (including lease liabilities) 33.83 37.77 51.58"""
     assert rows(page, page) == []

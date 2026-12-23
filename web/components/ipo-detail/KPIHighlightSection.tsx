@@ -28,7 +28,7 @@ import {
   formatEPS,
   formatPE,
 } from '@/lib/utils/kpi-formatters';
-import { UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
+import { hasStatementFigure, UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
 
 export interface FinancialData {
   marketCap?: number | null;
@@ -81,9 +81,10 @@ function toNumberOrNull(v: string | null): number | null {
 export function KPIHighlightSection({
   financialData,
   ipoData,
-  statements = [],
+  statements: allStatements = [],
   concentrationKpis = [],
 }: KPIHighlightSectionProps) {
+  const statements = allStatements.filter(hasStatementFigure);
   const statementExtras = (
     <StatementAndConcentrationKpis
       statements={statements}
