@@ -26,6 +26,8 @@ const FORM_WORDS = new Set(['limited', 'ltd', 'private', 'pvt']);
 const LEAD_IN_WORDS = new Set([
   // "limited" ends the name before it
   'limited', 'ltd',
+  // cover headings printed on the same line as the name
+  'prospectus', 'announcement', 'at',
   'of', 'for', 'by', 'the', 'in', 'to', 'and', 'company', 'issuer', 'named', 'our', 'ipo', 'offer', 'issue', 'from', 'with', 'm/s',
 ]);
 
