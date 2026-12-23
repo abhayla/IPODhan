@@ -54,6 +54,7 @@ DEFAULT_ANCHOR_LOCK_WAIT_S = 20
 # The ruled-table fallback gives up this long after extraction starts, inside
 # the node caller's 120 s sidecar timeout.
 GRID_DEADLINE_S = 95
+NAME_MAX_EDGE_PX = 6000
 
 
 def _anchor_lock_wait_s():
@@ -1418,14 +1419,17 @@ def add_ruled_table_rows(path, texts, deadline):
         return texts
     engine = ocr_pages._rapidocr_engine()
     rebuilt = list(texts)
-    for idx, image, scale in ocr_pages.render_pages_scaled(
-            path, list(range(len(texts))), OCR_DPI):
-        rows = anchor_grid.page_lines(image, scale, engine, repair_numeric_cell, deadline)
-        if time.monotonic() > deadline:
-            return texts
-        if rows:
-            prose = [line for line in texts[idx].split(NL) if not line.startswith("# ")]
-            rebuilt[idx] = NL.join(prose + rows)
+    for idx in range(len(texts)):
+        for _i, image, scale in ocr_pages.render_pages_scaled(path, [idx], OCR_DPI):
+            for _j, sharp, sharp_scale in ocr_pages.render_pages_scaled(
+                    path, [idx], anchor_grid.NAME_DPI, max_edge=NAME_MAX_EDGE_PX):
+                rows = anchor_grid.page_lines(image, sharp, scale, sharp_scale, engine,
+                                              repair_numeric_cell, deadline)
+                if rows is None:
+                    return texts
+                if rows:
+                    prose = [ln for ln in texts[idx].split(NL) if not ln.startswith("# ")]
+                    rebuilt[idx] = NL.join(prose + rows)
     return rebuilt
 
 
