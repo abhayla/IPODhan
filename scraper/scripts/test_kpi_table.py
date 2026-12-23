@@ -1,0 +1,80 @@
+"""Document reading 4a: per-period ratios and balance-sheet totals. Page text copied from real documents
+(Kratikal Tech RHP p129/p177, Appl Containers RHP p154/p155, Technocrats RHP p154 peer table)."""
+import kpi_table
+
+KRATIKAL = """Details of KPIs as for the financial years ended March 31, 2026 on consolidated basis:
+Financial KPIs
+For the fiscal ended
+Particulars
+March 31,2026 March 31, 2025 March 31, 2024
+Return on Equity (RoE) (%) 34.95% 43.13% 66.29%
+Debt-Equity Ratio (times) 0.00 0.00 0.00"""
+
+KRATIKAL_AGAIN = """Financial KPIs
+For the fiscal ended
+Particulars
+March 31, 2026 March 31, 2025 March 31, 2024
+Return on Equity (RoE) (%) 34.95% 43.13% 66.29%"""
+
+PEER = """Key Financial Performance Jyoti CNC Automation LTD
+March 31, 2026 March 31, 2025 March 31, 2024
+Return on Equity (RoE) (%) 16.71% 20.40% 16.07%"""
+
+STUB = """For the period
+For the Year ended on March 31
+Particulars ended
+June 30, 2026 2026 2025 2024
+NAV per Equity Share (19) 70.44 69.74 19.63 -21.91"""
+
+
+def rows(*pages):
+    return kpi_table.period_rows(list(enumerate(pages)))[0]
+
+
+def test_two_places_that_agree_are_kept_with_their_quote_and_pages():
+    out = rows(KRATIKAL, KRATIKAL_AGAIN)
+    assert [r["periodEnd"] for r in out] == ["2026-03-31", "2025-03-31", "2024-03-31"]
+    assert [r["roe"] for r in out] == [34.95, 43.13, 66.29]
+    assert out[0]["cells"]["roe"] == {"page": 0, "secondPage": 1, "quote": "Return on Equity (RoE) (%) 34.95% 43.13% 66.29%"}
+
+
+def test_a_figure_printed_once_stays_blank():
+    assert all("debtToEquity" not in r for r in rows(KRATIKAL, KRATIKAL_AGAIN))
+
+
+def test_two_places_that_differ_stay_blank():
+    out = rows(KRATIKAL, KRATIKAL_AGAIN.replace("34.95%", "43.95%"))
+    assert [r["periodEnd"] for r in out if "roe" in r] == ["2025-03-31", "2024-03-31"]
+
+
+def test_a_listed_peer_table_is_not_the_issuers_figures():
+    assert rows(PEER, PEER) == []
+
+
+def test_part_year_column_keeps_its_own_period_end():
+    out = rows(STUB, STUB)
+    assert [(r["periodEnd"], r["partYear"], r["fiscalYear"], r["nav"]) for r in out][:2] == [
+        ("2026-06-30", True, 2027, 70.44), ("2026-03-31", False, 2026, 69.74)]
+
+
+def test_a_row_with_a_missing_cell_is_refused_not_shifted():
+    broken = KRATIKAL_AGAIN.replace("43.13% 66.29%", "66.29%")
+    assert rows(broken, broken) == []
+
+
+BALANCE = """Statement of assets and liabilities
+(Rs in lakhs)
+Particulars March 31, 2026 March 31, 2025
+Total assets 1,000.00 900.00
+Total liabilities 1,400.00 500.00"""
+
+
+def test_liabilities_above_assets_drop_both_for_that_year():
+    out = rows(BALANCE, BALANCE)
+    assert "totalAssets" not in out[0] and "totalLiabilities" not in out[0]
+    assert (out[1]["totalAssets"], out[1]["totalLiabilities"]) == (9.0, 5.0)
+
+
+def test_money_without_a_stated_unit_is_not_read():
+    bare = BALANCE.replace("(Rs in lakhs)\n", "")
+    assert rows(bare, bare) == []

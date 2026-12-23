@@ -2708,6 +2708,10 @@ export const financialStatements = pgTable(
     reserves: numeric('reserves', { precision: 18, scale: 2 }),
     nav: numeric('nav', { precision: 18, scale: 2 }),
     ronw: numeric('ronw', { precision: 8, scale: 2 }),
+    // Per-period ratios as the offer document prints them (percent, percent, times). Never computed.
+    roe: numeric('roe', { precision: 10, scale: 2 }),
+    roce: numeric('roce', { precision: 10, scale: 2 }),
+    debtToEquity: numeric('debt_to_equity', { precision: 10, scale: 2 }),
     sourceRowId: uuid('source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
