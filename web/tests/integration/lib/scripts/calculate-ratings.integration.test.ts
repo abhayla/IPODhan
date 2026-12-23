@@ -138,6 +138,11 @@ async function createTestPeerCompanies(ipoId: string, peRatios: number[]) {
 /**
  * Cleanup test data
  */
+async function storedRationale(ipoId: string): Promise<string | null> {
+  const [row] = await db.select({ rationale: schema.ipos.ratingRationale }).from(schema.ipos).where(eq(schema.ipos.id, ipoId));
+  return row.rationale;
+}
+
 async function cleanupTestData(ipoId: string) {
   // Delete IPO (cascading will delete related data)
   await db.delete(schema.ipos).where(eq(schema.ipos.id, ipoId));
@@ -184,7 +189,9 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       // Verify database update
       const updatedIPO = await ipoRepo.findById(ipo.id);
       expect(updatedIPO?.rating).toBe(result.rating);
-      expect(updatedIPO?.ratingRationale).toBe(result.rationale);
+      // Stored for the batch script, never served: it is not a public column (OD-280, PR 2115).
+      expect(updatedIPO).not.toHaveProperty('ratingRationale');
+      expect(await storedRationale(ipo.id)).toBe(result.rationale);
 
       // Cleanup
       await cleanupTestData(ipo.id);
@@ -241,7 +248,7 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       // Verify new rating is different
       const updatedIPO = await ipoRepo.findById(ipo.id);
       expect(updatedIPO?.rating).not.toBe(3);
-      expect(updatedIPO?.ratingRationale).not.toBe('Old rationale');
+      expect(await storedRationale(ipo.id)).toBe(result.rationale);
       expect(updatedIPO?.rating).toBeGreaterThanOrEqual(4.0); // Should be higher with better data
 
       // Cleanup
@@ -319,7 +326,9 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       // Fetch again (should get fresh data from DB, not cache)
       const cachedIPO2 = await ipoRepo.findBySlug(ipo.slug);
       expect(cachedIPO2?.rating).toBe(result.rating);
-      expect(cachedIPO2?.ratingRationale).toBe(result.rationale);
+      // Stored for the batch script, never served: it is not a public column (OD-280, PR 2115).
+      expect(cachedIPO2).not.toHaveProperty('ratingRationale');
+      expect(await storedRationale(ipo.id)).toBe(result.rationale);
 
       // Cleanup
       await cleanupTestData(ipo.id);
