@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, fieldCountDelta, coverageShrank, worseThan, guardExitCode, smeSplit, summarizeSmeSplit, newStoredNetLegs } from '../lib/reference-diff.mjs';
+import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, fieldCountDelta, coverageShrank, worseThan, guardExitCode, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, kpiCoverageShortfall } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -521,4 +521,34 @@ test('smeSplit standing counts: identities listed, never a failing item; NEW onl
   assert.deepEqual(newStoredNetLegs(now, splitReport(['a', 'b'])), [], 'a baseline written before this count regresses nothing');
   assert.deepEqual(newStoredNetLegs(now, splitReport(['a'], { smeSplit: { storedNet: ['freshIssueCr | a'], blankTwoLeg: [] } })), []);
   assert.deepEqual(newStoredNetLegs(now, splitReport(['a'], { smeSplit: { storedNet: [], blankTwoLeg: [] } })), ['freshIssueCr | a']);
+});
+
+// PR 2067 removed the page link from the public API: the guard must still find each IPO's page and must not pass on nothing.
+const siteRow = (over) => ({ slug: 'x-ltd', companyName: 'X Ltd', status: 'LISTED', openDate: '2026-09-01', closeDate: '2026-09-03', isin: null, ...over });
+const refRow = (name, slug, id, over = {}) => ({ name, refSlug: slug, refId: id, compareName: '', isin: null, openDate: '2026-09-01', ...over });
+
+test('a site row without a page link takes it from the reference row, across spacing and name suffixes', () => {
+  const refs = [refRow('Ecofuel Systems India IPO', 'ecofuel-systems-india-ipo', '2060'), refRow('Rays of Belief IPO', 'rays-of-belief-ipo', '2787')];
+  const rows = attachReferencePages([
+    siteRow({ slug: 'ecofuel-systems-india', companyName: 'Eco Fuel Systems (India) Limited' }),
+    siteRow({ slug: 'rays-of-belief-ltd', companyName: 'Rays of Belief Limited- For Profit Social Enterprise' }),
+    siteRow({ slug: 'unrelated-ltd', companyName: 'Unrelated Ltd' }),
+  ], refs);
+  assert.equal(rows[0].verifierUrl, 'https://www.chittorgarh.com/ipo/ecofuel-systems-india-ipo/2060/');
+  assert.equal(rows[1].verifierUrl, 'https://www.chittorgarh.com/ipo/rays-of-belief-ipo/2787/');
+  assert.equal(rows[2].verifierUrl, undefined);
+  assert.equal(matchSiteRow(refs[1], indexSiteRows(rows)).slug, 'rays-of-belief-ltd');
+});
+
+test('an earlier offer of the same company does not take the new page, and two rows of one issue are still reported', () => {
+  const refs = [refRow('X IPO', 'x-ipo', '9')];
+  assert.equal(attachReferencePages([siteRow({ openDate: '2024-01-10' })], refs)[0].verifierUrl, undefined);
+  const twins = attachReferencePages([siteRow({ slug: 'x-ltd' }), siteRow({ slug: 'x', companyName: 'X Limited' })], refs);
+  assert.ok(siteInvariants(twins).some((v) => v.check === 'duplicate_reference_page'));
+});
+
+test('a KPI check that judged nothing fails', () => {
+  assert.match(kpiCoverageShortfall({ total: 402, judged: 0 }), /judged 0 of 402/);
+  assert.equal(kpiCoverageShortfall({ total: 403, judged: 400 }), null);
+  assert.equal(kpiCoverageShortfall({ total: 0, judged: 0 }), null);
 });
