@@ -83,8 +83,8 @@
  *
  * Group merge 8 takes '@2026-12-24l' (after '24k'): diluted EPS is read from the Basis for
  * Issue Price table (E-diluted-eps-blank), and statements headed by numeric dates are read
- * (E-doc-sme-lakhs-no-figures), and the older RoNW reader refuses pro forma tables. The advert is re-read too: its RoNW
- * reader refuses pro forma tables now (R-GROUP8-1 W4).
+ * (E-doc-sme-lakhs-no-figures), and the older RoNW reader refuses pro forma tables. That reader is the price
+ * band advert's, so adverts are read again as well (R-GROUP8-1 W4).
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24l';
 
