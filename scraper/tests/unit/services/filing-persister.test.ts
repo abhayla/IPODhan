@@ -2795,6 +2795,51 @@ describe('PR 1b: a document value that fails the field rules is not saved', () =
   });
 });
 
+describe('PR 1d: a refused document value is kept for the admin list', () => {
+  it('records a value the field rules refuse, with what was read', async () => {
+    const s = makeDeps();
+    const recordFailure = vi.fn(async (row: unknown) => row);
+    (s.deps as unknown as Record<string, unknown>).fieldExtractionFailures = {
+      recordFailure,
+      markResolved: vi.fn(async () => 0),
+      findUnresolvedForIPO: vi.fn(async () => []),
+    };
+    const extraction = extractionFromOracle('PRICE_BAND_AD', {
+      open_date: { value: '2026-09-09', passed: true },
+      close_date: { value: '2026-09-02', passed: true },
+    });
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const rows = recordFailure.mock.calls.map((c) => c[0] as Record<string, unknown>);
+    expect(rows).toContainEqual(
+      expect.objectContaining({ tableName: 'ipos', fieldName: 'openDate', ruleId: 'FIELD_RULE:CLOSE_BEFORE_OPEN', extractedValue: '2026-09-09' })
+    );
+  });
+});
+
+describe('PR 1d: an issue size added up from its legs passes the documents door', () => {
+  beforeEach(() => {
+    upsertIPOMock.mockClear();
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) process.env[`WRITE_GATE_ENFORCE_${g}`] = 'enforce';
+  });
+  afterEach(() => {
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) delete process.env[`WRITE_GATE_ENFORCE_${g}`];
+  });
+
+  // The reader's own field names (the oracle's), so the evidence lookup cannot drift from them.
+  it('writes it when both printed legs are on the page', async () => {
+    const extraction = extractionFromOracle('PRICE_BAND_AD');
+    delete extraction.fields.total_offer_amount_at_cap;
+    const fresh = extraction.fields.fresh_issue_amount.value as number;
+    const ofs = extraction.fields.ofs_amount_at_cap.value as number;
+    const print = (n: number) => n.toFixed(2);
+    (extraction as FilingExtraction & { page_texts: Array<[number, string]> }).page_texts = [
+      [1, `Fresh Issue of up to ${print(fresh)} million and an Offer for Sale of up to ${print(ofs)} million`],
+    ];
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, makeDeps().deps);
+    expect(summary.ipos_fields).toContain('issueSize');
+  });
+});
+
 describe('E-mockup-mcap-pe: shares after the issue from the price band advert', () => {
   const run = async (field: Record<string, unknown>) => {
     const s = makeDeps();

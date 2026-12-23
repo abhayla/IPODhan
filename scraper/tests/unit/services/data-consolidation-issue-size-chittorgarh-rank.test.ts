@@ -118,9 +118,10 @@ describe('T-453: Chittorgarh printed total outranks the NSE/BSE share-count deri
       confidence: 90,
     });
 
-    // Lower-priority source loses on a genuine conflict — the tracked
-    // Chittorgarh value must survive in the consolidated payload (returned
-    // as the raw tracked value, a pg NUMERIC string round-trip).
-    expect(Number(result.consolidatedData.issueSize)).toBe(54210000000);
+    // Lower-priority source loses on a genuine conflict. The tracked Chittorgarh value survives in the
+    // field result, and the payload carries no issueSize at all, so no caller writes the row's copy back.
+    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'issueSize');
+    expect(Number(fieldResult?.finalValue)).toBe(54210000000);
+    expect(result.consolidatedData).not.toHaveProperty('issueSize');
   });
 });
