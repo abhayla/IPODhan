@@ -760,3 +760,16 @@ describe('anchor-persister — the name-quality gate (W-81)', () => {
     expect(persist).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('anchor-persister with the new-field switch on: a bad row never publishes a short list', () => {
+  it('writes nothing, so the stored list stays', async () => {
+    vi.stubEnv('WRITE_GATE_ENFORCE_NEW_FIELDS', 'enforce');
+    const data = deepaAnchorFixture();
+    data.investorList = data.investorList!.map((r, i) => (i === 0 ? { ...r, name: 'Q' } : r));
+    const { deps, persist } = makeDeps(data);
+    const result = await persistAnchorReport(IPO_ID, { companyName: COMPANY, apply: true }, deps);
+    vi.unstubAllEnvs();
+    expect(result.refusedKind).toBe('field_check');
+    expect(persist).not.toHaveBeenCalled();
+  });
+});

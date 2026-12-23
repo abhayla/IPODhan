@@ -18,11 +18,11 @@ export function webClaim(source: string, sourceUrl: string | null | undefined, f
 }
 
 /** P2.5 daily BSE key fill: the fill door, with the BSE file the scrip code and ISIN were read from. */
-export function bseKeyFillWriteOptions(tool: string, sourceUrl: string | undefined, readAt: Date) {
+export function exchangeKeyFillWriteOptions(tool: string, exchange: 'BSE' | 'NSE', sourceUrl: string | undefined, readAt: Date) {
   return {
     honourProtection: { source: tool },
     door: 'ipo-repository.update:fill' as const,
-    claim: webClaim('BSE', sourceUrl ?? 'https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w', readAt),
+    claim: webClaim(exchange, sourceUrl ?? 'https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w', readAt),
   };
 }
 

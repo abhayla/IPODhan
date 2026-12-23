@@ -29,6 +29,7 @@ import kpi_table  # noqa: E402 — pure-python (document reading 4a)
 import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
 import company_isin  # noqa: E402 — pure-python, stdlib only
+import advert_market_cap  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
@@ -1414,6 +1415,43 @@ def _advert_face_value_misread(face, floor, whole, split_face):
     return None
 
 
+def _put_market_cap(emit, lines, mi, page, doc_unit, floor, cap, fresh_floor, fresh_cap):
+    """Market cap and shares after the issue from the advert's market-capitalisation row.
+
+    A row that prints share counts proves each side by its own arithmetic. A row that prints the
+    two amounts only is proven against the fresh-issue shares, as before."""
+    share_names = ("post_offer_shares_at_floor", "post_offer_shares_at_cap")
+    amounts = money_values(lines[mi]) if mi >= 0 else []
+    if len(amounts) == 2:
+        check = _combine(
+            check_monotonic_mcap(amounts[0], amounts[1]),
+            check_mcap_consistency(amounts[0], floor, fresh_floor, amounts[1], cap, fresh_cap),
+        )
+        for side, value in zip(("floor", "cap"), amounts):
+            emit.put("market_cap_at_%s" % side, value, page, "market_cap_ordering_and_consistency", check)
+        for name in share_names:
+            emit.null(name, "market_cap_row_has_no_share_count", page)
+        return
+    unit, sides = advert_market_cap.read_row(lines, mi, floor, cap) if mi >= 0 else (None, {})
+    for side in ("floor", "cap"):
+        pair = sides.get(side)
+        if not pair or not doc_unit:
+            why = "market_cap_row_not_proven" if mi >= 0 else "market_cap_row_not_in_document"
+            emit.null("market_cap_at_%s" % side, why, page)
+            emit.null("post_offer_shares_at_%s" % side, why, page)
+            continue
+        shares, amount = pair
+        # The persister converts every amount with the document's unit, not the table's.
+        value = round(amount * _UNIT_MILLIONS[unit] / _UNIT_MILLIONS[doc_unit.lower().rstrip("s")], 4)
+        detail = (True, "%s x band price == %s %s" % (shares, amount, unit))
+        emit.put("market_cap_at_%s" % side, value, page, "post_offer_shares_x_price_equals_market_cap", detail)
+        emit.put("post_offer_shares_at_%s" % side, shares, page,
+                 "post_offer_shares_x_price_equals_market_cap", detail)
+
+
+_UNIT_MILLIONS = {"million": 1.0, "lakh": 0.1, "lac": 0.1, "crore": 10.0}
+
+
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     all_lines = [(i, _normalize_numbers(ln)) for i, t in page_texts for ln in (t or "").split("\n")]
     lines = [ln for _i, ln in all_lines]
@@ -1510,18 +1548,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             ofs_amount = vals[-1]
         else:
             ofs_amount = 0.0
-    # Market capitalisation row: "Post-Issue" / "Post Offer", and either two cells
-    # (amount at floor, amount at cap) or four (share COUNT precedes each amount).
-    mcap_floor = mcap_cap = None
-    post_shares_floor = post_shares_cap = None
-    mi = _find_row(lines, re.compile(
-        r"Post[- ]?(?:Issue|Offer)\s+market\s+capitali[sz]ation", re.I), 2)
-    if mi >= 0:
-        vals = money_values(lines[mi])
-        if len(vals) >= 4:
-            post_shares_floor, mcap_floor, post_shares_cap, mcap_cap = vals[-4:]
-        elif len(vals) >= 2:
-            mcap_floor, mcap_cap = vals[-2:]
+    mi = _find_row(lines, advert_market_cap.LABEL_RX, 2)
     total_shares_floor = total_amount_floor = total_shares_cap = None
     ti2 = _find(lines, re.compile(r"^\s*Total Offer Size\b", re.I))
     if ti2 >= 0:
@@ -1598,26 +1625,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     emit.put("shares_monotonic", shares_floor is not None and shares_cap is not None,
              page_for(fi), "more_shares_at_floor_than_cap",
              check_monotonic_shares(shares_floor, shares_cap))
-    mcap_check = _combine(
-        check_monotonic_mcap(mcap_floor, mcap_cap),
-        check_mcap_consistency(mcap_floor, floor, shares_floor, mcap_cap, cap, shares_cap),
-    )
-    emit.put("market_cap_at_floor", mcap_floor, page_for(mi),
-             "market_cap_ordering_and_consistency", mcap_check)
-    emit.put("market_cap_at_cap", mcap_cap, page_for(mi),
-             "market_cap_ordering_and_consistency", mcap_check)
-    if post_shares_floor is None:
-        emit.null("post_offer_shares_at_floor", "market_cap_row_has_no_share_count", page_for(mi))
-        emit.null("post_offer_shares_at_cap", "market_cap_row_has_no_share_count", page_for(mi))
-    else:
-        ps_check = _combine(
-            check_shares_amount(post_shares_floor, floor, mcap_floor),
-            check_shares_amount(post_shares_cap, cap, mcap_cap),
-        )
-        emit.put("post_offer_shares_at_floor", post_shares_floor, page_for(mi),
-                 "post_offer_shares_x_price_equals_market_cap", ps_check)
-        emit.put("post_offer_shares_at_cap", post_shares_cap, page_for(mi),
-                 "post_offer_shares_x_price_equals_market_cap", ps_check)
+    _put_market_cap(emit, lines, mi, page_for(mi), _find_unit(page_texts)[0], floor, cap, shares_floor, shares_cap)
     emit.put("issue_structure", "FRESH_ONLY" if ofs_amount == 0 else "FRESH_AND_OFS", page_for(oi),
              "issue_structure_from_ofs_row", (ofs_amount is not None, "ofs=%s" % ofs_amount))
 

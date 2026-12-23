@@ -95,6 +95,7 @@ export const COLUMN_EXTRACTOR_FIELDS: Readonly<Record<string, Readonly<Record<st
     sebiRegulationCited: ['book_building_regulation'],
     bidWindows: ['bid_windows'],
     promoterSharesHeld: ['promoter_shares_held'],
+    sharesPostIssue: ['post_offer_shares_at_cap'],
   },
   // ---- F-241: child tables and side writers (filing-persister.ts sections 3-10).
   // A row's identity columns (fiscalYear, basis) come from the series that produced the row.

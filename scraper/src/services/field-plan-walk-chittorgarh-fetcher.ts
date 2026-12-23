@@ -101,7 +101,6 @@ const CHITTORGARH_FINANCIAL_DATA_FIELDS: readonly string[] = [
   'debtToEquity',
   'preIpoEps',
   'postIpoEps',
-  'marketCap',
   'promoterHoldingPreIssue',
   'promoterHoldingPostIssue',
 ];

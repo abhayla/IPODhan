@@ -1,6 +1,7 @@
 // What the identity step needs from outside, so a test can stand in for every read.
 import type { Redis } from 'ioredis';
 import type { BseScripMaster } from '../scrapers/bse-scrip-master.js';
+import type { NseMasterIndex } from '../scrapers/nse-equity-master.js';
 import { reportPagesOf } from './chittorgarh-page-link.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import type { IdentityDb } from './identity-db.js';
@@ -15,15 +16,17 @@ export interface IdentityCycleDeps {
   notify: (title: string, body: string, dedupeKey: string) => Promise<boolean>;
   dailyDue: () => Promise<boolean>;
   markDailyRan: () => Promise<void>;
-  fetchReport: () => Promise<ReadonlyArray<Record<string, unknown>>>;
+  /** A prior year that could not be read is reported through `onFailedYears`; the years read are still returned. */
+  fetchReport: (lookbackDays: number, onFailedYears?: (years: number[]) => void) => Promise<ReadonlyArray<Record<string, unknown>>>;
+  fetchNseMaster: () => Promise<NseMasterIndex>;
   fetchScripMaster: () => Promise<BseScripMaster>;
   /** Defaults to the live read of BSE's daily file. */
   fetchTrustUnits?: typeof import('../scrapers/bse-trust-units.js').fetchBseTrustUnits;
   readBseIssueName?: (bseIpoNo: number) => Promise<string | null>;
 }
 
-export async function collectReportPagesFor(deps: IdentityCycleDeps): Promise<ReportPage[]> {
-  const pages = reportPagesOf(await deps.fetchReport());
+export async function collectReportPagesFor(deps: IdentityCycleDeps, lookbackDays: number, onFailedYears?: (years: number[]) => void): Promise<ReportPage[]> {
+  const pages = reportPagesOf(await deps.fetchReport(lookbackDays, onFailedYears));
   if (pages.length === 0) throw new Error('report 82 gave no usable page');
   return pages;
 }

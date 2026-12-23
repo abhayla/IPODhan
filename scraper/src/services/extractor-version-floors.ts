@@ -55,14 +55,17 @@
  *
  * E-link-check-refuses-good-pages shares '@2026-12-24e': the offer document's ISIN reader.
  *
- * Group merge 2 takes '@2026-12-24f' for all its members; stored offer documents are read again:
+ * E-mockup-mcap-pe takes '@2026-12-24f' (the group merges; '24d' was taken): the price-band advert's
+ * market-cap row is read in its own unit and its shares after the issue are stored.
+ *
+ * Group merge 2 takes '@2026-12-24g' (24f was taken) for all its members; stored offer documents are read again:
  * - E-DOC-pr3b (PR 2144): About, strengths, objects quotes and selling shareholders (offer_text_facts.py).
  * - E-DOC-pr4a2 (PR 2132): the period-figure reader reads more headings and tables and refuses more wrong shapes.
  * - E-DOC-pr1c (PR 2103): prospectus fields, shares held, bid window, EPS and objects unit are read or blanked.
  * - E-doc-city-country-word (PR 2135): no state word as city; both lead managers are read.
  * - E-peer-table-incomplete (PR 2134): shareholding and peer tables are read from offer documents.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24f';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24g';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -129,8 +132,10 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // E-link-check-refuses-good-pages: the company's own equity ISIN is read from the offer document (OD-286).
   // "e" sorts above 24d, which more than one branch of the group merge had taken.
   'extract_filing.py@2026-12-24e': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-mockup-mcap-pe: the advert's market-cap row is read in its own unit, and its share counts are stored.
+  'extract_filing.py@2026-12-24f': ['PRICE_BAND_AD'],
   // Group merge 2: E-DOC-pr3b, E-DOC-pr4a2, E-DOC-pr1c, E-peer-table-incomplete, E-doc-city-country-word.
-  'extract_filing.py@2026-12-24f': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

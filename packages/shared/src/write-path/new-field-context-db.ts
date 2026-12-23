@@ -21,7 +21,7 @@ async function storedContext(db: unknown, ipoId: string): Promise<NewFieldContex
   try {
     const [row] = await (db as any)
       .select({
-        segment: ipos.segment, priceRangeMin: ipos.priceRangeMin, priceRangeMax: ipos.priceRangeMax, lotSize: ipos.lotSize,
+        companyName: ipos.companyName, segment: ipos.segment, priceRangeMin: ipos.priceRangeMin, priceRangeMax: ipos.priceRangeMax, lotSize: ipos.lotSize,
         issueSize: ipos.issueSize, closeDate: ipos.closeDate, allotmentDate: ipos.allotmentDate, listingDate: ipos.listingDate,
         freshIssue: ipoDetails.freshIssue, ofsIssue: ipoDetails.ofsIssue, refundDate: ipoDetails.initiationOfRefundsDate, sharesPreIssue: ipoDetails.sharesPreIssue,
       })

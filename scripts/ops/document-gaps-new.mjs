@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+// Says what the nightly "Document gaps reading" list gained since the one before it, so a value a live IPO's
+// document refused or could not give is seen the same day (E-doc-nightly-list-reader). Read-only.
+//
+// Usage: node scripts/ops/document-gaps-new.mjs [--latest <log> --latest-at <ISO> [--previous <log>]] [--now ISO] [--max-age-hours 20]
+// Without --latest the logs of the scheduled (production) runs are read with `gh api`.
+// Exit 1 when the list is missing, old or unreadable: that is never the same as "nothing new".
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+const REPO = 'abhayla/IPODhan';
+const WORKFLOW = 'document-gaps-reading.yml';
+// The 07:30 check follows the 05:10 run by hours; yesterday's list is over 24 h old by then.
+const MAX_AGE_HOURS = 20;
+const MAX_LINES = 40;
+// CLOSED is "closed, not yet listed", which is the just-closed set.
+const LIVE = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
+
+// One `kind=count` per kind the list writer knows; the entries read must add up to them.
+const HEADER = /^DOCUMENT_GAPS ipos=\d+((?: [a-z_]+=\d+)+)\s*$/;
+const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread|mismatch|newer_missing|unwitnessed) (.+?): (.*)$/;
+// Added to every line by the Actions log download.
+const stripLogPrefix = (line) => line.replace(/^\uFEFF?(\d{4}-\d\d-\d\dT[\d:.]+Z )?/, '').replace(/\r$/, '');
+
+/** `{ entries }` for a log that holds a whole list, `{ problem }` otherwise. */
+export function parseList(log) {
+  const lines = String(log ?? '').split('\n').map(stripLogPrefix);
+  const at = lines.findIndex((l) => HEADER.test(l));
+  if (at < 0) {
+    const reason = lines.find((l) => /^(UNMEASURED|REFUSED|audit-document-value-gaps):/.test(l));
+    return { problem: reason ?? 'no DOCUMENT_GAPS line in the log' };
+  }
+  const expected = [...lines[at].match(HEADER)[1].matchAll(/=(\d+)/g)].reduce((sum, m) => sum + Number(m[1]), 0);
+  const entries = lines.slice(at + 1).flatMap((l) => {
+    const m = l.match(ENTRY);
+    return m ? [{ slug: m[1], status: m[2], kind: m[3], field: m[4], detail: m[5] }] : [];
+  });
+  if (entries.length !== expected) return { problem: `the list is cut: ${entries.length} of ${expected} entries read` };
+  return { entries };
+}
+
+const keyOf = (e) => `${e.slug}|${e.kind}|${e.field}`;
+
+/** Live entries that are not in the earlier list, or are there more often than before. */
+export function newOrGrown(latest, previous) {
+  const count = (list) => list.reduce((map, e) => map.set(keyOf(e), (map.get(keyOf(e)) ?? 0) + 1), new Map());
+  const before = count(previous);
+  const now = count(latest);
+  const seen = new Set();
+  return latest.filter((e) => LIVE.has(e.status)).flatMap((e) => {
+    const key = keyOf(e);
+    if (seen.has(key) || now.get(key) <= (before.get(key) ?? 0)) return [];
+    seen.add(key);
+    return [{ ...e, was: before.get(key) ?? 0, count: now.get(key) }];
+  });
+}
+
+const ist = (iso) => `${new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
+
+/** `lists`: production runs, newest first, each `{ at, log }`. */
+export function report(lists, { now = new Date(), maxAgeHours = MAX_AGE_HOURS } = {}) {
+  const [newest, ...older] = lists;
+  if (!newest) return { code: 1, text: 'DOCUMENT GAPS NOT CHECKED: list missing: no scheduled run has finished' };
+  const latest = parseList(newest.log);
+  if (latest.problem) return { code: 1, text: `DOCUMENT GAPS NOT CHECKED: list missing in the run of ${ist(newest.at)}: ${latest.problem}` };
+  const age = (now.getTime() - Date.parse(newest.at)) / 3_600_000;
+  const old = !(age <= maxAgeHours);
+  const head = [];
+  if (old) head.push(`DOCUMENT GAPS LIST IS OLD: the newest is from ${ist(newest.at)}, ${Math.round(age)} h ago; today's run did not finish`);
+
+  let previous = null;
+  for (const run of older) {
+    const parsed = parseList(run.log);
+    if (!parsed.problem) { previous = { at: run.at, entries: parsed.entries }; break; }
+  }
+  const found = newOrGrown(latest.entries, previous?.entries ?? []);
+  const against = previous ? `since the list of ${ist(previous.at)}` : 'no earlier list to compare, so all are shown';
+  head.push(`DOCUMENT GAPS: ${found.length} new or grown, list of ${ist(newest.at)}, ${against}`);
+  const lines = found.slice(0, MAX_LINES).map((e) => {
+    const grown = e.was ? ` (was ${e.was}, now ${e.count})` : '';
+    return `${e.slug} (${e.status}) ${e.kind} ${e.field}${grown}: ${e.detail}`;
+  });
+  if (found.length > MAX_LINES) lines.push(`(${found.length - MAX_LINES} more not shown)`);
+  return { code: old ? 1 : 0, text: [...head, ...lines].join('\n') };
+}
+
+function fetchLists() {
+  const gh = (path) => execFileSync('gh', ['api', `repos/${REPO}/${path}`], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+  // Scheduled runs always read production; a run started by hand may have read staging.
+  const { workflow_runs: runs } = JSON.parse(gh(`actions/workflows/${WORKFLOW}/runs?event=schedule&status=completed&per_page=7`));
+  const lists = [];
+  for (const run of runs) {
+    let log = '';
+    try {
+      const [job] = JSON.parse(gh(`actions/runs/${run.id}/jobs`)).jobs;
+      if (job) log = gh(`actions/jobs/${job.id}/logs`);
+    } catch (err) {
+      log = `REFUSED: the log of run ${run.id} could not be read: ${String(err.stderr || err.message).split('\n')[0]}`;
+    }
+    lists.push({ at: run.created_at, log });
+    if (lists.length > 1 && !parseList(log).problem) break;
+  }
+  return lists;
+}
+
+function main(argv) {
+  const opt = {};
+  for (let i = 0; i < argv.length; i += 2) opt[argv[i].replace(/^--/, '')] = argv[i + 1];
+  const now = opt.now ? new Date(opt.now) : new Date();
+  let lists;
+  try {
+    lists = opt.latest
+      ? [{ at: opt['latest-at'] ?? now.toISOString(), log: readFileSync(opt.latest, 'utf8') },
+        ...(opt.previous ? [{ at: opt['previous-at'] ?? opt['latest-at'] ?? now.toISOString(), log: readFileSync(opt.previous, 'utf8') }] : [])]
+      : fetchLists();
+  } catch (err) {
+    console.log(`DOCUMENT GAPS NOT CHECKED: ${String(err.stderr || err.message).split('\n')[0]}`);
+    return 1;
+  }
+  const { code, text } = report(lists, { now, maxAgeHours: Number(opt['max-age-hours'] ?? MAX_AGE_HOURS) });
+  console.log(text);
+  return code;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = main(process.argv.slice(2));
