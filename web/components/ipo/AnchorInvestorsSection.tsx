@@ -25,6 +25,8 @@ interface AnchorInvestorsSectionProps {
   anchorInvestorsCount: number | null;
   lockIn50PercentDate: string | null;
   lockInRemainingDate: string | null;
+  /** false hides the 30/90 block: the issue predates that rule. */
+  lockInSplitApplies?: boolean;
   investorList: IndividualInvestor[] | null;
 }
 
@@ -98,6 +100,7 @@ export function AnchorInvestorsSection({
   anchorInvestorsCount,
   lockIn50PercentDate,
   lockInRemainingDate,
+  lockInSplitApplies = true,
   investorList,
 }: AnchorInvestorsSectionProps) {
   // Show empty state if no data
@@ -178,47 +181,49 @@ export function AnchorInvestorsSection({
           </div>
 
           {/* Lock-in Period Section */}
-          <div className="p-4 rounded-lg border bg-blue-50 dark:bg-blue-950/20">
-            <div className="flex items-start gap-3">
-              <Lock className="h-5 w-5 mt-0.5 text-blue-600 dark:text-blue-400" />
-              <div className="flex-1 space-y-3">
-                <div>
-                  <p className="text-sm font-semibold text-foreground mb-2">
-                    Lock-in Period Details
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">
-                        50% Lock-in Expires
-                      </p>
-                      <p className="text-sm font-medium text-foreground">
-                        {formatDate(lockIn50PercentDate)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        (30 days from bid date)
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">
-                        Remaining 50% Lock-in Expires
-                      </p>
-                      <p className="text-sm font-medium text-foreground">
-                        {formatDate(lockInRemainingDate)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        (90 days from bid date)
-                      </p>
+          {lockInSplitApplies && (
+            <div className="p-4 rounded-lg border bg-blue-50 dark:bg-blue-950/20">
+              <div className="flex items-start gap-3">
+                <Lock className="h-5 w-5 mt-0.5 text-blue-600 dark:text-blue-400" />
+                <div className="flex-1 space-y-3">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground mb-2">
+                      Lock-in Period Details
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <p className="text-xs text-muted-foreground">
+                          50% Lock-in Expires
+                        </p>
+                        <p className="text-sm font-medium text-foreground">
+                          {lockIn50PercentDate ? formatDate(lockIn50PercentDate) : 'Awaited'}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          (30 days from allotment)
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-xs text-muted-foreground">
+                          Remaining 50% Lock-in Expires
+                        </p>
+                        <p className="text-sm font-medium text-foreground">
+                          {lockInRemainingDate ? formatDate(lockInRemainingDate) : 'Awaited'}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          (90 days from allotment)
+                        </p>
+                      </div>
                     </div>
                   </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Anchor investors are subject to a lock-in period where 50% of shares
+                    can be sold after 30 days and the remaining 50% after 90 days from
+                    the date of allotment.
+                  </p>
                 </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Anchor investors are subject to a lock-in period where 50% of shares
-                  can be sold after 30 days and the remaining 50% after 90 days from
-                  the anchor bid date.
-                </p>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Investor List Table */}
           {hasInvestorList && (
