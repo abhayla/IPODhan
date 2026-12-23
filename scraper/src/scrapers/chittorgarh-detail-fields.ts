@@ -512,6 +512,14 @@ export function parseTimelineDate(raw: string): string | null {
 }
 
 /**
+ * Since 17 Dec 2026 the open and close entries print the day as three spans (day, month year, weekday);
+ * that exact shape is joined back into "Wed, 15 Jan 2020" and still checked against the machine date.
+ */
+const SPLIT_DAY = /^\s*<span class="ipo-tl__day">([^<]*)<\/span><span class="ipo-tl__mon">([^<]*)<\/span><span class="ipo-tl__wd">([^<]*)<\/span>\s*$/;
+const joinSplitDay = (body: string) =>
+  body.replace(SPLIT_DAY, (_m, day, month, weekday) => `${weekday.trim()}, ${day.trim()} ${month.replace(/\s+/g, ' ').trim()}`);
+
+/**
  * Every printed date of the "IPO Timeline" entry whose keyword link has this title, from BOTH layouts:
  *   old:     <a title="T">..</a></span><span class="text-end">Thu, Dec 26, 2024</span>
  *   current: <a title="T">..</a></span></span><time class="ipo-tl__date" dateTime="2026-12-28">Mon, 28 Dec 2026</time>
@@ -527,13 +535,14 @@ export function readTimelineDateTexts(html: string, title: string): string[] {
   const newRe = new RegExp(`title="${esc}"[^>]*>[^<]*</a></span></span><time([^>]*)>([\\s\\S]*?)</time>`, 'gi');
   for (const m of html.matchAll(newRe)) {
     if (!/class="ipo-tl__date"/.test(m[1])) continue;
-    if (m[2].includes('<')) {
+    const body = joinSplitDay(m[2].replace(/<!--[\s\S]*?-->/g, ''));
+    if (body.includes('<')) {
       logger.warn({ title, markup: m[2].slice(0, 120) }, 'timeline date <time> has nested markup the reader cannot read; date left blank');
       out.push('unreadable or conflicting: nested markup in <time>');
       continue;
     }
     const attr = m[1].match(/dateTime="(\d{4}-\d{2}-\d{2})"/i)?.[1] ?? null;
-    const printed = m[2].trim();
+    const printed = body.trim();
     if (/^(n\/?a|tbd|tba|-+)$/i.test(printed)) { out.push(printed); continue; }
     const iso = parseTimelineDate(printed);
     out.push(iso !== null && attr === iso ? printed : `unreadable or conflicting: "${printed}" vs ${attr}`);

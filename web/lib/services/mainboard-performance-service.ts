@@ -77,6 +77,8 @@ async function getSegmentPerformanceData(
         currentPrice: quotes.price,
         currentPriceAsOf: quotes.asOf,
         profitLoss: quotes.gainPercent,
+        symbol: ipo.symbol ?? null,
+        listingExchanges: ipo.listingExchanges ?? null,
       };
     });
   } catch (error) {
