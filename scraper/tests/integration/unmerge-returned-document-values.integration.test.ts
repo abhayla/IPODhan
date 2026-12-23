@@ -200,8 +200,9 @@ describe.skipIf(!DATABASE_URL)('unmerge takes back the row sets read from the ot
       await pool.query(`INSERT INTO ipo_reservation (ipo_id, category, shares) VALUES ($1, $2, $3)`, [KEEP, category, shares]);
     }
   };
+  // A real document's ipo_details receipts hold text cells too; no cast may reach one.
   const offered = (documentId: string, qib: number, nii: number, retail: number) =>
-    receipts(documentId, 'ipo_details', '', { qibSharesOffered: qib, niiSharesOffered: nii, retailSharesOffered: retail });
+    receipts(documentId, 'ipo_details', '', { registrarName: 'KFin Technologies', qibSharesOffered: qib, niiSharesOffered: nii, retailSharesOffered: retail });
   const brlm = async (name: string, asOf: string, issues: number, sourceIpo = KEEP) =>
     pool.query(`INSERT INTO brlm_track_record (brlm_name, as_of_date, issues_3y, closed_below_issue_price, source_ipo_id) VALUES ($1, $2, $3, 1, $4)`, [name, asOf, issues, sourceIpo]);
   const brlmReceipts = (documentId: string, name: string, asOf: string, issues: number) =>

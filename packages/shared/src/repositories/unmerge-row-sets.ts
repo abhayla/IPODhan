@@ -38,11 +38,17 @@ interface Found {
   from_own: boolean;
 }
 
+/**
+ * Receipts are text, and SQL may test the conditions of a WHERE in any order, so a cast sits inside a CASE:
+ * a text cell (a name, a registrar) reads as no number instead of failing the whole unmerge.
+ */
+const asNumber = (value: Sql) => sql`case when ${value} ~ ${'^-?[0-9]+([.][0-9]+)?$'} then (${value})::numeric end`;
+
 /** A receipt of `docs` prints this cell of `rowKey` with another value: the stored row is not that document's row. */
 const differs = (docId: Sql, table: string, rowKey: Sql, cells: [string, Sql][]) => sql`exists (
   select 1 from document_field_receipts x
    where x.document_id = ${docId} and x.table_name = ${table} and x.row_key = ${rowKey}
-     and (${sql.join(cells.map(([field, stored]) => sql`(x.field_name = ${field} and x.value::numeric is distinct from (${stored})::numeric)`), sql` or `)}))`;
+     and (${sql.join(cells.map(([field, stored]) => sql`(x.field_name = ${field} and ${asNumber(sql`x.value`)} is distinct from (${stored})::numeric)`), sql` or `)}))`;
 
 export async function planReturnedRowSets(
   tx: Exec,
@@ -68,7 +74,7 @@ export async function planReturnedRowSets(
   const reservationPrinted = (docs: Sql) => sql`exists (
     select 1 from document_field_receipts r
      where ${docs} and r.table_name = 'ipo_details' and r.row_key = '' and r.field_name = ${offeredColumn}
-       and r.value::numeric = t.shares)`;
+       and ${asNumber(sql`r.value`)} = t.shares)`;
 
   const brlmPrinted = (docs: Sql) => sql`exists (
     select 1 from document_field_receipts r
