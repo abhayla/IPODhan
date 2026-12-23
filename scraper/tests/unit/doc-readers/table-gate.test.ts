@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 // @ts-expect-error plain ESM module shared with the CI job
-import { mergeTableReports, tableGate, readRate, tableDocuments } from '../../doc-readers/table-gate.mjs';
+import { mergeTableReports, tableGate, readRate, tableDocuments } from '../../../scripts/table-gate.mjs';
 
 const t = (correct: number, missed = 0, wrong = 0) => ({ correct, missed, wrong });
 const baseline = { shareholding: { ...t(90, 10), cells: 100 }, peers: { ...t(50, 50), cells: 100 } };

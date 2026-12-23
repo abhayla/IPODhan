@@ -1,8 +1,8 @@
 """Score the shareholding and peer readers cell by cell against table-answers/.
 
     node run-doc-readers.mjs --fetch-only                  # downloads the documents, named by sha256
-    mkdir -p /tmp/tables && node table-gate.mjs --list | xargs -P 4 -I{} python3 score_tables.py --out /tmp/tables {}
-    node table-gate.mjs --check /tmp/tables                # the fail rules live there
+    mkdir -p /tmp/tables && node ../../scripts/table-gate.mjs --list | xargs -P 4 -I{} python3 score_tables.py --out /tmp/tables {}
+    node ../../scripts/table-gate.mjs --check /tmp/tables                # the fail rules live there
 
 Without --out it prints the misses and each table's totals for the ids given (all answered documents by default).
 

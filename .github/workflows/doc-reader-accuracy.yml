@@ -3,7 +3,7 @@ name: Document reader accuracy
 # D32 (write path W11): re-reads every real document in scraper/tests/doc-readers/manifest.json with the CURRENT
 # document reader and fails when any field scores worse than scraper/tests/doc-readers/baseline.json.
 # Row E-table-accuracy-ci: the same run scores the shareholding and peer tables cell by cell (score_tables.py) and
-# fails on any wrong cell or a read rate under table-baseline.json (table-gate.mjs), on the same cached documents.
+# fails on any wrong cell or a read rate under table-baseline.json (scraper/scripts/table-gate.mjs), on the same cached documents.
 # Read-only: it downloads public exchange/SEBI PDFs and writes nothing anywhere. A reader change that lowers a field
 # is blocked; a change that raises one must refresh baseline.json in the same PR (node run-doc-readers.mjs --update-baseline).
 # Slow (about 1 min per document), so the documents are split over parallel jobs, and it runs only when a reader or the
@@ -17,6 +17,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scraper/scripts/*.py'
+      - 'scraper/scripts/table-gate.mjs'
       - 'scraper/tests/doc-readers/**'
       - '.github/workflows/doc-reader-accuracy.yml'
   push:
@@ -209,7 +210,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           mkdir -p "$RUNNER_TEMP/tables"
-          node table-gate.mjs --list --shard ${{ matrix.shard }}/2 | xargs -r -P 4 -I{} python score_tables.py --out "$RUNNER_TEMP/tables" {}
+          node ../../scripts/table-gate.mjs --list --shard ${{ matrix.shard }}/2 | xargs -r -P 4 -I{} python score_tables.py --out "$RUNNER_TEMP/tables" {}
 
       - name: Upload this share's table reports
         if: always()
@@ -242,7 +243,7 @@ jobs:
       - name: Fail on a wrong cell or a lower read rate
         run: |
           mkdir -p "$RUNNER_TEMP/table-shards"
-          node scraper/tests/doc-readers/table-gate.mjs --check "$RUNNER_TEMP/table-shards" --out "$RUNNER_TEMP/doc-table-report.json"
+          node scraper/scripts/table-gate.mjs --check "$RUNNER_TEMP/table-shards" --out "$RUNNER_TEMP/doc-table-report.json"
 
       - name: Upload the table report
         if: always()

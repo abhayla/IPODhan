@@ -14,10 +14,10 @@ CURRENT reader (`scraper/scripts/extract_filing.py`) per field. A reader change 
 | `evidence_pack.py`, `verify-answers.mjs` | Authoring helpers: pages likely to hold the answers; verifier that keeps only answers whose quote is verbatim on the stated page and contains the value (anything else goes to `leftOut`). |
 
 ## Shareholding and peer tables
-`score_tables.py` scores the two table readers cell by cell against `table-answers/`; `table-gate.mjs` fails CI on any
+`score_tables.py` scores the two table readers cell by cell against `table-answers/`; `scraper/scripts/table-gate.mjs` fails CI on any
 wrong cell, on a table reading less than `table-baseline.json`, and on a document nobody scored. It prints whether the
 shareholding table meets the 90% bar for `ENABLE_SHAREHOLDING_BLOCK` (reported, not a failure). A change that raises a
-read rate refreshes the baseline in the same PR (`node table-gate.mjs --update-baseline <dir>`).
+read rate refreshes the baseline in the same PR (`node ../../scripts/table-gate.mjs --update-baseline <dir>`).
 
 ## Adding a case
 1. `node add-document.mjs --id <slug>-<type> --docType RHP --segment SME --slug <ipo-slug> --company "<name>" --url <public url> [--zipMember file.pdf]`

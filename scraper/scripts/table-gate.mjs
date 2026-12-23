@@ -1,13 +1,13 @@
 // Fail rules for score_tables.py in CI (row E-table-accuracy-ci). The scorer writes one JSON per document;
 // this merges them and fails on any wrong cell, on a read rate under table-baseline.json, and on any document
 // that was not scored. The 90% bar is reported, not enforced.
-// Usage: node table-gate.mjs --list [--shard 1/3] | --check <dir> [--out report.json] | --update-baseline <dir>
+// Usage (from scraper/scripts): node table-gate.mjs --list [--shard 1/3] | --check <dir> [--out report.json] | --update-baseline <dir>
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { shardDocuments } from './doc-shard.mjs';
+import { shardDocuments } from '../tests/doc-readers/doc-shard.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../tests/doc-readers');
 const baselinePath = path.join(here, 'table-baseline.json');
 const BAR = 0.9;
 const TABLES = ['shareholding', 'peers'];
