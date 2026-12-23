@@ -1,5 +1,5 @@
 {
- "_about": "Banks a sponsor / escrow / public-issue bank name may be. A name matching none is stored blank (never guessed). Read from SEBI's registers on 2026-12-24 IST; re-read the two pages to refresh.",
+ "_about": "Banks a sponsor / escrow / public-issue bank name may be. A name matching none is stored blank (never guessed). Read from SEBI's registers on 2026-12-24 IST. Refresh with: node scripts/refresh-issue-bank-register.mjs (run it when the nightly check d_intermediary_bank_names lists a refused name that is a real bank).",
  "bankersToAnIssue": {
   "source": "https://www.sebi.gov.in/sebiweb/other/OtherAction.do?doRecognisedFpi=yes&intmId=5",
   "names": [

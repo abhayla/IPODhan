@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, checkRefusedBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3207,4 +3207,11 @@ test('e_unknown_slug_404 reads the resolved slug from the real detail body', () 
   assert.equal(detailBodySlug(null), null);
   const audit = readFileSync(fileURLToPath(new URL('../audit-detection-floor.mjs', import.meta.url)), 'utf8');
   assert.match(audit, /const resolved = detailBodySlug\(body\);/);
+});
+
+test('d_intermediary_bank_names: a refused name is listed while the rule still refuses it (E-c21)', () => {
+  assert.match(checkRefusedBankName({ role: 'SPONSOR_BANK', value: 'ICICE Bank Limited' }), /refused and left blank: "ICICE Bank Limited"/);
+  // Once the register holds it (or for a non-bank role) there is nothing to look at.
+  assert.equal(checkRefusedBankName({ role: 'SPONSOR_BANK', value: 'HDFC Bank Limited' }), null);
+  assert.equal(checkRefusedBankName({ role: 'BRLM', value: 'ICICE Bank Limited' }), null);
 });

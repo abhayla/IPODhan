@@ -34,9 +34,6 @@ describe('A31b bankNameShapeViolation', () => {
   it('A31d: the write gate flags symbol-free garbles (trailing fragment, stray digit, unbalanced bracket, role label)', () => {
     for (const n of SYMBOL_FREE_BAD) expect(bankNameWriteViolation('SPONSOR_BANK', n), n).not.toBeNull();
   });
-  it('A31d: the repair rule (OD-228 delete set) does not widen: symbol-free garbles are not in it', () => {
-    for (const n of SYMBOL_FREE_BAD) expect(bankNameShapeViolation('SPONSOR_BANK', n), n).toBeNull();
-  });
   it('A31d: the write gate keeps every real bank name and judges only bank roles', () => {
     for (const n of GOOD) expect(bankNameWriteViolation('ESCROW_BANK', n), n).toBeNull();
     expect(bankNameWriteViolation('BRLM', SYMBOL_FREE_BAD[0])).toBeNull();
@@ -95,6 +92,11 @@ describe('A31b planBankNameRepair', () => {
     const rows = [row('1', 'PUBLIC_ISSUE_BANK', BAD[1]), row('2', 'SPONSOR_BANK', 'HDFC Bank Limited'), row('3', 'BRLM', BAD[1])];
     expect(planBankNameRepair(rows).delete.map((r) => r.id)).toEqual(['1']);
   });
+  it('E-c21: removes every name the write gate refuses (symbol-free garbles and misreads), keeps what it accepts', () => {
+    const bad = [...C21_ROW, ...SCAN_MISREADS, ...SYMBOL_FREE_BAD];
+    const rows = [...bad, ...READ_CLEAN_TODAY].map((n, i) => row(String(i), 'SPONSOR_BANK', n));
+    expect(planBankNameRepair(rows).delete.map((r) => r.name)).toEqual(bad);
+  });
   it('is idempotent: a plan over the surviving rows is empty', () => {
     const rows = [row('2', 'SPONSOR_BANK', 'HDFC Bank Limited'), row('3', 'BRLM', BAD[1])];
     expect(planBankNameRepair(rows).delete).toEqual([]);
@@ -102,11 +104,11 @@ describe('A31b planBankNameRepair', () => {
 });
 
 describe('A31b parity with the floor check d_intermediary_bank_names', () => {
-  it('the floor flags every name the repair flags (it may flag more, A31c)', async () => {
+  it('the floor flags every name the write gate and the repair flag (it may flag more, A31c)', async () => {
     const { checkIntermediaryBankName } = await import('../../../../scripts/lib/detection-floor-checks.mjs');
     for (const role of ['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK', 'BRLM', 'REGISTRAR']) {
       for (const name of [...BAD, ...SYMBOL_FREE_BAD, ...GOOD, '']) {
-        if (bankNameShapeViolation(role, name) !== null) expect(checkIntermediaryBankName({ role, name })).not.toBeNull();
+        if (bankNameWriteViolation(role, name) !== null) expect(checkIntermediaryBankName({ role, name })).not.toBeNull();
       }
     }
   });

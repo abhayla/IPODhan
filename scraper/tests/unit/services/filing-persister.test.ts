@@ -507,6 +507,27 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     expect(rows.filter((r) => r.role === 'PUBLIC_ISSUE_BANK').map((r) => r.name)).toEqual(['HDFC Bank Limited']);
   });
 
+  it('E-c21: a refused bank name is kept as a refused value, so the nightly check can list it', async () => {
+    const s = makeDeps();
+    const recordFailure = vi.fn(async (row: unknown) => row);
+    (s.deps as unknown as Record<string, unknown>).fieldExtractionFailures = {
+      recordFailure,
+      markResolved: vi.fn(async () => {}),
+      findUnresolvedForIPO: vi.fn(async () => []),
+    };
+    const extraction = extractionFromOracle('PRICE_BAND_AD');
+    (extraction.fields as Record<string, unknown>).issue_banks = {
+      value: [
+        { name: 'ICICE Bank Limited', role: 'SPONSOR_BANK' },
+        { name: 'HDFC Bank Limited', role: 'PUBLIC_ISSUE_BANK' },
+      ],
+      check: { passed: true, detail: '2 banks' },
+    };
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const banks = recordFailure.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((r) => r.tableName === 'ipo_intermediaries');
+    expect(banks).toEqual([expect.objectContaining({ fieldName: 'SPONSOR_BANK', ruleId: 'DOC_HOLD:BANK_NAME', extractedValue: 'ICICE Bank Limited' })]);
+  });
+
   // W-88 E4: ipo_details already had compliance_officer_phone/_email columns;
   // nothing wrote them because the extractor read only the officer's name.
   it('W-88: writes the compliance officer phone and e-mail off the cover line', async () => {

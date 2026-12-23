@@ -14,6 +14,7 @@ const SCRAPER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..',
 const A = '00000000-0000-4000-9a31-0000000000a1'; // joined PUBLIC_ISSUE_BANK + clean SPONSOR_BANK + joined BRLM
 const H = '00000000-0000-4000-9a31-0000000000a2'; // joined bank row but the intermediary list is admin-held
 const IDS = [A, H];
+const MISREAD = 'ICICE Bank Limited'; // E-c21: no odd symbol, refused by the register test
 const JOINED = 'Axis Bank Limited • Sponsor Banks : HDFC Bank Limited';
 const CJK = 'Axis Bank Limited 使 per unit)# (per unit 7)';
 
@@ -58,8 +59,9 @@ beforeAll(async () => {
       ($1::uuid, 'SPONSOR_BANK', 'ICICI Bank Limited', 'icici bank'),
       ($1::uuid, 'BRLM', $3, 'joined brlm'),
       ($1::uuid, 'ESCROW_BANK', $4, ''),
-      ($2::uuid, 'PUBLIC_ISSUE_BANK', $3, 'joined')`,
-    [A, H, JOINED, CJK]
+      ($2::uuid, 'PUBLIC_ISSUE_BANK', $3, 'joined'),
+      ($1::uuid, 'SPONSOR_BANK', $5, 'icice bank')`,
+    [A, H, JOINED, CJK, MISREAD]
   );
   await pool.query(
     `INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source) VALUES
@@ -90,16 +92,20 @@ describe.skipIf(!DATABASE_URL)('repair-bank-names on real Postgres (A31b)', () =
 
   it('dry run lists the joined rows, marks the held IPO as HELD, writes nothing', async () => {
     const r = run(['--expect-db', 'ipodhan_test']);
-    expect(r.out).toMatch(/offending: 3/);
+    expect(r.out).toMatch(/offending: 4/);
     expect(r.out).toMatch(/a31b-joined PUBLIC_ISSUE_BANK .* would delete/);
     expect(r.out).toMatch(/a31b-held PUBLIC_ISSUE_BANK .* HELD/);
-    expect(r.out).toMatch(/RESULT read=\d+ offending=3 deleted=0 held=1/);
-    expect(await names(A)).toHaveLength(4);
+    expect(r.out).toMatch(/RESULT read=\d+ offending=4 deleted=0 held=1/);
+    expect(await names(A)).toHaveLength(5);
+    expect(r.out).toMatch(/a31b-joined SPONSOR_BANK "ICICE Bank Limited" -> would delete/);
+    expect(r.out).toMatch(/BEFORE bank rows=5 ipos=2; offending rows=4 on 2 ipos/);
+    expect(r.out).toMatch(/AFTER \(projected\) bank rows=2 ipos=2; offending rows=1 on 1 ipos/);
   }, 60_000);
 
   it('--apply deletes the joined bank rows only, retires their provenance, skips the held list', async () => {
     const r = run(['--apply', '--expect-db', 'ipodhan_test']);
-    expect(r.out).toMatch(/RESULT read=\d+ offending=3 deleted=2 held=1 vanished=0 failed=0/);
+    expect(r.out).toMatch(/RESULT read=\d+ offending=4 deleted=3 held=1 vanished=0 failed=0/);
+    expect(r.out).toMatch(/AFTER bank rows=2 ipos=2; offending rows=1 on 1 ipos/);
     expect(await names(A)).toEqual([
       { role: 'BRLM', name: JOINED }, // never judged: not a bank role
       { role: 'SPONSOR_BANK', name: 'ICICI Bank Limited' }, // clean
