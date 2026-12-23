@@ -835,7 +835,8 @@ export function mergeListingExchangesForSource(
   for (const exchange of incoming) {
     merged = mergeListingExchanges(merged, exchange);
   }
-  if (violatesSmeSingleExchange(segment, merged) && existing.length > 0) {
+  // An SME row with nothing stored takes neither board rather than both (unproven stays off the page).
+  if (violatesSmeSingleExchange(segment, merged)) {
     return existing;
   }
   return merged;
@@ -2028,7 +2029,8 @@ async function upsertIPOInScope(
         // and never clobbers an existing value with a fresh non-match).
         registrarId: (await resolveRegistrarIdSafe(sanitizeRegistrar(scrapedIPO.registrar))) ?? undefined,
         leadManagers: sanitizeLeadManagers(scrapedIPO.leadManagers),
-        listingExchanges,
+        // Never two boards on a new SME row: a page naming both leaves the exchange unknown.
+        listingExchanges: violatesSmeSingleExchange(scrapedIPO.segment, listingExchanges) ? undefined : listingExchanges,
         lastScrapedAt: new Date(), // Track last successful scrape time (Story 7.4)
         updatedAt: new Date(),
         // Symbol: Only set if scraper explicitly provides it (NSE/BSE have symbols, upcoming IPOs may not)
