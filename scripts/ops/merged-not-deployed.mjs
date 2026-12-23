@@ -34,6 +34,8 @@ function git(repo, args) {
 const TRACKED_TYPE_RE = /^(fix|feat|perf|refactor)(\(|!|:)/i;
 const ISSUE_REF_MATCH_RE = /#(\d+)/g;
 
+// Tags are written by the prod deploy itself (scripts/deploy/tag-prod-release.sh, deploy-linux.yml step "Tag the
+// deployed prod release"): annotated, so creatordate is the deploy time and the newest tag is the sha prod serves.
 export function latestProdTag(repo) {
   const tags = git(repo, ['tag', '--sort=-creatordate', '--list', 'prod-*'])
     .split('\n')
