@@ -41,6 +41,7 @@
     "./logger-flush": "./src/logger-flush.ts",
     "./utils/slug": "./src/utils/slug.ts",
     "./utils/numeric-fit": "./src/utils/numeric-fit.ts",
+    "./utils/third-party-hosts": "./src/utils/third-party-hosts.ts",
     "./utils/anchor-lock-in": "./src/utils/anchor-lock-in.ts",
     "./utils/ist-day": "./src/utils/ist-day.ts",
     "./utils/current-quote": "./src/utils/current-quote.ts",

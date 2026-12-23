@@ -57,6 +57,7 @@ import { sql } from 'drizzle-orm';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
+import { survivorIsNewer } from '../src/services/identity-twin-plan.js';
 import { createNoopRedisClient, guardCacheInvalidation, openRepairDb, writeLedgerFile } from './lib/repair-tool.js';
 import { notifyOwner, flushOwnerNotify } from '../src/services/owner-notify.js';
 import { loadPlanManifest } from '../src/config/field-manifest-loader.js';
@@ -262,7 +263,9 @@ export async function reverifyFromBackup(backupPath: string): Promise<number> {
   const drop = backup.drop as Record<string, unknown>;
   const keepId = keep.id;
   const dropId = drop.id;
-  const droppedSlug = drop.slug;
+  // The backup holds the rows as JSON, so created_at is text here (OD-253: a newer survivor retires its own link).
+  const createdAt = (r: Record<string, unknown>) => ({ createdAt: r.createdAt ? new Date(String(r.createdAt)) : null });
+  const droppedSlug = survivorIsNewer(createdAt(keep) as never, createdAt(drop) as never) ? keep.slug : drop.slug;
   if (typeof keepId !== 'string' || typeof dropId !== 'string' || typeof droppedSlug !== 'string') {
     console.error(`refused: backup file "${backupPath}" is missing keep.id / drop.id / drop.slug`);
     return 1;
@@ -355,7 +358,10 @@ function printPlan(result: MergeDuplicateResult) {
   console.log('\nchild rows REPOINTED to the survivor (person-created, never deleted):');
   if (!result.toRepoint.length) console.log('   (none)');
   result.toRepoint.forEach((x) => console.log(`   ${x.table}: ${x.count}`));
-  console.log(`\nslug redirect: /${result.drop.slug}  ->  /${result.keep.slug}`);
+  // OD-253: a newer survivor takes the older row's link, so the redirect runs the other way.
+  const older = survivorIsNewer(result.keep as never, result.drop as never);
+  const [from, to] = older ? [result.keep.slug, result.drop.slug] : [result.drop.slug, result.keep.slug];
+  console.log(`\nslug redirect: /${from}  ->  /${to}`);
 }
 
 async function main(): Promise<number> {
@@ -478,6 +484,8 @@ async function main(): Promise<number> {
       // #1402: a merge that fills a plan input rebuilds the survivor's plan (spec §2.8).
       planManifest: loadPlanManifest(),
       apply: true,
+      // OD-253: a newer survivor takes the older row's link.
+      takeOlderSlug: survivorIsNewer(plan.keep as never, plan.drop as never),
       // #1298 (§2.9, OD-139): an OD-86 relaunch merge of a POSTPONED IPO is its relaunch filing.
       isRelaunchDocumentField: (await import('../src/services/relaunch-clear.js')).isRelaunchDocumentField,
       allowProd: ALLOW_PROD,
@@ -505,7 +513,7 @@ async function main(): Promise<number> {
   const readback: MergeReadbackCheck[] = await readbackFromDb({
     keepId: KEEP,
     dropId: DROP,
-    droppedSlug: plan.drop.slug,
+    droppedSlug: applied.droppedSlug,
     patch: applied.patch,
   });
   readback.forEach((c) => console.log(`VERIFY: ${c.pass ? 'PASS' : 'FAIL'} — ${c.name}: ${c.detail}`));

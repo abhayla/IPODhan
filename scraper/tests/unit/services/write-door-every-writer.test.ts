@@ -11,7 +11,11 @@ import {
 import { priceBandWriteOptions } from '../../../src/services/price-band-pass.js';
 import { registrarFillWriteOptions } from '../../../src/services/detail-registrar-fill.js';
 import { issueSizeReport82WriteOptions } from '../../../src/services/issue-size-report82-pass.js';
-import { webClaim, withReadAttribution, CHITTORGARH_REPORT_82_URL } from '../../../src/services/write-source-claims.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { bseKeyFillWriteOptions, nseIsinBackfillWriteOptions, webClaim, withReadAttribution, CHITTORGARH_REPORT_82_URL } from '../../../src/services/write-source-claims.js';
+import { BSE_FILL_TOOL } from '../../../src/services/identity-daily.js';
+import { parseBseTrustUnits } from '../../../src/scrapers/bse-trust-units.js';
 
 /**
  * E-W-scope-less-writers: every live writer must name its source and its door, so a door can be
@@ -105,6 +109,30 @@ describe('each live writer names a grouped door and passes the gate', () => {
     const options = issueSizeReport82WriteOptions('2026-12-23T03:00:00.000Z');
     expect(options.claim.provenance.sourceUrl).toBe(CHITTORGARH_REPORT_82_URL);
     expect(judge({ issueSize: '1250000000' }, options)).toMatchObject({ group: 'fill-jobs', source: 'CHITTORGARH', issues: [] });
+  });
+});
+
+// E-W12-isin-no-door: the two ISIN writers named no door, so they could never be blocked.
+describe('the two ISIN writers name the fill door and pass the gate', () => {
+  // Real row of BSE's daily equity file for 18 Dec 2026 (fixtures/PROVENANCE.md).
+  const CSV = fs.readFileSync(path.join(__dirname, '../../fixtures/bse/bhavcopy-cm-20261218-trust-units.sample.csv'), 'utf8');
+
+  it('daily BSE key fill: ISIN and scrip code from the file BSE served', () => {
+    const url = 'https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_20261218_F_0000.CSV';
+    const unit = parseBseTrustUnits(CSV, url).find((u) => u.scripCode === '544752')!;
+    const options = bseKeyFillWriteOptions(BSE_FILL_TOOL, unit.sourceUrl, new Date('2026-12-23T03:00:00.000Z'));
+    expect(options.honourProtection.source).toBe('identity-bse-key-fill');
+    expect(judge({ isin: unit.isin, bseScripCode: unit.scripCode }, options)).toMatchObject({ door: 'ipo-repository.update:fill', group: 'fill-jobs', source: 'BSE', issues: [] });
+  });
+
+  it.each([
+    ['api', 'https://www.nseindia.com/api/quote-equity?symbol=M%26M'],
+    ['quote_page', 'https://www.nseindia.com/get-quotes/equity?symbol=M%26M'],
+    ['ipo_page', 'https://www.nseindia.com/market-data/all-upcoming-issues-ipo'],
+  ] as const)('hand-run NSE backfill (%s): NSE claim with the page it was read from', (via, url) => {
+    const options = nseIsinBackfillWriteOptions('M&M', via, new Date('2026-12-23T03:00:00.000Z'));
+    expect(options.claim.provenance).toMatchObject({ sourceUrl: url });
+    expect(judge({ isin: 'INE101A01026' }, options)).toMatchObject({ group: 'fill-jobs', source: 'NSE', issues: [] });
   });
 });
 

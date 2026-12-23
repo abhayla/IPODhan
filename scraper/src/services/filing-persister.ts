@@ -63,6 +63,7 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
+import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
@@ -2155,7 +2156,47 @@ export async function persistFilingExtraction(
   // filed; an identical stored value is credited by it with no write and no re-stamp (OD-73), and
   // a different stored value (a website's, or ADMIN's) is left for the walk's OD-161 path, which
   // decides from the receipt (text-only replace, OCR/MIXED to the admin list).
-  for (const col of ['leadManagers', 'registrar', 'objectives'] as const) {
+  // A13: a value an EARLIER document of this IPO stored is replaced here; neither the walk nor a
+  // website would ever do it (`laterDocumentSupersedes`).
+  const supersedesStored = async (col: CoverColumn, stored: unknown): Promise<boolean> => {
+    if (!deps.ocrPrecedence) return false;
+    try {
+      const [provenance, receipts] = await Promise.all([
+        deps.fieldSources.findByField(ipoId, 'ipos', col),
+        deps.ocrPrecedence.textReceipts(ipoId, 'ipos', col),
+      ]);
+      const self = await loadOcrDocument();
+      const approved = laterDocumentSupersedes({
+        column: col,
+        stored,
+        incoming: iposCandidate[col],
+        incomingDocument: { docType: options.docType, documentId: options.documentId ?? null, filingDate: self.filingDate },
+        provenance,
+        receipts,
+      });
+      const lineage = (provenance?.dataLineage ?? null) as { docType?: string } | null;
+      if (approved && col !== 'registrar' && !lineage?.docType && options.apply) {
+        const printer = printingDocument(col, stored, receipts);
+        if (!printer) return false;
+        await deps.fieldSources.trackFieldUpdate({
+          ipoId,
+          tableName: 'ipos',
+          fieldName: col,
+          source: 'DRHP',
+          confidence: provenance?.confidence ?? 100,
+          previousValue: provenance?.previousValue ?? null,
+          previousSource: (provenance?.previousSource as ScraperSourceLiteral | null | undefined) ?? null,
+          dataLineage: { docType: printer.docType, documentId: printer.documentId ?? null },
+          updatedBy: 'FILING_PERSISTER',
+        });
+      }
+      return approved;
+    } catch (e) {
+      logger.warn({ ipoId, col, err: e instanceof Error ? e.message : String(e) }, 'A13: stored value kept, its source is unreadable');
+      return false;
+    }
+  };
+  for (const col of COVER_COLUMNS) {
     if (!(col in iposCandidate)) continue;
     const stored = (existing as unknown as Record<string, unknown>)[col];
     const storedEmpty =
@@ -2164,6 +2205,7 @@ export async function persistFilingExtraction(
       (Array.isArray(stored) ? stored.length === 0 : String(stored).trim() === '');
     if (storedEmpty) continue;
     const same = normalizeReceiptValue(stored) === normalizeReceiptValue(iposCandidate[col]);
+    if (!same && (await supersedesStored(col, stored))) continue;
     delete iposCandidate[col];
     skippedLowerPriority.push(
       same

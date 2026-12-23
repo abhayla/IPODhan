@@ -1150,7 +1150,8 @@ test('#1116 parity: classifyDocumentUrlOrTitle equals the scraper classifier (do
 });
 
 // E1687: never_settled_keyed_listed
-import { checkNeverSettledKeyedListed } from '../lib/document-state-checks.mjs';
+import { readFileSync } from 'node:fs';
+import { checkNeverSettledKeyedListed, THIRD_PARTY_URL_PATTERN } from '../lib/document-state-checks.mjs';
 
 const neverSettledBase = { status: 'LISTED', slug: 'x-ltd', companyName: 'X Ltd', daysSinceListing: 60, bseIpoNo: 123, symbol: null, documentsRowCount: 0, settledStateRowCount: 0 };
 
@@ -1167,6 +1168,15 @@ test('never_settled_keyed_listed: clean shapes pass', () => {
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, daysSinceListing: 5 }), null);
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: '  ' }), null);
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, status: 'CLOSED' }), null);
+  assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: 'ANUBHAV', listingExchanges: ['BSE'] }), null);
+});
+
+test('never_settled_keyed_listed: an NSE row is keyed by its symbol; the third-party pattern equals the shared one', () => {
+  assert.match(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: 'QLINE', listingExchanges: ['NSE'] }), /x-ltd/);
+  const shared = readFileSync(new URL('../../packages/shared/src/utils/third-party-hosts.ts', import.meta.url), 'utf8');
+  const names = shared.match(/THIRD_PARTY_SITE_NAMES = '([^']+)'/)[1];
+  const template = shared.match(/THIRD_PARTY_URL_PATTERN = `([^`]+)`/)[1];
+  assert.equal(THIRD_PARTY_URL_PATTERN, template.replace('${THIRD_PARTY_SITE_NAMES}', names));
 });
 
 test('(E1688) checkOutageStampedEarly flags a LISTED row stamped inside its first 6h of outage, names the entity', () => {
