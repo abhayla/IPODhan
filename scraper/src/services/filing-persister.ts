@@ -2647,7 +2647,7 @@ export async function persistFilingExtraction(
     switches: deps.shareFactSwitches ?? shareFactSwitches(),
     today: istDayIso(),
   });
-  Object.assign(details, shareFacts.details);
+  for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
   if (shareFacts.fillOnly.some((col) => col in details)) {
     const stored = await loadStoredDetails();

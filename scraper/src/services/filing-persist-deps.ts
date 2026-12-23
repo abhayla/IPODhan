@@ -14,6 +14,7 @@
  * field-protection filter.
  */
 
+import { shareFactSwitches } from './filing-share-facts.js';
 import { ReservationRepository } from '../repositories/reservation-repository.js';
 import { filterPatchUnderHold, lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import {
@@ -308,6 +309,7 @@ export function buildFilingPersistDeps(
     ipoDetailsWriter: makeIpoDetailsWriter(),
     riskFactors: new IpoRiskFactorsRepository(db, redis),
     reservation: new ReservationRepository(db),
+    shareFactSwitches: shareFactSwitches(),
     documentFilingDateWriter: makeDocumentFilingDateWriter(new DocumentRepository(db, redis)),
     childRowConsolidator,
     rankOrderDeps: liveRankOrderDeps,
