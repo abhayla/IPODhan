@@ -13,6 +13,7 @@
 
 import { normalizeSourceKeyValue } from '@ipodhan/shared/repositories';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
+import { isNothingRead } from '@ipodhan/shared/utils/subscription-book';
 import logger from '../utils/logger.js';
 import { retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import { parseBseParties } from '../services/bse-party-parser.js';
@@ -463,6 +464,16 @@ const BSE_CATEGORY_FIELDS = {
   '4': ['employeeSubscription', 'employeeSharesOffered', 'employeeSharesBid'],
 } as const;
 
+/** What a row's `col2` must say for its `SRNo` to be believed, in the SME table (other layouts exist there). */
+const BSE_CATEGORY_LABELS: Record<keyof typeof BSE_CATEGORY_FIELDS, RegExp> = {
+  '1': /^qualified institutional/i,
+  '2': /^non[- ]?institutional/i,
+  '2.1': /^non[- ]?institutional/i,
+  '2.2': /^non[- ]?institutional/i,
+  '3': /^(retail|individual)/i,
+  '4': /^employee/i,
+};
+
 /**
  * The SME market maker's reserved shares from the IPO's own BSE detail: the issue's shares less the
  * largest bid a QIB may place, which is the net offer (Dove Soft 66,00,000 - 62,70,000 = 3,30,000,
@@ -487,7 +498,11 @@ export function bseMarketMakerShares(
  * `col5` = multiple, `Maxdt` = the exchange's time. A blank cell stays absent,
  * never 0. Returns null without a `Total` multiple.
  */
-export function mapBSESubscription(rows: BSESubscriptionRow[], companyName: string): ScrapedSubscription | null {
+export function mapBSESubscription(
+  rows: BSESubscriptionRow[],
+  companyName: string,
+  opts: { checkLabels?: boolean } = {}
+): ScrapedSubscription | null {
   const figures: Partial<ScrapedSubscription> = {};
   let total: number | undefined;
   let maxdt = '';
@@ -507,6 +522,7 @@ export function mapBSESubscription(rows: BSESubscriptionRow[], companyName: stri
       continue;
     }
     const keys = BSE_CATEGORY_FIELDS[sr as keyof typeof BSE_CATEGORY_FIELDS];
+    if (keys && opts.checkLabels && !BSE_CATEGORY_LABELS[sr as keyof typeof BSE_CATEGORY_FIELDS].test(cat)) continue;
     // No multiple = the category is not reserved in this issue (e.g. "Employee Reserved" with a bare 0 bid).
     if (!keys || times === undefined) continue;
     const [timesKey, offeredKey, bidKey] = keys;
@@ -591,18 +607,49 @@ export async function fetchBSEDetail(ipoNo: number): Promise<BSEDetailRow | null
   return asArray<BSEDetailRow>(detailJson)[0] ?? null;
 }
 
+async function fetchBSEDemand(endpoint: string, ipoNo: number): Promise<Record<string, unknown>> {
+  return retryWithExponentialBackoff(
+    () => fetchBSEJson<Record<string, unknown>>(`${endpoint}/w?IPO_NO=${ipoNo}`),
+    3,
+    1000
+  );
+}
+
+/**
+ * The SME demand table. BSE's own demand-schedule page reads an issue whose
+ * `is_green_shoe` flag is S or BS from here (`table1`, same columns as `table2`).
+ * Null when the issue is not flagged or the table states no total with bids.
+ */
+async function fetchBSESmeSubscription(ipoNo: number, companyName: string): Promise<ScrapedSubscription | null> {
+  const schedule = await fetchBSEDemand('Pubissues_BSEDemSchd_GrShoe_ng', ipoNo);
+  const flag = String(asArray<{ is_green_shoe?: unknown }>(schedule?.table)[0]?.is_green_shoe ?? '').trim();
+  if (flag !== 'S' && flag !== 'BS') return null;
+  const json = await fetchBSEDemand('Pubissues_GetBkbldgCatdem_PAR_bbnew_ng', ipoNo);
+  const rows = asArray<BSESubscriptionRow>(json?.table1);
+  const reading = mapBSESubscription(rows, companyName, { checkLabels: true });
+  logger.info(
+    { ipoNo, flag, rows: rows.length, total: reading?.totalSubscription, sharesBid: reading?.totalSharesBid },
+    'BSE SME demand table read (book-built table had nothing)'
+  );
+  return reading && !isNothingRead(reading) ? reading : null;
+}
+
 /** Fetch + map the bid-demand subscription for one IPO; null if unavailable. */
 export async function fetchBSESubscription(
   ipoNo: number,
   companyName: string,
   knownDetail?: BSEDetailRow
 ): Promise<ScrapedSubscription | null> {
-  const subJson = await retryWithExponentialBackoff(
-    () => fetchBSEJson<unknown>(`Pubissues_GetBkbldgCatdem_ng/w?IPO_NO=${ipoNo}`),
-    3,
-    1000,
-  );
-  const reading = mapBSESubscription(asArray<BSESubscriptionRow>(subJson), companyName);
+  const subJson = await fetchBSEDemand('Pubissues_GetBkbldgCatdem_ng', ipoNo);
+  let reading = mapBSESubscription(asArray<BSESubscriptionRow>(subJson), companyName);
+  if (!reading || isNothingRead(reading)) {
+    // A failed read here leaves the first answer: nothing is stored from a zero one.
+    const sme = await fetchBSESmeSubscription(ipoNo, companyName).catch((err) => {
+      logger.warn({ ipoNo, error: err instanceof Error ? err.message : String(err) }, 'BSE SME demand table read failed');
+      return null;
+    });
+    reading = sme ?? reading;
+  }
   if (!reading) return null;
   // A failed detail read only leaves the reserved count unknown (an SME's NII then stays blank).
   const detail = knownDetail ?? (await fetchBSEDetail(ipoNo).catch(() => null));
