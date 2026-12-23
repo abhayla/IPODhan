@@ -2408,6 +2408,10 @@ async function runWriteInner(
     if (!row || row.skipped) {
       return { happened: false, skipReason: row?.skipReason ?? 'NO_ROW_RETURNED' };
     }
+    // D56: the new-field check refused this value, so nothing was filed or written; ask the next source.
+    if ((row as { refusedGateFields?: string[] }).refusedGateFields?.includes(camelFieldName)) {
+      return { happened: true, accepted: false, reason: `${GATE_REFUSED_REASON}: ${camelFieldName}`, refused: true, refusalKind: 'VALIDATION' };
+    }
     // #1419: a row write that did not land is a dropped write, never SUPPLIED -- fail closed when the
     // writer did not report one at all.
     const rowWrite = (row as { rowWrite?: { written: boolean; reason?: string } }).rowWrite;

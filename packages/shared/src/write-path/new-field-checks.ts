@@ -37,7 +37,8 @@ export interface NewFieldContext {
 export function newFieldContext(values: Readonly<Record<string, unknown>>): NewFieldContext {
   const byName = new Map(Object.entries(values).map(([k, v]) => [k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), v]));
   const first = (...names: string[]) => names.map((n) => byName.get(n)).find((v) => v !== null && v !== undefined && v !== '');
-  const num = (v: unknown) => (v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  // null and '' are "not stated", never zero.
+  const num = (v: unknown) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
   const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
   const segment = first('segment');
   const shares = (first('issue_size_shares') ?? {}) as { total?: unknown; fresh?: unknown; ofs?: unknown };
@@ -200,13 +201,21 @@ export const checkSharesPostIssue: NewFieldCheck = (post: number, ctx) =>
     ? [reject('shares_post_issue', 'POST_NOT_PRE_PLUS_FRESH', `post ${post} is not pre ${ctx.sharesPreIssue} + fresh ${ctx.freshShares}`)]
     : [];
 
-// D56: shares x upper band within one lot of the rupee issue size.
+// The stored rupee size and shares x cap differ for a correct count: an employee discount (NSE 0.03%,
+// Jio 0.08%) puts the size below, a source's own rounding puts it above (Apar Advertisers 0.3%).
+const SIZE_TOLERANCE = 0.005;
+
+// D56: shares x upper band is the rupee issue size, within one lot or SIZE_TOLERANCE, whichever is larger.
 export const checkIssueSizeShares: NewFieldCheck = (v: { total?: number; fresh?: number; ofs?: number }, ctx) => {
   const f = 'issue_size_shares';
   const out: FieldRuleIssue[] = [];
   if (v.total != null && v.fresh != null && v.ofs != null && v.fresh + v.ofs !== v.total) out.push(reject(f, 'SIZE_PARTS_NOT_SUM', `fresh ${v.fresh} + OFS ${v.ofs} is not ${v.total}`));
-  if (v.total != null && ctx.priceMax && ctx.issueSizeInr && ctx.lotSize && !near(v.total * ctx.priceMax, ctx.issueSizeInr, ctx.lotSize * ctx.priceMax)) {
-    out.push(reject(f, 'SHARES_X_BAND_NOT_SIZE', `${v.total} x ${ctx.priceMax} is more than one lot from ${ctx.issueSizeInr}`));
+  if (v.total != null && ctx.priceMax && ctx.issueSizeInr && ctx.lotSize) {
+    const oneLot = ctx.lotSize * ctx.priceMax;
+    const gap = v.total * ctx.priceMax - ctx.issueSizeInr;
+    if (Math.abs(gap) > Math.max(oneLot, ctx.issueSizeInr * SIZE_TOLERANCE)) {
+      out.push(reject(f, 'SHARES_X_BAND_NOT_SIZE', `${v.total} x ${ctx.priceMax} does not give ${ctx.issueSizeInr}`));
+    }
   }
   return out;
 };
