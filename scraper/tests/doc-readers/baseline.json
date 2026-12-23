@@ -354,10 +354,10 @@
     },
     "PROSPECTUS.pat_by_fy": {
       "expected": 8,
-      "correct": 6,
+      "correct": 7,
       "wrong": 0,
-      "missed": 2,
-      "score": 0.75
+      "missed": 1,
+      "score": 0.875
     },
     "RHP.net_worth_by_fy": {
       "expected": 10,
@@ -375,24 +375,24 @@
     },
     "PROSPECTUS.total_income_by_fy": {
       "expected": 11,
-      "correct": 8,
+      "correct": 9,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.727
+      "missed": 2,
+      "score": 0.818
     },
     "PROSPECTUS.ebitda_by_fy": {
       "expected": 10,
-      "correct": 7,
+      "correct": 8,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.7
+      "missed": 2,
+      "score": 0.8
     },
     "PROSPECTUS.net_worth_by_fy": {
       "expected": 10,
-      "correct": 7,
+      "correct": 8,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.7
+      "missed": 2,
+      "score": 0.8
     },
     "PROSPECTUS.eps_basic_by_fy": {
       "expected": 8,
