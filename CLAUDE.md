@@ -51,7 +51,7 @@ cd scraper && npx vitest run tests/unit/path/to/test.test.ts  # Single scraper t
 npm run audit:data                   # audit:coverage (--gate) + audit:prod — run this, not audit:prod alone
 cd web && npm run test:prod-verify   # Browser-level Playwright sweep of prod routes (console errors, blank pages)
 cd web && npm run lint:ci            # The lint gate CI actually runs (scripts/lint-ci-gate.mjs), not bare eslint
-npm run docs:verify                  # adding an OD row to the spec? bump EXPECT.decisions in scripts/ops/build-plan-board.mjs first
+npm run docs:verify                  # builds the board pages too (they are not committed)
 ```
 
 **Critical Rules:**
