@@ -45,8 +45,11 @@
  *
  * Document reading 4a bumped it to '@2026-12-24c': ratios and balance-sheet totals printed twice are
  * read (kpi_table.py, `period_figures`).
+ *
+ * E-doc-ebitda-peer-table bumped it to '@2026-12-24d': a peer comparison table's columns were read as
+ * the company's own years (Transline DRHP EBITDA), so stored offer documents are read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24c';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24d';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -106,6 +109,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // 4a: ratios and balance-sheet totals per period (prospectus family only).
   'extract_filing.py@2026-12-24c': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-doc-ebitda-peer-table: the restated-figure reader refuses peer comparison tables and reads a KPI
+  // table with a "Units" column. The price-band advert has its own series reader, unchanged.
+  'extract_filing.py@2026-12-24d': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
