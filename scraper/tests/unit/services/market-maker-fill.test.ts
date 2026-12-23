@@ -3,7 +3,26 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { checkMarketMakerShares } from '../../../../packages/shared/src/write-path/new-field-checks';
 import { readNseDetailRowFields, type DataRow } from '../../../src/scrapers/nse-detail-fields';
-import { runMarketMakerFillJob, type MarketMakerCandidate, type MarketMakerFillDeps } from '../../../src/services/market-maker-fill';
+import { runMarketMakerFillJob, makeMarketMakerFillDeps, type MarketMakerCandidate, type MarketMakerFillDeps } from '../../../src/services/market-maker-fill';
+
+/** Which database handle each half of the write was given, and what survived the transaction. */
+const writes = vi.hoisted(() => ({ handles: [] as unknown[], sourceRowFails: false }));
+vi.mock('@ipodhan/shared', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  IPORepository: class {
+    constructor(private db: { staged: string[] }) {}
+    async writeChildRowFields() { writes.handles.push(this.db); this.db.staged.push('value'); return { written: true }; }
+  },
+  FieldSourcesRepository: class {
+    constructor(private db: { staged: string[] }) {}
+    withDb(tx: { staged: string[] }) { return new (this.constructor as any)(tx); }
+    async trackFieldUpdate() {
+      writes.handles.push(this.db);
+      if (writes.sourceRowFails) throw new Error('field_sources insert failed');
+      this.db.staged.push('source');
+    }
+  },
+}));
 
 /** Real captured NSE ipo-detail replies (tests/fixtures/nse, captured 3 Oct 2026). */
 const payload = (name: string) =>
@@ -76,5 +95,94 @@ describe('market maker fill job', () => {
     const s = await runMarketMakerFillJob(d);
     expect(write).not.toHaveBeenCalled();
     expect(s.refused).toEqual([{ slug: 'eventions', reason: 'other company' }]);
+  });
+});
+
+describe('market maker fill: a failing read cannot hold the cap', () => {
+  const candidate = (i: number): MarketMakerCandidate => ({
+    id: `i${i}`, slug: `s${i}`, companyName: 'x', nseIssueKeys: [`SYM${i}|SME`],
+    openDate: null, closeDate: null, issueSize: 381187200, priceMax: 118,
+  });
+  const run = (over: Partial<MarketMakerFillDeps>, count: number, memo = new Map<string, string>()) => {
+    const d: MarketMakerFillDeps = {
+      loadCandidates: async () => Array.from({ length: count }, (_, i) => candidate(i + 1)),
+      wasTriedRecently: async (id) => memo.has(id),
+      markTried: async (id, kind) => { memo.set(id, kind ?? 'read'); },
+      fetchDetail: async () => payload('EVENTIONS'),
+      parse: () => ({ kind: 'ok', fields: { marketMakerShares: { value: 162000 } } }) as never,
+      write: async () => ({ written: true }), logger: { info: () => {}, warn: () => {} }, ...over,
+    };
+    return runMarketMakerFillJob(d);
+  };
+
+  it('marks a failed fetch as tried, so the next cycle reads the IPOs behind it', async () => {
+    const memo = new Map<string, string>();
+    const fetchDetail = async (symbol: string) => {
+      if (symbol !== 'SYM6') throw new Error('HTTP 500');
+      return payload('EVENTIONS');
+    };
+    const first = await run({ fetchDetail }, 6, memo);
+    expect(first.failed).toHaveLength(5);
+    expect(memo.get('i1')).toBe('failed');
+    const second = await run({ fetchDetail }, 6, memo);
+    expect(second.filledIds).toEqual(['i6']);
+  });
+
+  it('retries a failed write sooner than a completed read', async () => {
+    const memo = new Map<string, string>();
+    await run({ write: async () => { throw new Error('db down'); } }, 1, memo);
+    expect(memo.get('i1')).toBe('failed');
+  });
+
+  it('keeps the failure in the summary when the memo itself cannot be written', async () => {
+    const s = await run({ markTried: async () => { throw new Error('redis down'); } }, 2);
+    expect(s.failed.map((f) => f.slug)).toEqual(['s1', 's2']);
+  });
+
+  it('is a failed step only when most reads fail, not for one dead reply', async () => {
+    const failFor = (bad: string[]) => async (symbol: string) => {
+      if (bad.includes(symbol)) throw new Error('HTTP 500');
+      return payload('EVENTIONS');
+    };
+    expect((await run({ fetchDetail: failFor(['SYM1']) }, 1)).systemicFailure).toBe(false);
+    expect((await run({ fetchDetail: failFor(['SYM1']) }, 4)).systemicFailure).toBe(false);
+    expect((await run({ fetchDetail: failFor(['SYM1', 'SYM2']) }, 4)).systemicFailure).toBe(true);
+  });
+});
+
+describe('market maker fill write: the value and its source row land together', () => {
+  const makeDb = () => {
+    const committed: string[] = [];
+    return {
+      committed,
+      staged: committed, // writes made outside a transaction are committed at once
+      async transaction<T>(fn: (tx: { staged: string[] }) => Promise<T>): Promise<T> {
+        const tx = { staged: [] as string[] };
+        const out = await fn(tx);
+        committed.push(...tx.staged);
+        return out;
+      },
+    };
+  };
+  const write = async () => {
+    const db = makeDb();
+    const deps = makeMarketMakerFillDeps(db, {} as never, { info: () => {}, warn: () => {} });
+    const result = await deps.write('i1', 162000, 'https://www.nseindia.com/x').catch((e: Error) => e.message);
+    return { db, result };
+  };
+
+  it('commits both through one transaction', async () => {
+    writes.handles = []; writes.sourceRowFails = false;
+    const { db, result } = await write();
+    expect(result).toEqual({ written: true });
+    expect(db.committed).toEqual(['value', 'source']);
+    expect(writes.handles[0]).toBe(writes.handles[1]);
+  });
+
+  it('leaves no value behind when the source row fails', async () => {
+    writes.handles = []; writes.sourceRowFails = true;
+    const { db, result } = await write();
+    expect(result).toBe('field_sources insert failed');
+    expect(db.committed).toEqual([]);
   });
 });
