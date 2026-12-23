@@ -63,3 +63,28 @@ jobs:
             exit 0
           fi
           node scripts/ci/wait-for-pr-checks.mjs
+
+      # Row E-ci-runner-queue: last, so a re-run reads main as it is just before the merge.
+      - name: Owner-decision numbers are still free on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ ! -f scripts/ci/check-od-unique.mjs ]; then
+            echo "::warning::main has no scripts/ci/check-od-unique.mjs yet"
+            exit 0
+          fi
+          node scripts/ci/check-od-unique.mjs
+
+      - name: Generated board pages are not committed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -f scripts/ci/check-generated-not-committed.mjs ]; then
+            echo "::warning::main has no scripts/ci/check-generated-not-committed.mjs yet"
+            exit 0
+          fi
+          node scripts/ci/check-generated-not-committed.mjs

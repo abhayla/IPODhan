@@ -35,36 +35,3 @@ docs/ops/prod-ops-recipes.md text eol=crlf
 # Linux CI. Pinning the working-copy line ending to LF on every machine removes the class, alongside
 # the generator's own line-ending-normalized compare.
 scraper/config/*.json text eol=lf
-
-# 2026-09-20: the plan board sections are GENERATED (scripts/ops/build-plan-board.mjs).
-# Two PRs that each corrected a DIFFERENT inventory row both rewrite this 90 KB file,
-# and git interleaves them line-by-line into a conflict that is meaningless to resolve
-# by hand. It cost PR #847 two rebases in one afternoon, and each DIRTY period ran ZERO
-# CI workflows, so a real defect could have hidden there unseen.
-#
-# `-merge` makes git conflict the WHOLE file instead of its lines -- the honest signal:
-# do not merge this, regenerate it. Proven 2026-09-20: two branches each touching the
-# first <tr> conflict with 0 markers inside the file, vs interleaved hunks without it.
-#
-# Resolution is always the same two commands, and CI gates the result via
-# `build-plan-board.mjs --check` in the detection-change job:
-#   git checkout --theirs docs/design/board/plan-sections.generated.html
-#   node scripts/ops/build-plan-board.mjs
-docs/design/board/plan-sections.generated.html -merge
-
-# index.html is a GENERATED build product that CI byte-compares
-# (render-board.mjs --check), so its stored form should not vary by platform.
-# NOTE: four eol=lf rules were added here for #850 and then removed -- an
-# independent review proved line endings were never the cause. The gate was
-# reporting REAL staleness against the PR merge ref, where main had moved
-# plan-sections.generated.html. Only this rule is kept, on principle.
-docs/design/board/index.html text eol=lf
-# plan-sections.generated.html needs it for a different reason than index.html:
-# `build-plan-board.mjs --check` byte-compares the committed file against a fresh
-# generation. Without an explicit eol, git falls back to core.autocrlf and writes
-# CRLF into a Windows worktree, so the gate fails on every Windows clone of main
-# while passing on the Linux runner. Measured 2026-09-20 on a clean clone of
-# facf3b30: identical 91582 bytes, zero CR in either, and git still reported the
-# file modified. (The `-merge` rule above is separate — that one stops line-by-line
-# conflict resolution; this one stops checkout renormalisation.)
-docs/design/board/plan-sections.generated.html text eol=lf
