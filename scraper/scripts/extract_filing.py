@@ -452,8 +452,17 @@ def check_category_sum(parts, total, tol=0.0):
 # The advertisement prints a sentence ("... have handled N public issues ..., out of which M issues
 # closed below the issue price on listing date") and usually a table. The sentence is often broken
 # over lines with the neighbouring column's text between its halves.
-_TR_HANDLED_RX = re.compile(r"handled\s*((?:\d\s?){1,4})\s*public\b", re.I)
-_TR_CLOSED_RX = re.compile(r"of\s*which\s*,?\s*((?:\d\s?){1,3}|nil\b|none\b)", re.I)
+_TR_HANDLED_RX = re.compile(r"handled\s*(\d(?:[ ]?\d){0,3})\s*public\b", re.I)
+# "... have handled" at the end of a line: the neighbouring column sits before the number.
+_TR_HANDLED_SPLIT_RX = re.compile(r"(?<!\d)(\d(?:[ ]?\d){0,3})\s*public\s*issues\s*in\b", re.I)
+_TR_CLOSED_RX = re.compile(r"of[\s.]*which\s*,?\s*(\d(?:[ ]?\d){0,2}(?!\d)|nil\b|none\b)", re.I)
+# The word that must follow the count on its own line. A count at the end of a line can have lost a
+# digit there, so it is believed only when the table prints the same figures.
+# A second count before "out of which" means the sentence splits its total (this year and the earlier
+# ones, or SME and main board): the first number alone is not the total.
+_TR_SECOND_COUNT_RX = re.compile(r"(?:\d|\bnil)\s*(?:SME\s+|main\s*board\s+)?(?:public\s*)?issues?\b", re.I)
+_TR_ADDED_COUNT_RX = re.compile(r"\band\s+(?:\d{1,3}|nil)(?=\s*(?:$|public|SME|main|issues?))", re.I | re.M)
+_TR_AFTER_CLOSED_RX = re.compile(r"[ ]*(?:issues?|public|offers?|closed|have|were)\b", re.I)
 _TR_TOTAL_RX = re.compile(r"(?:^|\s)Total\s+(\d+)\s+(\d+)\s*$")
 _TR_COMMON_RX = re.compile(r"Common\s*Issues?\b", re.I)
 _TR_ROW_RX = re.compile(
@@ -468,20 +477,26 @@ def _tr_int(text):
 
 
 def _track_sentences(lines):
-    """[(line index, total, closed below, names one manager)] for every readable sentence."""
+    """[(line index, total, closed below, names one manager, count is whole)] per readable sentence."""
     found = []
     for i, line in enumerate(lines):
-        window = " ".join(lines[i:i + 5])
+        window = "\n".join(lines[i:i + 5])
         m = _TR_HANDLED_RX.search(window)
         if not m or m.start() > len(line):
-            continue
+            m = _TR_HANDLED_SPLIT_RX.search(window, len(line)) if re.search(r"handled\s*$", line, re.I) else None
+            if not m:
+                continue
         c = _TR_CLOSED_RX.search(window, m.end())
         if not c or not re.search(r"closed|below", window[c.end():c.end() + 400], re.I):
             continue
-        before = " ".join(lines[max(0, i - 2):i] + [window[:m.start()]])
+        between = window[m.end():c.start()]
+        if _TR_SECOND_COUNT_RX.search(between) or _TR_ADDED_COUNT_RX.search(between):
+            continue
+        before = " ".join(lines[max(0, i - 2):i] + [window[:min(m.start(), len(line))]])
         sole = (not re.search(r"BRLMs|Lead\s*Managers", before, re.I)
-                and bool(re.search(r"\bBRLM\b|Lead\s*Manager\b|\bhas\s*$", before, re.I)))
-        found.append((i, _tr_int(m.group(1)), _tr_int(c.group(1)), sole))
+                and bool(re.search(r"\bBRLM\b|Lead\s*Manager\b|\bhas\s*(?:handled)?\s*$", before, re.I)))
+        whole = bool(_TR_AFTER_CLOSED_RX.match(window, c.end()))
+        found.append((i, _tr_int(m.group(1)), _tr_int(c.group(1)), sole, whole))
     return found
 
 
@@ -490,14 +505,16 @@ def _track_rows(lines, start, total_at, total, closed):
     rows, common = [], (0, 0)
     for line in lines[start:total_at]:
         if _TR_COMMON_RX.search(line):
-            m = re.search(r"Issues?\*?\s+(\d+|Nil)\s+(\d+|Nil)\s*$", line, re.I)
+            m = re.search(r"\s(\d+|Nil)\s+(\d+|Nil)\s*$", line, re.I)
             if not m:
                 return [], missed("common issues line lost a figure")
             common = (_tr_int(m.group(1)), _tr_int(m.group(2)))
             continue
         m = _TR_ROW_RX.search(line)
         if m:
-            rows.append({"brlm": _TR_NAME_JUNK_RX.sub("", m.group(1).strip()),
+            # A sentence of the neighbouring column can end just before the name ("Equity Share. Axis ...").
+            name = re.split(r"(?<=[a-z]{4}\.)\s+", m.group(1).strip())[-1]
+            rows.append({"brlm": _TR_NAME_JUNK_RX.sub("", name),
                          "issues_3y": _tr_int(m.group(2)), "closed_below": _tr_int(m.group(3))})
     if not rows:
         return [], missed("no manager rows")
@@ -527,12 +544,17 @@ def read_track_record(lines):
                 rows, check = _track_rows(lines, max(0, i - 14), i, total, closed)
                 return rows, check, i, total, closed, False
         return blank
-    if len({(t, c) for _, t, c, _ in sentences}) != 1:
+    if len({(t, c) for _, t, c, _, _ in sentences}) != 1:
         return blank
-    at, total, closed, _ = sentences[0]
+    at, total, closed, _, _ = sentences[0]
     sole = all(s[3] for s in sentences)
     if closed > total:
         return [], missed("sentence refused"), at, total, closed, sole  # check_track_record refuses it
+    near = [(t, c) for i, t, c in totals if at < i <= at + 30]
+    if any(t == total and c != closed for t, c in near):
+        return blank  # the table prints another closed-below count for the same issues
+    if not any(s[4] for s in sentences) and (total, closed) not in near:
+        return blank
     check = missed("no table total")
     for i, t, c in totals:
         if at < i <= at + 30:

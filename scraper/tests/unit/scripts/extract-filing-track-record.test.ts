@@ -96,8 +96,16 @@ describe('extract_filing: lead manager track record', () => {
     const table = 'Alpha Capital Limited 5 1\nBeta Advisors Limited 3 1';
     const ok = run(tmpPages([[1, `${sentence(10, 3)}\n${table}\nCommon Issues 2 1\nTotal 10 3`]]));
     expect((ok.brlm_track_record?.value as unknown[]).length).toBe(2);
+    const worded = run(tmpPages([[1, `${sentence(10, 3)}\n${table}\nCommon Issues handled by the BRLMs 2 1\nTotal 10 3`]]));
+    expect((worded.brlm_track_record?.value as unknown[]).length).toBe(2);
     const lost = run(tmpPages([[1, `${sentence(10, 3)}\n${table}\nCommon Issues 2\nTotal 10 3`]]));
     expect(lost.brlm_track_record?.value).toBeNull();
+  });
+
+  it("drops the neighbouring column's sentence in front of a manager name", () => {
+    if (!python) return;
+    const f = run(tmpPages([[1, `${sentence(10, 3)}\nEquity Share. Alpha Capital Limited 6 2\nBeta Advisors Limited 4 1\nTotal 10 3`]]));
+    expect((f.brlm_track_record?.value as { brlm: string }[])[0].brlm).toBe('Alpha Capital Limited');
   });
 
   it('reads nothing when two sentences print different totals', () => {
@@ -118,5 +126,55 @@ describe('extract_filing: lead manager track record', () => {
     const f = run(tmpPages([[1, `${sentence(7, 4)}\nAlpha Capital Limited 17 4\nTotal 17 4`]]));
     expect(f.brlm_issues_3y_total?.value).toBeNull();
     expect(f.brlm_track_record?.value).toBeNull();
+  });
+});
+
+describe('extract_filing: lead manager track record, column layouts', () => {
+  let python = true;
+  beforeAll(() => {
+    python = !spawnSync('python', ['--version']).error;
+  });
+  const read = (text: string) => {
+    const f = run(tmpPages([[1, text]]));
+    return [f.brlm_issues_3y_total?.value, f.brlm_closed_below_total?.value];
+  };
+  const head = 'The BRLM associated with the Offer has handled';
+
+  it('does not believe a count cut off at the end of a line (a digit can be lost there)', () => {
+    if (!python) return;
+    expect(read(`${head} 49 public issues in the past three years out. of which 1\nwith our customers, issues closed below the issue price.`)).toEqual([null, null]);
+  });
+
+  it('believes it when the table prints the same figures, without joining digits across lines', () => {
+    if (!python) return;
+    expect(
+      read(`${head} 109 public issues in the past three years, out of which 31\n13 Weighted average issues closed below the issue price.\nTotal 109 31`)
+    ).toEqual([109, 31]);
+  });
+
+  it("reads a number that sits after the neighbouring column's line", () => {
+    if (!python) return;
+    expect(
+      read(`${head}\nAuditors, pursuant to their certificate dated December 10,\n16 public issues in the three years preceding the RHP, of which 5 closed below their\nissue prices.`)
+    ).toEqual([16, 5]);
+  });
+
+  it('reads nothing when the sentence splits its total into two counts', () => {
+    if (!python) return;
+    expect(
+      read(`${head} 1 public issues in the current financial year and 1\npublic issues in the preceding two financial years, out of which 1 offer closed below the issue price.`)
+    ).toEqual([null, null]);
+  });
+
+  it('reads nothing when the second count of a split total sits before the neighbouring column text', () => {
+    if (!python) return;
+    expect(
+      read(`${head} 1 public issues in the current financial year and 1\ncentFY as mentioned in the table\npublic issues in the preceding two financial years, out of which 1 offer closed below the price.`)
+    ).toEqual([null, null]);
+  });
+
+  it('reads nothing when the table prints another closed-below count for the same issues', () => {
+    if (!python) return;
+    expect(read(`${head} 49 public issues, out of which 1 issues closed below the issue price.\nTotal 49 11`)).toEqual([null, null]);
   });
 });
