@@ -13,12 +13,20 @@ const SIGN_NOISE = 0.05;
 const RETURN_PCT_MAX = 200;
 const NET_WORTH_TO_INCOME_MAX = 100;
 const TOTAL_INCOME_FLOOR_OF_REVENUE = 0.9;
+/** A lender's operating cash flow can be several times its income; same limits as extract_filing.py. */
+const OCF_TO_INCOME_MAX = 20;
+const OCF_TO_PROFIT_MAX = 500;
+/** Total income this far above revenue, in a company whose other years agree, means a misread. */
+const TOTAL_INCOME_JUMP_OF_REVENUE = 2;
+const TOTAL_INCOME_USUAL_OF_REVENUE = 1.2;
 
 const RUPEES_PER_UNIT: Record<string, number> = { RUPEES: 1, LAKH: 1e5, MILLION: 1e6, CRORE: 1e7 };
 
 export interface SanityContext {
   /** Upper end of the price band in rupees, when known. */
   priceCap?: number | null;
+  /** Other rows of the same IPO (stored, or incoming) that help judge the rows being checked. */
+  scaleRows?: readonly StatementFigures[];
 }
 
 export interface DroppedFigure {
@@ -38,6 +46,7 @@ export interface StatementFigures {
   netWorth?: Figure;
   epsBasic?: Figure;
   epsDiluted?: Figure;
+  opCashFlow?: Figure;
 }
 
 function num(v: Figure): number | null {
@@ -51,6 +60,58 @@ function epsProblem(eps: number, ctx: SanityContext): string | null {
   const cap = num(ctx.priceCap);
   if (cap !== null && cap > 0 && Math.abs(eps) > cap) return 'eps_above_issue_price';
   return null;
+}
+
+function rupees(row: StatementFigures, field: keyof StatementFigures): number | null {
+  const v = num(row[field] as Figure);
+  return v === null ? null : v * (RUPEES_PER_UNIT[(row.unit ?? '').toUpperCase()] ?? 1);
+}
+
+function largest(rows: readonly StatementFigures[], fields: Array<keyof StatementFigures>): number {
+  return Math.max(0, ...rows.flatMap((r) => fields.map((f) => Math.abs(rupees(r, f) ?? 0))));
+}
+
+/** Total income over revenue, or null when the row does not carry both. */
+function incomeRatio(row: StatementFigures): number | null {
+  const revenue = num(row.revenue);
+  const totalIncome = num(row.totalIncome);
+  return revenue !== null && revenue > 0 && totalIncome !== null ? totalIncome / revenue : null;
+}
+
+/**
+ * Checks that need the other years: a cash flow out of all proportion to the company (or with nothing
+ * to size it by) blanks the whole series, since one bad year means the row was misread.
+ */
+function checkAcrossYears<T extends StatementFigures>(
+  rows: T[],
+  others: readonly StatementFigures[],
+  drop: (row: T, field: keyof StatementFigures, reason: string) => void
+): void {
+  const all = [...rows, ...others];
+  const usual = all.some((r) => {
+    const ratio = incomeRatio(r);
+    return ratio !== null && ratio <= TOTAL_INCOME_USUAL_OF_REVENUE;
+  });
+  for (const row of rows) {
+    const ratio = incomeRatio(row);
+    if (usual && ratio !== null && ratio > TOTAL_INCOME_JUMP_OF_REVENUE) {
+      // Which of the two was misread is not known.
+      drop(row, 'revenue', 'total_income_far_above_revenue');
+      drop(row, 'totalIncome', 'total_income_far_above_revenue');
+    }
+  }
+
+  const income = largest(all, ['revenue', 'totalIncome']);
+  const limit = income > 0 ? income * OCF_TO_INCOME_MAX : largest(all, ['pat']) * OCF_TO_PROFIT_MAX;
+  const reason = limit === 0 ? 'cash_flow_with_nothing_to_size_it' : 'cash_flow_out_of_scale';
+  const outOfScale = limit === 0 || largest(rows, ['opCashFlow']) > limit;
+  for (const row of rows) {
+    if (outOfScale) drop(row, 'opCashFlow', reason);
+    // A year with no revenue or profit of its own stays unproven beside years that have them.
+    else if (!all.some((r) => r.fiscalYear === row.fiscalYear && largest([r], ['revenue', 'totalIncome', 'pat']) > 0)) {
+      drop(row, 'opCashFlow', 'cash_flow_with_nothing_to_size_it');
+    }
+  }
 }
 
 export function sanitizeStatementRows<T extends StatementFigures>(
@@ -103,6 +164,12 @@ export function sanitizeStatementRows<T extends StatementFigures>(
       if (reason) drop(field, reason);
     }
     return clean as T;
+  });
+  checkAcrossYears(out, ctx.scaleRows ?? [], (row, field, reason) => {
+    const clean = row as Record<string, unknown>;
+    if (clean[field] === null || clean[field] === undefined) return;
+    clean[field] = null;
+    dropped.push({ fiscalYear: row.fiscalYear ?? null, field, reason });
   });
   return { rows: out, dropped };
 }

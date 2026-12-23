@@ -1167,6 +1167,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           const results = await this.db
             .select({
               ipo: PUBLIC_IPO_COLUMNS,
+              // The listing price (the open) the gain is measured from.
+              listingPrice: sql<string | null>`(CASE WHEN ${listingPerformance.listingOpenPrice} > 0 THEN ${listingPerformance.listingPrice} END)`,
               // The day's close (shown as such), only from a row an exchange file backs.
               listingClose: sql<string | null>`(CASE WHEN ${listingPerformance.listingOpenPrice} > 0 THEN ${listingPerformance.listingClosePrice} END)`,
               issuePrice: listingPerformance.issuePrice,
@@ -1191,6 +1193,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
             return {
               ...row.ipo,
+              listingPrice: row.listingPrice === null ? null : Number(row.listingPrice),
               listingClose: row.listingClose === null ? null : Number(row.listingClose),
               issuePrice: row.issuePrice,
               listingGainPercent: row.listingGainPercent
