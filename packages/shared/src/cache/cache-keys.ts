@@ -128,6 +128,11 @@ export function getShareActionCursorKey(): string {
   return 'listing:share-actions:nse-read-through';
 }
 
+/** The days on which one NSE day file failed to read. */
+export function getShareActionFailedDayKey(isoDay: string): string {
+  return `listing:share-actions:nse-failed:${isoDay}`;
+}
+
 /** End-of-day price history of a listed IPO. */
 export function getDailyClosesKey(ipoId: string): string {
   return `listing:closes:${ipoId}`;
