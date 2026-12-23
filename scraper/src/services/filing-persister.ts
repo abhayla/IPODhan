@@ -66,6 +66,11 @@ import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
 import { periodFiguresFor, persistPeriodFigures } from './filing-period-figures.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
+import {
+  STATEMENT_COLUMNS, STATEMENT_SERIES, FINANCIAL_DATA_STATEMENT_COLUMNS, statementCell, blankStatementCells,
+  hasNoStatementFigure, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
+  draftFigure, heldOnEarlierRead, type FinalFigure,
+} from './final-document-figures.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
@@ -1685,8 +1690,19 @@ export async function persistFilingExtraction(
     ocrDocumentRead ??= reader.documentRef(options.documentId).then((d) => d ?? own);
     return ocrDocumentRead;
   };
+  const draftAfterFinal = async (): Promise<boolean> => options.docType === 'DRHP' && (await finalDocumentRead());
+  /** A final document whose financial statements the reader looked for, whether or not it could read them. */
+  const finalStatements =
+    isFinalDocumentType(options.docType) && Object.values(STATEMENT_SERIES).some((name) => extraction.fields?.[name] != null);
+  const adminHeld = async (tableName: string, columns: readonly string[]): Promise<Set<string>> => {
+    if (!deps.protectionFilter) return new Set();
+    const probe = Object.fromEntries(columns.map((c) => [c, null]));
+    const kept = (await deps.protectionFilter(ipoId, tableName, probe, source)).filtered as Record<string, unknown>;
+    return new Set(columns.filter((c) => !(c in kept)));
+  };
   /** Spec §1 document order for the financial tables; an unreadable record keeps the stored figure. */
   const financialRanker = async (tableName: 'financial_statements' | 'financial_data') => {
+    if (await draftAfterFinal()) return (): FinancialColumnRank => ({ keepStored: true });
     let receipts: TableReceipt[] = [];
     let filingDate: string | Date | null = null;
     try {
@@ -2887,6 +2903,7 @@ export async function persistFilingExtraction(
   const incomingByColumn: Record<string, Record<string, number>> = {
     revenue, totalIncome, pat, netWorth, epsBasic, epsDiluted, opCashFlow,
   };
+  const printedYears = new Set(Object.values(STATEMENT_SERIES).flatMap((name) => Object.keys(byFy(extraction, name))));
   // Read before the check: a cash flow is sized against revenue another filing may have stored.
   const rowsBefore = await deps.financialStatements.listByIpo(ipoId);
   const incomingYears = new Set(Object.values(incomingByColumn).flatMap((m) => Object.keys(m)));
@@ -2912,31 +2929,9 @@ export async function persistFilingExtraction(
   // without one (only the advert reader emits cash flow, so nothing would ever replace a misread).
   const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, sanity).rows;
   const statementRank = await financialRanker('financial_statements');
-  const writtenYears = new Set<number>();
-  // The final document restates the last three years; an older year only the draft printed goes with it.
-  const removeDraftOnlyYears = async (): Promise<void> => {
-    if (!apply || !isFinalDocumentType(options.docType) || writtenYears.size < 3) return;
-    if (!deps.financialStatements.deleteYears) return;
-    const receipts = await tableReceipts('financial_statements');
-    if (!receipts) return;
-    const draftRow = (year: number): boolean => {
-      const key = financialStatementsRowKey(year, basis);
-      return key !== null && printedOnlyByDraft(receipts.filter((r) => r.rowKey === key));
-    };
-    const oldest = Math.min(...writtenYears);
-    const years = rowsBefore
-      .filter((r) => r.basis === basis && r.fiscalYear < oldest)
-      // A year this document printed stays, even if its own figures were refused.
-      .filter((r) => !fyKeys.has(String(r.fiscalYear)) && draftRow(r.fiscalYear))
-      .map((r) => r.fiscalYear);
-    const everyFigure = {
-      revenue: null, totalIncome: null, ebitda: null, pat: null, netWorth: null,
-      epsBasic: null, epsDiluted: null, opCashFlow: null, dscr: null, rentExpense: null,
-    };
-    if (years.length === 0 || !(await replaceAllowed('financial_statements', everyFigure))) return;
-    await deps.financialStatements.deleteYears(ipoId, basis, years);
-    logger.info({ ipoId, basis, years, documentId: options.documentId ?? null }, '[FilingPersister] removed draft-only years');
-  };
+  const statementReceipts = finalStatements ? await tableReceipts('financial_statements') : undefined;
+  const writtenRows = new Set<string>();
+  const heldCells = new Set<string>();
   // A final document restates the draft, so the draft's figures do not vouch against it. An advert
   // is not excused: its OCR misreads are what this check catches.
   const restatesDraft = options.docType === 'RHP' || options.docType === 'PROSPECTUS';
@@ -3067,18 +3062,6 @@ export async function persistFilingExtraction(
     // (the gate ran for ipo_details, ipo_valuation and financial_data only).
     // The row is rewritten whole, so a protected column cannot simply be
     // omitted — it is pinned to the value already stored, i.e. the admin's.
-    const STATEMENT_COLUMNS = [
-      'revenue',
-      'totalIncome',
-      'ebitda',
-      'pat',
-      'netWorth',
-      'epsBasic',
-      'epsDiluted',
-      'opCashFlow',
-      'dscr',
-      'rentExpense',
-    ] as const;
     // MINOR-2: this probe runs once for the whole IPO, independent of any
     // specific fiscal-year row. Protection means "do not overwrite the
     // admin's stored value" — with NO stored financial_statements row at
@@ -3096,6 +3079,45 @@ export async function persistFilingExtraction(
     const statementProtected = new Set(
       STATEMENT_COLUMNS.filter((c) => !(c in statementWritable))
     );
+    const withheld: Record<(typeof STATEMENT_COLUMNS)[number], Record<string, number>> = {
+      revenue: revenueW, totalIncome: totalIncomeW, ebitda: ebitdaW, pat: patW, netWorth: netWorthW,
+      epsBasic: epsBasicW, epsDiluted: epsDilutedW, opCashFlow: opCashFlowW, dscr: dscrW, rentExpense: rentW,
+    };
+    if (statementReceipts) {
+      const figures: FinalFigure[] = [];
+      const heldBefore: Array<{ cell: string; column: string }> = [];
+      const draftPrinted = new Set<string>();
+      for (const fy of fyKeys) {
+        const rowKey = financialStatementsRowKey(Number(fy), basis);
+        if (rowKey === null) continue;
+        const prior = existingStatements.find((r) => r.fiscalYear === Number(fy) && r.basis === basis);
+        const rowUnit = (prior ? asStatementUnit(prior.unit as StatementUnit) : null) ?? unitEnum!;
+        const toRowUnit = (v: number, from: string | null): number =>
+          convertUnit(v, asStatementUnit(from as StatementUnit) ?? rowUnit, rowUnit);
+        for (const column of STATEMENT_COLUMNS) {
+          const value = withheld[column][fy];
+          const rank = statementRank(rowKey, column);
+          if (value === undefined || rank.keepStored) continue;
+          const perShare = column === 'epsBasic' || column === 'epsDiluted' || column === 'dscr';
+          const incoming = perShare ? value : convertUnit(value, unitEnum!, rowUnit);
+          const stored = rank.storedDocument?.docType === 'DRHP' ? numOrNullNum(prior?.[column]) : null;
+          const printedByDraft = draftFigure(statementReceipts, rowKey, column, toRowUnit);
+          if (printedByDraft !== null) draftPrinted.add(column);
+          const draft = printedByDraft ?? stored;
+          figures.push({ rowKey, column, incoming, draft });
+          if (draft === null && prior && prior[column] === null &&
+              heldOnEarlierRead(statementReceipts, options.documentId, rowKey, column, round2(incoming))) {
+            heldBefore.push({ cell: statementCell(rowKey, column), column });
+          }
+        }
+      }
+      for (const cell of grosslyMisreadCells(figures)) heldCells.add(cell);
+      // Where a draft record judges the column, this read is judged afresh; a stored figure is no draft record.
+      for (const h of heldBefore) if (!draftPrinted.has(h.column)) heldCells.add(h.cell);
+      for (const cell of heldCells) {
+        skippedFailedCheck.push(`financial_statements FY${cell.replace(':', '/').replace('|', ' ')} (about 10x or more from the draft's figure; held blank)`);
+      }
+    }
     let n = 0;
     for (const fy of [...fyKeys].sort()) {
       const fiscalYear = Number(fy);
@@ -3103,6 +3125,7 @@ export async function persistFilingExtraction(
       const prior = existingStatements.find(
         (r) => r.fiscalYear === fiscalYear && r.basis === basis
       );
+      if (!prior && (await draftAfterFinal())) continue;
 
       // The unique key is (ipo_id, fiscal_year, basis) — it does NOT include
       // the unit. Carrying prior columns forward while stamping THIS
@@ -3200,6 +3223,10 @@ export async function persistFilingExtraction(
         dscr: perShare(dscrW, 'dscr', prior?.dscr ?? null),
         rentExpense: s(rentW, 'rentExpense'),
       };
+      // A held figure is no source's claim; its receipt below still records what the document printed.
+      for (const c of STATEMENT_COLUMNS) {
+        if (heldCells.has(statementCell(financialStatementsRowKey(fiscalYear, basis) ?? '', c))) delete carried[c];
+      }
       childReceipts(
         'financial_statements',
         financialStatementsRowKey(fiscalYear, basis),
@@ -3283,18 +3310,24 @@ export async function persistFilingExtraction(
             }
           }
         }
+        const rowKey = financialStatementsRowKey(fiscalYear, basis) ?? '';
+        blankStatementCells(statementRow, {
+          rowKey, finalRead: finalStatements, receipts: statementReceipts ?? [],
+          given: new Set(Object.keys(printed)), held: heldCells, adminHeld: statementProtected,
+        });
         // null = the admin owns the list of years and it lacks this year (#1294 item 6): nothing was
         // stored, so it is a suggestion only and is not counted as written.
         const stored = await deps.financialStatements.upsert(statementRow as never);
         if (stored === null) continue;
       }
-      writtenYears.add(fiscalYear);
+      writtenRows.add(`${fiscalYear}:${basis}`);
       n += 1;
     }
     // 4a: ratios and balance-sheet totals the document prints twice, on the same year rows.
-    const periodFigures = withholdAll ? null : trusted(extraction, 'period_figures');
+    // A draft read after the final document writes none of them either.
+    const periodFigures = withholdAll || (await draftAfterFinal()) ? null : trusted(extraction, 'period_figures');
     // A year this document printed is never removed as draft-only.
-    for (const r of periodFiguresFor(periodFigures, basis)) fyKeys.add(String(r.fiscalYear));
+    for (const r of periodFiguresFor(periodFigures, basis)) printedYears.add(String(r.fiscalYear));
     n += await persistPeriodFigures(periodFigures, {
       ipoId,
       docType: options.docType,
@@ -3312,7 +3345,39 @@ export async function persistFilingExtraction(
       bump(written, 'financial_statements', n);
       await trackField('financial_statements', 'rows');
     }
-    await removeDraftOnlyYears();
+  }
+
+  // Stored rows this final document did not rewrite: the draft's figures are not shown as final, so they
+  // are blank. A year older than three it did write, that only the draft printed, goes (OD-276).
+  if (apply && statementReceipts) {
+    const protectedColumns = await adminHeld('financial_statements', STATEMENT_COLUMNS);
+    const emptied: Array<{ basis: 'RESTATED' | 'STANDALONE'; fiscalYear: number }> = [];
+    const writtenYears = [...writtenRows].map((k) => Number(k.split(':')[0]));
+    const oldestRestated = new Set(writtenYears).size >= 3 ? Math.min(...writtenYears) : null;
+    // Read again: the rows may have gained balance-sheet figures above, which a stale copy would undo.
+    for (const stored of await deps.financialStatements.listByIpo(ipoId)) {
+      if (writtenRows.has(`${stored.fiscalYear}:${stored.basis}`)) continue;
+      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...row } = stored as typeof stored & Record<string, unknown>;
+      const rowKey = financialStatementsRowKey(stored.fiscalYear, stored.basis) ?? '';
+      const blanked = blankStatementCells(row, {
+        rowKey, finalRead: true, receipts: statementReceipts, given: new Set(), held: heldCells, adminHeld: protectedColumns,
+      });
+      // An admin hold on any figure keeps the year itself.
+      const superseded = oldestRestated !== null && stored.fiscalYear < oldestRestated && !printedYears.has(String(stored.fiscalYear));
+      const remove = superseded && hasNoStatementFigure(row) && protectedColumns.size === 0 && !!deps.financialStatements.deleteYears;
+      // A year an earlier read already emptied goes too, when its record says a draft printed it.
+      const records = statementReceipts.filter((r) => r.rowKey === rowKey);
+      if (blanked.length === 0 && !(remove && records.length > 0 && records.every((r) => r.document.docType === 'DRHP'))) continue;
+      if (remove) {
+        emptied.push({ basis: stored.basis as 'RESTATED' | 'STANDALONE', fiscalYear: stored.fiscalYear });
+      } else {
+        await deps.financialStatements.upsert(row as never);
+      }
+      logger.info({ ipoId, fiscalYear: stored.fiscalYear, blanked, documentId: options.documentId ?? null }, '[FilingPersister] draft figures no longer shown');
+    }
+    for (const b of new Set(emptied.map((e) => e.basis))) {
+      await deps.financialStatements.deleteYears!(ipoId, b, emptied.filter((e) => e.basis === b).map((e) => e.fiscalYear));
+    }
   }
 
   // ------------------------------------------------------- 4. ipo_valuation
@@ -4268,22 +4333,27 @@ export async function persistFilingExtraction(
     fd.promoterHoldingPostIssue = postHold.toString();
     fdFields += 1;
   }
+  const fdOutOfRange = new Set<string>();
   if (fdFields > 0) {
     // financial_data is the table the admin editor protects field-by-field
     // (ronw, eps, marketCap ...), so an admin correction must survive a filing.
     const { ipoId: _fdIpoId, ...fdRead } = fd as Record<string, unknown>;
     // A figure its column cannot hold is left out here too, so no receipt claims it was saved.
     const { fitted: fdFieldsOnly, dropped } = fitNumericColumns(schema.financialData, fdRead);
-    for (const d of dropped) skippedFailedCheck.push(`financial_data.${d.column} (out_of_numeric_range: ${d.value})`);
+    for (const d of dropped) {
+      fdOutOfRange.add(d.column);
+      skippedFailedCheck.push(`financial_data.${d.column} (out_of_numeric_range: ${d.value})`);
+    }
     // F-241: financial_data is one row per IPO, so its record is keyed '' like ipos/ipo_details.
     for (const [col, value] of Object.entries(fdFieldsOnly)) receiptFields.push(receipt('financial_data', col, value));
     const fdAllowed = await filterFields('financial_data', fdFieldsOnly);
     const fdRank = await financialRanker('financial_data');
+    const heldColumns = new Set(heldFinancialDataColumns(heldCells, latestFy, basis));
     const fdWritable = Object.fromEntries(
-      Object.entries(fdAllowed).filter(([col]) => !fdRank('', col).keepStored)
+      Object.entries(fdAllowed).filter(([col]) => !fdRank('', col).keepStored && !heldColumns.has(col))
     ) as typeof fdAllowed;
     for (const col of Object.keys(fdAllowed)) {
-      if (!(col in fdWritable)) skippedLowerPriority.push(`financial_data.${col} (${options.docType}: a later document printed it)`);
+      if (!(col in fdWritable) && !heldColumns.has(col)) skippedLowerPriority.push(`financial_data.${col} (${options.docType}: a later document printed it)`);
     }
     if (Object.keys(fdAllowed).length === 0) {
       skippedProtected.push('financial_data (every field protected)');
@@ -4293,6 +4363,21 @@ export async function persistFilingExtraction(
         for (const col of Object.keys(fdWritable)) await trackField('financial_data', col);
       }
       if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
+    }
+  }
+
+  // The same rule for financial_data: a misread figure and a draft-only one are blank.
+  if (apply && finalStatements) {
+    const receipts = (await tableReceipts('financial_data')) ?? [];
+    // A figure this document printed is in `fd`; one it did not is the draft's to lose.
+    const blank = new Set([
+      ...heldFinancialDataColumns(heldCells, latestFy, basis),
+      ...draftOnlyFinancialDataColumns(receipts, new Set(Object.keys(fd).filter((c) => !fdOutOfRange.has(c)))),
+    ]);
+    for (const column of await adminHeld('financial_data', FINANCIAL_DATA_STATEMENT_COLUMNS)) blank.delete(column);
+    if (blank.size > 0) {
+      await deps.financialData.upsert({ ipoId, ...Object.fromEntries([...blank].map((c) => [c, null])) } as never);
+      logger.info({ ipoId, blanked: [...blank], documentId: options.documentId ?? null }, '[FilingPersister] draft figures no longer shown in financial_data');
     }
   }
 

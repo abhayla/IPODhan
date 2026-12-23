@@ -9,13 +9,23 @@ function blankFigures(figureRows) {
   return (figureRows ?? []).flatMap((r) => {
     const blank = (field, detail) => ({ slug: r.slug, status: r.status, field, kind: 'missed', detail });
     if (r.fiscal_year === null) return [blank('financial_statements', 'no figures from the final document')];
-    return ['revenue', 'pat', 'eps_basic']
+    return ['revenue', 'ebitda', 'pat', 'eps_basic']
       .filter((column) => r[column] === null)
       .map((column) => blank(`financial_statements FY${r.fiscal_year}/${r.basis} ${column}`, 'blank after the final document was read'));
   });
 }
 
-export function classifyGaps(failureRows, documentRows, figureRows) {
+// A final document that could not be searched out of a table leaves it empty, never the draft's rows.
+const TABLES = { peers: 'peer_companies', risks: 'ipo_risk_factors', promoters: 'promoters' };
+function emptyTables(tableRows) {
+  return (tableRows ?? []).flatMap((r) =>
+    Object.entries(TABLES)
+      .filter(([count]) => Number(r[count]) === 0)
+      .map(([, field]) => ({ slug: r.slug, status: r.status, field, kind: 'missed', detail: 'no rows after the final document was read' }))
+  );
+}
+
+export function classifyGaps(failureRows, documentRows, figureRows, tableRows) {
   const values = splitExtractionFailureRows(failureRows).rejections.map((r) => ({
     slug: r.slug,
     status: r.status,
@@ -32,7 +42,7 @@ export function classifyGaps(failureRows, documentRows, figureRows) {
     kind: 'unread',
     detail: d.extraction_status,
   }));
-  return [...values, ...blankFigures(figureRows), ...unread];
+  return [...values, ...blankFigures(figureRows), ...emptyTables(tableRows), ...unread];
 }
 
 export function formatGaps(gaps) {

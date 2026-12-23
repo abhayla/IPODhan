@@ -11,6 +11,8 @@ export interface TableReceipt {
   rowKey: string;
   fieldName: string;
   document: FieldDocumentRef;
+  /** The value as that document printed it. */
+  value?: string | null;
 }
 
 export interface FinancialColumnRank {
