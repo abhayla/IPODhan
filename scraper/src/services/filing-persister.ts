@@ -65,6 +65,7 @@ import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
+import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -2225,6 +2226,19 @@ export async function persistFilingExtraction(
     'faceValue',
   ]);
 
+  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved.
+  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
+  const ruleDrops = documentFieldRuleDrops(
+    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
+    existing as unknown as Record<string, unknown>,
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
+  for (const [col, code] of ruleDrops) {
+    delete iposCandidate[col];
+    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
+  }
+
   // The row's own dates are a legitimate fallback (they stop a filing that did
   // not carry a date from nulling one that is already there); TODAY is not.
   // Read AFTER the OD-97 drop: an OCR-only date that lost to a text read must
@@ -2417,8 +2431,8 @@ export async function persistFilingExtraction(
     details[col] = v;
   };
 
-  mark('basisOfAllotmentDate', allotmentDate);
-  mark('initiationOfRefundsDate', str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate')));
+  if (!ruleDrops.has('allotmentDate')) mark('basisOfAllotmentDate', allotmentDate);
+  if (!ruleDrops.has('initiationOfRefundsDate')) mark('initiationOfRefundsDate', refundRead);
   mark('creditOfSharesDate', str(extraction, mappedField('ipo_details', 'creditOfSharesDate')));
   mark('upiCutoffTime', str(extraction, mappedField('ipo_details', 'upiCutoffTime')));
   mark('designatedExchange', str(extraction, mappedField('ipo_details', 'designatedExchange')));

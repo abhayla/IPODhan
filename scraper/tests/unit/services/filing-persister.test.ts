@@ -2738,3 +2738,19 @@ describe('PR 1b: in enforce, the documents door refuses one field, not the docum
     expect(s.detailsUpsert).toHaveBeenCalled();
   });
 });
+
+describe('PR 1b: a document value that fails the field rules is not saved', () => {
+  it('keeps an upside-down bid window out of the ipos write and still writes the rest', async () => {
+    upsertIPOMock.mockClear();
+    const s = makeDeps();
+    const extraction = extractionFromOracle('PRICE_BAND_AD', {
+      open_date: { value: '2026-09-09', passed: true },
+      close_date: { value: '2026-09-02', passed: true },
+    });
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    expect(summary.ipos_fields).not.toContain('openDate');
+    expect(summary.ipos_fields).not.toContain('closeDate');
+    expect(summary.ipos_fields).toContain('lotSize');
+    expect(summary.skipped_failed_check.join(' ')).toContain('CLOSE_BEFORE_OPEN');
+  });
+});
