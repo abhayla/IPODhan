@@ -6,8 +6,13 @@ name: Document reader accuracy
 # is blocked; a change that raises one must refresh baseline.json in the same PR (node run-doc-readers.mjs --update-baseline).
 # Slow (about 1 min per document), so the documents are split over parallel jobs, and it runs only when a reader or the
 # test set changes, plus on demand. A push to main only fills the document cache that every PR restores.
+# Row E-ci-runner-queue: a draft PR skips the reader shards (they were 28% of the queue's load). "Ready for review"
+# runs them; to read a draft branch earlier, start this workflow by hand on it. The run name below tells
+# scripts/ci/wait-for-pr-checks.mjs that a draft run proves nothing.
+run-name: "${{ github.event.pull_request.draft && format('{0} [draft: reader shards not run]', github.event.pull_request.title) || '' }}"
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scraper/scripts/*.py'
       - 'scraper/tests/doc-readers/**'
@@ -71,7 +76,7 @@ jobs:
   read:
     name: Read documents (${{ matrix.shard }}/6)
     needs: documents
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -127,7 +132,7 @@ jobs:
     name: Reader accuracy vs baseline
     needs: [documents, read]
     # Runs even when a share failed: the merge then names the documents that were not run and fails.
-    if: ${{ !cancelled() && github.event_name != 'push' }}
+    if: ${{ !cancelled() && github.event_name != 'push' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

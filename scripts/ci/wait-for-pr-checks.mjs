@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 export const SELF = '.github/workflows/review-gate.yml';
 // Has no path filter, so its run exists on every PR head: its absence means runs are not created yet.
 const ALWAYS_RUNS = '.github/workflows/secret-scan.yml';
+// doc-reader-accuracy.yml puts this in a draft run's name: its reader shards were skipped, so its green says nothing.
+export const DRAFT_SKIP_MARK = '[draft: reader shards not run]';
 const OK = new Set(['success', 'skipped', 'neutral']);
 const GRACE_MS = 60_000;
 const RETRY_MS = 15_000;
@@ -25,6 +27,8 @@ export function evaluate(runs) {
   if (bad.length) return { state: 'fail', detail: bad.map((r) => `${r.name}: ${r.conclusion}`).join('; ') };
   const open = all.filter((r) => r.status !== 'completed');
   if (open.length) return { state: 'wait', detail: open.map((r) => `${r.name}: ${r.status}`).join('; ') };
+  const draftOnly = all.filter((r) => r.display_title?.includes(DRAFT_SKIP_MARK));
+  if (draftOnly.length) return { state: 'wait', detail: draftOnly.map((r) => `${r.name}: reader shards not run (draft run)`).join('; ') };
   if (!all.some((r) => r.path === ALWAYS_RUNS)) return { state: 'wait', detail: 'no secret scan run for this head yet' };
   return { state: 'pass', detail: all.map((r) => `${r.name}: ${r.conclusion}`).join('; ') };
 }

@@ -2,7 +2,8 @@
 // while another PR workflow on the same head is unfinished or red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, checkOnce } from '../wait-for-pr-checks.mjs';
+import { readFileSync } from 'node:fs';
+import { evaluate, checkOnce, DRAFT_SKIP_MARK } from '../wait-for-pr-checks.mjs';
 import { GATE_FILES } from '../review-tiers.mjs';
 
 const run = (path, status, conclusion, id) => ({ id, workflow_id: path, path: `.github/workflows/${path}`, name: path, status, conclusion });
@@ -80,4 +81,33 @@ test('repeated API errors fail; a single one is retried', async () => {
 
 test('the script decides the required check, so changing it alone is tier 1', () => {
   assert.ok(GATE_FILES.includes('scripts/ci/wait-for-pr-checks.mjs'));
+});
+
+// Row E-ci-runner-queue: a draft's Document reader run skips the reader shards and still ends "success".
+// It must never stand in for the full run that "ready for review" starts.
+const readers = (status, conclusion, id, title) => ({ ...run('doc-reader-accuracy.yml', status, conclusion, id), display_title: title });
+const DRAFT_SKIP = readers('completed', 'success', 10, `fix: a reader change ${DRAFT_SKIP_MARK}`);
+
+test('ready PR, full run not created yet: the draft run does not count, so the gate fails', async () => {
+  assert.equal(evaluate([...GREEN, DRAFT_SKIP]).state, 'wait');
+  const r = await checkOnce({ fetchRuns: async () => [...GREEN, DRAFT_SKIP], ...noSleep });
+  assert.equal(r.state, 'fail');
+  assert.match(r.detail, /NOT PASSED YET.*reader shards not run/);
+});
+
+test('the full run after "ready for review" is waited for, then decides', () => {
+  const full = (status, conclusion) => [...GREEN, DRAFT_SKIP, readers(status, conclusion, 11, 'fix: a reader change')];
+  assert.equal(evaluate(full('queued', null)).state, 'wait');
+  assert.equal(evaluate(full('completed', 'failure')).state, 'fail');
+  assert.equal(evaluate(full('completed', 'success')).state, 'pass');
+});
+
+test('the workflow marks draft runs, skips only the shards, and runs on ready_for_review and by hand', () => {
+  const yml = readFileSync(new URL('../../../.github/workflows/doc-reader-accuracy.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review\]/);
+  assert.match(yml, /\n  workflow_dispatch:/);
+  assert.ok(yml.split('\n').some((l) => l.startsWith('run-name:') && l.includes('github.event.pull_request.draft') && l.includes(DRAFT_SKIP_MARK)));
+  const job = (name) => yml.split(`\n  ${name}:\n`)[1].split(/\n  [a-z]+:\n/)[0];
+  for (const name of ['read', 'accuracy']) assert.match(job(name), /if: .*github\.event\.pull_request\.draft != true/);
+  assert.doesNotMatch(job('documents'), /draft/);
 });
