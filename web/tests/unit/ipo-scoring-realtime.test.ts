@@ -15,7 +15,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { IPOScoringService } from '@/lib/services/ipo-scoring-realtime';
-import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
+import type { FinancialData, Subscription, ListingPerformance } from '@/lib/db/types';
 import { mockIPO } from '@/lib/db/types';
 
 // ==================== TEST DATA FIXTURES ====================
@@ -59,26 +59,11 @@ const mockFinancialData: FinancialData = {
   totalBorrowing: 250,
 };
 
-const mockEnhancedFinancial: IpoFinancials = {
-  id: 'enh-fin-id',
-  ipoId: 'test-ipo-id',
-  revenueFy1: 800,
-  revenueFy2: 1000,
-  revenueFy3: 1400,
-  profitFy1: 80,
-  profitFy2: 120,
-  profitFy3: 210,
-  peRatio: 22,
-  roePercentage: 25,
-  debtToEquity: 0.5,
-  pbRatio: 2.8, // Good P/B ratio
-  rocePercentage: 22,
-  industryPe: 20,
-  peerCompanies: ['Peer A', 'Peer B'],
-  financialYearEnd: 'March',
-  createdAt: new Date(),
-  updatedAt: new Date(),
-};
+/** A full-year row whose diluted EPS gives this P/E at the Rs120 upper price. */
+const epsFor = (pe: number) =>
+  [{ fiscalYear: 2024, basis: 'RESTATED', unit: 'CRORE', epsDiluted: (120 / pe).toFixed(4) }] as never;
+
+const noInputs = { financial: null, industryPe: null, statements: [], valuationRows: [] };
 
 const mockSubscription: Subscription = {
   id: 'sub-id',
@@ -129,123 +114,45 @@ describe('IPOScoringService', () => {
   });
 
   describe('Financial Strength Calculation', () => {
+    const strength = (financial: FinancialData | null) =>
+      service.scoreBundle({ ...noInputs, ipo: mockIPOData, financial, latestSubscription: null });
+
     it('should award full points for strong financials', () => {
-      const data = {
-        ipo: mockIPOData,
-        financial: mockFinancialData,
-        enhancedFinancial: mockEnhancedFinancial,
-        latestSubscription: null,
-        listing: null,
-      };
+      const result = strength(mockFinancialData);
 
-      const result = service['calculateFinancialStrength'](data);
-
-      // Revenue growth > 30% (1.0) + Profit margin > 20% (0) + ROE > 20% (1.0)
-      // Expected: ~2.0-2.5 points
-      expect(result.score).toBeGreaterThan(1.8);
-      expect(result.score).toBeLessThanOrEqual(3.0);
+      // Revenue growth > 30% (1.0) + Profit margin 15% (0.7) + ROE > 20% (1.0)
+      expect(result.financialStrength).toBe(2.7);
       expect(result.breakdown.revenueGrowth).toBeCloseTo(40, 1);
       expect(result.breakdown.profitability).toBeCloseTo(15, 1);
       expect(result.breakdown.roe).toBe(25);
     });
 
     it('should award partial points for moderate financials', () => {
-      const weakerFinancial = {
-        ...mockFinancialData,
-        revenueFy2024: 1100, // 10% growth
-        profitFy2024: 88,    // 8% margin
-        roe: 12,             // 12% ROE
-      };
-
-      const data = {
-        ipo: mockIPOData,
-        financial: weakerFinancial,
-        enhancedFinancial: null,
-        latestSubscription: null,
-        listing: null,
-      };
-
-      const result = service['calculateFinancialStrength'](data);
-
       // Revenue growth 10% (0.4) + Profit margin 8% (0.4) + ROE 12% (0.5)
-      // Expected: ~1.3 points
-      expect(result.score).toBeGreaterThan(1.0);
-      expect(result.score).toBeLessThan(2.0);
+      const result = strength({ ...mockFinancialData, revenueFy2024: 1100, profitFy2024: 88, roe: 12 });
+
+      expect(result.financialStrength).toBe(1.3);
     });
 
     it('should return 0 when financial data is missing', () => {
-      const data = {
-        ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: null,
-        latestSubscription: null,
-        listing: null,
-      };
+      const result = strength(null);
 
-      const result = service['calculateFinancialStrength'](data);
-
-      expect(result.score).toBe(0);
-      expect(result.breakdown).toEqual({});
+      expect(result.financialStrength).toBe(0);
+      expect(result.breakdown).not.toHaveProperty('revenueGrowth');
     });
   });
 
   describe('Valuation Assessment', () => {
-    it('should award full points for attractive valuation', () => {
-      const data = {
-        ipo: mockIPOData,
-        financial: mockFinancialData,
-        enhancedFinancial: mockEnhancedFinancial,
-        latestSubscription: null,
-        listing: null,
-      };
+    const valuation = (pe: number) =>
+      service.scoreBundle({ ...noInputs, ipo: mockIPOData, statements: epsFor(pe), latestSubscription: null }).valuation;
 
-      const result = service['calculateValuation'](data);
-
-      // P/E 22 vs industry 20 is exactly 10% off = 0.7; price-to-book is not scored (OD-291)
-      expect(result.score).toBe(0.7);
-      expect(result.breakdown).not.toHaveProperty('priceToBook');
-    });
-
-    it('should award partial points for fair valuation', () => {
-      const fairValuation = {
-        ...mockEnhancedFinancial,
-        peRatio: 25,  // 25% above industry PE
-        pbRatio: 4.5, // Moderate P/B
-      };
-
-      const data = {
-        ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: fairValuation,
-        latestSubscription: null,
-        listing: null,
-      };
-
-      const result = service['calculateValuation'](data);
-
-      // P/E 25% off the industry = 0.4
-      expect(result.score).toBe(0.4);
-    });
-
-    it('should penalize expensive valuation', () => {
-      const expensiveValuation = {
-        ...mockEnhancedFinancial,
-        peRatio: 35,  // 75% above industry PE
-        pbRatio: 9.5, // High P/B
-      };
-
-      const data = {
-        ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: expensiveValuation,
-        latestSubscription: null,
-        listing: null,
-      };
-
-      const result = service['calculateValuation'](data);
-
-      // 75% off the industry P/E scores nothing
-      expect(result.score).toBeLessThan(0.5);
+    // P/E 22 vs industry 20 is exactly 10% off = 0.7; price-to-book is not scored (OD-291)
+    it.each([
+      [22, 0.7],
+      [25, 0.4],
+      [35, 0],
+    ])('a P/E of %s scores %s', (pe, points) => {
+      expect(valuation(pe)).toBe(points);
     });
   });
 
@@ -259,8 +166,7 @@ describe('IPOScoringService', () => {
 
       const data = {
         ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: null,
+        ...noInputs,
         latestSubscription: heavySubscription,
         listing: null,
       };
@@ -276,8 +182,7 @@ describe('IPOScoringService', () => {
     it('should award partial points for moderate subscription', () => {
       const data = {
         ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: null,
+        ...noInputs,
         latestSubscription: mockSubscription, // 85x total, 45x QIB
         listing: null,
       };
@@ -291,8 +196,7 @@ describe('IPOScoringService', () => {
     it('should return 0 when subscription data is missing', () => {
       const data = {
         ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: null,
+        ...noInputs,
         latestSubscription: null,
         listing: null,
       };
@@ -306,9 +210,11 @@ describe('IPOScoringService', () => {
   // OD-291 (design log D85): only points an IPO can earn before it lists are scored.
   describe('Scale counts only earnable points (OD-291)', () => {
     const best = {
+      ...noInputs,
       ipo: { ...mockIPOData, issueSize: 25_000_000_000 },
-      financial: null,
-      enhancedFinancial: { ...mockEnhancedFinancial, revenueFy3: 1400, profitFy3: 350, peRatio: 20, roePercentage: 25 },
+      financial: { ...mockFinancialData, profitFy2024: 350 },
+      industryPe: '20',
+      statements: epsFor(20),
       latestSubscription: { ...mockSubscription, totalSubscription: 120, qibSubscription: 60 },
     };
 
@@ -320,7 +226,7 @@ describe('IPOScoringService', () => {
       const base = service.scoreBundle(best as never);
       const changed = service.scoreBundle({
         ...best,
-        enhancedFinancial: { ...best.enhancedFinancial, pbRatio: 99 },
+        financial: { ...best.financial, pbRatio: 99 },
         listing: { ...mockListingPerformance, listingGainPercent: -40 },
       } as never);
       expect(changed.total).toBe(base.total);
@@ -345,8 +251,7 @@ describe('IPOScoringService', () => {
 
       const data = {
         ipo: largeIPO,
-        financial: null,
-        enhancedFinancial: null,
+        ...noInputs,
         latestSubscription: null,
         listing: null,
       };
@@ -366,8 +271,7 @@ describe('IPOScoringService', () => {
 
       const data = {
         ipo: mediumIPO,
-        financial: null,
-        enhancedFinancial: null,
+        ...noInputs,
         latestSubscription: null,
         listing: null,
       };
@@ -397,8 +301,7 @@ describe('IPOScoringService', () => {
     const scoreFor = (issueSize: number) =>
       service['calculateFundamentals']({
         ipo: { ...mockIPOData, issueSize },
-        financial: null,
-        enhancedFinancial: null,
+        ...noInputs,
         latestSubscription: null,
         listing: null,
       }).score;
@@ -444,11 +347,9 @@ describe('IPOScoringService', () => {
       // Mock fetchIPOData to return exceptional data
       testService['fetchBundles'] = vi.fn(async () => new Map([['test-ipo-id', {
         ipo: mockIPOData,
+        ...noInputs,
         financial: mockFinancialData,
-        enhancedFinancial: {
-          ...mockEnhancedFinancial,
-          pbRatio: 2.5, // Excellent P/B
-        },
+        statements: epsFor(20),
         latestSubscription: {
           ...mockSubscription,
           totalSubscription: 120, // Exceptional subscription
@@ -485,9 +386,10 @@ describe('IPOScoringService', () => {
           revenueFy2024: 900,    // Negative growth
           profitFy2024: 30,      // Low profitability
           roe: 5,                // Low ROE
-          peRatio: 50,           // Expensive P/E
         },
-        enhancedFinancial: null,
+        industryPe: null,
+        valuationRows: [],
+        statements: epsFor(50),
         latestSubscription: {
           ...mockSubscription,
           totalSubscription: 3,  // Weak subscription
@@ -507,31 +409,21 @@ describe('IPOScoringService', () => {
 
   describe('Confidence Calculation', () => {
     it('should return high confidence with complete data', () => {
-      const data = {
+      const result = service.scoreBundle({
+        ...noInputs,
         ipo: mockIPOData,
         financial: mockFinancialData,
-        enhancedFinancial: mockEnhancedFinancial,
+        statements: epsFor(22),
         latestSubscription: mockSubscription,
-        listing: mockListingPerformance,
-      };
+      });
 
-      const confidence = service['calculateConfidence'](data);
-
-      expect(confidence).toBeGreaterThan(90);
+      expect(result.confidence).toBe(100);
     });
 
     it('should return low confidence with incomplete data', () => {
-      const data = {
-        ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: null,
-        latestSubscription: null,
-        listing: null,
-      };
+      const result = service.scoreBundle({ ...noInputs, ipo: mockIPOData, latestSubscription: null });
 
-      const confidence = service['calculateConfidence'](data);
-
-      expect(confidence).toBeLessThan(20);
+      expect(result.confidence).toBeLessThan(20);
     });
   });
 });

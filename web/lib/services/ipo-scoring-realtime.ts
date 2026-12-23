@@ -13,14 +13,17 @@
  */
 
 import { getDb } from '@/lib/db';
-import { ipos, financialData, subscriptions, ipoFinancials } from '@/lib/db';
+import { ipos, financialData, subscriptions, ipoFinancials, financialStatements, ipoValuation } from '@/lib/db';
 import { and, desc, inArray } from 'drizzle-orm';
 import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
-import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
-import { gateFinancialData } from '@ipodhan/shared/utils/final-figures';
+import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { figureEvidenceFor, UNREADABLE_EVIDENCE } from './final-figures-read';
-import type { IPO, FinancialData, Subscription, IpoFinancials } from '@/lib/db/types';
+import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
+import { scoreFigures, type ScoreFigures } from './score-figures';
+import type { PrintedValuation } from '@ipodhan/shared/utils/valuation';
+import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
+import type { IPO, FinancialData, Subscription } from '@/lib/db/types';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { SCORE_MAX_TOTAL_POINTS } from './score-points';
 
@@ -53,7 +56,10 @@ export interface ScoreComponents {
 export interface IPODataBundle {
   ipo: IPO;
   financial: FinancialData | null;
-  enhancedFinancial: IpoFinancials | null;
+  /** `ipo_financials.industry_pe`: the industry figure the P/E is compared with. */
+  industryPe: string | null;
+  statements: FinancialStatementRow[];
+  valuationRows: (PrintedValuation & { pricingEvent: string })[];
   latestSubscription: Subscription | null;
 }
 
@@ -96,10 +102,11 @@ export class IPOScoringService {
     return this.scoreBundle(data);
   }
 
-  scoreBundle(data: IPODataBundle): ScoreComponents {
+  scoreBundle(data: IPODataBundle, now: Date = new Date()): ScoreComponents {
+    const figures = scoreFigures(data, now);
     // Calculate individual components
-    const financialStrength = this.calculateFinancialStrength(data);
-    const valuation = this.calculateValuation(data);
+    const financialStrength = this.calculateFinancialStrength(figures);
+    const valuation = this.calculateValuation(figures, data.industryPe);
     const subscriptionDemand = this.calculateSubscriptionDemand(data);
     const fundamentals = this.calculateFundamentals(data);
 
@@ -109,7 +116,7 @@ export class IPOScoringService {
     const total = this.roundToDecimal((points / SCORE_MAX_TOTAL_POINTS) * 10, 1);
 
     // Calculate confidence (data completeness)
-    const confidence = this.calculateConfidence(data);
+    const confidence = this.calculateConfidence(data, figures);
 
     return {
       financialStrength: financialStrength.score,
@@ -128,14 +135,14 @@ export class IPOScoringService {
   }
 
   /**
-   * The inputs of many IPOs in four queries.
+   * The inputs of many IPOs in a fixed number of queries, never one per IPO.
    */
   async fetchBundles(ipoIds: string[]): Promise<Map<string, IPODataBundle>> {
     const bundles = new Map<string, IPODataBundle>();
     if (ipoIds.length === 0) return bundles;
     await this.ensureDb();
 
-    const [ipoRows, financial, enhanced, subs] = await Promise.all([
+    const [ipoRows, financial, enhanced, subs, statements, valuations] = await Promise.all([
       this.db.select(PUBLIC_IPO_COLUMNS).from(ipos).where(inArray(ipos.id, ipoIds)),
       this.db.select().from(financialData).where(inArray(financialData.ipoId, ipoIds)),
       this.db.select().from(ipoFinancials).where(inArray(ipoFinancials.ipoId, ipoIds)),
@@ -146,6 +153,8 @@ export class IPOScoringService {
         .from(subscriptions)
         .where(and(inArray(subscriptions.ipoId, ipoIds), readerVisibleSubscription()))
         .orderBy(subscriptions.ipoId, desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id)),
+      this.db.select().from(financialStatements).where(inArray(financialStatements.ipoId, ipoIds)),
+      this.db.select().from(ipoValuation).where(inArray(ipoValuation.ipoId, ipoIds)),
     ]);
 
     // A figure not tied to a final document neither scores nor shows, as on the IPO page.
@@ -155,17 +164,16 @@ export class IPOScoringService {
       rows.find((r) => r.ipoId === id) ?? null;
 
     for (const ipo of ipoRows) {
-      const enhancedRow = first(enhanced, ipo.id);
+      const figureEvidence = evidence.get(ipo.id) ?? UNREADABLE_EVIDENCE;
+      const own = <T extends { ipoId: string | null }>(table: string, rows: readonly T[]) =>
+        hideNotApplicableRows(ipo, table, rows.filter((r) => r.ipoId === ipo.id));
       bundles.set(ipo.id, {
         ipo: ipo as IPO,
-        // The same figure check the pages use: an impossible ratio neither scores nor shows.
-        financial: sanitizeFinancialRatios(
-          gateFinancialData(ipo as IPO, first(financial, ipo.id), evidence.get(ipo.id) ?? UNREADABLE_EVIDENCE),
-          {}
-        ),
-        enhancedFinancial: enhancedRow
-          ? { ...enhancedRow, roePercentage: sanitizeFinancialRatios({ roe: enhancedRow.roePercentage }, {})!.roe }
-          : null,
+        // The same gates as the page: not applicable to this type, or not proven final, does not score.
+        financial: gateFinancialData(ipo as IPO, hideNotApplicableRows(ipo, 'financial_data', first(financial, ipo.id)), figureEvidence),
+        industryPe: first(enhanced, ipo.id)?.industryPe ?? null,
+        statements: gateStatements(ipo as IPO, own('financial_statements', statements) as unknown as FinancialStatementRow[], figureEvidence),
+        valuationRows: own('ipo_valuation', valuations),
         latestSubscription: first(subs, ipo.id),
       });
     }
@@ -178,17 +186,11 @@ export class IPOScoringService {
    * - Profitability (1 point)
    * - ROE (1 point)
    */
-  private calculateFinancialStrength(data: IPODataBundle): { score: number; breakdown: any } {
-    const { financial, enhancedFinancial } = data;
+  private calculateFinancialStrength(figures: ScoreFigures): { score: number; breakdown: any } {
     let score = 0;
     const breakdown: any = {};
 
-    // Use enhanced financial data first, fallback to basic financial data
-    const revenue2023 = this.toNumber(enhancedFinancial?.revenueFy2 || financial?.revenueFy2023);
-    const revenue2024 = this.toNumber(enhancedFinancial?.revenueFy3 || financial?.revenueFy2024);
-    const profit2023 = this.toNumber(enhancedFinancial?.profitFy2 || financial?.profitFy2023);
-    const profit2024 = this.toNumber(enhancedFinancial?.profitFy3 || financial?.profitFy2024);
-    const roe = this.toNumber(enhancedFinancial?.roePercentage || financial?.roe);
+    const { revenuePrior: revenue2023, revenueLatest: revenue2024, profitLatest: profit2024, roe } = figures;
 
     // 1. Revenue growth (1 point)
     if (revenue2023 && revenue2024 && revenue2023 > 0) {
@@ -229,13 +231,12 @@ export class IPOScoringService {
    * Component 2: Valuation (0-1 point) - P/E Ratio vs Industry.
    * Price-to-book is not an input: no job writes it (OD-291).
    */
-  private calculateValuation(data: IPODataBundle): { score: number; breakdown: any } {
-    const { financial, enhancedFinancial } = data;
+  private calculateValuation(figures: ScoreFigures, industry: string | null): { score: number; breakdown: any } {
     let score = 0;
     const breakdown: any = {};
 
-    const peRatio = this.toNumber(enhancedFinancial?.peRatio || financial?.peRatio);
-    const industryPE = this.toNumber(enhancedFinancial?.industryPe) || INDUSTRY_BENCHMARKS.PE_RATIO;
+    const { peRatio } = figures;
+    const industryPE = this.toNumber(industry) || INDUSTRY_BENCHMARKS.PE_RATIO;
 
     if (peRatio !== null && industryPE > 0) {
       const peDiff = Math.abs(peRatio - industryPE) / industryPE;
@@ -331,15 +332,14 @@ export class IPOScoringService {
   /**
    * Calculate confidence score based on data completeness
    */
-  private calculateConfidence(data: IPODataBundle): number {
-    const { financial: f, enhancedFinancial: e, latestSubscription: s, ipo } = data;
-    // The scored inputs, each from whichever table supplies it.
+  private calculateConfidence(data: IPODataBundle, figures: ScoreFigures): number {
+    const { latestSubscription: s, ipo } = data;
     const fields = [
-      e?.revenueFy2 ?? f?.revenueFy2023,
-      e?.revenueFy3 ?? f?.revenueFy2024,
-      e?.profitFy3 ?? f?.profitFy2024,
-      e?.roePercentage ?? f?.roe,
-      e?.peRatio ?? f?.peRatio,
+      figures.revenuePrior,
+      figures.revenueLatest,
+      figures.profitLatest,
+      figures.roe,
+      figures.peRatio,
       s?.totalSubscription,
       s?.qibSubscription,
       ipo.issueSize,

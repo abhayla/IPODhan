@@ -6,6 +6,7 @@
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { SCORE_MAX_POINTS } from './score-points';
 import { IPOScoringService, type IPODataBundle, type ScoreComponents } from './ipo-scoring-realtime';
+import { scoreFigures } from './score-figures';
 import { SCORE_ALGORITHM_VERSION } from './score-algorithm-version';
 import type { IPOScore } from '@/lib/db/types';
 
@@ -35,13 +36,14 @@ function subscriptionIsCurrent({ ipo, latestSubscription: s }: IPODataBundle, no
 
 /** The inputs without which the number would understate an IPO: every scored one (OD-280, OD-291). */
 export function missingScoreInputs(data: IPODataBundle, now: Date): string[] {
-  const { ipo, financial: f, enhancedFinancial: e } = data;
-  const has = (a: unknown, b: unknown) => present(a) || present(b);
+  const { ipo } = data;
+  const f = scoreFigures(data, now);
   const missing: string[] = [];
-  if (!has(e?.revenueFy2, f?.revenueFy2023) || !has(e?.revenueFy3, f?.revenueFy2024)) missing.push('revenue');
-  if (!has(e?.profitFy3, f?.profitFy2024)) missing.push('profit');
-  if (!has(e?.roePercentage, f?.roe)) missing.push('roe');
-  if (!has(e?.peRatio, f?.peRatio)) missing.push('peRatio');
+  // A zero revenue gives no growth or margin, so it does not count as held.
+  if (!f.revenuePrior || !f.revenueLatest) missing.push('revenue');
+  if (f.profitLatest === null) missing.push('profit');
+  if (f.roe === null) missing.push('roe');
+  if (f.peRatio === null) missing.push('peRatio');
   if (!present(ipo.issueSize)) missing.push('issueSize');
   if (!subscriptionIsCurrent(data, now)) missing.push('subscription');
   return missing;
@@ -52,7 +54,7 @@ const scorer = new IPOScoringService();
 export function currentScore(data: IPODataBundle, now: Date = new Date()): CurrentScoreResult {
   const missing = missingScoreInputs(data, now);
   if (missing.length > 0) return { score: null, components: null, missing };
-  const c = scorer.scoreBundle(data);
+  const c = scorer.scoreBundle(data, now);
   const of25 = (v: number, component: keyof typeof SCORE_MAX_POINTS) => (v / SCORE_MAX_POINTS[component]) * 25;
   return {
     missing,

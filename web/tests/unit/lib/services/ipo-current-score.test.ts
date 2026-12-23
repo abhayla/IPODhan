@@ -15,7 +15,9 @@ const NOW = new Date('2026-12-23T09:45:00Z');
 const sagar = {
   ipo: { id: 'sagar', status: 'OPEN', closeDate: '2026-12-24', issueSize: '350000000' },
   financial: null,
-  enhancedFinancial: null,
+  industryPe: null,
+  statements: [],
+  valuationRows: [],
   latestSubscription: { timestamp: new Date('2026-12-23T09:33:06Z'), totalSubscription: '0.09', qibSubscription: '0.00' },
   listing: null,
 } as unknown as IPODataBundle;
@@ -23,10 +25,9 @@ const sagar = {
 // The same IPO with every scored input filled (supreet-chemicals' revenue and profit).
 const full = {
   ...sagar,
-  financial: {
-    revenueFy2023: '312.74', revenueFy2024: '239.76', profitFy2023: '56.34', profitFy2024: '25.59',
-    roe: '12.5', peRatio: '18',
-  },
+  ipo: { ...sagar.ipo, priceRangeMax: 90 },
+  financial: { revenueFy2023: '312.74', revenueFy2024: '239.76', profitFy2024: '25.59', roe: '12.5' },
+  statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', epsDiluted: '5.00', pat: '25.59' }],
 } as unknown as IPODataBundle;
 
 describe('currentScore', () => {
