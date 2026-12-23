@@ -77,6 +77,10 @@ export interface FinancialStatementView {
   opCashFlow: string | null;
   dscr: string | null;
   rentExpense: string | null;
+  /** The March (full year) or stub date the row's figures are for. */
+  periodEnd?: string | null;
+  /** Return on net worth as the offer document states it. */
+  ronw?: string | null;
 }
 
 /**

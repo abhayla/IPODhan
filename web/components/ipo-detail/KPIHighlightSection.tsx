@@ -28,7 +28,7 @@ import {
   formatEPS,
   formatPE,
 } from '@/lib/utils/kpi-formatters';
-import { hasStatementFigure, UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
+import { hasStatementFigure, UNIT_DIVISOR, type StatedReturns } from '@/lib/ipo-detail/document-financials';
 
 export interface FinancialData {
   marketCap?: number | null;
@@ -65,6 +65,8 @@ export interface KPIHighlightSectionProps {
   ipoData: IPOData | null;
   /** Per-year statement extras (DSCR, rent, reporting basis). */
   statements?: StatementKpiView[];
+  /** ROE / RoNW the offer document states; they stand over the stored ones and name their year. */
+  stated?: StatedReturns | null;
   /** Customer / product / geography concentration, from the risk factors. */
   concentrationKpis?: ConcentrationKpiView[];
 }
@@ -83,6 +85,7 @@ export function KPIHighlightSection({
   ipoData,
   statements: allStatements = [],
   concentrationKpis = [],
+  stated = null,
 }: KPIHighlightSectionProps) {
   const statements = allStatements.filter(hasStatementFigure);
   const statementExtras = (
@@ -96,7 +99,7 @@ export function KPIHighlightSection({
     concentrationKpis.length > 0;
 
   // Case 1: No data available
-  if ((!financialData || !ipoData) && !hasExtras) {
+  if ((!financialData || !ipoData) && !hasExtras && !stated) {
     return (
       <Card className="border-dashed">
         <CardContent className="pt-6">
@@ -121,10 +124,16 @@ export function KPIHighlightSection({
     marketCap,
     preIpoEps,
     postIpoEps,
-    ronw,
-    roe,
+    ronw: storedRonw,
+    roe: storedRoe,
     netWorth,
   } = financialData ?? ({} as FinancialData);
+  const roe = stated?.roe ?? storedRoe;
+  const ronw = stated?.ronw ?? storedRonw;
+  const named = (label: string, value: number | null | undefined) =>
+    stated && value !== null && value !== undefined
+      ? `${label}, FY${String(stated.fiscalYear).slice(-2)}, ${stated.basis}`
+      : label;
 
   const { priceRangeMax, issueSize } = ipoData ?? ({} as IPOData);
 
@@ -198,7 +207,7 @@ export function KPIHighlightSection({
           {showRoe && (
             <KPICard
               icon={TrendingUp}
-              title="Return on Equity (ROE)"
+              title={named('Return on Equity (ROE)', stated?.roe)}
               value={formatPercentage(num(roe))}
               tooltip="Return on Equity - measures profitability relative to shareholder equity."
             />
@@ -208,7 +217,7 @@ export function KPIHighlightSection({
           {showRonw && (
             <KPICard
               icon={DollarSign}
-              title="Return on Net Worth (RoNW)"
+              title={named('Return on Net Worth (RoNW)', stated?.ronw)}
               value={formatPercentage(num(ronw))}
               tooltip="Return on Net Worth - net profit as percentage of net worth. Similar to ROE, it shows how effectively the company uses its net worth to generate profits."
             />

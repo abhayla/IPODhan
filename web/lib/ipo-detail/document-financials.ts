@@ -36,7 +36,7 @@ const METRICS = [
 
 export type DocumentMetricKey = (typeof METRICS)[number]['key'];
 
-const isFullYear = (periodEnd: string | null | undefined): boolean => !periodEnd || periodEnd.slice(5, 7) === '03';
+export const isFullYear = (periodEnd: string | null | undefined): boolean => !periodEnd || periodEnd.slice(5, 7) === '03';
 
 function periodLabel(row: FinancialStatementRow): string {
   if (isFullYear(row.periodEnd)) return `FY${String(row.fiscalYear).slice(-2)}`;
@@ -81,6 +81,36 @@ export function documentFinancialColumns(rows: readonly FinancialStatementRow[])
   return { columns, metrics };
 }
 
+/** ROE and RoNW as the offer document states them for its latest full year. */
+export interface StatedReturns {
+  roe: number | null;
+  ronw: number | null;
+  fiscalYear: number;
+  basis: 'consolidated' | 'standalone' | 'restated';
+}
+
+/**
+ * Only the latest full year of one basis, and only a row whose March period end the document gave:
+ * an older year, a part year or an unread value leaves the figure blank.
+ */
+export function statedReturns(rows: readonly FinancialStatementRow[]): StatedReturns | null {
+  const latest = latestFullYear(rows);
+  if (!latest?.periodEnd) return null;
+  const roe = read(latest, 'roe', 'ratio');
+  const ronw = read(latest, 'ronw', 'ratio');
+  if (roe === null && ronw === null) return null;
+  const basis =
+    latest.isConsolidated === true ? 'consolidated'
+    : latest.isConsolidated === false || latest.basis === 'STANDALONE' ? 'standalone'
+    : 'restated';
+  return { roe, ronw, fiscalYear: latest.fiscalYear, basis };
+}
+
+const latestFullYear = (rows: readonly FinancialStatementRow[]): FinancialStatementRow | undefined =>
+  oneBasis(rows)
+    .filter((r) => isFullYear(r.periodEnd))
+    .sort((a, b) => b.fiscalYear - a.fiscalYear)[0];
+
 /**
  * With the switch on, the page's ratios come from the document (latest full year) or stay blank:
  * the third-party refresh values in `financial_data` are no longer printed.
@@ -90,10 +120,7 @@ export function withDocumentRatios<T extends object | null | undefined>(
   rows: readonly FinancialStatementRow[]
 ): T {
   if (!documentFinancialTablesOn() || !financialData) return financialData;
-  const latest = oneBasis(rows)
-    .filter((r) => isFullYear(r.periodEnd))
-    .sort((a, b) => b.fiscalYear - a.fiscalYear)
-    .find((r) => r.roe || r.ronw || r.debtToEquity);
+  const latest = latestFullYear(rows);
   return {
     ...financialData,
     roe: latest?.roe ?? null,

@@ -50,6 +50,11 @@ _OWN_STATEMENT = re.compile(
 _NOT_OWN_STATEMENT = re.compile(r"did\s+not\s+audit|Ind\s*AS\s*105|insured\s+assets", re.I)
 
 
+# A pro forma table restates the year as if an acquisition had already happened: not the year's figure.
+_PRO_FORMA = re.compile(r"pro[\s-]*forma", re.I)
+_PRO_FORMA_REACH = 45
+
+
 def _wrong_unit(key, line):
     if key in _RETURNS:
         return "%" not in line or bool(_AS_MULTIPLE.search(line))
@@ -201,6 +206,8 @@ def _rows(page_texts):
                     continue
                 # The statutory (Schedule III) ratio table defines ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses; mixing the two would refuse or misstate both.
+                if _PRO_FORMA.search(" ".join(lines[max(0, n - _PRO_FORMA_REACH):n])):
+                    continue
                 if not money and _STATUTORY_ROW.search(" ".join(lines[max(0, n - 10):n + 11])):
                     continue
                 if not money and _wrong_unit(key, line):

@@ -119,3 +119,12 @@ from its audited standalone financial statements are as follows:
 Sr. No Particulars March 31, 2026 March 31, 2025 March 31, 2024
 5. Total borrowings (including lease liabilities) 33.83 37.77 51.58"""
     assert rows(page, page) == []
+
+
+# Integris Medtech RHP p177: the KPI table of an unaudited pro forma is not the restated figure.
+def test_a_pro_forma_table_is_not_read():
+    page = """Key Performance Indicators based on Unaudited Pro Forma Consolidated Financial Information
+Key performance Units March 31, 2026 March 31, 2025
+Return on Equity (%) NA 4.45%"""
+    page = page.replace("March 31, 2026 March 31, 2025\n", "March 31, 2026 March 31, 2025\nGross Margin (%) 43.65% 43.34%\n")
+    assert rows(page, page) == []
