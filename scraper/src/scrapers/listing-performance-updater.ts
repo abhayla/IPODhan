@@ -349,6 +349,7 @@ async function readShareActions(redis: ReturnType<typeof getRedisClient>): Promi
     const today = istDayIso();
     const summary = await runShareActions(await loadShareActionCandidates(today), today, shareActionDeps(redis));
     logger.info({ ...summary }, 'Corporate actions read from the exchanges');
+    if (summary.skippedDays.length > 0) logger.error({ errors: summary.skippedDays }, 'Corporate action read skipped a day file (non-fatal)');
     if (summary.errors.length > 0) logger.error({ errors: summary.errors }, 'Corporate action reads or writes failed (non-fatal)');
   } catch (error) {
     logger.error({ errorChain: describeDbCause(error).chain }, 'Corporate action read failed (non-fatal)');
