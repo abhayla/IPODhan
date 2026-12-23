@@ -1,0 +1,37 @@
+import { validateFieldRules } from './field-rules';
+import type { FieldRuleIssue } from './field-rules';
+import type { NewFieldContext } from './new-field-checks';
+import { checkNewFieldValue } from './new-field-contract';
+import type { NewFieldSpec } from './new-field-registry';
+import type { RegulatoryLimitRow } from './regulatory-limits';
+
+// The value rules of one new page field, shared by every door: the contract (D55), its write check
+// (D53) and the write path's own date rules. Provenance (D36 quote, D48 link) is not judged here:
+// a door that holds it uses `gateNewFields`.
+
+/** Refusing a bad new-field value (D56). Off unless exactly `enforce`; the owner turns it on in production. */
+export const NEW_FIELD_ENFORCE_FLAG = 'WRITE_GATE_ENFORCE_NEW_FIELDS';
+
+export function newFieldsEnforced(env: Record<string, string | undefined> = process.env): boolean {
+  return env[NEW_FIELD_ENFORCE_FLAG] === 'enforce';
+}
+
+export function dateRuleIssues(spec: NewFieldSpec, value: unknown, context: NewFieldContext, today: string, limits: readonly RegulatoryLimitRow[] = []): FieldRuleIssue[] {
+  return validateFieldRules(
+    { ...context, refundDate: spec.key === 'refund_date' ? (value as string) : context.refundDate },
+    { segment: context.segment ?? null, limits, today },
+  ).filter((x) => x.field === spec.key);
+}
+
+// Writers hand over database shapes: a Date for a date column, null inside a list item.
+function asClaim(value: unknown): unknown {
+  return value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString().slice(0, 10) : value;
+}
+
+/** True when there is no value to judge: a blank claims nothing. */
+export const isBlankClaim = (value: unknown): boolean => value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+
+export function newValueIssues(spec: NewFieldSpec, value: unknown, context: NewFieldContext, today: string): FieldRuleIssue[] {
+  const claim = asClaim(value);
+  return [...checkNewFieldValue(spec, claim, context), ...dateRuleIssues(spec, claim, context, today)];
+}

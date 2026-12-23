@@ -6,7 +6,7 @@ import { checkFieldCell, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
 import type { FieldRuleIssue } from './field-rules';
 import { afterListingLockHits, type ListingLockHit } from './listing-lock';
-import { checkNewFieldValue } from './new-field-contract';
+import { isBlankClaim, newFieldsEnforced, newValueIssues } from './new-field-rules';
 import { newFieldContext, type NewFieldContext } from './new-field-checks';
 import { newFieldForDoorKey } from './new-field-registry';
 import { flushWinnerCompareCounters, shadowWinnerCompare, type WinnerCompareInput } from './shadow-winner-compare';
@@ -59,8 +59,10 @@ export interface CandidateWrite {
 export interface GateVerdict {
   wouldRefuse: boolean;
   issues: GateIssue[];
-  /** New page fields (spec 1a): contract and write-check findings. Counted only; never a refusal. */
+  /** New page fields (spec 1a): contract and write-check findings. Never part of `wouldRefuse`. */
   contractIssues?: FieldRuleIssue[];
+  /** Columns behind the REJECT contract findings; refused only under the new-field switch (D56). */
+  newFieldBad?: string[];
   /** D20: claims a lock after listing would refuse. Logged only; never part of `wouldRefuse`. */
   lockHits?: ListingLockHit[];
 }
@@ -106,7 +108,10 @@ function lockHitsOf(candidate: CandidateWrite): ListingLockHit[] {
 export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
   const issues: GateIssue[] = [];
   const contractIssues: FieldRuleIssue[] = [];
-  const context: NewFieldContext = newFieldContext(candidate.fields);
+  const newFieldBad: string[] = [];
+  // Facts this write states win; the stored row fills what it does not state.
+  const stated = (values: Record<string, unknown>) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null));
+  const context: NewFieldContext = { ...stated(newFieldContext(candidate.winnerCompare?.stored ?? {}) as Record<string, unknown>), ...stated(newFieldContext(candidate.fields) as Record<string, unknown>) };
   context.sourceType = (candidate.winnerSource ?? candidate.source ?? null) as NewFieldContext['sourceType'];
   context.segment ??= candidate.winnerCompare?.segment ?? null;
   if (!candidate.source || !String(candidate.source).trim()) {
@@ -120,7 +125,11 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
     if (candidate.onlyFields && !candidate.onlyFields.includes(field)) continue;
     if (candidate.skipFields?.includes(field)) continue;
     const spec = value === null ? null : newFieldForDoorKey(field);
-    if (spec) contractIssues.push(...checkNewFieldValue(spec, value, context));
+    if (spec && !isBlankClaim(value)) {
+      const found = newValueIssues(spec, value, context, istDayIso()).filter((i) => i.severity === 'REJECT');
+      contractIssues.push(...found);
+      if (found.length) newFieldBad.push(field);
+    }
     const evidence = candidate.evidence?.[field];
     // D48: a web/API value (a non-null claim) is judged on URL + fetch time, not quote + page.
     const issue = webApi && value !== null
@@ -129,7 +138,7 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
     if (issue) issues.push(issue);
   }
   const lockHits = lockHitsOf(candidate);
-  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}), ...(lockHits.length ? { lockHits } : {}) };
+  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}), ...(newFieldBad.length ? { newFieldBad } : {}), ...(lockHits.length ? { lockHits } : {}) };
 }
 
 export interface ShadowCounter {
@@ -138,6 +147,15 @@ export interface ShadowCounter {
   byCode: Record<string, number>;
   /** New-field contract findings by code, kept apart so door enforce readiness is unchanged. */
   contractByCode?: Record<string, number>;
+  /** The same findings as `field:code`, so each field can be judged before it is enforced. */
+  contractByField?: Record<string, number>;
+}
+
+function countContract(counter: ShadowCounter, field: string, code: string): void {
+  counter.contractByCode ??= {};
+  counter.contractByCode[code] = (counter.contractByCode[code] ?? 0) + 1;
+  counter.contractByField ??= {};
+  counter.contractByField[`${field}:${code}`] = (counter.contractByField[`${field}:${code}`] ?? 0) + 1;
 }
 
 const SUMMARY_EVERY = 100;
@@ -238,10 +256,7 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
       for (const issue of verdict.issues) counter.byCode[issue.code] = (counter.byCode[issue.code] ?? 0) + 1;
       listRefusals(candidate, verdict.issues);
     }
-    for (const issue of verdict.contractIssues ?? []) {
-      counter.contractByCode ??= {};
-      counter.contractByCode[issue.code] = (counter.contractByCode[issue.code] ?? 0) + 1;
-    }
+    for (const issue of verdict.contractIssues ?? []) countContract(counter, issue.field, issue.code);
     // Listed by IPO and field, so the count can be resolved to identities before enforcing.
     if (verdict.lockHits) listLockHits(candidate, verdict.lockHits);
     counters.set(key, counter);
@@ -280,9 +295,17 @@ type GateEnv = Record<string, string | undefined>;
  * door MUST NOT write, so the stored value stays. A gate that fails internally lets the write through
  * (counted and warned), the same fail-open the shadow stage has; only a clean refusal blocks.
  */
-export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env): { refused: boolean; issues: GateIssue[] } {
+export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env): { refused: boolean; issues: GateIssue[]; newFieldRefused?: string[] } {
   const verdict = shadowGate(candidate);
-  if (!verdict || !verdict.wouldRefuse || doorMode(candidate.door, env) !== 'enforce') return { refused: false, issues: [] };
+  if (verdict?.newFieldBad) {
+    logger.warn(
+      { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, fields: verdict.newFieldBad, findings: verdict.contractIssues?.map((i) => `${i.field}:${i.code}`), refused: newFieldsEnforced(env) },
+      '[new-field gate] value fails its check'
+    );
+  }
+  // New page fields have their own switch (D56): a bad one is left out, the rest of the write stands.
+  const extra = verdict?.newFieldBad && newFieldsEnforced(env) ? { newFieldRefused: verdict.newFieldBad } : {};
+  if (!verdict || !verdict.wouldRefuse || doorMode(candidate.door, env) !== 'enforce') return { refused: false, issues: [], ...extra };
   try {
     logger.warn(
       { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, codes: verdict.issues.map((i) => i.code), fields: verdict.issues.map((i) => i.field) },
@@ -291,25 +314,22 @@ export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env)
   } catch {
     // logging must not turn a refusal into a write
   }
-  return { refused: true, issues: verdict.issues };
+  return { refused: true, issues: verdict.issues, ...extra };
 }
 
 /** New page fields checked outside a column write (new-field-gate.ts): counted only, per door and source. */
-export function countContractCheck(door: string, source: string | null | undefined, codes: readonly string[]): void {
+export function countContractCheck(door: string, source: string | null | undefined, found: readonly { field: string; code: string }[]): void {
   const key = counterKey(door, source);
   const counter = counters.get(key) ?? { writes: 0, wouldRefuse: 0, byCode: {} };
   counter.writes += 1;
-  for (const code of codes) {
-    counter.contractByCode ??= {};
-    counter.contractByCode[code] = (counter.contractByCode[code] ?? 0) + 1;
-  }
+  for (const { field, code } of found) countContract(counter, field, code);
   counters.set(key, counter);
   if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
 }
 
 export function getShadowCounters(): Record<string, ShadowCounter> {
   return Object.fromEntries(
-    [...counters.entries()].map(([key, c]) => [key, { writes: c.writes, wouldRefuse: c.wouldRefuse, byCode: { ...c.byCode }, ...(c.contractByCode ? { contractByCode: { ...c.contractByCode } } : {}) }])
+    [...counters.entries()].map(([key, c]) => [key, { writes: c.writes, wouldRefuse: c.wouldRefuse, byCode: { ...c.byCode }, ...(c.contractByCode ? { contractByCode: { ...c.contractByCode } } : {}), ...(c.contractByField ? { contractByField: { ...c.contractByField } } : {}) }])
   );
 }
 

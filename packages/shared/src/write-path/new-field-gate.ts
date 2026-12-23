@@ -1,8 +1,8 @@
 import type { WritePathIssue } from './error-codes';
 import type { FieldCell } from './field-cell';
-import { validateFieldRules } from './field-rules';
 import { newFieldContext, type NewFieldContext } from './new-field-checks';
 import { newField, newFieldForDoorKey } from './new-field-registry';
+import { dateRuleIssues } from './new-field-rules';
 import type { RegulatoryLimitRow } from './regulatory-limits';
 import { checkNewFieldCell } from './source-row';
 import type { SourceType } from './source-row';
@@ -42,11 +42,7 @@ function checkOne(key: string, cell: FieldCell, input: NewFieldGateInput, contex
   const issues = bad ? [bad] : [];
   if (cell.status === 'STATED') {
     // The write path's own field rules, for the fields they know (dates).
-    const rules = validateFieldRules(
-      { ...context, refundDate: spec.key === 'refund_date' ? (cell.value as string) : context.refundDate },
-      { segment: context.segment ?? null, limits: input.limits ?? [], today: input.today },
-    );
-    for (const r of rules.filter((x) => x.field === spec.key)) (r.severity === 'REJECT' ? issues : flags).push({ code: 'WRITE_CHECK', field: spec.key, message: r.message });
+    for (const r of dateRuleIssues(spec, cell.value, context, input.today, input.limits)) (r.severity === 'REJECT' ? issues : flags).push({ code: 'WRITE_CHECK', field: spec.key, message: r.message });
   }
   return { ok: issues.length === 0, issues, flags };
 }
@@ -65,6 +61,6 @@ export function gateNewFields(input: NewFieldGateInput): Record<string, NewField
       out[key] = { ok: false, issues: [{ code: 'WRITE_CHECK', field: key, message: `check failed to run: ${message}` }], flags: [] };
     }
   }
-  countContractCheck(input.door, input.source, Object.values(out).flatMap((v) => v.issues.map((i) => i.code)));
+  countContractCheck(input.door, input.source, Object.values(out).flatMap((v) => v.issues.map((i) => ({ field: i.field ?? '-', code: i.code }))));
   return out;
 }
