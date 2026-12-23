@@ -6,13 +6,12 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const SELF = '.github/workflows/review-gate.yml';
+export const SELF = '.github/workflows/review-gate.yml';
 // Has no path filter, so its run exists on every PR head: its absence means runs are not created yet.
 const ALWAYS_RUNS = '.github/workflows/secret-scan.yml';
 const OK = new Set(['success', 'skipped', 'neutral']);
 const GRACE_MS = 60_000;
-const POLL_MS = 60_000;
-const DEADLINE_MS = 170 * 60_000; // above doc-reader-accuracy.yml's 150-minute job timeout
+const RETRY_MS = 15_000;
 const MAX_API_ERRORS = 5;
 
 export function evaluate(runs) {
@@ -30,38 +29,35 @@ export function evaluate(runs) {
   return { state: 'pass', detail: all.map((r) => `${r.name}: ${r.conclusion}`).join('; ') };
 }
 
-export async function waitForChecks({ fetchRuns, now, sleep, log }) {
-  const start = now();
-  let errors = 0;
-  let last = 'no reading yet';
+// One reading, no waiting for checks: an unfinished check fails the job ("not passed yet") and frees the runner.
+// review-rerun.yml re-runs this job when the other workflows finish, and it reads everything again.
+export async function checkOnce({ fetchRuns, sleep, log }) {
   await sleep(GRACE_MS);
-  while (now() - start < DEADLINE_MS) {
+  for (let errors = 1; ; errors += 1) {
     try {
       const result = evaluate(await fetchRuns());
-      errors = 0;
       if (result.state !== 'wait') return result;
-      if (result.detail !== last) log(`waiting: ${result.detail}`);
-      last = result.detail;
+      return { state: 'fail', detail: `NOT PASSED YET, waiting for: ${result.detail}. "Review lines" re-runs by itself when they finish` };
     } catch (err) {
-      if (++errors >= MAX_API_ERRORS) return { state: 'fail', detail: `cannot read workflow runs: ${err.message}` };
+      if (errors >= MAX_API_ERRORS) return { state: 'fail', detail: `cannot read workflow runs: ${err.message}` };
       log(`read failed, retrying: ${err.message}`);
+      await sleep(RETRY_MS);
     }
-    await sleep(POLL_MS);
   }
-  return { state: 'fail', detail: `still unfinished after ${DEADLINE_MS / 60_000} minutes: ${last}` };
+}
+
+export function fetchHeadRuns(repo, sha) {
+  const out = execFileSync('gh', ['api', `repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=100`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return JSON.parse(out).workflow_runs;
 }
 
 async function main() {
   const { REPO, HEAD_SHA } = process.env;
   if (!REPO || !HEAD_SHA) throw new Error('REPO and HEAD_SHA are required');
-  const fetchRuns = async () => {
-    const out = execFileSync('gh', ['api', `repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    return JSON.parse(out).workflow_runs;
-  };
-  const result = await waitForChecks({ fetchRuns, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log: console.log });
+  const result = await checkOnce({ fetchRuns: async () => fetchHeadRuns(REPO, HEAD_SHA), sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log: console.log });
   console.log(`${result.state === 'pass' ? 'PASS' : 'FAIL'}: ${result.detail}`);
   if (result.state !== 'pass') {
-    console.log('A red or unfinished check blocks the merge. After fixing or re-running it, re-run this job.');
+    console.log('A red or unfinished check blocks the merge.');
     process.exit(1);
   }
 }
