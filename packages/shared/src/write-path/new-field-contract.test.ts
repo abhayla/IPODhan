@@ -239,7 +239,9 @@ describe('W1: objects of the issue do not refuse right values (review 20261223-R
 
   it('SME, no OFS stored: a fresh figure short by a market maker portion is net of it', () => {
     const ctx = newFieldContext({ segment: 'SME', issue_size: '500000000', fresh_issue: '475000000' });
-    expect(checkObjectives([row(1, 'Working capital', 50)], ctx)).toEqual([]);
+    // Accepted, and counted: an offer for sale neither stored nor listed would read the same.
+    expect(checkObjectives([row(1, 'Working capital', 50)], ctx).map((i) => [i.code, i.severity])).toEqual([['OBJECTS_FRESH_TAKEN_AS_NET_OF_MARKET_MAKER', 'FLAG']]);
+    expect(checkObjectives([row(1, 'Working capital', 47.5)], ctx)).toEqual([]);
     expect(checkObjectives([row(1, 'Working capital', 51)], ctx)[0]?.code).toBe('OBJECTS_ABOVE_FRESH');
   });
 

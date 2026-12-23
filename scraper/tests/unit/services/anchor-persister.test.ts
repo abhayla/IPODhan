@@ -761,30 +761,15 @@ describe('anchor-persister — the name-quality gate (W-81)', () => {
   });
 });
 
-describe('anchor-persister with the new-field switch on: one bad row does not cost the book (W3)', () => {
-  const withOneLetterNames = (count: number) => {
-    const data = deepaAnchorFixture();
-    data.investorList = data.investorList!.map((r, i) => (i < count ? { ...r, name: 'Q' } : r));
-    return data;
-  };
-  const run = async (data: AnchorInvestorData) => {
+describe('anchor-persister with the new-field switch on: a bad row never publishes a short list', () => {
+  it('writes nothing, so the stored list stays', async () => {
     vi.stubEnv('WRITE_GATE_ENFORCE_NEW_FIELDS', 'enforce');
+    const data = deepaAnchorFixture();
+    data.investorList = data.investorList!.map((r, i) => (i === 0 ? { ...r, name: 'Q' } : r));
     const { deps, persist } = makeDeps(data);
     const result = await persistAnchorReport(IPO_ID, { companyName: COMPANY, apply: true }, deps);
     vi.unstubAllEnvs();
-    return { result, persist };
-  };
-
-  it('writes the other 14 investors', async () => {
-    const { result, persist } = await run(withOneLetterNames(1));
-    expect(result.refusedReason).toBeNull();
-    expect(result.investorsWritten).toBe(14);
-    expect(persist).toHaveBeenCalledTimes(1);
-  });
-
-  it('still writes nothing when most names fail', async () => {
-    const { result, persist } = await run(withOneLetterNames(8));
-    expect(result.refusedReason).not.toBeNull();
+    expect(result.refusedKind).toBe('field_check');
     expect(persist).not.toHaveBeenCalled();
   });
 });

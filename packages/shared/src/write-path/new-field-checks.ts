@@ -179,7 +179,11 @@ export const checkObjectives: NewFieldCheck = (rows: any[], ctx) => {
     ctx.segment === 'SME' && ctx.ofsIssueInr == null && !ofsLines.length && size != null && gap != null &&
     gap >= size * MARKET_MAKER_SHARE.min && gap <= size * MARKET_MAKER_SHARE.max;
   const fresh = Math.max(ctx.freshIssueInr, size != null && ctx.ofsIssueInr != null ? size - ctx.ofsIssueInr : 0, netOfMarketMaker ? size : 0);
-  return rupees > fresh * 1.005 ? [reject('objectives', 'OBJECTS_ABOVE_FRESH', `objects total ${rupees} is above the fresh issue ${fresh}`)] : [];
+  if (rupees > fresh * 1.005) return [reject('objectives', 'OBJECTS_ABOVE_FRESH', `objects total ${rupees} is above the fresh issue ${fresh}`)];
+  // Accepted only on the market maker reading, which an unstored, unlisted offer for sale would also look like: counted.
+  return netOfMarketMaker && rupees > ctx.freshIssueInr * 1.005
+    ? [flag('objectives', 'OBJECTS_FRESH_TAKEN_AS_NET_OF_MARKET_MAKER', `objects total ${rupees} is above the stored fresh issue ${ctx.freshIssueInr}, taken as net of the market maker portion of ${size}`)]
+    : [];
 };
 
 export const checkShareholding: NewFieldCheck = (rows: any[]) => {

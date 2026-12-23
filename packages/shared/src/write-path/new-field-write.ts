@@ -68,37 +68,6 @@ export function gateNewFieldWrite(input: NewFieldWrite): NewFieldWriteVerdict {
   return { findings, refused: enforced ? [...bad] : [] };
 }
 
-export interface NewFieldRows<T> {
-  /** What the writer stores. Every row while the switch is off. */
-  rows: T[];
-  dropped: T[];
-  /** Set when the whole list must be left as stored. */
-  refusedReason: string | null;
-}
-
-/**
- * The check for a list writer that can leave single rows out: a row that fails its own shape is dropped and
- * the rest stand. A failure of the list as a whole (judged over every row) still refuses all of it.
- */
-export function gateNewFieldRows<T>(input: Omit<NewFieldWrite, 'values'> & { doorKey: string; rows: readonly T[] }): NewFieldRows<T> {
-  const all = [...input.rows];
-  const gate = gateNewFieldWrite({ ...input, values: { [input.doorKey]: all } });
-  const spec = newFieldForDoorKey(input.doorKey);
-  if (gate.refused.length === 0 || !spec) return { rows: all, dropped: [], refusedReason: null };
-  const refuseAll: NewFieldRows<T> = { rows: [], dropped: all, refusedReason: gate.findings.map((f) => f.message).join('; ') };
-  const parsed = all.map((row) => spec.schema.safeParse(row));
-  const rows = all.filter((_, i) => parsed[i].success);
-  if (rows.length === 0 || rows.length === all.length) return refuseAll;
-  try {
-    const context: NewFieldContext = { ...input.context, sourceType: (input.source ?? null) as SourceType | null };
-    const whole = spec.check(all.map((row, i) => (parsed[i].success ? parsed[i].data : row)), context);
-    if (whole.some((i) => i.severity === 'REJECT')) return { ...refuseAll, refusedReason: whole.map((i) => i.message).join('; ') };
-  } catch {
-    return refuseAll;
-  }
-  return { rows, dropped: all.filter((_, i) => !parsed[i].success), refusedReason: null };
-}
-
 /** `values` without the refused keys. */
 export function withoutRefused<T extends object>(values: T, refused: readonly string[]): T {
   return refused.length === 0 ? values : (Object.fromEntries(Object.entries(values).filter(([k]) => !refused.includes(k))) as T);

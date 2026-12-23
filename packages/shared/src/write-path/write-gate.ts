@@ -129,9 +129,10 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
     if (candidate.skipFields?.includes(field)) continue;
     const spec = value === null ? null : newFieldForDoorKey(field);
     if (spec && !isBlankClaim(value)) {
-      const found = newValueIssues(spec, value, context, istDayIso()).filter((i) => i.severity === 'REJECT');
+      // A FLAG is counted and logged like a REJECT, and never refused.
+      const found = newValueIssues(spec, value, context, istDayIso());
       contractIssues.push(...found);
-      if (found.length) newFieldBad.push(field);
+      if (found.some((i) => i.severity === 'REJECT')) newFieldBad.push(field);
     }
     const evidence = candidate.evidence?.[field];
     // D48: a web/API value (a non-null claim) is judged on URL + fetch time, not quote + page.
@@ -303,10 +304,11 @@ type GateEnv = Record<string, string | undefined>;
 export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env): { refused: boolean; issues: GateIssue[]; newFieldRefused?: string[] } {
   const verdict = shadowGate(candidate);
   const findings = verdict?.contractIssues?.map((i) => `${i.field}:${i.code}`);
-  if (verdict?.newFieldBad && firstSighting(`gateWrite|${candidate.door}|${candidate.ipoId}|${findings?.join()}|${newFieldsEnforced(env)}`)) {
+  if (findings && firstSighting(`gateWrite|${candidate.door}|${candidate.ipoId}|${findings.join()}|${newFieldsEnforced(env)}`)) {
+    const bad = verdict?.newFieldBad ?? [];
     logger.warn(
-      { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, fields: verdict.newFieldBad, findings, refused: newFieldsEnforced(env) },
-      '[new-field gate] value fails its check'
+      { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, fields: bad, findings, refused: bad.length > 0 && newFieldsEnforced(env) },
+      bad.length > 0 ? '[new-field gate] value fails its check' : '[new-field gate] value kept, listed for review'
     );
   }
   // New page fields have their own switch (D56): a bad one is left out, the rest of the write stands.

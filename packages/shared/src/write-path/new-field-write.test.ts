@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../logger';
-import { NEW_FIELD_ENFORCE_FLAG, gateNewFieldRows, gateNewFieldWrite } from './new-field-write';
+import { NEW_FIELD_ENFORCE_FLAG, gateNewFieldWrite } from './new-field-write';
 import { gateWrite, getShadowCounters, resetShadowCounters } from './write-gate';
 
 const ON = { [NEW_FIELD_ENFORCE_FLAG]: 'enforce' };
@@ -65,24 +65,20 @@ describe('W5: the column gate warns once per finding, not once per write', () =>
   });
 });
 
-describe('W3: one bad row does not cost the whole list', () => {
-  const inv = (name: string, percentOfIssue = 1) => ({ name, type: 'Mutual Fund', shares: 10, amount: 1, percentOfIssue });
-  const gate = (rows: unknown[], env: Record<string, string> = ON) => gateNewFieldRows({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId: 'w3', doorKey: 'anchorInvestors', rows, env });
+describe('SME objects taken as net of the market maker are counted at both gates', () => {
+  beforeEach(() => resetShadowCounters());
+  const objectives = [{ sno: 1, description: 'Working capital', amount: 50 }];
+  const code = 'objectives:OBJECTS_FRESH_TAKEN_AS_NET_OF_MARKET_MAKER';
 
-  it('leaves out only the bad row', () => {
-    const r = gate([inv('Alpha Fund'), inv('A'), inv('Beta Fund')]);
-    expect(r.refusedReason).toBeNull();
-    expect(r.rows.map((x) => (x as { name: string }).name)).toEqual(['Alpha Fund', 'Beta Fund']);
-    expect(r.dropped).toEqual([inv('A')]);
+  it('counts it and refuses nothing', () => {
+    const r = gateNewFieldWrite({ door: 't', source: 'RHP', ipoId: 'ofs1', values: { objectives }, context: { segment: 'SME', issueSizeInr: 500_000_000, freshIssueInr: 475_000_000 }, env: ON });
+    expect(r.refused).toEqual([]);
+    expect(getShadowCounters()['t|RHP'].contractByField).toEqual({ [code]: 1 });
   });
 
-  it('switch off: every row is kept', () => {
-    expect(gate([inv('A')], {}).rows).toHaveLength(1);
-  });
-
-  it('a whole-list failure still refuses the whole list, bad rows included in the sum', () => {
-    expect(gate([inv('Alpha Fund', 60), inv('Beta Fund', 41)]).refusedReason).toContain('percentages sum to');
-    expect(gate([inv('Alpha Fund', 60), inv('A', 41)]).refusedReason).toContain('percentages sum to');
-    expect(gate([inv('A')]).refusedReason).not.toBeNull();
+  it('counts it at the column gate too', () => {
+    const r = gateWrite({ door: 'ipo-repository.update:fill', source: 'CHITTORGARH', ipoId: 'ofs2', fields: { objectives, segment: 'SME', issueSize: '500000000', freshIssue: '475000000' } }, ON);
+    expect(r.newFieldRefused).toBeUndefined();
+    expect(getShadowCounters()['ipo-repository.update:fill|CHITTORGARH'].contractByField).toEqual({ [code]: 1 });
   });
 });

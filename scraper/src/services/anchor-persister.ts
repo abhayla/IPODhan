@@ -23,7 +23,7 @@
  * which is worse for a reader than an absent anchor table.
  */
 
-import { gateNewFieldRows } from '@ipodhan/shared/write-path';
+import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { AnchorInvestorData } from '../scrapers/anchor-investors-scraper.js';
 import { createAnchorInvestors } from './data-persister.js';
@@ -549,15 +549,12 @@ export async function persistAnchorReport(
     count: data.anchorInvestorsCount,
   };
 
-  // D56: the investor list passes the anchor check (row shape, percentages within 100). A row that fails its
-  // own shape is left out like a blank-name row; past the same floor, or on a whole-list failure, nothing is written.
-  const newFieldGate = gateNewFieldRows({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId, doorKey: 'anchorInvestors', rows: publishableRows });
-  const tooMany = rows.length > 0 && (newFieldGate.dropped.length + skippedBlankNames) / rows.length > NAME_QUALITY_FLOOR;
-  if (newFieldGate.refusedReason || tooMany) {
-    const reason = `anchor write refused: ${newFieldGate.refusedReason ?? `${newFieldGate.dropped.length} investor rows fail their check`}`;
+  // D56: the investor list passes the anchor check (row shape, percentages within 100).
+  const newFieldGate = gateNewFieldWrite({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId, values: { anchorInvestors: publishableRows } });
+  if (newFieldGate.refused.length > 0) {
+    const reason = `anchor write refused: ${newFieldGate.findings.map((f) => f.message).join('; ')}`;
     return { ...empty, checks, notCheckable, lowConfidenceNames, skippedBlankNames, refusedReason: reason, refusedKind: 'field_check' };
   }
-  const investorRows = newFieldGate.rows;
 
   // Admin field protection. Whole-row semantics: createAnchorInvestors rewrites
   // every column of the single anchor row, so a protected field cannot survive a
@@ -575,7 +572,7 @@ export async function persistAnchorReport(
     anchorInvestorsCount: data.anchorInvestorsCount,
     lockIn50PercentDate: data.lockIn50PercentDate,
     lockInRemainingDate: data.lockInRemainingDate,
-    investorList: investorRows,
+    investorList: publishableRows,
   };
 
   if (deps.protectionFilter) {
@@ -675,7 +672,7 @@ export async function persistAnchorReport(
       // a plausible-looking name the document does not contain. Blank names are
       // excluded above (they are not a name at all); garbled-but-present names
       // are written as-is and only flagged via `lowConfidenceNames`.
-      investorList: investorRows,
+      investorList: publishableRows,
     });
   }
 
@@ -692,7 +689,7 @@ export async function persistAnchorReport(
     await recordLiveStep(ipoId, 'H3', {
       source: 'ANCHOR_ALLOCATION_REPORT',
       evidence: {
-        investorsWritten: investorRows.length,
+        investorsWritten: publishableRows.length,
         totals,
         lowConfidenceNames: lowConfidenceNames.length,
         skippedBlankNames,
@@ -706,7 +703,7 @@ export async function persistAnchorReport(
     ...(unresolvedChildRows.length > 0 ? { unresolvedChildRows } : {}),
     ...(markerWriteFailed > 0 ? { markerWriteFailed } : {}),
     written: 1,
-    investorsWritten: investorRows.length,
+    investorsWritten: publishableRows.length,
     totals,
     checks,
     notCheckable,
