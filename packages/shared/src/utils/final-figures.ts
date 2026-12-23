@@ -5,14 +5,15 @@
  * figure brings it back with no repair.
  *
  * Tied = a receipt of an RHP, prospectus or price band advert with the stored number. A figure only the
- * draft's receipt carries is a draft figure (shown labelled where the page can label it, else blank).
- * A figure no receipt carries is blank. An admin-held column is left as it is.
+ * draft's receipt carries is a draft figure (shown labelled where the page can label it, else blank), for
+ * as long as that record says so. A figure no receipt carries is blank until 30 days after listing; older
+ * listed IPOs are not yet re-read, so there it shows as stored. An admin-held column is left as it is.
  */
+import { istDayIso } from './ist-day';
 
-/** Statuses on which a reader still decides about the offer (a closed issue has not listed yet). */
-const GATED_STATUSES: ReadonlySet<string> = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
 const FINAL_PROSPECTUS_TYPES: ReadonlySet<string> = new Set(['RHP', 'PROSPECTUS']);
 const FINAL_SOURCE_TYPES: ReadonlySet<string> = new Set(['RHP', 'PROSPECTUS', 'PRICE_BAND_AD']);
+export const RECENT_LISTING_DAYS = 30;
 
 export const STATEMENT_FIGURE_COLUMNS = [
   'revenue', 'totalIncome', 'ebitda', 'pat', 'netWorth', 'epsBasic', 'epsDiluted', 'opCashFlow', 'dscr',
@@ -24,7 +25,7 @@ export const STATEMENT_FIGURE_COLUMNS = [
 export const FINANCIAL_DATA_FIGURE_COLUMNS: readonly string[] = [
   ...['revenueFy', 'profitFy', 'ebitdaFy', 'totalIncomeFy'].flatMap((p) => [2022, 2023, 2024].map((y) => `${p}${y}`)),
   'netWorth', 'eps', 'ronw', 'roe', 'debtToEquity', 'reservesAndSurplus', 'totalAssets', 'totalBorrowing',
-  'currentRatio', 'quickRatio', 'inventoryTurnover',
+  'currentRatio', 'quickRatio', 'inventoryTurnover', 'peRatio', 'preIpoEps', 'postIpoEps',
 ];
 
 export interface FigureReceipt {
@@ -43,8 +44,26 @@ export interface FigureEvidence {
   adminHeld: ReadonlySet<string>;
 }
 
-export const figuresAreGated = (status: string | null | undefined, documentTypes: readonly string[]): boolean =>
-  GATED_STATUSES.has(status ?? '') && documentTypes.some((t) => FINAL_PROSPECTUS_TYPES.has(t));
+export interface GatedIpo {
+  status?: string | null;
+  listingDate?: string | Date | null;
+  closeDate?: string | Date | null;
+}
+
+/** OFF: no final prospectus yet. DRAFT_ONLY: only what a record shows to be a draft figure is held back. */
+export type GateMode = 'OFF' | 'FULL' | 'DRAFT_ONLY';
+
+export function gateMode(ipo: GatedIpo, documentTypes: readonly string[], now: Date = new Date()): GateMode {
+  // An issue that is open, closed or listed has published its final prospectus, on file here or not.
+  const published = ipo.status !== 'UPCOMING' || documentTypes.some((t) => FINAL_PROSPECTUS_TYPES.has(t));
+  if (!published) return 'OFF';
+  // A listed row with no listing date is aged by its close date; with neither it counts as recent.
+  const since = ipo.listingDate ?? ipo.closeDate;
+  if (ipo.status !== 'LISTED' || !since) return 'FULL';
+  const listed = since instanceof Date ? istDayIso(since) : since.slice(0, 10);
+  const oldestRecent = istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
+  return listed >= oldestRecent ? 'FULL' : 'DRAFT_ONLY';
+}
 
 type Origin = 'FINAL' | 'DRAFT' | 'UNTIED';
 
@@ -73,11 +92,13 @@ export interface GatedStatements<T> {
 }
 
 export function gateStatements<T extends { fiscalYear: number; basis: string }>(
-  status: string | null | undefined,
+  ipo: GatedIpo,
   rows: readonly T[],
-  evidence: FigureEvidence
+  evidence: FigureEvidence,
+  now?: Date
 ): GatedStatements<T> {
-  if (!figuresAreGated(status, evidence.documentTypes)) return { final: [...rows], labelled: [...rows], draftYears: [] };
+  const mode = gateMode(ipo, evidence.documentTypes, now);
+  if (mode === 'OFF') return { final: [...rows], labelled: [...rows], draftYears: [] };
   const draftYears = new Set<number>();
   const final: T[] = [];
   const labelled: T[] = [];
@@ -89,7 +110,7 @@ export function gateStatements<T extends { fiscalYear: number; basis: string }>(
       if (!present(value)) continue;
       if (evidence.adminHeld.has('financial_statements.*') || evidence.adminHeld.has(`financial_statements.${column}`)) continue;
       const origin = originOf(evidence, 'financial_statements', `${row.fiscalYear}:${row.basis}`, column, value);
-      if (origin === 'FINAL') continue;
+      if (origin === 'FINAL' || (origin === 'UNTIED' && mode === 'DRAFT_ONLY')) continue;
       onlyFinal[column] = null;
       if (origin === 'DRAFT') draftYears.add(row.fiscalYear);
       else withDraft[column] = null;
@@ -102,15 +123,19 @@ export function gateStatements<T extends { fiscalYear: number; basis: string }>(
 
 /** `financial_data` has no place to label a draft figure, so anything not final is blank. */
 export function gateFinancialData<T extends object | null | undefined>(
-  status: string | null | undefined,
+  ipo: GatedIpo,
   data: T,
-  evidence: FigureEvidence
+  evidence: FigureEvidence,
+  now?: Date
 ): T {
-  if (!data || !figuresAreGated(status, evidence.documentTypes)) return data;
+  if (!data) return data;
+  const mode = gateMode(ipo, evidence.documentTypes, now);
+  if (mode === 'OFF') return data;
   const out = { ...data } as Record<string, unknown>;
   for (const column of FINANCIAL_DATA_FIGURE_COLUMNS) {
     if (!present(out[column]) || evidence.adminHeld.has(`financial_data.${column}`)) continue;
-    if (originOf(evidence, 'financial_data', '', column, out[column]) !== 'FINAL') out[column] = null;
+    const origin = originOf(evidence, 'financial_data', '', column, out[column]);
+    if (origin === 'DRAFT' || (origin === 'UNTIED' && mode === 'FULL')) out[column] = null;
   }
   return out as T;
 }

@@ -138,9 +138,9 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
-        data: sanitizeFinancialRatios(gateFinancialData(ipo.status, financialData, evidence), {
+        data: sanitizeFinancialRatios(gateFinancialData(ipo, financialData, evidence), {
           priceCap: ipo.priceRangeMax,
-          statements: gateStatements(ipo.status, await statementsOf(ipo.id), evidence).final,
+          statements: gateStatements(ipo, await statementsOf(ipo.id), evidence).final,
         }),
         metadata: {
           ipoId: ipo.id,

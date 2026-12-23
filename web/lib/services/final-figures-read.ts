@@ -1,22 +1,38 @@
 import { db } from '@/lib/db/index';
-import { loadFigureEvidence } from '@ipodhan/shared/repositories/final-figure-evidence';
-import { figuresAreGated, type FigureEvidence } from '@ipodhan/shared/utils/final-figures';
+import { loadFigureEvidence, loadFigureEvidenceFor } from '@ipodhan/shared/repositories/final-figure-evidence';
+import type { FigureEvidence } from '@ipodhan/shared/utils/final-figures';
 import { logger } from '@/lib/logger';
 
-const NOTHING_HELD: FigureEvidence = { documentTypes: [], receipts: [], adminHeld: new Set() };
+/** Unknown is not final: with no readable record, a recent or unlisted IPO shows its figures blank. */
+export const UNREADABLE_EVIDENCE: FigureEvidence = { documentTypes: ['RHP'], receipts: [], adminHeld: new Set() };
 
-/** The evidence `final-figures` decides on. Read only while the IPO is upcoming, open or closed. */
-export async function figureEvidenceOf(ipo: { id: string; status?: string | null }): Promise<FigureEvidence> {
-  if (!figuresAreGated(ipo.status, ['RHP'])) return NOTHING_HELD;
+function logUnreadable(ipoId: string, error: unknown): void {
+  const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
+  logger.error(
+    { ipoId, error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+    'Figure evidence could not be read; financial figures are not shown as final'
+  );
+}
+
+/** The evidence `final-figures` decides on. */
+export async function figureEvidenceOf(ipo: { id: string }): Promise<FigureEvidence> {
   try {
     return await loadFigureEvidence(db, ipo.id);
   } catch (error) {
-    // Unknown is not final: the figures stay blank until the evidence can be read again.
-    const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
-    logger.error(
-      { ipoId: ipo.id, error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
-      'Figure evidence could not be read; financial figures are not shown as final'
-    );
-    return { ...NOTHING_HELD, documentTypes: ['RHP'] };
+    logUnreadable(ipo.id, error);
+    return UNREADABLE_EVIDENCE;
+  }
+}
+
+/** The same for many IPOs, over the caller's connection. */
+export async function figureEvidenceFor(
+  executor: Parameters<typeof loadFigureEvidenceFor>[0],
+  ipoIds: readonly string[]
+): Promise<Map<string, FigureEvidence>> {
+  try {
+    return await loadFigureEvidenceFor(executor, ipoIds);
+  } catch (error) {
+    logUnreadable(ipoIds.join(','), error);
+    return new Map(ipoIds.map((id) => [id, UNREADABLE_EVIDENCE]));
   }
 }

@@ -407,13 +407,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
   // Once the final prospectus is out, a figure not tied to a final document is never shown as final.
   const evidence = await figureEvidenceOf(ipo);
-  const figures = gateStatements(ipo.status, storedStatementRows, evidence);
+  const figures = gateStatements(ipo, storedStatementRows, evidence);
   const financialStatementRows = figures.final;
 
   // A stored figure that fails the shared check is never printed.
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
   const financialData = withDocumentRatios(
-    sanitizeFinancialRatios(gateFinancialData(ipo.status, storedFinancialData, evidence), {
+    sanitizeFinancialRatios(gateFinancialData(ipo, storedFinancialData, evidence), {
       priceCap: ipo.priceRangeMax,
       statements: financialStatementRows,
     }),

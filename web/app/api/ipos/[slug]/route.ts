@@ -180,9 +180,9 @@ export async function GET(
         ...shownIpo,
         registrarRelation,
       },
-      financialData: sanitizeFinancialRatios(gateFinancialData(ipoWithRelations.status, ipoWithRelations.financialData ?? null, evidence), {
+      financialData: sanitizeFinancialRatios(gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence), {
         priceCap: ipoWithRelations.priceRangeMax,
-        statements: gateStatements(ipoWithRelations.status, await statementsOf(ipoWithRelations.id), evidence).final,
+        statements: gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id), evidence).final,
       }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11

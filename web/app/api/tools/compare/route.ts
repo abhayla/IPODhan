@@ -108,7 +108,7 @@ async function fetchIPOComparisonData(
   ]);
   // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
   const financialData = sanitizeFinancialRatios(
-    gateFinancialData(ipo.status, hideNotApplicableRows(ipo, 'financial_data', rawFinancialData), await figureEvidenceOf(ipo)),
+    gateFinancialData(ipo, hideNotApplicableRows(ipo, 'financial_data', rawFinancialData), await figureEvidenceOf(ipo)),
     { priceCap: ipo.priceRangeMax }
   );
   const ipoFinancialsData = hideNotApplicableRows(ipo, 'ipo_financials', rawIpoFinancials);

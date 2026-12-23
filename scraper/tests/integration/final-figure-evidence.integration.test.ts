@@ -37,7 +37,7 @@ describe.skipIf(!RUN)('final figure evidence (ipodhan_test)', () => {
     const evidence = await loadFigureEvidence(db, IPO);
     expect(evidence.documentTypes).toEqual(['RHP']);
     expect([...evidence.adminHeld]).toEqual(['financial_data.eps']);
-    const out = gateStatements('UPCOMING', [{ fiscalYear: 2025, basis: 'RESTATED', revenue: '586.69', pat: '33.91' }], evidence);
+    const out = gateStatements({ status: 'UPCOMING' }, [{ fiscalYear: 2025, basis: 'RESTATED', revenue: '586.69', pat: '33.91' }], evidence);
     expect(out.final[0]).toMatchObject({ revenue: null, pat: '33.91' });
   });
 });
