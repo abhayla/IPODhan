@@ -53,6 +53,7 @@ import { WEBSITE_OWNER_SOURCES, ocrValueKeepsWebsiteOwner } from './ocr-value-ma
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { mapManifestSourceToScraperSource } from '../config/field-source-codes.js';
 import { rereadSinceFor, versionAtLeast } from './extractor-version-floors.js';
+import { refusedByFinalDocument } from './final-document-refusals.js';
 
 /**
  * Which document-type family answers a manifest field's DOC rank, in
@@ -130,7 +131,7 @@ export interface DocFetcherDeps {
   /** Item 38: the IPO's unresolved `field_extraction_failures` rows (the stated-absence evidence). */
   openFailuresReader?: (
     ipoId: string
-  ) => Promise<ReadonlyArray<{ tableName: string; documentId: string | null; cause: string | null }>>;
+  ) => Promise<ReadonlyArray<{ tableName: string; fieldName: string; ruleId: string; documentId: string | null; cause: string | null }>>;
   /**
    * Item 41 (OD-97, OD-161(b)): the OD-97 mark of ONE receipt (`document_field_receipts.source_text`:
    * 'TEXT' | 'OCR' | 'MIXED', null = written before the mark existed). Absent, or any value other than
@@ -467,6 +468,30 @@ type OwnRecordArgs = {
   ranks?: ReadonlyArray<string | null>;
 };
 
+/** The draft never fills, or replaces a value with, what the final document was refused. */
+async function draftBlockedByFinalRefusal(
+  deps: DocFetcherDeps,
+  ipoId: string,
+  tableName: string,
+  camelFieldName: string,
+  documentType: string
+): Promise<FieldFetcherAnswer | null> {
+  if (documentType !== 'DRHP' || !deps.openFailuresReader) return null;
+  let refused: Set<string>;
+  try {
+    refused = refusedByFinalDocument(await deps.openFailuresReader(ipoId));
+  } catch (error) {
+    return { outcome: 'CHECK_FAILED', reason: error instanceof Error ? error.message : String(error), transient: true };
+  }
+  if (!refused.has(`${tableName}.${camelFieldName}`)) return null;
+  return {
+    outcome: 'CHECK_FAILED',
+    reason: `the final document was refused its ${camelFieldName}; the DRHP value is not used`,
+    transient: true,
+    gap: 'NO_DOCUMENT_PROVENANCE',
+  };
+}
+
 /**
  * Item 41 answer-state table (OD-161, spec §2.5): the DOC answer for a column a non-document source owns,
  * judged by the best-ranked in-family COMPLETED active document's OWN receipt (the OD-91 comparator).
@@ -515,6 +540,8 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
       gap: 'NO_DOCUMENT_PROVENANCE',
     };
   }
+  const blocked = await draftBlockedByFinalRefusal(deps, a.ipoId, a.tableName, a.camelFieldName, best.type);
+  if (blocked) return blocked;
   const receipted = printed.get(best.id)!.get(key)!;
 
   const read = await readColumnValue(deps, a.ipoId, a.tableName, a.camelFieldName);
@@ -811,6 +838,8 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
       gap: 'NO_DOCUMENT_PROVENANCE',
     };
   }
+  const blocked = await draftBlockedByFinalRefusal(deps, a.ipoId, a.tableName, a.camelFieldName, best.type);
+  if (blocked) return blocked;
   const value = current.get(best.id)!.get(key)!;
 
   // B4(c): another current family document whose receipt differs and that the comparator cannot rank

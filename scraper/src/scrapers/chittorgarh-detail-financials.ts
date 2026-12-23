@@ -139,36 +139,45 @@ const SNAPSHOT_ROWS: ReadonlyArray<[string, RegExp, Bound]> = [
 
 const FY_SLOTS = [2022, 2023, 2024] as const;
 
-function readFinancialTable(html: string, out: Map<string, DetailRead>): void {
+type Period = { y: number; m: number; d: number };
+
+/** The page's one financial table with its unit and printed periods, shared by both readers below. */
+type FinancialTable =
+  | { rows: string[][]; periods: Period[]; factor: number; idx: number }
+  | { absent: true }
+  | { refused: string };
+
+function locateFinancialTable(html: string): FinancialTable {
   const re = /<table[^>]*id=['"]financialTable['"][\s\S]*?<\/table>/gi;
   const found: Array<{ table: string; idx: number; end: number }> = [];
   for (let m = re.exec(html); m; m = re.exec(html)) found.push({ table: m[0], idx: m.index, end: m.index + m[0].length });
   const distinct = [...new Map(found.map((f) => [f.table, f])).values()];
-  const keys = [
-    ...PER_FY_ROWS.flatMap(([p]) => FY_SLOTS.map((y) => `${p}Fy${y}`)),
-    ...SNAPSHOT_ROWS.map(([k]) => k),
-  ];
-  if (distinct.length === 0) return; // not printed: every key stays absent
-  if (distinct.length > 1) {
-    for (const k of keys) out.set(k, { refused: 'two different financial tables on the page' });
-    return;
-  }
+  if (distinct.length === 0) return { absent: true };
+  if (distinct.length > 1) return { refused: 'two different financial tables on the page' };
   const { table, idx, end } = distinct[0];
   const unit = financialUnit(html, idx, end);
   const rows = rowsOf(table);
   const header = rows.find((r) => /^period ended$/i.test(r[0] ?? ''));
-  if (!header) {
-    for (const k of keys) out.set(k, { refused: 'financial table has no "Period Ended" header row' });
+  if (!header) return { refused: 'financial table has no "Period Ended" header row' };
+  const periods = header.slice(1).map(parsePeriod);
+  if ('refused' in unit) return { refused: unit.refused };
+  if (periods.some((p) => p === null)) return { refused: `unreadable period label in ${JSON.stringify(header.slice(1))}` };
+  return { rows, periods: periods as Period[], factor: unit.factor, idx };
+}
+
+function readFinancialTable(html: string, out: Map<string, DetailRead>): void {
+  const keys = [
+    ...PER_FY_ROWS.flatMap(([p]) => FY_SLOTS.map((y) => `${p}Fy${y}`)),
+    ...SNAPSHOT_ROWS.map(([k]) => k),
+  ];
+  const located = locateFinancialTable(html);
+  if ('absent' in located) return; // not printed: every key stays absent
+  if ('refused' in located) {
+    for (const k of keys) out.set(k, { refused: located.refused });
     return;
   }
-  const periods = header.slice(1).map(parsePeriod);
-  const refuseAll = (reason: string) => {
-    for (const k of keys) out.set(k, { refused: reason });
-  };
-  if ('refused' in unit) return refuseAll(unit.refused);
-  if (periods.some((p) => p === null)) return refuseAll(`unreadable period label in ${JSON.stringify(header.slice(1))}`);
-  const ps = periods as Array<{ y: number; m: number; d: number }>;
-  const dateKey = (p: { y: number; m: number; d: number }) => p.y * 10000 + p.m * 100 + p.d;
+  const { rows, periods: ps, factor } = located;
+  const dateKey = (p: Period) => p.y * 10000 + p.m * 100 + p.d;
   const latestKey = Math.max(...ps.map(dateKey));
   const latestCols = ps.map((p, i) => (dateKey(p) === latestKey ? i : -1)).filter((i) => i >= 0);
 
@@ -188,7 +197,7 @@ function readFinancialTable(html: string, out: Map<string, DetailRead>): void {
       }
       const n = parseNumber(row[cols[0] + 1] ?? '');
       if (n === null) continue;
-      out.set(key, bounded(toCrore(n, unit.factor), bound, key));
+      out.set(key, bounded(toCrore(n, factor), bound, key));
     }
   }
 
@@ -205,8 +214,60 @@ function readFinancialTable(html: string, out: Map<string, DetailRead>): void {
     }
     const n = parseNumber(row[latestCols[0] + 1] ?? '');
     if (n === null) continue;
-    out.set(key, bounded(toCrore(n, unit.factor), bound, key));
+    out.set(key, bounded(toCrore(n, factor), bound, key));
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The whole financial table, by period end date (second-site cross-check of document figures)
+// ---------------------------------------------------------------------------------------------
+
+/** Metric names follow the `financial_statements` columns. */
+const WITNESS_ROWS = [
+  ['totalIncome', /^total income$/i, FINANCIAL_FIELD_BOUNDS.totalIncome],
+  ['pat', /^profit after tax$/i, FINANCIAL_FIELD_BOUNDS.profit],
+  ['ebitda', /^ebitda$/i, FINANCIAL_FIELD_BOUNDS.ebitda],
+  ['netWorth', /^net worth$/i, FINANCIAL_FIELD_BOUNDS.netWorth],
+  ['reserves', /^reserves (and|&) surplus$/i, FINANCIAL_FIELD_BOUNDS.reservesAndSurplus],
+  ['totalAssets', /^(total )?assets$/i, FINANCIAL_FIELD_BOUNDS.totalAssets],
+  ['totalBorrowing', /^total borrowings?$/i, FINANCIAL_FIELD_BOUNDS.totalBorrowing],
+] as const;
+
+export type WitnessMetric = (typeof WITNESS_ROWS)[number][0];
+
+export interface WitnessPeriod {
+  /** ISO period end date, as printed. */
+  end: string;
+  /** ₹ crore. A blank, ambiguous or out-of-bounds cell has no key. */
+  values: Partial<Record<WitnessMetric, number>>;
+}
+
+export type WitnessTable =
+  /** `consolidated` is null when the heading states neither basis. */
+  { periods: WitnessPeriod[]; consolidated: boolean | null } | { absent: true } | { refused: string };
+
+export function readChittorgarhFinancialPeriods(html: string): WitnessTable {
+  const located = locateFinancialTable(html ?? '');
+  if (!('rows' in located)) return located;
+  const { rows, periods, factor, idx } = located;
+  const headings = [...html.slice(0, idx).matchAll(/Company Financials\s*\(([^)<]*)\)/gi)];
+  const stated = headings.at(-1)?.[1] ?? '';
+  const consolidated = /consolidated/i.test(stated) ? true : /standalone/i.test(stated) ? false : null;
+  const out: WitnessPeriod[] = periods.map((p) => ({
+    end: `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`,
+    values: {},
+  }));
+  for (const [metric, label, bound] of WITNESS_ROWS) {
+    const row = oneRow(rows, label);
+    if (row === 'none' || row === 'ambiguous') continue;
+    out.forEach((period, i) => {
+      const n = parseNumber(row[i + 1] ?? '');
+      if (n === null) return;
+      const read = bounded(toCrore(n, factor), bound, metric);
+      if ('value' in read) period.values[metric] = Number(read.value);
+    });
+  }
+  return { periods: out, consolidated };
 }
 
 // ---------------------------------------------------------------------------------------------

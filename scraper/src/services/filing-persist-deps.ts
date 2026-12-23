@@ -14,6 +14,7 @@
  * field-protection filter.
  */
 
+import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
 import { filterPatchUnderHold, lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import {
   db,
@@ -302,6 +303,7 @@ export function buildFilingPersistDeps(
     peerCompanies: new PeerCompanyRepository(db, redis),
     // #545 (C): an attempted-but-empty promoters/peers section records its reason here (OD-62).
     fieldExtractionFailures,
+    secondSiteFetch: fetchChittorgarhDetailHtml,
     financialData: new FinancialDataRepository(db, redis),
     fieldSources,
     ipoDetailsWriter: makeIpoDetailsWriter(),
@@ -446,7 +448,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
     },
     async tableReceipts(ipoId: string, tableName: string) {
       const res = await db.execute(sql`
-        SELECT r.row_key, r.field_name, d.id::text AS id, d.type::text AS doc_type, d.filing_date::text AS filing_date
+        SELECT r.row_key, r.field_name, r.value, d.id::text AS id, d.type::text AS doc_type, d.filing_date::text AS filing_date
           FROM document_field_receipts r
           JOIN documents d ON d.id = r.document_id
          WHERE d.ipo_id = ${ipoId}::uuid
@@ -456,6 +458,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
       return rowsOf(res).map((r) => ({
         rowKey: String(r.row_key ?? ''),
         fieldName: String(r.field_name),
+        value: (r.value as string | null) ?? null,
         document: { documentId: String(r.id), docType: String(r.doc_type), filingDate: (r.filing_date as string | null) ?? null },
       }));
     },

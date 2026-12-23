@@ -1,0 +1,24 @@
+{
+  "docId": "transline-technologies-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "unit": "million",
+      "value": {
+        "2023": 157.26,
+        "2024": 522.68,
+        "2025": 793.68
+      },
+      "printed": {
+        "2023": "157.26",
+        "2024": "522.68",
+        "2025": "793.68"
+      },
+      "page": 121,
+      "quote": "793.68 522.68 157.26"
+    }
+  },
+  "leftOut": []
+}

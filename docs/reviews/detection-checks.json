@@ -241,9 +241,9 @@
     },
     {
       "id": "d_cover_name_refusals",
-      "findingClass": "A document the download verifier refused because its cover page did not print the IPO's stored company name (outcome rejected:wrong_company on document_fetch_state.last_attempt). Since OD-196 the cover check is exact, so a real cover that spells the name differently from the stored name is refused too; a genuinely wrong document is refused the same way (F8).",
+      "findingClass": "A document the download verifier refused because its cover page did not print the IPO's stored company name (outcome rejected:wrong_company, unproven_company or unreadable_cover on document_fetch_state.last_attempt; OD-275). The check is strict, so a real cover that spells the name differently from the stored name is refused too; a genuinely wrong document is refused the same way (F8).",
       "round7Findings": [],
-      "failThreshold": "any document_fetch_state row whose last_attempt holds an attempt with outcome rejected:wrong_company; reported per refusal with the IPO slug, the stored company name, the document type, the source and the refused URL, never as a bare count. P2: a listing is a reading task, the URL is opened to see the printed name.",
+      "failThreshold": "any document_fetch_state row whose last_attempt holds an attempt with outcome rejected:wrong_company, rejected:unproven_company or rejected:unreadable_cover; reported per refusal with the IPO slug, the stored company name, the document type, the source and the refused URL, never as a bare count. P2: a listing is a reading task, the URL is opened to see the printed name.",
       "severity": "P2",
       "unverifiableWhen": "document_fetch_state does not exist on the database",
       "note": "SQL and the per-row line live in scripts/lib/cover-name-refusals.mjs; tests in scripts/tests/cover-name-refusals.test.mjs (imported by scripts/tests/audit-detection-floor.test.mjs). Only the last run's attempts per IPO and document type are kept, so a refusal a later run replaced is not listed; the cover text is not stored, so the printed name is read from the URL. Baseline before OD-196 on staging: 1 refusal in the scraper log (Veritas Finance, BASIS_OF_ALLOTMENT_AD, 13 Dec 2026 20:22 IST). Consumer: floor-delta (NEW/GONE by slug:docType:source).",

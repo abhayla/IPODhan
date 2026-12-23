@@ -50,7 +50,7 @@ function makeDeps(
     financialStatements: {
       upsert: vi.fn(async (row: unknown) => row),
       listByIpo: vi.fn(async () =>
-        (opts.storedYears ?? []).map((fiscalYear) => ({ id: `r${fiscalYear}`, ipoId: IPO_ID, fiscalYear, basis: 'RESTATED', unit: 'MILLION' }))
+        (opts.storedYears ?? []).map((fiscalYear) => ({ id: `r${fiscalYear}`, ipoId: IPO_ID, fiscalYear, basis: 'RESTATED', unit: 'MILLION', revenue: '100' }))
       ),
       deleteYears: calls.deleteYears,
     },
@@ -75,7 +75,7 @@ function makeDeps(
           document: { documentId: `${docType}-1`, docType, filingDate: null },
         });
         if (table === 'financial_statements') {
-          return (opts.storedYears ?? []).flatMap((y) => (opts.yearsPrintedBy ?? ['DRHP']).map((t) => by(t, `${y}:RESTATED`)));
+          return (opts.storedYears ?? []).flatMap((y) => (opts.yearsPrintedBy ?? ['DRHP']).map((t) => ({ ...by(t, `${y}:RESTATED`), fieldName: 'revenue' })));
         }
         return LISTS.includes(table) ? (opts.printedBy ?? ['DRHP']).map((t) => by(t, '')) : [];
       }),
