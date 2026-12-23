@@ -35,6 +35,7 @@ import { runPreRankChecks, type PreRankCheckDeps } from './data-consolidation-se
 import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { type DataConsolidationService, type DeferredProvenanceWrite, TERMINAL_IPO_STATUSES, collectImplausibleIssueSizeFields, collectDegeneratePriceBandFields, fallbackDoorMayReplaceStoredValue, MAINBOARD_ISSUE_SIZE_FLOOR, SME_ISSUE_SIZE_FLOOR } from './data-consolidation-service.js';
 import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES, type WriteClaim } from '@ipodhan/shared/repositories';
+import { freshIpoRow } from './fresh-ipo-row.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import type { RepositoryDoorOption } from '@ipodhan/shared/write-path';
 import { webClaim, exchangeSiteUrl } from './write-source-claims.js';
@@ -1894,6 +1895,8 @@ async function upsertIPOInScope(
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,
           }) as IPO | null;
+      // Every merge, guard and write below builds on the row as stored now, never on a cached copy.
+      existingIPO = await freshIpoRow(ipoRepository, existingIPO);
 
       if (existingIPO && normalizeCompanyNameForMatching(existingIPO.companyName) === normalizedName) {
         logger.info({

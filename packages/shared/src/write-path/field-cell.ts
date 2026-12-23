@@ -98,6 +98,50 @@ function checkListCell(field: string, cell: FieldCell, quotedKeys: readonly stri
   return null;
 }
 
+/** A document figure a derived value was calculated from, with the line that prints it and its page. */
+export interface DerivedInput {
+  value: unknown;
+  quote: string;
+  page: number;
+}
+
+// The only `ipos` claims the documents door calculates instead of reading from one line: the rupee
+// issue size (sum of the printed legs x the stated unit), and the exchanges and board named by the
+// listing sentence. Every other column needs its own quote, whatever evidence a door hands in.
+const DERIVED_CHECKS: Readonly<Record<string, (value: unknown, inputs: readonly DerivedInput[], scale: number) => boolean>> = {
+  issueSize: (value, inputs, scale) => {
+    const sum = inputs.reduce((total, i) => total + Number(i.value), 0);
+    return sum > 0 && scale > 0 && Math.abs(sum * scale - Number(value)) <= 1;
+  },
+  listingExchange: (value, inputs) => {
+    const named = [/\bBSE\b|Bombay\s+Stock\s+Exchange/i, /\bNSE\b|National\s+Stock\s+Exchange/i].map((re) =>
+      inputs.some((i) => re.test(i.quote))
+    );
+    if (value === 'BOTH') return named[0] && named[1];
+    return (value === 'BSE' && named[0] && !named[1]) || (value === 'NSE' && named[1] && !named[0]);
+  },
+  segment: (value, inputs) => {
+    const sme = inputs.some((i) => /\bSME\b|\bEmerge\b/i.test(i.quote));
+    return value === (sme ? 'SME' : 'MAINBOARD');
+  },
+};
+
+export function isDerivedField(field: string): boolean {
+  return Object.prototype.hasOwnProperty.call(DERIVED_CHECKS, field);
+}
+
+/** A derived value stands on its inputs: each is quoted and located, and they give the value. */
+export function checkDerivedCell(field: string, value: unknown, inputs: readonly DerivedInput[], scale = 1): WritePathIssue | null {
+  const issue = (code: WritePathIssue['code'], message: string): WritePathIssue => ({ code, field, message });
+  if (!inputs.length || inputs.some((i) => !i.quote?.trim())) return issue('STATED_QUOTE_MISSING', `${field}: a derived value needs quoted inputs`);
+  if (inputs.some((i) => !i.page)) return issue('STATED_LOCATION_MISSING', `${field}: every input needs a page number`);
+  const quoted = inputs.every((i) => quoteContainsValue(i.value, i.quote));
+  if (!quoted || !DERIVED_CHECKS[field](value, inputs, scale)) {
+    return issue('VALUE_NOT_IN_QUOTE', `${field}: value does not follow from its quoted inputs`);
+  }
+  return null;
+}
+
 // D36 rules 2, 3, 5: reject, never auto-correct. Returns the issue, or null when the cell is clean.
 export function checkFieldCell(field: string, cell: FieldCell): WritePathIssue | null {
   const issue = (code: WritePathIssue['code'], message: string): WritePathIssue => ({ code, field, message });
