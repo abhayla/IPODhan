@@ -30,5 +30,7 @@ describe('hideUnprovenPeriodFigures', () => {
     expect(provenYear('ronw', 30.4, null, rows)).toBe(2025);
     expect(provenYear('ronw', 20, null, rows)).toBeNull();
     expect(provenYear('ronw', 19.5, null, rows)).toBeNull();
+    // The document's own ROE column (document tables switch) proves itself the same way.
+    expect(provenYear('roe', 35.45, null, [{ fiscalYear: 2025, roe: '35.45' }])).toBe(2025);
   });
 });

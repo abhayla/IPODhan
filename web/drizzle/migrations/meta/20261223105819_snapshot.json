@@ -1,5 +1,5 @@
 {
-  "id": "51de7f3d-fa03-46f9-a040-3aecf20ccdf8",
+  "id": "b7ae30d1-d543-44e0-b1b6-00c201afb9ab",
   "prevId": "d663e8b8-e648-487f-a091-6d21d7719cd6",
   "version": "7",
   "dialect": "postgresql",
@@ -3380,12 +3380,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "kpi_periods": {
-          "name": "kpi_periods",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ebitda_fy2022": {
           "name": "ebitda_fy2022",
           "type": "numeric(12, 2)",
@@ -3619,6 +3613,24 @@
         "ronw": {
           "name": "ronw",
           "type": "numeric(8, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "roe": {
+          "name": "roe",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "roce": {
+          "name": "roce",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "debt_to_equity": {
+          "name": "debt_to_equity",
+          "type": "numeric(10, 2)",
           "primaryKey": false,
           "notNull": false
         },

@@ -21,6 +21,7 @@ export type PeriodYears = Partial<Record<PeriodField, number>>;
 export interface PeriodStatementRow {
   fiscalYear: number;
   periodEnd?: string | null;
+  roe?: string | number | null;
   ronw?: string | number | null;
   epsBasic?: string | number | null;
   epsDiluted?: string | number | null;
@@ -35,7 +36,7 @@ const num = (v: unknown): number | null => {
 export const sameFigure = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
 
 const STATEMENT_COLUMNS: Partial<Record<PeriodField, readonly (keyof PeriodStatementRow)[]>> = {
-  roe: [],
+  roe: ['roe'],
   ronw: ['ronw'],
   preIpoEps: ['epsBasic', 'epsDiluted'],
   eps: ['epsBasic', 'epsDiluted'],
