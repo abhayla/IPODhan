@@ -7,7 +7,8 @@ import type { FilingUnit } from './filing-persister.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
 import type { FinancialColumnRank } from './financial-document-rank.js';
 
-const MONEY = ['totalAssets', 'totalLiabilities', 'totalBorrowing', 'reserves'] as const;
+export const PERIOD_MONEY_COLUMNS = ['totalAssets', 'totalLiabilities', 'totalBorrowing', 'reserves'] as const;
+const MONEY = PERIOD_MONEY_COLUMNS;
 const RATIOS = ['roe', 'ronw', 'roce', 'debtToEquity', 'nav'] as const;
 export const PERIOD_FIGURE_COLUMNS = ['periodEnd', 'isConsolidated', ...MONEY, ...RATIOS] as const;
 type Column = (typeof PERIOD_FIGURE_COLUMNS)[number];
@@ -65,6 +66,8 @@ export interface PeriodFigureContext {
   receipts: (rowKey: string | null, row: Record<string, unknown>, fields: readonly string[]) => void;
   skipped: string[];
   convert: (value: number, from: FilingUnit, to: FilingUnit) => number;
+  /** `rowKey|column` cells misread against the draft: blank, whatever is stored. */
+  held?: ReadonlySet<string>;
 }
 
 /** Writes the rows and returns how many were stored. */
@@ -113,7 +116,9 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
         }
         continue;
       }
-      if (column in printed) patch[column] = printed[column];
+      if (ctx.held?.has(`${rowKey}|${column}`)) {
+        if (prior) patch[column] = null;
+      } else if (column in printed) patch[column] = printed[column];
       // A re-read of the same kind of document that now refuses a value takes it back.
       else if (prior && (relabelled || EXPLICIT_NULL.has(column) || rank.storedDocument?.docType === ctx.docType)) patch[column] = null;
     }

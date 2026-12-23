@@ -2,13 +2,15 @@ import { computeValuation, type ReadTimeValuation } from '@ipodhan/shared/utils/
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
+import { gateStatements, type GatedIpo } from '@ipodhan/shared/utils/final-figures';
 import { db } from '@/lib/db/index';
+import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { logger } from '@/lib/logger';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IpoDetailsRepository } from '@/lib/repositories/ipo-details-repository';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 
-type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] & { id: string; priceRangeMax: number | null };
+type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] & GatedIpo & { id: string; priceRangeMax: number | null };
 
 type PrintedRow = {
   pricingEvent: string;
@@ -40,16 +42,18 @@ export function printedValuation<T extends PrintedRow>(rows: readonly T[]): T | 
 export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeValuation> {
   try {
     const redis = getRedisClient();
-    const [details, valuationRows, statements] = await Promise.all([
+    const [details, valuationRows, statements, evidence] = await Promise.all([
       new IpoDetailsRepository(db, redis).findByIPO(ipo.id),
       new IpoValuationRepository(db, redis).listByIpo(ipo.id),
       new FinancialStatementsRepository(db, redis).listByIpo(ipo.id),
+      figureEvidenceOf(ipo),
     ]);
     return computeValuation({
       priceCap: ipo.priceRangeMax,
       sharesPostIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPostIssue,
       printed: printedValuation(hideNotApplicableRows(ipo, 'ipo_valuation', valuationRows)),
-      statements: hideNotApplicableRows(ipo, 'financial_statements', statements),
+      // EPS and PAT pass the same final-figure rule as the printed table (OD-281, OD-287).
+      statements: gateStatements(ipo, hideNotApplicableRows(ipo, 'financial_statements', statements), evidence),
       todayIst: istDayIso(new Date()),
     });
   } catch (error) {

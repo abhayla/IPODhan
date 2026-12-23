@@ -64,8 +64,11 @@
  * - E-DOC-pr1c (PR 2103): prospectus fields, shares held, bid window, EPS and objects unit are read or blanked.
  * - E-doc-city-country-word (PR 2135): no state word as city; both lead managers are read.
  * - E-peer-table-incomplete (PR 2134): shareholding and peer tables are read from offer documents.
+ *
+ * E-doc-draft-value-stays bumped it to '@2026-12-24h': a final document now clears the draft values of what
+ * it was refused, blanks a refused series and judges the balance sheet columns against the draft.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24g';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24h';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -136,6 +139,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24f': ['PRICE_BAND_AD'],
   // Group merge 2: E-DOC-pr3b, E-DOC-pr4a2, E-DOC-pr1c, E-peer-table-incomplete, E-doc-city-country-word.
   'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // E-doc-draft-value-stays: a final document clears the draft values of what it was refused, blanks a refused
+  // series and judges the balance sheet columns against the draft.
+  'extract_filing.py@2026-12-24h': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

@@ -9,6 +9,8 @@
  */
 
 import { statementsOf } from '@/lib/services/financial-statements-read';
+import { figureEvidenceOf } from '@/lib/services/final-figures-read';
+import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
@@ -119,6 +121,8 @@ export async function GET(
       );
     }
 
+    const evidence = await figureEvidenceOf(ipo);
+
     const duration = Date.now() - startTime;
     requestLogger.info(
       {
@@ -136,9 +140,9 @@ export async function GET(
       {
         success: true,
         data: withReadTimeValuation(
-          sanitizeFinancialRatios(financialData, {
+          sanitizeFinancialRatios(gateFinancialData(ipo, financialData, evidence), {
             priceCap: ipo.priceRangeMax,
-            statements: await statementsOf(ipo.id),
+            statements: gateStatements(ipo, await statementsOf(ipo.id), evidence),
           }),
           await readTimeValuationFor(ipo)
         ),

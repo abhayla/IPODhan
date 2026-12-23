@@ -1530,6 +1530,7 @@ jobs:
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts
           tests/integration/repair-exchange-issue-size.integration.test.ts
           tests/integration/repair-listing-venues.integration.test.ts
+          tests/integration/listed-exchange-sync.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
           tests/integration/document-decides-board-1233.integration.test.ts
@@ -1589,6 +1590,8 @@ jobs:
           tests/integration/delisting-strikes.integration.test.ts
           tests/integration/repair-bse-subscription-ist-shift.integration.test.ts
           tests/integration/rhp-promoters-peers-persist.integration.test.ts
+          tests/integration/final-figure-evidence.integration.test.ts
+          tests/integration/final-refusal-clear.integration.test.ts
           tests/integration/financial-data-numeric-fit.integration.test.ts
           tests/integration/phase-1-e2e.test.ts
           tests/integration/create-provenance-atomic-1196.integration.test.ts
