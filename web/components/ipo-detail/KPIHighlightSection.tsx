@@ -15,10 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { KPICard } from './KPICard';
 import { KPIComparisonCard } from './KPIComparisonCard';
 import {
-  calculatePreIPO_PE,
-  calculatePostIPO_PE,
   calculateEPSChange,
-  calculatePEChange,
   calculatePriceToBook,
 } from '@/lib/utils/kpi-calculations';
 import {
@@ -31,6 +28,8 @@ import {
 
 export interface FinancialData {
   marketCap?: number | null;
+  /** Computed at read time (OD-284); null when it cannot be proven. */
+  peRatio?: number | null;
   preIpoEps?: number | null;
   postIpoEps?: number | null;
   ronw?: number | null;
@@ -119,6 +118,7 @@ export function KPIHighlightSection({
   // Extract values
   const {
     marketCap,
+    peRatio,
     preIpoEps,
     postIpoEps,
     ronw,
@@ -129,10 +129,7 @@ export function KPIHighlightSection({
   const { priceRangeMax, issueSize } = ipoData ?? ({} as IPOData);
 
   // Calculate derived metrics
-  const preIPO_PE = calculatePreIPO_PE(priceRangeMax ?? null, preIpoEps ?? null);
-  const postIPO_PE = calculatePostIPO_PE(priceRangeMax ?? null, postIpoEps ?? null);
   const epsChange = calculateEPSChange(preIpoEps ?? null, postIpoEps ?? null);
-  const peChange = calculatePEChange(preIPO_PE, postIPO_PE);
 
   // Calculate P/BV (Price-to-Book Value)
   // Note: This is a simplified calculation. Ideally, we'd need total shares
@@ -149,7 +146,7 @@ export function KPIHighlightSection({
   const showRonw = num(ronw) !== null;
   const showPriceToBook = priceToBook !== null;
   const showEps = num(preIpoEps) !== null || num(postIpoEps) !== null;
-  const showPe = preIPO_PE !== null || postIPO_PE !== null;
+  const showPe = num(peRatio) !== null;
   const hasAnyData = showMarketCap || showRoe || showRonw || showPriceToBook || showEps || showPe;
 
   if (!hasAnyData && !hasExtras) {
@@ -238,17 +235,13 @@ export function KPIHighlightSection({
             />
           )}
 
-          {/* 6. P/E Ratio Comparison (Pre vs Post) */}
+          {/* 6. P/E at the upper price */}
           {showPe && (
-            <KPIComparisonCard
+            <KPICard
               icon={BarChart}
-              title="P/E Ratio Comparison"
-              preLabel="Pre-IPO P/E"
-              preValue={formatPE(preIPO_PE)}
-              postLabel="Post-IPO P/E"
-              postValue={formatPE(postIPO_PE)}
-              changePercent={peChange}
-              tooltip="Price-to-Earnings ratio comparison before and after IPO. The new shares change earnings per share, so the two figures differ."
+              title="Price-to-Earnings (P/E)"
+              value={formatPE(num(peRatio))}
+              tooltip="Upper price of the band divided by the diluted earnings per share of the latest full financial year. Not shown for a loss."
             />
           )}
         </div>

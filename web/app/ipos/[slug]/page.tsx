@@ -31,6 +31,8 @@ import { isFixedPriceIssue, priceLabel } from '@/lib/ipo-detail/issue-facts';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { ValuationSection } from '@/components/ipo/ValuationSection';
+import { computeValuation } from '@ipodhan/shared/utils/valuation';
+import { printedValuation, shownValuation, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
@@ -395,11 +397,23 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
   ]);
 
-  // A stored figure that fails the shared check is never printed.
-  const financialData = sanitizeFinancialRatios(storedFinancialData, {
+  // Market cap and P/E are worked out now from their inputs, never read from a stored figure (OD-284).
+  const readTime = computeValuation({
     priceCap: ipo.priceRangeMax,
+    sharesPostIssue: ipoDetails?.sharesPostIssue,
+    printed: printedValuation(valuationRows),
     statements: financialStatementRows,
+    todayIst: istDayIso(new Date()),
   });
+
+  // A stored figure that fails the shared check is never printed.
+  const financialData = withReadTimeValuation(
+    sanitizeFinancialRatios(storedFinancialData, {
+      priceCap: ipo.priceRangeMax,
+      statements: financialStatementRows,
+    }),
+    readTime
+  );
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -409,10 +423,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     summariseFieldGroup(fieldProvenance, PROVENANCE_FIELD_GROUPS[block]);
 
   // The prospectus supersedes the price-band ad when both were extracted.
-  const valuation =
-    valuationRows.find((v) => v.pricingEvent === 'PROSPECTUS') ??
-    valuationRows.find((v) => v.pricingEvent === 'PRICE_BAND_AD') ??
-    null;
+  const valuation = printedValuation(valuationRows);
 
   // RHP filing date — the date the prospectus was filed, not when we fetched it.
   const rhpFilingDate =
@@ -669,7 +680,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   lotSize={ipo.lotSize}
                   minRetailLots={minRetailLots}
                   issueSize={ipo.issueSize ? Number(ipo.issueSize) : null}
-                  marketCap={financialData?.marketCap ? Number(financialData.marketCap) : null}
+                  marketCap={readTime.marketCapCr}
                 />
                 <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
               </>
@@ -894,7 +905,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 {(hasKpis || financialStatementRows.length > 0 || concentrationKpis.length > 0) && (
                   <KPIHighlightSection
                     financialData={financialData ? {
-                      marketCap: financialData.marketCap ? Number(financialData.marketCap) : null,
+                      marketCap: readTime.marketCapCr,
+                      peRatio: readTime.peRatio,
                       preIpoEps: financialData.preIpoEps ? Number(financialData.preIpoEps) : null,
                       postIpoEps: financialData.postIpoEps ? Number(financialData.postIpoEps) : null,
                       ronw: financialData.ronw ? Number(financialData.ronw) : null,
@@ -917,7 +929,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {valuation && (
                   <ValuationSection
-                    valuation={valuation}
+                    valuation={shownValuation(valuation, readTime)}
                     faceValue={ipo.faceValue ?? null}
                   />
                 )}

@@ -11,7 +11,7 @@ describe('KPI tiles with no value', () => {
   it('shows only the tiles that have a value', () => {
     render(<KPIHighlightSection financialData={{ ...EMPTY, roe: 18.4 }} ipoData={ipoData} />);
     expect(screen.getByText('Return on Equity (ROE)')).toBeTruthy();
-    for (const title of ['Market Capitalization', 'Return on Net Worth (RoNW)', 'Price-to-Book Value', 'EPS Comparison', 'P/E Ratio Comparison']) {
+    for (const title of ['Market Capitalization', 'Return on Net Worth (RoNW)', 'Price-to-Book Value', 'EPS Comparison', 'Price-to-Earnings (P/E)']) {
       expect(screen.queryByText(title)).toBeNull();
     }
     expect(screen.queryByText('N/A')).toBeNull();
@@ -20,7 +20,14 @@ describe('KPI tiles with no value', () => {
   it('keeps a comparison tile when one side has a value', () => {
     render(<KPIHighlightSection financialData={{ ...EMPTY, preIpoEps: 5 }} ipoData={ipoData} />);
     expect(screen.getByText('EPS Comparison')).toBeTruthy();
-    expect(screen.getByText('P/E Ratio Comparison')).toBeTruthy();
+    // OD-284: P/E is the one computed at read time, never worked from the stored pre/post IPO EPS.
+    expect(screen.queryByText('Price-to-Earnings (P/E)')).toBeNull();
+  });
+
+  it('shows the computed P/E when there is one', () => {
+    render(<KPIHighlightSection financialData={{ ...EMPTY, peRatio: 17.91 }} ipoData={ipoData} />);
+    expect(screen.getByText('Price-to-Earnings (P/E)')).toBeTruthy();
+    expect(screen.getByText('17.91x')).toBeTruthy();
   });
 
   it('shows a real zero, which is a value', () => {

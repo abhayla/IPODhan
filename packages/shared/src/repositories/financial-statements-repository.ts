@@ -41,6 +41,8 @@ export interface FinancialStatementRow {
   /** True consolidated, false standalone, null or absent when the document does not say. */
   isConsolidated?: boolean | null;
   totalLiabilities?: string | null;
+  /** Set for a part-year period (e.g. 2026-08-31). */
+  periodEnd?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
