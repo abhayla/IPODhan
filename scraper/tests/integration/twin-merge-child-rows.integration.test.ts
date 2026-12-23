@@ -8,7 +8,7 @@ import { applyTwinPairs } from '../../src/services/identity-twin-apply.js';
 /**
  * A proven twin (same CIN, same bid dates) merges with its child rows: they move to the survivor, exact duplicates
  * go, and unmerge puts every one back (row E-A36i). The pair is rays-of-belief-ltd (NSE, older) and
- * rays-of-belief-ltd-o: names, CIN, dates, sizes, documents, financials and listing values read from ipodhan.com on
+ * rays-of-belief-ltd-o: names, CIN, dates, sizes, documents, financials and listing values read from example.com on
  * 23 Dec 2026, with the wrong 74.99 cr already blanked (E-rays-issue-size). The subscription and ipo_details rows are
  * MADE UP: production serves neither publicly.
  */
