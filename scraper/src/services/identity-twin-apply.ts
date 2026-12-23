@@ -42,6 +42,8 @@ export const SAFE_TO_DELETE_TABLES: ReadonlySet<string> = new Set([
   'identity_observations',
   'identity_link_verdicts',
   'identity_holds',
+  // Re-read from the exchange files for the surviving row by the next listing run; the unmerge restores them.
+  'listing_daily_closes',
 ]);
 
 /** Reader-facing tables the dry run says would be deleted, with counts; empty when the plan is unreadable-safe. */
