@@ -5,6 +5,7 @@
  * Implements caching for peer company listings.
  */
 
+import { withoutDataSource } from '@/lib/db/public-ipo-view';
 import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
@@ -66,7 +67,7 @@ export class PeerCompanyRepository extends BaseRepository {
   async findByIPO(ipoId: string): Promise<PeerCompany[]> {
     const cacheKey = this.getPeerCompaniesKey(ipoId);
 
-    return this.getFromCache(
+    const rows = await this.getFromCache<PeerCompany[]>(
       cacheKey,
       async () => {
         try {
@@ -86,6 +87,8 @@ export class PeerCompanyRepository extends BaseRepository {
       },
       CacheTTL.REFERENCE // 7 days - peer data rarely changes
     );
+    // The source column can name a third-party site; no reader needs it.
+    return rows.map(withoutDataSource);
   }
 
   // §9.2 item 8 (OD-107): no write method here. An admin changes the peer list only through the one

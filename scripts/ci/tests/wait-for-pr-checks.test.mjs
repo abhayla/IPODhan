@@ -1,0 +1,77 @@
+// Row E-proc-required-checks: only "Review lines" is required on main, so it must not pass
+// while another PR workflow on the same head is unfinished or red.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluate, waitForChecks } from '../wait-for-pr-checks.mjs';
+import { GATE_FILES } from '../review-tiers.mjs';
+
+const run = (path, status, conclusion, id) => ({ id, workflow_id: path, path: `.github/workflows/${path}`, name: path, status, conclusion });
+
+// Captured 2026-12-23 from `gh api repos/abhayla/IPODhan/actions/runs?head_sha=03b880dad3ce…`
+// (PR 2083): the runs as they stood at 05:18:31Z, when auto-merge fired with PR Gate still running.
+const AT_MERGE_2083 = [
+  run('pr-gate.yml', 'in_progress', null, 1),
+  run('secret-scan.yml', 'completed', 'success', 2),
+  run('docs-gate.yml', 'completed', 'success', 3),
+  run('lean-context-gate.yml', 'completed', 'success', 4),
+  run('review-gate.yml', 'in_progress', null, 5),
+];
+const GREEN = AT_MERGE_2083.map((r) => (r.path.endsWith('pr-gate.yml') ? { ...r, status: 'completed', conclusion: 'success' } : r));
+const withPrGate = (status, conclusion, id = 1) => [...GREEN.slice(1), run('pr-gate.yml', status, conclusion, id)];
+
+test('PR 2083 at its merge time: still waiting on PR Gate', () => {
+  const r = evaluate(AT_MERGE_2083);
+  assert.equal(r.state, 'wait');
+  assert.match(r.detail, /pr-gate/);
+});
+
+test('all other workflows green passes; its own run is ignored', () => {
+  assert.equal(evaluate(GREEN).state, 'pass');
+});
+
+for (const bad of ['failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure', 'stale', null]) {
+  test(`a completed run with conclusion ${bad} fails`, () => {
+    assert.equal(evaluate(withPrGate('completed', bad)).state, 'fail');
+  });
+}
+
+test('only the newest run of a workflow counts', () => {
+  const older = run('lean-context-gate.yml', 'completed', 'cancelled', 0);
+  assert.equal(evaluate([...GREEN, older]).state, 'pass');
+  const newer = run('lean-context-gate.yml', 'completed', 'failure', 99);
+  assert.equal(evaluate([...GREEN, newer]).state, 'fail');
+});
+
+test('no secret scan run yet (runs not created) is a wait, never a pass', () => {
+  assert.equal(evaluate([]).state, 'wait');
+  assert.equal(evaluate(GREEN.filter((r) => !r.path.endsWith('secret-scan.yml'))).state, 'wait');
+});
+
+const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
+
+test('loop: waits for the slow run, then passes', async () => {
+  const seq = [AT_MERGE_2083, AT_MERGE_2083, GREEN];
+  let i = 0;
+  const r = await waitForChecks({ fetchRuns: async () => seq[Math.min(i++, 2)], ...clock(), log: () => {} });
+  assert.equal(r.state, 'pass');
+  assert.equal(i, 3);
+});
+
+test('loop: fails at the deadline, naming the unfinished run', async () => {
+  const r = await waitForChecks({ fetchRuns: async () => AT_MERGE_2083, ...clock(), log: () => {} });
+  assert.equal(r.state, 'fail');
+  assert.match(r.detail, /pr-gate/);
+});
+
+test('loop: repeated API errors fail; a single one is retried', async () => {
+  let n = 0;
+  const once = await waitForChecks({ fetchRuns: async () => { if (n++ === 0) throw new Error('HTTP 502'); return GREEN; }, ...clock(), log: () => {} });
+  assert.equal(once.state, 'pass');
+  const always = await waitForChecks({ fetchRuns: async () => { throw new Error('HTTP 403'); }, ...clock(), log: () => {} });
+  assert.equal(always.state, 'fail');
+  assert.match(always.detail, /HTTP 403/);
+});
+
+test('the script decides the required check, so changing it alone is tier 1', () => {
+  assert.ok(GATE_FILES.includes('scripts/ci/wait-for-pr-checks.mjs'));
+});

@@ -54,7 +54,7 @@ export function HistoricalIPOsContent({
   initialPagination,
   initialAsOf,
 }: HistoricalIPOsContentProps) {
-  const { filters } = useHistoricalFilters();
+  const { filters, setPage } = useHistoricalFilters();
   const [ipos, setIpos] = useState<HistoricalIPO[]>(initialData ?? []);
   const [asOf, setAsOf] = useState<string | null>(initialData !== undefined ? (initialAsOf ?? null) : null);
   const [pagination, setPagination] = useState(
@@ -77,6 +77,9 @@ export function HistoricalIPOsContent({
       hasServerData.current = false;
       return;
     }
+
+    // A slow answer for an earlier page must not overwrite a later one.
+    let stale = false;
 
     const fetchHistoricalIPOs = async () => {
       setLoading(true);
@@ -106,18 +109,23 @@ export function HistoricalIPOsContent({
         if (!Array.isArray(data?.data) || !data?.pagination) {
           throw new Error('Unexpected response shape from /api/ipos/history');
         }
+        if (stale) return;
         setIpos(data.data);
         setPagination(data.pagination);
         setAsOf(new Date().toISOString());
       } catch (err) {
+        if (stale) return;
         console.error('Error fetching historical IPOs:', err);
         setError('Failed to load historical IPOs. Please try again later.');
       } finally {
-        setLoading(false);
+        if (!stale) setLoading(false);
       }
     };
 
     fetchHistoricalIPOs();
+    return () => {
+      stale = true;
+    };
   }, [filters]);
 
   return (
@@ -137,7 +145,8 @@ export function HistoricalIPOsContent({
           <HistoricalFilters availableSectors={availableSectors} availableYears={availableYears} />
 
           {/* Main Content Area */}
-          <div className="flex-1 space-y-6">
+          {/* min-w-0: without it the wide table stretches this column and the whole page scrolls sideways */}
+          <div className="min-w-0 flex-1 space-y-6">
             {/* Search Bar and Results Count */}
             <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
               <HistoricalSearchBar />
@@ -182,7 +191,7 @@ export function HistoricalIPOsContent({
                     hasNext={pagination.hasMore}
                     hasPrev={pagination.page > 1}
                     onPageChange={(page) => {
-                      // The context will handle page changes
+                      setPage(page);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   />

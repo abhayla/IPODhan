@@ -8,6 +8,7 @@
  * @returns {IPODetailResponse} Comprehensive IPO data with relationships
  */
 
+import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
@@ -184,7 +185,7 @@ export async function GET(
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
-      listingPerformance: ipoWithRelations.listingPerformance ?? null,
+      listingPerformance: servedListingDay(ipoWithRelations.listingPerformance ?? null),
       peerCompanies: ipoWithRelations.peerCompanies || [],
       peers: [],
       ipoScore: ipoWithRelations.ipoScore ?? null, // Story 4.7

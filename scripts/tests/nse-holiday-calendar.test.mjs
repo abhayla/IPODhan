@@ -15,7 +15,9 @@ import {
   planSha,
   parseNseTradingDate,
   planHolidayReconcile,
+  weekdayOf,
 } from '../lib/nse-holiday-calendar.mjs';
+import { exchangeHolidays } from '../lib/exchange-holiday-lists.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BODY = fs.readFileSync(path.join(here, '../../scraper/tests/fixtures/nse/holiday-master-trading-2026-10-02.json'), 'utf8');
@@ -170,4 +172,20 @@ test('plan acceptance: small plans pass, big ones (retire+move > 2 or > 20% of s
   assert.equal(planSha(a), planSha([...a].reverse()));
   assert.notEqual(planSha(a), planSha([act('retire', 1), act('move', 3)]));
   assert.match(planSha(a), /^[0-9a-f]{64}$/);
+});
+
+// E-holiday-list-wrong: the typed exchange notices are the repo's one copy of each year's list.
+test('exchange notices 2026 equal NSE live CM list captured 2026-10-02, weekend days included', () => {
+  const live = interpretNseHolidayAnswer(BODY, 2026).holidays.map((h) => h.date);
+  assert.deepEqual(exchangeHolidays(2026).map((h) => h.date), live);
+});
+
+test('exchange notices 2027: NSE/CMTR/78111 and BSE 20261222-8 list 10 weekday and 9 weekend holidays', () => {
+  const days = exchangeHolidays(2027).map((h) => weekdayOf(h.date));
+  assert.equal(days.filter((d) => d !== 'Sat' && d !== 'Sun').length, 10);
+  assert.equal(days.filter((d) => d === 'Sat' || d === 'Sun').length, 9);
+});
+
+test('a year with no notice is null (awaited), never an empty list', () => {
+  assert.equal(exchangeHolidays(2028), null);
 });

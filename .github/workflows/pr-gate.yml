@@ -79,6 +79,9 @@ jobs:
         # Runs in BOTH pr-gate and docs-gate: a rule-only PR is a .md change and starts docs-gate only.
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
+      - name: "Required check waits for the other PR checks (E-proc-required-checks)"
+        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs
+
       - name: "Test-first gate self-test (rule tdd-rule.md)"
         run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
 
@@ -107,6 +110,9 @@ jobs:
       - name: BSE reference reader test (B20b)
         # Pure functions of scripts/ops/bse-reference-read.mjs on real BSE detail rows; node builtins only.
         run: node --test scripts/tests/bse-reference-read.test.mjs
+
+      - name: Listing price is the opening price (substance check)
+        run: node --test scripts/tests/substance-listing-price.test.mjs
       - name: Readings workflows never print a GMP value (OD-172, E-gmp-readings-guard)
         # The readings run on a public repo: a whole-row print (to_jsonb, SELECT *, alias.*) must be filtered for gmp.
         run: node --test scripts/tests/readings-gmp-guard.test.mjs
@@ -1518,6 +1524,7 @@ jobs:
           tests/integration/fresh-ofs-exchange-reading.integration.test.ts
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts
           tests/integration/repair-exchange-issue-size.integration.test.ts
+          tests/integration/repair-listing-venues.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
           tests/integration/document-decides-board-1233.integration.test.ts
@@ -1542,6 +1549,7 @@ jobs:
           tests/integration/merge-repoint-conflict.integration.test.ts
           tests/integration/typo-twin-field-rule.integration.test.ts
           tests/integration/twin-merge-proof-and-slug-rename.integration.test.ts
+          tests/integration/twin-merge-holds.integration.test.ts tests/integration/twin-merge-child-rows.integration.test.ts
           tests/integration/nse-scraper.integration.test.ts
           tests/integration/identity-matching-od68.integration.test.ts
           tests/integration/source-record-keys-od85.integration.test.ts
@@ -1589,6 +1597,7 @@ jobs:
           tests/integration/brlm-child-rows-follow-column.integration.test.ts
           tests/integration/segment-writers-rebuild-plan-1402.integration.test.ts
           tests/integration/field-plan-walk-held-field-read.integration.test.ts
+          tests/integration/held-read-stamp-release.integration.test.ts
           tests/integration/field-plan-walk-doc-reader-miss-1246.integration.test.ts
           tests/integration/field-plan-walk-receipt-reopen-1498.integration.test.ts
           tests/integration/field-plan-walk-fetcher-change-reask.integration.test.ts

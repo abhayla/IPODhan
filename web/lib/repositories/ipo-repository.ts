@@ -8,6 +8,7 @@
 import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
 import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
+import { toPublicIpo } from '@/lib/db/public-ipo-view';
 import { eq, and, or, gte, lte, sql, desc, asc, inArray, like, notInArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
@@ -16,7 +17,8 @@ import { SLUG_FALLBACK_MIN_SIMILARITY } from '../config/search';
 import { BaseRepository } from './base-repository';
 import { withEffectiveAllotmentCheckUrl } from '@ipodhan/shared/utils/registrar-display';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
-import { servedGainSql } from './served-gain-sql';
+import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { servedGainSql, servedListingGainSql } from './served-gain-sql';
 import {
   ipos,
   financialData,
@@ -384,7 +386,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // §9.2 item 23: the cached row is shared by readers and admins; hiding is applied on the way
     // out, so a reader call never returns a hidden row and an admin call (includeHidden) does.
     const row = await this.findBySlugIncludingHidden(slug);
-    return row && !options.includeHidden && isIpoHidden(row) ? null : row;
+    if (!row || (!options.includeHidden && isIpoHidden(row))) return null;
+    return toPublicIpo(row);
   }
 
   private async findBySlugIncludingHidden(slug: string): Promise<IPOWithRelations | null> {
@@ -1131,8 +1134,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             // Sort by computed listing_gain_percent
             orderByClause =
               sortOrder === 'asc'
-                ? asc(listingPerformance.listingGainPercent)
-                : desc(listingPerformance.listingGainPercent);
+                ? sql`${servedListingGainSql()} ASC NULLS LAST`
+                : sql`${servedListingGainSql()} DESC NULLS LAST`;
           } else if (sort === 'subscription') {
             // Sort by max total subscription
             // This requires a subquery to get the latest subscription
@@ -1156,9 +1159,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           const results = await this.db
             .select({
               ipo: PUBLIC_IPO_COLUMNS,
-              listingClose: listingPerformance.listingPrice,
+              // The day's close (shown as such), only from a row an exchange file backs.
+              listingClose: sql<string | null>`(CASE WHEN ${listingPerformance.listingOpenPrice} > 0 THEN ${listingPerformance.listingClosePrice} END)`,
               issuePrice: listingPerformance.issuePrice,
-              listingGainPercent: listingPerformance.listingGainPercent,
+              listingGainPercent: sql<string | null>`${servedListingGainSql()}`,
               subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id})`,
             })
             .from(ipos)
@@ -1179,7 +1183,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
             return {
               ...row.ipo,
-              listingClose: row.listingClose,
+              listingClose: row.listingClose === null ? null : Number(row.listingClose),
               issuePrice: row.issuePrice,
               listingGainPercent: row.listingGainPercent
                 ? Number(row.listingGainPercent)
@@ -1809,6 +1813,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       subscriptionQIB: number | null;
       subscriptionNII: number | null;
       subscriptionRetail: number | null;
+      listingPrice: number | null;
       listingDayClosePrice: number | null;
       listingDayGainPercent: number | null;
       currentPriceBSE: number | null;
@@ -1892,7 +1897,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               orderByClause = sortOrderFn(ipos.listingDate);
               break;
             case 'listingDayGain':
-              orderByClause = sortOrderFn(listingPerformance.listingGainPercent);
+              orderByClause = sql`${servedListingGainSql()} ${sql.raw(sortOrder === 'asc' ? 'ASC' : 'DESC')} NULLS LAST`;
               break;
             case 'currentGain':
               // The gain a reader is served (blank without a fresh quote), blanks last.
@@ -1960,6 +1965,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
               // Listing performance fields
               listingPrice: listingPerformance.listingPrice,
+              listingOpenPrice: listingPerformance.listingOpenPrice,
+              listingClosePrice: listingPerformance.listingClosePrice,
               listingGainPercent: listingPerformance.listingGainPercent,
               currentPrice: listingPerformance.currentPrice,
               currentPriceBSE: listingPerformance.currentPriceBse,
@@ -2007,7 +2014,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           // Combine data
           const now = new Date();
-          const data = ipoListings.map((ipo) => {
+          const data = ipoListings.map((raw) => {
+            const ipo = servedListingDay(raw);
             const subscription = subscriptionMap.get(ipo.id);
             const quotes = servedCurrentQuotes(
               {
@@ -2049,7 +2057,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
                 : null,
 
               // Listing performance
-              listingDayClosePrice: ipo.listingPrice || null,
+              // Listing price = the opening price on listing day; the close is shown beside it.
+              listingPrice: ipo.listingPrice ? Number(ipo.listingPrice) : null,
+              listingDayClosePrice: ipo.listingClosePrice ? Number(ipo.listingClosePrice) : null,
               listingDayGainPercent: ipo.listingGainPercent
                 ? Number(ipo.listingGainPercent)
                 : null,
@@ -2059,26 +2069,18 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               currentPriceBSEAsOf: quotes.priceBseAsOf,
               currentPriceNSEAsOf: quotes.priceNseAsOf,
               currentGainPercent: quotes.gainPercent,
-              // Calculate market cap estimate: issueSize * (currentPrice / issuePrice)
-              marketCap:
-                ipo.issueSize &&
-                ipo.issuePrice &&
-                (quotes.priceBse ?? quotes.priceNse)
-                  ? Number(ipo.issueSize) *
-                    ((quotes.priceBse ?? quotes.priceNse)! /
-                      Number(ipo.issuePrice))
-                  : null,
+              // Blank until market cap is computed from shares after issue: issue size x price is not market cap.
+              marketCap: null,
             };
           });
 
           // Calculate stats
+          // An IPO with no exchange listing day is left out of the average, not counted as 0%.
+          const gains = data
+            .map((ipo) => ipo.listingDayGainPercent)
+            .filter((gain): gain is number => gain !== null);
           const avgListingGain =
-            data.length > 0
-              ? data.reduce(
-                  (sum, ipo) => sum + (ipo.listingDayGainPercent || 0),
-                  0
-                ) / data.length
-              : null;
+            gains.length > 0 ? gains.reduce((sum, gain) => sum + gain, 0) / gains.length : null;
 
           const totalGainers = data.filter(
             (ipo) => (ipo.listingDayGainPercent || 0) > 0

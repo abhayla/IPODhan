@@ -92,6 +92,9 @@ import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
 import { runIdentityCycle } from './services/identity-cycle.js';
+import { syncHolidayLists } from './services/holiday-list-sync.js';
+import { MarketHolidayRepository } from '@ipodhan/shared/repositories';
+import { fetchNseHolidayMaster } from '../../scripts/lib/nse-holiday-calendar.mjs';
 import { ownerNotice } from './services/identity-cycle-types.js';
 import { liveExchangeBandDeps, readExchangeBand } from './services/exchange-band-reader.js';
 import {
@@ -396,6 +399,7 @@ const ISSUE_TYPE_FILL_CADENCE_KEY = 'due-step-issue-type-fill';
  */
 const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
+const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
 
 /**
  * Round-3 H2: what a due-step cycle reports back to `main()`. Round 1 swallowed
@@ -1236,6 +1240,21 @@ async function runDueStepCycle(
     }
   }
 
+  // Trading-holiday list against the exchanges, once a day. Before the steps that judge working days.
+  if (await isCatchUpCadenceDue(redis, HOLIDAY_LIST_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+    const holidaysOk = await runCycleStep('reference:HOLIDAY_LIST', async () => {
+      await syncHolidayLists({
+        db, todayIst: istDayIso(now), apply: FEATURE_FLAGS.ENABLE_HOLIDAY_LIST_SYNC,
+        fetchAnswer: () => fetchNseHolidayMaster(),
+        onChanged: () => new MarketHolidayRepository(db, redis).invalidateHolidayCache(),
+        warn: (title, dedupeKey) => { logger.warn({ step: 'reference:HOLIDAY_LIST' }, title); notifyOwner('P2', title, { type: 'holiday-list', dedupeKey }); },
+        log: (line) => logger.info({ step: 'reference:HOLIDAY_LIST' }, line),
+      });
+      return { success: true };
+    });
+    if (holidaysOk) await markCatchUpCadenceRan(redis, HOLIDAY_LIST_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+  }
+
   // (c3) M-ID identity step: held claims every wake (OD-256); once a day the BSE number/ISIN fill, the key lookup
   // in shadow (OD-248) and the early-row recorder (OD-255, records only). After (c2): it reads the judged page links.
   await runCycleStep('identity', () =>
@@ -1393,7 +1412,7 @@ async function runDueStepCycle(
 
   // OD-241: the issuer's registered office and contact from the IPO's own Chittorgarh page, fill-only, every status.
   // Its own step so a page problem never fails (and so never retries) the report-82 fills above. Cap per cycle in
-  // ISSUER_CONTACT_PAGES_PER_CYCLE; a row the page cannot fill is not re-read for 24 h.
+  // ISSUER_CONTACT_PAGES_PER_CYCLE, least recently tried row first.
   if (fillDue) {
     await runCycleStep('aggregator:CHITTORGARH_ISSUER_CONTACT', async () => {
       const summary = await runIssuerContactFillJob(
@@ -1403,7 +1422,7 @@ async function runDueStepCycle(
           fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
         })
       );
-      // A dead page is memoised and named in the log; only a systemic failure (most reads failed) fails the step.
+      // A dead page goes to the back of the queue and is named in the log; only a systemic failure (most reads failed) fails the step.
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issuer contact fill: ${f.slug}: ${f.cause}`) };
       return { success: true };
     });

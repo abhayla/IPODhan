@@ -7,6 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { windowRows, prodCount, falselyDone, staleRows, parseGuardLog, modelRule } from '../ops/red-team-arith.mjs';
 import { forecastDay } from '../ops/lib/tracker-rows.mjs';
+import { execFileSync } from 'node:child_process';
+import { checkCoverage, formatReport } from '../ops/decision-coverage.mjs';
 
 const NOW = new Date('2026-12-19T10:00:00Z');
 const SCRIPT = fileURLToPath(new URL('../ops/red-team-arith.mjs', import.meta.url));
@@ -82,4 +84,89 @@ test('CLI: missing inputs print unmeasured, never ok; no input exits 2', () => {
   assert.match(r.stdout, /unmeasured: 1 \(no --guard-log\)/);
   assert.match(r.stdout, /unmeasured: 5b/);
   assert.equal(spawnSync('node', [SCRIPT], { encoding: 'utf8' }).status, 2);
+});
+
+// decision-coverage.mjs: the second script the morning red-team runs.
+const coverageNow = new Date('2026-12-23T06:00:00Z');
+const decision = (id, extra = {}) => ({ id, status: 'decided', ts: '2026-12-22T10:00:00Z', module: 'M-ID', decision: 'Something', ...extra });
+const mergedPr = (number, extra = {}) => ({ number, title: `pr ${number}`, body: '', merged_at: '2026-12-22T12:00:00Z', ...extra });
+const runCoverage = (input) => checkCoverage({ decisions: [], rows: [], plans: [], prs: [], ...input }, { now: coverageNow });
+
+test('a decision is covered by a row, a plan, a PR or covered_by; the rest are listed', () => {
+  const r = runCoverage({
+    decisions: [decision('D64'), decision('D65'), decision('D66'), decision('D67', { covered_by: 'none: owner preference' }), decision('D68'),
+      decision('D69', { status: 'open' }), decision('D2', { ts: '2026-12-01T00:00:00Z' })],
+    rows: [{ id: 'E-x', status: 'Done', next_step: 'per D64' }],
+    plans: [{ id: 'M-ID', design: 'see D65' }],
+    prs: [mergedPr(2070, { body: 'Implements D66' })],
+  });
+  assert.deepEqual(r.uncovered.map((x) => x.id), ['D68']);
+});
+
+test('D6 is not covered by D64, nor by the tracker row that happens to be called D6', () => {
+  const r = runCoverage({ decisions: [decision('D6')], rows: [{ id: 'D6', status: 'Done', title: 'D6 admin switch' }, { id: 'E-y', status: 'Done', title: 'D64' }] });
+  assert.deepEqual(r.uncovered.map((x) => x.id), ['D6']);
+});
+
+test('a plan still PROPOSED after a later approval in its module is stale', () => {
+  const plan = { id: 'M-ID', status: 'PROPOSED, waiting for Abhay (18 Dec 2026)', updated: '18 Dec 2026 IST' };
+  assert.equal(runCoverage({ plans: [plan], decisions: [decision('D66', { decision: 'Identity build approved' })] }).stalePlans.length, 1);
+  assert.equal(runCoverage({ plans: [plan], decisions: [decision('D66', { decision: 'Identity build approved', module: 'M-DOC' })] }).stalePlans.length, 0);
+  assert.equal(runCoverage({ plans: [plan], decisions: [decision('D40', { decision: 'Approved', ts: '2026-12-17T10:00:00Z' })] }).stalePlans.length, 0);
+});
+
+test('a row still in progress or not started is stale only when every PR it names is merged', () => {
+  const r = runCoverage({
+    rows: [
+      { id: 'a', status: 'In progress', pr: '2001, 2002' },
+      { id: 'b', status: 'Not started', pr: '2001 (tier 2); 2003' },
+      { id: 'c', status: 'Approved (D74), not started', pr: '2002' },
+      { id: 'd', status: 'Merged, not deployed', pr: '2001' },
+    ],
+    prs: [mergedPr(2001), mergedPr(2002), mergedPr(2003, { merged_at: null })],
+  });
+  assert.deepEqual(r.staleRows.map((x) => x.id), ['a', 'c']);
+});
+
+test('merged PRs in the window that no row names in pr are listed', () => {
+  const r = runCoverage({
+    rows: [{ id: 'a', status: 'Done', pr: '2001', next_step: 'also 2002' }],
+    prs: [mergedPr(2001), mergedPr(2002), mergedPr(1500, { merged_at: '2026-12-10T00:00:00Z' })],
+  });
+  assert.deepEqual(r.unnamedPrs.map((x) => x.number), [2002]);
+});
+
+test('recent open rows with no module or issue_type are listed; old and done ones are not', () => {
+  const base = { status: 'Open', updated_ts: '2026-12-23T01:00:00Z' };
+  const r = runCoverage({
+    rows: [
+      { id: 'a', ...base },
+      { id: 'b', ...base, module: 'M-ID' },
+      { id: 'c', ...base, module: 'M-ID', issue_type: 'data' },
+      { id: 'd', ...base, status: 'Done' },
+      { id: 'e', ...base, updated_ts: '2026-12-01T00:00:00Z' },
+    ],
+  });
+  assert.deepEqual(r.untagged.map((x) => x.id), ['a', 'b']);
+});
+
+test('the report gives counts and at most 20 lines, decisions first', () => {
+  const r = runCoverage({
+    decisions: [decision('D68')],
+    rows: Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, status: 'Open', updated_ts: '2026-12-23T01:00:00Z' })),
+  });
+  const lines = formatReport(r).split('\n');
+  assert.match(lines[0], /decisions not covered 1.*rows untagged 40/);
+  assert.equal(lines.length, 22);
+  assert.match(lines[1], /D68/);
+  assert.match(lines.at(-1), /21 more/);
+});
+
+test('CLI reads tracker exports and a PR file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cov-'));
+  const f = (name, text) => { writeFileSync(join(dir, name), text); return join(dir, name); };
+  const out = execFileSync(process.execPath, ['scripts/ops/decision-coverage.mjs',
+    '--decisions', f('d', JSON.stringify({ id: 'D68', data: decision('D68') })),
+    '--rows', f('r', '{"id":"E-a","status":"Done"}'), '--plans', f('p', '{"id":"M-ID"}'), '--prs', f('prs', '[]'), '--now', coverageNow.toISOString()], { encoding: 'utf8' });
+  assert.match(out, /decisions not covered 1/);
 });

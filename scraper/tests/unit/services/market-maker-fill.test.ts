@@ -173,6 +173,20 @@ describe('market maker fill: rows that keep failing cannot hold the cap', () => 
     expect((await run(24)).read).toEqual(['live5', 'live6', 'live7', 'live8', 'old2']);
   });
 
+  it.each([
+    ['no NSE key', { nseIssueKeys: [] as string[] }],
+    ['two NSE keys', { nseIssueKeys: ['A|SME', 'B|SME'] }],
+    ['no issue size', { issueSize: null }],
+    ['no price cap', { priceMax: null }],
+  ])('a row with %s does not take the closed turn', async (_n, gap) => {
+    // Five readable live rows fill the run; the unreadable closed row is never stamped, so it sorts oldest.
+    let rows = [...live(5), ...old(1)];
+    const { run } = harness(() => rows, () => 'refused');
+    await run(); // old1 has been tried; it is now the only readable closed row
+    rows = [...live(5), { ...candidate('blind', '2026-01-10'), ...gap }, ...old(1)];
+    expect((await run(24)).read).toContain('old1');
+  });
+
   it('is a failed step when most reads fail, or every one does, not for one dead reply among several', async () => {
     const failing = async (count: number, bad: number) => {
       const { run } = harness(() => old(count), (id) => (Number(id.slice(3)) <= bad ? 'throws' : null));

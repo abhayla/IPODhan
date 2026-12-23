@@ -96,3 +96,34 @@ describe('main-merge refusal is per field', () => {
     expect(patch).toEqual({ lotSize: 50, listingExchanges: [] });
   });
 });
+
+/** E-W-scope-less-writers: the repository's own writers name themselves and, when web-read, the fill door. */
+describe('repository writers name their source at the gate', () => {
+  beforeEach(() => resetShadowCounters());
+
+  const counted = () => Object.keys(getShadowCounters());
+
+  it.each([
+    ['applyFaceValue', (r: IPORepository) => r.applyFaceValue('ipo-1', 10)],
+    ['applyOfferTerms', (r: IPORepository) => r.applyOfferTerms('ipo-1', { lotSize: 50 } as never)],
+    ['applyBlankedOfferFacts', (r: IPORepository) => r.applyBlankedOfferFacts('ipo-1', ['faceValue'])],
+    ['applySanitizedCompanyName', (r: IPORepository) => r.applySanitizedCompanyName('ipo-1', 'Acme Limited')],
+    ['applyIssueSizeRepair', (r: IPORepository) => r.applyIssueSizeRepair('ipo-1', '1250000000')],
+  ] as const)('%s is counted under its own name, not update()', async (name, write) => {
+    const { repo } = makeRepo();
+    await expect(write(repo)).rejects.toThrow('Failed to update IPO');
+    expect(counted()).toEqual([`ipo-repository.update|${name}`]);
+  });
+
+  it('a web-read document hint goes through the fill door and passes', async () => {
+    const { repo } = makeRepo();
+    await expect(repo.updateDocumentSourceHints('ipo-1', { verifierUrl: 'https://www.chittorgarh.com/ipo/a/1/' })).rejects.toThrow('Failed to update IPO');
+    expect(getShadowCounters()['ipo-repository.update:fill|CHITTORGARH']).toMatchObject({ writes: 1, wouldRefuse: 0 });
+  });
+
+  it('a document-read website with no quote stays ungrouped, so no enforced door refuses it', async () => {
+    const { repo } = makeRepo();
+    await expect(repo.updateDocumentSourceHints('ipo-1', { companyWebsite: 'https://www.acme.in' })).rejects.toThrow('Failed to update IPO');
+    expect(counted()).toEqual(['ipo-repository.update|updateDocumentSourceHints']);
+  });
+});

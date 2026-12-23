@@ -92,29 +92,6 @@ function createErrorResponse(
   );
 }
 
-/**
- * Calculate lock-in dates from bid date
- */
-function calculateLockInDates(bidDate: string): {
-  lockIn50PercentDate: string;
-  lockInRemainingDate: string;
-} {
-  const bid = new Date(bidDate);
-
-  // 50% lock-in: 30 days from bid date
-  const lockIn50 = new Date(bid);
-  lockIn50.setDate(lockIn50.getDate() + 30);
-
-  // Remaining 50% lock-in: 90 days from bid date
-  const lockIn90 = new Date(bid);
-  lockIn90.setDate(lockIn90.getDate() + 90);
-
-  return {
-    lockIn50PercentDate: lockIn50.toISOString().split('T')[0],
-    lockInRemainingDate: lockIn90.toISOString().split('T')[0],
-  };
-}
-
 // ==================== GET HANDLER ====================
 
 /**
@@ -267,9 +244,6 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, adminConte
       return createErrorResponse('USE_LIST_EDITOR', new AnchorListHeldError(validatedData.ipoId).message, requestId, 400);
     }
 
-    // Calculate lock-in dates
-    const lockInDates = calculateLockInDates(validatedData.bidDate);
-
     // Initialize Redis client with fallback
     let redis;
     try {
@@ -292,8 +266,9 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, adminConte
       totalSharesOffered: validatedData.totalSharesOffered,
       totalAmountRaised: validatedData.totalAmountRaised,
       anchorInvestorsCount: validatedData.anchorInvestorsCount,
-      lockIn50PercentDate: lockInDates.lockIn50PercentDate,
-      lockInRemainingDate: lockInDates.lockInRemainingDate,
+      // Lock-in runs from allotment and is computed at read time, never stored.
+      lockIn50PercentDate: null,
+      lockInRemainingDate: null,
     };
 
     // Upsert anchor data (create or update)
