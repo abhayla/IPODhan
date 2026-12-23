@@ -2,7 +2,20 @@
 // `NOT_PRINTED` is left out: the document does not print the value, so nothing of ours failed.
 import { splitExtractionFailureRows } from './field-extraction-failures-split.mjs';
 
-export function classifyGaps(failureRows, documentRows) {
+// Statement rows of live IPOs whose final document (RHP or prospectus) was read. A figure that document
+// did not give stays blank (never refilled from the draft), so the blank is listed here. An IPO with
+// no statement row at all comes back with a null fiscal year.
+function blankFigures(figureRows) {
+  return (figureRows ?? []).flatMap((r) => {
+    const blank = (field, detail) => ({ slug: r.slug, status: r.status, field, kind: 'missed', detail });
+    if (r.fiscal_year === null) return [blank('financial_statements', 'no figures from the final document')];
+    return ['revenue', 'pat', 'eps_basic']
+      .filter((column) => r[column] === null)
+      .map((column) => blank(`financial_statements FY${r.fiscal_year}/${r.basis} ${column}`, 'blank after the final document was read'));
+  });
+}
+
+export function classifyGaps(failureRows, documentRows, figureRows) {
   const values = splitExtractionFailureRows(failureRows).rejections.map((r) => ({
     slug: r.slug,
     status: r.status,
@@ -19,7 +32,7 @@ export function classifyGaps(failureRows, documentRows) {
     kind: 'unread',
     detail: d.extraction_status,
   }));
-  return [...values, ...unread];
+  return [...values, ...blankFigures(figureRows), ...unread];
 }
 
 export function formatGaps(gaps) {

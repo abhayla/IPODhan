@@ -29,7 +29,15 @@ try {
       WHERE ${LIVE} AND d.is_active AND d.extraction_status IN ('FAILED', 'MANUAL_REVIEW')
       ORDER BY i.slug, d.type`
   );
-  console.log(formatGaps(classifyGaps(failures.rows, unread.rows)));
+  const figures = await pool.query(
+    `SELECT i.slug, i.status, s.fiscal_year, s.basis, s.revenue, s.pat, s.eps_basic
+       FROM ipos i LEFT JOIN financial_statements s ON s.ipo_id = i.id
+      WHERE ${LIVE}
+        AND EXISTS (SELECT 1 FROM documents d WHERE d.ipo_id = i.id AND d.is_active
+                       AND d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED')
+      ORDER BY i.slug, s.fiscal_year, s.basis`
+  );
+  console.log(formatGaps(classifyGaps(failures.rows, unread.rows, figures.rows)));
 } catch (err) {
   console.error(`audit-document-value-gaps: could not run: ${err?.message ?? String(err)}`);
   process.exitCode = 2;

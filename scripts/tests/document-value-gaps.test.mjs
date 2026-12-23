@@ -25,3 +25,16 @@ test('the report counts each kind and names each row; an empty list says so', ()
   assert.match(text, /a-ltd \(OPEN\) refused ipos\.face_value: face_value_equity_enum: not an equity face value \[read: 710\]/);
   assert.match(formatGaps([]), /DOCUMENT_GAPS ipos=0 refused=0 missed=0 unread=0/);
 });
+
+test('a figure a read RHP or prospectus left blank is listed as missed (PR 2102 keeps it blank)', () => {
+  const gaps = classifyGaps([], [], [
+    { slug: 'c-ltd', status: 'OPEN', fiscal_year: 2026, basis: 'restated', revenue: '120.00', pat: null, eps_basic: null },
+    { slug: 'd-ltd', status: 'UPCOMING', fiscal_year: null, basis: null, revenue: null, pat: null, eps_basic: null },
+  ]);
+  assert.deepEqual(gaps.map((g) => [g.slug, g.kind, g.field]), [
+    ['c-ltd', 'missed', 'financial_statements FY2026/restated pat'],
+    ['c-ltd', 'missed', 'financial_statements FY2026/restated eps_basic'],
+    ['d-ltd', 'missed', 'financial_statements'],
+  ]);
+  assert.match(formatGaps(gaps), /ipos=2 refused=0 missed=3 unread=0/);
+});
