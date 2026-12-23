@@ -597,3 +597,27 @@ def test_an_eps_row_that_mentions_the_share_count_is_still_eps():
     for old, new in swaps.items():
         pages = [(i, t.replace(old, new)) for i, t in oswal_pages()]
         assert efp.extract_from_texts(pages)["metrics"]["eps"] == {2025: 1.58, 2024: 1.41, 2023: 0.59}
+
+
+def _oswal_pages():
+    with open(os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures",
+                           "oswal-cables-drhp-pnl-page.json"), encoding="utf-8") as fh:
+        return [(p["page"], p["text"]) if isinstance(p, dict) else tuple(p) for p in json.load(fh)]
+
+
+def _eps_check(result):
+    return next(c for c in result["checks"] if c["name"] == "eps_times_shares_matches_pat")
+
+
+def test_eps_is_checked_against_the_share_count_the_statement_prints():
+    r = efp.extract_from_texts(_oswal_pages())
+    assert _eps_check(r)["passed"] is True and "skipped" not in _eps_check(r)["detail"]
+    assert r["metrics"]["eps"] == {2025: 1.58, 2024: 1.41, 2023: 0.59}
+
+
+def test_an_eps_that_the_share_count_and_profit_cannot_give_is_blank():
+    pages = [(i, t.replace("(A) Basic 1.58 1.41 0.59", "(A) Basic 15.80 14.10 5.90"))
+             for i, t in _oswal_pages()]
+    r = efp.extract_from_texts(pages)
+    assert "eps" not in r["metrics"]
+    assert _eps_check(r)["passed"] is False

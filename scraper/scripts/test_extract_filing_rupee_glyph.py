@@ -43,7 +43,9 @@ def test_bid_windows_reproduces_the_real_prasolchem_row_without_nul():
     lines = [
         heading,
         "Submission and revision in Bids Only between 10.00 a.m. and 5.00 p.m. IST",
-        "banking and Syndicate UPI ASBA applications where Bid Amount is up to "
+        # A row that is only the tail of a wrapped label is no longer shown (E-DOC-pr1c), so the
+        # label is given whole here; the NUL sits where the scan printed it.
+        "Submission of applications (net banking and Syndicate UPI ASBA applications where Bid Amount is up to "
         "\x000.50 million) Only between 10.00 a.m. and up to 4.00 p.m. IST",
     ]
     rows, anchor = bid_windows(lines)

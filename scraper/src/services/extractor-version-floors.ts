@@ -58,6 +58,7 @@
  * Group merge 2 takes '@2026-12-24f' for all its members; stored offer documents are read again:
  * - E-DOC-pr3b (PR 2144): About, strengths, objects quotes and selling shareholders (offer_text_facts.py).
  * - E-DOC-pr4a2 (PR 2132): the period-figure reader reads more headings and tables and refuses more wrong shapes.
+ * - E-DOC-pr1c (PR 2103): prospectus fields, shares held, bid window, EPS and objects unit are read or blanked.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24f';
 

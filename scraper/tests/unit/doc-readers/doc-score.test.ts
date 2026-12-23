@@ -99,3 +99,21 @@ describe('flattening amount answers', () => {
     expect(out.revenue_by_fy.value).toEqual({ '2025': 6354.66 });
   });
 });
+
+describe('a leg the document says does not exist', () => {
+  const answers = (structure: string, field: string) => ({
+    issue_structure: { status: 'STATED', value: structure },
+    [field]: { status: 'NOT_PRINTED', value: null },
+  });
+
+  it('counts an amount of 0 as correct for the leg an entire offer of the other kind does not have', () => {
+    expect(scoreDocument(answers('FRESH_ONLY', 'ofs_amount'), { ofs_amount: { value: 0 } }, 'millions').ofs_amount).toBe('CORRECT');
+    expect(scoreDocument(answers('OFS_ONLY', 'fresh_issue_amount'), { fresh_issue_amount: { value: 0 } }, 'millions').fresh_issue_amount).toBe('CORRECT');
+  });
+
+  it('still rejects any other value, and 0 where that leg exists', () => {
+    expect(scoreDocument(answers('FRESH_ONLY', 'ofs_amount'), { ofs_amount: { value: 12 } }, 'millions').ofs_amount).toBe('FALSE_POSITIVE');
+    expect(scoreDocument(answers('FRESH_AND_OFS', 'ofs_amount'), { ofs_amount: { value: 0 } }, 'millions').ofs_amount).toBe('FALSE_POSITIVE');
+    expect(scoreDocument(answers('OFS_ONLY', 'ofs_amount'), { ofs_amount: { value: 0 } }, 'millions').ofs_amount).toBe('FALSE_POSITIVE');
+  });
+});
