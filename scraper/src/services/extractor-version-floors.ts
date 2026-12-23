@@ -77,8 +77,12 @@
  * Group merge 6 takes '@2026-12-24j': ratio rows of a pro forma table are refused (E-roe-tile-blank), and
  * a price-band advert's percent line or split figure is no longer read as money
  * (E-listed-figures-far-too-small).
+ *
+ * Group merge 8 takes '@2026-12-24l' ('24k' is group merge 7's): diluted EPS is read from the Basis for
+ * Issue Price table (E-diluted-eps-blank), and statements headed by numeric dates are read
+ * (E-doc-sme-lakhs-no-figures). Prospectus family only; the price band advert has its own readers.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24j';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24l';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -156,6 +160,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24i': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Group merge 6: E-roe-tile-blank (pro forma ratio tables), E-listed-figures-far-too-small (advert money rows).
   'extract_filing.py@2026-12-24j': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 8: diluted EPS from the Basis for Issue Price table; numeric-date statement headers.
+  'extract_filing.py@2026-12-24l': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
