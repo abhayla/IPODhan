@@ -4,7 +4,7 @@ import { extractCoverText } from './pdf-cover-text.js';
 import { coverNamesCompany } from './document-download-verifier.js';
 import { collectReportPagesFor, type IdentityCycleDeps } from './identity-cycle-types.js';
 import { recheckHolds, syncHolds } from './identity-holds-job.js';
-import { runBseKeyFill, runEarlyRowRecorder, runKeyLookupShadow } from './identity-daily.js';
+import { keyFillReportLookbackDays, runBseKeyFill, runEarlyRowRecorder, runKeyLookupShadow } from './identity-daily.js';
 import { loadIdentityRules, sqlRows, type IdentityDb } from './identity-db.js';
 import { sql } from 'drizzle-orm';
 import fs from 'node:fs';
@@ -56,13 +56,20 @@ export async function runIdentityCycle(deps: IdentityCycleDeps): Promise<Identit
 
   let ok = true;
   let pages: Awaited<ReturnType<typeof collectReportPagesFor>> = [];
-  ok = (await part('list', async () => { pages = await collectReportPagesFor(deps); return { pages: pages.length }; })) && ok;
+  ok = (await part('list', async () => { const lookbackDays = await keyFillReportLookbackDays(deps.db, rules, deps.today); pages = await collectReportPagesFor(deps, lookbackDays, (years) => { errors.push(`identity list: report 82 could not be read for ${years.join(', ')}`); ok = false; }); return { pages: pages.length, lookbackDays }; })) && ok;
+  let nseRows: Awaited<ReturnType<IdentityCycleDeps['fetchNseMaster']>>['rows'] = [];
+  ok = (await part('nse-master', async () => {
+    nseRows = (await deps.fetchNseMaster()).rows;
+    // The master reader drops a list it could not fetch; a short list only loses hits, but the day is not done.
+    for (const board of ['MAIN', 'SME'] as const) if (!nseRows.some((r) => r.board === board)) throw new Error(`NSE ${board} equity list gave no row`);
+    return { securities: nseRows.length };
+  })) && ok;
   let master: Awaited<ReturnType<IdentityCycleDeps['fetchScripMaster']>> | null = null;
   ok = (await part('scrip-master', async () => { master = await deps.fetchScripMaster(); return { scrips: master.rows.length }; })) && ok;
   if (master) {
     const scrips = master;
     ok = (await part('bse-key-fill', async () => {
-      const result = await runBseKeyFill(deps.db, deps.redis, rules, scrips, pages, deps.today, deps.fetchTrustUnits);
+      const result = await runBseKeyFill(deps.db, deps.redis, rules, scrips, pages, deps.today, deps.fetchTrustUnits, nseRows);
       if (result.sourceError) { errors.push(`identity bse-key-fill: ${result.sourceError}`); ok = false; }
       return result;
     })) && ok;

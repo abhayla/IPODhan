@@ -251,21 +251,17 @@ describe('round-4 M-LOW: the write-diff gate re-reads uncached before deciding n
     expect(ipoRepository.update).not.toHaveBeenCalled();
   });
 
-  it('uncached re-read throwing is non-fatal — falls back to the already-resolved row', async () => {
+  it('a failed uncached re-read writes nothing and fails the record (E-kept-fields-write-back)', async () => {
     consolidateIPODataMock.mockResolvedValue(consolidationResult({ status: 'OPEN', faceValue: 2 }, 0));
     const ipoRepository = makeIpoRepository();
     ipoRepository.findByIdUncached.mockRejectedValue(new Error('DB unreachable'));
 
-    await upsertIPO(
-      ipoRepository,
-      scrape({ listingExchange: 'NSE' }),
-      'NSE',
-      existingRow({ listingExchanges: ['NSE'], faceValue: 2 })
-    );
+    await expect(
+      upsertIPO(ipoRepository, scrape({ listingExchange: 'NSE' }), 'NSE', existingRow({ listingExchanges: ['NSE'], faceValue: 90 }))
+    ).rejects.toThrow(/ROW_REREAD_FAILED.*DB unreachable/);
 
-    // Falls back to diffing against the resolved row (identical) => no-op, no throw.
     expect(ipoRepository.update).not.toHaveBeenCalled();
-  });
+  }, 60000);
 });
 
 describe('round-4 L3: the write-diff gate compares pg `date` columns by calendar day', () => {

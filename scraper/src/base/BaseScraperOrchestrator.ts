@@ -45,6 +45,7 @@ import {
 import { withSourceKeyLineage } from '@ipodhan/shared/repositories';
 import logger from '../utils/logger.js';
 import { upsertIPO, createSubscriptionSnapshot, normalizeCompanyNameForMatching, computeIpoIdentitySlug } from '../services/data-persister.js';
+import { ROW_REREAD_FAILED } from '../services/fresh-ipo-row.js';
 import { recordDocumentSourceHints } from '../services/data-persister.js';
 import { CacheInvalidator } from '../scheduler/cache-invalidator.js';
 import { scraperFailureTracker } from '../services/scraper-failure-tracker.js';
@@ -760,6 +761,13 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       );
 
       if (consolidationResult.skipped) {
+        // E-kept-fields-write-back: the row could not be re-read, so nothing is written and the record
+        // counts as failed. No fallback write: it would be the same write this door just refused.
+        if (consolidationResult.skipReason?.includes(ROW_REREAD_FAILED)) {
+          processResult.failed = true;
+          result.errors.push(`${slug}: ${consolidationResult.skipReason}`);
+          return processResult;
+        }
         logger.warn(
           { slug, isNew: !existingIPO, reason: consolidationResult.skipReason, skipReason: consolidationResult.skipReason },
           '[Phase 1] IPO consolidation skipped'
