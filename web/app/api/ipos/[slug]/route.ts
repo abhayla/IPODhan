@@ -10,6 +10,7 @@
 
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { statementsOf } from '@/lib/services/financial-statements-read';
+import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { NextRequest, NextResponse } from 'next/server';
@@ -179,10 +180,13 @@ export async function GET(
         ...shownIpo,
         registrarRelation,
       },
-      financialData: hideUnprovenPeriodFigures(sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
-        priceCap: ipoWithRelations.priceRangeMax,
-        statements,
-      }), statements),
+      financialData: withReadTimeValuation(
+        hideUnprovenPeriodFigures(sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
+          priceCap: ipoWithRelations.priceRangeMax,
+          statements,
+        }), statements),
+        await readTimeValuationFor(ipoWithRelations)
+      ),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],

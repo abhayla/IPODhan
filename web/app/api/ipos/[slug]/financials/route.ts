@@ -9,6 +9,7 @@
  */
 
 import { statementsOf } from '@/lib/services/financial-statements-read';
+import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { NextRequest, NextResponse } from 'next/server';
@@ -137,10 +138,13 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
-        data: hideUnprovenPeriodFigures(sanitizeFinancialRatios(financialData, {
-          priceCap: ipo.priceRangeMax,
-          statements,
-        }), statements),
+        data: withReadTimeValuation(
+          hideUnprovenPeriodFigures(sanitizeFinancialRatios(financialData, {
+            priceCap: ipo.priceRangeMax,
+            statements,
+          }), statements),
+          await readTimeValuationFor(ipo)
+        ),
         metadata: {
           ipoId: ipo.id,
           companyName: ipo.companyName,

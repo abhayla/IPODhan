@@ -19,6 +19,7 @@ import {
   FIELD_PLAN_SLOT_IST_MINUTES,
   PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS,
   isStuckReclaimRow,
+  stuckReclaimCutoff,
   classifyStuckReclaimRow,
   isStrandedPendingRow,
   parseDataJobSlotsFromSource,
@@ -340,4 +341,16 @@ test('isStrandedPendingRow: a row reopened after the last slot has not been due 
 test('isStrandedPendingRow: the same row still PENDING after two later slots is stranded', () => {
   // 09:00 and 14:30 IST on 23 Dec have passed; two slots ago is 08:00 IST, after the reopen.
   assert.equal(isStrandedPendingRow(TRANSLINE_REOPENED, new Date('2026-12-23T09:00:00.000Z')), true);
+});
+
+test('(#936) the floor SQL reader cuts at TWO slots back, not at the current slot start', () => {
+  // 08:58 IST 23 Dec 2026, when the nightly floor runs: two slots back is 00:00 IST, not 08:00 IST.
+  const now = new Date('2026-12-23T03:28:00Z');
+  assert.equal(stuckReclaimCutoff(now).toISOString(), '2026-12-22T18:30:00.000Z');
+  const src = readFileSync(new URL('../audit-detection-floor.mjs', import.meta.url), 'utf8');
+  const start = src.indexOf('async function readUnclaimedNonTerminalRows');
+  assert.ok(start > 0, 'reader exists');
+  const body = src.slice(start, src.indexOf('\n}\n', start));
+  assert.match(body, /stuckReclaimCutoff\(new Date\(\)\)/);
+  assert.doesNotMatch(body, /mostRecentFieldPlanSlotBoundary/);
 });

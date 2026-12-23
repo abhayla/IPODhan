@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { clashes, odIds } from '../check-od-unique.mjs';
+import { clashes, dropped, odIds } from '../check-od-unique.mjs';
 import { GATE_FILES } from '../review-tiers.mjs';
 
 const spec = (...ids) => ids.map((id) => `| ${id} | words | date | here | check |`).join('\n');
@@ -12,6 +12,11 @@ test('a number another PR put on main since this branch left it is refused', () 
 
 test('the next free number passes, and so does editing an old row', () => {
   assert.deepEqual(clashes({ base: spec('OD-1'), head: spec('OD-1', 'OD-3'), main: spec('OD-1', 'OD-2') }), []);
+});
+
+test('a decision row removed by the PR is refused, even when another is added', () => {
+  assert.deepEqual(dropped({ base: spec('OD-1', 'OD-2'), head: spec('OD-2', 'OD-3') }), ['OD-1']);
+  assert.deepEqual(dropped({ base: spec('OD-1'), head: spec('OD-1', 'OD-2') }), []);
 });
 
 test('the same new number twice in one PR is refused', () => {

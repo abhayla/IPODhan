@@ -18,6 +18,7 @@
  * }
  */
 
+import { readTimeValuationFor } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { statementsOf } from '@/lib/services/financial-statements-read';
@@ -122,6 +123,10 @@ async function fetchIPOComparisonData(
     return Number.isFinite(n) && n !== 0 ? n : null;
   };
 
+  const valuation = await readTimeValuationFor(ipo);
+  // The P/E is computed now, so the year named beside it is the computed one.
+  const periodYears = { ...financialData?.periodYears, peRatio: valuation.peFiscalYear };
+
   // Build comparison object
   const comparison: IPOComparison = {
     slug: ipo.slug,
@@ -143,12 +148,12 @@ async function fetchIPOComparisonData(
       total: num(latestSubscription?.totalSubscription) ?? num(ipo.subscriptionTotal),
     },
     financials: {
-      peRatio: financialData?.peRatio ? parseFloat(financialData.peRatio) : null,
+      peRatio: valuation.peRatio,
       roe: financialData?.roe ? parseFloat(financialData.roe) : null,
       revenueGrowth: calculateRevenueGrowth(financialData),
       eps: financialData?.eps ? parseFloat(financialData.eps) : null,
       // Left out when no figure has a proven year.
-      periodYears: Object.keys(financialData?.periodYears ?? {}).length > 0 ? financialData?.periodYears : undefined,
+      periodYears: Object.values(periodYears).some((y) => y !== undefined) ? periodYears : undefined,
     },
     // Story 4.10: Enhanced financial metrics
     ipoFinancials: ipoFinancialsData

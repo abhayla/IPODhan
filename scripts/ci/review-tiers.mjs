@@ -14,6 +14,7 @@ export const GATE_FILES = [
   '.github/workflows/review-gate.yml',
   'scripts/ci/check-od-unique.mjs',
   'scripts/ci/check-generated-not-committed.mjs',
+  'scripts/ci/check-group-merge.mjs',
   'scripts/ci/require-review-lines.mjs',
   'scripts/ci/wait-for-pr-checks.mjs',
   'scripts/ci/tests/require-review-lines.test.mjs',

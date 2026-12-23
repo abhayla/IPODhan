@@ -13,11 +13,13 @@ let posts: Array<{ op: Record<string, unknown>; expectedVersion: string }>;
 let version: number;
 let rows: Array<{ key: string; label: string; row: Record<string, unknown> }>;
 let conflictNext: boolean;
+let checkFails: boolean;
 
 beforeEach(() => {
   posts = [];
   version = 1;
   conflictNext = false;
+  checkFails = false;
   rows = [
     { key: 'ramesh kumar', label: 'Ramesh Kumar', row: { name: 'Ramesh Kumar', sharesHeld: 1000 } },
     { key: 'suresh kumar', label: 'Suresh Kumar', row: { name: 'Suresh Kumar', sharesHeld: 500 } },
@@ -35,6 +37,9 @@ beforeEach(() => {
         conflictNext = false;
         version++;
         return new Response(JSON.stringify({ success: false, error: 'CONFLICT', reason: 'someone else changed this list' }), { status: 409 });
+      }
+      if (checkFails && !body.overrideReason) {
+        return new Response(JSON.stringify({ success: false, error: 'INVALID', reason: 'peer_companies: name twice. Save again with a written reason to keep it.' }), { status: 400 });
       }
       version++;
       return new Response(JSON.stringify({ success: true, data: { kind: 'OK' } }), { status: 200 });
@@ -95,5 +100,20 @@ describe('ListEditor (OD-107)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1].expectedVersion).toBe('v2');
+  });
+
+  it('a row that fails its check can be kept with a written reason (OD-108)', async () => {
+    await openEditor();
+    checkFails = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Add a row' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Q' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+    const keep = await screen.findByRole('button', { name: 'Save with reason' });
+    expect(keep).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByLabelText(/Why keep it/), { target: { value: 'printed so in the RHP' } });
+    fireEvent.click(keep);
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]).toMatchObject({ op: { kind: 'add', row: { name: 'Q' } }, overrideReason: 'printed so in the RHP' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Add row' })).toBeNull());
   });
 });
