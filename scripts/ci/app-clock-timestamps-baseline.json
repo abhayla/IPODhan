@@ -820,16 +820,6 @@
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
   },
   {
-    "key": "web/lib/repositories/ipo-score-realtime-repository.ts :: calculatedAt: new Date(),",
-    "count": 2,
-    "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
-    "key": "web/lib/repositories/ipo-score-realtime-repository.ts :: updatedAt: new Date(),",
-    "count": 1,
-    "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
     "key": "web/lib/repositories/ipo-score-repository.ts :: calculatedAt: new Date(),",
     "count": 1,
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."

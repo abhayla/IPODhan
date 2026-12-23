@@ -41,7 +41,6 @@ export interface IPOComparison {
     industryPe: number | null;
   } | null;
   rating: number | null;
-  ratingRationale: string | null;
 }
 
 /**

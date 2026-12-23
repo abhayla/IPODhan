@@ -27,13 +27,18 @@ import { SubscriptionRepository } from '../repositories/subscription-repository'
 import { FinancialDataRepository } from '../repositories/financial-data-repository';
 import { calculateIPORating } from '../services/rating-service';
 import { logger } from '../logger';
-import type { IPO } from '../db/types';
+import type { IPO as PublicIpo } from '../db/types';
 import * as schema from '@ipodhan/shared/db/schema';
 import { eq, inArray, isNotNull } from 'drizzle-orm';
 
 // A stored rationale still naming grey market premium was computed with the retired factor.
 export const GMP_RATIONALE_PATTERN = /\bgmp\b|grey market/i;
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
+import { ipos } from '@ipodhan/shared/db/schema';
+
+// The stored rationale is not a public column (OD-280); this batch script still reads it.
+type IPO = PublicIpo & { ratingRationale?: string | null };
+const RATING_COLUMNS = { ...PUBLIC_IPO_COLUMNS, ratingRationale: ipos.ratingRationale };
 
 // ==================== TYPES ====================
 
@@ -244,7 +249,7 @@ async function main() {
     } else if (SCRIPT_CONFIG.gmpRepair) {
       log('GMP repair: fetching every IPO with a stored rating, any status...');
       iposToProcess = await db
-        .select(PUBLIC_IPO_COLUMNS)
+        .select(RATING_COLUMNS)
         .from(schema.ipos)
         .where(isNotNull(schema.ipos.rating));
       const citing = iposToProcess.filter((ipo) => GMP_RATIONALE_PATTERN.test(ipo.ratingRationale ?? ''));
@@ -253,7 +258,7 @@ async function main() {
       // Process all IPOs with target statuses
       log(`Fetching IPOs with status: ${SCRIPT_CONFIG.targetStatuses.join(', ')}...`);
       iposToProcess = await db
-        .select(PUBLIC_IPO_COLUMNS)
+        .select(RATING_COLUMNS)
         .from(schema.ipos)
         .where(inArray(schema.ipos.status, [...SCRIPT_CONFIG.targetStatuses]));
     }
