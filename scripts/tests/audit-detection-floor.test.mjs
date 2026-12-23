@@ -79,6 +79,7 @@ import {
   notPrintedReasonNotStatedSql,
   readStatedAbsenceReasons,
   CHILD_PROVENANCE_ORPHAN_SQL,
+  readIdentityTables,
 } from '../lib/detection-floor-checks.mjs';
 import { resolveColumn, isBlankCurrentValue, hadPreviousValue, isSafeTableName, toSnake, evaluatePullNoblank } from '../lib/pull-noblank-checks.mjs';
 
@@ -3155,4 +3156,24 @@ test('d_listed_but_not_on_exchange counts the exchange-list witness (OD-259, war
   assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-08', closeDate: '2026-12-10' }), true);
   assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-08', closeDate: '2026-12-17' }), false);
   assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-18' }), false);
+});
+
+// E-floor-identity-holds: the nightly audit runs from origin/main, so it can be AHEAD of the database it reads
+// (23 Dec 2026: prod had not applied 20261222190353 and two identity checks threw, hiding the held claims).
+test('identity tables not yet applied: held claims are still judged from audit_logs, nothing queries a missing table', async () => {
+  const asked = [];
+  const q = async (sql) => { asked.push(sql); return []; };
+  const res = await readIdentityTables({ q, tableExists: async () => false });
+  assert.deepEqual(res.tracked, []);
+  assert.equal(res.unreadable, null);
+  assert.match(res.missing, /identity_holds.*identity_link_verdicts.*20261222190353_identity_matching/);
+  assert.equal(asked.length, 0);
+});
+
+test('identity tables present: both are read and their rows returned', async () => {
+  const q = async (sql) => (sql.includes('FROM identity_holds') ? [{ slug: 'a', state: 'OPEN' }] : [{ slug: 'b', pageId: '1' }]);
+  const res = await readIdentityTables({ q, tableExists: async () => true });
+  assert.deepEqual(res.tracked, [{ slug: 'a', state: 'OPEN' }]);
+  assert.deepEqual(res.unreadable, [{ slug: 'b', pageId: '1' }]);
+  assert.equal(res.missing, null);
 });
