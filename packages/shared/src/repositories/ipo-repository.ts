@@ -37,6 +37,12 @@ import {
   getIPOSearchKey,
   getHistoricalIPOsKey,
   getSlugRedirectKey,
+  getLatestSubscriptionKey,
+  getLatestGMPKey,
+  getFinancialDataKey,
+  getDocumentsKey,
+  getListingPerformanceKey,
+  getPeerCompaniesKey,
   IPO_LIST_CACHE_PATTERNS,
 } from '../cache/cache-keys';
 import { EntityNotFoundError, DatabaseError, ProdWriteRefusedError, IdentityHeldForReviewError } from '../errors/repository-errors';
@@ -73,6 +79,7 @@ import {
   type MergeCapture,
   type NulledRef,
 } from './ipo-merge-restore';
+import { MOVABLE_CHILD_TABLES, applyChildMove, readChildMovePlans } from './merge-child-move';
 import { foldCompanySpelling } from '../utils/company-identity-fold';
 
 /** audit_logs.action_type of an OD-68 hold; read by the nightly `i_identity_held` check. */
@@ -2038,6 +2045,14 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     return { ipo, dropped };
   }
 
+  /** OD-264: every per-IPO cache of a child row a merge can move, or an unmerge can move back. */
+  private async invalidateMovedChildCaches(ids: string[]): Promise<void> {
+    await this.invalidateCache(
+      ids.flatMap((id) => [getLatestSubscriptionKey(id), getLatestGMPKey(id), getFinancialDataKey(id), getDocumentsKey(id), getListingPerformanceKey(id), getPeerCompaniesKey(id), getIntermediariesKey(id)]),
+      ids.flatMap((id) => [`subscription:history:${id}:*`, `gmp:history:${id}:*`])
+    );
+  }
+
   /** OD-253: the cached redirect targets of every old slug of an IPO, so no rename leaves a two-hop chain. */
   private async slugRedirectCacheKeys(ipoId: string, alsoSlugs: string[]): Promise<string[]> {
     const rows = await this.db.select({ oldSlug: ipoSlugRedirects.oldSlug }).from(ipoSlugRedirects).where(eq(ipoSlugRedirects.ipoId, ipoId));
@@ -2239,6 +2254,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       correctedName?: string;
       /** OD-253: the dropped row is older, so the survivor takes its link and its own newer link redirects to it. */
       takeOlderSlug?: boolean;
+      /** OD-264: the pair is proven one issue, so the dropped row's reader-facing child rows move to the survivor. */
+      moveChildRows?: boolean;
       /**
        * #1402 (spec §2.8): the field manifest the survivor's plan is rebuilt from when the merge
        * fills segment, offering_type or listing_exchanges. Missing on such a merge -> the merge is
@@ -2437,8 +2454,17 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const listRefusal = await adminListMergeRefusal(this.db as never, listRefusalArgs);
     if (listRefusal) throw new DatabaseError(`mergeDuplicateInto: refused — ${listRefusal}`, undefined);
 
-    const toDelete = counts.filter((x) => x.drop > 0 && !REPOINT_TABLES.has(x.table));
-    const toRepoint = counts.filter((x) => x.drop > 0 && REPOINT_TABLES.has(x.table));
+    const movable = opts.moveChildRows ? direct.filter((t) => MOVABLE_CHILD_TABLES.has(t)) : [];
+    if (movable.length > 0) {
+      if (relaunchOfPostponed) throw new DatabaseError('mergeDuplicateInto: refused — a relaunch merge never moves the old offer\'s child rows', undefined);
+      const clashes = [...(await readChildMovePlans(this.db as never, keepId, dropId, movable)).values()].flatMap((p) => p.contradictions);
+      if (clashes.length > 0) {
+        throw new DatabaseError(`mergeDuplicateInto: refused — the two rows' child data disagree: ${clashes.join('; ')} (OD-264)`, undefined);
+      }
+    }
+    const moves = (t: string) => REPOINT_TABLES.has(t) || movable.includes(t);
+    const toDelete = counts.filter((x) => x.drop > 0 && !moves(x.table));
+    const toRepoint = counts.filter((x) => x.drop > 0 && moves(x.table));
 
     const plan: MergeDuplicatePlan = {
       keep,
@@ -2567,6 +2593,20 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         }
       }
       const dropFieldSources = fsRows.filter((r) => r.ipo_id === dropId).map((r) => r.row);
+
+      // OD-264: before the capture and the delete loop, so neither sees a row that moved.
+      const childMove = movable.length > 0 ? await applyChildMove(tx as never, keepId, dropId, movable) : { moved: [], filled: [] };
+      for (const m of childMove.moved) {
+        childOutcome.push({
+          table: m.table,
+          col: 'ipo_id',
+          kind: 'repoint',
+          repointedIds: m.repointedIds,
+          deletedOnConflictCount: m.deletedRows.length,
+          deletedOnConflictRows: m.deletedRows,
+          deletedCount: 0,
+        });
+      }
 
       // OD-92 (§2.3.3.3 "the rows themselves"): before the first delete, every row this merge
       // will remove (the direct scraper-derived children and everything their FK cascades take
@@ -2935,7 +2975,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const r = JSON.parse(text) as { table_name?: string; row_key?: string | null; field_name?: string };
         return r.table_name === 'ipos' && (r.row_key ?? '') === '' && loggedFields.has(String(r.field_name));
       };
-      const loggedDelta = relaunchDelta
+      const loggedDelta = [...childMove.filled, ...relaunchDelta]
         .map((d) =>
           d.table !== 'field_sources'
             ? d
@@ -2972,6 +3012,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       [getIPOByIdKey(keepId), getIPOBySlugKey(keep.slug), getIPOByIdKey(dropId), getIPOBySlugKey(drop.slug), ...(await this.slugRedirectCacheKeys(keepId, [keep.slug, drop.slug]))],
       [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${keep.slug}`, `ipo:detail:${drop.slug}`]
     );
+    if (movable.length > 0) await this.invalidateMovedChildCaches([keepId, dropId]);
 
     return { ...plan, applied: true, keepSlug, droppedSlug: retiredSlug, provenanceWritten, childOutcome, relaunchCleared };
   }
@@ -3490,6 +3531,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           ...(await this.slugRedirectCacheKeys(result.keepId, [result.keepSlug, result.dropSlug]))],
         [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${result.keepSlug}`, `ipo:detail:${result.dropSlug}`]
       );
+      await this.invalidateMovedChildCaches([result.keepId, result.dropId]);
     }
     return result;
   }

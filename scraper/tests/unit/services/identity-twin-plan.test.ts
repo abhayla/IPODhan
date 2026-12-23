@@ -225,6 +225,19 @@ describe('OD-209 child data and key shape', () => {
   it('merges when the dropped row has none, even if the survivor has some', () => {
     expect(plan(pair(), new Map([['a', 5], ['b', 0]])).pairs[0].verdict).toBe('MERGE');
   });
+  it('OD-264: with both close dates equal, child data moves to the survivor instead of holding', () => {
+    const rows = [row({ id: 'a', lotSize: 1, closeDate: '2026-09-03' }), row({ id: 'b', closeDate: '2026-09-03' })];
+    const p = plan(rows, new Map([['a', 2], ['b', 3]]));
+    expect(p.pairs[0]).toMatchObject({ dropId: 'b', verdict: 'MERGE', moveChildRows: true });
+  });
+  it('OD-264: a close date that differs or is blank keeps the HOLD and never asks for a move', () => {
+    for (const close of ['2026-09-05', null]) {
+      const rows = [row({ id: 'a', lotSize: 1, closeDate: '2026-09-03' }), row({ id: 'b', closeDate: close })];
+      const pair = plan(rows, new Map([['a', 0], ['b', 3]])).pairs[0];
+      expect(pair.verdict).toBe('HOLD');
+      expect(pair.moveChildRows).toBeUndefined();
+    }
+  });
   it('a placeholder CIN or ISIN never groups rows', () => {
     const rows = [row({ id: 'a', cin: 'NA' }), row({ id: 'b', cin: 'NA' }), row({ id: 'c', cin: null, isin: 'n/a' }), row({ id: 'd', cin: null, isin: 'n/a' })];
     expect(plan(rows).pairs).toHaveLength(0);

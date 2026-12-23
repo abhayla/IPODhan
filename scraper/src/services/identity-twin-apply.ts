@@ -38,6 +38,10 @@ export const SAFE_TO_DELETE_TABLES: ReadonlySet<string> = new Set([
   'ipo_pipeline_steps',
   'field_source_overrides',
   'closed_ipo_resourcing',
+  // Shadow and queue records of the identity work: no reader sees them, and the unmerge restores them.
+  'identity_observations',
+  'identity_link_verdicts',
+  'identity_holds',
 ]);
 
 /** Reader-facing tables the dry run says would be deleted, with counts; empty when the plan is unreadable-safe. */
@@ -89,7 +93,7 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
       if (p.verdict === 'HOLD') deps.notify(`IPO merge held: /${p.dropSlug} and /${p.keepSlug}`, `${p.key}: ${p.reason}`);
       continue;
     }
-    const own = { ...base, ...(p.proof ? { proof: p.proof } : {}), ...(p.correctedName ? { correctedName: p.correctedName } : {}), ...(p.takeOlderSlug ? { takeOlderSlug: true } : {}) };
+    const own = { ...base, ...(p.proof ? { proof: p.proof } : {}), ...(p.correctedName ? { correctedName: p.correctedName } : {}), ...(p.takeOlderSlug ? { takeOlderSlug: true } : {}), ...(p.moveChildRows ? { moveChildRows: true } : {}) };
     let dry: unknown;
     try {
       dry = await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, { ...own, apply: false });

@@ -263,7 +263,9 @@ export async function reverifyFromBackup(backupPath: string): Promise<number> {
   const drop = backup.drop as Record<string, unknown>;
   const keepId = keep.id;
   const dropId = drop.id;
-  const droppedSlug = drop.slug;
+  // The backup holds the rows as JSON, so created_at is text here (OD-253: a newer survivor retires its own link).
+  const createdAt = (r: Record<string, unknown>) => ({ createdAt: r.createdAt ? new Date(String(r.createdAt)) : null });
+  const droppedSlug = survivorIsNewer(createdAt(keep) as never, createdAt(drop) as never) ? keep.slug : drop.slug;
   if (typeof keepId !== 'string' || typeof dropId !== 'string' || typeof droppedSlug !== 'string') {
     console.error(`refused: backup file "${backupPath}" is missing keep.id / drop.id / drop.slug`);
     return 1;
@@ -356,7 +358,10 @@ function printPlan(result: MergeDuplicateResult) {
   console.log('\nchild rows REPOINTED to the survivor (person-created, never deleted):');
   if (!result.toRepoint.length) console.log('   (none)');
   result.toRepoint.forEach((x) => console.log(`   ${x.table}: ${x.count}`));
-  console.log(`\nslug redirect: /${result.drop.slug}  ->  /${result.keep.slug}`);
+  // OD-253: a newer survivor takes the older row's link, so the redirect runs the other way.
+  const older = survivorIsNewer(result.keep as never, result.drop as never);
+  const [from, to] = older ? [result.keep.slug, result.drop.slug] : [result.drop.slug, result.keep.slug];
+  console.log(`\nslug redirect: /${from}  ->  /${to}`);
 }
 
 async function main(): Promise<number> {
@@ -508,7 +513,7 @@ async function main(): Promise<number> {
   const readback: MergeReadbackCheck[] = await readbackFromDb({
     keepId: KEEP,
     dropId: DROP,
-    droppedSlug: plan.drop.slug,
+    droppedSlug: applied.droppedSlug,
     patch: applied.patch,
   });
   readback.forEach((c) => console.log(`VERIFY: ${c.pass ? 'PASS' : 'FAIL'} — ${c.name}: ${c.detail}`));
