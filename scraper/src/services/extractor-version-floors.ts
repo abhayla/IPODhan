@@ -85,8 +85,11 @@
  * Issue Price table (E-diluted-eps-blank), and statements headed by numeric dates are read
  * (E-doc-sme-lakhs-no-figures), and the older RoNW reader refuses pro forma tables. That reader is the price
  * band advert's, so adverts are read again as well (R-GROUP8-1 W4).
+ *
+ * Group merge 9 takes '@2026-12-24m': the lead managers' track record is read from the price band
+ * advert's sentence and table (E-lm-track-record-unread). Only adverts are read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24l';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24m';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -168,6 +171,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24k': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Group merge 8: diluted EPS from the Basis for Issue Price table; numeric-date statement headers.
   'extract_filing.py@2026-12-24l': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 9: the price band advert's lead manager track record (E-lm-track-record-unread).
+  'extract_filing.py@2026-12-24m': ['PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

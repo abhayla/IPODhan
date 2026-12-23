@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, checkRefusedBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3044,14 +3044,17 @@ test('d_tool_admin_stamps: only the stuck-closed tool stamp on an unclaimed fiel
 test('d_intermediary_bank_names: a bank name with a label or a bullet fails; a clean name and non-bank roles pass', () => {
   assert.match(checkIntermediaryBankName({ role: 'SPONSOR_BANK', name: 'Axis Bank Limited \u2022 Sponsor Banks : HDFC Bank Limited' }), /":"/);
   assert.match(checkIntermediaryBankName({ role: 'ESCROW_BANK', name: 'HDFC Bank Limited \u25a0 X' }), /separator/);
-  assert.equal(checkIntermediaryBankName({ role: 'PUBLIC_ISSUE_BANK', name: "Mahindra & Mahindra Bank (India) Ltd, Mumbai" }), null);
+  assert.equal(checkIntermediaryBankName({ role: 'PUBLIC_ISSUE_BANK', name: "The Surat People's Co-op Bank Ltd." }), null);
   assert.equal(checkIntermediaryBankName({ role: 'BRLM', name: 'A : B' }), null);
   // A31c rules (a) and (b)
   assert.match(checkIntermediaryBankName({ role: 'SPONSOR_BANK', name: 'The Jammu' }), /half of a split/);
   assert.match(checkIntermediaryBankName({ role: 'ESCROW_BANK', name: 'Axis Bank Limited and HDFC Bank Limited' }), /joins two banks/);
-  for (const name of ['Citibank N.A.', 'Standard Chartered Bank', 'The Hongkong and Shanghai Banking Corporation Limited', 'Punjab and Sind Bank', 'DBS Bank India Limited', "St Mary's Co-op Bank Ltd", 'The Jammu and Kashmir Bank Limited']) {
+  for (const name of ['Citibank N.A.', 'Standard Chartered Bank', 'The Hongkong and Shanghai Banking Corporation Limited', 'Punjab and Sind Bank', 'DBS Bank India Limited', "The Surat People's Co-operative Bank Limited", 'The Jammu and Kashmir Bank Limited']) {
     assert.equal(checkIntermediaryBankName({ role: 'PUBLIC_ISSUE_BANK', name }), null, name);
   }
+  // E-c21: clean characters are not enough, the bank must be on SEBI's register.
+  assert.match(checkIntermediaryBankName({ role: 'ESCROW_BANK', name: "St Mary's Co-op Bank Ltd" }), /SEBI's register/);
+  assert.match(checkIntermediaryBankName({ role: 'SPONSOR_BANK', name: 'ICICE Bank Limited' }), /SEBI's register/);
 });
 
 test('d_chittorgarh_closed_on_close_day (E-status-closeday): CLOSED by CHITTORGARH on or before the close day fails; later, other writers, old closes pass', () => {
@@ -3204,4 +3207,11 @@ test('e_unknown_slug_404 reads the resolved slug from the real detail body', () 
   assert.equal(detailBodySlug(null), null);
   const audit = readFileSync(fileURLToPath(new URL('../audit-detection-floor.mjs', import.meta.url)), 'utf8');
   assert.match(audit, /const resolved = detailBodySlug\(body\);/);
+});
+
+test('d_intermediary_bank_names: a refused name is listed while the rule still refuses it (E-c21)', () => {
+  assert.match(checkRefusedBankName({ role: 'SPONSOR_BANK', value: 'ICICE Bank Limited' }), /refused and left blank: "ICICE Bank Limited"/);
+  // Once the register holds it (or for a non-bank role) there is nothing to look at.
+  assert.equal(checkRefusedBankName({ role: 'SPONSOR_BANK', value: 'HDFC Bank Limited' }), null);
+  assert.equal(checkRefusedBankName({ role: 'BRLM', value: 'ICICE Bank Limited' }), null);
 });

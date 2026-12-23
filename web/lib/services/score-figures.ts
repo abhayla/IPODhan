@@ -67,6 +67,7 @@ export function scoreFigures(data: IPODataBundle, now: Date): ScoreFigures {
 
   const { peRatio } = computeValuation({
     priceCap,
+    issueSize: ipo.issueSize,
     sharesPostIssue: null,
     printed: printedValuation(valuationRows),
     statements,

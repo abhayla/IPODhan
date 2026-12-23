@@ -435,6 +435,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // Market cap and P/E are worked out now from their inputs, never read from a stored figure (OD-284).
   const readTime = computeValuation({
     priceCap: ipo.priceRangeMax,
+    issueSize: ipo.issueSize,
     sharesPostIssue: ipoDetails?.sharesPostIssue,
     printed: printedValuation(valuationRows),
     statements: financialStatementRows,
@@ -1000,7 +1001,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {valuation && (
                   <ValuationSection
-                    valuation={shownValuation(valuation, readTime, ipo.priceRangeMax)}
+                    valuation={shownValuation(valuation, readTime, ipo.priceRangeMax, ipo.issueSize)}
                     peFiscalYear={readTime.peFiscalYear}
                     faceValue={ipo.faceValue ?? null}
                   />

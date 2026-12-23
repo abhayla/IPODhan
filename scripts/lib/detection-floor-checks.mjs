@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { BANK_ROLES, bankNameGarbleViolation, bankNameRegisterViolation, bankNameShapeViolation, bankNameWriteViolation } from '../../scraper/src/services/bank-name-rule.mjs';
 import { istDayIso } from './ist-day.mjs';
 import { pickListingSentenceDocument } from '../../scraper/config/listing-sentence-precedence.mjs';
 import { inferSegmentFromLotValue, SME_INFERENCE_MIN_LOT_VALUE } from './substance-checks.mjs';
@@ -630,32 +631,33 @@ export function checkToolAdminStamp(row) {
 // A31: a bank-role intermediary name that holds another role's label or a separator glyph was joined by the
 // advertisement reader (prod: "Axis Bank Limited \u2022 Sponsor Banks : HDFC Bank Limited"). Letters, digits, spaces
 // and & ( ) , ' . / - are the only characters a bank name needs; a ":" always means a label.
-const BANK_ROLES = new Set(['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK']);
+// The rule is the one the live write and the repair use (bank-name-rule.mjs); the floor adds the A31c split-name signals,
+// which the repair does not act on.
 export function checkIntermediaryBankName(row) {
   if (!row || !BANK_ROLES.has(row.role) || typeof row.name !== 'string') return null;
-  if (row.name.includes(':')) return `${row.role} name holds a ":" so it carries another role's label: "${row.name}"`;
-  if (/[^\p{L}\p{N}\s&(),'./-]/u.test(row.name)) return `${row.role} name holds a separator or symbol character, so a bank list was joined: "${row.name}"`;
-  // A31d (parity with scraper/src/services/bank-name-shape.ts): symbol-free garbles.
-  if (/\p{N}/u.test(row.name)) return `${row.role} name holds a digit, so it is a misread or joined with other text: "${row.name}"`;
-  let depth = 0;
-  for (const ch of row.name) {
-    if (ch === '(') depth += 1;
-    else if (ch === ')') depth -= 1;
-    if (depth < 0) break;
-  }
-  if (depth !== 0) return `${row.role} name has an unbalanced bracket, so it was cut or joined mid-text: "${row.name}"`;
-  if (/\b(per\s+(unit|share|equity)|price\s+band|face\s+value|sponsor\s+banks?|escrow|refund\s+bank|public\s+(issue|offer))\b/i.test(row.name)) return `${row.role} name holds text from the advertisement beside the bank (a price or a role label): "${row.name}"`;
-  // A31c: the reader used to cut "The Jammu and Kashmir Bank Limited" at " and ". Floor-only rules (the A31b repair keeps
-  // its OD-228 delete set): (a) a name with none of these words, as substrings, may be a split piece ("The Jammu");
-  // (b) text on both sides of " and " ending in one of these words is two banks merged. A foreign bank printed with
-  // none of the words (BNP Paribas) is a known false positive, read by a person.
-  if (!/bank|limited|ltd|co-?operative/i.test(row.name)) return `${row.role} name holds no bank, limited, ltd or co-operative word, so it may be half of a split name: "${row.name}"`;
+  const shown = (reason) => `${reason}: "${row.name}"`;
+  const shape = bankNameShapeViolation(row.role, row.name) ?? bankNameGarbleViolation(row.role, row.name);
+  if (shape) return shown(shape);
+  // A31c: the reader used to cut "The Jammu and Kashmir Bank Limited" at " and ". (a) a name with none of these words,
+  // as substrings, may be a split piece ("The Jammu"); (b) text on both sides of " and " ending in one of these words
+  // is two banks merged. A foreign bank printed with none of the words (BNP Paribas) is a known false positive.
+  if (!/bank|limited|ltd|co-?operative/i.test(row.name)) return shown(`${row.role} name holds no bank, limited, ltd or co-operative word, so it may be half of a split name`);
   const sides = row.name.split(/\s+and\s+/i);
   const endsInSuffix = (t) => /(?:bank|banking|limited|ltd)\.?$/i.test(t.trim());
   for (let i = 0; i + 1 < sides.length; i += 1) {
-    if (endsInSuffix(sides[i]) && endsInSuffix(sides[i + 1])) return `${row.role} name joins two banks with " and ": "${row.name}"`;
+    if (endsInSuffix(sides[i]) && endsInSuffix(sides[i + 1])) return shown(`${row.role} name joins two banks with " and "`);
   }
-  return null;
+  const unregistered = bankNameRegisterViolation(row.role, row.name);
+  return unregistered ? shown(unregistered) : null;
+}
+
+/**
+ * E-c21: a name the live write refused (field_extraction_failures), where the role is still blank. A real bank that
+ * joined SEBI's register after the list was read shows up here; a name the rule now accepts drops out.
+ */
+export function checkRefusedBankName(row) {
+  if (!row || !bankNameWriteViolation(row.role, row.value)) return null;
+  return `${row.role} bank name was refused and left blank: "${row.value}"`;
 }
 
 // A35 (2026-12-14): a book-built issue stored with floor equal to cap. A final prospectus prints one offer
