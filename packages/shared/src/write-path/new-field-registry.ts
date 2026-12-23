@@ -48,7 +48,7 @@ const entry = (e: NewFieldSpec): NewFieldSpec => e;
 export const NEW_FIELDS: readonly NewFieldSpec[] = [
   entry({
     key: 'subscription', specRows: [1, 24], shape: 'list', group: 'other', sources: [...EXCHANGES, 'CHITTORGARH'],
-    storage: { subscriptions: ['qib_shares_bid', 'nii_shares_bid', 'b_nii_shares_bid', 's_nii_shares_bid', 'retail_shares_bid', 'employee_shares_bid', 'retail_applications', 'b_nii_applications', 's_nii_applications'] },
+    storage: { subscriptions: ['qib_shares_bid', 'nii_shares_bid', 'b_nii_shares_bid', 's_nii_shares_bid', 'retail_shares_bid', 'employee_shares_bid', 'qib_shares_offered', 'nii_shares_offered', 'b_nii_shares_offered', 's_nii_shares_offered', 'retail_shares_offered', 'employee_shares_offered', 'retail_applications', 'b_nii_applications', 's_nii_applications'] },
     doorKeys: ['subscription'],
     schema: z.object({ category: z.enum(['QIB', 'NII', 'BNII', 'SNII', 'RETAIL', 'EMPLOYEE', 'TOTAL']), times: amount, sharesBid: opt(count), sharesOffered: opt(count), applications: opt(count) }),
     check: check.checkSubscription,

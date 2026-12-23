@@ -30,7 +30,7 @@ describe('ValuationSection', () => {
     };
 
     it('shows the fresh, offer-for-sale and total share legs with their values', () => {
-      render(<ValuationSection valuation={valuation} faceValue={10} peerAveragePe={null} />);
+      render(<ValuationSection valuation={valuation} faceValue={10} />);
 
       expect(screen.getByText('Fresh issue shares')).toBeInTheDocument();
       expect(screen.getByText('Offer for sale shares')).toBeInTheDocument();
@@ -44,7 +44,7 @@ describe('ValuationSection', () => {
     });
 
     it('no longer footnotes that the total offer share count is unstored', () => {
-      render(<ValuationSection valuation={valuation} faceValue={10} peerAveragePe={null} />);
+      render(<ValuationSection valuation={valuation} faceValue={10} />);
 
       expect(screen.queryByText(/will be shown once stored/)).not.toBeInTheDocument();
     });
@@ -58,12 +58,26 @@ describe('ValuationSection', () => {
         totalSharesAtFloor: null,
         totalSharesAtCap: null,
       };
-      render(<ValuationSection valuation={legacy} faceValue={10} peerAveragePe={null} />);
+      render(<ValuationSection valuation={legacy} faceValue={10} />);
 
       expect(screen.getByText('Fresh issue shares')).toBeInTheDocument();
       expect(screen.getByText('1,48,80,952')).toBeInTheDocument();
       expect(screen.queryByText('Offer for sale shares')).not.toBeInTheDocument();
       expect(screen.queryByText('Total offer shares')).not.toBeInTheDocument();
     });
+  });
+
+  it('shows no peer average P/E, even when one is handed to it', () => {
+    // Sagar Defence: an average of 4 of 6 parsed peers read 156.36x; the advert prints 109.75.
+    const props = {
+      valuation: { pricingEvent: 'PRICE_BAND_AD', priceFloor: '93', priceCap: '98', ronwWeighted3y: '16.29' },
+      faceValue: 2,
+      peerAveragePe: 156.36,
+    } as unknown as Parameters<typeof ValuationSection>[0];
+    render(<ValuationSection {...props} />);
+
+    expect(screen.getByText('16.29%')).toBeInTheDocument();
+    expect(screen.queryByText('Peer average P/E')).not.toBeInTheDocument();
+    expect(screen.queryByText('156.36x')).not.toBeInTheDocument();
   });
 });

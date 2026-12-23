@@ -7,13 +7,14 @@
 
 import { filterPatchUnderHold } from '../services/field-hold';
 import { servedCurrentQuotes, withoutJobOwnedQuotes } from '../utils/current-quote';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
-import { listingPerformance } from '../db/schema';
+import { listingDailyCloses, listingPerformance } from '../db/schema';
+import type { DailyClose, PriceSinceListing } from '../utils/price-since-listing';
 import type * as schema from '../db/schema';
-import { CacheTTL, getListingPerformanceKey } from '../cache/cache-keys';
+import { CacheTTL, getDailyClosesKey, getListingPerformanceKey } from '../cache/cache-keys';
 import { keepExchangeListingDay } from '../utils/listing-day';
 import { DatabaseError } from '../errors/repository-errors';
 import { formatDbCause } from '../errors/db-cause';
@@ -60,6 +61,68 @@ export class ListingPerformanceRepository
     );
   }
 
+  /** Every stored end-of-day row of an IPO, oldest first. */
+  async findDailyCloses(ipoId: string): Promise<DailyClose[]> {
+    return this.getFromCache(
+      getDailyClosesKey(ipoId),
+      async () => {
+        const rows = await this.db
+          .select()
+          .from(listingDailyCloses)
+          .where(eq(listingDailyCloses.ipoId, ipoId))
+          .orderBy(listingDailyCloses.tradeDate);
+        return rows.map((r) => ({
+          date: r.tradeDate, exchange: r.exchange, high: r.highPrice, low: r.lowPrice, close: r.closePrice,
+          prevClose: r.previousClosePrice, volume: r.volume,
+        }));
+      },
+      CacheTTL.LISTING_PERFORMANCE
+    );
+  }
+
+  /** Adds or replaces the rows of the given days. */
+  async saveDailyCloses(ipoId: string, rows: DailyClose[]): Promise<void> {
+    if (rows.length === 0) return;
+    await this.db
+      .insert(listingDailyCloses)
+      .values(rows.map((r) => ({
+        ipoId, tradeDate: r.date, exchange: r.exchange, highPrice: r.high, lowPrice: r.low, closePrice: r.close,
+        previousClosePrice: r.prevClose, volume: r.volume,
+      })))
+      .onConflictDoUpdate({
+        target: [listingDailyCloses.ipoId, listingDailyCloses.tradeDate],
+        set: {
+          exchange: sql`excluded.exchange`, highPrice: sql`excluded.high_price`, lowPrice: sql`excluded.low_price`,
+          closePrice: sql`excluded.close_price`, previousClosePrice: sql`excluded.previous_close_price`, volume: sql`excluded.volume`,
+        },
+      });
+    await this.deleteCache(getDailyClosesKey(ipoId));
+  }
+
+  /**
+   * The end-of-day block of `listing_performance`, a copy of the newest daily row. UPDATE-only; admin-held fields and
+   * hidden IPOs are left as stored.
+   */
+  async writeDayPrices(ipoId: string, view: PriceSinceListing): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const { patch, hold } = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', {
+        lastTradedPrice: view.close.toFixed(2),
+        previousClosePrice: view.previousClose?.toFixed(2) ?? null,
+        dayLowPrice: view.dayLow.toFixed(2),
+        dayHighPrice: view.dayHigh.toFixed(2),
+        dayVolume: view.volume,
+        sinceListingLowPrice: view.sinceListing?.low.toFixed(2) ?? null,
+        sinceListingHighPrice: view.sinceListing?.high.toFixed(2) ?? null,
+      });
+      if (hold?.hidden || Object.keys(patch).length === 0) return;
+      await tx
+        .update(listingPerformance)
+        .set({ ...(patch as Partial<ListingPerformanceInsert>), updatedAt: sql`now()` })
+        .where(eq(listingPerformance.ipoId, ipoId));
+    });
+    await this.deleteCache(getListingPerformanceKey(ipoId));
+  }
+
   /**
    * Create or update listing performance for an IPO
    */
@@ -70,13 +133,13 @@ export class ListingPerformanceRepository
       // §9.2 item 19: the conflict-update never replaces an admin-held listing_performance field;
       // the hold is re-read under the ipos row lock inside this transaction (field-hold.ts).
       const result = await this.db.transaction(async (tx) => {
-        const { patch, hold } = await filterPatchUnderHold(tx as never, data.ipoId, 'listing_performance', data as Record<string, unknown>);
+        const { patch, hold } = await filterPatchUnderHold(tx as never, data.ipoId!, 'listing_performance', data as Record<string, unknown>);
         // §9.2 item 23 (OD-151): a hidden IPO's row is left as stored (no insert, no update).
         if (hold?.hidden) {
-          const [cur] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId)).limit(1);
+          const [cur] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId!)).limit(1);
           return cur as ListingPerformance;
         }
-        const [stored] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId)).limit(1);
+        const [stored] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId!)).limit(1);
         const [row] = await tx
           .insert(listingPerformance)
           .values(data)
@@ -92,7 +155,7 @@ export class ListingPerformanceRepository
       });
 
       // Invalidate cache
-      await this.deleteCache(getListingPerformanceKey(data.ipoId));
+      await this.deleteCache(getListingPerformanceKey(data.ipoId!));
 
       return result;
     } catch (error) {
@@ -100,7 +163,7 @@ export class ListingPerformanceRepository
       // was a bare constant, so 243 identical log lines said nothing about which
       // column or constraint Postgres actually rejected.
       throw new DatabaseError(
-        `Failed to upsert listing performance for IPO ${data.ipoId}: ${formatDbCause(error)}`,
+        `Failed to upsert listing performance for IPO ${data.ipoId!}: ${formatDbCause(error)}`,
         undefined,
         error
       );

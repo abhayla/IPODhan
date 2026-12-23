@@ -5,9 +5,11 @@
  * for financial chart components.
  */
 
+import { sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { calculateGrowth } from '@/lib/utils/chart-data';
 import type {
   FinancialDataFromDB,
+  FinancialStatementView,
   FinancialChartDataWithMargins,
   DataCompletenessResult,
   GrowthTrend,
@@ -596,4 +598,63 @@ export function formatGrowthPercentage(value: number | null): string {
 
   const sign = value >= 0 ? '+' : '';
   return `${sign}${value.toFixed(2)}%`;
+}
+
+/** The rows the restated-statements table prints; none means the table is not drawn. */
+export function restatedStatementTable(stored: FinancialStatementView[], priceCap?: number | null) {
+  // A stored figure that is impossible or contradicts its neighbours is never printed.
+  const { rows: statements } = sanitizeStatementRows(stored, { priceCap });
+
+  const years = [...statements].sort((a, b) => a.fiscalYear - b.fiscalYear);
+
+  const toNumber = (v: string | null): number | null => {
+    if (v === null || v === '') return null;
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  // Amount columns are stored in the row's own unit; show every figure in the
+  // crores the rest of the page uses so years can be compared at a glance.
+  const toCrore = (v: string | null, unit: string): number | null => {
+    const n = toNumber(v);
+    if (n === null) return null;
+    if (unit === 'MILLION') return n / 10;
+    if (unit === 'LAKH') return n / 100;
+    return n;
+  };
+
+  const rows: Array<{ label: string; values: Array<number | null>; suffix?: string }> = [
+    { label: 'Revenue from operations (₹ Cr)', values: years.map((y) => toCrore(y.revenue, y.unit)) },
+    { label: 'Total income (₹ Cr)', values: years.map((y) => toCrore(y.totalIncome, y.unit)) },
+    { label: 'EBITDA (₹ Cr)', values: years.map((y) => toCrore(y.ebitda, y.unit)) },
+    { label: 'Profit after tax (₹ Cr)', values: years.map((y) => toCrore(y.pat, y.unit)) },
+    { label: 'Net worth (₹ Cr)', values: years.map((y) => toCrore(y.netWorth, y.unit)) },
+    {
+      label: 'Operating cash flow (₹ Cr)',
+      values: years.map((y) => toCrore(y.opCashFlow, y.unit)),
+    },
+    { label: 'Basic EPS (₹)', values: years.map((y) => toNumber(y.epsBasic)) },
+    {
+      label: 'RoNW (%)',
+      suffix: '%',
+      values: years.map((y) => {
+        const pat = toNumber(y.pat);
+        const nw = toNumber(y.netWorth);
+        return pat === null || nw === null || nw <= 0 ? null : (pat / nw) * 100;
+      }),
+    },
+    { label: 'DSCR', values: years.map((y) => toNumber(y.dscr)) },
+    { label: 'Rent expense (₹ Cr)', values: years.map((y) => toCrore(y.rentExpense, y.unit)) },
+  ].filter((r) => r.values.some((v) => v !== null));
+
+  return { years, rows };
+}
+
+/** Whether the Financials section prints anything; its tab and links follow this. */
+export function hasFinancialsContent(
+  data: FinancialDataFromDB | null,
+  statements: FinancialStatementView[],
+  priceCap?: number | null
+): boolean {
+  return hasMinimumFinancialData(data) || restatedStatementTable(statements, priceCap).rows.length > 0;
 }

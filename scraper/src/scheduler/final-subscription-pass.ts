@@ -15,7 +15,9 @@
  * IPO with no answer is retried on later wakes up to MAX_ATTEMPTS, then left alone.
  *
  * SOURCE: NSE `/api/ipo-active-category`, whole-market (CONSOLIDATED), the only exchange
- * endpoint carrying both books. BSE alone is exchange-only and could not be called final.
+ * endpoint carrying both books. A BSE-only IPO has one book, so BSE's answer is its final
+ * figure (D54). NSE SME and BSE answers for a closed issue are not yet proven, so those
+ * candidates are `unproven`: they never fail the live job.
  */
 
 import { and, eq, gte, inArray, isNotNull, lte } from 'drizzle-orm';
@@ -42,9 +44,13 @@ const ATTEMPTS_TTL_SECONDS = 3 * 24 * 60 * 60;
 export interface FinalPassCandidate {
   id: string;
   companyName: string;
+  /** NSE symbol; '' for a BSE-only IPO. */
   symbol: string;
   /** IST close date, YYYY-MM-DD. */
   closeDate: string;
+  /** Set for a BSE-only IPO: BSE's issue number, and BSE is read instead of NSE. */
+  bseIpoNo?: number;
+  unproven?: boolean;
 }
 
 export type FinalPassOutcome =
@@ -81,9 +87,9 @@ export interface FinalPassDeps {
   /** Counts this attempt and returns its 1-based number, or 0 when an attempt was made less than the spacing ago. Must throw when state cannot be kept. */
   claimAttempt(ipoId: string): Promise<number>;
   markDone(ipoId: string, stage: FinalPassStage): Promise<void>;
-  fetchFinal(symbol: string, companyName: string): Promise<ScrapedSubscription | null>;
+  fetchFinal(candidate: FinalPassCandidate): Promise<ScrapedSubscription | null>;
   /** The newest persisted total for the IPO, or null when none. */
-  latestTotal(ipoId: string): Promise<number | null>;
+  latestTotal(candidate: FinalPassCandidate): Promise<number | null>;
   /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
   persist(ipoId: string, subscription: ScrapedSubscription): Promise<string | null>;
   /** True when an admin lock or subscription field protection covers the IPO. */
@@ -145,14 +151,31 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         items.push({ ...base, outcome: 'PROTECTED', attempt });
         continue;
       }
-      const fetched = await deps.fetchFinal(c.symbol, c.companyName);
+      const fetched = await deps.fetchFinal(c);
       if (!fetched) {
-        const cause = 'NSE ipo-active-category returned no usable consolidated figure';
+        const cause = c.bseIpoNo
+          ? 'BSE bid-demand returned no usable figure'
+          : 'NSE ipo-active-category returned no usable consolidated figure';
         items.push({ ...base, outcome: 'NOT_AVAILABLE', attempt, cause });
-        if (attempt === FINAL_PASS_MAX_ATTEMPTS) errors.push(`final-subscription ${c.companyName} (${c.id}): gave up after ${attempt} attempts: ${cause}`);
+        if (attempt === FINAL_PASS_MAX_ATTEMPTS && !c.unproven) errors.push(`final-subscription ${c.companyName} (${c.id}): gave up after ${attempt} attempts: ${cause}`);
         continue;
       }
-      const previous = await deps.latestTotal(c.id);
+      const previous = await deps.latestTotal(c);
+      // An unproven source's answer is frozen only when it cannot be a blanked or older book: a
+      // total above zero, not below what was read while bidding, and stamped by the exchange.
+      const doubt = !c.unproven
+        ? null
+        : !(fetched.totalSubscription > 0)
+          ? 'the exchange answered a zero total'
+          : previous !== null && fetched.totalSubscription < previous - SAME_FIGURE_EPSILON
+            ? `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`
+            : fetched.fetchTimed
+              ? 'the answer carries no exchange time'
+              : null;
+      if (doubt) {
+        items.push({ ...base, outcome: 'SUPPRESSED', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription, cause: doubt });
+        continue;
+      }
       if (previous !== null && Math.abs(previous - fetched.totalSubscription) < SAME_FIGURE_EPSILON) {
         await deps.markDone(c.id, stage);
         items.push({ ...base, outcome: 'ALREADY_FINAL', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription });
@@ -161,7 +184,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const written = await deps.persist(c.id, fetched);
       if (written === null) {
         items.push({ ...base, outcome: 'SUPPRESSED', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription, cause: 'the snapshot guard declined the write' });
-        if (attempt === FINAL_PASS_MAX_ATTEMPTS) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
+        if (attempt === FINAL_PASS_MAX_ATTEMPTS && !c.unproven) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
         continue;
       }
       await deps.markDone(c.id, stage);
@@ -169,7 +192,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
     } catch (error) {
       const cause = error instanceof Error ? `${error.message}${error.cause ? ` (cause: ${String(error.cause)})` : ''}` : String(error);
       items.push({ ...base, outcome: 'ERROR', cause });
-      errors.push(`final-subscription ${c.companyName} (${c.id}): ${cause}`);
+      if (!c.unproven) errors.push(`final-subscription ${c.companyName} (${c.id}): ${cause}`);
     }
   }
 
@@ -241,24 +264,46 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
           symbol: schema.ipos.symbol,
           closeDate: schema.ipos.closeDate,
           segment: schema.ipos.segment,
+          listingExchanges: schema.ipos.listingExchanges,
         })
         .from(schema.ipos)
         .where(
           and(
             inArray(schema.ipos.status, ['OPEN', 'CLOSED']),
             eq(schema.ipos.offeringType, 'IPO'),
-            eq(schema.ipos.segment, 'MAINBOARD'),
-            isNotNull(schema.ipos.symbol),
             isNotNull(schema.ipos.closeDate),
             gte(schema.ipos.closeDate, fromIso),
             lte(schema.ipos.closeDate, toIso)
           )
         );
-      // SME is skipped: NSE's answer for a closed SME symbol is unproven (issueType is always 'ipo'),
-      // and an empty SME answer must never fail the live job.
-      return rows.flatMap((r) =>
-        r.segment === 'MAINBOARD' && r.symbol && r.closeDate ? [{ id: r.id, companyName: r.companyName, symbol: r.symbol, closeDate: r.closeDate }] : []
-      );
+      const isBseOnly = (r: (typeof rows)[number]) => !!r.listingExchanges?.includes('BSE') && !r.listingExchanges.includes('NSE');
+      const bseIds = rows.filter(isBseOnly).map((r) => r.id);
+      const keys = bseIds.length
+        ? await db
+            .select({ ipoId: schema.ipoSourceKeys.ipoId, keyValue: schema.ipoSourceKeys.keyValue })
+            .from(schema.ipoSourceKeys)
+            .where(
+              and(
+                inArray(schema.ipoSourceKeys.ipoId, bseIds),
+                eq(schema.ipoSourceKeys.keyType, 'BSE_IPO_NO'),
+                eq(schema.ipoSourceKeys.state, 'ACTIVE')
+              )
+            )
+        : [];
+
+      return rows.flatMap((r): FinalPassCandidate[] => {
+        if (!r.closeDate) return [];
+        const base = { id: r.id, companyName: r.companyName, closeDate: r.closeDate };
+        if (isBseOnly(r)) {
+          // Two live issue numbers would be a guess between two offerings.
+          const own = keys.filter((k) => k.ipoId === r.id);
+          const bseIpoNo = own.length === 1 ? Number(own[0].keyValue) : NaN;
+          return Number.isInteger(bseIpoNo) && bseIpoNo > 0 ? [{ ...base, symbol: '', bseIpoNo, unproven: true }] : [];
+        }
+        if (!r.symbol) return [];
+        if (r.segment === 'MAINBOARD') return [{ ...base, symbol: r.symbol }];
+        return r.listingExchanges?.includes('NSE') ? [{ ...base, symbol: r.symbol, unproven: true }] : [];
+      });
     },
     isDone: async (ipoId, stage) => (await redis.get(finalPassDoneKey(ipoId, stage))) !== null,
     claimAttempt: async (ipoId) => {

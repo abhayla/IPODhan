@@ -47,7 +47,6 @@ describe('ValuationSection — valuation at the price band', () => {
       <ValuationSection
         valuation={valuation}
         faceValue={2}
-        peerAveragePe={21.4}
       />
     );
 
@@ -58,7 +57,9 @@ describe('ValuationSection — valuation at the price band', () => {
     expect(screen.getByText('13.85x')).toBeInTheDocument();
     expect(screen.getByText('Price as a multiple of face value')).toBeInTheDocument();
     expect(screen.getByText('88.5x')).toBeInTheDocument();
-    expect(screen.getByText('21.40x')).toBeInTheDocument(); // peer average P/E
+    // Never an average worked from our own peer rows: they can be incomplete
+    // (Sagar Defence: 4 of 6 peers gave 156.36x, the advert prints 109.75).
+    expect(screen.queryByText('Peer average P/E')).not.toBeInTheDocument();
     expect(screen.getByText('45.26%')).toBeInTheDocument(); // weighted RoNW
   });
 

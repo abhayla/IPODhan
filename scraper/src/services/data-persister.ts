@@ -2810,6 +2810,20 @@ export async function createSubscriptionSnapshot(
     return null;
   }
 
+  // D59: once an exchange reading exists, no other source's figure is stored after it, so an aggregator's
+  // number is never shown for this IPO again.
+  if (
+    options.source &&
+    !resolveSubscriptionScope(scrapedSubscription, options) &&
+    (await subscriptionRepository.hasExchangeReading(ipoId))
+  ) {
+    logger.warn(
+      { ipoId, source: options.source },
+      'subscription snapshot refused: an exchange reading exists, so only an exchange may follow it (D59)'
+    );
+    return null;
+  }
+
   // W-38: honour the source's own observation time instead of always stamping
   // "now" — a stale re-write must not masquerade as a fresh reading.
   const resolvedTimestamp = resolveSubscriptionSnapshotTimestamp(scrapedSubscription.timestamp, {
@@ -2836,9 +2850,9 @@ export async function createSubscriptionSnapshot(
         ipoId,
         // W-38: source observation time (falls back to now() only when absent).
         timestamp: resolvedTimestamp.timestamp,
-        qibSubscription: scrapedSubscription.qibSubscription.toString(),
-        niiSubscription: scrapedSubscription.niiSubscription.toString(),
-        retailSubscription: scrapedSubscription.retailSubscription.toString(),
+        qibSubscription: scrapedSubscription.qibSubscription?.toString(),
+        niiSubscription: scrapedSubscription.niiSubscription?.toString(),
+        retailSubscription: scrapedSubscription.retailSubscription?.toString(),
         totalSubscription: scrapedSubscription.totalSubscription.toString(),
         employeeSubscription: scrapedSubscription.employeeSubscription?.toString(),
         anchorInvestorSubscription: scrapedSubscription.anchorInvestorSubscription?.toString(),
@@ -2849,6 +2863,18 @@ export async function createSubscriptionSnapshot(
         // T-266: the share counts behind the multiples, when the source ships them.
         totalSharesBid: scrapedSubscription.totalSharesBid,
         sharesOffered: scrapedSubscription.sharesOffered,
+        qibSharesOffered: scrapedSubscription.qibSharesOffered,
+        qibSharesBid: scrapedSubscription.qibSharesBid,
+        niiSharesOffered: scrapedSubscription.niiSharesOffered,
+        niiSharesBid: scrapedSubscription.niiSharesBid,
+        bNiiSharesOffered: scrapedSubscription.bNiiSharesOffered,
+        bNiiSharesBid: scrapedSubscription.bNiiSharesBid,
+        sNiiSharesOffered: scrapedSubscription.sNiiSharesOffered,
+        sNiiSharesBid: scrapedSubscription.sNiiSharesBid,
+        retailSharesOffered: scrapedSubscription.retailSharesOffered,
+        retailSharesBid: scrapedSubscription.retailSharesBid,
+        employeeSharesOffered: scrapedSubscription.employeeSharesOffered,
+        employeeSharesBid: scrapedSubscription.employeeSharesBid,
         // W-03: BSE_ONLY | NSE_ONLY | CONSOLIDATED | null.
         scope: resolveSubscriptionScope(scrapedSubscription, { source: options.source })
       };
