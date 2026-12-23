@@ -23,6 +23,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { proveIssuer } from './document-issuer-proof.js';
 import { extractPdfMembersFromZip, looksLikePdf, type ZipPdfMember } from './primary-source-discovery.js';
 import { classifyByTitle, isNseRatiosArchiveUrl } from './document-classifier.js';
 import type { DocumentType } from './document-types.js';
@@ -74,8 +75,11 @@ export interface DownloadResponseMeta {
 }
 
 export interface VerifyOptions {
-  /** When given, the cover page must plausibly name this company (§3 step 4). */
+  /** When given, the cover page must PROVE it is this company's document (§3 step 4, `proveIssuer`). */
   expectedCompanyName?: string;
+  /** The IPO's stored CIN and NSE symbol: the other two ways a document proves itself. */
+  expectedCin?: string | null;
+  expectedSymbol?: string | null;
   /**
    * Size ceiling override. Injectable so the F20 refusal can be exercised
    * without allocating 150 MB in a unit test, and so a future per-source cap
@@ -539,10 +543,17 @@ export function verifyDownload(
       // Scanned or font-subsetted cover (matrix E4). Skipping is correct;
       // rejecting would drop legitimate newspaper-advertisement filings.
       coverCheck = 'skipped_no_text_layer';
-    } else if (!coverNamesCompany(cover, options.expectedCompanyName)) {
+    } else if (
+      !proveIssuer(cover, {
+        companyName: options.expectedCompanyName,
+        cin: options.expectedCin,
+        symbol: options.expectedSymbol,
+        url: meta.url,
+      })
+    ) {
       return fail(
         'wrong_company',
-        `cover page does not name "${options.expectedCompanyName}" — refusing to store ${meta.url}`
+        `cover page does not prove it is "${options.expectedCompanyName}" (no CIN of the IPO, name not printed whole) — refusing to store ${meta.url}`
       );
     } else {
       coverCheck = 'passed';

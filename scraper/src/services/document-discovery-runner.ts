@@ -1437,6 +1437,8 @@ export class DocumentDiscoveryRunner {
         {
           wantedType,
           expectedCompanyName: ipo.companyName,
+          expectedCin: ipo.cin,
+          expectedSymbol: ipo.symbol,
           coverText: cover.usable ? cover.text : undefined,
           coverExtractFailed,
         }
