@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { reportPagesOf } from '../../../src/services/chittorgarh-page-link.js';
 import { describe, it, expect } from 'vitest';
 import { assertSafeToList, listRowsFromRecords } from '../../../scripts/reconcile-stuck-closed.js';
 
@@ -17,3 +19,18 @@ describe('E1681: the list rows come from the same report 82 records that feed th
     expect(() => assertSafeToList('ok-ltd', new Set(['bad-ltd']))).not.toThrow();
   });
 });
+
+describe('the listing date is the shown one (F-253, E-listing-date-readers W6)', () => {
+  const hannah = JSON.parse(
+    readFileSync(new URL('../../fixtures/chittorgarh-report82-listing-date-rows.json', import.meta.url), 'utf8')
+  ).filter((r: Record<string, unknown>) => r['~URLRewrite_Folder_Name'] === 'hannah-joseph-ipo');
+
+  it('in the stuck-closed tool', () => {
+    expect(listRowsFromRecords(hannah)[0].listingDate).toBe('2026-02-02');
+  });
+
+  it('in the page-link scoring rows', () => {
+    expect(reportPagesOf(hannah)[0].listingDate).toBe('2026-02-02');
+  });
+});
+

@@ -14,9 +14,14 @@ const edgeRows: Array<Record<string, unknown>> = [
   { 'Listing Date': '1-feb-2026' },
   { 'Listing Date': '1-Xyz-2026', '~ListingDate': '' },
   {},
+  { 'Listing Date': '', '~ListingDate': '2027-03-26T12:42:50.000Z' },
 ];
 
 describe('the audit and the scraper read one listing date (F-253)', () => {
+  it('never states a clock-made placeholder as a listing date', () => {
+    expect(report82ListingDate({ 'Listing Date': '', '~ListingDate': '2027-03-26T12:42:50.000Z' })).toBeUndefined();
+  });
+
   it('agrees on every real differing row and the edge shapes', () => {
     for (const row of [...fixture, ...edgeRows]) {
       expect(auditListingDate(row) ?? undefined, String(row['Listing Date'])).toBe(report82ListingDate(row));

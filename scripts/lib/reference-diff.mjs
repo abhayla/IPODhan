@@ -70,7 +70,10 @@ export function report82ListingDate(row) {
   const shown = /^\s*(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(String(row['Listing Date'] ?? ''));
   const month = shown ? MONTHS.indexOf(shown[2].toLowerCase()) + 1 : 0;
   if (shown && month > 0) return `${shown[3]}-${String(month).padStart(2, '0')}-${shown[1].padStart(2, '0')}`;
-  return isoDate(row['~ListingDate']);
+  const hidden = String(row['~ListingDate'] ?? '');
+  const time = /T(\d{2}:\d{2}:\d{2})/.exec(hidden);
+  if (String(row['Listing Date'] ?? '').trim() === '' && time && time[1] !== '00:00:00') return null;
+  return isoDate(hidden);
 }
 
 /** OD-235: an ISIN in its one shape, else null (a malformed value never identifies an issue). */

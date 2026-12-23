@@ -25,6 +25,7 @@ import { openDateUnwitnessedSql } from './open-date-witness.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { extractHrefFromAnchor, extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
+import { report82ListingDate } from '../utils/report82-listing-date.js';
 import { openDateFromRecord } from '../scrapers/chittorgarh-report82-fields.js';
 import { recordDocumentSourceHints } from './data-persister.js';
 import {
@@ -40,7 +41,7 @@ export interface PageLinkChange { table: string; rowKey: string; field: string; 
 
 function scoreExtrasOf(r: Record<string, unknown>): Pick<ReportPage, 'altName' | 'listingDate' | 'issueSize'> {
   const alt = typeof r['~compare_name'] === 'string' ? r['~compare_name'].replace(/\s+IPO\s*$/i, '').trim() : '';
-  const listing = isoDay(r['~ListingDate']);
+  const listing = report82ListingDate(r);
   const crore = Number(r['Issue Amount (Rs.cr.)']);
   return { ...(alt ? { altName: alt } : {}), ...(listing ? { listingDate: listing } : {}), ...(Number.isFinite(crore) && crore > 0 ? { issueSize: Math.round(crore * 1e7) } : {}) };
 }
