@@ -8,6 +8,7 @@ from the header text above it. The labels, the refusals and the two-place rule a
 A position read is pooled with the line-text read of the same page: readings that differ are refused,
 and one page never counts the same printed row twice.
 """
+import collections
 import re
 import statistics
 import sys
@@ -23,6 +24,10 @@ _VALUEISH = re.compile(r"^(?:\(?-?\d[\d,]*(?:\.\d+)?\)?%?\)?[*^#]*x?|NA|N\.A\.?|
 _FISCAL = re.compile(r"(?:\b(?:fiscal|FY|financial\s+year)\b[\s.'’-]*)(20\d{2})(?![-\d])|\bFY[\s'’-]*(\d{2})(?![-\d])", re.I)
 
 
+# Words that make the figures after a ratio's name something other than the ratio.
+_NOT_THE_RATIO = re.compile(r"change|increase|decrease|varian|growth|margin|weight", re.I)
+
+
 # A "Note No." / "Annexure" column holds references, not figures.
 _NOTE_HEAD = re.compile(r"^(?:note|notes|note\s*no\.?|notes?\s+no\.?|annexure)$", re.I)
 # A risk factor's insurance-cover table prints "Total assets" of its own.
@@ -31,6 +36,10 @@ _PERIOD_LABEL = re.compile(
     r"^\s*(?:\(?[a-z0-9]{1,3}[).]\s*)?(?:as\s+(?:on|at|of)\b|for\s+the\b|fiscals?\b|financial\s+year\b|f\.?y\.?|year\b|"
     r"period\b|(?:three|six|nine)[\s-]+months?\b|(?:January|February|March|May|June|July|August|September|October|"
     r"November|December)\b|\d{1,2}(?:st|nd|rd|th)?\s+(?:March|June|September|December)\b|20\d{2}-\d{2}\b)", re.I)
+
+
+# "31st March, '26": a two-digit year behind an apostrophe.
+_SHORT_YEAR = re.compile(r"(?<![A-Za-z0-9])['’‘](1[89]|2\d|3[0-5])(?![\dA-Za-z])")
 
 
 _DATE_PART = re.compile(r"^(?:20\d{2}[*^#]*|\d{1,2},)$")
@@ -58,6 +67,8 @@ _UNMAPPED = re.compile(r"\(cid:\d+\)")
 
 
 def clean_page(page):
+    page = dict(page, words=[w[:4] + (_SHORT_YEAR.sub(r"20\1", w[4]),) for w in page["words"]],
+                text=_SHORT_YEAR.sub(r"20\1", page["text"]))
     if "(cid:" not in page["text"]:
         return page
     words = []
@@ -87,7 +98,7 @@ _WORTH_READING = re.compile(
 
 def page_words(page, text):
     """The words of one open pdfplumber page, or [] where nothing this module reads can be."""
-    if not _YEAR.search(text) or not _WORTH_READING.search(text):
+    if not (_YEAR.search(text) or _SHORT_YEAR.search(text)) or not _WORTH_READING.search(text):
         return []
     return [(w["x0"], w["x1"], w["top"], w["bottom"], w["text"]) for w in page.extract_words()]
 
@@ -118,6 +129,7 @@ def build_rows(words):
         else:
             groups.append([centre, [w]])
     return [Row(g) for _c, g in groups]
+
 
 
 def split_row(row):
@@ -376,6 +388,9 @@ def position_rows(pages):
     """The same tuples as kpi_table._rows, read from positions. `pages` = [{i, text, words}]."""
     pages = [clean_page(p) for p in pages]
     issuer = K._issuer_key([(p["i"], p["text"]) for p in pages])
+    units = collections.Counter(u for u in (K.detect_unit_detail(p["text"])[0] for p in pages if p["text"])
+                                if u in K.UNIT_CRORE)
+    usual = units.most_common(1)[0][0] if units else None
     for page in pages:
         text = page["text"]
         if not text or not re.search(r"20\d{2}", text):
@@ -385,6 +400,9 @@ def position_rows(pages):
         plain = [r.text for r in rows]
         basis = financial_ratios.statement_basis(text)
         unit = K.detect_unit_detail(text)[0]
+        # A page that states no unit is read in the document's usual one, and only to confirm.
+        stated_unit = unit in K.UNIT_CRORE
+        unit = unit if stated_unit else usual
         own_statement = bool(K._OWN_STATEMENT.search(text)) and not (
             K._NOT_OWN_STATEMENT.search(text) or _NOT_STATEMENT_TABLE.search(text))
         down = list(K._down_rows(plain, issuer)) + list(down_table_reads(rows, issuer))
@@ -407,17 +425,21 @@ def position_rows(pages):
                 # Money printed outside the issuer's own statements, like a statutory ratio row, may
                 # confirm an equal figure but never decides one.
                 statutory = (not money and bool(K._STATUTORY_ROW.search(" ".join(plain[max(0, n - 10):n + 11])))) \
-                    or (money and not own_statement)
+                    or (money and not (own_statement and stated_unit))
                 if not money and K._wrong_unit(key, line):
                     continue
-                values = K._values(line[m.end():].lstrip("”\"'’)"), money)
+                rest = line[m.end():].lstrip("”\"'’)")
+                values = K._values(rest, money)
+                if values is None and not money and not _NOT_THE_RATIO.search(rest):
+                    # A unit word or a written-out formula between the name and the figures.
+                    values = K._values(" ".join(w[4] for w in split_row(patched[n])[1]), money)
                 if values is None:
                     continue
                 columns = value_columns(split_row(patched[n])[1], money)
                 if columns is None or len(columns) < len(values):
                     continue
-                dates = header_columns(rows, n, columns[-len(values):],
-                                       K._STATEMENT_LINES if money else K._HEADER_LINES, issuer)
+                # A long workings table can stand between a ratio and its column heading.
+                dates = header_columns(rows, n, columns[-len(values):], K._STATEMENT_LINES, issuer)
                 if dates is None:
                     continue
                 for period, value in zip(dates, values):
@@ -433,7 +455,7 @@ def position_rows(pages):
                 for period, value in zip(dates or (), values):
                     if value is not None:
                         yield ("totalAssets", period, value * K.UNIT_CRORE[unit], basis, page["i"], ("pos", n),
-                               plain[n], True, False)
+                               plain[n], True, not stated_unit)
 
 
 def period_rows(pages, text_reader=True):
@@ -444,15 +466,51 @@ def period_rows(pages, text_reader=True):
         reads += list(K._rows([(p["i"], p["text"]) for p in pages]))
     page_texts = [(p["i"], p["text"]) for p in pages]
     rows, refused = K.period_rows(page_texts, reads=reads)
-    return (_keep_stated_basis(rows, K.period_rows(page_texts)[0]) if text_reader else rows), refused
+    if not text_reader:
+        return rows, refused
+    return merge(K.period_rows(page_texts)[0], rows, refused), refused
 
 
-def _keep_stated_basis(pooled, alone):
-    """A period stores one basis. A figure the second reader adds on the other basis must not push out
-    a row the current reader already had."""
-    by_end = {r["periodEnd"]: r for r in pooled}
-    for row in alone:
-        now = by_end.get(row["periodEnd"])
-        if now and now["isConsolidated"] != row["isConsolidated"] and set(row["cells"]) - set(now["cells"]):
-            by_end[row["periodEnd"]] = row
-    return [by_end[end] for end in sorted(by_end, reverse=True)]
+def merge(current, pooled, refused):
+    """The current reader's rows, with what the second reader adds. A current cell stays unless the
+    two readings disagree (blank, and logged). An added cell never changes a period's basis and never
+    breaks the balance sheet beside the current cells."""
+    differs = {}
+    for metric, period, basis, why in refused:
+        if why == "printed_values_differ":
+            differs.setdefault((metric, "%04d-%02d-%02d" % period), set()).add(basis)
+    added = {r["periodEnd"]: r for r in pooled}
+    out = {}
+    for row in current:
+        end, basis = row["periodEnd"], row["isConsolidated"]
+        keep = dict(row, cells=dict(row["cells"]))
+        for metric in list(keep["cells"]):
+            bases = differs.get((metric, end), set())
+            if bases and (basis is None or None in bases or ("consolidated" if basis else "standalone") in bases):
+                sys.stderr.write("period figure left blank, the two readers disagree: %s %s\n" % (metric, end))
+                del keep["cells"][metric], keep[metric]
+        new = added.pop(end, None)
+        if new and (basis is None or new["isConsolidated"] is None or basis == new["isConsolidated"]):
+            if basis is None:
+                keep["isConsolidated"] = new["isConsolidated"]
+            for metric, cell in new["cells"].items():
+                if metric not in row["cells"]:
+                    keep["cells"][metric], keep[metric] = cell, new[metric]
+            _drop_what_does_not_fit(keep, row["cells"])
+        out[end] = keep
+    out.update(added)
+    return [out[end] for end in sorted(out, reverse=True) if out[end]["cells"]]
+
+
+def _drop_what_does_not_fit(row, current):
+    """An added figure that cannot stand beside the balance sheet total goes; a current one never does."""
+    assets = row.get("totalAssets")
+    if assets is None:
+        return
+    for metric in K._BELOW_ASSETS:
+        if metric in row["cells"] and row[metric] > assets * 1.005:
+            drop = metric if metric not in current else "totalAssets"
+            if drop not in current:
+                del row["cells"][drop], row[drop]
+            if drop == "totalAssets":
+                return

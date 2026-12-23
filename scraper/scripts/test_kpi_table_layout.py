@@ -126,3 +126,53 @@ def test_a_failing_position_reader_leaves_the_current_answer(monkeypatch, capsys
     monkeypatch.setattr(L, "period_rows", broken)
     assert L.figures([(0, "nothing")], {}) == ([], [])
     assert "bad geometry" in capsys.readouterr().err
+
+
+def test_no_current_cell_is_lost_and_a_disagreement_is_blank_and_logged(capsys):
+    current = [{"periodEnd": "2026-03-31", "isConsolidated": None,
+                "cells": {"totalAssets": {}, "roe": {}}, "totalAssets": 10.0, "roe": 12.0}]
+    pooled = [{"periodEnd": "2026-03-31", "isConsolidated": True,
+               "cells": {"totalBorrowing": {}, "nav": {}}, "totalBorrowing": 99.0, "nav": 5.0}]
+    out = L.merge(current, pooled, [])
+    assert (out[0]["totalAssets"], out[0]["roe"], out[0]["nav"]) == (10.0, 12.0, 5.0)
+    assert "totalBorrowing" not in out[0]["cells"]  # bigger than the assets the current reader has
+    out = L.merge(current, pooled, [("roe", (2026, 3, 31), "consolidated", "printed_values_differ")])
+    assert "roe" not in out[0] and out[0]["totalAssets"] == 10.0
+    assert "roe 2026-03-31" in capsys.readouterr().err
+
+
+def test_a_two_digit_year_after_a_month_heads_its_column():
+    p = page(0, row(20, "Accounting ratios"),
+             row(40, "Particulars", ("31st March, '26", "31st March, '25", "31st March, '24")),
+             row(60, "Return on Net Worth (%)", ("26.65%", "40.63%", "25.91%")))
+    assert [(k, d, v) for k, d, v, *_ in L.position_rows([p])] == [
+        ("ronw", (2026, 3, 31), 26.65), ("ronw", (2025, 3, 31), 40.63), ("ronw", (2024, 3, 31), 25.91)]
+
+
+def test_a_ratio_far_below_the_column_heading_still_takes_its_year():
+    workings = [row(70 + 12 * i, "Working line number", ("1,000.00", "1,100.00", "1,200.00")) for i in range(36)]
+    p = page(0, row(20, "Accounting ratios"), row(40, "Particulars", ("March 31,", "March 31,", "March 31,")),
+             row(52, "", ("2026", "2025", "2024")), *workings,
+             row(520, "Return on Net Worth (%)", ("26.65%", "40.63%", "25.91%")))
+    assert [(d, v) for _k, d, v, *_ in L.position_rows([p])] == [
+        ((2026, 3, 31), 26.65), ((2025, 3, 31), 40.63), ((2024, 3, 31), 25.91)]
+
+
+def test_words_between_a_ratio_label_and_its_figures_do_not_hide_them():
+    body = [row(70, "Debt to Equity in number", ("0.53", "0.51", "0.49"))]
+    assert [v for *_k, v, _b, _i, _p, _t, _m, _s in L.position_rows([kpi_page(0, *body)])] == [0.53, 0.51, 0.49]
+
+
+def test_a_change_row_is_still_no_ratio():
+    body = [row(70, "Debt to Equity change over year", ("0.53", "0.51", "0.49"))]
+    assert list(L.position_rows([kpi_page(0, *body)])) == []
+
+
+def test_a_page_without_a_unit_confirms_in_the_documents_unit_but_never_decides():
+    head = [row(40, "Particulars", ("March 31,", "March 31,", "March 31,")), row(52, "", ("2026", "2025", "2024"))]
+    total = row(70, "Total Borrowings", ("565.21", "114.37", "105.33"))
+    own = page(0, row(20, "Restated statement of assets and liabilities (Rs in lakhs)"), *head, total)
+    bare = page(1, row(20, "Key performance indicators"), *head, total)
+    rows, _ = L.period_rows([own, bare])
+    assert [r["totalBorrowing"] for r in rows] == [5.65, 1.14, 1.05]
+    assert L.period_rows([bare, dict(bare, i=2)])[0] == []
