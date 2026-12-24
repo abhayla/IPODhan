@@ -29,6 +29,19 @@ export const STATEMENT_RATIO_COLUMNS = ['roe', 'ronw', 'debtToEquity', 'roce', '
 const SNAPSHOT_FILL = {
   netWorth: 'netWorth', reservesAndSurplus: 'reserves', totalAssets: 'totalAssets',
 } as const;
+/** `financial_data` per-year columns -> the statement metric of that 31 March year; the source prints no revenue row. */
+const PER_YEAR_METRICS = { totalIncomeFy: 'totalIncome', profitFy: 'pat', ebitdaFy: 'ebitda', revenueFy: null } as const;
+const PER_YEAR_COLUMNS = Object.entries(PER_YEAR_METRICS).flatMap(([prefix, metric]) =>
+  [2022, 2023, 2024].map((year) => ({ column: `${prefix}${year}`, year, metric }))
+);
+/**
+ * OD-309: `financial_data` columns where a stored number with no source record is unproven (older copies of the
+ * page's part-year column). The page's latest full year, or that column's year, replaces it, else it is blanked.
+ */
+export const REPROVE_COLUMNS: readonly string[] = [
+  ...Object.keys(SNAPSHOT_FILL), 'totalBorrowing', ...PER_YEAR_COLUMNS.map((c) => c.column),
+];
+const REPROVE: ReadonlySet<string> = new Set(REPROVE_COLUMNS);
 /** A refused figure is refused wherever the fill would print it, under either table's column name. */
 const REFUSAL_ALIASES: Readonly<Record<string, readonly string[]>> = { reserves: ['reservesAndSurplus'], reservesAndSurplus: ['reserves'] };
 const REFUSAL_TABLES = ['financial_data', 'financial_statements'] as const;
@@ -80,6 +93,8 @@ export interface FillPlanInput {
    * final-document, exchange or admin value is never among them (OD-306).
    */
   hiddenDrafts?: ReadonlySet<string>;
+  /** OD-309: an IPO outside the fill's window. Only stored unproven figures are re-proven or blanked; nothing is filled. */
+  reproveOnly?: boolean;
 }
 
 /** `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim. */
@@ -131,7 +146,8 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
 
   const owns = (t: string, rowKey: string, column: string, stored: unknown): boolean => {
     const p = input.provenance.get(provenanceKey(t, rowKey, column));
-    if (!p || p.source !== 'CHITTORGARH') return false;
+    if (!p) return t === 'financial_data' && REPROVE.has(column) && !receiptsOf(t, rowKey, column).some((r) => same(r.value, stored));
+    if (p.source !== 'CHITTORGARH') return false;
     // A draft's number the fill recorded as confirmed stays the fill's: it follows the page (OD-306).
     const confirmed = p.markedValue !== undefined && receiptsOf(t, rowKey, column).every((r) => r.docType === 'DRHP');
     if (!confirmed && receiptsOf(t, rowKey, column).some((r) => same(r.value, stored))) return false;
@@ -259,6 +275,16 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     if (crore !== undefined) push(column, inUnit(crore, 'CRORE'));
     else if (gone || usable) push(column, null);
   }
+  if (gone || usable) {
+    for (const { column, year, metric } of PER_YEAR_COLUMNS) {
+      if (!present(stored[column])) continue;
+      const crore = metric ? columns.get(financialStatementsRowKey(year, 'RESTATED') ?? '') : undefined;
+      const value = crore?.end === `${year}-03-31` ? crore.values[metric!] : undefined;
+      push(column, value === undefined ? null : inUnit(value, 'CRORE'));
+    }
+    // Borrowings are never filled from this source (error rate), so an unproven one cannot be re-proven by it.
+    if (present(stored.totalBorrowing)) push('totalBorrowing', null);
+  }
   const after = (column: string) => {
     const written = plan.financialData.find((c) => c.column === column);
     return written ? written.value : hidden('financial_data', '', column) ? null : stored[column];
@@ -299,6 +325,11 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     if (wasRefused(input.refusals, REFUSAL_TABLES, [column], next)) continue;
     const written = plan.financialData.find((c) => c.column === column);
     if (written ? written.value === next : same(stored[column], next)) plan.kpiStamps[column] = { fy: input.kpi!.fiscalYear, v: Number(next) };
+  }
+  if (input.reproveOnly) {
+    plan.statements = [];
+    plan.kpiStamps = {};
+    plan.financialData = plan.financialData.filter((c) => REPROVE.has(c.column) && present(stored[c.column]));
   }
   return plan;
 }

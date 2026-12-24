@@ -57,3 +57,25 @@ describe('value fill queue', () => {
     expect(third).toEqual(first);
   });
 });
+
+describe('value fill queue: older unproven figures (OD-309)', () => {
+  it('reads them on their own budget, so the window IPOs cannot starve them', async () => {
+    const read: string[] = [];
+    const candidates: ValueFillCandidate[] = [...Array(70)].map((_, i) => ({
+      ipoId: `id-${i}`, slug: `${i < 40 ? 'window' : 'older'}-${i}`, companyName: 'X Ltd', verifierUrl: `u${i}`,
+      current: false, backlog: i >= 40,
+    }));
+    await runChittorgarhValueFill({
+      loadCandidates: async () => candidates,
+      lastRead: async () => null,
+      markRead: async () => undefined,
+      fetchHtml: async (url) => (read.push(candidates.find((c) => c.verifierUrl === url)!.slug), '<html></html>'),
+      pageIsOwn: async () => false,
+      loadStored: async () => { throw new Error('not reached'); },
+      write: async () => true,
+      logger: { info: () => undefined, warn: () => undefined },
+    });
+    expect(read.filter((s) => s.startsWith('window'))).toHaveLength(25);
+    expect(read.filter((s) => s.startsWith('older'))).toHaveLength(10);
+  });
+});

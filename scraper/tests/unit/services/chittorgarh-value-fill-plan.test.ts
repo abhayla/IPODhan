@@ -157,3 +157,57 @@ describe('planChittorgarhFill', () => {
     expect(plan.statements).toEqual([expect.objectContaining({ fiscalYear: 2024, cells: [{ column: 'pat', value: null }] })]);
   });
 });
+
+// OD-309: stored financial_data figures from before the checked fill (no source record, or an unmarked Chittorgarh one).
+describe('planChittorgarhFill: older copies with no proof', () => {
+  const fd = (column: string, p: StoredProvenance) => new Map([[provenanceKey('financial_data', '', column), p]]);
+  // The page's part-year column (30 September 2025) prints net worth 90.40; FY2025 prints 70.69.
+  it('replaces an unsourced part-year net worth with the latest full year', () => {
+    const plan = planChittorgarhFill(input({ financialData: { netWorth: '90.40' } }));
+    expect(fdCell(plan, 'netWorth')?.value).toBe('70.69');
+  });
+
+  it('records the proof of an unsourced figure the page still prints', () => {
+    const plan = planChittorgarhFill(input({ financialData: { netWorth: '70.69' } }));
+    expect(fdCell(plan, 'netWorth')).toMatchObject({ value: '70.69', same: true });
+  });
+
+  it('blanks unproven borrowings, which the source cannot prove', () => {
+    for (const provenance of [new Map(), fd('totalBorrowing', cg())]) {
+      const plan = planChittorgarhFill(input({ financialData: { totalBorrowing: '12.00' }, provenance }));
+      expect(fdCell(plan, 'totalBorrowing')).toEqual({ column: 'totalBorrowing', value: null });
+    }
+  });
+
+  it('re-proves an unsourced per-year figure from that year, and blanks one the page does not print', () => {
+    const plan = planChittorgarhFill(input({ financialData: { totalIncomeFy2024: '1.00', revenueFy2024: '5.00', profitFy2022: '3.00' } }));
+    const fy2024 = (page.table as { periods: Array<{ end: string; values: { totalIncome?: number } }> }).periods.find((p) => p.end === '2024-03-31')!;
+    expect(fdCell(plan, 'totalIncomeFy2024')?.value).toBe(fy2024.values.totalIncome!.toFixed(2));
+    expect(fdCell(plan, 'revenueFy2024')?.value).toBeNull();
+    expect(fdCell(plan, 'profitFy2022')?.value).toBeNull();
+  });
+
+  it('never fills a blank per-year or borrowing column', () => {
+    const plan = planChittorgarhFill(input({ financialData: {} }));
+    expect(fdCell(plan, 'totalIncomeFy2024')).toBeUndefined();
+    expect(fdCell(plan, 'totalBorrowing')).toBeUndefined();
+  });
+
+  it('leaves a figure a document, an exchange or an admin proves', () => {
+    const stored = { totalBorrowing: '12.00' };
+    const receipts = [{ tableName: 'financial_data', rowKey: '', fieldName: 'totalBorrowing', value: '12.00', docType: 'RHP' }];
+    for (const over of [
+      { receipts },
+      { provenance: fd('totalBorrowing', { source: 'DRHP', marked: false }) },
+      { provenance: fd('totalBorrowing', { source: 'NSE', marked: false }) },
+      { adminHeld: new Set(['financial_data.totalBorrowing']) },
+    ]) {
+      expect(fdCell(planChittorgarhFill(input({ financialData: stored, ...over })), 'totalBorrowing')).toBeUndefined();
+    }
+  });
+
+  it('keeps unproven figures when the financial table cannot be read', () => {
+    const plan = planChittorgarhFill(input({ table: { refused: 'two different financial tables on the page' } as never, financialData: { netWorth: '90.40', totalBorrowing: '12.00' } }));
+    expect(plan.financialData).toEqual([]);
+  });
+});

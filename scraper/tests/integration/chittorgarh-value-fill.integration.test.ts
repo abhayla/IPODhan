@@ -187,6 +187,24 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect((await shown()).income).toBe('274.74');
   });
 
+  it('re-proves or blanks older unsourced figures of an IPO outside the window, and fills nothing new (OD-309)', async () => {
+    await db.update(schema.ipos)
+      .set({ status: 'LISTED', closeDate: '2026-01-10', verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' } as never)
+      .where(eq(schema.ipos.id, IPO_ID));
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '90.40', totalBorrowing: '12.00' } as never);
+    const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
+    const mine = async () => (await live.loadCandidates()).filter((c) => c.ipoId === IPO_ID);
+    expect(await mine()).toMatchObject([{ backlog: true }]);
+
+    await runChittorgarhValueFill({ ...live, pageIsOwn: async () => true, loadCandidates: mine });
+    expect((await data()).netWorth).toBe('70.69');
+    expect((await data()).totalBorrowing).toBeNull();
+    expect((await data()).reservesAndSurplus).toBeNull();
+    expect(await statement(2026)).toBeUndefined();
+    // Proven or blank now: it leaves the queue.
+    expect(await mine()).toEqual([]);
+  });
+
   it('never replaces a figure a document wrote', async () => {
     await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '71.00' } as never);
     await db.insert(schema.fieldSources).values({ ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'netWorth', source: 'DRHP' } as never);
