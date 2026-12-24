@@ -434,6 +434,8 @@ export interface FilingPersisterDeps {
     tableReceipts?(ipoId: string, tableName: string): Promise<TableReceipt[]>;
     /** A completed RHP or prospectus is on file for this IPO. */
     finalDocumentRead?(ipoId: string): Promise<boolean>;
+    /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
+    corrigendumOnFile?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -1716,6 +1718,8 @@ export async function persistFilingExtraction(
             const stored = (await loadStoredDetails()).row?.[col];
             if (typeof stored === 'string' && typeof candidate[col] === 'string' && issuerValuesDisagree(col as never, stored, candidate[col] as string)) {
               logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page value');
+            } else if (typeof candidate[col] === 'number' && stored != null && Number(stored) !== candidate[col]) {
+              logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page number');
             }
           } catch { /* detection only; never blocks the write */ }
           continue;
@@ -2947,7 +2951,7 @@ export async function persistFilingExtraction(
       closeDate, allotmentDate, listingDate,
     }).filter(([, v]) => v !== null && v !== undefined)
   );
-  const shareFacts = shareFactsFromExtraction({
+  const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
     context: {
@@ -2960,6 +2964,21 @@ export async function persistFilingExtraction(
     switches: deps.shareFactSwitches ?? shareFactSwitches(),
     today: istDayIso(),
   });
+  // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
+  // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
+  const revised =
+    (Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0) &&
+    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  const shareFacts = revised
+    ? {
+        ...readShareFacts,
+        details: {},
+        fillOnly: [],
+        reservation: [],
+        valuation: {},
+        refused: [...readShareFacts.refused, 'a corrigendum is on file, so no share count is taken from this document'],
+      }
+    : readShareFacts;
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
@@ -4927,7 +4946,10 @@ export async function persistFilingExtraction(
       'name', 'holderType', 'sharesOffered', 'amountInr',
     ]);
   }
-  if ((textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
+  // Held like the share counts: a corrigendum can revise who sells and how much.
+  const sellersHeld = (textFacts.sellers.length > 0 || textFacts.clearSellers) && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  if (sellersHeld) skippedFailedCheck.push('text facts: a corrigendum is on file, so no seller list is taken from this document');
+  if (!sellersHeld && (textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
     if (options.docType === 'DRHP' && (await finalDocumentRead())) {
       skippedLowerPriority.push('ipo_selling_shareholders (a final document is on file)');
     } else if (await keptForHigherDocument('ipo_selling_shareholders', textFacts.sellers.map((row) => [row.normalizedName, row] as const))) {
@@ -5042,12 +5064,15 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
   }
-  const preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
+  // Production takes no holding from a document until the reader that checks it ships (row E-holding-from-filing):
+  // this one keeps a draft's superseded figure and Airpro's post-issue misprint. Remove with that reader.
+  const documentHoldingOn = process.env.DEPLOY_SLOT !== 'prod';
+  const preHold = documentHoldingOn ? num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue')) : null;
   if (preHold !== null) {
     fd.promoterHoldingPreIssue = preHold.toString();
     fdFields += 1;
   }
-  const postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
+  const postHold = documentHoldingOn ? num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue')) : null;
   if (postHold !== null) {
     fd.promoterHoldingPostIssue = postHold.toString();
     fdFields += 1;

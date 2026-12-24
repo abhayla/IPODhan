@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1797245465831.pdf",
+  "sourceUrlFrom": "ipodhan.com documents.url (public API, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "ujin-pharma",
+  "company": "Ujin Pharma",
+  "note": "E-split-digit-figures. Character boxes (text, x0, x1, top, fontname, size) pdfplumber returns for the total-assets line of 0-based page 377, which extract_text() printed as 'Total assets 1 0,259.61 8 ,534.09 6 ,162.90 4 ,835.03'."
+}

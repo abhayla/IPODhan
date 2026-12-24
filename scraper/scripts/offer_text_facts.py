@@ -361,7 +361,7 @@ def _strength_items(page_texts, pos, lines_for_page):
 _OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:(?:promoter|investor|corporate)\s+)?(?:selling\s+shareholders?,?\s+(?:and\s+)?)?(?:offer|issue)\s+for\s+sale|"
                           r"details\s+of\s+(?:the\s+)?ofs\b", re.I)
 _OFS_NONE_RX = re.compile(r"not\s+applicable|[-–—:]\s*(?:n\.?\s*a\.?|nil)\b|entire\s+(?:issue|offer)\s+(?:constitutes|is\s+a)\s+fresh", re.I)
-_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
+_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d?\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
 _COUNT_RX = re.compile(r"^(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+|\d+|\[\s*[●•]\s*\])[\^*#]*\s*(?:equity\s+)?shares", re.I)
 _AMOUNT_RX = re.compile(r"(?:aggregating|amounting)\s+(?:up\s*)?(?:to\s+)?(?:up\s+to\s+)?(?:₹|rs\.?|inr)?\s*"
                         r"(\d[\d,]*(?:\.\d+)?)[\^*#]*\s*(million|lakhs?|lacs?|crores?)", re.I)
