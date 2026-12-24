@@ -42,11 +42,18 @@ _SENTENCE_RX = re.compile(
 _SENTENCE_LEAD_RX = re.compile(
     r"(?:post\s+(?:this|the)\s+(?:issue|offer)|(?:following|after|upon)\s+(?:the\s+)?completion\s+of\s+(?:this|the)\s+"
     r"(?:issue|offer)),?\s+our\s+promoters?\s+(?:and|&)\s+promoters?\s+group\s+(?:will|are\s+expected\s+to)\s+"
-    r"(?:(?:collectively|together)\s+)?(?:hold|own)\s+(?:approximately\s+)?(\d{1,3}\.\d{1,2})\s*%", re.I)
+    r"(?:(?:collectively|together)\s+)?(?:hold|own)\s+(?:approximately\s+)?(\d{1,3}\.\d{1,2})\s*%"
+    # Of the shares themselves: a share of voting rights or a diluted basis is another figure.
+    r"\s+of\s+(?:our|the)\s+(?:(?:post[\s\-]*(?:issue|offer)|outstanding|issued|paid[\s\-]*up)\s+){0,3}equity\s+share", re.I)
 # The pre-issue half of the combined row, when the post-issue cells are not figures yet or not readable.
 _PRE_ROW_RX = re.compile(
-    r"^[ \t]*(?:(?:total[ \t]+)?promoters?[ \t]*(?:and|&)[ \t]*promoters?[ \t]+group|total[ \t]*\(a[ \t]*\+[ \t]*b\))"
+    r"^[ \t]*(?:(?:total[ \t]+)?promoters?[ \t]*(?:and|&)[ \t]*promoters?[ \t]+group|(total[ \t]*\(a[ \t]*\+[ \t]*b\)))"
     r"[ \t]+" + _COUNT + r"[ \t]+" + _PCT, re.I | re.M)
+# "(A+B)" means promoters plus group only under a part B headed as the promoter group.
+_PART_B_GROUP_RX = re.compile(r"^[ \t]*\(?b\)?[.)]?[ \t]+promoters?[\s\u2019']*group", re.I | re.M)
+_OTHER_HOLDERS_RX = re.compile(r"\bpublic\b|selling", re.I)
+# A row's own percentage is the count's, to the print's rounding.
+_ROW_TOLERANCE = 0.01
 _PROMOTER_GROUP_RX = re.compile(r"promoters?[\s\u2019']*group", re.I)
 
 
@@ -93,8 +100,12 @@ def _pre_row(page_texts, pre_total):
         if not _PROMOTER_GROUP_RX.search(text or ""):
             continue
         for m in _PRE_ROW_RX.finditer(text):
-            shares, pct = int(m.group(1).replace(",", "")), float(m.group(2))
-            if pre_total and _agrees(shares, pct, pre_total):
+            if m.group(1):
+                heads = list(_PART_B_GROUP_RX.finditer(text, 0, m.start()))
+                if not heads or _OTHER_HOLDERS_RX.search(text, heads[-1].end(), m.start()):
+                    continue
+            shares, pct = int(m.group(2).replace(",", "")), float(m.group(3))
+            if pre_total and abs(shares * 100.0 / pre_total - pct) <= _ROW_TOLERANCE:
                 found.setdefault((shares, pct), index)
     if len(found) != 1:
         return None

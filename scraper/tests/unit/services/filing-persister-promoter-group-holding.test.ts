@@ -53,12 +53,23 @@ describe('financial_data promoter holding', () => {
 describe('financial_data promoter holding while a corrigendum is on file', () => {
   it('takes no holding from the document', async () => {
     const { deps, upsert } = makeDeps();
+    const replaceForIpo = vi.fn(async () => undefined);
+    (deps as any).shareholding = { replaceForIpo };
     (deps as any).ocrPrecedence = {
       storedDetails: vi.fn(async () => null),
       finalDocumentRead: vi.fn(async () => false),
       corrigendumOnFile: vi.fn(async () => true),
     };
-    await persist(deps, { promoter_group_holding_pre_pct: field(84.04), promoter_group_holding_post_pct: field(61.5) });
+    const rows = [
+      { holderClass: 'Promoter and promoter group', sharesPre: null, pctPre: 84.04, sharesPost: null, pctPost: null },
+      { holderClass: 'Public and others', sharesPre: null, pctPre: 15.96, sharesPost: null, pctPost: null },
+    ];
+    await persist(deps, {
+      promoter_group_holding_pre_pct: field(84.04),
+      promoter_group_holding_post_pct: field(61.5),
+      shareholding: { value: rows, check: { passed: true } },
+    });
+    expect(replaceForIpo).not.toHaveBeenCalled();
     for (const [w] of upsert.mock.calls as any[]) {
       expect(w.promoterHoldingPreIssue).toBeUndefined();
       expect(w.promoterHoldingPostIssue).toBeUndefined();

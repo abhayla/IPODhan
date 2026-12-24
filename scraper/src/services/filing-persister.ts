@@ -4740,6 +4740,8 @@ export async function persistFilingExtraction(
     }
     if (issues.length > 0) {
       skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
+    } else if (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) {
+      skippedFailedCheck.push('ipo_shareholding (a corrigendum is on file, so no holding is taken from this document)');
     } else if (await keptForHigherDocument('ipo_shareholding', holding.map((row) => [row.holderClass, row] as const))) {
       // Recorded by the helper.
     } else if (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null })) {

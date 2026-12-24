@@ -141,7 +141,9 @@ def parse_pattern_table(table):
             "public": (found["B"][0] + other[0], round(found["B"][1] + other[1], 2))}
 
 
-_TEXT_CATEGORY = re.compile(r"^[ \t]*\(?([ABC])\)?[ \t]+(?:promoter|public|non[ \t-]*promoter)(.*)$", re.I | re.M)
+# Each letter must carry its own class: "B Promoter Group" is not the public.
+_TEXT_CATEGORY = re.compile(
+    r"^[ \t]*\(?(?:(A)\)?[ \t]+promoter|(B)\)?[ \t]+public|(C)\)?[ \t]+non[ \t-]*promoter)(.*)$", re.I | re.M)
 _TEXT_TOTAL = re.compile(r"^[ \t]*total\b(.*)$", re.I | re.M)
 
 
@@ -161,7 +163,8 @@ def parse_pattern_text(text):
     total share for share."""
     rows = {}
     for match in _TEXT_CATEGORY.finditer(text):
-        rows.setdefault(match.group(1).upper(), match.group(2).split())
+        letter = (match.group(1) or match.group(2) or match.group(3)).upper()
+        rows.setdefault(letter, match.group(4).split())
     if "A" not in rows or "B" not in rows:
         return None
     for total_line in _TEXT_TOTAL.finditer(text):
@@ -178,6 +181,16 @@ def parse_pattern_text(text):
         return {"promoter": parts["A"],
                 "public": (parts["B"][0] + other[0], round(parts["B"][1] + other[1], 2))}
     return None
+
+
+def _without_unconfirmed_counts(pattern, pages, own_page):
+    """A print that cuts every column at the same place still adds up, with every count a digit
+    short. The counts are kept only when another page states the same total."""
+    total = int(pattern["promoter"][0] + pattern["public"][0])
+    whole = re.compile(r"(?<!\d)%d(?!\d)" % total)
+    if any(i != own_page and whole.search((t or "").replace(",", "")) for i, t in pages):
+        return pattern
+    return {key: (None, value[1]) for key, value in pattern.items()}
 
 
 # ---------------------------------------------------------------- pre and post issue
@@ -408,7 +421,9 @@ def extract_shareholding(page_texts, tables_for_page):
                         break
                 if pattern is None:
                     pattern = parse_pattern_text(text)
-                    pattern_page = index if pattern else None
+                    if pattern:
+                        pattern = _without_unconfirmed_counts(pattern, page_texts, index)
+                        pattern_page = index
             if (pre_post is None or pre_post["post"] is None) and _pre_post_page(text):
                 tables, parsed = [], None
                 for follow in range(index, index + _FOLLOW_PAGES + 1):
