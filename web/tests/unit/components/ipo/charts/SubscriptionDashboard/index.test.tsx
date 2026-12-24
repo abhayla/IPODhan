@@ -45,10 +45,11 @@ describe('SubscriptionDashboard — status-aware header (P3-15)', () => {
     render(
       <SubscriptionDashboard
         subscriptions={subscriptions}
-        latestSubscription={subscriptions[0]}
+        latestSubscription={{ ...subscriptions[0], timestamp: '2025-08-14T13:05:00.000Z' }}
         companyName="Test Co Ltd"
         closeDate={new Date('2025-08-14')}
         status="LISTED"
+        finality={{ state: 'confirmed' }}
       />
     );
 
@@ -86,5 +87,38 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
       <SubscriptionDashboard subscriptions={noTotal} latestSubscription={noTotal[0]} companyName="Test Co Ltd" closeDate={null} status="OPEN" />
     );
     expect(screen.queryByText('0.00x')).not.toBeInTheDocument();
+  });
+
+  it('does not call a reading from before bidding closed final (Cloud Interiors: 2.35x against 21.14x)', () => {
+    render(
+      <SubscriptionDashboard
+        subscriptions={subscriptions}
+        latestSubscription={{ ...subscriptions[0], timestamp: '2025-08-13T17:00:00.000Z' }}
+        companyName="Test Co Ltd"
+        closeDate={new Date('2025-08-14')}
+        status="LISTED"
+      />
+    );
+
+    expect(screen.queryByText(/Final subscription data/)).not.toBeInTheDocument();
+    expect(screen.getByText(/before bidding closed/)).toHaveTextContent('13 Aug, 10:30 PM IST');
+  });
+
+  const afterCloseReading = { ...subscriptions[0], timestamp: '2025-08-14T13:05:00.000Z' };
+  const listed = { subscriptions, latestSubscription: afterCloseReading, companyName: 'Test Co Ltd', closeDate: new Date('2025-08-14'), status: 'LISTED' };
+
+  it('does not say Final for a single unconfirmed reading taken after the close', () => {
+    render(<SubscriptionDashboard {...listed} />);
+
+    expect(screen.queryByText(/Final/)).not.toBeInTheDocument();
+    expect(screen.getByText(/not yet confirmed as final/)).toHaveTextContent('14 Aug, 6:35 PM IST');
+  });
+
+  it("names Chittorgarh and its date, and does not claim the exchange's count", () => {
+    render(<SubscriptionDashboard {...listed} isSme finality={{ state: 'chittorgarh', asOn: '2025-08-14T12:24:00.000Z' }} />);
+
+    expect(screen.getByText(/Source: Chittorgarh/)).toHaveTextContent('14 Aug 2025, 5:54 PM IST');
+    expect(screen.getByText(/leaves out the market maker/)).toBeInTheDocument();
+    expect(screen.queryByText(/As the exchange counts/)).not.toBeInTheDocument();
   });
 });

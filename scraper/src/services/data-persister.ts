@@ -2641,7 +2641,15 @@ export async function createSubscriptionSnapshot(
   subscriptionRepository: SubscriptionRepository,
   ipoId: string,
   scrapedSubscription: ScrapedSubscription,
-  options: { source?: string; redis?: SuppressionCounterStore | null } = {}
+  options: {
+    source?: string;
+    redis?: SuppressionCounterStore | null;
+    /**
+     * Only for the early-reading repair (E-final-subscription-early): the stored figure is proven to be from
+     * before the close, so the never-reduce, exchange-only (D59) and age guards do not protect it.
+     */
+    replacesEarlyReading?: boolean;
+  } = {}
 ): Promise<string | null> {
   const startTime = Date.now();
 
@@ -2692,7 +2700,7 @@ export async function createSubscriptionSnapshot(
     // recordSuppressionOutcome already catches internally; this is a final backstop.
   });
 
-  if (!allowed) {
+  if (!allowed && !options.replacesEarlyReading) {
     return null;
   }
 
@@ -2700,6 +2708,7 @@ export async function createSubscriptionSnapshot(
   // number is never shown for this IPO again.
   if (
     options.source &&
+    !options.replacesEarlyReading &&
     !resolveSubscriptionScope(scrapedSubscription, options) &&
     (await subscriptionRepository.hasExchangeReading(ipoId))
   ) {
@@ -2712,10 +2721,12 @@ export async function createSubscriptionSnapshot(
 
   // W-38: honour the source's own observation time instead of always stamping
   // "now" — a stale re-write must not masquerade as a fresh reading.
-  const resolvedTimestamp = resolveSubscriptionSnapshotTimestamp(scrapedSubscription.timestamp, {
-    ipoId,
-    companyName: scrapedSubscription.ipoCompanyName,
-  });
+  const resolvedTimestamp = options.replacesEarlyReading
+    ? { timestamp: new Date(scrapedSubscription.timestamp) }
+    : resolveSubscriptionSnapshotTimestamp(scrapedSubscription.timestamp, {
+        ipoId,
+        companyName: scrapedSubscription.ipoCompanyName,
+      });
   if ('skip' in resolvedTimestamp) {
     return null;
   }

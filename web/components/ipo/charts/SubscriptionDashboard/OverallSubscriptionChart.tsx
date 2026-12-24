@@ -18,6 +18,7 @@ export function OverallSubscriptionChart({
   stats,
   closeDate,
   status,
+  isFinal = false,
   className,
   individualLabel = 'Retail',
 }: OverallSubscriptionChartProps) {
@@ -148,7 +149,7 @@ export function OverallSubscriptionChart({
           (round-8 scorer). The current multiple lives in the fact ribbon;
           the chart carries the trend. One caption line replaces the tiles. */}
       <p className="mb-4 text-xs text-muted-foreground">
-        {isStillBidding ? 'Current' : 'Final'} {formatSubscription(stats.total)}
+        {isStillBidding ? 'Current' : isFinal ? 'Final' : 'Before bidding closed:'} {formatSubscription(stats.total)}
         {closeDate
           ? isStillBidding
             ? ` · closes ${formatInIst(closeDate, 'MMM dd')}`
