@@ -9,6 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
+import { snapshot } from './lib/page-night.mjs';
 import { CLASSES, FIELDS, PASS, REASON_TEXT, classify, notApplicable, pageText, readOtherSite, readSitePage, unknownNoteWording } from './lib/page-completeness.mjs';
 
 const { values: args } = parseArgs({
@@ -120,7 +121,7 @@ for (const ipo of mapped) {
     if (row.class !== 'value') Object.assign(row, { words: ours[f.key].words, reason: na ?? apiReason, cg: !!cg.has[f.key], ipowatch: !!ipw.has[f.key] });
     fields[f.key] = row;
   }
-  results.push({ slug: ipo.slug, status: ipo.status, segment: ipo.segment, chittorgarh: cg.state, ipowatch: ipw.state, fields });
+  results.push({ slug: ipo.slug, status: ipo.status, segment: ipo.segment, chittorgarh: cg.state, ipowatch: ipw.state, fields, snapshot: snapshot(detail) });
   await sleep(200);
 }
 
