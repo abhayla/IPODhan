@@ -13,7 +13,7 @@ describe('switchesReadWith', () => {
     expect(rhp).toEqual([...rhp].sort());
     expect(switchesReadWith('PRICE_BAND_AD', staging)).toBe('ENABLE_DOC_LM_COMBINED_RECORD');
     expect(switchesReadWith('CORRIGENDUM', staging)).toBe('');
-    // OD-313: the one reader switch proven for production so far.
+    // OD-314: the one reader switch proven for production so far.
     expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe('ENABLE_DOC_SHARE_COUNTS');
   });
 });
