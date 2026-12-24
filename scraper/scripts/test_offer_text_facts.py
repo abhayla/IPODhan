@@ -488,3 +488,34 @@ def test_a_table_without_row_lines_is_read_when_a_second_printing_agrees(monkeyp
     assert o.read_objects_table(other, lambda i: [])["items"] == []
     text["items"][0]["label"] = "Repayment of borrowings availed by"
     assert o.read_objects_table(_PRINTED_TWICE, lambda i: [])["items"] == []
+
+
+def test_the_issue_column_is_read_by_its_header_not_its_position():
+    rows = [["Sr.\nNo.", "Particulars", "Amount\nRequired", "Internal\nAccruals", "From IPO\nProceeds"],
+            ["1.", "Working capital", "4,679.76", "3,689.76", "990.00"],
+            ["2.", "General Corporate Purposes", "[●]", "[●]", "[●]"]]
+    assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 990.0
+    rows[1][2:] = ["990.00", "990.00", "-"]  # nothing is paid from the issue: refused
+    assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+
+
+def test_a_schedule_that_could_mean_two_amounts_is_refused():
+    rows = [["Particulars", "Total estimated amount", "From Net Proceeds", "Fiscal 2027"],
+            ["Plant", "1,000.00", "500.00", "500.00"], ["General corporate purposes", "[●]", "[●]", "[●]"]]
+    assert _objects(rows, "(₹ in million)")["items"] == []
+
+
+def test_the_text_fallback_refuses_a_cut_first_label_and_one_printing_counted_twice(monkeypatch):
+    item = lambda n, label, amount: {"serial": n, "label": label, "printed_amount": amount, "printed_unit": "lakhs",
+                                     "amount_cr": None if amount is None else amount / 100,
+                                     "check": "not_priced_yet" if amount is None else "priced", "quote": "q"}
+    text = {"state": "TABLE", "page": 9, "items": [item(1, "Company towards purchase of plant", 500.0),
+                                                     item(2, "General corporate purposes", None)]}
+    monkeypatch.setattr(o.objects_of_offer, "read_objects_of_offer", lambda pages: text)
+    table = ("Particulars Amount\nFunding capital expenditure requirements of our\nCompany towards purchase of plant 500.00\n"
+             "General corporate purposes [●]\n")
+    assert o.read_objects_table([(9, table), (10, table)], lambda i: [])["items"] == []
+    text["items"][0] = item(1, "Purchase of plant", 500.0)
+    once = [(9, "Particulars Amount\nPurchase of plant 500.00\nGeneral corporate purposes [●]\n"
+                "General corporate purposes [●] shall not exceed 25%\n")]
+    assert o.read_objects_table(once, lambda i: [])["items"] == []

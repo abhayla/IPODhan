@@ -533,9 +533,42 @@ def _join_wrapped_rows(cells):
     return out
 
 
+def _paid_from_issue(row, names):
+    """The amount under the "From ... Proceeds" heading, only when the amount required is that plus the other
+    sources. Each cell belongs to the nearest heading; ruled tables often shift a value one cell."""
+    under = {}
+    for k, cell in enumerate(row):
+        match = _OBJ_AMOUNT_RX.match(cell) if cell else None
+        if match and re.search(r"\d", match.group(1)) and not match.group(1).startswith("["):
+            position = min((abs(k - p), p) for p, _name in names)[1]
+            if position in under:
+                return None
+            under[position] = float(match.group(1).replace(",", ""))
+    paid = [p for p, name in names if _OBJ_PROCEEDS_COLUMN_RX.search(name)]
+    total = [p for p, name in names if re.search(r"required|total|estimated", name, re.I) and p not in paid]
+    if len(paid) != 1 or len(total) != 1 or paid[0] not in under or total[0] not in under:
+        return None
+    rest = sum(v for p, v in under.items() if p != total[0])
+    return under[paid[0]] if abs(rest - under[total[0]]) <= 0.011 else None
+
+
+_TEXT_HEADER_RX = re.compile(r"particulars|amount|proceeds|objects?\b|₹|lakhs?|million|crores?|thousands?|^s\.?\s?r?\.?\s?no|^no\.?$|[):]\s*$", re.I)
 _TEXT_LABEL_RX = re.compile(r"particulars|\bs\.?\s?no\b|estimated\s+amount|\bamount\b|\bfiscal\b|\[", re.I)
 _TEXT_DANGLING_RX = re.compile(r"(?:\b(?:of|by|and|or|the|in|to|for|our|a)|,)$", re.I)
-_TEXT_MONEY_RX = re.compile(r"(?<![\w./-])\d{1,3}(?:,\d{2,3})*\.\d{2}(?![\d%])")
+_TEXT_MONEY_RX = re.compile(r"(?<![\w./-])(?:\d{1,3}(?:,\d{2,3})*\.\d{2}|\d{1,3}(?:,\d{2,3})+)(?![\d%,.]\d)(?!%)")
+
+
+def _starts_under_a_header(label, text):
+    """The first row's label must follow the column headings, or its own first line was left behind."""
+    lines = [ln.strip() for ln in (text or "").split("\n") if ln.strip()]
+    head = " ".join(label.split()[:2]).lower()
+    at = [k for k, ln in enumerate(lines) if head in ln.lower()]
+    return bool(at) and all(k > 0 and _TEXT_HEADER_RX.search(lines[k - 1]) for k in at[:1])
+
+
+def _collapsed(values):
+    """Without immediate repeats: a schedule prints an amount again under its year."""
+    return [v for k, v in enumerate(values) if k == 0 or v != values[k - 1]]
 
 
 def _confirmed_text_table(page_texts):
@@ -548,20 +581,22 @@ def _confirmed_text_table(page_texts):
     if any(i["check"] not in ("priced", "not_priced_yet") or len(i["label"]) > 220 or not i["label"][:1].isupper()
            or _TEXT_LABEL_RX.search(i["label"]) or _TEXT_DANGLING_RX.search(i["label"].strip()) for i in items):
         return None
-    amounts = {round(i["printed_amount"], 2) for i in items if i["printed_amount"] is not None}
+    if not _starts_under_a_header(items[0]["label"], dict(page_texts).get(read["page"])):
+        return None
+    amounts = _collapsed([round(i["printed_amount"], 2) for i in items if i["printed_amount"] is not None])
     if not amounts or not any(re.search(r"general\s+corporate", i["label"], re.I) for i in items):
         return None
-    printings = []
+    printings = set()
     for index, text in page_texts:
         for end in re.finditer(r"general\s+corporate\s+purposes?[^\n]{0,40}\[", text or "", re.I):
             starts = [m.start() for m in re.finditer(r"(?im)^.*\b(?:particulars|objects?)\b.*$", text[:end.start()])]
             if not starts:
                 continue
             block = text[starts[-1]:end.start()]
-            found = {round(float(n.replace(",", "")), 2) for n in _TEXT_MONEY_RX.findall(block)}
+            found = _collapsed([round(float(n.replace(",", "")), 2) for n in _TEXT_MONEY_RX.findall(block)])
             if found == amounts:
-                printings.append(index)
-            elif found & amounts:
+                printings.add((index, starts[-1]))
+            elif set(found) & set(amounts):
                 return None  # another printing of this table states something else
     if len(printings) < 2:
         return None
@@ -577,6 +612,7 @@ def _objects_rows(table, unit):
     split = bool(_OBJ_PROCEEDS_COLUMN_RX.search(columns) and re.search(r"internal\s+accrual", columns, re.I))
     if split:
         cells = _join_wrapped_rows(cells)
+        names = [(k, c) for k, c in enumerate(cells[0]) if c]
     elif _OBJ_COST_RX.search(header):
         return None
     schedule = bool(_OBJ_SCHEDULE_RX.search(header))
@@ -622,19 +658,19 @@ def _objects_rows(table, unit):
         numbers = [float(a.replace(",", "")) for a in amounts if not a.startswith("[")]
         printed = None if amounts[0].startswith("[") else numbers[0]
         if split and printed is not None:
-            # Amount required = from the issue + the rest; the object's amount is what the issue pays.
-            if len(numbers) < 2 or abs(sum(numbers[1:]) - numbers[0]) > 0.011:
+            printed = _paid_from_issue(row, names)
+            if printed is None:
                 return None
-            printed = numbers[1]
         elif schedule and printed is not None:
             years = numbers[1:]
             if not years:
                 return None
-            if abs(sum(years) - printed) > 0.011:
-                # A total estimated column before the net proceeds column: the years add up to the second.
-                if len(years) < 2 or years[0] > printed or abs(sum(years[1:]) - years[0]) > 0.011:
-                    return None
-                printed = years[0]
+            whole = abs(sum(years) - printed) <= 0.011
+            # A total estimated column before the net proceeds column: the years add up to the second.
+            second = len(years) >= 2 and years[0] <= printed and abs(sum(years[1:]) - years[0]) <= 0.011
+            if whole == second:
+                return None  # neither adds up, or both do and the column cannot be told
+            printed = printed if whole else years[0]
         items.append({"serial": len(items) + 1, "label": label, "printed_amount": printed, "printed_unit": unit,
                       "amount_cr": None if printed is None else round(printed * _OBJ_FACTOR[unit], 4),
                       "check": "not_priced_yet" if printed is None else "priced", "quote": " ".join(filled)})
