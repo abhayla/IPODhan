@@ -124,8 +124,11 @@
  * recorded as doing so (D106).
  * '@2026-12-24u' (E-post-issue-holding): the holding after the issue is read from the combined row or a sentence,
  * worked out from a prospectus's own share counts, or reported as awaiting the price.
+ *
+ * The C37 release (25 Dec 2026, D117) takes '@2026-12-24v' once for all its merge groups: promoter holding from
+ * offer documents, printed-blank category counts and the Chittorgarh filing gate in this one.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24u';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -226,6 +229,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Merge group 22 readers: offer documents only.
   'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // C37 release readers (D117): offer documents.
+  'extract_filing.py@2026-12-24v': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

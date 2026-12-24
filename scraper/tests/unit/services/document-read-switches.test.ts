@@ -20,7 +20,7 @@ describe('switchesReadWith', () => {
   });
   it('never asks for a draft to be read again for share counts or sellers, which a draft does not write', () => {
     const got = switchesReadWith('DRHP', { DEPLOY_SLOT: 'prod' });
-    expect(got).toBe('ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_STRENGTHS');
+    expect(got).toBe('ENABLE_DOC_ABOUT,ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_RESERVATION,ENABLE_DOC_STRENGTHS');
   });
 });
 
