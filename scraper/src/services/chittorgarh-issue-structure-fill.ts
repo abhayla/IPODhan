@@ -170,7 +170,12 @@ export async function runIssueStructureFillJob(
 }
 
 /** D106: what the dots checks need beside the page. Exchange readings carry a scope; a Chittorgarh one does not. */
-async function readDotsContext(dbx: any, ipoId: string, percentages: DotsContext['percentages']): Promise<DotsContext> {
+async function readDotsContext(
+  dbx: any,
+  ipoId: string,
+  percentages: DotsContext['percentages'],
+  offer: { priceCap: number | null; lotSize: number | null }
+): Promise<DotsContext> {
   const [flags] = (await dbx.execute(sql`
     select exists(select 1 from field_extraction_failures f
                    where f.ipo_id = ${ipoId}::uuid and f.table_name = 'ipo_details' and f.field_name = 'qibSharesOffered'
@@ -189,6 +194,7 @@ async function readDotsContext(dbx: any, ipoId: string, percentages: DotsContext
     finalProspectus: flags?.finalProspectus === true,
     uncheckedCorrigendum: await hasUncheckedCorrigendum(dbx, ipoId),
     percentages,
+    ...offer,
     exchangeOffered: flags?.exchangeOffered == null ? null : Number(flags.exchangeOffered),
     exchangeEmployee: flags?.exchangeEmployee == null ? null : Number(flags.exchangeEmployee),
   };
@@ -245,7 +251,10 @@ async function readStored(dbx: any, ipoId: string) {
     openDate: ipo.openDate,
   };
   stored.refusals = await loadRefusedNumbers(dbx, ipoId);
-  const dots = await readDotsContext(dbx, ipoId, (details?.allocationPct ?? null) as DotsContext['percentages']);
+  const dots = await readDotsContext(dbx, ipoId, (details?.allocationPct ?? null) as DotsContext['percentages'], {
+    priceCap: ipo.priceRangeMax ?? null,
+    lotSize: ipo.lotSize ?? null,
+  });
   const last: LastWritten = (table, field) => written.get(`${table}.${field}`);
   return { stored, anchor, last, dots, snapshot: storedFingerprint({ stored, written, anchor, dots }) };
 }

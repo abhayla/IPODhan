@@ -283,3 +283,40 @@ describe('share counts a filing prints as dots (D106)', () => {
     expect(plan.ipo_details.qibSharesOffered).toBeNull();
   });
 });
+
+// D108: counts the filing does not print are written only when the page's figures prove each other and tie
+// to an exchange's offered total or the filing's rupee size.
+describe('share counts a filing does not print (D108)', () => {
+  const page = { ...readChittorgarhIssueStructure(RUNWAL), sharesPreIssue: 100_000_000, sharesPostIssue: 110_000_000, totalShares: 15_000_000, freshShares: 10_000_000, ofsShares: 5_000_000, marketMakerShares: null, reservation: [] };
+  const printed = ['Equity Shares outstanding prior to the Issue 10,00,00,000 Equity Shares\nFresh Issue [●] Equity Shares'];
+  const context = { printedBlank: false, finalProspectus: false, uncheckedCorrigendum: false, percentages: null, exchangeOffered: 15_000_000, exchangeEmployee: null, priceCap: 100, lotSize: 100 };
+  const run = (over: Partial<typeof context> = {}, figures: Partial<typeof page> = {}, pages = printed, receipts: NonNullable<StoredStructure['receipts']> = []) =>
+    planIssueStructureFill({ ...page, ...figures }, { ...empty(), receipts }, nothingMine, undefined, pages, { ...context, ...over });
+
+  it('writes total, fresh, sold and after when every check holds', () => {
+    const plan = run();
+    expect(plan.ipo_valuation).toMatchObject({ totalSharesAtCap: 15_000_000, freshSharesAtCap: 10_000_000, ofsShares: 5_000_000 });
+    expect(plan.ipo_details).toMatchObject({ sharesPreIssue: 100_000_000, sharesPostIssue: 110_000_000 });
+  });
+
+  it('ties the total to the filing rupee size within one lot when no exchange total fits', () => {
+    const size = (value: string) => [{ table: 'ipos', field: 'issueSize', value, docType: 'RHP' }];
+    expect(run({ exchangeOffered: null }, {}, printed, size('1500000000')).ipo_valuation.totalSharesAtCap).toBe(15_000_000);
+    expect(run({ exchangeOffered: null }, {}, printed, size('1500020000')).ipo_valuation).not.toHaveProperty('totalSharesAtCap');
+  });
+
+  it.each([
+    ['the total ties to nothing', { exchangeOffered: 1 }, {}, printed],
+    ['a prospectus is on file', { finalProspectus: true }, {}, printed],
+    ['a corrigendum is unchecked', { uncheckedCorrigendum: true }, {}, printed],
+    ['before plus fresh is not after', {}, { sharesPostIssue: 110_000_001 }, printed],
+    ['fresh plus sold is not the total', {}, { ofsShares: 5_000_001 }, printed],
+    ['the filing prints no pre-issue count', {}, {}, ['nothing here']],
+    ['the filing prints another number', {}, {}, [...printed, 'Fresh Issue of 99,00,000 Equity Shares']],
+    ['no filing text is stored', {}, {}, []],
+  ])('writes none of them when %s', (_why, over, figures, pages) => {
+    const plan = run(over, figures, pages);
+    expect(plan.ipo_valuation).not.toHaveProperty('totalSharesAtCap');
+    expect(plan.ipo_details).not.toHaveProperty('sharesPostIssue');
+  });
+});

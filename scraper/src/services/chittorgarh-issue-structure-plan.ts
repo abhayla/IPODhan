@@ -15,6 +15,7 @@ import { planSellersFill, type StoredSellerRow } from './chittorgarh-sellers-pla
 import { wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
 import { shareCountProven, type FilingPages } from './chittorgarh-filing-proof.js';
 import { proveDotsReservation, type DotsContext } from './chittorgarh-dots-reservation.js';
+import { proveShareCounts } from './chittorgarh-share-count-proof.js';
 
 export interface Objective {
   serial?: number;
@@ -345,7 +346,14 @@ export function planIssueStructureFill(
   // checks prove one while it is unchecked.
   const revised = dots?.uncheckedCorrigendum === true;
   if (revised) plan.disagreements.push('share counts: a corrigendum is on file and not checked');
-  withholdShareCounts(stored, last, plan, revised ? [] : filingPages, proof && 'columns' in proof ? proof.columns : new Map());
+  // D108: counts the filing does not print, where the page's figures prove each other.
+  const filedSize = (stored.receipts ?? [])
+    .filter((r) => r.table === 'ipos' && r.field === 'issueSize' && r.docType !== 'DRHP' && Number(r.value) > 0)
+    .map((r) => Number(r.value));
+  const counts = dots && clash === null && !revised ? proveShareCounts(source, dots, filingPages, filedSize) : null;
+  if (counts && 'refused' in counts && source.totalShares !== null) plan.disagreements.push(`share counts without a printed number: ${counts.refused}`);
+  const tied = new Map([...(proof && 'columns' in proof ? proof.columns : []), ...(counts && 'columns' in counts ? counts.columns : [])]);
+  withholdShareCounts(stored, last, plan, revised ? [] : filingPages, tied);
   const ofs = planSellersFill(
     sellers,
     {

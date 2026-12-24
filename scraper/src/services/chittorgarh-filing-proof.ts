@@ -251,29 +251,33 @@ const MARKET_MAKER = [
   /(?:^|\n)\s*market\s+maker\s+reservation\s+portion\s*[:\-–]?\s*(?:of\s+)?(?:up\s*to\s+)?([\d,]{5,})\s*equity\s+shares/gi,
 ];
 
-/** Is `count` the number every row of that name in the filing gives (and at least one does)? */
-export function shareCountProven(pages: FilingPages, field: ShareCountField, count: number): boolean {
+/** Every number the filing gives on a row of that name. A "[●]" still to be priced gives none. */
+export function filingShareCounts(pages: FilingPages, field: ShareCountField): number[] {
   if (field === 'marketMakerShares') {
-    const given = pages.flatMap((page) => MARKET_MAKER.flatMap((form) => [...page.matchAll(form)].map((m) => Number(m[1].replace(/,/g, '')))));
-    return given.length > 0 && given.every((n) => n === count);
+    return pages.flatMap((page) => MARKET_MAKER.flatMap((form) => [...page.matchAll(form)].map((m) => Number(m[1].replace(/,/g, '')))));
   }
   const label = SHARE_ROWS[field];
-  if (!label) return false;
-  let agreed = 0;
+  if (!label) return [];
+  const given: number[] = [];
   for (const page of pages) {
     const lines = page.split('\n');
     for (let at = 0; at < lines.length; at++) {
       if (!label.test(lines[at])) continue;
-      // The number sits on the row or wraps to the next line; a "[●]" still to be priced gives none.
+      // The number sits on the row or wraps to the next line.
       const row = `${lines[at]} ${lines[at + 1] ?? ''}`.replace(/(?<![\d,])(\d{1,2}) (?=,\d{2,3})/g, '$1');
       const from = row.slice(row.search(label));
       const found = new RegExp(`${COUNT}\\s*[\\*\\^#]*\\s*equity\\s+shares`, 'i').exec(from);
       if (!found || from.slice(0, found.index).includes('[●]')) continue;
-      if (Number(found[1].replace(/,/g, '')) !== count) return false;
-      agreed++;
+      given.push(Number(found[1].replace(/,/g, '')));
     }
   }
-  return agreed > 0;
+  return given;
+}
+
+/** Is `count` the number every row of that name in the filing gives (and at least one does)? */
+export function shareCountProven(pages: FilingPages, field: ShareCountField, count: number): boolean {
+  const given = filingShareCounts(pages, field);
+  return given.length > 0 && given.every((n) => n === count);
 }
 
 const personKey = (name: string): string =>

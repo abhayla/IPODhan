@@ -22,6 +22,9 @@ export interface DotsContext {
   exchangeOffered: number | null;
   /** Employee shares offered on that reading. */
   exchangeEmployee: number | null;
+  /** D108: the upper price and lot, to hold the filing's rupee size against a share count. */
+  priceCap?: number | null;
+  lotSize?: number | null;
 }
 
 export type DotsReservation = { columns: ReadonlyMap<string, number> } | { refused: string };
