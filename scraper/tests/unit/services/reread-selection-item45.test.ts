@@ -15,6 +15,7 @@ import {
   type StoredReadDocument,
   type RereadCandidate,
 } from '../../../src/services/document-cycle.js';
+import { switchesReadWith } from '../../../src/services/document-read-switches.js';
 import { EXTRACTOR_VERSION, EXTRACTOR_VERSION_CHANGES } from '../../../src/services/filing-auto-persist.js';
 import { decideIpoPurge, type IpoPurgeInputs, type StoredFileState } from '../../../src/services/document-store.js';
 
@@ -177,5 +178,22 @@ describe('item 45: ordering and cap', () => {
     expect(plan.outOfWindowDeferred).toBe(2);
     expect(plan.order.map((c) => c.id)).toEqual([...plan.outOfWindow.map((c) => c.id), 'open']);
     expect(plan.order.some((c) => 'purgeDueAt' in c)).toBe(false);
+  });
+});
+
+describe('OD-302: a field switch turned on since the read', () => {
+  const read = (recordedSwitches: string | null) =>
+    selectRereadCandidates([ipo('live', null, '2026-10-02T00:00:00Z')],
+      new Map([['live', [doc('live', 'RHP', EXTRACTOR_VERSION, { recordedSwitches })]]]),
+      { now: NOW, retentionDays: 7, storeDir: '/s', fileState: allPresent }).candidates.map((c) => c.id);
+
+  it('re-opens a current-version read made with the field off', () => {
+    vi.stubEnv('DEPLOY_SLOT', 'staging');
+    try {
+      expect(read(null)).toEqual(['live']);
+      expect(read(switchesReadWith('RHP'))).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

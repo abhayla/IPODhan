@@ -102,6 +102,7 @@ import {
   EXTRACTABLE_DOC_TYPES,
 } from './filing-auto-persist.js';
 import { buildDocFetcherChangeReask } from './extractor-version-floors.js';
+import { readCoversSwitches } from './document-read-switches.js';
 import { DistributedLock } from '../utils/distributed-lock.js';
 import { isExtractableDocType } from '../config/document-admission-status.js';
 import {
@@ -1584,6 +1585,8 @@ export interface StoredReadDocument {
   purgedUnread: boolean;
   sha256: string | null;
   recordedVersion: string | null;
+  /** `document_fetch_state.read_switches`, the field switches on at that read (OD-302). */
+  recordedSwitches?: string | null;
   /** `documents.id`, named in the skipped-no-file log line. */
   documentId?: string;
 }
@@ -1672,7 +1675,7 @@ export function selectRereadCandidates(
       const type = d.type.toUpperCase();
       // The filing re-read path's own types (anchors and corrigenda have their own readers, not re-opened here).
       if (d.extractionStatus !== 'COMPLETED' || d.purgedUnread || !FILING_REREAD_TYPES.has(type) || !d.sha256) continue;
-      if (versionAtLeast(d.recordedVersion, rereadSinceFor(type))) continue;
+      if (versionAtLeast(d.recordedVersion, rereadSinceFor(type)) && readCoversSwitches(d.recordedSwitches, type)) continue;
       const state = fileState(ipo.id, type, storeDir, d.sha256);
       const label = d.documentId ?? `${ipo.id}/${type}`;
       if (state.kind === 'absent') {
@@ -1828,7 +1831,12 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
              (SELECT s.extractor_version FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1),
              (SELECT s.extractor_version FROM document_fetch_state s
                WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1)
-           ) AS "recordedVersion"
+           ) AS "recordedVersion",
+           COALESCE(
+             (SELECT s.read_switches FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1),
+             (SELECT s.read_switches FROM document_fetch_state s
+               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1)
+           ) AS "recordedSwitches"
       FROM documents d
       JOIN ipos i ON i.id = d.ipo_id
      WHERE d.extraction_status = 'COMPLETED'
@@ -1870,6 +1878,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
       purgedUnread: false,
       sha256: (r.sha256 as string | null) ?? null,
       recordedVersion: (r.recordedVersion as string | null) ?? null,
+      recordedSwitches: (r.recordedSwitches as string | null) ?? null,
       documentId: r.documentId === undefined || r.documentId === null ? undefined : String(r.documentId),
     };
     const list = docsByIpoId.get(id);

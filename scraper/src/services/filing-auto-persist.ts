@@ -153,6 +153,7 @@ export {
   rereadSinceFor,
   versionAtLeast,
 } from './extractor-version-floors.js';
+import { readCoversSwitches, switchesReadWith } from './document-read-switches.js';
 import { EXTRACTOR_VERSION, REREAD_SINCE_DEFAULT, rereadSinceFor, versionAtLeast } from './extractor-version-floors.js';
 
 /**
@@ -1189,7 +1190,7 @@ export function w45PairReadmissions(
 export function selectPendingFilings(
   ipoId: string,
   docs: CandidateDocument[],
-  states: Pick<DocumentFetchStateRow, 'docType' | 'documentId' | 'extractedAt' | 'extractorVersion'>[],
+  states: (Pick<DocumentFetchStateRow, 'docType' | 'documentId' | 'extractedAt' | 'extractorVersion'> & { readSwitches?: string | null })[],
   options: {
     storeDir?: string;
     version?: string;
@@ -1207,9 +1208,15 @@ export function selectPendingFilings(
 
   const versionByDocumentId = new Map<string, string | null>();
   const versionByDocType = new Map<string, string | null>();
+  const switchesByDocumentId = new Map<string, string | null>();
+  const switchesByDocType = new Map<string, string | null>();
   for (const s of states) {
-    if (s.documentId) versionByDocumentId.set(s.documentId, s.extractorVersion ?? null);
+    if (s.documentId) {
+      versionByDocumentId.set(s.documentId, s.extractorVersion ?? null);
+      switchesByDocumentId.set(s.documentId, s.readSwitches ?? null);
+    }
     versionByDocType.set(s.docType, s.extractorVersion ?? null);
+    switchesByDocType.set(s.docType, s.readSwitches ?? null);
   }
 
   const pending: CandidateDocument[] = [];
@@ -1238,9 +1245,9 @@ export function selectPendingFilings(
     const alreadyDone =
       doc.extractionStatus === 'COMPLETED' &&
       doc.extractedAt &&
-      (recordedVersion === version ||
-        versionAtLeast(recordedVersion, rereadSinceFor(type, version)) ||
-        type === CORRIGENDUM_DOC_TYPE);
+      (type === CORRIGENDUM_DOC_TYPE ||
+        ((recordedVersion === version || versionAtLeast(recordedVersion, rereadSinceFor(type, version))) &&
+          readCoversSwitches(switchesByDocumentId.get(doc.id) ?? switchesByDocType.get(type), type)));
     if (alreadyDone) {
       skipped.push(`${type}: already extracted by ${version}`);
       continue;
@@ -1649,7 +1656,7 @@ export interface AutoPersistDeps {
   loadStates: (
     ipoId: string
   ) => Promise<
-    Pick<DocumentFetchStateRow, 'id' | 'docType' | 'documentId' | 'extractedAt' | 'extractorVersion'>[]
+    Pick<DocumentFetchStateRow, 'id' | 'docType' | 'documentId' | 'extractedAt' | 'extractorVersion' | 'readSwitches'>[]
   >;
   runExtractor: ExtractorRunner;
   /**
@@ -1727,6 +1734,8 @@ export interface AutoPersistDeps {
     stateId: string;
     extractedAt: Date | null;
     extractorVersion: string | null;
+    /** OD-302: the field switches on at this read. */
+    readSwitches?: string;
   }) => Promise<void>;
   /** J1. */
   invalidateCaches: (slug: string) => Promise<void>;
@@ -2062,10 +2071,10 @@ export function buildAutoPersistDeps(
         }
       }
     },
-    async setFetchStateExtracted({ stateId, extractedAt, extractorVersion }) {
+    async setFetchStateExtracted({ stateId, extractedAt, extractorVersion, readSwitches }) {
       const { DocumentFetchStateRepository } = await import('@ipodhan/shared');
       const store = new DocumentFetchStateRepository(db, redis);
-      await store.update(stateId, { extractedAt, extractorVersion });
+      await store.update(stateId, { extractedAt, extractorVersion, readSwitches });
     },
     async invalidateCaches(slug) {
       await invalidator.invalidateAfterScrape('ALL', slug ? [slug] : []);
@@ -2197,6 +2206,7 @@ async function runAnchorDocument(
           stateId: ctx.stateId,
           extractedAt: new Date(),
           extractorVersion: version,
+          readSwitches: switchesReadWith(ANCHOR_DOC_TYPE),
         })
         .catch(() => undefined);
     }
@@ -3373,7 +3383,7 @@ export async function processPendingFilings(
     const stateId = stateIdByDocType.get(docType);
     if (stateId) {
       await deps
-        .setFetchStateExtracted({ stateId, extractedAt: now, extractorVersion: version })
+        .setFetchStateExtracted({ stateId, extractedAt: now, extractorVersion: version, readSwitches: switchesReadWith(docType) })
         .catch(() => undefined);
     }
 

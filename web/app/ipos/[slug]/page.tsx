@@ -41,6 +41,7 @@ import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
 import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
 import { shownRetailMaxAllottees } from '@/lib/utils/max-applicants';
+import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
 import { IpoSummaryPanel } from '@/components/ipo-detail/IpoSummaryPanel';
@@ -416,7 +417,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // Empty on any failure: a blank then reads by the IPO's status alone.
     safeLoad(() => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipo.id), []),
     // Mainboard only, and only while its switch is on (hand-checked on live IPOs first).
-    process.env.ENABLE_IPO_SELLING_SHAREHOLDERS === 'true' && ipo.segment !== 'SME'
+    switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && ipo.segment !== 'SME'
       ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), [])
       : Promise.resolve([]),
     // Empty on any failure: an unproven ROE or RoNW stays blank.
@@ -774,7 +775,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 exchanges={ipo.listingExchanges ?? null}
                 shareCounts={
                   // Off by default: switched on after live IPOs are checked against their documents.
-                  process.env.ENABLE_IPO_SHARE_COUNTS === 'true'
+                  switchOn('ENABLE_IPO_SHARE_COUNTS')
                     ? {
                         issue: toNum(valuation?.totalSharesAtCap ?? null),
                         preIssue: toNum(ipoDetails?.sharesPreIssue ?? null),
@@ -841,7 +842,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             )}
 
             {/* 6b. The company's own strengths, only while its switch is on (hides when empty) */}
-            {process.env.ENABLE_IPO_STRENGTHS === 'true' && (
+            {switchOn('ENABLE_IPO_STRENGTHS') && (
               <CompanyStrengths strengths={(ipoDetails?.competitiveStrengths as string[] | null) ?? []} />
             )}
 
@@ -857,14 +858,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     retailMaxAllottees: shownRetailMaxAllottees(
                       ipoDetails.retailMaxAllottees,
                       { retailShares: ipoDetails.retailSharesOffered, lotSize: ipo.lotSize, minRetailLots },
-                      process.env.ENABLE_IPO_MAX_APPLICANTS
+                      switchOn('ENABLE_IPO_MAX_APPLICANTS')
                     ),
                     employeeSharesOffered: ipoDetails.employeeSharesOffered,
                     anchorSharesOffered: ipoDetails.anchorSharesOffered,
                   }}
                   allocationPct={allocationPct}
                   category={applicationCategory}
-                  marketMakerShares={isMainboard || process.env.ENABLE_IPO_SHARE_COUNTS !== 'true' ? null : ipoDetails.marketMakerShares ?? null}
+                  marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
                 />
                 {isMainboard && <BidLimitsTable />}

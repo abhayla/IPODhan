@@ -28,12 +28,12 @@ describe('shownRetailMaxAllottees', () => {
   const inputs = { retailShares: 1_000_000, lotSize: 100, minRetailLots: 1 };
 
   it('is unchanged while the switch is off', () => {
-    expect(shownRetailMaxAllottees(null, inputs, undefined)).toBeNull();
-    expect(shownRetailMaxAllottees(42, inputs, 'false')).toBe(42);
+    expect(shownRetailMaxAllottees(null, inputs, false)).toBeNull();
+    expect(shownRetailMaxAllottees(42, inputs, false)).toBe(42);
   });
 
   it('fills a blank from the calculation and keeps a stored figure', () => {
-    expect(shownRetailMaxAllottees(null, inputs, 'true')).toBe(10_000);
-    expect(shownRetailMaxAllottees(42, inputs, 'true')).toBe(42);
+    expect(shownRetailMaxAllottees(null, inputs, true)).toBe(10_000);
+    expect(shownRetailMaxAllottees(42, inputs, true)).toBe(42);
   });
 });

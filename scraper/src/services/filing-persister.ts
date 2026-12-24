@@ -2157,17 +2157,24 @@ export async function persistFilingExtraction(
   const allotmentDate = str(extraction, mappedField('ipos', 'allotmentDate'));
   const listingDate = str(extraction, mappedField('ipos', 'listingDate'));
   const storedAmount = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+  const textSwitches = deps.textFactSwitches ?? textFactSwitches();
+  // A document that prints no fresh issue amount has its fund-use lines checked against the stored one.
+  let freshIssueInr = freshMn === null || unit === null ? null : toRupees(freshMn, unit);
+  if (freshIssueInr === null && textSwitches.objectsQuoted) {
+    const stored = storedAmount((await loadStoredDetails()).row?.freshIssue);
+    freshIssueInr = stored !== null && stored > 0 ? stored : null;
+  }
   const textFacts = textFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
     context: {
       segment: existing.segment ?? null,
       issueSizeInr: storedAmount(existing.issueSize),
-      freshIssueInr: freshMn === null || unit === null ? null : toRupees(freshMn, unit),
+      freshIssueInr,
       ofsShares: num(extraction, 'ofs_shares'),
       ofsIssueInr: ofsAtCapMn === null || unit === null ? null : toRupees(ofsAtCapMn, unit),
     },
-    switches: deps.textFactSwitches ?? textFactSwitches(),
+    switches: textSwitches,
     today: istDayIso(),
   });
   // The advertisement's one paragraph stays the answer where it prints one.
@@ -2346,7 +2353,7 @@ export async function persistFilingExtraction(
   // Item 40 / row 27: the objects table is this document's answer for `ipos.objectives` (receipt below,
   // OD-96 family checked here too). A pure offer for sale (STATED_NOT_PRINTED) and every miss emit no
   // value, so nothing is claimed and a stored value stays here; the re-read clear decides a stated none.
-  const docObjs = textFacts.objectives ?? (textFacts.dropObjectives ? null : docObjectives(extraction));
+  const docObjs = textFacts.objectives ?? docObjectives(extraction);
   if (docObjs && documentMayWriteField('ipos', 'objectives', options.docType)) {
     iposCandidate.objectives = docObjs;
   }

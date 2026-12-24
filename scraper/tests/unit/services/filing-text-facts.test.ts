@@ -33,9 +33,14 @@ const input = (over: Partial<TextFactsInput> = {}): TextFactsInput => ({
 const field = (fields: TextFactsInput['fields'], name: string) => fields[name] as unknown as { value: any; source_text?: string };
 
 describe('textFactSwitches', () => {
-  it('is off unless the variable is exactly "true"', () => {
+  it('follows the slot for About, strengths, objects and sellers (OD-302)', () => {
+    expect(textFactSwitches({ DEPLOY_SLOT: 'staging' })).toEqual(ALL_ON);
+    expect(textFactSwitches({ DEPLOY_SLOT: 'prod' })).toEqual(ALL_OFF);
+  });
+
+  it('is off with no slot and no setting', () => {
     expect(textFactSwitches({})).toEqual(ALL_OFF);
-    expect(textFactSwitches({ ENABLE_DOC_ABOUT: '1' }).about).toBe(false);
+    expect(textFactSwitches({ ENABLE_DOC_ABOUT: 'maybe' }).about).toBe(false);
     expect(textFactSwitches({ ENABLE_DOC_ABOUT: 'true' })).toEqual({ ...ALL_OFF, about: true });
   });
 });
@@ -53,13 +58,11 @@ describe('textFactsFromExtraction', () => {
     });
   });
 
-  it('keeps the stored objects when the switch is on and no ruled table was read', () => {
+  it('claims no ruled-table objects when none was read, so the text-read table is saved', () => {
     const fields = structuredClone(REAL.fields!);
     delete (fields as Record<string, unknown>).objects_table;
     const facts = textFactsFromExtraction(input({ fields }));
-    expect(facts.dropObjectives).toBe(true);
     expect(facts.objectives).toBeNull();
-    expect(textFactsFromExtraction(input({ fields, switches: ALL_OFF })).dropObjectives).toBe(false);
   });
 
   const priced = () => {
@@ -71,7 +74,7 @@ describe('textFactsFromExtraction', () => {
   it('drops a table with a cut label', () => {
     const fields = priced();
     field(fields, 'objects_table').value[0].label = '1. subsidiaries) for expenditure';
-    expect(textFactsFromExtraction(input({ fields })).dropObjectives).toBe(true);
+    expect(textFactsFromExtraction(input({ fields })).objectives).toBeNull();
   });
 
   it('keeps a table whose every amount is in its row', () => {
@@ -79,7 +82,7 @@ describe('textFactsFromExtraction', () => {
   });
 
   it('gives nothing with the switches off, and nothing from the price band advertisement', () => {
-    const empty = { about: null, strengths: null, sellers: [], clearSellers: false, dropObjectives: false, objectives: null, refused: [] };
+    const empty = { about: null, strengths: null, sellers: [], clearSellers: false, objectives: null, refused: [] };
     expect(textFactsFromExtraction(input({ switches: ALL_OFF }))).toEqual(empty);
     expect(textFactsFromExtraction(input({ docType: 'PRICE_BAND_AD' }))).toEqual(empty);
   });
@@ -140,9 +143,9 @@ describe('textFactsFromExtraction', () => {
   it('drops the objects table when an amount is not the printed one, or above the fresh issue', () => {
     const fields = priced();
     field(fields, 'objects_table').value[0].printed_amount = 550;
-    expect(textFactsFromExtraction(input({ fields })).dropObjectives).toBe(true);
-    expect(textFactsFromExtraction(input({ fields: priced(), context: { freshIssueInr: 100_000_000, ofsShares: 3_000_000 } })).dropObjectives).toBe(true);
-    expect(textFactsFromExtraction(input({ fields: priced(), context: { ofsShares: 3_000_000 } })).dropObjectives).toBe(true);
+    expect(textFactsFromExtraction(input({ fields })).objectives).toBeNull();
+    expect(textFactsFromExtraction(input({ fields: priced(), context: { freshIssueInr: 100_000_000, ofsShares: 3_000_000 } })).objectives).toBeNull();
+    expect(textFactsFromExtraction(input({ fields: priced(), context: { ofsShares: 3_000_000 } })).objectives).toBeNull();
   });
 });
 
@@ -190,5 +193,34 @@ describe('persistFilingExtraction with the text switches', () => {
     expect(s.sellers).not.toHaveBeenCalled();
     expect(JSON.stringify(s.details.mock.calls)).not.toContain('Experienced promoters');
     expect(JSON.stringify(s.details.mock.calls)).not.toContain('container manufacturing');
+  });
+});
+
+describe('fund-use lines when the document prints no fresh issue amount (OD-302)', () => {
+  async function savedObjectives(storedFresh: string | null, switches = ALL_ON) {
+    const { deps } = makeDeps(switches);
+    const upsert = (await import('../../../src/services/data-persister.js')).upsertIPO as ReturnType<typeof vi.fn>;
+    upsert.mockClear();
+    Object.assign(deps, {
+      ocrPrecedence: { storedDetails: vi.fn(async () => ({ freshIssue: storedFresh })), finalDocumentRead: vi.fn(async () => false) },
+    });
+    await persistFilingExtraction('ipo-id', extraction(), { docType: 'RHP', apply: true }, deps);
+    return JSON.stringify(upsert.mock.calls);
+  }
+
+  // The ruled-table reading carries the printed amounts 55 and 16; the text read is a different field.
+  const ruled = '"amount":55';
+
+  it('saves the ruled table checked against the stored fresh issue', async () => {
+    expect(await savedObjectives('2000000000.00')).toContain(ruled);
+  });
+
+  it('keeps the text-read table when the ruled one is refused', async () => {
+    const text = await savedObjectives(null, { ...ALL_ON, objectsQuoted: false });
+    for (const stored of [null, '1000']) {
+      const got = await savedObjectives(stored);
+      expect(got.includes('"objectives"')).toBe(text.includes('"objectives"'));
+    }
+    expect(text).toContain('"objectives"');
   });
 });

@@ -16,12 +16,12 @@ export function maxRetailApplicants({ retailShares, lotSize, minRetailLots }: Ma
   return applicants >= 1 ? applicants : null;
 }
 
-/** What the reservation table shows; `flag` is ENABLE_IPO_MAX_APPLICANTS (off unless "true"). */
+/** What the reservation table shows; `on` is the ENABLE_IPO_MAX_APPLICANTS switch. */
 export function shownRetailMaxAllottees(
   stored: number | null | undefined,
   inputs: MaxRetailApplicantsInput,
-  flag: string | undefined
+  on: boolean
 ): number | null {
-  if (stored != null || flag !== 'true') return stored ?? null;
+  if (stored != null || !on) return stored ?? null;
   return maxRetailApplicants(inputs);
 }
