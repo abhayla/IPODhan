@@ -88,6 +88,7 @@ export const COLUMN_EXTRACTOR_FIELDS: Readonly<Record<string, Readonly<Record<st
     faceValue: ['face_value'],
     lotMultiple: ['lot_multiple'],
     preIpoPlacement: ['pre_ipo_placement'],
+    leadManagersCombinedRecord: ['brlm_combined_record'],
     allocationPct: ['qib_pct', 'nii_pct', 'retail_pct'],
     freshIssue: ['fresh_issue_amount', 'cover_fresh_shares'],
     ofsIssue: ['ofs_amount_at_cap', 'ofs_amount', 'ofs_shares', 'cover_ofs_shares', 'price_band_cap'],

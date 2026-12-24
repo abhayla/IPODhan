@@ -3,9 +3,8 @@
  *
  * "3-year issues managed / closed below issue price" table every price-band
  * ad prints for each BRLM. The same BRLM's track record repeats verbatim
- * across many ads (it's a fact about the BRLM, not the issuer), so this is
- * keyed by (brlmName, asOfDate) rather than per-IPO — `sourceIpoId` is
- * provenance (which filing this row was read off of), not an identity key.
+ * across many ads, but each IPO keeps its own row: `sourceIpoId` says which
+ * filing it was read off and is part of the write key.
  */
 
 import { and, eq } from 'drizzle-orm';
@@ -79,10 +78,10 @@ export class BrlmTrackRecordRepository extends BaseRepository {
   }
 
   /**
-   * Insert-if-absent on (brlmName, asOfDate) — there is no DB unique
-   * constraint on that pair (a BRLM can legitimately have its track record
-   * re-read from multiple ads on the same as-of date with the same figures),
-   * so this checks-then-inserts rather than relying on onConflictDoUpdate.
+   * Insert-if-absent on (brlmName, asOfDate, sourceIpoId). There is no DB
+   * unique constraint, so this checks-then-inserts rather than relying on
+   * onConflictDoUpdate. The IPO is part of the key because the page reads rows
+   * by `sourceIpoId`: two adverts with the same manager and date are two rows.
    */
   async upsert(row: BrlmTrackRecordInsert): Promise<BrlmTrackRecordRow> {
     try {
@@ -90,7 +89,11 @@ export class BrlmTrackRecordRepository extends BaseRepository {
         .select()
         .from(brlmTrackRecord)
         .where(
-          and(eq(brlmTrackRecord.brlmName, row.brlmName), eq(brlmTrackRecord.asOfDate, row.asOfDate))
+          and(
+            eq(brlmTrackRecord.brlmName, row.brlmName),
+            eq(brlmTrackRecord.asOfDate, row.asOfDate),
+            eq(brlmTrackRecord.sourceIpoId, row.sourceIpoId)
+          )
         )
         .limit(1);
 

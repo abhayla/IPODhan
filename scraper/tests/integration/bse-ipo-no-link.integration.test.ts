@@ -46,8 +46,11 @@ async function insertRow(name: string, open: string, close: string, extra: Recor
 const detailRow = (no: number, name: string, open = '10 Nov 2026', close = '12 Nov 2026'): BSEDetailRow =>
   ({ IPO_NO: String(no), ScripName: name, Issue_Period: `${open} to ${close}`, Price_Band: '90.00-100.00' }) as BSEDetailRow;
 
+/** An issue older than anything judged: what BSE holds below a range, and where the downward read stops. */
+const earlier = { ScripName: 'Earlier Issue Limited', Issue_Period: '01 Jan 2024 to 03 Jan 2024' } as BSEDetailRow;
+
 const runPass = (details: Record<number, BSEDetailRow>, numbers: number[], apply = true) =>
-  runBseKeyPass({ db: db as never, today: '2026-12-14', apply, mode: 'repair', numbers, fetchDetail: async (n) => details[n] ?? null, paceMs: 0, boundBy: MARK, onlySlugs: undefined });
+  runBseKeyPass({ db: db as never, today: '2026-12-14', apply, mode: 'repair', numbers, fetchDetail: async (n) => details[n] ?? (n < Math.min(...numbers) ? earlier : null), paceMs: 0, boundBy: MARK, onlySlugs: undefined });
 
 async function keysOf(id: string) {
   return db.select().from(ipoSourceKeys).where(eq(ipoSourceKeys.ipoId, id));

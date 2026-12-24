@@ -1,0 +1,1 @@
+ALTER TABLE "ipo_details" ADD COLUMN "lead_managers_combined_record" jsonb;
