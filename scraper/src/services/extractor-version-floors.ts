@@ -109,8 +109,11 @@
  *
  * '@2026-12-24s': a day-count footnote is not read as revenue, a repeated year above a table's own header
  * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
+ *
+ * E-ratio-reserves-read takes '@2026-12-24t': ratio and balance sheet columns that stand beside a June or
+ * September column are dated and read, so stored offer documents are read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24s';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24t';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -207,6 +210,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Peer-table guards of the financials reader, which runs on the offer documents only.
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-ratio-reserves-read: column headings beside a part-year column in the prospectus family's ratio and balance tables.
+  'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

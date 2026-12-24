@@ -23,6 +23,14 @@ _VALUEISH = re.compile(r"^(?:\(?-?\d[\d,]*(?:\.\d+)?\)?%?\)?[*^#]*x?|NA|N\.A\.?|
 _FISCAL = re.compile(r"(?:\b(?:fiscal|FY|financial\s+year)\b[\s.'’-]*)(20\d{2})(?![-\d])|\bFY[\s'’-]*(\d{2})(?![-\d])", re.I)
 
 
+# A heading that says which columns are full years, each ending on March 31.
+_FULL_YEARS = re.compile(
+    r"(?:years?|fiscals?)\s+ended\s+(?:on\s+)?(?:March\s*31|31\s*(?:st\s+)?March)|\bfiscals?\b", re.I)
+
+
+_LABEL_HEAD = re.compile(r"^\s*(?:particulars|metrics?|kpis?|ratios)(?:\s+(?:units?|notes?))?\s*$", re.I)
+
+
 # Words that make the figures after a ratio's name something other than the ratio.
 _NOT_THE_RATIO = re.compile(r"change|increase|decrease|varian|growth|margin|weight", re.I)
 
@@ -245,7 +253,9 @@ def header_columns(rows, row_at, columns, reach, issuer):
             gap = rows[band[0]].top - rows[i].bottom if step < 0 else rows[i].top - rows[band[-1]].bottom
             if gap > height * 1.6 or _is_data(rows[i], edges):
                 break
-            if not dated(rows[i]) and not re.search(r"ended|as\s+(?:at|on|of)", rows[i].text, re.I):
+            # The label column's own heading ("Particulars Units") does not end the column headings.
+            beside = bool(_LABEL_HEAD.match(rows[i].text)) and all(w[1] < edges[0] for w in rows[i].words)
+            if not beside and not dated(rows[i]) and not re.search(r"ended|as\s+(?:at|on|of)", rows[i].text, re.I):
                 break
             band = [i] + band if step < 0 else band + [i]
             i += step
@@ -268,20 +278,33 @@ def header_columns(rows, row_at, columns, reach, issuer):
             under = [n for n, c in enumerate(centres) if x0 <= c <= x1]
             if len(under) < 2:
                 mid = (x0 + x1) / 2
-                under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]]
+                # A heading set left of a narrow cell ("NA") still belongs to the one column it covers.
+                under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]] or under
             for n in under:
                 cells[n].append(text)
     dates = [_cell_date(" ".join(c)) for c in cells]
-    if march:
+    # Beside a June or September column, a year alone is the full year the heading names.
+    if march or _FULL_YEARS.search(whole):
         for n, c in enumerate(cells):
             years = set(_YEAR.findall(" ".join(c)))
             if dates[n] is None and len(years) == 1 and not K._MONTH_MARK.search(" ".join(c)):
                 dates[n] = (int(years.pop()), 3, 31)
     if any(d is None for d in dates):
         return None
-    falling = all(a > b for a, b in zip(dates, dates[1:]))
-    rising = all(a < b for a, b in zip(dates, dates[1:]))
-    return dates if falling or rising else None
+    return dates if _in_column_order(dates) else None
+
+
+def _in_column_order(dates):
+    """Columns run one way in date order, or the part-year columns stand as one group at an end
+    ("June 2025, June 2024, March 2025, March 2024"). A repeated period is a misread heading."""
+    if len(set(dates)) != len(dates):
+        return False
+    part = [d[1] != 3 for d in dates]
+    if sum(1 for a, b in zip(part, part[1:]) if a != b) > 1:
+        return False
+    groups = [[d for d, p in zip(dates, part) if p == flag] for flag in (True, False)]
+    return any(all(sign(a, b) for group in groups for a, b in zip(group, group[1:]))
+               for sign in (lambda a, b: a > b, lambda a, b: a < b))
 
 
 def _label_of(rows, at):
