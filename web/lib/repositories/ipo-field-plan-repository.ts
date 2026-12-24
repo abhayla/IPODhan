@@ -26,6 +26,7 @@
  * which carries slugs, drops it with the page's own key.
  */
 
+import { ADMIN_TYPED_SOURCE } from '@/lib/ipo-detail/admin-typed-source';
 import { and, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Redis } from 'ioredis';
@@ -55,7 +56,7 @@ export interface FieldProvenance {
 export const MULTIPLE_SOURCES = 'MULTIPLE';
 
 /** chosenSource of a TYPED admin value: the reader line says "Checked by the IPODhan team, <date>" (OD-109). */
-export const ADMIN_TYPED_SOURCE = 'ADMIN';
+export { ADMIN_TYPED_SOURCE };
 
 /** camelCase property (field_sources.field_name) -> SQL column (the plan's and the manifest's key). */
 function toSnake(name: string): string {
