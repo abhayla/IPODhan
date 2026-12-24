@@ -4,7 +4,7 @@
   "symptom": "a figure such as 12,937.67 is extracted as '1 2,937.67'; the reader takes the second half (or treats the lone digit as a note number), so a figure 4 to 100 times too small can be stored and shown.",
   "first_seen": "2026-12-24 -- IPODhan. Production Atomberg FY2026 revenue stored 2937.67 million where the filing prints 12,937.67; Ujin balance sheet total assets 10,259.61 read as 259.61 by a reader under review.",
   "fix_prs": "claude/split-digit-figures (merge group 22): scraper/scripts/pdf_text.py drops a space glyph only when the figure glyphs on both sides touch, in one font and baseline.",
-  "detection_check": "scraper/scripts/test_pdf_text.py, including the Ujin filing's own character boxes. No production audit yet compares stored statement figures with the filing text.",
+  "detection_check": "scraper/scripts/test_pdf_text.py, including the Ujin filing's own character boxes. No production audit yet compares stored statement figures with the filing text. Page reads that do not yet use the filter: extract_filing.py lines_for_page, anchor_report_text.py, and the pdf-parse path financial-data-scraper.ts with its manual script backfill-financial-data.ts (do not run that script).",
   "status": "partially guarded",
   "spec_ref": []
 }

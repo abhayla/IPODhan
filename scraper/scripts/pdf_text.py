@@ -6,7 +6,7 @@
 # its two sides touch: there is no gap there on the page. Two columns have room between
 # them and stay apart (Social Worth prints "64" and "321,914,..." one point apart).
 _SAME_LINE = 2.0
-_TOUCHING = 0.5
+_TOUCHING = 0.35
 _SAME_BASELINE = 0.5
 # Only a figure is mended: both glyphs beside the space are part of one.
 _IN_A_FIGURE = set("0123456789,.")

@@ -73,3 +73,10 @@ def test_the_ujin_total_assets_line_reads_whole():
     spaces = [c["x0"] for c in kept if c["text"] == " "]
     one, zero = [c for c in kept if c["text"] in "10" and c["x0"] > 300][:2]
     assert not [x for x in spaces if one["x0"] < x <= zero["x0"]]
+
+
+def test_a_date_and_a_price_in_two_columns_stay_apart():
+    # Sillverton page 443: "October 5, 2026" and "142.00" are 0.45 points apart, with a bold
+    # space between them. Genuine splits in the filings are 0.30 points at most.
+    chars = figure("2026", 100.0, 4.5) + [char(" ", 118.0, 120.8)] + figure("142.00", 118.45, 4.5)
+    assert _padding_spaces(chars) == set()
