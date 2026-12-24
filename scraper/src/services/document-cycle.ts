@@ -27,18 +27,21 @@ import { join } from 'node:path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { RECENT_LISTING_DAYS } from '@ipodhan/shared/utils/final-figures';
 import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, getRedisClient } from '@ipodhan/shared';
 import { DocumentRepository, DocumentFetchStateRepository, IPORepository, IpoPipelineStepsRepository, IpoFieldPlanRepository } from '@ipodhan/shared';
 import { plantFieldPlanForIpo, createIpoTypeShareLock } from './field-plan-planting.js';
 import { recordBseDiscoveryMetadata, recordDocumentSourceHints, recordDiscoveredLeadManagers } from './data-persister.js';
 import { describeDbCause } from '@ipodhan/shared/errors/db-cause';
-import { scraperLogs } from '@ipodhan/shared/db/schema';
+import { documents as documentsTable, scraperLogs } from '@ipodhan/shared/db/schema';
 import logger from '../utils/logger.js';
 import { runStoredZipExpansionPass } from './stored-zip-expansion-pass.js';
 import {
   DocumentDiscoveryRunner,
   defaultFetcher,
+  downloadHeadersFor,
+  sourceOfDocumentUrl,
+  hostnameOf,
   toStateRow,
   type DiscoveryIpo,
   type IpoRunResult,
@@ -46,6 +49,7 @@ import {
 import { NetworkCounter } from '../utils/network-counter.js';
 import {
   isVerifierUrl,
+  isResolvedAddressPrivate,
   loadRegistrarDocumentHosts,
   resetRegistrarDocumentHostsCache,
 } from './company-host-source.js';
@@ -72,6 +76,7 @@ import {
   getMaxRetentionDays,
   hasStoredFile,
   getStoreDir,
+  storeDocument,
 } from './document-store.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { walkFieldPlanForIPO } from './field-plan-walk.js';
@@ -100,12 +105,11 @@ import {
   type SpawnBudget,
   FILING_EXTRACTION_LOCK_TTL_MS,
   EXTRACTOR_VERSION,
-  rereadSinceFor,
-  versionAtLeast,
   EXTRACTABLE_DOC_TYPES,
 } from './filing-auto-persist.js';
 import { buildDocFetcherChangeReask } from './extractor-version-floors.js';
-import { readCoversSwitches } from './document-read-switches.js';
+import { needsReread, FINAL_FILING_TYPES } from './reread-pending.js';
+import { restorePurgedFinals, type PurgedFinal } from './purged-filing-refetch.js';
 import { DistributedLock } from '../utils/distributed-lock.js';
 import { isExtractableDocType } from '../config/document-admission-status.js';
 import {
@@ -1592,6 +1596,9 @@ export interface StoredReadDocument {
   recordedSwitches?: string | null;
   /** `documents.id`, named in the skipped-no-file log line. */
   documentId?: string;
+  /** `documents.url` and `.extraction_error`, read to download a purged final filing again (OD-317). */
+  url?: string | null;
+  extractionError?: string | null;
 }
 
 /** An IPO holding at least one version re-read, with the date its files become purgeable. */
@@ -1640,6 +1647,8 @@ export interface RereadSelection {
   skippedNoFileIds: string[];
   unknownFile: number;
   unknownFileCauses: string[];
+  /** Current IPOs' final filings that need a re-read but have no file (OD-317). */
+  purgedCurrent?: PurgedFinal[];
 }
 
 /**
@@ -1669,19 +1678,35 @@ export function selectRereadCandidates(
   const retentionDays = options.retentionDays ?? getRetentionDays();
   const maxRetentionDays = options.maxRetentionDays ?? getMaxRetentionDays();
   const now = options.now ?? new Date();
-  const out: RereadSelection = { candidates: [], skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [] };
+  const out: RereadSelection = { candidates: [], skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [], purgedCurrent: [] };
+  const day = (v: Date | string | null | undefined): Date | null => {
+    const d = v ? new Date(v) : null;
+    return d && Number.isFinite(d.getTime()) ? d : null;
+  };
   for (const ipo of ipos) {
     let pending = false;
+    const close = day(ipo.closeDate);
+    const status = String(ipo.status ?? '').toUpperCase();
+    const upcomingOrOpen =
+      (status === 'UPCOMING' || status === 'OPEN') && (!close || istDayIso(close) >= istDayIso(now));
+    // The page hides figures no final document confirms for this long (OD-281/287), so those reads go first.
+    const listed = day(ipo.listingDate) ?? close;
+    const justClosed =
+      !upcomingOrOpen && (status !== 'WITHDRAWN' && status !== 'POSTPONED') &&
+      listed !== null && istDayIso(listed) >= istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
     for (const d of documentsByIpoId.get(ipo.id) ?? []) {
       const type = d.type.toUpperCase();
       // The filing re-read path's own types (anchors and corrigenda have their own readers, not re-opened here).
       if (d.extractionStatus !== 'COMPLETED' || d.purgedUnread || !FILING_REREAD_TYPES.has(type) || !d.sha256) continue;
-      if (versionAtLeast(d.recordedVersion, rereadSinceFor(type)) && readCoversSwitches(d.recordedSwitches, type)) continue;
+      if (!needsReread(type, d.recordedVersion, d.recordedSwitches)) continue;
       const state = fileState(ipo.id, type, storeDir, d.sha256);
       const label = d.documentId ?? `${ipo.id}/${type}`;
       if (state.kind === 'absent') {
         out.skippedNoFile++;
         out.skippedNoFileIds.push(label);
+        if ((upcomingOrOpen || justClosed) && FINAL_FILING_TYPES.has(type) && d.documentId) {
+          out.purgedCurrent!.push({ ipoId: ipo.id, documentId: d.documentId, type, sha256: d.sha256, url: d.url ?? null, lastError: d.extractionError ?? null });
+        }
         continue;
       }
       if (state.kind === 'unknown') {
@@ -1696,19 +1721,6 @@ export function selectRereadCandidates(
     const purgeDueAt = ipo.purgeInputs
       ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: true }, { retentionDays, maxRetentionDays, now })
       : null;
-    const day = (v: Date | string | null | undefined): Date | null => {
-      const d = v ? new Date(v) : null;
-      return d && Number.isFinite(d.getTime()) ? d : null;
-    };
-    const close = day(ipo.closeDate);
-    const status = String(ipo.status ?? '').toUpperCase();
-    const upcomingOrOpen =
-      (status === 'UPCOMING' || status === 'OPEN') && (!close || istDayIso(close) >= istDayIso(now));
-    // The page hides figures no final document confirms for this long (OD-281/287), so those reads go first.
-    const listed = day(ipo.listingDate) ?? close;
-    const justClosed =
-      !upcomingOrOpen && (status !== 'WITHDRAWN' && status !== 'POSTPONED') &&
-      listed !== null && istDayIso(listed) >= istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
     const { closeDate: _c, openDate: _o, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
     out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, purgeImminent }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
@@ -1832,6 +1844,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
     SELECT i.id, i.company_name AS "companyName", i.slug, i.segment, i.close_date AS "closeDate",
            i.open_date AS "openDate", i.listing_date AS "listingDate", i.status::text AS status,
            d.id AS "documentId", d.type::text AS type, d.sha256 AS "sha256",
+           d.url AS "url", d.extraction_error AS "extractionError",
            COALESCE(
              (SELECT s.extractor_version FROM document_fetch_state s
                WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1),
@@ -1886,6 +1899,8 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
       recordedVersion: (r.recordedVersion as string | null) ?? null,
       recordedSwitches: (r.recordedSwitches as string | null) ?? null,
       documentId: r.documentId === undefined || r.documentId === null ? undefined : String(r.documentId),
+      url: (r.url as string | null) ?? null,
+      extractionError: (r.extractionError as string | null) ?? null,
     };
     const list = docsByIpoId.get(id);
     if (list) list.push(doc);
@@ -2741,7 +2756,7 @@ export async function runDocumentCycle(
         let outOfWindowRereads: ExtractionOnlyCandidate[] = [];
         let rereadOrder: ExtractionOnlyCandidate[] = extractionCandidates;
         try {
-          const selection = await loadRereadCandidates();
+          const selection = await loadRereadCandidatesRestoring();
           const { candidates: rereadCandidates, skippedNoFile, unknownFile } = selection;
           rereadById = new Map(rereadCandidates.map((c) => [c.id, c]));
           const plan = planRereadPasses(extractionCandidates, rereadCandidates);
@@ -3527,11 +3542,30 @@ function coverWinnerSource(docType: string | undefined): string | undefined {
   return docType === 'DRHP' || docType === 'RHP' || docType === 'PROSPECTUS' ? docType : undefined;
 }
 
+/** The re-read selection, after current IPOs' purged final filings are downloaded again (OD-317). */
+async function loadRereadCandidatesRestoring(): Promise<RereadSelection> {
+  const selection = await loadRereadCandidates();
+  if (!selection.purgedCurrent?.length) return selection;
+  const { restored } = await restorePurgedFinals(selection.purgedCurrent, {
+    download: async (url) => {
+      const host = hostnameOf(url);
+      if (host === null || (await isResolvedAddressPrivate(host))) throw new Error(`refused address: ${url}`);
+      return defaultFetcher(url, { headers: downloadHeadersFor(sourceOfDocumentUrl(url)), timeoutMs: 60_000 });
+    },
+    store: storeDocument,
+    recordError: async ({ documentId, ipoId }, extractionError) => {
+      await db.update(documentsTable).set({ extractionError }).where(eq(documentsTable.id, documentId));
+      await new DocumentRepository(db, getRedisClient()).invalidateForIpo(ipoId);
+    },
+  });
+  return restored > 0 ? loadRereadCandidates() : selection;
+}
+
 /** OD-320: the current-IPO re-read drain over the cycle's own lock, order and writer. */
 export async function runCurrentRereadDrain(): Promise<CurrentRereadDrainSummary> {
   const lock = new DistributedLock(getRedisClient());
   return drainCurrentRereads({
-    loadCandidates: loadRereadCandidates,
+    loadCandidates: loadRereadCandidatesRestoring,
     visits: (current) => {
       const byId = new Map(current.map((c) => [c.id, c]));
       return rereadVisits(orderForRereads(current, byId), byId);
