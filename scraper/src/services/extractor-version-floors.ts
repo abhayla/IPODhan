@@ -109,6 +109,8 @@
  *
  * '@2026-12-24s': a day-count footnote is not read as revenue, a repeated year above a table's own header
  * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
+ * The same '@2026-12-24s' also reads basic EPS from the Basis for Issue Price table when the statement page
+ * gives no EPS row (E-eps-borrowings-revenue-read). Offer documents only.
  *
  * E-upcoming-28dec-complete takes '@2026-12-24t': the category split is judged by the spec 1.3 field 50
  * bounds, so a QIB portion under 50 is read instead of leaving the draft's split on the page.
@@ -137,8 +139,6 @@
  * columns (E-ratio-reserves-read), total borrowings, wrapped six-month headings, share counts and selling
  * shareholders, promoter holding, printed-blank category counts, the Chittorgarh filing gate, risk factor
  * location, the SME market maker name and split digits on pages read by word position.
- * The same '@2026-12-24s' also reads basic EPS from the Basis for Issue Price table when the statement page
- * gives no EPS row (E-eps-borrowings-revenue-read). Offer documents only.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 
