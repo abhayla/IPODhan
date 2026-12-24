@@ -18,17 +18,30 @@ _NAME = (r"(?:M/s\.?\s*)?(?P<name>" + _COMPANY + r"(?:(?:\s*,\s*(?:and\s+)?|\s+a
 # Only the market maker's own wording may stand between its title and "in this case".
 _OWN_WORDS = (r"(?:\(s\)|s\b)?(?:\s+(?i:to\s+the\s+(?:issue|offer)|of\s+(?:the|our)\s+company"
               r"|appointed\s+by\s+our\s+company(?:\s+from\s+time[\s-]to[\s-]time)?))?")
-_PATTERNS = [re.compile(p) for p in (
-    _NAME + r"\s+will\s+act\s+as\s+(?:the\s+)?(?:sole\s+)?(?i:market\s+maker)",
-    _NAME + r"\s+is\s+the\s+sole\s+(?i:market\s+maker)",
-    r"(?i:market\s+maker)" + _OWN_WORDS + r"\s*,?\s*(?i:in\s+this\s+case)[\s,]+(?i:being|is)\s*[\u201c\"]?\s*" + _NAME,
-    r"(?i:subscription\s+by\s+the\s+market\s+maker)\s*,\s*" + _NAME,
-    r"(?i:market\s+maker\s+appointed\s+by\s+our\s+company\s+from\s+time[\s-]to[\s-]time)\s+" + _NAME + r"\s*,\s*(?i:having\s+SEBI)",
+# A name that runs on to "who", "having SEBI" or a full stop is whole; anything else may be half a list.
+_ENDS = r"(?=\s*[\u201d\"]?\s*(?:$|[.;)]|who\b|,?\s*(?i:having\s+SEBI)|Market\s+Mak(?:er|ing)\s+(?:The\b|Reserv)))"
+# (pattern, whether the sentence itself fixes where the name starts)
+_PATTERNS = [(re.compile(p), starts_clean) for p, starts_clean in (
+    (_NAME + r"\s+will\s+act\s+as\s+(?:the\s+)?(?:sole\s+)?(?i:market\s+maker)", False),
+    (_NAME + r"\s+is\s+the\s+sole\s+(?i:market\s+maker)", False),
+    (r"(?i:market\s+maker)" + _OWN_WORDS + r"\s*,?\s*(?i:in\s+this\s+case)[\s,]+(?i:being|is)\s*[\u201c\"]?\s*"
+     + _NAME + _ENDS, True),
+    (r"(?i:subscription\s+by\s+the\s+market\s+maker)\s*,\s*" + _NAME + _ENDS, True),
+    (r"(?i:market\s+maker\s+appointed\s+by\s+our\s+company\s+from\s+time[\s-]to[\s-]time)\s+" + _NAME
+     + r"\s*,\s*(?i:having\s+SEBI)", True),
 )]
 # Words of the term column that the page text runs in before the name.
-_BEFORE_NAME = re.compile(r"^(?:(?:CDPs|RTAs\.?|Term\s+Description|Designated|Market\s+Maker(?:\(s\))?|Market|Maker|and)\s+)+")
+_BEFORE_NAME = re.compile(r"^(?:(?:CDPs|RTAs\.?|and|Term\s+Description|Designated(?:\s+Market(?:\s+Maker)?)?"
+                          r"|Market\s+Maker(?:\(s\))?|Maker)\s+)+")
+# What may stand right before a name that no sentence opening fixes.
+_NAME_MAY_FOLLOW = re.compile(
+    r"(?:^|[.;:]|[\u201c\"](?:Designated)?|In\s+our\s+case,|Designated\s+Market(?:\s+Maker)?"
+    r"|Market\s+Maker(?:\(s\))?|Term\s+Description)\s*(?:M/s\.?\s*)?$")
+# A table label or another intermediary's title inside the text means it is not just a name.
+_NOT_IN_A_NAME = re.compile(
+    r"\b(?:Lead|Manager|Registrar|Intermediaries|Registered|Bidders|Applicants|Issue|Offer|Underwriter|Syndicate"
+    r"|Banker|Designated|Maker|Making)\b|\bMarket\s+(?:Private|Pvt|Limited|Ltd)")
 _INSIDE_NAME = re.compile(r"\s+Market\s+Maker(?=\s+(?:Private|Pvt|Limited|Ltd))")
-_ENDS_A_COMPANY = re.compile(r"\b(?:Limited|Ltd\.?|LLP)\s*$")
 
 
 def _key(name):
@@ -40,13 +53,15 @@ def read_market_maker_name(page_texts):
     found = {}
     for index, text in page_texts[:_SCAN_PAGES]:
         flat = " ".join((text or "").split())
-        for rx in _PATTERNS:
+        for rx, starts_clean in _PATTERNS:
             for match in rx.finditer(flat):
-                # A company that runs straight into this one means the cells are glued together.
-                if _ENDS_A_COMPANY.search(flat[:match.start("name")]):
-                    return None
-                name = _BEFORE_NAME.sub("", _INSIDE_NAME.sub("", match.group("name"))).strip()
-                if len(name.split()) < 2 or re.search(r"\bMaker\b", name) or re.match(_SUFFIX, name):
-                    return None
+                raw = _INSIDE_NAME.sub("", match.group("name"))
+                name = _BEFORE_NAME.sub("", raw).strip() if not starts_clean else raw.strip()
+                start = match.start("name") + match.group("name").find(name.split()[0]) if name else 0
+                before = flat[:start]
+                if not starts_clean and not _NAME_MAY_FOLLOW.search(before):
+                    continue
+                if len(name.split()) < 2 or _NOT_IN_A_NAME.search(name) or re.match(_SUFFIX, name):
+                    continue
                 found.setdefault(_key(name), {"value": name, "page": index, "quote": match.group(0)})
     return next(iter(found.values())) if len(found) == 1 else None

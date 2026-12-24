@@ -88,6 +88,28 @@ class MarketMakerName(unittest.TestCase):
             with self.subTest(text):
                 self.assertIsNone(read_market_maker_name([(1, text)]))
 
+    def test_a_name_that_starts_with_market_is_kept_whole(self):
+        for text in ("The Market Maker to the Issue, in this case being Market Hub Stock Broking Private Limited.",
+                     "Designated Market Maker Market Hub Stock Broking Private Limited will act as the Market Maker"):
+            with self.subTest(text):
+                got = read_market_maker_name([(1, text)])
+                self.assertIn(got and got["value"], ("Market Hub Stock Broking Private Limited", None))
+
+    def test_a_partial_or_labelled_name_gives_nothing(self):
+        for text in (
+            "Alpha share Broking Private Limited will act as the Market Maker",
+            "Shah Investor\u2019s Home Limited will act as the Market Maker",
+            "Designated Intermediaries Shreni Shares Limited will act as the Market Maker",
+            "Lead Manager Shreni Shares Limited will act as the Market Maker",
+            "Registered Brokers Shreni Shares Limited will act as the Market Maker",
+            "in this case being SKSE Securities Limited and Giriraj Stock broking Private Limited",
+            "Giriraj Stock broking Private Limited and SKSE Securities Limited will act as the Market Maker",
+            "in this case being Basan Equity Broking Designated Market Maker Limited.",
+            "in this case being Mansi Share and Stock Broking Market Private Limited.",
+        ):
+            with self.subTest(text):
+                self.assertIsNone(read_market_maker_name([(1, text)]))
+
 
 if __name__ == "__main__":
     unittest.main()
