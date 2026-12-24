@@ -29,11 +29,13 @@ import logger from '../utils/logger.js';
 
 /** An IPO is read for its final figure on its close day (after 18:30 IST) and for this many days after. */
 export const FINAL_PASS_WINDOW_DAYS = 2;
+/** An IPO whose stored figure has no share counts is asked again for this many days after its close (D94). */
+export const FINAL_PASS_SHARES_DAYS = 30;
 /** Attempts per IPO across the whole window; a failed attempt is retried by a later wake, never in a loop. */
 export const FINAL_PASS_MAX_ATTEMPTS = 6;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
 export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
-export type FinalPassStage = 'close-day' | 'final';
+export type FinalPassStage = 'close-day' | 'final' | 'shares';
 /** Totals within this of each other are the same figure (matches the snapshot guard's rounding epsilon). */
 const SAME_FIGURE_EPSILON = 0.005;
 const LAST_BIDDING_MINUTE_IST = 18 * 60 + 30;
@@ -90,6 +92,8 @@ export interface FinalPassDeps {
   fetchFinal(candidate: FinalPassCandidate): Promise<ScrapedSubscription | null>;
   /** The newest persisted total for the IPO, or null when none. */
   latestTotal(candidate: FinalPassCandidate): Promise<number | null>;
+  /** False when the newest persisted reading is missing or has no shares offered and bid. */
+  latestHasShares?(candidate: FinalPassCandidate): Promise<boolean>;
   /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
   persist(ipoId: string, subscription: ScrapedSubscription): Promise<string | null>;
   /** True when an admin lock or subscription field protection covers the IPO. */
@@ -123,21 +127,26 @@ export function isFinalFigureDue(now: Date, closeDateIso: string): boolean {
 
 export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = new Date()): Promise<FinalPassSummary> {
   const today = istDayIso(now);
-  const candidates = await deps.loadCandidates(istDayMinus(now, FINAL_PASS_WINDOW_DAYS), today);
+  const candidates = await deps.loadCandidates(istDayMinus(now, deps.latestHasShares ? FINAL_PASS_SHARES_DAYS : FINAL_PASS_WINDOW_DAYS), today);
   const items: FinalPassItem[] = [];
   const errors: string[] = [];
 
   for (const c of candidates) {
     const base = { ipoId: c.id, companyName: c.companyName, closeDate: c.closeDate };
-    if (!isFinalFigureDue(now, c.closeDate)) {
+    const daysSince = dayIndex(today) - dayIndex(c.closeDate);
+    const inWindow = isFinalFigureDue(now, c.closeDate);
+    // Past the window only an IPO still missing its share counts is read; such a read never fails the live job.
+    const late = !inWindow && !!deps.latestHasShares && daysSince > FINAL_PASS_WINDOW_DAYS && daysSince <= FINAL_PASS_SHARES_DAYS;
+    if (!inWindow && !late) {
       items.push({ ...base, outcome: 'NOT_DUE' });
       continue;
     }
     // The close-day evening read gives readers the figure the same night; the figure can still be
     // revised, so only a read on a LATER IST day makes it final.
-    const stage: FinalPassStage = c.closeDate === today ? 'close-day' : 'final';
+    const stage: FinalPassStage = late ? 'shares' : c.closeDate === today ? 'close-day' : 'final';
+    const quiet = late || !!c.unproven;
     try {
-      if (await deps.isDone(c.id, 'final')) continue;
+      if (late ? (await deps.isDone(c.id, 'shares')) || (await deps.latestHasShares!(c)) : await deps.isDone(c.id, 'final')) continue;
       if (stage === 'close-day' && (await deps.isDone(c.id, 'close-day'))) continue;
       const attempt = await deps.claimAttempt(c.id);
       if (attempt === 0) continue;
@@ -157,7 +166,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
           ? 'BSE bid-demand returned no usable figure'
           : 'NSE ipo-active-category returned no usable consolidated figure';
         items.push({ ...base, outcome: 'NOT_AVAILABLE', attempt, cause });
-        if (attempt === FINAL_PASS_MAX_ATTEMPTS && !c.unproven) errors.push(`final-subscription ${c.companyName} (${c.id}): gave up after ${attempt} attempts: ${cause}`);
+        if (attempt === FINAL_PASS_MAX_ATTEMPTS && !quiet) errors.push(`final-subscription ${c.companyName} (${c.id}): gave up after ${attempt} attempts: ${cause}`);
         continue;
       }
       const previous = await deps.latestTotal(c);
@@ -176,7 +185,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         items.push({ ...base, outcome: 'SUPPRESSED', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription, cause: doubt });
         continue;
       }
-      if (previous !== null && Math.abs(previous - fetched.totalSubscription) < SAME_FIGURE_EPSILON) {
+      const sharesMissing = !!fetched.sharesOffered && !!deps.latestHasShares && !(await deps.latestHasShares(c));
+      if (previous !== null && !sharesMissing && Math.abs(previous - fetched.totalSubscription) < SAME_FIGURE_EPSILON) {
         await deps.markDone(c.id, stage);
         items.push({ ...base, outcome: 'ALREADY_FINAL', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription });
         continue;
@@ -184,7 +194,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const written = await deps.persist(c.id, fetched);
       if (written === null) {
         items.push({ ...base, outcome: 'SUPPRESSED', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription, cause: 'the snapshot guard declined the write' });
-        if (attempt === FINAL_PASS_MAX_ATTEMPTS && !c.unproven) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
+        if (attempt === FINAL_PASS_MAX_ATTEMPTS && !quiet) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
         continue;
       }
       await deps.markDone(c.id, stage);
@@ -192,7 +202,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
     } catch (error) {
       const cause = error instanceof Error ? `${error.message}${error.cause ? ` (cause: ${String(error.cause)})` : ''}` : String(error);
       items.push({ ...base, outcome: 'ERROR', cause });
-      if (!c.unproven) errors.push(`final-subscription ${c.companyName} (${c.id}): ${cause}`);
+      if (!quiet) errors.push(`final-subscription ${c.companyName} (${c.id}): ${cause}`);
     }
   }
 
@@ -244,6 +254,7 @@ export interface FinalPassProductionPorts {
   redis: FinalPassRedis;
   fetchFinal: FinalPassDeps['fetchFinal'];
   latestTotal: FinalPassDeps['latestTotal'];
+  latestHasShares?: FinalPassDeps['latestHasShares'];
   persist: FinalPassDeps['persist'];
   isProtected: FinalPassDeps['isProtected'];
 }
@@ -269,7 +280,7 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
         .from(schema.ipos)
         .where(
           and(
-            inArray(schema.ipos.status, ['OPEN', 'CLOSED']),
+            inArray(schema.ipos.status, ['OPEN', 'CLOSED', 'LISTED']),
             eq(schema.ipos.offeringType, 'IPO'),
             isNotNull(schema.ipos.closeDate),
             gte(schema.ipos.closeDate, fromIso),
@@ -318,6 +329,7 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
     },
     fetchFinal: ports.fetchFinal,
     latestTotal: ports.latestTotal,
+    latestHasShares: ports.latestHasShares,
     persist: ports.persist,
     isProtected: ports.isProtected,
   };

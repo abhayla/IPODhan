@@ -1,0 +1,195 @@
+/**
+ * E-fill-offer-fields / E-fill-subscription-closed (D94): employee discount, promoter names and a
+ * closed issue's final bid book from the IPO's own Chittorgarh page. Behind `ENABLE_CHITTORGARH_VALUE_FILL`.
+ * `chittorgarh-offer-plan.ts` decides; this reads and writes.
+ */
+import { sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import * as schema from '@ipodhan/shared/db/schema';
+import { FieldSourcesRepository, IPORepository, SubscriptionRepository } from '@ipodhan/shared/repositories';
+import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
+import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
+import { normalizeCompanyNameForMatching, rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
+import { readChittorgarhFinalSubscription, readChittorgarhOfferFacts } from '../scrapers/chittorgarh-detail-offer.js';
+import { validateSubscriptionData, type ScrapedSubscription } from '../utils/validators.js';
+import { createSubscriptionSnapshot } from './data-persister.js';
+import { makePageJudge } from './page-link-gate.js';
+import { joinNames, planFinalSubscription, planOfferFill, type OfferPlan, type StoredOffer, type StoredSubscription } from './chittorgarh-offer-plan.js';
+
+export const OFFER_FILL_PAGES_PER_CYCLE = 25;
+const REREAD_SECONDS = 20 * 60 * 60;
+const RETRY_SECONDS = 60 * 60;
+
+export interface OfferCandidate {
+  ipoId: string;
+  slug: string;
+  companyName: string;
+  verifierUrl: string;
+  status: string;
+  closeDate: string | null;
+}
+
+export interface OfferFillDeps {
+  loadCandidates(): Promise<OfferCandidate[]>;
+  recentlyRead(ipoId: string): Promise<boolean>;
+  markRead(ipoId: string, seconds: number): Promise<void>;
+  fetchHtml(url: string): Promise<string>;
+  pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
+  loadOffer(ipoId: string): Promise<StoredOffer>;
+  loadSubscription(ipoId: string): Promise<Omit<StoredSubscription, 'closeDate' | 'today'>>;
+  writeOffer(c: OfferCandidate, plan: OfferPlan, fetchedAt: Date): Promise<string[]>;
+  writeSubscription(c: OfferCandidate, reading: ScrapedSubscription, fetchedAt: Date): Promise<boolean>;
+  today?(): string;
+  logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
+}
+
+export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle = OFFER_FILL_PAGES_PER_CYCLE) {
+  const s = { candidates: 0, read: 0, written: {} as Record<string, number>, skipped: [] as string[], notOwnPage: [] as string[], failed: [] as string[], systemicFailure: false };
+  const all = await deps.loadCandidates();
+  s.candidates = all.length;
+  const count = (key: string) => (s.written[key] = (s.written[key] ?? 0) + 1);
+  for (const c of all) {
+    if (s.read >= pagesPerCycle) break;
+    if (await deps.recentlyRead(c.ipoId)) continue;
+    s.read++;
+    try {
+      const fetchedAt = new Date();
+      const html = await deps.fetchHtml(c.verifierUrl);
+      const name = readChittorgarhIssuerPageName(html);
+      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+        && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
+      if (!own) {
+        s.notOwnPage.push(c.slug);
+      } else {
+        const plan = planOfferFill(readChittorgarhOfferFacts(html), await deps.loadOffer(c.ipoId));
+        for (const field of await deps.writeOffer(c, plan, fetchedAt)) count(field);
+        const reading = readChittorgarhFinalSubscription(html);
+        if (reading && c.closeDate) {
+          const decision = planFinalSubscription(reading, {
+            closeDate: c.closeDate, today: deps.today?.() ?? istDayIso(new Date()), ...(await deps.loadSubscription(c.ipoId)),
+          });
+          if (decision.write && (await deps.writeSubscription(c, reading, fetchedAt))) count('subscription');
+          else if (!decision.write && decision.reason?.startsWith('stored total')) s.skipped.push(`${c.slug}: ${decision.reason}`);
+        }
+      }
+      await deps.markRead(c.ipoId, REREAD_SECONDS);
+    } catch (err) {
+      const cause = (err as { cause?: { message?: string; code?: string } } | undefined)?.cause;
+      s.failed.push(`${c.slug}: ${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}`);
+      deps.logger.warn({ ipoId: c.ipoId, slug: c.slug, err }, 'chittorgarh offer fill: failed');
+      await deps.markRead(c.ipoId, RETRY_SECONDS);
+    }
+  }
+  s.systemicFailure = s.read >= 3 && s.failed.length * 2 >= s.read;
+  deps.logger.info(s, 'chittorgarh offer fill complete');
+  return s;
+}
+
+export function makeChittorgarhOfferFillDeps(args: {
+  db: NodePgDatabase<typeof schema>;
+  redis: Redis;
+  fetchHtml: (url: string) => Promise<string>;
+  logger: OfferFillDeps['logger'];
+}): OfferFillDeps {
+  const { db, redis } = args;
+  const fieldSources = new FieldSourcesRepository(db, redis);
+  const promotersRepo = new PromotersRepository(db, redis);
+  const subscriptionRepo = new SubscriptionRepository(db, redis);
+  const memo = (ipoId: string) => `chittorgarh-offer-fill:${ipoId}`;
+  const rowsOf = async (query: ReturnType<typeof sql>) => (await db.execute(query)).rows as Array<Record<string, unknown>>;
+  const mark = (repo: FieldSourcesRepository, c: OfferCandidate, tableName: string, fieldName: string, value: unknown, fetchedAt: Date) =>
+    repo.trackFieldUpdate({
+      ipoId: c.ipoId, tableName, rowKey: '', fieldName, source: 'CHITTORGARH', confidence: 60,
+      dataLineage: { method: CHITTORGARH_FILL_METHOD, value: String(value), url: c.verifierUrl, fetchedAt: fetchedAt.toISOString() },
+      updatedBy: 'CHITTORGARH_OFFER_FILL',
+    } as never);
+
+  return {
+    async loadCandidates() {
+      return (await rowsOf(sql`
+        select id::text as "ipoId", slug, company_name as "companyName", verifier_url as "verifierUrl",
+               status::text as status, close_date::text as "closeDate"
+          from ${schema.ipos}
+         where verifier_url like 'https://www.chittorgarh.com/ipo/%' and hidden_at is null
+           and offering_type::text = 'IPO' and status::text <> 'WITHDRAWN'
+           and (status::text in ('OPEN','UPCOMING') or close_date >= (now() at time zone 'Asia/Kolkata')::date - 30)
+         order by (status::text = 'OPEN') desc, coalesce(close_date, open_date) desc nulls last`)) as unknown as OfferCandidate[];
+    },
+    // Redis is best effort: unreadable means read the page again.
+    recentlyRead: async (ipoId) => redis.get(memo(ipoId)).then((v) => v !== null, () => false),
+    markRead: async (ipoId, seconds) => {
+      await redis.set(memo(ipoId), '1', 'EX', seconds).catch((err) => args.logger.warn({ ipoId, err }, 'chittorgarh offer fill: memo not set'));
+    },
+    fetchHtml: args.fetchHtml,
+    pageIsOwn: makePageJudge(db as never),
+    async loadOffer(ipoId) {
+      const [row] = await rowsOf(sql`
+        select i.price_range_max as price, d.employee_discount as discount
+          from ${schema.ipos} i left join ipo_details d on d.ipo_id = i.id where i.id = ${ipoId}::uuid`);
+      const marks: StoredOffer['marks'] = {};
+      for (const [field, table] of [['employeeDiscount', 'ipo_details'], ['promoters', 'promoters']] as const) {
+        const prior = await fieldSources.findByField(ipoId, table, field);
+        const lineage = prior?.dataLineage as { method?: string; value?: string } | null | undefined;
+        if (prior?.source === 'CHITTORGARH' && lineage?.method === CHITTORGARH_FILL_METHOD) marks[field] = String(lineage.value);
+      }
+      return {
+        employeeDiscount: (row?.discount as string | null) ?? null,
+        priceUpper: row?.price == null ? null : Number(row.price),
+        promoters: (await promotersRepo.listPromotersByIpo(ipoId)).map((p) => p.name),
+        marks,
+      };
+    },
+    async loadSubscription(ipoId) {
+      const latest = await subscriptionRepo.findLatest(ipoId, { scope: 'ALL' });
+      return {
+        exchangeReading: await subscriptionRepo.hasExchangeReading(ipoId),
+        latest: latest
+          ? { total: latest.totalSubscription == null ? null : Number(latest.totalSubscription), hasShares: latest.sharesOffered != null && latest.totalSharesBid != null }
+          : null,
+      };
+    },
+    async writeOffer(c, plan, fetchedAt) {
+      const out: string[] = [];
+      if (plan.employeeDiscount !== undefined) {
+        const gate = gateNewFieldWrite({ door: 'cg-offer-fill', source: 'CHITTORGARH', ipoId: c.ipoId, values: { employeeDiscount: plan.employeeDiscount }, context: { companyName: c.companyName } });
+        // One transaction: a value without its source row would never refresh or yield to a document.
+        await db.transaction(async (tx: any) => {
+          if (gate.refused.includes('employeeDiscount')) return;
+          const res = await new IPORepository(tx, redis as never).writeChildRowFields('ipo_details', c.ipoId, '', { employeeDiscount: String(plan.employeeDiscount) }, 'CHITTORGARH');
+          if (res.written && !res.dropped.includes('employeeDiscount')) {
+            await mark(fieldSources.withDb(tx), c, 'ipo_details', 'employeeDiscount', plan.employeeDiscount, fetchedAt);
+            out.push('employeeDiscount');
+          }
+        });
+      }
+      if (plan.promoters) {
+        // Replaced as a list, so a document's own list replaces this one the same way. An admin's list is kept.
+        const rows = plan.promoters.flatMap((n) => {
+          const key = rowKeyForName(n);
+          return key ? [{ ipoId: c.ipoId, name: n, normalizedName: key, sharesHeld: null }] : [];
+        });
+        const unique = [...new Map(rows.map((r) => [r.normalizedName, r])).values()];
+        const stored = await promotersRepo.replacePromoters(c.ipoId, unique as never, 'CHITTORGARH');
+        const names = joinNames(unique.map((r) => r.name));
+        if (joinNames(stored.map((p) => p.name)) === names) {
+          await mark(fieldSources, c, 'promoters', 'promoters', names, fetchedAt);
+          out.push('promoters');
+        }
+      }
+      return out;
+    },
+    async writeSubscription(c, reading, fetchedAt) {
+      const validated = validateSubscriptionData({ ...reading, ipoCompanyName: c.companyName });
+      if (!validated.success) throw new Error(`Chittorgarh subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
+      const id = await createSubscriptionSnapshot(subscriptionRepo, c.ipoId, validated.data!, { source: 'CHITTORGARH', redis });
+      if (id === null) return false;
+      await mark(fieldSources, c, 'subscriptions', 'totalSubscription', reading.totalSubscription, fetchedAt);
+      return true;
+    },
+    logger: args.logger,
+  };
+}
