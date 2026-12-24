@@ -115,7 +115,7 @@ import {
   IpoFieldPlanRepository,
   summariseFieldGroup,
 } from '@/lib/repositories/ipo-field-plan-repository';
-import { withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
+import { provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 import { PROVENANCE_FIELD_GROUPS } from '@/lib/services/provenance-field-groups';
 import { getAdminSessionFromCookies } from '@/lib/admin-accounts/admin-session';
 import { IpoPageEditor, AdminEditButton } from '@/components/admin/ipo-editor/IpoPageEditor';
@@ -465,7 +465,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // The KPI block also names where a stated return came from.
   const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
   // Promoter holding prints only when it is known to be promoter plus promoter group.
-  const holdingProvenance = await safeLoad(() => new FieldSourcesRepository(db, redis).findByTable(ipo.id, 'financial_data'), []);
+  const holdingProvenance = await readHoldingProvenance(
+    () => new FieldSourcesRepository(db, redis).findByTable(ipo.id, 'financial_data'),
+    { slug: ipo.slug },
+    logger
+  );
   const financialData = withReadTimeValuation(withPromoterHoldingBasis(printable, holdingProvenance), readTime);
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
@@ -1076,6 +1080,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   <PromoterHoldingSection
                     promoterHoldingPreIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
                     promoterHoldingPostIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
+                    {...provenHolding(holdingProvenance)}
                     promoters={promoterRows}
                     acquisitionRanges={acquisitionRangeRows}
                     preIpoPlacement={ipoDetails?.preIpoPlacement ?? null}
