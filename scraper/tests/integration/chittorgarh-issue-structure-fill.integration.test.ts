@@ -85,7 +85,7 @@ describe('issue structure fill, real SQL (D94)', () => {
     const [doc] = await db.insert(schema.documents).values({ ipoId: id, type: 'PRICE_BAND_AD', title: 'ad', url: `https://example.test/${id}.pdf`, sequenceNumber: 1 } as never).returning();
     await db.execute(sql`insert into document_field_receipts (document_id, table_name, row_key, field_name, value, quote, page)
       values (${doc.id}::uuid, 'ipo_valuation', 'PRICE_BAND_AD', 'totalSharesAtCap', '5641600', 'q', 1)`);
-    expect((await liveDeps().loadStored(id)).stored.receipts).toContainEqual({ table: 'ipo_valuation', field: 'totalSharesAtCap', value: '5641600' });
+    expect((await liveDeps().loadStored(id)).stored.receipts).toContainEqual({ table: 'ipo_valuation', field: 'totalSharesAtCap', value: '5641600', docType: 'PRICE_BAND_AD' });
     const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.fieldName, 'sharesPreIssue')));
     expect(mark.source).toBe('CHITTORGARH');
     expect(mark.dataLineage).toMatchObject({ method: 'CHITTORGARH_VALUE_FILL', value: '16874840', url: expect.stringContaining('chittorgarh.com') });
@@ -123,6 +123,13 @@ describe('issue structure fill, real SQL (D94)', () => {
     const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.tableName, 'ipo_selling_shareholders')));
     expect([mark.source, (mark.dataLineage as { value: string }).value]).toEqual(['CHITTORGARH', rows.map((r) => r.id).sort().join(',')]);
     expect((await run(id)).written['ipo_selling_shareholders.rows']).toBeUndefined();
+
+    // R-PR2171 W4: the page stops printing the table; the fill's own list goes with it.
+    const shown = html;
+    html = PAGE.replaceAll('Offer For Sale - Selling Shareholders', 'Offer details');
+    await run(id);
+    expect(await sellersOf(id)).toEqual([]);
+    html = shown;
 
     const doc = await insertIpo({});
     await db.insert(schema.ipoDetails).values({ ipoId: doc, dataSource: 'DRHP', ofsIssue: '97200000' } as never);

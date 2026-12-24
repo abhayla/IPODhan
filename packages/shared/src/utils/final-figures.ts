@@ -5,7 +5,8 @@
  * prints the figure brings it back with no repair.
  *
  * Kept: a receipt of any other document with the stored number, an admin-held column, and a number the checked
- * Chittorgarh fill wrote (D94) that no draft receipt carries.
+ * Chittorgarh fill wrote (D94). A draft's number the fill also read counts only when no other document printed
+ * that cell (OD-306).
  * When the evidence cannot be read, every figure is blank, whatever the IPO's age.
  */
 import { istDayIso } from './ist-day';
@@ -95,11 +96,17 @@ function originOf(evidence: FigureEvidence, tableName: string, rowKey: string, c
     (r) => r.tableName === tableName && r.rowKey === rowKey && r.fieldName === column && sameNumber(r.value, value)
   );
   if (printed.some((r) => r.docType !== 'DRHP')) return 'PRINTED';
-  if (printed.length > 0) return 'DRAFT';
+  // OD-306: a draft number the checked fill also read on Chittorgarh is shown, unless any other document
+  // printed this cell (it did not print this number, so the two disagree).
+  const finalDiffers = evidence.receipts.some(
+    (r) => r.tableName === tableName && r.rowKey === rowKey && r.fieldName === column && r.docType !== 'DRHP'
+  );
+  if (printed.length > 0 && finalDiffers) return 'DRAFT';
   const filled = evidence.checkedFills?.some(
     (f) => f.tableName === tableName && f.rowKey === rowKey && f.fieldName === column && sameNumber(f.value, value)
   );
-  return filled ? 'PRINTED' : 'UNTIED';
+  if (filled) return 'PRINTED';
+  return printed.length > 0 ? 'DRAFT' : 'UNTIED';
 }
 
 const present = (v: unknown): boolean => v !== null && v !== undefined && v !== '';

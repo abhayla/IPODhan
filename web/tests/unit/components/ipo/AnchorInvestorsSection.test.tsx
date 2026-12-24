@@ -250,7 +250,7 @@ describe('AnchorInvestorsSection - Empty State', () => {
         bidDate="2025-01-15"
         totalSharesOffered={1000000}
         totalAmountRaised={250.0}
-        anchorInvestorsCount={null}
+        anchorInvestorsCount={null} fromSecondSite
         lockIn50PercentDate="2025-02-14"
         lockInRemainingDate="2025-04-15"
         investorList={null}
@@ -462,5 +462,18 @@ describe('AnchorInvestorsSection - an incomplete list says so', () => {
   it('says nothing when every investor is listed', () => {
     render(<AnchorInvestorsSection {...mockAnchorData} anchorInvestorsCount={mockInvestorList.length} />);
     expect(screen.queryByText(/incomplete/)).toBeNull();
+  });
+});
+
+// R-group14 W3: the source line comes from where the figures came from, not from whether a count is stored.
+describe('AnchorInvestorsSection - source line', () => {
+  const figures = { ...mockAnchorData, investorList: null };
+  it('a blank investor count does not make exchange figures a second-site row', () => {
+    render(<AnchorInvestorsSection {...figures} anchorInvestorsCount={null} fromSecondSite={false} />);
+    expect(screen.getByText('Source: exchange anchor allocation report')).toBeInTheDocument();
+  });
+  it('a count typed by an admin does not move Chittorgarh figures to the exchange report', () => {
+    render(<AnchorInvestorsSection {...figures} anchorInvestorsCount={12} fromSecondSite />);
+    expect(screen.getByText('Source: Chittorgarh IPO page')).toBeInTheDocument();
   });
 });

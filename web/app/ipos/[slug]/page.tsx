@@ -955,7 +955,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               bidDate={anchorInvestor?.bidDate || null}
               totalSharesOffered={anchorInvestor?.totalSharesOffered ? Number(anchorInvestor.totalSharesOffered) : null}
               totalAmountRaised={anchorInvestor?.totalAmountRaised ? Number(anchorInvestor.totalAmountRaised) : null}
-              anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount || null}
+              anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount ?? null}
+              fromSecondSite={(anchorInvestor as { fromSecondSite?: boolean } | null)?.fromSecondSite}
               lockIn50PercentDate={anchorInvestor?.lockIn50PercentDate || null}
               lockInRemainingDate={anchorInvestor?.lockInRemainingDate || null}
               lockInSplitApplies={(anchorInvestor as { lockInSplitApplies?: boolean } | null)?.lockInSplitApplies}

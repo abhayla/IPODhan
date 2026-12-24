@@ -47,7 +47,7 @@ describe('decideKpiPeriods', () => {
   it.each(['CHITTORGARH', null])('replaces a part-year figure (source %s) with the full year', (source) => {
     expect(decideKpiPeriods({ roe: stored(19.55, source) }, null, page)).toEqual({ stamps: { roe: { fy: 2025, v: 35.45 } }, replace: { roe: 35.45 } });
   });
-  it.each([['DRHP', 19.55], ['ADMIN', 35.45], [null, 22.1]])('never replaces a %s value it did not write', (source, value) => {
+  it.each([['DRHP', 19.55], ['ADMIN', 35.45]])('never replaces a %s value it did not write', (source, value) => {
     expect(decideKpiPeriods({ roe: stored(value as number, source as string | null) }, null, page)).toEqual({ stamps: {}, replace: {} });
   });
   it('claims nothing the page does not prove', () => {
@@ -94,5 +94,52 @@ describe('a page that cannot be read', () => {
     expect(summary.failed).toHaveLength(1);
     // Recorded as checked, and due again in two hours rather than twenty.
     expect(saved).toEqual([now - KPI_PERIOD_REREAD_MS + KPI_PERIOD_RETRY_MS]);
+  });
+});
+
+// E-fin-kpi-stale (OD-304): a stored ratio with no source record is unproven. Accord's live page, 24 Dec 2026: production
+// holds its nine-months-to-31-Dec-2025 column (ROE 12.67, RoNW 11.91, debt/equity 0.18); FY2025 prints 43.90 / 28.10 / 0.55.
+const ACCORD = read('chittorgarh-accord-transformer-kpi-2026-12-24.html');
+
+describe('a stored ratio with no source record (OD-304)', () => {
+  const accord = readChittorgarhKpiPeriods(ACCORD)!;
+  const full = { roe: 43.9, ronw: 28.1, debtToEquity: 0.55 };
+
+  it('reads debt to equity of the latest full year beside the returns', () => {
+    expect(accord.full).toMatchObject(full);
+    expect(accord.fiscalYear).toBe(2025);
+  });
+
+  it('is replaced by the page’s full-year figure, debt to equity included', () => {
+    const out = decideKpiPeriods({ roe: stored(12.67, null), ronw: stored(11.91, null), debtToEquity: stored(0.18, null) }, null, accord);
+    expect(out.replace).toEqual(full);
+    expect(out.stamps.debtToEquity).toEqual({ fy: 2025, v: 0.55 });
+  });
+
+  it('is replaced even when it matches no column of the page', () => {
+    expect(decideKpiPeriods({ roe: stored(35.89, null) }, null, accord).replace).toEqual({ roe: 43.9 });
+  });
+
+  it('stays when the offer document’s latest full year prints it', () => {
+    const statements = [{ fiscalYear: 2025, periodEnd: '2025-03-31', roe: '35.89', debtToEquity: '0.40' }];
+    expect(decideKpiPeriods({ roe: stored(35.89, null), debtToEquity: stored(0.4, null) }, null, accord, statements)).toEqual({ stamps: {}, replace: {} });
+  });
+
+  it('is not replaced by a page whose full year is older than the document’s', () => {
+    const statements = [{ fiscalYear: 2026, periodEnd: '2026-03-31', roe: '30.00' }];
+    expect(decideKpiPeriods({ roe: stored(35.89, null) }, null, accord, statements)).toEqual({ stamps: {}, replace: {} });
+  });
+
+  it('never replaces an admin-saved figure that has no source row', () => {
+    const periods = { debtToEquity: { fy: null, v: 0.18 } };
+    expect(decideKpiPeriods({ debtToEquity: stored(0.18, null) }, periods, accord)).toEqual({ stamps: {}, replace: {} });
+  });
+
+  it('marks an admin-sourced debt to equity saved before this rule as final, so it stays shown', () => {
+    expect(decideKpiPeriods({ debtToEquity: stored(0.18, 'ADMIN') }, null, accord)).toEqual({ stamps: { debtToEquity: { fy: null, v: 0.18 } }, replace: {} });
+  });
+
+  it('leaves earnings per share with no source record blank rather than take the source’s computed one', () => {
+    expect(decideKpiPeriods({ preIpoEps: stored(9.99, null), eps: stored(9.99, null) }, null, accord)).toEqual({ stamps: {}, replace: {} });
   });
 });

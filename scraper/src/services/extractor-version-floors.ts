@@ -104,10 +104,13 @@
  * Group merge 16 takes '@2026-12-24q': document text readers (footnote numbers, lists refused when not the
  * list), net worth and statement bases, promoter group holding, and the standalone figures set aside.
  *
- * E-upcoming-28dec-complete takes '@2026-12-24r': the category split is judged by the spec 1.3 field 50
+ * Group merge 17 takes '@2026-12-24r': the issuer's own net worth and profit are read, and a return or
+ * subsidiary figure stored as one of them is set aside (E-old-net-worth-misreads).
+ *
+ * E-upcoming-28dec-complete takes '@2026-12-24s': the category split is judged by the spec 1.3 field 50
  * bounds, so a QIB portion under 50 is read instead of leaving the draft's split on the page.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24r';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24s';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -202,6 +205,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 16: offer text facts, net worth and statement bases, promoter group holding, set-aside figures.
   'extract_filing.py@2026-12-24q': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
+  'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
