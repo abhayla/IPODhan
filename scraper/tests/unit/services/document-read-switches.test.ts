@@ -25,7 +25,7 @@ describe('readCoversSwitches', () => {
   });
   it('is true when every switch on now was on at the read, or none is on', () => {
     expect(readCoversSwitches(switchesReadWith('RHP', staging), 'RHP', staging)).toBe(true);
-    expect(readCoversSwitches(null, 'RHP', { DEPLOY_SLOT: 'prod' })).toBe(true);
+    expect(readCoversSwitches(null, 'RHP', {})).toBe(true);
     expect(readCoversSwitches('ENABLE_DOC_ABOUT,ENABLE_DOC_STRENGTHS', 'RHP', { ENABLE_DOC_ABOUT: 'true' })).toBe(true);
   });
 });
