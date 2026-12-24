@@ -757,7 +757,7 @@ def _join_split_initials(items, page_texts):
         return whole if whole.lower() in words else match.group(0)
 
     for item in items:
-        label = re.sub(r"(?<=\w)- (?!(?:and|or)\b)(?=\w)", "-", re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"]))
+        label = re.sub(r"(?<=\w)- (?!(?:and|or)\s)(?=\w)", "-", re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"]))
         item["label"] = label.rstrip(" ;,")
         if item.get("quote"):
             item["quote"] = re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["quote"])
