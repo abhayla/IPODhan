@@ -67,3 +67,25 @@ export function listingAtLabel(exchanges: string[] | null | undefined, segment: 
   if (list.length === 0) return null;
   return segment === 'SME' ? list.map((e) => `${e} SME`).join(' + ') : list.join(' + ');
 }
+
+type ShareLegs = {
+  sharesAtFloor?: unknown;
+  sharesAtCap?: unknown;
+  freshSharesAtFloor?: unknown;
+  freshSharesAtCap?: unknown;
+  ofsShares?: unknown;
+};
+
+/**
+ * A valuation row whose fresh or offer for sale share counts contradict the sale type the sizes prove is
+ * not shown: which figure is wrong is unknown here, so both legs are blank (E-ofs-labelled-fresh).
+ */
+export function shareSplitForSale<T extends ShareLegs>(row: T, sale: SaleType | null): T {
+  const held = (...values: unknown[]) => values.some((v) => Number(v) > 0);
+  const contradicts =
+    (sale === 'Offer for sale only' &&
+      held(row.sharesAtFloor, row.sharesAtCap, row.freshSharesAtFloor, row.freshSharesAtCap)) ||
+    (sale === 'Fresh capital only' && held(row.ofsShares));
+  if (!contradicts) return row;
+  return { ...row, sharesAtFloor: null, sharesAtCap: null, freshSharesAtFloor: null, freshSharesAtCap: null, ofsShares: null };
+}

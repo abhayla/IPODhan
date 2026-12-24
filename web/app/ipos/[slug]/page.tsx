@@ -31,7 +31,7 @@ import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { BidLimitsTable } from '@/components/ipo-detail/BidLimitsTable';
 import { MoreOnThisPage } from '@/components/ipo-detail/MoreOnThisPage';
-import { isFixedPriceIssue, priceLabel } from '@/lib/ipo-detail/issue-facts';
+import { isFixedPriceIssue, priceLabel, saleType, shareSplitForSale } from '@/lib/ipo-detail/issue-facts';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { ValuationSection } from '@/components/ipo/ValuationSection';
@@ -1056,7 +1056,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {valuation && (
                   <ValuationSection
-                    valuation={shownValuation(valuation, readTime, ipo.priceRangeMax, ipo.issueSize)}
+                    valuation={shareSplitForSale(
+                      shownValuation(valuation, readTime, ipo.priceRangeMax, ipo.issueSize),
+                      saleType(
+                        ipo.issueSize ? Number(ipo.issueSize) : null,
+                        ipoDetails?.freshIssue ? Number(ipoDetails.freshIssue) : null,
+                        ipoDetails?.ofsIssue ? Number(ipoDetails.ofsIssue) : null
+                      )
+                    )}
                     peFiscalYear={readTime.peFiscalYear}
                     faceValue={ipo.faceValue ?? null}
                   />
