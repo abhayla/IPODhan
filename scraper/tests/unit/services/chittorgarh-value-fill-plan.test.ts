@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { loadFilingReadings } from '../../../src/services/chittorgarh-filing-readings.js';
 import { describe, expect, it } from 'vitest';
 import {
   readChittorgarhFinancialData,
@@ -151,6 +152,29 @@ describe('planChittorgarhFill', () => {
     const provenance = new Map([[provenanceKey('financial_statements', '2024:RESTATED', 'pat'), cg('10.27')]]);
     const plan = planChittorgarhFill(input({ statements, provenance }));
     expect(plan.statements).toEqual([expect.objectContaining({ fiscalYear: 2024, cells: [{ column: 'pat', value: null }] })]);
+  });
+});
+
+describe('ratios and reserves the filing prints once (D104)', () => {
+  const reserves = () => {
+    const table = page.table as { periods: Array<{ end: string; values: { reserves?: number } }> };
+    const p = table.periods.find((x) => x.end.endsWith('-03-31') && x.values.reserves !== undefined)!;
+    return { end: p.end, value: p.values.reserves!, fy: Number(p.end.slice(0, 4)) };
+  };
+  const reading = (value: number, basis: 'consolidated' | null = null) => ({ field: 'reserves' as const, period_end: reserves().end, basis, value });
+  const filled = (filingReadings: FillPlanInput['filingReadings']) => value(planChittorgarhFill(input({ filingReadings })), reserves().fy, 'reserves');
+
+  it('fills only the figure the filing prints for that period', () => {
+    expect(filled([reading(reserves().value)])).toBe(reserves().value.toFixed(2));
+    expect(filled(undefined)).toBeUndefined();
+    expect(filled([reading(reserves().value + 0.01)])).toBeUndefined();
+    expect(filled([reading(reserves().value), reading(reserves().value + 1)])).toBeUndefined();
+    expect(filled([{ ...reading(reserves().value), period_end: '2019-03-31' }])).toBeUndefined();
+  });
+
+  it('has no readings when the reader is not deployed or there is no filing text', () => {
+    expect(loadFilingReadings(['text'], { warn: () => {} }, '/nonexistent/kpi_unconfirmed.py')).toEqual([]);
+    expect(loadFilingReadings([], { warn: () => {} })).toEqual([]);
   });
 });
 
