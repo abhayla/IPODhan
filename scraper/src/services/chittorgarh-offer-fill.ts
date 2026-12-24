@@ -67,6 +67,7 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
       } else {
         const plan = planOfferFill(readChittorgarhOfferFacts(html), await deps.loadOffer(c.ipoId));
         for (const field of await deps.writeOffer(c, plan, fetchedAt)) count(field);
+        if (plan.promotersDiffer) s.skipped.push(`${c.slug}: stored promoter names differ from the page`);
         const reading = readChittorgarhFinalSubscription(html);
         if (reading && c.closeDate) {
           const decision = planFinalSubscription(reading, {
