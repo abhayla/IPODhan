@@ -18,6 +18,8 @@ interface IssueFactsCardsProps {
   shareCounts?: { issue: number | null; preIssue: number | null; postIssue: number | null } | null;
   /** Worked out from the reserved portions; null leaves the row out. */
   netOfferShares?: number | null;
+  /** The offer document prints [●] for the category counts, so no net offer can be worked out yet. */
+  netOfferBlankInFiling?: boolean;
   /** Shown for a LISTED issue only. */
   isin: string | null;
 }
@@ -93,6 +95,12 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
       label: 'Net offer to public',
       value: `${p.netOfferShares.toLocaleString('en-IN')} shares`,
       note: 'Calculated by us: issue shares less reserved portions',
+    });
+  } else if (p.netOfferBlankInFiling) {
+    structure.push({
+      label: 'Net offer to public',
+      value: 'Not printed yet',
+      note: 'The offer document leaves the share counts blank until the price is fixed',
     });
   }
   if (issue.length === 0 && structure.length === 0) return null;

@@ -29,12 +29,13 @@ const SIZE_SLACK = 0.01;
  */
 export function netOfferShares(i: NetOfferInput): number | null {
   const { issueShares, issueSizeInr, capPrice, qib, nii, retail } = i;
-  if (!issueShares || !issueSizeInr || !capPrice || !qib || !nii || !retail) return null;
+  if (!issueShares || !issueSizeInr || !capPrice || !nii || !retail) return null;
   if (Math.abs(issueShares * capPrice - issueSizeInr) > issueSizeInr * SIZE_SLACK) return null;
   if (i.segment === 'SME' && !i.marketMaker) return null;
   const net = issueShares - (i.marketMaker ?? 0) - (i.employee ?? 0);
   // QIB is stored with the anchor portion inside it by some sources and beside it by others.
-  const categories = [qib + nii + retail, qib + (i.anchor ?? 0) + nii + retail];
+  // A fixed-price issue has no institutional category: the sum below then has to close without it.
+  const categories = [(qib ?? 0) + nii + retail, (qib ?? 0) + (i.anchor ?? 0) + nii + retail];
   return categories.some((sum) => Math.abs(sum - net) <= SHARE_SLACK) ? net : null;
 }
 
