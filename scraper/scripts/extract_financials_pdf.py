@@ -537,7 +537,15 @@ def _parse_pnl_page(text):
     if stacked is None:
         stacked = _part_date_then_years(window)
     if stacked is None:
+        stacked = _interim_beside_march(window)
+        if stacked is not None and _ANOTHER_COMPANYS_SUMMARY.search(text):
+            return None
+    if stacked is None:
         stacked = _stacked_header_columns(window)
+    # Ordinal day headings ("30th September") are newly paired: the same refusal applies.
+    if (stacked is not None and any(re.search(r"\b(?:30th|31st)\b", ln) for ln in window)
+            and _ANOTHER_COMPANYS_SUMMARY.search(text)):
+        return None
     if stacked == "UNRESOLVED":
         # Item 46 round 2 (OD-165, fail closed): a stacked header whose period
         # line and year line do not pair column for column is not guessed at.
@@ -584,7 +592,7 @@ def _parse_pnl_page(text):
 # (a June / September / December stub) is an interim column, read and dropped.
 _MONTHS = (r"January|February|March|April|May|June|July|August|September|October|"
            r"November|December")
-_PERIOD_END = re.compile(r"(?:\b(%s)\s+(\d{1,2}),?|\b(\d{1,2})\s+(%s)\b)" % (_MONTHS, _MONTHS), re.I)
+_PERIOD_END = re.compile(r"(?:\b(%s)\s+(\d{1,2}),?|\b(\d{1,2})(?:st|nd|rd|th)?\s+(%s)\b)" % (_MONTHS, _MONTHS), re.I)
 _YEARS_ONLY_LINE = re.compile(r"^\s*(?:20\d{2}\s*){2,}$")
 _INLINE_YEAR = re.compile(r"\s*,?\s*(20\d{2})")
 # A sentence naming fiscal years is not a column header (Sobo Films p179 read "March 31, 2026,
@@ -631,6 +639,73 @@ def _part_date_then_years(window):
         if years != sorted(set(years), reverse=True):
             return "UNRESOLVED"
         return [None] + years
+    return None
+
+
+_MARCH_DATE = re.compile(r"\bMarch\s+31,?\s*(20\d{2})", re.I)
+_STUB_ENDS_LINE = re.compile(r"^\s*(?:(?:June|September|December)\s+(?:30|31),?\s*)+$", re.I)
+_STUB_WORD_LINE = re.compile(r"^\s*(?:June|September|December)\s*$", re.I)
+_STUB_YEAR_LINE = re.compile(r"^\s*(?:30|31),\s*(20\d{2})[\^*#]*\s*$")
+
+
+def _descending(years):
+    return len(years) >= 2 and all(a - b == 1 for a, b in zip(years, years[1:]))
+
+
+_COLUMN_WORD = re.compile(
+    r"(?P<part>(?:for\s+the\s+)?\bsix\b|\bas\s+of\s+and\s+for\b)|(?P<year>\bfor\s+the\b|\byears?\b|\bfiscals?\b)", re.I)
+
+
+# A note's summary of a joint venture or subsidiary, not the issuer's statement.
+_ANOTHER_COMPANYS_SUMMARY = re.compile(
+    r"(?m)^\s*(?:\([a-z]{1,4}\)\s*)?summari[sz]ed\b|summari[sz]es\s+the\s+financial\s+information\s+of|"
+    r"financial\s+information\s+of\s+(?:the\s+)?(?:joint\s+venture|associate|subsidiar)|"
+    r"joint\s+venture\s+company|interest\s+in\s+(?:a\s+|the\s+)?(?:joint\s+venture|associate)", re.I)
+
+
+def _interim_beside_march(window):
+    """Two wrapped headings where the part periods stand left of the March years: column_fy, or None.
+
+    "... period ended March 31, 2026 March 31, 2025 March 31, 2024 / September 30, September 30, /
+    2026 2025" (Social Worth) and "For the Fiscal ... six months / 2026 2025 2024 / September /
+    30, 2026*" (Sillverton). Every count and year order must agree, else None.
+    """
+    head = " ".join(window)
+    # The part periods are read as the left-hand columns only when the line that names the columns
+    # names one first. A line carrying a year is a title or a date row, not that line.
+    named = next((m for m in (_COLUMN_WORD.search(ln) for ln in window if not re.search(r"20\d{2}", ln)) if m), None)
+    if not named or not named.group("part"):
+        return None
+    for i in range(len(window) - 2):
+        march = [int(y) for y in _MARCH_DATE.findall(window[i])]
+        if not march and i:
+            # "... ended March ended March / ended ended 31, 2026 31, 2025" (Social Worth).
+            days = [int(y) for y in re.findall(r"\b31\s*,\s*(20\d{2})", window[i])]
+            if len(days) == len(re.findall(r"\bMarch\b", window[i - 1])):
+                march = days
+        if _descending(march) and _STUB_ENDS_LINE.match(window[i + 1]) and _YEARS_ONLY_LINE.match(window[i + 2]):
+            stubs = [int(y) for y in re.findall(r"20\d{2}", window[i + 2])]
+            ends = len(_PERIOD_END.findall(window[i + 1]))
+            if len(stubs) == ends and stubs[0] >= march[0] and stubs == sorted(set(stubs), reverse=True):
+                return [None] * ends + march
+        # "ended ended March 31, March 31, March 31, / September 30, September 30, 2026 2025 2024 /
+        # 2026 2025": the March years stand after the part-period ends, their own years on the line below.
+        bare = len(re.findall(r"\bMarch\s+31,(?!\s*20\d{2})", window[i], re.I))
+        ends = list(_PERIOD_END.finditer(window[i + 1]))
+        first_year = re.search(r"20\d{2}", window[i + 1])
+        if (bare >= 2 and ends and _YEARS_ONLY_LINE.match(window[i + 2])
+                and first_year and ends[-1].end() <= first_year.start()):
+            march = [int(y) for y in re.findall(r"20\d{2}", window[i + 1])]
+            stubs = [int(y) for y in re.findall(r"20\d{2}", window[i + 2])]
+            if (len(march) == bare and _descending(march) and len(stubs) == len(ends)
+                    and stubs[0] >= march[0] and stubs == sorted(set(stubs), reverse=True)):
+                return [None] * len(ends) + march
+        years = [int(y) for y in re.findall(r"20\d{2}", window[i])]
+        if (_YEARS_ONLY_LINE.match(window[i]) and _descending(years) and _STUB_WORD_LINE.match(window[i + 1])
+                and re.search(r"\bFiscals?\b", head, re.I)):
+            stub = _STUB_YEAR_LINE.match(window[i + 2])
+            if stub and int(stub.group(1)) == years[0]:
+                return [None] + years
     return None
 
 
