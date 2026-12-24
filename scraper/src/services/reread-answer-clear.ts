@@ -101,6 +101,7 @@ const OBJECTS_LIST_REFUSED: ReadonlySet<string> = new Set([
   'objects_tables_disagree',
   'objects_issue_column_unreadable',
   'objects_figures_differ_between_pages',
+  'objects_text_has_broken_words',
 ]);
 const PURE_OFFER_FOR_SALE = 'no_fresh_issue_pure_offer_for_sale';
 
@@ -121,8 +122,10 @@ export function objectsListAnswer(
   if (hasList) {
     return persisterRefusedRows ? { value: null, state: 'REFUSED', check: { name: 'objects_rows', passed: false, detail: 'a row is broken' } } : table;
   }
-  const fresh = fields.fresh_issue_amount;
-  if (fresh && (fresh.value === 0 || fresh.check?.detail === PURE_OFFER_FOR_SALE)) {
+  // Only the objects chapter's own statement proves a pure offer for sale: a fresh amount of 0 can be a
+  // misread cover table. An amount above 0 anywhere contradicts the statement, so the list is kept.
+  const fresh = fields.fresh_issue_amount?.value;
+  if (fields.objects_of_offer?.check?.detail === PURE_OFFER_FOR_SALE && !(typeof fresh === 'number' && fresh > 0)) {
     return { value: null, state: 'STATED_NOT_PRINTED', check: { name: 'not_extractable', passed: true, detail: PURE_OFFER_FOR_SALE } };
   }
   return OBJECTS_LIST_REFUSED.has(detail) ? { value: null, state: 'REFUSED', check: { name: 'objects_table', passed: false, detail } } : table;

@@ -5207,7 +5207,8 @@ export async function persistFilingExtraction(
               ...(extraction.fields ?? {}),
               objects_table: objectsListAnswer(
                 (extraction.fields ?? {}) as never,
-                textFacts.refused.some((r) => r.startsWith('objectives: a row is broken'))
+                // Every save-step refusal but the one that only means the total could not be checked.
+                textFacts.refused.some((r) => r.startsWith('objectives:') && !r.includes('fresh issue amount is not read'))
               ),
             }
           : (extraction.fields ?? {})) as never,
