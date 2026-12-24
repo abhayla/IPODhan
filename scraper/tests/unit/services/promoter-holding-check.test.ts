@@ -232,7 +232,7 @@ describe('promoter holding check (OD-308)', () => {
   });
 
   it('blanks nothing on a difference when the compared page now gives another figure', async () => {
-    const { marks, errors } = await against(held('72'), table(40), table(40));
+    const { marks, errors } = await against(held('72'), table(40), bothColumns(45, 30));
     expect(marks).toEqual([]);
     expect(errors).toContain('not counted');
   });
@@ -264,5 +264,30 @@ describe('promoter holding check (OD-308)', () => {
     });
     expect([summary.pending, summary.failed.length, write.mock.calls.length]).toEqual([1, 0, 1]);
     expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('takes no proof from a page that prints the same holding before and after', async () => {
+    const { marks, errors } = await against(held('72'), bothColumns(40, 40), bothColumns(50, 50));
+    expect(marks).toEqual([]);
+    expect(errors).toContain('not counted');
+  });
+
+  it.each([
+    ['blanks nothing when the compared page changed only its after-issue figure', 33, []],
+    ['blanks a differing after-issue holding while the compared page still reads its own figure', 40, ['PostIssue:DIFFERS']],
+  ])('%s', async (_n, knownPost, expected) => {
+    const seen = held('40', { holdingCheck: { verdict: 'AGREES', value: '40', tries: 1, compared: 40 } });
+    const { write } = await cycle(
+      async (url) => pageNaming('X Limited') + (url === KNOWN_URL ? bothColumns(50, knownPost) : bothColumns(84, 66)),
+      ['a'],
+      {
+        loadCandidates: async () => [
+          candidate(held(null), held('55'), 'a'),
+          { ...candidate(held('50', { holdingCheck: { verdict: 'AGREES', value: '50', tries: 1, compared: 50 } }), seen, 'known'), verifierUrl: null },
+        ],
+        listedUrl: async (c) => (c.slug === 'known' ? KNOWN_URL : null),
+      }
+    );
+    expect(write.mock.calls.flatMap(([, m]) => m.map((x) => `${x.column.slice(15)}:${x.mark.verdict}`))).toEqual(expected);
   });
 });

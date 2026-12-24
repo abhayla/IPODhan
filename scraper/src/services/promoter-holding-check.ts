@@ -135,21 +135,30 @@ const PROOF_PAGES = 3;
 const storedCompared = (c: HoldingCandidate, column: HoldingColumn): number | null =>
   (c.columns[column].lineage as { holdingCheck?: { compared?: number | null } } | null)?.holdingCheck?.compared ?? null;
 
+/** A page printing one holding before and after cannot show which column is being read. */
+function showsWhichColumn(figures: Partial<Record<HoldingColumn, number>>): boolean {
+  const { promoterHoldingPreIssue: pre, promoterHoldingPostIssue: post } = figures;
+  return pre === undefined || post === undefined || Math.abs(pre - post) > HOLDING_TOLERANCE_POINTS;
+}
+
 /**
  * A missing or differing figure may be the site's new layout, not the IPO. It is believed only while a page already
- * compared is still found in the list, still gives that column, and still reads the figure it gave before.
+ * compared is still found in the list and still reads, in that column, the figure it gave before.
  */
 async function siteStillReads(deps: HoldingCheckDeps, known: HoldingCandidate[], column: HoldingColumn): Promise<boolean> {
-  // The stored figure before the issue is always that column's own; the one after it may be a copy of it.
-  const check = (k: HoldingCandidate): HoldingColumn =>
-    storedCompared(k, 'promoterHoldingPreIssue') !== null ? 'promoterHoldingPreIssue' : 'promoterHoldingPostIssue';
-  const usable = known.filter((k) => k.openDate && storedCompared(k, check(k)) !== null);
+  // A figure after the issue equal to the one before may be a copy of it (one table judged both).
+  const own = (k: HoldingCandidate): number | null => {
+    const compared = storedCompared(k, column);
+    const copy = column === 'promoterHoldingPostIssue' && compared === storedCompared(k, 'promoterHoldingPreIssue');
+    return copy ? null : compared;
+  };
+  const usable = known.filter((k) => k.openDate && own(k) !== null);
   for (const c of usable.slice(0, PROOF_PAGES)) {
     try {
       const page = await findPage(deps, { ...c, verifierUrl: null });
-      const read = page?.figures[check(c)];
-      if (read === undefined || page?.figures[column] === undefined) continue;
-      if (Math.abs(read - storedCompared(c, check(c))!) < 0.005) return true;
+      const read = page?.figures[column];
+      if (read === undefined || !showsWhichColumn(page!.figures)) continue;
+      if (Math.abs(read - own(c)!) < 0.005) return true;
     } catch (err) {
       deps.logger.warn({ slug: c.slug, err }, 'promoter holding check: proof page not read');
     }
@@ -198,7 +207,9 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
       continue;
     }
     const marks = decideHoldingCheck(c, page, deps.now());
-    for (const m of marks) if (m.mark.verdict === 'AGREES') read.add(judgedBy(c, m.column));
+    for (const m of marks) {
+      if (m.mark.verdict === 'AGREES' && showsWhichColumn(page!.figures)) read.add(judgedBy(c, m.column));
+    }
     // Recorded at once: an agreement, and a proven value the page gives no figure for (nothing can blank it).
     const needsNoProof = ({ column, mark }: Marks[number]) =>
       mark.verdict === 'AGREES' || (mark.compared === null && isProven(c, column));
