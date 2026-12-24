@@ -540,11 +540,19 @@ def _parse_pnl_page(text):
         stacked = _interim_beside_march(window)
         if stacked is not None and _ANOTHER_COMPANYS_SUMMARY.search(text):
             return None
+    # A page admitted only by "Summary of ...", or a header only now paired, was blank before: it is
+    # read only when nothing says it is another entity's table, a pro forma or a standalone one.
+    title_block = "\n".join(lines[:data_start])
+    newly_readable = not (is_kpi_table or re.search(
+        r"(statement|information)\s+of\s+profit\s*(?:and|&)\s*loss", text, re.I))
     if stacked is None:
         stacked = _stacked_header_columns(window)
+        newly_readable = newly_readable or _only_part_years_below(window)
     # Ordinal day headings ("30th September") are newly paired: the same refusal applies.
     if (stacked is not None and any(re.search(r"\b(?:30th|31st)\b", ln) for ln in window)
             and _ANOTHER_COMPANYS_SUMMARY.search(text)):
+        return None
+    if newly_readable and _NOT_THE_ISSUERS_STATEMENT.search(title_block):
         return None
     if stacked == "UNRESOLVED":
         # Item 46 round 2 (OD-165, fail closed): a stacked header whose period
@@ -654,6 +662,18 @@ def _descending(years):
 
 _COLUMN_WORD = re.compile(
     r"(?P<part>(?:for\s+the\s+)?\bsix\b|\bas\s+of\s+and\s+for\b)|(?P<year>\bfor\s+the\b|\byears?\b|\bfiscals?\b)", re.I)
+
+
+_NOT_THE_ISSUERS_STATEMENT = re.compile(
+    r"subsidiar|associate|joint\s+venture|group\s+compan|pro[\s-]*forma|stand[\s-]*alone|summari[sz]ed", re.I)
+
+
+def _only_part_years_below(window):
+    """True for the header whose March columns print their year and whose part periods take theirs
+    from the next line: unread before, so it is held to the stricter rule above."""
+    return any(_YEARS_ONLY_LINE.match(window[i]) and _PERIOD_END.search(window[i - 1])
+               and re.search(r"March\s+31\s*,?\s*20\d{2}", window[i - 1], re.I)
+               for i in range(1, len(window)))
 
 
 # A note's summary of a joint venture or subsidiary, not the issuer's statement.
@@ -767,7 +787,8 @@ def _stacked_header_columns(window):
                  for m in periods]
         # Only the part periods are undated above and take the years below; every March column
         # prints its own (Atomberg p94).
-        dated_march = (any(march) and march == sorted(march)
+        own_years = [int(y.group(1)) for y, is_march in zip(inline, march) if is_march and y]
+        dated_march = (any(march) and march == sorted(march) and own_years == sorted(own_years, reverse=True)
                        and all((y is not None) == is_march for y, is_march in zip(inline, march)))
         if (sum(1 for y in inline if y is None) != len(years)
                 or (not dated_march and any(y and is_march for y, is_march in zip(inline, march)))
