@@ -673,6 +673,13 @@
       "when": 1798067267493,
       "tag": "20261223230747_nasty_hellcat",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798077248111,
+      "tag": "20261224015408_drop_ipo_details_exchanges_default",
+      "breakpoints": true
     }
   ]
 }
