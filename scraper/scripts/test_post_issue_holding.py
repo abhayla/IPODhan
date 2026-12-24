@@ -3,6 +3,8 @@
 Every figure and quoted line is copied from the named filing (NSE, BSE and SEBI documents listed
 on ipodhan.com, read 24 Dec 2026).
 """
+import pytest
+
 import post_issue_holding as pih
 
 
@@ -225,3 +227,14 @@ def test_part_totals_need_the_share_count_and_a_promoter_group_part_b():
     assert pih.decide("RHP", [(116, TRANSLINE)], None, facts())["pre"] is None
     public = TRANSLINE.replace("Members of the Promoter Group^^", "Public shareholders")
     assert pih.decide("RHP", [(116, public)], None, facts(pre=89675000))["pre"] is None
+
+
+@pytest.mark.parametrize("text", [
+    # Mahamaya Lifesciences RHP p26: (B) repeats the running total.
+    "Sub Total (A) 1,37,28,000 77.27%\nB) Promoter Group\n1. - - -\nSub Total (B) 1,37,28,000 77.27%",
+    "Total (A) 60,00,000 33.77%\n(B) Non-Promoter Group\nTotal (B) 25,00,000 14.07%",
+    "Total (A) 60,00,000 33.77%\n(B) Promoter Group\nTotal (B) 5,00,000 2.81%\n(C) Promoter Group - Bodies Corporate\n"
+    "X 20,00,000 11.26%\nTotal (A+B+C) 85,00,000 47.84%",
+])
+def test_part_totals_that_are_not_the_whole_group_are_refused(text):
+    assert pih.decide("RHP", [(25, text)], None, facts(pre=17766200))["pre"] is None

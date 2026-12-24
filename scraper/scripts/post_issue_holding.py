@@ -124,7 +124,15 @@ def _pre_row(page_texts, pre_total):
 # A list of holders that totals part (A), then part (B) under its own promoter group heading.
 _PART_TOTAL_RX = re.compile(
     r"^[ \t]*(?:sub[\s\-]*)?total[ \t]*\((a|b)\)[ \t*^#]*[ \t]" + _COUNT + r"[ \t]+" + _PCT, re.I | re.M)
-_GROUP_HEADING_RX = re.compile(r"\bpromoters?[\u2019']?[ \t]+group\b", re.I)
+# Part (B)'s heading is a line of its own, so "Non-Promoter Group" or a mention in passing is not one.
+_GROUP_HEADING_RX = re.compile(
+    r"^[ \t]*(?:\(?b\)?[.)]?[ \t]*)?(?:members[ \t]+of[ \t]+(?:the[ \t]+|our[ \t]+)?)?"
+    r"promoters?[\u2019']?[ \t]*group(?:[ \t]*\(b\))?[ \t^*#:]*$", re.I | re.M)
+# A further part of the group after (B) means (A) and (B) are not all of it.
+_MORE_GROUP_RX = re.compile(
+    r"^[ \t]*(?:\(?[c-e]\)?[.)]?[ \t]*)?(?:members[ \t]+of[ \t]+(?:the[ \t]+|our[ \t]+)?)?promoters?[\u2019']?[ \t]*group\b",
+    re.I | re.M)
+_ANY_TOTAL_RX = re.compile(r"^[ \t]*(?:(?:sub|grand)[\s\-]*)?total\b", re.I | re.M)
 
 
 def _part_totals(page_texts, pre_total):
@@ -140,9 +148,20 @@ def _part_totals(page_texts, pre_total):
             if (a.group(1).lower(), b.group(1).lower()) != ("a", "b") or _OTHER_HOLDERS_RX.search(between) \
                     or not _GROUP_HEADING_RX.search(between):
                 continue
+            after = text[b.end():]
+            after = after[after.find("\n") + 1:]
+            end = _ANY_TOTAL_RX.search(after)
+            if _MORE_GROUP_RX.search(after, 0, end.start() if end else len(after)):
+                continue
             parts = [(int(m.group(2).replace(",", "")), float(m.group(3))) for m in (a, b)]
-            shares, pct = parts[0][0] + parts[1][0], round(parts[0][1] + parts[1][1], 2)
-            if all(abs(s * 100.0 / pre_total - p) <= _ROW_TOLERANCE for s, p in parts + [(shares, pct)]):
+            shares = parts[0][0] + parts[1][0]
+            # A part (B) equal to part (A) is a running total, not the group's own shares.
+            if parts[0][0] == parts[1][0] or shares > pre_total \
+                    or not all(abs(n * 100.0 / pre_total - p) <= _ROW_TOLERANCE for n, p in parts):
+                continue
+            # Two rounded percentages can add up 0.01 out, so the sum must be what the counts give.
+            pct = round(parts[0][1] + parts[1][1], 2)
+            if pct == round(shares * 100.0 / pre_total, 2):
                 found.setdefault((shares, pct), index)
     if len(found) != 1:
         return None
