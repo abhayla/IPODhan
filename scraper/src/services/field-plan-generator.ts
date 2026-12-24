@@ -10,6 +10,7 @@ import {
   generateFieldPlan as generateSharedFieldPlan,
   generateFieldPlanAsync as generateSharedFieldPlanAsync,
   resolveIpoTypeKey,
+  unplannedFieldKeys,
   type IpoTypeKey,
   type FieldPlanState,
   type PlanIpo,
@@ -18,7 +19,7 @@ import {
   type PlanManifest,
 } from '@ipodhan/shared/services/field-plan-generator';
 
-export { resolveIpoTypeKey };
+export { resolveIpoTypeKey, unplannedFieldKeys };
 export type { IpoTypeKey, FieldPlanState, PlanIpo, PlannedFieldRow };
 
 /**
