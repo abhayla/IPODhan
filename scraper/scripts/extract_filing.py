@@ -3466,7 +3466,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
             emit.fields[name]["quote"] = (pnl.get("metricQuotes") or {}).get(key)
 
     # The P&L reader above takes basic EPS only; diluted comes from the Basis for Issue Price table.
-    diluted, diluted_page = prove_diluted_eps(cleaned, fiscal_years)
+    diluted, diluted_page = prove_diluted_eps(own_cleaned, fiscal_years)
     if diluted:
         emit.put_c_money(unit, "eps_diluted_by_fy", {str(k): v for k, v in diluted.items()},
                          diluted_page, "eps_diluted_by_fy_year_series",

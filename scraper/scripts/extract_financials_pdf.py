@@ -858,7 +858,7 @@ def _basis_eps(page_texts):
         lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
         # The section names EPS in its preamble first (Atharva); the table is under a later mention.
         for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
-            found = {}
+            found, first = {}, None
             for at in range(start + 1, min(start + 16, len(lines))):
                 ln = lines[at]
                 row = _EPS_YEAR_ROW.match(ln)
@@ -866,6 +866,7 @@ def _basis_eps(page_texts):
                     year = 2000 + int(row.group(2)) if row.group(2) else int(row.group(1))
                     value = row.group(3)
                     if not found:
+                        first = at
                         post_half = _bonus_columns(lines[max(0, at - 6):at])
                     if post_half:
                         # The bonus-adjusted figure wins (E-DOC-pr1 decision_eps). A row whose
@@ -878,6 +879,8 @@ def _basis_eps(page_texts):
                 elif found and _EPS_TABLE_END.search(ln):
                     break
             if len(found) >= 2:
+                if _standalone_beside_consolidated(lines, first):
+                    return {}, None
                 return found, index
     return {}, None
 
