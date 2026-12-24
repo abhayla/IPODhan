@@ -754,7 +754,21 @@ def _join_split_initials(items, page_texts):
     for item in items:
         label = re.sub(r"(?<=\w)- (?=\w)", "-", re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"]))
         item["label"] = label.rstrip(" ;,")
+        if item.get("quote"):
+            item["quote"] = re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["quote"])
     return items
+
+
+# A capital standing alone before a fragment ("F unding") that the document never prints whole. "Unit B of"
+# and "Block C at" are names, and "A new plant" starts a sentence.
+_BROKEN_WORD_RX = re.compile(r"^(?!A new\b)[A-Z] [a-z]{2,}|\b[B-HJ-Z] (?!(?:of|at|in|on|to|by|is|and|or|for|from|with|the|"
+                             r"unit|block|phase|wing|facility|plant)\b)[a-z]{2,}")
+
+
+def _whole_words_only(result):
+    if any(_BROKEN_WORD_RX.search(i["label"]) for i in result["items"]):
+        return {"items": [], "page": result["page"], "reason": "objects_text_has_broken_words"}
+    return result
 
 
 def read_objects_table(page_texts, tables_for_page):
@@ -777,11 +791,16 @@ def read_objects_table(page_texts, tables_for_page):
         if found:
             break
     if not found:
-        return _confirmed_text_table(page_texts) or {"items": [], "page": None, "reason": "objects_table_not_found"}
+        fallback = _confirmed_text_table(page_texts)
+        if not fallback:
+            return {"items": [], "page": None, "reason": "objects_table_not_found"}
+        fallback["items"] = _join_split_initials(fallback["items"], page_texts)
+        return _whole_words_only(fallback)
     amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
     if len(amounts) > 1:
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
     running = objects_of_offer.read_objects_of_offer(page_texts)
     if running["state"] == "TABLE" and objects_amounts_conflict(found[0][1], running["items"]):
         return {"items": [], "page": found[0][0], "reason": "objects_figures_differ_between_pages"}
-    return {"items": _join_split_initials(found[0][1], page_texts), "page": found[0][0], "reason": None}
+    return _whole_words_only({"items": _join_split_initials(found[0][1], page_texts), "page": found[0][0],
+                              "reason": None})

@@ -570,3 +570,14 @@ def test_a_text_table_with_an_unnumbered_line_after_a_priced_row_is_refused():
             "2. Purchase of Plant and Machinery for the existing manufacturing 1,786.42\n"
             "facility at Pune\n3. General Corporate Purposes [●]\n")
     assert o._confirmed_text_table([(1, page), (2, page)]) is None
+
+
+def test_a_word_left_broken_is_refused_and_the_quote_is_joined_with_the_label():
+    gcp = ["General corporate purposes", "[●]"]
+    head = ["Particulars", "Amount"]
+    got = _objects([head, ["F unding of a plant at Unit B of the campus", "100.00"], gcp])
+    assert got["items"] == []  # "funding" is printed nowhere whole, so the word cannot be joined
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in million)\nThe funding plan\n")]
+    got = o.read_objects_table(pages, lambda i: [[head, ["F unding of a plant at Unit B of the campus", "100.00"], gcp]])
+    assert got["items"][0]["label"] == "Funding of a plant at Unit B of the campus"
+    assert got["items"][0]["quote"].startswith("Funding")
