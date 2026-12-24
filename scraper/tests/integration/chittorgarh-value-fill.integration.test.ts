@@ -92,7 +92,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
 
   it('stores the proven pre-issue P/E and its year for the page, never as pe_ratio (OD-331)', async () => {
     const alps = readFileSync(
-      fileURLToPath(new URL('../fixtures/chittorgarh/chittorgarh-alps-valuation-tables-2026-12-24.html', import.meta.url)),
+      fileURLToPath(new URL('../fixtures/chittorgarh/chittorgarh-alps-digital-devices-detail-2026-12-24.html', import.meta.url)),
       'utf8'
     );
     await db.update(schema.ipos).set({ companyName: readChittorgarhIssuerPageName(alps)! }).where(eq(schema.ipos.id, IPO_ID));
