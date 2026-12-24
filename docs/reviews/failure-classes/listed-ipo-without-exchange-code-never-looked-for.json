@@ -1,0 +1,10 @@
+{
+  "class_id": "a just-listed IPO with no second ISIN reading gets no exchange code or ISIN from the key fill",
+  "feature": "any identity or value lookup needing a second ISIN reading that a just-listed row does not have",
+  "symptom": "a just-listed IPO page has no symbol, ISIN or BSE code, so no price and no page-sourced value is written for it",
+  "first_seen": "2026-12-24 -- IPODhan row E-listed-second-source: sobo-films-holdings (BSE SME, listed 2026-12-16)",
+  "fix_prs": "#2214 (OD-327)",
+  "detection_check": "Daily identity cycle part 'debut-key-fill' (scraper/src/services/listing-debut-key.ts): names each just-listed IPO looked at and not proven; only an outage of the daily files fails the cycle, so a row that never matches is seen in the log only",
+  "status": "partly-guarded",
+  "spec_ref": []
+}
