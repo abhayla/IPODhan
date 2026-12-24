@@ -81,16 +81,38 @@ const show = (v: number | string | null) => (v === null ? 'blank' : String(v));
 const toCrore = (v: string, field: string) =>
   (/^-?\d+(\.\d{1,2})?$/.test(v) && Number(v) !== 0 && (Number(v) > 0 || /^(profit|ebitda)_/.test(field)) ? Number(v) : null);
 
-/** Revenue and profit are parts of total income, so neither can be above it in the same year. */
+/** The reader's widest year-on-year step (SME). A lakh figure typed as crore is 100 times too big. */
+const MAX_INCOME_STEP = 20;
+/** A loss can be larger than the year's income, but not many times the largest income stored. */
+const MAX_LOSS_TO_INCOME = 3;
+
+const INCOME_COLUMNS = Object.values(YEAR_FIELDS).filter((c) => /^(totalIncome|revenue)Fy/.test(c));
+
+/** Revenue, profit and EBITDA are parts of total income, so none can be above it in the same year. */
 function yearProblem(next: StoredIpo, fieldName: string): string | null {
   const year = fieldName.slice(-4) as '2022' | '2023' | '2024';
   const total = next[`totalIncomeFy${year}`];
   if (total === null || total === undefined) return null;
-  for (const part of ['revenue', 'profit'] as const) {
+  for (const part of ['revenue', 'profit', 'ebitda'] as const) {
     const value = next[`${part}Fy${year}`];
     if (value !== null && value !== undefined && value > total * 1.001) return `${part} ${value} would be above total income ${total} for FY${year}`;
   }
   return null;
+}
+
+/** The new figure must be a size the other stored income figures allow; with none stored it is not written. */
+function sizeProblem(next: StoredIpo, fieldName: keyof StoredIpo): string | null {
+  const value = next[fieldName] as number | null | undefined;
+  if (value === null || value === undefined) return null;
+  const incomes = INCOME_COLUMNS.filter((c) => c !== fieldName)
+    .map((c) => next[c])
+    .filter((v): v is number => typeof v === 'number' && v > 0);
+  if (incomes.length === 0) return `${value} is not written: nothing stored (total income or revenue) to check its size against`;
+  const largest = Math.max(...incomes);
+  const fits = INCOME_COLUMNS.includes(fieldName as (typeof INCOME_COLUMNS)[number])
+    ? incomes.some((i) => value <= i * MAX_INCOME_STEP && value >= i / MAX_INCOME_STEP)
+    : value <= largest && -value <= largest * MAX_LOSS_TO_INCOME;
+  return fits ? null : `${value} is an impossible size beside the stored income figures (${incomes.join(', ')} Rs crore); check the unit`;
 }
 
 function bandProblem(next: StoredIpo, changed: ReadonlySet<keyof StoredIpo>): string | null {
@@ -161,8 +183,8 @@ export function planCorrection(req: CorrectionRequest, stored: StoredIpo): Corre
   const band = bandProblem(next, changed);
   if (band) return no(band);
   if (req.field in YEAR_FIELDS) {
-    const year = yearProblem(next, YEAR_FIELDS[req.field]);
-    if (year) return no(year);
+    const problem = yearProblem(next, YEAR_FIELDS[req.field]) ?? sizeProblem(next, YEAR_FIELDS[req.field]);
+    if (problem) return no(problem);
   }
 
   if (changed.has('issueSize') && next.issueSize !== null) {

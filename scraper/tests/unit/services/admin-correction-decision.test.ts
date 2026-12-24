@@ -77,7 +77,7 @@ describe('planCorrection', () => {
   });
 
   // Striders Impex: an old reader dropped the leading digit of 2,996.59 lakh and the value stayed.
-  const striders: StoredIpo = { ...maruti, totalIncomeFy2023: 9.97, revenueFy2023: null, profitFy2023: null, ebitdaFy2023: null };
+  const striders: StoredIpo = { ...maruti, totalIncomeFy2023: 9.97, totalIncomeFy2024: 41.77, revenueFy2023: null, profitFy2023: null, ebitdaFy2023: null };
 
   it('corrects one year of a financial figure on financial_data', () => {
     expect(ask('total_income_fy2023', '9.97', '29.97', {}, striders))
@@ -95,4 +95,30 @@ describe('planCorrection', () => {
     expect(refused(ask('revenue_fy2023', 'blank', '29.96', {}, striders))).toMatch(/total income/);
     expect(refused(ask('total_income_fy2023', '9.97', '1.5', {}, { ...striders, profitFy2023: 2.03 }))).toMatch(/total income/);
   });
+
+  // Review R-2199-W1: a figure copied from the filing in lakh is 100 times the crore figure.
+  it('refuses a lakh figure typed as crore, against the stored income of the other years', () => {
+    expect(refused(ask('total_income_fy2023', '9.97', '2996.59', {}, striders))).toMatch(/impossible size/);
+    expect(refused(ask('revenue_fy2023', 'blank', '2996.42', {}, { ...striders, totalIncomeFy2023: null }))).toMatch(/impossible size/);
+    expect(refused(ask('total_income_fy2023', '9.97', '0.29', {}, striders))).toMatch(/impossible size/);
+  });
+
+  it('refuses EBITDA or profit above the income, and a loss far beyond it', () => {
+    expect(refused(ask('ebitda_fy2023', 'blank', '500', {}, striders))).toMatch(/total income/);
+    expect(refused(ask('profit_fy2022', 'blank', '203', {}, striders))).toMatch(/impossible size/);
+    expect(refused(ask('profit_fy2023', 'blank', '-203', {}, striders))).toMatch(/impossible size/);
+    expect(ask('ebitda_fy2023', 'blank', '3.1', {}, striders).ok).toBe(true);
+    expect(ask('profit_fy2023', 'blank', '-25', {}, striders).ok).toBe(true);
+  });
+
+  it('refuses a figure when nothing stored can vouch for its size, but still blanks it', () => {
+    const alone = { ...striders, totalIncomeFy2024: null };
+    expect(refused(ask('total_income_fy2023', '9.97', '29.97', {}, alone))).toMatch(/nothing stored/);
+    expect(ask('total_income_fy2023', '9.97', 'blank', { reason: 'misread' }, alone).ok).toBe(true);
+  });
+
+  it('accepts a figure that fits any stored year, so one wrong neighbour does not block the repair', () => {
+    expect(ask('total_income_fy2023', '9.97', '29.97', {}, { ...striders, totalIncomeFy2022: 2500 }).ok).toBe(true);
+  });
 });
+
