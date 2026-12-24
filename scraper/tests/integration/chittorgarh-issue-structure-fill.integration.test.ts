@@ -50,7 +50,7 @@ const run = async (only: string) => {
 };
 
 afterAll(async () => {
-  for (const table of [schema.fieldSources, schema.ipoReservation, schema.ipoValuation, schema.ipoDetails]) {
+  for (const table of [schema.anchorInvestors, schema.fieldSources, schema.ipoReservation, schema.ipoValuation, schema.ipoDetails]) {
     await db.delete(table).where(inArray((table as typeof schema.ipoDetails).ipoId, ids));
   }
   await db.delete(schema.ipos).where(inArray(schema.ipos.id, ids));
@@ -95,5 +95,24 @@ describe('issue structure fill, real SQL (D94)', () => {
     html = PAGE;
     expect((await run(hidden)).written).toEqual({});
     expect(await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, hidden))).toEqual([]);
+  });
+
+  it('fills a blank anchor round with no count, and never touches the exchange report row (E-fill-anchor)', async () => {
+    const section = readFileSync(path.resolve(__dirname, '../fixtures/chittorgarh/chittorgarh-carlsberg-anchor-section.html'), 'utf8');
+    const id = await insertIpo({ openDate: '2026-12-17', closeDate: '2026-12-21', priceRangeMin: '404', priceRangeMax: '425' });
+    const rows = () => db.select().from(schema.anchorInvestors).where(eq(schema.anchorInvestors.ipoId, id));
+    // Kwick's own anchor table is taken out: the page then carries one anchor round, the section's.
+    html = PAGE.replace(/<tr><td>Bid Date<\/td>/g, '') + section;
+
+    await run(id);
+    const [filled] = await rows();
+    expect([filled.bidDate, filled.totalSharesOffered, filled.totalAmountRaised]).toEqual(['2026-12-16', 25925665, '1101.84']);
+    expect([filled.anchorInvestorsCount, filled.investorList, filled.lockIn50PercentDate]).toEqual([null, null, null]);
+
+    expect((await run(id)).written['anchor_investors.row']).toBeUndefined();
+
+    await db.update(schema.anchorInvestors).set({ totalAmountRaised: '1101.00', anchorInvestorsCount: 98 }).where(eq(schema.anchorInvestors.ipoId, id));
+    await run(id);
+    expect((await rows()).map((r) => [r.totalAmountRaised, r.anchorInvestorsCount])).toEqual([['1101.00', 98]]);
   });
 });

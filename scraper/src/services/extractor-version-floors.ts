@@ -93,7 +93,7 @@
  * (E-lm-combined-track-record), and a subsidiary's or group company's table is never read as the issuer's (PR
  * members of this group), which changes the prospectus family too, so all four types are read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24n';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24o';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -180,6 +180,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 11: the advert's combined lead manager track record (E-lm-combined-track-record) and the
   // refusal of another company's table (prospectus family).
   'extract_filing.py@2026-12-24n': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // E-fill-anchor: the anchor letter parser (header "a %", lost percent point, "r" for 1, price votes,
+  // sub-table total) and the one-decimal amounts fix. Anchor reports only.
+  'extract_filing.py@2026-12-24o': ['ANCHOR_ALLOCATION_REPORT'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

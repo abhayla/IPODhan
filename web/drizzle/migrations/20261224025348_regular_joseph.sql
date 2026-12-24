@@ -1,0 +1,1 @@
+ALTER TABLE "anchor_investors" ALTER COLUMN "anchor_investors_count" DROP NOT NULL;

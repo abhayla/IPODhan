@@ -148,6 +148,8 @@ export function normalizeNumeric(cell: string): string {
     // A footnote marker is dropped BEFORE anything else: "(1)" would otherwise
     // leave a stray 1 glued to the share count.
     .replace(/\((\d{1,2})\)|\[\d{1,2}\]|[*#]/g, '')
+    // A scanned "1" also reads as a lone "r" ("r,59,670", "1.r8.510"); inside a word it is a letter.
+    .replace(/(?<![A-Za-z])r(?=[.,\d])/g, '1')
     .replace(/[lLiI|]/g, '1')
     .replace(/[sS]/g, '5')
     .replace(/[bB]/g, '8')
@@ -172,7 +174,15 @@ export function parsePercent(cell: string): number | null {
   // short and lands in (0, 100] - which is also why the digits are not required
   // to be digits: the scan writes 100.00% as "lOO.OO".
   if (digits.length > MAX_PERCENT_TEXT) return null;
-  const value = Number(normalizeNumeric(digits).replace(/\s/g, '').replace(',', '.'));
+  // Glyph repair turns letters into digits, so the column header "a %" read as 8% and every
+  // repeated page header moved the 100% point of the table. A damaged number keeps a digit or
+  // its decimal point ("lOO.OO"); a header word keeps neither.
+  if (!/[\d.,]/.test(digits)) return null;
+  const numeric = normalizeNumeric(digits).replace(/\s/g, '').replace(',', '.');
+  // A scan drops the decimal point of a two-decimal percentage ("1176%", "575%", "050%"). The row's
+  // share of the portion is checked against this figure afterwards, so a wrong restore is refused.
+  const pointLost = /^\d{3,4}$/.test(numeric) && (numeric.startsWith('0') || Number(numeric) > 100);
+  const value = pointLost ? Number(numeric) / 100 : Number(numeric);
   if (!Number.isFinite(value) || value <= 0 || value > 100) return null;
   return value;
 }
@@ -290,9 +300,15 @@ export function withinOneGlyph(printed: string, expected: string): boolean {
  * separator class allows the column pipe the sidecar emits, because a scan can
  * place the month and the day in different cells of the letterhead.
  */
-function parseLetterDate(firstPage: string): Date | null {
+export function parseLetterDate(firstPage: string): Date | null {
+  // A labelled "Date: 16.12.2026" is the letter's own; any month-name date on the page may be the RHP's.
+  const numeric = firstPage.match(/\bDate[\s|]*:[\s|]*(\d{1,2})[./-](\d{1,2})[./-](\d{4})/i);
+  if (numeric && Number(numeric[2]) >= 1 && Number(numeric[2]) <= 12) {
+    return new Date(Date.UTC(Number(numeric[3]), Number(numeric[2]) - 1, Number(numeric[1])));
+  }
+  // Scans run the words together ("December21,2026").
   const m = firstPage.match(
-    /(January|February|March|April|May|June|July|August|September|October|November|December)[\s|]+(\d{1,2})[\s|]*,?[\s|]*(\d{4})/i
+    /(January|February|March|April|May|June|July|August|September|October|November|December)[\s|]*(\d{1,2})[\s|]*,?[\s|]*(\d{4})/i
   );
   if (!m) return null;
   const month = MONTHS[m[1].toLowerCase()];
@@ -362,7 +378,7 @@ interface Candidate {
  * else, and never guessed at when the sentence itself did not print).
  */
 export function parsePreambleTotalShares(text: string): number | null {
-  const m = text.match(/allocation\s+of\s+([0-9][0-9,\s.]{4,}?)\s*,?\s*(?:equity\s+shares|to\s+anchor)/i);
+  const m = text.match(/allocation[\s|]+of[\s|]+([0-9][0-9,\s.]{4,}?)\s*,?\s*(?:equity\s+shares|to\s+anchor)/i);
   if (!m) return null;
   const digits = m[1].replace(/[^0-9]/g, '');
   if (digits.length < 5) return null;
@@ -775,6 +791,12 @@ export function parseAnchorReport(pages: string[]): AnchorReportResult {
       if (isPrintedTotalReadable(printed.shares, printed.sharesDigits, investorSharesSoFar)) {
         corroboratedAt = idx;
       }
+      // A total that equals the rows above it to the share IS their total; a later sub-table
+      // total can still fall inside the loose readability window (Lalbaba: 58.1L under 68.7L).
+      if (printed.shares === investorSharesSoFar) {
+        corroboratedAt = idx;
+        break;
+      }
     }
     if (corroboratedAt !== null) totalAt = corroboratedAt;
   }
@@ -931,7 +953,12 @@ export function parseAnchorReport(pages: string[]): AnchorReportResult {
   );
   if (prosePrice !== null) printedPrices.add(prosePrice.toFixed(2));
   const rowDerivedPrice = modalPrice(
-    candidates.reduce<number[]>((acc, c) => acc.concat(c.splits.map((s) => s.price)), []),
+    // One vote per row per price: two cuts of the same row's digits can imply the same decoy
+    // price, which then outvoted the price all the rows agree on (Aditya Creative: 32.71 for 106).
+    candidates.reduce<number[]>(
+      (acc, c) => acc.concat([...new Map(c.splits.map((s) => [s.price.toFixed(2), s.price])).values()]),
+      []
+    ),
     printedPrices
   );
   const price = rowDerivedPrice ?? prosePrice;
