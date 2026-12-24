@@ -4974,7 +4974,7 @@ export async function persistFilingExtraction(
     }
   }
 
-  // The page states why its count columns are blank from this record (OD-319). One open row per IPO.
+  // The page states why its count columns are blank from this record (OD-328). One open row per IPO.
   if (apply && deps.fieldExtractionFailures && (shareFacts.countsPrintedBlank || details.qibSharesOffered !== undefined)) {
     try {
       // Recorded even beside a stored count: the Chittorgarh fill (D106) stands on this record, and the page
