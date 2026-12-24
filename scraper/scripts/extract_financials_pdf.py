@@ -1027,6 +1027,12 @@ _SHARE_COUNT_HEADING = re.compile(
     r"^\W*(?:\(?\w{1,3}[).]\s*)?(?:total\s+)?(?:the\s+)?"
     r"(?:weighted\s+average\s+(?:number|no\.)"
     r"|(?:number|no\.)\s+of\s+(?:weighted\s+average\s+)?(?:equity\s+)?shares)", re.I)
+# "Basic weighted average number of shares 45,000": a count row that opens with Basic/Diluted. Only a row
+# carrying figures counts, so a formula line ("Diluted Weighted average number of ... shares") opens no block.
+_BASIC_SHARE_COUNT_ROW = re.compile(
+    r"^\W*(?:\(?\w{1,3}[).]\s*)?(?:basic|diluted)(?:\s*(?:and|&)\s*diluted)?\W{0,4}"
+    r"(?:weighted\s+average\s+(?:number|no\.)"
+    r"|(?:number|no\.)\s+of\s+(?:weighted\s+average\s+)?(?:equity\s+)?shares)", re.I)
 _PER_SHARE_HEADING = re.compile(
     r"per\s+(?:equity\s+)?share|\bEPS\b|earnings?\s+per", re.I)
 
@@ -1046,6 +1052,9 @@ def _share_count_lines(lines):
             out.add(i)
             if not money_values(ln):
                 inside = True
+            continue
+        if _BASIC_SHARE_COUNT_ROW.search(ln) and money_values(ln):
+            out.add(i)
             continue
         if inside and _PER_SHARE_HEADING.search(ln):
             inside = False
