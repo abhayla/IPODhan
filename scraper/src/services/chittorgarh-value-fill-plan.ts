@@ -10,6 +10,7 @@ import type { FigureReceipt } from '@ipodhan/shared/utils/final-figures';
 import type { DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
 import { AMOUNT_UNIT_FACTORS, wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
+import { isPartYearCopy, PART_YEAR_BALANCE_COLUMNS } from './part-year-copy.js';
 
 /** The amounts compared with the documents' figures to prove both are on one basis. */
 const COMPARED_AMOUNTS = [
@@ -29,13 +30,12 @@ export const STATEMENT_RATIO_COLUMNS = ['roe', 'ronw', 'debtToEquity', 'roce', '
 const SNAPSHOT_FILL = {
   netWorth: 'netWorth', reservesAndSurplus: 'reserves', totalAssets: 'totalAssets',
 } as const;
-const BALANCE_COLUMNS = { ...SNAPSHOT_FILL, totalBorrowing: 'totalBorrowing' } as const;
 /** `financial_data` per-year columns -> the statement metric of that 31 March year. */
 const PER_YEAR_COLUMNS = Object.entries({ totalIncomeFy: 'totalIncome', profitFy: 'pat', ebitdaFy: 'ebitda' } as const).flatMap(
   ([prefix, metric]) => [2022, 2023, 2024].map((year) => ({ column: `${prefix}${year}`, year, metric }))
 );
 /** OD-309: the `financial_data` columns an older copy with no proof is looked for in. */
-export const REPROVE_COLUMNS: readonly string[] = [...Object.keys(BALANCE_COLUMNS), ...PER_YEAR_COLUMNS.map((c) => c.column)];
+export const REPROVE_COLUMNS: readonly string[] = [...Object.keys(PART_YEAR_BALANCE_COLUMNS), ...PER_YEAR_COLUMNS.map((c) => c.column)];
 /** A refused figure is refused wherever the fill would print it, under either table's column name. */
 const REFUSAL_ALIASES: Readonly<Record<string, readonly string[]>> = { reserves: ['reservesAndSurplus'], reservesAndSurplus: ['reserves'] };
 const REFUSAL_TABLES = ['financial_data', 'financial_statements'] as const;
@@ -276,11 +276,8 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   };
   const perYear = new Map<string, string>();
   if (table) {
-    for (const [column, metric] of Object.entries(BALANCE_COLUMNS)) {
-      if (!unproven(column)) continue;
-      const printedFor = table.periods.filter((p) => p.values[metric] !== undefined && same(stored[column], inUnit(p.values[metric]!, 'CRORE')));
-      const latest = table.periods.map((p) => p.end).filter((e) => e.endsWith('-03-31')).sort().at(-1);
-      if (printedFor.some((p) => !p.end.endsWith('-03-31')) && !printedFor.some((p) => p.end === latest)) older.add(column);
+    for (const column of Object.keys(PART_YEAR_BALANCE_COLUMNS) as Array<keyof typeof PART_YEAR_BALANCE_COLUMNS>) {
+      if (unproven(column) && isPartYearCopy(table, column, stored[column])) older.add(column);
     }
     for (const { column, year, metric } of PER_YEAR_COLUMNS) {
       const page = fullYear(year, metric);
