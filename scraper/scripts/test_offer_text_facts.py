@@ -1048,5 +1048,8 @@ def test_lettered_objects_lose_their_marker_and_breakdowns_of_a_priced_object_ar
     rows = [head, ["1.", "Repayment of borrowings", "5,098.51"], ["a.", "Our wholly-owned Subsidiaries", "938.74"],
             ["b.", "Our step-down Subsidiaries", "4,159.77"], gcp]
     assert [i["printed_amount"] for i in _objects(rows)["items"]] == [5098.51, None]
+    rows[1][1] = "Repayment of borrowings availed by:"
+    assert _objects(rows)["items"][0]["label"] == ("Repayment of borrowings availed by: Our wholly-owned Subsidiaries; "
+                                                   "Our step-down Subsidiaries")
     rows[3][2] = "4,000.00"  # the parts do not add up: what they are is unknown
     assert _objects(rows)["items"] == []

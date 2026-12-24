@@ -885,6 +885,9 @@ def _without_breakdowns(items, lettered):
             # A lettered list can also be a list of further objects: only rows that add up are a split.
             if None in amounts or abs(sum(amounts) - parent["printed_amount"]) > 0.011:
                 return None
+            if parent["label"].endswith(":"):  # "... availed by:" is finished by the rows it introduces
+                names = "; ".join(p["label"].rstrip(" .;") for p in parts)
+                parent = kept[-1] = {**parent, "label": parent["label"] + " " + names}
         else:
             kept.extend(parts)
         position = end
