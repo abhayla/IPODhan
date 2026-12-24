@@ -220,3 +220,19 @@ def test_an_offer_sentence_that_also_names_a_fresh_issue_is_not_offer_for_sale_o
         "SHARES. Offer for Sale: see below. Not applicable.")
     f = ef.run([(0, cover)], "RHP", "mixed")["fields"]
     assert (_value(f, "issue_structure"), _value(f, "shares_at_cap"), _value(f, "ofs_shares")) == (None, None, None)
+
+
+@pytest.mark.parametrize("cover", [
+    # The sentence is cut at "OF WHICH" before it reaches the fresh issue.
+    "INITIAL PUBLIC OFFER OF UP TO 10,000,000 EQUITY SHARES OF FACE VALUE OF 2 EACH FOR CASH THROUGH AN OFFER "
+    "FOR SALE OF UP TO 4,000,000 EQUITY SHARES, OF WHICH 100,000 BY X, AND A FRESH ISSUE OF UP TO 6,000,000 "
+    "EQUITY SHARES.",
+    # The offer table says fresh, the sentence says offer for sale: neither is taken.
+    "DETAILS OF THE OFFER TO PUBLIC \nTYPE FRESH ISSUE TOTAL ELIGIBILITY \nFresh Issue Up to 10,000,000 Not applicable \n"
+    "INITIAL PUBLIC OFFER OF UP TO 10,000,000 EQUITY SHARES OF FACE VALUE OF 2 EACH FOR CASH THROUGH AN OFFER "
+    "FOR SALE.",
+])
+def test_an_offer_sentence_is_not_trusted_against_other_cover_evidence(cover):
+    f = ef.run([(0, cover)], "RHP", "x")["fields"]
+    assert _value(f, "issue_structure") != "OFS_ONLY"
+    assert _value(f, "ofs_shares") is None

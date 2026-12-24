@@ -2857,6 +2857,8 @@ COVER_OFS_PRESENT_RX = re.compile(
 # (a wrapped type cell, an unexpected table title) is still settled by this sentence.
 COVER_SENTENCE_OFS_RX = re.compile(r"\bTHROUGH\s+(?:AN\s+)?OFFER\s+FOR\s+SALE\b", re.I)
 COVER_SENTENCE_FRESH_RX = re.compile(r"\bFRESH\s+(?:ISSUE|OFFER)\b", re.I)
+# A fresh leg named anywhere on the cover: the offer sentence window is cut at "OF WHICH" / "NET OFFER".
+COVER_FRESH_LEG_RX = re.compile(r"\bFRESH\s+(?:ISSUE|OFFER)\s+OF\s+(?:UP\s*TO\b|EQUITY\b|\[|\d)", re.I)
 
 _UNIT_RUPEES = {"lakhs": 1e5, "millions": 1e6, "crores": 1e7}
 # Sane issue size per segment, in INR crore. An SME issue is bounded by the SEBI
@@ -3303,7 +3305,8 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     # table (HD Fire), so the table's own type cell overrules the nil wording.
     kind = _drhp_offer_row(blob)[0]
     sold = bool(COVER_SENTENCE_OFS_RX.search(sentence))
-    sentence_ofs_only = sold and not COVER_SENTENCE_FRESH_RX.search(sentence) and kind != "FRESH_AND_OFS"
+    sentence_ofs_only = (sold and kind is None and not COVER_SENTENCE_FRESH_RX.search(sentence)
+                         and not COVER_FRESH_LEG_RX.search(blob))
     ofs_only = (kind == "OFS_ONLY" or sentence_ofs_only) and not COVER_NO_OFS_RX.search(blob)
     if sold or kind in ("OFS_ONLY", "FRESH_AND_OFS"):
         entirely_fresh = False
