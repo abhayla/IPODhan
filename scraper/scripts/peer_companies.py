@@ -28,6 +28,7 @@ from peer_table_columns import detect_header_row_count, is_divider_row, map_colu
 from peer_table_rows import parse_peer_table
 from peer_text_rows import parse_peer_text_rows
 from peer_table_section import contains_kpi_comparison_table, find_peer_table_section
+from peer_table_without_heading import find_ratio_table, states_no_peers_beside_peer_pe
 
 # The document's own cross-reference: every prospectus measured prints, on the
 # same page, which company has the highest and which the lowest P/E "of the peer
@@ -189,6 +190,10 @@ _FOOTNOTE_REF = re.compile(r"(?<=[\w%.)])\(\d{1,2}\)$")
 _SPACED_FOOTNOTE_REF = re.compile(r"(?<=[A-Za-z.)])\s+\(\d{1,2}\)$")
 
 
+# "₹ 369.45" (Jayesh): the unit is the column's, not part of the figure.
+_RUPEE_PREFIX = re.compile(r"^₹\s*")
+
+
 # Marks after a name ("Ltd**", "Limited#") and the two line-wrap splits of a narrow name column.
 _NAME_MARKS = re.compile(r"(?<=[\w.)])\s*[*#^@$]+$")
 _SPLIT_PLURAL = re.compile(r"\b([A-Za-z]{4,}) s\b")
@@ -203,6 +208,8 @@ def drop_footnote_refs(record):
             value = _SPACED_FOOTNOTE_REF.sub("", _FOOTNOTE_REF.sub("", value.strip()))
         if key == "name" and value:
             value = _SPLIT_HYPHEN.sub("-", _SPLIT_PLURAL.sub(r"\1s", _NAME_MARKS.sub("", value)))
+        if key != "name" and isinstance(value, str):
+            value = _RUPEE_PREFIX.sub("", value)
         out[key] = value
     return out
 
@@ -213,7 +220,32 @@ def _header_key(table, rows):
     return tuple("".join(c.split()).lower() for c in cells)
 
 
+_COMPANY_WORD = re.compile(r"\b(?:limited|ltd)\b", re.I)
 _COMPANY_END = re.compile(r"\b(?:limited|ltd\.?)\s*(?:\(\d{1,2}\)|[*#^@$])*\s*$", re.I)
+
+
+_FIGURE = re.compile(r"^\(?-?[\d,]+(?:\.\d+)?\)?%?$")
+
+
+def _regridded_rows(table, other):
+    """`other`, continued company rows printed without the header's blank filler columns, spread back
+    onto `table`'s columns (Harit RHP pp.147-148); [] when it is not that."""
+    last = next((row for row in reversed(table) if _COMPANY_WORD.search(" ".join((row[0] or "").split()))), None)
+    if last is None or not other or len(other[0]) >= len(table[0]):
+        return []
+    filled = [i for i, c in enumerate(last) if (c or "").strip()]
+    if len(filled) != len(other[0]):
+        return []
+    rows = []
+    for row in other:
+        cells = [" ".join((c or "").split()) for c in row]
+        if not _COMPANY_WORD.search(cells[0]) or not all(_FIGURE.match(c) for c in cells[1:]):
+            return []
+        spread = [""] * len(table[0])
+        for i, cell in zip(filled, row):
+            spread[i] = cell
+        rows.append(spread)
+    return rows
 
 
 def _headerless_rows(table, other):
@@ -241,8 +273,12 @@ def _with_continuation(table, next_tables, ends_page=False):
     """
     rows = detect_header_row_count(table)
     key = _header_key(table, rows)
-    if ends_page and next_tables and _headerless_rows(table, next_tables[0]):
-        return table + next_tables[0]
+    if ends_page and next_tables:
+        if _headerless_rows(table, next_tables[0]):
+            return table + next_tables[0]
+        regridded = _regridded_rows(table, next_tables[0])
+        if regridded:
+            return table + regridded
     for other in next_tables:
         if other and len(other) > rows and len(other[0]) == len(table[0]) and _header_key(other, rows) == key:
             return table + other[rows:]
@@ -262,7 +298,13 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
     row in a table printed with no divider (`peer_row_groups.py`).
     """
     pages = find_peer_section_pages(page_texts)
+    by_index = dict(page_texts)
     if not pages:
+        found = find_ratio_table(page_texts, tables_for_page, issuer_name)
+        if found is not None:
+            return _complete(found, by_index)
+        if states_no_peers_beside_peer_pe(page_texts, _NO_PEERS_STATEMENT):
+            return None, NO_LISTED_PEERS
         # Distinguish "no such table" from "the lookalike was there". A document
         # that prints only the KPI comparison is a different finding from one
         # that prints neither, and the second is the one worth chasing.
@@ -273,19 +315,28 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
 
     misses = []
     for page in pages:
-        by_index = dict(page_texts)
         result, reason = _read_section(page, by_index, tables_for_page, issuer_name)
         if result is not None:
-            near = [by_index[p] for p in range(page - 1, page + _FOLLOW_PAGES + 1) if p in by_index]
-            missing = missing_peer_reason(result["peers"], near)
-            if missing:
-                return None, "%s: %s" % (INCOMPLETE, missing)
-        if result is not None or reason.startswith(TABLE_EXTRACTION_FAILED):
+            return _complete(dict(result, page_of_heading=page), by_index)
+        if reason.startswith(TABLE_EXTRACTION_FAILED):
             return result, reason
         misses.append(reason)
     if NO_LISTED_PEERS in misses:
         return None, NO_LISTED_PEERS
+    found = find_ratio_table(page_texts, tables_for_page, issuer_name)
+    if found is not None:
+        return _complete(found, by_index)
     return None, misses[0]
+
+
+def _complete(result, by_index):
+    """``(result, None)``, or a miss when the document's own P/E extremes show a peer is missing."""
+    page = result.pop("page_of_heading", result["page"])
+    near = [by_index[p] for p in range(page - 1, page + _FOLLOW_PAGES + 1) if p in by_index]
+    missing = missing_peer_reason(result["peers"], near)
+    if missing:
+        return None, "%s: %s" % (INCOMPLETE, missing)
+    return result, None
 
 
 def _read_section(page, by_index, tables_for_page, issuer_name):
@@ -304,6 +355,9 @@ def _read_section(page, by_index, tables_for_page, issuer_name):
     states_no_peers = bool(_NO_PEERS_STATEMENT.search(body_text))
 
     any_table = False
+    # A table with peers but no issuer row may be the tail of a table split over the page (Krishna
+    # Buildspace prints standalone then consolidated): a later table with the issuer's own row wins.
+    without_issuer = None
     for p in span:
         try:
             tables = tables_for_page(p) or []
@@ -320,7 +374,9 @@ def _read_section(page, by_index, tables_for_page, issuer_name):
             whole = table
             if p + 1 in span and table and len(table[0]) > 3:
                 try:
-                    whole = _with_continuation(table, tables_for_page(p + 1) or [], position == len(tables) - 1)
+                    # Small cell fragments after the table do not stop it from ending the page.
+                    ends_page = not any(t and len(t[0]) == len(table[0]) for t in tables[position + 1:])
+                    whole = _with_continuation(table, tables_for_page(p + 1) or [], ends_page)
                 except Exception as err:  # noqa: BLE001 - as above
                     return None, "%s: %s" % (TABLE_EXTRACTION_FAILED, err)
             parsed = _looks_like_the_peer_table(whole, issuer_name)
@@ -332,15 +388,17 @@ def _read_section(page, by_index, tables_for_page, issuer_name):
                         parsed["peers"] += _peers_continued(table, tables_for_page(p + 1) or [], issuer_name)
                     except Exception as err:  # noqa: BLE001 - as above
                         return None, "%s: %s" % (TABLE_EXTRACTION_FAILED, err)
-                return (
-                    {
-                        "page": p,
-                        "issuer": parsed["issuer"] and drop_footnote_refs(parsed["issuer"]),
-                        "peers": [drop_footnote_refs(peer) for peer in parsed["peers"]],
-                        "columns": parsed["columns"],
-                    },
-                    None,
-                )
+                result = {
+                    "page": p,
+                    "issuer": parsed["issuer"] and drop_footnote_refs(parsed["issuer"]),
+                    "peers": [drop_footnote_refs(peer) for peer in parsed["peers"]],
+                    "columns": parsed["columns"],
+                }
+                if result["issuer"] is not None:
+                    return result, None
+                without_issuer = without_issuer or result
+    if without_issuer is not None:
+        return without_issuer, None
 
     # No table gave rows: the body may be set as plain text with no rules
     # (A-One Steels RHP p221), where pdfplumber finds the header cells only.
