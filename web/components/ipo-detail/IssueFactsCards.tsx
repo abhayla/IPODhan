@@ -1,5 +1,5 @@
 import { formatIssueSizeCrores } from '@/lib/utils';
-import { issueTypeLabel, listingAtLabel, saleType, splitExcludesMarketMaker, splitMatchesIssueSize } from '@/lib/ipo-detail/issue-facts';
+import { isFixedPriceIssue, issueTypeLabel, listingAtLabel, saleType, splitExcludesMarketMaker, splitMatchesIssueSize } from '@/lib/ipo-detail/issue-facts';
 
 interface IssueFactsCardsProps {
   segment: string | null;
@@ -84,9 +84,10 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     if (n) structure.push({ label, value: `${n.toLocaleString('en-IN')}${suffix}`, note });
   };
   // Where the offer is a rupee amount, these two counts move with the price the issue settles at.
-  countRow('Issue size in shares', p.shareCounts?.issue, ' shares', 'At the upper price');
+  const priceNote = isFixedPriceIssue(p.issueType, null, null) ? undefined : 'At the upper price';
+  countRow('Issue size in shares', p.shareCounts?.issue, ' shares', priceNote);
   countRow('Shares before the issue', p.shareCounts?.preIssue);
-  countRow('Shares after the issue', p.shareCounts?.postIssue, '', 'At the upper price');
+  countRow('Shares after the issue', p.shareCounts?.postIssue, '', priceNote);
   if (p.netOfferShares) {
     structure.push({
       label: 'Net offer to public',

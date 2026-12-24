@@ -54,4 +54,12 @@ describe('calculated fields and sellers source', () => {
     expect(container.textContent).toContain('1,52,90,698At the upper price');
     expect(container.textContent).not.toContain('1,12,41,098At the upper price');
   });
+
+  it('leaves the upper-price note off a fixed-price issue, which has one price', () => {
+    const { container } = render(
+      <IssueFactsCards {...facts} issueType="FIXED_PRICE" shareCounts={{ issue: 5651200, preIssue: 14300000, postIssue: 18831200 }} />
+    );
+    expect(container.textContent).toContain('1,88,31,200');
+    expect(container.textContent).not.toContain('At the upper price');
+  });
 });

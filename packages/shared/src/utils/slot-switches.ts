@@ -20,7 +20,7 @@ export const SLOT_DECIDED_SWITCHES = [
 ] as const;
 
 /**
- * OD-314: slot-decided switches proven on staging and now on in production too. Unset is still off with no
+ * OD-314: slot-decided switches value-checked and now on in production too. Unset is still off with no
  * known slot, and an explicit server value still wins (`false` switches it off).
  */
 export const PRODUCTION_PROVEN_SWITCHES = [
