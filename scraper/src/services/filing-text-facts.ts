@@ -105,7 +105,10 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   // Sellers are shown only when their total can be held against the offer for sale.
   const inShares = sellers?.some((r) => typeof r.sharesOffered === 'number') ?? false;
   const rupees = sellers?.reduce((sum, r) => sum + (typeof r.amountInr === 'number' ? r.amountInr : 0), 0) ?? 0;
-  const { ofsShares, ofsIssueInr } = input.context;
+  // The cover sentence gives a count only for an all-fresh or all-sale offer; "The Issue" table gives it for a mixed one.
+  const tableOfs = field('offer_shares_ofs')?.value;
+  const ofsShares = input.context.ofsShares ?? (typeof tableOfs === 'number' ? tableOfs : null);
+  const { ofsIssueInr } = input.context;
   if (inShares && sellers!.some((r) => typeof r.sharesOffered !== 'number')) {
     out.refused.push('selling_shareholders: share counts and rupee-only rows are mixed, the total cannot be checked');
   } else if (sellers && (inShares ? ofsShares == null : ofsIssueInr == null)) {

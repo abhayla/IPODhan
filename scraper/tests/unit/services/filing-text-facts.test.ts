@@ -141,6 +141,16 @@ describe('textFactsFromExtraction', () => {
     expect(textFactsFromExtraction(input({ fields, context: { ofsShares: 0 } })).clearSellers).toBe(true);
   });
 
+  it('holds the list against The Issue table count when the cover gives no offer-for-sale count', () => {
+    const fields = structuredClone(REAL.fields!);
+    const context = { segment: 'MAINBOARD' };
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toEqual([]);
+    fields.offer_shares_ofs = { value: 2_515_000, page: 81, check: { name: 'issue_table_arithmetic', passed: true } } as never;
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toHaveLength(8);
+    fields.offer_shares_ofs = { value: 2_515_000, page: 81, check: { name: 'issue_table_arithmetic', passed: false } } as never;
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toEqual([]);
+  });
+
   it("never saves a draft's seller list", () => {
     expect(textFactsFromExtraction(input({ docType: 'DRHP' })).sellers).toEqual([]);
   });
