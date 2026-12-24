@@ -116,7 +116,7 @@ describe('a stored ratio with no source record (OD-304)', () => {
     expect(out.stamps).not.toHaveProperty('debtToEquity');
   });
 
-  // Chittorgarh's "Debt/Equity" holds Net Debt to Equity on some pages (TMC Transformers: 0.13 for 0.66), OD-334.
+  // Chittorgarh's "Debt/Equity" holds Net Debt to Equity on some pages (TMC Transformers: 0.13 for 0.66), OD-337.
   it.each([null, 'CHITTORGARH', 'DRHP'])('takes no debt to equity from the page, stored source %s', (source) => {
     expect(decideKpiPeriods({ debtToEquity: stored(0.66, source) }, null, accord)).toEqual({ stamps: {}, replace: {} });
   });

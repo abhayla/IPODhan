@@ -3,7 +3,7 @@
   "feature": "values filled from a secondary source (Chittorgarh KPI table)",
   "symptom": "a ratio is published under our label with another measure's value: Chittorgarh's 'Debt/Equity' for TMC Transformers is 0.13, the filing's Net Debt to Total Equity; its debt to equity is 0.66",
   "first_seen": "2026-12-24, release value check on staging before the 07:00 release (row E-cg-net-debt-equity)",
-  "fix_prs": "the value fill writes no debt to equity (OD-332); the year fill takes none either and keeps filing figures (OD-334); unit tests with the TMC figures",
+  "fix_prs": "the value fill writes no debt to equity (OD-332); the year fill takes none either and keeps filing figures (OD-337); unit tests with the TMC figures",
   "detection_check": "none beyond the release value check, which compares each changed value with the filing",
   "status": "unguarded",
   "spec_ref": [

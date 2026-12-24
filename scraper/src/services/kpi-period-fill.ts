@@ -45,7 +45,7 @@ export type StoredKpi = Partial<Record<PeriodField, { value: number | null; sour
  * when the page itself wrote it (source CHITTORGARH), or nothing proves it: no source is recorded and it is a ratio or
  * it equals the page's part-year cell. A value an offer document's statements print for their latest full year, a
  * value with a document source or a document receipt, and an admin value are never replaced. Debt to equity takes
- * nothing from the page, not even its year (OD-334): the page's "Debt/Equity" is net debt to equity on some issues.
+ * nothing from the page, not even its year (OD-337): the page's "Debt/Equity" is net debt to equity on some issues.
  */
 export function decideKpiPeriods(
   stored: StoredKpi,
