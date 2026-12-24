@@ -22,6 +22,7 @@ import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
+import { runIssueStructureFillJob, makeIssueStructureFillDeps } from './services/chittorgarh-issue-structure-fill.js';
 import { runMarketMakerFillJob, makeMarketMakerFillDeps } from './services/market-maker-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
@@ -1442,6 +1443,21 @@ async function runDueStepCycle(
       );
       // A dead page goes to the back of the queue and is named in the log; only a systemic failure (most reads failed) fails the step.
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issuer contact fill: ${f.slug}: ${f.cause}`) };
+      return { success: true };
+    });
+  }
+
+  // E-cg-fill-structure / D94: share structure, reservation, market maker, dates and objective amounts from the IPO's own
+  // Chittorgarh page, last rank, behind ENABLE_CHITTORGARH_VALUE_FILL. Every cycle; a page is read once in 20 hours.
+  if (FEATURE_FLAGS.ENABLE_CHITTORGARH_VALUE_FILL) {
+    await runCycleStep('aggregator:CHITTORGARH_ISSUE_STRUCTURE', async () => {
+      const summary = await runIssueStructureFillJob(
+        makeIssueStructureFillDeps({
+          db, redis: redis as never, filterPatchUnderHold: filterPatchUnderHold as never,
+          fieldSources: new FieldSourcesRepository(db, redis) as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
+        })
+      );
+      if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issue structure fill: ${f.slug}: ${f.cause}`) };
       return { success: true };
     });
   }

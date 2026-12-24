@@ -1,0 +1,99 @@
+import { describe, it, expect, afterAll } from 'vitest';
+import { and, eq, inArray } from 'drizzle-orm';
+import { randomUUID } from 'crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { db, FieldSourcesRepository, getRedisClient } from '@ipodhan/shared';
+import * as schema from '@ipodhan/shared/db/schema';
+import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
+import { runIssueStructureFillJob, makeIssueStructureFillDeps } from '../../src/services/chittorgarh-issue-structure-fill.js';
+
+/**
+ * E-cg-fill-structure / D94 against Postgres: the live SQL. A current IPO's blanks are filled with a source row per
+ * value, a document's value stays, a second read writes nothing, and a changed page moves only what this job wrote.
+ *
+ * From scraper/: service postgresql start; service redis-server start
+ *   npx vitest run -c vitest.integration.config.ts tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
+ */
+const RUN = randomUUID().slice(0, 8);
+const PAGE = readFileSync(path.resolve(__dirname, '../fixtures/chittorgarh/chittorgarh-kwick-forensic-solutions-detail.html'), 'utf8');
+const redis = getRedisClient();
+const ids: string[] = [];
+let html = PAGE;
+
+async function insertIpo(extra: Record<string, unknown>) {
+  const id = randomUUID();
+  ids.push(id);
+  await db.insert(schema.ipos).values({
+    id, companyName: 'Kwick Forensic Solutions Ltd', slug: `cg-structure-it-${RUN}-${ids.length}`, status: 'CLOSED', offeringType: 'IPO', segment: 'SME',
+    openDate: '2026-08-27', closeDate: '2026-08-31', priceRangeMax: '90',
+    verifierUrl: `https://www.chittorgarh.com/ipo/cg-structure-${RUN}/${7_000_000 + ids.length}/`, ...extra,
+  } as never);
+  return id;
+}
+
+const liveDeps = () =>
+  makeIssueStructureFillDeps({
+    db, redis: redis as never, filterPatchUnderHold: filterPatchUnderHold as never,
+    fieldSources: new FieldSourcesRepository(db, redis) as never,
+    fetchHtml: async () => html,
+    listPages: async () => [],
+    logger: { info: () => undefined, warn: () => undefined },
+    today: () => '2026-09-05',
+  });
+
+const run = async (only: string) => {
+  const d = liveDeps();
+  const candidates = (await d.loadCandidates()).filter((c) => c.id === only);
+  // The page-link judge is proven by its own tests; this test is about the reads and writes.
+  return runIssueStructureFillJob({ ...d, loadCandidates: async () => candidates, lastTriedAt: async () => null, pageIsOwn: async () => true });
+};
+
+afterAll(async () => {
+  for (const table of [schema.fieldSources, schema.ipoReservation, schema.ipoValuation, schema.ipoDetails]) {
+    await db.delete(table).where(inArray((table as typeof schema.ipoDetails).ipoId, ids));
+  }
+  await db.delete(schema.ipos).where(inArray(schema.ipos.id, ids));
+  for (const id of ids) await redis.del(`cg-issue-structure:last-tried:${id}`);
+});
+
+describe('issue structure fill, real SQL (D94)', () => {
+  it('fills blanks with a mark, keeps a document value, then follows a changed page only where it wrote', async () => {
+    const id = await insertIpo({});
+    await db.insert(schema.ipoDetails).values({ ipoId: id, dataSource: 'DRHP', creditOfSharesDate: '2026-09-04' } as never);
+
+    const first = await run(id);
+    expect(first.failed).toEqual([]);
+    const [details] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
+    expect(details.sharesPreIssue).toBe(16874840);
+    expect(details.marketMakerName).toBe('R.K.Stock Holding Pvt.Ltd.');
+    expect(details.initiationOfRefundsDate).toBe('2026-09-02');
+    expect(details.creditOfSharesDate).toBe('2026-09-04');
+    const [valuation] = await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, id));
+    expect([valuation.totalSharesAtCap, valuation.ofsShares]).toEqual([5641600, 1080000]);
+    expect(await db.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, id))).toHaveLength(8);
+    const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.fieldName, 'sharesPreIssue')));
+    expect(mark.source).toBe('CHITTORGARH');
+    expect(mark.dataLineage).toMatchObject({ method: 'CHITTORGARH_VALUE_FILL', value: '16874840', url: expect.stringContaining('chittorgarh.com') });
+
+    const again = await run(id);
+    expect(again.written).toEqual({});
+
+    html = PAGE.replace(/(total_shareholding_pre_issue\\?":)16874840/g, '$116000000').replace(/Wednesday, September 2, 2026/g, 'Thursday, September 3, 2026');
+    const changed = await run(id);
+    expect(changed.written).toEqual({ 'ipo_details.sharesPreIssue': 1, 'ipo_details.initiationOfRefundsDate': 1 });
+    const [after] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
+    expect([after.sharesPreIssue, after.creditOfSharesDate]).toEqual([16000000, '2026-09-04']);
+  });
+
+  it('reads current and recently closed IPOs only, and writes nothing to a hidden one', async () => {
+    const old = await insertIpo({ openDate: '2026-05-01', closeDate: '2026-05-05' });
+    const hidden = await insertIpo({ hiddenAt: new Date() });
+    const all = (await liveDeps().loadCandidates()).map((c) => c.id);
+    expect(all).toContain(hidden);
+    expect(all).not.toContain(old);
+    html = PAGE;
+    expect((await run(hidden)).written).toEqual({});
+    expect(await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, hidden))).toEqual([]);
+  });
+});

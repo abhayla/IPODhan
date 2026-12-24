@@ -20,6 +20,7 @@ const PBA_ID = '00000000-0000-4000-8000-0000000041a2';
 const DOCS = [{ id: RHP_ID, type: 'RHP', extractionStatus: 'COMPLETED', isActive: true, sha256: 'e'.repeat(64), filingDate: '2026-09-01' }];
 
 type Over = {
+  lineage?: Record<string, unknown>;
   owner?: string | null;
   stored?: Record<string, unknown>;
   receipts?: Array<[string, string, string | null]>;
@@ -36,7 +37,7 @@ function deps(o: Over = {}): DocFetcherDeps {
     receiptMap.get(docId)!.set(key, v);
   }
   return {
-    fieldSources: { findByField: vi.fn().mockResolvedValue(owner === null ? null : { source: owner, dataLineage: {} }) } as any,
+    fieldSources: { findByField: vi.fn().mockResolvedValue(owner === null ? null : { source: owner, dataLineage: o.lineage ?? {} }) } as any,
     ipoRepository: {
       findById: vi.fn().mockResolvedValue({ id: IPO_ID, lotSize: 1200, priceRangeMin: '290.00', priceRangeMax: '302.00', ...(o.stored ?? {}) }),
     } as any,
@@ -92,6 +93,15 @@ describe('item 41 DOC answer-state table (OD-161) -- the real fetcher', () => {
     expect(a).toMatchObject({ outcome: 'CHECK_FAILED' });
     expect(a.adminListing).toBeUndefined();
   });
+
+  for (const [name, ranks, mark] of [['an OCR read', ['DOC', 'CHITTORGARH'], 'OCR'], ['an exchange ranked above', ['NSE', 'DOC', 'CHITTORGARH'], 'TEXT']] as const) {
+    it(`D94: the Chittorgarh blank fill's own value is replaced by the document (${name})`, async () => {
+      const lineage = { method: 'CHITTORGARH_VALUE_FILL', value: '1200' };
+      const a: any = await buildDocFetcher(deps({ owner: 'CHITTORGARH', lineage, mark }))(IPO_ID, 'ipos', '', 'lot_size', { ranks: [...ranks] });
+      expect(a).toMatchObject({ outcome: 'SUPPLIED', value: 2400 });
+      expect(a.adminListing).toBeUndefined();
+    });
+  }
 
   it('no rank list (fail closed), different -> kept, never SUPPLIED', async () => {
     const a: any = await buildDocFetcher(deps())(IPO_ID, 'ipos', '', 'lot_size');
