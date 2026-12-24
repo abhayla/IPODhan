@@ -30,7 +30,7 @@ describe('document financial figures', () => {
       row({ totalAssets: '300.00', unit: 'CRORE' }),
       row({ fiscalYear: 2024, periodEnd: null, revenue: '1' }),
     ]);
-    expect(columns.map((c) => c.label)).toEqual(['FY26', '30 Jun 2026']);
+    expect(columns.map((c) => c.label)).toEqual(['FY26', '3M Jun 2026']);
     expect(metrics.find((m) => m.key === 'totalAssets')?.values).toEqual(['300', '329.49']);
     expect(metrics.map((m) => m.key)).toEqual(['totalAssets']);
   });
