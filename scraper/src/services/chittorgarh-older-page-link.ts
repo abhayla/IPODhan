@@ -48,7 +48,8 @@ export async function fetchChittorgarhYearPages(year: number): Promise<ReportPag
   });
   if (!res.ok) throw new Error(`Chittorgarh ${year} list answered HTTP ${res.status}`);
   const pages = yearPagesOf(((await res.json()) as { reportTableData?: Array<Record<string, unknown>> }).reportTableData ?? []);
-  if (pages.length === 0) throw new Error(`Chittorgarh ${year} list is empty`);
+  // A year that has not started listing yet answers with no rows; an empty past year is a failed read.
+  if (pages.length === 0 && year < new Date().getUTCFullYear()) throw new Error(`Chittorgarh ${year} list is empty`);
   return pages;
 }
 

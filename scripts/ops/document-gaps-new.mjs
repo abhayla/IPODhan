@@ -164,7 +164,8 @@ async function readChittorgarhYear(year) {
   });
   if (!res.ok) throw new Error(`Chittorgarh ${year} list answered ${res.status}`);
   const rows = (await res.json()).reportTableData ?? [];
-  if (!rows.length) throw new Error(`Chittorgarh ${year} list is empty`);
+  // A year that has not started listing yet answers with no rows; an empty past year is a failed read.
+  if (!rows.length && year < new Date().getUTCFullYear()) throw new Error(`Chittorgarh ${year} list is empty`);
   return rows.map((r) => ({
     name: String(r.Company ?? ''),
     openDate: String(r['~Issue_Open_Date'] ?? '').slice(0, 10),
