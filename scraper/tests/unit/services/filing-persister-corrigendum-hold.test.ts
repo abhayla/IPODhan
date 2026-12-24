@@ -1,5 +1,5 @@
 /**
- * OD-332 / B5: with a share-figure notice on file, no filing of any type writes a share count, an issue
+ * OD-339 / B5: with a share-figure notice on file, no filing of any type writes a share count, an issue
  * amount, a post-issue count or a market capitalisation. The check is on the column NAME over every write
  * and every field the persister reads, so a new column of this class fails here until it is held.
  */

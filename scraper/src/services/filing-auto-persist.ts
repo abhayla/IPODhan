@@ -1679,9 +1679,9 @@ export interface AutoPersistDeps {
    * Item 9 (OD-90): the corrigendum's suggestion step. Optional like the anchor route: absent,
    * a selected corrigendum is reported as skipped, never run through the filing extractor.
    */
-  /** OD-332: notices whose page text is not stored yet. */
+  /** OD-339: notices whose page text is not stored yet. */
   loadUnreadNotices?: (ipoId: string) => Promise<Array<{ id: string }>>;
-  /** OD-332: replace or blank stored figures a correction notice changed. */
+  /** OD-339: replace or blank stored figures a correction notice changed. */
   applyCorrections?: (ipoId: string) => Promise<unknown[]>;
   runCorrigendumSuggestions?: CorrigendumSuggestionRunner;
   persistFiling: typeof persistFilingExtraction;
@@ -2449,7 +2449,7 @@ export async function processPendingFilings(
   deps: AutoPersistDeps
 ): Promise<AutoPersistResult> {
   const result = await persistPendingFilings(ipo, deps);
-  // OD-332: after every pass, so a figure an older filing just wrote back is corrected again.
+  // OD-339: after every pass, so a figure an older filing just wrote back is corrected again.
   try {
     const changed = await deps.applyCorrections?.(ipo.id);
     if (changed?.length) await deps.invalidateCaches(ipo.slug ?? '');

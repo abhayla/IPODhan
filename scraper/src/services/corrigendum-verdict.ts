@@ -1,5 +1,5 @@
 /**
- * What one correction notice (corrigendum) changes (OD-332, amending OD-90).
+ * What one correction notice (corrigendum) changes (OD-339, amending OD-90).
  *
  * Pure: page text in, verdict out. Two rules keep it safe on scanned newspaper pages, where the text
  * recognition mixes neighbouring columns and drops characters:
