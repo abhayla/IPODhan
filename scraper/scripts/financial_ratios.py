@@ -336,8 +336,12 @@ def _stranded_periods(lines):
     """A header whose day+month and year sit on different lines ('March 31,' x3
     over '2026' and '2025 2024'; '31-Mar-' x3 over '25 24 22'). Pairs the
     stranded day+months with the bare years that FOLLOW them, in order."""
-    stranded, years = [], []
+    stranded, years, whole = [], [], []
     for line in lines:
+        dated = period_tokens(line)
+        if len(dated) == 1 and line.strip() == dated[0][1] and len(re.findall(r"\d+", line)) >= 2:
+            whole.append(dated[0])
+            continue
         hits = []
         for rx in _STRANDED_RXS:
             for m in rx.finditer(line):
@@ -359,8 +363,12 @@ def _stranded_periods(lines):
         years.extend(int(y) for y in _BARE_YEAR.findall(_MONTH_YEAR.sub(" ", line)))
     if not stranded or len(years) < len(stranded):
         return []
-    return [((years[i], month, day), "%d-%02d-%02d" % (years[i], month, day))
-            for i, (month, day) in enumerate(stranded)]
+    found = [((years[i], month, day), "%d-%02d-%02d" % (years[i], month, day))
+             for i, (month, day) in enumerate(stranded)]
+    # It leads newest-first columns, the only order in which it keeps them in time order.
+    if len(whole) == 1 and whole[0][0] > found[0][0]:
+        found = whole + found
+    return found
 
 
 def _monotonic(dates):
@@ -434,6 +442,15 @@ def _heading_tokens(line):
     return toks, any(w.lower() not in _HEADING_WORDS for w in re.findall(r"[A-Za-z]+", rest))
 
 
+def _without_captions(toks, count):
+    """The dated columns, when the only other headings on the line are month-year captions of the
+    change columns printed after them ("... March 31, 2024 in Jun'26* in Mar'26")."""
+    dated = [t for t in toks if len(re.findall(r"\d+", t[1])) >= 2]
+    if len(dated) == count and toks[:count] == dated:
+        return dated
+    return toks
+
+
 def read_row_headings(lines, row_at, count, key):
     """(headings, header_index, reason) for the row at `lines[row_at]` holding
     `count` values. Nearest single header line first, then a wrapped/stranded
@@ -455,6 +472,7 @@ def read_row_headings(lines, row_at, count, key):
                 break
             continue
         any_tokens = any_tokens or bool(toks)
+        toks = _without_captions(toks, count)
         if len(toks) == count and _monotonic([d for d, _l in toks]):
             return toks, i, None
     stranded = _stranded_periods(lines[top:row_at])
