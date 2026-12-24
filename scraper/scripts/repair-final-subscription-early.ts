@@ -1,7 +1,9 @@
 /**
- * Row E-final-subscription-early: every closed IPO (400 days) whose newest stored subscription was read before
- * bidding closed. Asks the exchange again, else takes Chittorgarh's report 21, and writes one whole new reading.
- * The rule is `decideEarlyReadingRepair` (src/services/final-subscription-repair.ts).
+ * Row E-final-subscription-early: every closed IPO (400 days) with a stored subscription not yet recorded as final.
+ * A reading Chittorgarh's final table agrees with is recorded as confirmed. One read before the close, or before
+ * the exchange finished, or of one exchange only, is asked again from the exchange, else taken from report 21.
+ * The rules are `chittorgarhAgreement`, `repairReason` and `decideEarlyReadingRepair`
+ * (src/services/final-subscription-repair.ts).
  *
  * DRY-RUN by default: lists the old and the new figures per IPO. `--apply` needs `--expect-db <name>`;
  * production also needs `--allow-prod`.
@@ -13,15 +15,18 @@ import '../../scripts/lib/alias-preflight-auto.mjs';
 import { sql } from 'drizzle-orm';
 import { db, getRedisClient, configureUtcTimestampParsing, SubscriptionRepository, FieldSourcesRepository, createFieldProtectionService } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
+import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
-import { SUBSCRIPTION_CONFIRMED_METHOD } from '@ipodhan/shared/utils/subscription-finality';
+import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 import { buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected, istDayMinus, type FinalPassCandidate } from '../src/scheduler/final-subscription-pass.js';
-import { decideEarlyReadingRepair, isReadBeforeClose, parseReport21Row, type CgSubscription, type RepairDecision } from '../src/services/final-subscription-repair.js';
+import { chittorgarhAgreement, decideEarlyReadingRepair, isReadBeforeClose, parseReport21Row, publicSharesOffered, repairReason, type CgFinal, type ChittorgarhBasis, type CgSubscription, type RepairDecision, type RepairReason } from '../src/services/final-subscription-repair.js';
 import { createSubscriptionSnapshot } from '../src/services/data-persister.js';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { fetchConsolidatedSubscription } from '../src/scrapers/nse-api-client.js';
 import { fetchBSESubscription } from '../src/scrapers/bse-api-scraper.js';
+import { readChittorgarhFinalSubscription } from '../src/scrapers/chittorgarh-detail-offer.js';
+import { readChittorgarhIssueStructure } from '../src/scrapers/chittorgarh-detail-issue-structure.js';
 import { validateSubscriptionData, type ScrapedSubscription } from '../src/utils/validators.js';
 import { guardCacheInvalidation, openRepairDb, readExpectDbFlag } from './lib/repair-tool.js';
 import { chittorgarhPageIdOf } from './lib/issue-size-report82-catch-up.js';
@@ -100,19 +105,25 @@ async function main(): Promise<number> {
     (await buildFinalSubscriptionPassDeps({ db: db as never, redis: {} as never } as never).loadCandidates(from, istDayIso(now))).map((c) => [c.id, c])
   );
 
-  const early: Array<{ ipo: (typeof ipos)[number]; total: number; at: Date; stored: object }> = [];
+  const pending: Array<{ ipo: (typeof ipos)[number]; total: number; at: Date; stored: any }> = [];
+  let alreadyFinal = 0;
+  let noReading = 0;
   for (const ipo of ipos) {
     const oneBook = askable.get(ipo.id)?.unproven ?? ipo.segment === 'SME';
     const latest = await subscriptionRepository.findLatest(ipo.id, oneBook ? { scope: 'ALL' } : undefined);
     const total = latest?.totalSubscription == null ? NaN : Number(latest.totalSubscription);
-    if (!latest || !Number.isFinite(total)) continue;
-    const at = new Date(latest.timestamp);
-    if (isReadBeforeClose({ closeDate: ipo.closeDate, total, at })) early.push({ ipo, total, at, stored: latest });
+    if (!latest || !Number.isFinite(total)) {
+      noReading++;
+      continue;
+    }
+    const marker = await fieldSources.findByField(ipo.id, 'subscriptions', 'totalSubscription');
+    if (subscriptionFinality(marker, latest.id).state !== 'unconfirmed') alreadyFinal++;
+    else pending.push({ ipo, total, at: new Date(latest.timestamp), stored: latest });
   }
-  console.log(`db=${dbName} closed IPOs in ${LOOKBACK_DAYS} days=${ipos.length} read before close=${early.length}`);
-  if (early.length === 0) return 0;
+  console.log(`db=${dbName} closed IPOs in ${LOOKBACK_DAYS} days=${ipos.length} no reading=${noReading} already final=${alreadyFinal} to check=${pending.length}`);
+  if (pending.length === 0) return 0;
 
-  const report = await fetchReport21(new Set(early.map((e) => Number(e.ipo.closeDate.slice(0, 4)))));
+  const report = await fetchReport21(new Set(pending.map((e) => Number(e.ipo.closeDate.slice(0, 4)))));
   const byPage = new Map(report.map((r) => [r.pageId, r]));
   const cgFor = (ipo: (typeof ipos)[number]): CgSubscription | null => {
     const pageId = chittorgarhPageIdOf(ipo.verifierUrl ?? null);
@@ -122,6 +133,55 @@ async function main(): Promise<number> {
     const same = report.filter((r) => r.closeDate === ipo.closeDate && normalizeCompanyNameForMatching(r.url.split('/ipo/')[1].split('/')[0].replace(/-ipo$/, '').replace(/-/g, ' ')) === name);
     return same.length === 1 ? same[0] : null;
   };
+  /** The page's share counts and market maker portion; needed only where an SME total differs. */
+  const pageCounts = async (url: string): Promise<{ offered: number | null; bid: number | null; mm: number | null }> => {
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.chittorgarh.com/' }, signal: AbortSignal.timeout(40_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+    const html = await res.text();
+    const book = readChittorgarhFinalSubscription(html);
+    const issue = readChittorgarhIssueStructure(html);
+    await sleep(700);
+    // Older pages keep no bid book; the reservation table still gives the public shares.
+    return { offered: book?.sharesOffered ?? publicSharesOffered(issue.reservation), bid: book?.totalSharesBid ?? null, mm: issue.marketMakerShares };
+  };
+
+  const agreed: Array<{ ipo: (typeof ipos)[number]; snapshotId: string; basis: ChittorgarhBasis; cg: CgSubscription }> = [];
+  const early: Array<(typeof pending)[number] & { reason: RepairReason }> = [];
+  const unconfirmed: string[] = [];
+  for (const e of pending) {
+    const { ipo } = e;
+    const cg = cgFor(ipo);
+    const sme = ipo.segment === 'SME';
+    const usable = !!cg && (!cg.closeDate || cg.closeDate === ipo.closeDate) && Date.parse(cg.reading.timestamp) >= biddingCutoffMs(ipo.closeDate);
+    let figuresCg: CgFinal | null = usable ? { total: cg!.reading.totalSubscription } : null;
+    const stored = { total: e.total, sharesOffered: e.stored.sharesOffered, sharesBid: e.stored.totalSharesBid };
+    let basis: ChittorgarhBasis | null = null;
+    const beforeClose = isReadBeforeClose({ closeDate: ipo.closeDate, total: e.total, at: e.at });
+    if (figuresCg && !beforeClose) {
+      basis = chittorgarhAgreement(stored, figuresCg, sme, null);
+      if (!basis) {
+        try {
+          const page = await pageCounts(cg!.url);
+          figuresCg = { ...figuresCg, offered: page.offered, bid: page.bid };
+          const [row] = (await db.execute(sql`select market_maker_shares::bigint as mm from ipo_details where ipo_id = ${ipo.id}::uuid`)).rows as Array<{ mm: string | null }>;
+          basis = chittorgarhAgreement(stored, figuresCg, sme, row?.mm ? Number(row.mm) : page.mm);
+        } catch (err) {
+          console.log(`${ipo.slug}: Chittorgarh page not read: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    if (basis) {
+      agreed.push({ ipo, snapshotId: e.stored.id, basis, cg: cg! });
+      continue;
+    }
+    const twoExchanges = (ipo.listingExchanges ?? []).includes('NSE') && (ipo.listingExchanges ?? []).includes('BSE');
+    const reason = repairReason({ closeDate: ipo.closeDate, at: e.at, ...stored, combinedBook: e.stored.scope === 'CONSOLIDATED', twoExchanges }, figuresCg);
+    if (reason) early.push({ ...e, reason });
+    else unconfirmed.push(`${ipo.slug} [${ipo.segment}] closed ${ipo.closeDate}: ours ${e.total}, Chittorgarh ${figuresCg?.total ?? 'none'}${e.stored.sharesOffered ? `, our shares offered ${e.stored.sharesOffered}` : ''}${figuresCg?.offered ? `, theirs ${figuresCg.offered}` : ''}`);
+  }
+  const by = (basis: string) => agreed.filter((a) => a.basis === basis).length;
+  console.log(`confirmed by Chittorgarh: same=${by('SAME')} market maker=${by('MARKET_MAKER')} same bids=${by('SAME_BIDS')}; to replace=${early.length}; left unconfirmed=${unconfirmed.length}`);
+  for (const line of unconfirmed) console.log(`unconfirmed ${line}`);
 
   const plan: Array<{ ipo: (typeof ipos)[number]; candidate: FinalPassCandidate | undefined; decision: RepairDecision }> = [];
   const counts: Record<string, number> = {};
@@ -140,10 +200,10 @@ async function main(): Promise<number> {
       }
       await sleep(1000);
     }
-    const decision = decideEarlyReadingRepair({ closeDate: e.ipo.closeDate, total: e.total, at: e.at }, exchange, cgFor(e.ipo));
+    const decision = decideEarlyReadingRepair({ closeDate: e.ipo.closeDate, total: e.total, at: e.at }, e.reason, exchange, cgFor(e.ipo));
     plan.push({ ipo: e.ipo, candidate, decision });
     counts[decision.action] = (counts[decision.action] ?? 0) + 1;
-    console.log(`${e.ipo.slug} [${e.ipo.segment}] closed ${e.ipo.closeDate}`);
+    console.log(`${e.ipo.slug} [${e.ipo.segment}] closed ${e.ipo.closeDate} (${e.reason})`);
     console.log(`  old (read ${e.at.toISOString()}): ${figures(e.stored)}`);
     console.log(
       decision.action === 'KEEP'
@@ -158,6 +218,21 @@ async function main(): Promise<number> {
   if (guard.blocked) return 2;
   const done: Record<string, number> = {};
   let failed = 0;
+  for (const a of agreed) {
+    try {
+      await fieldSources.trackFieldUpdate({
+        ipoId: a.ipo.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'CHITTORGARH', confidence: 100,
+        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: a.snapshotId, agreedWith: 'CHITTORGARH', basis: a.basis, url: a.cg.url, asOn: a.cg.reading.timestamp },
+        updatedBy: 'FINAL_SUBSCRIPTION_REPAIR',
+      } as never);
+      done.CONFIRMED = (done.CONFIRMED ?? 0) + 1;
+      await invalidateIPOCaches(redis, a.ipo.id, a.ipo.slug);
+    } catch (err) {
+      failed++;
+      const cause = (err as { cause?: { message?: string; code?: string } }).cause;
+      console.error(`${a.ipo.slug}: confirm failed: ${err instanceof Error ? err.message : String(err)} cause=${cause?.message} code=${cause?.code}`);
+    }
+  }
   for (const { ipo, candidate, decision } of plan) {
     if (decision.action === 'KEEP') continue;
     try {

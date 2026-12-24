@@ -107,11 +107,25 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
   const afterCloseReading = { ...subscriptions[0], timestamp: '2025-08-14T13:05:00.000Z' };
   const listed = { subscriptions, latestSubscription: afterCloseReading, companyName: 'Test Co Ltd', closeDate: new Date('2025-08-14'), status: 'LISTED' };
 
-  it('does not say Final for a single unconfirmed reading taken after the close', () => {
-    render(<SubscriptionDashboard {...listed} />);
+  it('does not say Final for a single unconfirmed reading of a CLOSED issue', () => {
+    render(<SubscriptionDashboard {...listed} status="CLOSED" />);
 
     expect(screen.queryByText(/Final/)).not.toBeInTheDocument();
     expect(screen.getByText(/not yet confirmed as final/)).toHaveTextContent('14 Aug, 6:35 PM IST');
+  });
+
+  it('calls it the last reading, with date and time, once the issue is listed', () => {
+    render(<SubscriptionDashboard {...listed} />);
+
+    expect(screen.queryByText(/Final|not yet confirmed/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Last reading, /)).toHaveTextContent('Last reading, 14 Aug 2025, 6:35 PM IST, for Test Co Ltd');
+  });
+
+  it('says which definition agreed when Chittorgarh confirmed an SME total', () => {
+    render(<SubscriptionDashboard {...listed} isSme finality={{ state: 'confirmed', agreedWithChittorgarh: 'SAME' }} />);
+
+    expect(screen.getByText(/Final subscription data/)).toBeInTheDocument();
+    expect(screen.getByText(/leaves out the market maker/)).toBeInTheDocument();
   });
 
   it("names Chittorgarh and its date, and does not claim the exchange's count", () => {

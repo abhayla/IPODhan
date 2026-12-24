@@ -1640,7 +1640,8 @@ export const anchorInvestors = pgTable(
     // T-504/#402: widened 12,2 -> 18,2 — a large anchor book (e.g. an
     // LIC-sized IPO) can raise well over Rs 999.99 Cr from anchors alone.
     totalAmountRaised: numeric('total_amount_raised', { precision: 18, scale: 2 }).notNull(),
-    anchorInvestorsCount: integer('anchor_investors_count').notNull(),
+    // Null when the source prints no count (the Chittorgarh fill); the exchange report always gives one.
+    anchorInvestorsCount: integer('anchor_investors_count'),
     // Not a source of truth: the web computes both from ipos.allotment_date at read time.
     lockIn50PercentDate: date('lock_in_50_percent_date'),
     lockInRemainingDate: date('lock_in_remaining_date'),

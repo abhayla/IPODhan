@@ -2266,11 +2266,19 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     # A scan splits "28,61,460" into "28 1 .6 1 .460" (Travelstack showed "28 shares held"): then every
     # column of the row is shifted, so none of them is kept.
     split_count = shares_held if shares_held is not None and shares_held < MIN_PROMOTER_SHARES else None
+    # The row read is the first promoter's alone. With more than one named it is not the promoters'
+    # holding (InCred showed 0.75% for Bhupinder Singh while B Singh Holdings held 15.77%).
+    one_of_several = len(prom_names or []) > 1 and shares_held is not None
+    if one_of_several:
+        for field, value in (("promoter_shares_held", shares_held), ("promoter_holding_pre_pct", pre_pct),
+                             ("promoter_holding_post_pct_at_cap", post_pct_cap)):
+            emit.refuse(field, value, sh_page, "one_row_is_not_the_promoters_holding",
+                        "more_than_one_promoter_named")
     if split_count is not None:
         shares_held = pre_pct = post_pct_cap = None
         emit.refuse("promoter_shares_held", split_count, sh_page, "promoter_shares_plausible",
                     "promoter_shares_below_%d" % MIN_PROMOTER_SHARES)
-    else:
+    elif not one_of_several:
         emit.put("promoter_shares_held", shares_held, sh_page, "promoter_shares_positive",
                  judge(shares_held is not None, shares_held is not None and shares_held > 0,
                        "%s" % shares_held))
@@ -2278,9 +2286,10 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                          if prom and r["name"].lower() == prom.lower()), 0.0)
     dil = check_holding_dilution(pre_pct, post_pct_cap, shares_held, shares_cap,
                                  sold_shares=sold_by_prom)
-    emit.put("promoter_holding_pre_pct", pre_pct, sh_page, "fresh_issue_dilutes_promoter", dil)
-    emit.put("promoter_holding_post_pct_at_cap", post_pct_cap, sh_page,
-             "fresh_issue_dilutes_promoter", dil)
+    if not one_of_several:
+        emit.put("promoter_holding_pre_pct", pre_pct, sh_page, "fresh_issue_dilutes_promoter", dil)
+        emit.put("promoter_holding_post_pct_at_cap", post_pct_cap, sh_page,
+                 "fresh_issue_dilutes_promoter", dil)
 
     waca = None
     wi = -1
@@ -2794,6 +2803,9 @@ FIXED_PRICE_RX = re.compile(r"fixed\s+price\s+(?:issue|offer|process)", re.I)
 BOOK_BUILT_RX = re.compile(r"book[\s-]*(?:built|building)\s+(?:issue|offer|process)", re.I)
 COVER_FACE_VALUE_RX = re.compile(
     r"FACE\s+VALUE\s+(?:OF\s+)?" + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)", re.I)
+# Some offer sentences omit the words "face value": "... EQUITY SHARES OF 10 EACH" (Paptech).
+COVER_SHARES_EACH_RX = re.compile(
+    r"EQUITY\s+SHARES\s+OF\s+" + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:/\s*-)?\s*EACH\b", re.I)
 COVER_PRICE_RX = re.compile(
     r"AT\s+(?:A|AN)\s+(?:ISSUE\s+)?PRICE\s+OF\s+" + _CV_CCY +
     r"\s*([\d,]+(?:\.\d+)?)\s*/?\s*-?\s*PER\s+EQUITY\s+SHARE", re.I)
@@ -2944,7 +2956,10 @@ def _cover_lines(page_texts, max_pages=_COVER_PAGES):
 
 def _cover_face_value(blob, sentence):
     """Face value from the offer sentence, else from one whose share count is a placeholder."""
-    m = COVER_FACE_VALUE_RX.search(sentence) if sentence else COVER_PLACEHOLDER_FACE_RX.search(blob)
+    if sentence:
+        m = COVER_FACE_VALUE_RX.search(sentence) or COVER_SHARES_EACH_RX.search(sentence)
+    else:
+        m = COVER_PLACEHOLDER_FACE_RX.search(blob)
     return _num(m.group(1)) if m else None
 
 

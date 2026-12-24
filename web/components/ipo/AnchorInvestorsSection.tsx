@@ -103,12 +103,14 @@ export function AnchorInvestorsSection({
   lockInSplitApplies = true,
   investorList,
 }: AnchorInvestorsSectionProps) {
+  // The exchange report always gives a count; a row filled from the second site has none.
+  const fromExchangeReport = anchorInvestorsCount !== null;
+
   // Show empty state if no data
   if (
     !bidDate ||
     totalSharesOffered === null ||
-    totalAmountRaised === null ||
-    anchorInvestorsCount === null
+    totalAmountRaised === null
   ) {
     return <AnchorDataEmptyState />;
   }
@@ -167,17 +169,19 @@ export function AnchorInvestorsSection({
             </div>
 
             {/* Total Investors */}
-            <div className="space-y-2 p-4 rounded-lg bg-muted/50">
-              <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-muted-foreground" />
-                <p className="text-sm font-medium text-muted-foreground">
-                  Total Investors
+            {fromExchangeReport && (
+              <div className="space-y-2 p-4 rounded-lg bg-muted/50">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-muted-foreground" />
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Total Investors
+                  </p>
+                </div>
+                <p className="text-lg font-bold text-foreground">
+                  {anchorInvestorsCount}
                 </p>
               </div>
-              <p className="text-lg font-bold text-foreground">
-                {anchorInvestorsCount}
-              </p>
-            </div>
+            )}
           </div>
 
           {/* Lock-in Period Section */}
@@ -231,7 +235,7 @@ export function AnchorInvestorsSection({
               <h3 className="ds-card-title">
                 Individual Investor Allocations
               </h3>
-              {investorList.length < anchorInvestorsCount && (
+              {anchorInvestorsCount !== null && investorList.length < anchorInvestorsCount && (
                 <p className="mb-2 rounded-md border border-dashed p-3 text-sm text-foreground">
                   This list is incomplete: it shows {investorList.length} of the {anchorInvestorsCount} anchor investors. The totals above are for all of them.
                 </p>
@@ -304,11 +308,13 @@ export function AnchorInvestorsSection({
           {/* Helper Text */}
           <div className="text-xs text-muted-foreground border-t pt-4 space-y-1">
             <p>
-              <strong>Note:</strong> Anchor investor data is sourced from the
-              company&apos;s anchor allotment details published by stock exchanges.
+              <strong>Note:</strong>{' '}
+              {fromExchangeReport
+                ? "Anchor investor data is sourced from the company's anchor allotment details published by stock exchanges."
+                : 'Anchor investor data is from the IPO page on Chittorgarh.'}{' '}
               Anchor allocation helps assess institutional confidence in the IPO.
             </p>
-            <p>Source: exchange anchor allocation report</p>
+            <p>Source: {fromExchangeReport ? 'exchange anchor allocation report' : 'Chittorgarh IPO page'}</p>
           </div>
         </div>
       </CardContent>

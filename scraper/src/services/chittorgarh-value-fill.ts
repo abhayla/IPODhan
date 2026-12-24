@@ -222,6 +222,7 @@ export function makeChittorgarhValueFillDeps(args: {
       redis.get(memo(ipoId)).then(
         (v) => {
           const [readAt, dueAt] = String(v ?? '').split(':').map(Number);
+          // app-clock-ok: Redis memo times, compared only with other app-clock times
           return readAt && dueAt ? { readAt, dueAt } : null;
         },
         () => null
@@ -235,14 +236,13 @@ export function makeChittorgarhValueFillDeps(args: {
     loadStored: (ipoId) => readStored(db, ipoId),
     async write(c, plan, decidedOn) {
       if (cellsOf(plan).length === 0 && Object.keys(plan.kpiStamps).length === 0) return true;
-      const wrote = await db.transaction(async (tx) => {
-        const bound = tx as unknown as NodePgDatabase<typeof schema>;
+      const wrote = await db.transaction(async (tx: any) => {
         await lockStoredRows(tx, c.ipoId, ['financial_statements', 'financial_data']);
-        if (storedFingerprint(await readStored(bound, c.ipoId)) !== storedFingerprint(decidedOn)) return false;
-        const sources = fieldSources.withDb(bound);
-        const statements = new FinancialStatementsRepository(bound, redis);
-        const financialData = new FinancialDataRepository(bound, redis);
-        const fetchedAt = (await readDatabaseNow(bound)).toISOString();
+        if (storedFingerprint(await readStored(tx, c.ipoId)) !== storedFingerprint(decidedOn)) return false;
+        const sources = fieldSources.withDb(tx);
+        const statements = new FinancialStatementsRepository(tx, redis);
+        const financialData = new FinancialDataRepository(tx, redis);
+        const fetchedAt = (await readDatabaseNow(tx)).toISOString();
         // The mark goes first: a value write that then fails leaves a mark that matches nothing.
         for (const fill of plan.statements) {
           for (const cell of fill.cells) await mark(sources, c, 'financial_statements', fill.rowKey, cell, fetchedAt);

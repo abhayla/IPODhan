@@ -1446,16 +1446,16 @@ async function runDueStepCycle(
   // One page read per IPO and cycle for every fill below: spaced, stopped after failures in a row, time-boxed.
   const cgPages = createCyclePageReader(fetchChittorgarhDetailHtml, { logger });
 
-  // OD-241: the issuer's registered office and contact from the IPO's own Chittorgarh page, fill-only, every status.
-  // Its own step so a page problem never fails (and so never retries) the report-82 fills above. Cap per cycle in
-  // ISSUER_CONTACT_PAGES_PER_CYCLE, least recently tried row first.
-  if (fillDue) {
+  // OD-241 + field 13: the issuer's registered office, contact and sector from the IPO's own Chittorgarh page,
+  // fill-only, every status. Every cycle (25 pages a day left 200 listed IPOs blank for over a week); the cap is
+  // ISSUER_CONTACT_PAGES_PER_CYCLE, and a row read recently is skipped. Least recently tried row first.
+  {
     await runCycleStep('aggregator:CHITTORGARH_ISSUER_CONTACT', async () => {
       const summary = await runIssuerContactFillJob(
         makeIssuerContactJobDeps({
-          db: db as never, filterPatchUnderHold: filterPatchUnderHold as never,
+          db, filterPatchUnderHold: filterPatchUnderHold as never,
           insertDetailsRowIfMissing: (id) => makeIpoDetailsWriter().insertIfMissing!(id, { dataSource: 'CHITTORGARH' }),
-          fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: cgPages.fetchHtml, logger,
+          fieldSources: new FieldSourcesRepository(db, redis), redis, fetchHtml: cgPages.fetchHtml, logger,
         })
       );
       // A dead page goes to the back of the queue and is named in the log; only a systemic failure (most reads failed) fails the step.

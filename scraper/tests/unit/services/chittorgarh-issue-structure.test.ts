@@ -184,7 +184,7 @@ describe('runIssueStructureFillJob', () => {
     markTried: async () => undefined,
     fetchHtml: async () => html,
     pageIsOwn: async () => true,
-    loadStored: async () => ({ stored: empty(), last: nothingMine }),
+    loadStored: async () => ({ stored: empty(), last: nothingMine, anchor: { stored: null, lastWritten: undefined, priceMin: null, priceMax: null, openDate: null } }),
     apply: vi.fn(async () => ['ipo_details.sharesPreIssue']),
     logger: { info: () => undefined, warn: () => undefined },
     ...over,
