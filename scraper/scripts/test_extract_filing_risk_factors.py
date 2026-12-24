@@ -200,3 +200,56 @@ def test_body_drops_page_numbers_and_category_banners():
     ])
     assert rows[0]["body"] == "Body starts and continues."
     assert rows[1]["body"] == "Body."
+
+
+# ---- E-risk-factors-missing: chapter headings and preamble notes seen on real RHPs ----
+
+@pytest.mark.parametrize("head,next_head", [
+    ("SECTION - II - RISK FACTORS", "SECTION - III - INTRODUCTION"),  # Eco Fuel RHP
+    ("SECTION II - RISK FACTOR", "SECTION III - INTRODUCTION"),  # Matangi Rubber RHP
+])
+def test_chapter_heading_variants_are_read_and_end_at_the_next_section(head, next_head):
+    rows, page = extract_risk_factors([
+        (3, "\n".join([head, "1. First risk heading. Body.", "2. Second risk heading. Body."])),
+        (4, "\n".join([next_head, "3. Not a risk factor. Body."])),
+    ])
+    assert page == 3
+    assert [r["heading"] for r in rows] == ["First risk heading.", "Second risk heading."]
+
+
+def test_materiality_notes_before_internal_risk_factors_are_not_risk_factors():
+    rows = run([
+        "The following factors have been considered for determining the materiality:",
+        "1. Some events may not be material individually but may be found material collectively.",
+        "2. Some events may have material impact qualitatively instead of quantitatively.",
+        "3. Some events may not be material at present.",
+        "INTERNAL RISK FACTORS",
+        "1. First risk heading. Body.",
+        "2. Second risk heading. Body.",
+        "3. Third risk heading. Body.",
+        "4. Fourth risk heading. Body.",
+    ])
+    assert [(r["n"], r["heading"]) for r in rows] == [
+        (1, "First risk heading."), (2, "Second risk heading."),
+        (3, "Third risk heading."), (4, "Fourth risk heading.")]
+
+
+def test_factors_before_an_internal_banner_are_kept_when_numbering_continues():
+    rows = run([
+        "1. First risk heading. Body.",
+        "INTERNAL RISKS",
+        "2. Second risk heading. Body.",
+    ])
+    assert [r["heading"] for r in rows] == ["First risk heading.", "Second risk heading."]
+
+
+def test_the_singular_internal_risk_banner_also_ends_the_notes():
+    # Alps Digital Devices RHP prints "INTERNAL RISK" with no "S" and no "FACTORS".
+    rows = run([
+        "1. Some events may not be material individually but may be found material collectively.",
+        "2. Some events may have material impact qualitatively instead of quantitatively.",
+        "INTERNAL RISK",
+        "1. First risk heading. Body.",
+        "2. Second risk heading. Body.",
+    ])
+    assert [r["heading"] for r in rows] == ["First risk heading.", "Second risk heading."]

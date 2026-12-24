@@ -27,6 +27,7 @@ import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
 import { computedUpiCutoff, derivedFieldsOn, netOfferShares } from '@/lib/ipo-detail/derived-fields';
+import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { BidLimitsTable } from '@/components/ipo-detail/BidLimitsTable';
@@ -535,7 +536,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     acquisitionRanges: acquisitionRangeRows.length,
     shareholding: shareholdingRows,
   });
-  const hasAnchor = Boolean(anchorInvestor);
   const hasKpis = Boolean(financialData);
   const hasPeers = (peerCompanies?.length ?? 0) > 0;
   // ipos.lead_managers is the home of this list; the ipo_details copy is no longer planned (OD-311).
@@ -849,16 +849,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   anchorBidDate={anchorInvestor?.bidDate ?? null}
                   rhpFilingDate={rhpFilingDate}
                   upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
-                  computedUpiCutoffTime={
-                    derivedFieldsOn()
-                      ? computedUpiCutoff({
-                          offeringType: ipo.offeringType,
-                          openDate: ipo.openDate,
-                          closeDate: ipo.closeDate,
-                          stored: ipoDetails?.upiCutoffTime ?? null,
-                        })
-                      : null
-                  }
+                  computedUpiCutoffTime={computedUpiCutoff({
+                    offeringType: ipo.offeringType,
+                    openDate: ipo.openDate,
+                    closeDate: ipo.closeDate,
+                    stored: ipoDetails?.upiCutoffTime ?? null,
+                  })}
                   bidWindows={
                     (ipoDetails?.bidWindows as { activity: string; window: string }[] | null) ?? null
                   }
@@ -959,8 +955,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </section>
             ))}
 
-            {/* 8b. Anchor investors: mainboard only, hides when there is no anchor round */}
-            {isMainboard && hasAnchor && !isFrozen && (
+            {/* 8b. Anchor investors: hides when there is no anchor round (SME rule in anchorBlockShown) */}
+            {anchorBlockShown({ segment: ipo.segment ?? null, frozen: isFrozen, anchor: anchorInvestor }) && (
             <AnchorInvestorsSection
               bidDate={anchorInvestor?.bidDate || null}
               totalSharesOffered={anchorInvestor?.totalSharesOffered ? Number(anchorInvestor.totalSharesOffered) : null}
