@@ -356,6 +356,34 @@ def read_selling_shareholders(page_texts, lines_for_page):
     return {"state": "NOT_FOUND", "items": [], "reason": "offer_for_sale_table_not_found", "page": None}
 
 
+_STATED_SHARES_RX = re.compile(r"offer\s+for\s+sale(?:\s*\([^)]{0,30}\))?\s+of\s+(?:up\s*to\s+)?(\d[\d,]{3,})\s+equity\s+shares", re.I)
+_STATED_AMOUNT_RX = re.compile(r"offer\s+for\s+sale\b[^.]{0,160}?aggregating\s+(?:up\s*to\s+|to\s+)?(?:₹|rs\.?|`)\s*"
+                               r"(\d[\d,]*(?:\.\d+)?)\s*(million|lakhs?|crores?)", re.I)
+_RUPEES_PER = {"million": 10 ** 6, "lakh": 10 ** 5, "lakhs": 10 ** 5, "crore": 10 ** 7, "crores": 10 ** 7}
+_COVER_PAGES = 3
+
+
+def read_stated_offer_for_sale(page_texts):
+    """The whole offer for sale as a sentence states it, in shares and in rupees.
+
+    Every seller has a smaller sentence of the same shape, so only the largest figure is the total,
+    and only when the cover prints it: otherwise one seller's own figure could pass for the whole."""
+    found = {"shares": {}, "amount_rupees": {}}
+    for index, text in page_texts:
+        flat = " ".join(text.split())
+        for m in _STATED_SHARES_RX.finditer(flat):
+            found["shares"].setdefault(int(m.group(1).replace(",", "")), index)
+        for m in _STATED_AMOUNT_RX.finditer(flat):
+            rupees = round(float(m.group(1).replace(",", "")) * _RUPEES_PER[m.group(2).lower()])
+            found["amount_rupees"].setdefault(rupees, index)
+    cover = {index for index, _ in page_texts[:_COVER_PAGES]}
+    out = {}
+    for key, values in found.items():
+        top = max(values, default=None)
+        out[key] = {"value": top, "page": values[top]} if top is not None and values[top] in cover else None
+    return out
+
+
 def _continues_overleaf(page_texts, index, lines_for_page):
     """True when the page after the cover's table opens with another share row: the list is then not whole."""
     following = next((i for i, _t in page_texts if i == index + 1), None)

@@ -279,3 +279,21 @@ def test_the_footnote_under_the_seller_table_is_not_read_into_the_last_name():
     items = _read(o.read_selling_shareholders, json.loads(path.read_text(encoding="utf-8")))["items"]
     assert [i["name"] for i in items][-1] == "Kishan Dhanuka & Sons HUF (through its karta Kishan Dhanuka)"
     assert len(items) == 6
+
+
+# The cover sentences of the Oswal Cables and Lalbaba Engineering RHPs (Dec 2026), shortened.
+_OSWAL_COVER = ("AND AN OFFER FOR SALE OF UP\nTO 12,736,000 EQUITY SHARES OF FACE VALUE OF ₹ 5/- EACH AGGREGATING UP TO ₹ [●] MILLION "
+                "COMPRISING AN OFFER FOR SALE OF UP TO 4,933,766 EQUITY SHARES OF FACE VALUE OF ₹ 5/- EACH BY MANAK CHAND TALERA")
+_LALBABA_COVER = ("AND AN OFFER FOR SALE OF EQUITY SHARES AGGREGATING UP TO ₹ 2,870.00 MILLION (THE \"OFFER FOR SALE\"), "
+                  "COMPRISING AN OFFER FOR SALE AGGREGATING UP TO ₹ 1,080.00 MILLION BY ONE SELLER")
+
+
+def test_offer_for_sale_total_is_the_largest_stated_on_the_cover():
+    assert o.read_stated_offer_for_sale([(1, _OSWAL_COVER)])["shares"] == {"value": 12736000, "page": 1}
+    assert o.read_stated_offer_for_sale([(1, _LALBABA_COVER)])["amount_rupees"] == {"value": 2870000000, "page": 1}
+
+
+def test_offer_for_sale_total_is_refused_when_the_largest_figure_is_not_on_the_cover():
+    pages = [(0, "an offer for sale of up to 1,434,234 equity shares by a seller"), (1, ""), (2, ""),
+             (90, "Offer for Sale of up to 12,736,000 Equity Shares")]
+    assert o.read_stated_offer_for_sale(pages) == {"shares": None, "amount_rupees": None}
