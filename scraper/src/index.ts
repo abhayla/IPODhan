@@ -1453,7 +1453,7 @@ async function runDueStepCycle(
     await runCycleStep('aggregator:CHITTORGARH_ISSUE_STRUCTURE', async () => {
       const summary = await runIssueStructureFillJob(
         makeIssueStructureFillDeps({
-          db, redis: redis as never, filterPatchUnderHold: filterPatchUnderHold as never,
+          db, redis, filterPatchUnderHold: filterPatchUnderHold as never,
           fieldSources: new FieldSourcesRepository(db, redis) as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
         })
       );

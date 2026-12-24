@@ -4,6 +4,7 @@
  * upcoming issues and those closed in the last month; rows are read again daily so a changed page is followed.
  * Older issues are postponed (owner, 24 Dec 2026).
  */
+import type { Redis } from 'ioredis';
 import { sql, eq, and } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
@@ -122,7 +123,7 @@ export async function runIssueStructureFillJob(
 /** Live wiring. The decisions are in the plan module. */
 export function makeIssueStructureFillDeps(args: {
   db: any;
-  redis: { get(k: string): Promise<string | null>; set(k: string, v: string, mode: 'EX', ttl: number): Promise<unknown> };
+  redis: Redis;
   filterPatchUnderHold: (tx: any, ipoId: string, table: string, patch: Record<string, unknown>) => Promise<{ patch: Record<string, unknown>; hold: { hidden?: boolean } | null }>;
   fieldSources: { findByField(ipoId: string, table: string, field: string, rowKey?: string): Promise<{ source: string; dataLineage?: unknown } | null>; withDb(tx: any): { trackFieldUpdate(input: never): Promise<unknown> } };
   fetchHtml: (url: string) => Promise<string>;
@@ -197,13 +198,13 @@ export function makeIssueStructureFillDeps(args: {
         const { patch, hold } = await args.filterPatchUnderHold(tx, c.id, 'ipos', { ...plan.ipos });
         if (!hold || hold.hidden) return [];
         if (Object.keys(patch).length > 0) {
-          await new IPORepository(tx, redis as never).update(c.id, patch as never, { honourProtection: { source: 'CHITTORGARH' } });
+          await new IPORepository(tx, redis).update(c.id, patch as never, { honourProtection: { source: 'CHITTORGARH' } });
           // Objectives keep the document's source row: only the amounts are this job's, filed beside it.
           await track('ipos', OBJECTIVE_AMOUNTS, JSON.stringify(patch.objectives), '', { serials: plan.objectiveSerials });
         }
         for (const [table, rowKey, values] of [['ipo_details', '', plan.ipo_details], ['ipo_valuation', plan.pricingEvent, plan.ipo_valuation]] as const) {
           if (Object.keys(values).length === 0) continue;
-          const res = await new IPORepository(tx, redis as never).writeChildRowFields(table, c.id, rowKey, values, 'CHITTORGARH');
+          const res = await new IPORepository(tx, redis).writeChildRowFields(table, c.id, rowKey, values, 'CHITTORGARH');
           if (!res.written) continue;
           for (const [field, value] of Object.entries(values)) if (!res.dropped.includes(field)) await track(table, field, value, rowKey);
         }
