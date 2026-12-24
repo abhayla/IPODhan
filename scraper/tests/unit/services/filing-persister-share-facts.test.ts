@@ -28,11 +28,14 @@ interface Setup {
   /** field_sources receipt per ipo_details column. */
   receipts?: Record<string, { source: string; docType?: string }>;
   corrigendum?: boolean;
+  extra?: Record<string, unknown>;
+  sellers?: boolean;
 }
 
-async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false }: Setup) {
+async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false }: Setup) {
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
+  const replaceSellers = vi.fn(async () => undefined);
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
@@ -57,6 +60,8 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
     ipoDetailsWriter: { upsert: details },
     ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => corrigendum) },
     reservation: { replaceForIpo: reservation },
+    sellingShareholders: { replaceForIpo: replaceSellers },
+    textFactSwitches: { about: false, strengths: false, sellingShareholders: sellers, objectsQuoted: false },
     shareFactSwitches: on ? allOn : shareFactSwitches({}),
   } as unknown as FilingPersisterDeps;
 
@@ -64,12 +69,12 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
     IPO_ID,
     {
       doc_type: docType, source_doc: 'paptech.pdf', pages: 4, extraction_status: 'OK', unit: 'lakhs', fiscal_years: [],
-      fields: (cells as any)[DOC],
+      fields: { ...(cells as any)[DOC], ...extra },
     } as never,
     { docType, apply: true, documentId: 'newer' },
     deps
   );
-  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation };
+  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers };
 }
 
 describe('filing-persister: share facts', () => {
@@ -135,5 +140,15 @@ describe('filing-persister: share facts', () => {
   it('replaces the reservation rows from a document that is allowed to', async () => {
     const { reservation } = await run({});
     expect(reservation).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves no seller list while a corrigendum is on file', async () => {
+    const value = [{ name: 'A Seller', holderType: 'PROMOTER', sharesOffered: 1000, amountInr: null, quote: 'A Seller 1,000', page: 0 }];
+    const extra = {
+      selling_shareholders: { value, page: 0, check: { passed: true, name: 'offer_for_sale_table_read' } },
+      offer_shares_ofs: { value: 1000, page: 1, check: { passed: true, name: 'issue_table_arithmetic' } },
+    };
+    expect((await run({ sellers: true, extra })).replaceSellers).toHaveBeenCalledTimes(1);
+    expect((await run({ sellers: true, extra, corrigendum: true })).replaceSellers).not.toHaveBeenCalled();
   });
 });
