@@ -1,7 +1,0 @@
-{
- "source": "krishna-buildspace\tRHP\thttps://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1797404463504.pdf\t1797404463504.pdf",
- "extractor": "pdfplumber page text, captured 24 Dec 2026",
- "pages_1_based": [
-  523
- ]
-}

@@ -1,9 +1,0 @@
-{
- "source": "transline-technologies\tRHP\thttps://nsearchives.nseindia.com/content/ipo/RHP_TRANSLINE.zip\tRHP_TRANSLINE/Transline Technology Limited_RHP.pdf",
- "extractor": "pdfplumber page text, captured 24 Dec 2026",
- "pages_1_based": [
-  1,
-  2,
-  3
- ]
-}

@@ -1,8 +1,0 @@
-{
- "source": "oswal-cables\tRHP\thttps://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1797933083646.PDF\t1797933083646.PDF",
- "extractor": "pdfplumber page text, captured 24 Dec 2026",
- "pages_1_based": [
-  2,
-  468
- ]
-}

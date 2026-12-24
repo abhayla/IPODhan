@@ -1,7 +1,7 @@
 """The indicative timetable, cover contacts and SME price and lot of REAL offer documents.
 
 Fixtures under scraper/tests/fixtures/offer-timetable/ are pdfplumber page text of real filings
-(URL in the sibling .meta.json). Every expected value was read off that text by hand.
+(URL in the sibling .json.meta.json). Every expected value was read off that text by hand.
 """
 
 import json
