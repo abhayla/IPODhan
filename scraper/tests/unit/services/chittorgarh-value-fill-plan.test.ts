@@ -171,6 +171,25 @@ describe('ratios and reserves the filing prints once (D104)', () => {
     expect(filled([{ ...reading(reserves().value), period_end: '2019-03-31' }])).toBeUndefined();
   });
 
+  // The ratio reader is not wired: the gate gets no readings at all.
+  const GATED = ['reserves', 'roe', 'ronw', 'roce', 'nav'] as const;
+  const held = () => [{
+    fiscalYear: reserves().fy, basis: 'RESTATED' as const, unit: 'CRORE' as const, isConsolidated: false, periodEnd: reserves().end,
+    reserves: '11.11', roe: '12.00', ronw: '13.00', roce: '14.00', nav: '15.00',
+  }];
+  const gatedCells = (over: Partial<FillPlanInput>) =>
+    planChittorgarhFill(input(over)).statements.flatMap((r) => r.cells).filter((c) => (GATED as readonly string[]).includes(c.column));
+
+  it('with no reader, writes none of them and clears nothing another writer stored', () => {
+    expect(gatedCells({})).toEqual([]);
+    expect(gatedCells({ statements: held() })).toEqual([]);
+  });
+
+  it('with no reader, still takes back a value this fill wrote itself, as before this gate (D103)', () => {
+    const provenance = new Map([[provenanceKey('financial_statements', `${reserves().fy}:RESTATED`, 'roe'), cg('12.00')]]);
+    expect(gatedCells({ statements: held(), provenance })).toEqual([{ column: 'roe', value: null }]);
+  });
+
 });
 
 describe('a document record that contradicts the page (E-cg-fill-draft-conflict)', () => {
