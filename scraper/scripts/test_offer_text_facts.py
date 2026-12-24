@@ -364,3 +364,47 @@ def test_two_words_of_one_font_stay_two_words_however_narrow_the_space():
     # Gujarat Victory Forging prospectus page 192: "copper busbar" on a tight justified line.
     words = [_font_word("copper", 100, 130), _font_word("busbar", 130.6, 160)]
     assert [w["text"] for w in o.lines_from_words(words)[0]["words"]] == ["copper", "busbar"]
+
+
+def _numbered_strengths(*rows):
+    """Rows of (x0 of the first word, text, bold) under the strengths heading."""
+    def line(x0, text, bold, top):
+        words, x = [], x0
+        for w in text.split():
+            words.append({"text": w, "x0": x, "x1": x + 10, "bold": bold})
+            x += 18 if words[-1]["text"][:-1].isdigit() else 14
+        return {"words": words, "top": top, "bottom": top + 10}
+
+    lines = [line(72, "OUR COMPETITIVE STRENGTHS", True, 0)]
+    lines += [line(x0, text, bold, 20 * (n + 1)) for n, (x0, text, bold) in enumerate(rows)]
+    lines.append(line(72, "OUR BUSINESS STRATEGY", True, 900))
+    return [i["text"] for i in o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: lines)["items"]]
+
+
+_TWO_NUMBERED = ((72, "1. Integrated manufacturing operations here", True), (90, "We make our own tape.", False),
+                 (72, "2. Diversified product portfolio today", True), (90, "We sell many products.", False))
+
+
+def test_a_numbered_two_word_strength_is_not_left_out():
+    # Shree Balajee prospectus page 117, "4. Quality assurance".
+    got = _numbered_strengths(*_TWO_NUMBERED, (72, "3. Quality assurance", True), (90, "We keep standards.", False))
+    assert got[-1] == "Quality assurance. We keep standards."
+    assert len(got) == 3
+
+
+def test_an_unnumbered_heading_in_a_numbered_list_gives_no_list():
+    # Dasra RHP page 139: "Experienced Promoters" is printed where the numbers start.
+    assert _numbered_strengths(*_TWO_NUMBERED, (72, "Experienced Promoters", True),
+                               (72, "Our team are qualified doctors.", False)) == []
+
+
+def test_a_wrapped_heading_with_a_date_keeps_its_strength():
+    got = _numbered_strengths(*_TWO_NUMBERED, (72, "3. Largest order book in our segment", True),
+                              (90, "as of March 31, 2026", True), (90, "Our order book is large.", False))
+    assert len(got) == 3 and got[-1].startswith("Largest order book in our segment")
+
+
+def test_a_short_unnumbered_heading_with_prose_gives_no_list():
+    assert _strengths_of(("Integrated manufacturing operations here", "We make our own tape."),
+                         ("Diversified product portfolio today", "We sell many products."),
+                         ("Quality assurance", "We keep standards.")) == []

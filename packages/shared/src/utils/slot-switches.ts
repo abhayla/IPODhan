@@ -29,7 +29,7 @@ export const PRODUCTION_PROVEN_SWITCHES = [
   'ENABLE_IPO_MAX_APPLICANTS',
   'ENABLE_IPO_SHARE_COUNTS',
   'ENABLE_IPO_SELLING_SHAREHOLDERS',
-  // OD-318: checked against the filings with 0 wrong.
+  // OD-318: measured against the filings.
   'ENABLE_DOC_STRENGTHS',
   'ENABLE_IPO_STRENGTHS',
   'ENABLE_DOC_OBJECTS_QUOTED',
