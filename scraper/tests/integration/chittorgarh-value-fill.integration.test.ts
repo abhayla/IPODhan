@@ -10,6 +10,8 @@ import { loadFigureEvidence } from '../../../packages/shared/src/repositories/fi
 import { gateFinancialData, gateStatements } from '../../../packages/shared/src/utils/final-figures';
 import { readChittorgarhIssuerPageName } from '../../src/scrapers/chittorgarh-detail-issuer-contact.js';
 import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from '../../src/services/chittorgarh-value-fill.js';
+import { planChittorgarhFill } from '../../src/services/chittorgarh-value-fill-plan.js';
+import { readChittorgarhFinancialData, readChittorgarhFinancialPeriods, readChittorgarhKpiPeriods } from '../../src/scrapers/chittorgarh-detail-financials.js';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
@@ -37,6 +39,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
           slug: 'd94-fill-test',
           companyName: readChittorgarhIssuerPageName(HTML)!,
           verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/',
+          current: true,
         },
       ],
     });
@@ -84,6 +87,22 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect(gateStatements(ipo, rows as never[], evidence).map((r: any) => r.totalIncome)).not.toContain(null);
     const shown = gateStatements(ipo, rows as never[], evidence).find((r: any) => r.fiscalYear === 2025) as any; // the KPI table's latest year
     expect([shown.roce, shown.nav]).not.toContain(null);
+  });
+
+  it('writes nothing decided on an older read, and marks the basis flag it set (R-PR2166 W3, W8)', async () => {
+    const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
+    const candidate = { ipoId: IPO_ID, slug: 'd94-fill-test', companyName: readChittorgarhIssuerPageName(HTML)!, verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/', current: true };
+    const decidedOn = await live.loadStored(IPO_ID);
+    const plan = planChittorgarhFill({ table: readChittorgarhFinancialPeriods(HTML), reads: readChittorgarhFinancialData(HTML), kpi: readChittorgarhKpiPeriods(HTML), ...decidedOn });
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '11.00' } as never);
+    expect(await live.write(candidate, plan, decidedOn)).toBe(false);
+    expect((await data()).netWorth).toBe('11.00');
+    expect(await statement(2026)).toBeUndefined();
+
+    await db.delete(schema.financialData).where(eq(schema.financialData.ipoId, IPO_ID));
+    expect(await run()).toMatchObject({ failed: [], deferred: 0 });
+    const marks = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, IPO_ID), eq(schema.fieldSources.fieldName, 'isConsolidated')));
+    expect(marks.map((m) => m.source)).toContain('CHITTORGARH');
   });
 
   it('writes nothing new on a second run, and follows the page when it changes', async () => {

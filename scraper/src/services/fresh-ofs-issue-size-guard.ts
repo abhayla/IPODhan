@@ -8,7 +8,8 @@
  * Answer states: stored issue size owned by an exchange, a document (scraper_source DRHP covers every offer document) or an admin AND inside the band of fresh + OFS
  * (SPLIT_TO_SIZE_MIN..MAX of the issue size) AND no open CRITICAL issue-size conflict -> WRITE. No stored issue size, a stored
  * size owned by Chittorgarh or by no provenance row, a size outside that band, or an open
- * CRITICAL conflict -> leave the split blank (a value we cannot verify shows blank, never a guess).
+ * CRITICAL conflict -> leave the split blank (a value we cannot verify shows blank, never a guess). One kind of open
+ * conflict does not count (OD-298): see `totalReleasedBy`.
  */
 
 /**
@@ -40,6 +41,14 @@ export interface IssueSizeWitness {
   cap?: number | null;
 }
 
+/** One unresolved CRITICAL `data_conflicts` row for `ipos.issueSize`. */
+export interface OpenIssueSizeConflict {
+  source1?: string | null; value1?: unknown; source2?: string | null; value2?: unknown;
+}
+
+/** A total NSE or the final offer document (RHP or prospectus) states for this IPO. */
+export interface StatedIssueTotal { source: 'NSE' | 'FINAL_DOCUMENT'; value: unknown }
+
 export type SplitGuardVerdict = 'WRITE' | 'NO_ISSUE_SIZE' | 'ISSUE_SIZE_NOT_VERIFIED' | 'ISSUE_SIZE_CONFLICT' | 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
 
 export interface SplitGuardInput {
@@ -54,6 +63,9 @@ export interface SplitGuardInput {
   issueSizeWitnesses?: ReadonlyArray<IssueSizeWitness> | null;
   /** A reserved part was added to a leg: the pair is the whole issue, so it must equal the stored size. */
   wholeIssue?: boolean;
+  /** The open conflict rows behind `openCriticalIssueSizeConflict`; missing or empty = the flag blocks (OD-298). */
+  openIssueSizeConflicts?: ReadonlyArray<OpenIssueSizeConflict> | null;
+  statedIssueTotals?: ReadonlyArray<StatedIssueTotal> | null;
 }
 
 const num = (v: string | null | undefined): number | null => {
@@ -97,6 +109,28 @@ export function pairContradictsIssueSize(fresh: string | null | undefined, ofs: 
 /** OD-261: how close the reading valued at the cap must be to the split total. */
 export const CAP_MATCH_TOLERANCE = 0.005;
 
+const amount = (v: unknown): number | null => (typeof v === 'number' || typeof v === 'string' ? num(String(v)) : null);
+
+/**
+ * OD-298 (amends OD-237, OD-261): BSE's figure is shares offered x floor price, from the open day without the anchor
+ * portion, so it can sit far below the real total (Anjali Labtech 770 against 1,100 cr). An open conflict against it
+ * stops counting only when ALL hold: NSE or the final document states the other side's total; fresh + OFS adds up to
+ * that total; BSE's figure is lower. Returns that total, or null when the conflict still blocks.
+ */
+function totalReleasedBy(c: OpenIssueSizeConflict, i: SplitGuardInput): number | null {
+  if ((c.source1 === 'BSE') === (c.source2 === 'BSE')) return null;
+  const bse = amount(c.source1 === 'BSE' ? c.value1 : c.value2);
+  const total = amount(c.source1 === 'BSE' ? c.value2 : c.value1);
+  const f = num(i.fresh), o = num(i.ofs);
+  if (bse === null || total === null || !(total > 0) || f === null || o === null) return null;
+  const same = (v: number) => Math.abs(v - total) <= total * WHOLE_ISSUE_TOLERANCE;
+  const stated = (i.statedIssueTotals ?? []).some((t) => {
+    const v = amount(t.value);
+    return v !== null && same(v);
+  });
+  return stated && same(f + o) && bse < total ? total : null;
+}
+
 /** The reading is shares x floor; at the cap it is value x cap / floor. True when that equals the split total. */
 function matchesAtCap(i: SplitGuardInput): boolean {
   const f = num(i.fresh), o = num(i.ofs);
@@ -117,9 +151,13 @@ export function decideSplitAgainstIssueSize(i: SplitGuardInput): SplitGuardVerdi
   if (!i.issueSizeSource) return 'ISSUE_SIZE_NOT_VERIFIED';
   const inBand = (base: number) => splitInBand(i.fresh, i.ofs, base);
   const ownerVerified = VERIFIED_ISSUE_SIZE_SOURCES.has(i.issueSizeSource);
-  const readings = ownerVerified ? [size] : independentSizes(i);
+  const conflicts = i.openCriticalIssueSizeConflict ? i.openIssueSizeConflicts ?? [] : [];
+  const released = conflicts.map((c) => totalReleasedBy(c, i));
+  const blocked = i.openCriticalIssueSizeConflict && (released.length === 0 || released.includes(null));
+  // A released total is one NSE or the final document states, so it is itself an independent reading.
+  const readings = ownerVerified ? [size] : [...independentSizes(i), ...(blocked ? [] : (released as number[]))];
   if (readings.length === 0) return 'ISSUE_SIZE_NOT_VERIFIED';
-  if (i.openCriticalIssueSizeConflict) return 'ISSUE_SIZE_CONFLICT';
+  if (blocked) return 'ISSUE_SIZE_CONFLICT';
   if (num(i.fresh) === null || num(i.ofs) === null) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
   // OD-261: a reading (the exchange's shares offered x lower band, possibly net of anchor) can only be too small, so it
   // never verifies alone: the split must also fit the issue size the page shows.

@@ -15,6 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { getSubscriptionFinality } from '@/lib/services/subscription-finality';
 import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
 import { Metadata } from 'next';
 import Link from 'next/link';
@@ -24,7 +25,8 @@ import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
 import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
-import { SellingShareholderRepository } from '@/lib/repositories/selling-shareholder-repository';
+import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
+import { computedUpiCutoff, derivedFieldsOn, netOfferShares } from '@/lib/ipo-detail/derived-fields';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { BidLimitsTable } from '@/components/ipo-detail/BidLimitsTable';
@@ -237,6 +239,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 // appear sooner than this; this is the floor for when that call does not run.
 export const revalidate = 300;
 
+const NO_SELLERS: SellingShareholderList = { rows: [], fromChittorgarh: false };
+
 export default async function IPODetailPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
   const { tab, edit, row } = await searchParams;
@@ -308,7 +312,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData: storedFinancialData, anchorInvestor, documents } = data;
 
   // Latest subscription snapshot for the page's subscription figures
-  const latestSubscription = subscriptions?.[0];
+  const newestSubscription = subscriptions?.[0];
+  const subscriptionMark = await getSubscriptionFinality(ipo.id, newestSubscription?.id);
+  // A replacement is stored after the reading it replaces; the page prints the source's own time.
+  const latestSubscription =
+    newestSubscription && subscriptionMark.readAt ? { ...newestSubscription, timestamp: new Date(subscriptionMark.readAt) } : newestSubscription;
 
   const subscriptionValue = latestSubscription?.totalSubscription ?? null;
 
@@ -391,7 +399,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     minApplicationRows,
     fieldProvenance,
     openFailures,
-    sellerRows,
+    sellers,
     returnProofs,
   ] = await Promise.all([
     adminLookup,
@@ -417,8 +425,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     safeLoad(() => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipo.id), []),
     // Mainboard only, and only while its switch is on (hand-checked on live IPOs first).
     process.env.ENABLE_IPO_SELLING_SHAREHOLDERS === 'true' && ipo.segment !== 'SME'
-      ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), [])
-      : Promise.resolve([]),
+      ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), NO_SELLERS)
+      : Promise.resolve(NO_SELLERS),
     // Empty on any failure: an unproven ROE or RoNW stays blank.
     safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
   ]);
@@ -782,6 +790,22 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       }
                     : null
                 }
+                netOfferShares={
+                  derivedFieldsOn()
+                    ? netOfferShares({
+                        segment: ipo.segment ?? null,
+                        issueShares: toNum(valuation?.totalSharesAtCap ?? null),
+                        issueSizeInr: toNum(ipo.issueSize ?? null),
+                        capPrice: ipo.priceRangeMax,
+                        qib: toNum(ipoDetails?.qibSharesOffered ?? null),
+                        nii: toNum(ipoDetails?.niiSharesOffered ?? null),
+                        retail: toNum(ipoDetails?.retailSharesOffered ?? null),
+                        anchor: toNum(ipoDetails?.anchorSharesOffered ?? null),
+                        employee: toNum(ipoDetails?.employeeSharesOffered ?? null),
+                        marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
+                      })
+                    : null
+                }
                 isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
               />
               <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
@@ -811,6 +835,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   anchorBidDate={anchorInvestor?.bidDate ?? null}
                   rhpFilingDate={rhpFilingDate}
                   upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
+                  computedUpiCutoffTime={
+                    derivedFieldsOn()
+                      ? computedUpiCutoff({
+                          offeringType: ipo.offeringType,
+                          openDate: ipo.openDate,
+                          closeDate: ipo.closeDate,
+                          stored: ipoDetails?.upiCutoffTime ?? null,
+                        })
+                      : null
+                  }
                   bidWindows={
                     (ipoDetails?.bidWindows as { activity: string; window: string }[] | null) ?? null
                   }
@@ -940,6 +974,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     bothExchanges={(ipo.listingExchanges?.length ?? 0) > 1}
                     isSme={ipo.segment === 'SME'}
                     individualLabel={applicationCategory === 'sme_individual' ? 'Individual' : 'Retail'}
+                    finality={subscriptionMark}
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
@@ -971,7 +1006,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             </div>
 
             {/* 10b. Who is selling in the offer for sale (hides when empty) */}
-            <SellingShareholders sellers={sellerRows} />
+            <SellingShareholders sellers={sellers.rows} fromChittorgarh={sellers.fromChittorgarh} />
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
             {(hasObjectives || hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (

@@ -22,6 +22,8 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
+import { isNotCompanyWebsite } from './company-website-rule.js';
+import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
 import type { PeriodStamps } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
@@ -2648,6 +2650,9 @@ export async function persistFilingExtraction(
       const website = normalizeCompanyUrl(docWebsite);
       if (finalRefusals.has('ipos.companyWebsite')) {
         skippedLowerPriority.push("ipos.companyWebsite (the final document's value was refused)");
+      } else if (website !== null && isNotCompanyWebsite(website, existing.companyName, [...(existing.leadManagers ?? []), existing.registrar ?? ''])) {
+        refusals.push({ tableName: 'ipos', fieldName: 'companyWebsite', ruleId: 'DOC_HOLD:INTERMEDIARY_HOST', value: docWebsite, cause: "a lead manager's or registrar's site, not the company's" });
+        skippedFailedCheck.push("company_website: a lead manager's or registrar's site");
       } else if (website === null) {
         refusals.push({ tableName: 'ipos', fieldName: 'companyWebsite', ruleId: 'DOC_HOLD:E7_HOST', value: docWebsite, cause: 'not a public https issuer host' });
         skippedFailedCheck.push('company_website: E7 host refused (not a public https issuer host)');
@@ -4034,6 +4039,29 @@ export async function persistFilingExtraction(
       return true;
     });
 
+  // OD-300: a fuller Chittorgarh list that contains every name read here is not cut back by a re-read.
+  // The names stay; the share cost this read printed for one of them is taken.
+  const fullerListStands = async (rows: PromoterInsert[]): Promise<boolean> => {
+    const prior = await deps.fieldSources.findByField(ipoId, 'promoters', 'promoters');
+    if (prior?.source !== 'CHITTORGARH' || !deps.promoters.listPromotersByIpo) return false;
+    const stored = await deps.promoters.listPromotersByIpo(ipoId);
+    const [read, kept] = [rows.map((r) => r.name), stored.map((r) => r.name)];
+    if (compareNameLists(read, kept) !== 'completes') return false;
+    skippedLowerPriority.push('promoters (a fuller list holding every name read here is kept)');
+    const waca = new Map<number, string>();
+    matchNames(read, kept)?.forEach(({ at }, i) => {
+      const value = rows[i].waca;
+      if (value != null && Number(value) !== Number(stored[at].waca ?? NaN)) waca.set(at, value);
+    });
+    if (apply && waca.size > 0) {
+      await deps.promoters.replacePromoters(
+        ipoId,
+        stored.map(({ id: _id, createdAt: _c, updatedAt: _u, ...r }, i) => ({ ...r, waca: waca.get(i) ?? r.waca }))
+      );
+    }
+    return true;
+  };
+
   const promoterAction = await listTableAction('promoters', namesWithKeys.length, ['promoter_names', 'promoter_name']);
   if (namesWithKeys.length > 0) {
     const rows: PromoterInsert[] = namesWithKeys.map(({ name, key }) => ({
@@ -4059,7 +4087,8 @@ export async function persistFilingExtraction(
     if (
       promoterAction === 'write' &&
       !(await keptForHigherDocument('promoters', rows.map((row, i) => [namesWithKeys[i].key as string, row] as const))) &&
-      (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))
+      (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null })) &&
+      !(await fullerListStands(rows))
     ) {
       if (apply) {
         // Item 1 slice s7a. Row key = `rowKeyForName(name)`, matching

@@ -9,6 +9,7 @@ import { checkFinancials } from '@ipodhan/shared/write-path';
 import type { FigureReceipt } from '@ipodhan/shared/utils/final-figures';
 import type { DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
+import { AMOUNT_UNIT_FACTORS, wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
 
 /** The amounts compared with the documents' figures to prove both are on one basis. */
 const COMPARED_AMOUNTS = [
@@ -28,6 +29,10 @@ export const STATEMENT_RATIO_COLUMNS = ['roe', 'ronw', 'debtToEquity', 'roce', '
 const SNAPSHOT_FILL = {
   netWorth: 'netWorth', reservesAndSurplus: 'reserves', totalAssets: 'totalAssets',
 } as const;
+/** A refused figure is refused wherever the fill would print it, under either table's column name. */
+const REFUSAL_ALIASES: Readonly<Record<string, readonly string[]>> = { reserves: ['reservesAndSurplus'], reservesAndSurplus: ['reserves'] };
+const REFUSAL_TABLES = ['financial_data', 'financial_statements'] as const;
+const RATIOS: ReadonlySet<string> = new Set(STATEMENT_RATIO_COLUMNS);
 /** Ratios named by the fiscal year of the KPI table's latest full year. */
 const PERIOD_RATIOS = ['roe', 'ronw'] as const;
 
@@ -68,6 +73,8 @@ export interface FillPlanInput {
   finalDocumentFiled: boolean;
   /** `table.column` or `financial_statements.*` an admin holds. */
   adminHeld: ReadonlySet<string>;
+  /** Figures a document check refused and no later read accepted. */
+  refusals?: readonly RefusedNumber[];
 }
 
 /** `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim. */
@@ -130,6 +137,11 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const mine = present(stored) && owns(t, rowKey, column, stored);
     if (present(stored) && !mine) return null;
     if (next === null) return mine ? { column, value: null } : null;
+    const factors = RATIOS.has(column) ? [1] : AMOUNT_UNIT_FACTORS;
+    if (wasRefused(input.refusals, REFUSAL_TABLES, [column, ...(REFUSAL_ALIASES[column] ?? [])], next, factors)) {
+      plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: a document was refused this number`);
+      return mine ? { column, value: null } : null;
+    }
     const receipts = receiptsOf(t, rowKey, column);
     const supersededDraft =
       input.finalDocumentFiled &&
@@ -149,11 +161,14 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     return { column, value: next };
   };
 
-  const clash = basisClash(table, input.statements, owns);
+  const flagIsOurs = (rowKey: string) => input.provenance.get(provenanceKey('financial_statements', rowKey, 'isConsolidated'))?.source === 'CHITTORGARH';
+  const clash = basisClash(table, input.statements, owns, flagIsOurs);
   if (clash) plan.skipped.push(`figures left blank: ${clash}`);
   const usable = table && !clash ? table : null;
+  // The fill's own cells go when the page is on another basis or prints no table. A table that cannot be read keeps them.
+  const gone = !!clash || 'absent' in input.table;
 
-  // Every period the page prints, plus every stored row the fill has cells in (they are cleared on a clash).
+  // Every period the page prints, plus every stored row the fill has cells in (they are cleared when `gone`).
   const columns = new Map<string, { end: string; values: Partial<Record<StatementColumn, number>> }>();
   if (usable) {
     const netWorthUnusable = usable.periods.some(
@@ -167,7 +182,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     }
   }
   const storedByKey = new Map(input.statements.map((r) => [financialStatementsRowKey(r.fiscalYear, r.basis) ?? '', r]));
-  for (const key of new Set([...columns.keys(), ...(clash ? storedByKey.keys() : [])])) {
+  for (const key of new Set([...columns.keys(), ...(gone ? storedByKey.keys() : [])])) {
     const column = columns.get(key);
     const prior = storedByKey.get(key);
     if (prior && column && endOf(prior) !== column.end) {
@@ -186,8 +201,8 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       usable && column?.end.endsWith('-03-31') && input.kpi?.fiscalYear === year ? input.kpi.yearRatios : null;
     for (const c of STATEMENT_RATIO_COLUMNS) {
       const n = ratiosOfYear?.[c];
-      // Another year's ratio the fill wrote earlier stays; only a basis clash clears it.
-      if (n === undefined && !clash) continue;
+      // Another year's ratio the fill wrote earlier stays; this KPI year's goes once the page stops printing it.
+      if (n === undefined && !gone && !ratiosOfYear) continue;
       const written = cell('financial_statements', key, c, prior?.[c], n === undefined ? null : n.toFixed(2));
       if (written) cells.push(written);
     }
@@ -227,7 +242,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   for (const [column, metric] of Object.entries(SNAPSHOT_FILL)) {
     const crore = latestFull?.values[metric];
     if (crore !== undefined) push(column, inUnit(crore, 'CRORE'));
-    else if (clash) push(column, null);
+    else if (gone || usable) push(column, null);
   }
   const after = (column: string) => {
     const written = plan.financialData.find((c) => c.column === column);
@@ -251,29 +266,35 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   // Ratios are worked on a basis too: an unclear or clashing one leaves them blank.
   const debtToEquity = usable ? read('debtToEquity') : null;
   if (debtToEquity !== null) push('debtToEquity', debtToEquity);
-  else if (clash) push('debtToEquity', null);
+  else if (gone || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
   for (const column of PERIOD_RATIOS) {
     const full = usable ? input.kpi?.full[column] : undefined;
     if (full === undefined) {
-      if (clash) push(column, null);
+      if (gone || (usable && input.kpi)) push(column, null);
       continue;
     }
     const next = full.toFixed(2);
     push(column, next);
+    if (wasRefused(input.refusals, REFUSAL_TABLES, [column], next)) continue;
     const written = plan.financialData.find((c) => c.column === column);
     if (written ? written.value === next : same(stored[column], next)) plan.kpiStamps[column] = { fy: input.kpi!.fiscalYear, v: Number(next) };
   }
   return plan;
 }
 
+const unconfirmedYear = (year: number): string => `FY${year} holds document figures whose basis nothing confirms`;
+
 /** Why the page's figures cannot sit beside the stored ones; null when they can. */
 function basisClash(
   table: Extract<WitnessTable, { periods: unknown }> | null,
   statements: readonly StoredStatement[],
-  owns: (t: string, rowKey: string, column: string, stored: unknown) => boolean
+  owns: (t: string, rowKey: string, column: string, stored: unknown) => boolean,
+  flagIsOurs: (rowKey: string) => boolean
 ): string | null {
   if (!table) return null;
   if (!table.restated) return 'the page does not say its figures are restated';
+  let proven = false;
+  let unprinted: number | null = null;
   for (const row of statements) {
     const key = financialStatementsRowKey(row.fiscalYear, row.basis) ?? '';
     const theirs = Object.entries(row)
@@ -281,7 +302,8 @@ function basisClash(
       .map(([c]) => c);
     if (theirs.length === 0) continue;
     if (row.basis === 'STANDALONE') return 'the documents give standalone figures';
-    const consolidated = row.isConsolidated ?? null;
+    // A flag the fill set when it created the row says nothing about the document's basis.
+    const consolidated = flagIsOurs(key) ? null : (row.isConsolidated ?? null);
     if (consolidated !== null && (table.consolidated === null ? consolidated : consolidated !== table.consolidated)) {
       return `the documents' figures are ${consolidated ? 'consolidated' : 'standalone'}, the page's basis differs or is not stated`;
     }
@@ -294,7 +316,10 @@ function basisClash(
       if (!agrees(ours, page)) return `FY${row.fiscalYear} ${c} differs from the document (${ours} vs ${page} crore)`;
       confirmed = true;
     }
-    if (!confirmed) return `FY${row.fiscalYear} holds document figures whose basis nothing confirms`;
+    if (confirmed) proven = true;
+    else if (column) return unconfirmedYear(row.fiscalYear);
+    else unprinted = row.fiscalYear;
   }
-  return null;
+  // A year the page does not print gets no figure either way; alone, it still leaves the basis unproven.
+  return unprinted !== null && !proven ? unconfirmedYear(unprinted) : null;
 }

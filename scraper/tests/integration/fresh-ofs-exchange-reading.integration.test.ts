@@ -19,7 +19,7 @@ const RUN = Boolean(process.env.DATABASE_URL || process.env.TEST_DB_NAME);
 type Conflict = [source: 'NSE' | 'BSE' | 'CHITTORGARH' | 'DRHP', value: string, severity: 'INFO' | 'WARNING' | 'CRITICAL', open?: boolean, at?: string, field?: string];
 const PRE = '2026-12-21 08:30:00';
 const OPEN_DAY = '2026-12-22 08:30:00';
-interface Case { n: number; status: string; size: string; report: [amount: string, fresh: string, ofs: string]; conflicts: Conflict[]; stored?: [string, string]; band?: [number, number] }
+interface Case { n: number; status: string; size: string; report: [amount: string, fresh: string, ofs: string]; conflicts: Conflict[]; stored?: [string, string]; band?: [number, number]; doc?: 'RHP' | 'DRHP' }
 const CASES: Record<string, Case> = {
   supreet: { n: 1, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [['BSE', '3999999964', 'INFO'], ['BSE', '2800000082', 'CRITICAL', false, OPEN_DAY]] },
   sagar: { n: 2, status: 'OPEN', size: '34092900000', report: ['3409.29', '1199.79', '2209.50'], conflicts: [['BSE', '34097409516', 'INFO'], ['BSE', '19014675189', 'CRITICAL', false, OPEN_DAY]] },
@@ -35,6 +35,14 @@ const CASES: Record<string, Case> = {
   maharaja: { n: 6, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [] }, // another IPO's reading must not count
   // Stays blank: an exchange reading in the band, but a CRITICAL conflict is still open.
   stillopen: { n: 7, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [['BSE', '3999999964', 'INFO'], ['BSE', '2800000082', 'CRITICAL', true, OPEN_DAY]] },
+  // OD-298: the open BSE figure is lower, NSE stated 1,100 cr before the open and 925 + 175 adds to it: filled.
+  bseshort: { n: 14, status: 'CLOSED', size: '11000000000', report: ['1100.00', '925.00', '175.00'],
+    conflicts: [['NSE', '10999998976', 'INFO'], ['BSE', '7699999744', 'CRITICAL', true, OPEN_DAY]] },
+  // OD-298: the same, but the total is stated by the RHP (final) or only by the DRHP (draft, never counts).
+  rhpshort: { n: 15, status: 'CLOSED', size: '11000000000', report: ['1100.00', '925.00', '175.00'], doc: 'RHP',
+    conflicts: [['BSE', '7699999744', 'CRITICAL', true, OPEN_DAY]] },
+  drhpshort: { n: 16, status: 'CLOSED', size: '11000000000', report: ['1100.00', '925.00', '175.00'], doc: 'DRHP',
+    conflicts: [['BSE', '7699999744', 'CRITICAL', true, OPEN_DAY]] },
   // Stays blank: a second Chittorgarh figure is self-agreement, not a reading.
   selfonly: { n: 8, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [['CHITTORGARH', '4000000000.00', 'INFO']] },
   // Stays blank: an older reading agreed, a LATER pre-open reading replaced it and does not.
@@ -91,6 +99,12 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
         await q(sql`INSERT INTO data_conflicts (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2, severity, resolved_at, detected_at)
           VALUES (${id}::uuid, 'ipos', '', ${field ?? 'issueSize'}, 'CHITTORGARH', ${`${c.size}.00`}, ${source}, ${value}, ${severity}, ${open ? null : sql`now()`}, ${at ?? PRE}::timestamp)`);
       }
+      if (c.doc) {
+        const doc = `00000000-0000-4000-9000-0000002610${String(c.n).padStart(2, '0')}`;
+        await q(sql`INSERT INTO documents (id, ipo_id, type, title, url) VALUES (${doc}::uuid, ${id}::uuid, ${c.doc}, ${c.doc}, ${`https://example.invalid/od298-${k}.pdf`})`);
+        await q(sql`INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value)
+          VALUES (${doc}::uuid, 'ipos', '', 'issueSize', ${c.size})`);
+      }
       if (c.stored) {
         await q(sql`INSERT INTO ipo_details (ipo_id, fresh_issue, ofs_issue, data_source) VALUES (${id}::uuid, ${c.stored[0]}, ${c.stored[1]}, 'CHITTORGARH')`);
         for (const [f, col] of [['freshIssue', 'Fresh Capital (Rs.cr.)'], ['ofsIssue', 'Offer for sale (Rs.cr.)']]) {
@@ -121,14 +135,24 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
     await runJob();
     expect(await pair('anjali')).toEqual([9250000000, 1750000000]);
   });
+  it('fills past an open BSE shortfall only when NSE or the final document states the total (OD-298)', async () => {
+    await runJob();
+    expect(await pair('bseshort')).toEqual([9250000000, 1750000000]);
+    expect(await pair('rhpshort')).toEqual([9250000000, 1750000000]);
+    expect(await pair('drhpshort')).toBeNull();
+  });
   it('leaves blank what nothing independent confirms', async () => {
     const s = await runJob();
     for (const k of ['offcap', 'maharaja', 'stillopen', 'selfonly', 'stale', 'otherfield']) expect(await pair(k)).toBeNull();
-    expect(s.withheldByIssueSize).toEqual({ SPLIT_OUTSIDE_ISSUE_SIZE_BAND: 2, ISSUE_SIZE_NOT_VERIFIED: 3, ISSUE_SIZE_CONFLICT: 1 });
+    expect(s.withheldByIssueSize).toEqual({ SPLIT_OUTSIDE_ISSUE_SIZE_BAND: 2, ISSUE_SIZE_NOT_VERIFIED: 4, ISSUE_SIZE_CONFLICT: 1 });
   });
 
   // Anjali Labtech: 925 + 300 = 1,225 cr against a page issue size of 1,100 cr (1.11). It must never stay on the page.
-  const openCritical = () => q(sql`UPDATE data_conflicts SET resolved_at = NULL WHERE ipo_id = ${ids(CASES.anjali.n)}::uuid AND severity = 'CRITICAL'`);
+  // NSE's statement of 1,100 cr is taken away, so the open conflict still blocks (OD-298 releases it otherwise).
+  const openCritical = async () => {
+    await q(sql`DELETE FROM data_conflicts WHERE ipo_id = ${ids(CASES.anjali.n)}::uuid AND source2 = 'NSE'`);
+    await q(sql`UPDATE data_conflicts SET resolved_at = NULL WHERE ipo_id = ${ids(CASES.anjali.n)}::uuid AND severity = 'CRITICAL'`);
+  };
   it.each(['CLOSED', 'LISTED'])('blanks its own pair that contradicts the issue size while the new one cannot be verified (%s)', async (status) => {
     await q(sql`UPDATE ipos SET status = ${status} WHERE id = ${ids(CASES.anjali.n)}::uuid`);
     await openCritical();
@@ -139,7 +163,9 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
     expect(left).toEqual([]);
     await runJob(); // still open: stays blank, 300 does not come back
     expect(await pair('anjali')).toBeNull();
-    await q(sql`UPDATE data_conflicts SET resolved_at = now() WHERE ipo_id = ${ids(CASES.anjali.n)}::uuid`);
+    // NSE states the total again while the BSE conflict is still open: OD-298 releases it and the pair is filled.
+    await q(sql`INSERT INTO data_conflicts (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2, severity, resolved_at, detected_at)
+      VALUES (${ids(CASES.anjali.n)}::uuid, 'ipos', '', 'issueSize', 'CHITTORGARH', '11000000000.00', 'NSE', '10999998976', 'INFO', now(), ${PRE}::timestamp)`);
     await runJob();
     expect(await pair('anjali')).toEqual([9250000000, 1750000000]);
   });
