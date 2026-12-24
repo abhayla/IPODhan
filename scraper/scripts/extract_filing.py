@@ -3460,7 +3460,7 @@ def _emit_group_holding(page_texts, emit, doc_type, holding, why):
         emit.null("promoter_group_holding_pre_pct", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
         emit.null("promoter_group_holding_post_pct", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
         return
-    counts = {k: v["value"] for k, v in read_issue_share_facts(page_texts).items()}
+    counts = {k: v["value"] for k, v in read_issue_share_facts(page_texts).items() if "value" in v}  # a printed blank has no value
     answer = post_issue_holding.decide(doc_type, page_texts, holding, {
         "shares_pre_issue": counts.get("shares_pre_issue"),
         "shares_post_issue": counts.get("shares_post_issue"),
