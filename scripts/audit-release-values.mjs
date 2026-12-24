@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
-import { cells, diffCells, withheldRows, filingLines, judge, pageCells, pageFlags, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize } from './lib/release-values.mjs';
+import { cells, diffCells, withheldRows, filingLines, judge, lostReads, pageCells, pageFlags, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize } from './lib/release-values.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -280,5 +280,8 @@ writeFileSync(join(args.out, 'release-values.md'), renderReport({ summary, rows,
 console.log(JSON.stringify(summary));
 
 if (summary.comparedIpos < slugs.length * 0.9) { console.error(`untrusted run: ${summary.comparedIpos}/${slugs.length} IPOs compared`); process.exit(2); }
+const lost = lostReads(before, after);
+if (lost.length) console.error(`readable before, not after: ${lost.join(', ')}`);
+if (args.gate && lost.length) process.exit(1);
 const bad = holdsBack(rows);
 if (args.gate && bad.length) { console.error(`${bad.length} values hold the release back`); process.exit(1); }

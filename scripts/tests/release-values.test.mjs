@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  lostReads,
   pageFlags,
   diffCells, filingLines, findInFiling, holdsBack, judge, pageCells, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
   summarize, withheldRows,
@@ -135,7 +136,7 @@ test('a statement table that disappears from the page is a lost correct value', 
   const lost = diffCells(before, { page: {} });
   assert.ok(lost.every((c) => c.change === 'blanked'));
   assert.ok(lost.some((c) => c.key === 'page.statement.Basic EPS.FY2026'));
-  const filings = [{ type: 'RHP', lines: filingLines('Earnings per share\n(1) Basic 1.53 1.58 1.41') }];
+  const filings = [{ type: 'RHP', lines: filingLines('Earnings per share FY2026 FY2025 FY2024\n(1) Basic 1.53 1.58 1.41') }];
   const eps = judge({ key: 'page.statement.Basic EPS.FY2026', value: '1.53', detail: before, filings });
   assert.equal(eps.verdict, 'matches');
   assert.deepEqual(holdsBack([{ change: 'blanked', ...eps }]).length, 1);
@@ -155,7 +156,7 @@ test('an unread page hides no value', () => {
 // Dasra Healthcare RHP, in lakhs: the page shows the same figures in crore to two decimals.
 test('a figure printed in lakhs matches our crore figure to its rounding, and a neighbour does not', () => {
   const detail = { page: { 'statement.Revenue from operations.FY2024': '46.12', 'statement.Revenue from operations.FY2025': '51.1', 'statement.Revenue from operations.FY2026': '62.25' } };
-  const filings = [{ type: 'RHP', lines: filingLines('Revenue from Operations(1) 3,594.61 6,224.74 5,109.92 4,612.10') }];
+  const filings = [{ type: 'RHP', lines: filingLines('Particulars June 30, 2026 Fiscal 2026 Fiscal 2025 Fiscal 2024\nRevenue from Operations(1) 3,594.61 6,224.74 5,109.92 4,612.10') }];
   const judged = (value) => judge({ key: 'page.statement.Revenue from operations.FY2026', value, detail, filings }).verdict;
   assert.equal(judged('62.25'), 'matches');
   assert.equal(findInFiling('financialData.revenueFy2026', '62.30', filings[0].lines), null);
@@ -176,4 +177,32 @@ test('a stored value the page hides or relabels is listed apart and holds nothin
   assert.equal(summarize(rows).wrongStoredNotShown, 1);
   const shown = ruleFindings({ ...detail, pageFlags: pageFlags('<td>0.00x</td>') })[0];
   assert.equal(shown.storedOnly, undefined);
+});
+
+test('a statement row whose years the document header contradicts is not proven', () => {
+  const filings = [{ type: 'RHP', lines: filingLines('Earnings per share FY2026 FY2025 FY2024 FY2023\n(1) Basic 1.53 1.58 1.41 1.20') }];
+  const page = (a, b, c) => ({ page: { 'statement.Basic EPS.FY2024': a, 'statement.Basic EPS.FY2025': b, 'statement.Basic EPS.FY2026': c } });
+  const judged = (detail, value) => judge({ key: 'page.statement.Basic EPS.FY2026', value, detail, filings }).verdict;
+  assert.equal(judged(page('1.41', '1.58', '1.53'), '1.53'), 'matches');
+  assert.equal(judged(page('1.53', '1.58', '1.41'), '1.41'), 'not_provable'); // reversed
+  assert.equal(judged(page('1.20', '1.41', '1.58'), '1.58'), 'not_provable'); // one year behind
+});
+
+test('a date is not proven by the neighbouring timetable row', () => {
+  const lines = filingLines('Bid/Offer closes on Thursday, December 10, 2026\nFinalisation of Basis of Allotment December 11, 2026\nBid/Offer opens on\nTuesday, December 8, 2026');
+  assert.equal(findInFiling('ipo.closeDate', '2026-12-11', lines), null);
+  assert.ok(findInFiling('ipo.closeDate', '2026-12-10', lines));
+  assert.ok(findInFiling('ipo.openDate', '2026-12-08', lines));
+});
+
+test('a holding or share count the line cannot place before or after the issue is not proven', () => {
+  const filings = [{ type: 'RHP', lines: filingLines('Promoter holding 83.50 28.79\nEquity Shares prior to the Issue 1,00,000 and after the Issue 1,50,000') }];
+  const detail = { ipo: {} };
+  assert.equal(judge({ key: 'financialData.promoterHoldingPostIssue', value: '83.50', detail, filings }).verdict, 'not_provable');
+  assert.equal(judge({ key: 'ipoDetails.sharesPostIssue', value: 100000, detail, filings }).verdict, 'not_provable');
+});
+
+test('a blanked current ratio is seen, and an IPO or page lost on the after side is named', () => {
+  assert.equal(diffCells({ financialData: { currentRatio: '1.20' } }, { financialData: {} })[0].key, 'financialData.currentRatio');
+  assert.deepEqual(lostReads({ a: {}, b: { page: {} }, c: {} }, { b: {}, c: {} }), ['a (API)', 'b (page)']);
 });

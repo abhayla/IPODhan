@@ -9,7 +9,7 @@ export const VERDICTS = ['matches', 'wrong', 'disputed', 'not_provable'];
 // ---------------------------------------------------------------- cells
 
 // Row ids, timestamps, live market data and internal marks: they differ between slots without any reader meaning.
-const SKIP_KEY = /(^id$|Id$|_id$|At$|AsOf$|^lastUpdated$|^lastScrapedAt$|^current|^dayVolume$|^day(Low|High)Price$|^lastTradedPrice$|^previousClosePrice$|^sinceListing|Score|lineage|^source|^periodYears$|^companyName$|^slug$|^ipoDemandGraph$|^registrarRelation$|^normalizedName$|^scraper|^answersRound|^historicalData|^timestamp$|^price(LastAttempt|NseSeries)|^dataSource$|^fromSecondSite$)/;
+const SKIP_KEY = /(^id$|Id$|_id$|At$|AsOf$|^lastUpdated$|^lastScrapedAt$|^current(Price|Gain)|^dayVolume$|^day(Low|High)Price$|^lastTradedPrice$|^previousClosePrice$|^sinceListing|Score|lineage|^source|^periodYears$|^companyName$|^slug$|^ipoDemandGraph$|^registrarRelation$|^normalizedName$|^scraper|^answersRound|^historicalData|^timestamp$|^price(LastAttempt|NseSeries)|^dataSource$|^fromSecondSite$)/;
 
 const isEmpty = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 const canon = (v) => {
@@ -117,8 +117,7 @@ export function judgeStatement(key, value, detail, filings, cg) {
   const year = column?.match(/^FY(\d{4})$/)?.[1];
   const series = Object.entries(detail.page ?? {})
     .filter(([k]) => k.startsWith(`statement.${metric}.FY`))
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, v]) => Number(v));
+    .map(([k, v]) => [Number(k.slice(-4)), Number(v)]);
   const other = year ? (cg?.figures?.[`${year}.${spec?.name}`] ?? null) : null;
   const agrees = other === null ? null : Math.abs(other - Number(value)) <= Math.max(0.011, Math.abs(other) * 0.001);
   let printed = null;
@@ -126,11 +125,15 @@ export function judgeStatement(key, value, detail, filings, cg) {
     const units = spec.unit === 'crore' ? CRORE_UNITS : [[1, 'per share']];
     for (const doc of filings) {
       for (const [factor, unit] of units) {
-        const forward = series;
         const hit = doc.lines.findIndex((l, i) => {
           if (![0, 1, 2].some((back) => spec.label.test(doc.lines[i - back]?.line ?? ''))) return false;
           const found = numbersIn(l.line);
-          return [forward, [...forward].reverse()].some((run) => found.some((_, at) => run.every((n, k) => found[at + k] !== undefined && roundsTo(found[at + k], n, factor))));
+          // Which figure is which year comes from the document's own header, never from the page's order.
+          const order = yearOrderAbove(doc.lines, i, series.map(([y]) => y));
+          if (!order) return false;
+          // The row's figures are its last numbers, one under each header year (a footnote mark or label comes first).
+          const cells = found.slice(-order.length);
+          return cells.length === order.length && series.every(([y, n]) => roundsTo(cells[order.indexOf(y)], n, factor));
         });
         if (hit >= 0) { printed = { source: `${doc.type} page ${doc.lines[hit].page}`, note: `the row's ${series.length} years are printed together (${unit})` }; break; }
       }
@@ -254,8 +257,9 @@ const RUPEE_UNITS = [[1e-7, 'crore'], [1e-5, 'lakh'], [1e-6, 'million'], [1, 'ru
 const F = (unit, label, extra = {}) => ({ unit, label, ...extra });
 const FINANCIAL = { yearly: true };
 export const FIELD_PROOF = {
-  'ipoDetails.sharesPreIssue': F('count', /prior to|before the|pre[- ]?(issue|offer)|outstanding/i),
-  'ipoDetails.sharesPostIssue': F('count', /after the|post[- ]?(issue|offer)/i),
+  // A line naming both sides does not say which column the number is in.
+  'ipoDetails.sharesPreIssue': F('count', /prior to|before the|pre[- ]?(issue|offer)|outstanding/i, { not: /after the|post[- ]?(issue|offer)/i }),
+  'ipoDetails.sharesPostIssue': F('count', /after the|post[- ]?(issue|offer)/i, { not: /prior to|before the|pre[- ]?(issue|offer)/i }),
   'ipoDetails.qibSharesOffered': F('count', /QIB|qualified institutional/i),
   'ipoDetails.niiSharesOffered': F('count', /non[- ]?institutional|\bNII/i),
   'ipoDetails.retailSharesOffered': F('count', /retail|individual/i),
@@ -290,8 +294,9 @@ export const FIELD_PROOF = {
   'financialData.debtToEquity': F('plain', /debt.{0,12}equity/i, FINANCIAL),
   'financialData.currentRatio': F('plain', /current ratio/i, FINANCIAL),
   'financialData.inventoryTurnover': F('plain', /inventory turnover/i, FINANCIAL),
-  'financialData.promoterHoldingPreIssue': F('plain', /promoter/i),
-  'financialData.promoterHoldingPostIssue': F('plain', /promoter/i),
+  // Before and after the issue share every label, so the document alone cannot tell them apart.
+  'financialData.promoterHoldingPreIssue': F('plain', /promoter/i, { needsSecond: true }),
+  'financialData.promoterHoldingPostIssue': F('plain', /promoter/i, { needsSecond: true }),
   'ipo.openDate': F('date', /open/i),
   'ipo.closeDate': F('date', /clos/i),
   'ipo.allotmentDate': F('date', /allotment/i),
@@ -349,21 +354,48 @@ export function findInFiling(key, value, lines) {
     if (target === 0) continue;
     // Money printed in a unit must sit in a document section that states the unit; the label row is what we require.
     const same = spec.unit === 'crore' ? (n) => roundsTo(n, ours, factor) : (n) => equals(n, target);
-    const hit = near(lines, spec.label, (line) => numbersIn(line).some(same), `printed as ${target} ${unit}`);
+    const hit = near(lines, spec.label, (line) => numbersIn(line).some(same), `printed as ${target} ${unit}`, spec.not);
     if (hit) return hit;
   }
   return null;
 }
 
-// The value on the labelled line itself. Only a date may sit two lines from its label (wrapped timetable cells): a
-// number that near a label is too often another row's.
-function near(lines, label, test, note) {
+// The value on the labelled line itself. Only a date may sit two lines from its label (wrapped timetable cells), and
+// never across another date: a timetable has one event to a line. A number near a label is too often another row's.
+const ANY_DATE = new RegExp(`(${MONTHS.join('|')})\\s+\\d{1,2},?\\s+\\d{4}`, 'i');
+function near(lines, label, test, note, not) {
   const reach = note.startsWith('date') ? 2 : 0;
+  const names = (line) => label.test(line) && !not?.test(line);
   for (let i = 0; i < lines.length; i += 1) {
     if (!test(lines[i].line)) continue;
-    for (let j = Math.max(0, i - reach); j <= Math.min(lines.length - 1, i + reach); j += 1) {
-      if (label.test(lines[j].line)) return { page: lines[i].page, note };
+    const hit = { page: lines[i].page, note };
+    if (names(lines[i].line)) return hit;
+    for (const step of [-1, 1]) {
+      for (let j = i + step; Math.abs(j - i) <= reach && lines[j] && !ANY_DATE.test(lines[j].line); j += step) {
+        if (names(lines[j].line)) return hit;
+      }
     }
+  }
+  return null;
+}
+
+/** The years a table header line names, in printed order. */
+function headerYears(line) {
+  const range = [...line.matchAll(/\b(20\d\d)\s*-\s*\d\d\b/g)].map((m) => Number(m[1]) + 1);
+  if (range.length) return range;
+  const named = [...line.matchAll(/(?:\bFY|\bFiscals?|F\.Y\.|March\s*31,?|31(?:st)?\s*March,?|31[./-]03[./-])\s*(20\d\d)/gi)].map((m) => Number(m[1]));
+  if (named.length) return named;
+  const bare = [...line.matchAll(/\b20\d\d\b/g)].map((m) => Number(m[0]));
+  return bare.length >= 2 && !/\d\.\d|\d,\d/.test(line) ? bare : [];
+}
+
+/** The wanted years in the order the nearest header above the line prints them, or null when none names them all. */
+function yearOrderAbove(lines, at, wanted) {
+  for (let top = at - 1; top >= Math.max(0, at - 40); top -= 1) {
+    const found = [];
+    for (let i = top; i < Math.min(at, top + 4); i += 1) found.push(...headerYears(lines[i].line));
+    const order = [...new Set(found)];
+    if (wanted.every((y) => order.includes(y))) return order;
   }
   return null;
 }
@@ -473,8 +505,18 @@ export function judge({ key, value, detail, rules = [], filings = [], cg = null,
   if (agrees === false) return { verdict: 'disputed', source: printed?.source ?? 'Chittorgarh', note: `Chittorgarh prints ${other}, we show ${value}${printed ? `; ours is ${printed.note}` : '; ours was not found in the document'}` };
   // A yearly figure found in a labelled row can still be another year or a subsidiary: it needs a second reading.
   if (printed && spec?.yearly && agrees !== true) return { verdict: 'not_provable', source: printed.source, note: `${printed.note}; which year it belongs to is not confirmed` };
+  if (printed && spec?.needsSecond && agrees !== true) return { verdict: 'not_provable', source: printed.source, note: `${printed.note}; whether it is the figure before or after the issue is not confirmed` };
   if (printed) return { verdict: 'matches', ...printed };
   return { verdict: 'not_provable', source: null, note: !spec ? 'no automatic proof for this field' : !filings.length ? 'no readable offer document' : 'not found in the offer document' };
+}
+
+/** What was readable before and is not after: the run cannot have compared it. */
+export function lostReads(before, after) {
+  return Object.keys(before).flatMap((slug) => {
+    if (!before[slug]) return [];
+    if (!after[slug]) return [`${slug} (API)`];
+    return before[slug].page && !after[slug].page ? [`${slug} (page)`] : [];
+  });
 }
 
 // ---------------------------------------------------------------- the report
