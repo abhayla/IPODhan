@@ -39,6 +39,7 @@ from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib on
 from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
+import fresh_issue_amount  # noqa: E402 — pure-python, stdlib only
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
 
@@ -2885,6 +2886,20 @@ def _convert_amount(value, from_unit, to_unit):
     return value * _UNIT_RUPEES[from_unit] / _UNIT_RUPEES[to_unit]
 
 
+def _fresh_issue_from_body(page_texts, emit, doc_type, doc_unit):
+    """A final document whose cover gave no fresh issue amount: take the one its body states twice.
+    Never replaces an amount the cover reader gave."""
+    if doc_type not in pre_ipo_placement.FINAL_DOC_TYPES or (emit.fields.get("fresh_issue_amount") or {}).get("value") is not None:
+        return
+    found = fresh_issue_amount.read(page_texts)
+    if "value" not in found:
+        return
+    value = _convert_amount(found["value"], _canon_unit(found["unit"]), doc_unit)
+    if value is not None:
+        emit.put("fresh_issue_amount", value, found["page"], "fresh_issue_stated_in_definitions_and_offer",
+                 (True, "every statement of the amount in the document is the same"))
+
+
 def check_cover_arithmetic(shares, price, amount, amount_unit, tol=0.05):
     """shares x price must reproduce the printed aggregate within +/-5% (W-147
     §3). This is the ONE identity that REJECTS a cover value: the three figures
@@ -3452,6 +3467,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # `unit` (the document-level unit the persister multiplies by) is passed in so
     # the cover's own lakh/crore figures are converted into it exactly.
     extract_offering_headline(page_texts, emit, segment, unit, doc_type=doc_type)
+    _fresh_issue_from_body(page_texts, emit, doc_type, unit)
     for name, cell in read_issue_share_facts(page_texts).items():
         emit.put(name, cell["value"], cell["page"], "issue_table_arithmetic", (True, "figures add up"))
         emit.fields[name]["quote"] = cell["quote"]
