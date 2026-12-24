@@ -40,7 +40,10 @@ def _short_row(text, quote):
     """True when the row has fewer cells than it should. A row that lost a cell (wrapped to the next line, or
     left out) takes the columns one to the left, whatever the heading calls the missing one."""
     lines = [x.strip() for x in text.split("\n") if x.strip()]
-    at = next((i for i, x in enumerate(lines) if quote.strip() and (quote.strip() in x or x in quote)), None)
+    quote = quote.strip()
+    at = next((i for i, x in enumerate(lines) if quote and quote in x), None)
+    if at is None:  # a label on its own line, joined to its figures by the reader
+        at = next((i + 1 for i, x in enumerate(lines[:-1]) if quote and quote in "%s %s" % (x, lines[i + 1])), None)
     if at is None:
         return True
     width = _cells(lines[at])[0]
@@ -49,9 +52,9 @@ def _short_row(text, quote):
         return False
     if at + 1 < len(lines):
         n, total = _cells(lines[at + 1])
-        if n == total and re.search(r"[.%]", lines[at + 1]):
+        if n == total and re.search(r"[.,%]", lines[at + 1]):
             return True
-    return any(_cells(x)[0] in (width + 1, width + 2) and re.search(r"\d[.%]", x)
+    return any(_cells(x)[0] in (width + 1, width + 2) and re.search(r"\d[.,%]", x)
                for x in lines[max(0, at - 8):at + 5])
 
 

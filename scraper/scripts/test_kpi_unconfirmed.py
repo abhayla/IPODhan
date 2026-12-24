@@ -117,3 +117,19 @@ def test_a_day_before_may_is_a_part_period():
         text = ("Particulars Period ended Fiscal 2026 Fiscal 2025 Fiscal 2024\n%s\n" % day) \
             + "Return on Equity % 24.33% 21.05% 33.87%\n27.42"
         assert not roe(text), day
+
+
+WRAPPED = ("Key performance indicators\nParticulars H1FY27 FY2026 FY2025 FY2024\nPAT Margin (%) 6.73% 4.62% 4.66% 5.30%\n"
+           "Return on Capital Employed (%){}24.33% 21.05% 33.87%\n27.42%\nEBITDA Margin (%) 9.10% 8.20% 7.90% 7.10%")
+
+
+def test_the_short_row_is_found_when_its_label_has_a_line_of_its_own_or_an_earlier_line_repeats_part_of_it():
+    for head, gap in (("", "\n"), ("2\n", " "), ("%\n", " "), ("2\n", "\n")):
+        got = U.records(pages(head + WRAPPED.format(gap)))
+        assert not [r for r in got if r["field"] == "roce"], (head, gap)
+
+
+def test_a_wrapped_whole_number_cell_is_seen_too():
+    text = ("Particulars H1FY27 FY2026 FY2025 FY2024\nTotal income 2,100 2,000 1,900 1,800\n"
+            "Return on Net Worth 1,234 1,100 900\n1,405")
+    assert U._short_row(text, "Return on Net Worth 1,234 1,100 900")
