@@ -107,6 +107,7 @@ import {
 } from './cross-document-agreement.js';
 import logger from '../utils/logger.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { isFullYearRow } from '@ipodhan/shared/utils/statement-period';
 import type { ReservationRepository } from '../repositories/reservation-repository.js';
 import { combinedRecordFromExtraction, combinedRecordSwitch } from './filing-lm-combined.js';
 import { shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
@@ -4807,7 +4808,16 @@ export async function persistFilingExtraction(
   // for IPOs with no filing extraction). financial_data is denominated in INR
   // CRORE and has FY2022/23/24 slots only - a filing reporting FY2025/FY2026
   // has nowhere to put those years (W-09 inventory gap).
-  const latestFy = [...fyKeys].map(Number).filter(Number.isInteger).sort((a, b) => b - a)[0];
+  // E-half-year-shown-as-year: the snapshot's yearly figures come from a full year only; six months to
+  // September 2026 arrive as FY2027 and are not the latest year.
+  const partEnds = new Map<number, string>(
+    [...(await deps.financialStatements.listByIpo(ipoId)).filter((r) => r.basis === basis), ...periodFiguresFor(trusted(extraction, 'period_figures'), basis)]
+      .flatMap((r) => (r.periodEnd && !isFullYearRow(r) ? [[r.fiscalYear, r.periodEnd] as const] : []))
+  );
+  const latestFy = [...fyKeys]
+    .map(Number)
+    .filter((y) => Number.isInteger(y) && isFullYearRow({ fiscalYear: y, periodEnd: partEnds.get(y) }))
+    .sort((a, b) => b - a)[0];
   const fd: Record<string, unknown> = { ipoId };
   let fdFields = 0;
   const putCrore = (col: string, m: Record<string, number>, fy: number): void => {

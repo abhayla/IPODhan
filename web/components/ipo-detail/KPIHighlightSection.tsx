@@ -12,6 +12,7 @@
 
 import { Building2, TrendingUp, DollarSign, BarChart, Signal, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { fiscalYearEnded, partYearLabel, showableRows } from '@ipodhan/shared/utils/statement-period';
 import { KPICard } from './KPICard';
 import { KPIComparisonCard } from './KPIComparisonCard';
 import {
@@ -47,6 +48,7 @@ export interface IPOData {
 /** One fiscal year of statements, for the DSCR / rent / basis strip. */
 export interface StatementKpiView {
   fiscalYear: number;
+  periodEnd?: string | null;
   basis: string;
   unit: string;
   dscr: string | null;
@@ -269,7 +271,7 @@ function StatementAndConcentrationKpis({
   statements: StatementKpiView[];
   concentrationKpis: ConcentrationKpiView[];
 }) {
-  const years = [...statements].sort((a, b) => a.fiscalYear - b.fiscalYear);
+  const years = showableRows(statements).sort((a, b) => a.fiscalYear - b.fiscalYear);
   const hasDscr = years.some((y) => toNumberOrNull(y.dscr) !== null);
   const hasRent = years.some((y) => toNumberOrNull(y.rentExpense) !== null);
   const bases = Array.from(new Set(years.map((y) => y.basis).filter(Boolean)));
@@ -289,7 +291,7 @@ function StatementAndConcentrationKpis({
                 <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Metric</th>
                 {years.map((y) => (
                   <th key={y.fiscalYear} className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
-                    FY{y.fiscalYear}
+                    {partYearLabel(y.periodEnd) ?? `FY${y.fiscalYear}`}
                   </th>
                 ))}
               </tr>
@@ -346,7 +348,7 @@ function StatementAndConcentrationKpis({
               <div key={`${k.label}-${i}`} className="rounded-lg border p-3">
                 <p className="text-xs text-muted-foreground">
                   {k.label}
-                  {k.fiscalYear ? ` (FY${k.fiscalYear})` : ''}
+                  {k.fiscalYear ? ` (${fiscalYearEnded(k.fiscalYear) ? '' : 'part of '}FY${k.fiscalYear})` : ''}
                 </p>
                 <p className="text-lg font-bold">{k.valuePct.toFixed(2)}%</p>
               </div>

@@ -1,0 +1,60 @@
+/** E-half-year-shown-as-year: financial_data's yearly snapshot (net worth, EPS, RoNW) never takes a part year. */
+import { describe, it, expect, vi } from 'vitest';
+vi.mock('../../../src/utils/logger.js', () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+import { persistFilingExtraction, type FilingPersisterDeps } from '../../../src/services/filing-persister.js';
+
+const IPO_ID = '11111111-2222-3333-4444-555555555555';
+const f = (value: unknown) => ({ value, state: 'VALUE', check: { passed: true } });
+
+function harness() {
+  const upsert = vi.fn();
+  const stampKpiPeriods = vi.fn();
+  const deps = {
+    ipoRepository: { findById: vi.fn(async () => ({ id: IPO_ID, companyName: 'Fixture Ltd', status: 'UPCOMING', registrar: null })) },
+    financialStatements: { listByIpo: vi.fn(async () => []), upsert: vi.fn(async (u: unknown) => u) },
+    ipoValuation: { upsert: vi.fn() },
+    promoters: { replacePromoters: vi.fn(), replaceAcquisitionRanges: vi.fn() },
+    riskFactors: { replaceForIpo: vi.fn() },
+    intermediaries: { replaceForIpo: vi.fn() },
+    brlmTrackRecord: { upsert: vi.fn() },
+    peerCompanies: { replaceForIpo: vi.fn() },
+    financialData: { upsert, stampKpiPeriods },
+    fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn() },
+    fieldExtractionFailures: { recordFailure: vi.fn(), markResolved: vi.fn(), findUnresolvedForIPO: vi.fn(async () => []) },
+    ipoDetailsWriter: { upsert: vi.fn() },
+  } as unknown as FilingPersisterDeps;
+  return { deps, upsert, stampKpiPeriods };
+}
+
+const read = (deps: FilingPersisterDeps, fields: Record<string, unknown>) =>
+  persistFilingExtraction(IPO_ID, { unit: 'CRORE', fiscal_years: [2026], fields } as never, { docType: 'RHP', documentId: 'rhp-1', apply: true }, deps);
+
+const fields = {
+  total_income_by_fy: f({ '2026': 626.46, '2027': 657.11 }),
+  net_worth_by_fy: f({ '2026': 137.45, '2027': 181.77 }),
+  eps_basic_by_fy: f({ '2026': 1.53, '2027': 2.34 }),
+  ronw_by_fy: f({ '2026': 21.05, '2027': 24.33 }),
+};
+
+describe('the yearly snapshot skips a part year', () => {
+  it('takes the latest full year when the six months arrive as FY2027', async () => {
+    const h = harness();
+    await read(h.deps, {
+      ...fields,
+      period_figures: f([{ fiscalYear: 2027, periodEnd: '2026-09-30', partYear: true, isConsolidated: null }]),
+    });
+    expect(h.upsert.mock.calls[0][0]).toMatchObject({ netWorth: '137.45', eps: '1.53', ronw: '21.05' });
+    expect(h.stampKpiPeriods.mock.calls[0][1]).toMatchObject({ ronw: { fy: 2026, v: 21.05 }, eps: { fy: 2026, v: 1.53 } });
+  });
+
+  it('takes no year that has not ended, even with no period rows', async () => {
+    const h = harness();
+    await read(h.deps, {
+      total_income_by_fy: f({ '2026': 626.46, '2099': 657.11 }),
+      net_worth_by_fy: f({ '2026': 137.45, '2099': 181.77 }),
+    });
+    expect(h.upsert.mock.calls[0][0]).toMatchObject({ netWorth: '137.45' });
+  });
+});
