@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_ICELCO.zip",
+  "sourceUrlFrom": "ipodhan.com /api/ipos/ic-electricals-company-ltd documents (public read, 2026-12-24); second PDF of the zip",
+  "capturedAt": "2026-12-24",
+  "ipoId": "ic-electricals-company-ltd",
+  "company": "IC Electricals",
+  "note": "E-doc-eps-followups: [pageIndex, text] pairs from pdfplumber page.extract_text(): page 86 consolidated restated P&L, page 89 standalone restated P&L, page 336 the ratio note of the standalone statements."
+}

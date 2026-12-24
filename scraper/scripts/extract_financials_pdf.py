@@ -1636,6 +1636,31 @@ def run_plausibility(metrics, unit_stated, unit_phrase, unit_page, table_page,
     return checks, kept, rejected
 
 
+# A statement's own title line: "STANDALONE FINANCIAL STATEMENT OF PROFIT & LOSS", "Notes forming part of
+# the Restated Consolidated Financial Statements".
+_STATEMENT_TITLE = re.compile(
+    r"^\W*(?:notes?\s+(?:forming\s+(?:an?\s+)?(?:integral\s+)?part\s+of|to)\s+(?:the\s+)?)?(?:restated\s+)?"
+    r"(?:(standalone|consolidated)\s+(?:restated\s+)?(?:financial|statement|summary|balance\s+sheet|profit)"
+    r"|statements?\s+of\s+(?:restated\s+)?(standalone|consolidated))", re.I)
+_TITLE_LINE = 100
+
+
+def _statement_bases(text):
+    """The bases ('standalone', 'consolidated') the statement titles on a page name."""
+    return {(m.group(1) or m.group(2)).lower()
+            for m in (_STATEMENT_TITLE.match(ln) for ln in (text or "").split("\n") if len(ln) <= _TITLE_LINE) if m}
+
+
+def _without_standalone_statements(page_texts):
+    """`page_texts` with every standalone statement page emptied, when the document also prints a
+    consolidated profit and loss statement: the company's figures are then the group's, and a figure
+    the consolidated pages do not give stays blank."""
+    bases = {i: _statement_bases(t) for i, t in page_texts}
+    if not any("consolidated" in bases[i] and _parse_pnl_page(t) for i, t in page_texts):
+        return page_texts
+    return [(i, "" if bases[i] == {"standalone"} else t) for i, t in page_texts]
+
+
 def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     """Pure core: given [(page_index, text)], return the extracted financials.
 
@@ -1660,7 +1685,7 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     }
 
     # A subsidiary's or group company's table carries the same labels: it is emptied before any read.
-    page_texts = without_other_companies(page_texts)
+    page_texts = _without_standalone_statements(without_other_companies(page_texts))
 
     # 1. Parse EVERY candidate P&L page; keep the richest (most metrics, then most
     #    annual columns). This skips summary/index pages that carry the title but no
