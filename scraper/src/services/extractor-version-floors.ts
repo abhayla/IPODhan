@@ -92,8 +92,12 @@
  * Group merge 11 takes '@2026-12-24n': the advert's one combined track record for all lead managers
  * (E-lm-combined-track-record), and a subsidiary's or group company's table is never read as the issuer's (PR
  * members of this group), which changes the prospectus family too, so all four types are read again.
+ *
+ * Group merge 12 takes '@2026-12-24o' ('24n' is group merge 11's): net worth is read from a row labelled
+ * "as restated" (Oswal Cables), and no standalone statement or diluted EPS table is read where a consolidated
+ * one is printed. Adverts are named too, so one version covers every document read in this release.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24n';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24o';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -180,6 +184,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 11: the advert's combined lead manager track record (E-lm-combined-track-record) and the
   // refusal of another company's table (prospectus family).
   'extract_filing.py@2026-12-24n': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 12: "Net worth, as restated" rows; no standalone figure where a consolidated one is printed.
+  'extract_filing.py@2026-12-24o': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

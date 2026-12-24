@@ -50,9 +50,13 @@ const WRITERS: Record<string, Listed> = {
     check: 'packages/shared/src/services/admin-field-write.ts',
   },
   'packages/shared/src/services/admin-list-write.ts': { writers: ['writeList > anchorInvestors'], check: 'packages/shared/src/services/admin-list-write.ts' },
+  // D94: the plan is gated (`gatePlan`) before `apply` writes it.
+  [`${S}/chittorgarh-issue-structure-fill.ts`]: { writers: ['makeIssueStructureFillDeps > ipoReservation', 'makeIssueStructureFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-issue-structure-fill.ts` },
   [`${S}/chittorgarh-issuer-contact-fill.ts`]: { writers: ['makeIssuerContactJobDeps > ipoDetails'], check: `${S}/chittorgarh-issuer-contact-fill.ts` },
   [`${S}/daily-close-store.ts`]: { writers: ['reworkDayPrices > writeDayPrices'], check: `${R}/listing-performance-repository.ts` },
   // A bonus or split from the exchanges' corporate actions: the exemption above.
+  // A refused figure is only ever set to NULL, so there is no value to check.
+  [`${S}/refused-valuation-clear.ts`]: { writers: ['clearRefusedValuation > ipo_valuation'], none: 'clear only, writes NULL' },
   [`${S}/share-action-store.ts`]: { writers: ['shareActionDeps > writeShareAction'], none: 'no new-field rule covers share_action_*' },
   [`${S}/data-consolidation-orchestrator.ts`]: { writers: ['consolidatedUpsertChildRows > writeChildRowFields'], check: `${S}/data-consolidation-orchestrator.ts` },
   [`${S}/data-persister.ts`]: {

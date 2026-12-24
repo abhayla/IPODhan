@@ -22,3 +22,19 @@ describe('the link judge reads the open and close day of the current Chittorgarh
     expect(readDetailPage(`<h1 class="title-header">X IPO</h1>${html}`)!.openDate).toBeNull();
   });
 });
+
+// Real page captured 2026-12-24: the h1 carries a second class. Reading no name there made every newly linked page
+// unreadable, so it was never judged safe and no list fill used it (E-upcoming-28dec-complete).
+describe('the link judge reads a header whose h1 has more than one class', () => {
+  const real = timeline('chittorgarh-utazzo-services-fixed-price-detail-2026-12-24.html');
+
+  it('reads name, both dates and issue size from the real page', () => {
+    expect(readDetailPage(real)).toEqual({
+      name: 'Utazzo Services', openDate: '2026-12-28', closeDate: '2026-12-30', isin: null, issueSize: 174900000,
+    });
+  });
+
+  it('does not take another class that only contains the word', () => {
+    expect(readDetailPage('<h1 class="sub-title-header">Other IPO</h1>')).toBeNull();
+  });
+});

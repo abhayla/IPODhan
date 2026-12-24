@@ -34,6 +34,7 @@ import { listingClaimOutranked, type ListingDocumentRef } from '../../config/lis
 import { compareDocumentsForField } from '../../config/document-field-order.mjs';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { PageTextCarrier } from './document-page-text.js';
+import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { isFixedPriceIssue, normalizeReceiptValue, type RuleDocumentRef } from '../../config/plan-supersession-rule.mjs';
 import {
   columnMark,
@@ -76,6 +77,7 @@ import {
 } from './final-document-figures.js';
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
 import { clearDraftValuesFinalRefused } from './final-refusal-clear.js';
+import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
 import type { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
@@ -110,7 +112,7 @@ import { combinedRecordFromExtraction, combinedRecordSwitch } from './filing-lm-
 import { shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
-import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
+import { clearRereadAnswers, decideRereadAnswer, findAmbiguousOcrFields, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
 import { mappedField } from './filing-clearable-columns.js';
 import { documentIsin } from './filing-isin.js';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -1850,7 +1852,11 @@ export async function persistFilingExtraction(
       if (storedNormalized === null || storedNormalized === incomingNormalized) continue;
       let ownerSource: string | null;
       try {
-        ownerSource = ((await deps.fieldSources.findByField(ipoId, tableName, col))?.source as string | undefined) ?? null;
+        const owner = await deps.fieldSources.findByField(ipoId, tableName, col);
+        ownerSource = (owner?.source as string | undefined) ?? null;
+        // D94: a blank the Chittorgarh fill filled is not website-owned; the document replaces it.
+        const lineage = owner?.dataLineage as { method?: string; value?: unknown } | null | undefined;
+        if (ownerSource === 'CHITTORGARH' && lineage?.method === CHITTORGARH_FILL_METHOD && normalizeReceiptValue(lineage.value) === storedNormalized) continue;
       } catch (err) {
         logger.warn({ ipoId, tableName, col, err: err instanceof Error ? err.message : String(err) }, 'OD-161(b): owner of the stored value unreadable, OCR value withheld');
         delete candidate[col];
@@ -2076,7 +2082,7 @@ export async function persistFilingExtraction(
     options.docType === 'DRHP' && deps.fieldExtractionFailures?.findUnresolvedForIPO
       ? refusedByFinalDocument(await deps.fieldExtractionFailures.findUnresolvedForIPO(ipoId))
       : new Set<string>();
-  const dropFinalRefused = (tableName: 'ipos' | 'ipo_details', candidate: Record<string, unknown>): void => {
+  const dropFinalRefused = (tableName: 'ipos' | 'ipo_details' | 'ipo_valuation' | 'financial_data', candidate: Record<string, unknown>): void => {
     for (const col of Object.keys(candidate)) {
       if (!finalRefusals.has(`${tableName}.${col}`)) continue;
       delete candidate[col];
@@ -2648,14 +2654,18 @@ export async function persistFilingExtraction(
         // F-241 (OD-91, OD-161): the record holds the in-family, E7-passing website in the shape the
         // writer stores, whether or not the write-once rule below lets it be written.
         receiptFields.push(receipt('ipos', 'companyWebsite', website.slice(0, 255)));
-        if (existing.companyWebsite) {
+        // D94: a website the Chittorgarh blank fill wrote is not write-once; the document replaces it.
+        const prior = existing.companyWebsite ? await deps.fieldSources.findByField(ipoId, 'ipos', 'companyWebsite') : null;
+        const lineage = prior?.dataLineage as { method?: string; value?: unknown } | null | undefined;
+        const ourFill = prior?.source === 'CHITTORGARH' && lineage?.method === CHITTORGARH_FILL_METHOD && lineage.value === existing.companyWebsite;
+        if (existing.companyWebsite && !ourFill) {
           skippedNoColumn.push('company_website: write-once, the column already holds a website');
         } else if (apply) {
           await recordDocumentSourceHints(
             deps.ipoRepository,
             ipoId,
             { companyWebsite: docWebsite },
-            { companyWebsite: existing.companyWebsite ?? null },
+            { companyWebsite: ourFill ? null : existing.companyWebsite ?? null },
             { source, evidence: filingEvidence(extraction as FilingExtraction & PageTextCarrier, { companyWebsite: website.slice(0, 255) }) }
           );
           iposFields.push('companyWebsite');
@@ -3770,6 +3780,8 @@ export async function persistFilingExtraction(
   }
 
   // ------------------------------------------------------- 4. ipo_valuation
+  /** `<pricing event>.<column>` this read saved. */
+  const valuationWritten = new Set<string>();
   const mcapFloorMn = num(extraction, 'market_cap_at_floor');
   const mcapCapMn = num(extraction, mappedField('financial_data', 'marketCap'));
   const valuation: Record<string, unknown> = {};
@@ -3827,6 +3839,7 @@ export async function persistFilingExtraction(
     for (const col of ['sharesAtFloor', 'sharesAtCap', 'freshSharesAtFloor', 'freshSharesAtCap', 'ofsShares', 'totalSharesAtCap'])
       delete valuation[col];
   }
+  dropFinalRefused('ipo_valuation', valuation);
   if (Object.keys(valuation).length > 0) {
     const pricingEvent: 'PRICE_BAND_AD' | 'PROSPECTUS' =
       options.docType === 'PRICE_BAND_AD' ? 'PRICE_BAND_AD' : 'PROSPECTUS';
@@ -3839,6 +3852,7 @@ export async function persistFilingExtraction(
       for (const col of refused) {
         refusedColumns += 1;
         refusedRows.push({ tableName: 'ipo_valuation', rowKey: ipoValuationRowKey(pricingEvent) ?? '', fieldName: col });
+        refusals.push({ tableName: 'ipo_valuation', fieldName: col, ruleId: 'WRITE_GATE:NEW_FIELD_CHECK', value: valuationWritable[col], cause: 'the write check could not confirm the value from the document' });
         delete valuationWritable[col];
         const receipted = receiptFields.findIndex((r) => r.tableName === 'ipo_valuation' && r.fieldName === col);
         if (receipted !== -1) receiptFields.splice(receipted, 1);
@@ -3950,6 +3964,7 @@ export async function persistFilingExtraction(
         ...num_('faceValueMultipleCap'),
       } as never);
       await trackField('ipo_valuation', pricingEvent);
+      for (const col of Object.keys(w)) valuationWritten.add(`${ipoValuationRowKey(pricingEvent)}.${col}`);
       }
     }
     bump(written, 'ipo_valuation', 1);
@@ -4892,6 +4907,7 @@ export async function persistFilingExtraction(
     // (ronw, eps, marketCap ...), so an admin correction must survive a filing.
     const { ipoId: _fdIpoId, ...fdRead } = fd as Record<string, unknown>;
     // A figure its column cannot hold is left out here too, so no receipt claims it was saved.
+    dropFinalRefused('financial_data', fdRead);
     const { fitted: fdFieldsOnly, dropped } = fitNumericColumns(schema.financialData, fdRead);
     for (const d of dropped) {
       fdOutOfRange.add(d.column);
@@ -5040,13 +5056,50 @@ export async function persistFilingExtraction(
       iposFields.map((f) => `ipos.${f}`)
     );
   }
+  if (apply && deps.rereadAnswerDb) {
+    // Any document type: a refused valuation figure leaves the page. Its own transaction, like the clears above.
+    try {
+      // An ambiguous OCR number in the document makes its checks untrustworthy: nothing is cleared (#1472).
+      const refused = findAmbiguousOcrFields(extraction.fields as Record<string, unknown>).length > 0
+        ? []
+        : documentRefusals(extraction, refusals)
+            .filter((r) => r.tableName === 'ipo_valuation' && r.ruleId !== 'DOC_CHECK:ocr_confidence_floor')
+            .map((r) => {
+              // The reader states market cap in the document's unit; the column holds rupees.
+              const inDocumentUnit = r.ruleId.startsWith('DOC_CHECK:') && r.fieldName.startsWith('mcap');
+              const n = typeof r.value === 'number' ? r.value : null;
+              const rupees = inDocumentUnit && n !== null
+                ? withUnit(`ipo_valuation.${r.fieldName}`, (u) => round2(toRupees(n, u)))
+                : r.value;
+              return { column: r.fieldName, value: rupees };
+            });
+      const outcome = await clearRefusedValuation(deps.rereadAnswerDb, {
+        ipoId,
+        documentId: options.documentId ?? null,
+        docType: options.docType,
+        refused,
+        written: valuationWritten,
+      });
+      if (outcome.cleared.length > 0) await deps.ipoValuation.invalidate?.(ipoId);
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
+      logger.error(
+        { ipoId, documentId: options.documentId ?? null, errorClass: 'REFUSED_VALUATION_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+        '[FilingPersister] refused valuation figures could not be cleared; stored values kept'
+      );
+    }
+  }
   if (apply && isFinalDocumentType(options.docType) && deps.rereadAnswerDb) {
     // Its own transaction: a failure keeps every stored value and leaves the document persisted.
     try {
       await clearDraftValuesFinalRefused(deps.rereadAnswerDb, {
         ipoId,
         documentId: options.documentId ?? null,
-        written: new Set([...iposFields.map((f) => `ipos.${f}`), ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`)]),
+        written: new Set([
+          ...iposFields.map((f) => `ipos.${f}`),
+          ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`),
+          ...receiptFields.filter((f) => f.tableName === 'financial_data').map((f) => `financial_data.${f.fieldName}`),
+        ]),
       });
     } catch (error) {
       const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
@@ -5060,6 +5113,7 @@ export async function persistFilingExtraction(
     { ipoId, docType: options.docType, apply, written },
     '[FilingPersister] filing extraction persisted'
   );
+  const ambiguousOcr = findAmbiguousOcrFields(extraction.fields as Record<string, unknown>).length > 0;
 
   return {
     written,
@@ -5080,12 +5134,21 @@ export async function persistFilingExtraction(
       // The checks' and the reader's own refusals, their second copies, and what the re-read cleared.
       ...[...refusedKeys([
         ...documentRefusals(extraction, refusals),
-        // A value read but not vouched for is not written either.
-        ...Object.entries(extraction.fields ?? {}).flatMap(([name, f]) =>
-          f && f.value !== null && f.value !== undefined && !f.check?.passed ? targetsOf(name) : []
-        ),
+        ...Object.entries(extraction.fields ?? {}).flatMap(([name, f]) => {
+          // Under the OCR confidence floor the answer is a keep (spec §6 rule 4): the earlier receipt stays.
+          if (!f || f.check?.name === 'ocr_confidence_floor') return [];
+          // A value read but not vouched for is not written either.
+          if (f.value !== null && f.value !== undefined && !f.check?.passed) return targetsOf(name);
+          // Stated as not printed: listed from this read, not from the clear, so an interrupted run loses nothing.
+          const notPrinted = decideRereadAnswer(f as never);
+          return notPrinted.action === 'CLEAR' && notPrinted.state === 'STATED_NOT_PRINTED' && !ambiguousOcr ? targetsOf(name) : [];
+        }),
         ...(rereadAnswers?.cleared ?? []).map((c) => ({ tableName: c.field.split('.')[0], fieldName: c.field.split('.')[1] })),
-      ])].map((key) => ({ tableName: key.split('.')[0], rowKey: '', fieldName: key.split('.')[1] })),
+      ])].map((key) => {
+        const [tableName, fieldName] = key.split('.');
+        // ipo_valuation holds one row per pricing event: every row's receipt.
+        return { tableName, rowKey: tableName === 'ipo_valuation' ? null : '', fieldName };
+      }),
       ...refusedRows,
     ].filter(
       (k) =>

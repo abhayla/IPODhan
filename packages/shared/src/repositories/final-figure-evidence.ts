@@ -1,6 +1,7 @@
 /** What `utils/final-figures` decides on, read in one place for the web pages, the APIs and the dry run. */
 import { sql } from 'drizzle-orm';
 import type { FigureEvidence, FigureReceipt } from '../utils/final-figures';
+import { CHITTORGARH_FILL_METHOD } from '../utils/chittorgarh-fill';
 
 interface SqlExecutor {
   execute(query: ReturnType<typeof sql>): Promise<unknown>;
@@ -8,10 +9,11 @@ interface SqlExecutor {
 
 const rowsOf = (r: unknown): Record<string, unknown>[] => (r as { rows: Record<string, unknown>[] }).rows;
 
-/** One entry per id asked for, in three queries. */
+/** One entry per id asked for, in four queries. */
 export async function loadFigureEvidenceFor(db: SqlExecutor, ipoIds: readonly string[]): Promise<Map<string, FigureEvidence>> {
-  const out = new Map<string, { documentTypes: string[]; receipts: FigureReceipt[]; adminHeld: Set<string> }>(
-    ipoIds.map((id) => [id, { documentTypes: [], receipts: [], adminHeld: new Set<string>() }])
+  type Loaded = { documentTypes: string[]; receipts: FigureReceipt[]; adminHeld: Set<string>; checkedFills: Omit<FigureReceipt, 'docType'>[] };
+  const out = new Map<string, Loaded>(
+    ipoIds.map((id) => [id, { documentTypes: [], receipts: [], adminHeld: new Set<string>(), checkedFills: [] }])
   );
   if (ipoIds.length === 0) return out;
   const ids = sql.join(ipoIds.map((id) => sql`${id}::uuid`), sql`, `);
@@ -41,6 +43,19 @@ export async function loadFigureEvidenceFor(db: SqlExecutor, ipoIds: readonly st
        WHERE ipo_id IN (${ids}) AND is_protected AND table_name IN ('financial_statements', 'financial_data')`)
   )) {
     out.get(String(h.ipo_id))?.adminHeld.add(`${h.table_name}.${h.field_name}`);
+  }
+  for (const f of rowsOf(
+    await db.execute(sql`
+      SELECT ipo_id::text AS ipo_id, table_name, row_key, field_name, data_lineage->>'value' AS value FROM field_sources
+       WHERE ipo_id IN (${ids}) AND source = 'CHITTORGARH' AND data_lineage->>'method' = ${CHITTORGARH_FILL_METHOD}
+         AND table_name IN ('financial_statements', 'financial_data')`)
+  )) {
+    out.get(String(f.ipo_id))?.checkedFills.push({
+      tableName: String(f.table_name),
+      rowKey: String(f.row_key ?? ''),
+      fieldName: String(f.field_name),
+      value: String(f.value),
+    });
   }
   return out;
 }

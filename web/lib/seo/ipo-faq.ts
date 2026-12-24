@@ -6,6 +6,7 @@
  */
 
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 
 export interface IpoFaqInput {
   companyName: string;
@@ -19,6 +20,7 @@ export interface IpoFaqInput {
   lotSize: number | null;
   /** Lots in the smallest retail application; null/1 adds no sentence. */
   retailMinLots?: number | null;
+  category?: IndividualCategory;
   registrarName: string | null;
   upiCutoffTime: string | null;
 }
@@ -82,7 +84,9 @@ export function buildIpoFaq(ipo: IpoFaqInput, now: Date = new Date()): IpoFaqIte
       : '';
     const minLots =
       ipo.retailMinLots && ipo.retailMinLots > 1
-        ? ` The minimum retail application is ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares).`
+        ? ipo.category === 'sme_individual'
+          ? ` An individual investor applies for exactly ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares). A bid for more lots is counted as non-institutional.`
+          : ` The minimum retail application is ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares).`
         : '';
     items.push({ question: `What is the lot size of the ${name} IPO?`, answer: base + minInvestment + minLots });
   }

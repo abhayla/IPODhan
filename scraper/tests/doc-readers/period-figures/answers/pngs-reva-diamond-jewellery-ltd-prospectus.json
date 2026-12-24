@@ -61,18 +61,18 @@
   {
    "metric": "roce",
    "periodEnd": "2025-09-30",
-   "value": 25.2,
+   "value": 7.82,
    "unit": null,
-   "page": 218,
-   "quote": "25.2% 0.7% NA NA 12.1% 13.7% 13.4%"
+   "page": 328,
+   "quote": "7.82% 23.92% 55.32% 115.16%"
   },
   {
    "metric": "roe",
    "periodEnd": "2025-09-30",
-   "value": 18.3,
+   "value": 7.85,
    "unit": null,
-   "page": 218,
-   "quote": "18.3% -6.7% NA NA 7.5% 9.2% 8.0%"
+   "page": 230,
+   "quote": "7.85 34.08 52.09 149.14"
   },
   {
    "metric": "ronw",

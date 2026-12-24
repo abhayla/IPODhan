@@ -23,7 +23,7 @@ export const lotSizeAndPriceBand: Guide = {
     {
       heading: 'Bids come in multiples of the lot',
       paragraphs: [
-        'You can bid for one lot or a whole number of lots. For retail individual investors the total bid value can be up to ₹2 lakh, which is the retail limit in the ICDR rules.',
+        'You can bid for one lot or a whole number of lots. For retail individual investors in a mainboard IPO the total bid value can be up to ₹2 lakh, which is the retail limit in the ICDR rules. In an SME IPO opening on or after 1 July 2025 an individual investor applies for exactly two lots, above ₹2 lakh, and a bid for more lots is counted as non-institutional.',
       ],
     },
     {

@@ -81,6 +81,7 @@ function fiscalYearOf(p: { y: number; m: number; d: number }): number | null {
 }
 
 type Bound = { min: number; max: number };
+const NAV_PER_SHARE_BOUNDS: Bound = { min: 0, max: 100_000 };
 
 function bounded(n: number, b: Bound, what: string): DetailRead {
   if (n < b.min || n > b.max) return { refused: `${what} ${n} outside [${b.min}, ${b.max}]` };
@@ -244,7 +245,7 @@ export interface WitnessPeriod {
 
 export type WitnessTable =
   /** `consolidated` is null when the heading states neither basis. */
-  { periods: WitnessPeriod[]; consolidated: boolean | null } | { absent: true } | { refused: string };
+  { periods: WitnessPeriod[]; consolidated: boolean | null; restated?: boolean } | { absent: true } | { refused: string };
 
 export function readChittorgarhFinancialPeriods(html: string): WitnessTable {
   const located = locateFinancialTable(html ?? '');
@@ -267,7 +268,7 @@ export function readChittorgarhFinancialPeriods(html: string): WitnessTable {
       if ('value' in read) period.values[metric] = Number(read.value);
     });
   }
-  return { periods: out, consolidated };
+  return { periods: out, consolidated, restated: /restated/i.test(stated) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -291,7 +292,7 @@ function readSingleTable(html: string, header: RegExp, keys: string[], out: Map<
   return tables[0];
 }
 
-function readKpiTable(html: string, out: Map<string, DetailRead>): void {
+function readKpiTable(html: string, out: Map<string, DetailRead>, statementRatios = false): void {
   const keys = ['roe', 'ronw', 'debtToEquity'];
   const rows = readSingleTable(html, /^KPI \| /i, keys, out);
   if (!rows) return;
@@ -330,6 +331,10 @@ function readKpiTable(html: string, out: Map<string, DetailRead>): void {
   out.set('roe', 'absent' in roe && 'value' in ronw ? { value: ronw.value, note: `RoNW used for ROE (OD-167), FY${latest}` } : 'absent' in roe ? ronw : roe);
   out.set('ronw', ronw);
   out.set('debtToEquity', read('debtToEquity', /^debt\s*\/\s*equity$/i, FINANCIAL_FIELD_BOUNDS.debtToEquity, false));
+  // ROCE and NAV have no `financial_data` column, so only the statement-row reader asks for them.
+  if (!statementRatios) return;
+  out.set('roce', read('roce', /^roce$/i, FINANCIAL_FIELD_BOUNDS.ronw, true));
+  out.set('nav', read('nav', /^nav$/i, NAV_PER_SHARE_BOUNDS, false));
 }
 
 /** Column index of a header label in a "<metric> | Pre IPO | Post IPO" table, read from the header. */
@@ -396,6 +401,8 @@ export interface KpiPeriodRead {
   /** The latest full fiscal year of the KPI table; every value in `full` is for it. */
   fiscalYear: number;
   full: Partial<Record<'roe' | 'ronw' | 'preIpoEps' | 'postIpoEps' | 'eps' | 'peRatio', number>>;
+  /** Figures of the same 31 March column that only `financial_statements` holds or also holds. */
+  yearRatios: Partial<Record<'roe' | 'ronw' | 'debtToEquity' | 'roce' | 'nav', number>>;
   /** The part-year cells of the same rows: a stored value equal to one of these is a part-year figure. */
   partYear: Partial<Record<'roe' | 'ronw', number[]>>;
 }
@@ -407,8 +414,13 @@ export function readChittorgarhKpiPeriods(html: string): KpiPeriodRead | null {
   if (!rows) return null;
   const columns = kpiColumns(rows[0]);
   if (!columns.full) return null;
-  readKpiTable(html, reads);
+  readKpiTable(html, reads, true);
   readValuationTable(html, reads);
+  const yearRatios: KpiPeriodRead['yearRatios'] = {};
+  for (const key of ['roe', 'ronw', 'debtToEquity', 'roce', 'nav'] as const) {
+    const r = reads.get(key);
+    if (r && 'value' in r && Number.isFinite(Number(r.value))) yearRatios[key] = Number(r.value);
+  }
   const full: KpiPeriodRead['full'] = {};
   const take = (key: keyof KpiPeriodRead['full'], from = key as string) => {
     const r = reads.get(from);
@@ -438,7 +450,7 @@ export function readChittorgarhKpiPeriods(html: string): KpiPeriodRead | null {
   }
   // OD-167: a page with no ROE row answers ROE with RoNW.
   if ((partYear.roe ?? []).length === 0) partYear.roe = partYear.ronw;
-  return { fiscalYear: columns.full.fiscalYear, full, partYear };
+  return { fiscalYear: columns.full.fiscalYear, full, partYear, yearRatios };
 }
 
 // ---------------------------------------------------------------------------------------------

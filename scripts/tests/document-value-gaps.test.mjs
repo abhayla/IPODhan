@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyGaps, formatGaps } from '../lib/document-value-gaps.mjs';
-import { parseList, newOrGrown, report } from '../ops/document-gaps-new.mjs';
+import { parseList, newOrGrown, report, countBlankButPrinted, dailyLine } from '../ops/document-gaps-new.mjs';
 
 const fail = (o) => ({ slug: 'a-ltd', status: 'OPEN', table_name: 'ipos', field_name: 'face_value', rule_id: 'face_value_equity_enum', extracted_value: '710', cause: 'not an equity face value', ...o });
 
@@ -116,4 +116,28 @@ test('the daily reader reads every kind the list writer prints', () => {
     .map((rule_id) => fail({ rule_id, field_name: rule_id.toLowerCase(), cause: 'why' }));
   const parsed = parseList(formatGaps(classifyGaps(rows, [])));
   assert.deepEqual(parsed.entries.map((e) => e.kind), ['mismatch', 'newer_missing', 'unwitnessed']);
+});
+
+const liveIpo = (slug, parts = {}) => ({ slug, ipo: { id: slug, companyName: slug, lotSize: null, ...parts.ipo }, financialData: parts.financialData ?? null, ipoDetails: null, anchorInvestor: null });
+const answers = (map) => async (id, table, _row, field) => map[`${id}|${table}.${field}`] ?? { outcome: 'NOT_AVAILABLE_YET' };
+
+test('a field is counted only when it is blank here and the reader supplies it', async () => {
+  const fields = ['ipos.lotSize', 'financial_data.netWorth'];
+  const out = await countBlankButPrinted(
+    [liveIpo('a'), liveIpo('b', { ipo: { lotSize: 100 }, financialData: { netWorth: '5' } }), liveIpo('c')],
+    fields,
+    answers({ 'a|ipos.lotSize': { outcome: 'SUPPLIED', value: 120 }, 'a|financial_data.netWorth': { outcome: 'SUPPLIED', value: 7 }, 'b|ipos.lotSize': { outcome: 'SUPPLIED', value: 1 }, 'c|ipos.lotSize': { outcome: 'SUPPLIED', value: 2 } })
+  );
+  assert.deepEqual(out, { ipos: 3, byField: { 'ipos.lotSize': 2, 'financial_data.netWorth': 1 }, failed: 0, asked: 4 });
+});
+
+test('the daily line passes only when both were checked and both are zero', () => {
+  const clean = { ipos: 18, byField: {}, failed: 0, asked: 40 };
+  assert.match(dailyLine({ code: 0, found: 0 }, clean), /^PASS: document gaps: 0 new or grown; blank although Chittorgarh prints a value: 0 on 18 live IPOs$/);
+  assert.match(dailyLine({ code: 0, found: 2 }, clean), /^FAIL: document gaps: 2 new or grown/);
+  assert.match(dailyLine({ code: 1, found: null }, clean), /^FAIL: document gaps: list not checked/);
+  assert.match(dailyLine({ code: 0, found: 0 }, { ...clean, byField: { 'ipos.lotSize': 1, 'ipos.isin': 3 } }), /^FAIL: .*value: 4 on 18 live IPOs \(ipos\.isin 3, ipos\.lotSize 1\)$/);
+  assert.match(dailyLine({ code: 0, found: 0 }, { ...clean, failed: 40 }), /^FAIL: .*NOT CHECKED \(40 of 40 reads failed\)/);
+  assert.match(dailyLine({ code: 0, found: 0 }, { problem: 'site answered 502' }), /^FAIL: .*NOT CHECKED \(site answered 502\)/);
+  assert.match(dailyLine({ code: 0, found: 0 }, { ...clean, ipos: 0, asked: 0 }), /^FAIL: .*NOT CHECKED \(no live IPO was read\)/);
 });

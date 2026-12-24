@@ -1,0 +1,207 @@
+/**
+ * E-cg-fill-structure / D94: the page parser on real captured pages, the write decision, and the job.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it, expect, vi } from 'vitest';
+import { readChittorgarhIssueStructure, pickCompanyWebsite } from '../../../src/scrapers/chittorgarh-detail-issue-structure.js';
+import { planIssueStructureFill, reservationFingerprint, type StoredStructure, type LastWritten } from '../../../src/services/chittorgarh-issue-structure-plan.js';
+import { runIssueStructureFillJob, type StructureFillDeps } from '../../../src/services/chittorgarh-issue-structure-fill.js';
+
+const page = (name: string) => readFileSync(join(__dirname, '../../fixtures/chittorgarh', name), 'utf8');
+const RUNWAL = page('chittorgarh-runwal-enterprises-detail-2026-10-02.html');
+const KWICK = page('chittorgarh-kwick-forensic-solutions-detail.html');
+
+const empty = (): StoredStructure => ({ ipos: { objectives: null, companyName: 'Runwal Enterprises Ltd.', companyWebsite: null }, details: null, valuation: null, reservation: [] });
+const nothingMine: LastWritten = () => undefined;
+
+describe('readChittorgarhIssueStructure (real pages)', () => {
+  it('reads a mainboard page: shares, reservation with max allottees, dates', () => {
+    const r = readChittorgarhIssueStructure(RUNWAL);
+    expect([r.totalShares, r.freshShares, r.ofsShares]).toEqual([16398962, 16398962, 0]);
+    expect([r.sharesPreIssue, r.sharesPostIssue]).toEqual([131391436, 147790398]);
+    expect(Object.fromEntries(r.reservation.map((x) => [x.category, [x.shares, x.maxAllottees]]))).toEqual({
+      QIB: [8139343, null], ANCHOR: [4883605, null], QIB_EX_ANCHOR: [3255738, null], NII: [2441804, null],
+      SNII: [813935, 1186], BNII: [1627869, 2372], RETAIL: [5697541, 116276], EMPLOYEE: [120274, null],
+    });
+    expect([r.refundDate, r.creditDate]).toEqual(['2026-10-01', '2026-10-01']);
+    expect(r.objectAmounts.map((o) => o.amountCrore)).toEqual([100, 225, 117.12, 57.88]);
+    expect([r.marketMakerName, r.marketMakerShares]).toEqual([null, null]);
+    expect(r.refused).toEqual([]);
+  });
+
+  it('reads an SME page: market maker and the offer for sale split', () => {
+    const r = readChittorgarhIssueStructure(KWICK);
+    expect([r.totalShares, r.freshShares, r.ofsShares]).toEqual([5641600, 4561600, 1080000]);
+    expect([r.marketMakerName, r.marketMakerShares]).toEqual(['R.K.Stock Holding Pvt.Ltd.', 283200]);
+  });
+
+  it('leaves out a split, a reservation and a shareholding that do not add up', () => {
+    const wrong = KWICK.replace(/(ttl_issue_size_ofs_in_shares\\?":)1080000/g, '$1999000')
+      .replace(/(total_shareholding_post_issue\\?":)21436440/g, '$112000')
+      .replace(/(shares_offered_rii\\?":)1878400/g, '$11878');
+    const r = readChittorgarhIssueStructure(wrong);
+    expect([r.freshShares, r.ofsShares, r.sharesPreIssue, r.sharesPostIssue]).toEqual([null, null, null, null]);
+    expect(r.reservation).toEqual([]);
+    expect(r.refused).toHaveLength(3);
+  });
+
+  it('leaves out shares after issue unless post minus pre is the fresh issue', () => {
+    const r = readChittorgarhIssueStructure(RUNWAL.replace(/(total_shareholding_post_issue\\?":)147790398/g, '$1167790398'));
+    expect([r.sharesPreIssue, r.sharesPostIssue]).toEqual([131391436, null]);
+  });
+
+  it('leaves out the issue size in shares unless shares times the upper price is the issue size', () => {
+    const r = readChittorgarhIssueStructure(RUNWAL.replace(/(issue_price_upper\\?":)305/g, '$1340'));
+    expect(r.totalShares).toBeNull();
+    expect(r.freshShares).toBe(16398962);
+  });
+
+  it('refuses a date whose printed weekday is not that date, and reads nothing from a page without a record', () => {
+    expect(readChittorgarhIssueStructure(RUNWAL.replace(/Thursday, October 1, 2026/g, 'Friday, October 1, 2026')).refundDate).toBeNull();
+    const none = readChittorgarhIssueStructure('<html><body>Total Issue Size 100 shares</body></html>');
+    expect([none.totalShares, none.reservation.length, none.marketMakerName, none.refundDate]).toEqual([null, 0, null, null]);
+  });
+});
+
+describe('company website', () => {
+  it('takes the one link whose domain carries the company name, not the lead managers\' or registrar\'s', () => {
+    expect(pickCompanyWebsite(readChittorgarhIssueStructure(RUNWAL).websites, 'Runwal Enterprises Ltd.')).toBe('https://runwalenterprises.com/');
+  });
+
+  it('refuses another company\'s domain, a plain http link, two different matches, and a name made of generic words', () => {
+    expect(pickCompanyWebsite(['https://www.jefferies.com'], 'Runwal Enterprises Ltd.')).toBeNull();
+    expect(pickCompanyWebsite(['http://runwalenterprises.com/'], 'Runwal Enterprises Ltd.')).toBeNull();
+    expect(pickCompanyWebsite(['https://runwal.com/', 'https://runwalgroup.in/'], 'Runwal Enterprises Ltd.')).toBeNull();
+    expect(pickCompanyWebsite(['https://indiaenterprises.com/'], 'India Enterprises Ltd.')).toBeNull();
+  });
+
+  it('accepts a domain made of the initials', () => {
+    expect(pickCompanyWebsite(['https://www.kfsl.co.in'], 'Kwick Forensic Solutions Ltd.')).toBe('https://www.kfsl.co.in');
+  });
+
+  it('fills a blank website, follows the page for its own value, and keeps anyone else\'s', () => {
+    const page = readChittorgarhIssueStructure(RUNWAL);
+    const site = 'https://runwalenterprises.com/';
+    const at = (companyWebsite: string | null, mine?: string) =>
+      planIssueStructureFill(page, { ...empty(), ipos: { ...empty().ipos, companyWebsite } }, (t, f) => (f === 'companyWebsite' ? mine : undefined)).ipos.companyWebsite;
+    expect(at(null)).toBe(site);
+    expect(at('https://old.runwalenterprises.com/', 'https://old.runwalenterprises.com/')).toBe(site);
+    expect(at('https://document.runwalenterprises.com/')).toBeUndefined();
+  });
+});
+
+describe('planIssueStructureFill', () => {
+  const kwick = readChittorgarhIssueStructure(KWICK);
+
+  it('fills blanks', () => {
+    const p = planIssueStructureFill(kwick, empty(), nothingMine);
+    expect(p.ipo_details).toMatchObject({ sharesPreIssue: 16874840, sharesPostIssue: 21436440, marketMakerShares: 283200, retailSharesOffered: 1878400, initiationOfRefundsDate: '2026-09-02' });
+    expect(p.ipo_valuation).toEqual({ totalSharesAtCap: 5641600, freshSharesAtCap: 4561600, ofsShares: 1080000 });
+    expect(p.pricingEvent).toBe('PRICE_BAND_AD');
+    expect(p.reservationSet).toHaveLength(8);
+  });
+
+  it('keeps another source\'s value and drops the whole group it disagrees with', () => {
+    const stored = { ...empty(), details: { sharesPreIssue: 16000000, marketMakerName: 'Printed In The Document' } };
+    const p = planIssueStructureFill(kwick, stored, nothingMine);
+    expect(p.ipo_details.sharesPreIssue).toBeUndefined();
+    expect(p.ipo_details.sharesPostIssue).toBeUndefined();
+    expect(p.ipo_details.marketMakerName).toBeUndefined();
+    expect(p.ipo_details.marketMakerShares).toBe(283200);
+    expect(p.disagreements[0]).toContain('shares before and after');
+  });
+
+  it('follows the page for a value this job wrote, and writes nothing when the page is unchanged', () => {
+    const stored = { ...empty(), details: { sharesPreIssue: 16000000 } };
+    const mine: LastWritten = (t, f) => (t === 'ipo_details' && f === 'sharesPreIssue' ? '16000000' : undefined);
+    expect(planIssueStructureFill(kwick, stored, mine).ipo_details.sharesPreIssue).toBe(16874840);
+    const rows = kwick.reservation.map((r, i) => ({ id: `r${i}`, ...r }));
+    const own: LastWritten = (t) => (t === 'ipo_reservation' ? reservationFingerprint(rows) : undefined);
+    expect(planIssueStructureFill(kwick, { ...empty(), reservation: rows }, own).reservationSet).toBeNull();
+  });
+
+  it('does not treat a value a document also printed as its own (R-PR2166 B1)', () => {
+    const stored: StoredStructure = {
+      ...empty(),
+      valuation: { pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 5641600, freshSharesAtCap: 4561600, ofsShares: 1080000 },
+      receipts: [{ table: 'ipo_valuation', field: 'totalSharesAtCap', value: '5641600' }],
+    };
+    const mine: LastWritten = (t, f) => (t === 'ipo_valuation' ? String(stored.valuation![f]) : undefined);
+    const changed = { ...kwick, totalShares: 5000000, freshShares: 3920000 };
+    const p = planIssueStructureFill(changed, stored, mine);
+    expect(p.ipo_valuation.totalSharesAtCap).toBeUndefined();
+    expect(p.ipo_valuation).toEqual({ freshSharesAtCap: null, ofsShares: null });
+  });
+
+  it('clears its own share counts when they can no longer add up (R-PR2166 B4)', () => {
+    const own = { pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 5641600, freshSharesAtCap: 4561600, ofsShares: 1080000 };
+    const mine: LastWritten = (t, f) => (t === 'ipo_valuation' ? String(own[f as 'ofsShares']) : undefined);
+    // The page's share counts moved before its rupee amount did: no total to check them against.
+    const noTotal = planIssueStructureFill({ ...kwick, totalShares: null, freshShares: 3920000 }, { ...empty(), valuation: own }, mine);
+    expect(noTotal.ipo_valuation).toEqual({ totalSharesAtCap: null, freshSharesAtCap: 3920000 });
+    // A document wrote the split; the fill's total no longer matches it.
+    const doc = { ...own, freshSharesAtCap: 4000000, ofsShares: 1000000 };
+    const total: LastWritten = (t, f) => (t === 'ipo_valuation' && f === 'totalSharesAtCap' ? '5641600' : undefined);
+    expect(planIssueStructureFill(kwick, { ...empty(), valuation: doc }, total).ipo_valuation).toEqual({ totalSharesAtCap: null });
+    // A document total the page cannot confirm: nothing is written beside it.
+    const docTotal = planIssueStructureFill({ ...kwick, totalShares: null }, { ...empty(), valuation: { pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 6000000 } }, nothingMine);
+    expect(docTotal.ipo_valuation).toEqual({});
+  });
+
+  it('adds only max allottees to a document\'s reservation rows, where the share count matches', () => {
+    const runwal = readChittorgarhIssueStructure(RUNWAL);
+    const rows = [
+      { id: 'a', category: 'RETAIL', shares: 5697541, maxAllottees: null },
+      { id: 'b', category: 'SNII', shares: 999, maxAllottees: null },
+    ];
+    const p = planIssueStructureFill(runwal, { ...empty(), reservation: rows }, nothingMine);
+    expect(p.reservationSet).toBeNull();
+    expect(p.reservationAllottees).toEqual([{ id: 'a', category: 'RETAIL', maxAllottees: 116276 }]);
+  });
+
+  it('puts an amount on the document\'s own objective line and never stores the page\'s wording', () => {
+    const runwal = readChittorgarhIssueStructure(RUNWAL);
+    const own = 'Repayment/ pre-payment, in full or in part, of certain outstanding borrowings availed by the Company';
+    const objectives = [{ sno: 1, description: own, amount: null }, { sno: 2, description: 'A line the page does not print', amount: null }];
+    const p = planIssueStructureFill(runwal, { ...empty(), ipos: { ...empty().ipos, objectives } }, nothingMine);
+    expect(p.ipos.objectives).toEqual([{ sno: 1, description: own, amount: 100 }, objectives[1]]);
+    const stated = [{ sno: 1, description: own, amount: 90 }];
+    expect(planIssueStructureFill(runwal, { ...empty(), ipos: { ...empty().ipos, objectives: stated } }, nothingMine).ipos.objectives).toBeUndefined();
+  });
+});
+
+describe('runIssueStructureFillJob', () => {
+  const deps = (html: string, over: Partial<StructureFillDeps> = {}): StructureFillDeps => ({
+    loadCandidates: async () => [{ id: '1', slug: 'kwick', companyName: 'Kwick Forensic Solutions Limited', verifierUrl: 'https://www.chittorgarh.com/ipo/x/1/' }],
+    lastTriedAt: async () => null,
+    markTried: async () => undefined,
+    fetchHtml: async () => html,
+    pageIsOwn: async () => true,
+    loadStored: async () => ({ stored: empty(), last: nothingMine }),
+    apply: vi.fn(async () => ['ipo_details.sharesPreIssue']),
+    logger: { info: () => undefined, warn: () => undefined },
+    ...over,
+  });
+
+  it('writes from the IPO\'s own page and counts what it wrote', async () => {
+    const s = await runIssueStructureFillJob(deps(KWICK));
+    expect(s.written).toEqual({ 'ipo_details.sharesPreIssue': 1 });
+  });
+
+  it('writes nothing from another company\'s page', async () => {
+    const d = deps(RUNWAL);
+    const s = await runIssueStructureFillJob(d);
+    expect(s.identityMismatch).toHaveLength(1);
+    expect(d.apply).not.toHaveBeenCalled();
+  });
+});
+
+describe('readChittorgarhIssueStructure (fixed price page)', () => {
+  it('checks the issue size against the single issue price when there is no band', () => {
+    const r = readChittorgarhIssueStructure(page('chittorgarh-utazzo-services-fixed-price-detail-2026-12-24.html'));
+    expect([r.totalShares, r.freshShares, r.ofsShares]).toEqual([2776000, 2776000, 0]);
+    expect([r.sharesPreIssue, r.sharesPostIssue]).toEqual([7648318, 10424318]);
+    expect(r.refused).toEqual([]);
+  });
+});

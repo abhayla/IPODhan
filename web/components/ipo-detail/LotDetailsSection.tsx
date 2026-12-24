@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { computeBidTiers } from '@/lib/utils/bid-tiers';
 import { Calculator } from 'lucide-react';
+import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 
 interface LotDetailsSectionProps {
   lotSize: number | null;
@@ -28,6 +29,7 @@ interface LotDetailsSectionProps {
   minRetailLots?: number | null;
   /** Mainboard shows one retail row, "1 to 13 lots", instead of a min and a max row. */
   mainboard?: boolean;
+  category?: IndividualCategory;
 }
 
 /**
@@ -52,6 +54,7 @@ export function LotDetailsSection({
   minBidQuantity,
   minRetailLots = 1,
   mainboard = false,
+  category = 'retail',
 }: LotDetailsSectionProps) {
   // Don't render if essential data is missing
   if (!lotSize || !priceRangeMin || !priceRangeMax) {
@@ -64,12 +67,13 @@ export function LotDetailsSection({
 
   // Bid-tier application table (Retail / sNII / bNII), valued at the upper band.
   const tiers =
-    minRetailLots === null ? null : computeBidTiers(lotSize, priceRangeMax, minRetailLots);
+    minRetailLots === null ? null : computeBidTiers(lotSize, priceRangeMax, minRetailLots, category);
+  const smeIndividual = category === 'sme_individual';
   const retailRows = !tiers
     ? []
-    : mainboard
+    : mainboard || smeIndividual
       ? [{
-          label: 'Retail',
+          label: smeIndividual ? 'Individual investor' : 'Retail',
           lots: tiers.retail.max.lots === tiers.retail.min.lots ? `${tiers.retail.min.lots}` : `${tiers.retail.min.lots} to ${tiers.retail.max.lots}`,
           shares: tiers.retail.max.shares === tiers.retail.min.shares ? formatNumber(tiers.retail.min.shares) : `${formatNumber(tiers.retail.min.shares)} to ${formatNumber(tiers.retail.max.shares)}`,
           amount: tiers.retail.max.amount === tiers.retail.min.amount ? formatCurrency(tiers.retail.min.amount) : `${formatCurrency(tiers.retail.min.amount)} to ${formatCurrency(tiers.retail.max.amount)}`,
@@ -135,10 +139,12 @@ export function LotDetailsSection({
           </div>
         )}
 
-        {minRetailLots !== null && (
+        {minRetailLots !== null && category !== 'unknown' && (
           <p className="mt-4 text-xs text-muted-foreground">
-            Retail investors can apply for {minRetailLots === 1 ? '1 lot' : `${minRetailLots} lots`} (minimum)
-            up to their investment capacity; the amount stays blocked in your bank account until allotment.
+            {smeIndividual
+              ? `In this SME issue an individual investor applies for exactly ${minRetailLots} lots. A bid for more than ${minRetailLots} lots is counted as non-institutional (NII).`
+              : `The smallest application is ${minRetailLots === 1 ? '1 lot' : `${minRetailLots} lots`}, and a retail application can be up to ₹2 lakh.`}{' '}
+            The amount stays blocked in your bank account until allotment.
           </p>
         )}
       </CardContent>
