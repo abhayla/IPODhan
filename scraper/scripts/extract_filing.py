@@ -96,6 +96,7 @@ try:
         extract_from_texts as extract_pnl_from_texts,
         prove_eps,
         prove_diluted_eps,
+        prove_diluted_eps_by_pe,
         check_pat_not_above_revenue,
         check_ebitda_at_least_pat,
         check_yoy_ratio_within_bounds,
@@ -3496,6 +3497,14 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
         emit.put_c_money(unit, "eps_diluted_by_fy", {str(k): v for k, v in diluted.items()},
                          diluted_page, "eps_diluted_by_fy_year_series",
                          check_fy_series(diluted, fiscal_years or list(diluted)))
+    else:
+        # A table the column reader does not take: the latest year only, proven by the printed P/E.
+        cap = (emit.fields.get("price_band_cap") or {}).get("value")
+        diluted, diluted_page = prove_diluted_eps_by_pe(own_cleaned, fiscal_years, cap)
+        if diluted:
+            emit.put_c_money(unit, "eps_diluted_by_fy", {str(k): v for k, v in diluted.items()},
+                             diluted_page, "eps_diluted_by_fy_year_series",
+                             check_fy_series(diluted, list(diluted)))
 
     # Figures the reader refused to read, so a stored copy of one can be replaced.
     set_aside = set_aside_figures(cleaned, pnl.get("metricPages"))
