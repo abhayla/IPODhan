@@ -593,29 +593,6 @@ export function coverLeadManagers(extraction: FilingExtraction): string[] | null
   return sanitizeLeadManagers(names);
 }
 
-/**
- * Item 40 (row 27): the objects-of-the-offer table as `ipos.objectives` ({sno, description, amount in
- * crore}), only from a passing VALUE whose every row is well formed. A row whose amount is an unpriced
- * [bullet] keeps `amount: null` (not priced yet); any malformed row drops the whole list, never a
- * partial one (a half-read table would publish a wrong total).
- */
-export function docObjectives(extraction: FilingExtraction): schema.IPOObjective[] | null {
-  const v = trusted(extraction, mappedField('ipos', 'objectives'));
-  if (!Array.isArray(v) || v.length === 0) return null;
-  const out: schema.IPOObjective[] = [];
-  for (const row of v) {
-    const r = row as { serial?: unknown; label?: unknown; amount_cr?: unknown } | null;
-    if (!r || typeof r.label !== 'string' || r.label.trim() === '') return null;
-    if (typeof r.serial !== 'number' || !Number.isInteger(r.serial)) return null;
-    let amount: number | null;
-    if (r.amount_cr === null) amount = null;
-    else if (typeof r.amount_cr === 'number' && Number.isFinite(r.amount_cr)) amount = r.amount_cr;
-    else return null;
-    out.push({ sno: r.serial, description: r.label.trim(), amount });
-  }
-  return out;
-}
-
 /** Item 39: the cover reader's registrar name, only as a passing VALUE. */
 export function coverRegistrar(extraction: FilingExtraction): string | null {
   return str(extraction, 'registrar_name');
@@ -1739,6 +1716,8 @@ export async function persistFilingExtraction(
             const stored = (await loadStoredDetails()).row?.[col];
             if (typeof stored === 'string' && typeof candidate[col] === 'string' && issuerValuesDisagree(col as never, stored, candidate[col] as string)) {
               logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page value');
+            } else if (typeof candidate[col] === 'number' && stored != null && Number(stored) !== candidate[col]) {
+              logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page number');
             }
           } catch { /* detection only; never blocks the write */ }
           continue;
@@ -2421,11 +2400,12 @@ export async function persistFilingExtraction(
   if (docRegistrar && documentMayWriteField('ipos', 'registrar', options.docType)) {
     iposCandidate.registrar = docRegistrar;
   }
-  // Item 40 / row 27: the objects table is this document's answer for `ipos.objectives` (receipt below,
-  // OD-96 family checked here too). A pure offer for sale (STATED_NOT_PRINTED) and every miss emit no
-  // value, so nothing is claimed and a stored value stays here; the re-read clear decides a stated none.
-  const docObjs = textFacts.objectives ?? docObjectives(extraction);
-  if (docObjs && documentMayWriteField('ipos', 'objectives', options.docType)) {
+  // OD-325: `ipos.objectives` comes only from the ruled-table reader (the checks are in filing-text-facts).
+  // The text-read `objects_of_offer` table splits wrapped rows and takes page numbers for amounts, so it
+  // is no longer saved. A draft's table is not saved either: objects change before the final document, and
+  // a draft list on a page could not be taken back safely.
+  const docObjs = textFacts.objectives;
+  if (docObjs && isFinalDocumentType(options.docType) && documentMayWriteField('ipos', 'objectives', options.docType)) {
     iposCandidate.objectives = docObjs;
   }
   // OD-129 (#938): the listing sentence on the cover pages decides the exchanges.

@@ -109,6 +109,28 @@ def test_lettered_sub_rows_are_the_objects_when_their_heading_has_no_amount():
     assert [i["printed_amount"] for i in got["items"]] == [345.5, 9986.81, 845.82]
 
 
+def test_a_split_first_letter_is_joined_only_when_the_document_prints_the_whole_word():
+    # Sagar Defence RHP prints "F unding" and "I nvestment" inside the table.
+    rows = [["Particulars", "Amount (₹ in million)"], ["F unding of working capital", "50.00"],
+            ["A new plant at Nashik", "20.00"], ["General corporate purposes", "[●]"]]
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in million)\nFunding of working capital. A new plant.")]
+    got = o.read_objects_table(pages, lambda i: [rows])
+    assert [i["label"] for i in got["items"]][:2] == ["Funding of working capital", "A new plant at Nashik"]
+
+
+def test_a_ruled_amount_that_the_running_text_table_prints_slightly_differently_is_refused(monkeypatch):
+    # Jayesh Logistics: the summary table says 71.37, the Objects chapter says 71.50.
+    rows = [["Particulars", "Amount (₹ in lakhs)"], ["Smart Logistics Application", "71.37"],
+            ["General corporate purposes", "[●]"]]
+    other = {"state": "TABLE", "items": [{"serial": 1, "amount_cr": 0.715}]}
+    monkeypatch.setattr(o.objects_of_offer, "read_objects_of_offer", lambda pages: other)
+    got = _objects(rows, "(₹ in lakhs)")
+    assert got["items"] == [] and got["reason"] == "objects_figures_differ_between_pages"
+    # A wild difference is the text reader's misread, not the filing's conflict.
+    other["items"][0]["amount_cr"] = 0.04
+    assert _objects(rows, "(₹ in lakhs)")["items"]
+
+
 def test_a_table_that_does_not_add_up_or_is_not_the_objects_table_is_refused():
     short = [["Particulars", "Amount"], ["Capital expenditure", "100.00"], ["Net Proceeds", "900.00"]]
     calculation = [["Particulars", "Amount"], ["Gross Proceeds", "900.00"], ["(Less) Offer expenses", "90.00"], ["Net Proceeds", "810.00"]]
@@ -271,3 +293,148 @@ def test_a_footnote_symbol_is_not_part_of_a_sellers_name():
             if word["text"] == "Viradiya":
                 word["text"] = "Viradiya*"
     assert all("*" not in i["name"] for i in _read(o.read_selling_shareholders, pages)["items"])
+
+
+def _font_word(text, x0, x1, font="TimesNewRomanPSMT", top=100, size=10.0):
+    return {"text": text, "x0": x0, "x1": x1, "top": top, "bottom": top + size, "fontname": font,
+            "chars": [{"text": c, "size": size, "bottom": top + size} for c in text]}
+
+
+def test_a_word_printed_in_two_fonts_is_one_word():
+    # Vishwas Refoils RHP page 147: "household" changes subset font after "ho".
+    words = [_font_word("ho", 100, 110, "OE+Times"), _font_word("usehold", 110.5, 145), _font_word("demand.", 148, 180)]
+    assert [w["text"] for w in o.lines_from_words(words)[0]["words"]] == ["household", "demand."]
+
+
+def test_a_footnote_at_the_foot_of_the_page_is_not_part_of_about():
+    # Atomberg RHP page 269: footnote 1, set smaller, sits between the paragraph's two halves.
+    first = ("We are a research and development led company that builds consumer appliances for Indian households under "
+             "our brand, with applications across")
+    note = "The Redseer Report defines deep tech engineering platforms as businesses that spend on research."
+    rest = "different industries, through one of our Subsidiaries."
+    words = [_font_word("Overview", 54, 100, "Times-Bold", top=80)]
+    words += [_font_word(first, 54, 500, top=100), _font_word(note, 54, 500, top=620, size=9.0),
+              _font_word(rest, 54, 300, top=700)]
+    pages = [(0, "OUR BUSINESS\nOverview")]
+    answer = o.read_about(pages, lambda _i: o.lines_from_words(words))
+    assert answer["value"] == first + " " + rest
+
+
+def test_a_page_footer_is_not_part_of_a_strength():
+    # Cloud Interiors RHP page 129: the heading ends one page, the footer follows, the sentence is overleaf.
+    def line(text, top, bold=False):
+        return {"words": [{"text": text, "x0": 72, "x1": 300, "bold": bold}], "top": top, "bottom": top + 10}
+
+    lines = [line("OUR COMPETITIVE STRENGTHS", 0, True),
+             line("Proficient workforce with specialized expertise", 20, True), line("Our team is experienced.", 30),
+             line("Adhering quality standards", 60, True), line("Page | 129", 80),
+             line("We are an ISO certified organization.", 100), line("OUR BUSINESS STRATEGY", 500, True)]
+    got = [i["text"] for i in o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: lines)["items"]]
+    assert got[1] == "Adhering quality standards. We are an ISO certified organization."
+
+
+def test_i_e_does_not_end_the_first_sentence():
+    items = _strengths_of(
+        ("Long standing relationships with customers", "We have ties with our primary customer i.e. Tata Motors."),
+        ("Experienced management team of promoters", "Our promoters lead the business."))
+    assert items[0]["text"].endswith("primary customer i.e. Tata Motors.")
+
+
+def test_a_chart_title_over_its_column_heads_is_not_a_strength():
+    # Travelstack RHP page 220.
+    items = _strengths_of(
+        ("Strong client retention through embedding", "TravelPlus develops deep client relationships."),
+        ("Demonstrated revenue growth and leverage", "We have grown our revenue."))
+    assert len(items) == 2
+
+    def line(text, bold, top, x0=72):
+        return {"words": [{"text": text, "x0": x0, "x1": 300, "bold": bold}], "top": top, "bottom": top + 10}
+
+    lines = [line("OUR COMPETITIVE STRENGTHS", True, 0),
+             line("Strong client retention through embedding", True, 20),
+             line("TravelPlus develops deep client relationships.", False, 30),
+             line("Indexed GTV cohorts – half yearly", True, 60),
+             line("Onboardin H1 H2 H3 H4 H5 H6 H7 H8", True, 80, x0=78),
+             line("g period", True, 90, x0=83),
+             line("Platform adoption is accelerating within enterprise clients.", False, 110),
+             line("Demonstrated revenue growth and leverage", True, 140),
+             line("We have grown our revenue.", False, 150),
+             line("OUR BUSINESS STRATEGY", True, 500)]
+    got = [i["text"] for i in o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: lines)["items"]]
+    assert got == ["Strong client retention through embedding. TravelPlus develops deep client relationships.",
+                   "Demonstrated revenue growth and leverage. We have grown our revenue."]
+
+
+def test_an_italic_sub_heading_is_not_the_first_sentence():
+    # Atomberg RHP page 285.
+    def line(text, top, bold=False, italic=False):
+        return {"words": [{"text": text, "x0": 54, "x1": 300, "bold": bold, "italic": italic}],
+                "top": top, "bottom": top + 10}
+
+    lines = [line("OUR COMPETITIVE STRENGTHS", 0, bold=True),
+             line("Premium consumer brand with strong pricing power", 20, bold=True, italic=True),
+             line("Our consumer-centric brand ethos and data-driven marketing engine", 40, italic=True),
+             line("We have adopted a digital-first approach.", 60),
+             line("Integrated manufacturing capabilities and vendors", 80, bold=True, italic=True),
+             line("We have set up integrated plants.", 100),
+             line("OUR BUSINESS STRATEGY", 500, bold=True)]
+    got = [i["text"] for i in o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: lines)["items"]]
+    assert got[0] == "Premium consumer brand with strong pricing power. We have adopted a digital-first approach."
+
+
+def test_two_words_of_one_font_stay_two_words_however_narrow_the_space():
+    # Gujarat Victory Forging prospectus page 192: "copper busbar" on a tight justified line.
+    words = [_font_word("copper", 100, 130), _font_word("busbar", 130.6, 160)]
+    assert [w["text"] for w in o.lines_from_words(words)[0]["words"]] == ["copper", "busbar"]
+
+
+def _numbered_strengths(*rows):
+    """Rows of (x0 of the first word, text, bold) under the strengths heading."""
+    def line(x0, text, bold, top):
+        words, x = [], x0
+        for w in text.split():
+            words.append({"text": w, "x0": x, "x1": x + 10, "bold": bold})
+            x += 18 if words[-1]["text"][:-1].isdigit() else 14
+        return {"words": words, "top": top, "bottom": top + 10}
+
+    lines = [line(72, "OUR COMPETITIVE STRENGTHS", True, 0)]
+    lines += [line(x0, text, bold, 20 * (n + 1)) for n, (x0, text, bold) in enumerate(rows)]
+    lines.append(line(72, "OUR BUSINESS STRATEGY", True, 900))
+    return [i["text"] for i in o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: lines)["items"]]
+
+
+_TWO_NUMBERED = ((72, "1. Integrated manufacturing operations here", True), (90, "We make our own tape.", False),
+                 (72, "2. Diversified product portfolio today", True), (90, "We sell many products.", False))
+
+
+def test_a_numbered_two_word_strength_is_not_left_out():
+    # Shree Balajee prospectus page 117, "4. Quality assurance".
+    got = _numbered_strengths(*_TWO_NUMBERED, (72, "3. Quality assurance", True), (90, "We keep standards.", False))
+    assert got[-1] == "Quality assurance. We keep standards."
+    assert len(got) == 3
+
+
+def test_an_unnumbered_heading_in_a_numbered_list_gives_no_list():
+    # Dasra RHP page 139: "Experienced Promoters" is printed where the numbers start.
+    assert _numbered_strengths(*_TWO_NUMBERED, (72, "Experienced Promoters", True),
+                               (72, "Our team are qualified doctors.", False)) == []
+
+
+def test_a_wrapped_heading_with_a_date_keeps_its_strength():
+    got = _numbered_strengths(*_TWO_NUMBERED, (72, "3. Largest order book in our segment", True),
+                              (90, "as of March 31, 2026", True), (90, "Our order book is large.", False))
+    assert len(got) == 3 and got[-1].startswith("Largest order book in our segment")
+
+
+def test_a_short_unnumbered_heading_with_prose_gives_no_list():
+    assert _strengths_of(("Integrated manufacturing operations here", "We make our own tape."),
+                         ("Diversified product portfolio today", "We sell many products."),
+                         ("Quality assurance", "We keep standards.")) == []
+
+
+def test_the_footnote_under_the_seller_table_is_not_read_into_the_last_name():
+    # Lalbaba prints "(1) As certified by ..." and the text layer drops the digit: "() As certified by".
+    path = _FIXTURE.parent / "lalbaba-engineering-ltd-rhp-cover-pages.json"
+    items = _read(o.read_selling_shareholders, json.loads(path.read_text(encoding="utf-8")))["items"]
+    assert [i["name"] for i in items][-1] == "Kishan Dhanuka & Sons HUF (through its karta Kishan Dhanuka)"
+    assert len(items) == 6
