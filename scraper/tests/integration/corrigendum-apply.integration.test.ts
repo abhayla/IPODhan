@@ -1,0 +1,140 @@
+/**
+ * OD-332 on ipodhan_test with the real SQL: an unread notice holds, a read one is applied to the stored
+ * rows with the old value logged, and a zip of an unlisted IPO is listed again after a day.
+ *
+ *   DATABASE_URL=postgresql://<user>:<pw>@localhost:5432/ipodhan_test \
+ *     npx vitest run -c vitest.integration.config.ts tests/integration/corrigendum-apply.integration.test.ts
+ */
+import fs from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { Pool } from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { sql } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
+import { DocumentRepository } from '@ipodhan/shared/repositories';
+import { applyCorrections } from '../../src/services/corrigendum-apply';
+import { hasUncheckedCorrigendum, loadUnreadNotices } from '../../src/services/unchecked-corrigendum';
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const IPO = '00000000-0000-4000-9332-000000000001';
+const DOC = '00000000-0000-4000-9332-000000000002';
+const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [], scan: async () => ['0', []] } as never;
+const pages: string[] = JSON.parse(
+  fs.readFileSync(new URL('../fixtures/corrigendum/apar.json', import.meta.url), 'utf8')
+).pages;
+
+describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored rows', () => {
+  let pool: Pool;
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  const one = async (query: ReturnType<typeof sql>) =>
+    ((await db.execute(query)) as unknown as { rows: Record<string, unknown>[] }).rows[0];
+  const cleanup = () => db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
+
+  const seed = async () => {
+    await db.execute(sql`DELETE FROM data_conflicts WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`DELETE FROM field_protection_metadata WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`DELETE FROM financial_statements WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`DELETE FROM financial_data WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`DELETE FROM ipo_details WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`UPDATE ipos SET issue_size = 187440000 WHERE id = ${IPO}::uuid`);
+    await db.execute(sql`INSERT INTO ipo_details (ipo_id, market_maker_shares, shares_pre_issue, shares_post_issue, fresh_issue, data_source)
+      VALUES (${IPO}::uuid, 120000, 7010000, 9509200, 187440000, 'TEST')`);
+    await db.execute(sql`INSERT INTO financial_data (ipo_id, net_worth, promoter_holding_post_issue)
+      VALUES (${IPO}::uuid, 16.42, 73.72)`);
+    await db.execute(sql`DELETE FROM ipo_valuation WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`INSERT INTO ipo_valuation (ipo_id, pricing_event, price_cap, total_shares_at_cap, fresh_shares_at_cap, shares_at_cap)
+      VALUES (${IPO}::uuid, ${schema.pricingEventEnum.enumValues[0]}::pricing_event, 75, 2499200, 2499200, 2499200)`);
+  };
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
+    db = drizzle(pool, { schema });
+    await cleanup();
+    await db.insert(schema.ipos).values({
+      id: IPO, companyName: 'OD332 Test Ltd', slug: 'od332-test-ltd', status: 'CLOSED', segment: 'SME',
+      offeringType: 'IPO', priceRangeMin: 71, priceRangeMax: 75,
+    } as never);
+    await seed();
+    await db.execute(sql`INSERT INTO documents (id, ipo_id, type, url, title, sha256, zip_members_checked_at)
+      VALUES (${DOC}::uuid, ${IPO}::uuid, 'CORRIGENDUM', 'https://example.invalid/od332.zip', 'Notice', ${'a'.repeat(64)},
+              (now() AT TIME ZONE 'UTC') - interval '2 days')`);
+  });
+
+  afterAll(async () => {
+    await cleanup();
+    await pool.end();
+  });
+
+  it('lists the zip of an unlisted IPO again after a day', async () => {
+    const repo = new DocumentRepository(db as never, noRedis);
+    const listed = await repo.listZipsWithUncheckedMembers({ slug: 'od332-test-ltd' });
+    expect(listed.map((z) => z.documentId)).toEqual([DOC]);
+  });
+
+  it('holds and asks for a read while the notice has no page text', async () => {
+    expect(await hasUncheckedCorrigendum(db, IPO)).toBe(true);
+    expect((await loadUnreadNotices(db, IPO)).map((n) => n.id)).toEqual([DOC]);
+    expect(await applyCorrections(db, IPO, 'apply')).toEqual([]);
+  });
+
+  it('leaves a figure an admin holds', async () => {
+    await db.insert(schema.documentPages).values(pages.map((text, i) => ({ documentId: DOC, pageNumber: i + 1, text })));
+    await db.execute(sql`INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
+      VALUES (${IPO}::uuid, 'ipo_details', 'marketMakerShares', true)`);
+    const changed = await applyCorrections(db, IPO, 'apply');
+    expect(changed.map((c) => c.column)).not.toContain('marketMakerShares');
+    await db.execute(sql`DELETE FROM field_protection_metadata WHERE ipo_id = ${IPO}::uuid`);
+  });
+
+  it('blanks again a superseded amount the old filing wrote back, and apply later fills everything', async () => {
+    await seed();
+    const money = async () =>
+      (await one(sql`SELECT issue_size FROM ipos WHERE id = ${IPO}::uuid`)).issue_size;
+    await applyCorrections(db, IPO, 'hold');
+    expect(await money()).toBeNull();
+    await db.execute(sql`UPDATE ipos SET issue_size = 187440000 WHERE id = ${IPO}::uuid`);
+    await applyCorrections(db, IPO, 'hold');
+    expect(await money()).toBeNull();
+    await applyCorrections(db, IPO, 'apply');
+    expect(Number(await money())).toBe(188040000);
+    const fin = await one(sql`SELECT net_worth FROM financial_data WHERE ipo_id = ${IPO}::uuid`);
+    expect(Number(fin.net_worth)).toBe(16.37);
+    // Back to the old figures for the next case.
+    await seed();
+  });
+
+  it('keeps a corrected issue size through repeated hold passes', async () => {
+    await seed();
+    await db.execute(sql`UPDATE ipos SET issue_size = 188000000 WHERE id = ${IPO}::uuid`);
+    for (const pass of [1, 2, 3]) {
+      const changed = await applyCorrections(db, IPO, 'hold');
+      expect(changed.map((c) => c.column)).not.toContain('issueSize');
+      if (pass > 1) expect(changed).toEqual([]);
+    }
+    const row = await one(sql`SELECT issue_size FROM ipos WHERE id = ${IPO}::uuid`);
+    expect(Number(row.issue_size)).toBe(188000000);
+    await seed();
+  });
+
+  it('leaves a financial statements list an admin owns', async () => {
+    await db.execute(sql`INSERT INTO financial_statements (ipo_id, fiscal_year, basis, unit, net_worth)
+      VALUES (${IPO}::uuid, 2026, 'STANDALONE', 'LAKH', 1642.29)`);
+    await db.execute(sql`INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
+      VALUES (${IPO}::uuid, 'financial_statements', '*', true)`);
+    const changed = await applyCorrections(db, IPO, 'apply');
+    expect(changed.map((c) => c.table)).not.toContain('financial_statements');
+    await seed();
+  });
+
+  it('writes the corrected figures, logs the old ones, and then has nothing left to do', async () => {
+    const changed = await applyCorrections(db, IPO, 'apply');
+    expect(changed.length).toBeGreaterThan(0);
+    const details = await one(sql`SELECT market_maker_shares, shares_post_issue FROM ipo_details WHERE ipo_id = ${IPO}::uuid`);
+    expect(Number(details.market_maker_shares)).toBe(126400);
+    const fin = await one(sql`SELECT net_worth, promoter_holding_post_issue FROM financial_data WHERE ipo_id = ${IPO}::uuid`);
+    expect([Number(fin.net_worth), Number(fin.promoter_holding_post_issue)]).toEqual([16.37, 73.65]);
+    const log = await one(sql`SELECT value1, value2 FROM data_conflicts WHERE ipo_id = ${IPO}::uuid AND field_name = 'marketMakerShares'`);
+    expect(log).toMatchObject({ value1: '120000', value2: '126400' });
+    expect(await applyCorrections(db, IPO, 'apply')).toEqual([]);
+  });
+});

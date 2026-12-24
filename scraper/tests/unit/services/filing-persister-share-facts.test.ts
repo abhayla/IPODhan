@@ -146,7 +146,7 @@ describe('filing-persister: share facts', () => {
     const value = [{ name: 'A Seller', holderType: 'PROMOTER', sharesOffered: 1000, amountInr: null, quote: 'A Seller 1,000', page: 0 }];
     const extra = {
       selling_shareholders: { value, page: 0, check: { passed: true, name: 'offer_for_sale_table_read' } },
-      offer_shares_ofs: { value: 1000, page: 1, check: { passed: true, name: 'issue_table_arithmetic' } },
+      ofs_shares: { value: 1000, page: 1, check: { passed: true, name: 'cover_arithmetic' } },
     };
     expect((await run({ sellers: true, extra })).replaceSellers).toHaveBeenCalledTimes(1);
     expect((await run({ sellers: true, extra, corrigendum: true })).replaceSellers).not.toHaveBeenCalled();
