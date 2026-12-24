@@ -310,7 +310,7 @@ export async function scrapeAnchorInvestorsDetailed(
     }
     const report = parsed.value;
 
-    const qibReason = await checkAgainstIssueSize(db, ipoId, report.totalAmountRupees);
+    const qibReason = await checkAgainstIssueTerms(db, ipoId, report.totalAmountRupees, report.bidPrice);
     if (qibReason) {
       logger.warn(`[Anchor Investors] ${companyName}: ${qibReason}`);
       return { data: null, failure: { kind: 'issue_size_conflict', reason: qibReason } };
@@ -542,6 +542,23 @@ export function extractPageTexts(pdfPath: string): SidecarResult {
 }
 
 /**
+ * Anchors are always allotted inside the price band, so a derived bid price outside it means the
+ * amounts were misread. Rows and percentages still agree with each other when every amount is off
+ * by the same factor; only the band catches that. An unknown band checks nothing.
+ */
+export function bidPriceOutsideBand(
+  bidPrice: number,
+  bandMin: number | string | null | undefined,
+  bandMax: number | string | null | undefined
+): string | null {
+  const min = Number(bandMin ?? 0);
+  const max = Number(bandMax ?? 0);
+  if (!(min > 0) || !(max >= min)) return null;
+  if (bidPrice >= min - 0.01 && bidPrice <= max + 0.01) return null;
+  return `anchor bid price Rs ${bidPrice} is outside the price band Rs ${min} to ${max}`;
+}
+
+/**
  * SEBI caps the anchor portion at 60% of the QIB portion, which is half of a
  * book-built issue - so the anchor book can never exceed ~30% of the offer.
  * Checked only when the IPO row carries an issue size; a missing size is not
@@ -549,16 +566,23 @@ export function extractPageTexts(pdfPath: string): SidecarResult {
  *
  * Returns a reason when the letter contradicts the offer, null when it does not.
  */
-async function checkAgainstIssueSize(
+async function checkAgainstIssueTerms(
   db: NodePgDatabase<typeof schema>,
   ipoId: string,
-  anchorAmountRupees: number
+  anchorAmountRupees: number,
+  bidPrice: number
 ): Promise<string | null> {
   const rows = await db
-    .select({ issueSize: schema.ipos.issueSize })
+    .select({
+      issueSize: schema.ipos.issueSize,
+      priceRangeMin: schema.ipos.priceRangeMin,
+      priceRangeMax: schema.ipos.priceRangeMax,
+    })
     .from(schema.ipos)
     .where(eq(schema.ipos.id, ipoId))
     .limit(1);
+  const bandReason = bidPriceOutsideBand(bidPrice, rows[0]?.priceRangeMin, rows[0]?.priceRangeMax);
+  if (bandReason) return bandReason;
   const issueSize = Number(rows[0]?.issueSize ?? 0);
   if (!Number.isFinite(issueSize) || issueSize <= 0) return null;
 

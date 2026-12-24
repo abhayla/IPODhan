@@ -4220,3 +4220,11 @@ export async function markIpoAnswersRoundDone(
     .returning({ id: ipos.id });
   return rows.length > 0;
 }
+
+/**
+ * Repair-tool write of `ipo_details.exchanges` for one row (row E-ipo-details-exchanges-both). The caller holds the
+ * field-hold lock in `tx` and has checked it. Lives in this already-baselined file (write ratchet, T-316).
+ */
+export async function writeDetailsExchanges(tx: NodePgDatabase<typeof schema>, ipoId: string, exchanges: string[] | null): Promise<void> {
+  await tx.update(ipoDetails).set({ exchanges, updatedAt: sql`now()` }).where(eq(ipoDetails.ipoId, ipoId));
+}

@@ -2649,6 +2649,8 @@ export async function createSubscriptionSnapshot(
      * before the close, so the never-reduce, exchange-only (D59) and age guards do not protect it.
      */
     replacesEarlyReading?: boolean;
+    /** The final pass and the repair replace what the page shows, even when the source timed its answer earlier. */
+    mustBeShown?: boolean;
   } = {}
 ): Promise<string | null> {
   const startTime = Date.now();
@@ -2731,6 +2733,15 @@ export async function createSubscriptionSnapshot(
     return null;
   }
 
+  // The page shows the newest row of any scope. The source's own "as on" time is kept on the provenance row.
+  let { timestamp } = resolvedTimestamp;
+  if (options.mustBeShown || options.replacesEarlyReading) {
+    const shown = await subscriptionRepository.findShown(ipoId);
+    // A Date from the database, or its ISO string (with zone) from the cache.
+    const shownAt = shown ? new Date(shown.timestamp).valueOf() : -Infinity;
+    if (shownAt >= timestamp.getTime()) timestamp = new Date(shownAt + 1000);
+  }
+
   // D56/D59/D62: the snapshot's categories pass the subscription check; a bad snapshot is one bad reading.
   const newFieldGate = await gateStoredNewFields((subscriptionRepository as unknown as { db: unknown }).db, {
     door: 'createSubscriptionSnapshot',
@@ -2756,7 +2767,7 @@ export async function createSubscriptionSnapshot(
       const subscriptionData: SubscriptionInsert = {
         ipoId,
         // W-38: source observation time (falls back to now() only when absent).
-        timestamp: resolvedTimestamp.timestamp,
+        timestamp,
         qibSubscription: scrapedSubscription.qibSubscription?.toString(),
         niiSubscription: scrapedSubscription.niiSubscription?.toString(),
         retailSubscription: scrapedSubscription.retailSubscription?.toString(),

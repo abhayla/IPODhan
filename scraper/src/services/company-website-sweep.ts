@@ -28,7 +28,7 @@ export async function sweepIntermediaryWebsites(args: {
       await db.transaction(async (tx: any) => {
         const { patch, hold } = await args.filterPatchUnderHold(tx, r.id, 'ipos', { companyWebsite: null });
         if ((hold && hold.hidden) || !('companyWebsite' in patch)) return;
-        await new IPORepository(tx, redis as never).update(r.id, patch as never, { honourProtection: { source: 'CHITTORGARH' } });
+        await new IPORepository(tx, redis).update(r.id, patch as never, { honourProtection: { source: 'CHITTORGARH' } });
         out.blanked.push(`${r.slug}: ${r.website}`);
       });
     } catch (err) {

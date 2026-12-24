@@ -5,6 +5,7 @@
  * write that changes the value without stamping it leaves the stamp unmatched, so the figure is hidden, never shown
  * under an old year. A figure the offer document's own statement rows print for the latest full year is proven too.
  */
+import { fiscalYearEnded, isFullYearRow } from './statement-period';
 
 /**
  * Columns that belong to a period. `eps` and `peRatio` are built on the post-issue (possibly annualised) earnings;
@@ -57,8 +58,12 @@ export function provenYear(
   statements: readonly PeriodStatementRow[] = []
 ): number | null {
   const stamp = periods?.[field];
-  if (stamp && stamp.fy !== null && sameFigure(stamp.v, value)) return stamp.fy;
-  const fullYears = statements.filter((r) => !r.periodEnd || r.periodEnd.slice(5, 7) === '03');
+  if (stamp && stamp.fy !== null && sameFigure(stamp.v, value)) {
+    // A stamp naming a part year (six months to September 2026 is stored as 2027) proves nothing.
+    const partYear = !fiscalYearEnded(stamp.fy) || statements.some((r) => r.fiscalYear === stamp.fy && !isFullYearRow(r));
+    if (!partYear) return stamp.fy;
+  }
+  const fullYears = statements.filter((r) => isFullYearRow(r));
   if (fullYears.length === 0) return null;
   const latest = Math.max(...fullYears.map((r) => r.fiscalYear));
   const printed = fullYears

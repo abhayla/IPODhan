@@ -1531,6 +1531,8 @@ jobs:
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts
           tests/integration/repair-exchange-issue-size.integration.test.ts
           tests/integration/repair-listing-venues.integration.test.ts
+          tests/integration/repair-details-exchanges.integration.test.ts
+          tests/integration/correct-field.integration.test.ts
           tests/integration/listed-exchange-sync.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
@@ -1626,6 +1628,7 @@ jobs:
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
+          tests/integration/chittorgarh-offer-fill.integration.test.ts
           tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child

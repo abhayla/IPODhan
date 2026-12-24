@@ -5,17 +5,26 @@
  */
 export const SUBSCRIPTION_CONFIRMED_METHOD = 'final-subscription-confirmed';
 
-export type SubscriptionFinality =
-  | { state: 'confirmed' }
+/** An exchange reading that replaced an early one and no second source has confirmed yet. */
+export const SUBSCRIPTION_REPLACED_METHOD = 'final-subscription-replaced';
+
+/** `readAt`: the source's "as on" time, when the row was stored later than that to be the one shown. */
+export type SubscriptionFinality = { readAt?: string } & (
+  /** `agreedWithChittorgarh` SAME: the two totals match as printed; MARKET_MAKER: they match once it is taken out; SAME_BIDS: same bids, different shares offered. */
+  | { state: 'confirmed'; agreedWithChittorgarh?: 'SAME' | 'MARKET_MAKER' | 'SAME_BIDS' }
   | { state: 'chittorgarh'; asOn: string | null }
-  | { state: 'unconfirmed' };
+  | { state: 'unconfirmed' }
+);
 
 export function subscriptionFinality(
   marker: { source?: string | null; dataLineage?: unknown } | null | undefined,
   snapshotId: string | null | undefined,
 ): SubscriptionFinality {
-  const lineage = marker?.dataLineage as { method?: string; snapshotId?: string; asOn?: string } | null | undefined;
+  const lineage = marker?.dataLineage as { method?: string; snapshotId?: string; asOn?: string; basis?: 'SAME' | 'MARKET_MAKER' | 'SAME_BIDS'; readAt?: string } | null | undefined;
   if (!snapshotId || !lineage || lineage.snapshotId !== snapshotId) return { state: 'unconfirmed' };
-  if (marker?.source === 'CHITTORGARH') return { state: 'chittorgarh', asOn: lineage.asOn ?? null };
-  return lineage.method === SUBSCRIPTION_CONFIRMED_METHOD ? { state: 'confirmed' } : { state: 'unconfirmed' };
+  const at = lineage.readAt ? { readAt: lineage.readAt } : {};
+  if (lineage.method === SUBSCRIPTION_CONFIRMED_METHOD) {
+    return { state: 'confirmed', ...(lineage.basis ? { agreedWithChittorgarh: lineage.basis } : {}), ...at };
+  }
+  return marker?.source === 'CHITTORGARH' ? { state: 'chittorgarh', asOn: lineage.asOn ?? null, ...at } : { state: 'unconfirmed', ...at };
 }

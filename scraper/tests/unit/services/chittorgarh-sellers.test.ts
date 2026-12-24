@@ -21,7 +21,7 @@ describe('readChittorgarhSellers (real pages)', () => {
   });
 
   it('reads a table that prints rupees only', () => {
-    const r = readChittorgarhSellers(page('sagar-defence'));
+    const r = readChittorgarhSellers(page('sagar-defence-engineering'));
     expect(r.sellers.length).toBeGreaterThan(10);
     expect(r.sellers.every((s) => s.sharesOffered === null && s.amountInr! > 0)).toBe(true);
   });

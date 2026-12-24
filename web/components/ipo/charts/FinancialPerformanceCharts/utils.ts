@@ -5,7 +5,8 @@
  * for financial chart components.
  */
 
-import { hasStatementFigure, isFullYear } from '@/lib/ipo-detail/document-financials';
+import { hasStatementFigure } from '@/lib/ipo-detail/document-financials';
+import { isFullYearRow, partYearLabel, showableRows } from '@ipodhan/shared/utils/statement-period';
 import { sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { calculateGrowth } from '@/lib/utils/chart-data';
 import type {
@@ -610,7 +611,9 @@ export function restatedStatementTable(stored: FinancialStatementView[], priceCa
   // A stored figure that is impossible or contradicts its neighbours is never printed.
   const { rows: statements } = sanitizeStatementRows(stored, { priceCap });
 
-  const years = statements.filter(hasStatementFigure).sort((a, b) => a.fiscalYear - b.fiscalYear);
+  const years = showableRows(statements.filter(hasStatementFigure))
+    .sort((a, b) => a.fiscalYear - b.fiscalYear)
+    .map((y) => ({ ...y, label: partYearLabel(y.periodEnd) ?? `FY${y.fiscalYear}` }));
 
   const toNumber = (v: string | null): number | null => {
     if (v === null || v === '') return null;
@@ -630,14 +633,14 @@ export function restatedStatementTable(stored: FinancialStatementView[], priceCa
 
   // The document's own return on net worth wins; a figure worked out here is another basis
   // (closing net worth, exceptional items in) and says so.
-  const stated = years.map((y) => (isFullYear(y.periodEnd) ? toNumber(y.ronw ?? null) : null));
+  const stated = years.map((y) => (isFullYearRow(y) ? toNumber(y.ronw ?? null) : null));
   const returnOnNetWorth = stated.some((v) => v !== null)
     ? { label: 'RoNW (%), as stated in the offer document', suffix: '%', values: stated }
     : {
         label: 'Return on net worth (%), worked out: profit after tax ÷ year-end net worth',
         suffix: '%',
         values: years.map((y) => {
-          if (!isFullYear(y.periodEnd)) return null;
+          if (!isFullYearRow(y)) return null;
           const pat = toNumber(y.pat);
           const nw = toNumber(y.netWorth);
           return pat === null || nw === null || nw <= 0 ? null : (pat / nw) * 100;

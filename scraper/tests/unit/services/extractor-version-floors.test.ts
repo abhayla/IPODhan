@@ -28,9 +28,9 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('a type no version changed keeps the default floor (no needless re-read of anchors or corrigenda)', () => {
+  it('a type no version changed keeps the default floor (no needless re-read of corrigenda)', () => {
     const changed = new Set(Object.values(changes!).flat());
-    for (const type of ['ANCHOR_ALLOCATION_REPORT', 'CORRIGENDUM']) {
+    for (const type of ['CORRIGENDUM']) {
       expect(changed.has(type)).toBe(false);
       expect(persist.rereadSinceFor(type)).toBe(persist.REREAD_SINCE_DEFAULT);
     }
@@ -38,8 +38,9 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
 
   it('keeps today\'s floors exactly (merge 11 re-opens the advert and the prospectus family)', () => {
     for (const type of ['PRICE_BAND_AD', 'RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe(persist.EXTRACTOR_VERSION);
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24p');
     }
+    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe(persist.EXTRACTOR_VERSION);
   });
 });
 
@@ -83,6 +84,6 @@ describe('group merge 6: price band adverts are read again', () => {
   it("the advert's floor is the version that last changed its reader (the money row guards)", async () => {
     const floors = await import('../../../src/services/extractor-version-floors.js');
     expect(floors.EXTRACTOR_VERSION_CHANGES['extract_filing.py@2026-12-24j']).toContain('PRICE_BAND_AD');
-    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe(floors.EXTRACTOR_VERSION);
+    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24p');
   });
 });

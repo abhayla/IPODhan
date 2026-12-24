@@ -312,8 +312,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData: storedFinancialData, anchorInvestor, documents } = data;
 
   // Latest subscription snapshot for the page's subscription figures
-  const latestSubscription = subscriptions?.[0];
-  const subscriptionMark = await getSubscriptionFinality(ipo.id, latestSubscription?.id);
+  const newestSubscription = subscriptions?.[0];
+  const subscriptionMark = await getSubscriptionFinality(ipo.id, newestSubscription?.id);
+  // A replacement is stored after the reading it replaces; the page prints the source's own time.
+  const latestSubscription =
+    newestSubscription && subscriptionMark.readAt ? { ...newestSubscription, timestamp: new Date(subscriptionMark.readAt) } : newestSubscription;
 
   const subscriptionValue = latestSubscription?.totalSubscription ?? null;
 
@@ -438,23 +441,24 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     evidence
   );
 
+  // A stored figure that fails the shared check is never printed.
+  const printable = printableFinancials(gateFinancialData(ipo, storedFinancialData, evidence), financialStatementRows, ipo.priceRangeMax);
   // Market cap and P/E are worked out now from their inputs, never read from a stored figure (OD-284).
   const readTime = computeValuation({
     priceCap: ipo.priceRangeMax,
+    priceFloor: ipo.priceRangeMin,
+    sharesPreIssue: ipoDetails?.sharesPreIssue,
+    printedPostEps: printable?.postIpoEps,
     issueSize: ipo.issueSize,
     sharesPostIssue: ipoDetails?.sharesPostIssue,
     printed: printedValuation(valuationRows),
     statements: financialStatementRows,
     todayIst: istDayIso(new Date()),
   });
-  // A stored figure that fails the shared check is never printed.
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
   // The KPI block also names where a stated return came from.
   const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
-  const financialData = withReadTimeValuation(
-    printableFinancials(gateFinancialData(ipo, storedFinancialData, evidence), financialStatementRows, ipo.priceRangeMax),
-    readTime
-  );
+  const financialData = withReadTimeValuation(printable, readTime);
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -1015,7 +1019,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 )}
                 {(hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
                   <KPIHighlightSection
-                    financialData={financialData || readTime.marketCapCr !== null || readTime.peRatio !== null ? {
+                    financialData={financialData || readTime.marketCapCr !== null || readTime.peRatio !== null || readTime.priceToBook !== undefined ? {
+                      ...readTime,
                       marketCap: readTime.marketCapCr,
                       peRatio: readTime.peRatio,
                       preIpoEps: financialData?.preIpoEps ? Number(financialData.preIpoEps) : null,
