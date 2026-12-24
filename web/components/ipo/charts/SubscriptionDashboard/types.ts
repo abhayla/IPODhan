@@ -3,6 +3,7 @@
  *
  * Type definitions for subscription tracking visualization components
  */
+import type { SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 
 import type { SubscriptionDataRaw } from '@/lib/utils/chart-data';
 
@@ -63,6 +64,8 @@ export interface SubscriptionHeatmapPoint {
  * Props for SubscriptionDashboard
  */
 export interface SubscriptionDashboardProps {
+  /** Whether the latest snapshot is recorded as final, and by whom; absent means not confirmed. */
+  finality?: SubscriptionFinality;
   /** Historical subscription data */
   subscriptions: SubscriptionDataRaw[];
   /** Latest subscription value */
@@ -96,6 +99,10 @@ export interface OverallSubscriptionChartProps {
   closeDate: Date | null;
   /** IPO lifecycle status — drives past- vs present-tense caption wording (P3-15) */
   status?: string;
+  /** True only when the latest reading was taken after bidding closed; "Final" is said for nothing else. */
+  isFinal?: boolean;
+  /** The latest reading is from after the close; without isFinal it is unconfirmed, not early. */
+  afterClose?: boolean;
   className?: string;
   /** What the individual category is called (SME two-lot issues: "Individual"). */
   individualLabel?: string;

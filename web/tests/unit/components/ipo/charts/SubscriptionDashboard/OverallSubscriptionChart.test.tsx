@@ -63,6 +63,7 @@ describe('OverallSubscriptionChart — status-aware caption (P3-15)', () => {
         stats={stats}
         closeDate={new Date('2025-08-14')}
         status="LISTED"
+        isFinal
       />
     );
 
@@ -79,10 +80,26 @@ describe('OverallSubscriptionChart — status-aware caption (P3-15)', () => {
         stats={stats}
         closeDate={new Date('2025-08-14')}
         status="CLOSED"
+        isFinal
       />
     );
 
     expect(screen.getByText(/Final 108x/)).toBeInTheDocument();
     expect(screen.getByText(/closed Aug 14/)).toBeInTheDocument();
+  });
+
+  it('says an unconfirmed after-close reading is not confirmed, not "before bidding closed"', () => {
+    render(
+      <OverallSubscriptionChart
+        data={data}
+        stats={stats}
+        closeDate={new Date('2025-08-14')}
+        status="CLOSED"
+        afterClose
+      />
+    );
+
+    expect(screen.getByText(/Not yet confirmed: 108x/)).toBeInTheDocument();
+    expect(screen.queryByText(/Before bidding closed|Final/)).not.toBeInTheDocument();
   });
 });
