@@ -109,6 +109,28 @@ def test_lettered_sub_rows_are_the_objects_when_their_heading_has_no_amount():
     assert [i["printed_amount"] for i in got["items"]] == [345.5, 9986.81, 845.82]
 
 
+def test_a_split_first_letter_is_joined_only_when_the_document_prints_the_whole_word():
+    # Sagar Defence RHP prints "F unding" and "I nvestment" inside the table.
+    rows = [["Particulars", "Amount (₹ in million)"], ["F unding of working capital", "50.00"],
+            ["A new plant at Nashik", "20.00"], ["General corporate purposes", "[●]"]]
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in million)\nFunding of working capital. A new plant.")]
+    got = o.read_objects_table(pages, lambda i: [rows])
+    assert [i["label"] for i in got["items"]][:2] == ["Funding of working capital", "A new plant at Nashik"]
+
+
+def test_a_ruled_amount_that_the_running_text_table_prints_slightly_differently_is_refused(monkeypatch):
+    # Jayesh Logistics: the summary table says 71.37, the Objects chapter says 71.50.
+    rows = [["Particulars", "Amount (₹ in lakhs)"], ["Smart Logistics Application", "71.37"],
+            ["General corporate purposes", "[●]"]]
+    other = {"state": "TABLE", "items": [{"serial": 1, "amount_cr": 0.715}]}
+    monkeypatch.setattr(o.objects_of_offer, "read_objects_of_offer", lambda pages: other)
+    got = _objects(rows, "(₹ in lakhs)")
+    assert got["items"] == [] and got["reason"] == "objects_figures_differ_between_pages"
+    # A wild difference is the text reader's misread, not the filing's conflict.
+    other["items"][0]["amount_cr"] = 0.04
+    assert _objects(rows, "(₹ in lakhs)")["items"]
+
+
 def test_a_table_that_does_not_add_up_or_is_not_the_objects_table_is_refused():
     short = [["Particulars", "Amount"], ["Capital expenditure", "100.00"], ["Net Proceeds", "900.00"]]
     calculation = [["Particulars", "Amount"], ["Gross Proceeds", "900.00"], ["(Less) Offer expenses", "90.00"], ["Net Proceeds", "810.00"]]
@@ -628,3 +650,30 @@ def test_about_is_not_taken_from_another_companys_business_overview_page():
     got = _read_on(o.read_about, _B(72, "Acme Rival Limited", 0), _B(72, "BUSINESS OVERVIEW"),
                    _B(56, "OVERVIEW"), _P(56, _ABOUT_ONE))
     assert got["value"] is None
+
+
+def test_the_footnote_under_the_seller_table_is_not_read_into_the_last_name():
+    # Lalbaba prints "(1) As certified by ..." and the text layer drops the digit: "() As certified by".
+    path = _FIXTURE.parent / "lalbaba-engineering-ltd-rhp-cover-pages.json"
+    items = _read(o.read_selling_shareholders, json.loads(path.read_text(encoding="utf-8")))["items"]
+    assert [i["name"] for i in items][-1] == "Kishan Dhanuka & Sons HUF (through its karta Kishan Dhanuka)"
+    assert len(items) == 6
+
+
+def test_an_unnumbered_strength_ending_in_a_lead_in_is_not_dropped():
+    got = _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
+                   _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                   _B(72, "Diversified product portfolio today"), _P(72, "We sell many products."),
+                   _B(72, "We hold the following certificates:"), _P(72, "Our plant is certified."),
+                   _B(72, "OUR BUSINESS STRATEGY"))
+    assert len(got["items"]) == 3
+
+
+def test_two_chart_labels_after_the_first_strength_are_never_published_as_one():
+    got = _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
+                   _B(72, "Strong growth in sales"), _B(250, "Sales over the years"),
+                   _B(72, "Chart by year here"), _P(72, "Our sales have grown steadily."),
+                   _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                   _B(72, "Diversified product portfolio today"), _P(72, "We sell many products."),
+                   _B(72, "OUR BUSINESS STRATEGY"))
+    assert got["items"] == []

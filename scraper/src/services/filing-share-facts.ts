@@ -124,6 +124,8 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
   };
 
   const on = input.switches;
+  // A draft's counts are tentative: they must never replace a later document's or a website's figure.
+  const draft = input.docType === 'DRHP';
   if (on.marketMaker) {
     detail('market_maker_shares', 'marketMakerShares');
     out.fillOnly.push('marketMakerShares');
@@ -132,7 +134,7 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
     detail('employee_discount', 'employeeDiscount');
     out.fillOnly.push('employeeDiscount');
   }
-  if (on.shareCounts) {
+  if (on.shareCounts && !draft) {
     detail('shares_pre_issue', 'sharesPreIssue');
     detail('shares_post_issue', 'sharesPostIssue');
   }
@@ -143,7 +145,7 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
       if (row) out.details[column] = row.shares;
     }
   }
-  if (on.issueSizeShares && passed('issue_size_shares')) {
+  if (on.issueSizeShares && !draft && passed('issue_size_shares')) {
     out.valuation.totalSharesAtCap = total!.value;
     if (ofs) out.valuation.ofsShares = ofs.value;
     if (fresh) out.valuation.freshSharesAtCap = fresh.value;

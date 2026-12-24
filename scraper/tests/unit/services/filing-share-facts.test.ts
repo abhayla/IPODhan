@@ -36,6 +36,13 @@ describe('share facts from the offer document', () => {
     expect(got.fillOnly).toContain('employeeDiscount');
   });
 
+  it("never saves a draft's share counts, so a draft cannot replace a later or a website figure", () => {
+    const got = run('hd-fire-protect-ltd-prospectus', { docType: 'DRHP' });
+    expect(got.details.sharesPreIssue).toBeUndefined();
+    expect(got.details.sharesPostIssue).toBeUndefined();
+    expect(got.valuation).toEqual({});
+  });
+
   it('saves the market maker portion of an SME issue, and keeps it in the reservation', () => {
     const got = run('paptech-corp-ltd-rhp', { docType: 'RHP', context: { segment: 'SME' } });
     expect(got.details.marketMakerShares).toBe(204000);

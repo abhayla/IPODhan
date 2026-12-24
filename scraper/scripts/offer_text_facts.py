@@ -9,6 +9,8 @@ A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lin
 
 import re
 
+import objects_of_offer
+
 _LINE_TOLERANCE = 3
 
 
@@ -324,16 +326,20 @@ def _strength_items(page_texts, pos, lines_for_page):
     list_symbol = False  # the list's items open with a bullet, not a number or letter
     listed = False  # the open heading carries the list's own number or bullet
     number_left = None  # where the list's numbers start
+    dropped = []  # where the headings dropped as labels started
+    returned = False  # the open heading stands where a dropped line stood
     heading_left = 0  # where the open heading's first line starts
 
     def close():
+        nonlocal returned
         # An italic line with no full stop between the heading and upright prose is a sub-heading.
         first = 1 if (len(body) > 1 and italic[0] and not italic[1] and not re.search(r"[.!?,;]$", body[0])
                       and body[1][:1].isupper()) else 0
         sentence = _first_sentence(_join(body[first:]))
         title = _join(heading).rstrip(":")
-        if _PROCESS_HEAD_RX.match(title):
+        if _PROCESS_HEAD_RX.match(title) or (returned and body):
             mixed.append(title)
+        returned = False
         # Prose must follow a heading (a table head has none). A sentence too long to quote, or full of
         # figures, leaves the heading on its own: the strength is never dropped from the list.
         prose = bool(sentence) and (sentence[0].isupper() or bool(_BULLET_RX.match(sentence)))
@@ -377,7 +383,7 @@ def _strength_items(page_texts, pos, lines_for_page):
             # The next section's heading ends the list, whether or not the print set it in bold.
             if (items or heading) and stripped.isupper() and _STRENGTH_END_RX.search(stripped):
                 bold = True
-            if bold and not marker and _LEAD_IN_RX.search(stripped):
+            if bold and not marker and not items and not heading and _LEAD_IN_RX.search(stripped):
                 continue
             # A wrapped heading line starts in small letters ("... efficiencies in our / operations"): not a new section.
             if bold and ((stripped[:1].isupper() and _STRENGTH_END_RX.search(stripped)) or (stripped.isupper() and len(stripped) < 60
@@ -399,6 +405,10 @@ def _strength_items(page_texts, pos, lines_for_page):
                 if items:
                     mixed.append(_join(heading))  # which of the two is the strength cannot be told
                 # Not the same heading: what was held is a chart's or diagram's label.
+                dropped.append(heading_left)
+                # A line back where a dropped one stood may be a second label: if prose follows it, the
+                # dropped line may have been the strength.
+                returned = not items and any(abs(left - x) <= _MARGIN_SLACK for x in dropped)
                 heading, wraps = [], False
                 if not items:
                     margin, bulleted, number_left = None, None, None
@@ -442,7 +452,7 @@ def _strength_items(page_texts, pos, lines_for_page):
 _OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:(?:promoter|investor|corporate)\s+)?(?:selling\s+shareholders?,?\s+(?:and\s+)?)?(?:offer|issue)\s+for\s+sale|"
                           r"details\s+of\s+(?:the\s+)?ofs\b", re.I)
 _OFS_NONE_RX = re.compile(r"not\s+applicable|[-–—:]\s*(?:n\.?\s*a\.?|nil)\b|entire\s+(?:issue|offer)\s+(?:constitutes|is\s+a)\s+fresh", re.I)
-_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
+_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d?\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
 _COUNT_RX = re.compile(r"^(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+|\d+|\[\s*[●•]\s*\])[\^*#]*\s*(?:equity\s+)?shares", re.I)
 _AMOUNT_RX = re.compile(r"(?:aggregating|amounting)\s+(?:up\s*)?(?:to\s+)?(?:up\s+to\s+)?(?:₹|rs\.?|inr)?\s*"
                         r"(\d[\d,]*(?:\.\d+)?)[\^*#]*\s*(million|lakhs?|lacs?|crores?)", re.I)
@@ -666,6 +676,30 @@ def _objects_rows(table, unit):
     return items
 
 
+def objects_amounts_conflict(ruled, running):
+    """True when the same object carries a slightly different amount in the running-text table: the document
+    contradicts itself (Jayesh Logistics, 71.37 and 71.50). A wild difference is the text reader's misread."""
+    by_serial = {i["serial"]: i.get("amount_cr") for i in running}
+    for item in ruled:
+        mine, other = item.get("amount_cr"), by_serial.get(item["serial"])
+        if mine and other and 0 < abs(mine - other) < 0.05 * mine:
+            return True
+    return False
+
+
+def _join_split_initials(items, page_texts):
+    """Some documents print "F unding"; join only when the whole word is printed elsewhere in the document."""
+    words = {w for _i, t in page_texts for w in re.findall(r"[a-z]{3,}", (t or "").lower())}
+
+    def join(match):
+        whole = match.group(1) + match.group(2)
+        return whole if whole.lower() in words else match.group(0)
+
+    for item in items:
+        item["label"] = re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"])
+    return items
+
+
 def read_objects_table(page_texts, tables_for_page):
     """{"items", "page", "reason"}: the objects table, only when every table that qualifies says the same."""
     found = []
@@ -690,4 +724,7 @@ def read_objects_table(page_texts, tables_for_page):
     amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
     if len(amounts) > 1:
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
-    return {"items": found[0][1], "page": found[0][0], "reason": None}
+    running = objects_of_offer.read_objects_of_offer(page_texts)
+    if running["state"] == "TABLE" and objects_amounts_conflict(found[0][1], running["items"]):
+        return {"items": [], "page": found[0][0], "reason": "objects_figures_differ_between_pages"}
+    return {"items": _join_split_initials(found[0][1], page_texts), "page": found[0][0], "reason": None}
