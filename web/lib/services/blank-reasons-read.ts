@@ -10,6 +10,7 @@ import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repo
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
 import { SellingShareholderRepository } from '@/lib/repositories/selling-shareholder-repository';
+import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { db } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { switchOn } from '@ipodhan/shared/utils/slot-switches';
@@ -225,7 +226,7 @@ export async function loadBlankReasons(
     or<unknown[]>('promoters', () => new PromotersRepository(db, redis).listPromotersByIpo(ipo.id), unknown),
     or<unknown[]>('risk factors', () => new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id), unknown),
     or<unknown[]>('intermediaries', () => new IpoIntermediariesRepository(db, redis).listByIpo(ipo.id), unknown),
-    or<unknown[]>('selling shareholders', () => new SellingShareholderRepository(db, redis).listByIpo(ipo.id).then((s) => [...s.rows]), unknown),
+    or<unknown[]>('selling shareholders', () => new SellingShareholderRepository(db, redis).listByIpo(ipo.id).then((s) => [...sellersShown(ipo.segment, s).rows]), unknown),
     or<Array<{ fieldName: string; source: string; witnesses: unknown }>>(
       'field sources',
       async () =>
@@ -278,7 +279,7 @@ export async function loadBlankReasons(
     anchor: Boolean(ipo.anchorInvestor),
     subscription: filled(ipo.subscriptions),
     listingPrice: !served.listingNotConfirmed && filled((ipo.listingPerformance as Row | null | undefined)?.listingPrice),
-    sellingShareholders: switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && ipo.segment !== 'SME' && sellers.length > 0,
+    sellingShareholders: switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && sellers.length > 0,
     financials: hasFinancialsContent(
       served.financialData as Parameters<typeof hasFinancialsContent>[0],
       statements as unknown as Parameters<typeof hasFinancialsContent>[1],

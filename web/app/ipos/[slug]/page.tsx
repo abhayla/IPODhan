@@ -25,6 +25,7 @@ import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
 import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
+import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
 import { computedUpiCutoff, derivedFieldsOn, netOfferBlankReasonHolds, netOfferShares } from '@/lib/ipo-detail/derived-fields';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
@@ -250,7 +251,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 // appear sooner than this; this is the floor for when that call does not run.
 export const revalidate = 300;
 
-const NO_SELLERS: SellingShareholderList = { rows: [], fromChittorgarh: false };
+const NO_SELLERS: SellingShareholderList = { rows: [], fromChittorgarh: false, hasChittorgarhRows: false };
 
 export default async function IPODetailPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
@@ -434,9 +435,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // still shows the number. The provenance line is a caveat on the facts, not
     // a gate on them (safeLoad, same as every other block above).
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
-    // Mainboard only, and only while its switch is on (hand-checked on live IPOs first).
-    switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && ipo.segment !== 'SME'
-      ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), NO_SELLERS)
+    // Only while its switch is on; which list an SME page may show is sellersShown's rule (OD-336).
+    switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS')
+      ? safeLoad(async () => sellersShown(ipo.segment, await new SellingShareholderRepository(db, redis).listByIpo(ipo.id)), NO_SELLERS)
       : Promise.resolve(NO_SELLERS),
     // Empty on any failure: an unproven ROE or RoNW stays blank.
     safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
