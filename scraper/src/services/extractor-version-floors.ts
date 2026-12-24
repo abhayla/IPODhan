@@ -107,8 +107,10 @@
  * Group merge 17 takes '@2026-12-24r': the issuer's own net worth and profit are read, and a return or
  * subsidiary figure stored as one of them is set aside (E-old-net-worth-misreads).
  *
- * E-risk-factors-missing shares '@2026-12-24s' (one step with the other readers of this release): "SECTION - II" and singular
- * "RISK FACTOR" chapter headings are read, and numbered materiality notes are no longer risk factors.
+ * '@2026-12-24s': a day-count footnote is not read as revenue, a repeated year above a table's own header
+ * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
+ * The same step reads "SECTION - II" and singular "RISK FACTOR" chapter headings and stops storing numbered
+ * materiality notes as risk factors (E-risk-factors-missing).
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24s';
 
@@ -205,7 +207,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 16: offer text facts, net worth and statement bases, promoter group holding, set-aside figures.
   'extract_filing.py@2026-12-24q': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
-  // The RISK FACTORS chapter reader, which runs on the offer documents only.
+  // Peer-table guards of the financials reader and the RISK FACTORS chapter reader: offer documents only.
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
