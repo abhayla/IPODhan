@@ -79,5 +79,8 @@ export function readChittorgarhIssuerPageName(html: string): string | null {
   if (at < 0) return null;
   const before = text.slice(Math.max(0, at - 6000), at);
   const all = [...before.matchAll(/"company_name":"([^"]+)"/g)];
-  return all.length ? all[all.length - 1][1].replace(/\s+/g, ' ').trim() : null;
+  if (!all.length) return null;
+  // The record sits in a script string, where "&" is written as its JSON escape: undecoded, the name of
+  // every company with an "&" failed the identity check and its page was never used.
+  return all[all.length - 1][1].replace(/\\*\\u0026(amp;)?|&amp;/gi, '&').replace(/\s+/g, ' ').trim();
 }

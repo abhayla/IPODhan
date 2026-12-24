@@ -50,7 +50,7 @@ const run = async (only: string) => {
 };
 
 afterAll(async () => {
-  for (const table of [schema.fieldSources, schema.ipoReservation, schema.ipoValuation, schema.ipoDetails]) {
+  for (const table of [schema.fieldSources, schema.ipoSellingShareholders, schema.ipoReservation, schema.ipoValuation, schema.ipoDetails]) {
     await db.delete(table).where(inArray((table as typeof schema.ipoDetails).ipoId, ids));
   }
   await db.delete(schema.ipos).where(inArray(schema.ipos.id, ids));
@@ -86,6 +86,36 @@ describe('issue structure fill, real SQL (D94)', () => {
     expect(changed.written).toEqual({ 'ipo_details.sharesPreIssue': 1, 'ipo_details.initiationOfRefundsDate': 1 });
     const [after] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
     expect([after.sharesPreIssue, after.creditOfSharesDate]).toEqual([16000000, '2026-09-04']);
+  });
+
+  it('fills the selling shareholders only when they add up, keeps a document list, and marks its own', async () => {
+    // The captured page's own table: 10,80,000 shares, Rs 9.71 crore.
+    html = PAGE;
+    const sellersOf = (id: string) => db.select().from(schema.ipoSellingShareholders).where(eq(schema.ipoSellingShareholders.ipoId, id));
+
+    const short = await insertIpo({});
+    await db.insert(schema.ipoDetails).values({ ipoId: short, dataSource: 'DRHP', ofsIssue: '150000000' } as never);
+    expect((await run(short)).refused.map((r) => r.reason).join()).toMatch(/do not add up/);
+    expect(await sellersOf(short)).toEqual([]);
+
+    const id = await insertIpo({});
+    await db.insert(schema.ipoDetails).values({ ipoId: id, dataSource: 'DRHP', ofsIssue: '97200000' } as never);
+    expect((await run(id)).written['ipo_selling_shareholders.rows']).toBe(1);
+    const rows = await sellersOf(id);
+    expect(rows.map((r) => [r.name, r.sharesOffered, r.amountInr, r.holderType]).sort()).toEqual([
+      ['Sejal Shammer Shah', 648000, '58300000.00', 'PROMOTER'],
+      ['Shammer Saralal Shah', 216000, '19400000.00', 'PROMOTER'],
+      ['Tulsidas Hinduja Ashok Kumar', 216000, '19400000.00', 'PROMOTER'],
+    ]);
+    const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.tableName, 'ipo_selling_shareholders')));
+    expect([mark.source, (mark.dataLineage as { value: string }).value]).toEqual(['CHITTORGARH', rows.map((r) => r.id).sort().join(',')]);
+    expect((await run(id)).written['ipo_selling_shareholders.rows']).toBeUndefined();
+
+    const doc = await insertIpo({});
+    await db.insert(schema.ipoDetails).values({ ipoId: doc, dataSource: 'DRHP', ofsIssue: '97200000' } as never);
+    await db.insert(schema.ipoSellingShareholders).values({ ipoId: doc, name: 'From The Document', normalizedName: 'from the document', sharesOffered: 1080000 });
+    await run(doc);
+    expect((await sellersOf(doc)).map((r) => r.name)).toEqual(['From The Document']);
   });
 
   it('reads current and recently closed IPOs only, and writes nothing to a hidden one', async () => {
