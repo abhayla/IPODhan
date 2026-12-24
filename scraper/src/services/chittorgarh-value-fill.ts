@@ -35,7 +35,7 @@ import {
 } from './chittorgarh-value-fill-plan.js';
 import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
 import { loadFilingPages } from './chittorgarh-filing-pages.js';
-import { loadFilingReadings, type FilingReading } from './chittorgarh-filing-readings.js';
+import type { FilingReading } from './chittorgarh-filing-readings.js';
 import type { FilingPages } from './chittorgarh-filing-proof.js';
 import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
@@ -291,7 +291,6 @@ export function makeChittorgarhValueFillDeps(args: {
     pageIsOwn: makePageJudge(db as never),
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
-    loadFilingReadings: (pages) => loadFilingReadings(pages, args.logger),
     async write(c, plan, decidedOn) {
       if (cellsOf(plan).length === 0 && Object.keys(plan.kpiStamps).length === 0) return true;
       const wrote = await db.transaction(async (tx: any) => {

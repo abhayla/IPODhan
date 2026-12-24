@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { loadFilingReadings } from '../../../src/services/chittorgarh-filing-readings.js';
 import { describe, expect, it } from 'vitest';
 import {
   readChittorgarhFinancialData,
@@ -172,10 +171,6 @@ describe('ratios and reserves the filing prints once (D104)', () => {
     expect(filled([{ ...reading(reserves().value), period_end: '2019-03-31' }])).toBeUndefined();
   });
 
-  it('has no readings when the reader is not deployed or there is no filing text', () => {
-    expect(loadFilingReadings(['text'], { warn: () => {} }, '/nonexistent/kpi_unconfirmed.py')).toEqual([]);
-    expect(loadFilingReadings([], { warn: () => {} })).toEqual([]);
-  });
 });
 
 describe('a document record that contradicts the page (E-cg-fill-draft-conflict)', () => {
