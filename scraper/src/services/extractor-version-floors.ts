@@ -118,8 +118,8 @@
  * (E-risk-factors-missing), ratio and balance columns beside a part-year column (E-ratio-reserves-read),
  * offer-for-sale shares no longer read as fresh, the strengths reader (E-turn-on-doc-sections), the objects of the
  * issue from the ruled table (OD-325, E-objects-peers), and figures the
- * page text splits after their first digit. That last one changes the page text of every filing, so price band
- * adverts are read again too.
+ * page text splits after their first digit. Price band adverts are not listed: none of the 9 current adverts
+ * that could be fetched on 24 Dec 2026 has that spacing.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24u';
 
@@ -221,7 +221,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Merge group 22 readers: offer documents only.
-  'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
