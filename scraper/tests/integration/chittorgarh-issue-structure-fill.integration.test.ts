@@ -85,7 +85,7 @@ describe('issue structure fill, real SQL (D94)', () => {
     const [doc] = await db.insert(schema.documents).values({ ipoId: id, type: 'PRICE_BAND_AD', title: 'ad', url: `https://example.test/${id}.pdf`, sequenceNumber: 1 } as never).returning();
     await db.execute(sql`insert into document_field_receipts (document_id, table_name, row_key, field_name, value, quote, page)
       values (${doc.id}::uuid, 'ipo_valuation', 'PRICE_BAND_AD', 'totalSharesAtCap', '5641600', 'q', 1)`);
-    expect((await liveDeps().loadStored(id)).stored.receipts).toContainEqual({ table: 'ipo_valuation', field: 'totalSharesAtCap', value: '5641600' });
+    expect((await liveDeps().loadStored(id)).stored.receipts).toContainEqual({ table: 'ipo_valuation', field: 'totalSharesAtCap', value: '5641600', docType: 'PRICE_BAND_AD' });
     const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.fieldName, 'sharesPreIssue')));
     expect(mark.source).toBe('CHITTORGARH');
     expect(mark.dataLineage).toMatchObject({ method: 'CHITTORGARH_VALUE_FILL', value: '16874840', url: expect.stringContaining('chittorgarh.com') });

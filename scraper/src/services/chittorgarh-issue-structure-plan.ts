@@ -35,7 +35,7 @@ export interface StoredStructure {
   valuation: ({ pricingEvent: string } & Record<string, unknown>) | null;
   reservation: StoredReservationRow[];
   /** What documents printed (`document_field_receipts`); valuation receipts of the row above only. */
-  receipts?: ReadonlyArray<{ table: string; field: string; value: string | null }>;
+  receipts?: ReadonlyArray<{ table: string; field: string; value: string | null; docType?: string }>;
   sellers?: StoredSellerRow[];
   /** Figures a document check refused and no later read accepted. */
   refusals?: readonly RefusedNumber[];
@@ -219,8 +219,24 @@ function planReservation(page: CgIssueStructure, stored: StoredStructure, last: 
   }
 }
 
+/** A few shares of rounding between a cover page and a table. */
+const OFFER_SLACK = 10;
+const OFFER_TOTALS = new Set(['totalSharesAtCap', 'sharesAtCap']);
+
+/**
+ * The offer total our own document prints, when the page's differs from it; else null. A draft's total is not
+ * held against the page: the offer may have been resized since.
+ */
+function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): number | null {
+  const printed = (stored.receipts ?? [])
+    .filter((r) => r.table === 'ipo_valuation' && OFFER_TOTALS.has(r.field) && r.docType !== 'DRHP' && Number(r.value) > 0)
+    .map((r) => Number(r.value));
+  if (printed.length === 0 || page.totalShares === null) return null;
+  return printed.some((v) => Math.abs(v - page.totalShares!) <= OFFER_SLACK) ? null : printed[0];
+}
+
 export function planIssueStructureFill(
-  page: CgIssueStructure,
+  source: CgIssueStructure,
   stored: StoredStructure,
   last: LastWritten,
   sellers: CgSellers = { sellers: [], refused: [] }
@@ -230,6 +246,11 @@ export function planIssueStructureFill(
     ipos: {}, ipo_details: {}, ipo_valuation: {}, pricingEvent,
     reservationSet: null, reservationAllottees: [], sellerSet: null, objectiveSerials: [], disagreements: [],
   };
+  // A page on another offer size than our document's has share counts we cannot show agree with it: they stay
+  // blank, and the fill's own earlier ones are taken back. The pre-issue count does not depend on the offer.
+  const clash = documentOfferClash(source, stored);
+  if (clash !== null) plan.disagreements.push(`share counts: our document prints an offer of ${clash} shares, the page ${source.totalShares}`);
+  const page: CgIssueStructure = clash === null ? source : { ...source, sharesPostIssue: null, reservation: [], marketMakerShares: null };
   const figure = (column: string, value: unknown) => ({ column, value, figure: true });
   const text = (column: string, value: unknown) => ({ column, value, figure: false });
   const offered = new Map(page.reservation.map((r) => [r.category, r]));
