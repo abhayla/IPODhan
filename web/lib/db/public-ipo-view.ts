@@ -13,10 +13,21 @@ export function withoutDataSource<T extends object>(row: T): T {
  * The one shaping step between a stored IPO with its relations and a reader. Applied after the
  * cache, so a cached row written before a rule change is shaped too.
  */
+/**
+ * No company coming to market has promoters holding fewer shares than this; a smaller stored count is a misread
+ * (Travelstack showed 28 where a scan split "28,61,460"). Same floor as the document reader's MIN_PROMOTER_SHARES.
+ */
+const MIN_PROMOTER_SHARES = 10_000;
+
+const plausibleDetails = (details: Record<string, any>) =>
+  typeof details.promoterSharesHeld === 'number' && details.promoterSharesHeld < MIN_PROMOTER_SHARES
+    ? { ...details, promoterSharesHeld: null }
+    : details;
+
 export function toPublicIpo<T extends object>(row: T): T {
   const out = { ...row } as Record<string, any>;
   for (const column of INTERNAL_IPO_COLUMNS) delete out[column];
-  if (out.ipoDetails) out.ipoDetails = withoutDataSource(out.ipoDetails);
+  if (out.ipoDetails) out.ipoDetails = plausibleDetails(withoutDataSource(out.ipoDetails));
   if (Array.isArray(out.peerCompanies)) out.peerCompanies = out.peerCompanies.map(withoutDataSource);
   if (Array.isArray(out.documents)) out.documents = publicDocuments(out.documents);
   if (out.anchorInvestor) {
