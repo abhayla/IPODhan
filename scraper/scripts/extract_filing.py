@@ -4211,7 +4211,7 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
                     open_pdf.append(pdfplumber.open(pdf_path))
                 page = open_pdf[0].pages[index]
                 # A stand-in page with no word positions has no lines: nothing is read from it.
-                words_of = getattr(page, "extract_words", None)
+                words_of = getattr(without_padding_spaces(page), "extract_words", None)
                 try:
                     if words_of:
                         lines = offer_text_facts.lines_from_words(
