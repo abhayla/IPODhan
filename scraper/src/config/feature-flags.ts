@@ -64,7 +64,7 @@ export function slotAwareFlagDefault(envVarName: string): boolean {
 }
 
 /**
- * OD-311: a slot-aware switch proven on staging and now on in production as well. Unset is still off on a
+ * OD-321: a slot-aware switch proven on staging and now on in production as well. Unset is still off on a
  * machine with no deploy slot, and an explicit server value still wins (`false` switches it off).
  */
 export function provenFlagDefault(envVarName: string): boolean {
@@ -108,7 +108,7 @@ export const FEATURE_FLAGS = {
 
   /**
    * D94 / OD-296: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
-   * gave one. Unset means ON in staging and production (OD-311) and off with no known slot; set the server value
+   * gave one. Unset means ON in staging and production (OD-321) and off with no known slot; set the server value
    * to `false` to switch it off.
    */
   ENABLE_CHITTORGARH_VALUE_FILL: provenFlagDefault('ENABLE_CHITTORGARH_VALUE_FILL'),
