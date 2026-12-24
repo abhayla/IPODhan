@@ -118,7 +118,7 @@ import { combinedRecordFromExtraction, combinedRecordSwitch } from './filing-lm-
 import { shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
-import { clearRereadAnswers, decideRereadAnswer, findAmbiguousOcrFields, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
+import { clearRereadAnswers, decideRereadAnswer, findAmbiguousOcrFields, objectsListAnswer, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
 import { mappedField } from './filing-clearable-columns.js';
 import { documentIsin } from './filing-isin.js';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -5202,7 +5202,15 @@ export async function persistFilingExtraction(
         documentId: options.documentId ?? null,
         sourceSha: options.sourceSha ?? null,
         extractorVersion: options.extractorVersion ?? null,
-        fields: (extraction.fields ?? {}) as never,
+        fields: (isFinalDocumentType(options.docType)
+          ? {
+              ...(extraction.fields ?? {}),
+              objects_table: objectsListAnswer(
+                (extraction.fields ?? {}) as never,
+                textFacts.refused.some((r) => r.startsWith('objectives: a row is broken'))
+              ),
+            }
+          : (extraction.fields ?? {})) as never,
         heldBack,
       });
     } catch (error) {
