@@ -7,7 +7,7 @@ and so not the group's. A figure also printed where the group's figures are read
 import re
 
 from extract_financials_pdf import (
-    _parse_pnl_page, _statement_bases, _without_standalone_statements, money_values)
+    _normalize_numbers, _parse_pnl_page, _statement_bases, _without_standalone_statements, money_values)
 from other_company_tables import _NAME, _is_own, _key, _suffix_kind, issuer_names, without_other_companies
 
 # Keys are financial_statements columns.
@@ -22,7 +22,24 @@ _LABELS = (
 )
 
 
+# Rows that carry the "net worth" words but are never the group's net worth: a return on it (Nityas had
+# 122.44 per cent stored as 122.44 million), and the standalone accounts' total equity (Glass Wall).
+_NOT_THE_GROUP_S_NET_WORTH = re.compile(
+    r"return\s+on\s+(?:average\s+)?net\s*worth|total\s+equity\s+as\s+per\s+(?:the\s+)?audited\s+standalone", re.I)
+
+
+_DECIMALS = re.compile(r"-?\d[\d,]*\.\d+")
+
+
+def _never_net_worth(line):
+    found = _NOT_THE_GROUP_S_NET_WORTH.search(line)
+    # Decimals only: a footnote mark "(3)" or a year on the row is not one of its figures.
+    return [float(n.replace(",", "")) for n in _DECIMALS.findall(_normalize_numbers(line[found.end():]))] if found else []
+
+
 def _labelled(line):
+    if _NOT_THE_GROUP_S_NET_WORTH.search(line):
+        return
     for column, label in _LABELS:
         found = label.search(line)
         if found:
@@ -58,6 +75,9 @@ def set_aside_figures(page_texts, metric_pages=None):
             "consolidated" in _statement_bases(text) and _parse_pnl_page(text) is not None)
         theirs = page not in read_from and _another_company_s_statement(text, own)
         for at, line in enumerate(lines):
+            never = _never_net_worth(line)
+            if never:
+                aside.setdefault("netWorth", set()).update(never)
             emptied = theirs or at >= len(kept_lines) or not kept_lines[at]
             if not emptied and not is_group_page:
                 continue

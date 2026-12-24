@@ -3,6 +3,7 @@
  * report wins: a row this fill did not write is never touched, and the report's own write replaces the
  * whole row when it is read.
  */
+import { anchorFingerprint } from '@ipodhan/shared/utils/chittorgarh-fill';
 import type { CgAnchor } from '../scrapers/chittorgarh-detail-anchor.js';
 
 const RUPEES_PER_CRORE = 10_000_000;
@@ -30,8 +31,7 @@ export interface AnchorContext {
 
 export type AnchorFill = Pick<StoredAnchorRow, 'bidDate' | 'totalSharesOffered' | 'totalAmountRaised'>;
 
-export const anchorFingerprint = (r: AnchorFill): string =>
-  `${r.bidDate}|${r.totalSharesOffered}|${Number(r.totalAmountRaised).toFixed(2)}`;
+export { anchorFingerprint };
 
 /** Anchors pay one price inside the band, so the amount must be the shares times a whole rupee in it. */
 function priceFits(a: CgAnchor, min: number, max: number): boolean {

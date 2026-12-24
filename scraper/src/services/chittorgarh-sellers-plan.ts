@@ -1,7 +1,7 @@
 /**
  * E-fill-selling-shareholders / D94: whether the page's sellers may be stored. One pure decision for the live
- * cycle and any first fill (OD-187). A blank list is filled, our own list follows the page, any other list
- * stays; and the sellers must add up to the offer for sale we show, else the block stays blank.
+ * cycle and any first fill (OD-187). A blank list is filled, our own list follows the page (and is removed
+ * when the page no longer supports it), any other list stays; and the sellers must add up to the offer for sale we show, else the block stays blank.
  */
 import type { CgSeller, CgSellers } from '../scrapers/chittorgarh-detail-sellers.js';
 
@@ -44,10 +44,13 @@ export function planSellersFill(
   stored: StoredSellers,
   lastWritten: string | undefined
 ): { rows: CgSeller[] | null; refused: string | null } {
-  if (page.sellers.length === 0) return { rows: null, refused: null };
-  if (stored.rows.length > 0 && sellerFingerprint(stored.rows) !== lastWritten) return { rows: null, refused: null };
+  const mine = stored.rows.length > 0 && sellerFingerprint(stored.rows) === lastWritten;
+  if (stored.rows.length > 0 && !mine) return { rows: null, refused: null };
+  // An empty list takes the fill's own rows back: the page stopped printing them, or they no longer add up.
+  const takeBack = mine ? [] : null;
+  if (page.sellers.length === 0) return { rows: takeBack, refused: null };
   const refused = mismatch(page.sellers, stored);
-  if (refused) return { rows: null, refused };
+  if (refused) return { rows: takeBack, refused };
   const have = stored.rows.map((r) => rowText(r.name, r.sharesOffered, r.amountInr === null ? null : Number(r.amountInr))).sort();
   const next = page.sellers.map((s) => rowText(s.name, s.sharesOffered, s.amountInr)).sort();
   return { rows: have.join(';') === next.join(';') ? null : page.sellers, refused: null };

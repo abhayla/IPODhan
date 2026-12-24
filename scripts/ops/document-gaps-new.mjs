@@ -11,6 +11,7 @@
 // fetcher (needs tsx and a built packages/shared). The first line is then one PASS or FAIL; exit 1 on FAIL.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { measureValuationTiles, valuationLine } from './valuation-tile-check.mjs';
 
 const REPO = 'abhayla/IPODhan';
 const WORKFLOW = 'document-gaps-reading.yml';
@@ -81,7 +82,7 @@ export async function countBlankButPrinted(ipos, fields, ask) {
   return out;
 }
 
-export function dailyLine(gaps, chittorgarh) {
+export function dailyLine(gaps, chittorgarh, tiles) {
   const list = gaps.found === null || gaps.code ? 'list not checked' : `${gaps.found} new or grown`;
   const { problem, byField = {}, failed = 0, asked = 0, ipos = 0 } = chittorgarh;
   // A read that failed could hide a printed value, so more than one in ten failing is not a measurement.
@@ -90,17 +91,21 @@ export function dailyLine(gaps, chittorgarh) {
   const total = sorted.reduce((sum, [, n]) => sum + n, 0);
   const detail = total ? ` (${sorted.map(([k, n]) => `${k} ${n}`).join(', ')})` : '';
   const count = why ? `NOT CHECKED (${why})` : `${total} on ${ipos} live IPOs${detail}${failed ? `, ${failed} reads failed` : ''}`;
-  const ok = !gaps.code && gaps.found === 0 && !why && total === 0;
-  return `${ok ? 'PASS' : 'FAIL'}: document gaps: ${list}; blank although Chittorgarh prints a value: ${count}`;
+  const valuation = tiles ? valuationLine(tiles) : null;
+  const tilesOk = !tiles || (!tiles.mismatches?.length && !valuation.includes('NOT CHECKED'));
+  const ok = !gaps.code && gaps.found === 0 && !why && total === 0 && tilesOk;
+  return `${ok ? 'PASS' : 'FAIL'}: document gaps: ${list}; blank although Chittorgarh prints a value: ${count}${valuation ? `; ${valuation}` : ''}`;
 }
 
-async function getJson(path) {
+async function get(path) {
   const res = await fetch(`${SITE}${path}`, { signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`${path} answered ${res.status}`);
-  return res.json();
+  return res;
 }
+const getJson = async (path) => (await get(path)).json();
+const getText = async (path) => (await get(path)).text();
 
-async function measureChittorgarh() {
+async function measureSite() {
   try {
     const { buildChittorgarhFetcher, ChittorgarhFieldFetcherState, CHITTORGARH_SERVEABLE_FIELDS } = await import(FETCHER);
     const pages = [];
@@ -116,9 +121,12 @@ async function measureChittorgarh() {
       { ipoRepository: { findById: async (id) => byId.get(id) ?? null }, isChittorgarhCapable: () => true },
       new ChittorgarhFieldFetcherState()
     );
-    return await countBlankButPrinted(pages, [...CHITTORGARH_SERVEABLE_FIELDS], ask);
+    const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    const tiles = await measureValuationTiles(pages, (slug) => getText(`/ipos/${slug}`), today);
+    return { chittorgarh: await countBlankButPrinted(pages, [...CHITTORGARH_SERVEABLE_FIELDS], ask), tiles };
   } catch (err) {
-    return { problem: String(err?.message ?? err).split('\n')[0] };
+    const problem = String(err?.message ?? err).split('\n')[0];
+    return { chittorgarh: { problem }, tiles: { problem, mismatches: [] } };
   }
 }
 
@@ -193,8 +201,9 @@ async function run(argv) {
     console.log(gaps.text);
     return gaps.code;
   }
-  const line = dailyLine(gaps, await measureChittorgarh());
-  console.log(`${line}\n${gaps.text}`);
+  const { chittorgarh, tiles } = await measureSite();
+  const line = dailyLine(gaps, chittorgarh, tiles);
+  console.log([line, ...tiles.mismatches, gaps.text].join('\n'));
   return line.startsWith('PASS') ? 0 : 1;
 }
 

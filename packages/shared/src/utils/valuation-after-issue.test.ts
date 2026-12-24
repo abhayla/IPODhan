@@ -71,7 +71,10 @@ describe('consolidated profit can include the minority share of subsidiaries', (
   });
   it('a statement not headed consolidated has no minority share', () => {
     expect(run({}, { ronw: null, isConsolidated: false }).epsAfterIssue).toBe(7.48);
-    expect(run({}, { ronw: null, isConsolidated: null }).epsAfterIssue).toBe(7.48);
+  });
+  it('a statement whose group or parent-only status is unknown is not taken as owners profit', () => {
+    expect(run({}, { ronw: null, isConsolidated: null }).epsAfterIssue).toBeUndefined();
+    expect(run({}, { ronw: null, isConsolidated: undefined }).epsAfterIssue).toBeUndefined();
   });
   it('a printed diluted EPS also catches it: more shares cannot raise EPS', () => {
     expect(run(over, { ...lalbaba, epsDiluted: '5.80' }).epsAfterIssue).toBeUndefined();

@@ -11,6 +11,7 @@
  */
 import { gateNewFieldWrite, withoutRefused } from '@ipodhan/shared/write-path';
 import { makePageJudge } from './page-link-gate.js';
+import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -34,6 +35,8 @@ export const ISSUER_CONTACT_PAGES_PER_CYCLE = 25;
 /** Shorter than the daily step, so the next day may retry; a rerun on the same day reads nothing twice. */
 const REREAD_AFTER_MS = 20 * 60 * 60 * 1000;
 const TRIED_MEMO_SECONDS = 90 * 24 * 60 * 60;
+/** A page that could not be read comes due again after this, not after the re-read window (R-group14 W2). */
+const FAILED_RETRY_MS = 2 * 60 * 60 * 1000;
 /** A row that lacks only a city, state, pincode, phone or email is mostly a page that prints none: ask weekly. */
 const MINOR_REREAD_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const FILL_NAME = 'CHITTORGARH_ISSUER_CONTACT_FILL';
@@ -88,6 +91,9 @@ export interface IssuerContactFillSummary {
   systemicFailure: boolean;
 }
 
+const rereadAfter = (c: IssuerContactCandidate): number =>
+  c.live || c.sectorBlank || c.blank.includes('companyAddress') ? REREAD_AFTER_MS : MINOR_REREAD_AFTER_MS;
+
 /**
  * Least recently tried first (never tried counts as oldest; ties keep the query's order). Open and upcoming issues
  * lead, but part of the cap is left for the others. Rows read within the last 20 h are left out.
@@ -95,7 +101,7 @@ export interface IssuerContactFillSummary {
 async function inReadOrder(all: IssuerContactCandidate[], deps: IssuerContactFillDeps, cap: number): Promise<IssuerContactCandidate[]> {
   const now = (deps.now ?? Date.now)();
   const due = (await Promise.all(all.map(async (c) => ({ c, last: (await deps.lastTriedAt(c.id)) ?? 0 }))))
-    .filter((r) => now - r.last >= (r.c.live || r.c.sectorBlank || r.c.blank.includes('companyAddress') ? REREAD_AFTER_MS : MINOR_REREAD_AFTER_MS))
+    .filter((r) => now - r.last >= rereadAfter(r.c))
     .sort((a, b) => a.last - b.last)
     .map((r) => r.c);
   const live = due.filter((c) => c.live);
@@ -118,13 +124,23 @@ export async function runIssuerContactFillJob(
   s.candidates = all.length;
   const due = await inReadOrder(all, deps, cap);
   s.skippedTriedRecently = all.length - due.length;
-  s.deferredToNextCycle = Math.max(0, due.length - cap);
-  for (const c of due.slice(0, cap)) {
+  for (const c of due) {
+    if (s.read >= cap) {
+      s.deferredToNextCycle++;
+      continue;
+    }
     s.read++;
     try {
-      // Before the read, so a page or write that throws still goes to the back of the queue.
+      let html: string;
+      try {
+        html = await deps.fetchHtml(c.verifierUrl);
+      } catch (err) {
+        // Not a read: due again shortly, behind the rows never asked for.
+        if (!(err instanceof ChittorgarhPageNotAsked)) await deps.markTried(c.id, (deps.now ?? Date.now)() - rereadAfter(c) + FAILED_RETRY_MS);
+        throw err;
+      }
+      // Before anything else can throw, so a write that fails still goes to the back of the queue.
       await deps.markTried(c.id, (deps.now ?? Date.now)());
-      const html = await deps.fetchHtml(c.verifierUrl);
       const pageName = readChittorgarhIssuerPageName(html);
       if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName)) {
         s.identityMismatch.push({ slug: c.slug, pageName });
@@ -164,6 +180,11 @@ export async function runIssuerContactFillJob(
         }
       }
     } catch (err) {
+      if (err instanceof ChittorgarhPageNotAsked) {
+        s.read--;
+        s.deferredToNextCycle++;
+        continue;
+      }
       s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
       deps.logger.warn({ ipoId: c.id, slug: c.slug, err }, 'issuer contact fill: failed');
     }

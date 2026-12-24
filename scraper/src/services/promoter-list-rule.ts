@@ -24,22 +24,28 @@ function match(held: string[], full: string[]): Match {
   return at === held.length ? 'same' : null;
 }
 
-/** For each held name, the position of its own entry in the fuller list; null when some held name is not in it. */
-export function matchNames(held: readonly string[], fuller: readonly string[]): Array<{ at: number; cut: boolean }> | null {
+/** For each held name, the position of its own entry in the fuller list, or null when the list does not hold it. */
+export function matchEachName(held: readonly string[], fuller: readonly string[]): Array<{ at: number; cut: boolean } | null> {
   const pool = fuller.map(tokens);
   const used = new Set<number>();
-  const out = new Array<{ at: number; cut: boolean }>(held.length);
+  const out = new Array<{ at: number; cut: boolean } | null>(held.length).fill(null);
   // Longest first, so a short name cannot take the entry a full one needs.
   const order = held.map((name, i) => ({ t: tokens(name), i })).sort((a, b) => b.t.length - a.t.length);
   for (const { t, i } of order) {
     let at = pool.findIndex((p, j) => !used.has(j) && match(t, p) === 'same');
     const cut = at < 0;
     if (cut) at = pool.findIndex((p, j) => !used.has(j) && match(t, p) === 'cut');
-    if (at < 0) return null;
+    if (at < 0) continue;
     used.add(at);
     out[i] = { at, cut };
   }
   return out;
+}
+
+/** As above, but only when every held name is in the fuller list. */
+export function matchNames(held: readonly string[], fuller: readonly string[]): Array<{ at: number; cut: boolean }> | null {
+  const found = matchEachName(held, fuller);
+  return found.every((f) => f !== null) ? (found as Array<{ at: number; cut: boolean }>) : null;
 }
 
 /**

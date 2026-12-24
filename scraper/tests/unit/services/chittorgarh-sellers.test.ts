@@ -85,6 +85,26 @@ describe('planSellersFill', () => {
   });
 });
 
+describe('planSellersFill takes back its own list (R-PR2171 W4)', () => {
+  const rows = OSWAL.sellers.map((s, i) => ({ id: `id-${i}`, name: s.name, sharesOffered: s.sharesOffered, amountInr: s.amountInr!.toFixed(2) }));
+  const mine = 'id-0,id-1,id-2,id-3';
+
+  it('removes it when the page stops printing sellers', () => {
+    expect(planSellersFill({ sellers: [], refused: [] }, none({ rows }), mine).rows).toEqual([]);
+  });
+
+  it('removes it when it no longer adds up to our offer for sale', () => {
+    const r = planSellersFill(OSWAL, none({ rows, ofsIssueInr: 1_500_000_000 }), mine);
+    expect(r.rows).toEqual([]);
+    expect(r.refused).toMatch(/do not add up/);
+  });
+
+  it('leaves a list someone else wrote, whatever the page says', () => {
+    expect(planSellersFill({ sellers: [], refused: [] }, none({ rows }), undefined).rows).toBeNull();
+    expect(planSellersFill(OSWAL, none({ rows, ofsIssueInr: 1_500_000_000 }), 'id-9').rows).toBeNull();
+  });
+});
+
 describe('readChittorgarhIssuerPageName', () => {
   it('decodes the "&" the page record escapes, so the identity check can match the company', () => {
     const html = String.raw`<script>x({\"company_name\":\"Vishwas Refoils \u0026 Consumer Ltd.\",\"address_1\":\"a\"})</script>`;

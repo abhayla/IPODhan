@@ -24,7 +24,8 @@ _LEADING = re.compile(r"^(?:of|the|our|in|by|and|with|for|to|from|as|at|m s)\s+"
 # What says "the table that follows is the financial record of ...".
 _CUE = re.compile(
     r"\b(?:financial\s+(?:snapshot|highlights?|details|information|results|performance|position|data|statements?)"
-    r"|(?:key\s+)?financials|net\s*worth|balance\s+sheet|details\s+of\s+(?:the\s+)?revenue)\b", re.I)
+    r"|(?:key\s+)?financials|net\s*worth|balance\s+sheet|details\s+of\s+(?:the\s+)?revenue"
+    r"|key\s+performance\s+indicators|financial\s+ratios)\b", re.I)
 _ROLE = re.compile(
     r"\b(?:subsidiar(?:y|ies)|group\s+compan(?:y|ies)|associates?(?:\s+compan(?:y|ies))?|joint\s+ventures?|"
     r"promoter\s+(?:group\s+)?(?:compan(?:y|ies)|entit(?:y|ies)))\b", re.I)
