@@ -229,6 +229,8 @@ describe('group 11: a refused value leaves no quote behind that the walk could h
     const detail = (name: string) => r.receipts.filter((f) => f.tableName === 'ipo_details' && f.fieldName === name);
     expect(detail('companyPhone')[0]?.quote).toContain('022-23456789');
     expect(detail('companyEmail')).toEqual([]);
+    expect(r.summary.refused_receipts).toContainEqual({ tableName: 'ipo_details', rowKey: '', fieldName: 'companyEmail' });
+    expect(r.summary.refused_receipts?.some((k) => k.fieldName === 'companyPhone')).toBe(false);
 
     delete process.env[NEW_FIELD_ENFORCE_FLAG];
     const off = await persist(extraction);

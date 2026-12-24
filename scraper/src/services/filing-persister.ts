@@ -508,6 +508,8 @@ export interface PersistFilingSummary {
   reread_answers_error?: string;
   /** Item 6 (OD-91): every field this extraction produced (before any write filter), camelCase. */
   receipt_fields?: ReceiptField[];
+  /** What this read refused and did not receipt: the receipts an earlier read filed for it are deleted. */
+  refused_receipts?: RefusedReceipt[];
   applied: boolean;
 }
 
@@ -523,6 +525,13 @@ export interface ReceiptField {
   quote?: string | null;
   page?: number | null;
   derivedFrom?: { inputs: NonNullable<FieldEvidence['derivedFrom']>; scale?: number } | null;
+}
+
+/** A receipt key to delete; a null rowKey / fieldName means every row / column of the table. */
+export interface RefusedReceipt {
+  tableName: string;
+  rowKey: string | null;
+  fieldName: string | null;
 }
 
 type ScraperSourceLiteral =
@@ -1242,6 +1251,14 @@ export async function persistFilingExtraction(
   // says what the document prints, not what won the write. Written by the
   // caller as document_field_receipts in the COMPLETED transaction.
   const receiptFields: ReceiptField[] = [];
+  const refusedRows: RefusedReceipt[] = [];
+  /** A statement row the write check refused: every column it carried. */
+  const refuseStatementRow = (row: Record<string, unknown>): void => {
+    const rowKey = financialStatementsRowKey(row.fiscalYear as number, row.basis as string);
+    for (const [fieldName, value] of Object.entries(row)) {
+      if (value !== null && value !== undefined) refusedRows.push({ tableName: 'financial_statements', rowKey, fieldName });
+    }
+  };
   // OD-97 (§2.2.1): every receipt carries its mark, computed from the pages of the extractor
   // fields the value came from (`sources` when the row decides them, else the column map); the
   // document-wide mark covers a value no mapped field produced (F-241 round 2, #1515).
@@ -2732,6 +2749,7 @@ export async function persistFilingExtraction(
   });
   if (combined.record) mark('leadManagersCombinedRecord', combined.record);
   for (const reason of combined.refused) skippedFailedCheck.push(`combined track record: ${reason}`);
+  if (combined.refused.length > 0) refusedRows.push({ tableName: 'ipo_details', rowKey: '', fieldName: 'leadManagersCombinedRecord' });
 
   const qib = num(extraction, 'qib_pct');
   const nii = num(extraction, 'nii_pct');
@@ -3554,6 +3572,7 @@ export async function persistFilingExtraction(
       }
       // D56: before consolidation, so a refused row files no provenance and leaves no receipt.
       if (apply && (await refusedStatement(statementRow))) {
+        refuseStatementRow({ ...statementRow, ...printed });
         await holdStoredStatement(fiscalYear, basis);
         continue;
       }
@@ -3688,6 +3707,7 @@ export async function persistFilingExtraction(
       upsert: async (row) => {
         if (await refusedStatement(row)) {
           receiptFields.length = periodReceiptsFrom;
+          refuseStatementRow(row);
           // Not given by this document, so a draft-only figure of this year is blanked below (OD-281).
           periodGiven.delete(`${String(row.fiscalYear)}:${String(row.basis)}`);
           await holdStoredStatement(row.fiscalYear as number, row.basis as string);
@@ -3818,6 +3838,7 @@ export async function persistFilingExtraction(
       const { refused } = await gateStoredChildColumns(checkDb, { ...newFieldWrite(valuationWritable), table: 'ipo_valuation' });
       for (const col of refused) {
         refusedColumns += 1;
+        refusedRows.push({ tableName: 'ipo_valuation', rowKey: ipoValuationRowKey(pricingEvent) ?? '', fieldName: col });
         delete valuationWritable[col];
         const receipted = receiptFields.findIndex((r) => r.tableName === 'ipo_valuation' && r.fieldName === col);
         if (receipted !== -1) receiptFields.splice(receipted, 1);
@@ -4664,6 +4685,7 @@ export async function persistFilingExtraction(
         (await gateStoredNewFields(checkDb, newFieldWrite({ peerCompanies: [...new Map(peerRows.map((r) => [r.normalizedName, r])).values()] }))).refused.length > 0;
       if (peersRefused) {
         receiptFields.length = peerReceiptsFrom;
+        refusedRows.push({ tableName: 'peer_companies', rowKey: null, fieldName: null });
         skippedFailedCheck.push('peer_companies: new-field check refused, not written');
         // A refused table is one the document could not give: a final one does not keep the draft's rows (OD-276).
         if ((await listTableAction('peer_companies', 0, ['peer_companies'])) === 'clear-draft') {
@@ -5054,6 +5076,15 @@ export async function persistFilingExtraction(
     ipos_fields: iposFields,
     ...(planRebuildNote !== undefined ? { plan_rebuild: planRebuildNote } : {}),
     receipt_fields: receiptFields,
+    refused_receipts: [
+      ...refusals.map((r) => ({ tableName: r.tableName, rowKey: '', fieldName: r.fieldName })),
+      ...refusedRows,
+    ].filter(
+      (k) =>
+        !receiptFields.some(
+          (f) => f.tableName === k.tableName && (k.rowKey === null || f.rowKey === k.rowKey) && (k.fieldName === null || f.fieldName === k.fieldName)
+        )
+    ),
     ...(rereadAnswers !== undefined ? { reread_answers: rereadAnswers } : {}),
     ...(rereadAnswersError !== undefined ? { reread_answers_error: rereadAnswersError } : {}),
     fresh_ofs_reconciliation: {

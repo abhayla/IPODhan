@@ -158,6 +158,23 @@ describe.skipIf(!DATABASE_URL)('document_field_receipts + reopen on the COMPLETE
     expect(await read(pro, 'ipos', '', 'cin')).toEqual({ value: 'L1', proof: null });
   });
 
+  it('reads the same RHP twice: the field the second read refuses loses its receipt and quote', async () => {
+    const { buildAutoPersistDeps } = await import('../../src/services/filing-auto-persist');
+    const rhp = await doc('RHP');
+    const deps = buildAutoPersistDeps({} as never);
+    const read = (receiptFields: unknown[], refusedReceipts: unknown[]) =>
+      deps.setDocumentExtractionState({ documentId: rhp, status: 'COMPLETED', error: null, receiptFields, refusedReceipts } as never);
+    const held = async () =>
+      rows(await db.execute(sql`SELECT field_name FROM document_field_receipts WHERE document_id = ${rhp}::uuid ORDER BY 1`)).map((r) => r.field_name);
+    const size = { tableName: 'ipos', rowKey: '', fieldName: 'issueSize', value: '1750620000.00', quote: 'aggregating to Rs 1,750.62 million', page: 1 };
+    const face = { tableName: 'ipo_details', rowKey: '', fieldName: 'faceValue', value: '10', quote: 'face value of Rs 10 each', page: 1 };
+
+    await read([size, face], []);
+    expect(await held()).toEqual(['faceValue', 'issueSize']);
+    await read([face], [{ tableName: 'ipos', rowKey: '', fieldName: 'issueSize' }]);
+    expect(await held()).toEqual(['faceValue']);
+  });
+
   it('jsonb round-trip: a receipt value equals the column read back, whatever key order Postgres returns', async () => {
     const { normalizeReceiptValue } = await import('../../config/plan-supersession-rule.mjs');
     const extracted = { qib: 50, nii: 15, retail: 35, nested: { z: [3, 1], a: 1 } };

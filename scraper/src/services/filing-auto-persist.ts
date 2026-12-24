@@ -1720,6 +1720,7 @@ export interface AutoPersistDeps {
      * all in the SAME transaction as the status write.
      */
     receiptFields?: Array<{ tableName: string; rowKey: string; fieldName: string; value?: string | null }>;
+    refusedReceipts?: Array<{ tableName: string; rowKey: string | null; fieldName: string | null }>;
   }) => Promise<void>;
   /** Stamp `document_fetch_state.extracted_at` + `extractor_version`. */
   setFetchStateExtracted: (args: {
@@ -1809,6 +1810,30 @@ export async function dropReturnReceipts(tx: { execute: (q: any) => Promise<any>
         WHERE r.id = ${documentId}::uuid
       )
   `);
+}
+
+/**
+ * A value this read refused must not be offered again with the quote an earlier read filed: its
+ * receipts go, for every copy of this document type of the IPO.
+ */
+export async function dropRefusedReceipts(
+  tx: { execute: (q: any) => Promise<any> },
+  documentId: string,
+  refused: ReadonlyArray<{ tableName: string; rowKey: string | null; fieldName: string | null }>
+): Promise<void> {
+  const { sql } = await import('drizzle-orm');
+  for (const k of refused) {
+    await tx.execute(sql`
+      DELETE FROM document_field_receipts
+      WHERE table_name = ${k.tableName}
+        ${k.rowKey === null ? sql`` : sql`AND row_key = ${k.rowKey}`}
+        ${k.fieldName === null ? sql`` : sql`AND field_name = ${k.fieldName}`}
+        AND document_id IN (
+          SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
+          WHERE r.id = ${documentId}::uuid
+        )
+    `);
+  }
 }
 
 /**
@@ -1910,7 +1935,7 @@ export function buildAutoPersistDeps(
     persistFiling: persistFilingExtraction,
     relaunchClearBeforePersist: (ipoId, doc, extraction) => relaunchClearBeforePersist(db as never, ipoId, doc, extraction, persisterDeps),
     persisterDeps,
-    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields }) {
+    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields, refusedReceipts }) {
       // Round 4: the REAL writer. It does not compute the patch itself — it
       // hands `buildExtractionStatePatch` (the ONE pure function every status
       // write goes through) the same args the caller already decided, and
@@ -1957,6 +1982,7 @@ export function buildAutoPersistDeps(
             const updated = await tx.update(documentsTable).set(patch as never).where(eq(documentsTable.id, documentId))
               .returning({ ipoId: documentsTable.ipoId, type: documentsTable.type, filingDate: documentsTable.filingDate, sha256: documentsTable.sha256 });
             if (updated[0]) await dropReturnReceipts(tx as never, documentId);
+            if (updated[0]) await dropRefusedReceipts(tx as never, documentId, refusedReceipts ?? []);
             if (updated[0] && receiptFields.length > 0) {
               const written = await writeReceiptAndReopen(tx as never, { id: documentId, ...updated[0] }, receiptFields);
               relaunchCleared = written.relaunchCleared ?? null;
@@ -3291,6 +3317,7 @@ export async function processPendingFilings(
         error: null,
         retryCount: 0,
         receiptFields: summary.receipt_fields ?? [],
+        refusedReceipts: summary.refused_receipts ?? [],
         // Item 18 slice 1b. An empty list here is normal and meaningful: a
         // scanned filing yields no text, nothing is stored, and the purge must
         // therefore never delete its PDF.
