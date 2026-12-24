@@ -176,3 +176,161 @@ def test_a_page_without_a_unit_confirms_in_the_documents_unit_but_never_decides(
     rows, _ = L.period_rows([own, bare])
     assert [r["totalBorrowing"] for r in rows] == [5.65, 1.14, 1.05]
     assert L.period_rows([bare, dict(bare, i=2)])[0] == []
+
+
+# E-ratio-reserves-read: column headings beside a June or September column.
+
+def reads_of(p, metric="roce"):
+    return {d: v for k, d, v, *_ in L.position_rows([p]) if k == metric}
+
+
+def test_part_year_columns_grouped_before_the_full_years_are_read():
+    at = (250, 340, 430, 520)
+    p = page(0, row(20, "Key performance indicators"),
+             row(40, "Particulars", ("June 30,", "June 30,", "March 31,", "March 31,"), at),
+             row(52, "", ("2025", "2024", "2025", "2024"), at),
+             row(70, "Return on Capital Employed (%)", ("8.90%", "6.10%", "32.70%", "20.70%"), at))
+    assert reads_of(p) == {(2025, 6, 30): 8.9, (2024, 6, 30): 6.1, (2025, 3, 31): 32.7, (2024, 3, 31): 20.7}
+
+
+def test_a_repeated_period_is_refused():
+    p = page(0, row(20, "Key performance indicators"),
+             row(40, "Particulars", ("March 31,", "June 30,", "March 31,")),
+             row(52, "", ("2025", "2025", "2025")),
+             row(70, "Return on Capital Employed (%)", ("8.90%", "6.10%", "32.70%")))
+    assert reads_of(p) == {}
+
+
+# Word positions of Hotel Polo Towers' RHP, page 240: the June quarter (6.05) stands before FY2026 (15.00).
+HOTEL_POLO = [
+    (77.7, 120.7, 73.8, 82.8, "Particulars"), (242.0, 252.0, 73.8, 82.8, "As"),
+    (254.2, 261.8, 73.8, 82.8, "at"), (264.0, 278.5, 73.8, 82.8, "and"), (280.8, 292.4, 73.8, 82.8, "for"),
+    (294.6, 306.5, 73.8, 82.8, "the"), (342.8, 352.8, 73.8, 82.8, "As"), (355.0, 362.6, 73.8, 82.8, "at"),
+    (364.8, 379.3, 73.8, 82.8, "and"), (381.6, 393.2, 73.8, 82.8, "for"), (395.4, 407.3, 73.8, 82.8, "the"),
+    (409.5, 426.6, 73.8, 82.8, "year"), (428.8, 451.7, 73.8, 82.8, "ended"),
+    (454.0, 479.9, 73.8, 82.8, "March"), (482.2, 493.4, 73.8, 82.8, "31,"),
+    (236.2, 256.2, 84.2, 93.2, "three"), (258.4, 287.1, 84.2, 93.2, "months"),
+    (289.3, 312.2, 84.2, 93.2, "ended"), (335.9, 354.0, 87.8, 96.8, "2026"),
+    (406.9, 424.9, 87.8, 96.8, "2025"), (480.1, 498.1, 87.8, 96.8, "2024"),
+    (248.1, 266.7, 94.6, 103.6, "June"), (268.8, 280.2, 94.6, 103.6, "30,"),
+    (282.4, 300.3, 94.6, 103.6, "2026"), (237.9, 242.4, 105.4, 114.4, "₹"),
+    (244.7, 252.2, 105.4, 114.4, "in"), (254.4, 283.7, 105.4, 114.4, "million,"),
+    (285.9, 310.4, 105.4, 114.4, "except"), (322.0, 326.5, 105.4, 114.4, "₹"),
+    (328.9, 336.4, 105.4, 114.4, "in"), (338.6, 367.8, 105.4, 114.4, "million,"),
+    (392.9, 397.4, 105.4, 114.4, "₹"), (399.8, 407.3, 105.4, 114.4, "in"),
+    (409.5, 438.7, 105.4, 114.4, "million,"), (466.2, 470.7, 105.4, 114.4, "₹"),
+    (473.0, 480.5, 105.4, 114.4, "in"), (482.7, 511.9, 105.4, 114.4, "million,"),
+    (77.7, 102.2, 158.7, 167.7, "Return"), (104.4, 113.5, 158.7, 167.7, "on"),
+    (115.8, 141.7, 158.7, 167.7, "Capital"), (144.0, 180.8, 158.7, 167.7, "Employed"),
+    (183.3, 197.8, 158.0, 167.7, "(11)*"), (200.0, 213.4, 158.7, 167.7, "(%)"),
+    (296.8, 312.6, 158.7, 167.7, "6.05"), (356.1, 376.4, 158.7, 167.7, "15.00"),
+    (429.2, 449.5, 158.7, 167.7, "15.90"), (497.6, 517.9, 158.7, 167.7, "11.13"),
+]
+
+
+def test_bare_years_beside_a_stub_are_march_year_ends_and_the_quarter_stays_a_quarter():
+    ws = HOTEL_POLO
+    p = {"i": 0, "words": ws, "text": "\n".join(r.text for r in L.build_rows(ws))}
+    assert reads_of(p) == {(2026, 6, 30): 6.05, (2026, 3, 31): 15.0, (2025, 3, 31): 15.9, (2024, 3, 31): 11.13}
+
+
+def test_a_bare_year_under_a_six_month_heading_is_not_called_a_full_year():
+    at = (250, 340, 430, 520)
+    p = page(0, row(20, "Key performance indicators"),
+             row(40, "Particulars", ("September 30,", "period ended", "March 31,", "March 31,"), at),
+             row(52, "", ("2026", "2025", "2026", "2025"), at),
+             row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%", "8.29%"), at))
+    assert reads_of(p) == {}
+
+
+def test_a_heading_set_left_of_a_narrow_first_cell_still_dates_it():
+    at = (400, 442, 487)
+    p = page(0, row(20, "Key performance indicators"),
+             row(40, "Particulars", ("Fiscal", "Fiscal"), (442, 487)),
+             words("June 30, 2026", 355, 52) + words("2026", 442, 52) + words("2025", 487, 52),
+             row(80, "Return on Capital Employed (%)", ("8.10%", "75.21%", "89.19%"), at))
+    assert reads_of(p) == {(2026, 6, 30): 8.1, (2026, 3, 31): 75.21, (2025, 3, 31): 89.19}
+
+
+def test_a_particulars_row_inside_the_heading_does_not_cut_it():
+    at = (284, 362, 443)
+    p = page(0, row(20, "Key performance indicators"),
+             row(40, "", ("As at six month", "Fiscal", "Fiscal"), at),
+             row(52, "Particulars Units"),
+             row(64, "", ("September 30,", "2026", "2025"), at),
+             row(76, "", ("2026",), (300,)),
+             row(90, "Return on Capital Employed (%)", ("12.33%", "18.92%", "23.86%"), at))
+    assert reads_of(p) == {(2026, 9, 30): 12.33, (2026, 3, 31): 18.92, (2025, 3, 31): 23.86}
+
+
+# A heading over two quarter columns, narrower than both, dates only one of them (Opus review).
+
+def test_a_bare_year_beside_a_narrow_quarter_heading_is_not_a_full_year():
+    p = page(0, row(20, "Key performance indicators"),
+             words("September 30,", 310, 40) + words("Fiscal", 485, 40),
+             row(52, "Particulars", ("2025", "2024", "2025"), (290, 390, 490)),
+             row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 390, 490)))
+    assert reads_of(p) == {}
+
+
+def test_two_quarter_columns_with_fiscal_printed_past_them_are_not_full_years():
+    p = page(0, row(20, "Key performance indicators"),
+             words("Three months ended", 200, 40) + words("Fiscal", 520, 40),
+             words("June 30,", 230, 52),
+             row(64, "Particulars", ("2025", "2024"), (250, 340)),
+             row(80, "Return on Capital Employed (%)", ("9.54%", "7.11%"), (250, 340)))
+    assert reads_of(p) == {}
+
+
+def test_a_fiscal_year_ending_in_december_is_not_dated_march():
+    p = page(0, row(20, "Key performance indicators"),
+             words("Fiscal year ended", 285, 40), words("December 31,", 295, 52),
+             row(64, "Particulars", ("2024", "2023"), (300, 400)),
+             row(80, "Return on Capital Employed (%)", ("9.54%", "7.11%"), (300, 400)))
+    assert reads_of(p) == {}
+
+
+def test_the_same_year_beside_the_latest_quarter_is_the_full_year():
+    at = (350, 404, 464, 519)
+    p = page(0, row(20, "Key performance indicators"),
+             row(40, "Particulars", ("Fiscal",), (445,)),
+             words("Three months ended", 287, 52),
+             words("June 30, 2026", 318, 64) + words("2026", 389, 64) + words("2025", 445, 64)
+             + words("2024", 503, 64),
+             row(80, "Return on Capital Employed (%)", ("14.29%", "46.23%", "58.04%", "80.93%"), at))
+    assert reads_of(p) == {(2026, 6, 30): 14.29, (2026, 3, 31): 46.23, (2025, 3, 31): 58.04,
+                           (2024, 3, 31): 80.93}
+
+
+def test_a_short_month_name_is_still_a_quarter_heading():
+    for month in ("Sep 30,", "Sept. 30,", "Jun 30,", "Dec 31,", "30 Sep", "As at Sep 30,"):
+        for full in ("Fiscal", "As at March 31,"):
+            p = page(0, row(20, "Key performance indicators"),
+                     words(month, 320, 40) + words(full, 485, 40),
+                     row(52, "Particulars", ("2025", "2024", "2025"), (290, 390, 490)),
+                     row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 390, 490)))
+            assert (2024, 3, 31) not in reads_of(p), (month, full)
+
+
+def test_a_wide_march_heading_does_not_claim_last_years_quarter():
+    for quarter, full in (("June 30,", "Fiscal year ended March 31,"), ("Sep 30,", "As at March 31,")):
+        p = page(0, row(20, "Key performance indicators"),
+                 words(quarter, 290, 40) + words(full, 430, 40),
+                 row(52, "Particulars", ("2025", "2024", "2025"), (290, 390, 490)),
+                 row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 390, 490)))
+        assert reads_of(p) == {}, (quarter, full)
+        near = page(0, row(20, "Key performance indicators"),
+                    words(quarter, 290, 40) + words("Fiscal year ended March 31,", 380, 40),
+                    row(52, "Particulars", ("2025", "2024", "2025"), (290, 350, 410)),
+                    row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 350, 410)))
+        assert (2024, 3, 31) not in reads_of(near), quarter
+
+
+def test_an_earlier_full_year_beside_the_latest_quarter_is_refused_whatever_the_march_wording():
+    for full in ("For the period ended March 31,", "For the twelve months ended March 31,", "As at March 31,"):
+        for at in ((300, 360, 420), (290, 390, 490)):
+            p = page(0, row(20, "Key performance indicators"),
+                     words("June 30,", at[0] - 15, 40) + words(full, at[2] - 40, 40),
+                     row(52, "Particulars", ("2025", "2024", "2025"), at),
+                     row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), at))
+            assert (2024, 3, 31) not in reads_of(p), (full, at)

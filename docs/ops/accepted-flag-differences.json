@@ -33,12 +33,5 @@
     "prod": "off",
     "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change by Abhay's hands after its staging proof; the release brief names it.",
     "tracker": "E-listed-no-exchange-evidence, OD-234"
-  },
-  {
-    "flag": "ENABLE_CHITTORGARH_VALUE_FILL",
-    "staging": "on",
-    "prod": "off",
-    "reason": "Fill of blank figures from Chittorgarh (D94). ON in staging by the slot default so it can be proven; prod is turned on by a reviewed code change after that proof.",
-    "tracker": "E-cg-fill-financials, OD-296"
   }
 ]

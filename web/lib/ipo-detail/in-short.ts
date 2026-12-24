@@ -4,7 +4,7 @@ import { formatIPODate } from '@/lib/utils/date-formatter';
 import { isFixedPriceIssue } from '@/lib/ipo-detail/issue-facts';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
-import { blankLabels, NOT_AVAILABLE_YET, type BlankLabels } from '@/lib/ipo-detail/blank-label';
+import { blankLabels, type BlankLabels } from '@/lib/ipo-detail/blank-label';
 
 export interface InShortInput {
   companyName: string;
@@ -28,7 +28,7 @@ export interface InShortInput {
   status: string;
   /** IST calendar day (YYYY-MM-DD) the wording is judged against; defaults to now. */
   todayIst?: string;
-  /** What an empty value says (blank-label.ts); defaults to the status alone. */
+  /** What an empty value says (blank-label.ts). */
   blank?: BlankLabels;
 }
 
@@ -67,9 +67,9 @@ function parties(i: InShortInput): string | null {
 /** One paragraph written from the basic fields every IPO has; an empty one says whose gap it is. */
 export function buildInShort(i: InShortInput): string {
   const seg = i.segment === 'SME' ? 'SME ' : '';
-  const blank = i.blank ?? blankLabels(i.status, new Set());
+  const blank = i.blank ?? blankLabels();
   const sizeText = i.issueSize ? formatIssueSizeCrores(i.issueSize) : null;
-  const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : blank.issueSize === NOT_AVAILABLE_YET ? 'with the size not available yet' : 'with the size to be declared';
+  const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : `with the size ${blank.issueSize.toLowerCase()}`;
   const fixedPrice = isFixedPriceIssue(i.issueType, i.priceRangeMin, i.priceRangeMax);
   const band = i.priceRangeMin || i.priceRangeMax ? (fixedPrice ? formatPriceBand(i.priceRangeMax ?? i.priceRangeMin, i.priceRangeMax ?? i.priceRangeMin) : formatPriceBand(i.priceRangeMin, i.priceRangeMax)) : blank.price;
   const lot = i.lotSize ? `${i.lotSize.toLocaleString('en-IN')} shares` : blank.lot;

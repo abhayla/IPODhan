@@ -3,11 +3,15 @@ import { sql, inArray, eq } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { writeIposRebuildingPlanInTx } from '@ipodhan/shared/services/plan-invalidating-rebuild';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
-import { generateFieldPlan, type PlanIpo } from '../../src/services/field-plan-generator';
+import { generateFieldPlan as generateForIpo, type PlanIpo } from '../../src/services/field-plan-generator';
 import { loadPlanManifest } from '../../src/config/field-manifest-loader';
 import { writeSegmentRepairRow, applySegmentRepairs } from '../../scripts/repair-segment-provenance';
 import { writeSourceTrustRepairRow } from '../../scripts/repair-source-trust-batch-t292';
 import { IPORepository } from '@ipodhan/shared';
+
+/** Every fixture IPO here is UPCOMING, and the plan depends on that (OD-311). */
+const generateFieldPlan = (ipo: Parameters<typeof generateForIpo>[0], m: Parameters<typeof generateForIpo>[1]) =>
+  generateForIpo({ status: 'UPCOMING', ...ipo }, m);
 
 /**
  * #1402 (spec §2.8): a non-walk write to segment / offering_type / listing_exchanges "drops and

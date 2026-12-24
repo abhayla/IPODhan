@@ -49,7 +49,7 @@ export interface Witness {
    * item 41: 'DOCUMENT_VALUE_STORED' = the document prints the value already stored (OD-161(a)).
    * `value` is then null and is never a pickable value or a vote (#1459 point 2).
    */
-  credited?: 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED';
+  credited?: 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED' | 'STORED_BY_WRITER';
   rowCount?: number;
 }
 
@@ -80,7 +80,7 @@ export function computeVerdict(
     docType?: string;
     outcome?: WitnessOutcome;
     cause?: string;
-    credited?: 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED';
+    credited?: 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED' | 'STORED_BY_WRITER';
     rowCount?: number;
   }>,
   capableSourceCount: number,

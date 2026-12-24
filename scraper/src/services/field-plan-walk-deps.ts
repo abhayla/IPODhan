@@ -58,6 +58,7 @@ import { dataConflicts, documentFieldReceipts } from '@ipodhan/shared/db/schema'
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing } from './field-plan-walk.js';
 import { makeChildColumnCounter } from './field-plan-walk-child-rows-reader.js';
+import { makeStoredValueReader, makeColumnValuesRead, makeStoredDocumentsRead, STORED_VALUE_TABLES } from './field-plan-walk-stored-values.js';
 import { FieldExtractionFailuresRepository, findSourceKeysForIpo } from '@ipodhan/shared/repositories';
 import { fetchNSEIPODetailPayload } from '../scrapers/nse-api-client.js';
 import { protectionTableName } from '@ipodhan/shared/services/field-hold';
@@ -316,6 +317,7 @@ export function fieldPlanCoverageFingerprint(fetchers: Record<string, FieldFetch
     `CHITTORGARH=${[...CHITTORGARH_SERVEABLE_FIELDS].sort().join(',')}`,
     `DOC=${[...DOC_READABLE_TABLES].sort().join(',')}`,
     `DOCROWS=${[...DOC_CHILD_ROWS_TABLES].sort().join(',')}`,
+    `STORED=${[...STORED_VALUE_TABLES].sort().join(',')}`,
   ].join('|');
   return createHash('sha256').update(coverage).digest('hex').slice(0, 12);
 }
@@ -518,14 +520,25 @@ export function buildFieldPlanWalkReopenDeps(
   redis: ReturnType<typeof getRedisClient> = getRedisClient()
 ): Pick<
   FieldPlanWalkDeps,
-  'supersessionForReopened' | 'logAdminConflict' | 'listDocDifferenceForAdmin' | 'receiptDocTypes' | 'fetcherChange'
+  'supersessionForReopened' | 'logAdminConflict' | 'listDocDifferenceForAdmin' | 'receiptDocTypes' | 'fetcherChange' | 'storedValueReader'
 > {
   const conflicts = new DataConflictsRepository(db, redis);
+  const fieldSources = new FieldSourcesRepository(db, redis);
   // OD-171 (E-fl-docread): every walk that takes these deps (the data job's PASS 3 AND the closed-IPO job) re-opens
   // a DOC-ranked row a newer document record answers. Without them the claim's receipt leg fails closed and a
   // LISTED IPO's re-read document is never asked again.
   const receiptDocTypes = buildFieldPlanReceiptDocTypes();
   return {
+    // OD-311: every walk that takes these deps counts a value another writer already saved.
+    storedValueReader: makeStoredValueReader({
+      columnValues: makeColumnValuesRead(db),
+      provenance: async (ipoId, tableName, camelFieldName) =>
+        (await fieldSources.findByTable(ipoId, tableName))
+          .filter((r) => r.fieldName === camelFieldName)
+          .map((r) => ({ source: r.source, documentId: (r.dataLineage as { documentId?: string } | null)?.documentId ?? null })),
+      documents: makeStoredDocumentsRead(db),
+      manifestDocumentType: (tableName, fieldName) => manifestFieldEntry(tableName, fieldName)?.documentType,
+    }),
     receiptDocTypes,
     fetcherChange: buildDocFetcherChangeReask(receiptDocTypes),
     supersessionForReopened: (ipoId, planRowId) => findSupersessorForReopenedRow(db as never, ipoId, planRowId),

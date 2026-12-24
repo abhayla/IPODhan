@@ -23,7 +23,7 @@ const LIVE = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
 
 // One `kind=count` per kind the list writer knows; the entries read must add up to them.
 const HEADER = /^DOCUMENT_GAPS ipos=\d+((?: [a-z_]+=\d+)+)\s*$/;
-const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread|mismatch|newer_missing|unwitnessed) (.+?): (.*)$/;
+const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread|mismatch|newer_missing|unwitnessed|reread) (.+?): (.*)$/;
 // Added to every line by the Actions log download.
 const stripLogPrefix = (line) => line.replace(/^\uFEFF?(\d{4}-\d\d-\d\dT[\d:.]+Z )?/, '').replace(/\r$/, '');
 
@@ -52,7 +52,8 @@ export function newOrGrown(latest, previous) {
   const before = count(previous);
   const now = count(latest);
   const seen = new Set();
-  return latest.filter((e) => LIVE.has(e.status)).flatMap((e) => {
+  // A waiting re-read is normal for a day; `overdueRereads` names the ones that stay.
+  return latest.filter((e) => e.kind !== 'reread' && LIVE.has(e.status)).flatMap((e) => {
     const key = keyOf(e);
     if (seen.has(key) || now.get(key) <= (before.get(key) ?? 0)) return [];
     seen.add(key);
@@ -62,6 +63,9 @@ export function newOrGrown(latest, previous) {
 
 const SITE = 'https://ipodhan.com';
 const FETCHER = '../../scraper/src/services/field-plan-walk-chittorgarh-fetcher.ts';
+const FINANCIALS = '../../scraper/src/scrapers/chittorgarh-detail-financials.ts';
+const DETAIL = '../../scraper/src/scrapers/chittorgarh-detail-sector.ts';
+const PART_YEAR = '../../scraper/src/services/part-year-copy.ts';
 // Where the public detail answer keeps each table's columns.
 const API_PART = { ipos: 'ipo', ipo_details: 'ipoDetails', financial_data: 'financialData', anchor_investors: 'anchorInvestor' };
 const blank = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
@@ -82,8 +86,48 @@ export async function countBlankButPrinted(ipos, fields, ask) {
   return out;
 }
 
-export function dailyLine(gaps, chittorgarh, tiles) {
-  const list = gaps.found === null || gaps.code ? 'list not checked' : `${gaps.found} new or grown`;
+const PART_YEAR_IPOS_PER_DAY = 40;
+
+/**
+ * Balance figures listed IPO pages show that are Chittorgarh's part-year column (OD-309). A rotating slice a day.
+ * Only IPOs on Chittorgarh's list can be read, so older listings are not covered and the count says how many were.
+ */
+export async function countPartYearCopies({ rows, getPage, resolve, readTable, isCopy, columns, day, perDay = PART_YEAR_IPOS_PER_DAY }) {
+  const listed = [];
+  for (const row of rows) {
+    const found = await resolve(row.id);
+    if (found.status === 'source_failed') return { problem: found.cause };
+    if (found.status === 'found') listed.push({ ...row, url: found.row.verifierUrl });
+  }
+  listed.sort((a, b) => a.slug.localeCompare(b.slug));
+  const take = Math.min(perDay, listed.length);
+  const out = { copies: [], checked: 0, failed: 0, of: listed.length };
+  for (let i = 0; i < take; i += 1) {
+    const ipo = listed[(day * perDay + i) % listed.length];
+    try {
+      const stored = (await getPage(ipo.slug)).financialData ?? {};
+      const held = columns.filter((c) => !blank(stored[c]));
+      if (held.length) {
+        const table = await readTable(ipo.url);
+        if (!('periods' in table)) { out.failed += 1; continue; }
+        out.copies.push(...held.filter((c) => isCopy(table, c, stored[c])).map((c) => `${ipo.slug} ${c} ${stored[c]}`));
+      }
+      out.checked += 1;
+    } catch {
+      out.failed += 1;
+    }
+  }
+  return out;
+}
+
+export function partYearLine({ problem, copies = [], checked = 0, failed = 0, of = 0 }) {
+  const why = problem ?? (checked === 0 ? 'no listed IPO was read' : failed * 10 > checked + failed ? `${failed} of ${checked + failed} reads failed` : null);
+  if (why) return `part-year figures on listed pages: NOT CHECKED (${why})`;
+  return `part-year figures on listed pages: ${copies.length} (${checked} of ${of} listed IPOs read today${failed ? `, ${failed} reads failed` : ''})`;
+}
+
+export function dailyLine(gaps, chittorgarh, tiles, partYear) {
+  const list = gaps.found === null || gaps.code ? 'list not checked' : `${gaps.found} new or grown${gaps.overdue ? `, ${gaps.overdue} overdue re-reads` : ''}`;
   const { problem, byField = {}, failed = 0, asked = 0, ipos = 0 } = chittorgarh;
   // A read that failed could hide a printed value, so more than one in ten failing is not a measurement.
   const why = problem ?? (ipos === 0 ? 'no live IPO was read' : failed * 10 > asked ? `${failed} of ${asked} reads failed` : null);
@@ -93,8 +137,10 @@ export function dailyLine(gaps, chittorgarh, tiles) {
   const count = why ? `NOT CHECKED (${why})` : `${total} on ${ipos} live IPOs${detail}${failed ? `, ${failed} reads failed` : ''}`;
   const valuation = tiles ? valuationLine(tiles) : null;
   const tilesOk = !tiles || (!tiles.mismatches?.length && !valuation.includes('NOT CHECKED'));
-  const ok = !gaps.code && gaps.found === 0 && !why && total === 0 && tilesOk;
-  return `${ok ? 'PASS' : 'FAIL'}: document gaps: ${list}; blank although Chittorgarh prints a value: ${count}${valuation ? `; ${valuation}` : ''}`;
+  const years = partYear ? partYearLine(partYear) : null;
+  const yearsOk = !partYear || (!partYear.copies?.length && !years.includes('NOT CHECKED'));
+  const ok = !gaps.code && gaps.found === 0 && !gaps.overdue && !why && total === 0 && tilesOk && yearsOk;
+  return `${ok ? 'PASS' : 'FAIL'}: document gaps: ${list}; blank although Chittorgarh prints a value: ${count}${valuation ? `; ${valuation}` : ''}${years ? `; ${years}` : ''}`;
 }
 
 async function get(path) {
@@ -105,29 +151,62 @@ async function get(path) {
 const getJson = async (path) => (await get(path)).json();
 const getText = async (path) => (await get(path)).text();
 
+async function listRows(status) {
+  const rows = [];
+  for (let page = 1, more = true; more; page += 1) {
+    const body = await getJson(`/api/ipos?status=${status}&limit=100&page=${page}`);
+    rows.push(...body.data);
+    more = body.pagination.hasMore;
+  }
+  return rows;
+}
+
+async function measurePartYear(deps, state) {
+  try {
+    const { readChittorgarhFinancialPeriods } = await import(FINANCIALS);
+    const { fetchChittorgarhDetailHtml } = await import(DETAIL);
+    const { isPartYearCopy, PART_YEAR_BALANCE_COLUMNS } = await import(PART_YEAR);
+    const rows = await listRows('LISTED');
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return await countPartYearCopies({
+      rows,
+      getPage: (slug) => getJson(`/api/ipos/${slug}`),
+      resolve: (id) => state.resolveIPO({ ...deps, ipoRepository: { findById: async () => byId.get(id) ?? null } }, id),
+      readTable: async (url) => readChittorgarhFinancialPeriods(await fetchChittorgarhDetailHtml(url)),
+      isCopy: isPartYearCopy,
+      columns: Object.keys(PART_YEAR_BALANCE_COLUMNS),
+      day: Math.floor(Date.now() / 86_400_000),
+    });
+  } catch (err) {
+    return { problem: String(err?.message ?? err).split('\n')[0] };
+  }
+}
+
 async function measureSite() {
   try {
     const { buildChittorgarhFetcher, ChittorgarhFieldFetcherState, CHITTORGARH_SERVEABLE_FIELDS } = await import(FETCHER);
     const pages = [];
     for (const status of LIVE) {
-      for (let page = 1, more = true; more; page += 1) {
-        const body = await getJson(`/api/ipos?status=${status}&limit=100&page=${page}`);
-        for (const row of body.data) pages.push(await getJson(`/api/ipos/${row.slug}`));
-        more = body.pagination.hasMore;
-      }
+      for (const row of await listRows(status)) pages.push(await getJson(`/api/ipos/${row.slug}`));
     }
     const byId = new Map(pages.map((p) => [p.ipo.id, p.ipo]));
-    const ask = buildChittorgarhFetcher(
-      { ipoRepository: { findById: async (id) => byId.get(id) ?? null }, isChittorgarhCapable: () => true },
-      new ChittorgarhFieldFetcherState()
-    );
+    const state = new ChittorgarhFieldFetcherState();
+    const deps = { ipoRepository: { findById: async (id) => byId.get(id) ?? null }, isChittorgarhCapable: () => true };
+    const ask = buildChittorgarhFetcher(deps, state);
     const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
     const tiles = await measureValuationTiles(pages, (slug) => getText(`/ipos/${slug}`), today);
-    return { chittorgarh: await countBlankButPrinted(pages, [...CHITTORGARH_SERVEABLE_FIELDS], ask), tiles };
+    const chittorgarh = await countBlankButPrinted(pages, [...CHITTORGARH_SERVEABLE_FIELDS], ask);
+    return { chittorgarh, tiles, partYear: await measurePartYear(deps, state) };
   } catch (err) {
     const problem = String(err?.message ?? err).split('\n')[0];
-    return { chittorgarh: { problem }, tiles: { problem, mismatches: [] } };
+    return { chittorgarh: { problem }, tiles: { problem, mismatches: [] }, partYear: { problem } };
   }
+}
+
+/** Current IPOs whose re-read was already waiting in the earlier daily list (OD-317). */
+export function overdueRereads(latest, previous) {
+  const before = new Set(previous.filter((e) => e.kind === 'reread').map(keyOf));
+  return latest.filter((e) => e.kind === 'reread' && before.has(keyOf(e)));
 }
 
 const ist = (iso) => `${new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
@@ -156,7 +235,12 @@ export function report(lists, { now = new Date(), maxAgeHours = MAX_AGE_HOURS } 
     return `${e.slug} (${e.status}) ${e.kind} ${e.field}${grown}: ${e.detail}`;
   });
   if (found.length > MAX_LINES) lines.push(`(${found.length - MAX_LINES} more not shown)`);
-  return { code: old ? 1 : 0, found: found.length, text: [...head, ...lines].join('\n') };
+  const overdue = overdueRereads(latest.entries, previous?.entries ?? []);
+  if (overdue.length) {
+    head.push(`OVERDUE RE-READS: ${overdue.length}, waiting since the earlier list or before`);
+    head.push(...overdue.map((e) => `${e.slug} (${e.status}) ${e.field}: ${e.detail}`));
+  }
+  return { code: old ? 1 : 0, found: found.length, overdue: overdue.length, text: [...head, ...lines].join('\n') };
 }
 
 function fetchLists() {
@@ -201,9 +285,9 @@ async function run(argv) {
     console.log(gaps.text);
     return gaps.code;
   }
-  const { chittorgarh, tiles } = await measureSite();
-  const line = dailyLine(gaps, chittorgarh, tiles);
-  console.log([line, ...tiles.mismatches, gaps.text].join('\n'));
+  const { chittorgarh, tiles, partYear } = await measureSite();
+  const line = dailyLine(gaps, chittorgarh, tiles, partYear);
+  console.log([line, ...tiles.mismatches, ...(partYear.copies ?? []), gaps.text].join('\n'));
   return line.startsWith('PASS') ? 0 : 1;
 }
 

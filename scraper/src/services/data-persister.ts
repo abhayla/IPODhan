@@ -6,6 +6,7 @@ import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/service
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { stampBrlmRowSources, syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
+import { subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
 import { config } from '../config.js';
@@ -1931,6 +1932,10 @@ async function upsertIPOInScope(
         // and never clobbers an existing value with a fresh non-match).
         registrarId: (await resolveRegistrarIdSafe(sanitizeRegistrar(scrapedIPO.registrar))) ?? undefined,
         leadManagers: sanitizeLeadManagers(scrapedIPO.leadManagers),
+        // The offer document's objects of the issue. An empty list claims nothing, so it never erases stored lines.
+        objectives: (scrapedIPO as { objectives?: IPOInsert['objectives'] }).objectives?.length
+          ? (scrapedIPO as { objectives?: IPOInsert['objectives'] }).objectives
+          : undefined,
         // Never two boards on a new SME row: a page naming both leaves the exchange unknown.
         listingExchanges: violatesSmeSingleExchange(scrapedIPO.segment, listingExchanges) ? undefined : listingExchanges,
         lastScrapedAt: new Date(), // Track last successful scrape time (Story 7.4)
@@ -2632,6 +2637,23 @@ export function resolveSubscriptionScope(
 /** Provenance mark: the exchange printed bids but no total, so the total is ours. */
 export const SUBSCRIPTION_COMPUTED_METHOD = 'computed-from-bse-bids';
 
+/** An unlabelled row an exchange may go below: an exchange has answered since, or our Chittorgarh mark names it. */
+async function isStandInRow(
+  subscriptionRepository: SubscriptionRepository,
+  store: Partial<Pick<FieldSourcesRepository, 'findByField'>> | undefined,
+  ipoId: string,
+  snapshotId: string,
+): Promise<boolean> {
+  try {
+    if (await subscriptionRepository.hasExchangeReading(ipoId)) return true;
+    const repo = store?.findByField ? (store as Pick<FieldSourcesRepository, 'findByField'>) : getFieldSourcesRepository();
+    return subscriptionFinality(await repo.findByField(ipoId, 'subscriptions', 'totalSubscription'), snapshotId).state === 'chittorgarh';
+  } catch (error) {
+    logger.warn({ ipoId, err: error }, 'subscription source unreadable: the stored total stays a floor');
+    return false;
+  }
+}
+
 /**
  * Create subscription snapshot with retry logic and validation
  * Enhanced for Story 11.3 - validates subscription data before persistence (AC4, AC6)
@@ -2655,7 +2677,7 @@ export async function createSubscriptionSnapshot(
     /** The final pass and the repair replace what the page shows, even when the source timed its answer earlier. */
     mustBeShown?: boolean;
     /** Where a computed total is recorded; the persister's own provenance repository unless a test passes one. */
-    fieldSources?: Pick<FieldSourcesRepository, 'trackFieldUpdate'>;
+    fieldSources?: Pick<FieldSourcesRepository, 'trackFieldUpdate'> & Partial<Pick<FieldSourcesRepository, 'findByField'>>;
   } = {}
 ): Promise<string | null> {
   const startTime = Date.now();
@@ -2681,7 +2703,19 @@ export async function createSubscriptionSnapshot(
     lastPersisted?.totalSubscription != null
       ? parseFloat(lastPersisted.totalSubscription)
       : null;
-  const normalizedPersistedTotal = persistedTotal !== null && !isNaN(persistedTotal) ? persistedTotal : null;
+  let normalizedPersistedTotal = persistedTotal !== null && !isNaN(persistedTotal) ? persistedTotal : null;
+
+  // A Chittorgarh fill is a stand-in until an exchange answers: it is never a floor for an exchange's figure.
+  // Only an unlabelled row can be a fill. The source mark names one snapshot and moves on with each exchange
+  // reading, so after the first one the fill is known by having no scope beside an exchange's rows.
+  if (
+    lastPersisted != null &&
+    (lastPersisted.scope ?? null) === null &&
+    resolveSubscriptionScope(scrapedSubscription, options) &&
+    (await isStandInRow(subscriptionRepository, options.fieldSources, ipoId, lastPersisted.id))
+  ) {
+    normalizedPersistedTotal = null;
+  }
 
   const allowed = shouldPersistSubscriptionSnapshot(
     ipoId,

@@ -59,7 +59,8 @@ const redisSetMock = vi.fn().mockResolvedValue('OK');
 
 vi.mock('../../src/services/promoter-holding-check.js', () => ({
   makePromoterHoldingCheckDeps: vi.fn(() => ({})),
-  runPromoterHoldingCheck: vi.fn(async () => ({ systemicFailure: false, failed: [] })),
+  runPromoterHoldingCheck: vi.fn(async () => ({ checked: 0, failed: [] })),
+  holdingCheckStepResult: vi.fn(() => ({ success: true })),
 }));
 vi.mock('../../src/services/kpi-period-fill.js', () => ({
   makeKpiPeriodFillDeps: vi.fn(() => ({})),

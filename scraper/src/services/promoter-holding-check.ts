@@ -86,14 +86,18 @@ export interface HoldingCheckDeps {
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
 }
 
-/** The IPO's own page: its stored link first, then the list. A page naming another company is not found. */
+/**
+ * The IPO's own page: its stored link first, then the list. A page naming another company is not found. An answer
+ * with no issuer name (a block page, a redesign) says nothing about the IPO: it is a failed read, never a miss.
+ */
 async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
   const want = normalizeCompanyNameForMatching(c.companyName);
   const own = async (url: string | null) => {
     if (!url?.startsWith('https://www.chittorgarh.com/ipo/')) return null;
     const html = await deps.fetchHtml(url);
     const name = readChittorgarhIssuerPageName(html);
-    if (!name || normalizeCompanyNameForMatching(name) !== want) return null;
+    if (!name) throw new Error(`chittorgarh page ${url} answered with no issuer name`);
+    if (normalizeCompanyNameForMatching(name) !== want) return null;
     const reads = readChittorgarhFinancialData(html);
     const figures: Partial<Record<HoldingColumn, number>> = {};
     for (const column of HOLDING_COLUMNS) {
@@ -102,45 +106,49 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
     }
     return { url, figures };
   };
-  return (await own(c.verifierUrl)) ?? (await own(await deps.listedUrl(c)));
+  let unread: unknown;
+  try {
+    const stored = await own(c.verifierUrl);
+    if (stored) return stored;
+  } catch (err) {
+    unread = err;
+  }
+  const listed = await own(await deps.listedUrl(c));
+  if (listed) return listed;
+  if (unread) throw unread;
+  return null;
 }
 
 export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCycle = HOLDING_PAGES_PER_CYCLE) {
-  const summary = { waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[], systemicFailure: false };
-  const misses: Array<{ c: HoldingCandidate; marks: ReturnType<typeof decideHoldingCheck>; errored: boolean }> = [];
+  const summary = { waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[] };
   for (const c of await deps.loadCandidates()) {
     if (pendingHoldingColumns(c).length === 0) continue;
     summary.waiting++;
     if (summary.checked >= pagesPerCycle || (await deps.triedRecently(c.ipoId))) continue;
     summary.checked++;
-    let page: Awaited<ReturnType<typeof findPage>> = null;
-    let errored = false;
+    let page: Awaited<ReturnType<typeof findPage>>;
     try {
       page = await findPage(deps, c);
     } catch (err) {
-      errored = true;
+      // A failed read is not a try: the value keeps its count and is asked again after the retry wait.
       const cause = (err as { cause?: { message?: string; code?: string } }).cause;
       summary.failed.push(`${c.slug}: ${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}`);
+      await deps.markTried(c.ipoId);
+      continue;
     }
     const marks = decideHoldingCheck(c, page, deps.now());
-    const verdict = marks[0].mark.verdict;
-    if (verdict === 'PENDING' || verdict === 'NO_PAGE') misses.push({ c, marks, errored });
-    else {
-      await deps.write(c, marks);
-      summary[verdict === 'AGREES' ? 'agrees' : 'differs']++;
-    }
-  }
-  // A source that is down is not a try, so a thrown read is not counted then. A page that answered and held
-  // no figure is a try in every cycle, or permanently missing pages would never reach NO_PAGE.
-  summary.systemicFailure = summary.checked >= 3 && summary.failed.length * 2 >= summary.checked;
-  for (const { c, marks, errored } of misses) {
-    await deps.markTried(c.ipoId);
-    if (errored && summary.systemicFailure) continue;
+    const { verdict } = marks[0].mark;
+    if (verdict === 'PENDING' || verdict === 'NO_PAGE') await deps.markTried(c.ipoId);
     await deps.write(c, marks);
-    summary[marks[0].mark.verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
+    summary[verdict === 'AGREES' ? 'agrees' : verdict === 'DIFFERS' ? 'differs' : verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
   }
   deps.logger.info(summary, 'promoter holding check complete');
   return summary;
+}
+
+export function holdingCheckStepResult(summary: { checked: number; failed: string[] }): { success: boolean; errors?: string[] } {
+  if (summary.failed.length === 0) return { success: true };
+  return { success: false, errors: [`promoter holding check: ${summary.failed.length} of ${summary.checked} reads failed`, ...summary.failed] };
 }
 
 const LIST_URL = 'https://webnodejs.chittorgarh.com/cloud/report/data-read/118';
@@ -166,6 +174,7 @@ export function makePromoterHoldingCheckDeps(args: {
       });
       if (!res.ok) throw new Error(`chittorgarh IPO list ${year} answered ${res.status}`);
       const rows = ((await res.json()) as { reportTableData?: Array<Record<string, unknown>> }).reportTableData ?? [];
+      if (page === 1 && rows.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no rows`);
       const before = urls.size;
       for (const r of rows) {
         urls.set(
@@ -229,8 +238,9 @@ export function makePromoterHoldingCheckDeps(args: {
           tableName: 'financial_data',
           fieldName: column,
           patch: { holdingCheck: mark },
-          // Used only for a value with no provenance row: the documents are this column's writer.
-          sourceIfNew: 'DRHP',
+          // Used only for a value with no provenance row, whose writer nobody can trace: the lowest source at no
+          // confidence, so it claims no document and outranks nothing.
+          sourceIfNew: 'API_FALLBACK',
           updatedBy: 'PROMOTER_HOLDING_CHECK',
         });
       }

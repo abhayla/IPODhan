@@ -25,7 +25,7 @@ const ALL_OFF = { about: false, strengths: false, objectsQuoted: false, sellingS
 const input = (over: Partial<TextFactsInput> = {}): TextFactsInput => ({
   fields: structuredClone(REAL.fields!),
   docType: 'RHP',
-  context: { segment: 'MAINBOARD', issueSizeInr: 3_000_000_000, freshIssueInr: 2_000_000_000, ofsShares: 3_000_000 },
+  context: { segment: 'MAINBOARD', issueSizeInr: 3_000_000_000, freshIssueInr: 2_000_000_000, ofsShares: 2_515_000 },
   switches: ALL_ON,
   today: '2026-12-23',
   ...over,
@@ -33,9 +33,10 @@ const input = (over: Partial<TextFactsInput> = {}): TextFactsInput => ({
 const field = (fields: TextFactsInput['fields'], name: string) => fields[name] as unknown as { value: any; source_text?: string };
 
 describe('textFactSwitches', () => {
-  it('follows the slot for About, strengths, objects and sellers (OD-302)', () => {
+  it('follows the slot for About, strengths, objects and sellers (OD-302, OD-318)', () => {
     expect(textFactSwitches({ DEPLOY_SLOT: 'staging' })).toEqual(ALL_ON);
-    expect(textFactSwitches({ DEPLOY_SLOT: 'prod' })).toEqual(ALL_OFF);
+    // OD-318, OD-322: the readers proven for production.
+    expect(textFactSwitches({ DEPLOY_SLOT: 'prod' })).toEqual({ ...ALL_OFF, strengths: true, objectsQuoted: true, sellingShareholders: true });
   });
 
   it('is off with no slot and no setting', () => {
@@ -78,7 +79,7 @@ describe('textFactsFromExtraction', () => {
   });
 
   it('keeps a table whose every amount is in its row', () => {
-    expect(textFactsFromExtraction(input({ fields: priced() })).objectives).toEqual([{ sno: 1, description: expect.any(String), amount: 55 }]);
+    expect(textFactsFromExtraction(input({ fields: priced() })).objectives).toEqual([{ sno: 1, description: expect.any(String), amount: 55, basis: 'table' }]);
   });
 
   it('gives nothing with the switches off, and nothing from the price band advertisement', () => {
@@ -106,7 +107,8 @@ describe('textFactsFromExtraction', () => {
 
   it('clears an older list only when a final document states there is no offer for sale', () => {
     const fields = sellerNull('no_offer_for_sale');
-    expect(textFactsFromExtraction(input({ fields })).clearSellers).toBe(true);
+    const noSale = { context: { segment: 'MAINBOARD' } };
+    expect(textFactsFromExtraction(input({ fields, ...noSale })).clearSellers).toBe(true);
     expect(textFactsFromExtraction(input({ fields, docType: 'DRHP' })).clearSellers).toBe(false);
     expect(textFactsFromExtraction(input({ fields, switches: ALL_OFF })).clearSellers).toBe(false);
   });
@@ -119,6 +121,38 @@ describe('textFactsFromExtraction', () => {
     field(scanned, 'selling_shareholders').source_text = 'OCR';
     expect(textFactsFromExtraction(input({ fields: scanned })).clearSellers).toBe(false);
     expect(textFactsFromExtraction(input({ context: {} })).clearSellers).toBe(false);
+  });
+
+  it('refuses a list that adds up to less than the offer for sale: a row was lost', () => {
+    const fields = structuredClone(REAL.fields!);
+    field(fields, 'selling_shareholders').value.pop();
+    expect(textFactsFromExtraction(input({ fields })).sellers).toEqual([]);
+    const rupees = structuredClone(REAL.fields!);
+    const list = field(rupees, 'selling_shareholders');
+    list.value = list.value.map((r: Record<string, unknown>) => ({ ...r, sharesOffered: null, amountInr: 10_000_000 }));
+    expect(textFactsFromExtraction(input({ fields: rupees, context: { ofsIssueInr: 100_000_000 } })).sellers).toEqual([]);
+    expect(textFactsFromExtraction(input({ fields: rupees, context: { ofsIssueInr: 80_000_000 } })).sellers).toHaveLength(8);
+  });
+
+  it('keeps the stored list when a "no offer for sale" reading disagrees with a read offer for sale', () => {
+    const fields = sellerNull('no_offer_for_sale');
+    expect(textFactsFromExtraction(input({ fields, context: { ofsShares: 2_515_000 } })).clearSellers).toBe(false);
+    expect(textFactsFromExtraction(input({ fields, context: { ofsIssueInr: 100_000_000 } })).clearSellers).toBe(false);
+    expect(textFactsFromExtraction(input({ fields, context: { ofsShares: 0 } })).clearSellers).toBe(true);
+  });
+
+  it('holds the list against The Issue table count when the cover gives no offer-for-sale count', () => {
+    const fields = structuredClone(REAL.fields!);
+    const context = { segment: 'MAINBOARD' };
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toEqual([]);
+    fields.offer_shares_ofs = { value: 2_515_000, page: 81, check: { name: 'issue_table_arithmetic', passed: true } } as never;
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toHaveLength(8);
+    fields.offer_shares_ofs = { value: 2_515_000, page: 81, check: { name: 'issue_table_arithmetic', passed: false } } as never;
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toEqual([]);
+  });
+
+  it("never saves a draft's seller list", () => {
+    expect(textFactsFromExtraction(input({ docType: 'DRHP' })).sellers).toEqual([]);
   });
 
   it('refuses a table that mixes share counts with rupee-only rows', () => {
@@ -215,12 +249,9 @@ describe('fund-use lines when the document prints no fresh issue amount (OD-302)
     expect(await savedObjectives('2000000000.00')).toContain(ruled);
   });
 
-  it('keeps the text-read table when the ruled one is refused', async () => {
-    const text = await savedObjectives(null, { ...ALL_ON, objectsQuoted: false });
+  it('saves no fund-use lines at all when the ruled table is refused (OD-325)', async () => {
     for (const stored of [null, '1000']) {
-      const got = await savedObjectives(stored);
-      expect(got.includes('"objectives"')).toBe(text.includes('"objectives"'));
+      expect(await savedObjectives(stored)).not.toContain('"objectives"');
     }
-    expect(text).toContain('"objectives"');
   });
 });

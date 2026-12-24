@@ -87,7 +87,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     const rows = await db.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, IPO_ID));
     expect(gateStatements(ipo, rows as never[], evidence).map((r: any) => r.totalIncome)).not.toContain(null);
     const shown = gateStatements(ipo, rows as never[], evidence).find((r: any) => r.fiscalYear === 2025) as any; // the KPI table's latest year
-    expect([shown.roce, shown.nav]).not.toContain(null);
+    expect([shown.roce ?? null, shown.nav ?? null]).toEqual([null, null]); // D103: ratios are withheld
   });
 
   it('writes nothing decided on an older read, and marks the basis flag it set (R-PR2166 W3, W8)', async () => {
@@ -140,7 +140,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
 
     expect(await run()).toMatchObject({ read: 1, failed: [] });
     expect((await shown()).year.totalIncome).toBe('274.74');
-    expect((await shown()).year.pat).not.toBeNull();
+    expect((await shown()).year.pat).toBeNull(); // D103: profit is withheld, the draft figure stays hidden
     expect((await shown()).data.netWorth).toBe('70.69');
     expect((await data()).totalAssets).toBe('900.00');
     expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
