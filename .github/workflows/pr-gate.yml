@@ -304,6 +304,9 @@ jobs:
         # this runs its self-test so a weakened selection rule turns red here.
         run: node --test scripts/tests/shifted-holiday-copies.test.mjs
 
+      - name: Scraper log reader topic self-tests (E-log-topics-missing)
+        run: node --test scripts/tests/scraper-log-topics.test.mjs
+
       - name: Orphan ADMIN override row self-tests (E-W10-orphan-admin-detect)
         # o_orphan_admin_override_row reads scripts/lib/orphan-admin-override-rows.mjs; the test also keeps its link prefix equal to the shared helper's.
         run: node --test scripts/tests/orphan-admin-override-rows.test.mjs
@@ -1628,6 +1631,7 @@ jobs:
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
+          tests/integration/chittorgarh-offer-fill.integration.test.ts
           tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
           tests/integration/promoter-holding-check.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts

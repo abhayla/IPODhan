@@ -1,6 +1,10 @@
 // PR 1b: the nightly list names every live IPO with a value refused, missed or unread in its documents.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { classifyGaps, formatGaps } from '../lib/document-value-gaps.mjs';
 import { parseList, newOrGrown, report, countBlankButPrinted, dailyLine } from '../ops/document-gaps-new.mjs';
 
@@ -140,4 +144,38 @@ test('the daily line passes only when both were checked and both are zero', () =
   assert.match(dailyLine({ code: 0, found: 0 }, { ...clean, failed: 40 }), /^FAIL: .*NOT CHECKED \(40 of 40 reads failed\)/);
   assert.match(dailyLine({ code: 0, found: 0 }, { problem: 'site answered 502' }), /^FAIL: .*NOT CHECKED \(site answered 502\)/);
   assert.match(dailyLine({ code: 0, found: 0 }, { ...clean, ipos: 0, asked: 0 }), /^FAIL: .*NOT CHECKED \(no live IPO was read\)/);
+});
+
+// The workflow's own database guard, run as written: a stub `pg` answers current_database().
+function runStep(databaseName, url) {
+  const yml = readFileSync(new URL('../../.github/workflows/document-gaps-reading.yml', import.meta.url), 'utf8');
+  const step = yml.split('        run: |\n')[1].replace(/^ {10}/gm, '');
+  const root = mkdtempSync(join(tmpdir(), 'gaps-step-'));
+  const release = join(root, 'current');
+  mkdirSync(join(release, 'web'), { recursive: true });
+  mkdirSync(join(release, 'scripts'));
+  mkdirSync(join(release, 'node_modules', 'pg'), { recursive: true });
+  writeFileSync(join(release, 'web', '.env.local'), `DATABASE_URL='${url}'\n`);
+  writeFileSync(join(release, 'scripts', 'audit-document-value-gaps.mjs'), "console.log('LISTED');\n");
+  writeFileSync(
+    join(release, 'node_modules', 'pg', 'index.js'),
+    `exports.Client = class { async connect() {} async end() {}
+       async query() { return { rows: [{ db: '${databaseName}' }] }; } };\n`
+  );
+  const res = spawnSync('bash', ['-c', step], { encoding: 'utf8', env: { PATH: process.env.PATH, ROOT: root, SLOT: 'prod' } });
+  rmSync(root, { recursive: true, force: true });
+  return res;
+}
+
+test('workflow guard: the database itself names the slot, whatever the URL text ends with', () => {
+  const res = runStep('ipodhan', 'postgresql://u:p@db.example/ipodhan?sslrootcert=/etc/ssl/ca.pem');
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.match(res.stdout, /LISTED/);
+});
+
+test('workflow guard: another database is refused before the list runs', () => {
+  const res = runStep('ipodhan_staging', 'postgresql://u:p@db.example/ipodhan');
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /REFUSED: expected database ipodhan, connected to ipodhan_staging/);
+  assert.doesNotMatch(res.stdout, /LISTED/);
 });

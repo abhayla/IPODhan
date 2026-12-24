@@ -136,6 +136,7 @@ import { IPORepository, IpoFieldPlanRepository } from '@ipodhan/shared';
 import { FieldSourceOverridesRepository } from '@ipodhan/shared/repositories/field-source-overrides-repository';
 import { randomUUID, createHash } from 'crypto';
 import { db, ScraperLogRepository, getRedisClient, SubscriptionRepository } from '@ipodhan/shared';
+import { subscriptionFinality, SUBSCRIPTION_CONFIRMED_METHOD } from '@ipodhan/shared/utils/subscription-finality';
 import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
 import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
 import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
@@ -148,6 +149,8 @@ import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
 import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from './services/chittorgarh-value-fill.js';
+import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from './services/chittorgarh-offer-fill.js';
+import { sweepIntermediaryWebsites } from './services/company-website-sweep.js';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
 import { evaluateFreshness } from './services/freshness-monitor.js';
@@ -487,23 +490,33 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
   const redis = getRedisClient();
   const subscriptionRepository = new SubscriptionRepository(db, redis);
   const fieldProtection = createFieldProtectionService(db, redis);
+  const fieldSources = new FieldSourcesRepository(db, redis);
   const deps = buildFinalSubscriptionPassDeps({
     db,
     redis: Object.assign(redis, {
       setIfAbsent: async (key: string, seconds: number) => (await redis.set(key, '1', 'EX', seconds, 'NX')) === 'OK',
     }) as unknown as FinalPassRedis,
     fetchFinal: (c) => (c.bseIpoNo ? fetchBSESubscription(c.bseIpoNo, c.companyName) : fetchConsolidatedSubscription(c.symbol, c.companyName)),
-    latestTotal: async (c) => {
-      // A BSE-only IPO's rows are all BSE_ONLY, which the default (whole-market) read leaves out.
-      const latest = await subscriptionRepository.findLatest(c.id, c.bseIpoNo ? { scope: 'ALL' } : undefined);
+    latest: async (c) => {
+      // An SME or BSE-only IPO has one book, whatever its scope label; a mainboard one is compared with both-exchange rows only.
+      const latest = await subscriptionRepository.findLatest(c.id, c.unproven ? { scope: 'ALL' } : undefined);
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
-      return Number.isFinite(total) ? total : null;
+      if (!latest || !Number.isFinite(total)) return null;
+      const marker = await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription');
+      const confirmed = subscriptionFinality(marker, latest.id).state === 'confirmed';
+      return { id: latest.id, total, at: latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed };
+    },
+    confirm: async (c, snapshotId) => {
+      await fieldSources.trackFieldUpdate({
+        ipoId: c.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: c.bseIpoNo ? 'BSE' : 'NSE', confidence: 100,
+        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId }, updatedBy: 'FINAL_SUBSCRIPTION_PASS',
+      } as never);
     },
     persist: async (ipoId, subscription) => {
       const validated = validateSubscriptionData(subscription);
       if (!validated.success) throw new Error(`Final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
       // Only the NSE whole-market reading carries `coverage`; the BSE one is BSE's own book.
-      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: validated.data!.coverage ? 'NSE' : 'BSE', redis });
+      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: validated.data!.coverage ? 'NSE' : 'BSE', redis, mustBeShown: true });
     },
     isProtected: (ipoId) => isSubscriptionWriteProtected(fieldProtection, ipoId),
   });
@@ -1463,7 +1476,7 @@ async function runDueStepCycle(
     });
   }
 
-  // OD-299: keep an unproven stored promoter holding only if Chittorgarh's figure agrees. Every slot, prod too.
+  // OD-308: keep an unproven stored promoter holding only if Chittorgarh's figure agrees. Every slot, prod too.
   await runCycleStep('check:PROMOTER_HOLDING', async () => {
     const summary = await runPromoterHoldingCheck(
       makePromoterHoldingCheckDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
@@ -1479,6 +1492,21 @@ async function runDueStepCycle(
         makeChittorgarhValueFillDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh value fill: ${f.slug}: ${f.cause}`) };
+      return { success: true };
+    });
+  }
+
+  // D94: offer facts the fills above leave blank, and a closed issue's bid book when no exchange gave one.
+  if (FEATURE_FLAGS.ENABLE_CHITTORGARH_VALUE_FILL) {
+    await runCycleStep('aggregator:INTERMEDIARY_WEBSITE_SWEEP', async () => {
+      const { failed } = await sweepIntermediaryWebsites({ db, redis, filterPatchUnderHold: filterPatchUnderHold as never, logger });
+      return failed.length > 0 ? { success: false, errors: failed } : { success: true };
+    });
+    await runCycleStep('aggregator:CHITTORGARH_OFFER_FILL', async () => {
+      const summary = await runChittorgarhOfferFill(
+        makeChittorgarhOfferFillDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
+      );
+      if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh offer fill: ${f}`) };
       return { success: true };
     });
   }

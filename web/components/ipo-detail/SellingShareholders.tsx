@@ -23,8 +23,14 @@ const offered = (s: SellingShareholderView): string => {
   return '—';
 };
 
-/** Who is selling in the offer for sale, as the offer document's cover prints it. */
-export function SellingShareholders({ sellers }: { sellers: readonly SellingShareholderView[] }) {
+/** Who is selling in the offer for sale, from the offer document or, where that gave none, Chittorgarh. */
+export function SellingShareholders({
+  sellers,
+  fromChittorgarh = false,
+}: {
+  sellers: readonly SellingShareholderView[];
+  fromChittorgarh?: boolean;
+}) {
   if (sellers.length === 0) return null;
   return (
     <section id="sellers" className="ds-card scroll-mt-28">
@@ -49,7 +55,9 @@ export function SellingShareholders({ sellers }: { sellers: readonly SellingShar
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">From the offer document.</p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {fromChittorgarh ? 'Names and figures from Chittorgarh.' : 'From the offer document.'}
+      </p>
     </section>
   );
 }

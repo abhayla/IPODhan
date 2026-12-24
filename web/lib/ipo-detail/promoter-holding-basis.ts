@@ -1,6 +1,6 @@
 /**
  * "Promoter holding" means promoter plus promoter group. A stored percentage is blanked only when its own comparison
- * failed (OD-299); an unchecked one stays, so a release never blanks every page at once.
+ * failed (OD-308); an unchecked one stays, so a release never blanks every page at once.
  */
 import { isHoldingRefuted } from '@ipodhan/shared/utils/promoter-holding-check';
 

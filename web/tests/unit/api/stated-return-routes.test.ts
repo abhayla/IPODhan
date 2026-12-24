@@ -89,7 +89,7 @@ describe('the served ROE is the one the offer document states', () => {
     expect(body.comparisons[0].financials).toMatchObject({ roe: 5.35, periodYears: { roe: 2025 } });
   });
 
-  it('neither IPO route serves a promoter holding its own comparison refused (OD-299)', async () => {
+  it('neither IPO route serves a promoter holding its own comparison refused (OD-308)', async () => {
     for (const [path, mod] of [
       ['/financials', await import('@/app/api/ipos/[slug]/financials/route')],
       ['', await import('@/app/api/ipos/[slug]/route')],

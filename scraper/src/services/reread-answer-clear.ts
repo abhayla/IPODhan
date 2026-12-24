@@ -263,7 +263,7 @@ export async function clearRereadAnswers(db: RereadExecutor, input: RereadClearI
          WHERE ipo_id = ${input.ipoId}::uuid AND table_name = ${f.tableName} AND row_key = '' AND field_name = ${f.column}
          LIMIT 1`);
       const p = prov.rows[0] as { source: string | null; data_lineage: unknown } | undefined;
-      // OD-299: an unproven stored holding was read by another rule; only its own comparison may blank it.
+      // OD-308: an unproven stored holding was read by another rule; only its own comparison may blank it.
       if (f.column.startsWith('promoterHolding') && !isHoldingProven(p?.data_lineage)) {
         result.notOlderRead.push(id);
         continue;

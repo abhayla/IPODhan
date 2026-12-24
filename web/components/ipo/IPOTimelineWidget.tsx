@@ -24,6 +24,8 @@ interface IPOTimelineWidgetProps {
   rhpFilingDate?: Date | string | null;
   /** UPI mandate cut-off, e.g. "5:00 PM on the last day" (`ipo_details`). */
   upiCutoffTime?: string | null;
+  /** The SEBI cut-off, passed only when no value is stored; shown in the fact row, not used for timing. */
+  computedUpiCutoffTime?: string | null;
   /**
    * Per-investor-class bid submission windows as the price band advertisement
    * prints them (`ipo_details.bid_windows`). Null/empty renders nothing - most
@@ -61,6 +63,7 @@ export function IPOTimelineWidget({
   anchorBidDate = null,
   rhpFilingDate = null,
   upiCutoffTime = null,
+  computedUpiCutoffTime = null,
   className,
 }: IPOTimelineWidgetProps) {
   // Dates that sit outside the eight-milestone track but still belong to the
@@ -82,7 +85,7 @@ export function IPOTimelineWidget({
   const extraDates: Array<{ label: string; value: string }> = [
     { label: 'Anchor bidding', value: formatDate(anchorBidDate) ?? '' },
     { label: 'RHP filed', value: formatDate(rhpFilingDate) ?? '' },
-    { label: 'UPI mandate cut-off', value: upiCutoffTime ?? '' },
+    { label: 'UPI mandate cut-off', value: upiCutoffTime || computedUpiCutoffTime || '' },
   ].filter((d) => d.value !== '');
   // First render uses the IST day only; after hydration the bidding cut-off applies (OD-220).
   const cutoffNow = useCutoffNow();

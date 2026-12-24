@@ -1,4 +1,4 @@
-// implements: E-sme-sub-zero (OD-299) — the promoter holding check's candidates and verdicts on real Postgres.
+// implements: E-sme-sub-zero (OD-308) — the promoter holding check's candidates and verdicts on real Postgres.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';

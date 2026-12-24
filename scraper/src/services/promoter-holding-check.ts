@@ -1,5 +1,5 @@
 /**
- * OD-299: a stored promoter holding the documents have not proven is kept only when Chittorgarh's figure for the same
+ * OD-308: a stored promoter holding the documents have not proven is kept only when Chittorgarh's figure for the same
  * column is within 0.5 points. Chittorgarh's figure is never shown or stored as ours. Runs in every slot: it decides
  * only whether to keep our own figure.
  */
