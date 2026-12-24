@@ -2633,12 +2633,15 @@ export function resolveSubscriptionScope(
 /** Provenance mark: the exchange printed bids but no total, so the total is ours. */
 export const SUBSCRIPTION_COMPUTED_METHOD = 'computed-from-bse-bids';
 
-async function isChittorgarhFill(
+/** An unlabelled row an exchange may go below: an exchange has answered since, or our Chittorgarh mark names it. */
+async function isStandInRow(
+  subscriptionRepository: SubscriptionRepository,
   store: Partial<Pick<FieldSourcesRepository, 'findByField'>> | undefined,
   ipoId: string,
   snapshotId: string,
 ): Promise<boolean> {
   try {
+    if (await subscriptionRepository.hasExchangeReading(ipoId)) return true;
     const repo = store?.findByField ? (store as Pick<FieldSourcesRepository, 'findByField'>) : getFieldSourcesRepository();
     return subscriptionFinality(await repo.findByField(ipoId, 'subscriptions', 'totalSubscription'), snapshotId).state === 'chittorgarh';
   } catch (error) {
@@ -2705,7 +2708,7 @@ export async function createSubscriptionSnapshot(
     lastPersisted != null &&
     (lastPersisted.scope ?? null) === null &&
     resolveSubscriptionScope(scrapedSubscription, options) &&
-    ((await subscriptionRepository.hasExchangeReading(ipoId)) || (await isChittorgarhFill(options.fieldSources, ipoId, lastPersisted.id)))
+    (await isStandInRow(subscriptionRepository, options.fieldSources, ipoId, lastPersisted.id))
   ) {
     normalizedPersistedTotal = null;
   }
