@@ -3563,7 +3563,8 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
         page = (pnl.get("metricPages") or {}).get(key) if series else None
         years = fiscal_years
         from_basis = False
-        # The statement page gave no EPS row at all: the Basis for Issue Price table, proven twice.
+        # No statement EPS survived (no row, or a plausibility check rejected the one read): the
+        # Basis for Issue Price table, which has its own proof, is used in both cases.
         if key == "eps" and not metrics.get("eps"):
             basic, basic_page = prove_basis_basic_eps(own_cleaned, fiscal_years)
             if basic:

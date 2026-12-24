@@ -442,10 +442,266 @@ _SIDE_HEADING = re.compile(
 _BARE_TOTAL = re.compile(r"^\s*total(?:\s*\([^)]*\))?(?=\s+\(?-?\d)", re.I)
 
 
+_CAPITALISATION = re.compile(r"capitali[sz]ation", re.I)
+_PRE_OFFER = re.compile(r"\bpre[\s-]*(?:issue|offer)\b", re.I)
+# The pre-offer column is the first figure; the adjusted column beside it is "[●]" or another figure.
+_CAP_TOTAL = re.compile(
+    _MARKER + r"total\s+(?:borrowings?|debts?)\b(?:\s*\([^()]*(?:\([^()]*\))?[^()]*\)|\s*[+=])*\s+(\d[\d,]*(?:\.\d+)?)\s", re.I)
+_BORROWING_PART = re.compile(
+    _MARKER + r"(?:(long|short)[\s-]*term\s+|(non[\s-]*current|current)\s+)?borrowings?\b", re.I)
+
+
+def _page_unit(text):
+    # "(₹ million)": the rupee glyph between the bracket and the word hides the unit from the detector.
+    return detect_unit_detail(re.sub(r"[`₹]", " ", text))[0]
+
+
+# A heading naming one set of accounts ("Based on Restated Standalone Financial Statement"); a note
+# saying "consolidated / standalone" names neither.
+_HEADING_START = re.compile(
+    r"\s*(?:(?:annexure|note)\b[\s:.ivxl\d–-]{0,14})?(?:notes?\s+forming|restated|summary|statements?\b|based\s+on|"
+    r"(?:consolidated|standalone)\b)", re.I)
+_BASIS_HEADING = re.compile(r"\b(?:restated|statements?\s+of|based\s+on|financial\s+statements?)\b", re.I)
+
+
+def _basis_at(lines, n):
+    """The set of accounts the nearest heading above `lines[n]` names, else None. A sentence that
+    merely mentions consolidated statements is no heading."""
+    for line in reversed(lines[:n + 1]):
+        cons, alone = re.search(r"\bconsolidated\b", line, re.I), re.search(r"\bstandalone\b", line, re.I)
+        if bool(cons) != bool(alone) and len(line) < 120 and _BASIS_HEADING.search(line) and _is_heading(line):
+            return "consolidated" if cons else "standalone"
+    return None
+
+
+def _is_heading(line):
+    letters = [c for c in line if c.isalpha()]
+    return bool(_HEADING_START.match(line)) or sum(c.isupper() for c in letters) > 0.8 * len(letters)
+
+
+# The "Our Subsidiary" section prints the subsidiary's own figures under the same labels.
+_SUBSIDIARY_SECTION = re.compile(
+    r"(?:accumulated\s+profits?\s+or\s+losses|common\s+pursuits|business\s+interest)[^.]{0,120}\bsubsidiar", re.I)
+
+
+def _subsidiary_page(text):
+    return bool(_SUBSIDIARY_SECTION.search(re.sub(r"\s+", " ", text)))
+
+
+# "16a", "VII", "IV-5", "Annexure IV, Note 5": the note reference between a label and its figures.
+_NOTE_REF = re.compile(
+    r"^\s*(?:(?:annexure\s*[-–]?\s*[ivxl\d]+\s*,?\s*)?note\s*(?:no\.?\s*)?\d{1,2}[a-z]?\s+"
+    r"|(?:\d{1,2}[a-z]?|\d\.\d{1,2}|[A-Z]|[IVX]{1,4}(?:-\d{1,2})?)\s+(?=[\d(-]))", re.I)
+# "1 43.40", "3 ,437.18": the text layer splits a figure after its first digit.
+_SPLIT_FIGURE = re.compile(r"(?<![\d,.])(\d) (?=,\d{3}|\d{0,2},\d{3}|\d{1,3}\.\d\d(?!\d))")
+# Two printed figures are the same figure only to their own printed precision.
+_EXACT = 0.002
+_STUB_MONTH = re.compile(r"\b(june|septembe(?:\s*r)?|december)(?![a-z])", re.I)
+
+
+def _borrowing_values(rest):
+    return _values(_SPLIT_FIGURE.sub(r"\1", _NOTE_REF.sub(" ", rest, count=1)), True)
+
+
+def _stub_then_years(lines, row_at, count):
+    """A balance sheet heading wrapped over several lines: one part-year column, then March year ends.
+    Read only when the years printed in the heading are exactly `count` and run back one by one."""
+    first = next((i for i in range(row_at) if re.search(r"\d[.,]\d\d", lines[i])), row_at)
+    starts = [i for i in range(first) if re.search(r"particulars|as\s+at|period\s+ended", lines[i], re.I)]
+    if not starts:
+        return None
+    head = " ".join(lines[max(0, starts[0] - 3):first])
+    months = {m[:3].lower() for m in _STUB_MONTH.findall(head)}
+    years = [int(y) for y in re.findall(r"\b20\d{2}\b", head)]
+    if len(months) != 1 or not re.search(r"march", head, re.I) or len(years) != count or count < 2:
+        return None
+    rest = years[1:]
+    if years[0] < rest[0] or any(a - b != 1 for a, b in zip(rest, rest[1:])):
+        return None
+    month = {"jun": 6, "sep": 9, "dec": 12}[months.pop()]
+    return [(years[0], month, 31 if month == 12 else 30)] + [_march(y) for y in rest]
+
+
+# "30-09-26 31-03-26": a heading of quarter ends written with two-digit years.
+_SHORT_DATE = re.compile(r"(?<![\d.,-])(30|31)-(03|06|09|12)-(2\d)(?![\d-])")
+
+
+def _short_dates(lines, row_at, count):
+    for line in reversed(lines[:row_at]):
+        found = _SHORT_DATE.findall(line)
+        if found:
+            dates = [(2000 + int(y), int(m), int(d)) for d, m, y in found]
+            return dates if len(dates) == count else None
+    return None
+
+
+def _columns(lines, row_at, count, issuer):
+    return (_header_columns(lines, row_at, count, _STATEMENT_LINES, issuer)
+            or _stub_then_years(lines, row_at, count) or _short_dates(lines, row_at, count))
+
+
+def _borrowing_sums(page_texts, issuer):
+    """Long-term plus short-term borrowings off one balance sheet. It confirms or refutes a printed
+    total; it is never published on its own."""
+    for page, text in page_texts:
+        if not text or not _OWN_STATEMENT.search(text) or _NOT_OWN_STATEMENT.search(text):
+            continue
+        # A capitalisation table's own two rows are the same table as its total, not a second place.
+        if (_CAPITALISATION.search(text) and _PRE_OFFER.search(text)) or _subsidiary_page(text):
+            continue
+        unit = _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        lines = text.split("\n")
+        parts = []
+        for n, line in enumerate(lines):
+            m = _BORROWING_PART.match(line)
+            if not m:
+                continue
+            values = _borrowing_values(line[m.end():])
+            if values:
+                columns = _columns(lines, n, len(values), issuer) or [None] * len(values)
+                parts.append((n, line.strip(), columns, values, bool(m.group(1) or m.group(2))))
+        # Exactly the non-current row and the current row, over the same columns. A page that names
+        # them so may also carry a note table of bare "Borrowings" rows, which is not the pair.
+        parts = [x for x in parts if x[4]] or parts
+        if len(parts) != 2 or parts[0][2] != parts[1][2]:
+            continue
+        (n, first, columns, a, _), (_n, second, _c, b, _) = parts
+        basis = _basis_at(lines, n)
+        for period, x, y in zip(columns, a, b):
+            # A table that deducts the borrowings prints them in brackets; it is no balance sheet column.
+            if (x is not None or y is not None) and min(x or 0, y or 0) >= 0:
+                value = ((x or 0) + (y or 0)) * UNIT_CRORE[unit]
+                yield "totalBorrowing", period, value, basis, page, n, first + " + " + second, True, True
+
+
+# The date a capitalisation statement gives for its own pre-offer column.
+_CAP_DATE = re.compile(
+    r"(?:(?:capitali[sz]ation[^.]{0,250}?|pre[\s-]*(?:issue|offer)[^.]{0,60}?)\bas\s+(?:at|on|of),?"
+    r"(?:\s+(?:adjusted\s+for\s+the|post[\s-]*(?:issue|offer)))?"
+    r"|capitali[sz]ation[^.]{0,250}?\bperiod\s+ended)\s+"
+    r"(?P<date>(?:\d{1,2}\s*(?:st|nd|rd|th)?\s+)?(?:january|february|march|april|may|june|july|august|"
+    r"september|october|november|december)\s*(?:\d{1,2}(?!\d))?\s*,?\s*20\d{2})", re.I)
+
+
+def _capitalisation_totals(page_texts, sums=()):
+    """The total borrowings a capitalisation statement prints for the date before the offer.
+
+    Its date comes from the balance sheet column that adds up to it, else from the statement's own
+    "as at" words, never from any other date on the page. With neither it is not read.
+    """
+    for page, text in page_texts:
+        if not text or not (_CAPITALISATION.search(text) and _PRE_OFFER.search(text)) or _subsidiary_page(text):
+            continue
+        unit = _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        lines = text.split("\n")
+        for n, line in enumerate(lines):
+            m = _CAP_TOTAL.match(_normalize_numbers(line) + " ")
+            if not m:
+                continue
+            value = float(m.group(1).replace(",", "")) * UNIT_CRORE[unit]
+            basis = _basis_at(lines, n)
+            dates = {s[1] for s in sums if s[1] is not None and abs(s[2] - value) <= _EXACT
+                     and (basis is None or s[3] in (basis, None))}
+            if len(dates) != 1:
+                stated = _CAP_DATE.search(re.sub(r"\s+,", ",", " ".join(lines[:n])))
+                dates = {d for d, _l in financial_ratios.period_tokens(stated.group("date"))} if stated else set()
+            # An undated total is never published, but it still says which accounts the filing has.
+            yield ("totalBorrowing", dates.pop() if len(dates) == 1 else None, value, basis, page, n,
+                   line.strip(), True, False)
+
+
+def _confirmed_totals(page_texts, issuer, sums):
+    """A total borrowings row on a page that is no statement (a KPI or indebtedness table) counts only
+    when the balance sheet's two borrowing rows add up to it exactly."""
+    tails = page_tails(page_texts)
+    rx = re.compile(_MARKER + MONEY_LABELS["totalBorrowing"], re.I)
+    for page, text in page_texts:
+        if not text or _subsidiary_page(text):
+            continue
+        unit = _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        lines = _join_wrapped(text.split("\n"))
+        before = tails.get(page - 1, ())
+        for n, line in enumerate(lines):
+            m = rx.match(line)
+            if not m or _narrowed(line[m.end():]) or _pro_forma(lines, n, before):
+                continue
+            values = _values(line[m.end():].lstrip("”\"'’)"), True)
+            columns = values and _columns(lines, n, len(values), issuer)
+            if not columns:
+                continue
+            basis = _basis_at(lines, n)
+            for period, value in zip(columns, values):
+                if value is None:
+                    continue
+                value = value * UNIT_CRORE[unit]
+                if any(s[1] in (period, None) and abs(s[2] - value) <= _EXACT for s in sums):
+                    yield "totalBorrowing", period, value, basis, page, n, line.strip(), True, False
+
+
+def _borrowing_figures(reads):
+    """{(period, basis): cell} and refusals for total borrowings.
+
+    Definition: long-term plus short-term borrowings off the balance sheet. A printed total that those
+    two rows add up to exactly stands, whatever another table prints. Consolidated wins over
+    standalone, and a standalone balance sheet never confirms a figure where a consolidated one exists.
+    Without the two rows, the total must be printed the same in two places.
+    """
+    totals = [r for r in reads if not r[8] and r[1] is not None]
+    sums = [r for r in reads if r[8]]
+    consolidated_filing = any(r[3] == "consolidated" for r in reads)
+    figures, refused = {}, []
+    for period in sorted({r[1] for r in totals}):
+        here = [r for r in totals if r[1] == period]
+        dated = [r for r in sums if r[1] == period]
+        stated = {r[3] for r in here + dated}
+        basis = next((b for b in ("consolidated", "standalone") if b in stated), None)
+        if consolidated_filing:
+            basis = "consolidated"
+        own = [r for r in here if r[3] in (basis, None)]
+        if not own:
+            continue
+        allowed = (basis, None) if basis else (None,)
+        confirming = [r for r in sums if r[1] in (period, None) and r[3] in allowed]
+        # A debt note's own two rows are the same table as the total under them, not a second place.
+        matched = [(t, c) for t in own for c in confirming if t[4] != c[4] and abs(t[2] - c[2]) <= _EXACT]
+        values = sorted({round(t[2], 2) for t, _c in matched})
+        if len(values) == 1:
+            first, second = matched[0][0], matched[0][1][4]
+        elif values:
+            refused.append(("totalBorrowing", period, basis, "printed_values_differ"))
+            continue
+        elif confirming:
+            refused.append(("totalBorrowing", period, basis, "balance_sheet_differs"))
+            continue
+        elif any(abs(r[2] - own[0][2]) > _EXACT for r in own[1:]):
+            refused.append(("totalBorrowing", period, basis, "printed_values_differ"))
+            continue
+        elif _places([(r[2], r[3], r[4], r[5]) for r in own]) < 2:
+            refused.append(("totalBorrowing", period, basis, "printed_once"))
+            continue
+        else:
+            first = own[0]
+            second = next((r[4] for r in own if r[4] != first[4]), first[4])
+        figures[(period, basis)] = {
+            "value": round(first[2], 2), "page": first[4], "quote": first[6], "secondPage": second,
+        }
+    return figures, refused
+
+
 def _rows(page_texts):
     """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
     issuer = _issuer_key(page_texts)
     tails = page_tails(page_texts)
+    sums = list(_borrowing_sums(page_texts, issuer))
+    yield from _capitalisation_totals(page_texts, sums)
+    yield from sums
+    yield from _confirmed_totals(page_texts, issuer, sums)
     for page, text in page_texts:
         if not text or not re.search(r"20\d{2}", text):
             continue
@@ -454,6 +710,7 @@ def _rows(page_texts):
         unit = detect_unit_detail(text)[0]
         own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
         before = tails.get(page - 1, ())
+        subsidiary = _subsidiary_page(text)
         for key, period, value, n in _down_rows(lines, issuer):
             if not _pro_forma(lines, n, before):
                 yield key, period, value, basis, page, n, lines[n].strip(), False, False
@@ -466,6 +723,8 @@ def _rows(page_texts):
                             yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
+                if key == "totalBorrowing" and subsidiary:
+                    continue
                 m = rx.match(line)
                 if (not m or (key == "nav" and _PRE_BONUS.search(line))
                         or (money and (not own_statement or _narrowed(line[m.end():])))):
@@ -514,9 +773,11 @@ def read_period_figures(page_texts, reads=None):
     counts for the stated one, so it can prove it but never makes a second set of its own.
     """
     seen = {}
-    reads = _rows(page_texts) if reads is None else reads
+    reads = list(_rows(page_texts) if reads is None else reads)
+    borrowings = [r for r in reads if r[0] == "totalBorrowing"]
     for key, period, value, basis, page, n, quote, money, statutory in reads:
-        seen.setdefault((key, period), []).append((value, basis, page, n, quote, money, statutory))
+        if key != "totalBorrowing":
+            seen.setdefault((key, period), []).append((value, basis, page, n, quote, money, statutory))
     stated = {b for reads in seen.values() for _v, b, *_r in reads if b}
     figures, refused = {}, []
     for (key, period), reads in seen.items():
@@ -539,7 +800,10 @@ def read_period_figures(page_texts, reads=None):
                 "value": round(first[0], 2), "page": first[2], "quote": first[4],
                 "secondPage": next((r[2] for r in group if r[2] != first[2]), first[2]),
             }
-    return figures, refused
+    totals, unproven = _borrowing_figures(borrowings)
+    for period_basis, cell in totals.items():
+        figures.setdefault(period_basis, {})["totalBorrowing"] = cell
+    return figures, refused + unproven
 
 
 # A figure that cannot be true beside the balance sheet total is dropped with the total.
