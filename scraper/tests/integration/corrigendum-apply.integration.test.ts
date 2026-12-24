@@ -64,8 +64,16 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     expect(await applyCorrections(db, IPO, 'apply')).toEqual([]);
   });
 
-  it('writes the corrected figures, logs the old ones, and then has nothing left to do', async () => {
+  it('leaves a figure an admin holds', async () => {
     await db.insert(schema.documentPages).values(pages.map((text, i) => ({ documentId: DOC, pageNumber: i + 1, text })));
+    await db.execute(sql`INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
+      VALUES (${IPO}::uuid, 'ipo_details', 'marketMakerShares', true)`);
+    const changed = await applyCorrections(db, IPO, 'apply');
+    expect(changed.map((c) => c.column)).not.toContain('marketMakerShares');
+    await db.execute(sql`DELETE FROM field_protection_metadata WHERE ipo_id = ${IPO}::uuid`);
+  });
+
+  it('writes the corrected figures, logs the old ones, and then has nothing left to do', async () => {
     const changed = await applyCorrections(db, IPO, 'apply');
     expect(changed.length).toBeGreaterThan(0);
     const details = await one(sql`SELECT market_maker_shares, shares_post_issue FROM ipo_details WHERE ipo_id = ${IPO}::uuid`);

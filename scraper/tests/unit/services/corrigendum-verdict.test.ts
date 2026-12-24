@@ -88,3 +88,17 @@ describe('combineVerdicts', () => {
     expect([...out.topics]).toEqual(['market_maker', 'holding']);
   });
 });
+
+describe('a later notice that cannot prove a figure', () => {
+  it('cancels the earlier value instead of leaving it standing', () => {
+    const later = readNotice(['~~ 12 l1 ||']);
+    const out = combineVerdicts([readNotice(pages('apar'), { floor: 71, cap: 75 }), later]);
+    expect(out.values.totalShares).toBeUndefined();
+    expect(out.values.marketMakerShares).toBeUndefined();
+    expect(out.values.netWorth?.new).toBe(1636.55);
+  });
+
+  it('"should be read in conjunction with" is not a correction', () => {
+    expect(readNotice(['This should be read in conjunction with the Red Herring Prospectus.']).readable).toBe(false);
+  });
+});

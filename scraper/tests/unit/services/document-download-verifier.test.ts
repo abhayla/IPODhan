@@ -426,7 +426,7 @@ describe('W-90 — the NSE ratios archive name overrides the member name', () =>
 });
 
 describe('a correction zip (Apar: whole RHP beside the newspaper notice)', () => {
-  const rhp = { name: 'RHP-AAL.pdf', content: fakePdf(6 * MIN_DOCUMENT_BYTES), position: 1 };
+  const rhp = { name: 'RHP-AAL.pdf', content: fakePdf(5 * 1024 * 1024), position: 1 };
   const notice = { name: 'Financial Express.pdf', content: fakePdf(MIN_DOCUMENT_BYTES + 2048), position: 2 };
 
   it('asked for the correction, takes the notice and not the biggest member', () => {

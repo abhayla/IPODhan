@@ -10,6 +10,7 @@ const verdict = readNotice(
 );
 
 const stored: StoredFigures = {
+  ipo: { id: 'i', key: '', issueSize: '187440000.00' },
   details: {
     id: 'd', key: '', marketMakerShares: '120000', sharesPreIssue: '7010000', sharesPostIssue: '9509200',
     freshIssue: '187440000.00',
@@ -39,6 +40,7 @@ describe('planCorrections', () => {
       'ipo_details.marketMakerShares': 126400,
       'ipo_details.freshIssue': 188040000,
       'financial_statements.netWorth': 1636.55,
+      'ipos.issueSize': 188040000,
       'financial_data.netWorth': 16.37,
       'financial_data.promoterHoldingPostIssue': 73.65,
     });
@@ -51,10 +53,26 @@ describe('planCorrections', () => {
     expect(plan).toHaveLength(Object.keys(written('apply')).length);
   });
 
+  it('does not take "no offer for sale" for granted', () => {
+    const unknown = structuredClone(stored);
+    unknown.details!.ofsIssue = '50000000.00';
+    const plan = planCorrections(verdict, unknown, 'apply');
+    expect(plan.find((c) => c.column === 'freshSharesAtCap')?.value).toBeNull();
+    expect(plan.find((c) => c.column === 'sharesPostIssue')?.value).toBeNull();
+  });
+
+  it('fills, in apply mode, a figure this step blanked while on hold', () => {
+    const blank = structuredClone(stored);
+    blank.details!.marketMakerShares = null;
+    expect(planCorrections(verdict, blank, 'apply').some((c) => c.column === 'marketMakerShares')).toBe(false);
+    const plan = planCorrections(verdict, blank, 'apply', new Set(['ipo_details|d|marketMakerShares']));
+    expect(plan.find((c) => c.column === 'marketMakerShares')?.value).toBe(126400);
+  });
+
   it('plans nothing once the rows are corrected', () => {
     const after = structuredClone(stored);
     for (const c of planCorrections(verdict, stored, 'apply')) {
-      const all = [after.details, after.financialData, ...after.valuations, ...after.statements];
+      const all = [after.ipo, after.details, after.financialData, ...after.valuations, ...after.statements];
       all.find((r) => r?.id === c.rowId)![c.column] = String(c.value);
     }
     expect(planCorrections(verdict, after, 'apply')).toEqual([]);

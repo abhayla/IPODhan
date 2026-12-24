@@ -321,6 +321,9 @@ export function coverNamesCompany(coverText: string, companyName: string): boole
   return words.every((w) => coverHasWord(coverWords, w));
 }
 
+/** A newspaper notice page is small; a prospectus is several times this. */
+const MAX_NOTICE_BYTES = 4 * 1024 * 1024;
+
 /**
  * Choose which PDF inside a multi-member zip is the document we asked for.
  *
@@ -357,10 +360,10 @@ export function selectZipMemberForType(
     }
   }
   // A correction zip can carry the whole offer document beside the notice (Apar, 24 Dec 2026), so
-  // "biggest" would take the old document: asked for the correction, take the smallest real member.
+  // "biggest" would take the old document: asked for the correction, take the biggest notice-sized one.
   if (wantedType === 'CORRIGENDUM') {
-    const real = members.filter((m) => !isGidMemberName(m.name) && m.content.length >= MIN_DOCUMENT_BYTES);
-    if (real.length > 0) return real.reduce((a, b) => (b.content.length < a.content.length ? b : a));
+    const notices = members.filter((m) => !isGidMemberName(m.name) && m.content.length <= MAX_NOTICE_BYTES);
+    if (notices.length > 0) return notices.reduce((a, b) => (b.content.length > a.content.length ? b : a));
   }
   return members.reduce((a, b) => (b.content.length > a.content.length ? b : a));
 }
@@ -420,9 +423,6 @@ export function classifyZipMemberName(
   }
   return null;
 }
-
-/** A newspaper notice page is small; a prospectus is several times this. */
-const MAX_NOTICE_BYTES = 4 * 1024 * 1024;
 
 export function isCorrectionZipUrl(url: string): boolean {
   return /corrigend|addendum/i.test(url);

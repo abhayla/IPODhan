@@ -6,6 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import logger from '../utils/logger.js';
 import { combineVerdicts, readNotice, type NoticeVerdict } from './corrigendum-verdict.js';
 import { loadCountingNotices, type NoticeDb } from './unchecked-corrigendum.js';
@@ -20,6 +21,7 @@ export const CORRECTION_APPLY_MODE: CorrectionMode = 'hold';
 export type StoredRow = { id: string; key: string } & Record<string, unknown>;
 
 export interface StoredFigures {
+  ipo: StoredRow | null;
   details: StoredRow | null;
   valuations: StoredRow[];
   reservation: StoredRow[];
@@ -28,6 +30,7 @@ export interface StoredFigures {
 }
 
 export type FigureTable =
+  | 'ipos'
   | 'ipo_details'
   | 'ipo_valuation'
   | 'ipo_reservation'
@@ -39,7 +42,7 @@ export interface Change {
   rowId: string;
   rowKey: string;
   column: string;
-  old: number;
+  old: number | null;
   /** null = blank the old figure. */
   value: number | null;
   /** What the notice (or the sum of two proven figures) says, even when the value written is blank. */
@@ -54,7 +57,13 @@ const close = (a: number, b: number): boolean => Math.abs(a - b) < 0.006;
 /** The notice prints lakhs or millions; the column may hold crore. */
 const UNIT_SCALES = [0.01, 0.1, 1];
 
-export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures, mode: CorrectionMode): Change[] {
+export function planCorrections(
+  verdict: NoticeVerdict,
+  stored: StoredFigures,
+  mode: CorrectionMode,
+  /** `table|rowId|column` this step blanked before: 'apply' may fill those. */
+  blanked: ReadonlySet<string> = new Set()
+): Change[] {
   const changes: Change[] = [];
   const { topics, values } = verdict;
 
@@ -68,10 +77,10 @@ export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures, m
   ): void => {
     if (!row) return;
     const old = num(row[column]);
-    if (old === null) return;
     const known = proposed ?? null;
+    if (old === null && !(mode === 'apply' && known !== null && blanked.has(`${table}|${row.id}|${column}`))) return;
     if (known === null && !touched) return;
-    if (known !== null && close(known, old)) return;
+    if (known !== null && old !== null && close(known, old)) return;
     changes.push({
       table,
       rowId: row.id,
@@ -85,7 +94,14 @@ export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures, m
   };
 
   const offer = topics.has('offer_shares');
-  const freshOnly = stored.valuations.every((v) => !num(v.ofsShares));
+  // "No offer for sale" must be shown, not assumed: an explicit zero, or the fresh amount IS the issue size.
+  const ofsIssue = num(stored.details?.ofsIssue);
+  const freshMoney = num(stored.details?.freshIssue);
+  const size = num(stored.ipo?.issueSize);
+  const freshOnly =
+    stored.valuations.every((v) => !num(v.ofsShares)) &&
+    (ofsIssue === 0 ||
+      (ofsIssue === null && freshMoney !== null && size !== null && Math.abs(freshMoney - size) <= size * 0.005));
   const total = values.totalShares;
   const freshCap = values.freshSharesCap ?? (freshOnly ? total : undefined);
   const freshFloor = values.freshSharesFloor ?? (freshOnly ? total : undefined);
@@ -107,7 +123,14 @@ export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures, m
     for (const column of ['mcapAtFloor', 'mcapAtCap']) {
       const mcap = num(v[column]);
       if (mcap === null || !offer) continue;
-      const scaled = post !== null && oldPost ? round2((mcap * post) / oldPost) : null;
+      // Floor and cap have their own share counts.
+      const at = column.slice('mcap'.length);
+      const oldFresh = num(v[`freshShares${at}`]) ?? num(v[`shares${at}`]);
+      const newFresh = at === 'AtFloor' ? freshFloor : freshCap;
+      const scaled =
+        pre !== null && oldFresh !== null && newFresh !== undefined
+          ? round2((mcap * (pre + newFresh)) / (pre + oldFresh))
+          : null;
       put('ipo_valuation', v, column, scaled, true, true);
     }
   }
@@ -115,20 +138,24 @@ export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures, m
   put('ipo_details', stored.details, 'sharesPostIssue', post, offer, true);
   put('ipo_details', stored.details, 'marketMakerShares', values.marketMakerShares, topics.has('market_maker'));
 
-  // Fresh issue money moves only when it is the old share count times the cap price.
-  const money = num(stored.details?.freshIssue);
-  if (money !== null && offer) {
-    const sameAsOldShares = stored.valuations.find((v) => {
-      const shares = num(v.freshSharesAtCap) ?? num(v.sharesAtCap);
-      const cap = num(v.priceCap);
-      return shares && cap ? Math.abs(money - shares * cap) <= money * 0.005 : false;
-    });
-    if (sameAsOldShares && freshCap !== undefined) {
-      put('ipo_details', stored.details, 'freshIssue', freshCap * (num(sameAsOldShares.priceCap) as number), true, true);
-    }
+  // Money moves only when it was the old share count times the cap price: then it scales with the count.
+  for (const v of stored.valuations.slice(0, 1)) {
+    const cap = num(v.priceCap);
+    const money = (table: FigureTable, row: StoredRow | null, column: string, was: number | null, now: number | undefined) => {
+      const old = num(row?.[column]);
+      if (old === null || !offer || !cap || was === null || Math.abs(old - was * cap) > old * 0.005) return;
+      const next = now === undefined ? null : round2((old * now) / was);
+      if (next !== null && Math.abs(next - old) < old * 0.00001) return;
+      put(table, row, column, next, true, true);
+    };
+    const oldFresh = num(v.freshSharesAtCap) ?? num(v.sharesAtCap);
+    const oldTotal = num(v.totalSharesAtCap) ?? (freshOnly ? oldFresh : null);
+    money('ipo_details', stored.details, 'freshIssue', oldFresh, freshCap);
+    money('ipos', stored.ipo, 'issueSize', oldTotal, totalCap);
   }
 
-  // Reservation rows are not blanked: they also come from the exchange, which publishes the corrected ones.
+  // A reservation row is changed only on a proven figure: they also come from the exchange, which
+  // publishes the corrected ones.
   for (const row of stored.reservation) {
     if (String(row.key).toUpperCase() === 'QIB') put('ipo_reservation', row, 'shares', values.qibShares, false);
   }
@@ -182,6 +209,7 @@ async function loadStored(db: NoticeDb, ipoId: string): Promise<StoredFigures> {
   const id = sql`${ipoId}::uuid`;
   const all = async (query: ReturnType<typeof sql>) => (await rows(db, query)).map(camel);
   return {
+    ipo: (await all(sql`SELECT id, issue_size, '' AS key FROM ipos WHERE id = ${id}`))[0] ?? null,
     details: (await all(sql`SELECT *, '' AS key FROM ipo_details WHERE ipo_id = ${id}`))[0] ?? null,
     valuations: await all(sql`SELECT *, id::text AS key FROM ipo_valuation WHERE ipo_id = ${id}`),
     reservation: await all(sql`SELECT *, category AS key FROM ipo_reservation WHERE ipo_id = ${id}`),
@@ -203,10 +231,55 @@ export async function applyCorrections(
   const [price] = await rows(db, sql`SELECT price_range_min, price_range_max FROM ipos WHERE id = ${ipoId}::uuid`);
   const band = { floor: num(price?.price_range_min), cap: num(price?.price_range_max) };
   const verdict = combineVerdicts(read.map((n) => readNotice(n.pages, band)));
-  const changes = planCorrections(verdict, await loadStored(db, ipoId), mode);
-  const documentId = read[read.length - 1].id;
+  const notice = read[read.length - 1];
+  const documentId = notice.id;
+  const exchange = /bseindia/i.test(notice.url ?? '') ? 'BSE' : 'NSE';
 
-  for (const change of changes) {
+  // What this step did before: a figure is changed again only if the superseded one came back.
+  const seen = new Map<string, Set<string>>();
+  for (const r of await rows(
+    db,
+    sql`SELECT table_name, evidence->>'rowId' AS row_id, field_name, value1 FROM data_conflicts
+         WHERE ipo_id = ${ipoId}::uuid AND document_id = ${documentId}::uuid AND evidence->>'origin' = 'CORRIGENDUM'
+           AND evidence ? 'rowId'`
+  )) {
+    const at = `${r.table_name}|${r.row_id}|${r.field_name}`;
+    seen.set(at, (seen.get(at) ?? new Set()).add(String(r.value1)));
+  }
+  const planned = planCorrections(verdict, await loadStored(db, ipoId), mode, new Set(seen.keys())).filter((c) => {
+    const before = seen.get(`${c.table}|${c.rowId}|${c.column}`);
+    return !before || c.old === null || before.has(String(Number(c.old)));
+  });
+
+  const changes: Change[] = [];
+  for (const change of planned) {
+    // An admin's lock, hide or field hold always wins.
+    const singleton = change.table === 'ipos' || change.table === 'ipo_details' || change.table === 'financial_data';
+    const holdTable = protectionTableName(change.table, singleton ? '' : change.rowKey);
+    const hold = (await lockAndReadFieldHolds(db as never, [ipoId], holdTable)).get(ipoId);
+    if (!hold || hold.writeBlocked || hold.hidden || hold.protectedFields.has(change.column)) {
+      logger.info({ ipoId, documentId, ...change }, '[OD-332] figure held by an admin; left as it is');
+      continue;
+    }
+
+    // Logged first, so the old value survives a failed update.
+    const applied = mode === 'apply';
+    if (change.old !== null) {
+      const key = createHash('sha256')
+        .update(`${documentId}|${change.table}|${change.rowId}|${change.column}|${change.old}`)
+        .digest('hex');
+      await db.execute(sql`
+        INSERT INTO data_conflicts
+          (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2,
+           severity, document_id, suggestion_key, evidence, resolved_at, resolved_by, resolution_reason)
+        VALUES (${ipoId}::uuid, ${change.table}, ${change.rowKey}, ${change.column}, 'DRHP', ${String(change.old)},
+           ${exchange}, ${change.proposed === null ? 'not readable in the notice' : String(change.proposed)},
+           'WARNING', ${documentId}::uuid, ${key},
+           ${JSON.stringify({ origin: 'CORRIGENDUM', derived: change.derived, mode, rowId: change.rowId })}::jsonb,
+           ${applied ? sql`(now() AT TIME ZONE 'UTC')` : null}, ${applied ? 'SYSTEM' : null},
+           ${applied ? 'CORRIGENDUM' : null})
+        ON CONFLICT (suggestion_key) DO NOTHING`);
+    }
     await db.execute(sql`
       UPDATE ${sql.identifier(change.table)}
          SET ${sql.identifier(snake(change.column))} = ${change.value}${
@@ -214,21 +287,7 @@ export async function applyCorrections(
          }
        WHERE id = ${change.rowId}::uuid`);
     logger.warn({ ipoId, documentId, ...change }, '[OD-332] stored figure replaced after a correction notice');
-
-    const applied = mode === 'apply';
-    const key = createHash('sha256')
-      .update(`${documentId}|${change.table}|${change.rowId}|${change.column}|${change.old}`)
-      .digest('hex');
-    await db.execute(sql`
-      INSERT INTO data_conflicts
-        (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2,
-         severity, document_id, suggestion_key, evidence, resolved_at, resolved_by, resolution_reason)
-      VALUES (${ipoId}::uuid, ${change.table}, ${change.rowKey}, ${change.column}, 'DRHP', ${String(change.old)},
-         'DRHP', ${change.proposed === null ? null : String(change.proposed)}, 'WARNING', ${documentId}::uuid, ${key},
-         ${JSON.stringify({ origin: 'CORRIGENDUM', derived: change.derived, mode })}::jsonb,
-         ${applied ? sql`(now() AT TIME ZONE 'UTC')` : null}, ${applied ? 'SYSTEM' : null},
-         ${applied ? 'CORRIGENDUM' : null})
-      ON CONFLICT (suggestion_key) DO NOTHING`);
+    changes.push(change);
   }
   return changes;
 }

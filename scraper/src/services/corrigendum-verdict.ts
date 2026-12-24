@@ -49,7 +49,7 @@ export interface NoticeVerdict {
 }
 
 const CUE =
-  /(?:shall|should)\s*(?:now\s*)?be\s*read|read\s*as\s*follows|is\s*being\s*substituted|are\s*being\s*substituted|instead\s*of|stands?\s*(?:revised|corrected|modified|amended)/gi;
+  /(?:shall|should)\s*(?:now\s*)?be\s*read(?!\s*(?:in\s*conjunction|together|along))|read\s*as\s*follows|is\s*being\s*substituted|are\s*being\s*substituted|instead\s*of|stands?\s*(?:revised|corrected|modified|amended)/gi;
 
 const TOPIC_WORDS: Record<CorrectionTopic, RegExp> = {
   offer_shares: /total\s*issue|fresh\s*issue|total\s*offer\s*size|issue\s*structure\s*and\s*post|initial\s*public\s*offer(?:ing)?\s*of\s*\d/i,
@@ -187,12 +187,25 @@ export function readNotice(
   return { readable: true, topics, values };
 }
 
+/** The values a topic owns: a later notice touching it replaces or cancels them. */
+const TOPIC_VALUES: Partial<Record<CorrectionTopic, ReadonlyArray<keyof CorrectedValues>>> = {
+  offer_shares: ['totalShares', 'freshSharesFloor', 'freshSharesCap', 'ofsShares', 'totalSharesFloor', 'totalSharesCap'],
+  market_maker: ['marketMakerShares'],
+  reservation_counts: ['qibShares'],
+  net_worth: ['netWorth'],
+  holding: ['promoterHoldingPost'],
+};
+
 /** Several notices on one IPO: oldest first in, so the later one wins field by field. */
 export function combineVerdicts(oldestFirst: readonly NoticeVerdict[]): NoticeVerdict {
   const out: NoticeVerdict = { readable: true, topics: new Set(), values: {} };
   for (const v of oldestFirst) {
     out.readable = out.readable && v.readable;
-    for (const t of v.topics) out.topics.add(t);
+    for (const t of v.topics) {
+      out.topics.add(t);
+      // An earlier proven figure is superseded even when the later notice's own cannot be read.
+      for (const key of TOPIC_VALUES[t] ?? []) delete out.values[key];
+    }
     Object.assign(out.values, v.values);
   }
   return out;

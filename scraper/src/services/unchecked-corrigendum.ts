@@ -33,7 +33,10 @@ const SHARE_TOPICS: readonly CorrectionTopic[] = ['offer_shares', 'market_maker'
 
 /** Some corrigenda are filed under the RHP type (Apar's BSE zip), so the file name counts too. */
 export function isCorrigendum(document: DocumentRef): boolean {
-  if (document.type === 'CORRIGENDUM' || /corrigend/i.test(document.url ?? '')) return true;
+  if (document.type === 'CORRIGENDUM') return true;
+  // A file inside a correction zip is judged by its own name: the zip can carry the whole RHP.
+  const [zip, member] = (document.url ?? '').split('#member=');
+  if (/corrigend/i.test(member === undefined ? zip : member)) return true;
   return document.type === 'ADDENDUM' && !PRICE_BAND_NAME.test(`${document.url ?? ''} ${document.title ?? ''}`);
 }
 
@@ -74,7 +77,13 @@ export async function loadCountingNotices(
       FROM documents d
      WHERE d.ipo_id = ${ipoId}::uuid AND d.is_active IS NOT FALSE`);
   const rows = (Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? [])) as NoticeRow[];
-  return countingNotices(rows).map((n) => ({ ...n, id: n.id as string, pages: n.pages ?? [] }));
+  // Only a notice's own text is judged. An offer document filed under a correction name holds figures
+  // until the notice inside it is stored, but its text is never read as a correction.
+  return countingNotices(rows).map((n) => ({
+    ...n,
+    id: n.id as string,
+    pages: n.type === 'CORRIGENDUM' || n.type === 'ADDENDUM' ? (n.pages ?? []) : [],
+  }));
 }
 
 export async function hasUncheckedCorrigendum(db: NoticeDb, ipoId: string): Promise<boolean> {

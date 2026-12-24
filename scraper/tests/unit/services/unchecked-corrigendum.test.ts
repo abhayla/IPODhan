@@ -68,3 +68,11 @@ describe('after the notices are read', () => {
     expect(countingNotices([zip, member])).toEqual([member]);
   });
 });
+
+describe('the offer document inside a correction zip', () => {
+  const zip = 'https://x/Corrigendum to RHP-AAL.zip';
+  it('is not a notice', () => {
+    expect(isCorrigendum({ type: 'RHP', url: `${zip}#member=RHP-AAL.pdf` })).toBe(false);
+    expect(isCorrigendum({ type: 'CORRIGENDUM', url: `${zip}#member=Financial%20Express.pdf` })).toBe(true);
+  });
+});
