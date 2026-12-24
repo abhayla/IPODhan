@@ -12,8 +12,8 @@ absent. Pure: no I/O.
 import re
 
 _HEADING_RX = re.compile(r"^\s*(?:THE\s+ISSUE|THE\s+OFFER(?:ING)?|ISSUE\s+DETAILS\s+IN\s+BRIEF)\s*$", re.M)
-_OUTSTANDING_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:after)\b", re.I)
-_TABLE_RX = re.compile(r"outstanding\s+(?:[\w-]+\s+){0,3}?(?:prior|before|after)\b", re.I)
+_OUTSTANDING_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:after)\b|outstanding\s*[-–]?\s*post[\s-]*(?:offer|issue)", re.I)
+_TABLE_RX = re.compile(r"outstanding\s+(?:[\w-]+\s+){0,3}?(?:prior|before|after)\b|outstanding\s*[-–]?\s*(?:pre|post)[\s-]*(?:offer|issue)", re.I)
 _NOTES_RX = re.compile(r"^\s*(?:notes?\s*:|\(1\)\s|1\)\s)", re.I)
 # Rupee amounts are not share counts, also when the figure wraps to the next line.
 _RUPEES_RX = re.compile(r"(?:₹|`|\bRs\.?)\s*[\d,]+(?:\.\d+)?")
@@ -33,9 +33,15 @@ _LABELS = {
     "nii": r"non[\s-]*institutional|allocation\s+to\s+non-",
     "bnii": r"two[\s-]*thirds?|2/3",
     "snii": r"one[\s-]*third|1/3",
-    "retail": r"retail\s+(?:portion|category)|individual\s+investors?\s+(?:portion|who)|"
+    "retail": r"retail\s+(?:portion|category)|individual\s+(?:investor(?:['’]s|s['’]|s)?\s+)?portion|"
+              r"individual\s+investors?\s+who|^\s*(?:\([a-c]\)|[a-c][.)])\s*individual\s+investor|"
               r"(?:allocation|available)\b.{0,30}individual|retail\s+individual",
 }
+# A fixed-price issue splits the net offer in two: who applies for the minimum, and everyone else.
+_QIB_WORDS_RX = re.compile(r"\bQIBs?\b|qualified\s+institutional", re.I)
+_OTHER_HALF_RX = re.compile(r"other\s+than\s+(?:the\s+)?(?:retail\s+)?individual|allocation\s+to\s+other|other\s+investors|"
+                            r"more\s+than\s+(?:the\s+)?(?:minimum|2\s*lots|two\s+lots|₹|Rs)|above\s+(?:₹|Rs)|non[\s-]*institutional", re.I)
+_SMALL_HALF_RX = re.compile(r"individual|retail|minimum\s+application|up\s+to\s+(?:₹|Rs\.?)\s*2", re.I)
 _PRE_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:prior|before)\b|(?:prior\s+to|before)\s+the\s+(?:issue|offer)", re.I)
 _POST_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?after\b|after\s+the\s+(?:issue|offer)\b", re.I)
 _DISCOUNT_RX = re.compile(
@@ -98,6 +104,34 @@ def _unique(solutions):
     """The one set of values all solutions agree on, at its earliest position, or None."""
     values = {tuple(v for v, _k in s) for s in solutions}
     return min(solutions, key=lambda s: [k for _v, k in s]) if len(values) == 1 else None
+
+
+def _two_way(lines, counts, total, total_k, makers, employees):
+    """[(field, count index)] for a net offer split into individual and other investors, or None.
+    The two figures are consecutive, add to the net offer, and each paragraph names its own half."""
+    out = []
+    for maker in makers or [(0, -1)]:
+        for employee in employees or [(0, -1)]:
+            net = total - maker[0] - employee[0]
+            for a in range(len(counts) - 1):
+                b = a + 1
+                if total_k in (a, b) or counts[a][0] + counts[b][0] != net or {a, b} & {maker[1], employee[1]}:
+                    continue
+                end = next((counts[k][1] for k in range(b + 1, len(counts))), len(lines))
+                # A label sits beside its figure or under it, so each half is read from its figure's line on.
+                first = " ".join(t for _p, t in lines[counts[a][1]:counts[b][1]])
+                second = " ".join(t for _p, t in lines[counts[b][1]:min(end, counts[b][1] + 8)])
+                other = [bool(_OTHER_HALF_RX.search(first)), bool(_OTHER_HALF_RX.search(second))]
+                if other.count(True) != 1 or not _SMALL_HALF_RX.search(first if other[1] else second):
+                    continue
+                retail, nii = (a, b) if other[1] else (b, a)
+                out.append(((counts[retail][0], retail), (counts[nii][0], nii), maker, employee))
+    best = _unique(out)
+    if not best:
+        return None
+    retail, nii, maker, employee = best
+    names = ("rsv_retail", "rsv_nii", "market_maker_shares", "rsv_employee")
+    return [(name, c[1]) for name, c in zip(names, (retail, nii, maker, employee)) if c[1] >= 0]
 
 
 def read_issue_share_facts(page_texts):
@@ -181,6 +215,9 @@ def read_issue_share_facts(page_texts):
     makers = portion("market_maker", 0.04, 0.11)
     employees = portion("employee", 0.0005, 0.1)
     qibs, niis, retails = options("qib"), options("nii"), options("retail")
+    def solve(in_order):
+        return [s for s in solutions if not in_order or s[2][1] < s[3][1] < s[4][1]]
+
     solutions = []
     for maker in makers or [(0, -1)]:
         for employee in employees or [(0, -1)]:
@@ -188,10 +225,15 @@ def read_issue_share_facts(page_texts):
             for q in qibs:
                 for n in niis:
                     for r in retails:
-                        if q[1] < n[1] < r[1] and q[0] + n[0] + r[0] == net:
+                        if len({q[1], n[1], r[1]}) == 3 and q[0] + n[0] + r[0] == net:
                             solutions.append((maker, employee, q, n, r))
-    best = _unique(solutions)
-    if best:
+    best = _unique(solve(True)) if solve(True) else _unique(solve(False))
+    halves = None if best or _QIB_WORDS_RX.search(text) else _two_way(lines, counts, total, total_k, makers, employees)
+    if halves:
+        proven = True
+        for name, k in halves:
+            take(name, k)
+    elif best:
         proven = True
         maker, employee, qib, nii, retail = best
         for name, choice in (("market_maker_shares", maker), ("rsv_employee", employee), ("rsv_qib", qib),

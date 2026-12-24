@@ -97,7 +97,9 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
   scalar('employee_discount', 'employee_discount');
   scalar('shares_pre_issue', 'shares_pre_issue');
   scalar('shares_post_issue', 'shares_post_issue');
-  if (has('QIB') && has('NII') && has('RETAIL')) cells.reservation = { status: 'STATED', items: rows };
+  // A fixed-price issue has no institutional category: its two categories are kept only when there is an
+  // offer total for the gate to add them up to.
+  if (has('NII') && has('RETAIL') && (has('QIB') || total)) cells.reservation = { status: 'STATED', items: rows };
   if (total) {
     // An unprinted part is left out: a null would be read as zero shares.
     const size = { total: total.value, ...(fresh && { fresh: fresh.value }), ...(ofs && { ofs: ofs.value }) };

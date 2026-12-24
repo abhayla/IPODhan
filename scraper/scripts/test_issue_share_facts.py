@@ -50,6 +50,31 @@ class IssueShareFactsTest(unittest.TestCase):
         pages = [(i, t.replace("95,09,200", "[\u25cf]")) for i, t in pages_of("apar-advertisers-rhp")]
         self.assertEqual(7010000, read_issue_share_facts(pages)["shares_pre_issue"]["value"])
 
+    def test_a_fixed_price_issue_splits_the_net_offer_between_individual_and_other_investors(self):
+        for doc, retail, nii in (("maharaja-polyfab-prospectus", 2560000, 2547200),
+                                 ("meta-tech-ventures-ltd-prospectus", 998400, 996800)):
+            got = read(doc)
+            self.assertEqual((retail, nii), (got.get("rsv_retail"), got.get("rsv_nii")), doc)
+            self.assertNotIn("rsv_qib", got)
+
+    def test_a_fixed_price_split_whose_halves_are_not_named_is_left_blank(self):
+        pages = [(i, t.replace("more than", "about").replace("other", "some")) for i, t in pages_of("maharaja-polyfab-prospectus")]
+        got = read_issue_share_facts(pages)
+        self.assertNotIn("rsv_retail", got)
+        self.assertNotIn("rsv_nii", got)
+
+    def test_a_category_printed_as_individual_portion_is_the_retail_one(self):
+        got = read("watrana-rentals-ltd-rhp")
+        self.assertEqual((2322000, 698400, 1629600), (got.get("rsv_qib"), got.get("rsv_nii"), got.get("rsv_retail")))
+
+    def test_the_individual_category_may_be_printed_first(self):
+        got = read("shree-siddhivinayak-rhp")
+        self.assertEqual((66000, 3100000, 3100000), (got.get("rsv_qib"), got.get("rsv_nii"), got.get("rsv_retail")))
+
+    def test_a_table_that_says_pre_offer_and_post_offer_is_the_issue_table(self):
+        got = read("mother-agri-food-ltd-rhp")
+        self.assertEqual((2979000, 918000, 2112000), (got.get("rsv_qib"), got.get("rsv_nii"), got.get("rsv_retail")))
+
     def test_the_extractor_emits_them_with_its_own_page_shape(self):
         import extract_filing
         fields = extract_filing.run(pages_of("paptech-corp-ltd-rhp"), "RHP", "paptech.pdf", "SME")["fields"]
