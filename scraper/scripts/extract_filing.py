@@ -3451,7 +3451,8 @@ def _emit_group_holding(page_texts, emit, doc_type, holding, why):
     elif answer["state"] == "AWAITS":
         emit.null(name, answer["detail"], page)
     else:
-        emit.null(name, why or answer["detail"])
+        # The table reader's own failure is no reason once the holding was read another way.
+        emit.null(name, answer["detail"] if pre is not None else why or answer["detail"])
 
 
 def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", words_by_page=None,

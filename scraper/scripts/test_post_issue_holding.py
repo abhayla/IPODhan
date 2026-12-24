@@ -207,3 +207,21 @@ def test_a_promoter_group_sub_heading_inside_part_a_does_not_make_part_b_the_gro
                  "Total (A+B) 95,81,970 100.00 89,01,970 71.20")]
     a = pih.decide("PROSPECTUS", pages, None, facts(pre=9581970, post=12501970))
     assert (a["pre"], a["post"]) == (None, None)
+
+
+# Transline Technologies RHP p117: each part has its own total, and the top ten holders follow.
+TRANSLINE = ("Promoters\nSub Total (A) 60,447,460 67.41% [●] [●] [●] [●]\nMembers of the Promoter Group^^\n"
+             "Ram Kumar Goel 375,000 0.42% [●] [●] [●] [●]\nSub Total (B) 3,053,700 3.40% [●] [●] [●] [●]\n"
+             "Additional Top 10 Shareholders (other than our Promoters and members of the Promoter Group)\n"
+             "Sub Total (C) 14,966,464 16.69% [●] [●] [●] [●]")
+
+
+def test_the_two_part_totals_give_the_holding_before_the_issue():
+    a = pih.decide("RHP", [(116, TRANSLINE)], None, facts(pre=89675000))
+    assert (a["pre"], a["pre_page"], a["post"]) == (70.81, 116, None)
+
+
+def test_part_totals_need_the_share_count_and_a_promoter_group_part_b():
+    assert pih.decide("RHP", [(116, TRANSLINE)], None, facts())["pre"] is None
+    public = TRANSLINE.replace("Members of the Promoter Group^^", "Public shareholders")
+    assert pih.decide("RHP", [(116, public)], None, facts(pre=89675000))["pre"] is None

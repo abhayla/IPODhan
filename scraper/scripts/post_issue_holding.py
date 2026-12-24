@@ -121,6 +121,35 @@ def _pre_row(page_texts, pre_total):
     return row + (index,)
 
 
+# A list of holders that totals part (A), then part (B) under its own promoter group heading.
+_PART_TOTAL_RX = re.compile(
+    r"^[ \t]*(?:sub[\s\-]*)?total[ \t]*\((a|b)\)[ \t*^#]*[ \t]" + _COUNT + r"[ \t]+" + _PCT, re.I | re.M)
+_GROUP_HEADING_RX = re.compile(r"\bpromoters?[\u2019']?[ \t]+group\b", re.I)
+
+
+def _part_totals(page_texts, pre_total):
+    """``(shares, pct, page)`` from the two part totals of a holder list, each agreeing with the
+    count before the issue, else None. Nothing between them may name other holders."""
+    if not pre_total:
+        return None
+    found = {}
+    for index, text in page_texts:
+        totals = list(_PART_TOTAL_RX.finditer(text or ""))
+        for a, b in zip(totals, totals[1:]):
+            between = text[a.end():b.start()]
+            if (a.group(1).lower(), b.group(1).lower()) != ("a", "b") or _OTHER_HOLDERS_RX.search(between) \
+                    or not _GROUP_HEADING_RX.search(between):
+                continue
+            parts = [(int(m.group(2).replace(",", "")), float(m.group(3))) for m in (a, b)]
+            shares, pct = parts[0][0] + parts[1][0], round(parts[0][1] + parts[1][1], 2)
+            if all(abs(s * 100.0 / pre_total - p) <= _ROW_TOLERANCE for s, p in parts + [(shares, pct)]):
+                found.setdefault((shares, pct), index)
+    if len(found) != 1:
+        return None
+    (row, index), = found.items()
+    return row + (index,)
+
+
 def _sentence(page_texts, pre_shares, post_total, offer):
     """``(pct, page)`` of the one percentage a sentence gives the promoters and their group after the
     issue, kept only inside what the share counts allow: at most nothing sold, at least all of the
@@ -182,7 +211,7 @@ def decide(doc_type, page_texts, holding, facts):
 
     pre_page = page
     if pre_pct is None:
-        total_row = _pre_row(page_texts, pre_total)
+        total_row = _pre_row(page_texts, pre_total) or _part_totals(page_texts, pre_total)
         if total_row:
             pre_shares, pre_pct, pre_page = total_row
 
