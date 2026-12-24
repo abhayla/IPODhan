@@ -34,12 +34,23 @@ export interface BrlmTrackRecordView {
   closedBelowIssuePrice: number | null;
 }
 
+/** The one figure an advert prints for all lead managers together (`ipo_details.lead_managers_combined_record`). */
+function readCombinedRecord(value: unknown) {
+  const v = value as { issues?: unknown; closedBelow?: unknown; period?: unknown; page?: unknown } | null | undefined;
+  const { issues, closedBelow, period, page } = v ?? {};
+  if (typeof issues !== 'number' || typeof closedBelow !== 'number' || closedBelow > issues) return null;
+  if (typeof period !== 'string' || !period || typeof page !== 'number') return null;
+  return { issues, closedBelow, period, page };
+}
+
 interface LeadManagerSectionProps {
   leadManagers: string[] | null;
   /** Every appointed intermediary, by role. */
   intermediaries?: IntermediaryView[];
   /** Track record rows, matched to a BRLM by name. */
   brlmTrackRecords?: BrlmTrackRecordView[];
+  /** Shown only when no listed manager has a figure of its own. */
+  combinedRecord?: unknown;
   /** SEBI's published telephone and e-mail for this IPO's registrar. */
   registrarContact?: RegistrarContact | null;
   registrarName?: string | null;
@@ -70,6 +81,7 @@ export function LeadManagerSection({
   leadManagers,
   intermediaries = [],
   brlmTrackRecords = [],
+  combinedRecord = null,
   registrarContact = null,
   registrarName = null,
 }: LeadManagerSectionProps) {
@@ -82,6 +94,9 @@ export function LeadManagerSection({
 
   const regNoByName = new Map(brlms.map((b) => [b.name, b.sebiRegNo]));
   const trackByName = new Map(brlmTrackRecords.map((t) => [t.brlmName, t]));
+
+  const combined =
+    brlmNames.length > 1 && !brlmNames.some((n) => trackByName.has(n)) ? readCombinedRecord(combinedRecord) : null;
 
   const otherRoles = ROLE_ORDER.map((role) => ({
     role,
@@ -142,6 +157,15 @@ export function LeadManagerSection({
             </div>
           ))}
         </div>
+
+        {combined && (
+          <p className="mt-3 text-sm border rounded-lg p-4" data-testid="lm-combined-record">
+            All lead managers of this issue together, not any one of them: {combined.issues} public{' '}
+            {combined.issues === 1 ? 'issue' : 'issues'} {combined.period}, of which {combined.closedBelow} closed below
+            the issue price on listing day.{' '}
+            <span className="text-muted-foreground">Source: price band advertisement, page {combined.page}.</span>
+          </p>
+        )}
 
         {/* Total Count */}
         {brlmNames.length > 0 && (

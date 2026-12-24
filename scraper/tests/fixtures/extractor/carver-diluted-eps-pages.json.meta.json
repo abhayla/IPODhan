@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.bseindia.com/downloads/ipo/RHP&GID_271020261926.zip",
+  "sourceUrlFrom": "ipodhan.com /api/ipos/carver-roboweld-ltd documents (public read, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "carver-roboweld-ltd",
+  "company": "Carver Roboweld",
+  "note": "E-diluted-eps-first-table fixture. [pageIndex, text] pairs from pdfplumber page.extract_text(): a three-year Standalone EPS table with a one-year Consolidated one below it (FY2026 3.78 against 5.80)."
+}

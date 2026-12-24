@@ -27,6 +27,7 @@ import peer_companies  # noqa: E402 — pure-python, no heavy deps (item 8a)
 import shareholding_tables  # noqa: E402 — pure-python, no heavy deps (part 4b)
 import kpi_table_layout  # noqa: E402 — pure-python (document reading 4a3)
 import kpi_table  # noqa: E402 — pure-python (document reading 4a)
+from other_company_tables import without_other_companies  # noqa: E402 — pure-python
 import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
 import company_isin  # noqa: E402 — pure-python, stdlib only
@@ -35,6 +36,7 @@ import cover_share_split  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
 from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib only
+from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
@@ -2367,14 +2369,17 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     emit.put("registrar_sebi_reg", registrar_reg, page_for(ei), "registrar_reg_number_found",
              (registrar_reg is not None, "%s" % registrar_reg))
 
-    tr_rows, tr_check, tr_page, total_issues, closed_below, sole = read_track_record(lines)
-    tr_page = page_for(tr_page)
+    tr_rows, tr_check, at_line, total_issues, closed_below, sole = read_track_record(lines)
+    tr_page = page_for(at_line)
     emit.put("brlm_track_record", tr_rows or None, tr_page, "brlm_rows_reconcile_with_total", tr_check)
     trec = check_track_record(total_issues, closed_below)
     emit.put("brlm_issues_3y_total", total_issues, tr_page, "closed_below_le_total", trec)
     emit.put("brlm_closed_below_total", closed_below, tr_page, "closed_below_le_total", trec)
     emit.put("brlm_sole_manager_sentence", True if sole else None, tr_page,
              "brlm_sentence_names_one_manager", (True, "sole" if sole else "not stated"))
+    combined = None if sole or not trec[0] else read_combined(lines, at_line, total_issues, closed_below)
+    emit.put("brlm_combined_record", combined, tr_page, "brlm_sentence_names_several_managers",
+             (True, "period read" if combined else "no combined figure"))
 
     # Listed-peer comparison table. A peer row is a company name followed by the
     # full 10-column accounting-ratio set; the issuer's own row is excluded by the
@@ -3396,6 +3401,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # match across the glyph, so it would silently fall back to the SME default.
     # Money parsing is unaffected (the glyph is never part of a number token).
     cleaned = [(i, re.sub(r"[`₹]", " ", t or "")) for i, t in page_texts]
+    own_cleaned = without_other_companies(cleaned)
     # W-129: issue_size_rupees (from the caller's --issue-size / the IPO's known
     # issue size) backs the shared core's net_worth_vs_issue_size and
     # unit_matches_magnitude checks. None when not supplied — those checks then
@@ -3453,7 +3459,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
                       ("ebitda", "ebitda_by_fy"), ("netWorth", "net_worth_by_fy")):
         values = metrics.get(key) or {}
         if key == "eps":
-            values = prove_eps(cleaned, values, (pnl.get("metricPages") or {}).get(key))
+            values = prove_eps(own_cleaned, values, (pnl.get("metricPages") or {}).get(key))
         if unit is not None and table_unit is not None:
             values = _in_unit(key, values, table_unit, unit)
         series = {str(k): v for k, v in values.items()}
@@ -3617,8 +3623,12 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # and the ratio is a named miss, never a stale year's value.
     # Document reading 4a: ratios and balance-sheet totals per period, each kept only when the
     # document prints the same figure twice (kpi_table.py).
-    figures, _refused = (kpi_table_layout.figures(page_texts, words_by_page) if words_by_page
-                         else kpi_table.period_rows(page_texts))
+    # Another company's table is never read: its page also loses its word positions, which would rebuild it.
+    own_texts = without_other_companies(page_texts)
+    emptied = {i for (i, was), (_j, now) in zip(page_texts, own_texts) if was != now}
+    own_words = {i: w for i, w in (words_by_page or {}).items() if i not in emptied}
+    figures, _refused = (kpi_table_layout.figures(own_texts, own_words) if words_by_page
+                         else kpi_table.period_rows(own_texts))
     figures = [f for f in figures if f["cells"]]
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
@@ -3628,7 +3638,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     stored_basis = financial_ratios.statement_basis(
         next((t for i, t in page_texts if i == pnl_page), "")) if pnl_page is not None else None
     for name in ("current_ratio", "inventory_turnover"):
-        read = financial_ratios.read_ratio(page_texts, name, latest_period, stored_basis)
+        read = financial_ratios.read_ratio(own_texts, name, latest_period, stored_basis)
         if read.get("value") is None and read.get("reason") in financial_ratios.REFUSAL_REASONS:
             # #1420 / F-219: a value WAS read and a rule rejected it.
             refused = read.get("read") or {}

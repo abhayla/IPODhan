@@ -1,0 +1,6 @@
+{
+  "sourceUrl": "https://api.bseindia.com/BseIndiaAPI/api/GetMkt_ISSUE_BBS_IPO/w?IPO_NO={7750..8100}",
+  "capturedAt": "2026-12-24",
+  "note": "BSE's own records; six fields kept per number, lead manager cut to its name; numbers with no record are absent.",
+  "pageType": true
+}

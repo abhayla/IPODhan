@@ -174,6 +174,8 @@ describe.skipIf(!DATABASE_URL)('a newer document after an admin save becomes a q
     await adminSave(ADMIN_VALUE);
     const equalDoc = await addDocument('Item9 equal RHP', ADMIN_VALUE, 'now', '2026-09-20');
     const newDoc = await addDocument('Item9 newer RHP', NEW_DOC_VALUE, 'now', '2026-09-21');
+    // F-205: the receipt keeps the page the value was read from; the suggestion names it.
+    await db.execute(sql`UPDATE document_field_receipts SET page = 3 WHERE document_id = ${newDoc}::uuid`);
 
     const result = await walkFieldPlanForIPO(IPO_ID, walkDeps(), openBudget());
     expect(result.fieldsSkippedProtected).toBe(1);
@@ -204,7 +206,7 @@ describe.skipIf(!DATABASE_URL)('a newer document after an admin save becomes a q
     expect(Number(s1.value1)).toBe(Number(ADMIN_VALUE));
     expect(Number(s1.value2)).toBe(Number(NEW_DOC_VALUE));
     expect(s1.resolvedAt).toBeNull();
-    expect(s1.evidence).toMatchObject({ origin: NEWER_DOCUMENT_ORIGIN, documentTitle: 'Item9 newer RHP', documentType: 'RHP', page: null });
+    expect(s1.evidence).toMatchObject({ origin: NEWER_DOCUMENT_ORIGIN, documentTitle: 'Item9 newer RHP', documentType: 'RHP', page: 3 });
 
     // Dismiss: nothing is written.
     const dismissed = await dismissCorrigendumSuggestion(db as never, s1.id, 'item9-test-admin', 'not relevant');

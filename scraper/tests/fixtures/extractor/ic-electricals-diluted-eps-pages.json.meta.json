@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_ICELCO.zip",
+  "sourceUrlFrom": "ipodhan.com /api/ipos/ic-electricals-company-ltd documents (public read, 2026-12-24); second PDF of the zip",
+  "capturedAt": "2026-12-24",
+  "ipoId": "ic-electricals-company-ltd",
+  "company": "IC Electricals",
+  "note": "E-diluted-eps-first-table fixture. [pageIndex, text] pairs from pdfplumber page.extract_text(): the Basis for Issue Price page prints a Standalone EPS table first and a Consolidated one below it; pages 143 and 319 print the same rows again."
+}
