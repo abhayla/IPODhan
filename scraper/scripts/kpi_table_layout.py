@@ -84,9 +84,6 @@ _LABEL_NOISE = re.compile(
     r"|(?<=[a-z][a-z])\d(?:\s*&\s*\d)?(?=[\s(%]|$)", re.I)
 
 
-_CUT_SHARE = re.compile(r"\bper(?:\s+equity)?\s+\(?-?\d", re.I)
-
-
 # Label forms that name a measure the label list already knows: a quoted abbreviation, a note
 # reference, a leading item letter, a cell whose "share" wrapped below the figures.
 _LABEL_FORMS = [(re.compile(p, re.I), r) for p, r in (
@@ -505,6 +502,17 @@ def _under_march_heading(rows, at):
     return False
 
 
+def _lines_under(rows, at):
+    """The lines below a row up to the next row with figures in its value columns: where its label
+    may wrap to. A number inside the label ("Rs. 10") does not end it."""
+    values = split_row(rows[at])[1]
+    edge = values[0][0] - 8 if values else float("inf")
+    for row in rows[at + 1:]:
+        if any(w[0] >= edge for w in split_row(row)[1]):
+            return
+        yield row.text
+
+
 def down_table_reads(rows, issuer):
     """(metric, period, value, row number) from tables whose rows are periods: the measure is the
     heading above the figure's own column, else the nearest heading of the table."""
@@ -515,7 +523,8 @@ def down_table_reads(rows, issuer):
             continue
         values = split_row(row)[1]
         year = _BARE_YEAR_LABEL.match(label)
-        if year and _under_march_heading(rows, n):
+        if year and _under_march_heading(rows, n) and not any(
+                _PART_YEAR.search(t) or K._MONTH_MARK.search(t) for t in _lines_under(rows, n)):
             date = (int(year.group(1)), 3, 31)
         elif _PERIOD_LABEL.match(label):
             date = _cell_date(label)
@@ -584,10 +593,9 @@ def position_rows(pages):
             line = tidy_label(K._normalize_numbers(line))
             found = [(key, m, money) for key, rx, money in K._LABELS for m in [rx.match(line)] if m]
             for key, m, money in found:
-                # "Net Asset Value per Equity 39.77" with the rest of its label below: that rest may
-                # say the figure is the one before the bonus issue.
-                if (key == "nav" and (K._PRE_BONUS.search(line) or (
-                        _CUT_SHARE.search(plain[n]) and any(K._PRE_BONUS.search(x) for x in plain[n + 1:n + 3])))) or (
+                # The rest of a wrapped label, below the figures, may say the NAV is the one before the bonus issue.
+                if (key == "nav" and (K._PRE_BONUS.search(line)
+                                      or any(K._PRE_BONUS.search(t) for t in _lines_under(patched, n)))) or (
                         money and (unit not in K.UNIT_CRORE or K._narrowed(line[m.end():]))):
                     continue
                 # Money printed outside the issuer's own statements, like a statutory ratio row, may

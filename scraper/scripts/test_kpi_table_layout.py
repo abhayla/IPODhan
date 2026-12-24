@@ -436,7 +436,17 @@ def test_a_wrapped_part_year_label_is_not_read_as_a_year_row():
 
 
 def test_a_wrapped_pre_bonus_label_is_not_the_nav():
-    for below in (("share of Rs. 10", "(pre-bonus)"), ("share (pre-bonus) of Rs. 10",)):
-        rows = [row(70, "Net Asset Value per Equity", ("39.77", "34.60", "30.10"))]
+    for name, below in (("Net Asset Value per Equity", ("share of Rs. 10", "(pre-bonus)")),
+                        ("Net Asset Value per Equity", ("share (pre-bonus) of Rs. 10",)),
+                        ("Net Asset Value (NAV) per", ("Equity Share of Rs. 10", "each", "(pre-bonus)")),
+                        ("NAV (in Rs.)", ("Pre-bonus",))):
+        rows = [row(70, name, ("39.77", "34.60", "30.10"))]
         rows += [row(81 + 11 * n, text) for n, text in enumerate(below)]
         assert not [r for r in L.position_rows([kpi_page(0, *rows)]) if r[0] == "nav"], below
+
+
+def test_a_year_row_whose_part_period_wraps_below_is_not_a_full_year():
+    for below in ("(Period ended September 30, 2026)", "(upto September 30)", "September 30"):
+        p = page(0, row(20, "Return on Net Worth"), row(40, "Fiscal/Period Ended RoNW (%) Weight"),
+                 row(60, "2026", ("8.54%", "-")), row(71, below), row(84, "2025", ("41.44%", "2")))
+        assert (2026, 3, 31) not in [r[1] for r in L.position_rows([p])], below
