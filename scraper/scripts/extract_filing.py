@@ -101,6 +101,7 @@ try:
         check_yoy_ratio_within_bounds,
         check_cross_document_agreement,
     )
+    from set_aside_figures import set_aside_figures
 except BaseException as _import_exc:  # noqa: BLE001
     _emit_memory_ceiling_and_exit(_import_exc)
 
@@ -3491,6 +3492,11 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
                          diluted_page, "eps_diluted_by_fy_year_series",
                          check_fy_series(diluted, fiscal_years or list(diluted)))
 
+    # Figures the reader refused to read, so a stored copy of one can be replaced.
+    set_aside = set_aside_figures(cleaned, pnl.get("metricPages"))
+    if set_aside:
+        emit.put("set_aside_figures", set_aside, None, "set_aside_figures_printed", (True, "not the group's"))
+
     # The RHP cover states its own date: "RED HERRING PROSPECTUS / Dated: August 25, 2026".
     rhp_date = None
     rhp_page = None
@@ -3588,6 +3594,14 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
         else:
             emit.put("shareholding", holding["rows"], holding["page"], "shareholding_adds_to_100",
                      (True, "read from page %d" % (holding["page"] + 1)))
+        # The page's "promoter holding" is this class only (promoter plus promoter group); a single
+        # promoter's row is never it (promoter_holding_pre_pct stays the advert's own read).
+        group = shareholding_tables.promoter_group_percentages(holding["rows"] if holding else [])
+        for name, value in zip(("promoter_group_holding_pre_pct", "promoter_group_holding_post_pct"), group):
+            if value is None:
+                emit.null(name, why or "no_post_issue_holding_in_the_table")
+            else:
+                emit.put(name, value, holding["page"], "shareholding_adds_to_100", (True, "%s" % value))
 
         found, reason = peer_companies.extract_peer_companies(
             page_texts, tables_for_page, issuer_name=read_cover_company_name(page_texts))
@@ -4071,7 +4085,8 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
                 words_of = getattr(page, "extract_words", None)
                 try:
                     if words_of:
-                        lines = offer_text_facts.lines_from_words(words_of(extra_attrs=["fontname"]))
+                        lines = offer_text_facts.lines_from_words(
+                            words_of(extra_attrs=["fontname"], return_chars=True))
                 finally:
                     getattr(page, "close", lambda: None)()
             lines_by_page[index] = lines

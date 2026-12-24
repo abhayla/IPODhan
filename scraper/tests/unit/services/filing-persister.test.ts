@@ -662,8 +662,9 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     expect(fd.profitFy2024).toBe('24.35');
     // EPS is per-share and must NOT be unit-scaled.
     expect(fd.eps).toBe('12.78');
-    expect(fd.promoterHoldingPreIssue).toBe('48.79');
-    expect(fd.promoterHoldingPostIssue).toBe('35.45');
+    // The advert's promoter row is not promoter plus promoter group, so it is not the page's holding.
+    expect(fd.promoterHoldingPreIssue).toBeUndefined();
+    expect(fd.promoterHoldingPostIssue).toBeUndefined();
     // FY2025/FY2026 have no columns — reported, not silently dropped.
     expect(summary.skipped_no_column.some((x) => x.includes('financial_data FY2026'))).toBe(true);
   });
@@ -2742,6 +2743,28 @@ describe('filing-persister — an empty extracted section records its reason (#5
       unlistable.deps
     );
     expect(failuresFor(unlistable.recordFailure, 'promoters')).toHaveLength(0);
+  });
+});
+
+describe('filing-persister — a fuller Chittorgarh promoter list (OD-300)', () => {
+  it('keeps the fuller list and takes the share cost the re-read printed for a held name', async () => {
+    const s = makeDeps();
+    const stored = ['Puneet Agarwal', 'Asha Agarwal'].map((name, i) => ({
+      id: `p${i}`, ipoId: IPO_ID, name, normalizedName: name.toLowerCase(), sharesHeld: null, waca: null, wacaLastYear: null, isPromoterGroup: false,
+    }));
+    (s.deps as unknown as Record<string, Record<string, unknown>>).promoters.listPromotersByIpo = vi.fn(async () => stored);
+    (s.deps.fieldSources as unknown as Record<string, unknown>).findByField = vi.fn(async (_i: string, table: string) =>
+      table === 'promoters' ? { source: 'CHITTORGARH' } : null
+    );
+    const extraction = extractionFromOracle('PRICE_BAND_AD', {
+      promoter_names: { value: ['Puneet Agarwal'], passed: true },
+      promoter_waca: { value: 12.5, passed: true },
+    });
+    delete extraction.fields.promoter_selling_shareholders;
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    expect(s.replacePromoters).toHaveBeenCalledTimes(1);
+    const rows = (s.replacePromoters.mock.calls[0] as unknown as [string, Array<{ name: string; waca: string | null }>])[1];
+    expect(rows.map((r) => [r.name, r.waca])).toEqual([['Puneet Agarwal', '12.5'], ['Asha Agarwal', null]]);
   });
 });
 

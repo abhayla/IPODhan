@@ -127,7 +127,7 @@ export function PromoterHoldingSection({
             {/* Pre-Issue Holding */}
             <div className="space-y-2 p-4 rounded-lg bg-muted/50">
               <p className="text-sm font-medium text-muted-foreground">
-                Promoter Holding Pre Issue
+                Promoter and Promoter Group, Pre Issue
               </p>
               {promoterHoldingPreIssue !== null ? (
                 <p className="text-2xl font-bold text-foreground">
@@ -143,7 +143,7 @@ export function PromoterHoldingSection({
             {/* Post-Issue Holding */}
             <div className="space-y-2 p-4 rounded-lg bg-muted/50">
               <p className="text-sm font-medium text-muted-foreground">
-                Promoter Holding Post Issue
+                Promoter and Promoter Group, Post Issue
               </p>
               {promoterHoldingPostIssue !== null ? (
                 <p className="text-2xl font-bold text-foreground">
@@ -175,8 +175,8 @@ export function PromoterHoldingSection({
                     </p>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Equity dilution represents the reduction in promoter shareholding
-                    due to the IPO: the promoter holding before the issue minus the holding after it.
+                    Equity dilution represents the reduction in the promoter and promoter group holding
+                    due to the IPO: the holding before the issue minus the holding after it.
                   </p>
                 </div>
               </div>

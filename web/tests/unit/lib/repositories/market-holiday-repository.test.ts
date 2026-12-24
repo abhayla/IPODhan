@@ -411,7 +411,7 @@ describe('MarketHolidayRepository', () => {
       await repository.findAll();
 
       const getCall = mockGet.mock.calls[0];
-      expect(getCall[0]).toBe('market_holidays:all');
+      expect(getCall[0]).toBe('market_holidays:list');
     });
 
     it('should generate correct cache key with year filter', async () => {
@@ -430,7 +430,7 @@ describe('MarketHolidayRepository', () => {
       await repository.findAll({ year: 2025 });
 
       const getCall = mockGet.mock.calls[0];
-      expect(getCall[0]).toBe('market_holidays:year:2025');
+      expect(getCall[0]).toBe('market_holidays:list:year:2025');
     });
 
     it('should generate correct cache key with exchange filter', async () => {
@@ -449,7 +449,7 @@ describe('MarketHolidayRepository', () => {
       await repository.findAll({ exchange: 'NSE' });
 
       const getCall = mockGet.mock.calls[0];
-      expect(getCall[0]).toBe('market_holidays:exchange:NSE');
+      expect(getCall[0]).toBe('market_holidays:list:exchange:NSE');
     });
 
     it('should generate correct cache key with upcoming filter', async () => {
@@ -468,7 +468,7 @@ describe('MarketHolidayRepository', () => {
       await repository.findAll({ upcoming: true });
 
       const getCall = mockGet.mock.calls[0];
-      expect(getCall[0]).toBe('market_holidays:upcoming');
+      expect(getCall[0]).toMatch(/^market_holidays:list:upcoming:\d{4}-\d{2}-\d{2}$/);
     });
   });
 

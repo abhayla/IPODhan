@@ -4,7 +4,7 @@ import { clearableIposSqlColumn } from './filing-clearable-columns.js';
 import { gateWrite, gateNewFieldWrite, gateStoredNewFields, withoutRefused, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
-import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
+import { stampBrlmRowSources, syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
 import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
@@ -2641,7 +2641,17 @@ export async function createSubscriptionSnapshot(
   subscriptionRepository: SubscriptionRepository,
   ipoId: string,
   scrapedSubscription: ScrapedSubscription,
-  options: { source?: string; redis?: SuppressionCounterStore | null } = {}
+  options: {
+    source?: string;
+    redis?: SuppressionCounterStore | null;
+    /**
+     * Only for the early-reading repair (E-final-subscription-early): the stored figure is proven to be from
+     * before the close, so the never-reduce, exchange-only (D59) and age guards do not protect it.
+     */
+    replacesEarlyReading?: boolean;
+    /** The final pass and the repair replace what the page shows, even when the source timed its answer earlier. */
+    mustBeShown?: boolean;
+  } = {}
 ): Promise<string | null> {
   const startTime = Date.now();
 
@@ -2692,7 +2702,7 @@ export async function createSubscriptionSnapshot(
     // recordSuppressionOutcome already catches internally; this is a final backstop.
   });
 
-  if (!allowed) {
+  if (!allowed && !options.replacesEarlyReading) {
     return null;
   }
 
@@ -2700,6 +2710,7 @@ export async function createSubscriptionSnapshot(
   // number is never shown for this IPO again.
   if (
     options.source &&
+    !options.replacesEarlyReading &&
     !resolveSubscriptionScope(scrapedSubscription, options) &&
     (await subscriptionRepository.hasExchangeReading(ipoId))
   ) {
@@ -2712,12 +2723,23 @@ export async function createSubscriptionSnapshot(
 
   // W-38: honour the source's own observation time instead of always stamping
   // "now" — a stale re-write must not masquerade as a fresh reading.
-  const resolvedTimestamp = resolveSubscriptionSnapshotTimestamp(scrapedSubscription.timestamp, {
-    ipoId,
-    companyName: scrapedSubscription.ipoCompanyName,
-  });
+  const resolvedTimestamp = options.replacesEarlyReading
+    ? { timestamp: new Date(scrapedSubscription.timestamp) }
+    : resolveSubscriptionSnapshotTimestamp(scrapedSubscription.timestamp, {
+        ipoId,
+        companyName: scrapedSubscription.ipoCompanyName,
+      });
   if ('skip' in resolvedTimestamp) {
     return null;
+  }
+
+  // The page shows the newest row of any scope. The source's own "as on" time is kept on the provenance row.
+  let { timestamp } = resolvedTimestamp;
+  if (options.mustBeShown || options.replacesEarlyReading) {
+    const shown = await subscriptionRepository.findShown(ipoId);
+    // A Date from the database, or its ISO string (with zone) from the cache.
+    const shownAt = shown ? new Date(shown.timestamp).valueOf() : -Infinity;
+    if (shownAt >= timestamp.getTime()) timestamp = new Date(shownAt + 1000);
   }
 
   // D56/D59/D62: the snapshot's categories pass the subscription check; a bad snapshot is one bad reading.
@@ -2745,7 +2767,7 @@ export async function createSubscriptionSnapshot(
       const subscriptionData: SubscriptionInsert = {
         ipoId,
         // W-38: source observation time (falls back to now() only when absent).
-        timestamp: resolvedTimestamp.timestamp,
+        timestamp,
         qibSubscription: scrapedSubscription.qibSubscription?.toString(),
         niiSubscription: scrapedSubscription.niiSubscription?.toString(),
         retailSubscription: scrapedSubscription.retailSubscription?.toString(),
@@ -3486,6 +3508,9 @@ export async function recordDiscoveredLeadManagers(
               : sqlOp`COALESCE(${fieldSourcesTable.dataLineage}, '{}'::jsonb) || ${sourceKeyLineageJson}::jsonb`,
         },
       });
+
+    // The column's source record is written here, after the sync above: the BRLM rows take it now.
+    await stampBrlmRowSources(tx as never, ipoId);
 
     return true;
   });

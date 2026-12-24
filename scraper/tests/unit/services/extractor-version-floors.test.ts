@@ -36,11 +36,11 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('keeps today\'s floors exactly (merge 11 re-opens the advert and the prospectus family)', () => {
+  it('keeps today\'s floors exactly (merge 16 re-opens the advert and the prospectus family, not the anchor letter)', () => {
     for (const type of ['PRICE_BAND_AD', 'RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24p');
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24q');
     }
-    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe(persist.EXTRACTOR_VERSION);
+    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-24p');
   });
 });
 
@@ -84,6 +84,6 @@ describe('group merge 6: price band adverts are read again', () => {
   it("the advert's floor is the version that last changed its reader (the money row guards)", async () => {
     const floors = await import('../../../src/services/extractor-version-floors.js');
     expect(floors.EXTRACTOR_VERSION_CHANGES['extract_filing.py@2026-12-24j']).toContain('PRICE_BAND_AD');
-    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24p');
+    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24q');
   });
 });

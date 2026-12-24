@@ -15,6 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { getSubscriptionFinality } from '@/lib/services/subscription-finality';
 import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
 import { Metadata } from 'next';
 import Link from 'next/link';
@@ -24,7 +25,8 @@ import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
 import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
-import { SellingShareholderRepository } from '@/lib/repositories/selling-shareholder-repository';
+import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
+import { computedUpiCutoff, derivedFieldsOn, netOfferShares } from '@/lib/ipo-detail/derived-fields';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { BidLimitsTable } from '@/components/ipo-detail/BidLimitsTable';
@@ -41,6 +43,7 @@ import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
 import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
 import { shownRetailMaxAllottees } from '@/lib/utils/max-applicants';
+import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
 import { IpoSummaryPanel } from '@/components/ipo-detail/IpoSummaryPanel';
@@ -110,6 +113,7 @@ import {
   IpoFieldPlanRepository,
   summariseFieldGroup,
 } from '@/lib/repositories/ipo-field-plan-repository';
+import { withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 import { PROVENANCE_FIELD_GROUPS } from '@/lib/services/provenance-field-groups';
 import { getAdminSessionFromCookies } from '@/lib/admin-accounts/admin-session';
 import { IpoPageEditor, AdminEditButton } from '@/components/admin/ipo-editor/IpoPageEditor';
@@ -237,6 +241,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 // appear sooner than this; this is the floor for when that call does not run.
 export const revalidate = 300;
 
+const NO_SELLERS: SellingShareholderList = { rows: [], fromChittorgarh: false };
+
 export default async function IPODetailPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
   const { tab, edit, row } = await searchParams;
@@ -308,7 +314,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData: storedFinancialData, anchorInvestor, documents } = data;
 
   // Latest subscription snapshot for the page's subscription figures
-  const latestSubscription = subscriptions?.[0];
+  const newestSubscription = subscriptions?.[0];
+  const subscriptionMark = await getSubscriptionFinality(ipo.id, newestSubscription?.id);
+  // A replacement is stored after the reading it replaces; the page prints the source's own time.
+  const latestSubscription =
+    newestSubscription && subscriptionMark.readAt ? { ...newestSubscription, timestamp: new Date(subscriptionMark.readAt) } : newestSubscription;
 
   const subscriptionValue = latestSubscription?.totalSubscription ?? null;
 
@@ -391,7 +401,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     minApplicationRows,
     fieldProvenance,
     openFailures,
-    sellerRows,
+    sellers,
     returnProofs,
   ] = await Promise.all([
     adminLookup,
@@ -416,9 +426,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // Empty on any failure: a blank then reads by the IPO's status alone.
     safeLoad(() => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipo.id), []),
     // Mainboard only, and only while its switch is on (hand-checked on live IPOs first).
-    process.env.ENABLE_IPO_SELLING_SHAREHOLDERS === 'true' && ipo.segment !== 'SME'
-      ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), [])
-      : Promise.resolve([]),
+    switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && ipo.segment !== 'SME'
+      ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), NO_SELLERS)
+      : Promise.resolve(NO_SELLERS),
     // Empty on any failure: an unproven ROE or RoNW stays blank.
     safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
   ]);
@@ -450,7 +460,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
   // The KPI block also names where a stated return came from.
   const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
-  const financialData = withReadTimeValuation(printable, readTime);
+  // Promoter holding prints only when it is known to be promoter plus promoter group.
+  const holdingProvenance = await safeLoad(() => new FieldSourcesRepository(db, redis).findByTable(ipo.id, 'financial_data'), []);
+  const financialData = withReadTimeValuation(withPromoterHoldingBasis(printable, holdingProvenance), readTime);
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -774,12 +786,28 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 exchanges={ipo.listingExchanges ?? null}
                 shareCounts={
                   // Off by default: switched on after live IPOs are checked against their documents.
-                  process.env.ENABLE_IPO_SHARE_COUNTS === 'true'
+                  switchOn('ENABLE_IPO_SHARE_COUNTS')
                     ? {
                         issue: toNum(valuation?.totalSharesAtCap ?? null),
                         preIssue: toNum(ipoDetails?.sharesPreIssue ?? null),
                         postIssue: toNum(ipoDetails?.sharesPostIssue ?? null),
                       }
+                    : null
+                }
+                netOfferShares={
+                  derivedFieldsOn()
+                    ? netOfferShares({
+                        segment: ipo.segment ?? null,
+                        issueShares: toNum(valuation?.totalSharesAtCap ?? null),
+                        issueSizeInr: toNum(ipo.issueSize ?? null),
+                        capPrice: ipo.priceRangeMax,
+                        qib: toNum(ipoDetails?.qibSharesOffered ?? null),
+                        nii: toNum(ipoDetails?.niiSharesOffered ?? null),
+                        retail: toNum(ipoDetails?.retailSharesOffered ?? null),
+                        anchor: toNum(ipoDetails?.anchorSharesOffered ?? null),
+                        employee: toNum(ipoDetails?.employeeSharesOffered ?? null),
+                        marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
+                      })
                     : null
                 }
                 isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
@@ -811,6 +839,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   anchorBidDate={anchorInvestor?.bidDate ?? null}
                   rhpFilingDate={rhpFilingDate}
                   upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
+                  computedUpiCutoffTime={
+                    derivedFieldsOn()
+                      ? computedUpiCutoff({
+                          offeringType: ipo.offeringType,
+                          openDate: ipo.openDate,
+                          closeDate: ipo.closeDate,
+                          stored: ipoDetails?.upiCutoffTime ?? null,
+                        })
+                      : null
+                  }
                   bidWindows={
                     (ipoDetails?.bidWindows as { activity: string; window: string }[] | null) ?? null
                   }
@@ -841,7 +879,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             )}
 
             {/* 6b. The company's own strengths, only while its switch is on (hides when empty) */}
-            {process.env.ENABLE_IPO_STRENGTHS === 'true' && (
+            {switchOn('ENABLE_IPO_STRENGTHS') && (
               <CompanyStrengths strengths={(ipoDetails?.competitiveStrengths as string[] | null) ?? []} />
             )}
 
@@ -857,14 +895,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     retailMaxAllottees: shownRetailMaxAllottees(
                       ipoDetails.retailMaxAllottees,
                       { retailShares: ipoDetails.retailSharesOffered, lotSize: ipo.lotSize, minRetailLots },
-                      process.env.ENABLE_IPO_MAX_APPLICANTS
+                      switchOn('ENABLE_IPO_MAX_APPLICANTS')
                     ),
                     employeeSharesOffered: ipoDetails.employeeSharesOffered,
                     anchorSharesOffered: ipoDetails.anchorSharesOffered,
                   }}
                   allocationPct={allocationPct}
                   category={applicationCategory}
-                  marketMakerShares={isMainboard || process.env.ENABLE_IPO_SHARE_COUNTS !== 'true' ? null : ipoDetails.marketMakerShares ?? null}
+                  marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
                 />
                 {isMainboard && <BidLimitsTable />}
@@ -940,6 +978,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     bothExchanges={(ipo.listingExchanges?.length ?? 0) > 1}
                     isSme={ipo.segment === 'SME'}
                     individualLabel={applicationCategory === 'sme_individual' ? 'Individual' : 'Retail'}
+                    finality={subscriptionMark}
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
@@ -971,7 +1010,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             </div>
 
             {/* 10b. Who is selling in the offer for sale (hides when empty) */}
-            <SellingShareholders sellers={sellerRows} />
+            <SellingShareholders sellers={sellers.rows} fromChittorgarh={sellers.fromChittorgarh} />
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
             {(hasObjectives || hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (

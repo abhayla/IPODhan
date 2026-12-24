@@ -1158,6 +1158,15 @@
       "unverifiableWhen": "NSE's holiday-master cannot be fetched (HTTP error, timeout, block), its body is not JSON or has no CM array, it lists no row for the current year, or a row of the current year has a date that does not parse — the check is BLIND then, never PASS"
     },
     {
+      "id": "market_holidays_served_matches_table",
+      "findingClass": "a cached API answer serves a holiday list that differs from market_holidays (a key the invalidation pattern misses, or an upcoming list cached before IST midnight), so readers see a wrong or passed holiday while every table-only check passes",
+      "round7Findings": [],
+      "note": "E-holiday-api-check, from the review of PR 2173 (W2). Implemented in scripts/audit-detection-floor.mjs (checkMarketHolidaysServed) with the verdict in scripts/lib/served-holiday-checks.mjs; positive control scripts/tests/served-holiday-checks.test.mjs.",
+      "failThreshold": "any row that GET /api/market-holidays, ?year=<current IST year> or ?upcoming=true (date >= IST today) is missing, or serves and the table does not hold, compared by date, exchange, type and description",
+      "severity": "P1",
+      "unverifiableWhen": "a request to BASE_URL fails or answers without a holidays array, or market_holidays holds no row"
+    },
+    {
       "id": "not_applicable_documents_named",
       "findingClass": "a PENDING document of a type with no extractor is misread as a stuck/backlogged queue instead of a design fact",
       "round7Findings": [],

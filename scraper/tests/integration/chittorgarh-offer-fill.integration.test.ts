@@ -1,0 +1,130 @@
+// implements: E-fill-offer-fields, E-fill-subscription-closed (D94 / OD-296, OD-268) on real Postgres.
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { eq } from 'drizzle-orm';
+import * as schema from '../../../packages/shared/src/db/schema';
+import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from '../../src/services/chittorgarh-offer-fill.js';
+import { filterPatchUnderHold } from '../../../packages/shared/src/services/field-hold';
+import { sweepIntermediaryWebsites } from '../../src/services/company-website-sweep.js';
+import { createSubscriptionSnapshot } from '../../src/services/data-persister.js';
+import { SubscriptionRepository } from '../../../packages/shared/src/repositories/subscription-repository';
+import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const pool = createUtcPool({ ...resolveTestPoolTarget(), max: 3 });
+const IPO_ID = '00000000-0000-4000-8000-0000000d9401';
+const NAME = 'Offer Fill Test Ltd';
+const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [], incr: async () => 1, expire: async () => 1 } as never;
+const silent = { info: () => {}, warn: () => {} };
+
+const HTML = `<script>self.__x("${JSON.stringify([
+  { company_name: NAME },
+  { address_1: 'Plot 3', email: 'cs@offerfill.in', website: 'https://www.offerfill.in/' },
+  {
+    promoters: '<p>Asha Mehta, Ravi Mehta</p>', discount_employee: '22.00', issue_price_upper: 240, bid_date: 'Dec 10, 2026 17:53',
+    qib_offered: 300, nii_offered: 200, rii_offered: 500, total_offered: 1000,
+    qib_shares_bid_for: 600, nii_shares_bid_for: 200, rii_shares_bid_for: 260, total_shares_bid_for: 1060,
+  },
+]).replace(/"/g, '\\"')}")</script>`;
+
+describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => {
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  const clear = () => db.delete(schema.ipos).where(eq(schema.ipos.id, IPO_ID));
+  const run = (html = HTML) =>
+    runChittorgarhOfferFill({
+      ...makeChittorgarhOfferFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => html, logger: silent }),
+      pageIsOwn: async () => true,
+      today: () => '2026-12-24',
+      loadCandidates: async () => [{ ipoId: IPO_ID, slug: 'd94-offer-test', companyName: NAME, verifierUrl: 'https://www.chittorgarh.com/ipo/x-ipo/1/', status: 'CLOSED', closeDate: '2026-12-10' }],
+    });
+  const details = async () => (await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, IPO_ID)))[0];
+  const promoters = async () => (await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID))).map((p) => p.name).sort();
+  const subs = () => db.select().from(schema.subscriptions).where(eq(schema.subscriptions.ipoId, IPO_ID));
+
+  beforeAll(async () => {
+    const { rows } = await pool.query('select current_database()');
+    if (rows[0].current_database !== 'ipodhan_test') throw new Error(`Refusing: connected to ${rows[0].current_database}`);
+    db = drizzle(pool, { schema });
+  });
+  afterAll(async () => {
+    await clear();
+    await pool.end();
+  });
+  beforeEach(async () => {
+    await clear();
+    await db.insert(schema.ipos).values({
+      id: IPO_ID, companyName: NAME, slug: 'd94-offer-test', segment: 'SME', offeringType: 'IPO', status: 'CLOSED',
+      closeDate: '2026-12-10', priceRangeMax: 240, listingExchanges: ['NSE'],
+    } as never);
+  });
+
+  it('fills blanks with their source and writes the closing bid book', async () => {
+    const s = await run();
+    expect(s.failed).toEqual([]);
+    expect(Number((await details()).employeeDiscount)).toBe(22);
+    expect(await promoters()).toEqual(['Asha Mehta', 'Ravi Mehta']);
+    const [row] = await subs();
+    expect(row).toMatchObject({ totalSubscription: '1.06', sharesOffered: 1000, totalSharesBid: 1060, scope: null });
+    const sources = await db.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, IPO_ID));
+    expect(sources.filter((r) => r.source === 'CHITTORGARH').map((r) => r.fieldName).sort()).toEqual(
+      expect.arrayContaining(['employeeDiscount', 'promoters', 'totalSubscription'])
+    );
+  });
+
+  it('keeps the share cost a document read for a held name (review B2)', async () => {
+    await db.insert(schema.promoters).values({ ipoId: IPO_ID, name: 'Asha Mehta', normalizedName: 'asha mehta', waca: '12.50', sharesHeld: 900 } as never);
+    await run();
+    const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
+    expect(rows.map((r) => [r.name, r.waca, r.sharesHeld]).sort()).toEqual([['Asha Mehta', '12.50', 900], ['Ravi Mehta', null, null]]);
+  });
+
+  it('a replacement is the reading the page shows even when the stored one is later (review B1)', async () => {
+    await db.insert(schema.subscriptions).values({ ipoId: IPO_ID, timestamp: new Date('2026-12-12T10:00:00Z'), totalSubscription: '0.80' } as never);
+    // A Redis that keeps values: the read before the write must not answer the read after it.
+    const kept = new Map<string, string>();
+    const redis = {
+      get: async (k: string) => kept.get(k) ?? null,
+      set: async (k: string, v: string) => void kept.set(k, v),
+      setex: async (k: string, _s: number, v: string) => void kept.set(k, v),
+      del: async (...ks: string[]) => ks.filter((k) => kept.delete(k)).length,
+      keys: async (p: string) => [...kept.keys()].filter((k) => k.startsWith(p.replace(/\*$/, ''))),
+      incr: async () => 1,
+      expire: async () => 1,
+    } as never;
+    const repo = new SubscriptionRepository(db as never, redis);
+    const before = await repo.findLatest(IPO_ID, { scope: 'ALL' });
+    const id = await createSubscriptionSnapshot(
+      repo, IPO_ID,
+      { ipoCompanyName: NAME, totalSubscription: 1.06, timestamp: '2026-12-10T12:23:00.000Z' } as never,
+      { source: 'CHITTORGARH', redis, replacesEarlyReading: true },
+    );
+    expect(before?.id).not.toBe(id);
+    expect((await repo.findShown(IPO_ID))?.id).toBe(id);
+    expect((await repo.findLatest(IPO_ID, { scope: 'ALL' }))?.id).toBe(id);
+  });
+
+  it('writes nothing twice', async () => {
+    await run();
+    const s = await run();
+    expect(s.written).toEqual({});
+    expect(await subs()).toHaveLength(1);
+  });
+
+  it('adds no subscription after an exchange reading, and keeps stored values', async () => {
+    await db.insert(schema.subscriptions).values({ ipoId: IPO_ID, timestamp: new Date('2026-12-10T12:00:00Z'), totalSubscription: '1.06', scope: 'NSE_ONLY' } as never);
+    await run();
+    expect(await subs()).toHaveLength(1);
+  });
+
+  it('blanks a lead manager website and keeps the company one (OD-300)', async () => {
+    const read = async () => (await db.select().from(schema.ipos).where(eq(schema.ipos.id, IPO_ID)))[0].companyWebsite;
+    const sweep = () => sweepIntermediaryWebsites({ db: db as never, redis: noRedis, filterPatchUnderHold: filterPatchUnderHold as never, logger: silent });
+    await db.update(schema.ipos).set({ companyWebsite: 'https://www.narnolia.com', leadManagers: ['Narnolia Financial Services Limited'] }).where(eq(schema.ipos.id, IPO_ID));
+    expect((await sweep()).failed).toEqual([]);
+    expect(await read()).toBeNull();
+    await db.update(schema.ipos).set({ companyWebsite: 'https://www.offerfill.in' }).where(eq(schema.ipos.id, IPO_ID));
+    await sweep();
+    expect(await read()).toBe('https://www.offerfill.in');
+  });
+});

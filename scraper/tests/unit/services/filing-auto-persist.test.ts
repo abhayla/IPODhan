@@ -1,3 +1,4 @@
+import { switchesReadWith } from '../../../src/services/document-read-switches';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /** MINOR-1: spawnSync is mocked at the module boundary so the ENOENT/python3 retry is testable. */
@@ -344,6 +345,7 @@ describe('processPendingFilings — the happy path', () => {
       stateId: 'state-1',
       extractedAt: expect.any(Date),
       extractorVersion: EXTRACTOR_VERSION,
+      readSwitches: '',
     });
     expect(withFile.invalidateCaches).toHaveBeenCalledWith('rays-of-belief-ltd');
 
@@ -3129,5 +3131,25 @@ describe('OD-155 round 2 — a readmitted W-45 pair is never persisted with one 
     const g = w45PairGroup(untagged);
     expect(g.changed.size).toBe(0);
     expect(g.counterparts.size).toBe(0);
+  });
+});
+
+describe('selectPendingFilings — a field switch turned on since the read (OD-302)', () => {
+  const read = (readSwitches: string | null) =>
+    selectPendingFilings(
+      'ipo-1',
+      [doc({ extractionStatus: 'COMPLETED', extractedAt: new Date() })],
+      [{ docType: 'RHP', documentId: 'doc-1', extractedAt: new Date(), extractorVersion: EXTRACTOR_VERSION, readSwitches }],
+      { fileExists: () => true, version: EXTRACTOR_VERSION }
+    ).pending;
+
+  it('reads the document again, and not once the receipt names every switch', () => {
+    vi.stubEnv('DEPLOY_SLOT', 'staging');
+    try {
+      expect(read(null)).toHaveLength(1);
+      expect(read(switchesReadWith('RHP'))).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

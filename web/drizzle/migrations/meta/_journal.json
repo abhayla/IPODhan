@@ -687,6 +687,13 @@
       "when": 1798080828749,
       "tag": "20261224025348_regular_joseph",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798086018600,
+      "tag": "20261224042018_lumpy_micromax",
+      "breakpoints": true
     }
   ]
 }

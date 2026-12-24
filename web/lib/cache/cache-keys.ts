@@ -448,5 +448,5 @@ export function getPipelineInvalidationKeys(ipoId: string): string[] {
 
 /** Selling shareholders by IPO ID. */
 export function getSellingShareholdersKey(ipoId: string): string {
-  return `ipo:sellers:${ipoId}`;
+  return `ipo:sellers:${ipoId}:sourced`;
 }

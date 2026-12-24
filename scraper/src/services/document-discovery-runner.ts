@@ -1000,7 +1000,8 @@ export class DocumentDiscoveryRunner {
   }
 
   /** OD-37: one DNS answer per host per cycle (see isHostRefused). */
-  private readonly resolvedPrivateHosts = new Map<string, boolean>();
+  private readonly resolvedPrivateHosts = new Map<string, boolean | 'timeout'>();
+  private readonly timedOutHosts = new Set<string>();
 
   private boardFetched = false;
 
@@ -1084,7 +1085,7 @@ export class DocumentDiscoveryRunner {
    * D17 asks for a refusal that can be told apart from "the server did not
    * answer", which the `status: 0` timeout sentinel cannot express.
    */
-  private async isHostRefused(host: string, url: string, ipoKey?: string): Promise<boolean> {
+  private async isHostRefused(host: string, url: string, ipoKey?: string): Promise<boolean | 'timeout'> {
     const cached = this.resolvedPrivateHosts.get(host);
     if (cached !== undefined) return cached;
 
@@ -1145,13 +1146,17 @@ export class DocumentDiscoveryRunner {
     // corrected URL starts working within the same cycle instead of being
     // blackholed until the next one. This is the case that started #582.
     //
-    // `dns_timeout` IS cached. A timeout is the one failure whose retry is
-    // EXPENSIVE — five seconds each, and up to three investor-page rungs share a
-    // host, so not caching it would spend 15s per affected IPO per cycle instead
-    // of 5s. Caching is equally fail-closed and strictly cheaper. I originally
-    // lumped it in with unresolvable; that was wrong for exactly this reason.
-    const isStableVerdict = verdict.reason !== 'dns_unresolvable';
-    if (isStableVerdict) this.resolvedPrivateHosts.set(host, verdict.refused);
+    // `dns_timeout` is cached only on the SECOND one for the host. It is not a
+    // refusal of the address but a lookup that did not answer: the first goes
+    // back as a transport failure so the ladder asks again (one blip on
+    // api.bseindia.com cost every IPO its BSE rungs for a whole cycle). A second
+    // is cached, so a dead resolver costs two 5 s waits per host, not one per
+    // request.
+    const timedOut = verdict.refused && verdict.reason === 'dns_timeout';
+    const answer = timedOut ? 'timeout' : verdict.refused;
+    const settled = !timedOut || this.timedOutHosts.has(host);
+    if (timedOut) this.timedOutHosts.add(host);
+    if (verdict.reason !== 'dns_unresolvable' && settled) this.resolvedPrivateHosts.set(host, answer);
 
     if (verdict.refused) {
       logger.warn(
@@ -1168,7 +1173,7 @@ export class DocumentDiscoveryRunner {
         REFUSAL_MESSAGE[verdict.reason] ?? 'OD-37 download refusal: host REFUSED'
       );
     }
-    return verdict.refused;
+    return answer;
   }
 
   private async request(
@@ -1190,9 +1195,11 @@ export class DocumentDiscoveryRunner {
     // Flag OFF is byte-identical to the pre-flag path: no DNS query is made at
     // all, so an unresolvable host still fails the way it always did rather
     // than becoming a refusal.
-    if (this.resolvedAddressRefusalEnabled && (host === null || (await this.isHostRefused(host, url, ipoKey)))) {
+    const refused = !this.resolvedAddressRefusalEnabled ? false : host === null || (await this.isHostRefused(host, url, ipoKey));
+    if (refused) {
       return {
-        status: STATUS_REFUSED_RESOLVED_PRIVATE,
+        // Nothing is fetched either way. A lookup that timed out is reported like any other timeout (retried).
+        status: refused === 'timeout' ? 0 : STATUS_REFUSED_RESOLVED_PRIVATE,
         contentType: null,
         body: Buffer.alloc(0),
         url,

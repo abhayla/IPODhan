@@ -1,0 +1,1 @@
+ALTER TABLE "document_fetch_state" ADD COLUMN "read_switches" text;

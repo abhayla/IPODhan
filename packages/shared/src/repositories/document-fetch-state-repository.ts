@@ -67,6 +67,8 @@ export interface DocumentFetchStateRow {
   blockedSinceAt: Date | null;
   extractedAt: Date | null;
   extractorVersion: string | null;
+  /** OD-302: the field switches on at that read. */
+  readSwitches?: string | null;
   filingDate: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -84,6 +86,7 @@ export interface DocumentFetchStatePatch {
   blockedSinceAt?: Date | null;
   extractedAt?: Date | null;
   extractorVersion?: string | null;
+  readSwitches?: string | null;
   filingDate?: string | null;
 }
 

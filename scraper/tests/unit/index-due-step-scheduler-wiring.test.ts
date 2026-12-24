@@ -57,6 +57,10 @@ const sendOwnerAlertMock = vi.fn().mockResolvedValue({ sent: false, reason: 'not
 const redisGetMock = vi.fn().mockResolvedValue(null);
 const redisSetMock = vi.fn().mockResolvedValue('OK');
 
+vi.mock('../../src/services/promoter-holding-check.js', () => ({
+  makePromoterHoldingCheckDeps: vi.fn(() => ({})),
+  runPromoterHoldingCheck: vi.fn(async () => ({ systemicFailure: false, failed: [] })),
+}));
 vi.mock('../../src/services/kpi-period-fill.js', () => ({
   makeKpiPeriodFillDeps: vi.fn(() => ({})),
   runKpiPeriodFill: vi.fn(async () => ({ systemicFailure: false, failed: [] })),

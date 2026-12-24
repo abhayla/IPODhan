@@ -1034,6 +1034,36 @@ def _too_small_for_profit(net_worth, profit):
     return any(p > 0 and net_worth[y] < p / 2 for y, p in (profit or {}).items() if y in net_worth)
 
 
+_ELIGIBILITY_PAGE = (re.compile(r"net\s+tangible\s+assets", re.I), re.compile(r"operating\s+profit", re.I))
+_ADJUSTED_FIGURES = re.compile(r"\badjusted\b", re.I)
+
+
+def _is_eligibility_calculation(text):
+    """A SEBI ICDR eligibility page (net tangible assets, average operating profit, net worth) whose
+    figures are adjusted for that test, away from the balance sheet's (Appl Containers p487:
+    acquisition adjustment removed). One that prints the restated figures as they are is read
+    (Oswal Cables p455)."""
+    return all(rx.search(text or "") for rx in (*_ELIGIBILITY_PAGE, _ADJUSTED_FIGURES))
+
+
+_TOTAL_EQUITY_ROW = re.compile(r"^\s*total\s+equity(?!\s+and\b)(?:\s*\([^)\d]{1,12}\))?(?=\s+[\d(\u20b9-])", re.I)
+
+
+def _is_balance_sheet_total_equity(page_texts, series):
+    """True when a "Total Equity" row prints every year of the series: the figure is the issuer's own
+    balance sheet, however small beside a year's profit (Appl Containers: equity 2,453.46 after a
+    common control combination, profit 5,191.53)."""
+    for _i, text in page_texts:
+        for ln in (text or "").split("\n"):
+            m = _TOTAL_EQUITY_ROW.search(ln)
+            if not m:
+                continue
+            values = money_values(ln[m.end():])
+            if all(any(abs(v - x) < 0.005 for v in values) for x in series.values()):
+                return True
+    return False
+
+
 def _net_worth_contradicted(page_texts, series):
     """True when a table with a part period before the same years prints the newest year's figure with
     a different figure for the year before: two tables disagree, so neither is proven (Appl
@@ -1657,9 +1687,11 @@ _TITLE_LINE = 100
 
 
 def _statement_bases(text):
-    """The bases ('standalone', 'consolidated') the statement titles on a page name."""
+    """The bases ('standalone', 'consolidated') the statement titles on a page name. A line starting in
+    lower case is wrapped prose ("standalone financial statements of our Company ..."), not a title."""
     return {(m.group(1) or m.group(2)).lower()
-            for m in (_STATEMENT_TITLE.match(ln) for ln in (text or "").split("\n") if len(ln) <= _TITLE_LINE) if m}
+            for m in (_STATEMENT_TITLE.match(ln) for ln in (text or "").split("\n") if len(ln) <= _TITLE_LINE)
+            if m and not re.sub(r"^[^A-Za-z]+", "", m.group(0))[:1].islower()}
 
 
 def _without_standalone_statements(page_texts):
@@ -1741,6 +1773,7 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
         for n, ln in enumerate(page_lines):
             for rx, key in OTHER_METRICS:
                 if (key in result["metrics"] or _in_peer_table(page_lines, n)
+                        or (key == "netWorth" and _is_eligibility_calculation(t))
                         or _in_other_table(page_lines, n, best["years"])
                         or _in_comparison_table(page_lines, n)):
                     continue
@@ -1756,8 +1789,9 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                             continue
                         if row_unit and best["unitStated"]:
                             mapped = _in_unit(key, mapped, row_unit, best["unit"])
-                        if key == "netWorth" and _too_small_for_profit(
-                                mapped, result["metrics"].get("profit")):
+                        if (key == "netWorth"
+                                and _too_small_for_profit(mapped, result["metrics"].get("profit"))
+                                and not _is_balance_sheet_total_equity(page_texts, mapped)):
                             continue
                         result["metrics"][key] = mapped
                         result["metricPages"][key] = _i

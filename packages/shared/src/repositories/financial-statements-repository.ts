@@ -71,6 +71,11 @@ export class FinancialStatementsRepository extends BaseRepository {
     super(db, redis);
   }
 
+  /** For a writer that wrote inside its own transaction: clears the list once that has committed. */
+  async invalidate(ipoId: string): Promise<void> {
+    await this.deleteCache(getFinancialStatementsKey(ipoId));
+  }
+
   async listByIpo(ipoId: string): Promise<FinancialStatementRow[]> {
     const cacheKey = getFinancialStatementsKey(ipoId);
     return this.getFromCache(

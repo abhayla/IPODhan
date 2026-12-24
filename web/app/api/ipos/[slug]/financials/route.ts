@@ -19,6 +19,8 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { FinancialDataRepository } from '@/lib/repositories/financial-data-repository';
 import { logger } from '@/lib/logger';
+import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
+import { withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 
 /**
@@ -146,7 +148,10 @@ export async function GET(
       {
         success: true,
         data: withReadTimeValuation(
-          printableFinancials(gateFinancialData(ipo, financialData, evidence), statements, ipo.priceRangeMax),
+          withPromoterHoldingBasis(
+            printableFinancials(gateFinancialData(ipo, financialData, evidence), statements, ipo.priceRangeMax),
+            await new FieldSourcesRepository(db, redis).findByTable(ipo.id, 'financial_data').catch(() => [])
+          ),
           await readTimeValuationFor(ipo)
         ),
         metadata: {

@@ -42,6 +42,10 @@ export type SubscriptionScopeOption =
 
 const DEFAULT_SCOPE: SubscriptionScopeOption = 'CONSOLIDATED';
 
+/** `findLatest` caches one key per scope. */
+const scopedLatestKeys = (ipoId: string) =>
+  ['BSE_ONLY', 'NSE_ONLY', 'CONSOLIDATED', 'ALL'].map((s) => `${getLatestSubscriptionKey(ipoId)}:scope:${s}`);
+
 export class SubscriptionRepository
   extends BaseRepository
   implements ISubscriptionRepository
@@ -163,6 +167,21 @@ export class SubscriptionRepository
     );
   }
 
+  /** The newest row of any scope, which is the one the page shows. Not cached: a writer decides on it. */
+  async findShown(ipoId: string): Promise<Subscription | null> {
+    try {
+      const [shown] = await this.db
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.ipoId, ipoId))
+        .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
+        .limit(1);
+      return shown ?? null;
+    } catch (error) {
+      throw new DatabaseError(`Failed to read the shown subscription of IPO: ${ipoId}`, undefined, error);
+    }
+  }
+
   /**
    * D59: has any exchange figure ever been stored for this IPO (an exchange row carries a scope)?
    * Not cached and not `findLatest`, whose default leaves out the BSE_ONLY and NSE_ONLY books.
@@ -205,7 +224,7 @@ export class SubscriptionRepository
         .returning();
 
       // Invalidate cache for this IPO
-      const invalidationKeys = getSubscriptionInvalidationKeys(data.ipoId);
+      const invalidationKeys = [...getSubscriptionInvalidationKeys(data.ipoId), ...scopedLatestKeys(data.ipoId)];
       await this.invalidateCache(invalidationKeys, [
         `subscription:history:${data.ipoId}:*`,
       ]);
@@ -230,7 +249,7 @@ export class SubscriptionRepository
         .where(eq(subscriptions.ipoId, ipoId));
 
       // Invalidate cache
-      const invalidationKeys = getSubscriptionInvalidationKeys(ipoId);
+      const invalidationKeys = [...getSubscriptionInvalidationKeys(ipoId), ...scopedLatestKeys(ipoId)];
       await this.invalidateCache(invalidationKeys, [
         `subscription:history:${ipoId}:*`,
       ]);

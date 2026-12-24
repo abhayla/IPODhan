@@ -8,6 +8,8 @@
  * share one behaviour, not two independently-maintained copies.
  */
 
+import { slotAwareSwitch } from '@ipodhan/shared/utils/slot-switches';
+
 /**
  * Slot-aware feature-flag default (item 01 slice s5a).
  *
@@ -49,30 +51,8 @@
  * this ships the shared, tested primitive so the first web flag does not
  * need to re-derive it.
  */
-const SLOT_AWARE_TRUTHY = new Set(['true', '1', 'yes', 'on']);
-const SLOT_AWARE_FALSY = new Set(['false', '0', 'no', 'off']);
-
 export function slotAwareFlagDefault(envVarName: string): boolean {
-  const explicit = process.env[envVarName];
-  // Only a genuinely UNSET var (`undefined`) falls through to the slot
-  // default. An explicit empty string is handled below, identically to an
-  // unrecognised value — see the doc comment above.
-  if (explicit === undefined) {
-    return process.env.DEPLOY_SLOT === 'staging';
-  }
-  const normalized = explicit.trim().toLowerCase();
-  if (normalized === '') {
-    console.warn(
-      `slotAwareFlagDefault: ${envVarName} is explicitly set but empty — treating as unrecognised (fail-closed to false), not the slot default. This usually means a deploy-template variable (e.g. FLAG=\${SOMEVAR}) that did not expand — fix the template.`
-    );
-    return false;
-  }
-  if (SLOT_AWARE_TRUTHY.has(normalized)) return true;
-  if (SLOT_AWARE_FALSY.has(normalized)) return false;
-  console.warn(
-    `slotAwareFlagDefault: unrecognised value ${envVarName}=${explicit} — treating as false (fail-closed), not the slot default.`
-  );
-  return false;
+  return slotAwareSwitch(envVarName);
 }
 
 /** Spec row 8: the shareholding block on the IPO page. Off everywhere until switched on by name. */

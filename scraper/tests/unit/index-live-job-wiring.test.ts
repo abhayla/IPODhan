@@ -136,6 +136,7 @@ vi.mock('@ipodhan/shared', () => ({
   getRedisClient: () => ({ get: redisGetMock, set: redisSetMock }),
   ScraperLogRepository: vi.fn().mockImplementation(() => ({})),
   SubscriptionRepository: vi.fn().mockImplementation(() => ({})),
+  FieldSourcesRepository: vi.fn().mockImplementation(() => ({})),
   createFieldProtectionService: vi.fn().mockReturnValue({}),
 }));
 vi.mock('@ipodhan/shared/db/schema', () => ({

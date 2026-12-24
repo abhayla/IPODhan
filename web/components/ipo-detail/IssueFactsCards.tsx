@@ -16,6 +16,8 @@ interface IssueFactsCardsProps {
   exchanges: string[] | null;
   /** Share counts from the offer document; the page passes them only while their switch is on. */
   shareCounts?: { issue: number | null; preIssue: number | null; postIssue: number | null } | null;
+  /** Worked out from the reserved portions; null leaves the row out. */
+  netOfferShares?: number | null;
   /** Shown for a LISTED issue only. */
   isin: string | null;
 }
@@ -84,6 +86,13 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
   countRow('Issue size in shares', p.shareCounts?.issue, ' shares');
   countRow('Shares before the issue', p.shareCounts?.preIssue);
   countRow('Shares after the issue', p.shareCounts?.postIssue);
+  if (p.netOfferShares) {
+    structure.push({
+      label: 'Net offer to public',
+      value: `${p.netOfferShares.toLocaleString('en-IN')} shares`,
+      note: 'Calculated by us: issue shares less reserved portions',
+    });
+  }
   if (issue.length === 0 && structure.length === 0) return null;
   return (
     <div className="grid gap-5 lg:grid-cols-2" data-testid="issue-facts">

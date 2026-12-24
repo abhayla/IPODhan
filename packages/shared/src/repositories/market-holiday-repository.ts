@@ -28,7 +28,10 @@ export class MarketHolidayRepository extends BaseRepository {
    * @returns Array of market holidays sorted by date
    */
   async findAll(filters?: HolidayFilters): Promise<MarketHoliday[]> {
-    const cacheKey = this.generateCacheKey(filters);
+    // "Today" is the IST calendar day (#687 slice 3): a UTC read is wrong between 00:00 and 05:30 IST.
+    // It is part of the key of an upcoming list, so yesterday's cached list is never served today.
+    const today = istDayIso();
+    const cacheKey = this.generateCacheKey(filters, today);
 
     return this.getFromCache(
       cacheKey,
@@ -56,9 +59,6 @@ export class MarketHolidayRepository extends BaseRepository {
             }
 
             if (filters?.upcoming) {
-              // "Today" is the IST calendar day (#687 slice 3) — a UTC read
-              // is wrong between 00:00 and 05:30 IST every day.
-              const today = istDayIso();
               conditions.push(gte(marketHolidays.date, today));
             }
 
@@ -85,7 +85,8 @@ export class MarketHolidayRepository extends BaseRepository {
    * @returns Array of upcoming market holidays
    */
   async findUpcoming(limit: number = 5): Promise<MarketHoliday[]> {
-    const cacheKey = `market_holidays:upcoming:${limit}`;
+    const today = istDayIso();
+    const cacheKey = `market_holidays:upcoming:${limit}:${today}`;
 
     return this.getFromCache(
       cacheKey,
@@ -93,8 +94,6 @@ export class MarketHolidayRepository extends BaseRepository {
         return this.executeQuery(
           'findUpcomingMarketHolidays',
           async () => {
-            const today = istDayIso();
-
             const results = await this.db
               .select()
               .from(marketHolidays)
@@ -242,23 +241,22 @@ export class MarketHolidayRepository extends BaseRepository {
   /**
    * Generate cache key based on filters
    */
-  private generateCacheKey(filters?: HolidayFilters): string {
-    if (!filters) {
-      return 'market_holidays:all';
-    }
+  private generateCacheKey(filters: HolidayFilters | undefined, today: string): string {
+    // Every key sits under `market_holidays:` so invalidateHolidayCache's pattern reaches it. The
+    // name is `list`, not the old bare `market_holidays` / `:all`, so entries written by the old
+    // code are never read again after a deploy.
+    const parts = ['market_holidays', 'list'];
 
-    const parts = ['market_holidays'];
-
-    if (filters.year) {
+    if (filters?.year) {
       parts.push(`year:${filters.year}`);
     }
 
-    if (filters.exchange && filters.exchange !== 'ALL') {
+    if (filters?.exchange && filters.exchange !== 'ALL') {
       parts.push(`exchange:${filters.exchange}`);
     }
 
-    if (filters.upcoming) {
-      parts.push('upcoming');
+    if (filters?.upcoming) {
+      parts.push('upcoming', today);
     }
 
     return parts.join(':');
