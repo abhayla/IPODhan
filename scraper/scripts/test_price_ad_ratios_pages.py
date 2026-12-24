@@ -1,0 +1,36 @@
+"""Adverts reached through NSE's ratios zip: other-language pages and corrigenda, and two read faults."""
+from test_price_ad_share_facts import fields
+
+ADVERT = [
+    "A J PACKAGING LIMITED",
+    "CORPORATE IDENTIFICATION NUMBER: U74999TG1995 PLC020965",
+    "PRICE BAND: \u20b9175 TO \u20b9180 PER EQUITY SHARE OF FACE VALUE OF \u20b910 EACH",
+    "THE WEIGHTED AVERAGE RETURN ON NET WORTH FOR THE LAST THREE FISCALS IS 36.99.",
+]
+
+
+def value(out, name):
+    return out.get(name)
+
+
+def test_issuer_number_is_read_when_ocr_splits_it_and_a_return_may_end_a_sentence():
+    out = fields(ADVERT)
+    assert value(out, "cin") == "U74999TG1995PLC020965"
+    assert value(out, "weighted_average_ronw") == 36.99
+    assert value(out, "price_band_cap") == 180
+
+
+def test_another_companys_number_far_down_the_page_is_not_the_issuers():
+    out = fields([ADVERT[0], ADVERT[2]] + ["filler"] * 60 + ["CIN: L51226MH1983PLC165499"])
+    assert value(out, "cin") is None
+
+
+def test_a_corrigendum_gives_nothing():
+    out = fields(ADVERT[:1] + ["CORRIGENDUM TO THE RED HERRING PROSPECTUS AND THE PRICE BAND ADVERTISEMENT"] + ADVERT)
+    assert value(out, "price_band_cap") is None and value(out, "cin") is None
+
+
+def test_a_page_in_another_language_gives_nothing():
+    hindi = "\u092a\u094d\u0930\u093e\u0907\u0938 \u092c\u0948\u0902\u0921 \u0938\u0947 " * 20
+    out = fields([hindi] + ADVERT)
+    assert value(out, "price_band_cap") is None and value(out, "cin") is None

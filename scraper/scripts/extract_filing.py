@@ -1738,7 +1738,28 @@ def _million_factor(page_texts):
 _UNIT_MILLIONS = {"million": 1.0, "lakh": 0.1, "lac": 0.1, "crore": 10.0}
 
 
+# The advert prints the issuer's number with its own name, at the top of the first page; further down
+# are the banks', the registrar's and, on a newspaper page, other companies'. OCR may split the digits.
+_ADVERT_CIN_RX = re.compile(r"\b([UL]\d{5}[A-Z]{2}\d{4}\s?[A-Z]{3}\d{6})\b")
+_ADVERT_HEAD_LINES = 40
+
+
+def not_an_english_advert(page_texts):
+    """Why this file is not an English price band advertisement, or None. NSE's zip can hold a
+    newspaper page in another language or a corrigendum; their numbers read like the advert's."""
+    text = "\n".join(t or "" for _i, t in page_texts)
+    if sum("\u0900" <= c < "\u0d80" for c in text) > 0.05 * len(text):
+        return "indian_language_page"
+    if re.search(r"(?im)^\W*CORRIGENDUM\b.{0,80}?(?:PRICE\s*BAND|RED\s*HERRING|PROSPECTUS)", text):
+        return "corrigendum"
+    if len(text) > 3000 and not re.search(r"PRICE\s*BAND|EQUITY\s*SHARE", text, re.I):
+        return "no_english_advert_text"
+    return None
+
+
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
+    if not_an_english_advert(page_texts):
+        page_texts = [(i, "") for i, _t in page_texts]
     all_lines = [(i, _STOP_FOR_COMMA_RX.sub(",", _normalize_numbers(ln)))
                  for i, t in page_texts for ln in (t or "").split("\n")]
     lines = [ln for _i, ln in all_lines]
@@ -1968,7 +1989,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
 
     ronw = None
     if ri >= 0 and not pro_forma(ri):
-        m = re.search(r"IS\s*(\(?)\s*([\d.]+)\s*%?\s*\)?", lines[ri], re.I)
+        m = re.search(r"IS\s*(\(?)\s*(\d+(?:\.\d+)?)\s*%?\s*\)?", lines[ri], re.I)
         if m:
             ronw = -float(m.group(2)) if m.group(1) else float(m.group(2))
     emit.put("weighted_average_ronw", ronw, page_for(ri), "ronw_within_plausible_range",
@@ -2576,9 +2597,9 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                  (len(co_email) <= 255 and co_email.count("@") == 1, co_email))
 
     cin = None
-    cidx = _find(lines, CIN_RX)
+    cidx = _find(lines[:_ADVERT_HEAD_LINES], _ADVERT_CIN_RX)
     if cidx >= 0:
-        cin = CIN_RX.search(lines[cidx]).group(1)
+        cin = re.sub(r"\s", "", _ADVERT_CIN_RX.search(lines[cidx]).group(1))
     emit.put("cin", cin, page_for(cidx), "cin_matches_mca_pattern", check_cin(cin))
 
     # ---- F1 / F3 -----------------------------------------------------------

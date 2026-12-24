@@ -113,6 +113,7 @@ import { needsReread, FINAL_FILING_TYPES } from './reread-pending.js';
 import { restorePurgedFinals, type PurgedFinal } from './purged-filing-refetch.js';
 import { DistributedLock } from '../utils/distributed-lock.js';
 import { isExtractableDocType } from '../config/document-admission-status.js';
+import { asReadDocument, storeType } from './nse-ratios-advert.js';
 import {
   computeCalendarGate,
   CALENDAR_GATE_ELIGIBLE_STAGES,
@@ -1438,6 +1439,8 @@ export interface StoredDocumentForExtractionCandidacy {
   purgedUnread: boolean;
   /** When this document was fetched — the age `capExtractionOnlyCandidates` orders by. */
   uploadedAt?: Date;
+  /** nse-ratios-advert.ts: the stored file is named by this when `type` is the type it is read as. */
+  storedType?: string;
   /**
    * F-158/OD-98 recurrence (measured on staging 2026-09-25): a PENDING,
    * purged_unread=false row is not necessarily a STORED file — 89 of 92 such
@@ -1498,7 +1501,7 @@ export function selectExtractionOnlyCandidates(
         !d.purgedUnread &&
         isExtractableDocType(d.type) &&
         !!d.sha256 &&
-        fileExists(ipo.id, d.type, storeDir, d.sha256)
+        fileExists(ipo.id, storeType(d), storeDir, d.sha256)
     );
     if (eligible.length === 0) continue;
     const oldestEligibleDocumentAt = eligible.reduce<Date | undefined>((oldest, d) => {
@@ -1561,10 +1564,13 @@ export async function loadExtractionOnlyCandidateIpos(): Promise<ExtractionOnlyC
   // document can even be attempted — never a second, hand-copied filter.
   const result = await db.execute(sql`
     SELECT i.id, i.company_name AS "companyName", i.slug, i.segment,
-           d.type::text AS type, d.uploaded_at AS "uploadedAt", d.sha256 AS "sha256"
+           d.type::text AS type, d.uploaded_at AS "uploadedAt", d.sha256 AS "sha256",
+           d.url AS "url", d.extraction_status::text AS "extractionStatus",
+           EXISTS (SELECT 1 FROM documents p WHERE p.ipo_id = d.ipo_id AND p.type = 'PRICE_BAND_AD') AS "hasPriceBandAd"
       FROM documents d
       JOIN ipos i ON i.id = d.ipo_id
-     WHERE d.extraction_status = 'PENDING'
+     WHERE (d.extraction_status = 'PENDING'
+        OR (d.extraction_status = 'NOT_EXTRACTABLE' AND d.type = 'RATIOS_BASIS_ISSUE_PRICE'))
        AND d.purged_unread = false
   `);
   const rows = ((result as unknown as { rows?: Record<string, unknown>[] }).rows ?? []) as Record<string, unknown>[];
@@ -1581,10 +1587,15 @@ export async function loadExtractionOnlyCandidateIpos(): Promise<ExtractionOnlyC
       });
     }
     const uploadedAt = r.uploadedAt ? new Date(r.uploadedAt as string | Date) : undefined;
+    const read = asReadDocument(
+      { type: String(r.type ?? ''), url: r.url as string | null, extractionStatus: String(r.extractionStatus ?? '') },
+      r.hasPriceBandAd === true
+    );
     const doc: StoredDocumentForExtractionCandidacy = {
       ipoId: id,
-      type: String(r.type ?? ''),
-      extractionStatus: 'PENDING',
+      type: read.type,
+      storedType: read.storedType,
+      extractionStatus: read.extractionStatus as StoredDocumentForExtractionCandidacy['extractionStatus'],
       purgedUnread: false,
       sha256: (r.sha256 as string | null) ?? null,
       ...(uploadedAt ? { uploadedAt } : {}),
@@ -1604,6 +1615,7 @@ export async function loadExtractionOnlyCandidateIpos(): Promise<ExtractionOnlyC
 export interface StoredReadDocument {
   ipoId: string;
   type: string;
+  storedType?: string;
   extractionStatus: string | null;
   purgedUnread: boolean;
   sha256: string | null;
@@ -1717,13 +1729,13 @@ export function selectRereadCandidates(
       // The filing re-read path's own types (anchors and corrigenda have their own readers, not re-opened here).
       if (d.extractionStatus !== 'COMPLETED' || d.purgedUnread || !FILING_REREAD_TYPES.has(type) || !d.sha256) continue;
       if (!needsReread(type, d.recordedVersion, d.recordedSwitches)) continue;
-      const state = fileState(ipo.id, type, storeDir, d.sha256);
+      const state = fileState(ipo.id, storeType(d), storeDir, d.sha256);
       const label = d.documentId ?? `${ipo.id}/${type}`;
       if (state.kind === 'absent') {
         out.skippedNoFile++;
         out.skippedNoFileIds.push(label);
         if ((upcomingOrOpen || justClosed) && FINAL_FILING_TYPES.has(type) && d.documentId && d.isActive !== false) {
-          out.purgedCurrent!.push({ ipoId: ipo.id, documentId: d.documentId, type, sha256: d.sha256, url: d.url ?? null, lastError: d.extractionError ?? null });
+          out.purgedCurrent!.push({ ipoId: ipo.id, documentId: d.documentId, type: storeType(d), sha256: d.sha256, url: d.url ?? null, lastError: d.extractionError ?? null });
         }
         continue;
       }
@@ -1865,14 +1877,19 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
            d.url AS "url", d.extraction_error AS "extractionError", d.is_active AS "isActive",
            COALESCE(
              (SELECT s.extractor_version FROM document_fetch_state s
+               WHERE s.ipo_id = d.ipo_id AND d.type = 'RATIOS_BASIS_ISSUE_PRICE' AND s.doc_type = 'PRICE_BAND_AD' LIMIT 1),
+             (SELECT s.extractor_version FROM document_fetch_state s
                WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1),
              (SELECT s.extractor_version FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1)
            ) AS "recordedVersion",
            COALESCE(
              (SELECT s.read_switches FROM document_fetch_state s
+               WHERE s.ipo_id = d.ipo_id AND d.type = 'RATIOS_BASIS_ISSUE_PRICE' AND s.doc_type = 'PRICE_BAND_AD' LIMIT 1),
+             (SELECT s.read_switches FROM document_fetch_state s
                WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1),
              (SELECT s.read_switches FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1)
-           ) AS "recordedSwitches"
+           ) AS "recordedSwitches",
+           EXISTS (SELECT 1 FROM documents p WHERE p.ipo_id = d.ipo_id AND p.type = 'PRICE_BAND_AD') AS "hasPriceBandAd"
       FROM documents d
       JOIN ipos i ON i.id = d.ipo_id
      WHERE d.extraction_status = 'COMPLETED'
@@ -1908,9 +1925,11 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
         purgeInputs: purgeInputsById.get(id) ?? null,
       });
     }
+    const read = asReadDocument({ type: String(r.type ?? ''), url: r.url as string | null }, r.hasPriceBandAd === true);
     const doc: StoredReadDocument = {
       ipoId: id,
-      type: String(r.type ?? ''),
+      type: read.type,
+      storedType: read.storedType,
       extractionStatus: 'COMPLETED',
       purgedUnread: false,
       sha256: (r.sha256 as string | null) ?? null,
