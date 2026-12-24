@@ -1,5 +1,6 @@
 'use client';
 
+import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 import { IPO, IpoDetails } from '@/lib/db/types';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
@@ -41,6 +42,7 @@ interface InfoSectionProps {
   ipoDetails?: IpoDetails | null;
   /** What an empty value says (blank-label.ts); defaults to the status alone. */
   blank?: BlankLabels;
+  category?: IndividualCategory;
 }
 
 /**
@@ -48,7 +50,7 @@ interface InfoSectionProps {
  * Includes dates, price range, lot size, face value, exchanges, and lead managers
  * Story 4.12: Added extended timeline dates with countdown/elapsed time
  */
-export function InfoSection({ ipo, ipoDetails, blank }: InfoSectionProps) {
+export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: InfoSectionProps) {
   const empty = blank ?? blankLabels(ipo.status, new Set());
   // "Today" / "in 3 days" depends on the clock and the zone, which differ between the server render
   // and the browser (React #418, issue #1347). Both sides render without it; it appears after mount.
@@ -250,7 +252,8 @@ export function InfoSection({ ipo, ipoDetails, blank }: InfoSectionProps) {
                 value={ipoDetails.sponsorBanks.join(', ')}
               />
             ) : null}
-            {ipoDetails?.maxRetailSubscription ? (
+            {/* A value cap does not describe an SME two-lot issue. */}
+            {category !== 'sme_individual' && ipoDetails?.maxRetailSubscription ? (
               <InfoRow
                 label="Max Retail Subscription"
                 value={formatCurrency(Number(ipoDetails.maxRetailSubscription))}

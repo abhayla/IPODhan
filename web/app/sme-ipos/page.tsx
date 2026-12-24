@@ -20,6 +20,7 @@ import {
 import { getListingGainsByIds } from '@/lib/services/listing-gains-service';
 import { getLiveMetricsByIds } from '@/lib/services/live-metrics-service';
 import { hubDefaultYear, isLiveIPO } from '@/lib/services/ipo-live-status';
+import { getMinLotsById } from '@/lib/services/min-lots-service';
 import { ListingIndexClient } from '@/components/listing/ListingIndexClient';
 
 // ===== ISR CONFIGURATION =====
@@ -58,6 +59,7 @@ export default async function SMEIPOsLandingPage({ searchParams }: PageProps) {
       getSMEDetailedList({ year: currentYear, includeLiveOtherYears: !params?.year }),
     ]);
 
+    const minLotsById = await getMinLotsById(detailedData.data);
     const gainsMap = await getListingGainsByIds(detailedData.data.map((ipo) => ipo.id));
     const liveMetricsMap = await getLiveMetricsByIds(
       detailedData.data.filter((ipo) => isLiveIPO(ipo)).map((ipo) => ipo.id)
@@ -121,6 +123,7 @@ export default async function SMEIPOsLandingPage({ searchParams }: PageProps) {
           </header>
 
           <ListingIndexClient
+          minLotsById={minLotsById}
             segmentLabel="SME"
             data={detailedData.data}
             allTimeTotal={metrics.totalIPOs}

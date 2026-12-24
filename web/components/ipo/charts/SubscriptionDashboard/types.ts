@@ -83,6 +83,8 @@ export interface SubscriptionDashboardProps {
   bothExchanges?: boolean;
   /** SME issue: the exchange's total includes the market maker's reserved shares. */
   isSme?: boolean;
+  /** What the individual category is called (SME two-lot issues: "Individual"). */
+  individualLabel?: string;
 }
 
 /**
@@ -95,6 +97,8 @@ export interface OverallSubscriptionChartProps {
   /** IPO lifecycle status — drives past- vs present-tense caption wording (P3-15) */
   status?: string;
   className?: string;
+  /** What the individual category is called (SME two-lot issues: "Individual"). */
+  individualLabel?: string;
 }
 
 /**
