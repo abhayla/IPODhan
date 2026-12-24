@@ -5087,12 +5087,15 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
   }
-  const preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
+  // Production takes no holding from a document until the reader that checks it ships (row E-holding-from-filing):
+  // this one keeps a draft's superseded figure and Airpro's post-issue misprint. Remove with that reader.
+  const documentHoldingOn = process.env.DEPLOY_SLOT !== 'prod';
+  const preHold = documentHoldingOn ? num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue')) : null;
   if (preHold !== null) {
     fd.promoterHoldingPreIssue = preHold.toString();
     fdFields += 1;
   }
-  const postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
+  const postHold = documentHoldingOn ? num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue')) : null;
   if (postHold !== null) {
     fd.promoterHoldingPostIssue = postHold.toString();
     fdFields += 1;
