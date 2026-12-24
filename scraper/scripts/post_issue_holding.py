@@ -50,7 +50,8 @@ _PRE_ROW_RX = re.compile(
     r"^[ \t]*(?:(?:total[ \t]+)?promoters?[ \t]*(?:and|&)[ \t]*promoters?[ \t]+group|(total[ \t]*\(a[ \t]*\+[ \t]*b\)))"
     r"[ \t]+" + _COUNT + r"[ \t]+" + _PCT, re.I | re.M)
 # "(A+B)" means promoters plus group only under a part B headed as the promoter group.
-_PART_B_GROUP_RX = re.compile(r"^[ \t]*\(?b\)?[.)]?[ \t]+promoters?[\s\u2019']*group", re.I | re.M)
+_PART_B_GROUP_RX = re.compile(
+    r"^[ \t]*(?:\(?b\)?[.)]?[ \t]*)?promoters?[\u2019']?[ \t]*group(?:[ \t]*\(b\))?[ \t]*:?[ \t]*$", re.I | re.M)
 _OTHER_HOLDERS_RX = re.compile(r"\bpublic\b|selling", re.I)
 # A row's own percentage is the count's, to the print's rounding.
 _ROW_TOLERANCE = 0.01
@@ -67,6 +68,12 @@ def _said_again(page_texts, pct):
     return any(rx.search(" ".join((t or "").split())) for _i, t in page_texts)
 
 
+def _is_part_of_another_table(text, start):
+    """True for an "(A+B)" row whose part B is not headed as the promoter group."""
+    heads = list(_PART_B_GROUP_RX.finditer(text, 0, start))
+    return not heads or bool(_OTHER_HOLDERS_RX.search(text, heads[-1].end(), start))
+
+
 def _text_row(page_texts, pre_total, post_total):
     """``(shares_pre, pct_pre, shares_post, pct_post, page)`` of the one combined row the document
     itself proves, else None. Proven: both percentages agree with the shares before and after the
@@ -76,6 +83,8 @@ def _text_row(page_texts, pre_total, post_total):
         if not _PROMOTER_GROUP_RX.search(text or ""):
             continue
         for m in _GROUP_ROW_RX.finditer(text):
+            if "+" in m.group(0) and "promoter" not in m.group(0).lower() and _is_part_of_another_table(text, m.start()):
+                continue
             pre, post = (int(m.group(k).replace(",", "")) for k in (1, 3))
             pre_pct, post_pct = float(m.group(2)), float(m.group(4))
             if not 0 < post <= pre:
@@ -100,10 +109,8 @@ def _pre_row(page_texts, pre_total):
         if not _PROMOTER_GROUP_RX.search(text or ""):
             continue
         for m in _PRE_ROW_RX.finditer(text):
-            if m.group(1):
-                heads = list(_PART_B_GROUP_RX.finditer(text, 0, m.start()))
-                if not heads or _OTHER_HOLDERS_RX.search(text, heads[-1].end(), m.start()):
-                    continue
+            if m.group(1) and _is_part_of_another_table(text, m.start()):
+                continue
             shares, pct = int(m.group(2).replace(",", "")), float(m.group(3))
             if pre_total and abs(shares * 100.0 / pre_total - pct) <= _ROW_TOLERANCE:
                 found.setdefault((shares, pct), index)

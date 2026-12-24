@@ -190,3 +190,11 @@ def test_a_share_of_the_voting_rights_on_a_diluted_basis_is_not_the_holding():
     pages = [(9, "Upon completion of the Issue, our Promoters and Promoter Group will collectively hold 55.00% of the"
                  " voting rights on a fully diluted basis.")]
     assert pih.decide("RHP", pages, holding(600000, 60.0), facts(1000000, 1200000, 200000, 200000))["detail"] != "printed in a sentence"
+
+
+# The same Airpro table with its after-issue percentage printed to match its own counts.
+def test_the_pre_and_post_total_of_something_else_is_not_the_holding():
+    pages = [(79, "Promoter Group\nTotal (A) 91,02,720 95.00 84,22,720 67.37\nB) Additional Top 10 Public Shareholders\n"
+                  "Total (B) 4,79,250 5.00 4,79,250 3.83\nTotal (A+B) 95,81,970 100.00 89,01,970 71.20")]
+    a = pih.decide("PROSPECTUS", pages, holding(9102720, 95.0), facts(pre=9581970, post=12501970))
+    assert (a["pre"], a["post"]) == (95.0, None)
