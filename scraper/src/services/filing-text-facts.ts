@@ -170,6 +170,7 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
       sno: r.serial as number,
       description: String(r.label),
       amount: typeof r.amount_cr === 'number' ? r.amount_cr : null,
+      basis: 'table',
     }));
   }
   finishSellers();

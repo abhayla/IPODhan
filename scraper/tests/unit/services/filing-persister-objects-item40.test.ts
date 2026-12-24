@@ -1,6 +1,8 @@
 /**
  * Item 40 (OD-164(c), row 27): the objects-of-the-offer reader's answer reaches `ipos.objectives`.
  *
+ * OD-325: the source is the ruled-table answer `objects_table`; the text-read `objects_of_offer` is not saved.
+ *
  * The rows are the Hy-Tech Engineers PROSPECTUS's own utilisation table, as the reader returns them for
  * scraper/tests/fixtures/objects-of-offer/hy-tech-mainboard-prospectus.json (scraper/scripts/
  * test_objects_of_offer.py asserts the same values from the text): 299.66 / 160.00 / 59.64 million, stored
@@ -22,7 +24,6 @@ vi.mock('../../../src/utils/logger.js', () => ({
 
 import {
   persistFilingExtraction,
-  docObjectives,
   type FilingExtraction,
   type FilingPersisterDeps,
 } from '../../../src/services/filing-persister';
@@ -35,11 +36,11 @@ const CAPEX =
 const DEBT = 'Prepayment or repayment, in full or in part, of certain outstanding borrowings availed by our Company';
 
 const ROWS = [
-  { serial: 1, label: CAPEX, printed_amount: 299.66, printed_unit: 'million', amount_cr: 29.966, check: 'priced' },
-  { serial: 2, label: DEBT, printed_amount: 160, printed_unit: 'million', amount_cr: 16, check: 'priced' },
-  { serial: 3, label: 'General corporate purposes', printed_amount: 59.64, printed_unit: 'million', amount_cr: 5.964, check: 'priced' },
+  { serial: 1, label: CAPEX, printed_amount: 299.66, printed_unit: 'million', amount_cr: 29.966, check: 'priced', quote: `1 ${CAPEX} 299.66` },
+  { serial: 2, label: DEBT, printed_amount: 160, printed_unit: 'million', amount_cr: 16, check: 'priced', quote: `2 ${DEBT} 160.00` },
+  { serial: 3, label: 'General corporate purposes', printed_amount: 59.64, printed_unit: 'million', amount_cr: 5.964, check: 'priced', quote: '3 General corporate purposes 59.64' },
 ];
-const STORED_FROM_ROWS = ROWS.map((r) => ({ sno: r.serial, description: r.label, amount: r.amount_cr }));
+const STORED_FROM_ROWS = ROWS.map((r) => ({ sno: r.serial, description: r.label, amount: r.amount_cr, basis: 'table' }));
 
 function valueField(v: unknown): Field {
   return { value: v, page: 103, check: { name: 'objects_f4_vs_net_proceeds', passed: true }, state: 'VALUE' } as unknown as Field;
@@ -56,7 +57,7 @@ function extraction(docType: string, objects: Field): FilingExtraction {
     extraction_status: 'OK',
     unit: 'million',
     fiscal_years: [],
-    fields: { objects_of_offer: objects },
+    fields: { objects_table: objects, fresh_issue_amount: valueField(6000) },
   } as FilingExtraction;
 }
 
@@ -83,6 +84,7 @@ function makeDeps(stored: { objectives?: unknown } = {}) {
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
     fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn(async () => ({})) },
     ipoDetailsWriter: { upsert: vi.fn(async () => undefined) },
+    textFactSwitches: { about: false, strengths: false, sellingShareholders: false, objectsQuoted: true },
   } as unknown as FilingPersisterDeps;
   return deps;
 }
@@ -103,26 +105,36 @@ describe('filing-persister — item 40 objectives', () => {
     expect(objectivesReceipt(summary)?.value).toContain('General corporate purposes');
   });
 
-  it('an unpriced [bullet] row keeps amount: null (not priced yet), never a guessed number', () => {
-    const rows = [
-      { serial: 1, label: 'Working capital', amount_cr: 215 },
-      { serial: 2, label: 'General corporate purposes', amount_cr: null },
-    ];
-    expect(docObjectives(extraction('RHP', valueField(rows)))).toEqual([
-      { sno: 1, description: 'Working capital', amount: 215 },
-      { sno: 2, description: 'General corporate purposes', amount: null },
+  const persisted = async (rows: unknown, docType = 'RHP') => {
+    upsertIPOMock.mockClear();
+    await persistFilingExtraction(IPO_ID, extraction(docType, valueField(rows)), { docType, apply: true }, makeDeps());
+    return scrapedOf().objectives;
+  };
+
+  it('an unpriced [bullet] row keeps amount: null (not priced yet), never a guessed number', async () => {
+    const rows = [ROWS[0], { serial: 2, label: 'General corporate purposes', printed_amount: null, amount_cr: null, check: 'not_priced_yet', quote: '2 General corporate purposes [●]' }];
+    expect(await persisted(rows)).toEqual([
+      { sno: 1, description: CAPEX, amount: 29.966, basis: 'table' },
+      { sno: 2, description: 'General corporate purposes', amount: null, basis: 'table' },
     ]);
   });
 
-  it('a malformed row drops the whole list (a half-read table is never written)', () => {
+  it('a broken row drops the whole list (a half-read table is never written)', async () => {
     for (const bad of [
-      [{ serial: 1, label: 'Capex', amount_cr: 1 }, { label: 'No serial', amount_cr: 2 }],
-      [{ serial: 1, label: '', amount_cr: 1 }],
-      [{ serial: 1, label: 'Capex', amount_cr: '12' }],
+      [ROWS[0], { ...ROWS[1], check: 'no_amount_printed', amount_cr: null, printed_amount: null }],
+      [{ ...ROWS[0], label: 'a.' }],
+      [{ ...ROWS[0], label: '' }],
       [],
     ]) {
-      expect(docObjectives(extraction('RHP', valueField(bad)))).toBeNull();
+      expect(await persisted(bad)).toBeUndefined();
     }
+  });
+
+  it('the text-read objects_of_offer table alone is never saved (OD-325)', async () => {
+    const textOnly = { ...extraction('RHP', valueField(ROWS)), fields: { objects_of_offer: valueField(ROWS), fresh_issue_amount: valueField(6000) } };
+    const summary = await persistFilingExtraction(IPO_ID, textOnly, { docType: 'RHP', apply: true }, makeDeps());
+    expect(scrapedOf()).not.toHaveProperty('objectives');
+    expect(objectivesReceipt(summary)).toBeUndefined();
   });
 
   it('a PRICE_BAND_AD carrying the field writes nothing and leaves no receipt (OD-96)', async () => {

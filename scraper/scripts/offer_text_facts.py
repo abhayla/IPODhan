@@ -9,6 +9,8 @@ A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lin
 
 import re
 
+import objects_of_offer
+
 _LINE_TOLERANCE = 3
 # Words are split where the font changes, even inside one word. Words of one font that pdfplumber split
 # had a printed space between them, however narrow.
@@ -583,6 +585,30 @@ def _objects_rows(table, unit):
     return items
 
 
+def objects_amounts_conflict(ruled, running):
+    """True when the same object carries a slightly different amount in the running-text table: the document
+    contradicts itself (Jayesh Logistics, 71.37 and 71.50). A wild difference is the text reader's misread."""
+    by_serial = {i["serial"]: i.get("amount_cr") for i in running}
+    for item in ruled:
+        mine, other = item.get("amount_cr"), by_serial.get(item["serial"])
+        if mine and other and 0 < abs(mine - other) < 0.05 * mine:
+            return True
+    return False
+
+
+def _join_split_initials(items, page_texts):
+    """Some documents print "F unding"; join only when the whole word is printed elsewhere in the document."""
+    words = {w for _i, t in page_texts for w in re.findall(r"[a-z]{3,}", (t or "").lower())}
+
+    def join(match):
+        whole = match.group(1) + match.group(2)
+        return whole if whole.lower() in words else match.group(0)
+
+    for item in items:
+        item["label"] = re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"])
+    return items
+
+
 def read_objects_table(page_texts, tables_for_page):
     """{"items", "page", "reason"}: the objects table, only when every table that qualifies says the same."""
     found = []
@@ -607,4 +633,7 @@ def read_objects_table(page_texts, tables_for_page):
     amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
     if len(amounts) > 1:
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
-    return {"items": found[0][1], "page": found[0][0], "reason": None}
+    running = objects_of_offer.read_objects_of_offer(page_texts)
+    if running["state"] == "TABLE" and objects_amounts_conflict(found[0][1], running["items"]):
+        return {"items": [], "page": found[0][0], "reason": "objects_figures_differ_between_pages"}
+    return {"items": _join_split_initials(found[0][1], page_texts), "page": found[0][0], "reason": None}
