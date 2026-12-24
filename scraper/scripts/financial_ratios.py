@@ -408,17 +408,30 @@ def _is_same_ratio_row(line, key):
                 and row_values(line, match.end("name")))
 
 
-# "31-03-26": quarter and year ends with a two-digit year (kpi_table._SHORT_DATE reads the same shape).
-_SHORT_DATE = re.compile(r"(?<![\d.,/-])(30|31)-(03|06|09|12)-(2\d)(?![\d-])")
-# A footnote or commentary that names two dates ("... are not comparable with ... 31st March 2026",
-# "has increased by 41.60 % from ... FY 2024-25 to ... FY 2025-26") is no column heading.
-_SENTENCE = re.compile(r"\b(?:not comparable|compared|increased|decreased)\b|₹\s*\d|\d\.\d+\s*%", re.I)
+# "31-03-26", "31.03.26": quarter and year ends with a two-digit year.
+_SHORT_DATE = re.compile(r"(?<![\d.,/-])(30|31)([-./])(03|06|09|12)\2(2\d)(?![\d./-])")
+# The only words a column heading prints between two of its dates. Anything else between them makes
+# the line a sentence ("... 30 September 2026 are not comparable with ... 31st March 2026").
+_HEADING_WORDS = frozenset(
+    "a amount and as at audited consolidated december ended ending financial fiscal for fy half june "
+    "march month months nine of on period periods quarter restated rs september six standalone the "
+    "three to unaudited year years".split())
 
 
 def _heading_tokens(line):
-    if _SENTENCE.search(line):
-        return []
-    return period_tokens(_SHORT_DATE.sub(r"\1-\2-20\3", line))
+    """(dates, is_sentence): the period headings in `line`, none when it is a sentence naming dates."""
+    line = _SHORT_DATE.sub(r"\1\2\3\g<2>20\4", line)
+    toks = period_tokens(line)
+    end = None
+    for _date, label in toks:
+        start = line.index(label, end or 0)
+        if end is not None:
+            gap = line[end:start]
+            if re.search(r"\d", gap) or any(w.lower() not in _HEADING_WORDS
+                                            for w in re.findall(r"[A-Za-z]+", gap)):
+                return [], True
+        end = start + len(label)
+    return toks, False
 
 
 def read_row_headings(lines, row_at, count, key):
@@ -432,7 +445,11 @@ def read_row_headings(lines, row_at, count, key):
             break
     any_tokens = False
     for i in range(row_at - 1, top - 1, -1):
-        toks = _heading_tokens(lines[i])
+        toks, sentence = _heading_tokens(lines[i])
+        if sentence:
+            # Never past it: a heading further up belongs to another table.
+            top = i + 1
+            break
         any_tokens = any_tokens or bool(toks)
         if len(toks) == count and _monotonic([d for d, _l in toks]):
             return toks, i, None

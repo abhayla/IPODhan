@@ -32,8 +32,33 @@ def test_a_footnote_naming_two_dates_is_not_a_column_heading():
     assert got["value"] is None
 
 
-def test_commentary_naming_two_years_does_not_order_the_columns():
-    page = ("RESTATED STATEMENT OF RATIO ANALYSIS\n"
-            "Tax Expense has increased by 41.60 % from ₹ 297.47 lakhs for FY 2024-25 to ₹ 421.23 lakhs for FY 2025-26.\n"
-            "Current Ratio 1.55 1.53")
-    assert financial_ratios.read_ratio([(0, page)], "current_ratio", (2026, 3, 31))["value"] is None
+def ratio(*lines):
+    page = "\n".join(("RESTATED STATEMENT OF RATIO ANALYSIS",) + lines)
+    return financial_ratios.read_ratio([(0, page)], "current_ratio", (2026, 3, 31))["value"]
+
+
+@pytest.mark.parametrize("sentence", [
+    "Tax Expense has increased by 41.60 % from Rs 297.47 lakhs for FY 2024-25 to Rs 421.23 lakhs for FY 2025-26.",
+    "The ratios for the quarter ended 30 June 2026 are computed on unannualised figures, comparative ratios for the year ended 31 March 2026 are",
+])
+def test_a_sentence_naming_two_dates_does_not_order_the_columns(sentence):
+    assert ratio(sentence, "Current Ratio 1.55 1.53") is None
+
+
+def test_a_sentence_is_not_passed_to_reach_another_tables_heading():
+    assert ratio("Particulars 31-03-2026 31-03-2025 % change", "Trade ratio 2.00 1.00",
+                 "These ratios for 31-03-2025 are not comparable with 31-03-2024 figures.",
+                 "Current Ratio 1.23 0.90") is None
+
+
+def test_words_after_the_last_date_do_not_hide_a_heading():
+    assert ratio("Particulars 31-03-2026 31-03-2025 % change",
+                 "Trade ratio 2.00 1.00",
+                 "31-03-2025 31-03-2024 % change compared to previous year",
+                 "Current Ratio 1.23 0.90 36.67%") is None
+
+
+@pytest.mark.parametrize("heading", ["31.03.26 31.03.25", "31/03/26 31/03/25",
+                                     "For the year ended March 31, 2026 For the year ended March 31, 2025"])
+def test_a_heading_with_two_digit_years_or_heading_words_is_read(heading):
+    assert ratio(heading, "Current Ratio 1.55 1.53") == 1.55
