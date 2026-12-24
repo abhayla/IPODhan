@@ -56,6 +56,8 @@ import { InfoSection } from '@/components/ipo/InfoSection';
 import { FieldExtractionFailuresRepository } from '@/lib/repositories/field-extraction-failures-repository';
 import { blankLabels, refusedColumns, TO_BE_DECLARED } from '@/lib/ipo-detail/blank-label';
 import { PeerComparisonSection } from '@/components/ipo/PeerComparisonSection';
+import { IndustryPeersSection } from '@/components/ipo/IndustryPeersSection';
+import { loadIndustryPeers } from '@/lib/services/industry-peers';
 import { SectorAverageComparison } from '@/components/ipo/SectorAverageComparison';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
 import { AnchorInvestorsSection } from '@/components/ipo/AnchorInvestorsSection';
@@ -403,6 +405,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     openFailures,
     sellers,
     returnProofs,
+    industryPeers,
   ] = await Promise.all([
     adminLookup,
     // Sector average for listed IPOs (Story 6.3)
@@ -431,6 +434,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       : Promise.resolve(NO_SELLERS),
     // Empty on any failure: an unproven ROE or RoNW stays blank.
     safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
+    loadIndustryPeers(ipo),
   ]);
   const blank = blankLabels(ipo.status, refusedColumns(openFailures));
 
@@ -984,6 +988,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     isSme={ipo.segment === 'SME'}
                     individualLabel={applicationCategory === 'sme_individual' ? 'Individual' : 'Retail'}
                     finality={subscriptionMark}
+                    priceBand={
+                      ipo.priceRangeMin && ipo.priceRangeMax
+                        ? { min: Number(ipo.priceRangeMin), max: Number(ipo.priceRangeMax) }
+                        : null
+                    }
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
@@ -1092,6 +1101,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   companyName={ipo.companyName}
                 />
               </section>
+            )}
+
+            {!isFrozen && (
+              <IndustryPeersSection
+                sector={ipo.sector}
+                companyName={ipo.companyName}
+                peRatio={readTime.peRatio}
+                listed={ipo.status === 'LISTED'}
+                peers={industryPeers}
+              />
             )}
 
             {/* 16 and 17. Registrar and lead manager beside the company contact */}
