@@ -110,3 +110,32 @@ describe('a prospectus while a corrigendum is on file', () => {
     expect(await run('123', '123')).toEqual([]);
   });
 });
+
+// Integris, Encube, Oswal: production filed one promoter's row from the price band advert. An advert outranks
+// an RHP for a figure after the issue, so without this the group figure from the RHP is never written.
+describe('a holding an older reader filed from a price band advert', () => {
+  const run = async (storedDocType: string) => {
+    const { deps, upsert } = makeDeps();
+    (deps as any).ocrPrecedence = {
+      storedDetails: vi.fn(async () => null),
+      finalDocumentRead: vi.fn(async () => false),
+      documentRef: vi.fn(async () => null),
+      corrigendumOnFile: vi.fn(async () => false),
+      tableReceipts: vi.fn(async (_id: string, table: string) =>
+        table === 'financial_data'
+          ? [{ rowKey: '', fieldName: 'promoterHoldingPreIssue', value: '28.79', document: { documentId: 'older', docType: storedDocType } }]
+          : []
+      ),
+    };
+    await persist(deps, { promoter_group_holding_pre_pct: field(84.04) });
+    return upsert.mock.calls.map((c: any[]) => c[0]).map((w: any) => w.promoterHoldingPreIssue).filter(Boolean);
+  };
+
+  it('is replaced by the RHP group figure', async () => {
+    expect(await run('PRICE_BAND_AD')).toEqual(['84.04']);
+  });
+
+  it('still yields to a later offer document', async () => {
+    expect(await run('PROSPECTUS')).toEqual([]);
+  });
+});
