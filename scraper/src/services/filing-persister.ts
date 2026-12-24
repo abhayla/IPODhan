@@ -1816,7 +1816,12 @@ export async function persistFilingExtraction(
       return (): FinancialColumnRank => ({ keepStored: true });
     }
     const incoming = { docType: options.docType, documentId: options.documentId ?? null, filingDate };
-    return (rowKey: string, col: string) => rankFinancialColumn(receipts, incoming, tableName, rowKey, col);
+    // A price band advert no longer supplies the holding (its table gives one promoter's row, not the
+    // group), so what an older reader filed from one must not outrank the offer document's group figure.
+    const offerDocumentReceipts = receipts.filter(
+      (r) => !(r.fieldName?.startsWith('promoterHolding') && r.document?.docType === 'PRICE_BAND_AD')
+    );
+    return (rowKey: string, col: string) => rankFinancialColumn(offerDocumentReceipts, incoming, tableName, rowKey, col);
   };
   /** OD-307: ipo_details columns that repeat an ipos figure. */
   const OCR_SIBLING_COLUMNS: Readonly<Record<string, string>> = { faceValue: 'faceValue', lotMultiple: 'lotSize' };
