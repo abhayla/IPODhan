@@ -35,7 +35,7 @@ import {
 } from './chittorgarh-value-fill-plan.js';
 import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
 import { loadFilingPages } from './chittorgarh-filing-pages.js';
-import type { FilingReading } from './chittorgarh-filing-readings.js';
+import { FilingReadingsBusyError, loadFilingReadings, type FilingReading } from './chittorgarh-filing-readings.js';
 import type { FilingPages } from './chittorgarh-filing-proof.js';
 import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
@@ -161,7 +161,7 @@ export async function runChittorgarhValueFill(
       // An older IPO is settled by one read: what it leaves stays unsourced, so it must not come round again soon.
       await deps.markRead(c.ipoId, c.backlog ? VALUE_FILL_MEMO_SECONDS : VALUE_FILL_REREAD_SECONDS);
     } catch (err) {
-      if (err instanceof ChittorgarhPageNotAsked) {
+      if (err instanceof ChittorgarhPageNotAsked || err instanceof FilingReadingsBusyError) {
         s.read--;
         left[budget]++;
         s.deferred++;
@@ -291,6 +291,7 @@ export function makeChittorgarhValueFillDeps(args: {
     pageIsOwn: makePageJudge(db as never),
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
+    loadFilingReadings: (pages) => loadFilingReadings(pages),
     async write(c, plan, decidedOn) {
       if (cellsOf(plan).length === 0 && Object.keys(plan.kpiStamps).length === 0) return true;
       const wrote = await db.transaction(async (tx: any) => {

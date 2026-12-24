@@ -4,15 +4,19 @@ They are unconfirmed: the period-figure reader refuses them, and nothing may sto
 
     python3 kpi_unconfirmed.py < pages.json    # {"pages": [{"i": 0, "text": "...", "words": [...]}]}
 
+Exit 75: another extractor holds the box lock (box_lock.py).
+
 `words` is optional; without it only the line-text reader runs. Money is in crore, ratios as printed.
 """
 import json
+import os
 import sys
 
+import box_lock  # noqa: E402 - light, safe to import first (W-178c)
 import kpi_confirm
 import kpi_table as K
 import kpi_table_layout as L
-from extract_filing import without_other_companies
+from other_company_tables import without_other_companies
 
 UNITS = {"roe": "percent", "ronw": "percent", "roce": "percent", "nav": "rupees", "reserves": "crore"}
 
@@ -47,5 +51,19 @@ def records(pages):
     return out
 
 
-if __name__ == "__main__":
+def _lock_wait_s():
+    # Same env knob and default as extract_filing.py.
+    raw = os.environ.get("EXTRACTOR_LOCK_WAIT_S", "")
+    return int(raw) if raw.isdigit() else 90
+
+
+def main():
+    if not box_lock.acquire(box_lock.resolve_lock_path(), _lock_wait_s()):
+        print("extractor busy: box lock held (W-178c)", file=sys.stderr)
+        return 75
     json.dump(records(json.load(sys.stdin)["pages"]), sys.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
