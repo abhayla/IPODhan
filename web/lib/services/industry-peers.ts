@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { loadListingNotConfirmedIds } from './listing-not-confirmed-rows';
 import { readTimeValuationFor } from './read-time-valuation';
-import type { IndustryPeer } from './industry-peers-summary';
+import { issuePriceOf, type IndustryPeer } from './industry-peers-summary';
 
 const WINDOW_DAYS = 365;
 
@@ -55,7 +55,7 @@ export async function loadIndustryPeers(
             slug: ipo.slug,
             companyName: ipo.companyName,
             issueSize: ipo.issueSize,
-            issuePrice: numberOrNull(listing?.issuePrice ?? ipo.priceRangeMax),
+            issuePrice: issuePriceOf(listing?.issuePrice, ipo.priceRangeMin, ipo.priceRangeMax),
             listingDate: ipo.listingDate as string,
             peRatio,
             listingDayGain: numberOrNull(servedListingDay(listing)?.listingGainPercent),

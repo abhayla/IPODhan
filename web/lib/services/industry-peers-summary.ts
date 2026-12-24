@@ -22,6 +22,12 @@ export interface PeerMedian {
 export const MIN_PEERS = 3;
 const SHOWN = 5;
 
+/** The price the issue was sold at. A band's top is not it, so without a stored one only a single price counts. */
+export function issuePriceOf(stored: unknown, floor: number | null, cap: number | null): number | null {
+  if (stored !== null && stored !== undefined && stored !== '') return Number(stored);
+  return floor !== null && floor === cap ? cap : null;
+}
+
 /** A median of one or two figures says nothing about an industry, so it needs as many as the block itself. */
 function medianOf(values: Array<number | null>): PeerMedian | null {
   const v = values.filter((x): x is number => x !== null && Number.isFinite(x)).sort((a, b) => a - b);

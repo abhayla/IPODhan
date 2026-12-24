@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { IndustryPeersSection } from '@/components/ipo/IndustryPeersSection';
-import { MIN_PEERS, summarizeIndustryPeers, type IndustryPeer } from '@/lib/services/industry-peers-summary';
+import { MIN_PEERS, issuePriceOf, summarizeIndustryPeers, type IndustryPeer } from '@/lib/services/industry-peers-summary';
 
 /** Figures of the approved mockup's "Recently listed in Other Textile Products" block. */
 const peer = (name: string, pe: number | null, listingDay: number | null, over: Partial<IndustryPeer> = {}): IndustryPeer => ({
@@ -25,6 +25,16 @@ const MOCKUP = [
   peer('Fascinate Textiles', 10.33, -23.97, { listingDate: '2026-07-05' }),
   peer('Sixth Oldest', null, null, { listingDate: '2026-01-05' }),
 ];
+
+describe('issuePriceOf', () => {
+  it('takes the stored issue price, else a single price, never the top of a band', () => {
+    expect(issuePriceOf(53, 50, 56)).toBe(53);
+    expect(issuePriceOf(null, 53, 53)).toBe(53);
+    expect(issuePriceOf(null, 50, 53)).toBeNull();
+    expect(issuePriceOf(null, null, 53)).toBeNull();
+    expect(issuePriceOf(null, null, null)).toBeNull();
+  });
+});
 
 describe('summarizeIndustryPeers', () => {
   it('hides under 3 peers', () => {

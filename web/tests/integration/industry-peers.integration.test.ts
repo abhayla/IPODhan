@@ -33,6 +33,7 @@ beforeAll(async () => {
   selfId = await seed('Self');
   await seed('Open', {}, { listingPrice: 57, listingOpenPrice: '57.10', issuePrice: 53, listingGainPercent: '7.74' });
   await seed('CloseOnly', { listingDate: '2026-10-05' }, { listingPrice: 60, issuePrice: 53, listingGainPercent: '13.21' });
+  await seed('Band', { listingDate: '2026-09-05', priceRangeMin: 50 });
   await seed('Hidden', { hiddenAt: new Date('2026-12-01T00:00:00Z') });
   await seed('TooOld', { listingDate: '2025-12-01' });
   await seed('Future', { listingDate: '2026-12-30' });
@@ -45,13 +46,15 @@ afterAll(async () => { await cleanup(); await pool.end(); });
 describe('loadIndustryPeers', () => {
   it('returns only visible IPOs of the industry listed in the past 12 months, never itself', async () => {
     const peers = await loadIndustryPeers({ id: selfId, sector: SECTOR }, NOW);
-    expect(peers.map((p) => p.companyName.replace(`${PREFIX} `, ''))).toEqual(['Open', 'CloseOnly']);
+    expect(peers.map((p) => p.companyName.replace(`${PREFIX} `, ''))).toEqual(['Open', 'CloseOnly', 'Band']);
+    expect(peers[2].issuePrice).toBeNull();
   });
 
   it('gives a listing-day gain only where an exchange opening price backs it', async () => {
     const [open, closeOnly] = await loadIndustryPeers({ id: selfId, sector: SECTOR }, NOW);
     expect(open).toMatchObject({ listingDayGain: 7.74, issuePrice: 53, peRatio: null, currentGain: null });
     expect(closeOnly.listingDayGain).toBeNull();
+    expect(closeOnly.issuePrice).toBe(53);
   });
 
   it('returns nothing for an IPO with no industry', async () => {
