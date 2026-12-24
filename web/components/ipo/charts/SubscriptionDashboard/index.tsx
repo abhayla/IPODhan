@@ -98,7 +98,9 @@ export function SubscriptionDashboard({
   const afterClose = !isStillBidding && isReadingAfterClose(readingAt, closeDate);
   // "Final" needs a record: two agreeing after-close readings, or Chittorgarh's final table.
   const fromChittorgarh = finality.state === 'chittorgarh';
+  const agreedOnSameShares = finality.state === 'confirmed' && 'agreedWithChittorgarh' in finality && finality.agreedWithChittorgarh === 'SAME';
   const isFinal = afterClose && finality.state !== 'unconfirmed';
+  const readingDate = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM yyyy, h:mm a')} IST` : 'date not recorded';
   const readingTime = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM, h:mm a')} IST` : 'an earlier time';
 
   // View toggles
@@ -130,7 +132,9 @@ export function SubscriptionDashboard({
                     ? isSme
                       ? "As Chittorgarh counts it: the total leaves out the market maker's reserved shares."
                       : 'Totals as Chittorgarh counts them.'
-                    : isSme
+                    : isSme && agreedOnSameShares
+                      ? "Agrees with Chittorgarh's final total, which leaves out the market maker's reserved shares."
+                      : isSme
                       ? "As the exchange counts it: the total includes the market maker's reserved shares."
                       : 'Total and shares offered as the exchange counts them.'}
                 </p>
@@ -140,6 +144,8 @@ export function SubscriptionDashboard({
                   ? 'Real-time tracking'
                   : isFinal
                     ? 'Final subscription data'
+                    : afterClose && status === 'LISTED'
+                      ? `Last reading, ${readingDate},`
                     : afterClose
                       ? `Reading of ${readingTime}, not yet confirmed as final,`
                       : `Reading of ${readingTime}, before bidding closed,`}{' '}
