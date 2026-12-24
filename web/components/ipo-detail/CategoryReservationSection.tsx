@@ -15,6 +15,7 @@
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Users, PieChart } from 'lucide-react';
+import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 
 interface CategoryReservationData {
   qibSharesOffered: number | null;
@@ -38,6 +39,8 @@ interface CategoryReservationSectionProps {
   designatedExchange?: string | null;
   /** SME only: the portion the categories below do not include. */
   marketMakerShares?: number | null;
+  /** Which application rule this issue follows (board and issue date). */
+  category?: IndividualCategory;
 }
 
 /** Human labels for the keys the price-band ad uses. */
@@ -48,6 +51,25 @@ const ALLOCATION_LABELS: Record<string, string> = {
   employee: 'Employee Reservation',
   anchor: 'Anchor Investors',
   shareholder: 'Shareholder Reservation',
+};
+
+/** Who the individual and non-institutional rows are; an amount is stated only when the rule is known. */
+const CATEGORY_WORDING: Record<IndividualCategory, { individual: string; individualNote: string; niiNote: string }> = {
+  retail: {
+    individual: 'Retail Individual Investors (RII)',
+    individualNote: 'Individual investors with application size up to ₹2 lakhs',
+    niiNote: 'HNI investors with application size above ₹2 lakhs',
+  },
+  sme_individual: {
+    individual: 'Individual Investors',
+    individualNote: 'Applications for exactly 2 lots, above ₹2 lakh',
+    niiNote: 'Applications for more than 2 lots',
+  },
+  unknown: {
+    individual: 'Individual Investors',
+    individualNote: 'Individual investors',
+    niiNote: 'Non-institutional investors',
+  },
 };
 
 /**
@@ -93,7 +115,9 @@ export function CategoryReservationSection({
   allocationPct = null,
   designatedExchange = null,
   marketMakerShares = null,
+  category: applicationCategory = 'retail',
 }: CategoryReservationSectionProps) {
+  const wording = CATEGORY_WORDING[applicationCategory];
   const allocationEntries = allocationPct
     ? Object.entries(allocationPct).filter(([, v]) => Number.isFinite(v))
     : [];
@@ -125,16 +149,16 @@ export function CategoryReservationSection({
     categories.push({
       name: 'Non-Institutional Investors (NII)',
       sharesOffered: reservationData.niiSharesOffered,
-      description: 'HNI investors with application size above ₹2 lakhs',
+      description: wording.niiNote,
     });
   }
 
   if (reservationData && reservationData.retailSharesOffered !== null && reservationData.retailSharesOffered > 0) {
     categories.push({
-      name: 'Retail Individual Investors (RII)',
+      name: wording.individual,
       sharesOffered: reservationData.retailSharesOffered,
       maxAllottees: reservationData.retailMaxAllottees ?? undefined,
-      description: 'Individual investors with application size up to ₹2 lakhs',
+      description: wording.individualNote,
     });
   }
 
@@ -191,7 +215,7 @@ export function CategoryReservationSection({
                   {allocationEntries.map(([key, value]) => (
                     <tr key={key} className="border-b last:border-0">
                       <td className="px-1.5 py-[7px] font-medium">
-                        {ALLOCATION_LABELS[key.toLowerCase()] ?? key.toUpperCase()}
+                        {key.toLowerCase() === 'retail' ? wording.individual : ALLOCATION_LABELS[key.toLowerCase()] ?? key.toUpperCase()}
                       </td>
                       <td className="px-1.5 py-[7px] text-right font-semibold text-primary">
                         {`${allocationBound(allocationPct ?? {}, key)}${Number(value).toFixed(2)}%`}

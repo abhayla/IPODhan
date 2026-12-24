@@ -16,6 +16,7 @@
  * @component
  */
 
+import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 import React, { useState, useEffect, useCallback } from 'react';
 import { z } from 'zod';
 import {
@@ -54,6 +55,7 @@ interface IPOOption {
   closeDate: string | null;
   /** Lots in the smallest retail application; null = not verified. */
   minRetailLots?: number | null;
+  applicationCategory?: IndividualCategory;
 }
 
 interface LotCalculatorProps {
@@ -72,6 +74,7 @@ interface LotCalculatorProps {
     priceRangeMax: number;
     lotSize: number;
     minRetailLots?: number | null;
+    applicationCategory?: IndividualCategory;
   };
 
   /**
@@ -213,6 +216,7 @@ export function LotCalculator({
     lotSize: number;
     companyName: string;
     minRetailLots: number | null;
+    applicationCategory?: IndividualCategory;
   } | null => {
     if (mode === 'embedded' && ipoData) {
       return {
@@ -220,6 +224,7 @@ export function LotCalculator({
         lotSize: ipoData.lotSize,
         companyName: ipoData.companyName,
         minRetailLots: ipoData.minRetailLots === undefined ? 1 : ipoData.minRetailLots,
+        applicationCategory: ipoData.applicationCategory,
       };
     }
 
@@ -230,6 +235,7 @@ export function LotCalculator({
         lotSize: selectedIPO.lotSize,
         companyName: selectedIPO.companyName,
         minRetailLots: selectedIPO.minRetailLots === undefined ? 1 : selectedIPO.minRetailLots,
+        applicationCategory: selectedIPO.applicationCategory,
       };
     }
 
@@ -294,7 +300,9 @@ export function LotCalculator({
     const ipo = getSelectedIPO();
     if (!ipo) return;
     seededDefaultRef.current = true;
-    const seed = ipo.pricePerShare * ipo.lotSize * Math.max(3, ipo.minRetailLots ?? 1);
+    // An SME two-lot issue is seeded at the individual application itself, not above it.
+    const seedLots = ipo.applicationCategory === 'sme_individual' ? ipo.minRetailLots ?? 2 : Math.max(3, ipo.minRetailLots ?? 1);
+    const seed = ipo.pricePerShare * ipo.lotSize * seedLots;
     const display = new Intl.NumberFormat('en-IN').format(seed);
     setInvestmentAmount(display);
     performCalculation(display);
@@ -481,6 +489,13 @@ export function LotCalculator({
               </div>
             )}
 
+            {getSelectedIPO()?.applicationCategory === 'sme_individual' && (
+              <p className="text-xs text-muted-foreground" data-testid="sme-application-note">
+                SME issue: an individual investor applies for exactly {getSelectedIPO()?.minRetailLots} lots. A bid for
+                more lots is counted as non-institutional (NII).
+              </p>
+            )}
+
             {/* Investment Amount Input */}
             <div className="space-y-2">
               <Label htmlFor="investment-amount">Investment Amount</Label>
@@ -494,7 +509,7 @@ export function LotCalculator({
                   placeholder="Enter amount (e.g., 15,000)"
                   value={investmentAmount}
                   onChange={(e) => handleInvestmentChange(e.target.value)}
-                  className="pl-8"
+                  className="h-11 pl-8"
                 />
               </div>
               {validationError && (

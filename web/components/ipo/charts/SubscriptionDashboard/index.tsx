@@ -57,6 +57,7 @@ export function SubscriptionDashboard({
   defaultExpanded = false,
   bothExchanges = false,
   isSme = false,
+  individualLabel = 'Retail',
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -76,7 +77,9 @@ export function SubscriptionDashboard({
   // Transform data for visualizations
   const timeSeriesData = transformToTimeSeriesData(subscriptions);
   const stats = calculateSubscriptionStats(subscriptions, latestSubscription);
-  const categories = getCategoryBreakdown(latestSubscription, stats);
+  const categories = getCategoryBreakdown(latestSubscription, stats).map((c) =>
+    c.category === 'Retail' ? { ...c, label: individualLabel } : c
+  );
   const heatmapData = transformToHeatmapData(subscriptions);
 
   // Calculate data completeness
@@ -137,7 +140,7 @@ export function SubscriptionDashboard({
           </button>
         </div>
 
-        <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} isSme={isSme} />
+        <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} isSme={isSme} individualLabel={individualLabel} />
 
         {/* Unlabeled "90% data" meter removed — an opaque meter erodes trust
             on a finance page (round-8 scorer; spec deletion list). */}
@@ -182,6 +185,7 @@ export function SubscriptionDashboard({
                 isLoading={isLoading}
               >
                 <OverallSubscriptionChart
+                  individualLabel={individualLabel}
                   data={timeSeriesData}
                   stats={stats}
                   closeDate={closeDate}

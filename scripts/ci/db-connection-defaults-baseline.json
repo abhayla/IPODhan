@@ -1447,5 +1447,12 @@
     "text": "new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' })",
     "kind": "construction",
     "reason": "Read-only field trace reading (E-persister-lm-child-not-stored): runs from a sparse checkout with no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. DATABASE_URL comes from the slot env file, the database name is checked against EXPECT_DB, BEGIN READ ONLY, UTC session."
+  },
+  {
+    "file": "scripts/ops/document-gaps-new.mjs",
+    "variable": "non-literal module",
+    "text": "import(FETCHER)",
+    "kind": "unresolved",
+    "reason": "Lazy load of the Chittorgarh fetcher for --chittorgarh only; a literal path would make the pre-npm-ci test job reach npm packages (check-ci-step-install-order). FETCHER is a constant naming scraper/src, it reads public pages and builds no database client."
   }
 ]

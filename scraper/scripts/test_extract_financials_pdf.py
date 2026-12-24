@@ -11,6 +11,8 @@ Run:  cd scraper && python -m pytest scripts/test_extract_financials_pdf.py -q
 """
 import json
 import os
+
+import pytest
 import re
 import importlib.util
 
@@ -597,6 +599,17 @@ def test_an_eps_row_that_mentions_the_share_count_is_still_eps():
     for old, new in swaps.items():
         pages = [(i, t.replace(old, new)) for i, t in oswal_pages()]
         assert efp.extract_from_texts(pages)["metrics"]["eps"] == {2025: 1.58, 2024: 1.41, 2023: 0.59}
+
+
+@pytest.mark.parametrize("label", [
+    "Basic weighted average number of shares", "(1) Basic weighted average number of equity shares",
+    "Basic and Diluted weighted average no. of shares", "Basic - Number of equity shares",
+])
+def test_a_count_row_opening_with_basic_is_never_eps(label):
+    # E-doc-eps-followups W6, on the real Oswal page: its share count, in lakhs, printed above the earnings row.
+    pages = [(i, t.replace("(A) Basic 1.58 1.41 0.59", label + " (in lakhs) 1,890.00 1,890.00 1,890.00\n(A) Basic 1.58 1.41 0.59"))
+             for i, t in oswal_pages()]
+    assert efp.extract_from_texts(pages)["metrics"]["eps"] == {2025: 1.58, 2024: 1.41, 2023: 0.59}
 
 
 def _oswal_pages():
