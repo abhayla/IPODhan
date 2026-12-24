@@ -275,7 +275,8 @@ export function printedOrBackupPe(input: PagePeInputs): PagePe | null {
     input.printed
       .filter((v) => v.pricingEvent === event && usable(num(v.peAtCap)))
       // A figure worked at another price is not this band's P/E.
-      .filter((v) => num(v.priceCap) === null || num(v.priceCap) === cap)
+      // Only the advert may omit its price: a prospectus row can hold a draft's figure.
+      .filter((v) => num(v.priceCap) === cap || (event === 'PRICE_BAND_AD' && num(v.priceCap) === null))
   );
   if (printed.length === 0) return backup;
   const printedPe = num(printed[0].peAtCap)!;

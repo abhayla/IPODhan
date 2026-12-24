@@ -77,3 +77,10 @@ describe('planChittorgarhFill: backup P/E', () => {
     expect(cell(plan, 'backupPeCap')?.value).toBeNull();
   });
 });
+
+describe('readChittorgarhBackupPe: consolidated figures', () => {
+  it('gives no backup where the profit may hold a minority share', () => {
+    const consolidated = page('alps-digital-devices') + '<h2>Company Financials (Restated Consolidated)</h2>';
+    expect(readChittorgarhBackupPe(consolidated, 118)).toEqual({ refused: "consolidated figures: owners' share of the profit not shown" });
+  });
+});

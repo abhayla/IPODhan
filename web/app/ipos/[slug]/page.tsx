@@ -392,6 +392,17 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     }
   };
 
+  // OD-331: a failed read of these two looks like "no diluted EPS stored", so no printed or backup P/E then.
+  let peEvidenceFailed = false;
+  const loadPeEvidence = async <T,>(fn: () => Promise<T[]>): Promise<T[]> => {
+    try {
+      return await fn();
+    } catch {
+      peEvidenceFailed = true;
+      return [];
+    }
+  };
+
   // A41: everything below depends only on the IPO row, so it is awaited together, not one after another.
   const [
     admin,
@@ -415,12 +426,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     ipo.status === 'LISTED' && ipo.sector ? getSectorAverage(ipo.sector) : Promise.resolve(null),
     // §9.2 item 18 / §1.11: every child table the page reads directly hides the fields the IPO's
     // type makes not applicable, like the detail payload does (one helper, ipo-field-applicability).
-    safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_valuation', await new IpoValuationRepository(db, redis).listByIpo(ipo.id)), []),
+    loadPeEvidence(async () => hideNotApplicableRows(ipo, 'ipo_valuation', await new IpoValuationRepository(db, redis).listByIpo(ipo.id))),
     safeLoad(async () => hideNotApplicableRows(ipo, 'promoters', await new PromotersRepository(db, redis).listPromotersByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'promoter_acquisition_ranges', await new PromotersRepository(db, redis).listAcquisitionRangesByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_intermediaries', await new IpoIntermediariesRepository(db, redis).listByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_risk_factors', await new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id)), []),
-    safeLoad(async () => hideNotApplicableRows(ipo, 'financial_statements', await new FinancialStatementsRepository(db, redis).listByIpo(ipo.id)), []),
+    loadPeEvidence(async () => hideNotApplicableRows(ipo, 'financial_statements', await new FinancialStatementsRepository(db, redis).listByIpo(ipo.id))),
     safeLoad(async () => hideNotApplicableRows(ipo, 'brlm_track_record', await new BrlmTrackRecordRepository(db, redis).listBySourceIpo(ipo.id)), []),
     isShareholdingBlockEnabled() ? safeLoad(() => new ShareholdingRepository(db, redis).listByIpo(ipo.id), []) : Promise.resolve([]),
     // Empty on any failure: an SME page then shows its minimum application blank, never 1 lot.
@@ -462,7 +473,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     todayIst: istDayIso(new Date()),
   });
   // OD-331: with no diluted EPS to divide by, a printed P/E, else the marked backup.
-  const pagePe = printedOrBackupPe({
+  const pagePe = peEvidenceFailed ? null : printedOrBackupPe({
     computedPe: readTime.peRatio,
     priceCap: ipo.priceRangeMax,
     statements: storedStatementRows,

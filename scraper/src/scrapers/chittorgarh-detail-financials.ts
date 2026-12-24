@@ -490,6 +490,9 @@ export function readChittorgarhBackupPe(html: string, priceCap: number | null): 
   if (!kpi) return { absent: true };
   const tables = tablesWithHeader(html, /^Valuation Metric \| /i);
   if (tables.length !== 1) return tables.length === 0 ? { absent: true } : { refused: 'two valuation tables' };
+  // A consolidated profit can include the minority share and the page does not say how much (Hotel
+  // Polo: 9%), so the owners' share is not shown: no backup where any figures are labelled so.
+  if (/Company Financials\s*\([^)<]*consolidated/i.test(html)) return { refused: "consolidated figures: owners' share of the profit not shown" };
   const rows = tables[0];
   const pre = headerCol(rows, /^pre ipo$/i);
   if (pre < 0) return { refused: 'valuation table has no single Pre IPO header' };

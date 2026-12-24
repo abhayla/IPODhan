@@ -36,6 +36,11 @@ describe('printedOrBackupPe (OD-331)', () => {
     expect(printedOrBackupPe(input({ printed: [{ ...advert, peAtCap }] }))).toBeNull();
   });
 
+  it('takes a prospectus row only with its price', () => {
+    const doc = { pricingEvent: 'PROSPECTUS', priceCap: null, peAtCap: '20' };
+    expect(printedOrBackupPe(input({ printed: [doc] }))?.source).toBe('CHITTORGARH');
+  });
+
   it('falls back to Chittorgarh and names its year', () => {
     expect(printedOrBackupPe(input())).toEqual({ peRatio: 17.65, source: 'CHITTORGARH', fiscalYear: 2026 });
   });

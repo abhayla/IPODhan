@@ -14,7 +14,7 @@ describe('printed and backup P/E (OD-331)', () => {
     expect(peSourceNote({ peRatio: 1, source: 'PRICE_BAND_AD' }, [])).toBe('Printed in the price band advert.');
     expect(peSourceNote({ peRatio: 1, source: 'PROSPECTUS' }, [{ type: 'RHP' }])).toBe('Printed in the RHP.');
     expect(peSourceNote({ peRatio: 1, source: 'PROSPECTUS' }, [{ type: 'PROSPECTUS' }])).toBe('Printed in the prospectus.');
-    expect(peSourceNote(backup, [])).toBe('Backup source, Chittorgarh: FY2026 profit over shares held before the issue.');
+    expect(peSourceNote(backup, [])).toBe('Backup source: Chittorgarh, last full-year profit over shares before the issue (FY2026).');
   });
 
   it('prints the note under the P/E tile', () => {
@@ -25,7 +25,7 @@ describe('printed and backup P/E (OD-331)', () => {
       />
     );
     expect(screen.getByText('Price-to-Earnings (P/E), FY2026')).toBeInTheDocument();
-    expect(screen.getByText(/Backup source, Chittorgarh/)).toBeInTheDocument();
+    expect(screen.getByText(/Chittorgarh, last full-year profit over shares before the issue/)).toBeInTheDocument();
   });
 
   it('shows it in the valuation table at the cap with its note, never over a calculated one', () => {
