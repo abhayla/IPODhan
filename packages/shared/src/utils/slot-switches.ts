@@ -33,6 +33,9 @@ export const PRODUCTION_PROVEN_SWITCHES = [
   'ENABLE_DOC_STRENGTHS',
   'ENABLE_IPO_STRENGTHS',
   'ENABLE_DOC_OBJECTS_QUOTED',
+  // OD-319: measured against the filings.
+  'ENABLE_DOC_RESERVATION',
+  'ENABLE_DOC_ABOUT',
 ] as const satisfies readonly (typeof SLOT_DECIDED_SWITCHES)[number][];
 
 export type SwitchEnv = Readonly<Record<string, string | undefined>>;

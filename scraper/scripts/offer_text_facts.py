@@ -168,10 +168,18 @@ def _about_at(page_texts, pos, lines_for_page, head_rx):
         if pos + 1 < len(page_texts):
             nxt = lines_for_page(page_texts[pos + 1][0])
             body, page_of = body + nxt, page_of + [page_texts[pos + 1][0]] * len(nxt)
-        value = _paragraphs(body, page_of, index)
+        value = without_closing_reference(_paragraphs(body, page_of, index) or "")
         if value:
             return {"value": value, "page": index, "quote": value}
     return None
+
+
+# A closing "For further details, see ... page 216" points into the printed document, not at anything on a web page.
+_CLOSING_REFERENCE_RX = re.compile(r"\s+For (?:further |more |additional )?(?:details|information)\b[^.]*\.[\"”']?\s*$", re.I)
+
+
+def without_closing_reference(text):
+    return _CLOSING_REFERENCE_RX.sub("", text)
 
 
 def _paragraphs(lines, page_of, first_page):

@@ -35,7 +35,7 @@ const field = (fields: TextFactsInput['fields'], name: string) => fields[name] a
 describe('textFactSwitches', () => {
   it('follows the slot for About, strengths, objects and sellers (OD-302, OD-318)', () => {
     expect(textFactSwitches({ DEPLOY_SLOT: 'staging' })).toEqual(ALL_ON);
-    expect(textFactSwitches({ DEPLOY_SLOT: 'prod' })).toEqual({ ...ALL_OFF, strengths: true, objectsQuoted: true });
+    expect(textFactSwitches({ DEPLOY_SLOT: 'prod' })).toEqual({ ...ALL_OFF, about: true, strengths: true, objectsQuoted: true });
   });
 
   it('is off with no slot and no setting', () => {

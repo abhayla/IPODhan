@@ -227,6 +227,13 @@ export function CategoryReservationSection({
             </div>
           )}
 
+          {allocationEntries.length > 0 && categories.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Share counts for each category are not available yet. The split above is the percentage of the net offer
+              printed in the offer document.
+            </p>
+          )}
+
           {designatedExchange && (
             <div className="bg-muted/50 rounded-lg p-4">
               <p className="text-sm font-medium text-muted-foreground">

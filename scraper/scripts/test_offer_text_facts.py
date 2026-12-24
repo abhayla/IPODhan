@@ -14,6 +14,16 @@ def _read(reader, pages=_PAGES):
     return reader([(p["index"], p["text"]) for p in pages], lambda i: by_index.get(i, []))
 
 
+def test_a_closing_page_reference_is_not_part_of_about():
+    # Watrana Rentals RHP, page 160.
+    text = ("We hold certification under ISO 9001:2015, ISO 45001:2018, and ISO 14001:2015. For details regarding the "
+            "issuing authorities and validity of these certifications, see “Our History and Certain Corporate Matters "
+            "– Our Certificates and Accreditations” on the beginning of page 186 of this Red Herring Prospectus.")
+    assert o.without_closing_reference(text) == "We hold certification under ISO 9001:2015, ISO 45001:2018, and ISO 14001:2015."
+    kept = "We serve clients in India. For details see page 2. We also export."
+    assert o.without_closing_reference(kept) == kept
+
+
 def test_about_is_the_overview_paragraph_with_its_page():
     answer = _read(o.read_about)
     assert answer["value"].startswith("We are a manufacturing company with a primary focus on container manufacturing")

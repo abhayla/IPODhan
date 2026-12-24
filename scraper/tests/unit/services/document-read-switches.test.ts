@@ -14,7 +14,7 @@ describe('switchesReadWith', () => {
     expect(switchesReadWith('PRICE_BAND_AD', staging)).toBe('ENABLE_DOC_LM_COMBINED_RECORD');
     expect(switchesReadWith('CORRIGENDUM', staging)).toBe('');
     // OD-318: the two reader switches proven for production so far.
-    expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe('ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_STRENGTHS');
+    expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe('ENABLE_DOC_ABOUT,ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_RESERVATION,ENABLE_DOC_STRENGTHS');
   });
 });
 

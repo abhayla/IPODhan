@@ -39,6 +39,16 @@ describe('CategoryReservationSection (W-151 identity row)', () => {
     expect(screen.getAllByText(/Qualified Institutional Buyers/).length).toBeGreaterThan(0);
   });
 
+  it('says why there are no share counts when only the split is known', () => {
+    render(<CategoryReservationSection reservationData={ALL_NULL} allocationPct={{ qib: 50, nii: 15, retail: 35 }} />);
+    expect(screen.getByText(/Share counts for each category are not available yet/)).toBeInTheDocument();
+  });
+
+  it('gives no such note when the counts are shown', () => {
+    render(<CategoryReservationSection reservationData={{ ...ALL_NULL, qibSharesOffered: 1000 }} allocationPct={{ qib: 50 }} />);
+    expect(screen.queryByText(/not available yet/)).toBeNull();
+  });
+
   it('still renders when only the advertised allocation split is known', () => {
     const { container } = render(
       <CategoryReservationSection
