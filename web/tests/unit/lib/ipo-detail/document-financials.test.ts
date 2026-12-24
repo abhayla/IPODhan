@@ -24,6 +24,13 @@ describe('document financial figures', () => {
     expect(result).toEqual({ roe: '18.50', ronw: null, debtToEquity: null, preIpoEps: null, postIpoEps: null, marketCap: '10' });
   });
 
+  it('leaves every stored ratio alone when the document gave no full-year row', () => {
+    ON();
+    const data = { roe: '99', preIpoEps: '5', postIpoEps: '4', debtToEquity: '1' };
+    expect(withDocumentRatios(data, [])).toBe(data);
+    expect(withDocumentRatios(data, [row({ periodEnd: '2026-06-30', fiscalYear: 2027, roe: '4' })])).toBe(data);
+  });
+
   it('shows money in crore and labels a part year by its date', () => {
     const { columns, metrics } = documentFinancialColumns([
       row({ fiscalYear: 2027, periodEnd: '2026-06-30', unit: 'MILLION', totalAssets: '3294.90' }),
@@ -52,6 +59,17 @@ describe('an admin return with the document tables on (OD-102)', () => {
     ON();
     const data = { roe: '21.50', ronw: '17.00', debtToEquity: '1', kpiPeriods: saved };
     expect(withDocumentRatios(data, [row({ roe: '18.5' })])).toMatchObject({ roe: '21.50', ronw: '17.00' });
+  });
+
+  it('keeps an admin EPS and debt to equity the document rows would blank', () => {
+    ON();
+    const data = {
+      preIpoEps: '5.00', postIpoEps: '4.00', debtToEquity: '1.20',
+      kpiPeriods: { preIpoEps: { fy: null, v: 5 }, postIpoEps: { fy: null, v: 4 }, debtToEquity: { fy: null, v: 1.2 } },
+    };
+    expect(withDocumentRatios(data, [row({ roe: '18.5' })])).toMatchObject({
+      preIpoEps: '5.00', postIpoEps: '4.00', debtToEquity: '1.20',
+    });
   });
 
   it('still replaces a return the admin stamp no longer matches', () => {
