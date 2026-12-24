@@ -595,6 +595,18 @@ def _collapsed(values):
     return [v for k, v in enumerate(values) if k == 0 or v != values[k - 1]]
 
 
+def _has_orphan_line(block):
+    """One capitalised line between two priced numbered rows may be the first line of the second object,
+    printed above its centred serial: which label it belongs to is unknown."""
+    lines = [line.strip() for line in block.split("\n") if line.strip()]
+
+    def row(line):
+        return bool(re.match(r"\d{1,2}[.)]?\s", line) and (_TEXT_MONEY_RX.search(line) or "[" in line))
+
+    return any(row(a) and row(c) and re.match(r"[A-Z]", b) and not row(b) and not _TEXT_MONEY_RX.search(b)
+               for a, b, c in zip(lines, lines[1:], lines[2:]))
+
+
 def _confirmed_text_table(page_texts):
     """A table whose rows carry no ruling lines, read from the running text and kept only when a second
     printing of it in the same document states the same amounts and no other (OD-326)."""
@@ -618,6 +630,8 @@ def _confirmed_text_table(page_texts):
                 continue
             block = text[starts[-1]:end.start()]
             found = _collapsed([round(float(n.replace(",", "")), 2) for n in _TEXT_MONEY_RX.findall(block)])
+            if found == amounts and _has_orphan_line(block):
+                return None
             if found == amounts:
                 printings.add((index, starts[-1]))
             elif set(found) & set(amounts):

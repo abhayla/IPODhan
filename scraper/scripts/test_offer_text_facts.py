@@ -560,3 +560,13 @@ def test_a_total_column_heading_may_name_the_object_or_purpose():
                         ("Total Cost", "To be deployed from the proceeds of the Issue")]:
         rows = [["Particulars", total, paid, "Term loan"], ["Plant", "1,000.00", "600.00", "400.00"], gcp]
         assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0, total
+
+
+def test_a_text_table_with_an_unnumbered_line_after_a_priced_row_is_refused():
+    # A vertically centred serial and amount: the second object's first line reads as the first one's tail.
+    page = ("Utilisation of Net Proceeds\n(₹ in lakhs)\nSr. No. Particulars Amount\n"
+            "1. Funding working capital requirements of our Company 1,314.73\n"
+            "Funding capital expenditure requirements of our Company towards\n"
+            "2. Purchase of Plant and Machinery for the existing manufacturing 1,786.42\n"
+            "facility at Pune\n3. General Corporate Purposes [●]\n")
+    assert o._confirmed_text_table([(1, page), (2, page)]) is None
