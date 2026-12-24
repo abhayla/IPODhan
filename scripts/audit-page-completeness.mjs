@@ -9,7 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
-import { CLASSES, FIELDS, PASS, classify, notApplicable, pageText, readOtherSite, readSitePage } from './lib/page-completeness.mjs';
+import { CLASSES, FIELDS, PASS, REASON_TEXT, classify, notApplicable, pageText, readOtherSite, readSitePage, unknownNoteWording } from './lib/page-completeness.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -92,13 +92,18 @@ const ipos = await currentIpos();
 if (ipos.length === 0) { console.error('no current IPO found: the run proves nothing'); process.exit(2); }
 const mapped = attachReferencePages(ipos, await referenceRows());
 const results = [];
+const unknownWording = new Set();
 for (const ipo of mapped) {
   const page = await get(`${args.base}/ipos/${ipo.slug}`);
   if (!page.body) { results.push({ slug: ipo.slug, unread: page.error ?? `HTTP ${page.status}` }); continue; }
   const api = await getJson(`${args.base}/api/ipos/${ipo.slug}`);
   const detail = api.data ?? api;
   const reasons = detail.blankReasons ?? detail.ipo?.blankReasons ?? detail.metadata?.blankReasons ?? {};
-  const ours = readSitePage(pageText(page.body), today);
+  const text = pageText(page.body);
+  const ours = readSitePage(text, today);
+  unknownNoteWording(text).forEach((w) => unknownWording.add(w));
+  Object.values(ours).forEach((v) => { if (v.unknown) unknownWording.add(v.words); });
+  Object.values(reasons).forEach((r) => { const code = r?.reason ?? r; if (!REASON_TEXT[code]) unknownWording.add(`reason code ${code}`); });
   const cg = await other(ipo.verifierUrl, 'cg');
   const ipw = await other(`https://ipowatch.in/${ipo.slug.replace(/-ltd$|-limited$/, '')}-ipo-details/`, 'ipowatch');
   const ctx = {
@@ -108,7 +113,7 @@ for (const ipo of mapped) {
   const fields = {};
   for (const f of FIELDS) {
     const na = notApplicable(f.key, ctx);
-    const reason = f.reasonKey ? (reasons[f.reasonKey] ?? reasons[f.reasonKey.replace(/_(\w)/g, (_, c) => c.toUpperCase())] ?? null) : null;
+    const reason = f.reasonKey ? (reasons[f.reasonKey] ?? null) : null;
     const apiReason = typeof reason === 'string' ? reason : reason?.reason ?? null;
     const unread = cg.state === 'unread' || ipw.state === 'unread';
     const row = { class: classify({ ours: ours[f.key], na, cg: cg.has[f.key], ipw: ipw.has[f.key], apiReason, unread }) };
@@ -130,7 +135,7 @@ const perIpo = read.map((r) => ({ slug: r.slug, status: r.status, failing: FIELD
 const totals = empty();
 perField.forEach((f) => CLASSES.forEach((c) => { totals[c] += f[c]; }));
 const sources = { chittorgarhPagesRead: read.filter((r) => r.chittorgarh === 'read').length, ipowatchPagesRead: read.filter((r) => r.ipowatch === 'read').length };
-const summary = { base: args.base, date: today, currentIpos: ipos.length, pagesRead: read.length, fields: FIELDS.length, ...sources, totals };
+const summary = { base: args.base, date: today, currentIpos: ipos.length, pagesRead: read.length, fields: FIELDS.length, ...sources, totals, unknownWording: [...unknownWording] };
 
 const table = [
   `# Page completeness, ${today}, ${args.base}`,
@@ -146,6 +151,7 @@ mkdirSync(args.out, { recursive: true });
 writeFileSync(`${args.out}/page-completeness.json`, JSON.stringify({ summary, perField, perIpo, results }, null, 1));
 writeFileSync(`${args.out}/page-completeness.md`, `${table}\n`);
 console.log(JSON.stringify(summary));
+if (unknownWording.size) console.warn(`warning: blank wording not in the page's list, counted as fails: ${[...unknownWording].join(' | ')}`);
 
 // A run that could not read our own pages or the comparison site must never read as a pass or a gap.
 if (read.length < ipos.length * 0.95 || sources.chittorgarhPagesRead < read.length * 0.5) {

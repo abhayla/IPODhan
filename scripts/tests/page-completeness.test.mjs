@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { pageText, readSitePage, readOtherSite, notApplicable, classify, FIELDS } from '../lib/page-completeness.mjs';
+import { pageText, readSitePage, readOtherSite, notApplicable, classify, parseSharedList, unknownNoteWording, REASON_TEXT, FIELDS } from '../lib/page-completeness.mjs';
 import { WATCHED } from '../ops/scheduled-staleness.mjs';
 
 // Real captures, 2026-12-24 (see the first line of each file).
@@ -133,4 +133,42 @@ test('placeholder wording is never a value, in any field', () => {
       assert.deepEqual(hit, [], `${JSON.stringify(shape(w))} counted as ${hit}`);
     }
   }
+});
+
+// PR 2184 (OD-312) wording: blanks say why in place, and one "Not shown on this page" note lists the rest by name.
+const royal = fx('site-2184-royal-packaging.html');
+const list2184 = parseSharedList(fs.readFileSync(new URL('./fixtures/page-completeness/blank-reason-2184.txt', import.meta.url), 'utf8'));
+
+test('the reason wording of a page that states why is never a value', () => {
+  const r = readSitePage(royal);
+  for (const key of ['lotSize', 'marketCap', 'faceValue']) assert.equal(r[key].value, false, key);
+  assert.deepEqual(r.lotSize, { value: false, words: 'Not confirmed yet' });
+  for (const text of Object.values(list2184.texts)) {
+    assert.equal(readSitePage(`Lot size\n${text}\n`).lotSize.value, false, text);
+    assert.equal(readSitePage(`Lead Managers\n${text}\n`).leadManagers.value, false, text);
+  }
+});
+
+test('a field named in the "Not shown on this page" note is not read as shown', () => {
+  assert.match(royal, /Shares before the issue/);
+  const r = readSitePage(royal);
+  for (const key of ['sharesBefore', 'marketMakerName', 'strengths']) assert.equal(r[key].value, false, key);
+  assert.equal(r.priceBand.value, true);
+  assert.equal(r.openDate.value, true);
+});
+
+test('unknown blank wording is a fail and is reported', () => {
+  const tileRead = readSitePage('Lot size\nNot yet disclosed by the company\n').lotSize;
+  assert.deepEqual(tileRead, { value: false, words: 'Not yet disclosed by the company', unknown: true });
+  const note = '## Not shown on this page\nWithheld for now\nMarket cap\nNot confirmed yet\nISIN\n## Questions\n';
+  assert.deepEqual(unknownNoteWording(note), ['Withheld for now']);
+  assert.deepEqual(unknownNoteWording(royal), []);
+});
+
+test('the reason wording and keys come from the list the page uses', () => {
+  assert.deepEqual(REASON_TEXT, list2184.texts);
+  const live = new URL('../../web/lib/ipo-detail/blank-reason.ts', import.meta.url);
+  const keys = fs.existsSync(live) ? parseSharedList(fs.readFileSync(live, 'utf8')).keys : list2184.keys;
+  for (const f of FIELDS) if (f.reasonKey) assert.ok(keys.includes(f.reasonKey), `${f.key}: ${f.reasonKey}`);
+  assert.throws(() => parseSharedList('export const x = 1;'), /blank reason list/);
 });

@@ -1,11 +1,44 @@
 // Module 3 pass mark (design log D99 to D101): every field on a current IPO page shows a value, or is blank for a
 // proven reason AND no other site shows a value. Pure functions only; the CLI is scripts/audit-page-completeness.mjs.
 // Other sites are read by named labels and only yield "has a value / has none": nothing from them is stored.
+import { existsSync, readFileSync } from 'node:fs';
+
+// The list the page itself words its blanks from (OD-312). Read from there so the two cannot drift; the copy below
+// stands in only on a checkout without that file.
+const SHARED_LIST = new URL('../../web/lib/ipo-detail/blank-reason.ts', import.meta.url);
+const COPY = {
+  NOT_ANNOUNCED_YET: 'Not announced yet',
+  NOT_APPLICABLE: 'Not applicable to this IPO',
+  NOT_IN_FILING: 'Not stated in the offer document',
+  UNCONFIRMED: 'Not confirmed yet',
+};
+
+export function parseSharedList(source) {
+  const block = (name) => source.match(new RegExp(`export const ${name}\\b[^{]*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? '';
+  const texts = Object.fromEntries([...block('BLANK_TEXT').matchAll(/^\s*([A-Z_]+):\s*'([^']*)'/gm)].map((m) => [m[1], m[2]]));
+  const keys = [...block('BLANK_FIELDS').matchAll(/^\s*'?([\w.]+)'?:\s*\{/gm)].map((m) => m[1]);
+  if (!Object.keys(texts).length || !keys.length) throw new Error('blank reason list not readable: BLANK_TEXT or BLANK_FIELDS missing');
+  return { texts, keys };
+}
+export const REASON_TEXT = existsSync(SHARED_LIST) ? parseSharedList(readFileSync(SHARED_LIST, 'utf8')).texts : COPY;
+const WORDINGS = Object.values(REASON_TEXT);
 
 const BLANK_WORDS = ['To be declared', 'Not available yet', 'Date awaited', 'Not available', 'Awaited', 'N/A', 'TBA', '₹N/A', '-', '–', '—', ''];
 // Wording a page shows in place of a value. Matched at the start, so "Not available yet, see the advert" is blank too.
 const PLACEHOLDER = /^(₹\s*)?(not (yet )?(available|announced|declared)|date awaited|awaited|to be (declared|announced|decided)|yet to be|coming soon|n\/a\b|tba\b|tbd\b|\[●\]|[-–—]\s*($|\|))/i;
-const isBlank = (v) => BLANK_WORDS.includes(String(v ?? '').trim()) || PLACEHOLDER.test(String(v ?? '').trim());
+// Short text that reads like an excuse but is in no list: a fail, and reported so the list gets it.
+const UNKNOWN = /^(₹\s*)?(not|yet|pending|awaiting|unavailable|will be|no data)\b/i;
+const known = (v) => BLANK_WORDS.includes(v) || PLACEHOLDER.test(v) || WORDINGS.some((w) => v.startsWith(w));
+const unknown = (v) => v.length <= 80 && UNKNOWN.test(v) && !known(v);
+const isBlank = (v) => { const t = String(v ?? '').trim(); return known(t) || unknown(t); };
+const blank = (v) => ({ value: false, words: v || null, ...(unknown(v) ? { unknown: true } : {}) });
+
+// The page's note naming what it does not show: field labels in it must not read as the field being shown.
+const NOTE = /(^|\n)## Not shown on this page\n([\s\S]*?)(?=\n## |$)/;
+export function unknownNoteWording(text) {
+  const lines = (NOTE.exec(text)?.[2] ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.filter((l, i) => i % 2 === 0 && !WORDINGS.includes(l));
+}
 
 export function pageText(html) {
   return String(html)
@@ -27,7 +60,7 @@ const tile = (label) => (t) => {
   const m = t.match(new RegExp(`(?:^|\\n)\\s*${label}\\s*\\n\\s*([^\\n]*)`, 'i'));
   if (!m) return value(false);
   const v = m[1].trim();
-  return isBlank(v) ? { value: false, words: v || null } : value(true);
+  return isBlank(v) ? blank(v) : value(true);
 };
 const has = (re) => (t) => value(re.test(t));
 // A label or heading followed by free text (a name, a paragraph, a list): the text must not be a placeholder.
@@ -35,12 +68,13 @@ const followed = (re) => (t) => {
   const m = re.exec(t);
   if (!m) return value(false);
   const next = t.slice(m.index + m[0].length).split('\n').map((l) => l.trim()).find((l) => l !== '') ?? '';
-  return value(next !== '' && !isBlank(next));
+  if (next !== '' && isBlank(next)) return blank(next);
+  return value(next !== '');
 };
 // Timetable entries render as "AllotmentWed 16 Dec".
 const event = (label) => (t) => {
   if (new RegExp(`${label}\\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \\d`).test(t)) return value(true);
-  const m = t.match(new RegExp(`${label}\\s*(Date awaited|To be declared|Not available yet)`));
+  const m = t.match(new RegExp(`${label}\\s*(Date awaited|To be declared|Not available yet|${WORDINGS.join('|')})`));
   return { value: false, words: m ? m[1] : null };
 };
 const cells = (line) => line.split('|').map((c) => c.trim());
@@ -69,10 +103,10 @@ const F = (key, block, label, site, cg = never, ipowatch = never, reasonKey = nu
 export const FIELDS = [
   F('priceBand', 'IPO details', 'Price band or issue price', (t) => (tile('Price band')(t).value ? value(true) : tile('Issue price')(t)), yes(/(Price Band|Issue Price)\s*\|?\s*₹\s*\d/i), yes(/Price Band\s*\|?\s*₹\s*\d/i), 'ipos.priceRangeMax'),
   F('lotSize', 'IPO details', 'Lot size', tile('Lot size'), yes(/Lot Size\s*\|?\s*[\d,]+ Shares/i), yes(/Lot Size\s*\|?\s*[\d,]+ Shares/i), 'ipos.lotSize'),
-  F('minInvestment', 'IPO details', 'Minimum investment', tile('Minimum investment'), yes(/Min\.? Investment\s*\|?\s*₹\s*\d/i), yes(/Min\.? Investment\s*\n?\s*₹\s*\d/i)),
+  F('minInvestment', 'IPO details', 'Minimum investment', tile('Minimum investment'), yes(/Min\.? Investment\s*\|?\s*₹\s*\d/i), yes(/Min\.? Investment\s*\n?\s*₹\s*\d/i), 'ipos.minInvestment'),
   F('issueSize', 'IPO details', 'Issue size (rupees)', tile('Issue size'), yes(/Issue Size\s*\|?\s*₹\s*[\d,]/i), yes(/Issue Size\s*\|?\s*\n?\s*(Approx )?[\d,.]+ Cr/i), 'ipos.issueSize'),
-  F('issueSizeShares', 'IPO details', 'Issue size in shares', has(/Issue size in shares|shares on offer\n\s*[\d,]/i), yes(/[\d,]+ shares\b/i), yes(/[\d,]+ Equity Shares/i), 'ipo_details.issueSizeShares'),
-  F('marketCap', 'IPO details', 'Market cap', tile('Market cap'), yes(/Market Cap\s*\|?\s*₹\s*[\d,]/i), never, 'financial_data.marketCap'),
+  F('issueSizeShares', 'IPO details', 'Issue size in shares', has(/Issue size in shares|shares on offer\n\s*[\d,]/i), yes(/[\d,]+ shares\b/i), yes(/[\d,]+ Equity Shares/i)),
+  F('marketCap', 'IPO details', 'Market cap', tile('Market cap'), yes(/Market Cap\s*\|?\s*₹\s*[\d,]/i), never, 'ipos.marketCap'),
   F('faceValue', 'Issue', 'Face value', tile('Face value'), yes(/Face Value\s*\|?\s*₹/i), yes(/Face Value\s*\|?\s*₹/i), 'ipos.faceValue'),
   F('saleType', 'Issue', 'Sale type', tile('Sale type'), yes(/Sale Type\s*\|?\s*\S/i), yes(/Sale Type\s*\|/i)),
   F('issueType', 'Issue', 'Issue type', tile('Issue type'), yes(/Bookbuilding|Fixed Price/i), yes(/Issue Type\s*\|/i), 'ipo_details.issueType'),
@@ -91,51 +125,52 @@ export const FIELDS = [
   F('creditDate', 'Timetable', 'Shares credited date', event('Shares credited'), yes(/Shares Credited\s*\|?\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun),/i), yes(/Demat Credit\s*\n\s*\d/i), 'ipo_details.creditOfSharesDate'),
   F('listingDate', 'Timetable', 'Listing date', event('Listing'), yes(/Listed on|Listing Date/i), yes(/Listing Date\s*\|/i), 'ipos.listingDate'),
   F('upiCutoff', 'Timetable', 'UPI cut-off time', tile('UPI mandate cut-off'), never, never, 'ipo_details.upiCutoffTime'),
-  F('listingPrice', 'After listing', 'Listing price', tile('Listing Price'), yes(/Listing Day Trading Information/i)),
+  F('listingPrice', 'After listing', 'Listing price', tile('Listing Price'), yes(/Listing Day Trading Information/i), never, 'listingPrice'),
   F('lastPrice', 'After listing', 'Last price and range', tile('Last price'), yes(/IPO Stock Quote/i)),
-  F('about', 'About', 'About the company', followed(/## About [^\n]*\n/), yes(/## About /), yes(/## About Company/)),
-  F('strengths', 'About', 'Competitive strengths', followed(/Competitive strengths[^\n]*\n/i), yes(/Competitive Strengths/i), yes(/## Strengths/)),
-  F('reservationPct', 'Reservation', 'Reservation by category (%)', has(/## Issue reservation|Share allocation across/i), yes(/## Issue Reservation/), yes(/## Issue Reservation/)),
-  F('reservationShares', 'Reservation', 'Shares reserved per category', has(/Shares reserved|Category \| Shares/i), yes(/Investor Category \|/i), yes(/Investor Category \| Shares Offered/i), 'ipo_details.qibSharesOffered'),
-  F('maxAllottees', 'Reservation', 'Maximum allottees', has(/Maximum (retail )?allottees/i), yes(/Max Allottees[\s\S]{0,900}?%\s*\|\s*\d[\d,]*\s*\|/i), never, 'ipo_details.retailMaxAllottees'),
-  F('lotTable', 'Lot', 'Lot table', has(/Application \| Lots \| Shares/), yes(/Retail \(Min\)/i), yes(/Retail\) \(Min\)/i)),
+  F('about', 'About', 'About the company', followed(/## About [^\n]*\n/), yes(/## About /), yes(/## About Company/), 'ipos.companyDescription'),
+  F('strengths', 'About', 'Competitive strengths', followed(/Competitive strengths[^\n]*\n/i), yes(/Competitive Strengths/i), yes(/## Strengths/), 'ipo_details.competitiveStrengths'),
+  F('reservationPct', 'Reservation', 'Reservation by category (%)', has(/## Issue reservation|Share allocation across/i), yes(/## Issue Reservation/), yes(/## Issue Reservation/), 'reservation'),
+  F('reservationShares', 'Reservation', 'Shares reserved per category', has(/Shares reserved|Category \| Shares/i), yes(/Investor Category \|/i), yes(/Investor Category \| Shares Offered/i), 'reservation'),
+  F('maxAllottees', 'Reservation', 'Maximum allottees', has(/Maximum (retail )?allottees/i), yes(/Max Allottees[\s\S]{0,900}?%\s*\|\s*\d[\d,]*\s*\|/i), never),
+  F('lotTable', 'Lot', 'Lot table', has(/Application \| Lots \| Shares/), yes(/Retail \(Min\)/i), yes(/Retail\) \(Min\)/i), 'ipos.lotSize'),
   F('anchorFigures', 'Anchor', 'Anchor date, shares, amount', tile('Anchor Portion'), yes(/Anchor Portion/i), never, 'anchor'),
   F('anchorList', 'Anchor', 'Anchor investor list', followed(/## Individual Investor Allocations[^\n]*\n/), never, yes(/## IPO Anchor Investors/), 'anchor'),
   F('sellingShareholders', 'Selling', 'Selling shareholders', followed(/## Selling shareholders[^\n]*\n/i), yes(/## Offer For Sale - Selling Shareholders/i), never, 'sellingShareholders'),
   F('subscriptionTimes', 'Subscription', 'Subscription (times)', has(/(^|\n)Total \| [\d,.]+x|## Subscription by category\s*\n\s*[\d,.]+x/), yes(/is subscribed [\d,.]+ times/i), yes(/Subscription\s*\n\s*[\d,.]+x/i), 'subscription'),
   F('subscriptionShares', 'Subscription', 'Shares offered and bid', has(/(^|\n)Total \| [\d,.]+x \| [\d,]{3,} \| [\d,]{3,}/), yes(/Shares bid for/i), never, 'subscription'),
-  F('revenueLatest', 'Financials', 'Revenue from operations, latest full year', ownYear('Revenue from operations'), theirYear('Revenue'), theirYear('Revenue')),
-  F('totalIncomeLatest', 'Financials', 'Total income, latest full year', ownYear('Total income'), theirYear('Total Income'), theirYear('Total Income')),
-  F('ebitdaLatest', 'Financials', 'EBITDA, latest full year', ownYear('EBITDA'), theirYear('EBITDA'), theirYear('EBITDA')),
-  F('patLatest', 'Financials', 'Profit after tax, latest full year', ownYear('Profit after tax'), theirYear('Profit After Tax'), theirYear('Profit After Tax')),
-  F('netWorthLatest', 'Financials', 'Net worth, latest full year', ownYear('Net worth'), theirYear('NET Worth'), theirYear('NET Worth')),
-  F('assetsLatest', 'Financials', 'Total assets, latest full year', ownYear('(Total )?assets'), theirYear('Assets'), theirYear('Assets')),
-  F('reservesLatest', 'Financials', 'Reserves, latest full year', ownYear('Reserves'), theirYear('Reserves'), theirYear('Reserves')),
-  F('borrowings', 'Financials', 'Borrowings, latest full year', ownYear('(Total )?borrowing'), theirYear('Total Borrowing'), theirYear('Total Borrowing')),
+  F('revenueLatest', 'Financials', 'Revenue from operations, latest full year', ownYear('Revenue from operations'), theirYear('Revenue'), theirYear('Revenue'), 'financials'),
+  F('totalIncomeLatest', 'Financials', 'Total income, latest full year', ownYear('Total income'), theirYear('Total Income'), theirYear('Total Income'), 'financials'),
+  F('ebitdaLatest', 'Financials', 'EBITDA, latest full year', ownYear('EBITDA'), theirYear('EBITDA'), theirYear('EBITDA'), 'financials'),
+  F('patLatest', 'Financials', 'Profit after tax, latest full year', ownYear('Profit after tax'), theirYear('Profit After Tax'), theirYear('Profit After Tax'), 'financials'),
+  F('netWorthLatest', 'Financials', 'Net worth, latest full year', ownYear('Net worth'), theirYear('NET Worth'), theirYear('NET Worth'), 'financials'),
+  F('assetsLatest', 'Financials', 'Total assets, latest full year', ownYear('(Total )?assets'), theirYear('Assets'), theirYear('Assets'), 'financials'),
+  F('reservesLatest', 'Financials', 'Reserves, latest full year', ownYear('Reserves'), theirYear('Reserves'), theirYear('Reserves'), 'financials'),
+  F('borrowings', 'Financials', 'Borrowings, latest full year', ownYear('(Total )?borrowing'), theirYear('Total Borrowing'), theirYear('Total Borrowing'), 'financials'),
   F('epsBasic', 'Financials', 'EPS', (t) => value(/(^|\n)\s*(Basic )?EPS[^\n]*\|\s*-?[\d.]+/i.test(t)), yes(/EPS \(₹\) \|\s*-?\d/i), yes(/Earning Per Share \(EPS\) \|\s*₹?-?\d/i), 'financial_data.eps'),
   F('roe', 'KPIs', 'Return on equity or net worth', (t) => value(/(^|\n)\s*(ROE|RoNW)[^\n]*(\||\n)\s*-?\d[\d.]*%/i.test(t)), yes(/(ROE|RoNW) \|\s*-?\d/i), yes(/(ROE|RoNW)\)? \|\s*-?\d/i), 'financial_data.roe'),
-  F('nav', 'KPIs', 'Net asset value per share', has(/(Net asset value|\bNAV\b)[^\n]{0,30}\n\s*₹?\s*\d/i), yes(/NAV \|\s*\d/), yes(/Net Asset Value \(NAV\) \|\s*₹?\d/i), 'financial_data.nav'),
+  F('nav', 'KPIs', 'Net asset value per share', has(/(Net asset value|\bNAV\b)[^\n]{0,30}\n\s*₹?\s*\d/i), yes(/NAV \|\s*\d/), yes(/Net Asset Value \(NAV\) \|\s*₹?\d/i)),
   F('priceToBook', 'KPIs', 'Price to book', tile('Price-to-Book Value'), yes(/P\/B \(x\) \|[^\n]*\d/i), never, 'financial_data.priceToBook'),
   F('pe', 'KPIs', 'P/E', has(/P\/E[^\n]{0,40}(\n|\|)\s*-?\d/i), yes(/P\/E \(x\) \|\s*-?\d/i), yes(/P\/E Ratio \|\s*-?\d/i), 'financial_data.peRatio'),
-  F('objects', 'Objects', 'Objects of the issue', followed(/## Objects of the (issue|offer)[^\n]*\n/i), yes(/## IPO Objects of the Issue/i), yes(/## Objects of the Issue/i), 'objects'),
-  F('holdingBefore', 'Shareholding', 'Promoter holding before the issue', has(/(Promoter Holding Pre Issue|Pre-issue|Pre-Offer|Before the issue)[^\n]{0,60}\n?[^\n]{0,20}\d+\.\d+%/i), yes(/Promoter and Promoter Group \|\s*\d/i), yes(/Promoter and Promoter Group \|\s*\d/i), 'financial_data.promoterHoldingPre'),
-  F('holdingAfter', 'Shareholding', 'Promoter holding after the issue', has(/(Promoter Holding Post Issue|Post-issue|Post-Offer|After the issue)[^\n]{0,60}\n?[^\n]{0,20}\d+\.\d+%/i), yes(/Promoter and Promoter Group \|\s*[\d.]+%\s*\|\s*\d/i), yes(/Promoter and Promoter Group \|\s*[\d.]+%\s*\|\s*\d/i), 'financial_data.promoterHoldingPost'),
-  F('promoterNames', 'Shareholding', 'Promoter names', followed(/\nPromoters[ \t]*\n(Total shares held[^\n]*\n)?/), yes(/Company Promoters:/i), yes(/is the company's promoter/i)),
+  F('objects', 'Objects', 'Objects of the issue', followed(/## Objects of the (issue|offer)[^\n]*\n/i), yes(/## IPO Objects of the Issue/i), yes(/## Objects of the Issue/i), 'ipos.objectives'),
+  F('holdingBefore', 'Shareholding', 'Promoter holding before the issue', has(/(Promoter Holding Pre Issue|Pre-issue|Pre-Offer|Before the issue)[^\n]{0,60}\n?[^\n]{0,20}\d+\.\d+%/i), yes(/Promoter and Promoter Group \|\s*\d/i), yes(/Promoter and Promoter Group \|\s*\d/i), 'promoterHolding'),
+  F('holdingAfter', 'Shareholding', 'Promoter holding after the issue', has(/(Promoter Holding Post Issue|Post-issue|Post-Offer|After the issue)[^\n]{0,60}\n?[^\n]{0,20}\d+\.\d+%/i), yes(/Promoter and Promoter Group \|\s*[\d.]+%\s*\|\s*\d/i), yes(/Promoter and Promoter Group \|\s*[\d.]+%\s*\|\s*\d/i), 'promoterHolding'),
+  F('promoterNames', 'Shareholding', 'Promoter names', followed(/\nPromoters[ \t]*\n(Total shares held[^\n]*\n)?/), yes(/Company Promoters:/i), yes(/is the company's promoter/i), 'promoters'),
   F('peers', 'Peers', 'Recently listed in the same industry', followed(/## Recently listed[^\n]*\n/i), yes(/Recently Listed/i), never, 'peers'),
   F('registrar', 'Contacts', 'Registrar name', followed(/## Registrar to the issue[ \t]*\n/), yes(/## IPO Registrar/), yes(/(^|\n)Registrar\s*\n/), 'ipos.registrar'),
   F('registrarContact', 'Contacts', 'Registrar phone or email', has(/## Registrar contact\s*\n[^\n]*\n\s*(Phone|Email|Website)/), yes(/## IPO Registrar\s*\n[^\n]*\n\s*[\d+]/), yes(/(^|\n)Registrar\s*\n[^\n]*\n\s*[\d+]/)),
   F('leadManagers', 'Contacts', 'Lead managers', followed(/Lead Managers(?: appointed[^\n]*\n|[ \t]*\n?)/), yes(/## IPO Lead Manager/), yes(/(^|\n)Lead Managers\s*\n/), 'ipos.leadManagers'),
   F('companyAddress', 'Contacts', 'Company address', tile('Address'), yes(/## Contact Details/), yes(/## Contact Details/), 'ipo_details.companyAddress'),
-  F('companyWebsite', 'Contacts', 'Company website', tile('Website'), yes(/Visit Website/), yes(/Visit Website/), 'ipos.companyWebsite'),
-  F('riskFactors', 'Risks', 'Risk factors', has(/## Risk Factors \(\d/), never, yes(/## Risks/)),
+  F('companyWebsite', 'Contacts', 'Company website', tile('Website'), yes(/Visit Website/), yes(/Visit Website/)),
+  F('riskFactors', 'Risks', 'Risk factors', has(/## Risk Factors \(\d/), never, yes(/## Risks/), 'riskFactors'),
 ];
 
 // The last April-to-March year that has ended, allowing until July for its accounts to reach an offer document.
 const latestFullYear = (today) => Number(today.slice(0, 4)) - (today.slice(5, 7) >= '07' ? 0 : 1);
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
-export function readSitePage(text, today = istToday()) {
+export function readSitePage(page, today = istToday()) {
   const fy = latestFullYear(today);
+  const text = page.replace(NOTE, '$1');
   const got = Object.fromEntries(FIELDS.map((f) => [f.key, f.site(text, fy)]));
   got.saleType = { ...got.saleType, text: text.match(/(?:^|\n)\s*Sale type\s*\n\s*([^\n]+)/i)?.[1].trim() ?? null };
   return got;
