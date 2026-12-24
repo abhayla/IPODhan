@@ -22,6 +22,8 @@ def headline(path, doc_type):
 
 @pytest.mark.parametrize("path, doc_type, face", [
     ("extractor/oswal-cables-rhp-cover-pages.json", "RHP", 5.0),
+    # "EQUITY SHARES OF 10 EACH", with no "face value" in the offer sentence (the page showed 1).
+    ("extractor/paptech-corp-rhp-cover-pages.json", "RHP", 10.0),
     ("cover-block/vishal-nirmiti-mainboard-rhp.json", "RHP", 10.0),
     ("extractor/german-green-steel-and-power-ltd-rhp-cover-pages.json", "RHP", 10.0),
     ("extractor/moneyview-ltd-rhp-cover-pages.json", "RHP", 1.0),
