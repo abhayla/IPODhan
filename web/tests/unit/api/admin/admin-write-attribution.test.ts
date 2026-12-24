@@ -229,6 +229,22 @@ describe('non-field admin writes record the admin (name + id) in audit_logs (Tie
     expectAttributed('ANCHOR_INVESTORS_SAVED');
   });
 
+  it('anchor-investors POST saves a blank investor count as blank (R-group14 W3)', async () => {
+    const { POST } = await import('@/app/api/admin/anchor-investors/route');
+    const res = await POST(
+      json('http://l/api/admin/anchor-investors', 'POST', {
+        ipoId: '11111111-1111-4111-8111-111111111111',
+        bidDate: '2026-12-18',
+        totalSharesOffered: 100,
+        totalAmountRaised: '1.5',
+        anchorInvestorsCount: null,
+      }),
+      {} as never
+    );
+    expect(res.status).toBe(200);
+    expect(anchorUpsert).toHaveBeenCalledWith(expect.objectContaining({ anchorInvestorsCount: null }));
+  });
+
   it('anchor-investors POST refuses an investor list: the list is edited through the list editor (OD-107)', async () => {
     const { POST } = await import('@/app/api/admin/anchor-investors/route');
     const res = await POST(

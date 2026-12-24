@@ -211,3 +211,28 @@ describe('readChittorgarhIssueStructure (fixed price page)', () => {
     expect(r.refused).toEqual([]);
   });
 });
+
+describe('share counts on another offer size than our document (apar-advertisers, 24 Dec 2026)', () => {
+  const kwick = readChittorgarhIssueStructure(KWICK);
+  const receipts = (value: number, docType = 'RHP') => [{ table: 'ipo_valuation', field: 'totalSharesAtCap', value: String(value), docType }];
+  const counts = (p: ReturnType<typeof planIssueStructureFill>) =>
+    ['sharesPostIssue', 'marketMakerShares', 'qibSharesOffered', 'retailSharesOffered'].map((c) => p.ipo_details[c]);
+
+  it('leaves them blank and takes back its own', () => {
+    const resized = { ...empty(), receipts: receipts(kwick.totalShares! - 8000) };
+    const p = planIssueStructureFill(kwick, resized, nothingMine);
+    expect(counts(p)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(p.reservationSet ?? []).toEqual([]);
+    expect(p.disagreements.join()).toMatch(/our document prints an offer/);
+
+    const own = { ...resized, details: { marketMakerShares: kwick.marketMakerShares } };
+    const mine: LastWritten = (_t, f) => (f === 'marketMakerShares' ? String(kwick.marketMakerShares) : undefined);
+    expect(planIssueStructureFill(kwick, own, mine).ipo_details.marketMakerShares).toBeNull();
+  });
+
+  it('fills them when the document agrees, or only a draft differs', () => {
+    for (const r of [receipts(kwick.totalShares!), receipts(1, 'DRHP')]) {
+      expect(planIssueStructureFill(kwick, { ...empty(), receipts: r }, nothingMine).ipo_details.marketMakerShares).toBe(kwick.marketMakerShares);
+    }
+  });
+});

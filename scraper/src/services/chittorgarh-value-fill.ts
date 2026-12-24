@@ -21,6 +21,7 @@ import {
 } from '../scrapers/chittorgarh-detail-financials.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
+import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import { loadRefusedNumbers } from './chittorgarh-document-refusals.js';
 import { lockStoredRows, storedFingerprint } from './chittorgarh-fill-guard.js';
 import { invalidateIPOCaches } from './cache-invalidator.js';
@@ -32,6 +33,7 @@ import {
   type FillPlanInput,
   type StoredProvenance,
 } from './chittorgarh-value-fill-plan.js';
+import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
 
 export const VALUE_FILL_PAGES_PER_CYCLE = 25;
 export const VALUE_FILL_REREAD_SECONDS = 6 * 60 * 60;
@@ -56,7 +58,7 @@ export interface ValueFillCandidate {
 
 export type ValueFillStored = Pick<
   FillPlanInput,
-  'statements' | 'financialData' | 'provenance' | 'receipts' | 'finalDocumentFiled' | 'adminHeld' | 'refusals'
+  'statements' | 'financialData' | 'provenance' | 'receipts' | 'finalDocumentFiled' | 'adminHeld' | 'refusals' | 'hiddenDrafts'
 >;
 
 export interface ValueFillDeps {
@@ -133,6 +135,11 @@ export async function runChittorgarhValueFill(
       }
       await deps.markRead(c.ipoId, VALUE_FILL_REREAD_SECONDS);
     } catch (err) {
+      if (err instanceof ChittorgarhPageNotAsked) {
+        s.read--;
+        s.deferred++;
+        continue;
+      }
       const cause = (err as { cause?: { message?: string; code?: string } } | undefined)?.cause;
       s.failed.push({ slug: c.slug, cause: `${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}` });
       deps.logger.warn({ ipoId: c.ipoId, slug: c.slug, err }, 'chittorgarh value fill: failed');
@@ -152,7 +159,7 @@ async function readStored(dbx: NodePgDatabase<typeof schema>, ipoId: string): Pr
   const stored = await dbx.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, ipoId));
   const sources = await rowsOf(dbx, sql`
     select table_name, coalesce(row_key, '') as row_key, field_name, source::text as source,
-           data_lineage->>'method' as method, data_lineage->>'value' as value
+           data_lineage->>'method' as method, data_lineage->>'value' as value, data_lineage->>'docType' as doc_type
       from field_sources where ipo_id = ${ipoId}::uuid and table_name in ('financial_data', 'financial_statements')`);
   const provenance = new Map<string, StoredProvenance>(
     sources.map((r) => {
@@ -177,6 +184,15 @@ async function readStored(dbx: NodePgDatabase<typeof schema>, ipoId: string): Pr
     finalDocumentFiled: evidence.documentTypes.some((t) => t === 'RHP' || t === 'PROSPECTUS'),
     adminHeld: evidence.adminHeld,
     refusals: await loadRefusedNumbers(dbx, ipoId),
+    hiddenDrafts: hiddenDraftCells({
+      statements: stored as never,
+      financialData: camel,
+      evidence,
+      sources: new Map(sources.map((r) => [
+        provenanceKey(String(r.table_name), String(r.row_key), String(r.field_name)),
+        { source: String(r.source), docType: r.doc_type == null ? null : String(r.doc_type) },
+      ])),
+    }),
   };
   }
 

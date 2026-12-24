@@ -328,10 +328,18 @@ def _repair_split_digits(line, split_cells=False):
     return line
 
 
+# "Profit for the year ended March 31, 2026 divided by ...": the date's digits are not amounts
+# (Fusion Klassroom read "31, 2026" as a profit of 312026).
+_WRITTEN_DATE = re.compile(
+    r"\b(?:(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+"
+    r"\d{1,2}(?:st|nd|rd|th)?\s*,\s*|\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|"
+    r"August|September|October|November|December)\s*,?\s*)20\d\d\b", re.I)
+
+
 def money_values(line):
     """All money-like numbers on a line; accounting-negatives (parens) handled."""
     out = []
-    for tok in MONEY.findall(_normalize_numbers(line)):
+    for tok in MONEY.findall(_normalize_numbers(_WRITTEN_DATE.sub(" ", line))):
         neg = tok.startswith("(") and tok.endswith(")")
         n = tok.strip("()").replace(",", "")
         if n in ("", "-"):
@@ -459,8 +467,13 @@ def _align_factory(column_fy, annual_years):
     NOTE_TOKEN = re.compile(r"^\(?\d{1,2}\)?$")
 
     def align(line):
-        tokens = MONEY.findall(_normalize_numbers(line))
+        tokens = MONEY.findall(_normalize_numbers(_WRITTEN_DATE.sub(" ", line)))
         vals = money_values(line)
+        # "Net Profit after tax (4) 97.88 40.24": the first year's figure wrapped to another line and the
+        # footnote mark took its place (Nityas). A bare "(4)" before decimals is a mark, never a loss.
+        if (len(tokens) > 1 and len(tokens) == len(vals) and re.match(r"^\(\d{1,2}\)$", tokens[0])
+                and all("." in t for t in tokens[1:])):
+            tokens, vals = tokens[1:], vals[1:]
         extra = len(vals) - ncols
         if ncols >= 1 and 0 <= extra <= 2 and len(tokens) == len(vals):
             leading = tokens[:extra]
@@ -708,11 +721,20 @@ _DAY_THEN_YEARS = re.compile(r"^\s*(30|31),?\s+((?:20\d{2}\s*){2,})$")
 _BARE_STUB_MONTH = re.compile(r"\b(June|September|December)\s+(?=March)", re.I)
 
 
+_YEARS_AFTER_DAY = re.compile(r"^\s*(?:31\s*,\s*20\d{2}\s*){2,}$")
+
+
 def _repair_wrapped_header(window):
     """"31st March, As at 31st As at 31st / 2026 March, 2025 March, 2024" and
     "ended June March 31, March 31, / 30, 2026 2026 2025" rewritten so each column
     keeps its own period end (Kratikal p56, Gujarat Victory p84)."""
     out = list(window)
+    # "Year ended March Year ended March / Particulars Note No. / 31, 2026 31, 2025" (Fusion Klassroom).
+    for i, ln in enumerate(out):
+        days = _YEARS_AFTER_DAY.match(ln)
+        years = days and re.findall(r"20\d{2}", ln)
+        if years and any(len(re.findall(r"\bMarch\b", above, re.I)) == len(years) for above in out[max(0, i - 2):i]):
+            out[i] = " ".join("March 31, %s" % y for y in years)
     ordinal = any(re.search(r"\b31st\b", ln) for ln in out)
     for i, ln in enumerate(out):
         if ordinal and _YEARS_WITH_MARCH.match(ln):
@@ -728,11 +750,22 @@ def _repair_wrapped_header(window):
 _COMPANY_SUFFIX = re.compile(r"\b(?:Limited|Ltd\.?)(?![a-z])", re.I)
 
 
+_COLUMN_YEARS_LINE = re.compile(
+    r"^\s*(?:Particulars\s+)?(?:(?:(?:March\s+31\s*,?|31\s+March\s*,?|Fiscal|FY)\s*)20\d\d\s*){2,}$", re.I)
+
+
 def _in_peer_table(lines, i):
     """A row under a heading that names two or more companies has one column per COMPANY, not
     per year (LCC Projects: "Net Worth 8,884.11 6,299.50 12,327.07" is three companies)."""
-    return any(len(_COMPANY_SUFFIX.findall(ln)) >= 2 and len(ln.split()) < 20
-               for ln in lines[max(0, i - 40):i])
+    for ln in reversed(lines[max(0, i - 40):i]):
+        # A header of distinct years between them: the row's columns are years, whatever prose above
+        # names two companies (Elevate) or says "private limited ... public limited" (Glass Wall).
+        years = _COLUMN_YEARS_LINE.match(ln) and re.findall(r"20\d\d", ln)
+        if years and len(set(years)) == len(years):
+            return False
+        if len(_COMPANY_SUFFIX.findall(ln)) >= 2 and len(ln.split()) < 20:
+            return True
+    return False
 
 
 # E-doc-ebitda-peer-table. A peer comparison table has one column per COMPANY: Transline's DRHP p182
@@ -772,7 +805,8 @@ def _table_disagrees_with_statement(lines, i, align, statement, page_unit, unit)
         if _NOT_AN_AMOUNT_ROW.search(ln) or _NOT_THE_METRIC_ROW.search(ln) or _SEGMENT_PROFIT.search(ln):
             continue
         for rx, key in PNL_METRICS:
-            if key == "eps" or key not in statement:
+            # EPS and EBITDA are defined differently from table to table (Sonaselection, Hy-Tech).
+            if key not in ("revenue", "totalIncome", "profit") or key not in statement:
                 continue
             match = rx.search(ln)
             if not match or _DENOMINATOR.search(ln[:match.start()]):
@@ -1548,7 +1582,7 @@ def _in_unit(key, series, from_unit, to_unit):
     return {y: round(v * factor, 6) for y, v in series.items()}
 
 
-PNL_FILL_KEYS = ("totalIncome", "eps")
+PNL_FILL_KEYS = ("totalIncome", "eps", "profit")
 CROSS_CHECK_KEYS = ("revenue", "profit")
 
 
@@ -1575,7 +1609,9 @@ def _fill_missing_from_pnl_page(kpi_metrics, best, candidates):
     agree_ok, agree_detail, _agree_offenders = check_cross_document_agreement(
         a, b, tol=0.01, label_a="KPI table", label_b="restated P&L page")
 
-    contributed = [k for k in missing if k in pnl["metrics"]]
+    # A KPI table that lacks PAT takes it only from a page whose revenue matches (Glass Wall): an
+    # unmatched page may be a subsidiary's.
+    contributed = [k for k in missing if k in pnl["metrics"] and (k != "profit" or agree_ok)]
     if agree_ok is False:
         # MINOR-2: `contributed` (totalIncome/eps) never made it into
         # `kpi_metrics` — they are the candidate fill keys, not keys actually
@@ -1773,7 +1809,6 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
         for n, ln in enumerate(page_lines):
             for rx, key in OTHER_METRICS:
                 if (key in result["metrics"] or _in_peer_table(page_lines, n)
-                        or (key == "netWorth" and _is_eligibility_calculation(t))
                         or _in_other_table(page_lines, n, best["years"])
                         or _in_comparison_table(page_lines, n)):
                     continue
@@ -1782,6 +1817,11 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                 if m and _is_clean_data_row(ln, end):
                     mapped = align(ln)
                     if mapped:
+                        # An adjusted eligibility page's net worth is taken only when the balance sheet's Total
+                        # Equity prints the same figures (Sonaselection), not an adjusted one (Appl).
+                        if (key == "netWorth" and _is_eligibility_calculation(t)
+                                and not _is_balance_sheet_total_equity(page_texts, mapped)):
+                            continue
                         row_unit = _unit_cell(ln, end)[0] or page_unit
                         if _table_disagrees_with_statement(
                                 page_lines, n, align, best["metrics"], page_unit,

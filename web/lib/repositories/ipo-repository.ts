@@ -18,6 +18,7 @@ import { SLUG_FALLBACK_MIN_SIMILARITY } from '../config/search';
 import { BaseRepository } from './base-repository';
 import { withEffectiveAllotmentCheckUrl } from '@ipodhan/shared/utils/registrar-display';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { isSecondSiteAnchor } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { servedGainSql, servedListingGainSql } from './served-gain-sql';
 import {
@@ -508,7 +509,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             // never render a link the standing health check has confirmed broken.
             registrarRelation: registrarData ? withEffectiveAllotmentCheckUrl(registrarData) : registrarData,
             ipoScore: ipoScore, // Story 4.7
-            anchorInvestor: anchorInvestor, // Story 11.10
+            anchorInvestor: anchorInvestor && { ...anchorInvestor, fromSecondSite: await this.anchorFromSecondSite(anchorInvestor) }, // Story 11.10
             ipoDemandGraph: demandGraph, // Phase 3B: DemandGraph component
           });
         } catch (error) {
@@ -521,6 +522,21 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       },
       CacheTTL.IPO_DETAIL
     );
+  }
+
+  /** Whether the stored anchor figures are still the second site's (field_sources mark of the checked fill). */
+  private async anchorFromSecondSite(row: typeof anchorInvestors.$inferSelect): Promise<boolean> {
+    const [prior] = await this.db
+      .select({ lineage: schema.fieldSources.dataLineage })
+      .from(schema.fieldSources)
+      .where(and(
+        eq(schema.fieldSources.ipoId, row.ipoId),
+        eq(schema.fieldSources.tableName, 'anchor_investors'),
+        eq(schema.fieldSources.fieldName, 'row'),
+        eq(schema.fieldSources.source, 'CHITTORGARH')
+      ))
+      .limit(1);
+    return isSecondSiteAnchor(row, (prior?.lineage as { value?: string } | null | undefined)?.value);
   }
 
   /**

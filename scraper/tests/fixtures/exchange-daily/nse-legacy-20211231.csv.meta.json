@@ -1,0 +1,6 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/historical/EQUITIES/2021/DEC/cm31DEC2021bhav.csv.zip",
+  "capturedAt": "2026-12-24",
+  "pageType": true,
+  "note": "Real exchange daily file, trimmed to the header and the rows the tests read; lines unchanged."
+}
