@@ -128,11 +128,11 @@ _PART_TOTAL_RX = re.compile(
 _GROUP_HEADING_RX = re.compile(
     r"^[ \t]*(?:\(?b\)?[.)]?[ \t]*)?(?:members[ \t]+of[ \t]+(?:the[ \t]+|our[ \t]+)?)?"
     r"promoters?[\u2019']?[ \t]*group(?:[ \t]*\(b\))?[ \t^*#:]*$", re.I | re.M)
-# A further part of the group after (B) means (A) and (B) are not all of it.
-_MORE_GROUP_RX = re.compile(
-    r"^[ \t]*(?:\(?[c-e]\)?[.)]?[ \t]*)?(?:members[ \t]+of[ \t]+(?:the[ \t]+|our[ \t]+)?)?promoters?[\u2019']?[ \t]*group\b",
-    re.I | re.M)
-_ANY_TOTAL_RX = re.compile(r"^[ \t]*(?:(?:sub|grand)[\s\-]*)?total\b", re.I | re.M)
+# The public holders must open right after part (B): anything else may be more of the group.
+_PUBLIC_OPENS_RX = re.compile(
+    r"\s*(?:\(?c\)?[.)]?[ \t]*)?(?:(?:additional[ \t]+)?top[ \t\-]*(?:10|ten)\b|(?:other[ \t]+)?public\b)", re.I)
+# One holder's row: its shares, then its percentage.
+_MEMBER_ROW_RX = re.compile(r"[ \t](\d[\d,]*)[ \t]+(?:\d{1,3}\.\d{1,2}[ \t]*%|negligible)", re.I)
 
 
 def _part_totals(page_texts, pre_total):
@@ -145,18 +145,18 @@ def _part_totals(page_texts, pre_total):
         totals = list(_PART_TOTAL_RX.finditer(text or ""))
         for a, b in zip(totals, totals[1:]):
             between = text[a.end():b.start()]
+            heading = _GROUP_HEADING_RX.search(between)
             if (a.group(1).lower(), b.group(1).lower()) != ("a", "b") or _OTHER_HOLDERS_RX.search(between) \
-                    or not _GROUP_HEADING_RX.search(between):
+                    or not heading or re.search(r"non[\s\-]*$", between[:heading.start()], re.I):
                 continue
             after = text[b.end():]
-            after = after[after.find("\n") + 1:]
-            end = _ANY_TOTAL_RX.search(after)
-            if _MORE_GROUP_RX.search(after, 0, end.start() if end else len(after)):
+            if not _PUBLIC_OPENS_RX.match(after[after.find("\n") + 1:] if "\n" in after else ""):
                 continue
             parts = [(int(m.group(2).replace(",", "")), float(m.group(3))) for m in (a, b)]
             shares = parts[0][0] + parts[1][0]
-            # A part (B) equal to part (A) is a running total, not the group's own shares.
-            if parts[0][0] == parts[1][0] or shares > pre_total \
+            # Part (B)'s own rows must add to its total, so a running total is not taken for it.
+            members = sum(int(n.replace(",", "")) for n in _MEMBER_ROW_RX.findall(between[heading.end():]))
+            if members != parts[1][0] or shares > pre_total \
                     or not all(abs(n * 100.0 / pre_total - p) <= _ROW_TOLERANCE for n, p in parts):
                 continue
             # Two rounded percentages can add up 0.01 out, so the sum must be what the counts give.

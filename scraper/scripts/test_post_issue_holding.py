@@ -213,7 +213,8 @@ def test_a_promoter_group_sub_heading_inside_part_a_does_not_make_part_b_the_gro
 
 # Transline Technologies RHP p117: each part has its own total, and the top ten holders follow.
 TRANSLINE = ("Promoters\nSub Total (A) 60,447,460 67.41% [●] [●] [●] [●]\nMembers of the Promoter Group^^\n"
-             "Ram Kumar Goel 375,000 0.42% [●] [●] [●] [●]\nSub Total (B) 3,053,700 3.40% [●] [●] [●] [●]\n"
+             "Ram Kumar Goel 375,000 0.42% [●] [●] [●] [●]\nRikhi Ram Gupta 20,000 0.02% [●] [●] [●] [●]\n"
+             "Arun Gupta HUF 2,658,700 2.96% [●] [●] [●] [●]\nSub Total (B) 3,053,700 3.40% [●] [●] [●] [●]\n"
              "Additional Top 10 Shareholders (other than our Promoters and members of the Promoter Group)\n"
              "Sub Total (C) 14,966,464 16.69% [●] [●] [●] [●]")
 
@@ -229,12 +230,22 @@ def test_part_totals_need_the_share_count_and_a_promoter_group_part_b():
     assert pih.decide("RHP", [(116, public)], None, facts(pre=89675000))["pre"] is None
 
 
+# Each table adds up, so only the guard named beside it refuses it. A alone is 40% of 1,00,00,000 shares.
+_A = "Total (A) 40,00,000 40.00%\n"
+_B = "(B) Promoter Group\nY 5,00,000 5.00%\nTotal (B) 5,00,000 5.00%\n"
+_PUBLIC = "Additional Top 10 Shareholders\n"
+
+
 @pytest.mark.parametrize("text", [
-    # Mahamaya Lifesciences RHP p26: (B) repeats the running total.
-    "Sub Total (A) 1,37,28,000 77.27%\nB) Promoter Group\n1. - - -\nSub Total (B) 1,37,28,000 77.27%",
-    "Total (A) 60,00,000 33.77%\n(B) Non-Promoter Group\nTotal (B) 25,00,000 14.07%",
-    "Total (A) 60,00,000 33.77%\n(B) Promoter Group\nTotal (B) 5,00,000 2.81%\n(C) Promoter Group - Bodies Corporate\n"
-    "X 20,00,000 11.26%\nTotal (A+B+C) 85,00,000 47.84%",
+    # A running total printed as part (B), Mahamaya's print style with a group that holds shares.
+    _A + "(B) Promoter Group\nY 5,00,000 5.00%\nTotal (B) 45,00,000 45.00%\n" + _PUBLIC,
+    _A + "(B) Non-\n" + _B[4:] + _PUBLIC,
+    _A + _B + "(C) Other Members of the Promoter Group\nX 20,00,000 20.00%\n" + _PUBLIC,
+    _A + _B,
 ])
 def test_part_totals_that_are_not_the_whole_group_are_refused(text):
-    assert pih.decide("RHP", [(25, text)], None, facts(pre=17766200))["pre"] is None
+    assert pih.decide("RHP", [(25, text)], None, facts(pre=10000000))["pre"] is None
+
+
+def test_part_totals_whose_rows_add_up_are_read():
+    assert pih.decide("RHP", [(25, _A + _B + _PUBLIC)], None, facts(pre=10000000))["pre"] == 45.0
