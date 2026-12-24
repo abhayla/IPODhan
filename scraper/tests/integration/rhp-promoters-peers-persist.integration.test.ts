@@ -7,6 +7,7 @@ import { Redis } from 'ioredis';
 import { spawnSync } from 'child_process';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 // Relative imports, NOT the `@ipodhan/shared` alias — a worktree's
 // node_modules junction can resolve the alias back to the PRIMARY checkout
 // (same guard as field-plan-walk-real-writer.integration.test.ts and
@@ -880,7 +881,7 @@ describe.skipIf(!DATABASE_URL)('brlm_track_record keeps one row per IPO', () => 
   const clear = () => db2.delete(schema.ipos).where(inArray(schema.ipos.id, [A, B]));
 
   beforeAll(async () => {
-    pool2 = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
+    pool2 = createUtcPool({ connectionString: DATABASE_URL, max: 2 });
     const { rows } = await pool2.query('select current_database()');
     if (rows[0].current_database !== 'ipodhan_test') throw new Error(`Refusing: connected to ${rows[0].current_database}`);
     db2 = drizzle(pool2, { schema });
