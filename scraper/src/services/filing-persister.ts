@@ -2372,8 +2372,17 @@ export async function persistFilingExtraction(
   // field_protection_metadata (the orchestrators filter before calling it), so a
   // hand-corrected ipos.issue_size was overwritten by the next filing run.
   const iposCandidate: Record<string, unknown> = {};
-  if (issueSizeRupees !== null && !withholdDerivedTotal) iposCandidate.issueSize = issueSizeRupees;
-  else if (offerTotalMn !== null) {
+  // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
+  // reads the revision back into these fields, so no share count is taken from a filing while one is on file,
+  // nor an offer amount: that is a share count times the price, and the apply step can only recognise a
+  // superseded amount while the superseded count is stored.
+  const revised = (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false;
+  if (revised) {
+    heldBack.set(mappedField('ipo_details', 'freshIssue'), 'persister hold-back: a corrigendum is on file');
+    skippedFailedCheck.push('offer amounts: a corrigendum is on file, so no offer amount is taken from this document');
+  }
+  if (issueSizeRupees !== null && !withholdDerivedTotal && !revised) iposCandidate.issueSize = issueSizeRupees;
+  else if (offerTotalMn !== null && !revised) {
     refusals.push({ tableName: 'ipos', fieldName: 'issueSize', ruleId: 'DOC_HOLD:ISSUE_SIZE', value: offerTotalMn, cause: 'the offer total was withheld (unit or fresh and offer for sale check)' });
   }
   if (floor !== null) iposCandidate.priceRangeMin = floor;
@@ -2982,9 +2991,6 @@ export async function persistFilingExtraction(
     switches: deps.shareFactSwitches ?? shareFactSwitches(),
     today: istDayIso(),
   });
-  // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
-  // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
-  const revised = (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false;
   const hasShareFacts = Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0;
   const shareFacts = revised && hasShareFacts
     ? {
@@ -2998,6 +3004,11 @@ export async function persistFilingExtraction(
     : readShareFacts;
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
+  // Both legs together (F-51).
+  if (revised) {
+    delete details.freshIssue;
+    delete details.ofsIssue;
+  }
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
