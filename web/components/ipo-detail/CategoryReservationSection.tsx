@@ -37,6 +37,8 @@ interface CategoryReservationSectionProps {
   allocationPct?: Record<string, number> | null;
   /** Exchange designated for the basis of allotment (`ipo_details`). */
   designatedExchange?: string | null;
+  /** The reader recorded that the offer document prints [●] where the category share counts go. */
+  countsBlankInFiling?: boolean;
   /** SME only: the portion the categories below do not include. */
   marketMakerShares?: number | null;
   /** Which application rule this issue follows (board and issue date). */
@@ -114,6 +116,7 @@ export function CategoryReservationSection({
   reservationData,
   allocationPct = null,
   designatedExchange = null,
+  countsBlankInFiling = false,
   marketMakerShares = null,
   category: applicationCategory = 'retail',
 }: CategoryReservationSectionProps) {
@@ -235,6 +238,15 @@ export function CategoryReservationSection({
                 </tbody>
               </table>
             </div>
+          )}
+
+          {allocationEntries.length > 0 && categories.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              {countsBlankInFiling
+                ? 'The offer document leaves the share counts for institutional and non-institutional investors blank, to be filled in after the issue price is fixed.'
+                : 'Share counts for each category are not available yet.'}{' '}
+              The split above is the percentage of the net offer printed in the offer document or price band advertisement.
+            </p>
           )}
 
           {designatedExchange && (

@@ -36,6 +36,9 @@ export const PRODUCTION_PROVEN_SWITCHES = [
   // OD-322: the two offer-document readers; a draft writes neither.
   'ENABLE_DOC_SHARE_COUNTS',
   'ENABLE_DOC_SELLING_SHAREHOLDERS',
+  // OD-319: measured against the filings.
+  'ENABLE_DOC_RESERVATION',
+  'ENABLE_DOC_ABOUT',
 ] as const satisfies readonly (typeof SLOT_DECIDED_SWITCHES)[number][];
 
 export type SwitchEnv = Readonly<Record<string, string | undefined>>;

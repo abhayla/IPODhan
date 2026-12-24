@@ -188,6 +188,7 @@ describe('runIssueStructureFillJob', () => {
     markTried: async () => undefined,
     fetchHtml: async () => html,
     pageIsOwn: async () => true,
+    loadFilingPages: async () => [],
     loadStored: async () => ({ stored: empty(), last: nothingMine, anchor: { stored: null, lastWritten: undefined, priceMin: null, priceMax: null, openDate: null } }),
     apply: vi.fn(async () => ['ipo_details.sharesPreIssue']),
     logger: { info: () => undefined, warn: () => undefined },
@@ -240,5 +241,104 @@ describe('share counts on another offer size than our document (apar-advertisers
     const rows = kwick.reservation.map((r, i) => ({ id: `r${i}`, ...r }));
     const own: LastWritten = (t) => (t === 'ipo_reservation' ? reservationFingerprint(rows) : undefined);
     expect(planIssueStructureFill(kwick, { ...empty(), reservation: rows }, own).reservationSet).toEqual([]);
+  });
+});
+
+// D106: the plan lets a category count through without the filing's printed number only on the dots checks.
+describe('share counts a filing prints as dots (D106)', () => {
+  const runwal = readChittorgarhIssueStructure(RUNWAL);
+  const net = 16398962 - 120274;
+  const dots = {
+    printedBlank: true, finalProspectus: false, uncheckedCorrigendum: false,
+    percentages: { qib: 50, nii: 15, retail: 35 }, exchangeOffered: 16398962 - 4883605, exchangeEmployee: 120274,
+  };
+  const fill = (over: Partial<typeof dots>) =>
+    planIssueStructureFill(runwal, empty(), nothingMine, undefined, [], { ...dots, ...over }).ipo_details;
+
+  it('writes the page counts when the checks hold', () => {
+    expect(Math.abs((8139343 / net) * 100 - 50)).toBeLessThan(0.1);
+    expect(fill({})).toMatchObject({ qibSharesOffered: 8139343, niiSharesOffered: 2441804, retailSharesOffered: 5697541 });
+  });
+
+  it('writes none of them when one check fails, and says which', () => {
+    expect(fill({ exchangeOffered: 1 })).not.toHaveProperty('qibSharesOffered');
+    const plan = planIssueStructureFill(runwal, empty(), nothingMine, undefined, [], { ...dots, exchangeOffered: 1 });
+    expect(plan.disagreements.join()).toMatch(/filing leaves blank: the total 16398962/);
+  });
+
+  it('writes no count the filing prints while a corrigendum is unchecked, and takes back its own', () => {
+    const printed = ['QIB Portion Not more than 81,39,343 Equity Shares of face value of Rs 10 each'];
+    const stored = { ...empty(), details: { qibSharesOffered: 8139343 } };
+    const mine: LastWritten = (t, f) => (f === 'qibSharesOffered' ? '8139343' : undefined);
+    const run = (uncheckedCorrigendum: boolean) =>
+      planIssueStructureFill(runwal, stored, mine, undefined, printed, { ...dots, printedBlank: false, uncheckedCorrigendum }).ipo_details.qibSharesOffered;
+    expect(run(false)).not.toBeNull();
+    expect(run(true)).toBeNull();
+  });
+
+  it('takes back its own count once a prospectus is on file', () => {
+    const stored = { ...empty(), details: { qibSharesOffered: 8139343 } };
+    const mine: LastWritten = (t, f) => (f === 'qibSharesOffered' ? '8139343' : undefined);
+    const plan = planIssueStructureFill(runwal, stored, mine, undefined, [], { ...dots, finalProspectus: true });
+    expect(plan.ipo_details.qibSharesOffered).toBeNull();
+  });
+});
+
+// D108: counts the filing does not print are written only when the page's figures prove each other and tie
+// to an exchange's offered total or the filing's rupee size.
+describe('share counts a filing does not print (D108)', () => {
+  const page = { ...readChittorgarhIssueStructure(RUNWAL), sharesPreIssue: 100_000_000, sharesPostIssue: 110_000_000, totalShares: 15_000_000, freshShares: 10_000_000, ofsShares: 5_000_000, marketMakerShares: null, reservation: [] };
+  const printed = ['Equity Shares outstanding prior to the Issue 10,00,00,000 Equity Shares\nFresh Issue [●] Equity Shares'];
+  const context = { printedBlank: false, finalProspectus: false, uncheckedCorrigendum: false, percentages: null, exchangeOffered: 15_000_000, exchangeEmployee: null, priceCap: 100, lotSize: 100 };
+  const run = (over: Partial<typeof context> = {}, figures: Partial<typeof page> = {}, pages = printed, receipts: NonNullable<StoredStructure['receipts']> = []) =>
+    planIssueStructureFill({ ...page, ...figures }, { ...empty(), receipts }, nothingMine, undefined, pages, { ...context, ...over });
+
+  it('writes total, fresh, sold and after when every check holds', () => {
+    const plan = run();
+    expect(plan.ipo_valuation).toMatchObject({ totalSharesAtCap: 15_000_000, freshSharesAtCap: 10_000_000, ofsShares: 5_000_000 });
+    expect(plan.ipo_details).toMatchObject({ sharesPreIssue: 100_000_000, sharesPostIssue: 110_000_000 });
+  });
+
+  it('ties the total to the filing rupee size within one lot when no exchange total fits', () => {
+    const size = (value: string) => [{ table: 'ipos', field: 'issueSize', value, docType: 'RHP' }];
+    expect(run({ exchangeOffered: null }, {}, printed, size('1500000000')).ipo_valuation.totalSharesAtCap).toBe(15_000_000);
+    expect(run({ exchangeOffered: null }, {}, printed, size('1500020000')).ipo_valuation).not.toHaveProperty('totalSharesAtCap');
+  });
+
+  it.each([
+    ['the total ties to nothing', { exchangeOffered: 1 }, {}, printed],
+    ['a prospectus is on file', { finalProspectus: true }, {}, printed],
+    ['a corrigendum is unchecked', { uncheckedCorrigendum: true }, {}, printed],
+    ['before plus fresh is not after', {}, { sharesPostIssue: 110_000_001 }, printed],
+    ['fresh plus sold is not the total', {}, { ofsShares: 5_000_001 }, printed],
+    ['the filing prints no pre-issue count', {}, {}, ['nothing here']],
+    ['the filing prints another number', {}, {}, [...printed, 'Fresh Issue of 99,00,000 Equity Shares']],
+    ['no filing text is stored', {}, {}, []],
+    ['the cover sentence states another total', {}, {}, [...printed, 'INITIAL PUBLIC OFFER OF UP TO 1,60,00,000 EQUITY SHARES OF FACE VALUE OF ₹10']],
+    ['the cover sentence states another fresh issue', {}, {}, [...printed, 'comprising a FRESH ISSUE OF UP TO\n1,10,00,000 EQUITY SHARES']],
+  ])('writes none of them when %s', (_why, over, figures, pages) => {
+    const plan = run(over, figures, pages);
+    expect(plan.ipo_valuation).not.toHaveProperty('totalSharesAtCap');
+    expect(plan.ipo_details).not.toHaveProperty('sharesPostIssue');
+  });
+
+  it('lets a disagreeing exchange total win over a fitting size, and takes back its own counts', () => {
+    const size = [{ table: 'ipos', field: 'issueSize', value: '1500000000', docType: 'RHP' }];
+    const stored = { ...empty(), receipts: size, valuation: { pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 15_000_000 } };
+    const mine: LastWritten = (t, f) => (f === 'totalSharesAtCap' ? '15000000' : undefined);
+    const plan = planIssueStructureFill(page, stored, mine, undefined, printed, { ...context, exchangeOffered: 14_999_950 });
+    expect(plan.ipo_valuation.totalSharesAtCap).toBeNull();
+    expect(plan.ipo_valuation).not.toHaveProperty('freshSharesAtCap');
+  });
+
+  it.each([
+    ['fresh', { valuation: { pricingEvent: 'PRICE_BAND_AD', freshSharesAtCap: 9_000_000 } }],
+    ['sold', { valuation: { pricingEvent: 'PRICE_BAND_AD', ofsShares: 6_000_000 } }],
+    ['after-issue', { details: { sharesPostIssue: 109_000_000 } }],
+  ])("proves none beside another writer's different %s count", (_name, over) => {
+    const plan = planIssueStructureFill(page, { ...empty(), ...over }, nothingMine, undefined, printed, context);
+    expect(plan.ipo_valuation).not.toHaveProperty('totalSharesAtCap');
+    expect(plan.ipo_valuation).not.toHaveProperty('freshSharesAtCap');
+    expect(plan.ipo_details).not.toHaveProperty('sharesPostIssue');
   });
 });

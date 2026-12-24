@@ -207,6 +207,26 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect(await statement(2026)).toBeUndefined();
   });
 
+  it('fills profit only where the stored RHP text prints the same number for that year (D104)', async () => {
+    await run();
+    expect((await statement(2026)).pat).toBeNull(); // no filing text stored
+    const [doc] = await db.select().from(schema.documents).where(eq(schema.documents.ipoId, IPO_ID));
+    await db.insert(schema.documentPages).values({
+      documentId: doc.id,
+      pageNumber: 1,
+      text: [
+        'RESTATED CONSOLIDATED STATEMENT OF PROFIT AND LOSS',
+        '(₹ in lakhs)',
+        'Particulars 31.03.2026 31.03.2025 31.03.2024',
+        'Profit after tax for the year 2,340.00 1,650.00 1,027.00',
+      ].join('\n'),
+    } as never);
+    await run();
+    expect((await statement(2026)).pat).toBe('23.40');
+    expect((await statement(2024)).pat).toBe('10.27');
+    expect((await statement(2025)).pat).toBeNull(); // the filing prints 16.50, the page 16.54
+  });
+
   it('never replaces a figure a document wrote', async () => {
     await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '71.00' } as never);
     await db.insert(schema.fieldSources).values({ ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'netWorth', source: 'DRHP' } as never);

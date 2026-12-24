@@ -30,9 +30,11 @@ interface Setup {
   corrigendum?: boolean;
   extra?: Record<string, unknown>;
   sellers?: boolean;
+  fields?: Record<string, unknown>;
 }
 
-async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false }: Setup) {
+async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false, fields }: Setup) {
+  const failures = { recordFailure: vi.fn(async (_row: Record<string, unknown>) => undefined), markResolved: vi.fn(async () => 0), findUnresolvedForIPO: vi.fn(async () => []) };
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
   const replaceSellers = vi.fn(async () => undefined);
@@ -62,6 +64,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
     reservation: { replaceForIpo: reservation },
     sellingShareholders: { replaceForIpo: replaceSellers },
     textFactSwitches: { about: false, strengths: false, sellingShareholders: sellers, objectsQuoted: false },
+    fieldExtractionFailures: failures,
     shareFactSwitches: on ? allOn : shareFactSwitches({}),
   } as unknown as FilingPersisterDeps;
 
@@ -69,12 +72,12 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
     IPO_ID,
     {
       doc_type: docType, source_doc: 'paptech.pdf', pages: 4, extraction_status: 'OK', unit: 'lakhs', fiscal_years: [],
-      fields: { ...(cells as any)[DOC], ...extra },
+      fields: fields ?? { ...(cells as any)[DOC], ...extra },
     } as never,
     { docType, apply: true, documentId: 'newer' },
     deps
   );
-  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers };
+  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, failures };
 }
 
 describe('filing-persister: share facts', () => {
@@ -150,5 +153,47 @@ describe('filing-persister: share facts', () => {
     };
     expect((await run({ sellers: true, extra })).replaceSellers).toHaveBeenCalledTimes(1);
     expect((await run({ sellers: true, extra, corrigendum: true })).replaceSellers).not.toHaveBeenCalled();
+  });
+});
+
+// What extract_filing.py emits for Lalbaba's RHP: every category row prints [●] in place of its count.
+const blankCell = { value: null, page: 88, check: { name: 'not_extractable', passed: true, detail: 'category_counts_printed_blank' } };
+const DOTS = { rsv_qib: blankCell, rsv_nii: blankCell, rsv_retail: blankCell };
+const countFailures = (failures: { recordFailure: { mock: { calls: unknown[][] } } }) =>
+  failures.recordFailure.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((r) => r.fieldName === 'qibSharesOffered');
+
+describe('filing-persister: category counts the filing prints as dots', () => {
+  it('records the printed blank as a stated absence on the count column', async () => {
+    const { failures } = await run({ fields: DOTS });
+    expect(countFailures(failures)).toEqual([
+      expect.objectContaining({ tableName: 'ipo_details', ruleId: 'NOT_PRINTED', cause: 'RHP rsv_qib: category_counts_printed_blank' }),
+    ]);
+  });
+
+  it('closes an earlier open row before recording again, so one row stays open', async () => {
+    const { failures } = await run({ fields: DOTS });
+    expect(failures.markResolved.mock.invocationCallOrder[0]).toBeLessThan(failures.recordFailure.mock.invocationCallOrder[0]);
+  });
+
+  it('records nothing while the reservation switch is off', async () => {
+    const { failures } = await run({ on: false, fields: DOTS });
+    expect(countFailures(failures)).toEqual([]);
+  });
+
+  it('keeps the record beside a count stored from another source, which stands on it', async () => {
+    const { failures } = await run({ fields: DOTS, stored: { qibSharesOffered: 1000 } });
+    expect(countFailures(failures)).toHaveLength(1);
+  });
+
+  it('records nothing when the filing was only not read', async () => {
+    const miss = { value: null, check: { name: 'not_extractable', passed: false, detail: 'rsv_not_found' } };
+    const { failures } = await run({ fields: { rsv_qib: miss, rsv_nii: miss } });
+    expect(countFailures(failures)).toEqual([]);
+  });
+
+  it('closes the record when a later document prints the counts', async () => {
+    const { failures, reservation } = await run({ docType: 'PROSPECTUS' });
+    expect(reservation).toHaveBeenCalled();
+    expect(failures.markResolved).toHaveBeenCalledWith(IPO_ID, 'ipo_details', 'qibSharesOffered', '', 'NOT_PRINTED');
   });
 });

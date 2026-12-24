@@ -34,6 +34,9 @@ import {
   type StoredProvenance,
 } from './chittorgarh-value-fill-plan.js';
 import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
+import { loadFilingPages } from './chittorgarh-filing-pages.js';
+import type { FilingReading } from './chittorgarh-filing-readings.js';
+import type { FilingPages } from './chittorgarh-filing-proof.js';
 import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const VALUE_FILL_PAGES_PER_CYCLE = 25;
@@ -77,6 +80,10 @@ export interface ValueFillDeps {
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadStored(ipoId: string): Promise<ValueFillStored>;
+  /** D104: the IPO's own RHP or prospectus text. */
+  loadFilingPages(ipoId: string): Promise<FilingPages>;
+  /** What the filing prints once; absent, no ratio is filled. */
+  loadFilingReadings?(pages: FilingPages): FilingReading[];
   /** False when the stored rows are no longer the ones the plan was decided on: nothing is written. */
   write(c: ValueFillCandidate, plan: FillPlan, decidedOn: ValueFillStored): Promise<boolean | void>;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
@@ -130,11 +137,14 @@ export async function runChittorgarhValueFill(
         s.notOwnPage.push(c.slug);
       } else {
         const stored = await deps.loadStored(c.ipoId);
+        const filingPages = await deps.loadFilingPages(c.ipoId);
         const plan = planChittorgarhFill({
           table: readChittorgarhFinancialPeriods(html),
           reads: readChittorgarhFinancialData(html),
           kpi: readChittorgarhKpiPeriods(html),
           ...stored,
+          filingPages,
+          filingReadings: deps.loadFilingReadings?.(filingPages),
           reproveOnly: c.backlog,
         });
         if ((await deps.write(c, plan, stored)) === false) {
@@ -280,6 +290,7 @@ export function makeChittorgarhValueFillDeps(args: {
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db as never),
     loadStored: (ipoId) => readStored(db, ipoId),
+    loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
     async write(c, plan, decidedOn) {
       if (cellsOf(plan).length === 0 && Object.keys(plan.kpiStamps).length === 0) return true;
       const wrote = await db.transaction(async (tx: any) => {

@@ -50,6 +50,21 @@ describe('share facts from the offer document', () => {
     expect(got.details.sharesPostIssue).toBe(14095899);
   });
 
+  it('saves the two categories of a fixed-price issue, which has no institutional one', () => {
+    const got = run('maharaja-polyfab-prospectus', { context: { segment: 'SME' } });
+    expect(got.refused).toEqual([]);
+    expect(got.details).toMatchObject({ retailSharesOffered: 2560000, niiSharesOffered: 2547200 });
+    expect(got.details.qibSharesOffered).toBeUndefined();
+    expect(got.reservation).toContainEqual({ category: 'MARKET_MAKER', shares: 544000 });
+  });
+
+  it('refuses a two-way split that has no offer total to add up to', () => {
+    const bad = JSON.parse(JSON.stringify(cells['maharaja-polyfab-prospectus']));
+    delete bad.offer_shares_total;
+    const got = run('maharaja-polyfab-prospectus', { fields: bad, context: { segment: 'SME' } });
+    expect(got.reservation).toEqual([]);
+  });
+
   it('refuses a reservation whose categories do not add to the offer', () => {
     const bad = JSON.parse(JSON.stringify(cells['paptech-corp-ltd-rhp']));
     bad.rsv_qib.value = 379000;

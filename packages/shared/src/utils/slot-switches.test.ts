@@ -44,7 +44,7 @@ describe('OD-302: document-field switches decided by the deploy slot', () => {
     }
   );
 
-  it.each(['ENABLE_DOCUMENT_FINANCIAL_TABLES', 'ENABLE_SHAREHOLDING_BLOCK', 'ENABLE_DOC_ABOUT', 'ENABLE_DOC_RESERVATION'])(
+  it.each(['ENABLE_DOCUMENT_FINANCIAL_TABLES', 'ENABLE_SHAREHOLDING_BLOCK'])(
     'OD-318: %s is on in staging and still off in production',
     (name) => {
       expect(switchOn(name, { DEPLOY_SLOT: 'staging' })).toBe(true);

@@ -120,6 +120,8 @@
  * issue from the ruled table (OD-325, E-objects-peers), and figures the
  * page text splits after their first digit. Price band adverts are not listed: none of the 9 current adverts
  * that could be fetched on 24 Dec 2026 has that spacing.
+ * E-reservation-counts-dots takes '@2026-12-24u': a filing that prints [●] for its category share counts is
+ * recorded as doing so (D106).
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24u';
 

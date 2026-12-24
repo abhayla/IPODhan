@@ -79,6 +79,9 @@ import { InShortCard } from '@/components/ipo-detail/InShortCard';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
 import { ListingNotConfirmedNotice } from '@/components/ipo-detail/ListingNotConfirmedNotice';
 import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
+import { FieldExtractionFailuresRepository } from '@/lib/repositories/field-extraction-failures-repository';
+import { countsBlankInFiling } from '@/lib/ipo-detail/counts-blank';
+import { readAboutSource } from '@/lib/ipo-detail/about-source';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '@/lib/logger';
 import { computeListingNotConfirmed } from '@/lib/services/listing-not-confirmed';
@@ -470,6 +473,15 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     logger
   );
   const financialData = withReadTimeValuation(withPromoterHoldingBasis(printable, holdingProvenance), readTime);
+  const aboutSource = ipo.companyDescription
+    ? await readAboutSource(
+        () => new FieldSourcesRepository(db, redis).findByField(ipo.id, 'ipos', 'companyDescription'),
+        { slug: ipo.slug },
+        logger
+      )
+    : null;
+  // D106: whether the filing printed the category counts blank. Empty on any failure.
+  const openFailures = await safeLoad(() => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipo.id), []);
   // OD-312: why each blank on this page is blank, from stored evidence only.
   const blankReasons = await loadBlankReasons(
     { ...ipo, ipoDetails, documents, subscriptions, listingPerformance, anchorInvestor, peerCompanies },
@@ -885,7 +897,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* 6. About the company (hides when empty) */}
             {ipo.companyDescription && (
               <section id="overview" className="scroll-mt-28">
-                <CompanyOverview companyName={ipo.companyName} companyDescription={ipo.companyDescription} riskFactors={[]} riskFactorItems={[]} />
+                <CompanyOverview companyName={ipo.companyName} companyDescription={ipo.companyDescription} descriptionSource={aboutSource} riskFactors={[]} riskFactorItems={[]} />
               </section>
             )}
 
@@ -915,6 +927,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   category={applicationCategory}
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
+                  countsBlankInFiling={countsBlankInFiling(openFailures, documents)}
                 />
                 {isMainboard && <BidLimitsTable />}
               </section>

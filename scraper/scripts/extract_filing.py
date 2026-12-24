@@ -35,7 +35,7 @@ import advert_market_cap  # noqa: E402 — pure-python, stdlib only
 import cover_share_split  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
-from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib only
+from issue_share_facts import COUNTS_BLANK_REASON, read_issue_share_facts  # noqa: E402 — stdlib only
 from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
@@ -3486,6 +3486,10 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # the cover's own lakh/crore figures are converted into it exactly.
     extract_offering_headline(page_texts, emit, segment, unit, doc_type=doc_type)
     for name, cell in read_issue_share_facts(page_texts).items():
+        if name == "counts_printed_blank":
+            for category in ("rsv_qib", "rsv_nii", "rsv_retail"):
+                emit.null(category, COUNTS_BLANK_REASON, cell["page"])
+            continue
         emit.put(name, cell["value"], cell["page"], "issue_table_arithmetic", (True, "figures add up"))
         emit.fields[name]["quote"] = cell["quote"]
 

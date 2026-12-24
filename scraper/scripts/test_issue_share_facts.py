@@ -17,7 +17,7 @@ def pages_of(doc):
 
 
 def read(doc):
-    return {k: v["value"] for k, v in read_issue_share_facts(pages_of(doc)).items()}
+    return {k: v["value"] for k, v in read_issue_share_facts(pages_of(doc)).items() if "value" in v}
 
 
 class IssueShareFactsTest(unittest.TestCase):
@@ -59,6 +59,69 @@ class IssueShareFactsTest(unittest.TestCase):
         got = read("monomark-engineering-india-ltd-rhp")
         self.assertEqual(69041200, got["shares_pre_issue"])
         self.assertNotIn("shares_post_issue", got)
+    def test_a_fixed_price_issue_splits_the_net_offer_between_individual_and_other_investors(self):
+        for doc, retail, nii in (("maharaja-polyfab-prospectus", 2560000, 2547200),
+                                 ("meta-tech-ventures-ltd-prospectus", 998400, 996800)):
+            got = read(doc)
+            self.assertEqual((retail, nii), (got.get("rsv_retail"), got.get("rsv_nii")), doc)
+            self.assertNotIn("rsv_qib", got)
+
+    def test_a_fixed_price_split_whose_halves_are_not_named_is_left_blank(self):
+        pages = [(i, t.replace("more than", "about").replace("other", "some")) for i, t in pages_of("maharaja-polyfab-prospectus")]
+        got = read_issue_share_facts(pages)
+        self.assertNotIn("rsv_retail", got)
+        self.assertNotIn("rsv_nii", got)
+
+    def test_a_category_printed_as_individual_portion_is_the_retail_one(self):
+        got = read("watrana-rentals-ltd-rhp")
+        self.assertEqual((2322000, 698400, 1629600), (got.get("rsv_qib"), got.get("rsv_nii"), got.get("rsv_retail")))
+
+    def test_the_individual_category_may_be_printed_first(self):
+        got = read("shree-siddhivinayak-rhp")
+        self.assertEqual((66000, 3100000, 3100000), (got.get("rsv_qib"), got.get("rsv_nii"), got.get("rsv_retail")))
+
+    def test_a_table_that_says_pre_offer_and_post_offer_is_the_issue_table(self):
+        got = read("mother-agri-food-ltd-rhp")
+        self.assertEqual((2979000, 918000, 2112000), (got.get("rsv_qib"), got.get("rsv_nii"), got.get("rsv_retail")))
+
+    def test_a_second_label_that_starts_above_its_figure_blanks_the_two_way_split(self):
+        # The Shree Balajee wording re-wrapped as a vertically centred label cell, which would swap the halves.
+        head = ("THE ISSUE\nEquity Shares Offered 14,50,800 Equity Shares\nMarket Maker Reservation Portion 73,200 Equity Shares\n"
+                "Net Issue to the Public 13,77,600 Equity Shares\nOut of which:\n")
+        foot = "Pre-and Post-Issue Equity Shares\nEquity Shares outstanding prior to the Issue 37,00,000 Equity Shares\n"
+        rows = ("Allocation to Individual Investors\n"
+                "who applies for minimum 6,91,200 Equity Shares for cash at\n"
+                "application size price of Rs. 114 /- per Equity Share\n"
+                "Allocation to other Individual Investors\n"
+                "who applies for more than 6,86,400 Equity Shares for cash at\n"
+                "minimum application size price of Rs. 114/- per Equity Share.\n")
+        got = read_issue_share_facts([(0, head + rows + foot)])
+        self.assertNotIn("rsv_retail", got)
+        self.assertNotIn("rsv_nii", got)
+
+    def test_rows_listed_individual_before_non_institutional_are_never_swapped(self):
+        head = ("THE ISSUE\nIssue of Equity Shares 51,96,000 Equity Shares\nMarket Maker portion 2,64,000 Equity Shares\n"
+                "Net Issue to the Public 49,32,000 Equity Shares\nof which\n")
+        foot = ("Pre and Post\nEquity Shares outstanding prior to the Issue 1,27,80,000 Equity Shares\n"
+                "Equity Shares outstanding after the Issue 1,79,76,000 Equity Shares\n")
+        tail = " Equity Shares having face value of Rs 10/- each at an\nIssue Price per Equity Share (including a share premium per\n"
+        rows = ("A. QIB Portion Not more than 9,86,400", "B. Individual Investor Portion Not less than 27,60,000",
+                "C. Non-Institutional Portion Not less than 11,85,600")
+        for lines in (1, 2):
+            kept = "\n".join(tail.split("\n")[:lines]) + "\n"
+            for order in ((0, 1, 2), (1, 2, 0), (0, 2, 1)):
+                got = read_issue_share_facts([(0, head + "".join(rows[i] + kept for i in order) + foot)])
+                for name, value in (("rsv_qib", 986400), ("rsv_retail", 2760000), ("rsv_nii", 1185600)):
+                    if name in got:
+                        self.assertEqual(value, got[name]["value"], (lines, order, name))
+
+    def test_category_counts_printed_as_dots_are_reported_as_printed_blank(self):
+        # Lalbaba's RHP prints "Not more than [●] Equity Shares" for every category: a statement, not a miss.
+        found = read_issue_share_facts(pages_of("lalbaba-engineering-ltd-rhp"))
+        self.assertIn("counts_printed_blank", found)
+
+    def test_a_table_with_counts_is_not_reported_as_blank(self):
+        self.assertNotIn("counts_printed_blank", read_issue_share_facts(pages_of("apar-advertisers-rhp")))
 
     def test_the_extractor_emits_them_with_its_own_page_shape(self):
         import extract_filing
