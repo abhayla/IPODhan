@@ -21,7 +21,7 @@ import {
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
-import { makePromoterHoldingCheckDeps, runPromoterHoldingCheck } from './services/promoter-holding-check.js';
+import { holdingCheckStepResult, makePromoterHoldingCheckDeps, runPromoterHoldingCheck } from './services/promoter-holding-check.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { runIssueStructureFillJob, makeIssueStructureFillDeps } from './services/chittorgarh-issue-structure-fill.js';
 import { runMarketMakerFillJob, makeMarketMakerFillDeps } from './services/market-maker-fill.js';
@@ -1481,8 +1481,7 @@ async function runDueStepCycle(
     const summary = await runPromoterHoldingCheck(
       makePromoterHoldingCheckDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
     );
-    if (summary.systemicFailure) return { success: false, errors: [`promoter holding check: ${summary.checked} reads, mostly failed`, ...summary.failed] };
-    return { success: true };
+    return holdingCheckStepResult(summary);
   });
 
   // D94 / OD-296: blank figures of current IPOs from their Chittorgarh page, documents and exchanges first.
