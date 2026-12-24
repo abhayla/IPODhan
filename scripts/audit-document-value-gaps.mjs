@@ -67,8 +67,17 @@ try {
   // The field switches that force a re-read differ by slot, and the scraper's env names it DEPLOY_SLOT.
   process.env.DEPLOY_SLOT ||= process.env.SLOT;
   const { needsReread } = await tsImport('../scraper/src/services/reread-pending.ts', import.meta.url);
+  // An unreadable folder only loses the file check, never the whole list.
+  const holdsIpoFolders = (dir) => {
+    try {
+      return readdirSync(dir).some((name) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(name));
+    } catch (err) {
+      console.error(`audit-document-value-gaps: cannot read ${dir}: ${err.message}`);
+      return false;
+    }
+  };
   const storeDir = [process.env.PROSPECTUS_STORE_DIR, `${process.env.ROOT}/shared/prospectus/${process.env.SLOT}`, `${process.env.ROOT}/shared/prospectus`, `${process.env.ROOT}/prospectus/${process.env.SLOT}`]
-    .find((dir) => dir && existsSync(dir) && readdirSync(dir).some((name) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(name)));
+    .find((dir) => dir && existsSync(dir) && holdsIpoFolders(dir));
   const hasFile = (r) => {
     if (!storeDir) return null;
     try {
