@@ -982,6 +982,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     isSme={ipo.segment === 'SME'}
                     individualLabel={applicationCategory === 'sme_individual' ? 'Individual' : 'Retail'}
                     finality={subscriptionMark}
+                    priceBand={
+                      ipo.priceRangeMin && ipo.priceRangeMax
+                        ? { min: Number(ipo.priceRangeMin), max: Number(ipo.priceRangeMax) }
+                        : null
+                    }
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
