@@ -564,13 +564,17 @@ def _object_row_figures(table):
                if m and not m.group(1).startswith("[")} for row in cells]
     first = next((k for k, found in enumerate(values) if found), len(cells))
     years = {k for row in cells[:first] for k, c in enumerate(row) if re.search(r"fiscal|\bFY\b|\b20\d\d-\d\d\b", c, re.I)}
+    names = [(k, " ".join(c for c in column if c)) for k, column in enumerate(zip(*cells[:first])) if any(column)]
     rows = []
     for row, found in zip(cells[first:], values[first:]):
         words = " ".join(c for c in row if re.search(r"[A-Za-z]{3}", c))
         if not words or re.match(r"(?:sub[\s-]*)?total\b|net\s+proceeds", words, re.I):
             continue
         split = [v for k, v in found.items() if k in years]
-        rows.append(list(found.values()) + ([sum(split)] if len(split) >= 2 else []))
+        # "Balance to be incurred" and "deployed till date" repeat the cost, not what the issue pays.
+        figures = [v for k, v in found.items() if not names or not re.search(
+            r"balance|incurred|deployed\s+(?:till|as|up)", min((abs(k - p), p, n) for p, n in names)[2], re.I)]
+        rows.append(figures + ([sum(split)] if len(split) >= 2 else []))
     return rows
 
 
@@ -581,7 +585,7 @@ def _may_be_total_cost(items, refused):
     def twice(amount):
         return any(sum(abs(value - amount) <= amount * 0.005 for value in row) >= 2 for row in refused)
 
-    return bool(refused) and any(i["printed_amount"] is not None and not twice(i["printed_amount"]) for i in items)
+    return any(i["printed_amount"] is not None and not twice(i["printed_amount"]) for i in items)
 
 
 def _paid_from_issue(row, names):
@@ -885,14 +889,14 @@ def read_objects_table(page_texts, tables_for_page):
         fallback = _confirmed_text_table(page_texts)
         if not fallback:
             return {"items": [], "page": None, "reason": "objects_table_not_found"}
-        if _may_be_total_cost(fallback["items"], refused):
+        if refused_page is not None and _may_be_total_cost(fallback["items"], refused):
             return {"items": [], "page": refused_page, "reason": "objects_issue_column_unreadable"}
         fallback["items"] = _join_split_initials(fallback["items"], page_texts)
         return _whole_words_only(fallback)
     amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
     if len(amounts) > 1:
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
-    if not proven and _may_be_total_cost(found[0][1], refused):
+    if refused_page is not None and not proven and _may_be_total_cost(found[0][1], refused):
         return {"items": [], "page": refused_page, "reason": "objects_issue_column_unreadable"}
     running = objects_of_offer.read_objects_of_offer(page_texts)
     if running["state"] == "TABLE" and objects_amounts_conflict(found[0][1], running["items"]):
