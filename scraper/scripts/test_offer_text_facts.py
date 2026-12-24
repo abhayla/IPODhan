@@ -596,3 +596,24 @@ def test_a_table_under_utilisation_proposed_schedule_of_net_proceeds_is_found():
     pages = [(9, "UTILISATION, PROPOSED SCHEDULE OF IMPLEMENTATION AND DEPLOYMENT OF NET\nPROCEEDS\n(₹ in Lakhs)\n")]
     rows = [["Particulars", "Amount"], ["Repayment of certain loans", "4,878.00"], ["General corporate purposes", "[●]"]]
     assert o.read_objects_table(pages, lambda i: [rows])["items"][0]["printed_amount"] == 4878.0
+
+
+def test_lettered_objects_lose_their_marker_and_breakdowns_of_a_priced_object_are_dropped():
+    gcp = ["General corporate purposes", "[●]"]
+    head = ["Particulars", "Amount"]
+    # Aditya Creative: the lettered rows are the objects, under a heading that carries their first words.
+    got = _objects([head, ["Funding working capital", "3,114.68"],
+                    ["Funding the capital expenditure requirements for", ""],
+                    ["a) the acquisition of machinery", "478.24"], ["b) acquisition of design software", "61.59"], gcp])
+    assert [i["label"] for i in got["items"]][1:3] == [
+        "Funding the capital expenditure requirements for the acquisition of machinery",
+        "Funding the capital expenditure requirements for acquisition of design software"]
+    # Excelsoft: "(A)" is a numbering, not part of the name.
+    got = _objects([head, ["(A) Funding of a building", "617.66"], ["(B) Funding of upgrades", "395.11"], gcp])
+    assert [i["label"] for i in got["items"]][:2] == ["Funding of a building", "Funding of upgrades"]
+    # Integris: a. and b. split the object above them.
+    rows = [head, ["1.", "Repayment of borrowings", "5,098.51"], ["a.", "Our wholly-owned Subsidiaries", "938.74"],
+            ["b.", "Our step-down Subsidiaries", "4,159.77"], gcp]
+    assert [i["printed_amount"] for i in _objects(rows)["items"]] == [5098.51, None]
+    rows[3][2] = "4,000.00"  # the parts do not add up: what they are is unknown
+    assert _objects(rows)["items"] == []

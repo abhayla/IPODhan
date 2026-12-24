@@ -646,6 +646,33 @@ def _confirmed_text_table(page_texts):
     return {"items": items, "page": read["page"], "reason": None}
 
 
+_OBJ_NUMBERING_RX = re.compile(r"^(?:\([a-hA-H]\)|[a-h][.)]|[A-H]\))\s+(?=[A-Za-z]{2})")
+
+
+def _without_breakdowns(items, lettered):
+    """Lettered rows under a priced object split it, and are dropped when they add up to it. When they do not,
+    what they are is unknown (None)."""
+    kept, position = [], 0
+    while position < len(items):
+        parent = items[position]
+        end = position + 1
+        while position not in lettered and end in lettered:
+            end += 1
+        kept.append(parent)
+        parts = items[position + 1:end]
+        if parts and parent["printed_amount"] is not None:
+            amounts = [p["printed_amount"] for p in parts]
+            # A lettered list can also be a list of further objects: only rows that add up are a split.
+            if None in amounts or abs(sum(amounts) - parent["printed_amount"]) > 0.011:
+                return None
+        else:
+            kept.extend(parts)
+        position = end
+    for serial, item in enumerate(kept, 1):
+        item["serial"] = serial
+    return kept
+
+
 def _objects_rows(table, unit):
     """Items of one ruled table, or None when it is not a complete objects table."""
     cells = [[re.sub(r"\s+", " ", c or "").strip() for c in row] for row in table]
@@ -667,7 +694,7 @@ def _objects_rows(table, unit):
     if any(_OBJ_CALCULATION_RX.search(c) for row in cells[first:] for c in row):
         return None
     items, heading_open, ended, total, net_end = [], False, False, None, False
-    of_which = False
+    of_which, stem, lettered = False, None, set()
     for row in cells:
         filled = [c for c in row if c]
         if filled and re.match(r"of\s+which\b", filled[0], re.I) and items:
@@ -677,7 +704,10 @@ def _objects_rows(table, unit):
             continue
         if len(filled) == 1 and _OBJ_AMOUNT_RX.match(filled[0]):
             continue  # a total printed without its label
-        if len(filled) > 1 and re.fullmatch(r"\d{1,2}[.)]?", filled[0]):
+        marker = len(filled) > 2 and bool(re.fullmatch(r"\(?[a-h][.)]", filled[0]))
+        if marker:
+            filled = filled[1:]
+        elif len(filled) > 1 and re.fullmatch(r"\d{1,2}[.)]?", filled[0]):
             if not items and int(filled[0].rstrip(".)")) > 1:
                 return None  # the rest of a table that began on an earlier page
             filled = filled[1:]
@@ -687,6 +717,9 @@ def _objects_rows(table, unit):
         if not filled:
             continue
         label = re.sub(r"\s*(?:\(\d\)|[*^#@$])+", "", filled[0]).strip()
+        numbering = _OBJ_NUMBERING_RX.match(label)
+        if numbering:
+            label, marker = label[numbering.end():], True
         amounts = [m.group(1) for m in (_OBJ_AMOUNT_RX.match(c) for c in filled[1:]) if m]
         if _OBJ_SUBTOTAL_RX.match(label) or re.search(r"\b(?:issue|offer)[\s-]+(?:related\s+)?expenses?\b", label, re.I):
             continue
@@ -700,6 +733,7 @@ def _objects_rows(table, unit):
             if items and _OBJ_LETTERED_RX.match(label):
                 continue  # a description under an object already priced
             heading_open = bool(items) or not re.search(r"particular|amount", " ".join(filled), re.I)
+            stem = label if re.search(r"\b(?:for|towards|of)\s*:?$", label, re.I) else None
             continue
         numbers = [float(a.replace(",", "")) for a in amounts if not a.startswith("[")]
         printed = None if amounts[0].startswith("[") else numbers[0]
@@ -719,10 +753,21 @@ def _objects_rows(table, unit):
             printed = printed if whole else years[0]
         elif printed is not None and len(set(numbers)) > 1:
             return None  # two different amounts and nothing proves which one the issue pays
+        if marker:
+            if stem:  # its own object: the row above is only the first words of its name
+                label = stem.rstrip(" :") + " " + label
+            else:
+                lettered.add(len(items))
+            label = label[:1].upper() + label[1:]
+        else:
+            stem = None
         items.append({"serial": len(items) + 1, "label": label, "printed_amount": printed, "printed_unit": unit,
                       "amount_cr": None if printed is None else round(printed * _OBJ_FACTOR[unit], 4),
                       "check": "not_priced_yet" if printed is None else "priced", "quote": " ".join(filled)})
         heading_open = False
+    items = _without_breakdowns(items, lettered)
+    if items is None:
+        return None
     ends_on_gcp = bool(items) and re.search(r"general\s+corporate", items[-1]["label"], re.I) and not heading_open
     priced = [i["printed_amount"] for i in items if i["printed_amount"] is not None]
     if not priced or not (ended or ends_on_gcp) or any(not i["label"][:1].isalpha() and not i["label"].startswith("(") for i in items):
