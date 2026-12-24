@@ -23,6 +23,9 @@ import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-is
 import { makePageJudge } from './page-link-gate.js';
 import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import { loadRefusedNumbers } from './chittorgarh-document-refusals.js';
+import { hasSecondSourceSql } from './identity-db.js';
+import { readDetailPage } from './page-link-judge.js';
+import { partYearBlanks } from './part-year-copy.js';
 import { lockStoredRows, storedFingerprint } from './chittorgarh-fill-guard.js';
 import { invalidateIPOCaches } from './cache-invalidator.js';
 import {
@@ -74,6 +77,8 @@ export interface ValueFillDeps {
   now?: () => number;
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
+  /** D107: blank-only on a page that may not write; answers how many figures were blanked. */
+  blankPartYearCopies?(c: ValueFillCandidate, html: string): Promise<number>;
   loadStored(ipoId: string): Promise<ValueFillStored>;
   /** False when the stored rows are no longer the ones the plan was decided on: nothing is written. */
   write(c: ValueFillCandidate, plan: FillPlan, decidedOn: ValueFillStored): Promise<boolean | void>;
@@ -119,10 +124,12 @@ export async function runChittorgarhValueFill(
     try {
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
-        && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
+      const named = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName);
+      const own = named && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       if (!own) {
         s.notOwnPage.push(c.slug);
+        // D107: a page that may not write may still take back a figure that is its part-year column.
+        if (named) s.cleared += (await deps.blankPartYearCopies?.(c, html)) ?? 0;
       } else {
         const stored = await deps.loadStored(c.ipoId);
         const plan = planChittorgarhFill({
@@ -178,7 +185,7 @@ async function readStored(dbx: NodePgDatabase<typeof schema>, ipoId: string): Pr
       const marked = r.method === CHITTORGARH_FILL_METHOD;
       return [
         provenanceKey(String(r.table_name), String(r.row_key), String(r.field_name)),
-        { source: String(r.source), marked, ...(marked ? { markedValue: String(r.value) } : {}) },
+        { source: String(r.source), marked, ...(marked ? { markedValue: String(r.value) } : {}), ...(r.method === PART_YEAR_BLANK_METHOD ? { blanked: true } : {}) },
       ];
     })
   );
@@ -252,7 +259,7 @@ export function makeChittorgarhValueFillDeps(args: {
   };
   const changes = (cells: FillCell[]) => Object.fromEntries(cells.filter((x) => !x.same).map((x) => [x.column, x.value]));
 
-  return {
+  const deps: ValueFillDeps = {
     async loadCandidates() {
       const inWindow = sql`(status::text in ('OPEN','UPCOMING') or close_date >= (now() at time zone 'Asia/Kolkata')::date - 30)`;
       return (await rowsOf(db, sql`
@@ -260,7 +267,8 @@ export function makeChittorgarhValueFillDeps(args: {
                status::text in ('OPEN','UPCOMING') as current, (${inWindow}) is not true as backlog
           from ${schema.ipos}
          where verifier_url like 'https://www.chittorgarh.com/ipo/%' and hidden_at is null
-           and (${inWindow} or ${holdsUnprovenFigure()})
+           and (${inWindow} or ${holdsUnprovenFigure()} or exists (select 1 from field_sources s
+                 where s.ipo_id = ${schema.ipos.id} and s.table_name = 'financial_data' and s.data_lineage->>'method' = ${PART_YEAR_BLANK_METHOD}))
          order by (status::text = 'OPEN') desc, coalesce(close_date, open_date) desc nulls last`)) as unknown as ValueFillCandidate[];
     },
     // Redis is best effort: unreadable means read the page again.
@@ -307,7 +315,17 @@ export function makeChittorgarhValueFillDeps(args: {
             'CHITTORGARH'
           );
         }
-        for (const cell of plan.financialData) await mark(sources, c, 'financial_data', '', cell, fetchedAt);
+        for (const cell of plan.financialData) {
+          await mark(sources, c, 'financial_data', '', cell, fetchedAt);
+          if ('previous' in cell) {
+            // D107: the old value is kept with the blank so it can be put back.
+            await sources.trackFieldUpdate({
+              ipoId: c.ipoId, tableName: 'financial_data', rowKey: '', fieldName: cell.column, source: 'CHITTORGARH', confidence: 0,
+              dataLineage: { method: PART_YEAR_BLANK_METHOD, previousValue: cell.previous, url: c.verifierUrl, fetchedAt },
+              updatedBy: 'CHITTORGARH_VALUE_FILL',
+            } as never);
+          }
+        }
         const patch = changes(plan.financialData);
         if (Object.keys(patch).length > 0) await financialData.upsert({ ipoId: c.ipoId, ...patch } as never);
         await financialData.stampKpiPeriods(c.ipoId, plan.kpiStamps);
@@ -321,6 +339,22 @@ export function makeChittorgarhValueFillDeps(args: {
       }
       return wrote;
     },
+    async blankPartYearCopies(c, html) {
+      const [row] = await rowsOf(db, sql`
+        select i.open_date::text as "openDate", ${hasSecondSourceSql('i')} as second from ipos i where i.id = ${c.ipoId}::uuid`);
+      const openDate = readDetailPage(html)?.openDate;
+      if (!row || row.second === true || !openDate || openDate !== String(row.openDate ?? '').slice(0, 10)) return 0;
+      const stored = await deps.loadStored(c.ipoId);
+      const blanks = partYearBlanks(readChittorgarhFinancialPeriods(html), stored);
+      if (blanks.length === 0) return 0;
+      const plan: FillPlan = { statements: [], kpiStamps: {}, skipped: [], financialData: blanks.map((b) => ({ ...b, value: null })) };
+      if (!(await deps.write(c, plan, stored))) return 0;
+      args.logger.warn({ ipoId: c.ipoId, slug: c.slug, url: c.verifierUrl, blanked: blanks }, 'chittorgarh value fill: part-year copies blanked (D107)');
+      return blanks.length;
+    },
     logger: args.logger,
   };
+  return deps;
 }
+
+export const PART_YEAR_BLANK_METHOD = 'CHITTORGARH_PART_YEAR_BLANK';
