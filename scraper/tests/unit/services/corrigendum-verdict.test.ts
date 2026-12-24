@@ -9,10 +9,14 @@ import { combineVerdicts, OFFER_TOPICS, readNotice, readSplit, combineVerdicts }
 const pages = (name: string): string[] =>
   JSON.parse(fs.readFileSync(new URL(`../../fixtures/corrigendum/${name}.json`, import.meta.url), 'utf8')).pages;
 
+/** The reservation limits have their own block below; these cases are about the other figures. */
+const figures = ({ values: { supersededPct: _s, allocationPct: _a, ...rest } }: ReturnType<typeof readNotice>) => rest;
+const topics = (v: ReturnType<typeof readNotice>) => [...v.topics].filter((t) => t !== 'reservation_split');
+
 describe('readNotice on the real notices', () => {
   it('Apar: reads the corrected offer, QIB, net worth and holding', () => {
     const v = readNotice(pages('apar'), { floor: 71, cap: 75 });
-    expect(v.values).toEqual({
+    expect(figures(v)).toEqual({
       totalShares: 2507200,
       marketMakerShares: 126400,
       qibShares: 1185600,
@@ -25,7 +29,7 @@ describe('readNotice on the real notices', () => {
 
   it('InCred: proves both slots by shares x price = amount', () => {
     const v = readNotice(pages('incred'), { floor: 123, cap: 130 });
-    expect(v.values).toEqual({
+    expect(figures(v)).toEqual({
       freshSharesFloor: 61063501,
       freshSharesCap: 57770533,
       ofsShares: 57234563,
@@ -36,12 +40,12 @@ describe('readNotice on the real notices', () => {
 
   it('InCred: without the price band nothing is proven, so no number is taken', () => {
     const v = readNotice(pages('incred'));
-    expect(v.values).toEqual({});
+    expect(figures(v)).toEqual({});
     expect(v.topics.has('offer_shares')).toBe(true);
   });
 
   it('InCred: a wrong price proves nothing', () => {
-    expect(readNotice(pages('incred'), { floor: 200, cap: 210 }).values).toEqual({});
+    expect(figures(readNotice(pages('incred'), { floor: 200, cap: 210 }))).toEqual({});
   });
 
   it('Eco Fuel: share counts unchanged, only the reservation split changes', () => {
@@ -51,19 +55,19 @@ describe('readNotice on the real notices', () => {
   });
 
   it.each(['fibe', 'fibe-b'])('Fibe (%s): only the bid rules', (name) => {
-    expect([...readNotice(pages(name), { floor: 170, cap: 179 }).topics]).toEqual(['bid_rules']);
+    expect(topics(readNotice(pages(name), { floor: 170, cap: 179 }))).toEqual(['bid_rules']);
   });
 
   it('Shree Siddhivinayak: the category table only, no share figure of the offer', () => {
     const v = readNotice(pages('shree'), { floor: 130, cap: 142 });
     expect(v.topics.has('offer_shares')).toBe(false);
-    expect(v.values).toEqual({});
+    expect(figures(v)).toEqual({});
   });
 
   it('Harit: only the market maker portion', () => {
     const v = readNotice(pages('harit'), { floor: 114, cap: 120 });
-    expect([...v.topics]).toEqual(['market_maker']);
-    expect(v.values).toEqual({});
+    expect(topics(v)).toEqual(['market_maker']);
+    expect(figures(v)).toEqual({});
   });
 
   it('a page that cannot be read holds the offer figures, not the company accounts', () => {
@@ -114,8 +118,16 @@ describe('readSplit (the reservation limits a notice changes)', () => {
     expect(v.values.supersededPct).toEqual({ qib: 1.03, nii: 34.98, retail: 63.99 });
   });
 
-  it.each(['apar', 'incred', 'fibe', 'fibe-b', 'harit', 'shree', 'shree-first'])('%s changes no limit', (name) => {
-    expect(read(name).topics.has('reservation_split')).toBe(false);
+  // Fail safe: a passage on the reservation with no new set printed holds the limits, changed or not.
+  it.each(['apar', 'fibe-b', 'harit', 'incred', 'shree', 'shree-first'])('%s has a reservation passage, so no limits are shown', (name) => {
+    const v = read(name);
+    expect(v.topics.has('reservation_split')).toBe(true);
+    expect(v.values.supersededPct).toEqual({});
+    expect(v.values.allocationPct).toBeUndefined();
+  });
+
+  it('fibe has no reservation passage, so its limits stay', () => {
+    expect(read('fibe').topics.has('reservation_split')).toBe(false);
   });
 
   it('gives no new set when only one category is printed old and new', () => {
@@ -126,20 +138,29 @@ describe('readSplit (the reservation limits a notice changes)', () => {
   });
 });
 
-describe('readSplit holds any layout that may restate a limit (review B1)', () => {
+describe('a reservation passage holds the limits, however it is worded', () => {
   const OLD = 'QIB Portion: Not more than 1.03% of the Net Issue';
   it.each([
-    ['glued words', 'QIB Portion: Notmorethan 1.03% of the Net Issue QIB Portion: Notmorethan 50% of the Net Issue shall be readas'],
-    ['bare percentages', 'QIB Portion 40% of the Net Issue shall be read as 50% of the Net Issue'],
-    ['old and new columns', 'Existing Revised QIB Portion Not more than 1.03% of the Net Issue Not more than 50% of the Net Issue'],
+    ['old and new columns', 'Existing Revised QIB Portion Not more than 1.03% Not more than 50%'],
     ['one label, read as', `${OLD} shall be read as Not more than 50% of the Net Issue`],
-    ['the new sentence alone', 'It should be read as: not more than 50% of the Net Issue for QIBs'],
-    ['instead of', 'QIB Portion: Not more than 50% of the Net Issue instead of 1.03%'],
-    ['a category label', 'QIB Category: Not more than 1.03% of the Net Issue QIB Category: Not more than 50% of the Net Issue'],
-    ['non institutional columns', 'Non-Institutional Bidders Portion Not less than 34.98% of the Net Issue Not less than 15% of the Net Issue'],
+    ['glued words', 'QIBPortion:Notmorethan 50%ofthe Net Issue shall be readas'],
+    ['bare percentages', 'QIB Portion 40% shall be read as 50%'],
+    ['a substitution block', 'The definition of QIB Portion is being substituted with the following: the portion kept for them'],
+    ['a share count', 'The Retail Portion shall be read as 36,48,000 Equity Shares'],
+    ['the regulation', 'In terms of Regulation 6(2) the offer shall be read as made with 75% to them'],
+    ['no correction wording at all', 'Non-Institutional Investors 15%'],
   ])('%s', (_, text) => {
-    expect(readSplit(text).changed).toBe(true);
-    expect(readSplit(text).split).toBeUndefined();
+    expect(readNotice([text]).topics.has('reservation_split')).toBe(true);
+    expect(readNotice([text]).values.supersededPct).toBeDefined();
+  });
+
+  it('takes the new set from the sentence that prints it whole', () => {
+    const text = 'It should be read as: not more than 50% of the Net Issue for QIBs, not less than 15% of the Net Issue for Non-Institutional Investors and not less than 35% of the Net Issue for Individual Investors';
+    expect(readNotice([text]).values.allocationPct).toEqual({ qib: 50, nii: 15, retail: 35 });
+  });
+
+  it('claims nothing about an unreadable scan', () => {
+    expect(readNotice(['unreadable scan']).values.supersededPct).toBeUndefined();
   });
 
   it('keeps what an earlier notice replaced when a later one cannot be read', () => {

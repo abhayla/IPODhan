@@ -177,7 +177,8 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     spy.mockRestore();
     const row = await one(sql`SELECT issue_size FROM ipos WHERE id = ${IPO}::uuid`);
     expect(Number(row.issue_size)).toBe(187440000);
-    const logged = await one(sql`SELECT count(*) AS n FROM data_conflicts WHERE ipo_id = ${IPO}::uuid`);
+    // Only the "check the notice" entry; no figure is logged as changed.
+    const logged = await one(sql`SELECT count(*) AS n FROM data_conflicts WHERE ipo_id = ${IPO}::uuid AND evidence ? 'rowId'`);
     expect(Number(logged.n)).toBe(0);
   });
 
@@ -241,6 +242,18 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
         text: 'QIB Portion: Not more than 1.03% of the Net Issue shall be read as Not more than 50% of the Net Issue' }]);
       expect((await applyCorrections(db, IPO, noRedis, 'apply')).map((c) => c.column)).toEqual(['allocationPct']);
       expect(await split()).toBeNull();
+      await useNotice('ecofuel');
+    });
+
+    it('lists a notice with an unexplained passage for a check, once', async () => {
+      await useNotice('apar');
+      await stored(OLD);
+      await applyCorrections(db, IPO, noRedis, 'hold');
+      await applyCorrections(db, IPO, noRedis, 'hold');
+      expect(await split()).toBeNull();
+      const listed = await one(sql`SELECT count(*) AS n FROM data_conflicts
+        WHERE ipo_id = ${IPO}::uuid AND evidence->>'check' IS NOT NULL AND resolved_at IS NULL`);
+      expect(Number(listed.n)).toBe(1);
       await useNotice('ecofuel');
     });
 

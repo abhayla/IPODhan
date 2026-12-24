@@ -204,14 +204,9 @@ export function planCorrections(
   if (stored.details && topics.has('reservation_split')) {
     const old = splitText(stored.details.allocationPct);
     const next = splitText(values.allocationPct);
-    const limits = stored.details.allocationPct ? (JSON.parse(old as string) as Record<string, number | null>) : null;
-    // Without the new set, a limit printed as replaced is proven wrong. A notice that restates the limits
-    // without saying which it replaces leaves the stored set unproven, so it goes too.
-    const replaced = Object.entries(values.supersededPct ?? {});
-    const conflicts = next
-      ? old !== next
-      : // An unread notice has no list at all and proves nothing against a stored set.
-        (values.supersededPct !== undefined && replaced.length === 0) || replaced.some(([key, pct]) => limits?.[key] === pct);
+    // supersededPct is set only when the notice has a passage on the reservation (an unread one has none).
+    // With no new set printed, that passage leaves the stored limits unproven.
+    const conflicts = next ? old !== next : values.supersededPct !== undefined;
     if (old === null ? values.allocationPct !== undefined || values.supersededPct !== undefined : conflicts) {
       const value = mode === 'apply' ? next : null;
       changes.push({
@@ -361,6 +356,18 @@ export async function applyCorrections(
 
   const changes: Change[] = [];
   const applied = mode === 'apply';
+  const unexplained = verdict.topics.has('reservation_split') && !verdict.values.allocationPct;
+  if (unexplained) {
+    const reason = verdict.values.supersededPct ? 'reservation passage not explained' : 'notice could not be read';
+    await db.execute(sql`
+      INSERT INTO data_conflicts
+        (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2, severity, document_id, suggestion_key, evidence)
+      VALUES (${ipoId}::uuid, 'ipo_details', '', 'allocationPct', 'DRHP', ${splitText(actual.details?.allocationPct) ?? 'blank'},
+         ${exchange}, ${`check the notice: ${reason}`}, 'WARNING', ${documentId}::uuid,
+         ${createHash('sha256').update(`${documentId}|split-check`).digest('hex')},
+         ${JSON.stringify({ origin: 'CORRIGENDUM', check: reason })}::jsonb)
+      ON CONFLICT (suggestion_key) DO NOTHING`);
+  }
   for (const change of planned) {
     // A blank over a blank only records why it is blank, once.
     if (change.old === null && change.value === null) {

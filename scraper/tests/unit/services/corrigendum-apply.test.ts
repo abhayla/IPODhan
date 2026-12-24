@@ -26,8 +26,12 @@ const stored: StoredFigures = {
   statements: [{ id: 's', key: '2026', fiscalYear: 2026, netWorth: '1642.29' }],
 };
 
+/** Without the record-only entry for a split that was never stored (covered by the database test). */
+const plans = (...args: Parameters<typeof planCorrections>) =>
+  planCorrections(...args).filter((c) => c.old !== null || c.value !== null);
+
 const written = (mode: 'apply' | 'hold') =>
-  Object.fromEntries(planCorrections(verdict, stored, mode).map((c) => [`${c.table}.${c.column}`, c.value]));
+  Object.fromEntries(plans(verdict, stored, mode).map((c) => [`${c.table}.${c.column}`, c.value]));
 
 describe('planCorrections', () => {
   it('writes the corrected figures and the ones worked out from them', () => {
@@ -47,7 +51,7 @@ describe('planCorrections', () => {
   });
 
   it('in hold mode blanks the same figures and keeps what was proposed for the admin', () => {
-    const plan = planCorrections(verdict, stored, 'hold');
+    const plan = plans(verdict, stored, 'hold');
     expect(plan.map((c) => c.value).filter((v) => v !== null)).toEqual([]);
     expect(plan.find((c) => c.column === 'marketMakerShares')).toMatchObject({ old: 120000, proposed: 126400 });
     expect(plan).toHaveLength(Object.keys(written('apply')).length);
@@ -56,7 +60,7 @@ describe('planCorrections', () => {
   it('leaves the fresh count alone when there is an offer for sale', () => {
     const sold = structuredClone(stored);
     sold.details!.ofsIssue = '50000000.00';
-    const columns = planCorrections(verdict, sold, 'hold').map((c) => c.column);
+    const columns = plans(verdict, sold, 'hold').map((c) => c.column);
     expect(columns).toContain('totalSharesAtCap');
     expect(columns).not.toContain('freshSharesAtCap');
     expect(columns).not.toContain('freshIssue');
@@ -64,18 +68,18 @@ describe('planCorrections', () => {
 
   it('plans nothing once the rows are corrected', () => {
     const after = structuredClone(stored);
-    for (const c of planCorrections(verdict, stored, 'apply')) {
+    for (const c of plans(verdict, stored, 'apply')) {
       const all = [after.ipo, after.details, after.financialData, ...after.valuations, ...after.statements];
       all.find((r) => r?.id === c.rowId)![c.column] = String(c.value);
     }
-    expect(planCorrections(verdict, after, 'apply')).toEqual([]);
+    expect(plans(verdict, after, 'apply')).toEqual([]);
   });
 
   it('leaves a market maker count that cannot be checked (no category counts)', () => {
     const harit = readNotice(
       JSON.parse(fs.readFileSync(new URL('../../fixtures/corrigendum/harit.json', import.meta.url), 'utf8')).pages
     );
-    expect(planCorrections(harit, stored, 'hold')).toEqual([]);
+    expect(plans(harit, stored, 'hold')).toEqual([]);
   });
 });
 
@@ -91,7 +95,7 @@ describe('hold keeps what already agrees with the corrected filing', () => {
     const live = structuredClone(stored);
     live.ipo!.issueSize = '188000000.00';
     live.valuations[0].mcapAtCap = '71.38';
-    const columns = planCorrections(verdict, live, 'hold').map((c) => c.column);
+    const columns = plans(verdict, live, 'hold').map((c) => c.column);
     expect(columns).not.toContain('issueSize');
     expect(columns).not.toContain('mcapAtCap');
     expect(columns).toContain('freshIssue');
@@ -104,7 +108,7 @@ describe('hold keeps what already agrees with the corrected filing', () => {
       ipo: { id: 'i', key: '', issueSize: '188000000.00' },
     };
     prod.valuations[0].freshSharesAtCap = '2507200';
-    const columns = planCorrections(verdict, prod, 'hold').map((c) => c.column);
+    const columns = plans(verdict, prod, 'hold').map((c) => c.column);
     expect(columns).not.toContain('issueSize');
     expect(columns).not.toContain('freshSharesAtCap');
     expect(columns).toContain('totalSharesAtCap');
@@ -123,22 +127,22 @@ describe('hold keeps what already agrees with the corrected filing', () => {
   };
 
   it.each(['hold', 'apply'] as const)('%s: Harit does not change', (mode) => {
-    expect(planCorrections(harit, haritStored, mode)).toEqual([]);
+    expect(plans(harit, haritStored, mode)).toEqual([]);
   });
 
   it('blanks a market maker count that does not add up', () => {
     const wrong = structuredClone(haritStored);
     wrong.details!.marketMakerShares = '300000';
-    expect(planCorrections(harit, wrong, 'hold').map((c) => c.column)).toEqual(['marketMakerShares']);
+    expect(plans(harit, wrong, 'hold').map((c) => c.column)).toEqual(['marketMakerShares']);
   });
 
   it.each(['hold', 'apply'] as const)('%s: a second pass plans nothing', (mode) => {
     const rows = structuredClone(stored);
     const all = [rows.ipo, rows.details, rows.financialData, ...rows.valuations, ...rows.statements];
-    for (const c of planCorrections(verdict, rows, mode)) {
+    for (const c of plans(verdict, rows, mode)) {
       all.find((r) => r?.id === c.rowId)![c.column] = c.value === null ? null : String(c.value);
     }
-    expect(planCorrections(verdict, rows, mode)).toEqual([]);
+    expect(plans(verdict, rows, mode)).toEqual([]);
   });
 });
 
@@ -166,7 +170,7 @@ describe('nothing is blanked without a proven conflict', () => {
   };
 
   it('InCred keeps its amounts and floor market capitalisation', () => {
-    expect(Object.fromEntries(planCorrections(incred, live, 'apply').map((c) => [c.column, c.value]))).toEqual({
+    expect(Object.fromEntries(plans(incred, live, 'apply').map((c) => [c.column, c.value]))).toEqual({
       totalSharesAtFloor: 118298064,
       totalSharesAtCap: 115005096,
       freshSharesAtFloor: 61063501,
@@ -180,15 +184,15 @@ describe('nothing is blanked without a proven conflict', () => {
     prod.details = { id: 'd', key: '', sharesPreIssue: '7010000', sharesPostIssue: '9517200', freshIssue: '188040000' };
     prod.ipo!.issueSize = '188000000.00';
     prod.valuations[0].mcapAtCap = '71.38';
-    const columns = planCorrections(verdict, prod, 'hold').map((c) => c.column);
+    const columns = plans(verdict, prod, 'hold').map((c) => c.column);
     for (const kept of ['sharesPostIssue', 'mcapAtCap', 'freshIssue', 'issueSize']) expect(columns).not.toContain(kept);
   });
 
   it('an unreadable notice blanks nothing', () => {
-    expect(planCorrections(readNotice(['unreadable scan']), stored, 'hold')).toEqual([]);
+    expect(plans(readNotice(['unreadable scan']), stored, 'hold')).toEqual([]);
     // Review B2: a stored reservation split must survive too.
     const withSplit = structuredClone(stored);
     withSplit.details!.allocationPct = { qib: 50, nii: 15, retail: 35 };
-    for (const mode of ['hold', 'apply'] as const) expect(planCorrections(readNotice(['unreadable scan']), withSplit, mode)).toEqual([]);
+    for (const mode of ['hold', 'apply'] as const) expect(plans(readNotice(['unreadable scan']), withSplit, mode)).toEqual([]);
   });
 });

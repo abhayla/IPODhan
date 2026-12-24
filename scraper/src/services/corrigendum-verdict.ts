@@ -71,37 +71,32 @@ const READ_AS_SPLIT = new RegExp(
 const possibleSplit = ({ qib, nii, retail }: AllocationPct): boolean =>
   (qib <= 50 && nii >= 15 && retail >= 35) || (qib >= 75 && nii <= 15 && retail <= 10);
 
-// "is being substituted with the following" is left out: it reprints whole definitions, limits kept (Shree).
-const RESTATES = /read\s*as|instead\s*of|(?:revised|amended|changed|modified|corrected)\s*(?:as|to)\b/gi;
-const CATEGORY_WORD = /QIB|Qualified\s*Institutional|Institutional|Individual|Retail|NII|RIB/i;
+// The reader glues words ("QIBPortion"), so no pattern here needs a word boundary. Short forms stay
+// case-sensitive: lower-case "nib" sits inside ordinary words.
+const RESERVATION_WORDS = [
+  /QIB|NII|NIB|RIB/g,
+  /qualified\s*institutional|non\s*-?\s*institutional|retail|individual\s*(?:investor|bidder|portion|category)|anchor|market\s*maker|regulation\s*(?:6|229|253)\s*\(/gi,
+];
+const FIGURE = /\d\s*(?:%|per\s*cent)|\d[\d ,.]{2,}\d\s*(?:equity\s*)?shares/i;
+const NEAR = 120;
 
 /**
- * A limit the notice may be restating: correction wording beside a limit, or two different figures of the
- * same kind under one category name, none other between them (old and new columns). Either way the offer
- * document's set can no longer be trusted, whether or not the new one can be read.
+ * Is there a passage on the reservation: a category (or the regulation behind the split) beside a
+ * percentage or share count, or named in a substitution block? Wording is not matched further: whether
+ * such a passage changes the limits cannot be told from text alone, so it holds them (fail safe).
  */
-function maybeRestated(text: string): boolean {
+export function reservationPassage(text: string): boolean {
   const flat = text.replace(/\s+/g, ' ');
-  const limits = [...flat.matchAll(new RegExp(String.raw`Not\s*(more|less)\s*than\s*${PCT}`, 'gi'))];
-  const cues = [...flat.matchAll(RESTATES)].map((m) => m.index);
-  // Bare percentages: "QIB Portion 40% shall be read as 50%".
-  const bare = new RegExp(
-    String.raw`(?:QIB|Institutional|Individual|Retail)[^%]{0,60}?${PCT}[^%]{0,40}?(?:read\s*as|instead\s*of)[^%]{0,40}?${PCT}`,
-    'i'
-  ).exec(flat);
-  if (bare && Number(bare[1]) !== Number(bare[2])) return true;
-  return limits.some((m, i) => {
-    if (cues.some((c) => Math.abs(c - m.index) <= 200)) return true;
-    const next = limits[i + 1];
-    if (!next || next[1].toLowerCase() !== m[1].toLowerCase() || Number(next[2]) === Number(m[2])) return false;
-    // Only under a category's name: an advert beside the notice prints percentages of its own.
-    if (!CATEGORY_WORD.test(flat.slice(Math.max(0, m.index - 60), m.index))) return false;
-    const between = flat.slice(m.index + m[0].length, next.index);
-    return between.length <= 80 && !CATEGORY_WORD.test(between);
-  });
+  return RESERVATION_WORDS.some((words) =>
+    [...flat.matchAll(words)].some(
+      (m) =>
+        FIGURE.test(flat.slice(Math.max(0, m.index - NEAR), m.index + m[0].length + NEAR)) ||
+        /substitut/i.test(flat.slice(Math.max(0, m.index - 300), m.index + 300))
+    )
+  );
 }
 
-/** Does the notice change the reservation limits, or may it? A new set is returned only when printed whole. */
+/** The reservation limits the notice prints as changed. A new set is returned only when printed whole. */
 export function readSplit(text: string): { changed: boolean; split?: AllocationPct; superseded: Partial<AllocationPct> } {
   const superseded: Partial<AllocationPct> = {};
   const next: Partial<AllocationPct> = {};
@@ -115,8 +110,8 @@ export function readSplit(text: string): { changed: boolean; split?: AllocationP
       next[key] = Number(pair[2]);
     }
   }
-  if (Object.keys(superseded).length === 0 && !maybeRestated(text)) return { changed: false, superseded };
   const sentence = READ_AS_SPLIT.exec(text);
+  if (Object.keys(superseded).length === 0 && !sentence) return { changed: false, superseded };
   const split = sentence
     ? { qib: Number(sentence[1]), nii: Number(sentence[2]), retail: Number(sentence[3]) }
     : next.qib !== undefined && next.nii !== undefined && next.retail !== undefined
@@ -248,6 +243,12 @@ export function readNotice(
   const topics = new Set<CorrectionTopic>();
   const values: CorrectedValues = {};
   const cues = [...text.matchAll(CUE)];
+  const limits = readSplit(text);
+  const holdsSplit = limits.changed || reservationPassage(text);
+  if (holdsSplit) {
+    values.supersededPct = limits.superseded;
+    if (limits.split) values.allocationPct = limits.split;
+  }
   if (cues.length === 0) return { readable: false, topics: new Set(OFFER_TOPICS), values };
 
   for (const cue of cues) {
@@ -257,12 +258,7 @@ export function readNotice(
       if (words.test(around)) topics.add(topic);
     }
   }
-  const limits = readSplit(text);
-  if (limits.changed) {
-    topics.add('reservation_split');
-    values.supersededPct = limits.superseded;
-    if (limits.split) values.allocationPct = limits.split;
-  }
+  if (holdsSplit) topics.add('reservation_split');
   // "The number of Equity Shares ... remains as disclosed": only percentages changed (Eco Fuel).
   if (/number\s*of\s*equity\s*shares[^.]{0,80}remains?\s*(?:as\s*disclosed|unchanged)/i.test(text)) {
     topics.delete('offer_shares');
@@ -309,10 +305,7 @@ export function combineVerdicts(oldestFirst: readonly NoticeVerdict[]): NoticeVe
       // An earlier proven figure is superseded even when the later notice's own cannot be read.
       for (const key of TOPIC_VALUES[t] ?? []) delete out.values[key];
     }
-    const replaced = { ...out.values.supersededPct, ...v.values.supersededPct };
-    const anyReplaced = out.values.supersededPct ?? v.values.supersededPct;
     Object.assign(out.values, v.values);
-    if (anyReplaced) out.values.supersededPct = replaced;
     if (v.namesPostShares) out.namesPostShares = true;
   }
   return out;
