@@ -6,5 +6,5 @@
   "fix_prs": "#2192",
   "detection_check": "scraper/scripts/post_issue_holding.py refuses a printed percentage that disagrees with its printed share counts (tests in scraper/scripts/test_post_issue_holding.py); the field manifest ranks documents only, held by scripts/ci/check-field-manifest-current.mjs",
   "status": "guarded",
-  "spec_ref": ["OD-316"]
+  "spec_ref": []
 }
