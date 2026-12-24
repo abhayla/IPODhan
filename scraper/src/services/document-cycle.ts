@@ -1767,7 +1767,9 @@ export function planRereadPasses(
 ): { order: ExtractionOnlyCandidate[]; outOfWindow: ExtractionOnlyCandidate[]; outOfWindowDeferred: number } {
   const byId = new Map(rereadCandidates.map((c) => [c.id, c]));
   const inCycle = new Set(cycleCandidates.map((c) => c.id));
-  const outside = orderForRereads(rereadCandidates.filter((c) => !inCycle.has(c.id)), byId);
+  // Picked in visit order: by purge date alone, a just-closed IPO that purges later never gets under the cap.
+  const byPurge = orderForRereads(rereadCandidates.filter((c) => !inCycle.has(c.id)), byId);
+  const outside = [...new Set(rereadVisits(byPurge, byId).map((v) => v.ipo))];
   const limit = Math.max(0, cap);
   const outOfWindow = outside
     .slice(0, limit)

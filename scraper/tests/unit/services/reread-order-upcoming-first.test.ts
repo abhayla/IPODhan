@@ -97,6 +97,14 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
     expect(rereadVisits(orderForRereads(picked, byId), byId).map((v) => `${v.ipo.id}:${v.finalsOnly}`)[0]).toBe('airpro:true');
   });
 
+  it('a recently listed IPO takes a capped out-of-window pick ahead of older IPOs that purge sooner', () => {
+    const airpro = { ...ipo('airpro', 'LISTED', '2026-11-27', '2026-12-01', '2026-12-20T01:00:00Z'), listingDate: '2026-12-04' };
+    const older = ['a', 'b', 'c', 'd'].map((n) =>
+      ipo(`older-${n}`, 'LISTED', '2026-10-20', '2026-10-22', '2026-11-30T01:00:00Z'));
+    const plan = planRereadPasses([], select([...older, airpro]));
+    expect(plan.outOfWindow.map((c) => c.id)[0]).toBe('airpro');
+  });
+
   it('out of the live window, the capped picks are the upcoming IPOs, not the closed ones', () => {
     const plan = planRereadPasses([], select([closedA, closedB, later, oswal, shriram]));
     expect(plan.outOfWindow.map((c) => c.id)).toEqual(['oswal-cables', 'shriram-food-industry', 'upcoming-later']);
