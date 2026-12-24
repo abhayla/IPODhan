@@ -80,16 +80,85 @@ describe('promoter holding check (OD-308)', () => {
     }
   );
 
-  it('still counts a try for a page that reads and names another company', async () => {
-    const { summary, write } = await cycle(async () => pageNaming('Another Limited'));
+  const table = (pre: number) =>
+    `<table><tr><td>Category</td><td>Pre IPO</td><td>Post IPO</td></tr><tr><td>Promoter &amp; Promoter Group</td><td>${pre}%</td><td>40%</td></tr></table>`;
+  const KNOWN_URL = 'https://www.chittorgarh.com/ipo/x/9/';
+  const known = candidate(held('50', { holdingCheck: { verdict: 'AGREES', value: '50', tries: 1, compared: 50 } }), held(null), 'known');
+  /** A cycle with one already compared IPO the site can be tested against. */
+  const withKnown = (other: string | Error, knownHtml = pageNaming('X Limited') + table(50), knownListed: string | null = KNOWN_URL, pending = held('50')) => {
+    return cycle(
+      async (url) => {
+        if (url === KNOWN_URL) return knownHtml;
+        if (other instanceof Error) throw other;
+        return other;
+      },
+      ['a'],
+      {
+        loadCandidates: async () => [candidate(pending, held(null), 'a'), { ...known, companyName: 'X Limited', slug: 'known', verifierUrl: null }],
+        listedUrl: async (c) => (c.slug === 'known' ? knownListed : null),
+      }
+    );
+  };
+
+  it.each([
+    ['names another company', pageNaming('Another Limited')],
+    ['names the issuer and has no holding table', pageNaming('X Limited')],
+  ])('counts a try for a page that %s when a known page still reads', async (_n, html) => {
+    const { summary, write } = await withKnown(html);
+    expect([summary.pending, summary.failed.length, write.mock.calls.length]).toEqual([1, 0, 1]);
+  });
+
+  it.each([
+    ['has no holding figure either', pageNaming('X Limited'), KNOWN_URL],
+    ['is no longer found in the list', pageNaming('X Limited') + table(50), null],
+  ])('counts no try when the known page %s, so a layout change blanks nothing', async (_n, knownHtml, listed) => {
+    const due = held('50', { holdingCheck: { verdict: 'PENDING', value: '50', tries: 2 } });
+    const { summary, write } = await withKnown(pageNaming('X Limited'), knownHtml, listed, due);
+    expect(write).not.toHaveBeenCalled();
+    expect([summary.noPage, summary.pending]).toEqual([0, 0]);
+    expect(holdingCheckStepResult(summary).errors?.join(' ')).toContain('not counted');
+  });
+
+  it('counts no try for a missing figure when nothing has ever been compared', async () => {
+    const { summary, write } = await cycle(async () => pageNaming('X Limited'));
+    expect(write).not.toHaveBeenCalled();
+    expect(holdingCheckStepResult(summary).success).toBe(false);
+  });
+
+  it('takes a figure read in the same cycle as the proof', async () => {
+    const good = 'https://www.chittorgarh.com/ipo/x/1/';
+    const bare = 'https://www.chittorgarh.com/ipo/x/3/';
+    const { summary } = await cycle(
+      async (url) => pageNaming('X Limited') + (url === good ? table(50) : ''),
+      ['a'],
+      {
+        loadCandidates: async () => [{ ...candidate(held('50'), held(null), 'bare'), verifierUrl: bare }, candidate(held('50'), held(null), 'good')],
+        listedUrl: async (c) => (c.slug === 'good' ? good : bare),
+      }
+    );
+    expect([summary.agrees, summary.pending, summary.failed.length]).toEqual([1, 1, 0]);
+  });
+
+  it.each([404, 410])('treats a stored link answering %i as no page, not a failed read', async (status) => {
+    const { summary, write } = await withKnown(new Error(`Chittorgarh detail https://www.chittorgarh.com/ipo/x/1/ HTTP ${status}`));
     expect([summary.pending, summary.failed.length, write.mock.calls.length]).toEqual([1, 0, 1]);
     expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('reads list rows with no company or link as a failed read', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ reportTableData: [{ Issuer: 'X Limited', '~id': 1 }] }))));
+    try {
+      const deps = makePromoterHoldingCheckDeps({ db: {} as never, redis: {} as never, fetchHtml: async () => '', logger: { info: () => {}, warn: () => {} } });
+      await expect(deps.listedUrl(candidate(held('50'), held(null)))).rejects.toThrow('no usable rows');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('counts no try for one failed read in a cycle where the other reads answer', async () => {
     let calls = 0;
     const { summary, write } = await cycle(
-      async () => { if (calls++ === 0) throw new Error('503'); return pageNaming('Another Limited'); },
+      async () => { if (calls++ === 0) throw new Error('503'); return pageNaming('X Limited') + table(50); },
       ['a', 'b', 'c', 'd']
     );
     expect([summary.failed.length, write.mock.calls.length]).toEqual([1, 3]);
@@ -99,11 +168,11 @@ describe('promoter holding check (OD-308)', () => {
   it('asks the list when the stored link does not read', async () => {
     const listed = 'https://www.chittorgarh.com/ipo/x/2/';
     const { summary } = await cycle(
-      async (url) => (url === listed ? pageNaming('X Limited') : '<html></html>'),
+      async (url) => (url === listed ? pageNaming('X Limited') + table(50) : '<html></html>'),
       ['a'],
       { listedUrl: async () => listed }
     );
-    expect([summary.pending, summary.failed.length]).toEqual([1, 0]);
+    expect([summary.agrees, summary.failed.length]).toEqual([1, 0]);
   });
 
   it('reads a first list page with no rows as a failed read', async () => {

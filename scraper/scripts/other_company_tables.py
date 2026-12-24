@@ -182,8 +182,18 @@ def another_company_s_pattern(text, own):
             return True
     # The name may stand alone on the line above a heading that names nobody.
     return any(
-        len(heading) < _HEADING and _BARE_HEADING.match(heading) and _names_other(_NAME_LINE.fullmatch(above), own)
-        for above, heading in zip(lines, lines[1:])
+        len(heading) < _HEADING and _BARE_HEADING.match(heading)
+        and _names_other(name := _NAME_LINE.fullmatch(lines[at - 1]), own)
+        and not _ends_the_issuers_name(lines[:at - 1], name, own)
+        for at, heading in enumerate(lines) if at
+    )
+
+
+def _ends_the_issuers_name(before, name, own):
+    """True when the name line is the tail of the issuer's name, wrapped over one or two lines above it."""
+    return any(
+        (_key(" ".join(before[-n:]) + " " + name.group(1)) + " " + _suffix_kind(name.group(2))).endswith(f"{k} {s}")
+        for n in (1, 2) if len(before) >= n for k, s in own
     )
 
 

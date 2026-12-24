@@ -86,15 +86,24 @@ export interface HoldingCheckDeps {
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
 }
 
+/** A 404 or 410 says the page is not there; any other failure says nothing. */
+const isGone = (err: unknown) => err instanceof Error && /HTTP (404|410)$/.test(err.message);
+
 /**
- * The IPO's own page: its stored link first, then the list. A page naming another company is not found. An answer
- * with no issuer name (a block page, a redesign) says nothing about the IPO: it is a failed read, never a miss.
+ * The IPO's own page: its stored link first, then the list. A page naming another company, or a link that is gone,
+ * is not found. An answer with no issuer name (a block page, a redesign) says nothing: it is a failed read.
  */
 async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
   const want = normalizeCompanyNameForMatching(c.companyName);
   const own = async (url: string | null) => {
     if (!url?.startsWith('https://www.chittorgarh.com/ipo/')) return null;
-    const html = await deps.fetchHtml(url);
+    let html: string;
+    try {
+      html = await deps.fetchHtml(url);
+    } catch (err) {
+      if (isGone(err)) return null;
+      throw err;
+    }
     const name = readChittorgarhIssuerPageName(html);
     if (!name) throw new Error(`chittorgarh page ${url} answered with no issuer name`);
     if (normalizeCompanyNameForMatching(name) !== want) return null;
@@ -119,9 +128,40 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
   return null;
 }
 
+const PROOF_PAGES = 3;
+
+const wasCompared = (c: HoldingCandidate) =>
+  HOLDING_COLUMNS.some(
+    (column) => (c.columns[column].lineage as { holdingCheck?: { compared?: number | null } } | null)?.holdingCheck?.compared != null
+  );
+
+/**
+ * A missing page or figure may be the site's new layout, not the IPO. It is believed only while a page already
+ * compared is still found in the list and still gives a holding figure.
+ */
+async function siteStillReads(deps: HoldingCheckDeps, known: HoldingCandidate[]): Promise<boolean> {
+  for (const c of known.filter((k) => k.openDate).slice(0, PROOF_PAGES)) {
+    try {
+      const page = await findPage(deps, { ...c, verifierUrl: null });
+      if (page && Object.keys(page.figures).length > 0) return true;
+    } catch (err) {
+      deps.logger.warn({ slug: c.slug, err }, 'promoter holding check: proof page not read');
+    }
+  }
+  return false;
+}
+
 export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCycle = HOLDING_PAGES_PER_CYCLE) {
   const summary = { waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[] };
-  for (const c of await deps.loadCandidates()) {
+  const candidates = await deps.loadCandidates();
+  const known = candidates.filter(wasCompared);
+  const unseen: Array<{ c: HoldingCandidate; marks: ReturnType<typeof decideHoldingCheck> }> = [];
+  const record = async (c: HoldingCandidate, marks: ReturnType<typeof decideHoldingCheck>) => {
+    await deps.write(c, marks);
+    const { verdict } = marks[0].mark;
+    summary[verdict === 'AGREES' ? 'agrees' : verdict === 'DIFFERS' ? 'differs' : verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
+  };
+  for (const c of candidates) {
     if (pendingHoldingColumns(c).length === 0) continue;
     summary.waiting++;
     if (summary.checked >= pagesPerCycle || (await deps.triedRecently(c.ipoId))) continue;
@@ -137,10 +177,22 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
       continue;
     }
     const marks = decideHoldingCheck(c, page, deps.now());
-    const { verdict } = marks[0].mark;
-    if (verdict === 'PENDING' || verdict === 'NO_PAGE') await deps.markTried(c.ipoId);
-    await deps.write(c, marks);
-    summary[verdict === 'AGREES' ? 'agrees' : verdict === 'DIFFERS' ? 'differs' : verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
+    if (marks[0].mark.compared === null) {
+      await deps.markTried(c.ipoId);
+      unseen.push({ c, marks });
+      continue;
+    }
+    known.unshift(c);
+    await record(c, marks);
+  }
+  if (unseen.length > 0) {
+    if (await siteStillReads(deps, known)) {
+      for (const { c, marks } of unseen) await record(c, marks);
+    } else {
+      summary.failed.push(
+        `${unseen.length} with no holding figure not counted, no compared page still reads: ${unseen.map((u) => u.c.slug).join(', ')}`
+      );
+    }
   }
   deps.logger.info(summary, 'promoter holding check complete');
   return summary;
@@ -148,7 +200,7 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
 
 export function holdingCheckStepResult(summary: { checked: number; failed: string[] }): { success: boolean; errors?: string[] } {
   if (summary.failed.length === 0) return { success: true };
-  return { success: false, errors: [`promoter holding check: ${summary.failed.length} of ${summary.checked} reads failed`, ...summary.failed] };
+  return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...summary.failed] };
 }
 
 const LIST_URL = 'https://webnodejs.chittorgarh.com/cloud/report/data-read/118';
@@ -175,10 +227,12 @@ export function makePromoterHoldingCheckDeps(args: {
       if (!res.ok) throw new Error(`chittorgarh IPO list ${year} answered ${res.status}`);
       const rows = ((await res.json()) as { reportTableData?: Array<Record<string, unknown>> }).reportTableData ?? [];
       if (page === 1 && rows.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no rows`);
+      const usable = rows.filter((r) => r.Company && r['~urlrewrite_folder_name'] && r['~id']);
+      if (rows.length > 0 && usable.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no usable rows`);
       const before = urls.size;
-      for (const r of rows) {
+      for (const r of usable) {
         urls.set(
-          normalizeCompanyNameForMatching(String(r.Company ?? '')),
+          normalizeCompanyNameForMatching(String(r.Company)),
           `https://www.chittorgarh.com/ipo/${String(r['~urlrewrite_folder_name'])}/${String(r['~id'])}/`
         );
       }
