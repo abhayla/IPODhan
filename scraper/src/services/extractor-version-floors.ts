@@ -184,8 +184,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 11: the advert's combined lead manager track record (E-lm-combined-track-record) and the
   // refusal of another company's table (prospectus family).
   'extract_filing.py@2026-12-24n': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
-  // Group merge 14: cover face value (Paptech) and the advert's one-promoter holding refusal.
-  'extract_filing.py@2026-12-24p': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 14: cover face value (Paptech), the advert's one-promoter holding refusal, and the anchor
+  // letter parser (E-fill-anchor: header "a %", lost percent point, price votes, one-decimal amounts).
+  'extract_filing.py@2026-12-24p': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

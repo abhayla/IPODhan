@@ -16,6 +16,8 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
+import { readChittorgarhAnchor } from '../scrapers/chittorgarh-detail-anchor.js';
+import { planAnchorFill, anchorFingerprint, type AnchorContext, type AnchorFill } from './chittorgarh-anchor-plan.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import {
   planIssueStructureFill,
@@ -48,9 +50,9 @@ export interface StructureFillDeps {
   now?: () => number;
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
-  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten }>;
+  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; anchor: AnchorContext }>;
   /** Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written. */
-  apply(candidate: StructureCandidate, plan: ColumnPlan): Promise<string[]>;
+  apply(candidate: StructureCandidate, plan: ColumnPlan & { anchor: AnchorFill | null }): Promise<string[]>;
   logger: { info(o: unknown, m: string): void; warn(o: unknown, m: string): void };
 }
 
@@ -105,9 +107,11 @@ export async function runIssueStructureFillJob(
         continue;
       }
       const page = readChittorgarhIssueStructure(html);
-      const { stored, last } = await deps.loadStored(c.id);
-      const plan = planIssueStructureFill(page, stored, last);
-      for (const reason of [...page.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName)]) s.refused.push({ slug: c.slug, reason });
+      const { stored, last, anchor } = await deps.loadStored(c.id);
+      const anchorPlan = planAnchorFill(readChittorgarhAnchor(html), anchor);
+      const plan = { ...planIssueStructureFill(page, stored, last), anchor: anchorPlan.write };
+      const reasons = [...page.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
+      for (const reason of reasons) s.refused.push({ slug: c.slug, reason });
       const wrote = await deps.apply(c, plan);
       if (wrote.length === 0) continue;
       s.filledIds.push(c.id);
@@ -179,12 +183,21 @@ export function makeIssueStructureFillDeps(args: {
       for (const f of ['sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered', 'employeeSharesOffered', 'retailMaxAllottees', 'marketMakerShares', 'marketMakerName', 'initiationOfRefundsDate', 'creditOfSharesDate']) await remember('ipo_details', f);
       if (valuation) for (const f of ['totalSharesAtCap', 'freshSharesAtCap', 'ofsShares']) await remember('ipo_valuation', f, valuation.pricingEvent);
       await remember('ipo_reservation', 'rows');
-      return { stored, last: (table, field) => written.get(`${table}.${field}`) };
+      await remember('anchor_investors', 'row');
+      const [anchorRow] = await db.select().from(schema.anchorInvestors).where(eq(schema.anchorInvestors.ipoId, ipoId));
+      const anchor: AnchorContext = {
+        stored: anchorRow ?? null,
+        lastWritten: written.get('anchor_investors.row') as string | undefined,
+        priceMin: ipo.priceRangeMin,
+        priceMax: ipo.priceRangeMax,
+        openDate: ipo.openDate,
+      };
+      return { stored, anchor, last: (table, field) => written.get(`${table}.${field}`) };
     },
 
     async apply(c, plan) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)
-        && !plan.reservationSet && plan.reservationAllottees.length === 0;
+        && !plan.reservationSet && plan.reservationAllottees.length === 0 && !plan.anchor;
       if (nothing) return [];
       // One transaction: a value without its source row would look like someone else's and never refresh.
       return db.transaction(async (tx: any) => {
@@ -226,6 +239,16 @@ export function makeIssueStructureFillDeps(args: {
           await tx.update(schema.ipoReservation).set({ maxAllottees: a.maxAllottees, updatedAt: sql`now()` })
             .where(and(eq(schema.ipoReservation.id, a.id), sql`${schema.ipoReservation.maxAllottees} is null`));
           await track('ipo_reservation', 'maxAllottees', a.maxAllottees, a.category);
+        }
+        // The row is one unit: an admin hold on any of its figures leaves it all alone.
+        if (plan.anchor) {
+          const open = (await args.filterPatchUnderHold(tx, c.id, 'anchor_investors', { ...plan.anchor })).patch;
+          if (Object.keys(open).length === Object.keys(plan.anchor).length) {
+            const [row] = await tx.select({ id: schema.anchorInvestors.id }).from(schema.anchorInvestors).where(eq(schema.anchorInvestors.ipoId, c.id));
+            if (row) await tx.update(schema.anchorInvestors).set({ ...plan.anchor, updatedAt: sql`now()` as unknown as Date }).where(eq(schema.anchorInvestors.id, row.id));
+            else await tx.insert(schema.anchorInvestors).values({ ipoId: c.id, ...plan.anchor });
+            await track('anchor_investors', 'row', anchorFingerprint(plan.anchor));
+          }
         }
         return out;
       });
