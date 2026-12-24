@@ -1045,7 +1045,8 @@ async function enrichRotatingCandidates(
       c.lastActivityIsProxy = proxy !== null;
     }
 
-    let plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue });
+    const bseNumberHeld = c.bseIpoNo != null;
+    let plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { bseNumberHeld } });
 
     // Round 2 of #943 (OD-81 event 2): a LISTED row already attempted at
     // LISTED is due again only when a document for the IPO was first seen after
@@ -1073,7 +1074,7 @@ async function enrichRotatingCandidates(
         );
       }
       if (newestDocumentSeenAt) {
-        plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { newestDocumentSeenAt } });
+        plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { newestDocumentSeenAt, bseNumberHeld } });
       }
     }
     c.alreadyComplete = plan.skipIpo;
@@ -1139,7 +1140,20 @@ export const CANDIDATE_IPOS_SQL = `
                WHERE sx.ipo_id = i.id
                  AND sx.attempted_at_stage IS NOT NULL
                  AND sx.state::text NOT IN ('WANTED', 'BLOCKED_ALL')
-            )) AS never_settled
+            )) AS never_settled,
+           -- OD-313: the row holds its BSE number, an offer document is still open and its last visit never got
+           -- BSE's detail record (same lines as chainBseUnanswered), and no official copy is held.
+           (i.bse_ipo_no IS NOT NULL AND EXISTS (
+              SELECT 1 FROM document_fetch_state su,
+                     jsonb_array_elements(CASE WHEN jsonb_typeof(su.last_attempt::jsonb) = 'array'
+                                               THEN su.last_attempt::jsonb ELSE '[]'::jsonb END) la
+               WHERE su.ipo_id = i.id
+                 AND su.doc_type::text IN ('RHP', 'PROSPECTUS')
+                 AND su.state::text IN (${OPEN_STATES.map((s) => `'${s}'`).join(', ')})
+                 AND ((la->>'source' = 'BSE' AND la->>'outcome' IN ('not_on_board', 'board_unavailable'))
+                   OR (la->>'source' = 'CHAIN' AND la->>'outcome' LIKE 'bse_unanswered: %')))
+            AND NOT EXISTS (SELECT 1 FROM documents du WHERE du.ipo_id = i.id AND du.type::text IN ('RHP', 'PROSPECTUS')
+                  AND du.is_active IS NOT FALSE AND du.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS bse_unasked
       FROM ipos i
       LEFT JOIN (
         SELECT ipo_id, MAX(last_attempt_at) AS last_activity
@@ -1248,6 +1262,7 @@ export async function loadCandidateIpos(deps: {
         bseIpoNo: r.bse_ipo_no === null || r.bse_ipo_no === undefined ? null : Number(r.bse_ipo_no),
         symbol: (r.symbol as string | null) ?? null,
         listingExchanges: (r.listing_exchanges as string[] | null) ?? null,
+        bseUnasked: r.bse_unasked === true,
       });
     })
     .map((r) => ({

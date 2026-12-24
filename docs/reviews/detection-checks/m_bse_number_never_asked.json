@@ -1,0 +1,10 @@
+{
+  "id": "m_bse_number_never_asked",
+  "findingClass": "a LISTED IPO holds its BSE issue number but BSE's detail record was never asked with it, so its filings are never stored (OD-313)",
+  "round7Findings": [],
+  "sourceTask": "E-current-filings-missing",
+  "failThreshold": "an open RHP or PROSPECTUS document_fetch_state row of a LISTED IPO with bse_ipo_no set whose last visit logged BSE not_on_board or board_unavailable more than 48h ago",
+  "severity": "P2",
+  "unverifiableWhen": "document_fetch_state table not present",
+  "section": "checks"
+}

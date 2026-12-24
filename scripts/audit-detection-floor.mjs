@@ -57,6 +57,7 @@ import { parseChittorgarhIssueSizeDetail, evaluateUpcomingSourceDrift, ROUNDING_
 import {
   checkBlockedAllAge,
   checkOutageStampedEarly,
+  checkBseNumberNeverAsked,
   checkFoundNotExtracted,
   checkLiveIpoHasStateRows,
   checkListedRotationStall,
@@ -2012,7 +2013,7 @@ async function checkM() {
   const rows = await q(`
     SELECT s.doc_type, s.state, s.blocked_since_at, s.last_attempt_at, s.first_seen_at,
            s.last_attempt, s.attempted_at_stage, s.extractor_version, i.company_name, i.open_date, i.close_date,
-           i.status AS ipo_status
+           i.status AS ipo_status, i.bse_ipo_no
       FROM document_fetch_state s JOIN ipos i ON i.id = s.ipo_id
      WHERE i.hidden_at IS NULL AND i.offering_type = 'IPO'
   `);
@@ -2020,7 +2021,7 @@ async function checkM() {
   const norm = (r) => ({
     docType: r.doc_type, state: r.state, blockedSinceAt: r.blocked_since_at,
     lastAttemptAt: r.last_attempt_at, firstSeenAt: r.first_seen_at,
-    lastAttempt: r.last_attempt, attemptedAtStage: r.attempted_at_stage, ipoStatus: r.ipo_status,
+    lastAttempt: r.last_attempt, attemptedAtStage: r.attempted_at_stage, ipoStatus: r.ipo_status, bseIpoNo: r.bse_ipo_no,
     extractorVersion: r.extractor_version, companyName: r.company_name,
     openDate: r.open_date, closeDate: r.close_date,
   });
@@ -2053,6 +2054,11 @@ async function checkM() {
   for (const v of earlyStamp) notify('m_outage_stamped_early', 'P2', v, 'LISTED outage row stamped before its retries (E1688)', v);
   record('m_outage_stamped_early', 'no LISTED BLOCKED_ALL row stamped with its stage inside the first 6h of its outage',
     earlyStamp.length === 0 ? 'PASS' : 'FAIL', earlyStamp.slice(0, MAX_OFFENDERS).join('; '));
+
+  const neverAsked = rows.map(norm).map((r) => checkBseNumberNeverAsked(r, now)).filter(Boolean);
+  for (const v of neverAsked) notify('m_bse_number_never_asked', 'P2', v, 'BSE never asked with the issue number (OD-313)', v);
+  record('m_bse_number_never_asked', 'no LISTED offer document row left unasked of BSE 48h after a visit without the number',
+    neverAsked.length === 0 ? 'PASS' : 'FAIL', neverAsked.slice(0, MAX_OFFENDERS).join('; '));
 
   const unread = rows.map(norm).map((r) => checkFoundNotExtracted(r, now, extractionWired)).filter(Boolean);
   for (const v of unread) notify('m_found_not_extracted', 'P2', v, 'Document found but never read', v);
@@ -5129,7 +5135,7 @@ async function main() {
   await runCheck(checkCycleOverrunAudit, ['m_cycle_overrun']);
   await runCheck(checkL, ['l_nse_status_crosscheck']);
   await runCheck(checkJ, ['j_sector_populated', 'j_segment_not_null', 'j_cron_executable', 'j_dead_source_retire_by']);
-  await runCheck(checkM, ['m_document_state', 'm_blocked_all_age', 'm_outage_stamped_early', 'm_found_not_extracted', 'm_not_yet_filed_age', 'm_upcoming_missing_price_band_tracking', 'm_absence_without_evidence', 'm_extract_failed', 'm_extraction_stuck', 'm_live_ipo_has_state', 'j_live_row_without_provenance', 'listed_rotation_stall', 'issuer_ratio_yield', 'prospectus_promoters_peers_yield', 'm_brlm_count', 'm_brlm_nse_provenance', 'm_brlm_children_have_column', 'm_document_type_classifier']);
+  await runCheck(checkM, ['m_document_state', 'm_blocked_all_age', 'm_outage_stamped_early', 'm_bse_number_never_asked', 'm_found_not_extracted', 'm_not_yet_filed_age', 'm_upcoming_missing_price_band_tracking', 'm_absence_without_evidence', 'm_extract_failed', 'm_extraction_stuck', 'm_live_ipo_has_state', 'j_live_row_without_provenance', 'listed_rotation_stall', 'issuer_ratio_yield', 'prospectus_promoters_peers_yield', 'm_brlm_count', 'm_brlm_nse_provenance', 'm_brlm_children_have_column', 'm_document_type_classifier']);
   await runCheck(checkN, ['m_fix_merged_not_served']);
   await runCheck(checkO, ['m_deploy_failure_open']);
   await runCheck(checkP, ['p_document_provenance_share']);

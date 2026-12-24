@@ -92,6 +92,8 @@ import {
   applyOutcome,
   outageStaysDue,
   outageVisitMarker,
+  nextBseUnansweredMarker,
+  chainBseUnanswered,
   priorOutageVisits,
   toPersistedState,
   dueDocTypesForStage,
@@ -2464,7 +2466,7 @@ export class DocumentDiscoveryRunner {
         stage: ipo.stage,
         rows: existingRows,
         issue: ipo.issue,
-        options: { ...this.deps.cycleOptions, now },
+        options: { ...this.deps.cycleOptions, now, bseNumberHeld: ipo.bseIpoNo != null },
       });
 
     const result: IpoRunResult = {
@@ -2943,6 +2945,10 @@ export class DocumentDiscoveryRunner {
           '[document-discovery] outage visit left the row due (E1688)'
         );
       }
+      // OD-313: a row re-asked because it never got BSE's record stays due until that visit concludes.
+      const bseMarker = nextBseUnansweredMarker(stateRow.lastAttempt, attempts, ipo.bseIpoNo != null, outcome);
+      const bseDueAttempt: FetchAttempt | null = bseMarker ? { source: 'CHAIN', http: 0, ms: 0, outcome: bseMarker } : null;
+      if (bseDueAttempt) attempts.push(bseDueAttempt);
       const patch: DocumentFetchStatePatch = {
         state: persistedState,
         nextRetryAt: transition.nextRetryAt,
@@ -2971,7 +2977,7 @@ export class DocumentDiscoveryRunner {
         // every row.
         lastAttempt: attempts.filter((a) =>
           a.source === 'CHAIN'
-            ? a === chainAttempt || a === stateIntentAttempt || a === outageDueAttempt
+            ? a === chainAttempt || a === stateIntentAttempt || a === outageDueAttempt || a === bseDueAttempt
             : !a.url || triedUrls.has(a.url) || !DOC_URL_RE.test(a.url)
         ),
       };
@@ -3077,6 +3083,7 @@ export function toStateRow(row: DocumentFetchStateRow): StateRow {
     attemptedAtStage: row.attemptedAtStage ?? null,
     lastChainSettledByExchanges: chainSettledByExchanges(row.lastAttempt, row.docType),
     lastChainEscalatedAfterClose: chainEscalatedAfterClose(row.lastAttempt, row.docType),
+    lastChainBseUnanswered: chainBseUnanswered(row.lastAttempt),
   };
 }
 

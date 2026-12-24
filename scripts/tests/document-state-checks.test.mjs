@@ -13,6 +13,7 @@ import {
   checkBlockedAllAge,
   checkBseOnlyWithoutBseNumber,
   checkOutageStampedEarly,
+  checkBseNumberNeverAsked,
   checkFoundNotExtracted,
   checkLiveIpoHasStateRows,
   checkListedRotationStall,
@@ -1246,4 +1247,18 @@ test('checkBseOnlyWithoutBseNumber: keyed, NSE or dual listed, unknown venue, no
   assert.equal(checkBseOnlyWithoutBseNumber({ ...base, openDate: '2026-12-24' }), null);
   assert.equal(checkBseOnlyWithoutBseNumber({ ...base, openDate: null }), null);
   for (const status of ['UPCOMING', 'WITHDRAWN', 'POSTPONED']) assert.equal(checkBseOnlyWithoutBseNumber({ ...base, status }), null);
+});
+
+test('(OD-313) checkBseNumberNeverAsked names a numbered LISTED row still logging not_on_board after 48h', () => {
+  const row = {
+    state: 'BLOCKED_ALL', docType: 'RHP', ipoStatus: 'LISTED', bseIpoNo: 8120, companyName: 'Cloud Interiors Limited',
+    lastAttemptAt: new Date('2026-12-14T19:01:08Z'), lastAttempt: [{ source: 'BSE', outcome: 'not_on_board' }],
+  };
+  const now = '2026-12-24T09:00:00Z';
+  assert.match(checkBseNumberNeverAsked(row, now), /"Cloud Interiors Limited": RHP never asked of BSE with number 8120/);
+  assert.match(checkBseNumberNeverAsked({ ...row, lastAttempt: [{ source: 'CHAIN', outcome: 'bse_unanswered: 1' }] }, now), /8120/);
+  assert.equal(checkBseNumberNeverAsked({ ...row, bseIpoNo: null }, now), null);
+  assert.equal(checkBseNumberNeverAsked({ ...row, lastAttempt: [{ source: 'BSE', outcome: 'ok' }] }, now), null);
+  assert.equal(checkBseNumberNeverAsked({ ...row, state: 'NOT_APPLICABLE' }, now), null);
+  assert.equal(checkBseNumberNeverAsked(row, '2026-12-15T09:00:00Z'), null);
 });

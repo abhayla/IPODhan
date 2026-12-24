@@ -974,6 +974,15 @@
       "unverifiableWhen": "never emitted UNVERIFIABLE — a population of zero NSE-sourced provenance rows is a clean PASS (0 candidates, 0 offenders), same convention as d_segment_provenance"
     },
     {
+      "id": "m_bse_number_never_asked",
+      "findingClass": "a LISTED IPO holds its BSE issue number but BSE's detail record was never asked with it, so its filings are never stored (OD-313)",
+      "round7Findings": [],
+      "sourceTask": "E-current-filings-missing",
+      "failThreshold": "an open RHP or PROSPECTUS document_fetch_state row of a LISTED IPO with bse_ipo_no set whose last visit logged BSE not_on_board or board_unavailable more than 48h ago",
+      "severity": "P2",
+      "unverifiableWhen": "document_fetch_state table not present"
+    },
+    {
       "id": "m_cycle_overrun",
       "findingClass": "the document cycle (scraper/src/services/document-cycle.ts, primarySourceDiscovery step) runs longer than its wake budget, or two wakes' cycles overlap — the class fixed one write path in August (w177-detection-rca.md) and recurred on this path in September because no independent check re-verified cycle duration",
       "round7Findings": [
