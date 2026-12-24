@@ -178,6 +178,14 @@ export function CategoryReservationSection({
     });
   }
 
+  // The printed percentages are limits, not the split on offer (Dasra prints 50/15/35 and reserves 1% for
+  // QIB). With all three counts the table below is the split, so the limits are not shown beside it.
+  const hasCategorySplit = [
+    reservationData?.qibSharesOffered,
+    reservationData?.niiSharesOffered,
+    reservationData?.retailSharesOffered,
+  ].every((v) => typeof v === 'number');
+
   // Don't render if there is neither a category table nor a published split
   if (categories.length === 0 && allocationEntries.length === 0 && !designatedExchange) {
     return null;
@@ -199,16 +207,18 @@ export function CategoryReservationSection({
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
-          {/* Allocation split as published in the price-band advertisement.
-              Shown even when the per-category share counts are not out yet. */}
-          {allocationEntries.length > 0 && (
+          {/* The limits as published in the offer document, until the per-category share counts are known. */}
+          {allocationEntries.length > 0 && !hasCategorySplit && (
             <div className="overflow-x-auto">
-              <p className="text-sm font-semibold mb-3">Allocation as offered</p>
+              <p className="text-sm font-semibold mb-1">Reservation limits</p>
+              <p className="text-sm text-muted-foreground mb-3">
+                The limits stated for the offer, not the number of shares reserved for each category.
+              </p>
               <table className="w-full text-[13px]">
                 <thead>
                   <tr className="border-b bg-muted/50">
                     <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Category</th>
-                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Share of net offer</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Limit, share of net offer</th>
                   </tr>
                 </thead>
                 <tbody>
