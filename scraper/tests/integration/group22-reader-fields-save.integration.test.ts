@@ -22,6 +22,9 @@ const PROSPECTUS = {
   fiscal_years: [2026, 2025],
   fields: {
     eps_basic_by_fy: num({ '2026': 12.34, '2025': 10.11 } as never),
+    eps_diluted_by_fy: num({ '2026': 12.01, '2025': 9.87 } as never),
+    total_offer_shares_at_cap: num(15_000_000),
+    ofs_shares: num(5_000_000),
     net_worth_by_fy: num({ '2026': 900, '2025': 700 } as never),
     ronw_by_fy: num({ '2026': 21.5, '2025': 19.25 } as never),
     pat_by_fy: num({ '2026': 193.5, '2025': 134.75 } as never),
@@ -82,6 +85,7 @@ describe.skipIf(!DATABASE_URL)('group 22 reader fields: save and read back', () 
     const fy26 = rows.find((r) => r.fiscalYear === 2026)!;
     expect(Number(fy26.epsBasic)).toBe(12.34);
     expect(Number(fy26.netWorth)).toBe(900);
+    expect(Number(fy26.epsDiluted)).toBe(12.01);
     const [fd] = await db.select().from(schema.financialData).where(eq(schema.financialData.ipoId, ID));
     expect(Number(fd.ronw)).toBe(21.5);
   });
@@ -95,6 +99,12 @@ describe.skipIf(!DATABASE_URL)('group 22 reader fields: save and read back', () 
     expect(sellers.map((s) => Number(s.sharesOffered)).sort()).toEqual([2_000_000, 3_000_000]);
     const reservation = await db.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, ID));
     expect(reservation.map((r) => r.category).sort()).toEqual(['MARKET_MAKER', 'NII', 'QIB', 'RETAIL']);
+  });
+
+  it('saves the offer share split (PRs 2204 and 2212)', async () => {
+    const [v] = await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, ID));
+    expect(Number(v.totalSharesAtCap)).toBe(15_000_000);
+    expect(Number(v.ofsShares)).toBe(5_000_000);
   });
 
   it('saves the strengths and the risk factors (PRs 2196 and 2195)', async () => {
