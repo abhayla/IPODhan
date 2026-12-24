@@ -37,3 +37,18 @@ def test_an_offer_for_sale_row_without_a_nil_fresh_cell_is_blank_not_zero():
 ])
 def test_a_printed_nil_fresh_cell_still_reads_zero(row):
     assert read(row)["fresh_issue_amount"] == 0.0
+
+
+@pytest.mark.parametrize("cell", ["N.A.", "NA", "-", "0"])
+def test_other_printed_nil_cells_read_zero(cell):
+    row = "Offer for Sale %s Up to 30,000,000 Up to 30,000,000" % cell
+    assert read(row, sentence=SENTENCE.replace("THROUGH AN OFFER FOR SALE", ""))["fresh_issue_amount"] == 0.0
+
+
+def test_an_offer_for_sale_sentence_rescues_a_row_whose_cell_is_not_readable():
+    assert read("Offer for Sale Up to 30,000,000 Up to 30,000,000")["fresh_issue_amount"] == 0.0
+
+
+def test_a_printed_nil_outranks_a_stray_fresh_issue_header_line():
+    got = read("FRESH ISSUE\nOffer for Sale Not applicable Up to 30,000,000 Up to 30,000,000", "DRHP")
+    assert got["issue_structure"] == "OFS_ONLY" and got["shares_at_cap"] == 0.0
