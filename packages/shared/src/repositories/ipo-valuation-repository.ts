@@ -76,6 +76,11 @@ export class IpoValuationRepository extends BaseRepository {
     );
   }
 
+  /** For a writer that changes a row without going through `upsert`. */
+  async invalidate(ipoId: string): Promise<void> {
+    await this.deleteCache(getIpoValuationKey(ipoId));
+  }
+
   /** Upsert on the (ipoId, pricingEvent) unique key. */
   async upsert(row: IpoValuationUpsert): Promise<IpoValuationRow> {
     try {
