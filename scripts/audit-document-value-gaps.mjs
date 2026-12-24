@@ -5,10 +5,11 @@
  * Read-only and report-only: exit 0 with the list, exit 2 when it could not be read.
  * Usage: DATABASE_URL=... node scripts/audit-document-value-gaps.mjs
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import dotenv from 'dotenv';
 import { tsImport } from 'tsx/esm/api';
 import { createUtcPool } from './lib/pg-utc.mjs';
-import { classifyGaps, formatGaps, rereadGaps } from './lib/document-value-gaps.mjs';
+import { classifyGaps, formatGaps, rereadGaps, useScraperSwitches } from './lib/document-value-gaps.mjs';
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -64,8 +65,13 @@ try {
         AND (i.status IN ('UPCOMING', 'OPEN') OR (i.status IN ('CLOSED', 'LISTED') AND COALESCE(i.listing_date, i.close_date) >= now() - interval '30 days'))
       ORDER BY i.slug, d.type`
   );
-  // The field switches that force a re-read differ by slot, and the scraper's env names it DEPLOY_SLOT.
-  process.env.DEPLOY_SLOT ||= process.env.SLOT;
+  // A switch turned on forces a re-read, so the list must see the values the scraper runs with.
+  const scraperEnv = new URL('../scraper/.env', import.meta.url);
+  if (existsSync(scraperEnv)) useScraperSwitches(process.env, dotenv.parse(readFileSync(scraperEnv)));
+  else {
+    console.error('audit-document-value-gaps: no scraper/.env, switch values may differ from the scraper');
+    process.env.DEPLOY_SLOT ||= process.env.SLOT;
+  }
   const { needsReread } = await tsImport('../scraper/src/services/reread-pending.ts', import.meta.url);
   // An unreadable folder only loses the file check, never the whole list.
   const holdsIpoFolders = (dir) => {

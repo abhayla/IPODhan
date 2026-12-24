@@ -47,6 +47,16 @@ export function classifyGaps(failureRows, documentRows, figureRows, tableRows) {
 }
 
 /**
+ * OD-317: make `env` decide field switches as the scraper does. Its values come from scraper/.env and
+ * the slot name; the web app's env, loaded for the database URL, must not add or change a switch.
+ */
+export function useScraperSwitches(env, scraperEnv) {
+  for (const key of Object.keys(env)) if (key.startsWith('ENABLE_')) delete env[key];
+  for (const [key, value] of Object.entries(scraperEnv)) if (key.startsWith('ENABLE_') || key === 'DEPLOY_SLOT') env[key] = value;
+  env.DEPLOY_SLOT ||= env.SLOT;
+}
+
+/**
  * OD-317: every current IPO's final filing still waiting for a re-read, and why. `needsReread` is the
  * scraper's own rule; `hasFile` answers true, false, or null when the store cannot be looked at.
  */

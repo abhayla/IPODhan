@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { classifyGaps, formatGaps, rereadGaps } from '../lib/document-value-gaps.mjs';
+import { classifyGaps, formatGaps, rereadGaps, useScraperSwitches } from '../lib/document-value-gaps.mjs';
 import { parseList, newOrGrown, overdueRereads, report, countBlankButPrinted, dailyLine } from '../ops/document-gaps-new.mjs';
 
 const fail = (o) => ({ slug: 'a-ltd', status: 'OPEN', table_name: 'ipos', field_name: 'face_value', rule_id: 'face_value_equity_enum', extracted_value: '710', cause: 'not an equity face value', ...o });
@@ -196,4 +196,10 @@ test('OD-317: a waiting re-read is listed with why, and is overdue once a second
   assert.deepEqual(newOrGrown(entries, []), []);
   assert.deepEqual(overdueRereads(entries, []), []);
   assert.deepEqual(overdueRereads(entries, entries).map((e) => e.slug), ['a', 'b']);
+});
+
+test('OD-317: the list reads the switches the scraper reads, not the web app values', () => {
+  const env = { SLOT: 'staging', DATABASE_URL: 'db', ENABLE_DOC_ONLY_WEB: 'true', ENABLE_DOC_A: 'false' };
+  useScraperSwitches(env, { ENABLE_DOC_A: 'true', DATABASE_URL: 'other' });
+  assert.deepEqual(env, { SLOT: 'staging', DEPLOY_SLOT: 'staging', DATABASE_URL: 'db', ENABLE_DOC_A: 'true' });
 });

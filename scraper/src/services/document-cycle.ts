@@ -3472,6 +3472,16 @@ function storedBytes(ipoIds: readonly string[], storeDir: string = getStoreDir()
   return total;
 }
 
+/** When the newest file under this IPO's store folder was written; null when there is none to see. */
+function newestStoredAt(ipoId: string, storeDir: string = getStoreDir()): Date | null {
+  try {
+    const times = readdirSync(join(storeDir, ipoId)).map((f) => statSync(join(storeDir, ipoId, f)).mtimeMs);
+    return times.length ? new Date(Math.max(...times)) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runDocumentPurge(): Promise<PurgeSummary> {
   const retentionDays = getRetentionDays();
   const maxRetentionDays = getMaxRetentionDays();
@@ -3499,7 +3509,11 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
     // textless veto, OD-32's last-extraction clock, the hard cap) AND item 18 s2b's per-document
     // window — so the re-read ordering's "when do these files go" is this purge's own answer.
     const decision = decideIpoPurge(
-      { ...purgeInputsFromRow(row), rereadPending: rereadPending.has(String(row.id)) },
+      {
+        ...purgeInputsFromRow(row),
+        rereadPending: rereadPending.has(String(row.id)),
+        newestFileStoredAt: rereadPending.has(String(row.id)) ? newestStoredAt(String(row.id)) : null,
+      },
       { retentionDays, maxRetentionDays }
     );
     if (!decision.purge) {

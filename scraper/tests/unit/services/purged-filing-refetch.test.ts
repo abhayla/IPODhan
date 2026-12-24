@@ -8,6 +8,7 @@ import {
   type PurgedFinal,
 } from '../../../src/services/purged-filing-refetch.js';
 import { selectRereadCandidates } from '../../../src/services/document-cycle.js';
+import { decideIpoPurge } from '../../../src/services/document-store.js';
 
 const pdf = Buffer.from('%PDF-1.7 the filing that was read');
 const sha256 = createHash('sha256').update(pdf).digest('hex');
@@ -59,6 +60,25 @@ describe('restorePurgedFinals (OD-317)', () => {
 
   it('a download that answers with an error status is never matched', () => {
     expect(matchDownload({ status: 500, body: pdf }, sha256)).toEqual({ reason: 'link_failed (HTTP 500)' });
+  });
+});
+
+describe('a restored file is not purged before it is read (OD-317)', () => {
+  const inputs = {
+    closeDate: '2026-10-01', withdrawn: false, unreadCount: 0, textlessCount: 0,
+    latestExtractedAt: '2026-11-01T00:00:00Z', documentCount: 1, unextractedCount: 0, rereadPending: true,
+  };
+  const at = { now: NOW };
+
+  it('holds past the hard cap while a newly stored file waits for its re-read', () => {
+    expect(decideIpoPurge({ ...inputs, newestFileStoredAt: new Date('2026-12-24T09:00:00Z') }, at)).toEqual({ purge: false, reason: 'reread_pending' });
+  });
+
+  it.each([
+    ['the file is older than the hard cap', { newestFileStoredAt: new Date('2026-11-01T00:00:00Z') }],
+    ['nothing is waiting for a re-read', { newestFileStoredAt: new Date('2026-12-24T09:00:00Z'), rereadPending: false }],
+  ])('still purges when %s', (_name, over) => {
+    expect(decideIpoPurge({ ...inputs, ...over }, at).purge).toBe(true);
   });
 });
 
