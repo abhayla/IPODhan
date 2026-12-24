@@ -87,7 +87,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     const rows = await db.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, IPO_ID));
     expect(gateStatements(ipo, rows as never[], evidence).map((r: any) => r.totalIncome)).not.toContain(null);
     const shown = gateStatements(ipo, rows as never[], evidence).find((r: any) => r.fiscalYear === 2025) as any; // the KPI table's latest year
-    expect([shown.roce, shown.nav]).not.toContain(null);
+    expect([shown.roce ?? null, shown.nav ?? null]).toEqual([null, null]); // D103: ratios are withheld
   });
 
   it('writes nothing decided on an older read, and marks the basis flag it set (R-PR2166 W3, W8)', async () => {
@@ -140,7 +140,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
 
     expect(await run()).toMatchObject({ read: 1, failed: [] });
     expect((await shown()).year.totalIncome).toBe('274.74');
-    expect((await shown()).year.pat).not.toBeNull();
+    expect((await shown()).year.pat).toBeNull(); // D103: profit is withheld, the draft figure stays hidden
     expect((await shown()).data.netWorth).toBe('70.69');
     expect((await data()).totalAssets).toBe('900.00');
     expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
@@ -205,6 +205,26 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect((await data()).profitFy2022).toBe('3.00');
     expect((await data()).reservesAndSurplus).toBeNull();
     expect(await statement(2026)).toBeUndefined();
+  });
+
+  it('fills profit only where the stored RHP text prints the same number for that year (D104)', async () => {
+    await run();
+    expect((await statement(2026)).pat).toBeNull(); // no filing text stored
+    const [doc] = await db.select().from(schema.documents).where(eq(schema.documents.ipoId, IPO_ID));
+    await db.insert(schema.documentPages).values({
+      documentId: doc.id,
+      pageNumber: 1,
+      text: [
+        'RESTATED CONSOLIDATED STATEMENT OF PROFIT AND LOSS',
+        '(₹ in lakhs)',
+        'Particulars 31.03.2026 31.03.2025 31.03.2024',
+        'Profit after tax for the year 2,340.00 1,650.00 1,027.00',
+      ].join('\n'),
+    } as never);
+    await run();
+    expect((await statement(2026)).pat).toBe('23.40');
+    expect((await statement(2024)).pat).toBe('10.27');
+    expect((await statement(2025)).pat).toBeNull(); // the filing prints 16.50, the page 16.54
   });
 
   it('never replaces a figure a document wrote', async () => {

@@ -12,7 +12,6 @@ import { IPORepository } from '@ipodhan/shared';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import { readChittorgarhSellers } from '../scrapers/chittorgarh-detail-sellers.js';
@@ -34,6 +33,9 @@ import {
   type LastWritten,
   type StoredStructure,
 } from './chittorgarh-issue-structure-plan.js';
+import { loadFilingPages } from './chittorgarh-filing-pages.js';
+import type { FilingPages } from './chittorgarh-filing-proof.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const STRUCTURE_FILL_BY = 'CHITTORGARH_ISSUE_STRUCTURE_FILL';
 export const STRUCTURE_PAGES_PER_CYCLE = 25;
@@ -63,6 +65,8 @@ export interface StructureFillDeps {
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; anchor: AnchorContext; snapshot?: string }>;
+  /** D104: the IPO's own RHP or prospectus text. */
+  loadFilingPages(ipoId: string): Promise<FilingPages>;
   /**
    * Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written, or
    * null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written.
@@ -128,7 +132,7 @@ export async function runIssueStructureFillJob(
       }
       await deps.markTried(c.id, now());
       const pageName = readChittorgarhIssuerPageName(html);
-      if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
+      if (!isSameCompanyPageName(pageName, c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
         s.identityMismatch.push(`${c.slug}~${pageName}`);
         continue;
       }
@@ -136,7 +140,7 @@ export async function runIssueStructureFillJob(
       const { stored, last, anchor, snapshot } = await deps.loadStored(c.id);
       const sellers = readChittorgarhSellers(html);
       const anchorPlan = planAnchorFill(readChittorgarhAnchor(html), anchor);
-      const plan = { ...planIssueStructureFill(page, stored, last, sellers), anchor: anchorPlan.write };
+      const plan = { ...planIssueStructureFill(page, stored, last, sellers, await deps.loadFilingPages(c.id)), anchor: anchorPlan.write };
       const reasons = [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
       for (const reason of reasons) s.refused.push({ slug: c.slug, reason });
       const wrote = await deps.apply(c, plan, snapshot);
@@ -252,6 +256,7 @@ export function makeIssueStructureFillDeps(args: {
     pageIsOwn: makePageJudge(db, args.listPages),
 
     loadStored: (ipoId) => readStored(db, ipoId),
+    loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
 
     async apply(c, plan, snapshot) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)

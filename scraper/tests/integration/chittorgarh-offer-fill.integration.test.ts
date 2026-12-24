@@ -6,8 +6,10 @@ import * as schema from '../../../packages/shared/src/db/schema';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from '../../src/services/chittorgarh-offer-fill.js';
 import { filterPatchUnderHold } from '../../../packages/shared/src/services/field-hold';
 import { sweepIntermediaryWebsites } from '../../src/services/company-website-sweep.js';
-import { createSubscriptionSnapshot } from '../../src/services/data-persister.js';
+import { markReading } from '../../src/services/final-subscription-marks.js';
+import { createSubscriptionSnapshot, SUBSCRIPTION_COMPUTED_METHOD } from '../../src/services/data-persister.js';
 import { SubscriptionRepository } from '../../../packages/shared/src/repositories/subscription-repository';
+import { FieldSourcesRepository } from '../../../packages/shared/src/repositories/field-sources-repository';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
@@ -63,12 +65,12 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     const s = await run();
     expect(s.failed).toEqual([]);
     expect(Number((await details()).employeeDiscount)).toBe(22);
-    expect(await promoters()).toEqual(['Asha Mehta', 'Ravi Mehta']);
+    expect(await promoters()).toEqual([]); // D103: promoter names are not filled
     const [row] = await subs();
     expect(row).toMatchObject({ totalSubscription: '1.06', sharesOffered: 1000, totalSharesBid: 1060, scope: null });
     const sources = await db.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, IPO_ID));
     expect(sources.filter((r) => r.source === 'CHITTORGARH').map((r) => r.fieldName).sort()).toEqual(
-      expect.arrayContaining(['employeeDiscount', 'promoters', 'totalSubscription'])
+      expect.arrayContaining(['employeeDiscount', 'totalSubscription'])
     );
   });
 
@@ -76,7 +78,7 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     await db.insert(schema.promoters).values({ ipoId: IPO_ID, name: 'Asha Mehta', normalizedName: 'asha mehta', waca: '12.50', sharesHeld: 900 } as never);
     await run();
     const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
-    expect(rows.map((r) => [r.name, r.waca, r.sharesHeld]).sort()).toEqual([['Asha Mehta', '12.50', 900], ['Ravi Mehta', null, null]]);
+    expect(rows.map((r) => [r.name, r.waca, r.sharesHeld]).sort()).toEqual([['Asha Mehta', '12.50', 900]]);
   });
 
   it('a replacement is the reading the page shows even when the stored one is later (review B1)', async () => {
@@ -123,12 +125,10 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     expect((await details())?.employeeDiscount ?? null).toBeNull();
   });
 
-  it('keeps the share cost of the names that stay when the page drops one of the fill\'s own (R-PR2171 W10)', async () => {
+  it('adds no promoter name beside an empty list, whatever the page lists (D103)', async () => {
     await run();
-    await db.update(schema.promoters).set({ waca: '3.25' }).where(eq(schema.promoters.ipoId, IPO_ID));
     await run(HTML.replace('Asha Mehta, Ravi Mehta', 'Asha Mehta, Neel Mehta'));
-    const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
-    expect(rows.map((r) => [r.name, r.waca]).sort()).toEqual([['Asha Mehta', '3.25'], ['Neel Mehta', null]]);
+    expect(await promoters()).toEqual([]);
   });
 
   it('calls no reading Final from Chittorgarh agreement on the close day (R-PR2171 W2)', async () => {
@@ -139,6 +139,44 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     const issue = { reservation: [], marketMakerShares: null } as never;
     expect(await deps.confirmSubscription!(c, reading, issue, new Date('2026-12-10T15:00:00Z'))).toBe(false);
     expect(await deps.confirmSubscription!(c, reading, issue, new Date('2026-12-11T03:00:00Z'))).toBe(true);
+  });
+
+  const exchangeReading = (totalSubscription: number) => ({
+    ipoCompanyName: NAME, totalSubscription, totalSharesBid: Math.round(totalSubscription * 1000), sharesOffered: 1000,
+    timestamp: '2026-12-10T11:30:00.000Z',
+  });
+  const marks = () => new FieldSourcesRepository(db as never, noRedis);
+  // As the final pass writes: the reading it stores is the one the page shows.
+  const exchange = (source: 'NSE' | 'BSE', total: number) =>
+    createSubscriptionSnapshot(new SubscriptionRepository(db as never, noRedis), IPO_ID, exchangeReading(total) as never, { source, mustBeShown: true, fieldSources: marks() });
+
+  it.each([
+    ['BSE SME', 'BSE', 'SME', ['BSE']],
+    ['NSE SME', 'NSE', 'SME', ['NSE']],
+    ['BSE only', 'BSE', 'MAINBOARD', ['BSE']],
+  ] as const)('%s: a lower exchange figure replaces the Chittorgarh fill', async (_n, source, segment, listingExchanges) => {
+    await db.update(schema.ipos).set({ segment, listingExchanges: [...listingExchanges] } as never).where(eq(schema.ipos.id, IPO_ID));
+    await run();
+    const repo = new SubscriptionRepository(db as never, noRedis);
+    expect((await repo.findShown(IPO_ID))?.totalSubscription).toBe('1.06');
+    expect(await exchange(source, 0.9)).not.toBeNull();
+    expect((await repo.findShown(IPO_ID))?.totalSubscription).toBe('0.90');
+  });
+
+  it.each(['read mark', 'computed total'] as const)('the fill is still no floor after the %s moves to the exchange reading (R-PR2206-1 B1)', async (mark) => {
+    await db.update(schema.ipos).set({ listingExchanges: ['BSE'] } as never).where(eq(schema.ipos.id, IPO_ID));
+    await run();
+    const first = (await exchange('BSE', 0.9))!;
+    if (mark === 'read mark') await markReading(marks(), IPO_ID, 'BSE', first, '2026-12-10T11:30:00.000Z');
+    else await marks().trackFieldUpdate({ ipoId: IPO_ID, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'BSE', confidence: 100, dataLineage: { method: SUBSCRIPTION_COMPUTED_METHOD, snapshotId: first }, updatedBy: 'TEST' } as never);
+    expect(await exchange('BSE', 0.95)).not.toBeNull();
+    expect((await new SubscriptionRepository(db as never, noRedis).findShown(IPO_ID))?.totalSubscription).toBe('0.95');
+  });
+
+  it('still refuses a lower reading over an exchange figure', async () => {
+    await db.insert(schema.subscriptions).values({ ipoId: IPO_ID, totalSubscription: '1.20', scope: 'CONSOLIDATED', timestamp: new Date('2026-12-10T12:00:00Z') } as never);
+    expect(await exchange('BSE', 0.9)).toBeNull();
+    expect((await subs()).map((r) => r.totalSubscription)).toEqual(['1.20']);
   });
 
   it('writes nothing twice', async () => {

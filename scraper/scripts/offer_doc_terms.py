@@ -224,7 +224,7 @@ def read_upi_cutoff(text, offsets, emit):
 
 def read_allocation(text, offsets, emit, check_allocation):
     """QIB / NII / retail portions of the Net Offer. Written only as a set of three that passes the
-    advert's own allocation check (sum <= 100, QIB >= 50); any category missing, ambiguous or a set
+    advert's own allocation check (the whole Net Offer, inside the Reg 6(1) or 6(2) bounds); any category missing, ambiguous or a set
     that fails the check leaves all three MISSED."""
     found, page, reason = {}, None, None
     for name, rx in ALLOCATION_RX.items():

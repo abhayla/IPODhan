@@ -13,6 +13,7 @@ import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from
 import type { CgSeller, CgSellers } from '../scrapers/chittorgarh-detail-sellers.js';
 import { planSellersFill, type StoredSellerRow } from './chittorgarh-sellers-plan.js';
 import { wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
+import { shareCountProven, type FilingPages } from './chittorgarh-filing-proof.js';
 
 export interface Objective {
   serial?: number;
@@ -108,6 +109,41 @@ function planGroup(group: Group, stored: StoredStructure, last: LastWritten, pla
     } else if (!bad && !absent(c.value) && blank(c.held)) writes[c.column] = c.value;
   }
   Object.assign(plan[group.table], writes);
+}
+
+/**
+ * D103: the page's share counts are estimates until allotment and can contradict the RHP (Apar). D104: one is written
+ * only when the IPO's own filing prints the same number on that field's row; otherwise this job's earlier count is
+ * taken back. One line per column. The reservation rows are share counts too and stay withheld; max applicants on
+ * another writer's rows are not share counts.
+ */
+const WITHHELD_SHARE_COUNTS = [
+  ['ipo_valuation', 'totalSharesAtCap'],
+  ['ipo_valuation', 'freshSharesAtCap'],
+  ['ipo_valuation', 'ofsShares'],
+  ['ipo_details', 'sharesPreIssue'],
+  ['ipo_details', 'sharesPostIssue'],
+  ['ipo_details', 'qibSharesOffered'],
+  ['ipo_details', 'niiSharesOffered'],
+  ['ipo_details', 'retailSharesOffered'],
+  ['ipo_details', 'employeeSharesOffered'],
+  ['ipo_details', 'marketMakerShares'],
+] as const;
+
+function withholdShareCounts(stored: StoredStructure, last: LastWritten, plan: ColumnPlan, pages: FilingPages): void {
+  for (const [table, column] of WITHHELD_SHARE_COUNTS) {
+    const next = plan[table][column];
+    const own = (table === 'ipo_details' ? stored.details : stored.valuation)?.[column];
+    const mine = isMine(stored, last, table, column, own);
+    const proven = (value: unknown) => !blank(value) && shareCountProven(pages, column, Number(value));
+    // The page stopped printing our own count: it still goes, as before.
+    if (next === null && mine) continue;
+    if (next !== null && proven(next)) continue;
+    delete plan[table][column];
+    if (mine && !proven(own)) plan[table][column] = null;
+  }
+  const ownRows = stored.reservation.length > 0 && last('ipo_reservation', 'rows') === reservationFingerprint(stored.reservation);
+  plan.reservationSet = ownRows ? [] : null;
 }
 
 const words = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -239,7 +275,8 @@ export function planIssueStructureFill(
   source: CgIssueStructure,
   stored: StoredStructure,
   last: LastWritten,
-  sellers: CgSellers = { sellers: [], refused: [] }
+  sellers: CgSellers = { sellers: [], refused: [] },
+  filingPages: FilingPages = []
 ): ColumnPlan {
   const pricingEvent = stored.valuation?.pricingEvent ?? 'PRICE_BAND_AD';
   const plan: ColumnPlan = {
@@ -292,6 +329,7 @@ export function planIssueStructureFill(
   else if (held !== next && isMine(stored, last, 'ipos', 'companyWebsite', held)) plan.ipos.companyWebsite = next;
   planObjectives(page, stored, stored.details?.freshIssue, last, plan);
   planReservation(page, stored, last, plan);
+  withholdShareCounts(stored, last, plan, filingPages);
   const ofs = planSellersFill(
     sellers,
     {

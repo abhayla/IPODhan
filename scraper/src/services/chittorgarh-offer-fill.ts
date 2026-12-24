@@ -13,7 +13,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { FieldSourcesRepository, IPORepository, SubscriptionRepository } from '@ipodhan/shared/repositories';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { normalizeCompanyNameForMatching, rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
@@ -27,7 +27,10 @@ import { validateSubscriptionData, type ScrapedSubscription } from '../utils/val
 import { createSubscriptionSnapshot } from './data-persister.js';
 import { makePageJudge } from './page-link-gate.js';
 import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
+import { loadFilingPages } from './chittorgarh-filing-pages.js';
+import type { FilingPages } from './chittorgarh-filing-proof.js';
 import { joinNames, planFinalSubscription, planOfferFill, type OfferPlan, type StoredOffer, type StoredSubscription } from './chittorgarh-offer-plan.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const OFFER_FILL_PAGES_PER_CYCLE = 25;
 const REREAD_SECONDS = 20 * 60 * 60;
@@ -49,6 +52,8 @@ export interface OfferFillDeps {
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadOffer(ipoId: string): Promise<StoredOffer & { snapshot?: string }>;
+  /** D104: the IPO's own RHP or prospectus text. */
+  loadFilingPages(ipoId: string): Promise<FilingPages>;
   loadSubscription(ipoId: string): Promise<Omit<StoredSubscription, 'closeDate' | 'today'>>;
   /** Null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written. */
   writeOffer(c: OfferCandidate, plan: OfferPlan, fetchedAt: Date, snapshot?: string): Promise<string[] | null>;
@@ -72,13 +77,13 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
       const fetchedAt = new Date();
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+      const own = isSameCompanyPageName(name, c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       if (!own) {
         s.notOwnPage.push(c.slug);
       } else {
         const stored = await deps.loadOffer(c.ipoId);
-        const plan = planOfferFill(readChittorgarhOfferFacts(html), stored);
+        const plan = planOfferFill(readChittorgarhOfferFacts(html), stored, await deps.loadFilingPages(c.ipoId));
         const wrote = await deps.writeOffer(c, plan, fetchedAt, stored.snapshot);
         if (wrote === null) {
           // Another writer got there first: not marked read, so the next cycle decides again.
@@ -134,6 +139,10 @@ async function readOffer(dbx: any, ipoId: string): Promise<StoredOffer & { snaps
     priceUpper: row?.price == null ? null : Number(row.price),
     promoters: (held as Array<{ name: string }>).map((p) => p.name),
     marks,
+    promotersDocumented:
+      (held as Array<{ sharesHeld: unknown; waca: unknown; wacaLastYear: unknown }>).some((p) => p.sharesHeld != null || p.waca != null || p.wacaLastYear != null) ||
+      (await rows(sql`select 1 from document_field_receipts r join documents d on d.id = r.document_id
+         where d.ipo_id = ${ipoId}::uuid and r.table_name = 'promoters' limit 1`)).length > 0,
   };
   return { ...offer, snapshot: storedFingerprint({ offer, held }) };
 }
@@ -176,6 +185,7 @@ export function makeChittorgarhOfferFillDeps(args: {
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db as never),
     loadOffer: (ipoId) => readOffer(db, ipoId),
+    loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
     async loadSubscription(ipoId) {
       const latest = await subscriptionRepo.findLatest(ipoId, { scope: 'ALL' });
       return {
