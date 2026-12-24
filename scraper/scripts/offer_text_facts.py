@@ -514,7 +514,8 @@ _OBJ_LETTERED_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})\)\s")
 _OBJ_MARKER_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})[.)]$")
 _OBJ_FACTOR = {"million": 0.1, "lakh": 0.01, "lakhs": 0.01, "lac": 0.01, "lacs": 0.01, "crore": 1.0, "crores": 1.0, "thousand": 0.0001, "thousands": 0.0001}
 # A table that prints the total need, the part paid from the issue and the part paid from accruals.
-_OBJ_PROCEEDS_COLUMN_RX = re.compile(r"(?:from|out\s+of)\s+(?:the\s+)?(?:ipo|net|issue|offer)\s+(?:fund\s+)?proceeds", re.I)
+_OBJ_PROCEEDS_COLUMN_RX = re.compile(r"(?:from|out\s+of)\s+(?:the\s+)?(?:(?:ipo|net|issue|offer|fresh)\s+(?:(?:issue|offer|fund)\s+)?proceeds"
+                                      r"|proceeds\s+of\s+the\s+(?:fresh\s+)?(?:issue|offer))", re.I)
 _OBJ_SERIAL_RX = re.compile(r"\d{1,2}[.)]?")
 
 
@@ -546,7 +547,8 @@ def _join_wrapped_rows(cells):
 def _has_amount_column_before_proceeds(names):
     for position, name in names:
         if _OBJ_PROCEEDS_COLUMN_RX.search(name):
-            return any(p < position and not re.search(r"particular|object|purpose|^s\b|^sr\b|serial|\bno\b|%|percent", n, re.I)
+            return any(p < position and (re.search(r"amount|required|total|estimated|cost|fund", n, re.I)
+                       or not re.search(r"particular|object|purpose|^s\b|^sr\b|serial|\bno\b|%|percent", n, re.I))
                        for p, n in names)
     return False
 

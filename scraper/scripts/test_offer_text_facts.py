@@ -551,3 +551,12 @@ def test_the_issue_column_is_read_whatever_the_other_columns_are_called():
         assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0, first
         rows[1][3] = "100.00"  # nothing proves which figure is which
         assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+
+
+def test_a_total_column_heading_may_name_the_object_or_purpose():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]"]
+    for total, paid in [("Total amount required for the Object", "Amount to be deployed from Net Proceeds"),
+                        ("Estimated amount for the purpose", "To be deployed from the Net Issue Proceeds"),
+                        ("Total Cost", "To be deployed from the proceeds of the Issue")]:
+        rows = [["Particulars", total, paid, "Term loan"], ["Plant", "1,000.00", "600.00", "400.00"], gcp]
+        assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0, total
