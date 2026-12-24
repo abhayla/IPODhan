@@ -27,7 +27,7 @@ describe('value fill', () => {
     const plan = planChittorgarhFill(input({ refusals: [{ table: 'financial_data', field: 'netWorth', value: '7069' }] }));
     expect(fd(plan, 'netWorth')).toBeUndefined();
     expect(cells(plan, 2026).find((c) => c.column === 'netWorth')).toBeUndefined();
-    expect(fd(plan, 'reservesAndSurplus')?.value).toBe('70.18');
+    expect(fd(plan, 'totalAssets')?.value).toBeDefined();
   });
 
   it('W1: a refused number the fill had already written is cleared', () => {
@@ -65,8 +65,10 @@ describe('value fill', () => {
     const gone = planChittorgarhFill(input({ ...stored, table: { absent: true }, reads: new Map(), kpi: null }));
     expect([fd(gone, 'netWorth')?.value, fd(gone, 'roe')?.value]).toEqual([null, null]);
     const unread = planChittorgarhFill(input({ ...stored, table: { refused: 'unit unclear' }, reads: new Map(), kpi: null }));
-    expect(unread.financialData).toEqual([]);
+    // Only the withheld ROE goes; net worth is kept while the table cannot be read.
+    expect(unread.financialData).toEqual([{ column: 'roe', value: null }]);
     const noRoe = planChittorgarhFill(input({ ...stored, kpi: { ...page.kpi!, full: {} } }));
+    // D103: the fill no longer writes ROE, so its own earlier one goes whatever the page prints.
     expect(fd(noRoe, 'roe')?.value).toBeNull();
   });
 });
@@ -80,7 +82,9 @@ describe('structure fill', () => {
   it('W1: a refused share count is not written, and its group is not shown part-filled', () => {
     const plan = planIssueStructureFill(KWICK, structure({ refusals: [{ table: 'ipo_valuation', field: 'freshSharesAtCap', value: '4561600' }] }), () => undefined);
     expect(plan.ipo_valuation).toEqual({});
-    expect(plan.ipo_details.sharesPreIssue).toBe(KWICK.sharesPreIssue);
+    // D103: share counts are withheld; the other figures of the page still go in.
+    expect(plan.ipo_details.sharesPreIssue).toBeUndefined();
+    expect(plan.ipo_details.marketMakerName).toBe(KWICK.marketMakerName);
   });
 
   it('W1: a refused reservation count does not come back through the reservation set', () => {

@@ -64,6 +64,15 @@ export function slotAwareFlagDefault(envVarName: string): boolean {
 }
 
 /**
+ * OD-321: a slot-aware switch proven on staging and now on in production as well. Unset is still off on a
+ * machine with no deploy slot, and an explicit server value still wins (`false` switches it off).
+ */
+export function provenFlagDefault(envVarName: string): boolean {
+  if (process.env[envVarName] === undefined && process.env.DEPLOY_SLOT === 'prod') return true;
+  return slotAwareSwitch(envVarName);
+}
+
+/**
  * Feature flag configuration
  * All flags default to false/0 for safety.
  *
@@ -99,10 +108,10 @@ export const FEATURE_FLAGS = {
 
   /**
    * D94 / OD-296: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
-   * gave one. Unset means ON in staging and OFF everywhere else (prod, local, unknown slot); turning prod on is a
-   * reviewed change here after the staging proof.
+   * gave one. Unset means ON in staging and production (OD-321) and off with no known slot; set the server value
+   * to `false` to switch it off.
    */
-  ENABLE_CHITTORGARH_VALUE_FILL: slotAwareFlagDefault('ENABLE_CHITTORGARH_VALUE_FILL'),
+  ENABLE_CHITTORGARH_VALUE_FILL: provenFlagDefault('ENABLE_CHITTORGARH_VALUE_FILL'),
 
   /**
    * OD-187: the daily closed-row reconcile (`scheduler/closed-row-reconcile.ts`): page link, and the

@@ -134,6 +134,10 @@ async function readOffer(dbx: any, ipoId: string): Promise<StoredOffer & { snaps
     priceUpper: row?.price == null ? null : Number(row.price),
     promoters: (held as Array<{ name: string }>).map((p) => p.name),
     marks,
+    promotersDocumented:
+      (held as Array<{ sharesHeld: unknown; waca: unknown; wacaLastYear: unknown }>).some((p) => p.sharesHeld != null || p.waca != null || p.wacaLastYear != null) ||
+      (await rows(sql`select 1 from document_field_receipts r join documents d on d.id = r.document_id
+         where d.ipo_id = ${ipoId}::uuid and r.table_name = 'promoters' limit 1`)).length > 0,
   };
   return { ...offer, snapshot: storedFingerprint({ offer, held }) };
 }

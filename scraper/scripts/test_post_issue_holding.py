@@ -117,6 +117,19 @@ UNPRICED = [(0, "INITIAL PUBLIC OFFER OF EQUITY SHARES FOR CASH AT A PRICE OF \u
                  "Total (A+B)   4,641.89   73.22   [\u25cf]   [\u25cf]")]
 
 
+def test_a_ceiling_is_not_a_printed_figure():
+    # An "upto" sentence states a ceiling; with an offer for sale it can pass the share-count bounds.
+    page = [(3, "our Promoters and Promoter Group will collectively hold upto 84.00% of the post Issue capital")]
+    a = pih.decide("PROSPECTUS", page, holding(77448478, 92.75), facts(**AUGMONT))
+    assert (a["state"], a["post"]) == ("VALUE", 81.91)
+
+
+def test_the_pre_issue_figure_keeps_its_own_page():
+    page = [(3, "our Promoters and Promoter Group will collectively hold 81.91% of the post Issue capital")]
+    a = pih.decide("RHP", page, holding(77448478, 92.75, page=7), facts(**AUGMONT))
+    assert (a["page"], a["pre_page"]) == (3, 7)
+
+
 def test_an_unpriced_offer_document_says_the_figure_awaits_the_price():
     a = pih.decide("RHP", UNPRICED, holding(46418900, 73.22), facts())
     assert (a["state"], a["detail"]) == ("AWAITS", pih.AWAITS_PRICE)

@@ -35,7 +35,7 @@ _GROUP_ROW_RX = re.compile(
 # "our Promoters and Promoter Group will collectively hold approximately 67.19 % of our post-Issue ..."
 _SENTENCE_RX = re.compile(
     r"promoters?\s+(?:and|&)\s+(?:(?:the|our|members|of)\s+){0,3}promoters?\s+group\s+(?:members\s+)?(?:will|shall)\s+"
-    r"(?:(?:continue\s+to|collectively|together|jointly)\s+){0,2}(?:hold|own)\s+(?:approximately\s+|up\s*to\s+)?"
+    r"(?:(?:continue\s+to|collectively|together|jointly)\s+){0,2}(?:hold|own)\s+(?:approximately\s+)?"
     r"(\d{1,3}\.\d{1,2})\s*%\s+(?:of\s+)?(?:the\s+|our\s+)?(?:fully\s+diluted\s+)?post[\s\-\u2013]*(?:issue|offer|ipo)", re.I)
 # "Post this Offer, our Promoter and Promoter Group will collectively own 66.07 % of our equity ..."
 _SENTENCE_LEAD_RX = re.compile(
@@ -147,8 +147,10 @@ def decide(doc_type, page_texts, holding, facts):
         if printed:
             pre_shares, pre_pct, shares, pct, page = printed
 
+    pre_page = page
+
     def answer(state, post=None, detail=""):
-        return {"state": state, "post": post, "pre": pre_pct, "page": page, "detail": detail}
+        return {"state": state, "post": post, "pre": pre_pct, "page": page, "pre_page": pre_page, "detail": detail}
 
     if pct is not None:
         if shares and post_total and not _agrees(shares, pct, post_total):
