@@ -105,6 +105,7 @@ import {
   expandWithheldMetrics,
   CROSS_DOC_TOLERANCE,
 } from './cross-document-agreement.js';
+import { stripSetAside, setAsideFinancialDataColumns } from './set-aside-figures.js';
 import logger from '../utils/logger.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import type { ReservationRepository } from '../repositories/reservation-repository.js';
@@ -1173,6 +1174,7 @@ const NO_COLUMN_FIELDS: Record<string, string> = {
   promoter_names: 'covered by the promoters table',
   promoter_selling_shareholders: 'no selling-shareholder table',
   financial_basis: 'mapped to financial_statements.basis, not stored separately',
+  set_aside_figures: 'proof used by the cross-document check, not data',
   fiscal_years: 'mapped to financial_statements.fiscal_year',
   unit: 'mapped to financial_statements.unit',
   financial_plausibility_pat_not_above_revenue: 'extractor self-check, not data',
@@ -3222,7 +3224,14 @@ export async function persistFilingExtraction(
   // withheld, exactly as in paired mode.
   // Stored rows are judged on their own: this filing's revenue must not vouch for a cash flow stored
   // without one (only the advert reader emits cash flow, so nothing would ever replace a misread).
-  const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, sanity).rows;
+  // E-stored-standalone-figures-stay: a stored figure this final document prints only as a standalone or
+  // another company's figure is neither compared nor carried forward.
+  const setAsideColumnsHeld = await adminHeld('financial_statements', STATEMENT_COLUMNS);
+  const withoutSetAside = <T extends object>(rows: readonly T[]) =>
+    stripSetAside(rows, isFinalDocumentType(options.docType) ? trusted(extraction, 'set_aside_figures') : null,
+      asStatementUnit(unit), setAsideColumnsHeld);
+  const setAside = withoutSetAside(rowsBefore);
+  const priorRowsForAgreement = sanitizeStatementRows(setAside.rows, sanity).rows;
   const statementRank = await financialRanker('financial_statements');
   const statementReceipts = finalStatements ? await tableReceipts('financial_statements') : undefined;
   const writtenRows = new Set<string>();
@@ -3345,6 +3354,15 @@ export async function persistFilingExtraction(
     );
   }
 
+  // Set-aside cells are replaced only when they explain every difference: a remaining one leaves all stored.
+  const cleared = withholdAll ? [] : setAside.cleared;
+  const replaced = <T extends object>(rows: T[]): T[] => (cleared.length > 0 ? withoutSetAside(rows).rows : rows);
+  // The document that printed a set-aside figure has no claim on the column.
+  const rankOf = (rowKey: string, col: string): FinancialColumnRank =>
+    cleared.some((c) => c.column === col && financialStatementsRowKey(c.fiscalYear, c.basis) === rowKey)
+      ? { keepStored: false }
+      : statementRank(rowKey, col);
+
   const fyKeys = new Set<string>([
     ...Object.keys(revenueW),
     ...Object.keys(totalIncomeW),
@@ -3372,7 +3390,7 @@ export async function persistFilingExtraction(
     // no unit mismatch and no carried-forward columns, so it could report rows
     // the apply would refuse. A dry run must exercise the same decisions.
     const storedStatements = await deps.financialStatements.listByIpo(ipoId);
-    const existingStatements = sanitizeStatementRows(storedStatements, sanity).rows;
+    const existingStatements = sanitizeStatementRows(replaced(storedStatements), sanity).rows;
 
     // financial_statements is admin-editable like the other tables, and until
     // now it was the ONE table this module wrote with no protection gate at all
@@ -3413,7 +3431,7 @@ export async function persistFilingExtraction(
           convertUnit(v, asStatementUnit(from as StatementUnit) ?? rowUnit, rowUnit);
         for (const column of STATEMENT_COLUMNS) {
           const value = withheld[column][fy];
-          const rank = statementRank(rowKey, column);
+          const rank = rankOf(rowKey, column);
           if (value === undefined || rank.keepStored) continue;
           const perShare = column === 'epsBasic' || column === 'epsDiluted' || column === 'dscr';
           const incoming = perShare ? value : convertUnit(value, unitEnum!, rowUnit);
@@ -3438,7 +3456,7 @@ export async function persistFilingExtraction(
           convertUnit(v, asStatementUnit(from as StatementUnit) ?? rowUnit, rowUnit);
         for (const column of BALANCE_COLUMNS) {
           const value = period.values[column];
-          const rank = statementRank(rowKey, column);
+          const rank = rankOf(rowKey, column);
           if (value === undefined || rank.keepStored) continue;
           // `period_figures` amounts are in crore.
           const money = (PERIOD_MONEY_COLUMNS as readonly string[]).includes(column);
@@ -3510,7 +3528,7 @@ export async function persistFilingExtraction(
       // F-241: what THIS document printed for the row, in the row's unit, before protection.
       const printed: Record<string, string> = {};
       const rowRank = new Map(
-        STATEMENT_COLUMNS.map((c) => [c, statementRank(financialStatementsRowKey(fiscalYear, basis) ?? '', c)])
+        STATEMENT_COLUMNS.map((c) => [c, rankOf(financialStatementsRowKey(fiscalYear, basis) ?? '', c)])
       );
       // A column a higher-ranked document printed keeps the stored value, as an admin-held one does.
       for (const [c, r] of rowRank) {
@@ -3697,6 +3715,17 @@ export async function persistFilingExtraction(
       }
       writtenRows.add(`${fiscalYear}:${basis}`);
       n += 1;
+    }
+    // A year the group statements do not print is not in this run's rows: its set-aside cells are cleared here.
+    if (apply && cleared.length > 0 && !(await draftAfterFinal())) {
+      for (const row of replaced(await deps.financialStatements.listByIpo(ipoId))) {
+        if (writtenRows.has(`${row.fiscalYear}:${row.basis}`)) continue;
+        if (!cleared.some((c) => c.fiscalYear === row.fiscalYear && c.basis === row.basis)) continue;
+        const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...stripped } = row as typeof row & Record<string, unknown>;
+        await deps.financialStatements.upsert(stripped as never);
+      }
+      logger.info({ ipoId, documentId: options.documentId ?? null, cleared },
+        '[FilingPersister] stored standalone or other-company figures replaced');
     }
     // 4a: ratios and balance-sheet totals the document prints twice, on the same year rows.
     // A draft read after the final document writes none of them either.
@@ -4946,6 +4975,16 @@ export async function persistFilingExtraction(
         await deps.financialData.stampKpiPeriods?.(ipoId, periods);
       }
       if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
+    }
+  }
+
+  // The legacy columns hold copies of the same set-aside figures.
+  if (apply && cleared.length > 0 && !(await draftAfterFinal())) {
+    const latestStored = Math.max(...rowsBefore.map((r) => r.fiscalYear));
+    const blank = new Set(setAsideFinancialDataColumns(cleared, latestStored).filter((c) => !(c in fd)));
+    for (const column of await adminHeld('financial_data', [...blank])) blank.delete(column);
+    if (blank.size > 0) {
+      await deps.financialData.upsert({ ipoId, ...Object.fromEntries([...blank].map((c) => [c, null])) } as never);
     }
   }
 

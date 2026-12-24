@@ -101,6 +101,7 @@ try:
         check_yoy_ratio_within_bounds,
         check_cross_document_agreement,
     )
+    from set_aside_figures import set_aside_figures
 except BaseException as _import_exc:  # noqa: BLE001
     _emit_memory_ceiling_and_exit(_import_exc)
 
@@ -3490,6 +3491,11 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
         emit.put_c_money(unit, "eps_diluted_by_fy", {str(k): v for k, v in diluted.items()},
                          diluted_page, "eps_diluted_by_fy_year_series",
                          check_fy_series(diluted, fiscal_years or list(diluted)))
+
+    # Figures the reader refused to read, so a stored copy of one can be replaced.
+    set_aside = set_aside_figures(cleaned, pnl.get("metricPages"))
+    if set_aside:
+        emit.put("set_aside_figures", set_aside, None, "set_aside_figures_printed", (True, "not the group's"))
 
     # The RHP cover states its own date: "RED HERRING PROSPECTUS / Dated: August 25, 2026".
     rhp_date = None
