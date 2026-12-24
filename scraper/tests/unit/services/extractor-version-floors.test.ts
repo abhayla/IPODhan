@@ -38,7 +38,7 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
 
   it('keeps today\'s floors exactly (the peer-table bump re-opens the prospectus family, not adverts or anchor letters)', () => {
     for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24s');
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24u');
     }
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24r');
     expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-24p');

@@ -48,3 +48,20 @@ export function headingHashForRiskFactor(heading: string | null | undefined): st
   if (source === '') return null;
   return createHash('sha256').update(source).digest('hex').slice(0, 16);
 }
+
+/** A table cell: a decimal or digit-grouped amount, or a lone dash. A percentage is not one. */
+const CELL = String.raw`(?:\(?\d[\d,]*\.\d+\)?\*?|\d{1,3}(?:,\d{2,3})+|[-–—])`;
+const TWO_CELLS = new RegExp(String.raw`(?:^|\s)${CELL}\s+${CELL}(?:\s|$)`);
+const SERIAL_THEN_DATE =
+  /^\d{1,4}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},/i;
+
+/**
+ * Whether stored text can be a risk factor's heading. A table row (amount cells side by side, or a
+ * serial number then a date) or a stray fragment is not, and is blanked: never written, never shown.
+ */
+export function isRiskHeading(heading: string | null | undefined): boolean {
+  const text = (heading ?? '').trim();
+  // A sentence cut at an abbreviation ("Mr.", "U.S.") is a fragment.
+  if (/^[A-Za-z.]{0,4}\.$/.test(text) || text === "") return false;
+  return !TWO_CELLS.test(text) && !SERIAL_THEN_DATE.test(text);
+}

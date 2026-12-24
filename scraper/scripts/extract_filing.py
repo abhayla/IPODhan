@@ -2667,6 +2667,14 @@ _RF_ITEM_RX = re.compile(r"^(\d{1,3})\.\s+(.+)$")
 _RF_BANNER_RX = re.compile(r"^[A-Z0-9][A-Z0-9 ,&'’()/-]*\bRISKS?\b[A-Z0-9 ,&'’()/-]*$")
 
 
+# A numbered table row is not a risk factor: its text opens with another serial number and a date,
+# or carries two amount cells side by side.
+_RF_CELL = r"(?:\(?\d[\d,]*\.\d+\)?|[-–—])"
+_RF_TABLE_ROW_RX = re.compile(
+    r"^\d{1,4}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"\s+\d{1,2},|(?:^|\s)" + _RF_CELL + r"\s+" + _RF_CELL + r"(?:\s|$)")
+
+
 def _rf_real_candidates(cands):
     """#502/#503: pick which numbered lines are the chapter's own risk factors.
 
@@ -2703,12 +2711,13 @@ def _rf_real_candidates(cands):
 
 
 def _rf_split_heading(joined, limit):
-    sentence = re.match(r"^(.+?[.?!])(?:\s|$)", joined)
+    sentence = next((m for m in re.finditer(r"[.?!](?=\s|$)", joined)
+                     if not _RF_ABBREVIATION_RX.search(joined[:m.end()])), None)
     if sentence:
         # A found first sentence is used verbatim — W-80: never truncate it,
         # even past `limit`, so a short heading is never mangled by a cap
         # meant for the no-sentence fallback below.
-        heading = sentence.group(1)
+        heading = joined[:sentence.end()]
     elif len(joined) <= limit:
         heading = joined
     else:
@@ -2728,6 +2737,11 @@ def _rf_split_heading(joined, limit):
 # The banner that opens the factors themselves. Some chapters print numbered "materiality" notes before it.
 _RF_INTERNAL_RX = re.compile(r"^\s*INTERNAL\s+RISKS?(?:\s+FACTORS?)?\s*:?\s*$", re.I)
 _RF_MAX_NOTES = 5
+# The chapter's own heading carries its section number. A bare "RISK FACTORS" is also printed as a
+# subheading inside the offer summary, and the numbered tables under it are not risk factors.
+_RF_SECTION_HEAD_RX = re.compile(r"^\s*SECTION\s*[-–—:]?\s*[IVXL]+\s*[-–—:]?\s*RISK FACTORS?\s*$", re.I)
+# A full stop after one of these does not end the risk factor's first sentence.
+_RF_ABBREVIATION_RX = re.compile(r"(?:\b(?:Mr|Mrs|Ms|Dr|Shri|Smt|No|i\.e|e\.g|M/s)|\bU\.\s?S|\bU\.\s?K|\bU\.\s?A\.\s?E)\.$")
 
 
 def _rf_drop_preamble(lines, start):
@@ -2759,11 +2773,19 @@ def extract_risk_factors(page_texts, limit=480):
     genuine factors that share a first sentence (different numbers) are both
     kept with their own bodies. The heading text is never a dedupe key."""
     lines, first_page, in_section, internal_at = [], None, False, None
+
+    def is_chapter_page(found):
+        # A contents page lists other sections beside this one.
+        return (any(_RF_SECTION_HEAD_RX.match(ln) for ln in found)
+                and not any(_SECTION_RX.match(ln) and not _RF_HEAD_RX.match(ln) for ln in found))
+
+    numbered = any(is_chapter_page([ln.strip() for ln in (t or "").split("\n") if "...." not in ln])
+                   for _, t in page_texts)
     for idx, text in page_texts:
         raw = [ln.strip() for ln in (text or "").split("\n")]
         headings = [ln for ln in raw if "...." not in ln]
         if not in_section:
-            if any(_RF_HEAD_RX.match(ln) for ln in headings):
+            if is_chapter_page(headings) if numbered else any(_RF_HEAD_RX.match(ln) for ln in headings):
                 in_section = True
                 first_page = idx
             else:
@@ -2780,7 +2802,7 @@ def extract_risk_factors(page_texts, limit=480):
     cands = []
     for pos, ln in enumerate(lines):
         m = _RF_ITEM_RX.match(ln)
-        if m:
+        if m and not _RF_TABLE_ROW_RX.search(m.group(2)):
             cands.append((pos, int(m.group(1))))
     real = [cands[i] for i in _rf_real_candidates(cands)]
     out = []

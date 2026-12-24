@@ -111,8 +111,12 @@
  * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
  * The same step reads "SECTION - II" and singular "RISK FACTOR" chapter headings and stops storing numbered
  * materiality notes as risk factors (E-risk-factors-missing).
+ *
+ * '@2026-12-24u': the risk factor chapter starts at its "SECTION ... RISK FACTORS" heading, not at the offer
+ * summary's subheading, numbered table rows are not factors, and an abbreviation does not end a heading
+ * (E-risk-factor-wrong-text).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24s';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24u';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -209,6 +213,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Peer-table guards of the financials reader and the RISK FACTORS chapter reader: offer documents only.
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // Risk factor chapter location, table rows and sentence ends.
+  'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

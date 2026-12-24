@@ -3,6 +3,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories';
+import { prepareRiskFactorRows } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
+import { isRiskHeading } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import type Redis from 'ioredis';
 
 function makeMockRedis() {
@@ -95,5 +97,35 @@ describe('IpoRiskFactorsRepository', () => {
 
       expect(mockRedis.del).toHaveBeenCalledWith('ipo-risk-factors:ipo:ipo-1');
     });
+  });
+});
+
+describe('isRiskHeading (text that is not a risk heading is blanked)', () => {
+  it.each([
+    'Share Capital 1493.94 1493.94 746.97 746.97',
+    'Loan given** Amit Sachdeva Chief Financial officer - - 2.56 - -',
+    'Short-term employee benefits^ Neha Boob Relative of KMP 2.38 - 5.90 - -',
+    '35 September 16, 2026 Ready for FIBE MIND examination',
+    'Mr.',
+  ])('rejects %s', (heading) => {
+    expect(isRiskHeading(heading)).toBe(false);
+  });
+
+  it.each([
+    'We depend on a few customers.',
+    '57.55%, 53.48% and 43.33% of our assets under management are unsecured loans.',
+    'Our revenue of ₹1,800.00 million in Fiscal 2026 - 2025 may not recur.',
+    'About 27.89% - 42.51% of our revenue came from four states.',
+  ])('accepts %s', (heading) => {
+    expect(isRiskHeading(heading)).toBe(true);
+  });
+
+  it('never writes a table row', () => {
+    const prepared = prepareRiskFactorRows([
+      { ipoId: 'i', heading: 'Net worth 4123.80 4123.80 3504.09', body: null, kpis: null },
+      { ipoId: 'i', heading: 'We depend on a few customers.', body: null, kpis: null },
+    ]);
+    expect(prepared.rows.map((r) => r.heading)).toEqual(['We depend on a few customers.']);
+    expect(prepared.droppedNotHeading).toHaveLength(1);
   });
 });
