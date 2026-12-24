@@ -59,6 +59,8 @@ export interface ValueFillCandidate {
   current: boolean;
   /** Outside the fill window: only its older unproven `financial_data` copies are corrected. */
   backlog?: boolean;
+  /** No statement figure from a final document, so the page's financial table may be empty. */
+  noTable?: boolean;
 }
 
 export type ValueFillStored = Pick<
@@ -102,10 +104,13 @@ export async function runChittorgarhValueFill(
   s.candidates = all.length;
   const now = (deps.now ?? Date.now)();
   const reads = await Promise.all(all.map(async (c) => ({ c, last: await deps.lastRead(c.ipoId) })));
-  // Open and upcoming first; then never read before re-reads, oldest first. Ties keep the database's order.
+  // A table that may be empty goes first, once: after its first read it queues like the rest, so one the page
+  // cannot fill does not take a slot every cycle. Then open and upcoming; then never read before re-reads, oldest
+  // first. Ties keep the database's order.
+  const first = (r: { c: ValueFillCandidate; last: ValueFillRead | null }) => Number(!r.last && !!r.c.noTable && !r.c.backlog);
   const due = reads
     .filter(({ last }) => !last || last.dueAt <= now)
-    .sort((a, b) => Number(b.c.current) - Number(a.c.current) || (a.last?.readAt ?? -1) - (b.last?.readAt ?? -1));
+    .sort((a, b) => first(b) - first(a) || Number(b.c.current) - Number(a.c.current) || (a.last?.readAt ?? -1) - (b.last?.readAt ?? -1));
   const left = { window: pagesPerCycle, backlog: VALUE_FILL_BACKLOG_PAGES_PER_CYCLE };
   for (const { c } of due) {
     const budget = c.backlog ? 'backlog' : 'window';
@@ -248,7 +253,10 @@ export function makeChittorgarhValueFillDeps(args: {
       const inWindow = sql`(status::text in ('OPEN','UPCOMING') or close_date >= (now() at time zone 'Asia/Kolkata')::date - 30)`;
       return (await rowsOf(db, sql`
         select id::text as "ipoId", slug, company_name as "companyName", verifier_url as "verifierUrl",
-               status::text in ('OPEN','UPCOMING') as current, (${inWindow}) is not true as backlog
+               status::text in ('OPEN','UPCOMING') as current, (${inWindow}) is not true as backlog,
+               not exists (select 1 from document_field_receipts r join documents d on d.id = r.document_id
+                            where d.ipo_id = ${schema.ipos.id} and r.table_name = 'financial_statements'
+                              and d.type::text <> 'DRHP') as "noTable"
           from ${schema.ipos}
          where verifier_url like 'https://www.chittorgarh.com/ipo/%' and hidden_at is null
            and (${inWindow} or ${holdsUnprovenFigure()})
