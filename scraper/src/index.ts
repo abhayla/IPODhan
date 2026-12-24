@@ -507,9 +507,11 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       return { id: latest.id, total, at: latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed };
     },
     confirm: async (c, snapshotId) => {
+      // A total computed from BSE's bids stays marked as computed once it is confirmed.
+      const computed = ((await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription'))?.dataLineage as { computedFromBids?: boolean } | null)?.computedFromBids;
       await fieldSources.trackFieldUpdate({
         ipoId: c.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: c.bseIpoNo ? 'BSE' : 'NSE', confidence: 100,
-        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId }, updatedBy: 'FINAL_SUBSCRIPTION_PASS',
+        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId, ...(computed ? { computedFromBids: true } : {}) }, updatedBy: 'FINAL_SUBSCRIPTION_PASS',
       } as never);
     },
     persist: async (ipoId, subscription) => {
