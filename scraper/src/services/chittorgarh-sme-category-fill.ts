@@ -13,6 +13,7 @@ import { FieldSourcesRepository, SubscriptionRepository } from '@ipodhan/shared/
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { SUBSCRIPTION_CATEGORY_FILL_METHOD } from '@ipodhan/shared/utils/subscription-finality';
 import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
@@ -75,6 +76,13 @@ export function planSmeCategoryFill(input: {
     for (const key of [times, offeredKey, bidKey]) if (read[key] !== undefined) values[key] = read[key]!;
   }
   return categories.length ? { categories, values } : { reason: 'no blank category the page can fill' };
+}
+
+/** The filled categories in the shape the subscription check reads. */
+export function categoryRows(plan: { categories: CategoryField[]; values: Record<string, number> }) {
+  return CATEGORIES.filter(([times]) => plan.categories.includes(times)).map(([times, offered, bid]) => ({
+    category: times.replace('Subscription', ''), times: plan.values[times], sharesOffered: plan.values[offered], sharesBid: plan.values[bid],
+  }));
 }
 
 export interface SmeCategoryCandidate {
@@ -185,6 +193,13 @@ export function makeChittorgarhSmeCategoryDeps(args: {
         if (!shown || shown.id !== c.snapshotId) return { reason: 'a newer reading arrived' } as SmeCategoryPlan;
         const decided = decide(shown as unknown as StoredSmeSnapshot);
         if ('reason' in decided) return decided;
+        // D56/D62: each filled category still passes the subscription check (times = bids / offered). OD-319 is the
+        // one case where Chittorgarh follows an exchange reading, so D59's flag is off here.
+        const gate = gateNewFieldWrite({
+          door: 'cg-sme-category-fill', source: 'CHITTORGARH', ipoId: c.ipoId,
+          values: { subscription: categoryRows(decided) }, context: { companyName: c.companyName, segment: 'SME' },
+        });
+        if (gate.refused.length) return { reason: `the new-field check refused it: ${gate.findings.map((f) => f.code).join(', ')}` } as SmeCategoryPlan;
         const columns = schema.subscriptions as unknown as Record<string, unknown>;
         // COALESCE: a cell an exchange wrote meanwhile is kept.
         const set = Object.fromEntries(Object.entries(decided.values).map(([key, v]) => [key, sql`coalesce(${columns[key]}, ${v})`]));
