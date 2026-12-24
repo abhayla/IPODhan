@@ -1,0 +1,10 @@
+{
+ "source": "sagar-defence-engineering\tRHP\thttps://nsearchives.nseindia.com/content/ipo/RHP_SDE.zip\tRHP_SDE/RHP.pdf",
+ "extractor": "pdfplumber page text, captured 24 Dec 2026",
+ "pages_1_based": [
+  2,
+  11,
+  12,
+  462
+ ]
+}

@@ -39,6 +39,7 @@ from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib on
 from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
+import offer_timetable  # noqa: E402 — pure-python, stdlib only
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
 
@@ -2813,7 +2814,7 @@ COVER_FACE_VALUE_RX = re.compile(
 COVER_SHARES_EACH_RX = re.compile(
     r"EQUITY\s+SHARES\s+OF\s+" + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:/\s*-)?\s*EACH\b", re.I)
 COVER_PRICE_RX = re.compile(
-    r"AT\s+(?:A|AN)\s+(?:ISSUE\s+)?PRICE\s+OF\s+" + _CV_CCY +
+    r"AT\s+(?:A|AN)\s+(?:(?:ISSUE|OFFER)\s+)?PRICE\s+OF\s+" + _CV_CCY +
     r"\s*([\d,]+(?:\.\d+)?)\s*/?\s*-?\s*PER\s+EQUITY\s+SHARE", re.I)
 COVER_BAND_RX = re.compile(
     r"PRICE\s+BAND\s*(?:OF|:)?\s*" + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:TO|[-–])\s*"
@@ -3170,6 +3171,27 @@ def _emit_cover_split(blob, total_shares, states_no_ofs, cover_page, emit):
             emit.put(name, split[leg], cover_page, "cover_fresh_plus_ofs_equals_total_shares", proof)
 
 
+# A fixed-price SME prospectus prints its lot in "Minimum Application Value, Market Lot and Trading
+# Lot", not on the cover (Maharaja Polyfab p.363).
+CONTRACT_SIZE_RX = re.compile(r"minimum\s+contract\s+size\s+of\s+([\d,]+)\s+Equity\s+Shares", re.I)
+MULTIPLES_RX = re.compile(r"in\s+multiples\s+of\s+([\d,]+)\s+Equity\s+Shares", re.I)
+
+
+def _market_lot(page_texts):
+    """(lot, page) only when every "minimum contract size" agrees and an allotment "multiples of"
+    sentence states the same number; else (None, None)."""
+    sizes, multiples = {}, set()
+    for idx, text in page_texts:
+        flat = re.sub(r"\s+", " ", text or "")
+        for m in CONTRACT_SIZE_RX.finditer(flat):
+            sizes.setdefault(_num(m.group(1)), idx)
+        multiples.update(_num(m.group(1)) for m in MULTIPLES_RX.finditer(flat))
+    if len(sizes) != 1:
+        return None, None
+    lot, page = next(iter(sizes.items()))
+    return (lot, page) if lot in multiples else (None, None)
+
+
 def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=None,
                                doc_type=None):
     """The SEBI ICDR cover-page offering headline, emitted under the SAME field
@@ -3290,7 +3312,10 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
 
     lm = COVER_LOT_RX.search(blob)
     lot = _num(lm.group(1)) if lm else None
-    emit.put("lot_size", lot, cover_page, "cover_lot_within_bounds", check_cover_lot(lot))
+    lot_page = cover_page
+    if lot is None and fixed and segment == "SME":
+        lot, lot_page = _market_lot(page_texts)
+    emit.put("lot_size", lot, lot_page, "cover_lot_within_bounds", check_cover_lot(lot))
 
     # ---- fresh vs OFS legs --------------------------------------------------
     # Only a cover that states the offer is ENTIRELY fresh gets its legs split
@@ -3413,6 +3438,17 @@ def _emit_offer_text_facts(page_texts, emit, lines_for_page, tables_for_page=Non
                  (True, "%d objects" % len(table["items"])))
     elif table:
         emit.null("objects_table", table["reason"], table["page"])
+
+
+def _emit_offer_timetable(page_texts, doc_type, emit):
+    """The document's own indicative dates. Never stored as the IPO's dates (spec E-1)."""
+    if doc_type not in offer_timetable.FINAL_DOC_TYPES:
+        return
+    dates, pages, _why = offer_timetable.read(page_texts, doc_type, check_timeline)
+    # Only what was read is emitted: a row not found says nothing about a stored value.
+    for name, value in dates.items():
+        emit.put(name, value, pages[name], "indicative_timetable_ordering",
+                 (True, "indicative (on or about): %s" % value))
 
 
 def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", words_by_page=None,
@@ -3573,6 +3609,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # company website and compliance officer from the cover / Definitions /
     # General Information blocks; candidates must agree, else a MISSED cause.
     cover_block.read_cover_block(page_texts, emit)
+    _emit_offer_timetable(page_texts, doc_type, emit)
     company_isin.emit_company_isin(page_texts, emit)
     # W-133 MAJOR-3: `pnl["status"]` (shared core's own OK/PARTIAL verdict —
     # every headline P&L metric present for >= 2 fiscal years) can be PARTIAL
