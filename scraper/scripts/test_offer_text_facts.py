@@ -1103,3 +1103,18 @@ def test_both_printings_must_stand_in_the_same_object_row():
     # The total row repeats it, and the refused table is scanned from two heading pages.
     pages = [(9, head), (10, head), (11, head)]
     assert o.read_objects_table(pages, lambda i: {10: [refused], 11: [plain]}.get(i, []))["items"] == []
+
+
+def test_a_refused_table_without_object_words_and_a_balance_column_do_not_vouch_for_a_total():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]", "[●]"]
+    head = "Utilisation of Net Proceeds\n(₹ in Lakhs)\n"
+    pages = [(9, head)]
+    plain = [["Particulars", "Amount"], ["Plant", "1,000.00"], ["General corporate purposes", "[●]"]]
+    # "Balance to be incurred" repeats the cost; it is not the issue's share.
+    columns = ["Particulars", "Total estimated cost", "Amount deployed till date", "Balance amount to be incurred",
+               "Amount to be funded from Net Proceeds", "Internal accruals"]
+    balance = [columns, ["Plant", "1,000.00", "-", "1,000.00", "600.00", "300.00"], gcp]
+    assert o.read_objects_table(pages, lambda i: [balance, plain])["items"] == []
+    # A table cut so that its figures have no words beside them still counts as refused.
+    cut = [columns, ["1.", "Setting up plant", "", "", "", ""], ["", "", "1,000.00", "-", "600.00", "300.00"], gcp]
+    assert o.read_objects_table(pages, lambda i: [cut, plain])["items"] == []
