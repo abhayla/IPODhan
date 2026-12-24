@@ -61,6 +61,7 @@ export function SubscriptionDashboard({
   isSme = false,
   individualLabel = 'Retail',
   finality = { state: 'unconfirmed' },
+  priceBand = null,
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -103,6 +104,11 @@ export function SubscriptionDashboard({
   const readingDate = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM yyyy, h:mm a')} IST` : 'date not recorded';
   const readingTime = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM, h:mm a')} IST` : 'an earlier time';
 
+  // NSE and BSE count a rupee-sized mainboard issue's shares at the band floor; others use the final price.
+  const countedAtBandFloor =
+    !isSme && !!priceBand && priceBand.min < priceBand.max &&
+    (latestSubscription as { scope?: string | null } | null)?.scope === 'CONSOLIDATED';
+
   // View toggles
   const viewOptions = [
     { value: 'all' as const, label: 'All Views', icon: BarChart },
@@ -135,7 +141,9 @@ export function SubscriptionDashboard({
                     : isSme && agreedOnSameShares
                       ? "Agrees with Chittorgarh's final total, which leaves out the market maker's reserved shares."
                       : isSme
-                      ? "As the exchange counts it: the total includes the market maker's reserved shares."
+                      ? "As the exchange counts it: the total includes the market maker's reserved shares. Sites that leave them out show a higher number."
+                      : countedAtBandFloor
+                      ? 'This is the NSE and BSE figure. They count the shares on offer at the lowest price of the band. Sites that use the final price can show a higher number.'
                       : 'Total and shares offered as the exchange counts them.'}
                 </p>
               )}
