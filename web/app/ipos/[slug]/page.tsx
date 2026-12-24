@@ -110,6 +110,7 @@ import {
   IpoFieldPlanRepository,
   summariseFieldGroup,
 } from '@/lib/repositories/ipo-field-plan-repository';
+import { withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 import { PROVENANCE_FIELD_GROUPS } from '@/lib/services/provenance-field-groups';
 import { getAdminSessionFromCookies } from '@/lib/admin-accounts/admin-session';
 import { IpoPageEditor, AdminEditButton } from '@/components/admin/ipo-editor/IpoPageEditor';
@@ -446,8 +447,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
   // The KPI block also names where a stated return came from.
   const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
+  // Promoter holding prints only when it is known to be promoter plus promoter group.
+  const holdingProvenance = await safeLoad(() => new FieldSourcesRepository(db, redis).findByTable(ipo.id, 'financial_data'), []);
   const financialData = withReadTimeValuation(
-    printableFinancials(gateFinancialData(ipo, storedFinancialData, evidence), financialStatementRows, ipo.priceRangeMax),
+    withPromoterHoldingBasis(
+      printableFinancials(gateFinancialData(ipo, storedFinancialData, evidence), financialStatementRows, ipo.priceRangeMax),
+      holdingProvenance
+    ),
     readTime
   );
 

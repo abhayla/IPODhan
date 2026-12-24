@@ -27,11 +27,11 @@ describe('PromoterHoldingSection', () => {
       expect(screen.getByText('Promoter Holding Pattern')).toBeInTheDocument();
 
       // Check pre-issue holding
-      expect(screen.getByText('Promoter Holding Pre Issue')).toBeInTheDocument();
+      expect(screen.getByText('Promoter and Promoter Group, Pre Issue')).toBeInTheDocument();
       expect(screen.getByText('77.50%')).toBeInTheDocument();
 
       // Check post-issue holding
-      expect(screen.getByText('Promoter Holding Post Issue')).toBeInTheDocument();
+      expect(screen.getByText('Promoter and Promoter Group, Post Issue')).toBeInTheDocument();
       expect(screen.getByText('62.30%')).toBeInTheDocument();
 
       // Check dilution is displayed
@@ -140,7 +140,7 @@ describe('PromoterHoldingSection', () => {
 
       // Should not show data sections
       expect(
-        screen.queryByText('Promoter Holding Pre Issue')
+        screen.queryByText('Promoter and Promoter Group, Pre Issue')
       ).not.toBeInTheDocument();
     });
 
