@@ -417,7 +417,9 @@ _HAS_LETTER = re.compile(r"[A-Za-z]")
 # A KPI table may carry a "Units" column between the label and the figures ("EBITDA(7) in ₹ million
 # 793.68"). Refusing that row left the company's own table unread.
 _UNIT_CELL = re.compile(
-    r"^\s*(?:in\s+)?(?:₹|`|\bRs\b\.?|\bINR\b\.?)\s*(?:in\s+)?(million|mn|lakh|lac|crore|cr)s?\b\.?", re.I)
+    # "in million" with no currency mark: extract_filing blanks the rupee glyph before this reader sees the row.
+    r"^\s*(?:(?:in\s+)?(?:₹|`|\bRs\b\.?|\bINR\b\.?)\s*(?:in\s+)?|in\s+)(million|mn|lakh|lac|crore|cr)s?\b\.?",
+    re.I)
 _CELL_UNITS = {"million": "millions", "mn": "millions", "lakh": "lakhs", "lac": "lakhs",
                "crore": "crores", "cr": "crores"}
 
@@ -1292,6 +1294,24 @@ def _weighted_shares(lines, share_count, align):
     return {}
 
 
+_TOTAL_REVENUE = re.compile(r"^\s*(?:[IVX]+\s+)?total\s+revenue\b(?!\s+from)", re.I)
+_OTHER_INCOME = re.compile(r"^\s*(?:[IVX]+\s+|\(?[a-z]\)\s*)?other\s+income\b", re.I)
+
+
+def _total_revenue_row(lines, align, revenue):
+    """A statement under accounting standards prints total income as "Total revenue". It is taken only
+    when the row above is other income and revenue plus other income adds up to it in every year."""
+    rows = [_rejoin_split_initial(x) for x in lines if x.strip()]
+    for above, line in zip(rows, rows[1:]):
+        if not (_TOTAL_REVENUE.match(line) and _OTHER_INCOME.match(above)):
+            continue
+        total, other = align(line), align(above)
+        if total and other and all(
+                y in other and y in revenue and abs(revenue[y] + other[y] - v) <= 0.02 for y, v in total.items()):
+            return total, line.strip()
+    return None
+
+
 def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     align = _align_factory(column_fy, annual_years)
 
@@ -1324,6 +1344,10 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
                     metrics[key] = mapped
                     quotes[key] = raw_ln.strip()
                 break
+    if "totalIncome" not in metrics and "revenue" in metrics:
+        row = _total_revenue_row(lines, align, metrics["revenue"])
+        if row:
+            metrics["totalIncome"], quotes["totalIncome"] = row
     if not metrics:
         return None
     weighted_shares = _weighted_shares(lines, share_count, align)
@@ -1454,6 +1478,9 @@ def check_yoy_ratio_within_bounds(metrics, segment="MAINBOARD"):
         for newer, older in zip(years, years[1:]):
             a, b = series[newer], series[older]
             if a == 0 or b == 0:
+                continue
+            # A net worth that turns from negative to positive has no meaningful multiple.
+            if key == "netWorth" and b < 0 < a:
                 continue
             ratio = abs(a) / abs(b)
             if lo <= ratio <= hi:
