@@ -620,3 +620,41 @@ def test_lettered_objects_lose_their_marker_and_breakdowns_of_a_priced_object_ar
                                                    "Our step-down Subsidiaries")
     rows[3][2] = "4,000.00"  # the parts do not add up: what they are is unknown
     assert _objects(rows)["items"] == []
+
+
+def test_after_a_refused_issue_column_a_plain_list_needs_each_amount_printed_twice_there():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]"]
+    plain = [["Particulars", "Amount"], ["Plant", "4,679.76"], ["General corporate purposes", "[●]"]]
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in Lakhs)\n")]
+    columns = ["Particulars", "Amount Required", "From IPO Proceeds", "Internal Accruals", "Loan"]
+    # 4,679.76 stands once, as the total cost: it may be what the object costs.
+    cost = [columns, ["Plant", "4,679.76", "990.00", "3,000.00", "1.00"], gcp]
+    got = o.read_objects_table(pages, lambda i: [cost, plain])
+    assert got["items"] == [] and got["reason"] == "objects_issue_column_unreadable"
+    # It stands as the total and again as the issue's part: the plain list states the issue amount.
+    whole = [columns, ["Plant", "4,679.76", "4,679.76", "3,000.00", "1.00"], gcp]
+    assert o.read_objects_table(pages, lambda i: [whole, plain])["items"][0]["printed_amount"] == 4679.76
+
+
+def test_a_schedule_total_within_half_a_percent_of_the_issue_amount_counts_as_the_second_printing():
+    # Airpro Technology RHP, page 90: 497.00 from the issue, 498.73 in the schedule.
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]"]
+    columns = ["Particulars", "Amount Required", "From IPO Proceeds", "Internal Accruals", "FY 2027"]
+    plain = [["Particulars", "Amount"], ["Building", "497.00"], ["General corporate purposes", "[●]"]]
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in Lakhs)\n")]
+    near = [columns, ["Building", "498.73", "497.00", "1.58", "498.73"], gcp]
+    assert o.read_objects_table(pages, lambda i: [near, plain])["items"][0]["printed_amount"] == 497.0
+    far = [columns, ["Building", "501.00", "497.00", "3.00", "501.00"], gcp]  # 0.8%: two different figures
+    assert o.read_objects_table(pages, lambda i: [far, plain])["items"] == []
+
+
+def test_year_columns_that_add_up_to_the_figure_count_as_its_second_printing():
+    # Airpro Technology RHP, page 90, object 4: 1,300.00 = 800.00 + 500.00.
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]", "[●]"]
+    columns = ["Particulars", "Amount Required", "From IPO Proceeds", "Internal Accruals", "FY 2026-27", "FY 2027-28"]
+    plain = [["Particulars", "Amount"], ["Working capital", "1,300.00"], ["General corporate purposes", "[●]"]]
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in Lakhs)\n")]
+    row = [columns, ["Working capital", "3,471.62", "1,300.00", "2,171.62", "800.00", "500.00"], gcp]
+    assert o.read_objects_table(pages, lambda i: [row, plain])["items"][0]["printed_amount"] == 1300.0
+    plain[1][1] = "3,471.62"  # the total cost is printed once and no years add up to it
+    assert o.read_objects_table(pages, lambda i: [row, plain])["items"] == []
