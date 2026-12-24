@@ -8,10 +8,22 @@
  */
 import { sql } from 'drizzle-orm';
 
+/**
+ * Each row also carries the price band and the anchor book (OD-301). Only a book read from the exchange's anchor
+ * report has investor names; a website fill stores totals alone and is left out.
+ */
 export const openIssueSizeConflictsSql = () => sql`
   (SELECT COALESCE(jsonb_agg(jsonb_build_object('source1', c.source1::text, 'value1', c.value1,
-                                                 'source2', c.source2::text, 'value2', c.value2)), '[]'::jsonb)
+                                                 'source2', c.source2::text, 'value2', c.value2,
+                                                 'floor', i.price_range_min, 'cap', i.price_range_max,
+                                                 'anchorShares', a.total_shares_offered, 'anchorAmount', a.total_amount_raised::text)), '[]'::jsonb)
      FROM data_conflicts c
+     LEFT JOIN LATERAL (
+       SELECT b.total_shares_offered, b.total_amount_raised FROM anchor_investors b
+        WHERE b.ipo_id = i.id AND b.anchor_investors_count > 0
+          AND jsonb_typeof(b.investor_list) = 'array' AND b.investor_list <> '[]'::jsonb
+        ORDER BY b.updated_at DESC LIMIT 1
+     ) AS a ON TRUE
     WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.field_name = 'issueSize' AND c.row_key = ''
       AND c.severity = 'CRITICAL' AND c.resolved_at IS NULL)`;
 

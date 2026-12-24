@@ -19,7 +19,8 @@ const RUN = Boolean(process.env.DATABASE_URL || process.env.TEST_DB_NAME);
 type Conflict = [source: 'NSE' | 'BSE' | 'CHITTORGARH' | 'DRHP', value: string, severity: 'INFO' | 'WARNING' | 'CRITICAL', open?: boolean, at?: string, field?: string];
 const PRE = '2026-12-21 08:30:00';
 const OPEN_DAY = '2026-12-22 08:30:00';
-interface Case { n: number; status: string; size: string; report: [amount: string, fresh: string, ofs: string]; conflicts: Conflict[]; stored?: [string, string]; band?: [number, number]; doc?: 'RHP' | 'DRHP' }
+interface Case { n: number; status: string; size: string; report: [amount: string, fresh: string, ofs: string]; conflicts: Conflict[]; stored?: [string, string]; band?: [number, number]; doc?: 'RHP' | 'DRHP';
+  anchor?: 'REPORT' | 'SITE' }
 const CASES: Record<string, Case> = {
   supreet: { n: 1, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [['BSE', '3999999964', 'INFO'], ['BSE', '2800000082', 'CRITICAL', false, OPEN_DAY]] },
   sagar: { n: 2, status: 'OPEN', size: '34092900000', report: ['3409.29', '1199.79', '2209.50'], conflicts: [['BSE', '34097409516', 'INFO'], ['BSE', '19014675189', 'CRITICAL', false, OPEN_DAY]] },
@@ -43,6 +44,12 @@ const CASES: Record<string, Case> = {
     conflicts: [['BSE', '7699999744', 'CRITICAL', true, OPEN_DAY]] },
   drhpshort: { n: 16, status: 'CLOSED', size: '11000000000', report: ['1100.00', '925.00', '175.00'], doc: 'DRHP',
     conflicts: [['BSE', '7699999744', 'CRITICAL', true, OPEN_DAY]] },
+  // OD-301 (Elevate Campuses): anchors Rs 945 cr from the exchange's anchor report + NSE's public book at the floor
+  // price = 2,100 cr. A book filled from a website has totals but no investor names and never counts.
+  anchorbook: { n: 17, status: 'CLOSED', size: '21000000000', band: [343, 362], report: ['2100.00', '2100.00', ''], anchor: 'REPORT',
+    conflicts: [['NSE', '11549999524', 'CRITICAL', true, OPEN_DAY]] },
+  sitebook: { n: 18, status: 'CLOSED', size: '21000000000', band: [343, 362], report: ['2100.00', '2100.00', ''], anchor: 'SITE',
+    conflicts: [['NSE', '11549999524', 'CRITICAL', true, OPEN_DAY]] },
   // Stays blank: a second Chittorgarh figure is self-agreement, not a reading.
   selfonly: { n: 8, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [['CHITTORGARH', '4000000000.00', 'INFO']] },
   // Stays blank: an older reading agreed, a LATER pre-open reading replaced it and does not.
@@ -99,6 +106,11 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
         await q(sql`INSERT INTO data_conflicts (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2, severity, resolved_at, detected_at)
           VALUES (${id}::uuid, 'ipos', '', ${field ?? 'issueSize'}, 'CHITTORGARH', ${`${c.size}.00`}, ${source}, ${value}, ${severity}, ${open ? null : sql`now()`}, ${at ?? PRE}::timestamp)`);
       }
+      if (c.anchor) {
+        const names = c.anchor === 'REPORT';
+        await q(sql`INSERT INTO anchor_investors (ipo_id, bid_date, total_shares_offered, total_amount_raised, anchor_investors_count, investor_list)
+          VALUES (${id}::uuid, '2026-12-21', 26104972, 9450000000, ${names ? 1 : 0}, ${names ? JSON.stringify([{ name: 'A Fund' }]) : null}::jsonb)`);
+      }
       if (c.doc) {
         const doc = `00000000-0000-4000-9000-0000002610${String(c.n).padStart(2, '0')}`;
         await q(sql`INSERT INTO documents (id, ipo_id, type, title, url) VALUES (${doc}::uuid, ${id}::uuid, ${c.doc}, ${c.doc}, ${`https://example.invalid/od298-${k}.pdf`})`);
@@ -141,10 +153,15 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
     expect(await pair('rhpshort')).toEqual([9250000000, 1750000000]);
     expect(await pair('drhpshort')).toBeNull();
   });
+  it("fills past an open conflict the exchange's anchor report and public book add up to (OD-301)", async () => {
+    await runJob();
+    expect(await pair('anchorbook')).toEqual([21000000000, 0]);
+    expect(await pair('sitebook')).toBeNull();
+  });
   it('leaves blank what nothing independent confirms', async () => {
     const s = await runJob();
     for (const k of ['offcap', 'maharaja', 'stillopen', 'selfonly', 'stale', 'otherfield']) expect(await pair(k)).toBeNull();
-    expect(s.withheldByIssueSize).toEqual({ SPLIT_OUTSIDE_ISSUE_SIZE_BAND: 2, ISSUE_SIZE_NOT_VERIFIED: 4, ISSUE_SIZE_CONFLICT: 1 });
+    expect(s.withheldByIssueSize).toEqual({ SPLIT_OUTSIDE_ISSUE_SIZE_BAND: 2, ISSUE_SIZE_NOT_VERIFIED: 5, ISSUE_SIZE_CONFLICT: 1 });
   });
 
   // Anjali Labtech: 925 + 300 = 1,225 cr against a page issue size of 1,100 cr (1.11). It must never stay on the page.
