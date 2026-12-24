@@ -63,6 +63,13 @@ _PERIOD_LABEL = re.compile(
     r"November|December)\b|\d{1,2}(?:st|nd|rd|th)?\s+(?:March|June|September|December)\b|20\d{2}-\d{2}\b)", re.I)
 
 
+# A down table's row that is a year alone, dated by a heading that says each year ends on March 31.
+_BARE_YEAR_LABEL = re.compile(r"^\s*(20\d{2})[*^#]*\s*$")
+_MARCH_TABLE = re.compile(
+    r"(?:year\s+ended\s+(?:on\s+)?(?:March\s*31|31\s*(?:st\s+)?March)|^\s*fiscal(?:\s*/\s*period\s+ended)?\b)"
+    r"(?=.*\b(?:weight|ro|return|nav|net\s+asset))", re.I)
+
+
 # "31st March, '26": a two-digit year behind an apostrophe.
 _SHORT_YEAR = re.compile(r"(?<![A-Za-z0-9])['’‘](1[89]|2\d|3[0-5])(?![\dA-Za-z])")
 
@@ -264,6 +271,11 @@ def _is_data(row, edges):
     return len(figures) >= 2
 
 
+def _year_over_first(phrase, edges):
+    x0, x1, text = phrase[:3]
+    return x0 < edges[0] <= x1 and bool(_YEAR.fullmatch(text.strip(" *^#")))
+
+
 def header_columns(rows, row_at, columns, reach, issuer):
     """One period per value column, from the header cells above it, or None."""
     centres, edges = _zones(columns)
@@ -272,7 +284,8 @@ def header_columns(rows, row_at, columns, reach, issuer):
     height = max(1.0, rows[row_at].bottom - rows[row_at].top)
 
     def dated(row):
-        return any(edges[0] <= (p[0] + p[1]) / 2 <= edges[-1] and _DATEISH.search(p[2]) for p in _phrases(row))
+        return any(edges[0] <= (p[0] + p[1]) / 2 <= edges[-1] and _DATEISH.search(p[2])
+                   or _year_over_first(p, edges) for p in _phrases(row))
 
     low = max(0, row_at - reach)
     anchor = next((i for i in range(row_at - 1, low - 1, -1)
@@ -316,7 +329,7 @@ def header_columns(rows, row_at, columns, reach, issuer):
                 # A heading set left of a narrow cell ("NA") still belongs to the one column it covers.
                 under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]] or under
             # A year set left of the first figure still overlaps its column.
-            if not under and x0 < edges[0] <= x1 and _YEAR.fullmatch(text.strip(" *^#")):
+            if not under and _year_over_first((x0, x1, text), edges):
                 under = [0]
             for n in under:
                 cells[n].append(text)
@@ -480,10 +493,16 @@ def down_table_reads(rows, issuer):
     periods = {}
     for n, row in enumerate(rows):
         label = _label_of(rows, n)
-        if label is None or not _PERIOD_LABEL.match(label):
+        if label is None:
             continue
-        date = _cell_date(label)
         values = split_row(row)[1]
+        year = _BARE_YEAR_LABEL.match(label)
+        if year and any(_MARCH_TABLE.search(r.text) for r in rows[max(0, n - 4):n]):
+            date = (int(year.group(1)), 3, 31)
+        elif _PERIOD_LABEL.match(label):
+            date = _cell_date(label)
+        else:
+            continue
         if date and values and K._RATIO_VALUE.match(values[0][4]) and len(values) <= 2:
             periods[n] = (date, values)
     for n, (date, values) in periods.items():

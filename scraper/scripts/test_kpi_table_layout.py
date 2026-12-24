@@ -409,3 +409,16 @@ def test_a_label_that_is_not_the_measure_stays_unnamed():
     for line in ("Net Asset Value per 10,000.00 shares held by others", "Change in other equity 10.00 20.00",
                  "Total equity 6,017.54 1,851.64"):
         assert _named(line) == [], line
+
+
+def test_year_rows_under_a_march_heading_are_full_years():
+    for head in ("Year ended March 31, RONW (%) Weight", "Fiscal/Period Ended RoNW (%) Weight"):
+        p = page(0, row(20, "Return on Net Worth"), row(40, head), row(60, "2026", ("45.81%", "2")),
+                 row(72, "2025", ("41.44%", "1")))
+        assert [(k, d, v) for k, d, v, *_ in L.position_rows([p])] == [
+            ("ronw", (2026, 3, 31), 45.81), ("ronw", (2025, 3, 31), 41.44)], head
+
+
+def test_year_rows_without_a_march_heading_are_not_dated():
+    p = page(0, row(20, "Return on Net Worth"), row(40, "Year RoNW (%) Weight"), row(60, "2026", ("45.81%", "2")))
+    assert list(L.position_rows([p])) == []
