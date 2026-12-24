@@ -200,5 +200,32 @@ class IssueShareFactsTest(unittest.TestCase):
         self.assertEqual({}, read_issue_share_facts([(0, "a cover page"), (1, "risk factors")]))
 
 
+
+class BlankAndNilRows(unittest.TestCase):
+    TABLE = ("THE ISSUE\nFresh Issue of Equity Shares 50,00,000 Equity Shares\nReserved for Market Maker 2,50,000 Equity Shares\n"
+             "Net Issue 47,50,000 Equity Shares\nOffer for Sale %s\n"
+             "Equity Shares outstanding prior to the Issue 1,00,00,000 Equity Shares\n"
+             "Equity Shares outstanding after the Issue 1,50,00,000 Equity Shares\n")
+
+    def test_nil_offer_for_sale_row_is_never_read_as_a_second_part(self):
+        for row in ("Nil", "Not Applicable"):
+            got = read_issue_share_facts([(0, self.TABLE % row)])
+            self.assertNotIn("offer_shares_ofs", got, row)
+
+    def test_a_count_printed_as_a_bare_dot_gives_no_pair(self):
+        for row in ("[.] Equity Shares", "\u25cf Equity Shares", ". Equity Shares", "[\u25cf]* Equity Shares", "[\u25cf]# Equity Shares",
+                    "[\u25cf](1) Equity Shares", "[ . ] Equity Shares", "[*] Equity Shares", "of up to [\u25cf] fully paid-up Equity Shares"):
+            got = read_issue_share_facts([(0, self.TABLE % row)])
+            self.assertNotIn("offer_shares_ofs", got, row)
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class MarkedLabelBlankRows(unittest.TestCase):
+    """R-5 B6: Supreet Chemicals prints "Fresh Issue (1)(6) Up to [●]"."""
+
+    def test_any_number_of_marks_and_a_line_break_before_the_blank(self):
+        for marks in ("(1)(2)", "(1)(6)", "(1) (2)", "(1)(6)\n"):
+            table = BlankAndNilRows.TABLE.replace("Offer for Sale %s", "Offer for Sale " + marks + " Up to [\u25cf] Equity Shares")
+            self.assertNotIn("offer_shares_ofs", read_issue_share_facts([(0, table)]), marks)

@@ -115,7 +115,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { fiscalYearEnded, isFullYearRow } from '@ipodhan/shared/utils/statement-period';
 import type { ReservationRepository } from '../repositories/reservation-repository.js';
 import { combinedRecordFromExtraction, combinedRecordSwitch } from './filing-lm-combined.js';
-import { COUNTS_PRINTED_BLANK_REASON, shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
+import { completeShareSplit, COUNTS_PRINTED_BLANK_REASON, shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
 import { marketMakerNameFromExtraction } from './filing-market-maker-name.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
@@ -2976,7 +2976,7 @@ export async function persistFilingExtraction(
   // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
   // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
   const revised =
-    (Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0 || Object.keys(readShareFacts.valuation).length > 0) &&
+    [readShareFacts.details, readShareFacts.reservation, readShareFacts.valuation].some((part) => Object.keys(part).length > 0) &&
     ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
   const shareFacts = revised
     ? {
@@ -3975,6 +3975,18 @@ export async function persistFilingExtraction(
     // F-51 withheld the offer-for-sale count on purpose.
     if (col === 'ofsShares' && reconciliation.kind === 'ofs_form_disagreement') continue;
     valuation[col] ??= v;
+  }
+  if ((deps.shareFactSwitches ?? shareFactSwitches()).issueSizeShares && options.docType !== 'DRHP' && options.docType !== 'PRICE_BAND_AD') {
+    // A disputed offer for sale completes nothing: a fresh or total worked from it would carry the doubt.
+    const stored = await loadStoredDetails();
+    // An unread stored record could hold an offer for sale, so nothing is completed without it.
+    // Held counts must not come back through completion from the document's other sentences.
+    const held = (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false;
+    if (reconciliation.kind !== 'ofs_form_disagreement' && stored.ok && !held) {
+      // An amount with no unit still says there is an offer for sale.
+      const documentOfs = ofsAtCapMn === null ? 0 : unit === null ? ofsAtCapMn : toRupees(ofsAtCapMn, unit);
+      completeShareSplit(valuation, extraction.fields ?? {}, Math.max(Number(stored.row?.ofsIssue ?? 0), documentOfs));
+    }
   }
 
   if (options.docType === 'DRHP' && (await drhpOutranked('ipo_valuation', 'PROSPECTUS'))) {

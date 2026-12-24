@@ -164,3 +164,46 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
   }
   return out;
 }
+
+/**
+ * Fills the fresh, offer-for-sale and total share counts of one valuation row from what the filing
+ * itself proves (D105): a stated offer-for-sale sentence, its own "no offer for sale", and
+ * fresh + offer for sale = total. A count already read is never replaced, and nothing comes from a
+ * scanned page. "None" is answered only while nothing states an offer for sale (`offerForSaleRupees`
+ * is the amount the document or the stored record gives).
+ */
+export function completeShareSplit(
+  valuation: Record<string, unknown>,
+  fields: Readonly<Record<string, ExtractedField>>,
+  offerForSaleRupees: number | null = null
+): void {
+  const count = (key: string): number | null => (typeof valuation[key] === 'number' ? (valuation[key] as number) : null);
+  const scanned = (f: ExtractedField | undefined) => Boolean(f?.source_text && f.source_text !== 'TEXT');
+  const printed = (name: string): number | null => {
+    const f = fields[name];
+    return f?.check?.passed && !scanned(f) && typeof f.value === 'number' ? f.value : null;
+  };
+  const total = count('totalSharesAtCap');
+  const statedShares = printed('ofs_stated_shares');
+  const sellers = fields.selling_shareholders as ExtractedField | undefined;
+  const offerForSaleRead =
+    (count('ofsShares') ?? 0) > 0 || statedShares !== null || printed('ofs_stated_amount_rupees') !== null || (offerForSaleRupees ?? 0) > 0;
+  if ((sellers?.check as { detail?: unknown } | undefined)?.detail === 'no_offer_for_sale' && !scanned(sellers) && !offerForSaleRead) {
+    if (count('freshSharesAtCap') === null || count('freshSharesAtCap') === total) {
+      valuation.ofsShares = 0;
+      if (total !== null) valuation.freshSharesAtCap = total;
+    }
+    return;
+  }
+  if (count('ofsShares') === null && statedShares !== null) {
+    const known = (count('freshSharesAtCap') ?? 0) + statedShares;
+    if (total === null || known <= total) valuation.ofsShares = statedShares;
+  }
+  // Nothing is worked out from a count a scanned page gave.
+  if (['total_offer_shares_at_cap', 'shares_at_cap', 'offer_shares_total', 'ofs_shares'].some((n) => scanned(fields[n]))) return;
+  const fresh = count('freshSharesAtCap');
+  const ofs = count('ofsShares');
+  if (total !== null && ofs !== null && fresh === null && ofs <= total) valuation.freshSharesAtCap = total - ofs;
+  if (total !== null && fresh !== null && ofs === null && fresh <= total) valuation.ofsShares = total - fresh;
+  if (total === null && fresh !== null && ofs !== null) valuation.totalSharesAtCap = fresh + ofs;
+}

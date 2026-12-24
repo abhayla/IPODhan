@@ -15,7 +15,7 @@ describe('switchesReadWith', () => {
     expect(switchesReadWith('CORRIGENDUM', staging)).toBe('');
     // OD-318, OD-319, OD-322: the reader switches proven for production.
     expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe(
-      'ENABLE_DOC_ABOUT,ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_RESERVATION,ENABLE_DOC_SELLING_SHAREHOLDERS,ENABLE_DOC_SHARE_COUNTS,ENABLE_DOC_STRENGTHS',
+      'ENABLE_DOC_ABOUT,ENABLE_DOC_ISSUE_SIZE_SHARES,ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_RESERVATION,ENABLE_DOC_SELLING_SHAREHOLDERS,ENABLE_DOC_SHARE_COUNTS,ENABLE_DOC_STRENGTHS',
     );
   });
   it('never asks for a draft to be read again for share counts or sellers, which a draft does not write', () => {

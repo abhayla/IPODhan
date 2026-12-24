@@ -151,6 +151,21 @@ describe('textFactsFromExtraction', () => {
     expect(textFactsFromExtraction(input({ fields, context })).sellers).toEqual([]);
   });
 
+  it('holds the list against the total a cover sentence states when no other count was read', () => {
+    const fields = structuredClone(REAL.fields!);
+    const context = { segment: 'MAINBOARD' };
+    const stated = (value: number) => ({ value, page: 1, check: { name: 'offer_for_sale_sentence_read', passed: true } }) as never;
+    fields.ofs_stated_shares = stated(2_515_000);
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toHaveLength(8);
+    fields.ofs_stated_shares = stated(3_000_000);
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toEqual([]);
+    const rupees = structuredClone(REAL.fields!);
+    const list = field(rupees, 'selling_shareholders');
+    list.value = list.value.map((r: Record<string, unknown>) => ({ ...r, sharesOffered: null, amountInr: 10_000_000 }));
+    rupees.ofs_stated_amount_rupees = stated(80_000_000);
+    expect(textFactsFromExtraction(input({ fields: rupees, context })).sellers).toHaveLength(8);
+  });
+
   it("never saves a draft's seller list", () => {
     expect(textFactsFromExtraction(input({ docType: 'DRHP' })).sellers).toEqual([]);
   });

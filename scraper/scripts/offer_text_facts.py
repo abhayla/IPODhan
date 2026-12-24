@@ -406,7 +406,8 @@ def read_selling_shareholders(page_texts, lines_for_page):
             if not _OFS_HEAD_RX.search(t):
                 continue
             following = _join([t] + [_text(x) for x in lines[n + 1: n + 3]])
-            if _OFS_NONE_RX.search(following[:260]):
+            # A share count beside the heading means a row "... - Nil" (a cost), not an empty offer for sale.
+            if _OFS_NONE_RX.search(following[:260]) and not re.search(r"\d[\d,]{3,}\s+equity\s+shares", following[:260], re.I):
                 return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": index}
             if re.search(r"\btop\s+(?:ten|\d+)\b", following[:260], re.I):
                 return {"state": "UNREADABLE", "items": [], "reason": "cover_lists_only_top_sellers", "page": index}
@@ -422,6 +423,45 @@ def read_selling_shareholders(page_texts, lines_for_page):
     if _fresh_issue_only(page_texts):
         return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": page_texts[0][0]}
     return {"state": "NOT_FOUND", "items": [], "reason": "offer_for_sale_table_not_found", "page": None}
+
+
+# The count is taken whatever follows it (a footnote mark, "fully paid-up"), so the whole is never skipped
+# and one seller's figure taken for it.
+# Only the words a total's own sentence uses may sit between: a table header also reads "Offer for Sale ... Up to N".
+_STATED_SHARES_RX = re.compile(r"offer\s+for\s+sale(?:\s*\([^)]{0,30}\))?(?:\s+by\s+(?:the\s+)?(?:[a-z-]+\s+){0,3}?shareholders?)?"
+                               r"\s+(?:of|aggregating)\s+(?:up\s*to\s+)?(\d[\d,]{3,})(?![\d,]|\.\d)"
+                               r"(?!\s*[\^*#]*\s*(?:million|lakhs?|lacs|crores?))", re.I)
+_STATED_AMOUNT_RX = re.compile(r"offer\s+for\s+sale\b[^.]{0,160}?aggregating\s+(?:up\s*to\s+|to\s+)?(?:₹|rs\.?|`)\s*"
+                               r"(\d[\d,]*(?:\.\d+)?)\s*[\^*#]*\s*(?:\(\d\)\s*)?(million|lakhs?|crores?)", re.I)
+# A total printed as dots leaves only the sellers' own figures, none of which is the whole.
+_STATED_BLANK_RX = {
+    "shares": re.compile(r"offer\s+for\s+sale[^₹\d.]{0,40}?(?:\[\s*[●•.*]?\s*\]|[●•])[^₹\d.]{0,25}?equity\s+shares", re.I),
+    "amount_rupees": re.compile(r"offer\s+for\s+sale\b[^.]{0,160}?aggregating\s+(?:up\s*to\s+|to\s+)?(?:₹|rs\.?|`)\s*\[", re.I),
+}
+_RUPEES_PER = {"million": 10 ** 6, "lakh": 10 ** 5, "lakhs": 10 ** 5, "crore": 10 ** 7, "crores": 10 ** 7}
+_COVER_PAGES = 3
+
+
+def read_stated_offer_for_sale(page_texts):
+    """The whole offer for sale as a sentence states it, in shares and in rupees.
+
+    Every seller has a smaller sentence of the same shape, so only the largest figure is the total,
+    and only when the cover prints it: otherwise one seller's own figure could pass for the whole."""
+    found = {"shares": {}, "amount_rupees": {}}
+    for index, text in page_texts:
+        flat = " ".join(text.split())
+        for m in _STATED_SHARES_RX.finditer(flat):
+            found["shares"].setdefault(int(m.group(1).replace(",", "")), index)
+        for m in _STATED_AMOUNT_RX.finditer(flat):
+            rupees = round(float(m.group(1).replace(",", "")) * _RUPEES_PER[m.group(2).lower()])
+            found["amount_rupees"].setdefault(rupees, index)
+    cover = {index for index, _ in page_texts[:_COVER_PAGES]}
+    out = {}
+    for key, values in found.items():
+        top = max(values, default=None)
+        blank = any(_STATED_BLANK_RX[key].search(" ".join((t or "").split())) for _, t in page_texts[:_COVER_PAGES])
+        out[key] = {"value": top, "page": values[top]} if top is not None and values[top] in cover and not blank else None
+    return out
 
 
 def _continues_overleaf(page_texts, index, lines_for_page):

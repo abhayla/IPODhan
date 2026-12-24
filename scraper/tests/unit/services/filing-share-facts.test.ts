@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import cells from '../../fixtures/issue-share-facts/cells.json';
-import { shareFactsFromExtraction, shareFactSwitches, SHARE_FACT_SWITCHES, type ShareFactSwitches } from '../../../src/services/filing-share-facts';
+import { shareFactsFromExtraction, shareFactSwitches, SHARE_FACT_SWITCHES, completeShareSplit, type ShareFactSwitches } from '../../../src/services/filing-share-facts';
 
 const ALL = Object.fromEntries(Object.keys(SHARE_FACT_SWITCHES).map((k) => [k, true])) as ShareFactSwitches;
 const run = (doc: keyof typeof cells, over: Partial<Parameters<typeof shareFactsFromExtraction>[0]> = {}) =>
@@ -99,5 +99,49 @@ describe('share facts from the offer document', () => {
 
   it('reads nothing from a price band advertisement', () => {
     expect(run('paptech-corp-ltd-rhp', { docType: 'PRICE_BAND_AD' }).details).toEqual({});
+  });
+});
+
+describe('completing the fresh, sold and total share counts (D105, row E-share-counts-live)', () => {
+  const stated = (value: number) => ({ value, page: 1, check: { passed: true, name: 'offer_for_sale_sentence_read' } });
+  const none = { value: null, check: { passed: true, name: 'not_extractable', detail: 'no_offer_for_sale' } };
+  const complete = (valuation: Record<string, unknown>, fields: Record<string, unknown> = {}) => {
+    completeShareSplit(valuation, fields as never);
+    return valuation;
+  };
+
+  it('takes the offer-for-sale count a cover sentence states, and the fresh part as the total less it', () => {
+    expect(complete({ totalSharesAtCap: 3745000 }, { ofs_stated_shares: stated(2515000) })).toEqual({ totalSharesAtCap: 3745000, ofsShares: 2515000, freshSharesAtCap: 1230000 });
+    expect(complete({}, { ofs_stated_shares: stated(12736000) })).toEqual({ ofsShares: 12736000 });
+  });
+
+  it('answers none, with the whole offer fresh, when the filing states there is no offer for sale', () => {
+    expect(complete({ totalSharesAtCap: 6002400 }, { selling_shareholders: none })).toEqual({ totalSharesAtCap: 6002400, ofsShares: 0, freshSharesAtCap: 6002400 });
+  });
+
+  it('never answers none against a read offer for sale, in shares or rupees', () => {
+    expect(complete({ totalSharesAtCap: 5000000, ofsShares: 1500000 }, { selling_shareholders: none })).toEqual({ totalSharesAtCap: 5000000, ofsShares: 1500000, freshSharesAtCap: 3500000 });
+    expect(complete({ totalSharesAtCap: 5000000 }, { selling_shareholders: none, ofs_stated_shares: stated(1500000) })).toMatchObject({ ofsShares: 1500000 });
+    expect(complete({ totalSharesAtCap: 5000000 }, { selling_shareholders: none, ofs_stated_amount_rupees: stated(100000000) })).toEqual({ totalSharesAtCap: 5000000 });
+    const valuation: Record<string, unknown> = { totalSharesAtCap: 5000000 };
+    completeShareSplit(valuation, { selling_shareholders: none } as never, 100000000);
+    expect(valuation).toEqual({ totalSharesAtCap: 5000000 });
+  });
+
+  it('takes nothing from a scanned page', () => {
+    expect(complete({ totalSharesAtCap: 5000000 }, { ofs_stated_shares: { ...stated(1500000), source_text: 'OCR' } })).toEqual({ totalSharesAtCap: 5000000 });
+    expect(complete({ totalSharesAtCap: 5000000 }, { selling_shareholders: { ...none, source_text: 'OCR' } })).toEqual({ totalSharesAtCap: 5000000 });
+  });
+
+  it('takes nothing from a total read off a scanned page', () => {
+    const scan = { value: 100000, source_text: 'OCR', check: { passed: true } };
+    expect(complete({ totalSharesAtCap: 100000, ofsShares: 40000 }, { total_offer_shares_at_cap: scan })).toEqual({ totalSharesAtCap: 100000, ofsShares: 40000 });
+  });
+
+  it('never replaces a read count, and writes nothing that does not add up', () => {
+    expect(complete({ totalSharesAtCap: 100000, ofsShares: 40000 }, { ofs_stated_shares: stated(90000) })).toEqual({ totalSharesAtCap: 100000, ofsShares: 40000, freshSharesAtCap: 60000 });
+    expect(complete({ totalSharesAtCap: 100000 }, { ofs_stated_shares: stated(200000) })).toEqual({ totalSharesAtCap: 100000 });
+    expect(complete({ totalSharesAtCap: 100000, freshSharesAtCap: 60000 })).toEqual({ totalSharesAtCap: 100000, freshSharesAtCap: 60000, ofsShares: 40000 });
+    expect(complete({ freshSharesAtCap: 60000, ofsShares: 40000 })).toEqual({ freshSharesAtCap: 60000, ofsShares: 40000, totalSharesAtCap: 100000 });
   });
 });

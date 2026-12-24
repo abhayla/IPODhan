@@ -39,6 +39,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
   const replaceSellers = vi.fn(async () => undefined);
+  const valuationUpsert = vi.fn(async (row: unknown) => row);
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
@@ -47,7 +48,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
       })),
     },
     financialStatements: { upsert: vi.fn(), listByIpo: vi.fn(async () => []) },
-    ipoValuation: { upsert: vi.fn(async (row: unknown) => row) },
+    ipoValuation: { upsert: valuationUpsert },
     promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },
     intermediaries: { replaceForIpo: vi.fn(async () => []) },
     brlmTrackRecord: { upsert: vi.fn() },
@@ -78,7 +79,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
     { docType, apply: true, documentId: 'newer' },
     deps
   );
-  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, failures };
+  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, failures, valuationUpsert };
 }
 
 describe('filing-persister: share facts', () => {
@@ -154,6 +155,25 @@ describe('filing-persister: share facts', () => {
     };
     expect((await run({ sellers: true, extra })).replaceSellers).toHaveBeenCalledTimes(1);
     expect((await run({ sellers: true, extra, corrigendum: true })).replaceSellers).not.toHaveBeenCalled();
+  });
+
+  it('completes no share count from the filing while a corrigendum is on file', async () => {
+    const extra = { ofs_stated_shares: { value: 1000, page: 1, check: { passed: true, name: 'offer_for_sale_sentence_read' } } };
+    expect(JSON.stringify((await run({ extra })).valuationUpsert.mock.calls)).toContain('ofsShares');
+    expect(JSON.stringify((await run({ extra, corrigendum: true })).valuationUpsert.mock.calls)).not.toContain('ofsShares');
+  });
+
+  it('saves no offer count from a filing whose only share facts are those counts while a corrigendum is on file', async () => {
+    const extra = {
+      reservation: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      shares_pre_issue: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      shares_post_issue: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      market_maker_shares: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      employee_discount: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      issue_size_shares: { value: { total: 3996000, fresh: 3996000, offer_for_sale: null }, page: 1, check: { passed: true, name: 'issue_table_arithmetic' } },
+    };
+    expect(JSON.stringify((await run({ extra })).valuationUpsert.mock.calls)).toContain('totalSharesAtCap');
+    expect(JSON.stringify((await run({ extra, corrigendum: true })).valuationUpsert.mock.calls)).not.toContain('3996000');
   });
 });
 

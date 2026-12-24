@@ -56,9 +56,14 @@ _DISCOUNT_RX = re.compile(
     r"discount\s+of\s+(?:₹|`|Rs\.?)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(?:\([^)]*\)\s*)?per\s+equity\s+share"
     r"[^.]{0,80}?eligible\s+employees", re.I)
 _DISCOUNT_PAGES = 6
-# A fresh issue or offer for sale row whose share count is printed as "[\u25cf]".
+# A fresh issue or offer for sale row whose share count is printed as "[\u25cf]", a bare dot or bullet.
+# Whatever follows the blank (a footnote mark, more words), only a rupee unit makes it an amount.
 _BLANK_PART_RX = re.compile(
-    r"(?:fresh\s+(?:issue|offer)|offer\s+for\s+sale)[^\n\u20b9]{0,20}?\[[\u25cf\u2022]?\]\s*\^?\s*(?:equity|$)", re.I | re.M)
+    r"(?:fresh\s+(?:issue|offer)|offer\s+for\s+sale)(?:\(\d{1,2}\)|[^\u20b9\d]){0,60}?"
+    r"(?:\[[^\]\d]{0,4}\]|[\u25cf\u2022]|(?<=\s)\.(?=\s))"
+    r"(?![\s*#^]*(?:\(\d{1,2}\)\s*)*(?:million|lakhs?|lacs|crores?))", re.I)
+# "Offer for Sale Nil": there is no second part, so no two other figures may be taken for the two.
+_NIL_OFS_RX = re.compile(r"offer\s+for\s+sale\s*(?:\(\d\)\s*)?(?:[:\-\u2013\u2014]\s*)?(?:nil\b|not\s+applicable|n\.\s*a\.?|[-\u2013\u2014]\s*$)", re.I | re.M)
 _FRESH_WORDS_RX = re.compile(
     r"fresh\s+(?:issue|offer)\s+(?:of\s+)?(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+)(?:\s*\^?\s*equity\s+shares)?", re.I)
 _FRESH_PAGES = 12
@@ -225,9 +230,9 @@ def read_issue_share_facts(page_texts):
     total, total_k = printed, 0
     proven = False
     text = "\n".join(t for _p, t in lines)
-    has_ofs = re.search(_LABELS["ofs"], text, re.I)
+    has_ofs = None if _NIL_OFS_RX.search(text) else re.search(_LABELS["ofs"], text, re.I)
     # With a blank count on either row, two other figures adding to the offer are not these two.
-    pairs = [] if _BLANK_PART_RX.search(text) else [
+    pairs = [] if _BLANK_PART_RX.search(text) or _NIL_OFS_RX.search(text) else [
         (f, o) for f in options("fresh", 1, 4) for o in options("ofs", 1, 4) if f[1] < o[1]]
     # The two add to the offer the table prints first, or are its first two rows. The earliest
     # such pair: further down, the employee portion and net offer add to the same total.

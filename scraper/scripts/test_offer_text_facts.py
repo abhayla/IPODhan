@@ -456,3 +456,54 @@ def test_the_footnote_under_the_seller_table_is_not_read_into_the_last_name():
     items = _read(o.read_selling_shareholders, json.loads(path.read_text(encoding="utf-8")))["items"]
     assert [i["name"] for i in items][-1] == "Kishan Dhanuka & Sons HUF (through its karta Kishan Dhanuka)"
     assert len(items) == 6
+
+
+# The cover sentences of the Oswal Cables and Lalbaba Engineering RHPs (Dec 2026), shortened.
+_OSWAL_COVER = ("AND AN OFFER FOR SALE OF UP\nTO 12,736,000 EQUITY SHARES OF FACE VALUE OF ₹ 5/- EACH AGGREGATING UP TO ₹ [●] MILLION "
+                "COMPRISING AN OFFER FOR SALE OF UP TO 4,933,766 EQUITY SHARES OF FACE VALUE OF ₹ 5/- EACH BY MANAK CHAND TALERA")
+_LALBABA_COVER = ("AND AN OFFER FOR SALE OF EQUITY SHARES AGGREGATING UP TO ₹ 2,870.00 MILLION (THE \"OFFER FOR SALE\"), "
+                  "COMPRISING AN OFFER FOR SALE AGGREGATING UP TO ₹ 1,080.00 MILLION BY ONE SELLER")
+
+
+def test_offer_for_sale_total_is_the_largest_stated_on_the_cover():
+    assert o.read_stated_offer_for_sale([(1, _OSWAL_COVER)])["shares"] == {"value": 12736000, "page": 1}
+    assert o.read_stated_offer_for_sale([(1, _LALBABA_COVER)])["amount_rupees"] == {"value": 2870000000, "page": 1}
+
+
+def test_offer_for_sale_total_is_refused_when_the_largest_figure_is_not_on_the_cover():
+    pages = [(0, "an offer for sale of up to 1,434,234 equity shares by a seller"), (1, ""), (2, ""),
+             (90, "Offer for Sale of up to 12,736,000 Equity Shares")]
+    assert o.read_stated_offer_for_sale(pages) == {"shares": None, "amount_rupees": None}
+
+
+def test_stated_total_with_a_mark_after_it_is_still_the_total():
+    for mark in ("*", "^", "#", "(1)", " fully paid-up"):
+        cover = ("AN OFFER FOR SALE OF UP TO 12,736,000%s EQUITY SHARES COMPRISING AN OFFER FOR SALE OF UP TO "
+                 "4,933,766 EQUITY SHARES BY ONE SELLER" % mark)
+        assert o.read_stated_offer_for_sale([(1, cover)])["shares"]["value"] == 12736000, mark
+
+
+def test_stated_total_is_refused_when_the_cover_prints_dots_for_one():
+    cover = ("AN OFFER FOR SALE OF UP TO [\u25cf] EQUITY SHARES COMPRISING AN OFFER FOR SALE OF UP TO 4,933,766 "
+             "EQUITY SHARES BY ONE SELLER")
+    assert o.read_stated_offer_for_sale([(1, cover)])["shares"] is None
+
+
+def test_stated_amount_with_a_mark_is_the_total_and_dots_for_it_refuse_one_sellers_amount():
+    part = " COMPRISING AN OFFER FOR SALE AGGREGATING UP TO ₹ 1,080.00 MILLION BY ONE SELLER"
+    marked = "AN OFFER FOR SALE OF EQUITY SHARES AGGREGATING UP TO ₹ 2,870.00* MILLION" + part
+    assert o.read_stated_offer_for_sale([(1, marked)])["amount_rupees"]["value"] == 2870000000
+    dotted = "AN OFFER FOR SALE OF EQUITY SHARES AGGREGATING UP TO ₹ [●] MILLION" + part
+    assert o.read_stated_offer_for_sale([(1, dotted)])["amount_rupees"] is None
+
+
+def test_stated_total_is_found_when_words_come_between_the_offer_and_the_count():
+    seller = " AN OFFER FOR SALE OF UP TO 4,933,766 EQUITY SHARES BY ONE SELLER"
+    for head in ("AN OFFER FOR SALE BY THE SELLING SHAREHOLDERS OF UP TO 12,736,000 EQUITY SHARES",
+                 "AN OFFER FOR SALE AGGREGATING UP TO 12,736,000 EQUITY SHARES"):
+        assert o.read_stated_offer_for_sale([(1, head + seller)])["shares"]["value"] == 12736000, head
+
+
+def test_a_table_header_beside_a_count_states_no_total():
+    header = "OFFER FOR SALE TYPE FRESH ISSUE SIZE TOTAL ISSUE SIZE ELIGIBILITY SIZE Up to 28,64,000* Equity Shares"
+    assert o.read_stated_offer_for_sale([(0, header)])["shares"] is None

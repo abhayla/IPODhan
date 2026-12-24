@@ -3476,6 +3476,10 @@ def _emit_offer_text_facts(page_texts, emit, lines_for_page, tables_for_page=Non
                  (True, "%d sellers" % len(sellers["items"])))
     elif sellers:
         emit.null("selling_shareholders", sellers["reason"], sellers["page"])
+    stated = read("ofs_stated", lambda pages, _lines: offer_text_facts.read_stated_offer_for_sale(pages))
+    for key, name in (("shares", "ofs_stated_shares"), ("amount_rupees", "ofs_stated_amount_rupees")):
+        if stated and stated[key]:
+            emit.put(name, stated[key]["value"], stated[key]["page"], "offer_for_sale_sentence_read", (True, "read"))
     if tables_for_page is None:
         return
     table = read("objects_table", lambda pages, _lines: offer_text_facts.read_objects_table(pages, tables_for_page))

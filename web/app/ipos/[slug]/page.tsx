@@ -32,6 +32,7 @@ import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { BidLimitsTable } from '@/components/ipo-detail/BidLimitsTable';
 import { MoreOnThisPage } from '@/components/ipo-detail/MoreOnThisPage';
+import { expectedShares } from '@/lib/ipo-detail/expected-shares';
 import { isFixedPriceIssue, priceLabel, saleType, shareSplitForSale } from '@/lib/ipo-detail/issue-facts';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
@@ -827,6 +828,25 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   documents,
                   counts: [ipoDetails?.qibSharesOffered, ipoDetails?.niiSharesOffered, ipoDetails?.retailSharesOffered],
                 })}
+                expected={
+                  switchOn('ENABLE_IPO_SHARE_COUNTS') && !valuation?.freshSharesAtCap && !valuation?.sharesAtCap &&
+                  // A corrigendum can revise the amounts and counts, so nothing is worked out while one is on file.
+                  !(documents ?? []).some((d) => d.type === 'CORRIGENDUM' || /corrigend/i.test(d.url ?? ''))
+                    ? expectedShares({
+                        issueSize: toNum(ipo.issueSize ?? null),
+                        freshIssue: toNum(ipoDetails?.freshIssue ?? null),
+                        offerForSale: toNum(ipoDetails?.ofsIssue ?? null),
+                        // A fixed-price issue has no upper price to expect counts at.
+                        upperPrice: isFixedPriceIssue(ipoDetails?.issueType ?? null, ipo.priceRangeMin, ipo.priceRangeMax) ? null : ipo.priceRangeMax,
+                        marketMakerShares: ipoDetails?.marketMakerShares ?? null,
+                        preIssueShares: toNum(ipoDetails?.sharesPreIssue ?? null),
+                        postIssueShares: toNum(ipoDetails?.sharesPostIssue ?? null),
+                        employeeDiscount: toNum(ipoDetails?.employeeDiscount ?? null),
+                        employeeShares: toNum(ipoDetails?.employeeSharesOffered ?? ipoDetails?.maxEmployeeSubscription ?? null),
+                        preIpoPlacement: ipoDetails?.preIpoPlacement ?? null,
+                      })
+                    : null
+                }
                 netOfferShares={
                     netOfferShares({
                         segment: ipo.segment ?? null,
