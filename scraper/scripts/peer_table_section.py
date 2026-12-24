@@ -34,7 +34,7 @@ import re
 # (BSE Limited). The plural-only pattern reported that document as having only
 # the KPI table.
 _PEER_HEADING = re.compile(
-    r"comparison(?:\s+\S+){0,4}?\s+with\s+(?:the\s+)?listed\s+industry\s+peers?\b",
+    r"comparison(?:\s+\S+){0,4}?\s+with\s+(?:the\s+)?(?:listed\s+industry|industry|listed)\s+peers?\b",
     re.I,
 )
 

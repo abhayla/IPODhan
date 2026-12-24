@@ -182,12 +182,20 @@ _FOOTNOTE_REF = re.compile(r"(?<=[\w%.)])\(\d{1,2}\)$")
 _SPACED_FOOTNOTE_REF = re.compile(r"(?<=[A-Za-z.)])\s+\(\d{1,2}\)$")
 
 
+# Marks after a name ("Ltd**", "Limited#") and the two line-wrap splits of a narrow name column.
+_NAME_MARKS = re.compile(r"(?<=[\w.)])\s*[*#^@$]+$")
+_SPLIT_PLURAL = re.compile(r"\b([A-Za-z]{4,}) s\b")
+_SPLIT_HYPHEN = re.compile(r"(?<=\w)- (?=\w)")
+
+
 def drop_footnote_refs(record):
-    """`record` with each string cell's trailing glued footnote reference removed."""
+    """`record` with each string cell's trailing glued footnote reference removed, and the name cleaned."""
     out = {}
     for key, value in record.items():
         if isinstance(value, str):
             value = _SPACED_FOOTNOTE_REF.sub("", _FOOTNOTE_REF.sub("", value.strip()))
+        if key == "name" and value:
+            value = _SPLIT_HYPHEN.sub("-", _SPLIT_PLURAL.sub(r"\1s", _NAME_MARKS.sub("", value)))
         out[key] = value
     return out
 
