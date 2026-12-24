@@ -506,7 +506,7 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
       if (!latest || !Number.isFinite(total)) return null;
       const finality = subscriptionFinality(await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription'), latest.id);
-      return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed: isSettled(finality) };
+      return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed: isSettled(finality), chittorgarhFill: finality.state === 'chittorgarh' };
     },
     confirm: (c, snapshotId) => confirmReading(fieldSources, c.id, c.bseIpoNo ? 'BSE' : 'NSE', snapshotId),
     persist: async (ipoId, subscription) => {

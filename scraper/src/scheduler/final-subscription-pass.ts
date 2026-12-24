@@ -104,6 +104,8 @@ export interface StoredReading {
   /** The reading's own time (the exchange's, when it sends one). */
   at: string | Date;
   hasShares: boolean;
+  /** A Chittorgarh fill, which an exchange's lower figure may replace. */
+  chittorgarhFill?: boolean;
   /** True when this snapshot is already recorded as confirmed final. */
   confirmed: boolean;
 }
@@ -219,7 +221,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const previous = stored?.total ?? null;
       const figures = { attempt, previousTotal: previous, finalTotal: fetched.totalSubscription };
       // A proven source (NSE mainboard) is held only to the close; the others to the full checks.
-      const doubt = exchangeAnswerDoubt(fetched, c.closeDate, previous, !!c.unproven);
+      const floor = stored?.chittorgarhFill ? null : previous;
+      const doubt = exchangeAnswerDoubt(fetched, c.closeDate, floor, !!c.unproven);
       if (doubt) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: doubt });
         continue;
