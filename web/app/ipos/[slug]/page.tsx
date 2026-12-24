@@ -15,7 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
-import { getSubscriptionFinality } from '@/lib/services/subscription-finality';
+import { getChittorgarhCategories, getSubscriptionFinality } from '@/lib/services/subscription-finality';
 import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
 import { Metadata } from 'next';
 import Link from 'next/link';
@@ -53,9 +53,12 @@ import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
 import { InfoSection } from '@/components/ipo/InfoSection';
-import { FieldExtractionFailuresRepository } from '@/lib/repositories/field-extraction-failures-repository';
-import { blankLabels, refusedColumns, TO_BE_DECLARED } from '@/lib/ipo-detail/blank-label';
+import { blankLabels } from '@/lib/ipo-detail/blank-label';
+import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
+import { BlankReasonsNote } from '@/components/ipo-detail/BlankReasonsNote';
 import { PeerComparisonSection } from '@/components/ipo/PeerComparisonSection';
+import { IndustryPeersSection } from '@/components/ipo/IndustryPeersSection';
+import { loadIndustryPeers } from '@/lib/services/industry-peers';
 import { SectorAverageComparison } from '@/components/ipo/SectorAverageComparison';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
 import { AnchorInvestorsSection } from '@/components/ipo/AnchorInvestorsSection';
@@ -316,6 +319,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // Latest subscription snapshot for the page's subscription figures
   const newestSubscription = subscriptions?.[0];
   const subscriptionMark = await getSubscriptionFinality(ipo.id, newestSubscription?.id);
+  const chittorgarhCategories = await getChittorgarhCategories(ipo.id, newestSubscription?.id);
   // A replacement is stored after the reading it replaces; the page prints the source's own time.
   const latestSubscription =
     newestSubscription && subscriptionMark.readAt ? { ...newestSubscription, timestamp: new Date(subscriptionMark.readAt) } : newestSubscription;
@@ -400,9 +404,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     shareholdingRows,
     minApplicationRows,
     fieldProvenance,
-    openFailures,
     sellers,
     returnProofs,
+    industryPeers,
   ] = await Promise.all([
     adminLookup,
     // Sector average for listed IPOs (Story 6.3)
@@ -423,16 +427,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // still shows the number. The provenance line is a caveat on the facts, not
     // a gate on them (safeLoad, same as every other block above).
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
-    // Empty on any failure: a blank then reads by the IPO's status alone.
-    safeLoad(() => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipo.id), []),
     // Mainboard only, and only while its switch is on (hand-checked on live IPOs first).
     switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && ipo.segment !== 'SME'
       ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), NO_SELLERS)
       : Promise.resolve(NO_SELLERS),
     // Empty on any failure: an unproven ROE or RoNW stays blank.
     safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
+    loadIndustryPeers(ipo),
   ]);
-  const blank = blankLabels(ipo.status, refusedColumns(openFailures));
 
   // Once the final prospectus is out, a figure not tied to a final document is never shown as final.
   const evidence = await figureEvidenceOf(ipo);
@@ -467,6 +469,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     logger
   );
   const financialData = withReadTimeValuation(withPromoterHoldingBasis(printable, holdingProvenance), readTime);
+  // OD-312: why each blank on this page is blank, from stored evidence only.
+  const blankReasons = await loadBlankReasons(
+    { ...ipo, ipoDetails, documents, subscriptions, listingPerformance, anchorInvestor, peerCompanies },
+    { financialData, statements: financialStatementRows, listingNotConfirmed }
+  );
+  const blank = blankLabels(blankReasons);
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -826,6 +834,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <>
                 <div id="timetable" className="scroll-mt-28">
                 <IPOTimelineWidget
+                  awaitedLabel={blank.dates}
                   ipo={{
                     openDate: ipo.openDate,
                     closeDate: ipo.closeDate,
@@ -948,9 +957,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <section id="lot" className="ds-card scroll-mt-28">
                 <h2 className="ds-card-title">IPO lot size</h2>
                 <p className="text-sm italic text-muted-foreground">
-                  {(ipo.lotSize ? blank.price : blank.lot) === TO_BE_DECLARED
-                    ? 'Not announced yet. The lot table appears here when the company declares the lot size.'
-                    : 'Not available yet. The lot table appears here once we have the lot size and price.'}
+                  {`${ipo.lotSize ? blank.price : blank.lot}. The lot table appears here once we have the lot size and price.`}
                 </p>
               </section>
             ))}
@@ -986,6 +993,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     isSme={ipo.segment === 'SME'}
                     individualLabel={applicationCategory === 'sme_individual' ? 'Individual' : 'Retail'}
                     finality={subscriptionMark}
+                    chittorgarhCategories={chittorgarhCategories}
+                    priceBand={
+                      ipo.priceRangeMin && ipo.priceRangeMax
+                        ? { min: Number(ipo.priceRangeMin), max: Number(ipo.priceRangeMax) }
+                        : null
+                    }
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
@@ -1096,6 +1109,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </section>
             )}
 
+            {!isFrozen && (
+              <IndustryPeersSection
+                sector={ipo.sector}
+                companyName={ipo.companyName}
+                peRatio={readTime.peRatio}
+                listed={ipo.status === 'LISTED'}
+                peers={industryPeers}
+              />
+            )}
+
             {/* 16 and 17. Registrar and lead manager beside the company contact */}
             <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
               {(leadManagers || intermediaryRows.length > 0 || registrarContact) && (
@@ -1124,6 +1147,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 }}
               />
             </div>
+
+            <BlankReasonsNote reasons={blankReasons} status={ipo.status} />
 
             {/* 18. Questions about this IPO (a withdrawn offer has none to answer) */}
             {!isFrozen && <IpoFaq ipo={faqInput} />}

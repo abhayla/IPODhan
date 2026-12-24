@@ -110,6 +110,34 @@ function planGroup(group: Group, stored: StoredStructure, last: LastWritten, pla
   Object.assign(plan[group.table], writes);
 }
 
+/**
+ * D103: the page's share counts are estimates until allotment and can contradict the RHP (Apar), and the site has no
+ * "expected" label for them, so none is written; this job's own earlier counts are taken back. One line per column.
+ * The reservation rows are share counts too; max applicants on another writer's rows are not.
+ */
+const WITHHELD_SHARE_COUNTS = [
+  ['ipo_valuation', 'totalSharesAtCap'],
+  ['ipo_valuation', 'freshSharesAtCap'],
+  ['ipo_valuation', 'ofsShares'],
+  ['ipo_details', 'sharesPreIssue'],
+  ['ipo_details', 'sharesPostIssue'],
+  ['ipo_details', 'qibSharesOffered'],
+  ['ipo_details', 'niiSharesOffered'],
+  ['ipo_details', 'retailSharesOffered'],
+  ['ipo_details', 'employeeSharesOffered'],
+  ['ipo_details', 'marketMakerShares'],
+] as const;
+
+function withholdShareCounts(stored: StoredStructure, last: LastWritten, plan: ColumnPlan): void {
+  for (const [table, column] of WITHHELD_SHARE_COUNTS) {
+    delete plan[table][column];
+    const own = (table === 'ipo_details' ? stored.details : stored.valuation)?.[column];
+    if (isMine(stored, last, table, column, own)) plan[table][column] = null;
+  }
+  const ownRows = stored.reservation.length > 0 && last('ipo_reservation', 'rows') === reservationFingerprint(stored.reservation);
+  plan.reservationSet = ownRows ? [] : null;
+}
+
 const words = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** Long enough that a shared opening is the same line, not two "Funding ..." lines. */
 const PREFIX_MATCH_CHARS = 40;
@@ -292,6 +320,7 @@ export function planIssueStructureFill(
   else if (held !== next && isMine(stored, last, 'ipos', 'companyWebsite', held)) plan.ipos.companyWebsite = next;
   planObjectives(page, stored, stored.details?.freshIssue, last, plan);
   planReservation(page, stored, last, plan);
+  withholdShareCounts(stored, last, plan);
   const ofs = planSellersFill(
     sellers,
     {

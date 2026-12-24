@@ -10,11 +10,11 @@ import { FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import * as schema from '@ipodhan/shared/db/schema';
 import { PERIOD_FIELDS, isAdminFinal, provenYear, sameFigure, type KpiPeriods, type PeriodField, type PeriodStatementRow } from '@ipodhan/shared/utils/kpi-period';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { readChittorgarhKpiPeriods, type KpiPeriodRead } from '../scrapers/chittorgarh-detail-financials.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
 import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const KPI_PERIOD_PAGES_PER_CYCLE = 25;
 export const KPI_PERIOD_REREAD_MS = 20 * 60 * 60 * 1000;
@@ -134,7 +134,7 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
     try {
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+      const own = isSameCompanyPageName(name, c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       const page = own ? readChittorgarhKpiPeriods(html) : null;
       const decision = page ? decideKpiPeriods(c.stored, c.periods, page, c.statements) : { stamps: {}, replace: {} };
