@@ -138,7 +138,8 @@
  * The C37 release (25 Dec 2026, D117) takes '@2026-12-24v' once for all its merge groups: ratio and reserves
  * columns (E-ratio-reserves-read), total borrowings, wrapped six-month headings, share counts and selling
  * shareholders, promoter holding, printed-blank category counts, the Chittorgarh filing gate, risk factor
- * location, the SME market maker name and split digits on pages read by word position.
+ * location, the SME market maker name and split digits on pages read by word position. Price band adverts are
+ * read again for the lines the advert reader missed.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 
@@ -241,7 +242,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS'],
   // E-ratio-reserves-read: column headings of the prospectus family's ratio and balance tables.
-  'extract_filing.py@2026-12-24v': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // Price band adverts too: the advert reader's missed lines (E-advert-reader-missed-lines) and the SME
+  // market maker name.
+  'extract_filing.py@2026-12-24v': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
