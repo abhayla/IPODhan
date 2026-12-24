@@ -127,26 +127,39 @@ export function judgeStatement(key, value, detail, filings, cg) {
   const other = year ? (cg?.figures?.[`${year}.${spec?.name}`] ?? null) : null;
   const agrees = other === null ? null : Math.abs(other - Number(value)) <= Math.max(0.011, Math.abs(other) * 0.001);
   let printed = null;
-  if (spec && year && series.length >= 2) {
+  let proven = null;
+  const partYear = Boolean(column) && /^\d+M /.test(column);
+  if (spec && (year || partYear) && series.length >= 2) {
     const units = spec.unit === 'crore' ? CRORE_UNITS : [[1, 'per share']];
     for (const doc of filings) {
       for (const [factor, unit] of units) {
         const hit = doc.lines.findIndex((l, i) => {
           if (![0, 1, 2].some((back) => spec.label.test(doc.lines[i - back]?.line ?? ''))) return false;
+          // A percentage is never an amount (InCred: "Revenue from operations contributed by 99.85%").
+          if (spec.unit === 'crore' && /\d\s*%/.test(l.line)) return false;
           const found = numbersIn(l.line);
           // Which figure is which year comes from the document's own header, never from the page's order.
-          const order = yearOrderAbove(doc.lines, i, series.map(([y]) => y));
-          if (!order) return false;
+          const header = yearOrderAbove(doc.lines, i, series.map(([y]) => y));
+          if (!header) return false;
           // The row's figures are its last numbers, one under each header year (a footnote mark or label comes first).
-          const cells = found.slice(-order.length);
-          return cells.length === order.length && series.every(([y, n]) => roundsTo(cells[order.indexOf(y)], n, factor));
+          const figures = found.slice(-header.order.length);
+          if (figures.length !== header.order.length || !series.every(([y, n]) => roundsTo(figures[header.order.indexOf(y)], n, factor))) return false;
+          if (!partYear) return true;
+          // The one part-year column stands just left of the full years.
+          return header.partYear === 1 && found.length > figures.length && roundsTo(found[found.length - figures.length - 1], Number(value), factor);
         });
-        if (hit >= 0) { printed = { source: `${doc.type} page ${doc.lines[hit].page}`, note: `the row's ${series.length} years are printed together (${unit})` }; break; }
+        if (hit >= 0) {
+          printed = { source: `${doc.type} page ${doc.lines[hit].page}`, note: `the row's ${series.length} years are printed together (${unit})` };
+          // Three years each under its own header year cannot agree by chance; two can.
+          if (series.length >= 3) proven = { verdict: 'matches', printed: true, source: printed.source, note: `${printed.note}, each under its header year` };
+          break;
+        }
       }
       if (printed) break;
     }
   }
   if (agrees === false) return { verdict: 'disputed', source: printed?.source ?? 'Chittorgarh', note: `Chittorgarh prints ${other} for ${column}, we show ${value}${printed ? `; ours: ${printed.note}` : ''}` };
+  if (proven) return proven;
   if (!printed && agrees) {
     // Without the whole series, the year rests on the second site and the figure on the document's labelled line.
     for (const doc of filings) {
@@ -402,27 +415,30 @@ function dateNear(lines, key, date, note) {
   return null;
 }
 
-/** The years a table header line names, in printed order. A part-year column (30 June) is not one of them. */
+/** The years a table header line names, with where each starts. A dated part-year column is not one of them. */
 function headerYears(line) {
-  const text = line.replace(/(?:June|September|December)\s+\d{1,2},?\s+20\d\d|\b\d{1,2}[-./ ](?:Jun|Sep|Dec)[a-z]*[-./ ]\d{2,4}/gi, ' ');
+  const text = line.replace(/(?:June|September|December)\s+\d{1,2},?\s+20\d\d|\b\d{1,2}[-./ ](?:Jun|Sep|Dec)[a-z]*[-./ ]\d{2,4}/gi, (m) => ' '.repeat(m.length));
   const tokens = /\b(20\d\d)\s*-\s*\d\d\b|\bFY\s*'?(?:20)?(\d\d)\b|\b\d{1,2}[-./ ]Mar[a-z]*[-./ ](\d\d)\b|\b(20\d\d)\b/gi;
-  return [...text.matchAll(tokens)].map(([, range, fy, mar, year]) => (range ? Number(range) + 1 : year ? Number(year) : 2000 + Number(fy ?? mar)));
+  return [...text.matchAll(tokens)].map((m) => ({ year: m[1] ? Number(m[1]) + 1 : m[4] ? Number(m[4]) : 2000 + Number(m[2] ?? m[3]), x: m.index }));
 }
 
 const PROSE = /\b(and|is|are|was|were|given|below|compared)\b/i;
+const DATA_ROW = /\d\.\d\d\b.*\d\.\d\d\b|\d,\d{3}.*\d,\d{3}/;
 
 /**
- * The year order of the header nearest above the line. Only that header is read: when it is a sentence or does not
- * name every wanted year, nothing further up is trusted.
+ * The columns of the header nearest above the line, left to right: the full years, and how many part-year columns
+ * stand before them. Null when that header is a sentence, repeats a year on the right, or lacks a wanted year.
  */
 function yearOrderAbove(lines, at, wanted) {
   for (let i = at - 1; i >= Math.max(0, at - 40); i -= 1) {
     if (!headerYears(lines[i].line).length) continue;
     if (PROSE.test(lines[i].line)) return null;
     let top = i;
-    while (top > Math.max(0, i - 3) && headerYears(lines[top - 1].line).length && !PROSE.test(lines[top - 1].line)) top -= 1;
-    const order = [...new Set(lines.slice(top, i + 1).flatMap((l) => headerYears(l.line)))];
-    return wanted.every((y) => order.includes(y)) ? order : null;
+    while (top > Math.max(0, i - 5) && !PROSE.test(lines[top - 1].line) && !DATA_ROW.test(lines[top - 1].line)) top -= 1;
+    const found = lines.slice(top, i + 1).flatMap((l) => headerYears(l.line)).sort((a, b) => a.x - b.x).map((t) => t.year);
+    const order = found.slice(-new Set(found).size);
+    if (new Set(order).size !== order.length || !wanted.every((y) => order.includes(y))) return null;
+    return { order, partYear: found.length - order.length };
   }
   return null;
 }
@@ -497,6 +513,74 @@ function faceValueConflict(value, filings) {
   return null;
 }
 
+// ---------------------------------------------------------------- the listed-peer table
+
+const PEER_COLUMNS = { peRatio: /P\s*\/\s*E\b|\bPE\b/i, eps: /\bEPS\b|\bbasic\b/i, dilutedEps: /\bdiluted\b/i, ronw: /\bRo ?NW\b|return on net/i, nav: /\bNAV\b|net asset/i };
+const PEER_NOT_A_NAME = /ebitda|margin|profit|revenue|income|net worth|\bro[ce]+\b|ratio|\bdebt\b/i;
+const CELL = /(?<![\w.])(?:\(\d[\d,]*(?:\.\d+)?\)|-?\d[\d,]*(?:\.\d+)?|NA|N\.A\.|\[●\])%?(?![\w.])/g;
+const cellNumber = (t) => (/\d/.test(t) ? (/^\(|^-/.test(t) ? -1 : 1) * Number(t.replace(/[(),%-]/g, '')) : null);
+
+/** Every table of peer rows in the document: the header's column order, and each named company's cells. */
+function peerTables(lines, names) {
+  const words = names.map((n) => [n, String(n).split(/[^a-z0-9]+/i).find((w) => w.length > 2)?.toLowerCase()]).filter(([n, w]) => w && !PEER_NOT_A_NAME.test(n));
+  const tables = [];
+  for (let top = 0; top < lines.length; top += 1) {
+    if (!/P\s*\/\s*E\b|\bPE\b/i.test(lines[top].line)) continue;
+    const head = lines.slice(Math.max(0, top - 3), top + 5);
+    const columns = {};
+    for (const [field, label] of Object.entries(PEER_COLUMNS)) {
+      const at = head.map((l) => l.line.search(label)).find((x) => x >= 0);
+      if (at !== undefined) columns[field] = at;
+    }
+    if (!('nav' in columns) || !('eps' in columns)) continue;
+    const rows = new Map();
+    for (let i = top + 1; i < Math.min(lines.length, top + 60); i += 1) {
+      const lower = lines[i].line.toLowerCase();
+      for (const [name, word] of words) {
+        if (rows.has(name) || !lower.includes(word)) continue;
+        let text = lines[i].line.slice(lower.indexOf(word));
+        for (let j = 1; j <= 2 && (text.match(CELL) ?? []).length < 4; j += 1) text += `  ${lines[i + j]?.line ?? ''}`;
+        const cellsOfRow = text.match(CELL) ?? [];
+        if (cellsOfRow.length >= 4) rows.set(name, { cells: cellsOfRow.map(cellNumber), page: lines[i].page });
+      }
+    }
+    if (rows.size) tables.push({ columns, rows });
+  }
+  return tables;
+}
+
+/**
+ * A peer figure is proven when one cell position holds that field's value on at least two companies' rows, and the
+ * positions of the fields run in the same left-to-right order as the header's words. That fixes the column.
+ */
+export function judgePeer(key, value, detail, filings) {
+  const [, name, field] = key.match(/^peer\[(.+)\]\.(\w+)$/) ?? [];
+  const peers = (detail.peerCompanies ?? []).map((p) => ({ ...p, name: p.normalizedName ?? p.companyName }));
+  for (const doc of filings) {
+    for (const table of peerTables(doc.lines, peers.map((p) => p.name))) {
+      const row = table.rows.get(name);
+      if (!row) continue;
+      const source = `${doc.type} page ${row.page}`;
+      if (field === 'isListed') return value === true ? { verdict: 'matches', source, note: 'a row of the listed-peer table' } : null;
+      const at = {};
+      for (const f of Object.keys(table.columns)) {
+        const stored = peers.map((p) => [table.rows.get(p.name), Number(p[f])]).filter(([r, v], i) => r && !isEmpty(peers[i][f]) && !Number.isNaN(v));
+        if (stored.length < 2) continue;
+        const width = Math.min(...stored.map(([r]) => r.cells.length));
+        const positions = Array.from({ length: width }, (_, i) => i).filter((i) => stored.every(([r, v]) => r.cells[i] !== null && equals(r.cells[i], v)));
+        if (positions.length) at[f] = positions;
+      }
+      if (!at[field] || row.cells[at[field][0]] === null || !equals(row.cells[at[field][0]], Number(value))) continue;
+      const order = Object.keys(at).sort((a, b) => table.columns[a] - table.columns[b]);
+      // Basic and diluted EPS are often equal, so each field takes the first position right of the one before it.
+      let last = -1;
+      const inOrder = order.every((f) => { const next = at[f].find((i) => i > last); if (next === undefined) return false; last = next; return true; });
+      if (inOrder && order.length >= 3) return { verdict: 'matches', source, note: 'its column of the listed-peer table' };
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- the verdict on one value
 
 /**
@@ -521,6 +605,10 @@ export function judge({ key, value, detail, rules = [], filings = [], cg = null,
     if (conflict) return conflict;
   }
   if (key.startsWith('page.statement.')) return judgeStatement(key, value, detail, filings, cg);
+  if (key.startsWith('peer[')) {
+    const hit = judgePeer(key, value, detail, filings);
+    if (hit) return hit;
+  }
   const spec = FIELD_PROOF[key];
   const other = secondOpinion(key, detail, cg);
   const agrees = other === null ? null : Math.abs(other - Number(value)) <= Math.max(0.011, Math.abs(other) * 0.001);
