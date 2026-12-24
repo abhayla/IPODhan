@@ -13,7 +13,7 @@ describe('OD-302: document-field switches decided by the deploy slot', () => {
     expect(switchOn(name, {})).toBe(false);
   });
 
-  it.each(['ENABLE_IPO_SHARE_COUNTS', 'ENABLE_DOC_SHARE_COUNTS', 'ENABLE_IPO_SELLING_SHAREHOLDERS', 'ENABLE_IPO_MAX_APPLICANTS'])(
+  it.each(['ENABLE_IPO_SHARE_COUNTS', 'ENABLE_IPO_SELLING_SHAREHOLDERS', 'ENABLE_IPO_MAX_APPLICANTS'])(
     '%s is proven, so it is on in production too, off with no known slot, and "false" switches it off',
     (name) => {
       expect(switchOn(name, { DEPLOY_SLOT: 'staging' })).toBe(true);
@@ -24,6 +24,10 @@ describe('OD-302: document-field switches decided by the deploy slot', () => {
       expect(switchOn(name, { DEPLOY_SLOT: 'prod', [name]: '' })).toBe(false);
     }
   );
+
+  it('keeps the offer-document share-count reader off in production: a draft figure would replace the page value', () => {
+    expect(switchOn('ENABLE_DOC_SHARE_COUNTS', { DEPLOY_SLOT: 'prod' })).toBe(false);
+  });
 
   it('lets an explicit server setting win over the slot, and fails closed on an empty one', () => {
     expect(switchOn('ENABLE_DOC_ABOUT', { DEPLOY_SLOT: 'staging', ENABLE_DOC_ABOUT: 'false' })).toBe(false);
