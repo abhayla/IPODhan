@@ -376,12 +376,17 @@ def _inline_items(page_texts, pos, lines_for_page):
                 if t.endswith(":"):
                     continue  # the lead-in above the first item
                 return []
+            # A line that opens with bold words or an item number and was not read as an item may be
+            # the next strength in another form: the list cannot be known to be whole.
+            if lead or re.match(r"\d{1,2}[.)](?!\d)", t):
+                return []
             open_item[1].append(t)
     return []
 
 
 _INLINE_HEAD_RX = re.compile(r"^strengths\s*:$", re.I)
-_INLINE_END_RX = re.compile(r"\b(?:strateg(?:y|ies)|future\s+plans?|weak[a-z]*ness(?:es)?|opportunities)\b", re.I)
+_INLINE_END_RX = re.compile(r"^(?:our\s+)?(?:(?:business\s+)?strateg(?:y|ies)|future\s+plans?|weak[a-z]*ness(?:es)?|"
+                            r"opportunities)\W*$", re.I)
 _FOOTER_RX = re.compile(r"\bpage\s+\d+\s+of\s+\d+\s*$", re.I)
 
 

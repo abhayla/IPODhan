@@ -744,3 +744,30 @@ def test_a_numbered_inline_list_with_titles_not_in_bold_is_read():
                       ("Strategy:", True))
     assert [i["text"] for i in got["items"]] == ["Efficient supply network. The Company has a network.",
                                                  "Strong regional presence. The Company is known locally."]
+
+
+def test_a_last_numbered_item_in_another_form_leaves_no_short_list():
+    got = _read_words(("SWOT ANALYSIS", True), ("STRENGTHS:", True),
+                      _inline(58, "1. Experience in public projects:", "We work for government departments."),
+                      _inline(58, "2. Wide vendor base:", "We know our suppliers well."),
+                      ("3. Strong relations with our many", False), ("loyal customers: They buy again.", False),
+                      ("WEAKNESSES:", True))
+    assert got["items"] == []
+
+
+def test_an_unnumbered_item_with_the_colon_outside_the_bold_leaves_no_short_list():
+    got = _read_words(("OUR COMPETITIVE STRENGTHS", True),
+                      _inline(58, "Deemed Manufacturing:", "We have six units making our fabrics."),
+                      _inline(58, "International Tie-ups:", "We work with two global partners."),
+                      _inline(58, "Skilled Team", ": Our people are experienced."),
+                      ("OUR FUTURE PLAN", True))
+    assert got["items"] == []
+
+
+def test_a_bold_title_naming_opportunities_does_not_close_the_list():
+    got = _read_words(("OUR COMPETITIVE STRENGTHS", True),
+                      _inline(58, "Deemed Manufacturing:", "We have six units making our fabrics."),
+                      _inline(58, "International Tie-ups:", "We work with two global partners."),
+                      ("Growing Export Opportunities", True), ("We ship abroad.", False),
+                      ("OUR FUTURE PLAN", True))
+    assert got["items"] == []
