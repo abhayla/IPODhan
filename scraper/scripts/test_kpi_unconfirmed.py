@@ -101,3 +101,19 @@ def test_a_figure_the_filing_prints_twice_still_confirms():
     row = HEAD + "Return on Capital Employed (%) 48.37% 56.09%"
     got = U.records(pages(row, row))
     assert [r["value"] for r in got if r["field"] == "roce" and r["period_end"] == "2026-03-31"] == [48.37]
+
+
+def test_a_short_row_is_not_listed_whatever_the_heading_calls_the_part_period():
+    for part in ("H1FY27", "9MFY26", "Q1FY26", "1HFY26", "HY26", "Sep25"):
+        head = "Particulars Metric %s FY2026 FY2025 FY2024\n" % part
+        wrapped = head + "Return on Equity % 24.33% 21.05% 33.87%\n27.42"
+        beside_a_full_row = head + "PAT Margin % 6.73 4.62 4.66 5.30\nReturn on Equity % 24.33% 21.05% 33.87%"
+        assert not roe(wrapped), part
+        assert not roe(beside_a_full_row), part
+
+
+def test_a_day_before_may_is_a_part_period():
+    for day in ("31 May 2026", "31st May 2026"):
+        text = ("Particulars Period ended Fiscal 2026 Fiscal 2025 Fiscal 2024\n%s\n" % day) \
+            + "Return on Equity % 24.33% 21.05% 33.87%\n27.42"
+        assert not roe(text), day

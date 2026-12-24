@@ -11,6 +11,7 @@ Exit 75: another extractor holds the box lock (box_lock.py).
 """
 import json
 import os
+import re
 import sys
 
 import box_lock  # noqa: E402 - light, safe to import first (W-178c)
@@ -20,6 +21,38 @@ import kpi_table_layout as L
 from other_company_tables import without_other_companies
 
 UNITS = {"roe": "percent", "ronw": "percent", "roce": "percent", "nav": "rupees", "reserves": "crore"}
+
+
+# One cell of a row: a figure or a printed blank. A bare year is a heading, and "(7)" a footnote, not a cell.
+_CELL = re.compile(r"(?!(?:19|20)\d\d$)(?!\(\d{1,2}\)[*#^]*$)\(?-?[\d,]*\d(?:\.\d+)?\)?[%*#^]*$|[-–—]+$|N\.?A\.?$|Nil$", re.I)
+
+
+def _cells(line):
+    """(cells at the end of the line, tokens on it)."""
+    tokens = line.split()
+    n = 0
+    while n < len(tokens) and _CELL.match(tokens[-1 - n]):
+        n += 1
+    return n, len(tokens)
+
+
+def _short_row(text, quote):
+    """True when the row has fewer cells than it should. A row that lost a cell (wrapped to the next line, or
+    left out) takes the columns one to the left, whatever the heading calls the missing one."""
+    lines = [x.strip() for x in text.split("\n") if x.strip()]
+    at = next((i for i, x in enumerate(lines) if quote.strip() and (quote.strip() in x or x in quote)), None)
+    if at is None:
+        return True
+    width = _cells(lines[at])[0]
+    # One figure, or a row that names its own period: no year heading it could slide along.
+    if width < 2 or re.match(r"(?:March\b|Fiscal\b|FY|As (?:at|on)\b)", lines[at]):
+        return False
+    if at + 1 < len(lines):
+        n, total = _cells(lines[at + 1])
+        if n == total and re.search(r"[.%]", lines[at + 1]):
+            return True
+    return any(_cells(x)[0] in (width + 1, width + 2) and re.search(r"\d[.%]", x)
+               for x in lines[max(0, at - 8):at + 5])
 
 
 def records(pages):
@@ -54,7 +87,8 @@ def records(pages):
                 and not (field in K._RATIO_BOUNDS and period in negative):
             out.append({"field": field, "period_end": end, "basis": basis, "value": round(hit[2], 2),
                         "unit": UNITS[field], "page": hit[4], "row": hit[6]})
-    return out
+    text_of = {p["i"]: p["text"] for p in pages}
+    return [r for r in out if not _short_row(text_of.get(r["page"], ""), r["row"])]
 
 
 def _lock_wait_s():

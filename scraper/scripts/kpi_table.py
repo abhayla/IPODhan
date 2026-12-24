@@ -265,7 +265,7 @@ def _zip_years(lines, i, row_at):
 
 # Any month but March; "May" only with its day, as it is also a verb.
 _OTHER_MONTHS = (r"(?:January|February|April|June|July|August|September|October|November|December"
-                 r"|Jan|Feb|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec|May(?=\s+\d{1,2}\b))")
+                 r"|Jan|Feb|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec|May(?=\s+\d{1,2}\b)|(?<=\d\s)May|(?<=\dst\s)May)")
 _PART_COLUMN = re.compile(
     r"\b(?:three|six|nine)[\s-]*months?\b|\bhalf[\s-]*year|\bquarter\b|\bstub\b|\b(?:H[12]|Q[1-4]|9M|6M|3M)\b"
     r"|\b%s\b" % _OTHER_MONTHS, re.I)
