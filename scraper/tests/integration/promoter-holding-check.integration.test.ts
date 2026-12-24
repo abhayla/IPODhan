@@ -56,6 +56,9 @@ describe.skipIf(!process.env.DATABASE_URL)('promoter holding check on real Postg
     expect(pre.confidence).toBe(90);
     expect(pre.dataLineage).toMatchObject({ documentId: 'd1', holdingCheck: { verdict: 'DIFFERS' } });
     expect((await sources())).toHaveLength(2);
+    // The value nobody can trace is not labelled as the draft's: the lowest source, at no confidence.
+    const post = (await sources()).find((r) => r.fieldName === 'promoterHoldingPostIssue')!;
+    expect([post.source, post.confidence]).toEqual(['API_FALLBACK', 0]);
     expect(pendingHoldingColumns(await candidate())).toEqual([]);
   });
 });

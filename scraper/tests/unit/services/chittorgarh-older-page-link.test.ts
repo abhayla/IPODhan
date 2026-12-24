@@ -26,7 +26,7 @@ function deps(over: Partial<OlderPageLinkDeps> = {}) {
   return { d, applied, years };
 }
 
-describe('older IPOs holding unproven figures get their Chittorgarh page link (OD-321)', () => {
+describe('older IPOs holding unproven figures get their Chittorgarh page link (OD-325)', () => {
   it('links only the wanted rows, by name and open date, and names the rest with a reason', async () => {
     const { d, applied, years } = deps();
     const out = await linkOlderUnprovenPages(d);

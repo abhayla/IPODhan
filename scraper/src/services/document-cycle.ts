@@ -21,9 +21,11 @@
  */
 
 import { isNotCompanyWebsite } from './company-website-rule.js';
+import { drainCurrentRereads, redisReadLedger, type CurrentRereadDrainSummary } from './current-reread-drain.js';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { RECENT_LISTING_DAYS } from '@ipodhan/shared/utils/final-figures';
 import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
 import { sql } from 'drizzle-orm';
 import { db, getRedisClient } from '@ipodhan/shared';
@@ -1608,7 +1610,7 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
   upcomingOrOpen?: boolean;
   /** Current and not yet open: read before the open ones, so its page is right on the opening day. */
   upcoming?: boolean;
-  /** Closed or listed, with the close day within `REREAD_JUST_CLOSED_MS`: the listing page is still being read. */
+  /** Closed or listed, and listed (or, with no listing date, closed) within `RECENT_LISTING_DAYS`. */
   justClosed?: boolean;
   /** The purge takes the files within `REREAD_PURGE_IMMINENT_MS`: read now or never. */
   purgeImminent?: boolean;
@@ -1620,9 +1622,6 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
  */
 export const REREAD_PURGE_IMMINENT_MS = 24 * 60 * 60 * 1000;
 
-/** How long after its close day an IPO still counts as just closed or listed (listing is about a week after). */
-export const REREAD_JUST_CLOSED_MS = 14 * 24 * 60 * 60 * 1000;
-
 /** Cap on the document ids named in the re-read log line (signal-ownership R1). */
 export const REREAD_LOG_IDS_CAP = 10;
 
@@ -1630,6 +1629,7 @@ export const REREAD_LOG_IDS_CAP = 10;
 export type RereadIpoRow = ExtractionOnlyCandidate & {
   closeDate: Date | string | null;
   openDate?: Date | string | null;
+  listingDate?: Date | string | null;
   status?: string | null;
   purgeInputs: IpoPurgeInputs | null;
 };
@@ -1704,11 +1704,13 @@ export function selectRereadCandidates(
     const status = String(ipo.status ?? '').toUpperCase();
     const upcomingOrOpen =
       (status === 'UPCOMING' || status === 'OPEN') && (!close || istDayIso(close) >= istDayIso(now));
+    // The page hides figures no final document confirms for this long (OD-281/287), so those reads go first.
+    const listed = day(ipo.listingDate) ?? close;
     const justClosed =
       !upcomingOrOpen && (status !== 'WITHDRAWN' && status !== 'POSTPONED') &&
-      close !== null && now.getTime() - close.getTime() <= REREAD_JUST_CLOSED_MS;
+      listed !== null && istDayIso(listed) >= istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
-    const { closeDate: _c, openDate: _o, status: _s, purgeInputs: _p, ...identity } = ipo;
+    const { closeDate: _c, openDate: _o, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
     out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, purgeImminent }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
   }
   return out;
@@ -1766,7 +1768,9 @@ export function planRereadPasses(
 ): { order: ExtractionOnlyCandidate[]; outOfWindow: ExtractionOnlyCandidate[]; outOfWindowDeferred: number } {
   const byId = new Map(rereadCandidates.map((c) => [c.id, c]));
   const inCycle = new Set(cycleCandidates.map((c) => c.id));
-  const outside = orderForRereads(rereadCandidates.filter((c) => !inCycle.has(c.id)), byId);
+  // Picked in visit order: by purge date alone, a just-closed IPO that purges later never gets under the cap.
+  const byPurge = orderForRereads(rereadCandidates.filter((c) => !inCycle.has(c.id)), byId);
+  const outside = [...new Set(rereadVisits(byPurge, byId).map((v) => v.ipo))];
   const limit = Math.max(0, cap);
   const outOfWindow = outside
     .slice(0, limit)
@@ -1826,17 +1830,17 @@ export function purgeInputsFromRow(row: Record<string, unknown>): IpoPurgeInputs
 export async function loadRereadCandidates(): Promise<RereadSelection> {
   const result = await db.execute(sql`
     SELECT i.id, i.company_name AS "companyName", i.slug, i.segment, i.close_date AS "closeDate",
-           i.open_date AS "openDate", i.status::text AS status,
+           i.open_date AS "openDate", i.listing_date AS "listingDate", i.status::text AS status,
            d.id AS "documentId", d.type::text AS type, d.sha256 AS "sha256",
            COALESCE(
-             (SELECT s.extractor_version FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1),
              (SELECT s.extractor_version FROM document_fetch_state s
-               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1)
+               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1),
+             (SELECT s.extractor_version FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1)
            ) AS "recordedVersion",
            COALESCE(
-             (SELECT s.read_switches FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1),
              (SELECT s.read_switches FROM document_fetch_state s
-               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1)
+               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1),
+             (SELECT s.read_switches FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1)
            ) AS "recordedSwitches"
       FROM documents d
       JOIN ipos i ON i.id = d.ipo_id
@@ -1868,6 +1872,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
         segment: (r.segment as string | null) ?? null,
         closeDate: (r.closeDate as Date | string | null) ?? null,
         openDate: (r.openDate as Date | string | null) ?? null,
+        listingDate: (r.listingDate as Date | string | null) ?? null,
         status: (r.status as string | null) ?? null,
         purgeInputs: purgeInputsById.get(id) ?? null,
       });
@@ -3520,4 +3525,40 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
 function coverWinnerSource(docType: string | undefined): string | undefined {
   if (docType === 'PRICE_BAND_AD') return 'ADVERT';
   return docType === 'DRHP' || docType === 'RHP' || docType === 'PROSPECTUS' ? docType : undefined;
+}
+
+/** OD-320: the current-IPO re-read drain over the cycle's own lock, order and writer. */
+export async function runCurrentRereadDrain(): Promise<CurrentRereadDrainSummary> {
+  const lock = new DistributedLock(getRedisClient());
+  return drainCurrentRereads({
+    loadCandidates: loadRereadCandidates,
+    visits: (current) => {
+      const byId = new Map(current.map((c) => [c.id, c]));
+      return rereadVisits(orderForRereads(current, byId), byId);
+    },
+    acquireLock: async () => {
+      const held = await lock.acquire(FILING_EXTRACTION_LOCK_KEY, { ttl: FILING_EXTRACTION_LOCK_TTL_MS });
+      const token = held.acquired ? held.token : undefined;
+      if (!token) return null;
+      registerHeldLock(FILING_EXTRACTION_LOCK_KEY, token);
+      return async () => {
+        unregisterHeldLock(FILING_EXTRACTION_LOCK_KEY, token);
+        try {
+          await lock.release(FILING_EXTRACTION_LOCK_KEY, token);
+        } catch (error) {
+          logger.warn(
+            { error: error instanceof Error ? error.message : String(error) },
+            'Failed to release filing auto-persist lock (non-fatal — it will expire via TTL)'
+          );
+        }
+      };
+    },
+    buildPersistDeps: () => buildAutoPersistDeps(),
+    readLedger: redisReadLedger(getRedisClient(), EXTRACTOR_VERSION),
+    persist: (ipo, deps) =>
+      processPendingFilings(
+        { id: ipo.id, companyName: ipo.companyName, slug: ipo.slug ?? null, segment: ipo.segment ?? null },
+        deps
+      ),
+  });
 }

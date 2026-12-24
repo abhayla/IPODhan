@@ -1,5 +1,5 @@
 /**
- * OD-321: the daily page-link pass reads report 82 back 420 days, so an older listed IPO never got its Chittorgarh
+ * OD-325: the daily page-link pass reads report 82 back 420 days, so an older listed IPO never got its Chittorgarh
  * page link and the value fill, which reads only linked pages, could not correct its unproven figures (OD-309).
  * This links exactly those rows from Chittorgarh's yearly lists, by the same name and open-date rules.
  */

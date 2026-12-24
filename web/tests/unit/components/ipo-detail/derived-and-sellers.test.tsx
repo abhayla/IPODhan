@@ -35,4 +35,31 @@ describe('calculated fields and sellers source', () => {
     cg.unmount();
     expect(render(<SellingShareholders sellers={sellers} />).getByText('From the offer document.')).toBeTruthy();
   });
+
+  it('says a Chittorgarh share count of a rupee-amount offer is at the upper price, and never calls it the most', () => {
+    const cg = render(<SellingShareholders sellers={sellers} fromChittorgarh />);
+    expect(cg.getByRole('columnheader', { name: 'Offered' })).toBeTruthy();
+    expect(cg.getByText(/share count is worked out at the upper price/)).toBeTruthy();
+    cg.unmount();
+    const doc = render(<SellingShareholders sellers={sellers} />);
+    expect(doc.getByRole('columnheader', { name: 'Offered (up to)' })).toBeTruthy();
+    expect(doc.queryByText(/upper price/)).toBeNull();
+  });
+
+  it('marks the two share counts that move with the price as at the upper price', () => {
+    const { container } = render(
+      <IssueFactsCards {...facts} shareCounts={{ issue: 4049600, preIssue: 11241098, postIssue: 15290698 }} />
+    );
+    expect(container.textContent).toContain('40,49,600 sharesAt the upper price');
+    expect(container.textContent).toContain('1,52,90,698At the upper price');
+    expect(container.textContent).not.toContain('1,12,41,098At the upper price');
+  });
+
+  it('leaves the upper-price note off a fixed-price issue, which has one price', () => {
+    const { container } = render(
+      <IssueFactsCards {...facts} issueType="FIXED_PRICE" shareCounts={{ issue: 5651200, preIssue: 14300000, postIssue: 18831200 }} />
+    );
+    expect(container.textContent).toContain('1,88,31,200');
+    expect(container.textContent).not.toContain('At the upper price');
+  });
 });
