@@ -29,8 +29,8 @@ _FULL_YEARS = re.compile(
     r"|\bas\s+(?:at|on|of)\s+(?:31(?:st)?\s*)?March\b", re.I)
 
 
-_LABEL_HEAD = re.compile(r"^\s*(?:(?:particulars|metrics?|kpis?|ratios)(?:\s+(?:units?|notes?))?"
-                         r"|(?:s[rl]?\.?\s*)?no\.?|s[rl]\.?)\s*$", re.I)
+# The heading words of the label, serial and note columns, however many share a line.
+_LABEL_HEAD = re.compile(r"^\s*(?:(?:particulars|metrics?|kpis?|ratios?|units?|notes?|annexure|s[rl]\.?|no\.?)\s*)+$", re.I)
 
 
 # The issuer's own earlier name is not another company.
@@ -196,6 +196,18 @@ def value_columns(values, money):
     return None if start is None else [(w[0], w[1]) for w in cells[start:]]
 
 
+# Some PDFs space the letters of a heading apart: "Marc h 3 1 , 2 026".
+_SPACED_MONTH = re.compile(r"\b(?:%s)\b" % "|".join(" ?".join(m) for m in (
+    "January", "February", "March", "April", "June", "July", "August", "September", "October",
+    "November", "December")), re.I)
+
+
+def _mend(text):
+    mended = _SPACED_MONTH.sub(lambda m: m.group(0).replace(" ", ""), text)
+    mended = re.sub(r"(?<=[a-z] )([123]) ([0-9])(?=\s*,)", r"\1\2", mended)
+    return re.sub(r"\b2 ?0 ?([23]) ?([0-9])\b", r"20\1\2", mended)
+
+
 def _phrases(row):
     """Words closer than a space and a half are one header phrase."""
     out = []
@@ -207,6 +219,8 @@ def _phrases(row):
             out[-1][3].append(word)
         else:
             out.append([x0, x1, text, [word]])
+    for phrase in out:
+        phrase[2] = _mend(phrase[2])
     return out
 
 
@@ -337,7 +351,7 @@ def header_columns(rows, row_at, columns, reach, issuer):
                 under = [0]
             for n in under:
                 cells[n].append(text)
-    dates = [_cell_date(" ".join(c)) for c in cells]
+    dates = [_cell_date(_mend(" ".join(c))) for c in cells]  # a month can break over two lines
     _date_the_comparative(dates, cells)
     # Beside a June or September column, a year alone is the full year the heading names.
     if march or _FULL_YEARS.search(whole):

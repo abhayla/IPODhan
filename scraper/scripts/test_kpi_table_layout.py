@@ -469,3 +469,24 @@ def test_a_date_set_left_of_the_first_figure_dates_its_column():
              words("June 30, 2025", 221, 40) + words("March 31, 2025", 370, 40),
              row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%"), (282, 390)))
     assert reads_of(p).get((2025, 6, 30)) == 1.0
+
+
+def test_month_names_printed_with_spaced_letters_still_date_their_columns():
+    at = (250, 380, 500)
+    p = page(0, row(20, "Key performance indicators"),
+             words("Septembe r 30, 2026", 220, 40) + words("Marc h 3 1 , 2 026", 350, 40)
+             + words("Marc h 3 1, 2025", 480, 40),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), at))
+    got = reads_of(p)
+    assert got.get((2026, 9, 30)) == 1.0 and got.get((2026, 3, 31)) == 9.54 and got.get((2025, 3, 31)) == 7.11
+
+
+def test_a_column_number_heading_between_month_and_year_does_not_cut_the_dates():
+    for stub in ("No. No.", "Ratio Note", "Sr. No."):
+        p = page(0, row(20, "Key performance indicators"),
+                 words("June 30,", 255, 40) + words("March 31,", 335, 40) + words("March 31,", 420, 40),
+                 row(52, stub),
+                 words("2026", 262, 64) + words("2026", 345, 64) + words("2025", 430, 64),
+                 row(85, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%")))
+        got = reads_of(p)
+        assert got.get((2026, 6, 30)) == 1.0 and got.get((2025, 3, 31)) == 7.11, stub

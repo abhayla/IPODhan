@@ -1,0 +1,45 @@
+"""Figures the filing prints once, for a second check elsewhere (the Chittorgarh filing gate).
+
+They are unconfirmed: the period-figure reader refuses them, and nothing may store or show one on its own.
+
+    python3 kpi_unconfirmed.py < pages.json    # {"pages": [{"i": 0, "text": "...", "words": [...]}]}
+
+`words` is optional; without it only the line-text reader runs. Money is in crore, ratios as printed.
+"""
+import json
+import sys
+
+import kpi_confirm
+import kpi_table as K
+import kpi_table_layout as L
+from extract_filing import without_other_companies
+
+UNITS = {"roe": "percent", "ronw": "percent", "roce": "percent", "nav": "rupees", "reserves": "crore"}
+
+
+def records(pages):
+    """[{field, period_end, basis, value, unit, page, row}], one per figure printed in one place only."""
+    texts = [(p["i"], p["text"]) for p in pages]
+    own = without_other_companies(texts)
+    emptied = {i for (i, a), (_, b) in zip(texts, own) if a != b}
+    words = {p["i"]: p.get("words") or [] for p in pages if p["i"] not in emptied}
+    pages = [L.clean_page({"i": i, "text": t, "words": words.get(i, [])}) for i, t in own]
+    rows, refused = L.period_rows(pages)
+    shown = {(metric, r["periodEnd"]) for r in rows for metric in r["cells"]}
+    reads = list(L.position_rows(pages)) + list(K._rows([(p["i"], p["text"]) for p in pages]))
+    reads = kpi_confirm.apply(reads, pages)
+    out = []
+    for field, period, basis, why in refused:
+        end = "%04d-%02d-%02d" % period
+        if why != "printed_once" or field not in UNITS or (field, end) in shown:
+            continue
+        # A read that may only confirm (a statutory ratio note, money outside a statement) is not one.
+        hit = next((r for r in reads if r[0] == field and r[1] == period and r[3] in (basis, None) and not r[8]), None)
+        if hit:
+            out.append({"field": field, "period_end": end, "basis": basis, "value": round(hit[2], 2),
+                        "unit": UNITS[field], "page": hit[4], "row": hit[6]})
+    return out
+
+
+if __name__ == "__main__":
+    json.dump(records(json.load(sys.stdin)["pages"]), sys.stdout)
