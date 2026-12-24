@@ -1454,5 +1454,26 @@
     "text": "import(FETCHER)",
     "kind": "unresolved",
     "reason": "Lazy load of the Chittorgarh fetcher for --chittorgarh only; a literal path would make the pre-npm-ci test job reach npm packages (check-ci-step-install-order). FETCHER is a constant naming scraper/src, it reads public pages and builds no database client."
+  },
+  {
+    "file": "scripts/ops/document-gaps-new.mjs",
+    "variable": "non-literal module",
+    "text": "import(FINANCIALS)",
+    "kind": "unresolved",
+    "reason": "Same lazy load as FETCHER, for the part-year count of --chittorgarh (E-part-year-figure-check). FINANCIALS is a constant naming a scraper/src reader or decision module; it builds no database client."
+  },
+  {
+    "file": "scripts/ops/document-gaps-new.mjs",
+    "variable": "non-literal module",
+    "text": "import(DETAIL)",
+    "kind": "unresolved",
+    "reason": "Same lazy load as FETCHER, for the part-year count of --chittorgarh (E-part-year-figure-check). DETAIL is a constant naming a scraper/src reader or decision module; it builds no database client."
+  },
+  {
+    "file": "scripts/ops/document-gaps-new.mjs",
+    "variable": "non-literal module",
+    "text": "import(PART_YEAR)",
+    "kind": "unresolved",
+    "reason": "Same lazy load as FETCHER, for the part-year count of --chittorgarh (E-part-year-figure-check). PART_YEAR is a constant naming a scraper/src reader or decision module; it builds no database client."
   }
 ]

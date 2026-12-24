@@ -136,3 +136,67 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
     expect(screen.queryByText(/As the exchange counts/)).not.toBeInTheDocument();
   });
 });
+
+describe('SubscriptionDashboard: which shares-on-offer count the total uses (E-final-sub-base-difference)', () => {
+  const MAINBOARD = /They count the shares on offer at the lowest price of the band\. Sites that use the final price can show a higher number\./;
+  const SME = /Sites that leave them out can show a higher number\./;
+  const reading = (scope: string | null) =>
+    ({ ...subscriptions[0], timestamp: '2025-08-14T13:05:00.000Z', scope }) as unknown as SubscriptionDataRaw;
+  const show = (props: Partial<Parameters<typeof SubscriptionDashboard>[0]>, scope: string | null = 'CONSOLIDATED') =>
+    render(
+      <SubscriptionDashboard
+        subscriptions={[reading(scope)]}
+        latestSubscription={reading(scope)}
+        companyName="Test Co Ltd"
+        closeDate={new Date('2025-08-14')}
+        status="LISTED"
+        priceBand={{ min: 104, max: 110 }}
+        finality={{ state: 'confirmed' }}
+        {...props}
+      />
+    );
+
+  it('says it for a mainboard NSE and BSE figure with two band prices', () => {
+    show({});
+    expect(screen.getByText(MAINBOARD)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['one price', { priceBand: { min: 110, max: 110 } }, 'CONSOLIDATED'],
+    ['a figure that matches Chittorgarh as printed', { finality: { state: 'confirmed', agreedWithChittorgarh: 'SAME' } as const }, 'CONSOLIDATED'],
+    ['no band', { priceBand: null }, 'CONSOLIDATED'],
+    ['a Chittorgarh figure', { finality: { state: 'chittorgarh', asOn: null } as const }, 'CONSOLIDATED'],
+    ['a reading with no exchange label', {}, null],
+    ['one exchange only', {}, 'BSE_ONLY'],
+  ])('does not say it for %s', (_name, props, scope) => {
+    show(props, scope);
+    expect(screen.queryByText(MAINBOARD)).not.toBeInTheDocument();
+  });
+
+  it('adds the SME line to the market maker line, never to a Chittorgarh figure', () => {
+    const { unmount } = show({ isSme: true });
+    expect(screen.getByText(SME)).toHaveTextContent("includes the market maker's reserved shares");
+    expect(screen.queryByText(MAINBOARD)).not.toBeInTheDocument();
+    unmount();
+    show({ isSme: true, finality: { state: 'chittorgarh', asOn: null } });
+    expect(screen.queryByText(SME)).not.toBeInTheDocument();
+  });
+});
+
+describe('SubscriptionDashboard: categories no exchange gave (OD-319)', () => {
+  const show = (chittorgarhCategories?: string[]) =>
+    render(<SubscriptionDashboard subscriptions={subscriptions} latestSubscription={subscriptions[0]} companyName="Test Co Ltd" status="LISTED" isSme chittorgarhCategories={chittorgarhCategories} />);
+
+  it('names the figures that did not come from the exchange, without naming the site (OD-258)', () => {
+    show(['QIB', 'NII', 'Retail']);
+    expect(screen.getByText('QIB, NII and Retail figures are not from the exchange.')).toBeInTheDocument();
+  });
+
+  it('names one figure in the singular and says nothing when none did', () => {
+    const { unmount } = show(['QIB']);
+    expect(screen.getByText('The QIB figure is not from the exchange.')).toBeInTheDocument();
+    unmount();
+    show([]);
+    expect(screen.queryByText(/not from the exchange/)).not.toBeInTheDocument();
+  });
+});

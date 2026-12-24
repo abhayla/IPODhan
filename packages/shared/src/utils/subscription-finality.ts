@@ -8,6 +8,9 @@ export const SUBSCRIPTION_CONFIRMED_METHOD = 'final-subscription-confirmed';
 /** An exchange reading that replaced an early one and no second source has confirmed yet. */
 export const SUBSCRIPTION_REPLACED_METHOD = 'final-subscription-replaced';
 
+/** A category cell filled from Chittorgarh's bid book (OD-319); the total stays the exchange's. */
+export const SUBSCRIPTION_CATEGORY_FILL_METHOD = 'chittorgarh-sme-category';
+
 /** `readAt`: the source's "as on" time, when the row was stored later than that to be the one shown. */
 export type SubscriptionFinality = { readAt?: string } & (
   /** `agreedWithChittorgarh` SAME: the two totals match as printed; MARKET_MAKER: they match once it is taken out; SAME_BIDS: same bids, different shares offered. */

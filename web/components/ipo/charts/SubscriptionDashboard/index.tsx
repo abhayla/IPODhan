@@ -61,6 +61,8 @@ export function SubscriptionDashboard({
   isSme = false,
   individualLabel = 'Retail',
   finality = { state: 'unconfirmed' },
+  priceBand = null,
+  chittorgarhCategories = [],
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -103,6 +105,11 @@ export function SubscriptionDashboard({
   const readingDate = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM yyyy, h:mm a')} IST` : 'date not recorded';
   const readingTime = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM, h:mm a')} IST` : 'an earlier time';
 
+  // NSE and BSE count a rupee-sized mainboard issue's shares at the band floor; others use the final price.
+  const countedAtBandFloor =
+    !isSme && !agreedOnSameShares && !!priceBand && priceBand.min < priceBand.max &&
+    (latestSubscription as { scope?: string | null } | null)?.scope === 'CONSOLIDATED';
+
   // View toggles
   const viewOptions = [
     { value: 'all' as const, label: 'All Views', icon: BarChart },
@@ -135,7 +142,9 @@ export function SubscriptionDashboard({
                     : isSme && agreedOnSameShares
                       ? "Agrees with Chittorgarh's final total, which leaves out the market maker's reserved shares."
                       : isSme
-                      ? "As the exchange counts it: the total includes the market maker's reserved shares."
+                      ? "As the exchange counts it: the total includes the market maker's reserved shares. Sites that leave them out can show a higher number."
+                      : countedAtBandFloor
+                      ? 'This is the NSE and BSE figure. They count the shares on offer at the lowest price of the band. Sites that use the final price can show a higher number.'
                       : 'Total and shares offered as the exchange counts them.'}
                 </p>
               )}
@@ -172,6 +181,14 @@ export function SubscriptionDashboard({
         </div>
 
         <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} isSme={isSme} individualLabel={individualLabel} />
+
+        {chittorgarhCategories.length > 0 && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {chittorgarhCategories.length === 1
+              ? `The ${chittorgarhCategories[0]} figure is not from the exchange.`
+              : `${chittorgarhCategories.slice(0, -1).join(', ')} and ${chittorgarhCategories.at(-1)} figures are not from the exchange.`}
+          </p>
+        )}
 
         {/* Unlabeled "90% data" meter removed — an opaque meter erodes trust
             on a finance page (round-8 scorer; spec deletion list). */}
