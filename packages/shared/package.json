@@ -46,6 +46,7 @@
     "./logger-flush": "./src/logger-flush.ts",
     "./utils/slug": "./src/utils/slug.ts",
     "./utils/slot-switches": "./src/utils/slot-switches.ts",
+    "./utils/promoter-holding-check": "./src/utils/promoter-holding-check.ts",
     "./utils/stated-returns": "./src/utils/stated-returns.ts",
     "./utils/subscription-book": "./src/utils/subscription-book.ts",
     "./utils/numeric-fit": "./src/utils/numeric-fit.ts",

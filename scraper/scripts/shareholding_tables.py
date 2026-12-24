@@ -333,6 +333,12 @@ def _as_rows(pattern, pre_post, matched=None):
     return [_row(PROMOTER_CLASS, pre, post), _row(PUBLIC_CLASS, public_pre, public_post)]
 
 
+def promoter_group_percentages(rows):
+    """``(before, after)`` of the promoter and promoter group class; None where not read."""
+    row = next((r for r in rows if r.get("holderClass") == PROMOTER_CLASS), {})
+    return row.get("pctPre"), row.get("pctPost")
+
+
 def extract_shareholding(page_texts, tables_for_page):
     """Return ``(result, reason)``: result ``{"rows", "page"}`` or None with why.
 

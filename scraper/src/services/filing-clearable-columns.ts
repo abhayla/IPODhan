@@ -82,8 +82,8 @@ const ONE_TO_ONE: ReadonlyArray<readonly [ClearableTable, string, string]> = [
   ['financial_data', 'inventoryTurnover', 'inventory_turnover'],
   ['financial_data', 'peRatio', 'pe_at_cap'],
   ['financial_data', 'marketCap', 'market_cap_at_cap'],
-  ['financial_data', 'promoterHoldingPreIssue', 'promoter_holding_pre_pct'],
-  ['financial_data', 'promoterHoldingPostIssue', 'promoter_holding_post_pct_at_cap'],
+  ['financial_data', 'promoterHoldingPreIssue', 'promoter_group_holding_pre_pct'],
+  ['financial_data', 'promoterHoldingPostIssue', 'promoter_group_holding_post_pct'],
 ];
 
 /**

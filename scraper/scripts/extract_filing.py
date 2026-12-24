@@ -3588,6 +3588,14 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
         else:
             emit.put("shareholding", holding["rows"], holding["page"], "shareholding_adds_to_100",
                      (True, "read from page %d" % (holding["page"] + 1)))
+        # The page's "promoter holding" is this class only (promoter plus promoter group); a single
+        # promoter's row is never it (promoter_holding_pre_pct stays the advert's own read).
+        group = shareholding_tables.promoter_group_percentages(holding["rows"] if holding else [])
+        for name, value in zip(("promoter_group_holding_pre_pct", "promoter_group_holding_post_pct"), group):
+            if value is None:
+                emit.null(name, why or "no_post_issue_holding_in_the_table")
+            else:
+                emit.put(name, value, holding["page"], "shareholding_adds_to_100", (True, "%s" % value))
 
         found, reason = peer_companies.extract_peer_companies(
             page_texts, tables_for_page, issuer_name=read_cover_company_name(page_texts))

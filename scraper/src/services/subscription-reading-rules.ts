@@ -11,6 +11,9 @@
  *    reserved count (the market maker bids its whole portion at once, so it is not in), or bidding is
  *    over (it is in). Otherwise they are blank. bNII and sNII are blanked: which row holds the
  *    market maker is not recorded anywhere.
+ *
+ * 3. A category 0 is stored only when the exchange reported the category (shares offered or bid for
+ *    it). Otherwise it is a category that does not apply or a figure never read, and stays blank.
  */
 import { isNothingRead, isPartialBook } from '@ipodhan/shared/utils/subscription-book';
 import type { ScrapedSubscription } from '../utils/validators.js';
@@ -57,12 +60,42 @@ export function excludeMarketMaker(reading: ScrapedSubscription, final: boolean)
   return next;
 }
 
+/** times key, shares-offered key, shares-bid key of every category. */
+export const SUBSCRIPTION_CATEGORY_KEYS = [
+  ['qibSubscription', 'qibSharesOffered', 'qibSharesBid'],
+  ['niiSubscription', 'niiSharesOffered', 'niiSharesBid'],
+  ['bNIISubscription', 'bNiiSharesOffered', 'bNiiSharesBid'],
+  ['sNIISubscription', 'sNiiSharesOffered', 'sNiiSharesBid'],
+  ['retailSubscription', 'retailSharesOffered', 'retailSharesBid'],
+  ['employeeSubscription', 'employeeSharesOffered', 'employeeSharesBid'],
+] as const;
+
+type CategoryValues = Partial<Record<(typeof SUBSCRIPTION_CATEGORY_KEYS)[number][number], unknown>>;
+
+/** True for a stored or read 0 that no share count backs. Shared with the stored-row repair. */
+export function isUnstatedZero(times: unknown, offered: unknown, bid: unknown): boolean {
+  if (times === null || times === undefined || times === '') return false;
+  return Number(times) === 0 && !(Number(offered) > 0) && !(Number(bid) > 0);
+}
+
+export function dropUnstatedZeroCategories<T extends CategoryValues>(reading: T): T {
+  const next: CategoryValues = { ...reading };
+  for (const [times, offered, bid] of SUBSCRIPTION_CATEGORY_KEYS) {
+    if (!isUnstatedZero(next[times], next[offered], next[bid])) continue;
+    delete next[times];
+    delete next[offered];
+    delete next[bid];
+  }
+  return next as T;
+}
+
 export function applySubscriptionReadingRules(
   reading: ScrapedSubscription,
   scope: SubscriptionScope,
   context: SubscriptionIssueContext
 ): { store: ScrapedSubscription } | { refused: 'ONE_EXCHANGE_OF_TWO' | 'NOTHING_READ' } {
   if (isNothingRead(reading)) return { refused: 'NOTHING_READ' };
+  reading = dropUnstatedZeroCategories(reading);
   if (isPartialBook(context, scope)) return { refused: 'ONE_EXCHANGE_OF_TWO' };
   if (context.segment === 'SME' && scope === 'BSE_ONLY' && reading.niiSubscription !== undefined) {
     return { store: excludeMarketMaker(reading, isFinalReading(reading.timestamp, context.closeDate)) };

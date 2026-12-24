@@ -1,0 +1,238 @@
+/**
+ * OD-299: a stored promoter holding the documents have not proven is kept only when Chittorgarh's figure for the same
+ * column is within 0.5 points. Chittorgarh's figure is never shown or stored as ours. Runs in every slot: it decides
+ * only whether to keep our own figure.
+ */
+import { sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { FieldSourcesRepository } from '@ipodhan/shared/repositories';
+import type * as schema from '@ipodhan/shared/db/schema';
+import {
+  holdingMarkFor,
+  isHoldingProven,
+  type HoldingCheckMark,
+} from '@ipodhan/shared/utils/promoter-holding-check';
+import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { readChittorgarhFinancialData } from '../scrapers/chittorgarh-detail-financials.js';
+import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
+
+export const HOLDING_TOLERANCE_POINTS = 0.5;
+export const HOLDING_MAX_TRIES = 3;
+export const HOLDING_PAGES_PER_CYCLE = 25;
+export const HOLDING_RETRY_SECONDS = 6 * 60 * 60;
+
+export const HOLDING_COLUMNS = ['promoterHoldingPreIssue', 'promoterHoldingPostIssue'] as const;
+export type HoldingColumn = (typeof HOLDING_COLUMNS)[number];
+
+export interface StoredHolding {
+  value: string | null;
+  source: string | null;
+  lineage: unknown;
+}
+
+export interface HoldingCandidate {
+  ipoId: string;
+  slug: string;
+  companyName: string;
+  verifierUrl: string | null;
+  openDate: string | null;
+  columns: Record<HoldingColumn, StoredHolding>;
+}
+
+/** Columns still waiting for a verdict: stored, unproven, not an admin's, not already judged on this value. */
+export function pendingHoldingColumns(c: HoldingCandidate): HoldingColumn[] {
+  return HOLDING_COLUMNS.filter((column) => {
+    const s = c.columns[column];
+    if (s.value === null || s.source === 'ADMIN' || isHoldingProven(s.lineage)) return false;
+    const mark = holdingMarkFor(s.lineage, s.value);
+    return !mark || mark.verdict === 'PENDING';
+  });
+}
+
+/**
+ * Pure. `page` is Chittorgarh's two figures, or null when its page could not be found. An unproven holding before
+ * the issue decides both columns (one table gave both); a holding after the issue left alone is compared with its own.
+ */
+export function decideHoldingCheck(
+  c: HoldingCandidate,
+  page: { url: string; figures: Partial<Record<HoldingColumn, number>> } | null,
+  at: string
+): Array<{ column: HoldingColumn; mark: HoldingCheckMark }> {
+  const pending = pendingHoldingColumns(c);
+  if (pending.length === 0) return [];
+  const judge = pending[0];
+  const compared = page?.figures[judge] ?? null;
+  const agrees =
+    compared !== null && Math.abs(Number(c.columns[judge].value) - compared) <= HOLDING_TOLERANCE_POINTS + 1e-9;
+  return pending.map((column) => {
+    const value = c.columns[column].value as string;
+    const tries = (holdingMarkFor(c.columns[column].lineage, value)?.tries ?? 0) + 1;
+    const verdict =
+      compared === null ? (tries >= HOLDING_MAX_TRIES ? 'NO_PAGE' : 'PENDING') : agrees ? 'AGREES' : 'DIFFERS';
+    return { column, mark: { verdict, value, tries, compared, url: page?.url ?? null, at } };
+  });
+}
+
+export interface HoldingCheckDeps {
+  loadCandidates(): Promise<HoldingCandidate[]>;
+  triedRecently(ipoId: string): Promise<boolean>;
+  markTried(ipoId: string): Promise<void>;
+  /** The page's address in Chittorgarh's year-wise IPO list, or null when the list has no such company. */
+  listedUrl(c: HoldingCandidate): Promise<string | null>;
+  fetchHtml(url: string): Promise<string>;
+  write(c: HoldingCandidate, marks: Array<{ column: HoldingColumn; mark: HoldingCheckMark }>): Promise<void>;
+  now(): string;
+  logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
+}
+
+/** The IPO's own page: its stored link first, then the list. A page naming another company is not found. */
+async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
+  const want = normalizeCompanyNameForMatching(c.companyName);
+  const own = async (url: string | null) => {
+    if (!url?.startsWith('https://www.chittorgarh.com/ipo/')) return null;
+    const html = await deps.fetchHtml(url);
+    const name = readChittorgarhIssuerPageName(html);
+    if (!name || normalizeCompanyNameForMatching(name) !== want) return null;
+    const reads = readChittorgarhFinancialData(html);
+    const figures: Partial<Record<HoldingColumn, number>> = {};
+    for (const column of HOLDING_COLUMNS) {
+      const read = reads.get(column);
+      if (read && 'value' in read) figures[column] = Number(read.value);
+    }
+    return { url, figures };
+  };
+  return (await own(c.verifierUrl)) ?? (await own(await deps.listedUrl(c)));
+}
+
+export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCycle = HOLDING_PAGES_PER_CYCLE) {
+  const summary = { waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[], systemicFailure: false };
+  const misses: Array<{ c: HoldingCandidate; marks: ReturnType<typeof decideHoldingCheck> }> = [];
+  for (const c of await deps.loadCandidates()) {
+    if (pendingHoldingColumns(c).length === 0) continue;
+    summary.waiting++;
+    if (summary.checked >= pagesPerCycle || (await deps.triedRecently(c.ipoId))) continue;
+    summary.checked++;
+    let page: Awaited<ReturnType<typeof findPage>> = null;
+    try {
+      page = await findPage(deps, c);
+    } catch (err) {
+      const cause = (err as { cause?: { message?: string; code?: string } }).cause;
+      summary.failed.push(`${c.slug}: ${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}`);
+    }
+    const marks = decideHoldingCheck(c, page, deps.now());
+    const verdict = marks[0].mark.verdict;
+    if (verdict === 'PENDING' || verdict === 'NO_PAGE') misses.push({ c, marks });
+    else {
+      await deps.write(c, marks);
+      summary[verdict === 'AGREES' ? 'agrees' : 'differs']++;
+    }
+  }
+  // A source that is down is not a try: misses are counted only when the cycle's reads mostly worked.
+  summary.systemicFailure = summary.checked >= 3 && misses.length * 2 >= summary.checked;
+  for (const { c, marks } of misses) {
+    await deps.markTried(c.ipoId);
+    if (summary.systemicFailure) continue;
+    await deps.write(c, marks);
+    summary[marks[0].mark.verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
+  }
+  deps.logger.info(summary, 'promoter holding check complete');
+  return summary;
+}
+
+const LIST_URL = 'https://webnodejs.chittorgarh.com/cloud/report/data-read/118';
+
+/** Live wiring: database, provenance, cache and Chittorgarh. The decisions are above. */
+export function makePromoterHoldingCheckDeps(args: {
+  db: NodePgDatabase<typeof schema>;
+  redis: Redis;
+  fetchHtml: (url: string) => Promise<string>;
+  logger: HoldingCheckDeps['logger'];
+}): HoldingCheckDeps {
+  const { db, redis } = args;
+  const fieldSources = new FieldSourcesRepository(db, redis);
+  const lists = new Map<number, Promise<Map<string, string>>>();
+  const memo = (ipoId: string) => `promoter-holding-check:${ipoId}`;
+
+  const loadList = async (year: number): Promise<Map<string, string>> => {
+    const urls = new Map<string, string>();
+    for (let page = 1; page <= 100; page++) {
+      const res = await fetch(`${LIST_URL}/${page}/10/${year}/${year}-${String(year + 1).slice(2)}/0/all/0?search=&v=15-11`, {
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.chittorgarh.com/' },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) throw new Error(`chittorgarh IPO list ${year} answered ${res.status}`);
+      const rows = ((await res.json()) as { reportTableData?: Array<Record<string, unknown>> }).reportTableData ?? [];
+      const before = urls.size;
+      for (const r of rows) {
+        urls.set(
+          normalizeCompanyNameForMatching(String(r.Company ?? '')),
+          `https://www.chittorgarh.com/ipo/${String(r['~urlrewrite_folder_name'])}/${String(r['~id'])}/`
+        );
+      }
+      if (rows.length < 10 || urls.size === before) break;
+    }
+    return urls;
+  };
+
+  return {
+    async loadCandidates() {
+      const rows = (
+        await db.execute(sql`
+          select i.id::text as "ipoId", i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
+                 i.open_date::text as "openDate",
+                 f.promoter_holding_pre_issue::text as pre, f.promoter_holding_post_issue::text as post,
+                 a.source::text as "preSource", a.data_lineage as "preLineage",
+                 b.source::text as "postSource", b.data_lineage as "postLineage"
+            from financial_data f
+            join ipos i on i.id = f.ipo_id
+            left join field_sources a on a.ipo_id = i.id and a.table_name = 'financial_data'
+                 and coalesce(a.row_key, '') = '' and a.field_name = 'promoterHoldingPreIssue'
+            left join field_sources b on b.ipo_id = i.id and b.table_name = 'financial_data'
+                 and coalesce(b.row_key, '') = '' and b.field_name = 'promoterHoldingPostIssue'
+           where i.hidden_at is null
+             and (f.promoter_holding_pre_issue is not null or f.promoter_holding_post_issue is not null)
+           order by (i.status::text in ('OPEN','UPCOMING','CLOSED')) desc, i.open_date desc nulls last`)
+      ).rows as Array<Record<string, string | null> & { preLineage: unknown; postLineage: unknown }>;
+      return rows.map((r) => ({
+        ipoId: String(r.ipoId),
+        slug: String(r.slug),
+        companyName: String(r.companyName),
+        verifierUrl: r.verifierUrl,
+        openDate: r.openDate,
+        columns: {
+          promoterHoldingPreIssue: { value: r.pre, source: r.preSource, lineage: r.preLineage },
+          promoterHoldingPostIssue: { value: r.post, source: r.postSource, lineage: r.postLineage },
+        },
+      }));
+    },
+    // Redis is best effort: unreadable means try again.
+    triedRecently: async (ipoId) => redis.get(memo(ipoId)).then((v) => v !== null, () => false),
+    markTried: async (ipoId) => {
+      await redis.set(memo(ipoId), '1', 'EX', HOLDING_RETRY_SECONDS).catch((err) => args.logger.warn({ ipoId, err }, 'promoter holding check: memo not set'));
+    },
+    async listedUrl(c) {
+      if (!c.openDate) return null;
+      const [y, m] = c.openDate.split('-').map(Number);
+      const year = m >= 4 ? y : y - 1;
+      if (!lists.has(year)) lists.set(year, loadList(year));
+      return (await lists.get(year)!).get(normalizeCompanyNameForMatching(c.companyName)) ?? null;
+    },
+    fetchHtml: args.fetchHtml,
+    async write(c, marks) {
+      for (const { column, mark } of marks) {
+        await fieldSources.mergeLineage({
+          ipoId: c.ipoId,
+          tableName: 'financial_data',
+          fieldName: column,
+          patch: { holdingCheck: mark },
+          // Used only for a value with no provenance row: the documents are this column's writer.
+          sourceIfNew: 'DRHP',
+          updatedBy: 'PROMOTER_HOLDING_CHECK',
+        });
+      }
+    },
+    now: () => new Date().toISOString(),
+    logger: args.logger,
+  };
+}

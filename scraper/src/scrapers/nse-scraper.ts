@@ -1,3 +1,4 @@
+import { parseNSESubscriptionTableRows } from './nse-subscription-parser.js';
 import type { Browser } from 'puppeteer';
 import { launchBrowser, createPage, closeBrowser, navigateToUrl, waitForSelector } from '../utils/browser.js';
 import logger from '../utils/logger.js';
@@ -655,85 +656,20 @@ async function scrapeNSESubscriptions(
     // Wait for subscription table to load
     await new Promise(resolve => setTimeout(resolve, 3000));
 
-    // Extract subscription data from HTML table
-    const subscriptionData = await page.evaluate((compName, sym) => {
-      // Find subscription table (look for table with subscription data)
-      const tables = document.querySelectorAll('table');
-      let subscriptionTable: Element | null = null;
-
-      for (const table of Array.from(tables)) {
-        const tableText = table.textContent || '';
-        if (tableText.includes('QIB') || tableText.includes('NII') || tableText.includes('Retail') ||
-            tableText.includes('Qualified Institutional') || tableText.includes('Non Institutional')) {
-          subscriptionTable = table;
-          break;
-        }
+    // Extract the subscription table's rows; parseNSESubscriptionTableRows reads them
+    const rows = await page.evaluate(() => {
+      for (const table of Array.from(document.querySelectorAll('table'))) {
+        const text = table.textContent || '';
+        if (!['QIB', 'NII', 'Retail', 'Qualified Institutional', 'Non Institutional'].some((k) => text.includes(k))) continue;
+        return Array.from(table.querySelectorAll('tbody tr')).flatMap((row) => {
+          const cells = row.querySelectorAll('td');
+          if (cells.length < 2) return [];
+          return [{ category: cells[0]?.textContent || '', value: cells[cells.length - 1]?.textContent || '' }];
+        });
       }
-
-      if (!subscriptionTable) {
-        console.log('No subscription table found');
-        return null;
-      }
-
-      // Initialize subscription object
-      const subscription: any = {
-        ipoCompanyName: compName,
-        ipoSymbol: sym,
-        qibSubscription: 0,
-        niiSubscription: 0,
-        retailSubscription: 0,
-        totalSubscription: 0,
-        timestamp: new Date().toISOString()
-      };
-
-      // Parse table rows
-      const rows = subscriptionTable.querySelectorAll('tbody tr');
-      for (const row of Array.from(rows)) {
-        const cells = row.querySelectorAll('td');
-        if (cells.length < 2) continue;
-
-        const category = cells[0]?.textContent?.trim().toUpperCase() || '';
-        const subscriptionText = cells[cells.length - 1]?.textContent?.trim() || '';
-
-        // Parse "times subscribed" value (e.g., "5.23x" or "5.23 times")
-        const subscriptionMatch = subscriptionText.match(/([\d.]+)/);
-        if (!subscriptionMatch) continue;
-
-        const timesSubscribed = parseFloat(subscriptionMatch[1]);
-        if (isNaN(timesSubscribed)) continue;
-
-        // Map category to subscription fields (AC5)
-        if (category.includes('QIB') || category.includes('QUALIFIED INSTITUTIONAL')) {
-          subscription.qibSubscription = timesSubscribed;
-        } else if (category.includes('NII') || category.includes('NON-INSTITUTIONAL') || category.includes('NON INSTITUTIONAL')) {
-          subscription.niiSubscription = timesSubscribed;
-        } else if (category.includes('RETAIL') || category.includes('RII') || category.includes('INDIVIDUAL')) {
-          subscription.retailSubscription = timesSubscribed;
-        } else if (category.includes('EMPLOYEE')) {
-          subscription.employeeSubscription = timesSubscribed;
-        } else if (category.includes('TOTAL') || category.includes('OVERALL')) {
-          subscription.totalSubscription = timesSubscribed;
-        }
-      }
-
-      // Calculate total if not found
-      if (subscription.totalSubscription === 0) {
-        subscription.totalSubscription = Math.max(
-          subscription.qibSubscription,
-          subscription.niiSubscription,
-          subscription.retailSubscription
-        );
-      }
-
-      // Return null if no valid data found
-      if (subscription.qibSubscription === 0 &&
-          subscription.niiSubscription === 0 &&
-          subscription.retailSubscription === 0) {
-        return null;
-      }
-
-      return subscription;
-    }, companyName, symbol);
+      return [];
+    });
+    const subscriptionData = parseNSESubscriptionTableRows(rows, symbol, companyName);
 
     await page.close();
 
@@ -750,7 +686,7 @@ async function scrapeNSESubscriptions(
       total: subscriptionData.totalSubscription
     }, 'Subscription data scraped from browser (AC5)');
 
-    return subscriptionData as ScrapedSubscription;
+    return subscriptionData;
 
   } catch (error) {
     logger.error({

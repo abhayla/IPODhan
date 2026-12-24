@@ -1989,7 +1989,12 @@ export async function persistFilingExtraction(
       previousValue,
       previousSource,
       // OD-97 (a): the per-value mark rides in provenance; unknown is omitted.
-      dataLineage: ocrMark ? { ...lineage, ocr: ocrMark } : lineage,
+      dataLineage: {
+        ...lineage,
+        ...(ocrMark ? { ocr: ocrMark } : {}),
+        // The page shows a promoter holding only when its basis is known (web/lib/ipo-detail/promoter-holding-basis).
+        ...(tableName === 'financial_data' && fieldName.startsWith('promoterHolding') ? { basis: 'PROMOTER_AND_GROUP' } : {}),
+      },
       updatedBy: 'FILING_PERSISTER',
     });
   };
