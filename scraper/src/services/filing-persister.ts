@@ -2483,6 +2483,10 @@ export async function persistFilingExtraction(
   // W-147: drop any headline column a price band advertisement already owns,
   // BEFORE the admin-protection gate and the write.
   for (const [col, v] of Object.entries(iposCandidate)) receiptFields.push(receipt('ipos', col, v));
+  // E-1 (§1.2.1, OD-269): a filing's allotment and listing dates are recorded against the document
+  // (receipt above) and are never a claim. The consolidation door has no E-1 check of its own, so
+  // leaving them in would fill a blank column with no field_sources row (PR 2222 review, B1).
+  for (const col of ['allotmentDate', 'listingDate']) delete iposCandidate[col];
   // PR #1460 round 1 MAJOR-3 (OD-161, OD-162, OD-73, B8 one decision point): for the cover block's
   // two `ipos` columns the persister writes ONLY an empty column. The receipt above is always
   // filed; an identical stored value is credited by it with no write and no re-stamp (OD-73), and

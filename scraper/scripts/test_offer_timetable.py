@@ -126,3 +126,14 @@ def test_lot_is_not_read_when_the_two_statements_differ():
 
 def test_lot_is_not_read_from_the_body_of_a_mainboard_document():
     assert headline(load("maharaja-polyfab-prospectus"), "MAINBOARD")["lot_size"] is None
+
+
+@pytest.mark.parametrize("person", ["Murali Krishna", "K Sreepriya"])
+def test_a_contact_persons_name_is_never_glued_to_a_company_suffix(person):
+    lines = ["KFin Technologies", person, "Limited"]
+    assert cover_block._join_wrapped_names(lines) == lines
+
+
+def test_a_wrapped_firm_name_is_still_joined():
+    assert cover_block._join_wrapped_names(["Integrated Registry Management Services", "Private Limited"]) == [
+        "Integrated Registry Management Services Private Limited"]

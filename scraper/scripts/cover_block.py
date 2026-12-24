@@ -328,10 +328,18 @@ _NAME_HEAD = re.compile(r"^\s*[A-Z][A-Za-z&.' \-]+?(?<!Private)(?<!Limited)\s*$"
 _SUFFIX_ONLY = re.compile(r"^\s*(?:Private\s+Limited|Pvt\.?\s*Ltd\.?|Limited|LLP)\s*$", re.I)
 
 
+# A head line is joined only when it reads as a firm, never a bare person name ("Murali Krishna").
+_FIRM_WORD = re.compile(
+    r"\b(?:Services?|Registry|Registrars?|Technologies|Consultants?|Consultancy|Securities|Management|"
+    r"Intime|Capital|Corporate|Advisors?|Advisory|Financial|Shares?|Solutions|Associates|Computers?|Fintech)\b",
+    re.I,
+)
+
+
 def _join_wrapped_names(lines):
     out = []
     for line in lines:
-        if out and _SUFFIX_ONLY.match(line) and _NAME_HEAD.match(out[-1]) and len(out[-1].split()) >= 2:
+        if out and _SUFFIX_ONLY.match(line) and _NAME_HEAD.match(out[-1]) and _FIRM_WORD.search(out[-1]):
             out[-1] = out[-1].rstrip() + " " + line.strip()
         else:
             out.append(line)
