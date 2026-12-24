@@ -12,6 +12,8 @@ import importlib.util
 import json
 import os
 
+import pytest
+
 HERE = os.path.dirname(__file__)
 spec = importlib.util.spec_from_file_location("efp", os.path.join(HERE, "extract_financials_pdf.py"))
 efp = importlib.util.module_from_spec(spec)
@@ -76,3 +78,66 @@ def test_a_ratio_row_does_not_make_the_companys_own_table_another_companys():
     with open(path, encoding="utf-8") as f:
         out = efp.extract_from_texts([(int(i), t) for i, t in json.load(f)])
     assert out["metrics"]["ebitda"] == {2026: 416.86, 2025: 357.88, 2024: 225.51}
+
+
+def test_a_day_count_footnote_is_not_the_revenue_series():
+    """Kanohar prospectus p255 footnotes "revenue from operations * 365 days (366 days for Fiscal 2024)".
+    It was read as revenue {365, 366, 2024}, so the company's own KPI table on p159 "disagreed" with the
+    statement and was refused. Pages 74, 159 and 255 of the filing, verbatim."""
+    path = os.path.join(HERE, "..", "tests", "fixtures", "kanohar-prospectus-day-footnote-pages.json")
+    with open(path, encoding="utf-8") as f:
+        out = efp.extract_from_texts([(int(i), t) for i, t in json.load(f)])
+    assert out["metrics"]["revenue"] == {2026: 6538.39, 2025: 4506.12, 2024: 2766.9}
+    assert out["metrics"]["profit"] == {2026: 1297.33, 2025: 651.18, 2024: 177.55}
+    assert out["metrics"]["ebitda"] == {2026: 1804.16, 2025: 933.92, 2024: 310.72}
+
+
+def test_a_peer_table_carried_onto_the_next_page_is_still_a_peer_table():
+    """AppL Containers DRHP p145-146, verbatim: the comparison with listed peers runs over the page break,
+    and the second page has no year line, heading or revenue row above its EPS row."""
+    path = os.path.join(HERE, "..", "tests", "fixtures", "appl-drhp-continued-peer-pages.json")
+    with open(path, encoding="utf-8") as f:
+        first, second = [t.split("\n") for _i, t in json.load(f)]
+    row = next(i for i, ln in enumerate(second) if ln.startswith("Basic (15)"))
+    assert not efp._in_comparison_table(second, row)
+    assert efp._continues_peer_table(first, second, row)
+    assert not efp._continues_peer_table([], second, row)
+
+
+def test_a_new_year_header_on_the_next_page_ends_the_carried_peer_table():
+    path = os.path.join(HERE, "..", "tests", "fixtures", "appl-drhp-continued-peer-pages.json")
+    with open(path, encoding="utf-8") as f:
+        first, _second = [t.split("\n") for _i, t in json.load(f)]
+    own = ["Particulars March 31, 2025 March 31, 2024", "Net Worth 5,483.54 2,199.12"]
+    assert not efp._continues_peer_table(first, own, 1)
+
+
+def test_a_repeated_year_above_the_tables_own_header_does_not_refuse_it():
+    """Composed lines, not a filing: the comparison table's own lines above a company table."""
+    lines = dict(pages(181))[181].split("\n")
+    peer = [ln for ln in lines if ln.startswith("(FY 2025) (FY 2024)")][:1]
+    own = peer + ["Particulars March 31, 2025 March 31, 2024 March 31, 2023", "EBITDA 793.68 522.68 157.26"]
+    assert efp._in_comparison_table(peer + ["EBITDA 793.68 1,232.40 131.13"], 1)
+    assert not efp._in_comparison_table(own, 2)
+
+
+@pytest.mark.parametrize("header", [
+    ["Particulars 31-Mar-25 31-Mar-24 31-Mar-23"],
+    ["As at March 31, 2025", "As at March 31, 2024"],
+])
+def test_the_pages_own_year_header_ends_the_carried_peer_table(header):
+    """Composed header lines under the real AppL comparison page."""
+    path = os.path.join(HERE, "..", "tests", "fixtures", "appl-drhp-continued-peer-pages.json")
+    with open(path, encoding="utf-8") as f:
+        first, _second = [t.split("\n") for _i, t in json.load(f)]
+    own = header + ["Net Worth 5,483.54 2,199.12 457.92"]
+    assert not efp._continues_peer_table(first, own, len(header))
+
+
+def test_the_reader_takes_no_ebitda_from_a_carried_peer_table():
+    """Transline's real peer page, split at its EBITDA row so that the row lands on a second page with no
+    header of its own (a composed page break), after the company's real statement pages."""
+    peer = dict(pages(181))[181].split("\n")
+    at = next(i for i, ln in enumerate(peer) if ln.startswith("EBITDA(4)"))
+    split = pages(24, 259) + [(300, "\n".join(peer[:at])), (301, peer[at])]
+    assert "ebitda" not in efp.extract_from_texts(split)["metrics"]
