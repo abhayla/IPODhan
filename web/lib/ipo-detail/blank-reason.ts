@@ -4,12 +4,13 @@
  * Pure and client-safe: the evidence is collected in lib/services/blank-reasons-read.ts.
  */
 
-export type BlankReason = 'NOT_ANNOUNCED_YET' | 'NOT_APPLICABLE' | 'NOT_IN_FILING' | 'UNCONFIRMED';
+export type BlankReason = 'NOT_ANNOUNCED_YET' | 'NOT_APPLICABLE' | 'NOT_IN_FILING' | 'CORRIGENDUM' | 'UNCONFIRMED';
 
 export const BLANK_TEXT: Readonly<Record<BlankReason, string>> = {
   NOT_ANNOUNCED_YET: 'Not announced yet',
   NOT_APPLICABLE: 'Not applicable to this IPO',
   NOT_IN_FILING: 'Not stated in the offer document',
+  CORRIGENDUM: 'Changed by a corrigendum',
   UNCONFIRMED: 'Not confirmed yet',
 };
 
@@ -43,6 +44,7 @@ export const BLANK_FIELDS = {
   'ipos.companyDescription': { label: 'About the company' },
   'ipo_details.competitiveStrengths': { label: 'Competitive strengths' },
   reservation: { label: 'Reservation' },
+  'ipo_details.allocationPct': { label: 'Reservation limits' },
   anchor: { label: 'Anchor investors', event: 'anchor' },
   subscription: { label: 'Subscription', event: 'bidding' },
   listingPrice: { label: 'Listing price', event: 'listing' },
@@ -85,6 +87,8 @@ export interface BlankContext {
   statedAbsent: ReadonlySet<string>;
   /** A check refused a value, or a source gave one: the value exists and we are not showing it. */
   unconfirmed: ReadonlySet<string>;
+  /** A correction notice replaced the offer document's figure, and no new one is shown (OD-339). */
+  changedByNotice?: ReadonlySet<string>;
 }
 
 /** Bidding opens at most this many calendar days after the anchor day (weekend plus holidays). */
@@ -104,6 +108,7 @@ function stillToCome(event: Event, c: BlankContext): boolean {
 }
 
 function reasonFor(key: BlankFieldKey, c: BlankContext): BlankReason {
+  if (c.changedByNotice?.has(key)) return 'CORRIGENDUM';
   if (c.unconfirmed.has(key)) return 'UNCONFIRMED';
   if (c.valueNotApplicable.has(key)) return 'NOT_APPLICABLE';
   const field: { label: string; event?: Event } = BLANK_FIELDS[key];
@@ -121,7 +126,7 @@ export function blankReasons(hasValue: Partial<Record<BlankFieldKey, boolean>>, 
   return out;
 }
 
-const ORDER: readonly BlankReason[] = ['NOT_ANNOUNCED_YET', 'NOT_APPLICABLE', 'NOT_IN_FILING', 'UNCONFIRMED'];
+const ORDER: readonly BlankReason[] = ['CORRIGENDUM', 'NOT_ANNOUNCED_YET', 'NOT_APPLICABLE', 'NOT_IN_FILING', 'UNCONFIRMED'];
 
 export interface BlankGroup {
   reason: BlankReason;

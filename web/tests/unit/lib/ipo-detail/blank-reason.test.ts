@@ -67,6 +67,14 @@ describe('blankReasons (OD-312: a reason is proven, never assumed)', () => {
     expect(blankReasons({ 'ipos.lotSize': false }, c)['ipos.lotSize']).toBe('UNCONFIRMED');
   });
 
+  it('says a correction notice is why, over any other doubt (OD-339)', () => {
+    const c = ctx({ changedByNotice: new Set(['ipo_details.allocationPct']), unconfirmed: new Set(['ipo_details.allocationPct']) });
+    expect(blankReasons({ 'ipo_details.allocationPct': false }, c)).toEqual({ 'ipo_details.allocationPct': 'CORRIGENDUM' });
+    expect(groupBlankReasons(blankReasons({ 'ipo_details.allocationPct': false }, c), new Set())).toEqual([
+      { reason: 'CORRIGENDUM', text: 'Changed by a corrigendum', labels: ['Reservation limits'] },
+    ]);
+  });
+
   it('uses the recorded absence and the value rule', () => {
     const c = ctx({ statedAbsent: new Set(['peers']), valueNotApplicable: new Set(['ipo_details.ofsIssue']) });
     expect(blankReasons({ peers: false, 'ipo_details.ofsIssue': false }, c)).toEqual({
