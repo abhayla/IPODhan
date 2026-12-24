@@ -7,7 +7,6 @@ read safely gives a reason and no value: a wrong name or half a list is worse th
 A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lines_from_words`.
 """
 
-import collections
 import re
 
 import objects_of_offer
@@ -778,30 +777,31 @@ class _IssueColumnUnreadable(Exception):
     """A table with a total and a "From ... Proceeds" column whose figures cannot be told apart."""
 
 
-def _amount_counts(table):
-    """How often each figure is printed in the table. Year columns that split a figure print it once more."""
+def _object_row_figures(table):
+    """The figures of each object row (not of a total row). Year columns that split a figure print it once more."""
     cells = [[re.sub(r"\s+", " ", c or "").strip() for c in row] for row in table]
     values = [{k: float(m.group(1).replace(",", "")) for k, m in enumerate(map(_OBJ_AMOUNT_RX.match, row))
                if m and not m.group(1).startswith("[")} for row in cells]
     first = next((k for k, found in enumerate(values) if found), len(cells))
     years = {k for row in cells[:first] for k, c in enumerate(row) if re.search(r"fiscal|\bFY\b|\b20\d\d-\d\d\b", c, re.I)}
-    counts = collections.Counter(v for found in values for v in found.values())
-    for found in values[first:]:
+    rows = []
+    for row, found in zip(cells[first:], values[first:]):
+        words = " ".join(c for c in row if re.search(r"[A-Za-z]{3}", c))
+        if not words or re.match(r"(?:sub[\s-]*)?total\b|net\s+proceeds", words, re.I):
+            continue
         split = [v for k, v in found.items() if k in years]
-        if len(split) >= 2:
-            counts[round(sum(split), 2)] += 1
-    return counts
+        rows.append(list(found.values()) + ([sum(split)] if len(split) >= 2 else []))
+    return rows
 
 
 def _may_be_total_cost(items, refused):
-    """After a refused issue column, a figure read elsewhere is the issue's only if the refused tables print it
-    twice: as the total and again as what the issue pays (a schedule may differ by up to 0.5%). Printed once, it
-    may be the cost of the object."""
-    def printings(amount):
-        return sum(count for value, count in refused.items() if abs(value - amount) <= amount * 0.005)
+    """After a refused issue column, a figure read elsewhere is the issue's only if one object row of a refused
+    table prints it twice: as the total and again as what the issue pays (a schedule may differ by up to 0.5%).
+    Printed once, it may be the cost of the object."""
+    def twice(amount):
+        return any(sum(abs(value - amount) <= amount * 0.005 for value in row) >= 2 for row in refused)
 
-    return bool(refused) and any(i["printed_amount"] is not None and printings(i["printed_amount"]) < 2
-                                 for i in items)
+    return bool(refused) and any(i["printed_amount"] is not None and not twice(i["printed_amount"]) for i in items)
 
 
 def _paid_from_issue(row, names):
@@ -1110,7 +1110,7 @@ def _whole_words_only(result):
 
 def read_objects_table(page_texts, tables_for_page):
     """{"items", "page", "reason"}: the objects table, only when every table that qualifies says the same."""
-    found, refused, refused_page, proven = [], collections.Counter(), None, False
+    found, refused, refused_page, proven = [], [], None, False
     for pos, (index, text) in enumerate(page_texts):
         if not _OBJ_HEAD_RX.search(text or ""):
             continue
@@ -1125,7 +1125,7 @@ def read_objects_table(page_texts, tables_for_page):
                 try:
                     items = _objects_rows(table, unit.group(1).lower())
                 except _IssueColumnUnreadable:
-                    refused += _amount_counts(table)
+                    refused += _object_row_figures(table)
                     refused_page = page_index
                     continue
                 if items:
