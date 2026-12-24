@@ -206,10 +206,12 @@ export async function rebuildIpoPlanInTx(
   manifest: PlanManifest,
   before: Pick<PlanIpo, 'segment' | 'listingExchanges' | 'offeringType'>
 ): Promise<PlanRebuildSummary> {
-  const cur = await tx.execute(sql`SELECT segment, listing_exchanges, offering_type::text AS offering_type FROM ipos WHERE id = ${ipoId}::uuid`);
-  const ipoRow = cur.rows[0] as { segment: string | null; listing_exchanges: string[] | null; offering_type: string | null } | undefined;
+  const cur = await tx.execute(sql`SELECT segment, listing_exchanges, offering_type::text AS offering_type, status::text AS status FROM ipos WHERE id = ${ipoId}::uuid`);
+  const ipoRow = cur.rows[0] as
+    | { segment: string | null; listing_exchanges: string[] | null; offering_type: string | null; status: string | null }
+    | undefined;
   if (!ipoRow) throw new Error(`rebuildIpoPlanInTx: IPO ${ipoId} not found`);
-  const after: PlanIpo = { id: ipoId, segment: ipoRow.segment, listingExchanges: ipoRow.listing_exchanges, offeringType: ipoRow.offering_type };
+  const after: PlanIpo = { id: ipoId, segment: ipoRow.segment, listingExchanges: ipoRow.listing_exchanges, offeringType: ipoRow.offering_type, status: ipoRow.status };
   const typeKeyBefore = resolveIpoTypeKey(before);
   const typeKeyAfter = resolveIpoTypeKey(after);
   if (!planInputsChanged(manifest, before, after)) {
