@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankEvidence, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
+import { blankEvidence, fixedPriceByExchange, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
 import { EXTRACTOR_VERSION } from '../../../../../scraper/src/services/extractor-version-floors';
 
 const absent = (over: Record<string, unknown> = {}) => ({
@@ -63,5 +63,25 @@ describe('value and type rules', () => {
     expect(mainboard.has('ipo_details.marketMakerName')).toBe(true);
     expect(mainboard.has('ipo_details.employeeDiscount')).toBe(false);
     expect(typeNotApplicableFields({ segment: 'SME', offeringType: 'IPO', listingExchanges: ['NSE'] }).has('ipo_details.employeeDiscount')).toBe(true);
+  });
+});
+
+describe('fixedPriceByExchange (no anchor round)', () => {
+  const nse = { source: 'NSE', witnesses: null };
+  const at = (over: Record<string, unknown> = {}) =>
+    fixedPriceByExchange({ issueType: 'FIXED_PRICE', priceMin: 100, priceMax: 100, provenance: nse, ...over });
+
+  it('is true when the exchange says fixed price', () => {
+    expect(at()).toBe(true);
+    expect(at({ provenance: { source: 'DRHP', witnesses: [{ source: 'BSE', value: 'FIXED_PRICE', outcome: 'SUPPLIED' }] } })).toBe(true);
+  });
+
+  it('states nothing when the type is missing, not from an exchange, or doubtful', () => {
+    expect(at({ issueType: null })).toBe(false);
+    expect(at({ issueType: 'BOOK_BUILDING' })).toBe(false);
+    expect(at({ provenance: null })).toBe(false);
+    expect(at({ provenance: { source: 'CHITTORGARH', witnesses: null } })).toBe(false);
+    expect(at({ priceMin: 95, priceMax: 100 })).toBe(false);
+    expect(at({ provenance: { source: 'NSE', witnesses: [{ source: 'BSE', value: 'BOOK_BUILDING', outcome: 'SUPPLIED' }] } })).toBe(false);
   });
 });

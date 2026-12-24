@@ -4,7 +4,7 @@
  * Server-only.
  */
 import { desc, eq, and, isNull } from 'drizzle-orm';
-import { documentFetchState, fieldExtractionFailures, ipoFieldPlan } from '@ipodhan/shared/db/schema';
+import { documentFetchState, fieldExtractionFailures, fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
@@ -109,6 +109,26 @@ export function valueRules(i: { issueSize: number | null; fresh: number | null; 
   return new Set();
 }
 
+const EXCHANGES: ReadonlySet<string> = new Set(['NSE', 'BSE']);
+
+/**
+ * A fixed-price issue has no anchor round. Said only when an exchange gave the type and nothing casts
+ * doubt on it: no exchange says otherwise and the stored prices are not a band.
+ */
+export function fixedPriceByExchange(i: {
+  issueType: string | null;
+  priceMin: number | null;
+  priceMax: number | null;
+  provenance: { source: string; witnesses: unknown } | null;
+}): boolean {
+  if (i.issueType !== 'FIXED_PRICE' || !i.provenance) return false;
+  if (i.priceMin !== null && i.priceMax !== null && i.priceMin !== i.priceMax) return false;
+  const witnesses = (Array.isArray(i.provenance.witnesses) ? i.provenance.witnesses : []) as Array<{ source?: string; value?: unknown } | null>;
+  const answers = witnesses.filter((w) => w && EXCHANGES.has(String(w.source)) && w.value !== null && w.value !== undefined);
+  if (answers.some((w) => !String(w?.value).includes('FIXED_PRICE'))) return false;
+  return EXCHANGES.has(i.provenance.source) || answers.length > 0;
+}
+
 export function typeNotApplicableFields(ipo: ApplicabilityIpo): Set<string> {
   const out = new Set<string>(
     notApplicableFieldKeys(ipo).flatMap((k) => {
@@ -159,7 +179,7 @@ export async function loadBlankReasons(
   // A list that cannot be read counts as present: no claim is made about it. Missing evidence
   // leaves every blank UNCONFIRMED.
   const unknown: unknown[] = [null];
-  const [failures, reads, plan, promoters, risks, intermediaries, sellers] = await Promise.all([
+  const [failures, reads, plan, promoters, risks, intermediaries, sellers, typeSource] = await Promise.all([
     or<EvidenceRows['failures']>(
       async () => db.select().from(fieldExtractionFailures)
         .where(and(eq(fieldExtractionFailures.ipoId, ipo.id), isNull(fieldExtractionFailures.resolvedAt)))
@@ -180,6 +200,14 @@ export async function loadBlankReasons(
     or<unknown[]>(() => new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id), unknown),
     or<unknown[]>(() => new IpoIntermediariesRepository(db, redis).listByIpo(ipo.id), unknown),
     or<unknown[]>(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id).then((s) => [...s.rows]), unknown),
+    or<{ source: string; witnesses: unknown } | null>(
+      async () =>
+        (
+          await db.select({ source: fieldSources.source, witnesses: fieldSources.witnesses }).from(fieldSources)
+            .where(and(eq(fieldSources.ipoId, ipo.id), eq(fieldSources.tableName, 'ipo_details'), eq(fieldSources.fieldName, 'issueType')))
+        )[0] ?? null,
+      null
+    ),
   ]);
 
   const row = ipo as unknown as Row;
@@ -255,6 +283,16 @@ export async function loadBlankReasons(
   });
   for (const k of valueRules({ issueSize: num(row.issueSize), fresh: num(d.freshIssue), ofs: num(d.ofsIssue) })) {
     evidence.valueNotApplicable.add(k);
+  }
+  if (
+    fixedPriceByExchange({
+      issueType: (d.issueType as string | null) ?? null,
+      priceMin: num(row.priceRangeMin),
+      priceMax: num(row.priceRangeMax),
+      provenance: typeSource,
+    })
+  ) {
+    evidence.valueNotApplicable.add('anchor');
   }
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   return blankReasons(has, {

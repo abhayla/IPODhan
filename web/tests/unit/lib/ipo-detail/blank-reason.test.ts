@@ -109,4 +109,10 @@ describe('groupBlankReasons', () => {
       ['UNCONFIRMED', ['Company financials', 'Company contact details']],
     ]);
   });
+
+  it('says why a fixed-price issue has no anchor investors', () => {
+    expect(groupBlankReasons({ anchor: 'NOT_APPLICABLE' }, new Set())[0].labels).toEqual([
+      'Anchor investors (a fixed-price issue has no anchor round)',
+    ]);
+  });
 });

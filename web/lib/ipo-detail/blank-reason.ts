@@ -136,6 +136,8 @@ function labelsFor(keys: readonly BlankFieldKey[], reasons: BlankReasons, reason
   return mine.flatMap((k) => {
     if (reasons.financials === reason && k.startsWith('financial_data.')) return [];
     if (wholeContact && CONTACT.includes(k)) return k === CONTACT[0] ? ['Company contact details'] : [];
+    // The only way the anchor book is not applicable.
+    if (k === 'anchor' && reason === 'NOT_APPLICABLE') return [`${BLANK_FIELDS[k].label} (a fixed-price issue has no anchor round)`];
     return [BLANK_FIELDS[k].label];
   });
 }
