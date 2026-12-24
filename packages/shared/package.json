@@ -9,6 +9,7 @@
     "./db/schema": "./src/db/schema.ts",
     "./db/database-clock": "./src/db/database-clock.ts",
     "./repositories": "./src/repositories/index.ts",
+    "./repositories/ipo-repository": "./src/repositories/ipo-repository.ts",
     "./repositories/data-conflicts-repository": "./src/repositories/data-conflicts-repository.ts",
     "./repositories/ipo-field-plan-repository": "./src/repositories/ipo-field-plan-repository.ts",
     "./repositories/field-sources-repository": "./src/repositories/field-sources-repository.ts",

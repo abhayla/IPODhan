@@ -96,8 +96,12 @@
  * Group merge 12 takes '@2026-12-24o' ('24n' is group merge 11's): net worth is read from a row labelled
  * "as restated" (Oswal Cables), and no standalone statement or diluted EPS table is read where a consolidated
  * one is printed. Adverts are named too, so one version covers every document read in this release.
+ *
+ * Group merge 14 takes '@2026-12-24p' ('24o' is group merge 12's): a cover offer sentence without the words
+ * "face value" gives the face value, and one promoter's row is refused as the promoters' holding when more
+ * than one promoter is named (E-live-wrong-values-1224).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24o';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24p';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -186,6 +190,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24n': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Group merge 12: "Net worth, as restated" rows; no standalone figure where a consolidated one is printed.
   'extract_filing.py@2026-12-24o': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 14: cover face value (Paptech), the advert's one-promoter holding refusal, and the anchor
+  // letter parser (E-fill-anchor: header "a %", lost percent point, price votes, one-decimal amounts).
+  'extract_filing.py@2026-12-24p': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

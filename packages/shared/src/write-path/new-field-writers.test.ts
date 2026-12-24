@@ -36,7 +36,7 @@ const WRITERS: Record<string, Listed> = {
     writers: ['upsert > listingPerformance', 'writeDayPrices > listingPerformance', 'writeShareAction > listingPerformance'],
     check: `${R}/listing-performance-repository.ts`,
   },
-  [`${R}/ipo-repository.ts`]: { writers: ['mirrorListingExchangesToDetails > ipoDetails'], none: 'ipo_details.exchanges only, not a new field' },
+  [`${R}/ipo-repository.ts`]: { writers: ['mirrorListingExchangesToDetails > ipoDetails', 'writeDetailsExchanges > ipoDetails'], none: 'ipo_details.exchanges only, not a new field' },
   'scraper/src/repositories/anchor-investor-repository.ts': { writers: ['create > anchorInvestors', 'update > anchorInvestors'], check: `${S}/anchor-persister.ts` },
   'scraper/src/repositories/peer-company-repository.ts': {
     writers: ['batchCreate > peerCompanies', 'create > peerCompanies', 'replaceForIpo > peerCompanies'],
@@ -51,7 +51,8 @@ const WRITERS: Record<string, Listed> = {
   },
   'packages/shared/src/services/admin-list-write.ts': { writers: ['writeList > anchorInvestors'], check: 'packages/shared/src/services/admin-list-write.ts' },
   // D94: the plan is gated (`gatePlan`) before `apply` writes it.
-  [`${S}/chittorgarh-issue-structure-fill.ts`]: { writers: ['makeIssueStructureFillDeps > ipoReservation', 'makeIssueStructureFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-issue-structure-fill.ts` },
+  // The anchor row holds totals only (no investor list): `planAnchorFill` checks shares times price.
+  [`${S}/chittorgarh-issue-structure-fill.ts`]: { writers: ['makeIssueStructureFillDeps > anchorInvestors', 'makeIssueStructureFillDeps > ipoReservation', 'makeIssueStructureFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-issue-structure-fill.ts` },
   [`${S}/chittorgarh-issuer-contact-fill.ts`]: { writers: ['makeIssuerContactJobDeps > ipoDetails'], check: `${S}/chittorgarh-issuer-contact-fill.ts` },
   [`${S}/daily-close-store.ts`]: { writers: ['reworkDayPrices > writeDayPrices'], check: `${R}/listing-performance-repository.ts` },
   // A bonus or split from the exchanges' corporate actions: the exemption above.
