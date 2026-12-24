@@ -146,6 +146,7 @@ import { readWakeTrigger } from './scheduler/wake-trigger.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
+import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from './services/chittorgarh-value-fill.js';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
 import { evaluateFreshness } from './services/freshness-monitor.js';
@@ -1457,6 +1458,17 @@ async function runDueStepCycle(
         })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issue structure fill: ${f.slug}: ${f.cause}`) };
+      return { success: true };
+    });
+  }
+
+  // D94 / OD-296: blank figures of current IPOs from their Chittorgarh page, documents and exchanges first.
+  if (FEATURE_FLAGS.ENABLE_CHITTORGARH_VALUE_FILL) {
+    await runCycleStep('aggregator:CHITTORGARH_VALUE_FILL', async () => {
+      const summary = await runChittorgarhValueFill(
+        makeChittorgarhValueFillDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
+      );
+      if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh value fill: ${f.slug}: ${f.cause}`) };
       return { success: true };
     });
   }

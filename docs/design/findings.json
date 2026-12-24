@@ -1999,7 +1999,7 @@
     {
       "id": "F-205",
       "sev": "MINOR",
-      "status": "OPEN",
+      "status": "FIXED",
       "area": "document_field_receipts -- no page column",
       "title": "The extractor emits a page number per field, but document_field_receipts has no page column to store it, although §9.2 item 9 promises the admin queue a suggestion with \"the document and page\"",
       "detail": "Measured 2026-09-28 on `main`: scraper/src/services/ocr-value-mark.ts's fieldsMark reads f.page from the extractor's own output, so a page number is available at write time. document_field_receipts (the table §9.2 item 9 relies on to show \"the document and page\" for a suggestion) has no page column to persist it into. As things stand, item 9's suggestion can name the document but not the page a reader or admin would need to verify it against.",

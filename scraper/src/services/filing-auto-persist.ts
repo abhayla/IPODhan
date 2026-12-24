@@ -1720,6 +1720,7 @@ export interface AutoPersistDeps {
      * all in the SAME transaction as the status write.
      */
     receiptFields?: Array<{ tableName: string; rowKey: string; fieldName: string; value?: string | null }>;
+    refusedReceipts?: Array<{ tableName: string; rowKey: string | null; fieldName: string | null }>;
   }) => Promise<void>;
   /** Stamp `document_fetch_state.extracted_at` + `extractor_version`. */
   setFetchStateExtracted: (args: {
@@ -1812,6 +1813,46 @@ export async function dropReturnReceipts(tx: { execute: (q: any) => Promise<any>
 }
 
 /**
+ * A value this read refused must not be offered again with the quote an earlier read filed: its
+ * receipts go, for every copy of this document type of the IPO.
+ */
+export async function dropRefusedReceipts(
+  tx: { execute: (q: any) => Promise<any> },
+  documentId: string,
+  refused: ReadonlyArray<{ tableName: string; rowKey: string | null; fieldName: string | null }>
+): Promise<void> {
+  const { sql } = await import('drizzle-orm');
+  for (const k of refused) {
+    await tx.execute(sql`
+      DELETE FROM document_field_receipts
+      WHERE table_name = ${k.tableName}
+        ${k.rowKey === null ? sql`` : sql`AND row_key = ${k.rowKey}`}
+        ${k.fieldName === null ? sql`` : sql`AND field_name = ${k.fieldName}`}
+        AND document_id IN (
+          SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
+          WHERE r.id = ${documentId}::uuid
+        )
+    `);
+  }
+}
+
+/**
+ * A quote and page vouch for the LATEST read only. Cleared for every receipt of this document type before
+ * the read's own receipts are written, so a value dropped by any check, named or not, keeps no proof.
+ */
+export async function clearReceiptProofs(tx: { execute: (q: any) => Promise<any> }, documentId: string): Promise<void> {
+  const { sql } = await import('drizzle-orm');
+  await tx.execute(sql`
+    UPDATE document_field_receipts SET quote = NULL, page = NULL, derived_from = NULL
+    WHERE (quote IS NOT NULL OR page IS NOT NULL OR derived_from IS NOT NULL)
+      AND document_id IN (
+        SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
+        WHERE r.id = ${documentId}::uuid
+      )
+  `);
+}
+
+/**
  * Item 6 (OD-91): write this document's receipt, then reopen the plan rows it
  * supersedes for the fields in that receipt. Runs inside the COMPLETED
  * transaction (`tx`). A receipt is not provenance: nothing here touches
@@ -1827,6 +1868,9 @@ export async function writeReceiptAndReopen(
     value?: string | null;
     sourceText?: string | null;
     ocrConfidence?: number | null;
+    quote?: string | null;
+    page?: number | null;
+    derivedFrom?: unknown;
   }>
 ): Promise<{ reopenedIds: string[]; relaunchCleared?: RelaunchClearSummary | null }> {
   const { sql } = await import('drizzle-orm');
@@ -1834,11 +1878,13 @@ export async function writeReceiptAndReopen(
     // OD-97: source_text / ocr_confidence say where this document read the value.
     const conf = f.ocrConfidence == null ? null : String(f.ocrConfidence);
     await tx.execute(sql`
-      INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text, ocr_confidence)
+      INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text, ocr_confidence, quote, page, derived_from)
       VALUES (${doc.id}::uuid, ${f.tableName}, ${f.rowKey ?? ''}, ${f.fieldName}, ${f.value ?? null},
-              ${f.sourceText ?? null}, ${conf}::numeric)
+              ${f.sourceText ?? null}, ${conf}::numeric, ${f.quote ?? null}, ${f.page ?? null}::integer,
+              ${f.derivedFrom ? JSON.stringify(f.derivedFrom) : null}::jsonb)
       ON CONFLICT (document_id, table_name, row_key, field_name) DO UPDATE
-        SET value = EXCLUDED.value, source_text = EXCLUDED.source_text, ocr_confidence = EXCLUDED.ocr_confidence
+        SET value = EXCLUDED.value, source_text = EXCLUDED.source_text, ocr_confidence = EXCLUDED.ocr_confidence,
+            quote = EXCLUDED.quote, page = EXCLUDED.page, derived_from = EXCLUDED.derived_from
     `);
   }
   // §2.9 + OD-120: on a POSTPONED IPO this document is the relaunch filing; admin values on its
@@ -1905,7 +1951,7 @@ export function buildAutoPersistDeps(
     persistFiling: persistFilingExtraction,
     relaunchClearBeforePersist: (ipoId, doc, extraction) => relaunchClearBeforePersist(db as never, ipoId, doc, extraction, persisterDeps),
     persisterDeps,
-    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields }) {
+    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields, refusedReceipts }) {
       // Round 4: the REAL writer. It does not compute the patch itself — it
       // hands `buildExtractionStatePatch` (the ONE pure function every status
       // write goes through) the same args the caller already decided, and
@@ -1952,6 +1998,8 @@ export function buildAutoPersistDeps(
             const updated = await tx.update(documentsTable).set(patch as never).where(eq(documentsTable.id, documentId))
               .returning({ ipoId: documentsTable.ipoId, type: documentsTable.type, filingDate: documentsTable.filingDate, sha256: documentsTable.sha256 });
             if (updated[0]) await dropReturnReceipts(tx as never, documentId);
+            if (updated[0]) await dropRefusedReceipts(tx as never, documentId, refusedReceipts ?? []);
+            if (updated[0]) await clearReceiptProofs(tx as never, documentId);
             if (updated[0] && receiptFields.length > 0) {
               const written = await writeReceiptAndReopen(tx as never, { id: documentId, ...updated[0] }, receiptFields);
               relaunchCleared = written.relaunchCleared ?? null;
@@ -3286,6 +3334,7 @@ export async function processPendingFilings(
         error: null,
         retryCount: 0,
         receiptFields: summary.receipt_fields ?? [],
+        refusedReceipts: summary.refused_receipts ?? [],
         // Item 18 slice 1b. An empty list here is normal and meaningful: a
         // scanned filing yields no text, nothing is stored, and the purge must
         // therefore never delete its PDF.

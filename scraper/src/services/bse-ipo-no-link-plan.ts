@@ -77,6 +77,8 @@ export interface KeyPlanOptions {
   closedWithinDays: number | null;
   /** Set when some number in the range was not read: why. No row is then linked, a second record may be the unread one. */
   incomplete?: string | null;
+  /** A keyless row that opened before this day is not judged: the read did not go that far down. */
+  coveredSince?: string | null;
   /** Called for every row that gets no decision, with the reason. */
   onSkip?: (row: KeyRow, reason: string) => void;
 }
@@ -84,7 +86,7 @@ export interface KeyPlanOptions {
 const dayNumber = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
 const nameKey = (name: string): string => compactCompanyNameKey(String(name ?? ''));
 
-function inJudgedWindow(row: KeyRow, opts: KeyPlanOptions): boolean {
+export function inJudgedWindow(row: KeyRow, opts: KeyPlanOptions): boolean {
   if (opts.closedWithinDays === null) return true;
   if (!row.closeDate) return true;
   return dayNumber(opts.today) - dayNumber(row.closeDate) <= opts.closedWithinDays;
@@ -132,6 +134,11 @@ export function planBseKeyLinks(allRows: readonly KeyRow[], details: readonly Bs
     }
     if (!inJudgedWindow(row, opts)) {
       opts.onSkip?.(row, `closed more than ${opts.closedWithinDays} days ago: the repair tool judges it`);
+      continue;
+    }
+
+    if (opts.coveredSince && row.openDate < opts.coveredSince) {
+      opts.onSkip?.(row, `opened before ${opts.coveredSince}, further back than this read covers`);
       continue;
     }
 
@@ -188,12 +195,13 @@ export function numbersToRead(boundRecent: readonly number[], boundAll: Readonly
 }
 
 /**
- * The hand tool's range. It always covers the derived window (lowest recent bound - 10 to highest bound + 30), so two
- * records of one issue can never fall into separate runs; --from/--to only widen it. Null when there is no anchor.
+ * The hand tool's starting range (lowest recent bound - 10 to highest bound + 30). It is only the minimum: the pass
+ * reads on below and above it (`readBseRange`). --from/--to only widen it, in either order. Null when there is no anchor.
  */
 export function repairNumberRange(boundAll: Iterable<number>, boundRecent: readonly number[], from: number | null, to: number | null): { hi: number; lo: number } | null {
   if (boundRecent.length === 0) return null;
   const hi = Math.max(...boundAll, ...boundRecent) + 30;
   const lo = Math.min(...boundRecent) - 10;
-  return { hi: Math.max(hi, from ?? hi), lo: Math.max(1, Math.min(lo, to ?? lo)) };
+  const asked = [from, to].filter((n): n is number => n !== null);
+  return { hi: Math.max(hi, ...asked), lo: Math.max(1, Math.min(lo, ...asked)) };
 }

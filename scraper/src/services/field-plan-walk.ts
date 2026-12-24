@@ -57,7 +57,7 @@ import { outcomeCodeNameOf } from './consolidation-outcome-codes.js';
 import { areEquivalent } from './normalization-engine.js';
 import { getFieldRules } from '../config/field-priority-matrix.js';
 import { mapManifestSourceToScraperSource } from '../config/field-source-codes.js';
-import { withFetchProvenance } from '@ipodhan/shared/write-path';
+import { withFetchProvenance, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { defaultSourceUrl } from '../base/source-urls.js';
 import { columnToCamelCase } from '../config/field-name-case.js';
 import {
@@ -270,6 +270,8 @@ export type FieldFetcherAnswer =
       documentType?: string;
       sha256?: string;
       page?: number;
+      /** D36: the quote and page of the document's own record for this value; the merge write checks it. */
+      proof?: FieldEvidence;
       /**
        * Item 38 (OD-161(a) "the document is credited, nothing is written"; OD-73; OD-76): the value is
        * ALREADY stored by its own writer (an IPO-level child-table answer read from the filing
@@ -514,7 +516,7 @@ export interface FieldPlanWalkOrchestrator {
     confidence?: number,
     preResolvedIPO?: any,
     onlyFields?: string[],
-    options?: { planRankWinnerFields?: readonly string[] }
+    options?: { planRankWinnerFields?: readonly string[]; evidence?: Record<string, FieldEvidence | undefined> }
   ): Promise<any>;
   consolidatedUpsertChildRows(
     ipoId: string,
@@ -2309,6 +2311,7 @@ async function runWriteInner(
   try {
     const camelFieldName = columnToCamelCase(plan.fieldName);
     const writeOptions = planRankWins ? { planRankWinnerFields: [camelFieldName] } : undefined;
+    const ipoWriteOptions = answer.proof ? { ...writeOptions, evidence: { [camelFieldName]: answer.proof } } : writeOptions;
     // The manifest's `source` vocabulary (DOC, RHP, PRICE_BAND_AD, ...) is wider than the
     // writer's `ScraperSource` enum — every filing document-type code collapses to DRHP
     // (field-source-codes.ts; `field_sources.source` is a Postgres enum with no 'DOC' member).
@@ -2345,7 +2348,7 @@ async function runWriteInner(
         // slug / resolveIpoRow ONLY, never a claim this write is making —
         // consolidate exactly the one field this write actually supplied.
         [camelFieldName],
-        writeOptions
+        ipoWriteOptions
       );
       if (r?.skipped) return { happened: false, skipReason: r.skipReason ?? 'SKIPPED' };
       // #1229: the orchestrator's merged-record date rule refused this value

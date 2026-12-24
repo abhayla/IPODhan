@@ -40,6 +40,7 @@ import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
 import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
+import { shownRetailMaxAllottees } from '@/lib/utils/max-applicants';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
 import { IpoSummaryPanel } from '@/components/ipo-detail/IpoSummaryPanel';
@@ -848,7 +849,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     qibSharesOffered: ipoDetails.qibSharesOffered,
                     niiSharesOffered: ipoDetails.niiSharesOffered,
                     retailSharesOffered: ipoDetails.retailSharesOffered,
-                    retailMaxAllottees: ipoDetails.retailMaxAllottees,
+                    // Off by default: switched on after live IPOs are checked against their documents.
+                    retailMaxAllottees: shownRetailMaxAllottees(
+                      ipoDetails.retailMaxAllottees,
+                      { retailShares: ipoDetails.retailSharesOffered, lotSize: ipo.lotSize, minRetailLots },
+                      process.env.ENABLE_IPO_MAX_APPLICANTS
+                    ),
                     employeeSharesOffered: ipoDetails.employeeSharesOffered,
                     anchorSharesOffered: ipoDetails.anchorSharesOffered,
                   }}
@@ -1043,6 +1049,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   leadManagers={ipoDetails?.leadManagers ?? null}
                   intermediaries={intermediaryRows}
                   brlmTrackRecords={brlmTrackRecordRows}
+                  combinedRecord={ipoDetails?.leadManagersCombinedRecord ?? null}
                 />
               )}
               <CompanyContactSection

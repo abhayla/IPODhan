@@ -28,6 +28,7 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
   'orchestrator-update': 'main-merge',
   'filing-persister.persistFilingExtraction': 'documents',
   'filing-share-facts': 'documents',
+  'filing-lm-combined': 'documents',
   // A document claim that travels a merge code path is judged with the documents group, not the main merge.
   'data-persister.upsertIPO:document': 'documents',
   'ipo-repository.update:merge-document': 'documents',
