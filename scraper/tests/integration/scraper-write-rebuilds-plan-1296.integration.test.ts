@@ -15,10 +15,14 @@ import { sql, eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import * as schema from '../../../packages/shared/src/db/schema';
 import { IPORepository } from '../../../packages/shared/src/repositories/ipo-repository';
-import { generateFieldPlan } from '../../src/services/field-plan-generator';
+import { generateFieldPlan as generateForIpo } from '../../src/services/field-plan-generator';
 import { loadFieldManifest } from '../../src/config/field-manifest-loader';
 import { FEATURE_FLAGS } from '../../src/config/feature-flags';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
+
+/** Every fixture IPO here is UPCOMING, and the plan depends on that (OD-311). */
+const generateFieldPlan = (ipo: Parameters<typeof generateForIpo>[0], m: Parameters<typeof generateForIpo>[1]) =>
+  generateForIpo({ status: 'UPCOMING', ...ipo }, m);
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const IPO = '00000000-0000-4000-8000-000000001296';

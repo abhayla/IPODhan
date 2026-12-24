@@ -11,6 +11,7 @@ import * as schema from '../../../packages/shared/src/db/schema';
 import { IpoFieldPlanRepository } from '../../../packages/shared/src/repositories/ipo-field-plan-repository';
 import {
   generateFieldPlan,
+  unplannedFieldKeys,
   type PlanIpo,
 } from '../../src/services/field-plan-generator';
 import { loadFieldManifest } from '../../src/config/field-manifest-loader';
@@ -147,8 +148,9 @@ describe.skipIf(!DATABASE_URL)(`field-plan generation wiring (${RUN_LABEL})`, ()
     const mainboardIpo: PlanIpo = { id: MAINBOARD_IPO_ID, segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'] };
     const { inserted } = await runGenerationPass(repo, mainboardIpo, manifest);
 
-    const expectedCount = Object.entries(manifest.fields).filter(([, e]) =>
-      Array.isArray(e.rank.MAINBOARD)
+    const unplanned = new Set(unplannedFieldKeys(mainboardIpo));
+    const expectedCount = Object.entries(manifest.fields).filter(
+      ([key, e]) => Array.isArray(e.rank.MAINBOARD) && !unplanned.has(key)
     ).length;
     expect(inserted).toBe(expectedCount);
 
@@ -329,5 +331,26 @@ describe.skipIf(!DATABASE_URL)(`field-plan generation wiring (${RUN_LABEL})`, ()
     const result = await repo.upsertGeneratedRows([]);
     expect(result.inserted).toBe(0);
     expect((await rowsFor(MAINBOARD_IPO_ID)).length).toBe(0);
+  });
+
+  it('retireUnplannedRows deletes only open rows of the named fields (OD-311)', async () => {
+    await runGenerationPass(repo, { id: MAINBOARD_IPO_ID, segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'] });
+    const before = await rowsFor(MAINBOARD_IPO_ID);
+    const set = (field: string, values: Record<string, unknown>) =>
+      db
+        .update(schema.ipoFieldPlan)
+        .set(values)
+        .where(and(eq(schema.ipoFieldPlan.ipoId, MAINBOARD_IPO_ID), eq(schema.ipoFieldPlan.fieldName, field)));
+    await set('lot_size', { state: 'SUPPLIED' });
+    await set('face_value', { reopenedUnderPolicy: 'registry:test' });
+
+    const retired = await repo.retireUnplannedRows(MAINBOARD_IPO_ID, ['ipos.issue_size', 'ipos.lot_size', 'ipos.face_value']);
+
+    expect(retired).toEqual({ deleted: 1 });
+    const left = (await rowsFor(MAINBOARD_IPO_ID)).map((r) => r.fieldName);
+    expect(left.length).toBe(before.length - 1);
+    expect(left).not.toContain('issue_size');
+    expect(left).toContain('lot_size');
+    expect(left).toContain('face_value');
   });
 });

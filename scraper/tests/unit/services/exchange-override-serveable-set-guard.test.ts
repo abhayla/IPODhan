@@ -27,9 +27,14 @@ describe('exchange serveable sets (manifest-flip guard)', () => {
   // baseline as usual. Release stays gated by the E-1 list (EXCHANGE_OVERRIDE_FIELDS): of the fields
   // below only openDate and closeDate can release an admin hold, and only when BSE is the
   // highest-ranked exchange that states them (OD-141). Pinned by exchange-override-bse-dates.test.ts.
-  it('BSE serves exactly the 12 mapped fields', () => {
+  // OD-145 revisit 24 Dec 2026 (OD-311): three bid facts added. None is in EXCHANGE_OVERRIDE_FIELDS,
+  // so no admin hold can be released by them.
+  it('BSE serves exactly the 15 mapped fields', () => {
     const fields = [...BSE_SERVEABLE_FIELDS].sort();
     const expected = [
+      'ipo_details.ipoMarketTimings',
+      'ipo_details.sponsorBanks',
+      'ipo_details.tickSize',
       'ipos.closeDate',
       'ipos.companyName',
       'ipos.faceValue',
