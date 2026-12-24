@@ -3,6 +3,9 @@ took the second half as the figure (Ujin total assets "1 0,259.61" read as 259.6
 
 The character boxes are those pdfplumber returns for that filing (page 378).
 """
+import json
+from pathlib import Path
+
 from pdf_text import _padding_spaces
 
 
@@ -57,3 +60,16 @@ def test_a_space_between_a_list_number_and_its_words_stays():
     # list of 84 risks came out as 33. Only a figure is mended; words are never joined.
     chars = figure("34.", 70.0) + [char(" ", 80.0, 83.0)] + figure("Our", 81.3)
     assert _padding_spaces(chars) == set()
+
+
+def test_the_ujin_total_assets_line_reads_whole():
+    # The filing's own character boxes: without the fix the line reads "1 0,259.61".
+    fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/extractor"
+    chars = json.loads((fixture / "ujin-pharma-split-total-assets-chars.json").read_text())
+    padding = _padding_spaces(chars)
+    kept = [c for c in chars if not (c["text"] == " " and (c["x0"], c["top"]) in padding)]
+    line = "".join(c["text"] for c in sorted(kept, key=lambda c: c["x0"]) if c["text"] != " ")
+    assert padding and line.startswith("Totalassets10,259.61")
+    spaces = [c["x0"] for c in kept if c["text"] == " "]
+    one, zero = [c for c in kept if c["text"] in "10" and c["x0"] > 300][:2]
+    assert not [x for x in spaces if one["x0"] < x <= zero["x0"]]
