@@ -1,0 +1,49 @@
+name: Page completeness (module 3 pass mark)
+
+# Counts, per field and per current IPO, what the public pages show against the pass mark (design log D99 to
+# D101): a value, or a blank whose reason is proven AND no other site has a value. READ-ONLY: GETs on the slot
+# and the comparison sites; no database, no write to the site; only "has a value" is kept from other sites.
+# Report only: the run fails when it cannot be trusted (pages unreadable), not on the gap count.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose public site is measured'
+        type: choice
+        options: [prod, staging]
+        default: prod
+  schedule:
+    # 22:45 UTC = 04:15 IST, after the reference comparison guard (03:45 IST).
+    - cron: '45 22 * * *'
+
+concurrency:
+  group: page-completeness
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 30
+    steps:
+      - name: Measure the slot
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot || 'prod' }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -euo pipefail
+          case "$SLOT" in
+            staging) BASE="https://staging.ipodhan.com" ;;
+            prod) BASE="https://ipodhan.com" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          SCRIPT="$(readlink -f "$ROOT/current-staging")/scripts/audit-page-completeness.mjs"
+          [ -f "$SCRIPT" ] || { echo "REFUSED: $SCRIPT not found in the release staging serves (deploy main to staging first)"; exit 1; }
+          OUT="$HOME/ipodhan-page-completeness/$SLOT-$(date -u +%Y-%m-%d)"
+          code=0
+          node "$SCRIPT" --base "$BASE" --out "$OUT" || code=$?
+          [ -f "$OUT/page-completeness.md" ] && cat "$OUT/page-completeness.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
