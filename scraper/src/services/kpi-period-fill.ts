@@ -14,6 +14,7 @@ import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-n
 import { readChittorgarhKpiPeriods, type KpiPeriodRead } from '../scrapers/chittorgarh-detail-financials.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
+import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 
 export const KPI_PERIOD_PAGES_PER_CYCLE = 25;
 export const KPI_PERIOD_REREAD_MS = 20 * 60 * 60 * 1000;
@@ -106,8 +107,11 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
     .filter((c) => now - (c.periods?.checkedAt ?? 0) >= KPI_PERIOD_REREAD_MS)
     // Stable: never-checked rows first, open and upcoming ahead of the rest, else the loader's order (most recently listed first).
     .sort((a, b) => Number(b.live) - Number(a.live) || (a.periods?.checkedAt ?? 0) - (b.periods?.checkedAt ?? 0));
-  s.deferred = Math.max(0, due.length - pagesPerCycle);
-  for (const c of due.slice(0, pagesPerCycle)) {
+  for (const c of due) {
+    if (s.read >= pagesPerCycle) {
+      s.deferred++;
+      continue;
+    }
     s.read++;
     try {
       const html = await deps.fetchHtml(c.verifierUrl);
@@ -121,6 +125,11 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
       if (replaced.length > 0) s.replaced.push({ slug: c.slug, fields: replaced });
       if (Object.keys(decision.stamps).length === 0) s.unproven.push(c.slug);
     } catch (err) {
+      if (err instanceof ChittorgarhPageNotAsked) {
+        s.read--;
+        s.deferred++;
+        continue;
+      }
       s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
       deps.logger.warn({ ipoId: c.ipoId, slug: c.slug, err }, 'kpi period fill: failed');
       try {

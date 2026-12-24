@@ -18,6 +18,7 @@ import { readChittorgarhFinalSubscription, readChittorgarhOfferFacts } from '../
 import { validateSubscriptionData, type ScrapedSubscription } from '../utils/validators.js';
 import { createSubscriptionSnapshot } from './data-persister.js';
 import { makePageJudge } from './page-link-gate.js';
+import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import { joinNames, planFinalSubscription, planOfferFill, type OfferPlan, type StoredOffer, type StoredSubscription } from './chittorgarh-offer-plan.js';
 
 export const OFFER_FILL_PAGES_PER_CYCLE = 25;
@@ -79,6 +80,10 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
       }
       await deps.markRead(c.ipoId, REREAD_SECONDS);
     } catch (err) {
+      if (err instanceof ChittorgarhPageNotAsked) {
+        s.read--;
+        continue;
+      }
       const cause = (err as { cause?: { message?: string; code?: string } } | undefined)?.cause;
       s.failed.push(`${c.slug}: ${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}`);
       deps.logger.warn({ ipoId: c.ipoId, slug: c.slug, err }, 'chittorgarh offer fill: failed');
@@ -118,7 +123,7 @@ export function makeChittorgarhOfferFillDeps(args: {
          where verifier_url like 'https://www.chittorgarh.com/ipo/%' and hidden_at is null
            and offering_type::text = 'IPO' and status::text <> 'WITHDRAWN'
            and (status::text in ('OPEN','UPCOMING') or close_date >= (now() at time zone 'Asia/Kolkata')::date - 30)
-         order by (status::text = 'OPEN') desc, coalesce(close_date, open_date) desc nulls last`)) as unknown as OfferCandidate[];
+         order by (status::text in ('OPEN','UPCOMING')) desc, (status::text = 'OPEN') desc, coalesce(close_date, open_date) desc nulls last`)) as unknown as OfferCandidate[];
     },
     // Redis is best effort: unreadable means read the page again.
     recentlyRead: async (ipoId) => redis.get(memo(ipoId)).then((v) => v !== null, () => false),

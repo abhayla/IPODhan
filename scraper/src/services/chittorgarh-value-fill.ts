@@ -21,6 +21,7 @@ import {
 } from '../scrapers/chittorgarh-detail-financials.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
+import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import { loadRefusedNumbers } from './chittorgarh-document-refusals.js';
 import { lockStoredRows, storedFingerprint } from './chittorgarh-fill-guard.js';
 import { invalidateIPOCaches } from './cache-invalidator.js';
@@ -133,6 +134,11 @@ export async function runChittorgarhValueFill(
       }
       await deps.markRead(c.ipoId, VALUE_FILL_REREAD_SECONDS);
     } catch (err) {
+      if (err instanceof ChittorgarhPageNotAsked) {
+        s.read--;
+        s.deferred++;
+        continue;
+      }
       const cause = (err as { cause?: { message?: string; code?: string } } | undefined)?.cause;
       s.failed.push({ slug: c.slug, cause: `${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}` });
       deps.logger.warn({ ipoId: c.ipoId, slug: c.slug, err }, 'chittorgarh value fill: failed');

@@ -21,6 +21,7 @@ import {
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
+import { createCyclePageReader } from './services/chittorgarh-page-reader.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { runIssueStructureFillJob, makeIssueStructureFillDeps } from './services/chittorgarh-issue-structure-fill.js';
 import { runMarketMakerFillJob, makeMarketMakerFillDeps } from './services/market-maker-fill.js';
@@ -1435,6 +1436,9 @@ async function runDueStepCycle(
     });
   }
 
+  // One page read per IPO and cycle for every fill below: spaced, stopped after failures in a row, time-boxed.
+  const cgPages = createCyclePageReader(fetchChittorgarhDetailHtml, { logger });
+
   // OD-241: the issuer's registered office and contact from the IPO's own Chittorgarh page, fill-only, every status.
   // Its own step so a page problem never fails (and so never retries) the report-82 fills above. Cap per cycle in
   // ISSUER_CONTACT_PAGES_PER_CYCLE, least recently tried row first.
@@ -1444,7 +1448,7 @@ async function runDueStepCycle(
         makeIssuerContactJobDeps({
           db: db as never, filterPatchUnderHold: filterPatchUnderHold as never,
           insertDetailsRowIfMissing: (id) => makeIpoDetailsWriter().insertIfMissing!(id, { dataSource: 'CHITTORGARH' }),
-          fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
+          fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: cgPages.fetchHtml, logger,
         })
       );
       // A dead page goes to the back of the queue and is named in the log; only a systemic failure (most reads failed) fails the step.
@@ -1460,7 +1464,7 @@ async function runDueStepCycle(
       const summary = await runIssueStructureFillJob(
         makeIssueStructureFillDeps({
           db, redis, filterPatchUnderHold: filterPatchUnderHold as never,
-          fieldSources: new FieldSourcesRepository(db, redis) as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
+          fieldSources: new FieldSourcesRepository(db, redis) as never, fetchHtml: cgPages.fetchHtml, logger,
         })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issue structure fill: ${f.slug}: ${f.cause}`) };
@@ -1472,7 +1476,7 @@ async function runDueStepCycle(
   if (FEATURE_FLAGS.ENABLE_CHITTORGARH_VALUE_FILL) {
     await runCycleStep('aggregator:CHITTORGARH_VALUE_FILL', async () => {
       const summary = await runChittorgarhValueFill(
-        makeChittorgarhValueFillDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
+        makeChittorgarhValueFillDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh value fill: ${f.slug}: ${f.cause}`) };
       return { success: true };
@@ -1487,7 +1491,7 @@ async function runDueStepCycle(
     });
     await runCycleStep('aggregator:CHITTORGARH_OFFER_FILL', async () => {
       const summary = await runChittorgarhOfferFill(
-        makeChittorgarhOfferFillDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
+        makeChittorgarhOfferFillDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh offer fill: ${f}`) };
       return { success: true };
@@ -1500,12 +1504,14 @@ async function runDueStepCycle(
     const summary = await runKpiPeriodFill(
       makeKpiPeriodFillDeps({
         db, filterPatchUnderHold: filterPatchUnderHold as never,
-        redis, fetchHtml: fetchChittorgarhDetailHtml, logger,
+        redis, fetchHtml: cgPages.fetchHtml, logger,
       })
     );
     if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `kpi period fill: ${f.slug}: ${f.cause}`) };
     return { success: true };
   });
+
+  logger.info(cgPages.summary(), 'chittorgarh pages this cycle');
 
   // Each step stamps its OWN key on its OWN result. A failed fill must not
   // suppress its own retry (the original bug), and must not un-stamp the
