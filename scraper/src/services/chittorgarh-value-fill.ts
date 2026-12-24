@@ -33,6 +33,7 @@ import {
   type FillPlanInput,
   type StoredProvenance,
 } from './chittorgarh-value-fill-plan.js';
+import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
 
 export const VALUE_FILL_PAGES_PER_CYCLE = 25;
 export const VALUE_FILL_REREAD_SECONDS = 6 * 60 * 60;
@@ -57,7 +58,7 @@ export interface ValueFillCandidate {
 
 export type ValueFillStored = Pick<
   FillPlanInput,
-  'statements' | 'financialData' | 'provenance' | 'receipts' | 'finalDocumentFiled' | 'adminHeld' | 'refusals'
+  'statements' | 'financialData' | 'provenance' | 'receipts' | 'finalDocumentFiled' | 'adminHeld' | 'refusals' | 'hiddenDrafts'
 >;
 
 export interface ValueFillDeps {
@@ -158,7 +159,7 @@ async function readStored(dbx: NodePgDatabase<typeof schema>, ipoId: string): Pr
   const stored = await dbx.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, ipoId));
   const sources = await rowsOf(dbx, sql`
     select table_name, coalesce(row_key, '') as row_key, field_name, source::text as source,
-           data_lineage->>'method' as method, data_lineage->>'value' as value
+           data_lineage->>'method' as method, data_lineage->>'value' as value, data_lineage->>'docType' as doc_type
       from field_sources where ipo_id = ${ipoId}::uuid and table_name in ('financial_data', 'financial_statements')`);
   const provenance = new Map<string, StoredProvenance>(
     sources.map((r) => {
@@ -183,6 +184,15 @@ async function readStored(dbx: NodePgDatabase<typeof schema>, ipoId: string): Pr
     finalDocumentFiled: evidence.documentTypes.some((t) => t === 'RHP' || t === 'PROSPECTUS'),
     adminHeld: evidence.adminHeld,
     refusals: await loadRefusedNumbers(dbx, ipoId),
+    hiddenDrafts: hiddenDraftCells({
+      statements: stored as never,
+      financialData: camel,
+      evidence,
+      sources: new Map(sources.map((r) => [
+        provenanceKey(String(r.table_name), String(r.row_key), String(r.field_name)),
+        { source: String(r.source), docType: r.doc_type == null ? null : String(r.doc_type) },
+      ])),
+    }),
   };
   }
 

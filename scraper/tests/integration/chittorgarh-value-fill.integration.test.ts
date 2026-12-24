@@ -113,6 +113,39 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect((await statement(2026)).totalIncome).toBe('280.00');
   });
 
+  it('replaces a draft figure the page hides, never a final-document or exchange one (OD-306)', async () => {
+    const [draft] = await db.insert(schema.documents).values({ ipoId: IPO_ID, type: 'DRHP', url: 'https://example.com/d94-drhp.pdf', title: 'DRHP' } as never).returning();
+    await db.insert(schema.financialStatements).values({
+      ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2026-03-31', totalIncome: '201.00', pat: '9.00',
+    } as never);
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '55.00', totalAssets: '900.00' } as never);
+    const receipt = (tableName: string, rowKey: string, fieldName: string, value: string) =>
+      ({ documentId: draft.id, tableName, rowKey, fieldName, value, extractorVersion: 1 });
+    await db.insert(schema.documentFieldReceipts).values([
+      receipt('financial_statements', '2026:RESTATED', 'totalIncome', '201.00'),
+      receipt('financial_statements', '2026:RESTATED', 'pat', '9.00'),
+      receipt('financial_data', '', 'netWorth', '55.00'),
+    ] as never);
+    // Hidden too (no receipt), but an exchange wrote it.
+    await db.insert(schema.fieldSources).values({ ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'totalAssets', source: 'NSE' } as never);
+    const shown = async () => {
+      const evidence = await loadFigureEvidence(db as never, IPO_ID);
+      const rows = await db.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, IPO_ID));
+      return {
+        year: gateStatements({ status: 'OPEN' }, rows as never[], evidence).find((r: any) => r.fiscalYear === 2026) as any,
+        data: gateFinancialData({ status: 'OPEN' }, await data(), evidence),
+      };
+    };
+    expect((await shown()).year.totalIncome).toBeNull();
+
+    expect(await run()).toMatchObject({ read: 1, failed: [] });
+    expect((await shown()).year.totalIncome).toBe('274.74');
+    expect((await shown()).year.pat).not.toBeNull();
+    expect((await shown()).data.netWorth).toBe('70.69');
+    expect((await data()).totalAssets).toBe('900.00');
+    expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
+  });
+
   it('never replaces a figure a document wrote', async () => {
     await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '71.00' } as never);
     await db.insert(schema.fieldSources).values({ ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'netWorth', source: 'DRHP' } as never);

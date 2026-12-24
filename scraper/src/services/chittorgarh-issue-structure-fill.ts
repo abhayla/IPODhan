@@ -88,7 +88,7 @@ export function gatePlan(plan: ColumnPlan, ipoId: string, companyName: string): 
   if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
   // An empty set takes this job's own rows back; there is no value to check.
   if (plan.reservationSet?.length) values.reservation = plan.reservationSet;
-  if (plan.sellerSet) values.sellingShareholders = plan.sellerSet;
+  if (plan.sellerSet?.length) values.sellingShareholders = plan.sellerSet;
   const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: { companyName } });
   for (const field of gate.refused) {
     delete plan.ipo_details[field];
@@ -311,7 +311,7 @@ export function makeIssueStructureFillDeps(args: {
           // Two names that fold to one key would drop a seller: take the whole list or none of it.
           if (byName.length === plan.sellerSet.length && new Set(byName.map((r) => r.normalizedName)).size === byName.length) {
             await tx.delete(schema.ipoSellingShareholders).where(eq(schema.ipoSellingShareholders.ipoId, c.id));
-            const rows = await tx.insert(schema.ipoSellingShareholders).values(byName).returning();
+            const rows = byName.length === 0 ? [] : await tx.insert(schema.ipoSellingShareholders).values(byName).returning();
             await track('ipo_selling_shareholders', 'rows', sellerFingerprint(rows));
           }
         }

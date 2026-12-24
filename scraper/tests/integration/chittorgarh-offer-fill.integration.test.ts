@@ -104,6 +104,33 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     expect((await repo.findLatest(IPO_ID, { scope: 'ALL' }))?.id).toBe(id);
   });
 
+  it('does not write a discount a document check refused (R-PR2171 W1)', async () => {
+    await db.insert(schema.fieldExtractionFailures).values({
+      ipoId: IPO_ID, tableName: 'ipo_details', fieldName: 'employeeDiscount', ruleId: 'DOC_CHECK:test',
+      rankAttempted: 'DRHP', extractedValue: '22', cause: 'RHP: refused in test',
+    } as never);
+    await run();
+    expect((await details())?.employeeDiscount ?? null).toBeNull();
+  });
+
+  it('writes nothing when the stored promoters changed after the read (R-PR2171 W1)', async () => {
+    const deps = makeChittorgarhOfferFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
+    const stored = await deps.loadOffer(IPO_ID);
+    await db.insert(schema.promoters).values({ ipoId: IPO_ID, name: 'Written Meanwhile', normalizedName: 'written meanwhile' } as never);
+    const c = { ipoId: IPO_ID, slug: 'd94-offer-test', companyName: NAME, verifierUrl: 'https://www.chittorgarh.com/ipo/x-ipo/1/', status: 'CLOSED', closeDate: '2026-12-10' };
+    expect(await deps.writeOffer(c, { employeeDiscount: 22, promoters: ['Asha Mehta'] }, new Date(), stored.snapshot)).toBeNull();
+    expect(await promoters()).toEqual(['Written Meanwhile']);
+    expect((await details())?.employeeDiscount ?? null).toBeNull();
+  });
+
+  it('keeps the share cost of the names that stay when the page drops one of the fill\'s own (R-PR2171 W10)', async () => {
+    await run();
+    await db.update(schema.promoters).set({ waca: '3.25' }).where(eq(schema.promoters.ipoId, IPO_ID));
+    await run(HTML.replace('Asha Mehta, Ravi Mehta', 'Asha Mehta, Neel Mehta'));
+    const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
+    expect(rows.map((r) => [r.name, r.waca]).sort()).toEqual([['Asha Mehta', '3.25'], ['Neel Mehta', null]]);
+  });
+
   it('writes nothing twice', async () => {
     await run();
     const s = await run();

@@ -124,6 +124,13 @@ describe('issue structure fill, real SQL (D94)', () => {
     expect([mark.source, (mark.dataLineage as { value: string }).value]).toEqual(['CHITTORGARH', rows.map((r) => r.id).sort().join(',')]);
     expect((await run(id)).written['ipo_selling_shareholders.rows']).toBeUndefined();
 
+    // R-PR2171 W4: the page stops printing the table; the fill's own list goes with it.
+    const shown = html;
+    html = PAGE.replaceAll('Offer For Sale - Selling Shareholders', 'Offer details');
+    await run(id);
+    expect(await sellersOf(id)).toEqual([]);
+    html = shown;
+
     const doc = await insertIpo({});
     await db.insert(schema.ipoDetails).values({ ipoId: doc, dataSource: 'DRHP', ofsIssue: '97200000' } as never);
     await db.insert(schema.ipoSellingShareholders).values({ ipoId: doc, name: 'From The Document', normalizedName: 'from the document', sharesOffered: 1080000 });

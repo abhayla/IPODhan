@@ -3,7 +3,9 @@
  * closed issue's final bid book from the IPO's own Chittorgarh page. Behind `ENABLE_CHITTORGARH_VALUE_FILL`.
  * `chittorgarh-offer-plan.ts` decides; this reads and writes.
  */
-import { matchNames } from './promoter-list-rule.js';
+import { matchEachName } from './promoter-list-rule.js';
+import { loadRefusedNumbers, wasRefused } from './chittorgarh-document-refusals.js';
+import { lockStoredRows, storedFingerprint } from './chittorgarh-fill-guard.js';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -45,9 +47,10 @@ export interface OfferFillDeps {
   markRead(ipoId: string, seconds: number): Promise<void>;
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
-  loadOffer(ipoId: string): Promise<StoredOffer>;
+  loadOffer(ipoId: string): Promise<StoredOffer & { snapshot?: string }>;
   loadSubscription(ipoId: string): Promise<Omit<StoredSubscription, 'closeDate' | 'today'>>;
-  writeOffer(c: OfferCandidate, plan: OfferPlan, fetchedAt: Date): Promise<string[]>;
+  /** Null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written. */
+  writeOffer(c: OfferCandidate, plan: OfferPlan, fetchedAt: Date, snapshot?: string): Promise<string[] | null>;
   writeSubscription(c: OfferCandidate, reading: ScrapedSubscription, fetchedAt: Date): Promise<boolean>;
   confirmSubscription?(c: OfferCandidate, reading: ScrapedSubscription, issue: CgIssueStructure, fetchedAt: Date): Promise<boolean>;
   today?(): string;
@@ -73,8 +76,15 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
       if (!own) {
         s.notOwnPage.push(c.slug);
       } else {
-        const plan = planOfferFill(readChittorgarhOfferFacts(html), await deps.loadOffer(c.ipoId));
-        for (const field of await deps.writeOffer(c, plan, fetchedAt)) count(field);
+        const stored = await deps.loadOffer(c.ipoId);
+        const plan = planOfferFill(readChittorgarhOfferFacts(html), stored);
+        const wrote = await deps.writeOffer(c, plan, fetchedAt, stored.snapshot);
+        if (wrote === null) {
+          // Another writer got there first: not marked read, so the next cycle decides again.
+          deps.logger.info({ slug: c.slug }, 'chittorgarh offer fill: stored values changed since they were read');
+          continue;
+        }
+        for (const field of wrote) count(field);
         if (plan.promotersDiffer) s.skipped.push(`${c.slug}: stored promoter names differ from the page`);
         const reading = readChittorgarhFinalSubscription(html);
         if (reading && c.closeDate) {
@@ -112,7 +122,6 @@ export function makeChittorgarhOfferFillDeps(args: {
 }): OfferFillDeps {
   const { db, redis } = args;
   const fieldSources = new FieldSourcesRepository(db, redis);
-  const promotersRepo = new PromotersRepository(db, redis);
   const subscriptionRepo = new SubscriptionRepository(db, redis);
   const memo = (ipoId: string) => `chittorgarh-offer-fill:${ipoId}`;
   const rowsOf = async (query: ReturnType<typeof sql>) => (await db.execute(query)).rows as Array<Record<string, unknown>>;
@@ -123,6 +132,29 @@ export function makeChittorgarhOfferFillDeps(args: {
       dataLineage: { method: CHITTORGARH_FILL_METHOD, value: String(value), url: c.verifierUrl, fetchedAt: fetchedAt.toISOString(), ...extra },
       updatedBy: 'CHITTORGARH_OFFER_FILL',
     } as never);
+
+  /** Uncached, on the connection given: the decision and the check inside the write read the same way. */
+  async function readOffer(dbx: any, ipoId: string): Promise<StoredOffer & { snapshot: string }> {
+    const rows = async (query: ReturnType<typeof sql>) => (await dbx.execute(query)).rows as Array<Record<string, unknown>>;
+    const [row] = await rows(sql`
+      select i.price_range_max as price, d.employee_discount as discount
+        from ${schema.ipos} i left join ipo_details d on d.ipo_id = i.id where i.id = ${ipoId}::uuid`);
+    const held = await dbx.select().from(schema.promoters).where(sql`${schema.promoters.ipoId} = ${ipoId}`);
+    const marks: StoredOffer['marks'] = {};
+    for (const [field, table] of [['employeeDiscount', 'ipo_details'], ['promoters', 'promoters']] as const) {
+      const [prior] = await rows(sql`
+        select source::text as source, data_lineage->>'method' as method, data_lineage->>'value' as value from field_sources
+         where ipo_id = ${ipoId}::uuid and table_name = ${table} and field_name = ${field} and row_key = ''`);
+      if (prior?.source === 'CHITTORGARH' && prior.method === CHITTORGARH_FILL_METHOD) marks[field] = String(prior.value);
+    }
+    const offer: StoredOffer = {
+      employeeDiscount: (row?.discount as string | null) ?? null,
+      priceUpper: row?.price == null ? null : Number(row.price),
+      promoters: (held as Array<{ name: string }>).map((p) => p.name),
+      marks,
+    };
+    return { ...offer, snapshot: storedFingerprint({ offer, held }) };
+  }
 
   return {
     async loadCandidates() {
@@ -142,23 +174,7 @@ export function makeChittorgarhOfferFillDeps(args: {
     },
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db as never),
-    async loadOffer(ipoId) {
-      const [row] = await rowsOf(sql`
-        select i.price_range_max as price, d.employee_discount as discount
-          from ${schema.ipos} i left join ipo_details d on d.ipo_id = i.id where i.id = ${ipoId}::uuid`);
-      const marks: StoredOffer['marks'] = {};
-      for (const [field, table] of [['employeeDiscount', 'ipo_details'], ['promoters', 'promoters']] as const) {
-        const prior = await fieldSources.findByField(ipoId, table, field);
-        const lineage = prior?.dataLineage as { method?: string; value?: string } | null | undefined;
-        if (prior?.source === 'CHITTORGARH' && lineage?.method === CHITTORGARH_FILL_METHOD) marks[field] = String(lineage.value);
-      }
-      return {
-        employeeDiscount: (row?.discount as string | null) ?? null,
-        priceUpper: row?.price == null ? null : Number(row.price),
-        promoters: (await promotersRepo.listPromotersByIpo(ipoId)).map((p) => p.name),
-        marks,
-      };
-    },
+    loadOffer: (ipoId) => readOffer(db, ipoId),
     async loadSubscription(ipoId) {
       const latest = await subscriptionRepo.findLatest(ipoId, { scope: 'ALL' });
       return {
@@ -168,41 +184,50 @@ export function makeChittorgarhOfferFillDeps(args: {
           : null,
       };
     },
-    async writeOffer(c, plan, fetchedAt) {
-      const out: string[] = [];
-      if (plan.employeeDiscount !== undefined) {
-        const gate = gateNewFieldWrite({ door: 'cg-offer-fill', source: 'CHITTORGARH', ipoId: c.ipoId, values: { employeeDiscount: plan.employeeDiscount }, context: { companyName: c.companyName } });
-        // One transaction: a value without its source row would never refresh or yield to a document.
-        await db.transaction(async (tx: any) => {
-          if (gate.refused.includes('employeeDiscount')) return;
-          const res = await new IPORepository(tx, redis).writeChildRowFields('ipo_details', c.ipoId, '', { employeeDiscount: String(plan.employeeDiscount) }, 'CHITTORGARH');
-          if (res.written && !res.dropped.includes('employeeDiscount')) {
-            await mark(fieldSources.withDb(tx), c, 'ipo_details', 'employeeDiscount', plan.employeeDiscount, fetchedAt);
-            out.push('employeeDiscount');
+    async writeOffer(c, plan, fetchedAt, snapshot) {
+      if (plan.employeeDiscount === undefined && !plan.promoters) return [];
+      // One transaction: a value without its source row would never refresh or yield to a document.
+      const out: string[] | null = await db.transaction(async (tx: any) => {
+        await lockStoredRows(tx, c.ipoId, ['ipo_details', 'promoters']);
+        if (snapshot !== undefined && (await readOffer(tx, c.ipoId)).snapshot !== snapshot) return null;
+        const wrote: string[] = [];
+        if (plan.employeeDiscount !== undefined) {
+          const gate = gateNewFieldWrite({ door: 'cg-offer-fill', source: 'CHITTORGARH', ipoId: c.ipoId, values: { employeeDiscount: plan.employeeDiscount }, context: { companyName: c.companyName } });
+          const refused = gate.refused.includes('employeeDiscount')
+            || wasRefused(await loadRefusedNumbers(tx, c.ipoId), ['ipo_details'], ['employeeDiscount'], plan.employeeDiscount);
+          if (!refused) {
+            const res = await new IPORepository(tx, redis).writeChildRowFields('ipo_details', c.ipoId, '', { employeeDiscount: String(plan.employeeDiscount) }, 'CHITTORGARH');
+            if (res.written && !res.dropped.includes('employeeDiscount')) {
+              await mark(fieldSources.withDb(tx), c, 'ipo_details', 'employeeDiscount', plan.employeeDiscount, fetchedAt);
+              wrote.push('employeeDiscount');
+            }
           }
-        });
-      }
-      if (plan.promoters) {
-        // Replaced as a list, so a document's own list replaces this one the same way. An admin's list is kept.
-        const rows = plan.promoters.flatMap((n) => {
-          const key = rowKeyForName(n);
-          return key ? [{ ipoId: c.ipoId, name: n, normalizedName: key, sharesHeld: null as number | null }] : [];
-        });
-        const unique = [...new Map(rows.map((r) => [r.normalizedName, r])).values()];
-        // The page prints names only: what a document read for a held name stays with that name.
-        const held = await promotersRepo.listPromotersByIpo(c.ipoId);
-        const found = matchNames(held.map((p) => p.name), unique.map((r) => r.name));
-        found?.forEach(({ at }, i) => {
-          const { sharesHeld, waca, wacaLastYear, isPromoterGroup } = held[i];
-          Object.assign(unique[at], { sharesHeld, waca, wacaLastYear, isPromoterGroup });
-        });
-        const stored = await promotersRepo.replacePromoters(c.ipoId, unique as never, 'CHITTORGARH');
-        const names = joinNames(unique.map((r) => r.name));
-        if (joinNames(stored.map((p) => p.name)) === names) {
-          await mark(fieldSources, c, 'promoters', 'promoters', names, fetchedAt);
-          out.push('promoters');
         }
-      }
+        if (plan.promoters) {
+          // Replaced as a list, so a document's own list replaces this one the same way. An admin's list is kept.
+          const rows = plan.promoters.flatMap((n) => {
+            const key = rowKeyForName(n);
+            return key ? [{ ipoId: c.ipoId, name: n, normalizedName: key, sharesHeld: null as number | null }] : [];
+          });
+          const unique = [...new Map(rows.map((r) => [r.normalizedName, r])).values()];
+          // The page prints names only: what a document read for a held name stays with that name.
+          const held = await tx.select().from(schema.promoters).where(sql`${schema.promoters.ipoId} = ${c.ipoId}`);
+          matchEachName(held.map((p: { name: string }) => p.name), unique.map((r) => r.name)).forEach((found, i) => {
+            if (!found) return;
+            const { sharesHeld, waca, wacaLastYear, isPromoterGroup } = held[i];
+            Object.assign(unique[found.at], { sharesHeld, waca, wacaLastYear, isPromoterGroup });
+          });
+          const stored = await new PromotersRepository(tx, redis).replacePromoters(c.ipoId, unique as never, 'CHITTORGARH');
+          const names = joinNames(unique.map((r) => r.name));
+          if (joinNames(stored.map((p) => p.name)) === names) {
+            await mark(fieldSources.withDb(tx), c, 'promoters', 'promoters', names, fetchedAt);
+            wrote.push('promoters');
+          }
+        }
+        return wrote;
+      });
+      // After the commit: a read during the transaction would have cached the old list again.
+      if (out?.includes('promoters')) await redis.del(`promoters:ipo:${c.ipoId}`).catch((err) => args.logger.warn({ ipoId: c.ipoId, err }, 'chittorgarh offer fill: cache not cleared'));
       return out;
     },
     async writeSubscription(c, reading, fetchedAt) {
