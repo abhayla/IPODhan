@@ -2667,14 +2667,25 @@ _RF_ITEM_RX = re.compile(r"^(\d{1,3})\.\s+(.+)$")
 _RF_BANNER_RX = re.compile(r"^[A-Z0-9][A-Z0-9 ,&'’()/-]*\bRISKS?\b[A-Z0-9 ,&'’()/-]*$")
 
 
-# A numbered table row is not a risk factor: its text opens with a figure ("3,500 Anushree Prabhu",
-# "35 September 16, 2026"), or carries two amount cells or two dates side by side.
+# A numbered table row is not a risk factor. Only shapes a sentence cannot open with count, because
+# dropping a real factor ends the 1..N sequence and loses every factor after it: two amount cells or two
+# dates side by side (a range such as "1,200.50 - 1,300.00 million" is text), a serial number then a
+# date ("35 September 16, 2026"), or a grouped figure then a name with no verb ("3,500 Anushree Prabhu").
 _RF_AMOUNT = r"(?:\(?\d[\d,]*\.\d+\)?|\d{1,3}(?:,\d{2,3})+)"
-_RF_DATE = (r"(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}|(?:January|February|March|April|May|June|July|August|September"
-            r"|October|November|December)\s+\d{1,2},\s*\d{4})")
+_RF_MONTH = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December)")
+_RF_DATE = r"(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}|" + _RF_MONTH + r"\s+\d{1,2},\s*\d{4})"
+_RF_RANGE_RX = re.compile(_RF_AMOUNT + r"\s*[-–—]\s*" + _RF_AMOUNT + r"(?=\s+[a-z])")
 _RF_TABLE_ROW_RX = re.compile(
-    r"^[\d,.]+\s+(?=(?-i:[A-Z(]))|(?:^|\s)(?:" + _RF_AMOUNT + r"\s+(?:" + _RF_AMOUNT + r"|[-–—])|[-–—]\s+[-–—])(?=\s|$)|"
-    + _RF_DATE + r"\s+" + _RF_DATE, re.I)
+    r"(?:^|\s)(?:" + _RF_AMOUNT + r"\s+(?:" + _RF_AMOUNT + r"|[-–—])|[-–—]\s+[-–—])(?=\s|$)|"
+    + _RF_DATE + r"\s+" + _RF_DATE + r"|^\d{1,4}\s+" + _RF_MONTH + r"\s+\d{1,2},", re.I)
+_RF_FIGURE_THEN_NAME_RX = re.compile(r"^" + _RF_AMOUNT + r"\s+[A-Z]")
+_RF_VERB_RX = re.compile(r"\b(?:is|are|was|were|be|been|has|have|had|may|might|could|can|will|would|shall|should)\b", re.I)
+
+
+def _rf_is_table_row(text):
+    if _RF_TABLE_ROW_RX.search(_RF_RANGE_RX.sub("range", text)):
+        return True
+    return bool(_RF_FIGURE_THEN_NAME_RX.match(text)) and not _RF_VERB_RX.search(text)
 
 
 def _rf_real_candidates(cands):
@@ -2805,15 +2816,8 @@ def extract_risk_factors(page_texts, limit=480):
     cands = []
     for pos, ln in enumerate(lines):
         m = _RF_ITEM_RX.match(ln)
-        if m:
+        if m and not _rf_is_table_row(m.group(2)):
             cands.append((pos, int(m.group(1))))
-    # A row-like line gives way only to another line with the same number: dropping the only line for a
-    # number would end the sequence there and lose every factor after it.
-    def is_row(pos):
-        return bool(_RF_TABLE_ROW_RX.search(_RF_ITEM_RX.match(lines[pos]).group(2)))
-
-    plain = {n for pos, n in cands if not is_row(pos)}
-    cands = [(pos, n) for pos, n in cands if not (n in plain and is_row(pos))]
     real = [cands[i] for i in _rf_real_candidates(cands)]
     out = []
     for k, (pos, n) in enumerate(real):

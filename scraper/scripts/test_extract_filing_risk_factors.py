@@ -305,3 +305,30 @@ def test_a_factor_that_looks_like_a_table_row_does_not_cut_the_list(second):
                 "3. Third risk heading. Body.", "4. Fourth risk heading. Body."])
     assert [r["n"] for r in rows] == [1, 2, 3, 4]
     assert rows[1]["heading"] == second
+
+
+ROW_LIKE = "43 FIRs have been filed against our Promoters."
+
+
+@pytest.mark.parametrize("list_in", [1, 4])
+def test_a_row_like_factor_is_kept_when_a_list_elsewhere_reuses_its_number(list_in):
+    lines = []
+    for n in range(1, 7):
+        lines.append("%d. %s" % (n, ROW_LIKE if n == 2 else "Risk heading %d. Body." % n))
+        if n == list_in:
+            lines += ["1. list item one", "2. list item two"]
+    rows = run(lines)
+    assert [r["n"] for r in rows] == [1, 2, 3, 4, 5, 6]
+    assert rows[1]["heading"] == ROW_LIKE
+
+
+def test_two_row_like_factors_in_a_row_are_both_kept():
+    rows = run(["1. First risk heading. Body.", "2. " + ROW_LIKE, "3. " + ROW_LIKE.replace("43", "44"),
+                "4. Fourth risk heading. Body."])
+    assert [r["n"] for r in rows] == [1, 2, 3, 4]
+
+
+def test_table_rows_running_on_after_the_last_factor_are_not_factors():
+    rows = run(["1. First risk heading. Body.", "2. Second risk heading. Body.",
+                "3. 3,500 Anushree Amol Prabhu", "4. 5,250 Mugdha Aditya Modak"])
+    assert [r["n"] for r in rows] == [1, 2]
