@@ -34,7 +34,7 @@ export const applyIpoUpi: Guide = {
     {
       heading: 'Who can use UPI for an IPO bid',
       paragraphs: [
-        'UPI is meant for individual investors. A retail individual investor is one who bids for a value of up to ₹2 lakh. SEBI raised the application limit for UPI-based bids to ₹5 lakh for issues opening on or after 1 May 2022.',
+        'UPI is meant for individual investors. A retail individual investor in a mainboard IPO is one who bids for a value of up to ₹2 lakh; in an SME IPO under the two-lot rule, an individual investor applies for exactly two lots, above ₹2 lakh. SEBI raised the application limit for UPI-based bids to ₹5 lakh for issues opening on or after 1 May 2022.',
       ],
     },
     {

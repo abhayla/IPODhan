@@ -18,8 +18,10 @@ import type { NextRequest } from 'next/server';
 
 // ==================== MOCKS ====================
 
-// Mock database
-vi.mock('@/lib/db', () => ({
+// Mock database. The route imports `db` from '@/lib/db/index', which is a different module from
+// '@/lib/db' (lib/db.ts), so the mock has to name it or the route gets the real client.
+vi.mock('@/lib/db/index', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/db/index')>()),
   db: {
     select: vi.fn(),
   },
@@ -250,7 +252,7 @@ describe('Lot Calculator API Endpoint', () => {
 
       const data = await response.json();
       expect(data).toHaveProperty('error');
-      expect(data.error).toBe('Failed to fetch IPO data');
+      expect(data.error.code).toBe('INTERNAL_ERROR');
     });
 
     it('should handle empty search gracefully', async () => {
@@ -322,7 +324,7 @@ describe('Lot Calculator API Endpoint', () => {
         expect(ipo).toHaveProperty('id');
         expect(ipo).toHaveProperty('companyName');
         expect(ipo).toHaveProperty('slug');
-        expect(ipo).toHaveProperty('category');
+        expect(ipo).toHaveProperty('segment');
         expect(ipo).toHaveProperty('status');
         expect(ipo).toHaveProperty('priceRangeMin');
         expect(ipo).toHaveProperty('priceRangeMax');

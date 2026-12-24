@@ -21,3 +21,24 @@ export function retailMinLots(
   const lots = row?.verified ? row.value.min_lots : undefined;
   return typeof lots === 'number' && Number.isInteger(lots) && lots >= 1 ? lots : null;
 }
+
+/**
+ * Which rule an individual's application follows.
+ *
+ * `sme_individual`: the SME two-lot rule (SEBI ICDR reg 253 and 267; NSE circular IPO68604):
+ * exactly `min_lots` lots, above Rs 2 lakh; a larger bid is non-institutional.
+ * `retail`: up to Rs 2 lakh (mainboard, and SME issues before the two-lot rule).
+ * `unknown`: no verified row, so a reader states no limit.
+ */
+export type IndividualCategory = 'retail' | 'sme_individual' | 'unknown';
+
+export function individualCategory(
+  rows: readonly RegulatoryLimitRow[],
+  segment: string | null | undefined,
+  onDate: string | null,
+): IndividualCategory {
+  if (segment !== 'SME') return 'retail';
+  const row = activeLimit(rows, LIMIT_KEYS.minApplication, 'SME', onDate);
+  if (!row?.verified) return 'unknown';
+  return retailMinLots(rows, segment, onDate) === null ? 'retail' : 'sme_individual';
+}

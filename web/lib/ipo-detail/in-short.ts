@@ -3,6 +3,7 @@ import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatIPODate } from '@/lib/utils/date-formatter';
 import { isFixedPriceIssue } from '@/lib/ipo-detail/issue-facts';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 import { blankLabels, NOT_AVAILABLE_YET, type BlankLabels } from '@/lib/ipo-detail/blank-label';
 
 export interface InShortInput {
@@ -22,6 +23,7 @@ export interface InShortInput {
   registrar: string | null;
   /** Lots in the smallest retail application; with a lot size and upper price it adds the minimum-application sentence. */
   minRetailLots?: number | null;
+  category?: IndividualCategory;
   leadManager?: string | null;
   status: string;
   /** IST calendar day (YYYY-MM-DD) the wording is judged against; defaults to now. */
@@ -49,7 +51,8 @@ function minApplication(i: InShortInput): string | null {
   if (!i.lotSize || !i.priceRangeMax || !i.minRetailLots || i.status === 'LISTED' || i.status === 'CLOSED') return null;
   const lots = i.minRetailLots === 1 ? '1 lot' : `${i.minRetailLots} lots`;
   const amount = (i.minRetailLots * i.lotSize * i.priceRangeMax).toLocaleString('en-IN');
-  return `One lot is ${i.lotSize.toLocaleString('en-IN')} shares, so retail investors apply for at least ${lots} (₹${amount}).`;
+  const who = i.category === 'sme_individual' ? `an individual investor applies for exactly ${lots}` : `retail investors apply for at least ${lots}`;
+  return `One lot is ${i.lotSize.toLocaleString('en-IN')} shares, so ${who} (₹${amount}).`;
 }
 
 function parties(i: InShortInput): string | null {

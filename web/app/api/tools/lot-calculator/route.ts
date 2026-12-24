@@ -15,7 +15,7 @@ import { eq, or, ilike, desc, and } from 'drizzle-orm';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulatory-limits-repository';
-import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
+import { individualCategory, retailMinLots, type IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
 
@@ -35,6 +35,7 @@ interface LotCalculatorIPO {
   closeDate: string | null;
   /** Lots in the smallest retail application; null = not verified. */
   minRetailLots: number | null;
+  applicationCategory: IndividualCategory;
 }
 
 interface LotCalculatorResponse {
@@ -114,6 +115,7 @@ export async function GET(request: NextRequest) {
       .map((ipo) => ({
         ...ipo,
         minRetailLots: retailMinLots(limitRows, ipo.segment, ipo.openDate ?? today),
+        applicationCategory: individualCategory(limitRows, ipo.segment, ipo.openDate ?? today),
       }));
 
     const response: LotCalculatorResponse = {

@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1797933083646.PDF",
+  "sourceUrlFrom": "ipodhan.com /api/ipos/oswal-cables documents (public read, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "oswal-cables",
+  "company": "Oswal Cables",
+  "note": "E-doc-eps-followups: [pageIndex, text] pairs from pdfplumber page.extract_text(): page 79 summary balance sheet (Total Equity), 80 summary profit and loss, 381 net worth reconciliation, 455 eligibility table with the stated 'Net worth(3), as restated (C)' row."
+}

@@ -9,7 +9,7 @@ import re
 import pytest
 
 from extract_filing import Emitter, extract_rhp
-from extract_financials_pdf import _basis_diluted_eps, prove_diluted_eps
+from extract_financials_pdf import _basis_diluted_eps, _basis_eps, prove_diluted_eps, prove_eps
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "extractor")
 
@@ -67,3 +67,25 @@ def test_the_prospectus_reader_emits_diluted_eps_without_the_part_year():
 def test_a_standalone_table_with_a_consolidated_one_below_it_is_refused(name):
     assert _basis_diluted_eps(pages(name)) == ({}, None)
     assert prove_diluted_eps(pages(name), [2026, 2025, 2024]) == ({}, None)
+
+
+@pytest.mark.parametrize("name", ["ic-electricals", "carver"])
+def test_basic_eps_follows_the_same_standalone_rule(name):
+    # Standalone 10.45 / 3.78 printed above the consolidated 10.49 / 5.80: neither is proven by the first table.
+    assert _basis_eps(pages(name)) == ({}, None)
+    assert prove_eps(pages(name), {2026: 3.78, 2025: 1.69, 2024: 1.18}, None) == {}
+    assert prove_eps(pages(name), {2026: 10.45, 2025: 7.21, 2024: 4.0}, None) == {}
+
+
+def test_a_subsidiary_s_eps_table_gives_no_diluted_eps():
+    lead = "The financial highlights of our subsidiary Integris Foods Private Limited are set out below:\n"
+    theirs, at = [], None
+    for index, text in pages("integris"):
+        lines = text.split("\n")
+        if at is None and _basis_diluted_eps(pages("integris"))[1] == index:
+            at = next(n for n, ln in enumerate(lines) if re.search(r"(?i)\bbasic\b.*\bdiluted\b", ln))
+            lines.insert(at, lead.strip())
+        theirs.append((index, "\n".join(lines)))
+    emit = Emitter("integris-rhp.pdf")
+    extract_rhp(theirs, emit, doc_type="RHP")
+    assert (emit.fields.get("eps_diluted_by_fy") or {}).get("value") is None
