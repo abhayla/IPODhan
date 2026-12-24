@@ -58,3 +58,37 @@ describe('the yearly snapshot skips a part year', () => {
     expect(h.upsert.mock.calls[0][0]).toMatchObject({ netWorth: '137.45' });
   });
 });
+
+describe('a year the newer document prints in full', () => {
+  // The draft stored FY2026 as the six months to September 2025; the final document prints the whole year.
+  const stored = () => ({
+    id: 'r', ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', revenue: '300', totalIncome: '310',
+    ebitda: null, pat: '12', netWorth: '110', epsBasic: null, epsDiluted: null, opCashFlow: '7', dscr: null,
+    rentExpense: null, totalAssets: '400', roe: '5', periodEnd: '2025-09-30',
+  });
+  const reread = async () => {
+    const h = harness();
+    const rows: Record<string, unknown>[] = [stored()];
+    Object.assign(h.deps.financialStatements, {
+      listByIpo: vi.fn(async () => rows.map((r) => ({ ...r }))),
+      upsert: vi.fn(async (u: Record<string, unknown>) => {
+        const at = rows.find((r) => r.fiscalYear === u.fiscalYear && r.basis === u.basis);
+        if (at) Object.assign(at, u);
+        else rows.push({ ...u });
+        return u;
+      }),
+    });
+    await read(h.deps, fields);
+    return { ...h, row: rows.find((r) => r.fiscalYear === 2026)! };
+  };
+
+  it('drops the part-year end and the figures that belonged to it', async () => {
+    const { row } = await reread();
+    expect(row).toMatchObject({ periodEnd: null, netWorth: '137.45', opCashFlow: null, totalAssets: null, roe: null });
+  });
+
+  it('gives the snapshot that year, not the one before', async () => {
+    const h = await reread();
+    expect(h.upsert.mock.calls[0][0]).toMatchObject({ netWorth: '137.45', eps: '1.53' });
+  });
+});
