@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classifyGaps, formatGaps, rereadGaps, useScraperSwitches } from '../lib/document-value-gaps.mjs';
-import { parseList, newOrGrown, overdueRereads, report, countBlankButPrinted, dailyLine, countPartYearCopies, partYearLine } from '../ops/document-gaps-new.mjs';
+import { parseList, newOrGrown, overdueRereads, report, countBlankButPrinted, dailyLine, countPartYearCopies, partYearLine, partYearDay, findChittorgarhPage } from '../ops/document-gaps-new.mjs';
 
 const fail = (o) => ({ slug: 'a-ltd', status: 'OPEN', table_name: 'ipos', field_name: 'face_value', rule_id: 'face_value_equity_enum', extracted_value: '710', cause: 'not an equity face value', ...o });
 
@@ -180,32 +180,58 @@ test('workflow guard: another database is refused before the list runs', () => {
   assert.doesNotMatch(res.stdout, /LISTED/);
 });
 
+const lower = (v) => v.toLowerCase();
+const listedRow = (slug, openDate = '2025-03-10') => ({ slug, companyName: slug, openDate });
+const cgRow = (name, url = name, openDate = '2025-03-10') => ({ name, url, openDate });
 const partYear = (over) => countPartYearCopies({
-  rows: [{ id: '1', slug: 'a-ltd' }, { id: '2', slug: 'b-ltd' }, { id: '3', slug: 'old-ltd' }],
-  resolve: async (id) => (id === '3' ? { status: 'not_found' } : { status: 'found', row: { verifierUrl: id } }),
+  rows: [listedRow('a-ltd'), listedRow('b-ltd'), listedRow('old-ltd')],
+  pages: [cgRow('a-ltd'), cgRow('b-ltd')],
+  normalize: lower,
   getPage: async (slug) => ({ financialData: slug === 'a-ltd' ? { netWorth: '12.00' } : { netWorth: '50.00' } }),
   readTable: async () => ({ periods: [] }),
   isCopy: (_table, _column, stored) => stored === '12.00',
   columns: ['netWorth'],
   day: 0,
+  cycleDays: 1,
   ...over,
 });
 
 test('a part-year figure on a listed page is counted, named and fails the daily line (OD-309)', async () => {
   const found = await partYear({});
   assert.deepEqual(found.copies, ['a-ltd netWorth 12.00']);
-  assert.equal(partYearLine(found), 'part-year figures on listed pages: 1 (2 of 2 listed IPOs read today)');
+  assert.deepEqual(found.unread, ['old-ltd: no Chittorgarh list row carries this company name']);
+  assert.equal(partYearLine(found), 'part-year figures on listed pages: 1 (2 of 3 IPOs read, all 3 listed IPOs; 1 not read, named below; 1 listed IPOs have no Chittorgarh page)');
   assert.match(dailyLine({ code: 0, found: 0 }, { ipos: 1 }, null, found), /^FAIL:.*part-year figures on listed pages: 1 /);
   assert.match(dailyLine({ code: 0, found: 0 }, { ipos: 1 }, null, { ...found, copies: [] }), /^PASS:/);
 });
 
-test('the daily slice rotates, and a part-year count that could not be taken is never zero', async () => {
-  assert.deepEqual((await partYear({ day: 1, perDay: 1 })).copies, []);
-  assert.deepEqual((await partYear({ day: 2, perDay: 1 })).copies.length, 1);
-  const down = await partYear({ resolve: async () => ({ status: 'source_failed', cause: 'list 503' }) });
-  assert.equal(partYearLine(down), 'part-year figures on listed pages: NOT CHECKED (list 503)');
-  const unreadable = await partYear({ readTable: async () => { throw new Error('timeout'); } });
-  assert.match(partYearLine(unreadable), /NOT CHECKED/);
+test('every listed IPO has one fixed day in the cycle, whatever else is listed', async () => {
+  const slugs = Array.from({ length: 200 }, (_, i) => `company-${i}-ltd`);
+  const rows = slugs.map((s) => listedRow(s));
+  const seen = [];
+  for (let day = 100; day < 114; day += 1) seen.push(...(await partYear({ rows, pages: [], day, cycleDays: 14 })).unread);
+  assert.equal(new Set(seen).size, 200);
+  assert.equal(seen.length, 200);
+  const day = partYearDay('company-7-ltd');
+  const grown = await partYear({ rows: [listedRow('aaa-new-ltd'), ...rows], pages: [], day, cycleDays: 14 });
+  assert.ok(grown.unread.some((l) => l.startsWith('company-7-ltd:')));
+});
+
+test('a page is taken by name and opening date, never guessed', () => {
+  const ipo = listedRow('a-ltd');
+  const find = (pages) => findChittorgarhPage(ipo, pages, lower);
+  assert.deepEqual(find([cgRow('a-ltd', 'new'), cgRow('a-ltd', 'old', '2021-06-01')]), { url: 'new' });
+  assert.match(find([cgRow('a-ltd', 'old', '2021-06-01')]).reason, /only for another opening date \(2021-06-01\)/);
+  assert.match(find([cgRow('a-ltd', 'x'), cgRow('a-ltd', 'y')]).reason, /2 Chittorgarh pages/);
+});
+
+test('a read that fails names the IPO and its cause, and a count that could not be taken is never zero', async () => {
+  const refused = await partYear({ readTable: async () => ({ refused: 'unit unreadable' }) });
+  assert.match(refused.unread[0], /^a-ltd: financial table refused: unit unreadable \(a-ltd\)$/);
+  const unreadable = await partYear({ readTable: async () => { throw new Error('fetch failed', { cause: { code: 'ECONNRESET' } }); } });
+  assert.match(unreadable.unread[0], /^a-ltd: read failed: fetch failed; ECONNRESET/);
+  assert.match(partYearLine(unreadable), /NOT CHECKED \(2 of 3 reads failed\)/);
+  assert.equal(partYearLine({ problem: 'Chittorgarh 2024 list answered 503' }), 'part-year figures on listed pages: NOT CHECKED (Chittorgarh 2024 list answered 503)');
 });
 
 test('OD-317: a waiting re-read is listed with why, and is overdue once a second daily list still has it', () => {

@@ -151,7 +151,8 @@ import { readWakeTrigger } from './scheduler/wake-trigger.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
-import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from './services/chittorgarh-value-fill.js';
+import { loadUnlinkedUnprovenIpoIds, makeChittorgarhValueFillDeps, runChittorgarhValueFill } from './services/chittorgarh-value-fill.js';
+import { linkOlderUnprovenPages, makeOlderPageLinkDeps } from './services/chittorgarh-older-page-link.js';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from './services/chittorgarh-offer-fill.js';
 import { makeChittorgarhSmeCategoryDeps, runChittorgarhSmeCategoryFill } from './services/chittorgarh-sme-category-fill.js';
 import { sweepIntermediaryWebsites } from './services/company-website-sweep.js';
@@ -1490,6 +1491,16 @@ async function runDueStepCycle(
 
   // D94 / OD-296: blank figures of current IPOs from their Chittorgarh page, documents and exchanges first.
   if (FEATURE_FLAGS.ENABLE_CHITTORGARH_VALUE_FILL) {
+    // OD-325: once a day, give older IPOs holding unproven figures their page link, so the fill below reaches them.
+    await runCycleStep('aggregator:CHITTORGARH_OLDER_PAGE_LINK', async () => {
+      const ranKey = 'chittorgarh-older-page-link:ran';
+      if (await redis.get(ranKey).catch(() => null)) return { success: true };
+      const result = await linkOlderUnprovenPages(makeOlderPageLinkDeps({ db, redis, loadWanted: () => loadUnlinkedUnprovenIpoIds(db) }));
+      if (result.wanted > 0) logger.info(result, 'chittorgarh older page link complete');
+      if (result.failed.length > 0) return { success: false, errors: result.failed.map((f) => `older page link: ${f}`) };
+      await redis.set(ranKey, '1', 'EX', 86_400).catch((err) => logger.warn({ err }, 'older page link: day mark not set'));
+      return { success: true };
+    });
     await runCycleStep('aggregator:CHITTORGARH_VALUE_FILL', async () => {
       const summary = await runChittorgarhValueFill(
         makeChittorgarhValueFillDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })

@@ -1475,5 +1475,12 @@
     "text": "import(PART_YEAR)",
     "kind": "unresolved",
     "reason": "Same lazy load as FETCHER, for the part-year count of --chittorgarh (E-part-year-figure-check). PART_YEAR is a constant naming a scraper/src reader or decision module; it builds no database client."
+  },
+  {
+    "file": "scripts/ops/document-gaps-new.mjs",
+    "variable": "non-literal module",
+    "text": "import(NAMES)",
+    "kind": "unresolved",
+    "reason": "Same lazy load as PART_YEAR: NAMES is a constant naming the shared company-name normalizer, a pure function; it builds no database client."
   }
 ]

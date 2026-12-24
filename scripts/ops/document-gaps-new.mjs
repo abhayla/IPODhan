@@ -66,6 +66,7 @@ const FETCHER = '../../scraper/src/services/field-plan-walk-chittorgarh-fetcher.
 const FINANCIALS = '../../scraper/src/scrapers/chittorgarh-detail-financials.ts';
 const DETAIL = '../../scraper/src/scrapers/chittorgarh-detail-sector.ts';
 const PART_YEAR = '../../scraper/src/services/part-year-copy.ts';
+const NAMES = '../../packages/shared/src/utils/company-name-normalizer.ts';
 // Where the public detail answer keeps each table's columns.
 const API_PART = { ipos: 'ipo', ipo_details: 'ipoDetails', financial_data: 'financialData', anchor_investors: 'anchorInvestor' };
 const blank = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
@@ -86,44 +87,91 @@ export async function countBlankButPrinted(ipos, fields, ask) {
   return out;
 }
 
-const PART_YEAR_IPOS_PER_DAY = 40;
+// Every listed IPO is read once in this many days, so Chittorgarh gets about 30 detail pages a day.
+const PART_YEAR_CYCLE_DAYS = 14;
+const PART_YEAR_PAUSE_MS = 1000;
+// A same-named row that opened further away than this is another issue, not this one.
+const SAME_ISSUE_DAYS = 10;
+
+/** Which day of the cycle reads this IPO. Fixed by the slug, so a longer list never moves another IPO's day. */
+export function partYearDay(slug, cycleDays = PART_YEAR_CYCLE_DAYS) {
+  let hash = 0;
+  for (const ch of slug) hash = (Math.imul(hash, 31) + ch.charCodeAt(0)) >>> 0;
+  return hash % cycleDays;
+}
+
+/** The Chittorgarh page of a listed IPO, from its yearly lists: `{ url }`, or `{ reason }` naming why there is none. */
+export function findChittorgarhPage(ipo, pages, normalize) {
+  const name = normalize(ipo.companyName);
+  const named = pages.filter((p) => normalize(p.name) === name);
+  if (!named.length) return { reason: 'no Chittorgarh list row carries this company name' };
+  const days = (p) => Math.abs(Date.parse(p.openDate) - Date.parse(ipo.openDate)) / 86_400_000;
+  const near = ipo.openDate ? named.filter((p) => days(p) <= SAME_ISSUE_DAYS) : named;
+  const urls = [...new Set(near.map((p) => p.url))];
+  if (urls.length === 1) return { url: urls[0] };
+  if (!urls.length) return { reason: `the name is on Chittorgarh only for another opening date (${named.map((p) => p.openDate).join(', ')})` };
+  return { reason: `${urls.length} Chittorgarh pages carry this name` };
+}
 
 /**
- * Balance figures listed IPO pages show that are Chittorgarh's part-year column (OD-309). A rotating slice a day.
- * Only IPOs on Chittorgarh's list can be read, so older listings are not covered and the count says how many were.
+ * Balance figures listed IPO pages show that are Chittorgarh's part-year column (OD-309). `day` picks one slice of the
+ * cycle; `cycleDays: 1` reads all. Every IPO it cannot read is named with its reason in `unread`.
  */
-export async function countPartYearCopies({ rows, getPage, resolve, readTable, isCopy, columns, day, perDay = PART_YEAR_IPOS_PER_DAY }) {
-  const listed = [];
-  for (const row of rows) {
-    const found = await resolve(row.id);
-    if (found.status === 'source_failed') return { problem: found.cause };
-    if (found.status === 'found') listed.push({ ...row, url: found.row.verifierUrl });
-  }
-  listed.sort((a, b) => a.slug.localeCompare(b.slug));
-  const take = Math.min(perDay, listed.length);
-  const out = { copies: [], checked: 0, failed: 0, of: listed.length };
-  for (let i = 0; i < take; i += 1) {
-    const ipo = listed[(day * perDay + i) % listed.length];
+export async function countPartYearCopies({ rows, pages, normalize, getPage, readTable, isCopy, columns, day, cycleDays = PART_YEAR_CYCLE_DAYS, pause = async () => {} }) {
+  const out = { copies: [], unread: [], checked: 0, failed: 0, due: 0, of: rows.length, noPage: 0, cycleDays };
+  for (const ipo of [...rows].sort((a, b) => a.slug.localeCompare(b.slug))) {
+    const page = findChittorgarhPage(ipo, pages, normalize);
+    if (page.reason) out.noPage += 1;
+    if (partYearDay(ipo.slug, cycleDays) !== day % cycleDays) continue;
+    out.due += 1;
+    if (page.reason) { out.unread.push(`${ipo.slug}: ${page.reason}`); continue; }
     try {
       const stored = (await getPage(ipo.slug)).financialData ?? {};
       const held = columns.filter((c) => !blank(stored[c]));
       if (held.length) {
-        const table = await readTable(ipo.url);
-        if (!('periods' in table)) { out.failed += 1; continue; }
+        await pause();
+        const table = await readTable(page.url);
+        if (!('periods' in table)) {
+          out.unread.push(`${ipo.slug}: ${table.refused ? `financial table refused: ${table.refused}` : 'the page prints no financial table'} (${page.url})`);
+          continue;
+        }
         out.copies.push(...held.filter((c) => isCopy(table, c, stored[c])).map((c) => `${ipo.slug} ${c} ${stored[c]}`));
       }
       out.checked += 1;
-    } catch {
+    } catch (err) {
       out.failed += 1;
+      const cause = [err?.message ?? String(err), err?.cause?.code, err?.cause?.message].filter(Boolean).join('; ');
+      out.unread.push(`${ipo.slug}: read failed: ${cause.split('\n')[0]} (${page.url})`);
     }
   }
   return out;
 }
 
-export function partYearLine({ problem, copies = [], checked = 0, failed = 0, of = 0 }) {
-  const why = problem ?? (checked === 0 ? 'no listed IPO was read' : failed * 10 > checked + failed ? `${failed} of ${checked + failed} reads failed` : null);
+export function partYearLine({ problem, copies = [], checked = 0, failed = 0, due = 0, of = 0, noPage = 0, cycleDays = 1 }) {
+  const why = problem ?? (failed * 10 > due ? `${failed} of ${due} reads failed` : due > 0 && checked === 0 ? 'no listed IPO was read' : null);
   if (why) return `part-year figures on listed pages: NOT CHECKED (${why})`;
-  return `part-year figures on listed pages: ${copies.length} (${checked} of ${of} listed IPOs read today${failed ? `, ${failed} reads failed` : ''})`;
+  const slice = cycleDays > 1 ? `today's 1/${cycleDays} of ${of}` : `all ${of}`;
+  const unread = due - checked;
+  return `part-year figures on listed pages: ${copies.length} (${checked} of ${due} IPOs read, ${slice} listed IPOs${unread ? `; ${unread} not read, named below` : ''}; ${noPage} listed IPOs have no Chittorgarh page)`;
+}
+
+const YEAR_LIST = 'https://webnodejs.chittorgarh.com/cloud/report/data-read/118/1/10';
+
+/** Every issue Chittorgarh lists as opening in one calendar year (report 118 answers the whole year at once). */
+async function readChittorgarhYear(year) {
+  const res = await fetch(`${YEAR_LIST}/${year}/${year}-${String((year + 1) % 100).padStart(2, '0')}/0/all/0?search=&v=15-11`, {
+    headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.chittorgarh.com/', Accept: 'application/json' },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Chittorgarh ${year} list answered ${res.status}`);
+  const rows = (await res.json()).reportTableData ?? [];
+  // A year that has not started listing yet answers with no rows; an empty past year is a failed read.
+  if (!rows.length && year < new Date().getUTCFullYear()) throw new Error(`Chittorgarh ${year} list is empty`);
+  return rows.map((r) => ({
+    name: String(r.Company ?? ''),
+    openDate: String(r['~Issue_Open_Date'] ?? '').slice(0, 10),
+    url: `https://www.chittorgarh.com/ipo/${r['~urlrewrite_folder_name']}/${r['~id']}/`,
+  }));
 }
 
 export function dailyLine(gaps, chittorgarh, tiles, partYear) {
@@ -161,21 +209,33 @@ async function listRows(status) {
   return rows;
 }
 
-async function measurePartYear(deps, state) {
+async function measurePartYear({ cycleDays = PART_YEAR_CYCLE_DAYS } = {}) {
   try {
     const { readChittorgarhFinancialPeriods } = await import(FINANCIALS);
     const { fetchChittorgarhDetailHtml } = await import(DETAIL);
     const { isPartYearCopy, PART_YEAR_BALANCE_COLUMNS } = await import(PART_YEAR);
+    const { normalizeCompanyNameForMatching } = await import(NAMES);
     const rows = await listRows('LISTED');
-    const byId = new Map(rows.map((r) => [r.id, r]));
+    const thisYear = new Date(Date.now() + 5.5 * 3_600_000).getUTCFullYear();
+    // One year further back than the oldest listing, for an issue that opened in December.
+    const oldest = Math.min(thisYear, ...rows.flatMap((r) => (r.openDate ? [Number(r.openDate.slice(0, 4))] : []))) - 1;
+    const pause = () => new Promise((done) => setTimeout(done, PART_YEAR_PAUSE_MS));
+    const pages = [];
+    for (let year = thisYear; year >= oldest; year -= 1) {
+      pages.push(...(await readChittorgarhYear(year)));
+      await pause();
+    }
     return await countPartYearCopies({
       rows,
+      pages,
+      normalize: normalizeCompanyNameForMatching,
       getPage: (slug) => getJson(`/api/ipos/${slug}`),
-      resolve: (id) => state.resolveIPO({ ...deps, ipoRepository: { findById: async () => byId.get(id) ?? null } }, id),
       readTable: async (url) => readChittorgarhFinancialPeriods(await fetchChittorgarhDetailHtml(url)),
       isCopy: isPartYearCopy,
       columns: Object.keys(PART_YEAR_BALANCE_COLUMNS),
       day: Math.floor(Date.now() / 86_400_000),
+      cycleDays,
+      pause,
     });
   } catch (err) {
     return { problem: String(err?.message ?? err).split('\n')[0] };
@@ -196,7 +256,7 @@ async function measureSite() {
     const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
     const tiles = await measureValuationTiles(pages, (slug) => getText(`/ipos/${slug}`), today);
     const chittorgarh = await countBlankButPrinted(pages, [...CHITTORGARH_SERVEABLE_FIELDS], ask);
-    return { chittorgarh, tiles, partYear: await measurePartYear(deps, state) };
+    return { chittorgarh, tiles, partYear: await measurePartYear() };
   } catch (err) {
     const problem = String(err?.message ?? err).split('\n')[0];
     return { chittorgarh: { problem }, tiles: { problem, mismatches: [] }, partYear: { problem } };
@@ -279,6 +339,12 @@ function main(argv) {
 }
 
 async function run(argv) {
+  // Every listed IPO in one go, for a dry run after a change to the check.
+  if (argv.includes('--part-year-all')) {
+    const partYear = await measurePartYear({ cycleDays: 1 });
+    console.log([partYearLine(partYear), ...(partYear.copies ?? []), ...(partYear.unread ?? [])].join('\n'));
+    return partYear.problem || partYear.copies.length ? 1 : 0;
+  }
   const daily = argv.includes('--chittorgarh');
   const gaps = main(argv.filter((a) => a !== '--chittorgarh'));
   if (!daily) {
@@ -287,7 +353,7 @@ async function run(argv) {
   }
   const { chittorgarh, tiles, partYear } = await measureSite();
   const line = dailyLine(gaps, chittorgarh, tiles, partYear);
-  console.log([line, ...tiles.mismatches, ...(partYear.copies ?? []), gaps.text].join('\n'));
+  console.log([line, ...tiles.mismatches, ...(partYear.copies ?? []), ...(partYear.unread ?? []), gaps.text].join('\n'));
   return line.startsWith('PASS') ? 0 : 1;
 }
 

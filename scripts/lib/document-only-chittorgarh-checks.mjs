@@ -10,7 +10,7 @@ const fold = (name) => String(name).replace(/_/g, '').toLowerCase();
 export const REFUSAL_COMMIT = 'af9ccbd546f2365ffef2564212e6c0af2bb66317';
 
 export const CHITTORGARH_STORED_SQL = `SELECT table_name, field_name, count(*)::int AS n FROM field_sources
-  WHERE source = 'CHITTORGARH' AND COALESCE(data_lineage->>'method', '') <> 'CHITTORGARH_VALUE_FILL' GROUP BY 1, 2`;
+  WHERE source = 'CHITTORGARH' AND COALESCE(data_lineage->>'method', '') NOT IN ('CHITTORGARH_VALUE_FILL', 'CHITTORGARH_PART_YEAR_BLANK') GROUP BY 1, 2`;
 
 /**
  * `lowest` is the smallest count any earlier run saw (null on the first run). The count may never rise

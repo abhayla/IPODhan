@@ -4,7 +4,7 @@
   "symptom": "the newest column is taken as the current figure, so listed IPO pages show a part-year balance beside full-year ones, with no source record to say where it came from, and no later run revisits it",
   "first_seen": "2026-12-24 -- IPODhan row E-paras-net-worth-source, 127 production IPOs holding a part-year balance-sheet figure; root fix PR #2179 (OD-309)",
   "fix_prs": "#2179, #2188",
-  "detection_check": "Daily gap check: scripts/ops/document-gaps-new.mjs counts balance figures on listed IPO pages that are the page's part-year column (40 IPOs a day, decision scraper/src/services/part-year-copy.ts)",
+  "detection_check": "Daily gap check: scripts/ops/document-gaps-new.mjs counts balance figures on listed IPO pages that are the page's part-year column (every listed IPO once in 14 days, unread ones named; older unlinked IPOs are linked for the fill by scraper/src/services/chittorgarh-older-page-link.ts, OD-325; on a row with no second source the fill only blanks the copy and keeps the old value, OD-326; decision scraper/src/services/part-year-copy.ts)",
   "status": "guarded",
   "spec_ref": []
 }

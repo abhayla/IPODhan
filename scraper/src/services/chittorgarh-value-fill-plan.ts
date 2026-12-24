@@ -85,6 +85,8 @@ export interface StoredProvenance {
   /** `data_lineage.value` of a fill mark; undefined for any other writer. */
   markedValue?: string;
   marked: boolean;
+  /** D107: blanked as a part-year copy, so the page may fill it once it may write. */
+  blanked?: boolean;
 }
 
 export interface FillPlanInput {
@@ -385,7 +387,9 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   if (input.reproveOnly) {
     plan.statements = [];
     plan.kpiStamps = {};
-    plan.financialData = plan.financialData.filter((c) => older.has(c.column));
+    plan.financialData = plan.financialData.filter(
+      (c) => older.has(c.column) || input.provenance.get(provenanceKey('financial_data', '', c.column))?.blanked
+    );
   }
   return plan;
 }
