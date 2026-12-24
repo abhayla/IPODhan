@@ -4651,8 +4651,8 @@ reading the document would not have shown. The current state:
 | | Fields |
 |---|---:|
 | Three sources | **43** |
-| Two sources, reason stated (§A.3) | 78 |
-| One source, reason stated (§A.3) | 69 |
+| Two sources, reason stated (§A.3) | 77 |
+| One source, reason stated (§A.3) | 70 |
 | No source — computed (class C) or written by our own pipeline (class I) | 50 |
 | **Total** | **240** |
 <!-- end-source-depth -->
