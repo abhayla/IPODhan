@@ -18,9 +18,9 @@ const RHP_ID = '00000000-0000-4000-8000-0000000240a1';
 const DRHP_ID = '00000000-0000-4000-8000-0000000240a2';
 const RHP2_ID = '00000000-0000-4000-8000-0000000240a3';
 const RHP_OBJECTIVES =
-  '[{"amount":70,"description":"Funding Working Capital requirements of our Company","sno":1},{"amount":null,"description":"General corporate purposes","sno":2}]';
+  '[{"amount":70,"basis":"table","description":"Funding Working Capital requirements of our Company","sno":1},{"amount":null,"basis":"table","description":"General corporate purposes","sno":2}]';
 const DRHP_OBJECTIVES =
-  '[{"amount":70,"description":"Funding Working Capital requirements of our Company Upto","sno":1},{"amount":null,"description":"General corporate purposes","sno":2}]';
+  '[{"amount":70,"basis":"table","description":"Funding Working Capital requirements of our Company Upto","sno":1},{"amount":null,"basis":"table","description":"General corporate purposes","sno":2}]';
 const DOCS = [
   { id: DRHP_ID, type: 'DRHP', extractionStatus: 'COMPLETED', isActive: true, sha256: 'd'.repeat(64), filingDate: null },
   { id: RHP_ID, type: 'RHP', extractionStatus: 'COMPLETED', isActive: true, sha256: 'e'.repeat(64), filingDate: '2026-09-24' },
@@ -121,6 +121,12 @@ describe('F-240 DOC answer for an EMPTY column with no provenance row -- the rea
   it('a better-ranked document that differs from a lower one (RHP over DRHP, real nityas pair) is not ambiguous', async () => {
     const a: any = await buildDocFetcher(deps())(IPO_ID, 'ipos', '', 'objectives');
     expect(a.documentType).toBe('RHP');
+  });
+
+  it('an old receipt with no table mark (the text-read table) is never written (OD-325)', async () => {
+    const unmarked = JSON.stringify([{ sno: 1, description: 'Page', amount: 87 }]);
+    const a: any = await buildDocFetcher(deps({ receipts: [[RHP_ID, 'ipos||objectives', unmarked]] }))(IPO_ID, 'ipos', '', 'objectives');
+    expect(a.status).not.toBe('SUPPLIED');
   });
 
   it('a value that is not JSON for a jsonb column -> CHECK_FAILED, never SUPPLIED', async () => {

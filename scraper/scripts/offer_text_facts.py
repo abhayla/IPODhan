@@ -9,7 +9,14 @@ A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lin
 
 import re
 
+import objects_of_offer
+
 _LINE_TOLERANCE = 3
+# Words are split where the font changes, even inside one word. Words of one font that pdfplumber split
+# had a printed space between them, however narrow.
+_SAME_WORD_GAP = 1.0
+# A footnote at the foot of a page is set smaller than the paragraph it interrupts.
+_FOOTNOTE_SIZE_GAP = 0.7
 
 
 # A footnote marker: digits set smaller than their line and raised above it.
@@ -52,7 +59,10 @@ def lines_from_words(words):
     lines = []
     for w in sorted(words, key=lambda w: (w["top"], w["x0"])):
         cell = {"text": w["text"], "x0": w["x0"], "x1": w["x1"],
-                "bold": bool(re.search(r"bold|black|heavy|[-,]B(?:d)?(?:$|[-,])", w.get("fontname", ""), re.I))}
+                "bold": bool(re.search(r"bold|black|heavy|[-,]B(?:d)?(?:$|[-,])", w.get("fontname", ""), re.I)),
+                "italic": bool(re.search(r"italic|oblique", w.get("fontname", ""), re.I)),
+                "font": w.get("fontname", ""),
+                "size": max((c.get("size", 0) for c in w.get("chars") or ()), default=0)}
         if lines and abs(w["top"] - lines[-1]["top"]) <= _LINE_TOLERANCE:
             lines[-1]["words"].append(cell)
             lines[-1]["bottom"] = max(lines[-1]["bottom"], w["bottom"])
@@ -60,7 +70,28 @@ def lines_from_words(words):
             lines.append({"words": [cell], "top": w["top"], "bottom": w["bottom"]})
     for line in lines:
         line["words"].sort(key=lambda c: c["x0"])
+        line["words"] = _whole_words(line["words"])
     return lines
+
+
+def _whole_words(words):
+    out = []
+    for w in words:
+        if out and w["font"] != out[-1]["font"] and 0 <= w["x0"] - out[-1]["x1"] < _SAME_WORD_GAP:
+            last = out[-1]
+            out[-1] = dict(last, text=last["text"] + w["text"], x1=w["x1"], font=w["font"], bold=last["bold"] and w["bold"],
+                           italic=last["italic"] and w["italic"], size=max(last["size"], w["size"]))
+        else:
+            out.append(w)
+    return out
+
+
+def _size(line):
+    return max((w.get("size", 0) for w in line["words"]), default=0)
+
+
+def _is_italic(line):
+    return bool(line["words"]) and all(w.get("italic") for w in line["words"])
 
 
 def _text(line):
@@ -73,7 +104,7 @@ def _is_bold(line):
 
 
 def _is_page_number(text):
-    return bool(re.fullmatch(r"[\divxl]{1,4}", text, re.I))
+    return bool(re.fullmatch(r"[\divxl]{1,4}|page\s*\|?\s*\d{1,4}|\d{1,4}\s*\|\s*page", text, re.I))
 
 
 def _join(parts):
@@ -85,7 +116,7 @@ def _first_sentence(text):
     for m in re.finditer(r"[.!?](?=\s+[A-Z(\"'“]|$)", text):
         before = text[: m.start()]
         last = before.split()[-1] if before.split() else ""
-        if re.fullmatch(r"(?:Pvt|Ltd|Co|No|Mr|Mrs|Ms|Dr|Rs|St|Inc|Corp|viz|etc|approx|[A-Z])", last, re.I):
+        if re.fullmatch(r"(?:i\.e|e\.g|Pvt|Ltd|Co|No|Mr|Mrs|Ms|Dr|Rs|St|Inc|Corp|viz|etc|approx|[A-Z])", last, re.I):
             continue
         return text[: m.end()]
     return None
@@ -146,7 +177,7 @@ def _about_at(page_texts, pos, lines_for_page, head_rx):
 
 
 def _paragraphs(lines, page_of, first_page):
-    kept, previous, previous_page = [], None, first_page
+    kept, previous, previous_page, body_size = [], None, first_page, 0
     for line, page in zip(lines, page_of):
         t = _text(line)
         if not t or _is_page_number(t):
@@ -155,6 +186,8 @@ def _paragraphs(lines, page_of, first_page):
         if _is_bold(line) or re.match(r"^\(?[a-z0-9]{1,2}[.)]\s+[A-Z]|^summary\s+of\b", t, re.I):
             if kept:
                 break
+            continue
+        if body_size and _size(line) and body_size - _size(line) >= _FOOTNOTE_SIZE_GAP:
             continue
         gap = previous is not None and page == previous_page and (
             line["top"] - previous["bottom"] > 0.6 * (previous["bottom"] - previous["top"]))
@@ -166,6 +199,7 @@ def _paragraphs(lines, page_of, first_page):
                 break
         kept.append(t)
         previous, previous_page = line, page
+        body_size = body_size or _size(line)
         if len(_join(kept)) > _ABOUT_MAX:
             break
     # A pointer to another chapter is not about the company.
@@ -188,7 +222,9 @@ _STRENGTH_END_RX = re.compile(
     r"services|history|products\s+and\s+services)\s*:?$|^\W*description\s+of\s+our\b", re.I)
 _BULLET_RX = re.compile(r"^(?:[•▪●❖➢✓\-–◦\uf0b7\uf0a7\uf0d8\uf0fc]|o(?=\s)|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s*")
 # A bold line that heads a table or a note is not a strength.
-_TABLE_LINE_RX = re.compile(r"(?:million|lakhs?|crores?)\)\s+(?:million|lakhs?|crores?)\)|%\s+of\s+%\s+of|"
+# The column heads of a chart or table ("H1 H1 FY24 FY25 FY26").
+_PERIOD_ROW_RX = re.compile(r"(?:\b(?:H|Q|FY)\d{1,2}\b\s+){3,}", re.I)
+_TABLE_LINE_RX = re.compile(r"(?:\b(?:H|Q|FY)\d{1,2}\b\s+){3,}|(?:million|lakhs?|crores?)\)\s+(?:million|lakhs?|crores?)\)|%\s+of\s+%\s+of|"
                             r"particulars|^total\b|\brevenue\b.*\bamount\b|\bamount\b.*%|^notes?\b|bifurcation|"
                             r"sub-products|product\s+category|\bmonths\s+period\b|"
                             r"\b(\w{4,})\b\s+(?:\S+\s+)?\1\b\s+(?:\S+\s+)?\1\b|rating\s+agency|\bspecifications\b|\bended\b|\bname\s+of\b|"
@@ -224,18 +260,27 @@ def _is_strength_head(line):
 
 def _strength_items(page_texts, pos, lines_for_page):
     items, heading, body = [], [], []
+    italic = []  # for each body line: whether it is set all in italics
     mixed = []  # headings that are not strengths: the whole list is then not the company's
     started, heading_page, bulleted, margin = False, None, None, None
+    listed = False  # the open heading carries the list's own number or bullet
+    number_left = None  # where the list's numbers start
 
     def close():
-        sentence = _first_sentence(_join(body))
+        # An italic line with no full stop between the heading and upright prose is a sub-heading.
+        first = 1 if (len(body) > 1 and italic[0] and not italic[1] and not re.search(r"[.!?,;]$", body[0])
+                      and body[1][:1].isupper()) else 0
+        sentence = _first_sentence(_join(body[first:]))
         title = _join(heading).rstrip(":")
         if _PROCESS_HEAD_RX.match(title):
             mixed.append(title)
         # Prose must follow a heading (a table head has none). A sentence too long to quote, or full of
         # figures, leaves the heading on its own: the strength is never dropped from the list.
-        if len(title.split()) < 3 or not title[0].isupper() or not sentence or not (
-                sentence[0].isupper() or _BULLET_RX.match(sentence)):
+        prose = bool(sentence) and (sentence[0].isupper() or bool(_BULLET_RX.match(sentence)))
+        # A list cut short is a wrong list: when an item of it cannot be quoted, none of it is.
+        if (len(title.split()) < 3 and not listed) or not title[:1].isupper() or not prose:
+            if heading and (listed or (prose and len(title.split()) < 3)):
+                mixed.append(title)
             return
         title = title if re.search(r"[.!?]$", title) else title + "."
         value = "%s %s" % (title, sentence)
@@ -244,7 +289,9 @@ def _strength_items(page_texts, pos, lines_for_page):
             value = title
         if len(value) > _STRENGTH_MAX or len(re.findall(r"\d[\d,.]*", sentence)) > 8:
             value = title
-        if len(value) <= _STRENGTH_MAX and "[●]" not in value and all(x["text"] != value for x in items):
+        if len(value) > _STRENGTH_MAX or "[●]" in value:
+            mixed.append(title)
+        elif all(x["text"] != value for x in items):
             items.append({"text": value, "quote": value, "page": heading_page})
 
     for index, _t in page_texts[pos: pos + _STRENGTH_PAGES]:
@@ -274,27 +321,38 @@ def _strength_items(page_texts, pos, lines_for_page):
                                                              and not _FIGURE_RX.search(stripped))):
                 close()
                 return items if 2 <= len(items) <= 15 and not mixed else []
-            if bold and (_TABLE_LINE_RX.search(stripped) or (off_margin and _FIGURE_RX.search(stripped)
-                                                             and not (heading and not body))):
+            if bold and _TABLE_LINE_RX.search(stripped):
+                if heading and not body and _PERIOD_ROW_RX.search(stripped):
+                    heading = []  # it was the chart's title, not a strength
+                continue
+            if bold and off_margin and _FIGURE_RX.search(stripped) and not (heading and not body):
                 continue
             wraps = bold and heading and not body
             # Headings of one list start at one margin; a bold table head is indented or centred.
             if bold and not wraps and margin is not None and off_margin:
+                # An unnumbered heading set where the list's numbers are is an item the print did not
+                # number: the list cannot be read whole.
+                if body and not numbered and number_left is not None and abs(left - number_left) <= _MARGIN_SLACK \
+                        and stripped[:1].isupper() and not _TABLE_LINE_RX.search(stripped):
+                    mixed.append(stripped)
                 continue
             if bold and bulleted and not marker and not wraps:
                 bold = False  # a sub-heading inside a numbered strength
             if bold:
                 if body:
                     close()
-                    heading, body = [], []
+                    heading, body, italic = [], [], []
                 if not heading:
                     heading_page = index
                     margin = left if margin is None else margin
                     if bulleted is None:
                         bulleted = bool(marker)
+                        number_left = line["words"][0]["x0"] if numbered else None
+                    listed = bool(marker)
                 heading.append(stripped)
             elif heading:
                 body.append(t)
+                italic.append(_is_italic(line))
     return []  # the end of the section was not found, so the list may be cut short
 
 
@@ -303,7 +361,7 @@ def _strength_items(page_texts, pos, lines_for_page):
 _OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:(?:promoter|investor|corporate)\s+)?(?:selling\s+shareholders?,?\s+(?:and\s+)?)?(?:offer|issue)\s+for\s+sale|"
                           r"details\s+of\s+(?:the\s+)?ofs\b", re.I)
 _OFS_NONE_RX = re.compile(r"not\s+applicable|[-–—:]\s*(?:n\.?\s*a\.?|nil)\b|entire\s+(?:issue|offer)\s+(?:constitutes|is\s+a)\s+fresh", re.I)
-_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
+_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d?\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
 _COUNT_RX = re.compile(r"^(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+|\d+|\[\s*[●•]\s*\])[\^*#]*\s*(?:equity\s+)?shares", re.I)
 _AMOUNT_RX = re.compile(r"(?:aggregating|amounting)\s+(?:up\s*)?(?:to\s+)?(?:up\s+to\s+)?(?:₹|rs\.?|inr)?\s*"
                         r"(\d[\d,]*(?:\.\d+)?)[\^*#]*\s*(million|lakhs?|lacs?|crores?)", re.I)
@@ -527,6 +585,30 @@ def _objects_rows(table, unit):
     return items
 
 
+def objects_amounts_conflict(ruled, running):
+    """True when the same object carries a slightly different amount in the running-text table: the document
+    contradicts itself (Jayesh Logistics, 71.37 and 71.50). A wild difference is the text reader's misread."""
+    by_serial = {i["serial"]: i.get("amount_cr") for i in running}
+    for item in ruled:
+        mine, other = item.get("amount_cr"), by_serial.get(item["serial"])
+        if mine and other and 0 < abs(mine - other) < 0.05 * mine:
+            return True
+    return False
+
+
+def _join_split_initials(items, page_texts):
+    """Some documents print "F unding"; join only when the whole word is printed elsewhere in the document."""
+    words = {w for _i, t in page_texts for w in re.findall(r"[a-z]{3,}", (t or "").lower())}
+
+    def join(match):
+        whole = match.group(1) + match.group(2)
+        return whole if whole.lower() in words else match.group(0)
+
+    for item in items:
+        item["label"] = re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"])
+    return items
+
+
 def read_objects_table(page_texts, tables_for_page):
     """{"items", "page", "reason"}: the objects table, only when every table that qualifies says the same."""
     found = []
@@ -551,4 +633,7 @@ def read_objects_table(page_texts, tables_for_page):
     amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
     if len(amounts) > 1:
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
-    return {"items": found[0][1], "page": found[0][0], "reason": None}
+    running = objects_of_offer.read_objects_of_offer(page_texts)
+    if running["state"] == "TABLE" and objects_amounts_conflict(found[0][1], running["items"]):
+        return {"items": [], "page": found[0][0], "reason": "objects_figures_differ_between_pages"}
+    return {"items": _join_split_initials(found[0][1], page_texts), "page": found[0][0], "reason": None}

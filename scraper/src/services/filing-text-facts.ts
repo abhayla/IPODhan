@@ -52,6 +52,20 @@ export interface TextFactsInput {
 
 type Item = Record<string, unknown>;
 
+/** A few shares of rounding between a cover page and a table; the same slack as the website's seller fill. */
+const SHARE_SLACK = 10;
+const RUPEE_SLACK = 0.005;
+
+function addsUp(
+  sellers: ReadonlyArray<Record<string, unknown>>,
+  inShares: boolean,
+  ofsShares: number | null | undefined,
+  ofsIssueInr: number | null | undefined
+): boolean {
+  const total = sellers.reduce((n, r) => n + Number(inShares ? r.sharesOffered : (r.amountInr ?? 0)), 0);
+  return inShares ? Math.abs(total - ofsShares!) <= SHARE_SLACK : Math.abs(total - ofsIssueInr!) <= ofsIssueInr! * RUPEE_SLACK;
+}
+
 export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   const out: TextFacts = { about: null, strengths: null, sellers: [], clearSellers: false, objectives: null, refused: [] };
   // The readers run on offer documents only; the advertisement keeps its own readers.
@@ -86,17 +100,22 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   }
   const strengths = input.switches.strengths ? items('competitive_strengths') : null;
   if (strengths) cells.competitive_strengths = listCell(strengths);
-  const sellers = input.switches.sellingShareholders ? items('selling_shareholders') : null;
+  // A draft's seller list is tentative: it must never replace a later document's or a website's list.
+  const sellers = input.switches.sellingShareholders && input.docType !== 'DRHP' ? items('selling_shareholders') : null;
   // Sellers are shown only when their total can be held against the offer for sale.
   const inShares = sellers?.some((r) => typeof r.sharesOffered === 'number') ?? false;
   const rupees = sellers?.reduce((sum, r) => sum + (typeof r.amountInr === 'number' ? r.amountInr : 0), 0) ?? 0;
-  const { ofsShares, ofsIssueInr } = input.context;
+  // The cover sentence gives a count only for an all-fresh or all-sale offer; "The Issue" table gives it for a mixed one.
+  const tableOfs = field('offer_shares_ofs')?.value;
+  const ofsShares = input.context.ofsShares ?? (typeof tableOfs === 'number' ? tableOfs : null);
+  const { ofsIssueInr } = input.context;
   if (inShares && sellers!.some((r) => typeof r.sharesOffered !== 'number')) {
     out.refused.push('selling_shareholders: share counts and rupee-only rows are mixed, the total cannot be checked');
   } else if (sellers && (inShares ? ofsShares == null : ofsIssueInr == null)) {
     out.refused.push('selling_shareholders: the offer for sale size is not read, the total cannot be checked');
-  } else if (sellers && !inShares && rupees > ofsIssueInr! * 1.005) {
-    out.refused.push('selling_shareholders: the sellers add up to more than the offer for sale');
+  } else if (sellers && !addsUp(sellers, inShares, ofsShares, ofsIssueInr)) {
+    // Short is refused too: a lost or merged row would otherwise replace a whole list with a partial one.
+    out.refused.push('selling_shareholders: the sellers do not add up to the offer for sale');
   } else if (sellers) {
     cells.selling_shareholders = listCell(sellers);
   }
@@ -107,10 +126,11 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     out.clearSellers =
       input.switches.sellingShareholders &&
       input.docType !== 'DRHP' &&
+      !((ofsShares ?? 0) > 0 || (ofsIssueInr ?? 0) > 0) &&
       read?.value === null &&
       read.check?.detail === 'no_offer_for_sale';
   };
-  // A refused ruled table leaves `objectives` null and the persister saves the text-read table (OD-302).
+  // A refused ruled table leaves `objectives` null: nothing is saved (OD-325).
   const objects = input.switches.objectsQuoted ? items('objects_table') : null;
   if (objects && input.context.freshIssueInr == null) {
     // The total cannot be checked against the fresh issue, so the switch's promise is not met.
@@ -170,6 +190,7 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
       sno: r.serial as number,
       description: String(r.label),
       amount: typeof r.amount_cr === 'number' ? r.amount_cr : null,
+      basis: 'table',
     }));
   }
   finishSellers();

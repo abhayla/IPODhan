@@ -36,6 +36,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from json_safe import strip_nul_bytes  # noqa: E402
 from other_company_tables import without_other_companies  # noqa: E402
+from pdf_text import without_padding_spaces  # noqa: E402
 
 # A money token: optional sign/paren, digit run with thousands commas, optional
 # decimals. Unlike the old 2-decimals-only form, this also matches whole-number
@@ -391,7 +392,7 @@ def extract(pdf_path, issue_size_rupees=None, segment="MAINBOARD"):
         # W-137: release each page's pdfplumber cache as we go rather than
         # holding the whole document's char/object cache alive at once.
         for i, p in enumerate(pdf.pages):
-            page_texts.append((i, p.extract_text() or ""))
+            page_texts.append((i, without_padding_spaces(p).extract_text() or ""))
             p.close()
     out = extract_from_texts(page_texts, issue_size_rupees=issue_size_rupees,
                              segment=segment)
@@ -1049,10 +1050,10 @@ def _standalone_beside_consolidated(lines, first):
                for at in range(first + 1, min(first + 24, len(lines))))
 
 
-def _basis_diluted_eps(page_texts):
-    """({year: diluted EPS}, page) from the first EPS table of the Basis for Issue Price section.
-    A pro forma table, a pre-bonus table, a standalone table with a consolidated one below it and
-    any shape not recognised give ({}, None)."""
+def _basis_eps_columns(page_texts):
+    """({year: basic}, {year: diluted}, page) from the first EPS table of the Basis for Issue Price
+    section. A pro forma table, a pre-bonus table, a standalone table with a consolidated one below
+    it and any shape not recognised give ({}, {}, None)."""
     texts = dict(page_texts)
     for index, text in page_texts:
         if not _BASIS_HEADING.search(text or ""):
@@ -1074,40 +1075,91 @@ def _basis_diluted_eps(page_texts):
             header = " ".join(lines[start:first])
             half = _bonus_columns(lines[max(0, first - 6):first])
             if _PRO_FORMA.search(header) or (half is None and _PRE_ISSUE_OF_SHARES.search(header)):
-                return {}, None
+                return {}, {}, None
             if _standalone_beside_consolidated(lines, first):
-                return {}, None
+                return {}, {}, None
             if half:
                 if any(len(c) % 2 for c in rows.values()):
-                    return {}, None
+                    return {}, {}, None
                 rows = {y: c[len(c) // 2:] if half == "second" else c[:len(c) // 2]
                         for y, c in rows.items()}
             cells = list(rows.values())
             if _TWO_EPS_COLUMNS.search(header) and all(len(c) == 2 for c in cells):
                 if all((b < 0) == (d < 0) and abs(d) <= abs(b) + _EPS_TOLERANCE for b, d in cells):
-                    return {y: c[1] for y, c in rows.items()}, index
+                    return ({y: c[0] for y, c in rows.items()},
+                            {y: c[1] for y, c in rows.items()}, index)
             elif (_ONE_EPS_COLUMN.search(header) and all(len(c) == 1 for c in cells)
                   and not any(_DILUTED_SUBTABLE.match(ln) for ln in lines[last + 1:last + 8])):
-                return {y: c[0] for y, c in rows.items()}, index
-            return {}, None
-    return {}, None
+                one = {y: c[0] for y, c in rows.items()}
+                return one, dict(one), index
+            return {}, {}, None
+    return {}, {}, None
 
 
-def prove_diluted_eps(page_texts, annual_years):
-    """({year: diluted EPS}, page) from the Basis for Issue Price table when another EPS row of the
-    document prints the same figures side by side; ({}, None) otherwise. Full years only."""
-    table, page = _basis_diluted_eps(page_texts)
+def _basis_diluted_eps(page_texts):
+    """({year: diluted EPS}, page) from that table, or ({}, None)."""
+    _basic, diluted, page = _basis_eps_columns(page_texts)
+    return diluted, page
+
+
+def _proven_years(page_texts, table, page, annual_years):
+    """The table's figures for the statement years, when another EPS row of the document prints them
+    side by side; {} otherwise. Full years only."""
     if not table:
-        return {}, None
+        return {}
     years = sorted((int(y) for y in annual_years or table), reverse=True)
     # With no statement header to name the years, only a whole three-year table is taken.
     if (not annual_years and len(years) != 3) or any(y not in table for y in years):
-        return {}, None
+        return {}
     values = [table[y] for y in years]
     skip = {page, page + 1, page + 2, page + 3}
     if _row_elsewhere(page_texts, values, skip) or _row_elsewhere(page_texts, values[::-1], skip):
-        return {y: table[y] for y in years}, page
-    return {}, None
+        return {y: table[y] for y in years}
+    return {}
+
+
+def prove_diluted_eps(page_texts, annual_years):
+    """({year: diluted EPS}, page) from the Basis for Issue Price table, proven by a second row."""
+    table, page = _basis_diluted_eps(page_texts)
+    proven = _proven_years(page_texts, table, page, annual_years)
+    return (proven, page) if proven else ({}, None)
+
+
+_STATEMENT_PAGE = re.compile(r"(?:statement|information)\s+of\s+profit\s*(?:and|&)\s*loss", re.I)
+
+
+def _statement_contradicts(page_texts, values, skip):
+    """True when the profit and loss statement's basic EPS rows print other figures and none of them
+    prints these: the filing's own statement disagrees, so neither is shown. A pre-bonus row above
+    the adjusted one that agrees is not a disagreement."""
+    n, differs = len(values), False
+    for index, text in page_texts:
+        if index in skip or not _STATEMENT_PAGE.search(text or ""):
+            continue
+        for ln in (text or "").split("\n"):
+            if not re.search(r"\bbasic\b", ln, re.I):
+                continue
+            row = [_signed(t) for t in _DECIMAL.findall(ln)]
+            if len(row) < n:
+                continue
+            if any(all(abs(a - b) <= _EPS_TOLERANCE for a, b in zip(row[at:], wanted))
+                   for wanted in (values, values[::-1]) for at in range(len(row) - n + 1)):
+                return False
+            differs = True
+    return differs
+
+
+def prove_basis_basic_eps(page_texts, annual_years):
+    """({year: basic EPS}, page) for a document whose profit and loss reader found no EPS row: the
+    Basis for Issue Price table, proven by a second row and not contradicted by a statement."""
+    table, _diluted, page = _basis_eps_columns(page_texts)
+    proven = _proven_years(page_texts, table, page, annual_years)
+    if not proven:
+        return {}, None
+    values = [proven[y] for y in sorted(proven, reverse=True)]
+    if _statement_contradicts(page_texts, values, {page, page + 1, page + 2, page + 3}):
+        return {}, None
+    return proven, page
 
 
 # The issue's own P/E on one year, a row of the Basis for Issue Price P/E table. A line that starts
