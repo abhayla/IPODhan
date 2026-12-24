@@ -1035,13 +1035,15 @@ def _too_small_for_profit(net_worth, profit):
 
 
 _ELIGIBILITY_PAGE = (re.compile(r"net\s+tangible\s+assets", re.I), re.compile(r"operating\s+profit", re.I))
+_ADJUSTED_FIGURES = re.compile(r"\badjusted\b", re.I)
 
 
 def _is_eligibility_calculation(text):
-    """The SEBI ICDR eligibility page (net tangible assets, average operating profit, net worth). Its
-    net worth is worked out for that test and can be adjusted away from the balance sheet's (Appl
-    Containers p487: acquisition adjustment removed), so it is never the issue's net worth figure."""
-    return all(rx.search(text or "") for rx in _ELIGIBILITY_PAGE)
+    """A SEBI ICDR eligibility page (net tangible assets, average operating profit, net worth) whose
+    figures are adjusted for that test, away from the balance sheet's (Appl Containers p487:
+    acquisition adjustment removed). One that prints the restated figures as they are is read
+    (Oswal Cables p455)."""
+    return all(rx.search(text or "") for rx in (*_ELIGIBILITY_PAGE, _ADJUSTED_FIGURES))
 
 
 _TOTAL_EQUITY_ROW = re.compile(r"^\s*total\s+equity(?!\s+and\b)(?:\s*\([^)\d]{1,12}\))?(?=\s+[\d(\u20b9-])", re.I)
