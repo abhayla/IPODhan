@@ -18,7 +18,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
-import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { SUBSCRIPTION_CONFIRMED_METHOD, SUBSCRIPTION_REPLACED_METHOD, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 import { buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected, istDayMinus, type FinalPassCandidate } from '../src/scheduler/final-subscription-pass.js';
 import { chittorgarhAgreement, decideEarlyReadingRepair, isReadBeforeClose, parseReport21Row, publicSharesOffered, repairReason, type CgFinal, type ChittorgarhBasis, type CgSubscription, type RepairDecision, type RepairReason } from '../src/services/final-subscription-repair.js';
 import { createSubscriptionSnapshot } from '../src/services/data-persister.js';
@@ -250,15 +250,21 @@ async function main(): Promise<number> {
         console.error(`${ipo.slug}: the writer refused the reading`);
         continue;
       }
-      if (fromCg || decision.confirmed) {
-        await fieldSources.trackFieldUpdate({
-          ipoId: ipo.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source, confidence: fromCg ? 60 : 100,
-          dataLineage: fromCg
-            ? { method: CHITTORGARH_REPLACEMENT_METHOD, snapshotId, url: decision.url, asOn: decision.reading.timestamp }
-            : { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId },
-          updatedBy: 'FINAL_SUBSCRIPTION_REPAIR',
-        } as never);
+      const shown = await subscriptionRepository.findLatest(ipo.id, { scope: 'ALL' });
+      if (shown?.id !== snapshotId) {
+        failed++;
+        console.error(`${ipo.slug}: written, but the page would still show reading ${shown?.id} (total ${shown?.totalSubscription})`);
+        continue;
       }
+      // readAt: the source's own "as on" time, which the page prints.
+      const readAt = decision.reading.timestamp;
+      await fieldSources.trackFieldUpdate({
+        ipoId: ipo.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source, confidence: fromCg ? 60 : 100,
+        dataLineage: fromCg
+          ? { method: CHITTORGARH_REPLACEMENT_METHOD, snapshotId, url: decision.url, asOn: readAt, readAt }
+          : { method: decision.confirmed ? SUBSCRIPTION_CONFIRMED_METHOD : SUBSCRIPTION_REPLACED_METHOD, snapshotId, readAt },
+        updatedBy: 'FINAL_SUBSCRIPTION_REPAIR',
+      } as never);
       done[decision.action] = (done[decision.action] ?? 0) + 1;
       await invalidateIPOCaches(redis, ipo.id, ipo.slug);
     } catch (err) {

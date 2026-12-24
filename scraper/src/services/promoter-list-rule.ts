@@ -24,24 +24,30 @@ function match(held: string[], full: string[]): Match {
   return at === held.length ? 'same' : null;
 }
 
+/** For each held name, the position of its own entry in the fuller list; null when some held name is not in it. */
+export function matchNames(held: readonly string[], fuller: readonly string[]): Array<{ at: number; cut: boolean }> | null {
+  const pool = fuller.map(tokens);
+  const used = new Set<number>();
+  const out = new Array<{ at: number; cut: boolean }>(held.length);
+  // Longest first, so a short name cannot take the entry a full one needs.
+  const order = held.map((name, i) => ({ t: tokens(name), i })).sort((a, b) => b.t.length - a.t.length);
+  for (const { t, i } of order) {
+    let at = pool.findIndex((p, j) => !used.has(j) && match(t, p) === 'same');
+    const cut = at < 0;
+    if (cut) at = pool.findIndex((p, j) => !used.has(j) && match(t, p) === 'cut');
+    if (at < 0) return null;
+    used.add(at);
+    out[i] = { at, cut };
+  }
+  return out;
+}
+
 /**
  * `completes`: every held name is in the fuller list, and it adds names or finishes a cut one.
  * `differs`: some held name is not in it, so nothing may be replaced. `same`: nothing to gain.
  */
 export function compareNameLists(held: readonly string[], fuller: readonly string[]): 'completes' | 'same' | 'differs' {
-  const pool = fuller.map(tokens);
-  const used = new Set<number>();
-  let cut = false;
-  // Exact matches first, so a short name cannot take the entry a full one needs.
-  const order = [...held].map(tokens).sort((a, b) => b.length - a.length);
-  for (const name of order) {
-    let found = pool.findIndex((p, i) => !used.has(i) && match(name, p) === 'same');
-    if (found < 0) {
-      found = pool.findIndex((p, i) => !used.has(i) && match(name, p) === 'cut');
-      if (found < 0) return 'differs';
-      cut = true;
-    }
-    used.add(found);
-  }
-  return cut || fuller.length > held.length ? 'completes' : 'same';
+  const found = matchNames(held, fuller);
+  if (!found) return 'differs';
+  return found.some((f) => f.cut) || fuller.length > held.length ? 'completes' : 'same';
 }
