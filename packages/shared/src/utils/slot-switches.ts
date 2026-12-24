@@ -10,6 +10,7 @@ export const SLOT_DECIDED_SWITCHES = [
   'ENABLE_DOC_RESERVATION',
   'ENABLE_IPO_MAX_APPLICANTS',
   'ENABLE_DOC_MARKET_MAKER_SHARES',
+  'ENABLE_DOC_ISSUE_SIZE_SHARES',
   'ENABLE_DOC_SHARE_COUNTS',
   'ENABLE_IPO_SHARE_COUNTS',
   'ENABLE_DOC_PRE_IPO_PLACEMENT',
@@ -27,7 +28,8 @@ export const PRODUCTION_PROVEN_SWITCHES = [
   'ENABLE_IPO_MAX_APPLICANTS',
   'ENABLE_IPO_SHARE_COUNTS',
   'ENABLE_IPO_SELLING_SHAREHOLDERS',
-  // OD-322: the two offer-document readers; a draft writes neither.
+  // OD-322: the offer-document share and seller readers; a draft writes none of them.
+  'ENABLE_DOC_ISSUE_SIZE_SHARES',
   'ENABLE_DOC_SHARE_COUNTS',
   'ENABLE_DOC_SELLING_SHAREHOLDERS',
 ] as const satisfies readonly (typeof SLOT_DECIDED_SWITCHES)[number][];

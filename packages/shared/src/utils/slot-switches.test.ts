@@ -13,7 +13,7 @@ describe('OD-302: document-field switches decided by the deploy slot', () => {
     expect(switchOn(name, {})).toBe(false);
   });
 
-  it.each(['ENABLE_IPO_SHARE_COUNTS', 'ENABLE_DOC_SHARE_COUNTS', 'ENABLE_DOC_SELLING_SHAREHOLDERS', 'ENABLE_IPO_SELLING_SHAREHOLDERS', 'ENABLE_IPO_MAX_APPLICANTS'])(
+  it.each(['ENABLE_IPO_SHARE_COUNTS', 'ENABLE_DOC_ISSUE_SIZE_SHARES', 'ENABLE_DOC_SHARE_COUNTS', 'ENABLE_DOC_SELLING_SHAREHOLDERS', 'ENABLE_IPO_SELLING_SHAREHOLDERS', 'ENABLE_IPO_MAX_APPLICANTS'])(
     '%s is proven, so it is on in production too, off with no known slot, and "false" switches it off',
     (name) => {
       expect(switchOn(name, { DEPLOY_SLOT: 'staging' })).toBe(true);
@@ -31,7 +31,7 @@ describe('OD-302: document-field switches decided by the deploy slot', () => {
     expect(switchOn('ENABLE_DOC_ABOUT', { DEPLOY_SLOT: 'staging', ENABLE_DOC_ABOUT: '' })).toBe(false);
   });
 
-  it.each(['ENABLE_DOC_ISSUE_SIZE_SHARES', 'ENABLE_DOC_EMPLOYEE_DISCOUNT', 'ENABLE_SHAREHOLDING_BLOCK', 'ENABLE_DOCUMENT_FINANCIAL_TABLES', 'ENABLE_SECOND_SITE_HOLD'])(
+  it.each(['ENABLE_DOC_EMPLOYEE_DISCOUNT', 'ENABLE_SHAREHOLDING_BLOCK', 'ENABLE_DOCUMENT_FINANCIAL_TABLES', 'ENABLE_SECOND_SITE_HOLD'])(
     '%s stays off in staging unless set to exactly "true"',
     (name) => {
       expect(switchOn(name, { DEPLOY_SLOT: 'staging' })).toBe(false);

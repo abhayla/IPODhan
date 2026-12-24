@@ -152,3 +152,32 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
   }
   return out;
 }
+
+/**
+ * Fills the fresh, offer-for-sale and total share counts of one valuation row from what the filing
+ * itself proves (D105): a stated offer-for-sale sentence, its own "no offer for sale", and
+ * fresh + offer for sale = total. A count already read is never replaced, except by "none".
+ */
+export function completeShareSplit(
+  valuation: Record<string, unknown>,
+  fields: Readonly<Record<string, ExtractedField>>
+): void {
+  const count = (key: string): number | null => (typeof valuation[key] === 'number' ? (valuation[key] as number) : null);
+  const total = count('totalSharesAtCap');
+  const sellers = fields.selling_shareholders as { check?: { detail?: unknown } } | undefined;
+  if (sellers?.check?.detail === 'no_offer_for_sale') {
+    valuation.ofsShares = 0;
+    if (total !== null) valuation.freshSharesAtCap = total;
+    return;
+  }
+  const stated = fields.ofs_stated_shares;
+  if (count('ofsShares') === null && stated?.check?.passed && typeof stated.value === 'number') {
+    const known = (count('freshSharesAtCap') ?? 0) + stated.value;
+    if (total === null || known <= total) valuation.ofsShares = stated.value;
+  }
+  const fresh = count('freshSharesAtCap');
+  const ofs = count('ofsShares');
+  if (total !== null && ofs !== null && fresh === null && ofs <= total) valuation.freshSharesAtCap = total - ofs;
+  if (total !== null && fresh !== null && ofs === null && fresh <= total) valuation.ofsShares = total - fresh;
+  if (total === null && fresh !== null && ofs !== null) valuation.totalSharesAtCap = fresh + ofs;
+}
