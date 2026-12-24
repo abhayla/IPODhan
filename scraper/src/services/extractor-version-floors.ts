@@ -127,6 +127,11 @@
  *
  * E-ratio-reserves-read takes '@2026-12-24v': ratio and balance sheet columns that stand beside a June or
  * September column, or under split month headings, are dated and read, so stored offer documents are read again.
+ * The same step reads "SECTION - II" and singular "RISK FACTOR" chapter headings and stops storing numbered
+ * materiality notes as risk factors (E-risk-factors-missing).
+ * '@2026-12-24u': the risk factor chapter starts at its "SECTION ... RISK FACTORS" heading, not at the offer
+ * summary's subheading, numbered table rows are not factors, and an abbreviation does not end a heading
+ * (E-risk-factor-wrong-text).
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 
@@ -227,7 +232,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
   // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
-  'extract_filing.py@2026-12-24u': ['RHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS'],
   // E-ratio-reserves-read: column headings of the prospectus family's ratio and balance tables.
   'extract_filing.py@2026-12-24v': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
