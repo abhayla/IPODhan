@@ -4669,8 +4669,8 @@ reading the document would not have shown. The current state:
 | | Fields |
 |---|---:|
 | Three sources | **43** |
-| Two sources, reason stated (§A.3) | 78 |
-| One source, reason stated (§A.3) | 69 |
+| Two sources, reason stated (§A.3) | 77 |
+| One source, reason stated (§A.3) | 70 |
 | No source — computed (class C) or written by our own pipeline (class I) | 50 |
 | **Total** | **240** |
 <!-- end-source-depth -->
@@ -4938,7 +4938,7 @@ number means, cut the total to 114 — and made every one of them auditable.
 | 91 | `financial_data.reserves_and_surplus` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C2 | Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source |
 | 92 | `financial_data.total_assets` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C2 | Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source |
 | 93 | `financial_data.total_borrowing` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C2 | Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source |
-| 94 | `financial_data.promoter_holding_pre_issue` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | D8 | Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source |
+| 94 | `financial_data.promoter_holding_pre_issue` | D | DOC | — | — | DOC · — · — | DOC · — · — | D8 | OD-308: read from the offer document; no website figure is stored as ours |
 | 95 | `financial_data.promoter_holding_post_issue` | D | DOC | — | — | DOC · — · — | DOC · — · — | D8 | OD-316: printed or worked out from the offer document; no website supplies it |
 | 96 | `financial_data.market_cap` | D | DOC | — | — | DOC · — · — | DOC · — · — | A8 | OD-284: computed from the offer document share count x upper price; no website supplies it |
 | 97 | `financial_data.pre_ipo_eps` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C6 | Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source |

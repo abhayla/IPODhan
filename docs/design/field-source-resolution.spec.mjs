@@ -135,6 +135,8 @@ for (const [c,d] of [['net_worth','C2'],['eps','C6'],['roe','—'],['debt_to_equ
   // OD-284: market cap is computed from the offer document's share count; Chittorgarh no longer supplies it.
   // OD-316: post-issue holding comes from the offer documents alone; the Chittorgarh page works it out.
   if (c === 'promoter_holding_post_issue') add('financial_data',c,'D',['DOC','—','—'],{doc:d,note:'OD-316: printed or worked out from the offer document; no website supplies it',only:'OD-316: offer documents only',...D_FIN});
+  // OD-308: the before-issue holding is read from the offer document; no website figure is stored as ours.
+  else if (c === 'promoter_holding_pre_issue') add('financial_data',c,'D',['DOC','—','—'],{doc:d,note:'OD-308: read from the offer document; no website figure is stored as ours',only:'OD-308: offer documents only',...D_FIN});
   else if (c === 'market_cap') add('financial_data',c,'D',['DOC','—','—'],{doc:d,note:'OD-284: computed from the offer document share count x upper price; no website supplies it',only:'OD-284: computed from the offer document share count x upper price',...D_FIN});
   else add('financial_data',c,'D',['DOC','CG'],{doc:d,note:MC_RETIRED_NOTE,...D_FIN});
 // OBSERVED 2026-09-08: a live CG detail page shows "PE Ratio" ONLY inside a "Recently Listed IPOs

@@ -47,6 +47,8 @@ export function withPromoterHoldingBasis<T extends object>(
     }
     const row = provenance.find((p) => p.fieldName === column);
     if (row?.source === 'ADMIN') continue;
+    // OD-308: a website's figure is never shown, even before the offer document is read again.
+    if (row?.source === 'CHITTORGARH' && column in next) next[column] = null;
     const unprovenPost = column === 'promoterHoldingPostIssue' && !isHoldingProven(row?.dataLineage);
     if (column in next && (unprovenPost || (row && isHoldingRefuted(row.dataLineage, next[column])))) next[column] = null;
   }
