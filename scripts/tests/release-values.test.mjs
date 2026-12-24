@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  pageFlags,
   diffCells, filingLines, findInFiling, holdsBack, judge, pageCells, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
   summarize, withheldRows,
 } from '../lib/release-values.mjs';
@@ -158,4 +159,21 @@ test('a figure printed in lakhs matches our crore figure to its rounding, and a 
   const judged = (value) => judge({ key: 'page.statement.Revenue from operations.FY2026', value, detail, filings }).verdict;
   assert.equal(judged('62.25'), 'matches');
   assert.equal(findInFiling('financialData.revenueFy2026', '62.30', filings[0].lines), null);
+});
+
+test('a stored value the page hides or relabels is listed apart and holds nothing back', () => {
+  const detail = {
+    ipo: { status: 'OPEN' },
+    subscriptions: [{ timestamp: '2026-12-24T10:00:00Z', totalSubscription: '2.10', qibSubscription: '0', niiSubscription: '0', retailSubscription: '0' }],
+    pageFlags: pageFlags('<p>Reservation % 1.00%</p><script>"0.00x"</script><p>Total 2.10x, 10.00x</p>'),
+  };
+  const [rule] = ruleFindings(detail);
+  const verdict = judge({ key: rule.keys[0], value: '0', detail, rules: [rule] });
+  assert.equal(verdict.storedOnly, true);
+  const rows = [{ key: rule.keys[0], change: 'changed', ...verdict }];
+  assert.deepEqual(holdsBack(rows), []);
+  assert.equal(summarize(rows).wrong, 0);
+  assert.equal(summarize(rows).wrongStoredNotShown, 1);
+  const shown = ruleFindings({ ...detail, pageFlags: pageFlags('<td>0.00x</td>') })[0];
+  assert.equal(shown.storedOnly, undefined);
 });

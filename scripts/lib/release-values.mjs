@@ -70,7 +70,13 @@ export function withheldRows(detail, rules) {
 
 const isLoss = (r) => r.change === 'blanked' || r.change === 'blanked_at_deploy';
 /** The rows that fail the gate: a wrong value that changes, or a proven value that goes blank. */
-export const holdsBack = (rows) => rows.filter((r) => (isLoss(r) ? r.verdict === 'matches' : r.change !== 'same' && r.verdict === 'wrong'));
+export const holdsBack = (rows) => rows.filter((r) => (isLoss(r) ? r.verdict === 'matches' : r.change !== 'same' && r.verdict === 'wrong' && !r.storedOnly));
+
+/** What the page itself prints, so a stored value it hides or relabels is not judged as a shown one. */
+export function pageFlags(html) {
+  const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');
+  return { allocationAsOffered: /Allocation as offered/i.test(text), zeroTimes: /(?<![\d.])0\.00\s*x/.test(text) };
+}
 
 // The statement table is printed by the page only (the public API carries none of it).
 const STATEMENT = {
@@ -152,7 +158,8 @@ const CATEGORY_KEYS = ['qibSubscription', 'niiSubscription', 'retailSubscription
 /** Every contradiction on one IPO as { keys, why }. Runs on all cells, changed or not. */
 export function ruleFindings(detail) {
   const found = [];
-  const flag = (keys, why) => found.push({ keys, why });
+  const flag = (keys, why, storedOnly = false) => found.push({ keys, why, ...(storedOnly && { storedOnly }) });
+  const flags = detail.pageFlags;
   const ipo = detail.ipo ?? {};
   const d = detail.ipoDetails ?? {};
   const f = detail.financialData ?? {};
@@ -161,7 +168,7 @@ export function ruleFindings(detail) {
   const price = num(ipo.priceRangeMax);
   if (sub && num(sub.totalSubscription) > 0) {
     const zero = CATEGORY_KEYS.filter((k) => num(sub[k]) === 0);
-    if (zero.length === CATEGORY_KEYS.length) flag(zero.map((k) => `subscription.${k}`), `every category reads 0.00x while the total is ${sub.totalSubscription}x`);
+    if (zero.length === CATEGORY_KEYS.length) flag(zero.map((k) => `subscription.${k}`), `every category reads 0.00x while the total is ${sub.totalSubscription}x`, flags?.zeroTimes === false);
   }
   if (sub && ['CLOSED', 'LISTED'].includes(ipo.status) && ipo.closeDate) {
     const close = Date.parse(`${String(ipo.closeDate).slice(0, 10)}T17:00:00+05:30`);
@@ -197,7 +204,7 @@ export function ruleFindings(detail) {
     const total = reserved.reduce((s, v) => s + v, 0);
     const qib = (reserved[0] / total) * 100;
     if (total > 0 && num(pct.qib) !== null && Math.abs(qib - num(pct.qib)) > 10) {
-      flag(['ipoDetails.allocationPct'], `QIB shares are ${qib.toFixed(0)}% of the reserved shares, page says ${pct.qib}%`);
+      flag(['ipoDetails.allocationPct'], `QIB shares are ${qib.toFixed(0)}% of the reserved shares, stored ${pct.qib}%`, flags?.allocationAsOffered === false);
     }
   }
   return found;
@@ -440,7 +447,7 @@ function faceValueConflict(value, filings) {
 export function judge({ key, value, detail, rules = [], filings = [], cg = null, exchange = {}, hand = null }) {
   if (hand) return { verdict: hand.verdict, source: hand.source, note: `checked by hand: ${hand.note ?? ''}`.trim() };
   const broken = rules.find((r) => r.keys.includes(key));
-  if (broken) return { verdict: 'wrong', source: 'arithmetic', note: broken.why };
+  if (broken) return { verdict: 'wrong', source: 'arithmetic', note: broken.why, ...(broken.storedOnly && { storedOnly: true }) };
   const sum = arithmetic(key, detail);
   if (sum) return sum;
   const listed = key.match(/^listingPerformance\.listing(Price|OpenPrice|ClosePrice|HighPrice|LowPrice)$/)?.[1];
@@ -474,7 +481,7 @@ export function judge({ key, value, detail, rules = [], filings = [], cg = null,
 
 export function summarize(rows) {
   const count = () => Object.fromEntries(VERDICTS.map((v) => [v, 0]));
-  const changed = rows.filter((r) => !isLoss(r) && r.change !== 'same');
+  const changed = rows.filter((r) => !isLoss(r) && r.change !== 'same' && !r.storedOnly);
   const totals = count();
   changed.forEach((r) => { totals[r.verdict] += 1; });
   const blanked = rows.filter(isLoss);
@@ -482,7 +489,8 @@ export function summarize(rows) {
     changedValues: changed.length, ...totals,
     provenShare: changed.length ? Number(((totals.matches + totals.wrong) / changed.length).toFixed(3)) : null,
     blanked: blanked.length, correctValuesGoingBlank: blanked.filter((r) => r.verdict === 'matches').length,
-    wrongUnchanged: rows.filter((r) => r.change === 'same' && r.verdict === 'wrong').length,
+    wrongUnchanged: rows.filter((r) => r.change === 'same' && r.verdict === 'wrong' && !r.storedOnly).length,
+    wrongStoredNotShown: rows.filter((r) => r.storedOnly).length,
   };
 }
 
@@ -501,11 +509,12 @@ export function renderReport({ summary, rows, unread, owners = {}, header }) {
     `Changed or new values: ${summary.changedValues}. Matches the filing, exchange or arithmetic: ${summary.matches}. Wrong: ${summary.wrong}. Disputed: ${summary.disputed}. Not provable: ${summary.not_provable}.`,
     `Proven either way: ${summary.provenShare === null ? 'none' : `${(summary.provenShare * 100).toFixed(1)}%`}. Values going blank: ${summary.blanked} (${summary.correctValuesGoingBlank} of them proven correct). Wrong values the release leaves unchanged: ${summary.wrongUnchanged}.`,
     ...(unread.length ? ['', `Not compared (page unread on one side): ${unread.join(', ')}.`] : []),
-    ...table('Wrong', rows.filter((r) => r.verdict === 'wrong' && r.change !== 'same' && !isLoss(r))),
+    ...table('Wrong', rows.filter((r) => r.verdict === 'wrong' && r.change !== 'same' && !isLoss(r) && !r.storedOnly)),
     ...table('Correct values going blank', rows.filter((r) => isLoss(r) && r.verdict === 'matches')),
     ...table('Disputed: settle by hand before release', rows.filter((r) => r.verdict === 'disputed' && !isLoss(r))),
     ...table('Other values going blank', rows.filter((r) => isLoss(r) && r.verdict !== 'matches')),
-    ...table('Wrong and unchanged by this release', rows.filter((r) => r.verdict === 'wrong' && r.change === 'same')),
+    ...table('Wrong and unchanged by this release', rows.filter((r) => r.verdict === 'wrong' && r.change === 'same' && !r.storedOnly)),
+    ...table('Wrong stored values the page does not show (repair owed, do not hold the release)', rows.filter((r) => r.storedOnly)),
     '', '## Not provable, by field', '', '| Field | Values |', '|---|---|',
     ...Object.entries(unproven).sort((a, b) => b[1] - a[1]).map(([k, n]) => `| ${k} | ${n} |`),
   ].join('\n') + '\n';
