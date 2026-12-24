@@ -10,6 +10,11 @@ A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lin
 import re
 
 _LINE_TOLERANCE = 3
+# Words are split where the font changes, even inside one word. Words of one font that pdfplumber split
+# had a printed space between them, however narrow.
+_SAME_WORD_GAP = 1.0
+# A footnote at the foot of a page is set smaller than the paragraph it interrupts.
+_FOOTNOTE_SIZE_GAP = 0.7
 
 
 # A footnote marker: digits set smaller than their line and raised above it.
@@ -52,7 +57,10 @@ def lines_from_words(words):
     lines = []
     for w in sorted(words, key=lambda w: (w["top"], w["x0"])):
         cell = {"text": w["text"], "x0": w["x0"], "x1": w["x1"],
-                "bold": bool(re.search(r"bold|black|heavy|[-,]B(?:d)?(?:$|[-,])", w.get("fontname", ""), re.I))}
+                "bold": bool(re.search(r"bold|black|heavy|[-,]B(?:d)?(?:$|[-,])", w.get("fontname", ""), re.I)),
+                "italic": bool(re.search(r"italic|oblique", w.get("fontname", ""), re.I)),
+                "font": w.get("fontname", ""),
+                "size": max((c.get("size", 0) for c in w.get("chars") or ()), default=0)}
         if lines and abs(w["top"] - lines[-1]["top"]) <= _LINE_TOLERANCE:
             lines[-1]["words"].append(cell)
             lines[-1]["bottom"] = max(lines[-1]["bottom"], w["bottom"])
@@ -60,7 +68,28 @@ def lines_from_words(words):
             lines.append({"words": [cell], "top": w["top"], "bottom": w["bottom"]})
     for line in lines:
         line["words"].sort(key=lambda c: c["x0"])
+        line["words"] = _whole_words(line["words"])
     return lines
+
+
+def _whole_words(words):
+    out = []
+    for w in words:
+        if out and w["font"] != out[-1]["font"] and 0 <= w["x0"] - out[-1]["x1"] < _SAME_WORD_GAP:
+            last = out[-1]
+            out[-1] = dict(last, text=last["text"] + w["text"], x1=w["x1"], font=w["font"], bold=last["bold"] and w["bold"],
+                           italic=last["italic"] and w["italic"], size=max(last["size"], w["size"]))
+        else:
+            out.append(w)
+    return out
+
+
+def _size(line):
+    return max((w.get("size", 0) for w in line["words"]), default=0)
+
+
+def _is_italic(line):
+    return bool(line["words"]) and all(w.get("italic") for w in line["words"])
 
 
 def _text(line):
@@ -73,7 +102,7 @@ def _is_bold(line):
 
 
 def _is_page_number(text):
-    return bool(re.fullmatch(r"[\divxl]{1,4}", text, re.I))
+    return bool(re.fullmatch(r"[\divxl]{1,4}|page\s*\|?\s*\d{1,4}|\d{1,4}\s*\|\s*page", text, re.I))
 
 
 def _join(parts):
@@ -85,7 +114,7 @@ def _first_sentence(text):
     for m in re.finditer(r"[.!?](?=\s+[A-Z(\"'“]|$)", text):
         before = text[: m.start()]
         last = before.split()[-1] if before.split() else ""
-        if re.fullmatch(r"(?:Pvt|Ltd|Co|No|Mr|Mrs|Ms|Dr|Rs|St|Inc|Corp|viz|etc|approx|[A-Z])", last, re.I):
+        if re.fullmatch(r"(?:i\.e|e\.g|Pvt|Ltd|Co|No|Mr|Mrs|Ms|Dr|Rs|St|Inc|Corp|viz|etc|approx|[A-Z])", last, re.I):
             continue
         return text[: m.end()]
     return None
@@ -146,7 +175,7 @@ def _about_at(page_texts, pos, lines_for_page, head_rx):
 
 
 def _paragraphs(lines, page_of, first_page):
-    kept, previous, previous_page = [], None, first_page
+    kept, previous, previous_page, body_size = [], None, first_page, 0
     for line, page in zip(lines, page_of):
         t = _text(line)
         if not t or _is_page_number(t):
@@ -155,6 +184,8 @@ def _paragraphs(lines, page_of, first_page):
         if _is_bold(line) or re.match(r"^\(?[a-z0-9]{1,2}[.)]\s+[A-Z]|^summary\s+of\b", t, re.I):
             if kept:
                 break
+            continue
+        if body_size and _size(line) and body_size - _size(line) >= _FOOTNOTE_SIZE_GAP:
             continue
         gap = previous is not None and page == previous_page and (
             line["top"] - previous["bottom"] > 0.6 * (previous["bottom"] - previous["top"]))
@@ -166,6 +197,7 @@ def _paragraphs(lines, page_of, first_page):
                 break
         kept.append(t)
         previous, previous_page = line, page
+        body_size = body_size or _size(line)
         if len(_join(kept)) > _ABOUT_MAX:
             break
     # A pointer to another chapter is not about the company.
@@ -188,7 +220,7 @@ _STRENGTH_END_RX = re.compile(
     r"services|history|products\s+and\s+services)\s*:?$|^\W*description\s+of\s+our\b", re.I)
 _BULLET_RX = re.compile(r"^(?:[•▪●❖➢✓\-–◦\uf0b7\uf0a7\uf0d8\uf0fc]|o(?=\s)|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s*")
 # A bold line that heads a table or a note is not a strength.
-_TABLE_LINE_RX = re.compile(r"(?:million|lakhs?|crores?)\)\s+(?:million|lakhs?|crores?)\)|%\s+of\s+%\s+of|"
+_TABLE_LINE_RX = re.compile(r"(?:\b(?:H|Q|FY)\d{1,2}\b\s+){3,}|(?:million|lakhs?|crores?)\)\s+(?:million|lakhs?|crores?)\)|%\s+of\s+%\s+of|"
                             r"particulars|^total\b|\brevenue\b.*\bamount\b|\bamount\b.*%|^notes?\b|bifurcation|"
                             r"sub-products|product\s+category|\bmonths\s+period\b|"
                             r"\b(\w{4,})\b\s+(?:\S+\s+)?\1\b\s+(?:\S+\s+)?\1\b|rating\s+agency|\bspecifications\b|\bended\b|\bname\s+of\b|"
@@ -224,11 +256,15 @@ def _is_strength_head(line):
 
 def _strength_items(page_texts, pos, lines_for_page):
     items, heading, body = [], [], []
+    italic = []  # for each body line: whether it is set all in italics
     mixed = []  # headings that are not strengths: the whole list is then not the company's
     started, heading_page, bulleted, margin = False, None, None, None
 
     def close():
-        sentence = _first_sentence(_join(body))
+        # An italic line with no full stop between the heading and upright prose is a sub-heading.
+        first = 1 if (len(body) > 1 and italic[0] and not italic[1] and not re.search(r"[.!?,;]$", body[0])
+                      and body[1][:1].isupper()) else 0
+        sentence = _first_sentence(_join(body[first:]))
         title = _join(heading).rstrip(":")
         if _PROCESS_HEAD_RX.match(title):
             mixed.append(title)
@@ -274,8 +310,11 @@ def _strength_items(page_texts, pos, lines_for_page):
                                                              and not _FIGURE_RX.search(stripped))):
                 close()
                 return items if 2 <= len(items) <= 15 and not mixed else []
-            if bold and (_TABLE_LINE_RX.search(stripped) or (off_margin and _FIGURE_RX.search(stripped)
-                                                             and not (heading and not body))):
+            if bold and _TABLE_LINE_RX.search(stripped):
+                if heading and not body:
+                    heading = []  # it was the table's title, not a strength
+                continue
+            if bold and off_margin and _FIGURE_RX.search(stripped) and not (heading and not body):
                 continue
             wraps = bold and heading and not body
             # Headings of one list start at one margin; a bold table head is indented or centred.
@@ -286,7 +325,7 @@ def _strength_items(page_texts, pos, lines_for_page):
             if bold:
                 if body:
                     close()
-                    heading, body = [], []
+                    heading, body, italic = [], [], []
                 if not heading:
                     heading_page = index
                     margin = left if margin is None else margin
@@ -295,6 +334,7 @@ def _strength_items(page_texts, pos, lines_for_page):
                 heading.append(stripped)
             elif heading:
                 body.append(t)
+                italic.append(_is_italic(line))
     return []  # the end of the section was not found, so the list may be cut short
 
 
