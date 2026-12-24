@@ -64,6 +64,47 @@ export function sebiRegistrarContact(name: string | null | undefined): Registrar
   return { regNo: hit.regNo, phone: hit.phone, email: hit.email && isRoleMailbox(hit.email) ? hit.email : null };
 }
 
+/** The registrar contact to show: each line says whether the offer document or SEBI's list gave it. */
+export interface ShownRegistrarContact extends Pick<RegistrarContact, 'phone' | 'email'> {
+  phoneFromDocument: boolean;
+  emailFromDocument: boolean;
+}
+
+/** A filing's e-mail is shown only when it is a desk or an issue mailbox, never a named officer's. */
+function isIssueMailbox(email: string, companyName: string | null | undefined): boolean {
+  if (isRoleMailbox(email)) return true;
+  const local = email.split('@')[0].toLowerCase();
+  if (/(^|[._-])ipos?([._-]|$)|ipos?$|^ipos?/.test(local)) return true;
+  const letters = local.replace(/[^a-z]/g, '');
+  return letters.length >= 6 && nameKey(companyName).startsWith(letters);
+}
+
+/**
+ * The offer document's own contact for this issue's registrar (its `ipo_intermediaries` row) wins,
+ * line by line; SEBI's general list is the backup. A row naming another registrar is ignored.
+ */
+export function registrarContactToShow(
+  registrarName: string | null | undefined,
+  intermediaries: ReadonlyArray<{ role: string; name: string; phone?: string | null; email?: string | null }>,
+  companyName: string | null | undefined
+): ShownRegistrarContact | null {
+  const key = nameKey(registrarName && currentRegistrarName(registrarName));
+  const row = key
+    ? intermediaries.find((i) => i.role === 'REGISTRAR' && nameKey(currentRegistrarName(i.name)) === key)
+    : undefined;
+  const docPhone = row?.phone?.trim() || null;
+  const docEmail = row?.email?.trim() || null;
+  const email = docEmail && isIssueMailbox(docEmail, companyName) ? docEmail : null;
+  const sebi = sebiRegistrarContact(registrarName);
+  const shown = {
+    phone: docPhone ?? sebi?.phone ?? null,
+    email: email ?? sebi?.email ?? null,
+    phoneFromDocument: docPhone !== null,
+    emailFromDocument: email !== null,
+  };
+  return shown.phone || shown.email ? shown : null;
+}
+
 /** Sites that are never the company's own, whatever a source stored in `ipos.company_website`. */
 const NOT_A_COMPANY_SITE = /(^|\.)(chittorgarh\.com|bseindia\.com|nseindia\.com|sebi\.gov\.in)$/;
 

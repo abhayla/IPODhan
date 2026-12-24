@@ -1370,6 +1370,21 @@ def promoter_statement_tail(line):
 # A statement line that ends mid-list ("A, B AND") continues on the next line.
 _PROMOTER_LIST_CONTINUES = re.compile(r"(,|\bAND)\s*$", re.I)
 
+# The cover wraps the statement anywhere, mid-name included ("... AND MANOJ" / "KANHAIYALAL AGRAWAL").
+# An upper-case line of name characters that is not the next cover block is the rest of the list.
+_PROMOTER_WRAP_LINE = re.compile(r"^[A-Z0-9 .,&'\u2019()/\-]+$")
+_PROMOTER_BLOCK_END = re.compile(
+    r"^(?:DETAILS|INITIAL|PUBLIC (?:ISSUE|OFFER)|TYPE|FRESH|OFFER|ISSUE|SIZE|RED HERRING|DRAFT|PROSPECTUS|"
+    r"BOOK|PLEASE|SCAN|CORPORATE|REGISTERED|OUR |THE |DATED|\(|100%)")
+
+
+def _promoter_list_wraps(statement, following):
+    line = following.strip()
+    if not line or statement.rstrip().endswith(".") and not _CORPORATE_SUFFIX_RX.search(statement.rstrip()):
+        return False
+    return bool(_PROMOTER_WRAP_LINE.match(line)) and not _PROMOTER_BLOCK_END.match(line)
+
+
 # The cover statement sits on the first pages of every SEBI ICDR offer document.
 _PROMOTER_COVER_PAGES = 5
 
@@ -1447,6 +1462,11 @@ def _unglue_and(raw, evidence):
     return raw
 
 
+# A full stop inside a name ("MRIDUL BABBAR LAKSHAY DANG. SAURABH ...", an OCR advert) means two names
+# ran together. "Mr.", "Pvt.", "Pte." are shorter; "Corp." is the one long abbreviation.
+_RUN_TOGETHER_RX = re.compile(r"(?<![A-Za-z])(?!CORP\.)[A-Za-z]{4,}\.\s+[A-Za-z]", re.I)
+
+
 def promoter_names_from_statement(raw, document=""):
     """Split the text after "OUR PROMOTER(S):" into title-cased names; [] when a join is unclear."""
     return _split_promoter_statement(raw, document) or []
@@ -1457,6 +1477,8 @@ def _split_promoter_statement(raw, document):
     raw = (raw or "").strip()
     raw = re.split(r"\s{2,}|(?<=[a-z])\s+INITIAL PUBLIC", raw)[0]
     raw = _unglue_and(raw, document)
+    if _RUN_TOGETHER_RX.search(raw):
+        return None
     names = []
     segments = raw.split(",")
     parts = []
@@ -1537,7 +1559,7 @@ def read_cover_promoters(page_texts):
     wrapped copy can never shorten the list another copy prints whole.
     A copy whose join is unclear gives ([], its page): a shorter copy never stands in for it.
     """
-    best, best_page = [], None
+    best, best_page, cut_page = [], None, None
     evidence = promoter_evidence(page_texts)
     for index, text in page_texts[:_PROMOTER_COVER_PAGES]:
         lines = (text or "").split("\n")
@@ -1547,16 +1569,20 @@ def read_cover_promoters(page_texts):
                 continue
             j = i
             while j + 1 < len(lines) and (_PROMOTER_LIST_CONTINUES.search(statement)
-                                          or re.match(r"\s*(?:LIMITED|LTD|AND)\b", lines[j + 1], re.I)):
+                                          or re.match(r"\s*(?:LIMITED|LTD|AND)\b", lines[j + 1], re.I)
+                                          or line == line.upper() and _promoter_list_wraps(statement, lines[j + 1])):
                 j += 1
-                statement = statement + " " + lines[j]
+                statement = statement.rstrip() + " " + lines[j].strip()
+            if _PROMOTER_LIST_CONTINUES.search(statement):
+                cut_page = index  # the page ended mid-list
+                continue
             names = _split_promoter_statement(statement, evidence)
             if names is None:
                 return [], index
             # More names first, then more of each name: a copy that wraps inside the last one is cut short.
             if (len(names), sum(map(len, names))) > (len(best), sum(map(len, best))):
                 best, best_page = names, index
-    return best, best_page
+    return best, best_page if best else cut_page
 
 
 def emit_cover_promoters(page_texts, emit):

@@ -19,6 +19,7 @@ import {
   SEBI_RTA_LIST_AS_ON,
   SEBI_RTA_LIST_URL,
   type RegistrarContact,
+  type ShownRegistrarContact,
 } from '@/lib/registrars/sebi-registrar-contacts';
 
 /** One appointed intermediary (`ipo_intermediaries`). */
@@ -53,7 +54,7 @@ interface LeadManagerSectionProps {
   /** Shown only when no listed manager has a figure of its own. */
   combinedRecord?: unknown;
   /** SEBI's published telephone and e-mail for this IPO's registrar. */
-  registrarContact?: RegistrarContact | null;
+  registrarContact?: (Pick<RegistrarContact, 'phone' | 'email'> & Partial<ShownRegistrarContact>) | null;
   registrarName?: string | null;
 }
 
@@ -199,12 +200,23 @@ export function LeadManagerSection({
                   </a>
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">
-                As on {SEBI_RTA_LIST_AS_ON}, from the{' '}
-                <a href={SEBI_RTA_LIST_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
-                  SEBI list of registrars
-                </a>
-              </p>
+              {(registrarContact.phoneFromDocument || registrarContact.emailFromDocument) && (
+                <p className="text-xs text-muted-foreground">
+                  {[registrarContact.phoneFromDocument && 'Phone', registrarContact.emailFromDocument && 'Email']
+                    .filter(Boolean)
+                    .join(' and ')}{' '}
+                  from the offer document
+                </p>
+              )}
+              {((registrarContact.phone && !registrarContact.phoneFromDocument) ||
+                (registrarContact.email && !registrarContact.emailFromDocument)) && (
+                <p className="text-xs text-muted-foreground">
+                  As on {SEBI_RTA_LIST_AS_ON}, from the{' '}
+                  <a href={SEBI_RTA_LIST_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
+                    SEBI list of registrars
+                  </a>
+                </p>
+              )}
             </div>
           </div>
         )}
