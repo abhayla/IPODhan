@@ -90,6 +90,7 @@
     "scraper/tests/fixtures/bse-debt-issue-detail.html",
     "scraper/tests/fixtures/bse-mainboard-acqdisp.html",
     "scraper/tests/fixtures/bse-rights-issue-detail.html",
+    "scraper/tests/fixtures/bse-sme-demand-8167-20261224.json",
     "scraper/tests/fixtures/bse-test-urls.json",
     "scraper/tests/fixtures/bse/bhavcopy-cm-20261220-no-file.html",
     "scraper/tests/fixtures/bse/bse-board-2026-10-02.json",
