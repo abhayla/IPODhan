@@ -22,6 +22,7 @@ import { SUBSCRIPTION_CONFIRMED_METHOD, SUBSCRIPTION_REPLACED_METHOD, subscripti
 import { buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected, istDayMinus, type FinalPassCandidate } from '../src/scheduler/final-subscription-pass.js';
 import { chittorgarhAgreement, decideEarlyReadingRepair, isReadBeforeClose, parseReport21Row, publicSharesOffered, repairReason, type CgFinal, type ChittorgarhBasis, type CgSubscription, type RepairDecision, type RepairReason } from '../src/services/final-subscription-repair.js';
 import { createSubscriptionSnapshot } from '../src/services/data-persister.js';
+import { isLaterIstDay } from '../src/services/final-subscription-marks.js';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { fetchConsolidatedSubscription } from '../src/scrapers/nse-api-client.js';
 import { fetchBSESubscription } from '../src/scrapers/bse-api-scraper.js';
@@ -219,10 +220,14 @@ async function main(): Promise<number> {
   const done: Record<string, number> = {};
   let failed = 0;
   for (const a of agreed) {
+    // Nothing is called final on its close day; a later run confirms it (R-PR2171 W2).
+    if (!isLaterIstDay(a.ipo.closeDate, new Date())) continue;
     try {
+      const prior = await fieldSources.findByField(a.ipo.id, 'subscriptions', 'totalSubscription');
+      const { readAt: heldReadAt } = subscriptionFinality(prior, a.snapshotId);
       await fieldSources.trackFieldUpdate({
         ipoId: a.ipo.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'CHITTORGARH', confidence: 100,
-        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: a.snapshotId, agreedWith: 'CHITTORGARH', basis: a.basis, url: a.cg.url, asOn: a.cg.reading.timestamp },
+        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: a.snapshotId, agreedWith: 'CHITTORGARH', basis: a.basis, url: a.cg.url, asOn: a.cg.reading.timestamp, ...(heldReadAt ? { readAt: heldReadAt } : {}) },
         updatedBy: 'FINAL_SUBSCRIPTION_REPAIR',
       } as never);
       done.CONFIRMED = (done.CONFIRMED ?? 0) + 1;
@@ -262,7 +267,7 @@ async function main(): Promise<number> {
         ipoId: ipo.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source, confidence: fromCg ? 60 : 100,
         dataLineage: fromCg
           ? { method: CHITTORGARH_REPLACEMENT_METHOD, snapshotId, url: decision.url, asOn: readAt, readAt }
-          : { method: decision.confirmed ? SUBSCRIPTION_CONFIRMED_METHOD : SUBSCRIPTION_REPLACED_METHOD, snapshotId, readAt },
+          : { method: decision.confirmed && isLaterIstDay(ipo.closeDate, new Date()) ? SUBSCRIPTION_CONFIRMED_METHOD : SUBSCRIPTION_REPLACED_METHOD, snapshotId, readAt },
         updatedBy: 'FINAL_SUBSCRIPTION_REPAIR',
       } as never);
       done[decision.action] = (done[decision.action] ?? 0) + 1;

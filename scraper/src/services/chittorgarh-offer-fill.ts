@@ -19,6 +19,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 import { chittorgarhAgreement, isReadBeforeClose } from './final-subscription-repair.js';
+import { isLaterIstDay } from './final-subscription-marks.js';
 import { readChittorgarhIssueStructure, type CgIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { readChittorgarhFinalSubscription, readChittorgarhOfferFacts } from '../scrapers/chittorgarh-detail-offer.js';
@@ -240,13 +241,14 @@ export function makeChittorgarhOfferFillDeps(args: {
       return true;
     },
     async confirmSubscription(c, reading, issue, fetchedAt) {
-      if (!c.closeDate) return false;
+      if (!c.closeDate || !isLaterIstDay(c.closeDate, fetchedAt)) return false;
       const latest = await subscriptionRepo.findLatest(c.ipoId, { scope: 'ALL' });
       const total = latest?.totalSubscription == null ? null : Number(latest.totalSubscription);
       if (!latest || total === null || isReadBeforeClose({ closeDate: c.closeDate, total, at: latest.timestamp })) return false;
       if (Date.parse(reading.timestamp) < biddingCutoffMs(c.closeDate)) return false;
       const prior = await fieldSources.findByField(c.ipoId, 'subscriptions', 'totalSubscription');
-      if (subscriptionFinality(prior, latest.id).state !== 'unconfirmed') return false;
+      const finality = subscriptionFinality(prior, latest.id);
+      if (finality.state !== 'unconfirmed') return false;
       const [row] = await rowsOf(sql`select segment::text as segment from ${schema.ipos} where id = ${c.ipoId}::uuid`);
       const basis = chittorgarhAgreement(
         { total, sharesOffered: latest.sharesOffered, sharesBid: latest.totalSharesBid },
@@ -256,7 +258,7 @@ export function makeChittorgarhOfferFillDeps(args: {
       await fieldSources.trackFieldUpdate({
         ipoId: c.ipoId, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'CHITTORGARH', confidence: 100,
         // app-clock-ok: lineage note of when the page was read, never ordered against a database time
-        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: latest.id, agreedWith: 'CHITTORGARH', basis, url: c.verifierUrl, asOn: reading.timestamp, fetchedAt: fetchedAt.toISOString() },
+        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: latest.id, agreedWith: 'CHITTORGARH', basis, url: c.verifierUrl, asOn: reading.timestamp, fetchedAt: fetchedAt.toISOString(), ...(finality.readAt ? { readAt: finality.readAt } : {}) },
         updatedBy: 'CHITTORGARH_OFFER_FILL',
       } as never);
       return true;

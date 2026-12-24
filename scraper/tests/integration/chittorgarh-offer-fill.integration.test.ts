@@ -131,6 +131,16 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     expect(rows.map((r) => [r.name, r.waca]).sort()).toEqual([['Asha Mehta', '3.25'], ['Neel Mehta', null]]);
   });
 
+  it('calls no reading Final from Chittorgarh agreement on the close day (R-PR2171 W2)', async () => {
+    await db.insert(schema.subscriptions).values({ ipoId: IPO_ID, timestamp: new Date('2026-12-10T13:45:00Z'), totalSubscription: '1.06', scope: 'NSE_ONLY' } as never);
+    const deps = makeChittorgarhOfferFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
+    const c = { ipoId: IPO_ID, slug: 'd94-offer-test', companyName: NAME, verifierUrl: 'https://www.chittorgarh.com/ipo/x-ipo/1/', status: 'CLOSED', closeDate: '2026-12-10' };
+    const reading = { ipoCompanyName: NAME, totalSubscription: 1.06, timestamp: '2026-12-10T12:23:00.000Z' } as never;
+    const issue = { reservation: [], marketMakerShares: null } as never;
+    expect(await deps.confirmSubscription!(c, reading, issue, new Date('2026-12-10T15:00:00Z'))).toBe(false);
+    expect(await deps.confirmSubscription!(c, reading, issue, new Date('2026-12-11T03:00:00Z'))).toBe(true);
+  });
+
   it('writes nothing twice', async () => {
     await run();
     const s = await run();
