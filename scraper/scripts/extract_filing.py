@@ -1758,8 +1758,6 @@ def not_an_english_advert(page_texts):
 
 
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
-    if not_an_english_advert(page_texts):
-        page_texts = [(i, "") for i, _t in page_texts]
     all_lines = [(i, _STOP_FOR_COMMA_RX.sub(",", _normalize_numbers(ln)))
                  for i, t in page_texts for ln in (t or "").split("\n")]
     lines = [ln for _i, ln in all_lines]
@@ -1989,7 +1987,9 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
 
     ronw = None
     if ri >= 0 and not pro_forma(ri):
-        m = re.search(r"IS\s*(\(?)\s*(\d+(?:\.\d+)?)\s*%?\s*\)?", lines[ri], re.I)
+        # OCR splits the last decimal off ("46.1 7 %"): rejoined only where the percent sign closes it.
+        m = re.search(r"IS\s*(\(?)\s*(\d+(?:\.\d+)?)\s*%?\s*\)?",
+                      re.sub(r"(\d\.\d)\s(\d)(?=\s*\)?\s*%)", r"\1\2", lines[ri]), re.I)
         if m:
             ronw = -float(m.group(2)) if m.group(1) else float(m.group(2))
     emit.put("weighted_average_ronw", ronw, page_for(ri), "ronw_within_plausible_range",
@@ -3971,6 +3971,9 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
                 "extraction_status": STATUS_NEEDS_OCR, "unit": None, "fiscal_years": [],
                 "fields": {}}
 
+    # Every reader below reads these pages, so a file that is not an English advert is emptied for all.
+    if doc_type == "PRICE_BAND_AD" and not_an_english_advert(page_texts):
+        page_texts = [(i, "") for i, _t in page_texts]
     if doc_type == "PRICE_BAND_AD":
         meta = extract_price_band_ad(page_texts, emit, segment)
         read_advert_cover_fields(page_texts, emit)

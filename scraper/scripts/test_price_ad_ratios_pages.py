@@ -1,4 +1,5 @@
 """Adverts reached through NSE's ratios zip: other-language pages and corrigenda, and two read faults."""
+import extract_filing
 from test_price_ad_share_facts import fields
 
 ADVERT = [
@@ -34,3 +35,15 @@ def test_a_page_in_another_language_gives_nothing():
     hindi = "\u092a\u094d\u0930\u093e\u0907\u0938 \u092c\u0948\u0902\u0921 \u0938\u0947 " * 20
     out = fields([hindi] + ADVERT)
     assert value(out, "price_band_cap") is None and value(out, "cin") is None
+
+
+def test_no_later_reader_takes_contacts_from_a_refused_page():
+    page = [(0, "CORRIGENDUM TO THE RED HERRING PROSPECTUS\nCompany Secretary and Compliance Officer: Pearl Dsouza\nE-mail: info@example.com")]
+    out = extract_filing.run(page, "PRICE_BAND_AD", "ad", segment="SME")["fields"]
+    assert out.get("compliance_officer", {}).get("value") is None
+    assert out.get("company_email", {}).get("value") is None
+
+
+def test_a_return_whose_last_decimal_ocr_split_off_is_read_whole():
+    out = fields(ADVERT[:3] + ["Weighted Average Return on Net worth for Fiscals 2026, 2025 and 2024 is 46.1 7%."])
+    assert value(out, "weighted_average_ronw") == 46.17
