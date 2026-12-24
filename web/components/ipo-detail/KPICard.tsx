@@ -40,6 +40,9 @@ export interface KPICardProps {
    * Optional custom color for the icon (defaults to primary)
    */
   iconColor?: string;
+
+  /** A short line under the value, such as where it comes from. */
+  note?: string;
 }
 
 /**
@@ -52,6 +55,7 @@ export function KPICard({
   value,
   tooltip,
   iconColor = 'text-primary',
+  note,
 }: KPICardProps) {
   return (
     <div className="space-y-2 p-4 rounded-lg bg-muted/50 border border-border hover:border-primary/50 transition-colors">
@@ -83,6 +87,7 @@ export function KPICard({
           value
         )}
       </div>
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
   );
 }

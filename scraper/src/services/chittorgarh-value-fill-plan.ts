@@ -7,7 +7,7 @@
  */
 import { checkFinancials } from '@ipodhan/shared/write-path';
 import type { FigureReceipt } from '@ipodhan/shared/utils/final-figures';
-import type { DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
+import type { BackupPeRead, DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
 import { AMOUNT_UNIT_FACTORS, wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
 import { isPartYearCopy, PART_YEAR_BALANCE_COLUMNS } from './part-year-copy.js';
@@ -109,6 +109,8 @@ export interface FillPlanInput {
   hiddenDrafts?: ReadonlySet<string>;
   /** OD-309: an IPO outside the fill's window. Only its older copies are corrected; nothing is filled. */
   reproveOnly?: boolean;
+  /** OD-331: the page's proven pre-issue P/E. Left out, the stored one is not touched. */
+  backupPe?: BackupPeRead;
 }
 
 /** `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim. */
@@ -378,6 +380,12 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       plan.kpiStamps.debtToEquity = { fy: input.kpi.fiscalYear, v: Number(debtToEquity) };
     }
   } else if (gone || wrongScale || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
+  if (input.backupPe) {
+    const proven = 'pe' in input.backupPe ? input.backupPe : null;
+    if ('refused' in input.backupPe) plan.skipped.push(`financial_data.backupPe: ${input.backupPe.refused}`);
+    push('backupPe', proven ? proven.pe.toFixed(2) : null);
+    push('backupPeYear', proven ? String(proven.fiscalYear) : null);
+  }
   for (const column of FINANCIAL_DATA_WITHHELD) {
     const taken = withdraw('financial_data', '', column, stored[column]);
     if (taken) plan.financialData.push(taken);

@@ -36,7 +36,8 @@ import { isFixedPriceIssue, priceLabel, saleType, shareSplitForSale } from '@/li
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { ValuationSection } from '@/components/ipo/ValuationSection';
-import { computeValuation } from '@ipodhan/shared/utils/valuation';
+import { computeValuation, printedOrBackupPe } from '@ipodhan/shared/utils/valuation';
+import { peSourceNote } from '@/lib/ipo-detail/pe-note';
 import { printedValuation, shownValuation, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
@@ -460,6 +461,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     statements: financialStatementRows,
     todayIst: istDayIso(new Date()),
   });
+  // OD-331: with no diluted EPS to divide by, a printed P/E, else the marked backup.
+  const pagePe = printedOrBackupPe({
+    computedPe: readTime.peRatio,
+    priceCap: ipo.priceRangeMax,
+    statements: storedStatementRows,
+    printed: valuationRows,
+    backup: { pe: storedFinancialData?.backupPe, fiscalYear: storedFinancialData?.backupPeYear },
+    todayIst: istDayIso(new Date()),
+  });
+  const peNote = pagePe ? peSourceNote(pagePe, documents) : undefined;
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
   // The KPI block also names where a stated return came from.
   const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
@@ -473,7 +484,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // OD-312: why each blank on this page is blank, from stored evidence only.
   const blankReasons = await loadBlankReasons(
     { ...ipo, ipoDetails, documents, subscriptions, listingPerformance, anchorInvestor, peerCompanies },
-    { financialData, statements: financialStatementRows, listingNotConfirmed }
+    {
+      financialData: pagePe ? { ...financialData, peRatio: String(pagePe.peRatio) } : financialData,
+      statements: financialStatementRows,
+      listingNotConfirmed,
+    }
   );
   const blank = blankLabels(blankReasons);
 
@@ -1029,7 +1044,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <SellingShareholders sellers={sellers.rows} fromChittorgarh={sellers.fromChittorgarh} />
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
-            {(hasObjectives || hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
+            {(hasObjectives || hasKpis || pagePe || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {hasObjectives && (
                   <IPOObjectivesSection
@@ -1037,18 +1052,19 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     totalIssueSize={ipo.issueSize ? Number(ipo.issueSize) : undefined}
                   />
                 )}
-                {(hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
+                {(hasKpis || pagePe || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
                   <KPIHighlightSection
-                    financialData={financialData || readTime.marketCapCr !== null || readTime.peRatio !== null || readTime.priceToBook !== undefined ? {
+                    financialData={financialData || pagePe || readTime.marketCapCr !== null || readTime.peRatio !== null || readTime.priceToBook !== undefined ? {
                       ...readTime,
                       marketCap: readTime.marketCapCr,
-                      peRatio: readTime.peRatio,
+                      peRatio: readTime.peRatio ?? pagePe?.peRatio ?? null,
+                      peNote,
                       preIpoEps: financialData?.preIpoEps ? Number(financialData.preIpoEps) : null,
                       postIpoEps: financialData?.postIpoEps ? Number(financialData.postIpoEps) : null,
                       ronw: financialData?.ronw ? Number(financialData.ronw) : null,
                       roe: financialData?.roe ? Number(financialData.roe) : null,
                       netWorth: financialData?.netWorth ? Number(financialData.netWorth) : null,
-                      periodYears: { ...financialData?.periodYears, peRatio: readTime.peFiscalYear },
+                      periodYears: { ...financialData?.periodYears, peRatio: readTime.peFiscalYear ?? pagePe?.fiscalYear },
                     } : null}
                     ipoData={{
                       priceRangeMax: ipo.priceRangeMax,
@@ -1080,6 +1096,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       )
                     )}
                     peFiscalYear={readTime.peFiscalYear}
+                    printedPe={pagePe && peNote ? { value: pagePe.peRatio, note: peNote } : undefined}
                     faceValue={ipo.faceValue ?? null}
                   />
                 )}

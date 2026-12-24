@@ -90,6 +90,22 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect([shown.roce ?? null, shown.nav ?? null]).toEqual([null, null]); // D103: ratios are withheld
   });
 
+  it('stores the proven pre-issue P/E and its year for the page, never as pe_ratio (OD-331)', async () => {
+    const alps = readFileSync(
+      fileURLToPath(new URL('../fixtures/chittorgarh/chittorgarh-alps-valuation-tables-2026-12-24.html', import.meta.url)),
+      'utf8'
+    );
+    await db.update(schema.ipos).set({ companyName: readChittorgarhIssuerPageName(alps)! }).where(eq(schema.ipos.id, IPO_ID));
+    await runChittorgarhValueFill({
+      ...makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => alps, logger: silent }),
+      pageIsOwn: async () => true,
+      loadCandidates: async () => [
+        { ipoId: IPO_ID, slug: 'd94-fill-test', companyName: readChittorgarhIssuerPageName(alps)!, verifierUrl: 'https://www.chittorgarh.com/ipo/alps-digital-devices-ipo/3362/', priceCap: 118, current: true },
+      ],
+    });
+    expect(await data()).toMatchObject({ backupPe: '9.28', backupPeYear: 2026, peRatio: null });
+  });
+
   it('writes nothing decided on an older read, and marks the basis flag it set (R-PR2166 W3, W8)', async () => {
     const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
     const candidate = { ipoId: IPO_ID, slug: 'd94-fill-test', companyName: readChittorgarhIssuerPageName(HTML)!, verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/', current: true };

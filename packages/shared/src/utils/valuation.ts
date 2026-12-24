@@ -211,3 +211,66 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   }
   return out;
 }
+
+/**
+ * OD-331: where no P/E can be worked out from a diluted EPS, the one a filing or the price band advert prints at the
+ * upper price, else Chittorgarh's on the shares held before the issue. Never a peer's or an industry's figure.
+ */
+export type PagePeSource = 'PRICE_BAND_AD' | 'PROSPECTUS' | 'CHITTORGARH';
+
+export interface PagePeInputs {
+  /** `computeValuation`'s P/E: when it exists it is the one shown, and this returns nothing. */
+  computedPe: number | null;
+  priceCap: number | string | null | undefined;
+  /** As stored, before any display gate: a diluted EPS that exists but is refused is not an absent one. */
+  statements: readonly (ValuationStatement & { epsBasic?: string | number | null })[];
+  printed: readonly {
+    pricingEvent: string;
+    priceCap?: string | number | null;
+    peAtCap?: string | number | null;
+    peNotAscertainableReason?: string | null;
+  }[];
+  backup: { pe: string | number | null | undefined; fiscalYear: number | null | undefined } | null;
+  todayIst: string;
+}
+
+export interface PagePe {
+  peRatio: number;
+  source: PagePeSource;
+  /** Chittorgarh only: the full fiscal year whose profit it divides. */
+  fiscalYear?: number;
+}
+
+export function printedOrBackupPe(input: PagePeInputs): PagePe | null {
+  const cap = num(input.priceCap);
+  if (input.computedPe !== null || cap === null || cap <= 0) return null;
+  const latest = latestFullYear(input.statements, input.todayIst);
+  const lossOrEps = latest
+    ? input.statements
+        .filter((s) => s.fiscalYear === latest.fiscalYear)
+        .some((s) => {
+          const pat = num(s.pat);
+          const basic = num(s.epsBasic);
+          return num(s.epsDiluted) !== null || (pat !== null && pat <= 0) || (basic !== null && basic <= 0);
+        })
+    : false;
+  if (lossOrEps || input.printed.some((v) => v.peNotAscertainableReason)) return null;
+
+  const usable = (pe: number | null): pe is number => pe !== null && pe > 0 && pe <= MAX_PE;
+  const printed = ['PROSPECTUS', 'PRICE_BAND_AD'].flatMap((event) =>
+    input.printed
+      .filter((v) => v.pricingEvent === event && usable(num(v.peAtCap)))
+      // A figure worked at another price is not this band's P/E.
+      .filter((v) => num(v.priceCap) === null || num(v.priceCap) === cap)
+  );
+  if (printed.length > 0) {
+    const pe = num(printed[0].peAtCap)!;
+    if (printed.some((v) => Math.abs(num(v.peAtCap)! / pe - 1) > PE_TOLERANCE)) return null;
+    return { peRatio: pe, source: printed[0].pricingEvent as PagePeSource };
+  }
+
+  const pe = num(input.backup?.pe);
+  const year = input.backup?.fiscalYear;
+  if (!usable(pe) || !year || (latest && latest.fiscalYear > year)) return null;
+  return { peRatio: pe, source: 'CHITTORGARH', fiscalYear: year };
+}
