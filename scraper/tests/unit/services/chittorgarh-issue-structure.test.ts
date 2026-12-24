@@ -250,7 +250,7 @@ describe('share counts a filing prints as dots (D106)', () => {
   const net = 16398962 - 120274;
   const dots = {
     printedBlank: true, finalProspectus: false, uncheckedCorrigendum: false,
-    percentages: { qib: 50, nii: 15, retail: 35 }, exchangeOffered: 16398962 - 4883605,
+    percentages: { qib: 50, nii: 15, retail: 35 }, exchangeOffered: 16398962 - 4883605, exchangeEmployee: 120274,
   };
   const fill = (over: Partial<typeof dots>) =>
     planIssueStructureFill(runwal, empty(), nothingMine, undefined, [], { ...dots, ...over }).ipo_details;
@@ -264,6 +264,16 @@ describe('share counts a filing prints as dots (D106)', () => {
     expect(fill({ exchangeOffered: 1 })).not.toHaveProperty('qibSharesOffered');
     const plan = planIssueStructureFill(runwal, empty(), nothingMine, undefined, [], { ...dots, exchangeOffered: 1 });
     expect(plan.disagreements.join()).toMatch(/filing leaves blank: the total 16398962/);
+  });
+
+  it('writes no count the filing prints while a corrigendum is unchecked, and takes back its own', () => {
+    const printed = ['QIB Portion Not more than 81,39,343 Equity Shares of face value of Rs 10 each'];
+    const stored = { ...empty(), details: { qibSharesOffered: 8139343 } };
+    const mine: LastWritten = (t, f) => (f === 'qibSharesOffered' ? '8139343' : undefined);
+    const run = (uncheckedCorrigendum: boolean) =>
+      planIssueStructureFill(runwal, stored, mine, undefined, printed, { ...dots, printedBlank: false, uncheckedCorrigendum }).ipo_details.qibSharesOffered;
+    expect(run(false)).not.toBeNull();
+    expect(run(true)).toBeNull();
   });
 
   it('takes back its own count once a prospectus is on file', () => {

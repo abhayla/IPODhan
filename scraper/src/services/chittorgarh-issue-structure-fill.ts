@@ -180,13 +180,17 @@ async function readDotsContext(dbx: any, ipoId: string, percentages: DotsContext
                    where d.ipo_id = ${ipoId}::uuid and d.is_active is not false and d.type::text = 'PROSPECTUS') as "finalProspectus",
            (select s.shares_offered from subscriptions s
              where s.ipo_id = ${ipoId}::uuid and s.scope is not null and s.shares_offered > 0
-             order by s.timestamp desc limit 1) as "exchangeOffered"`)).rows as Array<{ printedBlank: boolean; finalProspectus: boolean; exchangeOffered: string | number | null }>;
+             order by s.timestamp desc limit 1) as "exchangeOffered",
+           (select s.employee_shares_offered from subscriptions s
+             where s.ipo_id = ${ipoId}::uuid and s.scope is not null and s.shares_offered > 0
+             order by s.timestamp desc limit 1) as "exchangeEmployee"`)).rows as Array<{ printedBlank: boolean; finalProspectus: boolean; exchangeOffered: string | number | null; exchangeEmployee: string | number | null }>;
   return {
     printedBlank: flags?.printedBlank === true,
     finalProspectus: flags?.finalProspectus === true,
     uncheckedCorrigendum: await hasUncheckedCorrigendum(dbx, ipoId),
     percentages,
     exchangeOffered: flags?.exchangeOffered == null ? null : Number(flags.exchangeOffered),
+    exchangeEmployee: flags?.exchangeEmployee == null ? null : Number(flags.exchangeEmployee),
   };
 }
 

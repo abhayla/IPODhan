@@ -341,7 +341,11 @@ export function planIssueStructureFill(
   planReservation(page, stored, last, plan);
   const proof = dots?.printedBlank ? proveDotsReservation(page, dots, filingPages) : null;
   if (proof && 'refused' in proof) plan.disagreements.push(`share counts the filing leaves blank: ${proof.refused}`);
-  withholdShareCounts(stored, last, plan, filingPages, proof && 'columns' in proof ? proof.columns : new Map());
+  // A corrigendum can revise any count the filing prints, so neither the filing's number (D104) nor the dots
+  // checks prove one while it is unchecked.
+  const revised = dots?.uncheckedCorrigendum === true;
+  if (revised) plan.disagreements.push('share counts: a corrigendum is on file and not checked');
+  withholdShareCounts(stored, last, plan, revised ? [] : filingPages, proof && 'columns' in proof ? proof.columns : new Map());
   const ofs = planSellersFill(
     sellers,
     {
