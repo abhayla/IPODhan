@@ -353,12 +353,15 @@ def test_bare_years_under_as_at_march_beside_a_june_column_are_balance_dates():
     assert reads_of(p) == {(2025, 6, 30): 1.0, (2025, 3, 31): 9.54, (2024, 3, 31): 7.11, (2023, 3, 31): 13.23}
 
 
-def test_a_former_name_line_is_not_another_company():
-    p = page(0, row(20, "Restated statement of assets and liabilities"),
-             row(30, "(Formerly known as Alps Distributors Private Limited)"),
-             row(40, "Particulars", ("March 31,", "March 31,", "March 31,")), row(52, "", ("2026", "2025", "2024")),
-             row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%")))
-    assert reads_of(p)[(2026, 3, 31)] == 9.54
+def test_the_issuers_former_name_line_is_not_another_company():
+    cover = page(0, row(20, "ALPS DIGITAL DEVICES LIMITED"))
+    for name, read in (("ALPS DIGITAL DEVICES LIMITED", 9.54), ("Acme Exports LLP", None)):
+        p = page(1, row(20, "Restated statement of assets and liabilities"), row(30, name),
+                 row(41, "(Formerly known as Alps Distributors Private Limited)"),
+                 row(52, "Particulars", ("March 31,", "March 31,", "March 31,")), row(64, "", ("2026", "2025", "2024")),
+                 row(80, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%")))
+        got = {d: v for _k, d, v, *_ in L.position_rows([cover, p])}
+        assert got.get((2026, 3, 31)) == read, name
 
 
 def test_the_comparative_quarter_takes_the_month_written_once():
@@ -422,3 +425,18 @@ def test_year_rows_under_a_march_heading_are_full_years():
 def test_year_rows_without_a_march_heading_are_not_dated():
     p = page(0, row(20, "Return on Net Worth"), row(40, "Year RoNW (%) Weight"), row(60, "2026", ("45.81%", "2")))
     assert list(L.position_rows([p])) == []
+
+
+def test_a_wrapped_part_year_label_is_not_read_as_a_year_row():
+    p = page(0, row(20, "Return on Net Worth"), row(40, "Fiscal/Period Ended RoNW (%) Weight"),
+             row(60, "Period ended September 30,"), row(71, "2026*", ("8.54%", "-")),
+             row(84, "Period ended September 30,"), row(95, "2025*", ("7.12%", "-")),
+             row(110, "2026", ("45.81%", "3")), row(122, "2025", ("41.44%", "2")))
+    assert not [r for r in L.position_rows([p]) if r[2] in (8.54, 7.12) and r[1][1] == 3]
+
+
+def test_a_wrapped_pre_bonus_label_is_not_the_nav():
+    for below in (("share of Rs. 10", "(pre-bonus)"), ("share (pre-bonus) of Rs. 10",)):
+        rows = [row(70, "Net Asset Value per Equity", ("39.77", "34.60", "30.10"))]
+        rows += [row(81 + 11 * n, text) for n, text in enumerate(below)]
+        assert not [r for r in L.position_rows([kpi_page(0, *rows)]) if r[0] == "nav"], below

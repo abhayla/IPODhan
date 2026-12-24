@@ -84,6 +84,9 @@ _LABEL_NOISE = re.compile(
     r"|(?<=[a-z][a-z])\d(?:\s*&\s*\d)?(?=[\s(%]|$)", re.I)
 
 
+_CUT_SHARE = re.compile(r"\bper(?:\s+equity)?\s+\(?-?\d", re.I)
+
+
 # Label forms that name a measure the label list already knows: a quoted abbreviation, a note
 # reference, a leading item letter, a cell whose "share" wrapped below the figures.
 _LABEL_FORMS = [(re.compile(p, re.I), r) for p, r in (
@@ -309,7 +312,10 @@ def header_columns(rows, row_at, columns, reach, issuer):
     for i in range(band[0], row_at):
         if K._other_company(rows[i].text, issuer) and not financial_ratios.period_tokens(rows[i].text):
             return None
-    over = [r.text for r in rows[max(0, band[0] - 6):band[-1] + 1] if not _FORMER_NAME.match(r.text)]
+    first = max(0, band[0] - 6)
+    over = [rows[i].text for i in range(first, band[-1] + 1)
+            if not (issuer and _FORMER_NAME.match(rows[i].text)
+                    and any(issuer in K._name_key(r.text) for r in rows[max(0, i - 2):i]))]
     if K._names_a_company(over, issuer):
         return None
     cells = [[] for _ in centres]
@@ -487,6 +493,18 @@ def drop_notes(rows, at, reach):
     return rows[at]
 
 
+def _under_march_heading(rows, at):
+    """Only year rows stand between this one and the March heading. Any other line there may be the
+    first half of this label ("Period ended September 30," / "2026*")."""
+    for i in range(at - 1, max(-1, at - 5), -1):
+        if _MARCH_TABLE.search(rows[i].text):
+            return True
+        label = _label_of(rows, i)
+        if not (label and _BARE_YEAR_LABEL.match(label)):
+            return False
+    return False
+
+
 def down_table_reads(rows, issuer):
     """(metric, period, value, row number) from tables whose rows are periods: the measure is the
     heading above the figure's own column, else the nearest heading of the table."""
@@ -497,7 +515,7 @@ def down_table_reads(rows, issuer):
             continue
         values = split_row(row)[1]
         year = _BARE_YEAR_LABEL.match(label)
-        if year and any(_MARCH_TABLE.search(r.text) for r in rows[max(0, n - 4):n]):
+        if year and _under_march_heading(rows, n):
             date = (int(year.group(1)), 3, 31)
         elif _PERIOD_LABEL.match(label):
             date = _cell_date(label)
@@ -566,7 +584,10 @@ def position_rows(pages):
             line = tidy_label(K._normalize_numbers(line))
             found = [(key, m, money) for key, rx, money in K._LABELS for m in [rx.match(line)] if m]
             for key, m, money in found:
-                if (key == "nav" and K._PRE_BONUS.search(line)) or (
+                # "Net Asset Value per Equity 39.77" with the rest of its label below: that rest may
+                # say the figure is the one before the bonus issue.
+                if (key == "nav" and (K._PRE_BONUS.search(line) or (
+                        _CUT_SHARE.search(plain[n]) and any(K._PRE_BONUS.search(x) for x in plain[n + 1:n + 3])))) or (
                         money and (unit not in K.UNIT_CRORE or K._narrowed(line[m.end():]))):
                     continue
                 # Money printed outside the issuer's own statements, like a statutory ratio row, may
