@@ -20,6 +20,8 @@ def test_a_closing_page_reference_is_not_part_of_about():
             "issuing authorities and validity of these certifications, see “Our History and Certain Corporate Matters "
             "– Our Certificates and Accreditations” on the beginning of page 186 of this Red Herring Prospectus.")
     assert o.without_closing_reference(text) == "We hold certification under ISO 9001:2015, ISO 45001:2018, and ISO 14001:2015."
+    atomberg = "We are a deep-tech company. See “Industry Overview – Deep-tech engineering platforms” on page 217."
+    assert o.without_closing_reference(atomberg) == "We are a deep-tech company."
     kept = "We serve clients in India. For details see page 2. We also export."
     assert o.without_closing_reference(kept) == kept
 

@@ -230,7 +230,7 @@ export function CategoryReservationSection({
           {allocationEntries.length > 0 && categories.length === 0 && (
             <p className="text-xs text-muted-foreground">
               Share counts for each category are not available yet. The split above is the percentage of the net offer
-              printed in the offer document.
+              printed in the offer document or price band advertisement.
             </p>
           )}
 

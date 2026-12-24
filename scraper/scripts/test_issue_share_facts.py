@@ -75,6 +75,37 @@ class IssueShareFactsTest(unittest.TestCase):
         got = read("mother-agri-food-ltd-rhp")
         self.assertEqual((2979000, 918000, 2112000), (got.get("rsv_qib"), got.get("rsv_nii"), got.get("rsv_retail")))
 
+    def test_a_second_label_that_starts_above_its_figure_blanks_the_two_way_split(self):
+        # The Shree Balajee wording re-wrapped as a vertically centred label cell, which would swap the halves.
+        head = ("THE ISSUE\nEquity Shares Offered 14,50,800 Equity Shares\nMarket Maker Reservation Portion 73,200 Equity Shares\n"
+                "Net Issue to the Public 13,77,600 Equity Shares\nOut of which:\n")
+        foot = "Pre-and Post-Issue Equity Shares\nEquity Shares outstanding prior to the Issue 37,00,000 Equity Shares\n"
+        rows = ("Allocation to Individual Investors\n"
+                "who applies for minimum 6,91,200 Equity Shares for cash at\n"
+                "application size price of Rs. 114 /- per Equity Share\n"
+                "Allocation to other Individual Investors\n"
+                "who applies for more than 6,86,400 Equity Shares for cash at\n"
+                "minimum application size price of Rs. 114/- per Equity Share.\n")
+        got = read_issue_share_facts([(0, head + rows + foot)])
+        self.assertNotIn("rsv_retail", got)
+        self.assertNotIn("rsv_nii", got)
+
+    def test_rows_listed_individual_before_non_institutional_are_never_swapped(self):
+        head = ("THE ISSUE\nIssue of Equity Shares 51,96,000 Equity Shares\nMarket Maker portion 2,64,000 Equity Shares\n"
+                "Net Issue to the Public 49,32,000 Equity Shares\nof which\n")
+        foot = ("Pre and Post\nEquity Shares outstanding prior to the Issue 1,27,80,000 Equity Shares\n"
+                "Equity Shares outstanding after the Issue 1,79,76,000 Equity Shares\n")
+        tail = " Equity Shares having face value of Rs 10/- each at an\nIssue Price per Equity Share (including a share premium per\n"
+        rows = ("A. QIB Portion Not more than 9,86,400", "B. Individual Investor Portion Not less than 27,60,000",
+                "C. Non-Institutional Portion Not less than 11,85,600")
+        for lines in (1, 2):
+            kept = "\n".join(tail.split("\n")[:lines]) + "\n"
+            for order in ((0, 1, 2), (1, 2, 0), (0, 2, 1)):
+                got = read_issue_share_facts([(0, head + "".join(rows[i] + kept for i in order) + foot)])
+                for name, value in (("rsv_qib", 986400), ("rsv_retail", 2760000), ("rsv_nii", 1185600)):
+                    if name in got:
+                        self.assertEqual(value, got[name]["value"], (lines, order, name))
+
     def test_the_extractor_emits_them_with_its_own_page_shape(self):
         import extract_filing
         fields = extract_filing.run(pages_of("paptech-corp-ltd-rhp"), "RHP", "paptech.pdf", "SME")["fields"]

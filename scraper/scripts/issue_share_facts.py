@@ -42,6 +42,10 @@ _QIB_WORDS_RX = re.compile(r"\bQIBs?\b|qualified\s+institutional", re.I)
 _OTHER_HALF_RX = re.compile(r"other\s+than\s+(?:the\s+)?(?:retail\s+)?individual|allocation\s+to\s+other|other\s+investors|"
                             r"more\s+than\s+(?:the\s+)?(?:minimum|2\s*lots|two\s+lots|₹|Rs)|above\s+(?:₹|Rs)|non[\s-]*institutional", re.I)
 _SMALL_HALF_RX = re.compile(r"individual|retail|minimum\s+application|up\s+to\s+(?:₹|Rs\.?)\s*2", re.I)
+# Words that only the other half says. In the individual half they are a neighbour's wrapped label.
+_NOT_SMALL_HALF_RX = re.compile(r"\bother\b|more\s+than|\babove\b|exceed", re.I)
+# How a printed row finishes: a full stop, or the rupee amount's unit.
+_ROW_END_RX = re.compile(r"(?:\.\)?|\b(?:lakhs?|crores?|millions?))\s*$", re.I)
 _PRE_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:prior|before)\b|(?:prior\s+to|before)\s+the\s+(?:issue|offer)", re.I)
 _POST_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?after\b|after\s+the\s+(?:issue|offer)\b", re.I)
 _DISCOUNT_RX = re.compile(
@@ -88,16 +92,45 @@ def _counts(lines):
     return [c for c in out if c[0] >= 1000]
 
 
-def _near(lines, counts, label, before=_BEFORE, after=_AFTER):
-    """Indexes (into counts) of the figures printed near any line carrying the label."""
+def _label_lines(lines, label):
     rx = re.compile(label, re.I)
-    hits = set()
+    out = []
     for i, (_page, text) in enumerate(lines):
         # A label can wrap over two lines ("Non-" / "Institutional").
-        joined = text + " " + (lines[i + 1][1] if i + 1 < len(lines) else "")
-        if rx.search(text) or (rx.search(joined) and not rx.search(lines[i + 1][1] if i + 1 < len(lines) else "")):
-            hits.update(k for k, (_v, line) in enumerate(counts) if i - before <= line <= i + after)
+        below = lines[i + 1][1] if i + 1 < len(lines) else ""
+        if rx.search(text) or (rx.search(text + " " + below) and not rx.search(below)):
+            out.append(i)
+    return out
+
+
+def _near(lines, counts, label, before=_BEFORE, after=_AFTER):
+    """Indexes (into counts) of the figures printed near any line carrying the label."""
+    hits = set()
+    for i in _label_lines(lines, label):
+        hits.update(k for k, (_v, line) in enumerate(counts) if i - before <= line <= i + after)
     return sorted(hits)
+
+
+def _label_gap(label_lines, line):
+    """Lines between a figure and its nearest label. A label above the figure is nearer than one below."""
+    return min((line - i if i <= line else i - line + 0.5 for i in label_lines), default=99)
+
+
+def _category_solution(lines, counts, solutions):
+    """The one (maker, employee, qib, nii, retail) whose figures sit nearest their own labels, or None.
+    Label windows overlap, so several orders can add up; a reading in QIB, NII, retail order that says
+    something else than the nearest labels do leaves the table blank."""
+    if not solutions:
+        return None
+    labels = [_label_lines(lines, _LABELS[n]) for n in ("qib", "nii", "retail")]
+    scores = [sum(_label_gap(l, counts[c[1]][1]) for l, c in zip(labels, s[2:])) for s in solutions]
+    best = _unique([s for s, score in zip(solutions, scores) if score == min(scores)])
+    ordered = [s for s in solutions if s[2][1] < s[3][1] < s[4][1]]
+    if ordered:
+        first = _unique(ordered)
+        if not best or not first or [v for v, _k in first] != [v for v, _k in best]:
+            return None
+    return best
 
 
 def _unique(solutions):
@@ -119,10 +152,15 @@ def _two_way(lines, counts, total, total_k, makers, employees):
                     continue
                 end = next((counts[k][1] for k in range(b + 1, len(counts))), len(lines))
                 # A label sits beside its figure or under it, so each half is read from its figure's line on.
+                # The first half must have ended: where it has not, the second half's label starts above its
+                # figure, and its words would be read as the first half's.
+                if not _ROW_END_RX.search(lines[counts[b][1] - 1][1]):
+                    continue
                 first = " ".join(t for _p, t in lines[counts[a][1]:counts[b][1]])
                 second = " ".join(t for _p, t in lines[counts[b][1]:min(end, counts[b][1] + 8)])
                 other = [bool(_OTHER_HALF_RX.search(first)), bool(_OTHER_HALF_RX.search(second))]
-                if other.count(True) != 1 or not _SMALL_HALF_RX.search(first if other[1] else second):
+                small = first if other[1] else second
+                if other.count(True) != 1 or not _SMALL_HALF_RX.search(small) or _NOT_SMALL_HALF_RX.search(small):
                     continue
                 retail, nii = (a, b) if other[1] else (b, a)
                 out.append(((counts[retail][0], retail), (counts[nii][0], nii), maker, employee))
@@ -215,9 +253,6 @@ def read_issue_share_facts(page_texts):
     makers = portion("market_maker", 0.04, 0.11)
     employees = portion("employee", 0.0005, 0.1)
     qibs, niis, retails = options("qib"), options("nii"), options("retail")
-    def solve(in_order):
-        return [s for s in solutions if not in_order or s[2][1] < s[3][1] < s[4][1]]
-
     solutions = []
     for maker in makers or [(0, -1)]:
         for employee in employees or [(0, -1)]:
@@ -227,7 +262,7 @@ def read_issue_share_facts(page_texts):
                     for r in retails:
                         if len({q[1], n[1], r[1]}) == 3 and q[0] + n[0] + r[0] == net:
                             solutions.append((maker, employee, q, n, r))
-    best = _unique(solve(True)) if solve(True) else _unique(solve(False))
+    best = _category_solution(lines, counts, solutions)
     halves = None if best or _QIB_WORDS_RX.search(text) else _two_way(lines, counts, total, total_k, makers, employees)
     if halves:
         proven = True
