@@ -20,7 +20,9 @@ const stored = (o: Record<string, unknown> = {}) => ({
 });
 const record = (n: number): BSEDetailRow =>
   ({ IPO_NO: String(n), ScripName: NAME, Issue_Period: '29 Sep 2026 to 01 Oct 2026', Price_Band: '96.00-101.00', Market_Lot: '600', Security_Type: 'Equity' }) as BSEDetailRow;
-const fetchDetail = async (n: number) => (n === 8017 || n === 8059 ? record(n) : null);
+/** Below the range BSE holds issues from before this one, which is where the downward read stops. */
+const earlier = { ScripName: 'Earlier Issue Limited', Issue_Period: '01 Jul 2026 to 03 Jul 2026' } as BSEDetailRow;
+const fetchDetail = async (n: number) => (n === 8017 || n === 8059 ? record(n) : n < 8000 ? earlier : null);
 const range = (hi: number, lo: number) => Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
 const pass = (o: Partial<Parameters<typeof runBseKeyPass>[0]> = {}) =>
   runBseKeyPass({ db: fakeDb([stored()]), today: '2026-12-23', apply: false, mode: 'repair', numbers: range(8070, 8000), readCap: 1000, fetchDetail, paceMs: 0, ...o });
@@ -34,7 +36,7 @@ describe('ambiguity is judged over the whole number range', () => {
   it('a range cut off by the read cap (the chunk that saw only 8059) links nothing', async () => {
     const res = await pass({ readCap: 30 });
     expect(res.counts).toEqual({ INCOMPLETE: 1 });
-    expect(res.decisions[0].reason).toMatch(/not read/);
+    expect(res.decisions[0].reason).toMatch(/not all read/);
   });
 
   it('one failed read (8017 unreadable) links nothing', async () => {
