@@ -3,8 +3,10 @@
  * the live cycle and the first fill (OD-187).
  *
  * Rules: a blank is filled; a value this job wrote itself follows the page when the page changes; anything
- * else (exchange, document, admin, unknown) is kept. A group whose stored numbers disagree with the page is
- * left alone as a whole, so two sources are never mixed into figures that do not add up.
+ * else (exchange, document, admin, unknown) is kept, and a value a document also printed is no longer this job's.
+ * A group whose stored numbers disagree with the page is not written. Share counts that are read together are
+ * also not written beside a stored count the page cannot confirm, and this job's own counts of such a group are
+ * cleared, so two sources are never shown as figures that do not add up.
  */
 import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from '../scrapers/chittorgarh-detail-issue-structure.js';
 
@@ -28,6 +30,8 @@ export interface StoredStructure {
   /** The valuation row the IPO page reads (PROSPECTUS first), if any. */
   valuation: ({ pricingEvent: string } & Record<string, unknown>) | null;
   reservation: StoredReservationRow[];
+  /** What documents printed (`document_field_receipts`); valuation receipts of the row above only. */
+  receipts?: ReadonlyArray<{ table: string; field: string; value: string | null }>;
 }
 
 /** What this job wrote last for a column: the stored value is ours only while it still equals it. */
@@ -50,6 +54,14 @@ export interface ColumnPlan {
 
 const blank = (v: unknown): boolean => v === null || v === undefined || v === '';
 const same = (a: unknown, b: unknown): boolean => String(a) === String(b);
+const sameFigure = (a: unknown, b: unknown): boolean => same(a, b) || (!blank(a) && !blank(b) && Number(a) === Number(b));
+
+const documentPrinted = (stored: StoredStructure, table: string, field: string, value: unknown): boolean =>
+  (stored.receipts ?? []).some((r) => r.table === table && r.field === field && sameFigure(r.value, value));
+
+/** A stored value this job wrote and no document has printed since. */
+const isMine = (stored: StoredStructure, last: LastWritten, table: string, field: string, value: unknown): boolean =>
+  !blank(value) && same(value, last(table, field)) && !documentPrinted(stored, table, field, value);
 
 export const reservationFingerprint = (rows: readonly StoredReservationRow[]): string =>
   rows.map((r) => r.id).sort().join(',');
@@ -58,21 +70,30 @@ interface Group {
   name: string;
   table: 'ipo_details' | 'ipo_valuation';
   row: Record<string, unknown> | null;
+  /** Counts shown side by side that must add up: never beside one the page cannot confirm. */
+  addsUp?: boolean;
   /** column -> page value (null = the page prints none). `figure` columns must agree with the page. */
   columns: Array<{ column: string; value: unknown; figure: boolean }>;
 }
 
-function planGroup(group: Group, last: LastWritten, plan: ColumnPlan): void {
+function planGroup(group: Group, stored: StoredStructure, last: LastWritten, plan: ColumnPlan): void {
+  const cells = group.columns.map((c) => {
+    const held = group.row?.[c.column];
+    return { ...c, held, mine: isMine(stored, last, group.table, c.column, held) };
+  });
+  const absent = (v: unknown) => v === null || v === undefined;
+  const clash = cells.find((c) => c.figure && !absent(c.value) && !blank(c.held) && !same(c.held, c.value) && !c.mine);
+  const unconfirmed = group.addsUp ? cells.find((c) => absent(c.value) && !blank(c.held) && !c.mine) : undefined;
   const writes: Record<string, unknown> = {};
-  for (const { column, value, figure } of group.columns) {
-    if (value === null || value === undefined) continue;
-    const stored = group.row?.[column];
-    if (blank(stored)) writes[column] = value;
-    else if (same(stored, value)) continue;
-    else if (same(stored, last(group.table, column))) writes[column] = value;
-    else if (figure) {
-      plan.disagreements.push(`${group.name}: stored ${column} ${String(stored)}, page ${String(value)}`);
-      return;
+  if (clash || unconfirmed) {
+    const bad = (clash ?? unconfirmed)!;
+    plan.disagreements.push(`${group.name}: stored ${bad.column} ${String(bad.held)}, page ${String(bad.value)}`);
+    if (group.addsUp) for (const c of cells) if (c.mine) writes[c.column] = null;
+  } else {
+    for (const c of cells) {
+      if (absent(c.value)) {
+        if (group.addsUp && c.mine) writes[c.column] = null;
+      } else if (blank(c.held) || (!same(c.held, c.value) && c.mine)) writes[c.column] = c.value;
     }
   }
   Object.assign(plan[group.table], writes);
@@ -92,7 +113,8 @@ function sameLine(a: string, b: string): boolean {
 }
 
 /** The page's amount goes onto the document's own line; the page's wording is never stored (copyright). */
-function planObjectives(page: CgIssueStructure, stored: Objective[] | null, last: LastWritten, plan: ColumnPlan): void {
+function planObjectives(page: CgIssueStructure, held: StoredStructure, last: LastWritten, plan: ColumnPlan): void {
+  const stored = held.ipos.objectives;
   if (!stored?.length || page.objectAmounts.length === 0) return;
   const mine = last('ipos', 'objectivesAmount') as { json?: string; serials: number[] } | undefined;
   const ours = mine && mine.json === JSON.stringify(stored) ? new Set(mine.serials) : new Set<number>();
@@ -100,7 +122,11 @@ function planObjectives(page: CgIssueStructure, stored: Objective[] | null, last
   let changed = false;
   const next = stored.map((line, index) => {
     const serial = line.serial ?? line.sno ?? index + 1;
-    if (!blank(line.amount) && !ours.has(serial)) return line;
+    // An amount a document has printed since this job wrote it is the document's.
+    const printed = !blank(line.amount) && (held.receipts ?? []).some(
+      (r) => r.table === 'ipos' && r.field === 'objectives' && new RegExp(`"amount"\\s*:\\s*"?${String(line.amount).replace('.', '\\.')}(\\.0+)?"?\\s*[,}]`).test(r.value ?? '')
+    );
+    if (!blank(line.amount) && (!ours.has(serial) || printed)) return line;
     const matches = page.objectAmounts.filter((o) => sameLine(o.description, line.description));
     const lookalikes = stored.filter((other) => sameLine(other.description, line.description));
     if (matches.length !== 1 || lookalikes.length !== 1) return line;
@@ -150,11 +176,11 @@ export function planIssueStructureFill(page: CgIssueStructure, stored: StoredStr
   const offered = new Map(page.reservation.map((r) => [r.category, r]));
   const groups: Group[] = [
     {
-      name: 'issue size in shares', table: 'ipo_valuation', row: stored.valuation,
+      name: 'issue size in shares', table: 'ipo_valuation', row: stored.valuation, addsUp: true,
       columns: [figure('totalSharesAtCap', page.totalShares), figure('freshSharesAtCap', page.freshShares), figure('ofsShares', page.ofsShares)],
     },
     {
-      name: 'shares before and after', table: 'ipo_details', row: stored.details,
+      name: 'shares before and after', table: 'ipo_details', row: stored.details, addsUp: true,
       columns: [figure('sharesPreIssue', page.sharesPreIssue), figure('sharesPostIssue', page.sharesPostIssue)],
     },
     {
@@ -172,12 +198,12 @@ export function planIssueStructureFill(page: CgIssueStructure, stored: StoredStr
     { name: 'refund date', table: 'ipo_details', row: stored.details, columns: [text('initiationOfRefundsDate', page.refundDate)] },
     { name: 'credit date', table: 'ipo_details', row: stored.details, columns: [text('creditOfSharesDate', page.creditDate)] },
   ];
-  for (const group of groups) planGroup(group, last, plan);
+  for (const group of groups) planGroup(group, stored, last, plan);
 
   const website = pickCompanyWebsite(page.websites, stored.ipos.companyName);
   const held = stored.ipos.companyWebsite;
-  if (website && (blank(held) || (held !== website && same(held, last('ipos', 'companyWebsite'))))) plan.ipos.companyWebsite = website;
-  planObjectives(page, stored.ipos.objectives, last, plan);
+  if (website && (blank(held) || (held !== website && isMine(stored, last, 'ipos', 'companyWebsite', held)))) plan.ipos.companyWebsite = website;
+  planObjectives(page, stored, last, plan);
   planReservation(page, stored, last, plan);
   return plan;
 }

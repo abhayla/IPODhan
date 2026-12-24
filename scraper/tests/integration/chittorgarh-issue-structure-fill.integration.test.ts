@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -74,6 +74,11 @@ describe('issue structure fill, real SQL (D94)', () => {
     const [valuation] = await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, id));
     expect([valuation.totalSharesAtCap, valuation.ofsShares]).toEqual([5641600, 1080000]);
     expect(await db.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, id))).toHaveLength(8);
+    // A document prints the total this job wrote (R-PR2166 B1): the receipt is read and the value is the document's.
+    const [doc] = await db.insert(schema.documents).values({ ipoId: id, type: 'PRICE_BAND_AD', title: 'ad', url: `https://example.test/${id}.pdf`, sequenceNumber: 1 } as never).returning();
+    await db.execute(sql`insert into document_field_receipts (document_id, table_name, row_key, field_name, value, quote, page)
+      values (${doc.id}::uuid, 'ipo_valuation', 'PRICE_BAND_AD', 'totalSharesAtCap', '5641600', 'q', 1)`);
+    expect((await liveDeps().loadStored(id)).stored.receipts).toContainEqual({ table: 'ipo_valuation', field: 'totalSharesAtCap', value: '5641600' });
     const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.fieldName, 'sharesPreIssue')));
     expect(mark.source).toBe('CHITTORGARH');
     expect(mark.dataLineage).toMatchObject({ method: 'CHITTORGARH_VALUE_FILL', value: '16874840', url: expect.stringContaining('chittorgarh.com') });
@@ -83,9 +88,10 @@ describe('issue structure fill, real SQL (D94)', () => {
 
     html = PAGE.replace(/(total_shareholding_pre_issue\\?":)16874840/g, '$116000000').replace(/Wednesday, September 2, 2026/g, 'Thursday, September 3, 2026');
     const changed = await run(id);
-    expect(changed.written).toEqual({ 'ipo_details.sharesPreIssue': 1, 'ipo_details.initiationOfRefundsDate': 1 });
+    // The changed page no longer adds up to the fresh issue, so it gives no after-issue count: ours is cleared.
+    expect(changed.written).toEqual({ 'ipo_details.sharesPreIssue': 1, 'ipo_details.sharesPostIssue': 1, 'ipo_details.initiationOfRefundsDate': 1 });
     const [after] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
-    expect([after.sharesPreIssue, after.creditOfSharesDate]).toEqual([16000000, '2026-09-04']);
+    expect([after.sharesPreIssue, after.sharesPostIssue, after.creditOfSharesDate]).toEqual([16000000, null, '2026-09-04']);
   });
 
   it('reads current and recently closed IPOs only, and writes nothing to a hidden one', async () => {

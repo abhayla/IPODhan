@@ -31,6 +31,10 @@ const SNAPSHOT_FILL = {
 /** Ratios named by the fiscal year of the KPI table's latest full year. */
 const PERIOD_RATIOS = ['roe', 'ronw'] as const;
 
+/** Statement row keys that are not a figure; every other one says which basis the row is on. */
+const NOT_A_FIGURE: ReadonlySet<string> = new Set(['id', 'ipoId', 'fiscalYear', 'basis', 'unit', 'isConsolidated', 'periodEnd', 'createdAt', 'updatedAt']);
+const BALANCE_PAIR = ['netWorth', 'totalAssets'] as const;
+
 type StatementColumn = (typeof COMPARED_AMOUNTS)[number];
 type RatioColumn = (typeof STATEMENT_RATIO_COLUMNS)[number];
 type Unit = 'CRORE' | 'LAKH' | 'MILLION';
@@ -195,7 +199,11 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const faults = checkFinancials([merged], {} as never);
     if (faults.some((f) => /NET_WORTH_ABOVE_ASSETS/.test(JSON.stringify(f)))) {
       plan.skipped.push(`financial_statements ${key}: net worth above total assets`);
-      cells = cells.filter((x) => x.column !== 'netWorth' || x.value === null);
+      cells = cells.filter((x) => !(BALANCE_PAIR as readonly string[]).includes(x.column));
+      for (const c of BALANCE_PAIR) {
+        const clear = cell('financial_statements', key, c, prior?.[c], null);
+        if (clear) cells.push(clear);
+      }
       if (cells.length === 0) continue;
     }
     plan.statements.push({
@@ -220,6 +228,19 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const crore = latestFull?.values[metric];
     if (crore !== undefined) push(column, inUnit(crore, 'CRORE'));
     else if (clash) push(column, null);
+  }
+  const after = (column: string) => {
+    const written = plan.financialData.find((c) => c.column === column);
+    return written ? written.value : stored[column];
+  };
+  const [netWorth, totalAssets] = BALANCE_PAIR.map(after);
+  if (present(netWorth) && present(totalAssets)) {
+    const snapshot = { fiscalYear: 0, basis: 'RESTATED', unit: 'CRORE', netWorth: Number(netWorth), totalAssets: Number(totalAssets) };
+    if (checkFinancials([snapshot as never], {} as never).some((f) => /NET_WORTH_ABOVE_ASSETS/.test(JSON.stringify(f)))) {
+      plan.skipped.push('financial_data: net worth above total assets');
+      plan.financialData = plan.financialData.filter((c) => !(BALANCE_PAIR as readonly string[]).includes(c.column));
+      for (const column of BALANCE_PAIR) push(column, null);
+    }
   }
   const read = (column: string): string | null => {
     const r = input.reads.get(column);
@@ -255,7 +276,9 @@ function basisClash(
   if (!table.restated) return 'the page does not say its figures are restated';
   for (const row of statements) {
     const key = financialStatementsRowKey(row.fiscalYear, row.basis) ?? '';
-    const theirs = COMPARED_AMOUNTS.filter((c) => present(row[c]) && !owns('financial_statements', key, c, row[c]));
+    const theirs = Object.entries(row)
+      .filter(([c, x]) => !NOT_A_FIGURE.has(c) && present(x) && !owns('financial_statements', key, c, x))
+      .map(([c]) => c);
     if (theirs.length === 0) continue;
     if (row.basis === 'STANDALONE') return 'the documents give standalone figures';
     const consolidated = row.isConsolidated ?? null;
@@ -263,11 +286,15 @@ function basisClash(
       return `the documents' figures are ${consolidated ? 'consolidated' : 'standalone'}, the page's basis differs or is not stated`;
     }
     const column = table.periods.find((p) => p.end === endOf(row));
-    for (const c of theirs) {
+    let confirmed = consolidated !== null && consolidated === table.consolidated;
+    for (const c of COMPARED_AMOUNTS.filter((k) => theirs.includes(k))) {
       const page = column?.values[c];
+      if (page === undefined) continue;
       const ours = Number(row[c]) / FROM_CRORE[row.unit];
-      if (page !== undefined && !agrees(ours, page)) return `FY${row.fiscalYear} ${c} differs from the document (${ours} vs ${page} crore)`;
+      if (!agrees(ours, page)) return `FY${row.fiscalYear} ${c} differs from the document (${ours} vs ${page} crore)`;
+      confirmed = true;
     }
+    if (!confirmed) return `FY${row.fiscalYear} holds document figures whose basis nothing confirms`;
   }
   return null;
 }

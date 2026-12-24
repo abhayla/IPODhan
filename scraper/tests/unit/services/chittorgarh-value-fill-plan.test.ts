@@ -123,6 +123,30 @@ describe('planChittorgarhFill', () => {
     expect(plan.statements).toEqual([]);
   });
 
+  it('writes no consolidated figure into a standalone row that holds none of the compared amounts (R-PR2166 B2)', () => {
+    for (const held of [{ revenue: '100.00' }, { epsBasic: '4.10' }]) {
+      const plan = planChittorgarhFill(input({ statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'LAKH', isConsolidated: false, ...held }] }));
+      expect(plan.statements).toEqual([]);
+    }
+  });
+
+  it('writes nothing beside document figures of an unstated basis that nothing confirms (R-PR2166 B2)', () => {
+    const plan = planChittorgarhFill(input({ statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', revenue: '100.00' }] }));
+    expect(plan.statements).toEqual([]);
+  });
+
+  it('leaves net worth and total assets out of financial_data when net worth is above assets (R-PR2166 B3)', () => {
+    const table = page.table as { periods: Array<{ end: string; values: Record<string, number> }> };
+    const bad = { ...table, periods: table.periods.map((p) => ({ ...p, values: { ...p.values, totalAssets: (p.values.netWorth ?? 2) / 2 } })) };
+    const plan = planChittorgarhFill(input({ table: bad as never }));
+    expect(fdCell(plan, 'netWorth')).toBeUndefined();
+    expect(fdCell(plan, 'totalAssets')).toBeUndefined();
+    const own = planChittorgarhFill(
+      input({ table: bad as never, financialData: { netWorth: '70.69' }, provenance: new Map([[provenanceKey('financial_data', '', 'netWorth'), cg('70.69')]]) })
+    );
+    expect(fdCell(own, 'netWorth')).toEqual({ column: 'netWorth', value: null });
+  });
+
   it('clears its own cells once a document arrives on another basis', () => {
     const statements = [
       { fiscalYear: 2024, basis: 'RESTATED' as const, unit: 'CRORE' as const, pat: '10.27' },
