@@ -3,7 +3,7 @@
 // before, lists what is built but not live, and writes one result file. Reads only; writes nothing but --out.
 //
 //   node scripts/page-night-report.mjs --current dir [--previous file] [--prod-sha sha] [--preflight-log file]
-//     [--preflight-at ISO] [--values file] --out dir
+//     [--preflight-at ISO] [--values file] [--value-outcome success|failure] --out dir
 //
 // Exit 0 the check ran and covered every page; 2 it did not (missing report, short read). Gaps never fail the run.
 import { execFileSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { compare, counts, flagLines, mergedPrs, problems, rowsFor } from './lib/page-night.mjs';
 
 const { values: a } = parseArgs({
-  options: Object.fromEntries(['current', 'previous', 'prod-sha', 'preflight-log', 'preflight-at', 'values', 'out'].map((k) => [k, { type: 'string' }])),
+  options: Object.fromEntries(['current', 'previous', 'value-outcome', 'prod-sha', 'preflight-log', 'preflight-at', 'values', 'out'].map((k) => [k, { type: 'string' }])),
 });
 const file = (p) => (p && existsSync(p) ? readFileSync(p, 'utf8') : null);
 const json = (p) => { const t = file(p); return t ? JSON.parse(t) : null; };
@@ -42,8 +42,9 @@ const log = file(a['preflight-log']);
 const switches = log
   ? { state: 'read', asOf: a['preflight-at'] ?? 'unknown', differsFromStaging: flagLines(log) }
   : { state: 'not read', why: 'no production release pre-flight log was available' };
-const values = valueCheck(json(a.values));
+const values = a['value-outcome'] === 'failure' ? valueCheck(null) : valueCheck(json(a.values));
 const bad = problems(previous, current);
+if (a['value-outcome'] === 'failure') bad.push('the value comparison did not finish cleanly');
 const diff = current ? compare(previous, current) : null;
 const result = {
   generatedAt: new Date().toISOString(),

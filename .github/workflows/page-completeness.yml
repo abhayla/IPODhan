@@ -61,10 +61,10 @@ jobs:
           case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
           node scripts/audit-page-completeness.mjs --base "$base" --out tonight
       - name: Check shown values against exchange and filing
+        id: values
         continue-on-error: true
         timeout-minutes: 30
         run: |
-          [ -f scripts/audit-release-values.mjs ] || { echo "value check not on this branch yet: values stay NOT CHECKED"; exit 0; }
           case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
           sudo apt-get update -q && sudo apt-get install -yq poppler-utils unzip
           node scripts/audit-release-values.mjs --staging "$base" --all --out values
@@ -72,7 +72,7 @@ jobs:
         run: |
           code=0
           node scripts/page-night-report.mjs --current tonight --previous previous/page-completeness.json \
-            --values values/release-values.json --prod-sha "$(cat prod-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
+            --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --prod-sha "$(cat prod-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
             --out tonight || code=$?
           [ -f tonight/result.md ] && head -c 900000 tonight/result.md >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.count.outcome }}" != "success" ]; then echo "::error::the page count did not finish cleanly"; code=2; fi
