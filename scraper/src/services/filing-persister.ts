@@ -2970,9 +2970,15 @@ export async function persistFilingExtraction(
     }).filter(([, v]) => v !== null && v !== undefined)
   );
   // A corrigendum can revise the holding the offer document prints, so none is taken from it while one is on file.
-  // The final prospectus is filed after the issue closes and carries the corrections, so it is read.
+  // A book-built issue's final prospectus is filed after the issue closes and carries the corrections, so it is
+  // read. A fixed-price prospectus is filed before the open and can itself be corrected, so it is held too.
+  const closingProspectus =
+    options.docType === 'PROSPECTUS' &&
+    existing.priceRangeMin != null &&
+    existing.priceRangeMax != null &&
+    Number(existing.priceRangeMin) < Number(existing.priceRangeMax);
   const holdingHeldByCorrigendum = async () =>
-    options.docType !== 'PROSPECTUS' && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+    !closingProspectus && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
   const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
