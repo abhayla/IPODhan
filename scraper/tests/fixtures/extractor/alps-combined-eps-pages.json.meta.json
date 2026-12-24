@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_ADD.zip",
+  "sourceUrlFrom": "staging.ipodhan.com /api/ipos/<slug>/documents (public read, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "alps-digital-devices-ltd",
+  "company": "alps",
+  "note": "E-pe-blank-52 fixture. [pageIndex, text] pairs from pdfplumber page.extract_text(): the Basis for Issue Price EPS table page and a page printing the same EPS row."
+}

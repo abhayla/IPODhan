@@ -37,8 +37,9 @@ def test_a_post_bonus_column_is_taken_and_never_the_pre_bonus_one():
     assert _basis_diluted_eps(pages("cloud-interiors"))[0] == {2026: 7.13, 2025: 3.0, 2024: 0.99}
 
 
-def test_a_table_headed_pre_bonus_is_refused():
-    assert _basis_diluted_eps(pages("shreyas")) == ({}, None)
+def test_a_pre_bonus_table_is_passed_over_for_the_post_bonus_one():
+    # The filing prints the pre-bonus table first (5.93 and 6.20 become 8.75 and 9.84 before the bonus).
+    assert _basis_diluted_eps(pages("shreyas"))[0] == {2026: 8.82, 2025: 6.2, 2024: 5.51}
 
 
 def test_a_figure_printed_in_one_place_only_is_refused():

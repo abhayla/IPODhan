@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.bseindia.com/downloads/ipo/RHP&GID_101220262131.zip",
+  "sourceUrlFrom": "staging.ipodhan.com /api/ipos/<slug>/documents (public read, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "govindah-nutrition-ltd",
+  "company": "govindah",
+  "note": "E-pe-blank-52 fixture. [pageIndex, text] pairs from pdfplumber page.extract_text(): the Basis for Issue Price EPS table page and a page printing the same EPS row."
+}

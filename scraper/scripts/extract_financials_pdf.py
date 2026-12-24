@@ -916,10 +916,15 @@ _BASIS_HEADING = re.compile(r"BASIS\s+(?:FOR|OF)\s+(?:THE\s+)?(?:ISSUE|OFFER)\s+
 _EPS_WORDS = re.compile(r"earnings?\s*(?:/\s*\(?loss\)?\s*)?per|\bEPS\b", re.I)
 _EPS_TABLE_END = re.compile(
     r"P\s*/\s*E\b|price\s*/?\s*earning|return\s+on|net\s+asset|\bRoNW\b|industry", re.I)
-_EPS_YEAR_ROW = re.compile(
-    r"^\s*(?:\d{1,2}\.\s+)?(?:(?:for\s+the\s+)?(?:financial\s+|fiscal\s+)?year(?:\s+ended)?\s*,?\s*)?"
+_EPS_YEAR_LABEL = (
+    r"^\s*(?:\d{1,2}[.)]?\s+)?(?:(?:for\s+the\s+)?(?:(?:financial\s+|fiscal\s+)?year|period)"
+    r"(?:\s+end(?:ed|ing))?(?:\s+on)?\s*,?\s*)?"
     r"(?:(?:march\s*31|31(?:st)?\s*march)\s*,?\s*|fiscal\s*|FY\s*)?"
-    r"(20\d\d)(?:\s*-\s*(\d\d))?(?:\s*\([A-Za-z ]+\))?[*^#\s)]*\s(\(\s*-?[\d,]*\.\d+\s*\)|-?[\d,]*\.\d+)", re.I)
+    r"(20\d\d)(?:\s*-\s*(\d\d))?(?:\s*\([A-Za-z ]+\))?[*^#\s)]*\s")
+_EPS_YEAR_ROW = re.compile(_EPS_YEAR_LABEL + r"(\(\s*-?[\d,]*\.\d+\s*\)|-?[\d,]*\.\d+)", re.I)
+# A year the company has no EPS for: "Financial Year ending March 31, 2024 - 1".
+_EPS_DASH_ROW = re.compile(_EPS_YEAR_LABEL + r"[-\u2013\u2014](?:\s+(?:\d{1,2}|[-\u2013\u2014]))?\s*$", re.I)
+_FIGURES_ONLY = re.compile(r"^[\s\d.,()*^#\u2013\u2014-]+$")
 _DECIMAL = re.compile(r"\(\s*[\d,]*\.\d+\s*\)|-?(?<![\d.])[\d,]*\.\d+")
 _EPS_TOLERANCE = 0.015
 _SHARE_CHANGE = r"[\s-]*(?:bonus|split|sub[\s-]*division)"
@@ -980,11 +985,14 @@ def _basis_eps(page_texts):
 
 def _row_elsewhere(page_texts, values, skip):
     """True when an EPS row outside the pages in `skip` prints these figures side by side."""
+    label = re.compile(r"\bbasic\b|\bdiluted\b|\bEPS\b|earnings", re.I)
     for index, text in page_texts:
         if index in skip or not _EPS_WORDS.search(text or ""):
             continue
-        for ln in (text or "").split("\n"):
-            if not re.search(r"\bbasic\b|\bdiluted\b|\bEPS\b|earnings", ln, re.I):
+        lines = (text or "").split("\n")
+        for at, ln in enumerate(lines):
+            # The figures can sit on their own line, under a label that wrapped (Govindah, A J Packaging).
+            if not (label.search(ln) or (_FIGURES_ONLY.match(ln) and any(label.search(x) for x in lines[max(0, at - 2):at]))):
                 continue
             row = [_signed(t) for t in _DECIMAL.findall(ln)]
             for at in range(len(row) - len(values) + 1):
@@ -1049,6 +1057,13 @@ def _standalone_beside_consolidated(lines, first):
                for at in range(first + 1, min(first + 24, len(lines))))
 
 
+def _book_value_second_column(header):
+    """True when the two figure columns are the bonus-adjusted EPS, then the book EPS before the
+    bonus ("With Retrospective Effect of Bonus | As per Restated (Book Value)")."""
+    after, book = re.search(r"retrospective", header, re.I), re.search(r"book\s+value", header, re.I)
+    return bool(after and book and after.start() < book.start())
+
+
 def _basis_eps_columns(page_texts):
     """({year: basic}, {year: diluted}, page) from the first EPS table of the Basis for Issue Price
     section. A pro forma table, a pre-bonus table, a standalone table with a consolidated one below
@@ -1058,8 +1073,9 @@ def _basis_eps_columns(page_texts):
         if not _BASIS_HEADING.search(text or ""):
             continue
         lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
+        pre_bonus = set()
         for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
-            rows, first, last = {}, None, None
+            rows, first, last, dashed = {}, None, None, set()
             for at in range(start + 1, min(start + 16, len(lines))):
                 row = _EPS_YEAR_ROW.match(lines[at])
                 if row:
@@ -1067,14 +1083,21 @@ def _basis_eps_columns(page_texts):
                     cells = [_signed(t) for t in _DECIMAL.findall(lines[at][row.start(3):])]
                     rows.setdefault(year, cells)
                     first, last = at if first is None else first, at
+                    continue
+                dash = _EPS_DASH_ROW.match(lines[at])
+                if dash:
+                    dashed.add(2000 + int(dash.group(2)) if dash.group(2) else int(dash.group(1)))
                 elif rows and _EPS_TABLE_END.search(lines[at]):
                     break
-            if len(rows) < 2:
+            if len(rows) < 2 or first in pre_bonus:
                 continue
             header = " ".join(lines[start:first])
             half = _bonus_columns(lines[max(0, first - 6):first])
-            if _PRO_FORMA.search(header) or (half is None and _PRE_ISSUE_OF_SHARES.search(header)):
+            if _PRO_FORMA.search(header):
                 return {}, {}, None
+            if half is None and _PRE_ISSUE_OF_SHARES.search(header):
+                pre_bonus.add(first)  # the adjusted table can follow (Shreyas)
+                continue
             if _standalone_beside_consolidated(lines, first):
                 return {}, {}, None
             if half:
@@ -1082,14 +1105,20 @@ def _basis_eps_columns(page_texts):
                     return {}, {}, None
                 rows = {y: c[len(c) // 2:] if half == "second" else c[:len(c) // 2]
                         for y, c in rows.items()}
+            # A dash is taken only for years older than every printed one; the caller drops them.
+            if any(y > min(rows) for y in dashed):
+                return {}, {}, None
+            absent = {y: None for y in dashed}
+            if _book_value_second_column(header) and all(len(c) == 2 for c in rows.values()):
+                rows = {y: c[:1] for y, c in rows.items()}
             cells = list(rows.values())
             if _TWO_EPS_COLUMNS.search(header) and all(len(c) == 2 for c in cells):
                 if all((b < 0) == (d < 0) and abs(d) <= abs(b) + _EPS_TOLERANCE for b, d in cells):
-                    return ({y: c[0] for y, c in rows.items()},
-                            {y: c[1] for y, c in rows.items()}, index)
+                    return ({**{y: c[0] for y, c in rows.items()}, **absent},
+                            {**{y: c[1] for y, c in rows.items()}, **absent}, index)
             elif (_ONE_EPS_COLUMN.search(header) and all(len(c) == 1 for c in cells)
                   and not any(_DILUTED_SUBTABLE.match(ln) for ln in lines[last + 1:last + 8])):
-                one = {y: c[0] for y, c in rows.items()}
+                one = {**{y: c[0] for y, c in rows.items()}, **absent}
                 return one, dict(one), index
             return {}, {}, None
     return {}, {}, None
@@ -1109,6 +1138,9 @@ def _proven_years(page_texts, table, page, annual_years):
     years = sorted((int(y) for y in annual_years or table), reverse=True)
     # With no statement header to name the years, only a whole three-year table is taken.
     if (not annual_years and len(years) != 3) or any(y not in table for y in years):
+        return {}
+    years = [y for y in years if table[y] is not None]
+    if len(years) < 2:
         return {}
     values = [table[y] for y in years]
     skip = {page, page + 1, page + 2, page + 3}

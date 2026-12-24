@@ -3488,18 +3488,19 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
             basic, basic_page = prove_basis_basic_eps(own_cleaned, fiscal_years)
             if basic:
                 series, page, from_basis = {str(k): v for k, v in basic.items()}, basic_page, True
-                years = fiscal_years or list(basic)
+                years = list(basic)
         emit.put_c_money(unit, name, series or None, page, "%s_year_series" % name,
                           check_fy_series(series, years))
         if series and not from_basis and emit.fields[name]["value"] is not None:
             emit.fields[name]["quote"] = (pnl.get("metricQuotes") or {}).get(key)
 
     # The P&L reader above takes basic EPS only; diluted comes from the Basis for Issue Price table.
+    # prove_diluted_eps covers every statement year but those the filing prints as a dash.
     diluted, diluted_page = prove_diluted_eps(own_cleaned, fiscal_years)
     if diluted:
         emit.put_c_money(unit, "eps_diluted_by_fy", {str(k): v for k, v in diluted.items()},
                          diluted_page, "eps_diluted_by_fy_year_series",
-                         check_fy_series(diluted, fiscal_years or list(diluted)))
+                         check_fy_series(diluted, list(diluted)))
 
     # Figures the reader refused to read, so a stored copy of one can be replaced.
     set_aside = set_aside_figures(cleaned, pnl.get("metricPages"))
