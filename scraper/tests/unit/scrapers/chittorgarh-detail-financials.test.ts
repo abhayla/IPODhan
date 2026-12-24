@@ -54,7 +54,7 @@ describe('extractFinancialsFromDetailHtml', () => {
     expect(fin.eps).toBe(7.94); // post-issue EPS is the listed-share EPS
     expect(fin.peRatio).toBe(11.33); // post-issue P/E
     expect(fin.promoterHoldingPreIssue).toBe(99.99);
-    expect(fin.promoterHoldingPostIssue).toBe(72.85);
+    expect(fin.promoterHoldingPostIssue).toBeUndefined(); // OD-316: offer documents only (page prints 72.85)
     expect(fin.marketCap).toBeUndefined(); // OD-284: never taken from Chittorgarh
   });
 

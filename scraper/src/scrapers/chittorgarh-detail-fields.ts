@@ -332,7 +332,7 @@ export function extractFinancialsFromDetailHtml(html: string): ExtractedFinancia
           setIf('peRatio', gate(parseFinancialNumber(cells[2]), FINANCIAL_FIELD_BOUNDS.peRatio));
         } else if (/promoter\s*holding/.test(label)) {
           setIf('promoterHoldingPreIssue', gate(parseFinancialNumber(cells[1]), FINANCIAL_FIELD_BOUNDS.promoterHolding));
-          setIf('promoterHoldingPostIssue', gate(parseFinancialNumber(cells[2]), FINANCIAL_FIELD_BOUNDS.promoterHolding));
+          // Post-issue holding comes from the offer documents only: the site works it out and matched 2 of 13 filings.
         }
       }
     }

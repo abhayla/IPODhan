@@ -65,11 +65,14 @@ describe('financial_data from the live detail pages (crore table, stored as prin
     ['pre_ipo_eps', 14.14, 12.61, 12.28],
     ['post_ipo_eps', 12.57, 9.46, 9.6],
     ['promoter_holding_pre_issue', 95.16, 73.42, 74.32],
-    ['promoter_holding_post_issue', 84.6, 49.4, 53.73],
   ])('financial_data.%s -> Runwal %s / Vishal %s / Dove %s', async (field, runwal, vishal, dove) => {
     expect(await ask('runwal', 'financial_data', field, RUNWAL)).toEqual(supplied(runwal));
     expect(await ask('vishal', 'financial_data', field, VISHAL)).toEqual(supplied(vishal));
     expect(await ask('dove', 'financial_data', field, DOVE)).toEqual(supplied(dove));
+  });
+
+  it('post-issue promoter holding is never taken from the page, which works it out (OD-316)', async () => {
+    expect((await ask('runwal', 'financial_data', 'promoter_holding_post_issue', RUNWAL)).outcome).not.toBe('SUPPLIED');
   });
 
   it('roe: the ROE row when printed (Vishal 33.67, not its RoNW 33.87); RoNW when no ROE row (OD-167, Runwal, cause says so)', async () => {
