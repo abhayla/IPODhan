@@ -422,6 +422,17 @@ def _unit_cell(line, label_end):
     return _CELL_UNITS[cell.group(1).lower()], tail[cell.end():]
 
 
+# "Net worth(3), as restated (C) 1,374.49 ...": the qualifier after the label says whose figure it is, not
+# that the row is prose.
+_RESTATED_QUALIFIER = re.compile(r"\s*(?:\(\d{1,2}\))?\s*,?\s*as\s+restated\b(?:\s*\([A-Z]\))?", re.I)
+
+
+def _label_end(line, end):
+    """Where the row's figures may start: past an "as restated" qualifier that follows the label."""
+    qualifier = _RESTATED_QUALIFIER.match(line, end)
+    return qualifier.end() if qualifier else end
+
+
 def _is_clean_data_row(line, label_end):
     return not _HAS_LETTER.search(_unit_cell(line, label_end)[1])
 
@@ -1734,10 +1745,11 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                         or _in_comparison_table(page_lines, n)):
                     continue
                 m = rx.search(ln)
-                if m and _is_clean_data_row(ln, m.end()):
+                end = m and (_label_end(ln, m.end()) if key == "netWorth" else m.end())
+                if m and _is_clean_data_row(ln, end):
                     mapped = align(ln)
                     if mapped:
-                        row_unit = _unit_cell(ln, m.end())[0] or page_unit
+                        row_unit = _unit_cell(ln, end)[0] or page_unit
                         if _table_disagrees_with_statement(
                                 page_lines, n, align, best["metrics"], page_unit,
                                 best["unit"] if best["unitStated"] else None):
