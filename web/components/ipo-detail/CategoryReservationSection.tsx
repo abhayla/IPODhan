@@ -90,14 +90,14 @@ function formatNumber(value: number): string {
 }
 
 /**
- * The two statutory splits are limits, not the shares on offer: Paptech prints 50/15/35 as limits
- * and offers 10/45/45. ICDR Reg 6(1): QIB at most 50, the others at least. Reg 6(2): QIB at least
- * 75, the others at most. Any other set is shown as stored.
+ * SEBI bounds (spec 1.3 field 50): under Reg 6(1) the QIB figure is a ceiling (at most 50) and the others
+ * floors; under Reg 6(2) QIB is the floor (at least 75) and the others ceilings. A set inside neither is
+ * shown as stored.
  */
 function allocationBound(allocationPct: Record<string, number>, key: string): string {
   const { qib, nii, retail } = allocationPct;
-  const capped = qib === 50 && nii === 15 && retail === 35;
-  const floored = qib === 75 && nii === 15 && retail === 10;
+  const capped = qib <= 50 && nii >= 15 && retail >= 35;
+  const floored = qib >= 75 && nii <= 15 && retail <= 10;
   if ((!capped && !floored) || !['qib', 'nii', 'retail'].includes(key)) return '';
   return (key === 'qib') === capped ? 'Up to ' : 'At least ';
 }

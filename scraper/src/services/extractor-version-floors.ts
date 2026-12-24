@@ -103,8 +103,11 @@
  *
  * Group merge 16 takes '@2026-12-24q': document text readers (footnote numbers, lists refused when not the
  * list), net worth and statement bases, promoter group holding, and the standalone figures set aside.
+ *
+ * E-upcoming-28dec-complete takes '@2026-12-24r': the category split is judged by the spec 1.3 field 50
+ * bounds, so a QIB portion under 50 is read instead of leaving the draft's split on the page.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24q';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24r';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -198,6 +201,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24p': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'],
   // Group merge 16: offer text facts, net worth and statement bases, promoter group holding, set-aside figures.
   'extract_filing.py@2026-12-24q': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
