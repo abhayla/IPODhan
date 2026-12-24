@@ -1,39 +1,31 @@
 name: BSE reference read (read-only)
 
-# READ-ONLY (tracker row B20b, OD-187). Second reference for stored IPO values: compares the site's open date, close
-# date, price band and lot size with BSE's own per-issue answer (GetMkt_ISSUE_BBS_IPO, keyed on the stored bse_ipo_no)
-# for every IPO opened in the last 120 IST days. Until now both the nightly job and the guard read only Chittorgarh
-# report 82. Nothing is written: the script reads the public site API and BSE, and prints DIFFER / UNREADABLE /
-# UNCOVERED lines and a final BSEREF_VERDICT. The run conclusion is the verdict: green = OK, red = DIFFER or UNMEASURED
-# (a BSE refusal or a format change reads UNMEASURED, never agreement). Consumer: red-team item 13.
-# BSE's CDN refuses curl and serves Node fetch, so this runs on the VPS runner (the sandbox IP is refused too).
+# TEMPORARY, this branch only, reverted before merge: prints BSE's raw demand-table answers for
+# BSE IPO 8167 (Maharaja Polyfab) so the parser can be fixed against the real row shape. GET only.
 on:
-  schedule:
-    # 00:30 UTC = 06:00 IST: after the 05:00 IST floor reading, before the 07:30 IST red-team. GitHub may start a
-    # scheduled run hours late (tracker E-A36d); the red-team dispatches one when none ran since 06:00 IST.
-    - cron: '30 0 * * *'
   workflow_dispatch:
-
-concurrency:
-  group: bse-reference-read
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   read:
-    name: BSE reference read
+    name: BSE raw demand read
     runs-on: [self-hosted, linux, ipodhan]
-    timeout-minutes: 20
+    timeout-minutes: 3
     steps:
-      - name: Check out main (read-only)
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Compare the site with BSE
+      - name: Print BSE answers
         shell: bash
         run: |
-          # GitHub starts this shell with -e; the script's exit code (0 OK, 3 DIFFER, 4 UNMEASURED) is the verdict.
-          node scripts/ops/bse-reference-read.mjs
+          node --input-type=module <<'JS'
+          const headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+            Accept: 'application/json, text/plain, */*',
+            Referer: 'https://www.bseindia.com/',
+            Origin: 'https://www.bseindia.com',
+          };
+          for (const p of ['Pubissues_GetBkbldgCatdem_PAR_bbnew_ng', 'Pubissues_GetBkbldgCatdem_PAR_ng', 'Pubissues_GetBkbldgCatdem_ng']) {
+            const res = await fetch(`https://api.bseindia.com/BseIndiaAPI/api/${p}/w?IPO_NO=8167`, { headers, signal: AbortSignal.timeout(30000) });
+            console.log(p, res.status, (await res.text()).slice(0, 12000));
+          }
+          JS
