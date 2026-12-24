@@ -94,7 +94,7 @@ import { isCompleteShareholding, ShareholdingSection, showPromoterSection } from
 import { isShareholdingBlockEnabled } from '@/lib/config/feature-flags';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
 import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulatory-limits-repository';
-import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
+import { individualCategory, retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
@@ -530,6 +530,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       : 'TBA';
   // Smallest retail application in lots: 1 mainboard, 2 SME from 2025-03-08 (regulatory_limits row).
   const minRetailLots = retailMinLots(minApplicationRows, ipo.segment, ipo.openDate ?? istDayIso(new Date()));
+  const applicationCategory = individualCategory(minApplicationRows, ipo.segment, ipo.openDate ?? istDayIso(new Date()));
   const minInvestment =
     ipo.lotSize && ipo.priceRangeMax && minRetailLots !== null
       ? minRetailLots * ipo.lotSize * Number(ipo.priceRangeMax)
@@ -576,6 +577,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     priceRangeMax: ipo.priceRangeMax,
     lotSize: ipo.lotSize,
     retailMinLots: minRetailLots,
+    category: applicationCategory,
     registrarName: ipo.registrarRelation?.shortName || ipo.registrar || null,
     upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
   };
@@ -687,6 +689,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 priceRangeMax: ipo.priceRangeMax,
                 lotSize: ipo.lotSize,
                 minRetailLots,
+                category: applicationCategory,
                 leadManager: ipoDetails?.leadManagers?.[0] ?? null,
                 openDate: ipo.openDate,
                 closeDate: ipo.closeDate,
@@ -853,6 +856,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     anchorSharesOffered: ipoDetails.anchorSharesOffered,
                   }}
                   allocationPct={allocationPct}
+                  category={applicationCategory}
                   marketMakerShares={isMainboard || process.env.ENABLE_IPO_SHARE_COUNTS !== 'true' ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
                 />
@@ -871,6 +875,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   minBidQuantity={null}
                   minRetailLots={minRetailLots}
                   mainboard={isMainboard}
+                  category={applicationCategory}
                 />
                 <FieldProvenanceLine provenance={provenanceFor('lotDetails')} />
                 <LotCalculator
@@ -881,6 +886,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     slug: ipo.slug,
                     priceRangeMax: ipo.priceRangeMax,
                     lotSize: ipo.lotSize,
+                    applicationCategory,
                     minRetailLots,
                   }}
                   title="Calculate Your Investment"
@@ -926,6 +932,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     status={ipo.status}
                     bothExchanges={(ipo.listingExchanges?.length ?? 0) > 1}
                     isSme={ipo.segment === 'SME'}
+                    individualLabel={applicationCategory === 'sme_individual' ? 'Individual' : 'Retail'}
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
@@ -1077,7 +1084,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               ) : null}
               reference={(
                 <>
-                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} blank={blank} />
+                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} blank={blank} category={applicationCategory} />
                   {hasDocuments && (
                     <section id="documents" className="scroll-mt-28">
                       <div className="ds-card">

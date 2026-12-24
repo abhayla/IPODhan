@@ -54,10 +54,12 @@ export function SubscriptionCategoryTable({
   snapshots,
   bothExchanges,
   isSme = false,
+  individualLabel = 'Retail',
 }: {
   snapshots: SubscriptionDataRaw[];
   bothExchanges: boolean;
   isSme?: boolean;
+  individualLabel?: string;
 }) {
   const newestFirst = [...snapshots].sort(
     (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
@@ -89,7 +91,7 @@ export function SubscriptionCategoryTable({
           <tbody>
             {rows.map((r) => (
               <tr key={r.label} className={cn('border-b last:border-0', r.label === 'Total' && 'font-bold')}>
-                <td className={cn('py-1.5 pr-2', SUB_ROWS.has(r.label) && 'pl-3 text-muted-foreground')}>{r.label}</td>
+                <td className={cn('py-1.5 pr-2', SUB_ROWS.has(r.label) && 'pl-3 text-muted-foreground')}>{r.label === 'Retail' ? individualLabel : r.label}</td>
                 <td className="py-1.5 pr-2 text-right">{times(r.times)}</td>
                 <td className="py-1.5 pr-2 text-right">{shares(r.offered)}</td>
                 <td className="py-1.5 text-right">{shares(r.bid)}</td>

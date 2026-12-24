@@ -12,6 +12,8 @@
  * price, which is what the standard "min/max application" table uses.
  */
 
+import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
+
 export const RETAIL_CEILING = 200_000; // ₹2,00,000 — RII application ceiling
 export const SNII_CEILING = 1_000_000; // ₹10,00,000 — sNII application ceiling
 
@@ -42,24 +44,29 @@ function tier(lots: number, lotSize: number, price: number): BidTier {
  * @param price   the price to value applications at — pass the upper band / cap (e.g. 321)
  * @param minRetailLots lots in the smallest retail application (1 mainboard; SME per
  *                      regulatory_limits, e.g. 2) — see retailMinLots in @ipodhan/shared
- * @returns the tier table, or null if inputs are non-positive (can't value a bid)
+ * @param category an SME two-lot issue caps the individual at exactly `minRetailLots`
+ * @returns the tier table, or null if the inputs cannot value a bid, or contradict the SME rule
+ *          (two lots not above Rs 2 lakh: the lot or price is wrong, so nothing is shown)
  */
 export function computeBidTiers(
   lotSize: number,
   price: number,
-  minRetailLots = 1
+  minRetailLots = 1,
+  category: IndividualCategory = 'retail'
 ): BidTiers | null {
   if (!Number.isFinite(lotSize) || !Number.isFinite(price)) return null;
   if (lotSize <= 0 || price <= 0) return null;
 
   const amountPerLot = lotSize * price;
 
+  const fixed = category === 'sme_individual';
+  if (fixed && minRetailLots * amountPerLot <= RETAIL_CEILING) return null;
+
   // Largest lot count whose amount stays within each ceiling. Retail is always
   // at least the minimum lots even if a single lot already exceeds the retail ceiling.
-  const retailMaxLots = Math.max(
-    minRetailLots,
-    Math.floor(RETAIL_CEILING / amountPerLot)
-  );
+  const retailMaxLots = fixed
+    ? minRetailLots
+    : Math.max(minRetailLots, Math.floor(RETAIL_CEILING / amountPerLot));
   const sNiiMinLots = retailMaxLots + 1;
   const sNiiMaxLots = Math.max(
     sNiiMinLots,
