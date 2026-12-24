@@ -46,6 +46,9 @@ _SMALL_HALF_RX = re.compile(r"individual|retail|minimum\s+application|up\s+to\s+
 _NOT_SMALL_HALF_RX = re.compile(r"\bother\b|more\s+than|\babove\b|exceed", re.I)
 # How a printed row finishes: a full stop, or the rupee amount's unit.
 _ROW_END_RX = re.compile(r"(?:\.\)?|\b(?:lakhs?|crores?|millions?))\s*$", re.I)
+# A share count the document has not filled in: "[\u25cf] Equity Shares" (the price is not fixed yet).
+_UNFILLED_RX = re.compile(r"\[[^\]\w]{0,3}\]\s*[\^*#]?\s*equity\s+shares", re.I)
+COUNTS_BLANK_REASON = "category_counts_printed_blank"
 _PRE_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:prior|before)\b|(?:prior\s+to|before)\s+the\s+(?:issue|offer)", re.I)
 _POST_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?after\b|after\s+the\s+(?:issue|offer)\b", re.I)
 _DISCOUNT_RX = re.compile(
@@ -139,6 +142,21 @@ def _unique(solutions):
     return min(solutions, key=lambda s: [k for _v, k in s]) if len(values) == 1 else None
 
 
+def _printed_blank(lines, counts):
+    """The page of the reservation table when its QIB and non-institutional rows both print the placeholder
+    where the share count goes and no count, else None. This is the document saying so, not a failed read."""
+    with_count = {line for _v, line in counts}
+    pages = []
+    for name in ("qib", "nii"):
+        row = next((i for i in _label_lines(lines, _LABELS[name])
+                    if _UNFILLED_RX.search(" ".join(t for _p, t in lines[i:i + 2]))
+                    and not with_count & {i, i + 1}), None)
+        if row is None:
+            return None
+        pages.append(lines[row][0])
+    return pages[0]
+
+
 def _two_way(lines, counts, total, total_k, makers, employees):
     """[(field, count index)] for a net offer split into individual and other investors, or None.
     The two figures are consecutive, add to the net offer, and each paragraph names its own half."""
@@ -188,6 +206,9 @@ def read_issue_share_facts(page_texts):
 
     lines, counts = _section(page_texts)
     if not counts:
+        page = _printed_blank(lines, counts) if lines else None
+        if page is not None:
+            found["counts_printed_blank"] = {"page": page}
         return found
 
     def take(name, k):
@@ -331,4 +352,8 @@ def read_issue_share_facts(page_texts):
     if not proven:
         for name in ("offer_shares_total", "offer_shares_fresh", "offer_shares_ofs"):
             found.pop(name, None)
+    if not any(k in found for k in ("rsv_qib", "rsv_nii", "rsv_retail")):
+        page = _printed_blank(lines, counts)
+        if page is not None:
+            found["counts_printed_blank"] = {"page": page}
     return found

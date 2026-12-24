@@ -38,6 +38,8 @@ export interface ShareFacts {
   /** ipo_valuation share counts, used only where the document's other readers gave none. */
   valuation: Record<string, number>;
   refused: string[];
+  /** The category rows print [●] in place of their counts (`rsv_qib` and `rsv_nii` both say so). */
+  countsPrintedBlank: boolean;
 }
 
 const RESERVATION: ReadonlyArray<[field: string, category: string]> = [
@@ -67,8 +69,10 @@ export interface ShareFactsInput {
   today: string;
 }
 
+export const COUNTS_PRINTED_BLANK_REASON = 'category_counts_printed_blank';
+
 export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
-  const out: ShareFacts = { details: {}, fillOnly: [], reservation: [], valuation: {}, refused: [] };
+  const out: ShareFacts = { details: {}, fillOnly: [], reservation: [], valuation: {}, refused: [], countsPrintedBlank: false };
   // The reader runs on offer documents only.
   if (input.docType === 'PRICE_BAND_AD') return out;
 
@@ -78,6 +82,12 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
     if (f.source_text && f.source_text !== 'TEXT') return null;
     return { value: f.value, quote: f.quote, page: f.page };
   };
+
+  // A statement about the offer document itself, so a draft is not taken as one: its dots are expected.
+  out.countsPrintedBlank =
+    input.switches.reservation &&
+    input.docType !== 'DRHP' &&
+    ['rsv_qib', 'rsv_nii'].every((name) => input.fields[name]?.check?.detail === COUNTS_PRINTED_BLANK_REASON);
 
   const total = read('offer_shares_total');
   const fresh = read('offer_shares_fresh');

@@ -17,7 +17,7 @@ def pages_of(doc):
 
 
 def read(doc):
-    return {k: v["value"] for k, v in read_issue_share_facts(pages_of(doc)).items()}
+    return {k: v["value"] for k, v in read_issue_share_facts(pages_of(doc)).items() if "value" in v}
 
 
 class IssueShareFactsTest(unittest.TestCase):
@@ -105,6 +105,14 @@ class IssueShareFactsTest(unittest.TestCase):
                 for name, value in (("rsv_qib", 986400), ("rsv_retail", 2760000), ("rsv_nii", 1185600)):
                     if name in got:
                         self.assertEqual(value, got[name]["value"], (lines, order, name))
+
+    def test_category_counts_printed_as_dots_are_reported_as_printed_blank(self):
+        # Lalbaba's RHP prints "Not more than [●] Equity Shares" for every category: a statement, not a miss.
+        found = read_issue_share_facts(pages_of("lalbaba-engineering-ltd-rhp"))
+        self.assertIn("counts_printed_blank", found)
+
+    def test_a_table_with_counts_is_not_reported_as_blank(self):
+        self.assertNotIn("counts_printed_blank", read_issue_share_facts(pages_of("apar-advertisers-rhp")))
 
     def test_the_extractor_emits_them_with_its_own_page_shape(self):
         import extract_filing

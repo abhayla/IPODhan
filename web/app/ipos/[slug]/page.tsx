@@ -918,6 +918,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   category={applicationCategory}
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
+                  countsBlankInFiling={openFailures.some(
+                    (f) => f.tableName === 'ipo_details' && f.fieldName === 'qibSharesOffered' && f.cause?.endsWith(': category_counts_printed_blank')
+                  )}
                 />
                 {isMainboard && <BidLimitsTable />}
               </section>
