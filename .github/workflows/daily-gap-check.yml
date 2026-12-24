@@ -1,7 +1,8 @@
 name: Daily gap check (read-only)
 
 # Row E-daily-merge-and-gap-check. One PASS or FAIL line: new or grown document gaps, and values blank on
-# ipodhan.com although Chittorgarh prints one (D94). Reads public pages and the nightly gap list's log; writes
+# ipodhan.com although Chittorgarh prints one (D94). Also fails when a live page shows a risk factor that is not a
+# risk heading (row E-risk-factor-wrong-text). Reads public pages and the nightly gap list's log; writes
 # nothing and gates nothing. merge-health.mjs is NOT run here: it needs about 800 GitHub API calls and this
 # token has 1,000 an hour, shared with the review gates. The 07:30 check runs it.
 on:
@@ -17,7 +18,7 @@ jobs:
   gaps:
     name: Gap check
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,3 +32,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LOG_LEVEL: silent
         run: npx --no-install tsx scripts/ops/document-gaps-new.mjs --chittorgarh
+      - name: Risk factors that are not risk headings
+        if: ${{ !cancelled() }}
+        run: cd scraper && npx --no-install tsx scripts/check-risk-headings.ts --site https://ipodhan.com

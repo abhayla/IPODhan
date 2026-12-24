@@ -4,10 +4,13 @@
  *   npx tsx scripts/check-risk-headings.ts --site https://ipodhan.com [--dump <file.json>]
  *   npx tsx scripts/check-risk-headings.ts --headings <file.json>   # { "<name>": ["heading", ...] }
  *
- * The rule is `isRiskHeading`, the one the writer and the page use. Exit 1 when any entry fails it.
+ * The rule is `isRiskHeading`, the one the writer and the page use, so on a live site it finds only entries the
+ * page filter let through (a release without the filter, or a filter that broke). Run nightly by
+ * daily-gap-check.yml. Exit 1 on a wrong entry, more than 5 unread pages, or no list found at all.
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { isRiskHeading } from '@ipodhan/shared/utils/risk-factor-heading-key';
 
 const flag = (name: string): string | undefined => {
@@ -24,7 +27,13 @@ export function headingsFromPage(html: string): string[] {
   return headings;
 }
 
-async function fromSite(site: string): Promise<Record<string, string[]>> {
+const MAX_UNREAD = 5;
+
+export function exitCodeFor(run: { lists: number; wrong: number; unread: number }): number {
+  return run.wrong > 0 || run.unread > MAX_UNREAD || run.lists === 0 ? 1 : 0;
+}
+
+async function fromSite(site: string): Promise<{ lists: Record<string, string[]>; unread: number }> {
   const sitemap = await (await fetch(`${site}/sitemap.xml`)).text();
   const urls = [...new Set([...sitemap.matchAll(/<loc>([^<]*\/ipos\/[a-z0-9-]+)<\/loc>/g)].map((m) => m[1]))];
   const lists: Record<string, string[]> = {};
@@ -39,7 +48,7 @@ async function fromSite(site: string): Promise<Record<string, string[]>> {
     await new Promise((done) => setTimeout(done, 500));
   }
   console.log(`pages in sitemap ${urls.length}, unread ${failed}`);
-  return lists;
+  return { lists, unread: failed };
 }
 
 async function main(): Promise<number> {
@@ -49,7 +58,9 @@ async function main(): Promise<number> {
     console.error('check-risk-headings: give --site <url> or --headings <file.json>');
     return 2;
   }
-  const lists = site ? await fromSite(site) : (JSON.parse(fs.readFileSync(file as string, 'utf8')) as Record<string, string[]>);
+  const { lists, unread } = site
+    ? await fromSite(site)
+    : { lists: JSON.parse(fs.readFileSync(file as string, 'utf8')) as Record<string, string[]>, unread: 0 };
   const dump = flag('--dump');
   if (dump) fs.writeFileSync(dump, JSON.stringify(lists));
   let entries = 0;
@@ -65,7 +76,7 @@ async function main(): Promise<number> {
   }
   console.log(`lists ${withList.length}, entries ${entries}, wrong entries ${wrong}, lists with a wrong entry ${wrongPages.length}`);
   for (const page of wrongPages) console.log(`PAGE ${page}`);
-  return wrong > 0 ? 1 : 0;
+  return exitCodeFor({ lists: withList.length, wrong, unread });
 }
 
-process.exitCode = await main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = await main();
