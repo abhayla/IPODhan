@@ -38,7 +38,7 @@ _FORMER_NAME = re.compile(r"\s*\(?\s*formerly\s+known\s+as\b", re.I)
 
 
 # "Three months period ended 2024": the comparative quarter, its month written once over both.
-_COMPARED_PERIOD = re.compile(r"\b(?:months?|period|quarter)\s+ended\b", re.I)
+_COMPARED_PERIOD = re.compile(r"\b(?:months?|period|quarter)\s+ended\b|\bmonths?\s+period\b", re.I)
 
 
 # Any sign of a quarter or half year: a month other than March in full, short ("Sept.") or numbers.
@@ -273,7 +273,8 @@ def _is_data(row, edges):
 
 def _year_over_first(phrase, edges):
     x0, x1, text = phrase[:3]
-    return x0 < edges[0] <= x1 and bool(_YEAR.fullmatch(text.strip(" *^#")))
+    return x0 < edges[0] <= x1 and bool(_YEAR.fullmatch(text.strip(" *^#"))
+                                         or (len(text) < 30 and K._MONTH_MARK.search(text) and _YEAR.search(text)))
 
 
 def header_columns(rows, row_at, columns, reach, issuer):
@@ -645,6 +646,8 @@ def period_rows(pages, text_reader=True):
     reads = list(position_rows(pages))
     if text_reader:
         reads += list(K._rows([(p["i"], p["text"]) for p in pages]))
+    import kpi_confirm  # it builds on this module's row reader
+    reads = kpi_confirm.apply(reads, pages)
     page_texts = [(p["i"], p["text"]) for p in pages]
     rows, refused = K.period_rows(page_texts, reads=reads)
     if not text_reader:

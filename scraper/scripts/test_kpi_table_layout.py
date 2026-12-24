@@ -453,3 +453,19 @@ def test_a_year_row_whose_part_period_wraps_below_is_not_a_full_year():
         p = page(0, row(20, "Return on Net Worth"), row(40, "Fiscal/Period Ended RoNW (%) Weight"),
                  row(60, "2026", ("8.54%", "-")), row(71, below), row(84, "2025", ("41.44%", "2")))
         assert (2026, 3, 31) not in [r[1] for r in L.position_rows([p])], below
+
+
+def test_the_comparative_half_year_under_a_six_month_period_heading():
+    p = page(0, row(20, "Key performance indicators"),
+             words("For the six month period", 250, 40) + words("For the years ended March 31,", 412, 40),
+             words("ended September 30,", 250, 52),
+             words("2026", 286, 64) + words("2025", 347, 64) + words("2026", 408, 64) + words("2025", 469, 64),
+             row(80, "Return on Capital Employed (%)", ("1.00%", "2.00%", "9.54%", "7.11%"), (290, 351, 412, 473)))
+    assert reads_of(p).get((2025, 9, 30)) == 2.0
+
+
+def test_a_date_set_left_of_the_first_figure_dates_its_column():
+    p = page(0, row(20, "Key performance indicators"),
+             words("June 30, 2025", 221, 40) + words("March 31, 2025", 370, 40),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%"), (282, 390)))
+    assert reads_of(p).get((2025, 6, 30)) == 1.0
