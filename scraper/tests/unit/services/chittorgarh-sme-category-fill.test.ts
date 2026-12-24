@@ -1,0 +1,46 @@
+// implements: E-final-sub-base-difference (OD-319): Chittorgarh fills a blank category of a closed SME issue.
+import { describe, it, expect } from 'vitest';
+import { planSmeCategoryFill, type StoredSmeSnapshot } from '../../../src/services/chittorgarh-sme-category-fill.js';
+import type { ScrapedSubscription } from '../../../src/utils/validators.js';
+
+// Alps Digital (close 17 Dec 2026): the page's bid book, and the stored NSE reading, both read 24 Dec 2026.
+const page = {
+  timestamp: '2026-12-17T12:25:00.000Z', totalSubscription: 21.92, sharesOffered: 3200400, totalSharesBid: 70160400,
+  qibSubscription: 24.72, niiSubscription: 33.96, retailSubscription: 15.15, bNIISubscription: 40.92, sNIISubscription: 20.16,
+} as unknown as ScrapedSubscription;
+const blank: StoredSmeSnapshot = {
+  totalSubscription: '20.44', sharesOffered: 3445200, totalSharesBid: 70405200,
+  qibSubscription: null, niiSubscription: null, retailSubscription: null, bNIISubscription: null, sNIISubscription: null, employeeSubscription: null,
+};
+const plan = (over: Partial<Parameters<typeof planSmeCategoryFill>[0]> = {}) =>
+  planSmeCategoryFill({ closeDate: '2026-12-17', today: '2026-12-24', page, stored: blank, marketMakerShares: 244800, ...over });
+const reason = (over: Partial<Parameters<typeof planSmeCategoryFill>[0]> = {}) => {
+  const p = plan(over);
+  return 'reason' in p ? p.reason : `filled ${p.categories.join(',')}`;
+};
+
+describe('planSmeCategoryFill', () => {
+  it('fills every blank category when the totals match once the market maker is removed', () => {
+    const p = plan();
+    expect('values' in p && p.values).toMatchObject({ qibSubscription: 24.72, niiSubscription: 33.96, retailSubscription: 15.15, bNIISubscription: 40.92, sNIISubscription: 20.16 });
+    expect('categories' in p && p.categories).toEqual(['qibSubscription', 'niiSubscription', 'retailSubscription', 'bNIISubscription', 'sNIISubscription']);
+  });
+
+  it('never replaces a figure that is there, a real zero included', () => {
+    const p = plan({ stored: { ...blank, qibSubscription: '3.00', retailSubscription: '0.00' } });
+    expect('categories' in p && p.categories).toEqual(['niiSubscription', 'bNIISubscription', 'sNIISubscription']);
+  });
+
+  it('leaves the cells blank, with the reason, when any condition fails', () => {
+    expect(reason({ today: '2026-12-17' })).toBe('bidding has not closed');
+    expect(reason({ page: null })).toBe('the page has no bid book whose categories add up to its total');
+    expect(reason({ page: { ...page, timestamp: '2026-12-17T09:00:00.000Z' } })).toBe('the page bid book is from before bidding closed');
+    expect(reason({ marketMakerShares: null })).toBe('the market maker shares are not known');
+    expect(reason({ stored: { ...blank, sharesOffered: null } })).toBe('our reading has no share counts to remove the market maker from');
+    // Harit: NSE counts a rupee-sized issue at the band floor, so the totals differ (4.16 against 4.39).
+    expect(reason({ page: { ...page, totalSubscription: 4.39 }, stored: { ...blank, sharesOffered: 6139200, totalSharesBid: 24592800 }, marketMakerShares: 292800 }))
+      .toBe('total differs: ours 4.16 without the market maker, page 4.39');
+    expect(reason({ stored: { ...blank, qibSubscription: '1', niiSubscription: '1', retailSubscription: '1', bNIISubscription: '1', sNIISubscription: '1' } }))
+      .toBe('no blank category the page can fill');
+  });
+});

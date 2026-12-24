@@ -182,3 +182,21 @@ describe('SubscriptionDashboard: which shares-on-offer count the total uses (E-f
     expect(screen.queryByText(SME)).not.toBeInTheDocument();
   });
 });
+
+describe('SubscriptionDashboard: categories from Chittorgarh (OD-319)', () => {
+  const show = (chittorgarhCategories?: string[]) =>
+    render(<SubscriptionDashboard subscriptions={subscriptions} latestSubscription={subscriptions[0]} companyName="Test Co Ltd" status="LISTED" isSme chittorgarhCategories={chittorgarhCategories} />);
+
+  it('names the figures that came from Chittorgarh', () => {
+    show(['QIB', 'NII', 'Retail']);
+    expect(screen.getByText('QIB, NII and Retail figures are from Chittorgarh.')).toBeInTheDocument();
+  });
+
+  it('names one figure in the singular and says nothing when none did', () => {
+    const { unmount } = show(['QIB']);
+    expect(screen.getByText('The QIB figure is from Chittorgarh.')).toBeInTheDocument();
+    unmount();
+    show([]);
+    expect(screen.queryByText(/from Chittorgarh/)).not.toBeInTheDocument();
+  });
+});
