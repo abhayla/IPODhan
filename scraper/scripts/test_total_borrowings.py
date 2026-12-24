@@ -6,6 +6,8 @@ Every fixture page is the real pdfplumber text of a public filing; the source UR
 import json
 import os
 
+import pytest
+
 import kpi_table
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "extractor")
@@ -132,3 +134,58 @@ def test_a_sentence_naming_consolidated_statements_does_not_label_the_figure():
 
 def test_an_annexure_heading_names_the_accounts():
     assert kpi_table._basis_at(["Annexure I - Restated Consolidated Summary Statement of Assets"], 0) == "consolidated"
+
+
+# E-gross-debt-label-unread: other names for the same total. Rows copied from the filing named.
+def labelled(row, long_term="683.42", short_term="1,649.76", heading="31-03-26 31-03-25"):
+    sheet_page = ("RESTATED CONSOLIDATED STATEMENT OF ASSETS AND LIABILITIES\n(Rs. in million)\n"
+                  "Particulars %s\nLong Term Borrowings 5 %s 232.64\nShort Term Borrowings 7 %s 951.63"
+                  % (heading, long_term, short_term))
+    note = ("Notes to Restated Financial Information\n(Amount in Rs. Million, unless otherwise stated)\n"
+            "Particulars 31st March 2026 31st March 2025\n%s" % row)
+    return figures(sheet_page, note)
+
+
+@pytest.mark.parametrize("row", [
+    "Gross Debt 2,333.18 1,184.27",                       # Oswal Cables p376
+    "Total fund based borrowings* (Rs. in million) 2,333.18 1184.27",  # Oswal Cables p268
+    "Add: Total Debt 2,333.18 1,184.27",                  # Matangi Rubber p386
+    "Debt (i) 2 ,333.18 1,184.27",                        # Travelstack Tech p336
+])
+def test_another_name_for_the_total_is_read_when_the_two_balance_rows_add_up_to_it(row):
+    assert labelled(row)["2026-03-31"] == (233.32, True)
+
+
+@pytest.mark.parametrize("row", [
+    "Net Debt (A) 2,333.18 1,184.27",
+    "Gross Debt 2,347.87 1,190.00",
+    "Debt service coverage ratio 2,333.18 1,184.27",
+    "Debt Equity Ratio 2,333.18 1,184.27",
+])
+def test_net_debt_another_amount_or_a_debt_ratio_is_not_read(row):
+    assert "2026-03-31" not in labelled(row)
+
+
+def test_another_name_alone_with_no_balance_sheet_is_not_read():
+    note = ("Notes (Rs. in million)\nParticulars 31st March 2026 31st March 2025\nGross Debt 2,333.18 1,184.27")
+    assert figures(note, note) == {}
+
+
+# A row that names no set of accounts takes the set of the balance sheet that adds up to it.
+def alone(row):
+    return ("Note (Rs. in lakhs)\nParticulars 30-09-26 31-03-26\n%s" % row)
+
+
+STANDALONE = sheet("STANDALONE", "500.00 400.00", "600.00 300.00")
+CONSOLIDATED_ELSEWHERE = capitalisation("CONSOLIDATED", "3,000.00", when="as at June 30, 2025")
+
+
+def test_a_standalone_amount_under_another_name_is_never_shown_as_consolidated():
+    note = alone("Gross Debt 1,100.00 700.00")
+    assert "2026-09-30" not in figures(STANDALONE, CONSOLIDATED_ELSEWHERE, note, note)
+
+
+def test_a_standalone_amount_does_not_blank_a_consolidated_total():
+    total = capitalisation("CONSOLIDATED", "3,000.00")
+    got = figures(STANDALONE, total, total, alone("Gross Debt 1,100.00 700.00"))
+    assert got["2026-09-30"] == (30.0, True)

@@ -614,11 +614,21 @@ def _capitalisation_totals(page_texts, sums=()):
                    line.strip(), True, False)
 
 
+# Other names a filing gives the same total. Read only through _confirmed_totals, which needs the balance
+# sheet's two rows to add up to the figure, so a net, gross-of-leases or part total never passes.
+_OTHER_TOTAL = (r"(?:add\s*:\s*total\s+debt|gross\s+(?:debt|borrowings?)|total\s+fund[\s-]*based\s+borrowings?"
+                r"|debt(?=\s*(?:\(\s*[a-z]\s*\)\s*|lakhs\s+)?\d))")
+# A footnote mark or the unit printed between the label and its figures.
+_LABEL_TAIL = re.compile(
+    r"^\s*(?:\*+|\(\s*[0-9a-z]{1,3}\s*\))?\s*(?:\(?\s*(?:(?:₹|rs\.?)\s*)?(?:in\s+)?"
+    r"(?:lakhs?|lacs|millions?|crores?)(?![a-z])\s*\)?)?", re.I)
+
+
 def _confirmed_totals(page_texts, issuer, sums):
     """A total borrowings row on a page that is no statement (a KPI or indebtedness table) counts only
     when the balance sheet's two borrowing rows add up to it exactly."""
     tails = page_tails(page_texts)
-    rx = re.compile(_MARKER + MONEY_LABELS["totalBorrowing"], re.I)
+    rx = re.compile(_MARKER + "(?:" + MONEY_LABELS["totalBorrowing"] + "|" + _OTHER_TOTAL + ")", re.I)
     for page, text in page_texts:
         if not text or _subsidiary_page(text):
             continue
@@ -631,7 +641,7 @@ def _confirmed_totals(page_texts, issuer, sums):
             m = rx.match(line)
             if not m or _narrowed(line[m.end():]) or _pro_forma(lines, n, before):
                 continue
-            values = _values(line[m.end():].lstrip("”\"'’)"), True)
+            values = _values(_SPLIT_FIGURE.sub(r"\1", _LABEL_TAIL.sub("", line[m.end():].lstrip("”\"'’)"))), True)
             columns = values and _columns(lines, n, len(values), issuer)
             if not columns:
                 continue
@@ -640,8 +650,11 @@ def _confirmed_totals(page_texts, issuer, sums):
                 if value is None:
                     continue
                 value = value * UNIT_CRORE[unit]
-                if any(s[1] in (period, None) and abs(s[2] - value) <= _EXACT for s in sums):
-                    yield "totalBorrowing", period, value, basis, page, n, line.strip(), True, False
+                bases = {s[3] for s in sums if s[1] in (period, None) and abs(s[2] - value) <= _EXACT}
+                if bases:
+                    # A row naming no set of accounts takes the set of the sheet that adds up to it.
+                    named = basis or (next(iter(bases)) if len(bases) == 1 else None)
+                    yield "totalBorrowing", period, value, named, page, n, line.strip(), True, False
 
 
 def _borrowing_figures(reads):
