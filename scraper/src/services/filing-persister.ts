@@ -81,6 +81,7 @@ import {
 } from './final-document-figures.js';
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
 import { clearDraftValuesFinalRefused } from './final-refusal-clear.js';
+import { clearStaleHolding, type HoldingColumn } from './holding-stale-clear.js';
 import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
@@ -2936,7 +2937,15 @@ export async function persistFilingExtraction(
   // W-88 (D2): the AGGREGATE promoter holding. promoters.shares_held stays null
   // (it is per-promoter and the ad never prints a per-person split).
   const promoterShares = num(extraction, mappedField('ipo_details', 'promoterSharesHeld'));
-  if (promoterShares !== null && Number.isFinite(promoterShares) && promoterShares >= 0) {
+  // An advert's count may be one promoter's row, so once an offer document has given the holding the
+  // line follows that filing (holding-stale-clear.ts) and an advert read after it does not rewrite it.
+  const holdingFromOfferDocument = async (): Promise<boolean> => {
+    if (options.docType !== 'PRICE_BAND_AD') return false;
+    const owner = await deps.fieldSources.findByField(ipoId, 'financial_data', 'promoterHoldingPreIssue');
+    const docType = (owner?.dataLineage as { docType?: string } | null | undefined)?.docType;
+    return docType === 'DRHP' || docType === 'RHP' || docType === 'PROSPECTUS';
+  };
+  if (promoterShares !== null && Number.isFinite(promoterShares) && promoterShares >= 0 && !(await holdingFromOfferDocument())) {
     mark('promoterSharesHeld', Math.round(promoterShares));
   }
 
@@ -5073,6 +5082,7 @@ export async function persistFilingExtraction(
     }
   }
 
+  const holdingWritten = new Set<HoldingColumn>();
   const peCap = num(extraction, mappedField('financial_data', 'peRatio'));
   if (peCap !== null) {
     fd.peRatio = peCap.toString();
@@ -5123,6 +5133,9 @@ export async function persistFilingExtraction(
     const fdWritable = Object.fromEntries(
       Object.entries(fdAllowed).filter(([col]) => !fdRank('', col).keepStored && !heldColumns.has(col))
     ) as typeof fdAllowed;
+    for (const col of ['promoterHoldingPreIssue', 'promoterHoldingPostIssue'] as const) {
+      if (col in fdWritable) holdingWritten.add(col);
+    }
     for (const col of Object.keys(fdAllowed)) {
       if (!(col in fdWritable) && !heldColumns.has(col)) skippedLowerPriority.push(`financial_data.${col} (${options.docType}: a later document printed it)`);
     }
@@ -5300,6 +5313,30 @@ export async function persistFilingExtraction(
       logger.error(
         { ipoId, documentId: options.documentId ?? null, errorClass: 'REFUSED_VALUATION_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
         '[FilingPersister] refused valuation figures could not be cleared; stored values kept'
+      );
+    }
+  }
+  const offerDocument = options.docType === 'DRHP' || options.docType === 'RHP' || options.docType === 'PROSPECTUS';
+  if (apply && offerDocument && deps.rereadAnswerDb && !(await draftAfterFinal())) {
+    try {
+      if ('promoterSharesHeld' in detailsWritable) holdingWritten.add('promoterSharesHeld');
+      await clearStaleHolding(deps.rereadAnswerDb, {
+        ipoId,
+        docType: options.docType,
+        documentId: options.documentId ?? null,
+        written: holdingWritten,
+        filingShares: {
+          groupShares: list<{ holderClass?: string; sharesPre?: unknown }>(extraction, 'shareholding')
+            .find((r) => r.holderClass === 'Promoter and promoter group')?.sharesPre,
+          totalShares: num(extraction, 'shares_pre_issue'),
+          prePct: num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue')),
+        },
+      });
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
+      logger.error(
+        { ipoId, documentId: options.documentId ?? null, errorClass: 'STALE_HOLDING_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+        '[FilingPersister] an unsupported holding figure could not be cleared; stored values kept'
       );
     }
   }
