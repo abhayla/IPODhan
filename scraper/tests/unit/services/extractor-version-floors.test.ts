@@ -37,8 +37,9 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
   });
 
   it('keeps today\'s floors exactly (merge 16 re-opens the advert and the prospectus family, not the anchor letter)', () => {
-    for (const type of ['PRICE_BAND_AD', 'RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24r');
+    expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24r');
+    for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24s');
     }
     expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-24p');
   });
