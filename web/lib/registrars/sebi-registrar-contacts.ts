@@ -41,8 +41,24 @@ export function isRoleMailbox(email: string): boolean {
 /** "M/s", "M/s." and "Messrs" are forms of address, not part of a registrar's name. */
 const HONORIFIC = /^\s*(?:m\s*\/\s*s\b\.?|messrs\b\.?)/i;
 
+const nameKey = (name: string | null | undefined) =>
+  (name ?? '').replace(HONORIFIC, '').toLowerCase().replace(/[^a-z]/g, '');
+
+/**
+ * Registrars that changed their name, so a filing made under the old one is not shown as if the old
+ * company were still the registrar. Link Intime India became MUFG Intime India on 31 December 2024
+ * (the registrar's notice, filed by issuers on NSE/BSE). Same SEBI registration, INR000004058.
+ */
+const RENAMED: Array<{ from: string; to: string }> = [{ from: 'linkintime', to: 'MUFG Intime India Private Limited' }];
+
+/** The name to print: the current one for a renamed registrar, otherwise the name as filed. */
+export function currentRegistrarName(name: string): string {
+  const key = nameKey(name);
+  return RENAMED.find((r) => key.startsWith(r.from))?.to ?? name;
+}
+
 export function sebiRegistrarContact(name: string | null | undefined): RegistrarContact | null {
-  const key = (name ?? '').replace(HONORIFIC, '').toLowerCase().replace(/[^a-z]/g, '');
+  const key = nameKey(name);
   const hit = key ? CONTACTS.find((c) => c.names.some((n) => key.startsWith(n))) : undefined;
   if (!hit) return null;
   return { regNo: hit.regNo, phone: hit.phone, email: hit.email && isRoleMailbox(hit.email) ? hit.email : null };

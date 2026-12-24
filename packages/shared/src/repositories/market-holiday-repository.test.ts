@@ -160,3 +160,38 @@ describe('MarketHolidayRepository.findAll — year + exchange filters must combi
     expect(whereArgs[0]).toBeUndefined();
   });
 });
+
+describe('MarketHolidayRepository cache invalidation (E-holiday-list-wrong)', () => {
+  // A Redis with real KEYS globbing: what invalidation misses is what a reader keeps seeing.
+  function makeStoringRedis() {
+    const store = new Map<string, string>();
+    return {
+      store,
+      get: vi.fn(async (k: string) => store.get(k) ?? null),
+      setex: vi.fn(async (k: string, _ttl: number, v: string) => void store.set(k, v)),
+      set: vi.fn(async (k: string, v: string) => void store.set(k, v)),
+      del: vi.fn(async (...ks: string[]) => ks.filter((k) => store.delete(k)).length),
+      keys: vi.fn(async (pattern: string) => {
+        const re = new RegExp(`^${pattern.split('*').join('.*')}$`);
+        return [...store.keys()].filter((k) => re.test(k));
+      }),
+    } as any;
+  }
+
+  it.each([
+    ['GET /api/market-holidays with no query', { year: undefined, exchange: 'ALL', upcoming: false }],
+    ['no filters', undefined],
+    ['one year', { year: 2026 }],
+    ['one exchange', { exchange: 'NSE' }],
+    ['upcoming only', { upcoming: true }],
+  ] as const)('drops the cached list of %s', async (_name, filters) => {
+    const redis = makeStoringRedis();
+    const repo = new MarketHolidayRepository(makeDb().db, redis);
+    await repo.findAll(filters as any);
+    expect(redis.store.size).toBe(1);
+
+    await repo.invalidateHolidayCache();
+
+    expect([...redis.store.keys()]).toEqual([]);
+  });
+});
