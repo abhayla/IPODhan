@@ -234,6 +234,16 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
       expect(await applyCorrections(db, IPO, noRedis, 'apply')).toEqual([]);
     });
 
+    it('blanks the old limits when the new set cannot be read', async () => {
+      await stored(OLD);
+      await db.execute(sql`DELETE FROM document_pages WHERE document_id = ${DOC}::uuid`);
+      await db.insert(schema.documentPages).values([{ documentId: DOC, pageNumber: 1,
+        text: 'QIB Portion: Not more than 1.03% of the Net Issue shall be read as Not more than 50% of the Net Issue' }]);
+      expect((await applyCorrections(db, IPO, noRedis, 'apply')).map((c) => c.column)).toEqual(['allocationPct']);
+      expect(await split()).toBeNull();
+      await useNotice('ecofuel');
+    });
+
     it('leaves limits that already match', async () => {
       await stored(JSON.stringify(NEW));
       expect(await applyCorrections(db, IPO, noRedis, 'hold')).toEqual([]);

@@ -205,10 +205,12 @@ export function planCorrections(
     const old = splitText(stored.details.allocationPct);
     const next = splitText(values.allocationPct);
     const limits = stored.details.allocationPct ? (JSON.parse(old as string) as Record<string, number | null>) : null;
-    // Without the new set, only a limit the notice prints as replaced is proven wrong.
+    // Without the new set, a limit printed as replaced is proven wrong. A notice that restates the limits
+    // without saying which it replaces leaves the stored set unproven, so it goes too.
+    const replaced = Object.entries(values.supersededPct ?? {});
     const conflicts = next
       ? old !== next
-      : Object.entries(values.supersededPct ?? {}).some(([key, pct]) => limits?.[key] === pct);
+      : replaced.length === 0 || replaced.some(([key, pct]) => limits?.[key] === pct);
     if (old === null ? values.allocationPct !== undefined || values.supersededPct !== undefined : conflicts) {
       const value = mode === 'apply' ? next : null;
       changes.push({

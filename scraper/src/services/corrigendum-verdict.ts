@@ -56,7 +56,7 @@ export interface AllocationPct {
 
 const PCT = String.raw`(\d{1,3}(?:\.\d{1,2})?)\s*%`;
 const CATEGORY: ReadonlyArray<[key: keyof AllocationPct, label: string]> = [
-  ['qib', String.raw`QIB\s*Portion`],
+  ['qib', String.raw`QIB\s*(?:Portion|Category)`],
   ['nii', String.raw`Non[\s-]*Institutional\s*(?:Bidders?|Investors?)?\s*Portion`],
   ['retail', String.raw`(?:Individual|Retail)\s*(?:Individual\s*)?(?:Bidders?|Investors?)?\s*Portion`],
 ];
@@ -71,10 +71,31 @@ const READ_AS_SPLIT = new RegExp(
 const possibleSplit = ({ qib, nii, retail }: AllocationPct): boolean =>
   (qib <= 50 && nii >= 15 && retail >= 35) || (qib >= 75 && nii <= 15 && retail <= 10);
 
+// "is being substituted with the following" is left out: it reprints whole definitions, limits kept (Shree).
+const RESTATES = /read\s*as|instead\s*of|(?:revised|amended|changed|modified|corrected)\s*(?:as|to)\b/gi;
+const CATEGORY_WORD = /QIB|Qualified\s*Institutional|Institutional|Individual|Retail|NII|RIB/i;
+
 /**
- * Does the notice CHANGE the reservation limits? Only a printed old-and-new pair that differs says so: a
- * notice that reprints the limits it keeps is not a change.
+ * A limit the notice may be restating: correction wording beside a limit, or two different figures of the
+ * same kind under one category name, none other between them (old and new columns). Either way the offer
+ * document's set can no longer be trusted, whether or not the new one can be read.
  */
+function maybeRestated(text: string): boolean {
+  const flat = text.replace(/\s+/g, ' ');
+  const limits = [...flat.matchAll(new RegExp(`Not (more|less) than ${PCT}`, 'gi'))];
+  const cues = [...flat.matchAll(RESTATES)].map((m) => m.index);
+  return limits.some((m, i) => {
+    if (cues.some((c) => Math.abs(c - m.index) <= 200)) return true;
+    const next = limits[i + 1];
+    if (!next || next[1].toLowerCase() !== m[1].toLowerCase() || Number(next[2]) === Number(m[2])) return false;
+    // Only under a category's name: an advert beside the notice prints percentages of its own.
+    if (!CATEGORY_WORD.test(flat.slice(Math.max(0, m.index - 60), m.index))) return false;
+    const between = flat.slice(m.index + m[0].length, next.index);
+    return between.length <= 80 && !CATEGORY_WORD.test(between);
+  });
+}
+
+/** Does the notice change the reservation limits, or may it? A new set is returned only when printed whole. */
 export function readSplit(text: string): { changed: boolean; split?: AllocationPct; superseded: Partial<AllocationPct> } {
   const superseded: Partial<AllocationPct> = {};
   const next: Partial<AllocationPct> = {};
@@ -88,7 +109,7 @@ export function readSplit(text: string): { changed: boolean; split?: AllocationP
       next[key] = Number(pair[2]);
     }
   }
-  if (Object.keys(superseded).length === 0) return { changed: false, superseded };
+  if (Object.keys(superseded).length === 0 && !maybeRestated(text)) return { changed: false, superseded };
   const sentence = READ_AS_SPLIT.exec(text);
   const split = sentence
     ? { qib: Number(sentence[1]), nii: Number(sentence[2]), retail: Number(sentence[3]) }
@@ -266,7 +287,8 @@ const TOPIC_VALUES: Partial<Record<CorrectionTopic, ReadonlyArray<keyof Correcte
   ],
   market_maker: ['marketMakerShares'],
   reservation_counts: ['qibShares'],
-  reservation_split: ['allocationPct', 'supersededPct'],
+  // What an earlier notice replaced stays replaced, even if a later one cannot be read.
+  reservation_split: ['allocationPct'],
   net_worth: ['netWorth'],
   holding: ['promoterHoldingPost'],
 };

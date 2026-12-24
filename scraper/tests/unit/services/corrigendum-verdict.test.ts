@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { combineVerdicts, OFFER_TOPICS, readNotice, readSplit } from '../../../src/services/corrigendum-verdict';
+import { combineVerdicts, OFFER_TOPICS, readNotice, readSplit, combineVerdicts } from '../../../src/services/corrigendum-verdict';
 
 const pages = (name: string): string[] =>
   JSON.parse(fs.readFileSync(new URL(`../../fixtures/corrigendum/${name}.json`, import.meta.url), 'utf8')).pages;
@@ -123,5 +123,26 @@ describe('readSplit (the reservation limits a notice changes)', () => {
       changed: true,
       superseded: { qib: 40 },
     });
+  });
+});
+
+describe('readSplit holds any layout that may restate a limit (review B1)', () => {
+  const OLD = 'QIB Portion: Not more than 1.03% of the Net Issue';
+  it.each([
+    ['old and new columns', 'Existing Revised QIB Portion Not more than 1.03% of the Net Issue Not more than 50% of the Net Issue'],
+    ['one label, read as', `${OLD} shall be read as Not more than 50% of the Net Issue`],
+    ['the new sentence alone', 'It should be read as: not more than 50% of the Net Issue for QIBs'],
+    ['instead of', 'QIB Portion: Not more than 50% of the Net Issue instead of 1.03%'],
+    ['a category label', 'QIB Category: Not more than 1.03% of the Net Issue QIB Category: Not more than 50% of the Net Issue'],
+    ['non institutional columns', 'Non-Institutional Bidders Portion Not less than 34.98% of the Net Issue Not less than 15% of the Net Issue'],
+  ])('%s', (_, text) => {
+    expect(readSplit(text).changed).toBe(true);
+    expect(readSplit(text).split).toBeUndefined();
+  });
+
+  it('keeps what an earlier notice replaced when a later one cannot be read', () => {
+    const first = readNotice(JSON.parse(fs.readFileSync(new URL('../../fixtures/corrigendum/ecofuel.json', import.meta.url), 'utf8')).pages);
+    const both = combineVerdicts([first, { readable: false, topics: new Set(['reservation_split']), values: {} }]);
+    expect(both.values).toEqual({ supersededPct: { qib: 1.03, nii: 34.98, retail: 63.99 } });
   });
 });
