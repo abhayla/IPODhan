@@ -1994,8 +1994,7 @@ export function buildAutoPersistDeps(
     runAnchorPersist: (args) => runAnchorAutoPersist(args, persisterDeps, redis),
     runCorrigendumSuggestions: buildCorrigendumSuggestionRunner(),
     loadUnreadNotices: (ipoId: string) => loadUnreadNotices(db, ipoId),
-    applyCorrections: (ipoId: string) =>
-      applyCorrections(db, ipoId, undefined, (input) => persisterDeps.fieldSources.trackFieldUpdate(input)),
+    applyCorrections: (ipoId: string) => applyCorrections(db, ipoId, redis),
     persistFiling: persistFilingExtraction,
     relaunchClearBeforePersist: (ipoId, doc, extraction) => relaunchClearBeforePersist(db as never, ipoId, doc, extraction, persisterDeps),
     persisterDeps,

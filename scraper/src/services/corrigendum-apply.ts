@@ -6,6 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
+import { FieldSourcesRepository, fieldSourceCacheKeys } from '@ipodhan/shared/repositories/field-sources-repository';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { lockAndReadListOwnership } from '@ipodhan/shared/services/admin-list-hold';
 import { CORRECTION_HELD } from '@ipodhan/shared/utils/conflict-reasons';
@@ -254,25 +255,16 @@ async function loadStored(db: NoticeDb, ipoId: string): Promise<StoredFigures> {
   };
 }
 
-type ApplyDb = NoticeDb & { transaction<T>(run: (tx: NoticeDb) => Promise<T>): Promise<T> };
-
-/** Records in field_sources that the stored figure, or the blank, now comes from the notice. */
-export type TrackCorrection = (input: {
-  ipoId: string;
-  tableName: string;
-  rowKey: string;
-  fieldName: string;
-  source: 'DRHP';
-  previousValue?: string;
-  dataLineage: Record<string, unknown>;
-}) => Promise<unknown>;
+type ReceiptDb = ConstructorParameters<typeof FieldSourcesRepository>[0];
+type ApplyDb = NoticeDb & { transaction<T>(run: (tx: NoticeDb & ReceiptDb) => Promise<T>): Promise<T> };
+type ReceiptCache = ConstructorParameters<typeof FieldSourcesRepository>[1];
 
 /** Returns the changes written. Safe to run after every filing pass: a corrected row plans no change. */
 export async function applyCorrections(
   db: ApplyDb,
   ipoId: string,
-  mode: CorrectionMode = CORRECTION_APPLY_MODE,
-  track?: TrackCorrection
+  cache: ReceiptCache,
+  mode: CorrectionMode = CORRECTION_APPLY_MODE
 ): Promise<Change[]> {
   const notices = await loadCountingNotices(db, ipoId);
   const read = notices.filter((n) => n.pages.length > 0);
@@ -337,64 +329,87 @@ export async function applyCorrections(
   const changes: Change[] = [];
   const applied = mode === 'apply';
   for (const change of planned) {
-    // One transaction per figure: the admin's lock is held from the check to the write.
-    const written = await db.transaction(async (tx) => {
-      // An admin's lock, hide, field hold or list ownership always wins.
-      const singleton = change.table === 'ipos' || change.table === 'ipo_details' || change.table === 'financial_data';
-      const holdTable = protectionTableName(change.table, singleton ? '' : change.rowKey);
-      const hold = (await lockAndReadFieldHolds(tx as never, [ipoId], holdTable)).get(ipoId);
-      if (!hold || hold.writeBlocked || hold.hidden || hold.protectedFields.has(change.column)) return false;
-      if (change.table === 'financial_statements') {
-        if ((await lockAndReadListOwnership(tx as never, ipoId, 'financial_statements')).owned) return false;
-      }
+    const singleton = change.table === 'ipos' || change.table === 'ipo_details' || change.table === 'financial_data';
+    const rowKey = singleton ? '' : change.rowKey;
+    // One transaction per figure: the value, its log and its field_sources receipt stand or fall together,
+    // and the admin's lock is held from the check to the write. This SQL write is the recorded exception
+    // to writing through upsertIPO (OD-332).
+    let written: boolean;
+    try {
+      written = await db.transaction(async (tx) => {
+        // An admin's lock, hide, field hold or list ownership always wins.
+        const holdTable = protectionTableName(change.table, rowKey);
+        const hold = (await lockAndReadFieldHolds(tx as never, [ipoId], holdTable)).get(ipoId);
+        if (!hold || hold.writeBlocked || hold.hidden || hold.protectedFields.has(change.column)) return false;
+        if (change.table === 'financial_statements') {
+          if ((await lockAndReadListOwnership(tx as never, ipoId, 'financial_statements')).owned) return false;
+        }
 
-      // Logged first, so the old value survives a failed update.
-      if (change.old !== null) {
-        const key = createHash('sha256')
-          .update(`${documentId}|${change.table}|${change.rowId}|${change.column}|${change.old}`)
-          .digest('hex');
-        await tx.execute(sql`
-          INSERT INTO data_conflicts
-            (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2,
-             severity, document_id, suggestion_key, evidence, resolved_at, resolved_by, resolution_reason)
-          VALUES (${ipoId}::uuid, ${change.table}, ${change.rowKey}, ${change.column}, 'DRHP', ${String(change.old)},
-             ${exchange}, ${change.proposed === null ? 'not readable in the notice' : String(change.proposed)},
-             'WARNING', ${documentId}::uuid, ${key},
-             ${JSON.stringify({ origin: 'CORRIGENDUM', derived: change.derived, mode, rowId: change.rowId })}::jsonb,
-             ${applied ? sql`(now() AT TIME ZONE 'UTC')` : null}, ${applied ? 'SYSTEM' : null},
-             ${applied ? 'CORRIGENDUM' : CORRECTION_HELD})
-          ON CONFLICT (suggestion_key) DO NOTHING`);
-      }
-      await tx.execute(sql`
-        UPDATE ${sql.identifier(change.table)}
-           SET ${sql.identifier(snake(change.column))} = ${change.value}${
-             change.table === 'financial_data' ? sql`` : sql`, updated_at = (now() AT TIME ZONE 'UTC')`
-           }
-         WHERE id = ${change.rowId}::uuid`);
-      // The queue rows 'hold' opened for this figure are answered once a value is written.
-      if (applied) {
-        await tx.execute(sql`
-          UPDATE data_conflicts
-             SET resolved_at = (now() AT TIME ZONE 'UTC'), resolved_by = 'SYSTEM', resolution_reason = 'CORRIGENDUM'
-           WHERE ipo_id = ${ipoId}::uuid AND table_name = ${change.table} AND field_name = ${change.column}
-             AND evidence->>'rowId' = ${change.rowId} AND resolution_reason = ${CORRECTION_HELD} AND resolved_at IS NULL`);
-      }
-      return true;
-    });
-    if (!written) {
-      logger.info({ ipoId, documentId, ...change }, '[OD-332] figure held by an admin; left as it is');
+        // Only over the value the plan was made against: a newer one is left alone.
+        const updated = await rows(
+          tx,
+          sql`UPDATE ${sql.identifier(change.table)}
+                 SET ${sql.identifier(snake(change.column))} = ${change.value}${
+                   change.table === 'financial_data' ? sql`` : sql`, updated_at = (now() AT TIME ZONE 'UTC')`
+                 }
+               WHERE id = ${change.rowId}::uuid AND ${sql.identifier(snake(change.column))} IS NOT DISTINCT FROM ${change.old}
+               RETURNING id`
+        );
+        if (updated.length === 0) return false;
+
+        if (change.old !== null) {
+          const key = createHash('sha256')
+            .update(`${documentId}|${change.table}|${change.rowId}|${change.column}|${change.old}`)
+            .digest('hex');
+          await tx.execute(sql`
+            INSERT INTO data_conflicts
+              (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2,
+               severity, document_id, suggestion_key, evidence, resolved_at, resolved_by, resolution_reason)
+            VALUES (${ipoId}::uuid, ${change.table}, ${change.rowKey}, ${change.column}, 'DRHP', ${String(change.old)},
+               ${exchange}, ${change.proposed === null ? 'not readable in the notice' : String(change.proposed)},
+               'WARNING', ${documentId}::uuid, ${key},
+               ${JSON.stringify({ origin: 'CORRIGENDUM', derived: change.derived, mode, rowId: change.rowId })}::jsonb,
+               ${applied ? sql`(now() AT TIME ZONE 'UTC')` : null}, ${applied ? 'SYSTEM' : null},
+               ${applied ? 'CORRIGENDUM' : CORRECTION_HELD})
+            ON CONFLICT (suggestion_key) DO NOTHING`);
+        }
+        // The queue rows 'hold' opened for this figure are answered once a value is written.
+        if (applied) {
+          await tx.execute(sql`
+            UPDATE data_conflicts
+               SET resolved_at = (now() AT TIME ZONE 'UTC'), resolved_by = 'SYSTEM', resolution_reason = 'CORRIGENDUM'
+             WHERE ipo_id = ${ipoId}::uuid AND table_name = ${change.table} AND field_name = ${change.column}
+               AND evidence->>'rowId' = ${change.rowId} AND resolution_reason = ${CORRECTION_HELD} AND resolved_at IS NULL`);
+        }
+        await new FieldSourcesRepository(tx, cache).trackFieldUpdate({
+          ipoId,
+          tableName: change.table,
+          rowKey,
+          fieldName: change.column,
+          source: 'DRHP',
+          ...(change.old !== null && { previousValue: String(change.old) }),
+          dataLineage: { docType: 'CORRIGENDUM', documentId, correction: mode },
+        });
+        return true;
+      });
+    } catch (error) {
+      // Nothing of this figure was saved; the next pass plans it again. The others still go on.
+      logger.error(
+        { ipoId, documentId, ...change, error: (error as Error).message, cause: (error as { cause?: { message?: string } }).cause?.message },
+        '[OD-332] figure not corrected'
+      );
       continue;
     }
-    const singleton = change.table === 'ipos' || change.table === 'ipo_details' || change.table === 'financial_data';
-    await track?.({
-      ipoId,
-      tableName: change.table,
-      rowKey: singleton ? '' : change.rowKey,
-      fieldName: change.column,
-      source: 'DRHP',
-      ...(change.old !== null && { previousValue: String(change.old) }),
-      dataLineage: { docType: 'CORRIGENDUM', documentId, correction: mode },
-    });
+    if (!written) {
+      logger.info({ ipoId, documentId, ...change }, '[OD-332] figure held by an admin or changed since it was read; left as it is');
+      continue;
+    }
+    // Again after the commit: a reader may have refilled a key while the transaction was open.
+    try {
+      await cache.del(...fieldSourceCacheKeys(ipoId, change.table, change.column, rowKey));
+    } catch (error) {
+      logger.warn({ ipoId, error: (error as Error).message }, '[OD-332] cache not cleared; it expires on its own');
+    }
     logger.warn({ ipoId, documentId, ...change }, '[OD-332] stored figure replaced after a correction notice');
     changes.push(change);
   }
