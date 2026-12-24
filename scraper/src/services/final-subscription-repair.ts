@@ -50,7 +50,7 @@ export function parseReport21Row(row: Record<string, unknown>, companyName = '')
   const total = times(row['Total (x)']);
   const timestamp = istStamp(row['Subscription as on']);
   if (!link || !total || !timestamp) return null;
-  const reading: Record<string, unknown> = { ipoCompanyName: companyName, totalSubscription: total, timestamp };
+  const reading: Record<string, unknown> = { ipoCompanyName: companyName, totalSubscription: total, timestamp }; // app-clock-ok: Chittorgarh's own "as on" time from the report, not the app clock
   for (const [field, column] of CATEGORY_COLUMNS) {
     const value = times(row[column]);
     if (value !== undefined) reading[field] = value;
