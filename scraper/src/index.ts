@@ -135,6 +135,7 @@ import { IPORepository, IpoFieldPlanRepository } from '@ipodhan/shared';
 import { FieldSourceOverridesRepository } from '@ipodhan/shared/repositories/field-source-overrides-repository';
 import { randomUUID, createHash } from 'crypto';
 import { db, ScraperLogRepository, getRedisClient, SubscriptionRepository } from '@ipodhan/shared';
+import { subscriptionFinality, SUBSCRIPTION_CONFIRMED_METHOD } from '@ipodhan/shared/utils/subscription-finality';
 import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
 import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
 import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
@@ -488,6 +489,7 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
   const redis = getRedisClient();
   const subscriptionRepository = new SubscriptionRepository(db, redis);
   const fieldProtection = createFieldProtectionService(db, redis);
+  const fieldSources = new FieldSourcesRepository(db, redis);
   const deps = buildFinalSubscriptionPassDeps({
     db,
     redis: Object.assign(redis, {
@@ -499,7 +501,15 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       const latest = await subscriptionRepository.findLatest(c.id, c.unproven ? { scope: 'ALL' } : undefined);
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
       if (!latest || !Number.isFinite(total)) return null;
-      return { total, at: latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null };
+      const marker = await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription');
+      const confirmed = subscriptionFinality(marker, latest.id).state === 'confirmed';
+      return { id: latest.id, total, at: latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed };
+    },
+    confirm: async (c, snapshotId) => {
+      await fieldSources.trackFieldUpdate({
+        ipoId: c.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: c.bseIpoNo ? 'BSE' : 'NSE', confidence: 100,
+        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId }, updatedBy: 'FINAL_SUBSCRIPTION_PASS',
+      } as never);
     },
     persist: async (ipoId, subscription) => {
       const validated = validateSubscriptionData(subscription);

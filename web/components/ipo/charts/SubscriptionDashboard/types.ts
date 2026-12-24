@@ -3,6 +3,7 @@
  *
  * Type definitions for subscription tracking visualization components
  */
+import type { SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 
 import type { SubscriptionDataRaw } from '@/lib/utils/chart-data';
 
@@ -63,6 +64,8 @@ export interface SubscriptionHeatmapPoint {
  * Props for SubscriptionDashboard
  */
 export interface SubscriptionDashboardProps {
+  /** Whether the latest snapshot is recorded as final, and by whom; absent means not confirmed. */
+  finality?: SubscriptionFinality;
   /** Historical subscription data */
   subscriptions: SubscriptionDataRaw[];
   /** Latest subscription value */

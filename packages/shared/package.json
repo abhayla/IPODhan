@@ -59,6 +59,7 @@
     "./utils/share-action": "./src/utils/share-action.ts",
     "./utils/valuation": "./src/utils/valuation.ts",
     "./utils/bidding-cutoff": "./src/utils/bidding-cutoff.ts",
+    "./utils/subscription-finality": "./src/utils/subscription-finality.ts",
     "./utils/registrar-display": "./src/utils/registrar-display.ts",
     "./utils/company-name-normalizer": "./src/utils/company-name-normalizer.ts",
     "./utils/identity-decoration": "./src/utils/identity-decoration.ts",

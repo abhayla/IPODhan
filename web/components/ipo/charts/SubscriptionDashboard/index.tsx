@@ -59,6 +59,7 @@ export function SubscriptionDashboard({
   defaultExpanded = false,
   bothExchanges = false,
   isSme = false,
+  finality = { state: 'unconfirmed' },
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -91,7 +92,11 @@ export function SubscriptionDashboard({
   // had CLOSED/LISTED — honest only while bidding is genuinely ongoing.
   const isStillBidding = status !== 'CLOSED' && status !== 'LISTED';
   const readingAt = latestSubscription?.timestamp;
-  const isFinal = !isStillBidding && isReadingAfterClose(readingAt, closeDate);
+  const afterClose = !isStillBidding && isReadingAfterClose(readingAt, closeDate);
+  // "Final" needs a record: two agreeing after-close readings, or Chittorgarh's final table.
+  const fromChittorgarh = finality.state === 'chittorgarh';
+  const isFinal = afterClose && finality.state !== 'unconfirmed';
+  const readingTime = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM, h:mm a')} IST` : 'an earlier time';
 
   // View toggles
   const viewOptions = [
@@ -118,9 +123,13 @@ export function SubscriptionDashboard({
               )}
               {stats.total > 0 && (
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  {isSme
-                    ? "As the exchange counts it: the total includes the market maker's reserved shares."
-                    : 'Total and shares offered as the exchange counts them.'}
+                  {fromChittorgarh
+                    ? isSme
+                      ? "As Chittorgarh counts it: the total leaves out the market maker's reserved shares."
+                      : 'Totals as Chittorgarh counts them.'
+                    : isSme
+                      ? "As the exchange counts it: the total includes the market maker's reserved shares."
+                      : 'Total and shares offered as the exchange counts them.'}
                 </p>
               )}
               <p className="mt-1.5 text-xs text-muted-foreground">
@@ -128,9 +137,16 @@ export function SubscriptionDashboard({
                   ? 'Real-time tracking'
                   : isFinal
                     ? 'Final subscription data'
-                    : `Reading of ${readingAt ? formatInIst(new Date(readingAt), 'dd MMM, h:mm a') : 'an earlier time'} IST, before bidding closed,`}{' '}
+                    : afterClose
+                      ? `Reading of ${readingTime}, not yet confirmed as final,`
+                      : `Reading of ${readingTime}, before bidding closed,`}{' '}
                 for {companyName}
               </p>
+              {fromChittorgarh && finality.state === 'chittorgarh' && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Source: Chittorgarh, final figures{finality.asOn ? ` as on ${formatInIst(new Date(finality.asOn), 'dd MMM yyyy, h:mm a')} IST` : ''}.
+                </p>
+              )}
             </div>
           </div>
 

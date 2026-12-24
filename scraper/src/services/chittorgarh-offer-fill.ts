@@ -102,10 +102,10 @@ export function makeChittorgarhOfferFillDeps(args: {
   const subscriptionRepo = new SubscriptionRepository(db, redis);
   const memo = (ipoId: string) => `chittorgarh-offer-fill:${ipoId}`;
   const rowsOf = async (query: ReturnType<typeof sql>) => (await db.execute(query)).rows as Array<Record<string, unknown>>;
-  const mark = (repo: FieldSourcesRepository, c: OfferCandidate, tableName: string, fieldName: string, value: unknown, fetchedAt: Date) =>
+  const mark = (repo: FieldSourcesRepository, c: OfferCandidate, tableName: string, fieldName: string, value: unknown, fetchedAt: Date, extra: Record<string, unknown> = {}) =>
     repo.trackFieldUpdate({
       ipoId: c.ipoId, tableName, rowKey: '', fieldName, source: 'CHITTORGARH', confidence: 60,
-      dataLineage: { method: CHITTORGARH_FILL_METHOD, value: String(value), url: c.verifierUrl, fetchedAt: fetchedAt.toISOString() },
+      dataLineage: { method: CHITTORGARH_FILL_METHOD, value: String(value), url: c.verifierUrl, fetchedAt: fetchedAt.toISOString(), ...extra },
       updatedBy: 'CHITTORGARH_OFFER_FILL',
     } as never);
 
@@ -188,7 +188,8 @@ export function makeChittorgarhOfferFillDeps(args: {
       if (!validated.success) throw new Error(`Chittorgarh subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
       const id = await createSubscriptionSnapshot(subscriptionRepo, c.ipoId, validated.data!, { source: 'CHITTORGARH', redis });
       if (id === null) return false;
-      await mark(fieldSources, c, 'subscriptions', 'totalSubscription', reading.totalSubscription, fetchedAt);
+      // Names the snapshot, so the page can say this one figure is Chittorgarh's, and as on when.
+      await mark(fieldSources, c, 'subscriptions', 'totalSubscription', reading.totalSubscription, fetchedAt, { snapshotId: id, asOn: reading.timestamp });
       return true;
     },
     logger: args.logger,

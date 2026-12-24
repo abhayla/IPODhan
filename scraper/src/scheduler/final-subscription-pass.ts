@@ -14,7 +14,8 @@
  * guard). An IPO with no answer is retried on later wakes up to MAX_ATTEMPTS, then left alone.
  *
  * WHAT IS FINAL (E-final-subscription-early): the exchange sends no "final" mark, so a figure is
- * final only when two readings taken after bidding closed agree, the second on a later IST day.
+ * final only when two readings taken after bidding closed agree, the second on a later IST day;
+ * that fact is then recorded against the snapshot, which is what lets the page say "Final".
  * Until then, and whenever the stored reading is from before the close or has no share counts,
  * the IPO is asked again for FINAL_PASS_REASK_DAYS days.
  *
@@ -91,10 +92,14 @@ export interface FinalPassSummary {
 
 /** The stored reading a new one is compared with: same book only (never one exchange against both). */
 export interface StoredReading {
+  /** The snapshot row. */
+  id: string;
   total: number;
   /** The reading's own time (the exchange's, when it sends one). */
   at: string | Date;
   hasShares: boolean;
+  /** True when this snapshot is already recorded as confirmed final. */
+  confirmed: boolean;
 }
 
 export interface FinalPassDeps {
@@ -106,6 +111,8 @@ export interface FinalPassDeps {
   fetchFinal(candidate: FinalPassCandidate): Promise<ScrapedSubscription | null>;
   /** The newest persisted reading for the IPO, or null when none. */
   latest(candidate: FinalPassCandidate): Promise<StoredReading | null>;
+  /** Records that this snapshot is the confirmed final figure. */
+  confirm(candidate: FinalPassCandidate, snapshotId: string): Promise<void>;
   /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
   persist(ipoId: string, subscription: ScrapedSubscription): Promise<string | null>;
   /** True when an admin lock or subscription field protection covers the IPO. */
@@ -137,6 +144,21 @@ export function isFinalFigureDue(now: Date, closeDateIso: string): boolean {
   return daysSince >= 1 && daysSince <= FINAL_PASS_WINDOW_DAYS;
 }
 
+/**
+ * Why an exchange answer for a closed issue may not stand as the after-close figure; null when it may.
+ * Shared with the early-reading repair. `strict` also refuses a zero, a lower or an untimed answer
+ * (a source whose closed-issue answers are not proven).
+ */
+export function exchangeAnswerDoubt(fetched: ScrapedSubscription, closeDate: string, previous: number | null, strict: boolean): string | null {
+  if (Date.parse(fetched.timestamp) < biddingCutoffMs(closeDate)) return 'the exchange answer is timed before bidding closed';
+  if (!strict) return null;
+  if (!(fetched.totalSubscription > 0)) return 'the exchange answered a zero total';
+  if (previous !== null && fetched.totalSubscription < previous - SAME_FIGURE_EPSILON) {
+    return `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`;
+  }
+  return fetched.fetchTimed ? 'the answer carries no exchange time' : null;
+}
+
 export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = new Date()): Promise<FinalPassSummary> {
   const today = istDayIso(now);
   const candidates = await deps.loadCandidates(istDayMinus(now, FINAL_PASS_REASK_DAYS), today);
@@ -160,12 +182,12 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
     const takenAfterClose = (at: string | Date) => (at instanceof Date ? at.getTime() : Date.parse(at)) >= biddingCutoffMs(c.closeDate);
     try {
       const stored = await deps.latest(c);
-      // A "done" mark never protects a reading from before the close.
-      const storedAfterClose = !stored || takenAfterClose(stored.at);
+      // A "done" mark protects only a reading recorded as confirmed (or no reading at all).
+      const settled = !stored || (takenAfterClose(stored.at) && stored.confirmed);
       const marked = late
         ? (await deps.isDone(c.id, 'shares')) || ((await deps.isDone(c.id, 'final')) && !!stored?.hasShares)
         : await deps.isDone(c.id, 'final');
-      if (marked && storedAfterClose) continue;
+      if (marked && settled) continue;
       if (stage === 'close-day' && (await deps.isDone(c.id, 'close-day'))) continue;
       const attempt = await deps.claimAttempt(c.id);
       if (attempt === 0) continue;
@@ -190,19 +212,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       }
       const previous = stored?.total ?? null;
       const figures = { attempt, previousTotal: previous, finalTotal: fetched.totalSubscription };
-      // An unproven source's answer is frozen only when it cannot be a blanked or older book: a
-      // total above zero, not below what was read while bidding, and stamped by the exchange.
-      const doubt = !takenAfterClose(fetched.timestamp)
-        ? 'the exchange answer is timed before bidding closed'
-        : !c.unproven
-          ? null
-          : !(fetched.totalSubscription > 0)
-            ? 'the exchange answered a zero total'
-            : previous !== null && fetched.totalSubscription < previous - SAME_FIGURE_EPSILON
-              ? `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`
-              : fetched.fetchTimed
-                ? 'the answer carries no exchange time'
-                : null;
+      // A proven source (NSE mainboard) is held only to the close; the others to the full checks.
+      const doubt = exchangeAnswerDoubt(fetched, c.closeDate, previous, !!c.unproven);
       if (doubt) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: doubt });
         continue;
@@ -210,6 +221,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const sharesMissing = !!fetched.sharesOffered && !stored?.hasShares;
       const agrees = !!stored && takenAfterClose(stored.at) && !sharesMissing && Math.abs(stored.total - fetched.totalSubscription) < SAME_FIGURE_EPSILON;
       if (agrees) {
+        // Two readings the same evening are not yet "a later day".
+        if (stage !== 'close-day') await deps.confirm(c, stored!.id);
         await deps.markDone(c.id, stage);
         items.push({ ...base, outcome: 'ALREADY_FINAL', ...figures });
         continue;
@@ -279,6 +292,7 @@ export interface FinalPassProductionPorts {
   redis: FinalPassRedis;
   fetchFinal: FinalPassDeps['fetchFinal'];
   latest: FinalPassDeps['latest'];
+  confirm: FinalPassDeps['confirm'];
   persist: FinalPassDeps['persist'];
   isProtected: FinalPassDeps['isProtected'];
 }
@@ -353,6 +367,7 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
     },
     fetchFinal: ports.fetchFinal,
     latest: ports.latest,
+    confirm: ports.confirm,
     persist: ports.persist,
     isProtected: ports.isProtected,
   };

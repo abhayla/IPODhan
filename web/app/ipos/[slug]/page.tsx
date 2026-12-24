@@ -15,6 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { getSubscriptionFinality } from '@/lib/services/subscription-finality';
 import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
 import { Metadata } from 'next';
 import Link from 'next/link';
@@ -309,6 +310,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
   // Latest subscription snapshot for the page's subscription figures
   const latestSubscription = subscriptions?.[0];
+  const subscriptionMark = await getSubscriptionFinality(ipo.id, latestSubscription?.id);
 
   const subscriptionValue = latestSubscription?.totalSubscription ?? null;
 
@@ -932,6 +934,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     status={ipo.status}
                     bothExchanges={(ipo.listingExchanges?.length ?? 0) > 1}
                     isSme={ipo.segment === 'SME'}
+                    finality={subscriptionMark}
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
