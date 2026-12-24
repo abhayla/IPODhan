@@ -862,6 +862,18 @@ def _prose_ofs_shares_line(lines):
     return None, -1
 
 
+def _rupee_sign_read_as_seven(prose_value, floor_cell, cap_cell):
+    """The offer sentence's amount when OCR read the rupee sign as a leading 7 ("78,000.00" for
+    "Rs 8,000.00"). Only when the two table cells disagree and the larger one is what follows that 7:
+    a lone cell is not enough, a scan also drops leading digits from the table."""
+    if None in (prose_value, floor_cell, cap_cell) or floor_cell == cap_cell:
+        return prose_value
+    larger = max(floor_cell, cap_cell)
+    if "%.2f" % prose_value == "7" + "%.2f" % larger:
+        return larger
+    return prose_value
+
+
 def _agrees_within(a, b, tol=0.005):
     if a is None or b is None or a == 0:
         return False
@@ -1887,6 +1899,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     emit.put("shares_at_cap", shares_cap, page_for(fi), "shares_x_price_equals_amount",
              check_shares_amount(shares_cap, cap, in_mn(amt_cap)))
     prose_fresh_amt, pf_idx = _prose_fresh_issue_amount_line(lines)
+    prose_fresh_amt = _rupee_sign_read_as_seven(prose_fresh_amt, amt_floor, amt_cap)
     prose_ofs_shares, po_idx = _prose_ofs_shares_line(lines)
 
     _put_table_or_prose(

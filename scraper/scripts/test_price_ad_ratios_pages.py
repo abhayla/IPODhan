@@ -58,3 +58,14 @@ def test_no_later_reader_takes_contacts_from_a_refused_page():
 def test_a_return_whose_last_decimal_ocr_split_off_is_read_whole():
     out = fields(ADVERT[:3] + ["Weighted Average Return on Net worth for Fiscals 2026, 2025 and 2024 is 46.1 7%."])
     assert value(out, "weighted_average_ronw") == 46.17
+
+
+@pytest.mark.parametrize("prose, floor_cell, cap_cell, expected", [
+    (78000.0, 8000.0, 800.0, 8000.0),   # Milestone Gears: rupee sign read as 7
+    (7500.0, 500.0, 500.0, 7500.0),     # both cells lost a leading 7: not decided here
+    (7500.0, 500.0, 7500.0, 7500.0),
+    (78000.0, 8000.0, None, 78000.0),
+    (4000.0, 8000.0, 800.0, 4000.0),
+])
+def test_a_rupee_sign_read_as_seven(prose, floor_cell, cap_cell, expected):
+    assert extract_filing._rupee_sign_read_as_seven(prose, floor_cell, cap_cell) == expected
