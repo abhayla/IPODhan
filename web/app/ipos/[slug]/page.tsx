@@ -463,7 +463,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // OD-312: why each blank on this page is blank, from stored evidence only.
   const blankReasons = await loadBlankReasons(
     { ...ipo, ipoDetails, documents, subscriptions, listingPerformance, anchorInvestor, peerCompanies },
-    { financialData, statements: financialStatementRows }
+    { financialData, statements: financialStatementRows, listingNotConfirmed }
   );
   const blank = blankLabels(blankReasons);
 
@@ -1120,7 +1120,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               />
             </div>
 
-            <BlankReasonsNote reasons={blankReasons} />
+            <BlankReasonsNote reasons={blankReasons} status={ipo.status} />
 
             {/* 18. Questions about this IPO (a withdrawn offer has none to answer) */}
             {!isFrozen && <IpoFaq ipo={faqInput} />}

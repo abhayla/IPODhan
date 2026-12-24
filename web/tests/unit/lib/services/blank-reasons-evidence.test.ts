@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { blankEvidence, fixedPriceByExchange, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
+import { describe, expect, it, vi } from 'vitest';
+import { blankEvidence, fixedPriceByExchange, loadBlankReasons, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
 import { EXTRACTOR_VERSION } from '../../../../../scraper/src/services/extractor-version-floors';
+
+vi.mock('@/lib/db', () => ({ db: { select: () => { throw new Error('relation is unreadable'); } } }));
+vi.mock('@/lib/cache/redis-client', () => ({ getRedisClient: () => ({}) }));
 
 const absent = (over: Record<string, unknown> = {}) => ({
   tableName: 'peer_companies', fieldName: 'companyName', ruleId: 'NOT_PRINTED', documentId: 'rhp',
@@ -54,6 +57,10 @@ describe('blankEvidence (OD-312)', () => {
 describe('value and type rules', () => {
   it('a wholly fresh issue has no offer for sale, and the reverse', () => {
     expect([...valueRules({ issueSize: 100, fresh: 100, ofs: null })].sort()).toEqual(['ipo_details.ofsIssue', 'sellingShareholders']);
+    // R2184-B2: an SME's fresh leg leaves out the market maker; its stored, sourced zero is the answer.
+    expect([...valueRules({ issueSize: 100, fresh: 95, ofs: 0, sourcedZero: new Set(['ofsIssue']) })].sort()).toEqual(['ipo_details.ofsIssue', 'sellingShareholders']);
+    expect([...valueRules({ issueSize: 100, fresh: 0, ofs: 95, sourcedZero: new Set(['freshIssue']) })]).toEqual(['ipo_details.freshIssue']);
+    expect(valueRules({ issueSize: 100, fresh: 95, ofs: 0 }).size).toBe(0);
     expect([...valueRules({ issueSize: 100, fresh: null, ofs: 100 })]).toEqual(['ipo_details.freshIssue']);
     expect(valueRules({ issueSize: 100, fresh: 60, ofs: null }).size).toBe(0);
   });
@@ -83,5 +90,16 @@ describe('fixedPriceByExchange (no anchor round)', () => {
     expect(at({ provenance: { source: 'CHITTORGARH', witnesses: null } })).toBe(false);
     expect(at({ priceMin: 95, priceMax: 100 })).toBe(false);
     expect(at({ provenance: { source: 'NSE', witnesses: [{ source: 'BSE', value: 'BOOK_BUILDING', outcome: 'SUPPLIED' }] } })).toBe(false);
+  });
+});
+
+describe('loadBlankReasons', () => {
+  it('R2184-W1: when the evidence cannot be read every blank is unconfirmed, never a stronger claim', async () => {
+    const reasons = await loadBlankReasons(
+      { id: '00000000-0000-4000-8000-000000000001', status: 'UPCOMING', segment: 'MAINBOARD', offeringType: 'IPO', listingExchanges: ['NSE'] },
+      { financialData: null, statements: [] }
+    );
+    expect(reasons['ipos.priceRangeMax']).toBe('UNCONFIRMED');
+    expect(new Set(Object.values(reasons))).toEqual(new Set(['UNCONFIRMED']));
   });
 });

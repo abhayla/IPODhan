@@ -1,12 +1,12 @@
 import { groupBlankReasons, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
-import { SHOWN_IN_PLACE } from '@/lib/ipo-detail/blank-label';
+import { shownInPlace } from '@/lib/ipo-detail/blank-label';
 
 /**
  * OD-312: one short note naming everything this page does not show and why, so no section needs an
  * empty box of its own.
  */
-export function BlankReasonsNote({ reasons }: { reasons: BlankReasons }) {
-  const groups = groupBlankReasons(reasons, SHOWN_IN_PLACE);
+export function BlankReasonsNote({ reasons, status }: { reasons: BlankReasons; status: string }) {
+  const groups = groupBlankReasons(reasons, shownInPlace(status));
   if (groups.length === 0) return null;
   return (
     <section id="not-shown" className="ds-card scroll-mt-28" aria-labelledby="not-shown-h" data-testid="blank-reasons">

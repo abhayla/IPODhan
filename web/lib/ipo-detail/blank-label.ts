@@ -30,8 +30,15 @@ const FIELDS: Record<keyof BlankLabels, readonly BlankFieldKey[]> = {
   leadManagers: ['ipos.leadManagers'],
 };
 
-/** Fields a block on the page already names with its reason, so the summary note does not repeat them. */
-export const SHOWN_IN_PLACE: ReadonlySet<string> = new Set(Object.values(FIELDS).flat());
+/**
+ * Fields a block on the page already prints with their reason, so the summary note does not repeat them.
+ * The tiles always do. The timetable prints a blank date's reason only on a step not yet completed, which
+ * is every step only while the IPO is UPCOMING.
+ */
+export function shownInPlace(status: string): ReadonlySet<string> {
+  const tiles = [FIELDS.price, FIELDS.lot, FIELDS.minInvestment, FIELDS.issueSize, FIELDS.marketCap].flat();
+  return new Set(status === 'UPCOMING' ? [...tiles, ...FIELDS.dates] : tiles);
+}
 
 /** `table.column` of every open refusal or failed read. A value the document does not print is not one. */
 export function refusedColumns(rows: ReadonlyArray<{ tableName: string; fieldName: string; ruleId: string }>): Set<string> {

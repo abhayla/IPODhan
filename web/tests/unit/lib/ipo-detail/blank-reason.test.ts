@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { blankReasons, groupBlankReasons, type BlankContext } from '@/lib/ipo-detail/blank-reason';
+import { shownInPlace } from '@/lib/ipo-detail/blank-label';
 
 const ctx = (over: Partial<BlankContext> = {}): BlankContext => ({
   status: 'LISTED',
   openDate: '2026-12-01',
   listingDate: '2026-12-10',
   todayIst: '2026-12-24',
+  offerTermsFiled: false,
   typeNotApplicable: new Set(),
   valueNotApplicable: new Set(),
   statedAbsent: new Set(),
@@ -114,5 +116,19 @@ describe('groupBlankReasons', () => {
     expect(groupBlankReasons({ anchor: 'NOT_APPLICABLE' }, new Set())[0].labels).toEqual([
       'Anchor investors (a fixed-price issue has no anchor round)',
     ]);
+  });
+});
+
+describe('review R2184', () => {
+  it('B1: the note leaves a blank date out only while the timetable prints its reason on every step', () => {
+    for (const status of ['OPEN', 'CLOSED', 'LISTED']) expect(shownInPlace(status).has('ipos.allotmentDate')).toBe(false);
+    expect(shownInPlace('UPCOMING').has('ipos.allotmentDate')).toBe(true);
+    expect(shownInPlace('LISTED').has('ipos.faceValue')).toBe(false);
+    expect(shownInPlace('LISTED').has('ipos.lotSize')).toBe(true);
+  });
+
+  it('W3: an offer document on file means the terms are announced', () => {
+    const c = ctx({ status: 'UPCOMING', openDate: null, listingDate: null, offerTermsFiled: true });
+    expect(blankReasons({ 'ipos.priceRangeMax': false }, c)['ipos.priceRangeMax']).toBe('UNCONFIRMED');
   });
 });

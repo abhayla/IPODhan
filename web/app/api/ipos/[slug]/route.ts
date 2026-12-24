@@ -212,6 +212,7 @@ export async function GET(
       // OD-312: a reason code for every field with no value; UNCONFIRMED counts as our failure.
       blankReasons: await loadBlankReasons(ipoWithRelations, {
         financialData,
+        listingNotConfirmed: (shownIpo as { listingNotConfirmed?: boolean }).listingNotConfirmed,
         // An unproven ROE is blank on the page, so it is blank here too.
         statements: withProvenReturns(
           statements,

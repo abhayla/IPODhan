@@ -11,6 +11,8 @@ import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
 import { SellingShareholderRepository } from '@/lib/repositories/selling-shareholder-repository';
 import { db } from '@/lib/db';
+import { logger } from '@/lib/logger';
+import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { notApplicableFieldKeys, type ApplicabilityIpo } from '@/lib/ipo-field-applicability';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
@@ -28,6 +30,8 @@ const NOTHING_TO_STATE: ReadonlySet<string> = new Set([
   'not_ascertainable_loss',
   'promoters_issuer_states_no_identifiable_promoter',
 ]);
+
+const OFFER_TERMS: ReadonlySet<string> = new Set(['PRICE_BAND_AD', 'RHP', 'PROSPECTUS']);
 
 const FINAL_DOCUMENTS: ReadonlySet<string> = new Set(['RHP', 'PROSPECTUS']);
 
@@ -98,11 +102,26 @@ export function blankEvidence(rows: EvidenceRows) {
       (Array.isArray(p.answers) && p.answers.some((a) => (a as { outcome?: string } | null)?.outcome === 'SUPPLIED'));
     if (answered) for (const k of fieldsFor(`${p.tableName}.${camel(p.fieldName)}`)) unconfirmed.add(k);
   }
-  return { statedAbsent, valueNotApplicable, unconfirmed };
+  const refused = new Set<string>();
+  for (const f of rows.failures) {
+    if (refusedColumns([f]).size > 0) for (const k of fieldsFor(`${f.tableName}.${f.fieldName}`)) if (unconfirmed.has(k)) refused.add(k);
+  }
+  return { statedAbsent, valueNotApplicable, unconfirmed, refused };
 }
 
-/** A wholly fresh issue has no offer for sale, and a wholly offered one no fresh issue. */
-export function valueRules(i: { issueSize: number | null; fresh: number | null; ofs: number | null }): Set<BlankFieldKey> {
+/**
+ * A wholly fresh issue has no offer for sale, and a wholly offered one no fresh issue. A zero a source
+ * gave is the same answer (an SME's fresh leg leaves out the market maker portion, so it is not whole).
+ */
+export function valueRules(i: {
+  issueSize: number | null;
+  fresh: number | null;
+  ofs: number | null;
+  /** The legs whose stored zero came from a source. */
+  sourcedZero?: ReadonlySet<string>;
+}): Set<BlankFieldKey> {
+  if (i.ofs === 0 && i.fresh && i.sourcedZero?.has('ofsIssue')) return new Set(['ipo_details.ofsIssue', 'sellingShareholders']);
+  if (i.fresh === 0 && i.ofs && i.sourcedZero?.has('freshIssue')) return new Set(['ipo_details.freshIssue']);
   const whole = (leg: number | null) => !!leg && !!i.issueSize && Math.abs(leg - i.issueSize) / i.issueSize <= 0.005;
   if (whole(i.fresh) && !i.ofs) return new Set(['ipo_details.ofsIssue', 'sellingShareholders']);
   if (whole(i.ofs) && !i.fresh) return new Set(['ipo_details.freshIssue']);
@@ -166,47 +185,54 @@ const filled = (v: unknown): boolean =>
  */
 export async function loadBlankReasons(
   ipo: BlankIpo,
-  served: { financialData: object | null | undefined; statements: ReadonlyArray<unknown> }
+  served: { financialData: object | null | undefined; statements: ReadonlyArray<unknown>; listingNotConfirmed?: boolean }
 ): Promise<BlankReasons> {
   const redis = getRedisClient();
-  const or = async <T,>(load: () => Promise<T>, fallback: T): Promise<T> => {
+  let evidenceUnread = false;
+  const or = async <T,>(what: string, load: () => Promise<T>, fallback: T): Promise<T> => {
     try {
       return await load();
-    } catch {
+    } catch (error) {
+      const cause = (error as { cause?: { message?: string; code?: string } }).cause;
+      logger.warn({ ipoId: ipo.id, what, error: (error as Error).message, cause: cause?.message, code: cause?.code }, 'blank reasons: read failed');
+      if (fallback !== unknown) evidenceUnread = true;
       return fallback;
     }
   };
-  // A list that cannot be read counts as present: no claim is made about it. Missing evidence
+  // A list that cannot be read counts as present: no claim is made about it. Unread evidence
   // leaves every blank UNCONFIRMED.
   const unknown: unknown[] = [null];
-  const [failures, reads, plan, promoters, risks, intermediaries, sellers, typeSource] = await Promise.all([
+  const [failures, reads, plan, promoters, risks, intermediaries, sellers, detailSources] = await Promise.all([
     or<EvidenceRows['failures']>(
+      'failures',
       async () => db.select().from(fieldExtractionFailures)
         .where(and(eq(fieldExtractionFailures.ipoId, ipo.id), isNull(fieldExtractionFailures.resolvedAt)))
         .orderBy(desc(fieldExtractionFailures.occurredAt)),
       []
     ),
     or<EvidenceRows['reads']>(
+      'reader versions',
       async () => db.select({ documentId: documentFetchState.documentId, extractorVersion: documentFetchState.extractorVersion })
         .from(documentFetchState).where(eq(documentFetchState.ipoId, ipo.id)),
       []
     ),
     or<EvidenceRows['plan']>(
+      'field plan',
       async () => db.select({ tableName: ipoFieldPlan.tableName, fieldName: ipoFieldPlan.fieldName, state: ipoFieldPlan.state, answers: ipoFieldPlan.answers })
         .from(ipoFieldPlan).where(eq(ipoFieldPlan.ipoId, ipo.id)),
       []
     ),
-    or<unknown[]>(() => new PromotersRepository(db, redis).listPromotersByIpo(ipo.id), unknown),
-    or<unknown[]>(() => new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id), unknown),
-    or<unknown[]>(() => new IpoIntermediariesRepository(db, redis).listByIpo(ipo.id), unknown),
-    or<unknown[]>(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id).then((s) => [...s.rows]), unknown),
-    or<{ source: string; witnesses: unknown } | null>(
+    or<unknown[]>('promoters', () => new PromotersRepository(db, redis).listPromotersByIpo(ipo.id), unknown),
+    or<unknown[]>('risk factors', () => new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id), unknown),
+    or<unknown[]>('intermediaries', () => new IpoIntermediariesRepository(db, redis).listByIpo(ipo.id), unknown),
+    or<unknown[]>('selling shareholders', () => new SellingShareholderRepository(db, redis).listByIpo(ipo.id).then((s) => [...s.rows]), unknown),
+    or<Array<{ fieldName: string; source: string; witnesses: unknown }>>(
+      'field sources',
       async () =>
-        (
-          await db.select({ source: fieldSources.source, witnesses: fieldSources.witnesses }).from(fieldSources)
-            .where(and(eq(fieldSources.ipoId, ipo.id), eq(fieldSources.tableName, 'ipo_details'), eq(fieldSources.fieldName, 'issueType')))
-        )[0] ?? null,
-      null
+        db.select({ fieldName: fieldSources.fieldName, source: fieldSources.source, witnesses: fieldSources.witnesses })
+          .from(fieldSources)
+          .where(and(eq(fieldSources.ipoId, ipo.id), eq(fieldSources.tableName, 'ipo_details'))),
+      []
     ),
   ]);
 
@@ -239,19 +265,20 @@ export async function loadBlankReasons(
     'ipo_details.freshIssue': filled(num(d.freshIssue)),
     'ipo_details.ofsIssue': filled(num(d.ofsIssue)),
     'ipo_details.employeeDiscount': filled(num(d.employeeDiscount)),
-    'ipo_details.sharesPreIssue': filled(d.sharesPreIssue),
-    'ipo_details.sharesPostIssue': filled(d.sharesPostIssue),
+    // A block the page does not print is blank to the reader, whatever is stored.
+    'ipo_details.sharesPreIssue': switchOn('ENABLE_IPO_SHARE_COUNTS') && filled(d.sharesPreIssue),
+    'ipo_details.sharesPostIssue': switchOn('ENABLE_IPO_SHARE_COUNTS') && filled(d.sharesPostIssue),
     'ipo_details.marketMakerName': filled(d.marketMakerName),
     'ipo_details.marketMakerShares': filled(d.marketMakerShares),
     'ipos.companyDescription': filled(row.companyDescription),
-    'ipo_details.competitiveStrengths': filled(d.competitiveStrengths),
+    'ipo_details.competitiveStrengths': switchOn('ENABLE_IPO_STRENGTHS') && filled(d.competitiveStrengths),
     reservation:
       [d.qibSharesOffered, d.niiSharesOffered, d.retailSharesOffered, d.employeeSharesOffered, d.anchorSharesOffered].some(filled) ||
       filled(Object.values((d.allocationPct as Row | null) ?? {}).filter(filled)),
     anchor: Boolean(ipo.anchorInvestor),
     subscription: filled(ipo.subscriptions),
-    listingPrice: filled((ipo.listingPerformance as Row | null | undefined)?.listingPrice),
-    sellingShareholders: sellers.length > 0,
+    listingPrice: !served.listingNotConfirmed && filled((ipo.listingPerformance as Row | null | undefined)?.listingPrice),
+    sellingShareholders: switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && ipo.segment !== 'SME' && sellers.length > 0,
     financials: hasFinancialsContent(
       served.financialData as Parameters<typeof hasFinancialsContent>[0],
       statements as unknown as Parameters<typeof hasFinancialsContent>[1],
@@ -281,25 +308,38 @@ export async function loadBlankReasons(
     plan,
     documents: (ipo.documents ?? []) as unknown as EvidenceRows['documents'],
   });
-  for (const k of valueRules({ issueSize: num(row.issueSize), fresh: num(d.freshIssue), ofs: num(d.ofsIssue) })) {
+  const sourcedZero = new Set(
+    ['freshIssue', 'ofsIssue'].filter(
+      (leg) =>
+        num(d[leg]) === 0 &&
+        (detailSources.some((r) => r.fieldName === leg) ||
+          plan.some((p) => p.tableName === 'ipo_details' && camel(p.fieldName) === leg && p.state === 'SUPPLIED'))
+    )
+  );
+  for (const k of valueRules({ issueSize: num(row.issueSize), fresh: num(d.freshIssue), ofs: num(d.ofsIssue), sourcedZero })) {
     evidence.valueNotApplicable.add(k);
+    // The stored zero (or the other leg) is the answer, so a supplied plan row is no doubt; a refusal still is.
+    if (!evidence.refused.has(k)) evidence.unconfirmed.delete(k);
   }
   if (
     fixedPriceByExchange({
       issueType: (d.issueType as string | null) ?? null,
       priceMin: num(row.priceRangeMin),
       priceMax: num(row.priceRangeMax),
-      provenance: typeSource,
+      provenance: detailSources.find((r) => r.fieldName === 'issueType') ?? null,
     })
   ) {
     evidence.valueNotApplicable.add('anchor');
   }
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
+  if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);
+  const offerTermsFiled = (ipo.documents ?? []).some((doc) => OFFER_TERMS.has(String((doc as Row).type)));
   return blankReasons(has, {
     status: ipo.status,
     openDate: day(row.openDate),
     listingDate: day(row.listingDate),
     todayIst: istDayIso(new Date()),
+    offerTermsFiled,
     typeNotApplicable: typeNotApplicableFields(ipo),
     ...evidence,
   });

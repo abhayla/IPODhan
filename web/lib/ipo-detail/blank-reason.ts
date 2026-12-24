@@ -75,6 +75,8 @@ export interface BlankContext {
   openDate: string | null;
   listingDate: string | null;
   todayIst: string;
+  /** A price band advert, RHP or Prospectus is on file, so the terms have been announced. */
+  offerTermsFiled: boolean;
   /** The IPO's type has no such field: it gets no reason and is never listed. */
   typeNotApplicable: ReadonlySet<string>;
   /** The stored facts prove there is nothing to show (a pure offer for sale has no fresh issue). */
@@ -93,7 +95,7 @@ const daysBetween = (from: string, to: string): number =>
 
 function stillToCome(event: Event, c: BlankContext): boolean {
   const undated = c.status === 'UPCOMING' && !c.openDate;
-  if (event === 'announcement') return undated;
+  if (event === 'announcement') return undated && !c.offerTermsFiled;
   if (event === 'bidding') return undated || (c.openDate !== null && daysBetween(c.todayIst, c.openDate) > 0);
   if (event === 'anchor') return undated || (c.openDate !== null && daysBetween(c.todayIst, c.openDate) > ANCHOR_LEAD_DAYS);
   if (c.status === 'LISTED') return false;
