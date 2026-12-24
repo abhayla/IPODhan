@@ -56,3 +56,14 @@ def test_a_shareholders_limit_is_not_the_fresh_issue():
 def test_an_amount_reduced_from_the_fresh_issue_by_a_placement_is_left_blank():
     note = "The amount raised pursuant to the Pre-IPO Placement will be reduced from the Fresh Issue."
     assert f.read(PAGES + [(80, note)])["reason"] == "fresh_issue_reducible_by_pre_ipo_placement"
+
+
+def test_wider_wordings_of_a_limit_and_of_a_reduction_leave_it_blank():
+    blank = "Fresh Issue of up to 40,00,000 Equity Shares aggregating to [●] lakhs"
+    limit = "The Fresh Issue of Equity Shares aggregating up to ₹ 5,000.00 lakhs has been authorised by a resolution of our Board."
+    assert "value" not in f.read([(1, limit), (2, "THE ISSUE\n" + limit)])
+    assert "value" not in f.read([(1, blank), (2, "THE ISSUE\n" + limit), (9, limit)])
+    for note in ("We may consider a Pre-IPO Placement of up to ₹ 400.00 million. If undertaken, the amount raised will be reduced from the Fresh Issue.",
+                 "The amount will be deducted from the Fresh Issue.",
+                 "It will be reduced from the amount of the Fresh Issue."):
+        assert f.read(PAGES + [(80, note)])["reason"] == "fresh_issue_reducible_by_pre_ipo_placement", note
