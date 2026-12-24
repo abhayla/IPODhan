@@ -46,6 +46,7 @@ const deps = (over: Partial<Parameters<typeof runIdentityCycle>[0]> = {}): Param
     { Company: '<a href="/ipo/midt-zeta-ipo/939007/">Midt Zeta Solar Infrastructure Technologies IPO</a>', '~Issue_Open_Date': '2025-05-26T00:00:00', '~IssueCloseDate': '2025-05-29T00:00:00', '~isin': OTHER.isin }]),
   fetchNseMaster: async () => ({ rows: [NSE_ONLY, { ...NSE_ONLY, symbol: 'MIDTMAIN', isin: 'INE939M01019', name: 'Midt Mainco Limited', board: 'MAIN' as const }], bySymbol: new Map(), byName: new Map(), ambiguousNames: new Map() }),
   fetchScripMaster: async () => ({ rows: [SCRIP, NAME_ONLY, OTHER, OLD], byIsin: new Map([[SCRIP.isin, SCRIP], [NAME_ONLY.isin, NAME_ONLY], [OTHER.isin, OTHER], [OLD.isin, OLD]]), byName: new Map(), ambiguousNames: new Map() }),
+  fetchDailyFile: async () => ({ state: 'absent' }),
   ...over,
 });
 const run = () => runIdentityCycle(deps());

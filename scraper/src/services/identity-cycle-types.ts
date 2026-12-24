@@ -22,6 +22,8 @@ export interface IdentityCycleDeps {
   fetchScripMaster: () => Promise<BseScripMaster>;
   /** Defaults to the live read of BSE's daily file. */
   fetchTrustUnits?: typeof import('../scrapers/bse-trust-units.js').fetchBseTrustUnits;
+  /** Defaults to the live read of the exchanges' daily files. */
+  fetchDailyFile?: typeof import('../scrapers/exchange-daily-file.js').fetchDailyFile;
   readBseIssueName?: (bseIpoNo: number) => Promise<string | null>;
 }
 

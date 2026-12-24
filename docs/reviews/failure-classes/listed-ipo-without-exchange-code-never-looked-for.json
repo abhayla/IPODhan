@@ -1,0 +1,10 @@
+{
+  "class_id": "a listed IPO with no exchange code or ISIN falls outside the key fill and is never looked for again",
+  "feature": "any identity or value lookup bounded by the row's age or needing a second ISIN reading that old rows do not have",
+  "symptom": "old listed IPO pages have no symbol, ISIN or BSE code, so no price and no page-sourced value is ever written for them",
+  "first_seen": "2026-12-24 -- IPODhan rows E-part-year-figure-check and E-listed-second-source: maruti-interior-products (listed 2022) and net-pix-shorts (listed 2020), both on BSE SME",
+  "fix_prs": "this PR (OD-327)",
+  "detection_check": "Daily identity cycle part 'debut-key-fill' (scraper/src/services/listing-debut-key.ts): logs how many listed IPOs still have no code and names each one looked at and not proven",
+  "status": "guarded",
+  "spec_ref": []
+}
