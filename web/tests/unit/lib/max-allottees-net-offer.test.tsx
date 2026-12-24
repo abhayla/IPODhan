@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import { maxNiiApplicants } from '@/lib/utils/max-applicants';
-import { netOfferShares } from '@/lib/ipo-detail/derived-fields';
+import { netOfferShares, netOfferBlankReasonHolds } from '@/lib/ipo-detail/derived-fields';
 import { CategoryReservationSection } from '@/components/ipo-detail/CategoryReservationSection';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 
@@ -68,5 +68,31 @@ describe('the reservation table and the net offer row', () => {
     const shown = render(<IssueFactsCards {...facts} netOfferShares={null} netOfferBlankInFiling />);
     expect(shown.getByText('Net offer to public')).toBeTruthy();
     expect(shown.container.textContent).toContain('blank');
+  });
+});
+
+describe('when the net offer row may say the document leaves the counts blank', () => {
+  const open_ = { status: 'OPEN', blankInFiling: true, documents: [{ type: 'RHP' }], counts: [null, null, null] };
+  it('says it for an open or upcoming issue with only the red herring on file and no count held', () => {
+    expect(netOfferBlankReasonHolds(open_)).toBe(true);
+    expect(netOfferBlankReasonHolds({ ...open_, status: 'UPCOMING' })).toBe(true);
+  });
+  it.each([
+    ['a category count is held', { counts: [50000000, null, null] }],
+    ['the issue has closed', { status: 'CLOSED' }],
+    ['the issue is listed', { status: 'LISTED' }],
+    ['a prospectus is on file', { documents: [{ type: 'RHP' }, { type: 'PROSPECTUS' }] }],
+    ['no red herring is on file', { documents: [] }],
+    ['the reader recorded no blank', { blankInFiling: false }],
+  ])('does not say it when %s', (_n, over) => {
+    expect(netOfferBlankReasonHolds({ ...open_, ...over })).toBe(false);
+  });
+});
+
+describe('an NII row without proven parts', () => {
+  it('says the figure is not confirmed rather than N/A', () => {
+    const data = { qibSharesOffered: null, niiSharesOffered: 3000000, retailSharesOffered: null, retailMaxAllottees: null, employeeSharesOffered: null, anchorSharesOffered: null };
+    const text = render(<CategoryReservationSection reservationData={data} niiMaxAllottees={null} niiAllotteesUnconfirmed />).container.textContent ?? '';
+    expect(text).toContain('Not confirmed yet');
   });
 });

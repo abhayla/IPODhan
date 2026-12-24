@@ -26,7 +26,7 @@ import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
-import { computedUpiCutoff, derivedFieldsOn, netOfferShares } from '@/lib/ipo-detail/derived-fields';
+import { computedUpiCutoff, derivedFieldsOn, netOfferBlankReasonHolds, netOfferShares } from '@/lib/ipo-detail/derived-fields';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { BidLimitsTable } from '@/components/ipo-detail/BidLimitsTable';
@@ -812,7 +812,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       }
                     : null
                 }
-                netOfferBlankInFiling={countsBlankInFiling(openFailures, documents)}
+                netOfferBlankInFiling={netOfferBlankReasonHolds({
+                  status: ipo.status,
+                  blankInFiling: countsBlankInFiling(openFailures, documents),
+                  documents,
+                  counts: [ipoDetails?.qibSharesOffered, ipoDetails?.niiSharesOffered, ipoDetails?.retailSharesOffered],
+                })}
                 netOfferShares={
                     netOfferShares({
                         segment: ipo.segment ?? null,
@@ -931,6 +936,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                         })
                       : null
                   }
+                  niiAllotteesUnconfirmed={switchOn('ENABLE_IPO_MAX_APPLICANTS')}
                   retailWorkedOut={ipoDetails.retailMaxAllottees == null}
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}

@@ -45,6 +45,8 @@ interface CategoryReservationSectionProps {
   category?: IndividualCategory;
   /** Worked out from the two NII parts; null when they are not proven. */
   niiMaxAllottees?: { small: number; big: number } | null;
+  /** Say so on the NII row when no figure can be worked out. */
+  niiAllotteesUnconfirmed?: boolean;
   /** The individual figure was worked out by us, not read from a source. */
   retailWorkedOut?: boolean;
 }
@@ -126,6 +128,7 @@ export function CategoryReservationSection({
   marketMakerShares = null,
   category: applicationCategory = 'retail',
   niiMaxAllottees = null,
+  niiAllotteesUnconfirmed = false,
   retailWorkedOut = false,
 }: CategoryReservationSectionProps) {
   const wording = CATEGORY_WORDING[applicationCategory];
@@ -163,7 +166,9 @@ export function CategoryReservationSection({
       sharesOffered: reservationData.niiSharesOffered,
       allotteesText: niiMaxAllottees
         ? [`sNII ${formatNumber(niiMaxAllottees.small)}*`, `bNII ${formatNumber(niiMaxAllottees.big)}*`]
-        : undefined,
+        : niiAllotteesUnconfirmed
+          ? ['Not confirmed yet']
+          : undefined,
       description: wording.niiNote,
     });
   }
@@ -303,7 +308,7 @@ export function CategoryReservationSection({
                     <td className="px-1.5 py-[7px]">
                       <div>
                         <p className="font-medium">{category.name}</p>
-                        <p className="hidden sm:block text-xs text-muted-foreground mt-1">{category.description}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{category.description}</p>
                       </div>
                     </td>
                     <td className="hidden sm:table-cell px-1.5 py-[7px] text-right font-semibold text-primary">
