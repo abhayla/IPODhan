@@ -119,7 +119,7 @@ export const FEATURE_FLAGS = {
   ENABLE_SECOND_SITE_HOLD: process.env.ENABLE_SECOND_SITE_HOLD === 'true',
 
   /**
-   * D94 / OD-294: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
+   * D94 / OD-296: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
    * gave one. Default OFF until staging has proven it.
    */
   ENABLE_CHITTORGARH_VALUE_FILL: process.env.ENABLE_CHITTORGARH_VALUE_FILL === 'true',

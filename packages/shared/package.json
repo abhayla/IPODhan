@@ -49,6 +49,7 @@
     "./utils/third-party-hosts": "./src/utils/third-party-hosts.ts",
     "./utils/anchor-lock-in": "./src/utils/anchor-lock-in.ts",
     "./utils/final-figures": "./src/utils/final-figures.ts",
+    "./utils/chittorgarh-fill": "./src/utils/chittorgarh-fill.ts",
     "./repositories/final-figure-evidence": "./src/repositories/final-figure-evidence.ts",
     "./utils/ist-day": "./src/utils/ist-day.ts",
     "./utils/listing-day": "./src/utils/listing-day.ts",

@@ -244,7 +244,7 @@ export interface WitnessPeriod {
 
 export type WitnessTable =
   /** `consolidated` is null when the heading states neither basis. */
-  { periods: WitnessPeriod[]; consolidated: boolean | null } | { absent: true } | { refused: string };
+  { periods: WitnessPeriod[]; consolidated: boolean | null; restated?: boolean } | { absent: true } | { refused: string };
 
 export function readChittorgarhFinancialPeriods(html: string): WitnessTable {
   const located = locateFinancialTable(html ?? '');
@@ -267,7 +267,7 @@ export function readChittorgarhFinancialPeriods(html: string): WitnessTable {
       if ('value' in read) period.values[metric] = Number(read.value);
     });
   }
-  return { periods: out, consolidated };
+  return { periods: out, consolidated, restated: /restated/i.test(stated) };
 }
 
 // ---------------------------------------------------------------------------------------------
