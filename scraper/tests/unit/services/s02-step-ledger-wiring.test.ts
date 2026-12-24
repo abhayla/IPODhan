@@ -238,11 +238,14 @@ describe('HOOK F — the document cycle', () => {
     const guardIdx = cycle.search(/if \(FEATURE_FLAGS\.ENABLE_FILING_AUTO_PERSIST\) \{/);
     const blockEnd = cycle.indexOf('// PASS 2.5', guardIdx);
     const calls = [...cycle.matchAll(/processPendingFilings\(/g)].map((m) => m.index!);
-    expect(calls).toHaveLength(1);
-    for (const at of calls) {
-      expect(at).toBeGreaterThan(guardIdx);
-      expect(at).toBeLessThan(blockEnd);
-    }
+    // OD-320: the second call is the between-slots drain's writer, gated at its only caller.
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toBeGreaterThan(guardIdx);
+    expect(calls[0]).toBeLessThan(blockEnd);
+    expect(calls[1]).toBeGreaterThan(cycle.indexOf('export async function runCurrentRereadDrain'));
+    const index = src('index.ts');
+    expect(index.match(/runCurrentRereadDrain\(/g)).toHaveLength(1);
+    expect(index).toMatch(/if \(!FEATURE_FLAGS\.ENABLE_FILING_AUTO_PERSIST\) return[^\n]*\n\s*try \{\s*const drain = await runCurrentRereadDrain\(\)/);
   });
 
   it('MINOR-D: spawnBudget is declared before the candidates loop — one budget for the whole cycle', () => {

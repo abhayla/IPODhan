@@ -3523,7 +3523,7 @@ function coverWinnerSource(docType: string | undefined): string | undefined {
   return docType === 'DRHP' || docType === 'RHP' || docType === 'PROSPECTUS' ? docType : undefined;
 }
 
-/** OD-315: the current-IPO re-read drain over the cycle's own lock, order and writer. */
+/** OD-320: the current-IPO re-read drain over the cycle's own lock, order and writer. */
 export async function runCurrentRereadDrain(): Promise<CurrentRereadDrainSummary> {
   const lock = new DistributedLock(getRedisClient());
   return drainCurrentRereads({

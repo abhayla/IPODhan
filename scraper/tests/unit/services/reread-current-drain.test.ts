@@ -51,7 +51,7 @@ function harness(candidates: RereadCandidate[], perIpo: { spawns?: number; ms?: 
   return { deps, read, release, ledger };
 }
 
-describe('OD-315: current IPOs are re-read between data slots', () => {
+describe('OD-320: current IPOs are re-read between data slots', () => {
   it('reads upcoming, open and recently listed final documents, never an older closed IPO', async () => {
     const h = harness([
       candidate('old'),

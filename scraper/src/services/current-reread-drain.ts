@@ -1,5 +1,5 @@
 /**
- * OD-315: between data slots, read the final offer documents of current IPOs that an extractor bump
+ * OD-320: between data slots, read the final offer documents of current IPOs that an extractor bump
  * re-opened. A document cycle offers 3 reads and runs about 8 times a day, so 56 current IPOs took
  * days to show a release's document fixes.
  */
@@ -129,7 +129,7 @@ export async function drainCurrentRereads(deps: CurrentRereadDrainDeps): Promise
           // The measured time per document, read from the wake log.
           logger.info(
             { ipoId: ipo.id, slug: ipo.slug, spawned: result.spawned, persisted: result.persisted, failed: result.failed, elapsedMs: now() - before },
-            'Current re-read drain (OD-315): final documents read'
+            'Current re-read drain (OD-320): final documents read'
           );
         }
         // A busy box means the last id was never read, so nothing of this call is recorded.
@@ -142,14 +142,14 @@ export async function drainCurrentRereads(deps: CurrentRereadDrainDeps): Promise
       } catch (error) {
         logger.error(
           { ipoId: ipo.id, cause: error instanceof Error ? error.message : String(error) },
-          'Current re-read drain (OD-315): one IPO failed (non-fatal)'
+          'Current re-read drain (OD-320): one IPO failed (non-fatal)'
         );
       }
     }
     if (attempted.refused.size > 0) {
       logger.warn(
         { refused: attempted.refused.size, documentIds: [...attempted.refused].slice(0, 10) },
-        'Current re-read drain (OD-315): still pending after a read at this version, left to the document cycle'
+        'Current re-read drain (OD-320): still pending after a read at this version, left to the document cycle'
       );
     }
   } finally {

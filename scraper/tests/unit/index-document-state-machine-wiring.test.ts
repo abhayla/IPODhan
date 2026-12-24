@@ -318,7 +318,7 @@ describe('item 7 S2 — the document cycle runs only when the data job is due', 
     expect(redis.set).not.toHaveBeenCalled();
   });
 
-  it('OD-315: a wake between slots re-reads current IPOs and leaves the slot stamp alone', async () => {
+  it('OD-320: a wake between slots re-reads current IPOs and leaves the slot stamp alone', async () => {
     const { triggerPrimarySourceDiscovery, DOCUMENT_CYCLE_LAST_RUN_KEY } = await import('../../src/index.js');
     const { FEATURE_FLAGS } = await import('../../src/config/feature-flags.js');
     const flags = FEATURE_FLAGS as { ENABLE_FILING_AUTO_PERSIST: boolean };

@@ -242,7 +242,7 @@ describe('selectPendingFilings — what still needs extracting', () => {
     expect(skipped[0]).toContain('already extracted');
   });
 
-  // OD-315 review B1: an RHP re-typed to PROSPECTUS keeps its old state row pointing at the document.
+  // OD-320 review B1: an RHP re-typed to PROSPECTUS keeps its old state row pointing at the document.
   it.each(['own row first', 'other row first'])(
     'a read stamped on the own-type row is done, whatever row also points at the document (%s)',
     (order) => {
