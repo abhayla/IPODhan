@@ -132,7 +132,9 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   const owns = (t: string, rowKey: string, column: string, stored: unknown): boolean => {
     const p = input.provenance.get(provenanceKey(t, rowKey, column));
     if (!p || p.source !== 'CHITTORGARH') return false;
-    if (receiptsOf(t, rowKey, column).some((r) => same(r.value, stored))) return false;
+    // A draft's number the fill recorded as confirmed stays the fill's: it follows the page (OD-306).
+    const confirmed = p.markedValue !== undefined && receiptsOf(t, rowKey, column).every((r) => r.docType === 'DRHP');
+    if (!confirmed && receiptsOf(t, rowKey, column).some((r) => same(r.value, stored))) return false;
     return p.markedValue === undefined || same(p.markedValue, stored);
   };
 
@@ -155,6 +157,12 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       receipts.some((r) => r.docType === 'DRHP' && same(r.value, next)) &&
       !receipts.some((r) => r.docType !== 'DRHP' && same(r.value, next));
     if (supersededDraft) {
+      // OD-306: the page prints the hidden draft's own number and no other document printed this cell:
+      // record Chittorgarh as the second source, which shows it.
+      if ((mine || hidden(t, rowKey, column)) && same(stored, next) && receipts.every((r) => r.docType === 'DRHP')) {
+        const marked = mine && input.provenance.get(provenanceKey(t, rowKey, column))?.marked;
+        return marked ? null : { column, value: next, same: true };
+      }
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: equals a superseded draft figure`);
       return mine ? { column, value: null } : null;
     }

@@ -146,6 +146,47 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
   });
 
+  it('shows a hidden draft figure the page confirms, unless a final document printed another (OD-306)', async () => {
+    const insertDoc = async (type: 'DRHP' | 'RHP') =>
+      (await db.insert(schema.documents).values({ ipoId: IPO_ID, type, url: `https://example.com/d94-${type}-c.pdf`, title: type } as never).returning())[0];
+    const draft = await insertDoc('DRHP');
+    const final = await insertDoc('RHP');
+    await db.insert(schema.financialStatements).values({
+      ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2026-03-31', totalIncome: '274.74',
+    } as never);
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '70.69' } as never);
+    const receipt = (documentId: string, tableName: string, rowKey: string, fieldName: string, value: string) =>
+      ({ documentId, tableName, rowKey, fieldName, value, extractorVersion: 1 });
+    await db.insert(schema.documentFieldReceipts).values([
+      receipt(draft.id, 'financial_statements', '2026:RESTATED', 'totalIncome', '274.74'),
+      receipt(draft.id, 'financial_data', '', 'netWorth', '70.69'),
+      // The final document printed another net worth: a matching draft number proves nothing there.
+      receipt(final.id, 'financial_data', '', 'netWorth', '71.90'),
+    ] as never);
+    await db.insert(schema.fieldSources).values([
+      { ipoId: IPO_ID, tableName: 'financial_statements', rowKey: '2026:RESTATED', fieldName: 'totalIncome', source: 'DRHP' },
+      { ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'netWorth', source: 'DRHP' },
+    ] as never);
+    const shown = async () => {
+      const evidence = await loadFigureEvidence(db as never, IPO_ID);
+      const rows = await db.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, IPO_ID));
+      return {
+        income: (gateStatements({ status: 'OPEN' }, rows as never[], evidence).find((r: any) => r.fiscalYear === 2026) as any).totalIncome,
+        netWorth: (gateFinancialData({ status: 'OPEN' }, await data(), evidence) as any).netWorth,
+      };
+    };
+    const sourceOf = async (fieldName: string) =>
+      (await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, IPO_ID), eq(schema.fieldSources.fieldName, fieldName))))[0].source;
+    expect(await shown()).toEqual({ income: null, netWorth: null });
+
+    await run();
+    expect(await shown()).toEqual({ income: '274.74', netWorth: null });
+    expect(await sourceOf('totalIncome')).toBe('CHITTORGARH');
+    expect(await sourceOf('netWorth')).toBe('DRHP');
+    expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
+    expect((await shown()).income).toBe('274.74');
+  });
+
   it('never replaces a figure a document wrote', async () => {
     await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '71.00' } as never);
     await db.insert(schema.fieldSources).values({ ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'netWorth', source: 'DRHP' } as never);
