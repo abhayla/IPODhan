@@ -4,7 +4,7 @@ import { clearableIposSqlColumn } from './filing-clearable-columns.js';
 import { gateWrite, gateNewFieldWrite, gateStoredNewFields, withoutRefused, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
-import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
+import { stampBrlmRowSources, syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
 import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
@@ -3508,6 +3508,9 @@ export async function recordDiscoveredLeadManagers(
               : sqlOp`COALESCE(${fieldSourcesTable.dataLineage}, '{}'::jsonb) || ${sourceKeyLineageJson}::jsonb`,
         },
       });
+
+    // The column's source record is written here, after the sync above: the BRLM rows take it now.
+    await stampBrlmRowSources(tx as never, ipoId);
 
     return true;
   });

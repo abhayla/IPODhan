@@ -8,13 +8,79 @@
  * lines the filing persister filed on it); a firm dropped loses its row; a new firm gets a bare row.
  * An admin-owned intermediaries list (spec 9.2 item 8, OD-107) is never changed here.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { ipoIntermediaries } from '../db/schema';
+import { fieldSources, ipoIntermediaries } from '../db/schema';
 import type * as schema from '../db/schema';
 import { rowKeyForName } from '../utils/company-name-normalizer';
 import { lockAndReadListOwnership } from './admin-list-hold';
 import { retireChildRowSources } from '../repositories/field-sources-retirement';
+
+/** Not a manifest field: the record says "this row follows ipos.lead_managers", it is no source's own answer. */
+export const BRLM_ROW_FOLLOWS_COLUMN = 'followsLeadManagers';
+
+/**
+ * E-floor-row-keys-no-provenance: every BRLM row gets a source record under its own row key, naming the
+ * source of `ipos.lead_managers`. Called by both writes, in whichever order they happen: the child-row sync
+ * below, and the column's source record (FieldSourcesRepository.trackFieldUpdate).
+ *
+ * Nothing is filed while the column has no source record, or while another intermediary row of the IPO
+ * has no key of its own: q_field_sources_row_key_coverage judges a pair only once one of its rows is keyed.
+ */
+export async function stampBrlmRowSources(db: NodePgDatabase<typeof schema>, ipoId: string): Promise<void> {
+  const [column] = await db
+    .select({ source: fieldSources.source, confidence: fieldSources.confidence })
+    .from(fieldSources)
+    .where(
+      and(
+        eq(fieldSources.ipoId, ipoId),
+        eq(fieldSources.tableName, 'ipos'),
+        eq(fieldSources.rowKey, ''),
+        eq(fieldSources.fieldName, 'leadManagers')
+      )
+    )
+    .limit(1);
+  if (!column) return;
+  const rows = await db
+    .select({ role: ipoIntermediaries.role, name: ipoIntermediaries.name })
+    .from(ipoIntermediaries)
+    .where(eq(ipoIntermediaries.ipoId, ipoId));
+  const brlmKeys = new Set<string>();
+  const otherKeys: string[] = [];
+  for (const r of rows) {
+    const key = rowKeyForName(r.name);
+    if (key === null) continue;
+    if (r.role === 'BRLM') brlmKeys.add(`BRLM:${key}`);
+    else otherKeys.push(`${r.role}:${key}`);
+  }
+  if (brlmKeys.size === 0) return;
+  if (otherKeys.length > 0) {
+    const keyed = await db
+      .select({ rowKey: fieldSources.rowKey })
+      .from(fieldSources)
+      .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.tableName, 'ipo_intermediaries')));
+    const have = new Set(keyed.map((r) => r.rowKey));
+    if (!otherKeys.every((k) => have.has(k))) return;
+  }
+  await db
+    .insert(fieldSources)
+    .values(
+      [...brlmKeys].map((rowKey) => ({
+        ipoId,
+        tableName: 'ipo_intermediaries',
+        rowKey,
+        fieldName: BRLM_ROW_FOLLOWS_COLUMN,
+        source: column.source,
+        confidence: column.confidence,
+        updatedBy: 'BRLM_ROW_SYNC',
+      }))
+    )
+    .onConflictDoUpdate({
+      target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName],
+      set: { source: column.source, confidence: column.confidence, updatedAt: sql`now()` },
+      setWhere: sql`${fieldSources.source} IS DISTINCT FROM excluded.source`,
+    });
+}
 
 export interface BrlmSyncResult {
   skipped: 'ADMIN_OWNED' | 'NO_IPO' | null;
@@ -86,5 +152,6 @@ export async function syncBrlmChildRows(
       }))
     );
   }
+  await stampBrlmRowSources(tx, ipoId);
   return { skipped: null, inserted: add.length, deleted: drop.length, renamed: rename.length };
 }

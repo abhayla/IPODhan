@@ -38,3 +38,37 @@ describe('web MarketHolidayRepository cache invalidation', () => {
     expect([...redis.store.keys()]).toEqual([]);
   });
 });
+
+// E-holiday-upcoming-cache: "upcoming" means "from today in IST", so a list cached yesterday must not
+// be served today. 18:00 and 19:00 UTC on 24 Dec are 23:30 IST on the 24th and 00:30 IST on the 25th.
+describe('web MarketHolidayRepository upcoming cache across IST midnight', () => {
+  it.each([
+    ['findAll', (r: MarketHolidayRepository) => r.findAll({ upcoming: true })],
+    ['findUpcoming', (r: MarketHolidayRepository) => r.findUpcoming()],
+  ])('%s reads the database again after IST midnight', async (_name, read) => {
+    vi.useFakeTimers();
+    try {
+      const redis = makeStoringRedis();
+      let reads = 0;
+      const chain: any = {
+        from: () => chain,
+        where: () => chain,
+        orderBy: () => chain,
+        limit: () => chain,
+        then: (ok: any, no: any) => Promise.resolve([{ read: ++reads }]).then(ok, no),
+      };
+      const repo = new MarketHolidayRepository({ select: () => chain } as any, redis);
+
+      vi.setSystemTime(new Date('2026-12-24T18:00:00Z'));
+      await read(repo);
+      await read(repo);
+      expect(reads).toBe(1);
+
+      vi.setSystemTime(new Date('2026-12-24T19:00:00Z'));
+      await read(repo);
+      expect(reads).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

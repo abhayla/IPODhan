@@ -50,6 +50,7 @@ import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runLi
 import { judgePromotersPeersYield } from './lib/prospectus-yield-checks.mjs';
 import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh, REFUSAL_COMMIT } from './lib/document-only-chittorgarh-checks.mjs';
 import { evaluateShiftedHolidayCopies } from './lib/shifted-holiday-copies.mjs';
+import { fetchServedHolidays, judgeServedHolidays } from './lib/served-holiday-checks.mjs';
 import { parseIpowatchSitemapIndex, parseIpowatchIpoSitemap, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
 import { fetchOracleCalendar } from './lib/chittorgarh-oracle-parser.mjs';
 import { parseChittorgarhIssueSizeDetail, evaluateUpcomingSourceDrift, ROUNDING_TOLERANCE_RUPEES } from './lib/upcoming-source-drift-checks.mjs';
@@ -5051,6 +5052,20 @@ async function checkMarketHolidaysMatchNse() {
   }
 }
 
+// E-holiday-api-check: the API's cached lists against the table (the NSE check above reads the table only).
+async function checkMarketHolidaysServed() {
+  const id = 'market_holidays_served_matches_table';
+  const today = istDayIso();
+  const year = Number(today.slice(0, 4));
+  const answers = await fetchServedHolidays(BASE_URL, year);
+  const rows = await q(
+    `SELECT to_char(date, 'YYYY-MM-DD') AS date, description, exchange::text AS exchange, type::text AS type, year FROM market_holidays`
+  );
+  const v = judgeServedHolidays(rows, answers, year, today);
+  for (const o of v.offenders) notify(id, 'P1', o.slice(0, o.indexOf(': ')), 'the holiday list the API serves differs from market_holidays', o);
+  record(id, 'GET /api/market-holidays serves the rows market_holidays holds (no query, current year, upcoming)', v.status, v.detail);
+}
+
 async function main() {
   await assertSessionTimezoneUtc();
   // Item 9: probe data_conflicts.document_id ONCE, before any check builds a predicate that
@@ -5167,6 +5182,7 @@ async function main() {
   await runCheck(checkO_orphanAdminOverrideRow, ['o_orphan_admin_override_row']);
   await runCheck(checkR_closedRowReconcileStale, ['r_closed_row_reconcile_stale']);
   await runCheck(checkMarketHolidaysMatchNse, ['market_holidays_match_nse']);
+  await runCheck(checkMarketHolidaysServed, ['market_holidays_served_matches_table']);
 
   // item 35: the admin queue's open size, resolved to IPOs (signal-ownership.md R1), printed
   // where floor-delta.mjs (the existing same-day diffing consumer) already reads this
