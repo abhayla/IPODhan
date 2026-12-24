@@ -246,7 +246,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 // appear sooner than this; this is the floor for when that call does not run.
 export const revalidate = 300;
 
-const NO_SELLERS: SellingShareholderList = { rows: [], fromChittorgarh: false };
+const NO_SELLERS: SellingShareholderList = { rows: [], fromChittorgarh: false, hasChittorgarhRows: false };
 
 export default async function IPODetailPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
