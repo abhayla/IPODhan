@@ -273,13 +273,24 @@ def test_the_advert_reads_the_rest_of_an_unfinished_list():
     assert advert_names(wrapped) == ["Ram Kumar", "Sita Devi", "Gita Devi"]
 
 
-def test_the_advert_takes_no_other_copy_into_a_finished_list():
-    text = "OUR PROMOTERS: RAM KUMAR AND SITA DEVI\nASSET MANAGEMENT COMPANY\n"
+@pytest.mark.parametrize("following", ["The Issue", "BASIS OF ALLOTMENT AND LISTING DATES", "INITIAL PUBLIC ISSUE"])
+def test_the_advert_takes_no_other_copy_into_a_finished_list(following):
+    text = "OUR PROMOTERS: RAM KUMAR AND SITA DEVI\n" + following
     assert advert_names(text) == ["Ram Kumar", "Sita Devi"]
 
 
+@pytest.mark.parametrize("text", [
+    "OUR PROMOTERS: ARUN GOYAL AND NEPTUNE\nLEISURE & HOLIDAYS PRIVATE LIMITED",
+    "OUR PROMOTERS: RAM KUMAR, SITA DEVI AND SUDHIR\nDHIRENDRA PILGAONKAR",
+    "OUR PROMOTERS: RAM KUMAR,\nThis is an advertisement only",
+])
+def test_an_advert_list_whose_end_cannot_be_told_is_blank(text):
+    assert advert_names(text) is None
+
+
 @pytest.mark.parametrize("following", ["TERMS AND CONDITIONS", "DETAILS OF THE ISSUE AND LISTING",
-                                       "RISK FACTORS AND BASIS FOR ISSUE PRICE"])
+                                       "RISK FACTORS AND BASIS FOR ISSUE PRICE", "BID OPENING AND CLOSING DATES",
+                                       "BASIS OF ALLOTMENT AND LISTING DATES", "ASBA PROCESS AND UPI MANDATE"])
 def test_a_list_ending_in_a_full_stop_does_not_take_the_next_heading(following):
     cover = "OUR PROMOTERS: RAM KUMAR, SITA DEVI.\n" + following
     assert read(cover) == ["Ram Kumar", "Sita Devi"]

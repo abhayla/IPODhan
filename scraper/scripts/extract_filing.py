@@ -1401,14 +1401,16 @@ def _stop_for_comma(statement, following):
 
 
 _NOT_A_NAME_RX = re.compile(
-    r"\b(?:NOT|DOES|IDENTIFIABLE|PROMOTERS?|ISSUE|OFFER|SHARES?|DETAILS|OUR|TERMS|FACTORS?|PRICE|BOOK)\b", re.I)
+    r"\b(?:NOT|DOES|IDENTIFIABLE|PROMOTERS?|ISSUE|OFFER|SHARES?|DETAILS|OUR|TERMS|FACTORS?|PRICE|BOOK|BID|BASIS|ALLOTMENT|LISTING|DATES|ASBA|UPI|RISK|NONE|PROFESSIONALLY)\b",
+    re.I)
 
 
 def _advert_statement(lines, i):
-    """The statement on line `i` of an advert with the rest of an UNFINISHED list joined to it.
+    """The whole list stated on line `i` of an advert, or None when where it ends cannot be told.
 
-    Tighter than the cover's wrap rule: an advert's next line is often other copy, so a line is taken
-    only when the list itself says more is coming."""
+    Tighter than the cover's wrap rule: an advert's next line is often other copy. A line is joined only
+    when the list itself says more is coming; any other upper-case line that could be the rest of a name
+    makes the reading unclear, so a cut or padded name is never shown."""
     statement, j = promoter_statement_tail(lines[i]), i
     while j + 1 < len(lines):
         following = lines[j + 1].strip()
@@ -1416,8 +1418,18 @@ def _advert_statement(lines, i):
             statement = statement.rstrip()[:-1] + ","
         elif not (_PROMOTER_LIST_CONTINUES.search(statement) or re.match(r"(?:LIMITED|LTD|AND)\b", following, re.I)):
             break
+        if not _PROMOTER_WRAP_LINE.match(following):
+            break
         j += 1
         statement = statement.rstrip() + " " + following
+    if _PROMOTER_LIST_CONTINUES.search(statement):
+        return None
+    following = lines[j + 1].strip() if j + 1 < len(lines) else ""
+    head = statement.rstrip()
+    closed = head.endswith(".") and not _CORPORATE_SUFFIX_RX.search(head)
+    if (not closed and _PROMOTER_WRAP_LINE.match(following) and not _PROMOTER_BLOCK_END.match(following)
+            and not _NOT_A_NAME_RX.search(following)):
+        return None
     return statement
 
 
@@ -2354,7 +2366,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     pn = next((i for i, ln in enumerate(lines) if promoter_statement_tail(ln) is not None), -1)
     if pn >= 0:
         statement = _advert_statement(lines, pn)
-        prom_names = (None if _PROMOTER_LIST_CONTINUES.search(statement)
+        prom_names = (None if statement is None
                       else _split_promoter_statement(statement, promoter_evidence(page_texts)))
         prom = prom_names[0] if prom_names else None
     if prom_names is None:
