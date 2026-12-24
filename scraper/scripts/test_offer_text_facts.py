@@ -123,7 +123,7 @@ def test_a_ruled_amount_that_the_running_text_table_prints_slightly_differently_
     rows = [["Particulars", "Amount (₹ in lakhs)"], ["Smart Logistics Application", "71.37"],
             ["General corporate purposes", "[●]"]]
     other = {"state": "TABLE", "page": 40, "items": [
-        {"serial": 1, "label": "Smart Logistics Application", "printed_amount": 71.5, "printed_unit": "lakhs", "amount_cr": 0.715},
+        {"serial": 1, "quote": "Smart Logistics Application 71.50", "label": "Smart Logistics Application", "printed_amount": 71.5, "printed_unit": "lakhs", "amount_cr": 0.715},
         {"serial": 2, "label": "General corporate purposes", "printed_amount": None, "printed_unit": "lakhs", "amount_cr": None}]}
     monkeypatch.setattr(o.objects_of_offer, "read_objects_of_offer", lambda pages: other)
     got = _objects(rows, "(₹ in lakhs)")
@@ -445,8 +445,9 @@ def test_the_footnote_under_the_seller_table_is_not_read_into_the_last_name():
     assert len(items) == 6
 
 
-def _obj(label, amount, unit="lakhs"):
-    return {"label": label, "printed_amount": amount, "printed_unit": unit}
+def _obj(label, amount, unit="lakhs", quote=None):
+    return {"label": label, "printed_amount": amount, "printed_unit": unit,
+            "quote": quote or "%s %.2f" % (label, amount or 0)}
 
 
 def test_a_conflict_is_told_to_readers_only_when_it_can_only_be_the_filing():
@@ -458,3 +459,7 @@ def test_a_conflict_is_told_to_readers_only_when_it_can_only_be_the_filing():
     assert not o.conflict_is_provable(ruled, [other[1], other[0]], 24, 94)
     assert not o.conflict_is_provable([_obj("Capex", 5.5, "crore")], [_obj("Capex", 549.67)], 1, 2)
     assert not o.conflict_is_provable([_obj("Capex", 885.0)], [_obj("Capex", 884.75)], 1, 2)
+    cost = _obj("Capex", 1240.3, quote="Capex 1,240.30 40.10 1,200.20")
+    assert not o.conflict_is_provable([_obj("Capex", 1200.2)], [cost], 24, 94)
+    assert not o.conflict_is_provable([_obj("Capex", 1200.23)], [_obj("Capex", 1200.2)], 24, 94)
+    assert not o.conflict_is_provable(ruled, other, 24, 25)

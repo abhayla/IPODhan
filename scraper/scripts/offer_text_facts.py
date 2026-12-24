@@ -607,12 +607,18 @@ def conflict_is_provable(ruled, running, ruled_page, running_page):
     """True only when the difference can be told to a reader as the filing's own: two pages, the same list in the
     same unit, every other object equal, and the differing one the same object by its words. A shifted or split
     text read, or one side rounded to whole units, proves nothing."""
-    if ruled_page == running_page or len(ruled) != len(running):
+    # A heading page next to the table's page can be the same table; a row with a second figure may be a
+    # total-cost or schedule column.
+    if abs(ruled_page - running_page) <= 1 or len(ruled) != len(running):
         return False
     differing = 0
     for mine, other in zip(ruled, running):
         a, b = mine.get("printed_amount"), other.get("printed_amount")
         if mine.get("printed_unit") != other.get("printed_unit") or (a is None) != (b is None):
+            return False
+        if a != b and (round(a, 1) == b or round(b, 1) == a):
+            return False
+        if a is not None and any(len(re.findall(r"\d[\d,]*\.\d+", row.get("quote", ""))) != 1 for row in (mine, other)):
             return False
         if a == b:
             continue
