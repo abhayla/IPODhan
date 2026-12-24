@@ -156,7 +156,7 @@ test('an unread page hides no value', () => {
 // Dasra Healthcare RHP, in lakhs: the page shows the same figures in crore to two decimals.
 test('a figure printed in lakhs matches our crore figure to its rounding, and a neighbour does not', () => {
   const detail = { page: { 'statement.Revenue from operations.FY2024': '46.12', 'statement.Revenue from operations.FY2025': '51.1', 'statement.Revenue from operations.FY2026': '62.25' } };
-  const filings = [{ type: 'RHP', lines: filingLines('Particulars June 30, 2026 Fiscal 2026 Fiscal 2025 Fiscal 2024\nRevenue from Operations(1) 3,594.61 6,224.74 5,109.92 4,612.10') }];
+  const filings = [{ type: 'RHP', lines: filingLines('(₹ in lakhs)\nParticulars June 30, 2026 Fiscal 2026 Fiscal 2025 Fiscal 2024\nRevenue from Operations(1) 3,594.61 6,224.74 5,109.92 4,612.10') }];
   const judged = (value) => judge({ key: 'page.statement.Revenue from operations.FY2026', value, detail, filings }).printed ? 'printed' : 'not_provable';
   assert.equal(judged('62.25'), 'printed');
   assert.equal(findInFiling('financialData.revenueFy2026', '62.30', filings[0].lines), null);
@@ -246,6 +246,7 @@ test('text found in a document never reads as matches, and still holds a blanked
 // Oswal RHP shape: the header runs over several lines and a part-year column stands left of the full years.
 test('a three-year row under a split header is proven, with its part-year column, and a wrong figure is not', () => {
   const lines = filingLines([
+    '                                                        (₹ in million)',
     '                          Six months    Fiscal 2026   Fiscal 2025   Fiscal 2024',
     '  Particulars             period ended',
     '                          September 30,',
@@ -255,7 +256,7 @@ test('a three-year row under a split header is proven, with its part-year column
   const page = { 'statement.Total income.FY2024': '504.46', 'statement.Total income.FY2025': '638.9', 'statement.Total income.FY2026': '626.47', 'statement.Total income.6M Sep 2026': '657.11' };
   const judged = (column, value, over = {}) => judge({ key: `page.statement.Total income.${column}`, value, detail: { page: { ...page, ...over } }, filings: [{ type: 'RHP', lines }] }).verdict;
   assert.equal(judged('FY2026', '626.47'), 'matches');
-  assert.equal(judged('6M Sep 2026', '657.11'), 'matches');
+  assert.equal(judged('6M Sep 2026', '657.11'), 'not_provable'); // part-year months are not read from the header
   assert.equal(judged('6M Sep 2026', '626.47'), 'not_provable');
   assert.equal(judged('FY2026', '638.9', { 'statement.Total income.FY2026': '638.9', 'statement.Total income.FY2025': '626.47' }), 'not_provable');
 });
@@ -270,23 +271,33 @@ test('a row of percentages never proves an amount', () => {
   assert.equal(judge({ key: 'page.statement.Revenue from operations.FY2024', value: '9.97', detail: { page }, filings: [{ type: 'PROSPECTUS', lines }] }).verdict, 'not_provable');
 });
 
-// Veritas Finance RHP shape: the stored RoNW 14.75 came from another table; the peer row prints NA.
-test('a listed-peer figure is proven by its own column, and a figure from another column or table is not', () => {
-  const lines = filingLines([
-    '  Name of the      Total     Face   Closing    P/E     P/B    EPS      EPS        RoNW     NAV per',
-    '  company          Income    Value  price                     (Basic)  (Diluted)  (%)      equity share',
-    '  Five Star        32,459.72   1    554.10    14.88   2.22   37.31    37.25      16.09%   250.03',
-    '  SBFC Finance     16,795.02  10     92.51    22.56   2.75    4.13     4.10      13.09%    33.67',
-    '  Aptus Value      22,454.82   2    285.25    15.14   2.82   18.84    18.84      NA       101.05',
-  ].join('\n'));
-  const peer = (normalizedName, peRatio, eps, dilutedEps, ronw, nav) => ({ normalizedName, peRatio, eps, dilutedEps, ronw, nav });
-  const detail = { peerCompanies: [peer('five star', '14.88', '37.31', '37.25', '16.09', '250.03'), peer('sbfc finance', '22.56', '4.13', '4.10', '13.09', '33.67'), peer('aptus value', '15.14', '18.84', '18.84', '14.75', '101.05')] };
-  const judged = (key, value, from = detail) => judge({ key, value, detail: from, filings: [{ type: 'RHP', lines }] }).verdict;
-  assert.equal(judged('peer[aptus value].nav', '101.05'), 'matches');
-  assert.equal(judged('peer[aptus value].dilutedEps', '18.84'), 'matches');
-  assert.equal(judged('peer[aptus value].ronw', '14.75'), 'not_provable');
-  assert.equal(judged('peer[five star].peRatio', '554.10'), 'not_provable');
-  // The same column swapped on every company: the positions run against the header, so nothing is proven.
-  const swapped = { peerCompanies: detail.peerCompanies.map((p) => ({ ...p, peRatio: p.nav, nav: p.peRatio })) };
-  assert.equal(judged('peer[five star].peRatio', '250.03', swapped), 'not_provable');
+// Independent review of PR 2246: a figure is proven only by its own row label, column header and stated unit.
+const table = (...rows) => filingLines(['   (₹ in million)', '   Particulars            Fiscal 2026   Fiscal 2025   Fiscal 2024', ...rows].join('\n'));
+const proof = (metric, values, lines) => {
+  const page = Object.fromEntries(values.map((v, i) => [`statement.${metric}.FY${2026 - i}`, v]));
+  return judge({ key: `page.statement.${metric}.FY2026`, value: values[0], detail: { page }, filings: [{ type: 'RHP', lines }] }).verdict;
+};
+const income = table('   Revenue from operations   6,147.70   6,304.20   4,877.50', '   Total income              6,264.65   6,388.96   5,044.56');
+
+test('a neighbouring row never proves a metric', () => {
+  assert.equal(proof('Revenue from operations', ['614.77', '630.42', '487.75'], income), 'matches');
+  assert.equal(proof('Revenue from operations', ['626.47', '638.9', '504.46'], income), 'not_provable');
+});
+
+test('a "total revenue from operations" row never proves total income', () => {
+  const lines = table('   Total Revenue from operations   6,147.70   6,304.20   4,877.50');
+  assert.equal(proof('Total income', ['614.77', '630.42', '487.75'], lines), 'not_provable');
+});
+
+test('only the unit the table states proves an amount', () => {
+  assert.equal(proof('Total income', ['626.47', '638.9', '504.46'], income), 'matches');
+  assert.equal(proof('Total income', ['62.65', '63.89', '50.45'], income), 'not_provable');
+  const bare = filingLines(['   Particulars     Fiscal 2026   Fiscal 2025   Fiscal 2024', '   Total income   6,264.65   6,388.96   5,044.56'].join('\n'));
+  assert.equal(proof('Total income', ['626.47', '638.9', '504.46'], bare), 'not_provable');
+});
+
+test('a diluted row never proves basic EPS', () => {
+  const eps = table('   Basic EPS (₹)      5.57   7.60   9.28', '   Diluted EPS (₹)    3.91   5.44   6.75');
+  assert.equal(proof('Basic EPS', ['5.57', '7.6', '9.28'], eps), 'matches');
+  assert.equal(proof('Basic EPS', ['3.91', '5.44', '6.75'], eps), 'not_provable');
 });

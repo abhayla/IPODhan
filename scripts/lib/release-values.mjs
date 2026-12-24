@@ -81,7 +81,7 @@ export function pageFlags(html) {
 // The statement table is printed by the page only (the public API carries none of it).
 const STATEMENT = {
   'Revenue from operations': { name: 'revenue', label: /revenue from operations/i, unit: 'crore' },
-  'Total income': { name: 'totalIncome', label: /total (income|revenue)/i, unit: 'crore' },
+  'Total income': { name: 'totalIncome', label: /total income/i, unit: 'crore' },
   EBITDA: { name: 'ebitda', label: /EBITDA/i, unit: 'crore' },
   'Profit after tax': { name: 'profit', label: /profit (after tax|for the (year|period))|\bPAT\b/i, unit: 'crore' },
   'Net worth': { name: 'netWorth', label: /net ?worth/i, unit: 'crore' },
@@ -113,6 +113,43 @@ export function pageCells(html) {
  */
 const byHand = ({ source, note }) => ({ verdict: 'not_provable', printed: true, source, note: `printed on ${source} (${note}), check by hand` });
 
+// A row carrying one of these is a ratio or a variant of the metric, not the metric.
+const NOT_THE_AMOUNT = /\b(average|per (equity )?share|return|margin|growth|days|ratios?|turnover|contribut\w*|as a percentage)\b|% of/i;
+
+/**
+ * The row is the metric's by its own label. A label on a line above counts only when the figures stand alone,
+ * and only from a line with no figures of its own (that would be another row).
+ */
+function ownLabel(lines, at, columns, spec) {
+  const line = lines[at].line;
+  const figures = [...line.matchAll(NUMBER)];
+  if (figures.length < columns) return false;
+  let label = line.slice(0, figures[figures.length - columns].index);
+  for (let back = 1; !/[A-Za-z]{3}/.test(label.replace(/\b(crore|lakh|lac|million)s?\b/gi, '')) && back <= 2; back += 1) {
+    const above = lines[at - back]?.line ?? '';
+    if (/\d[\d,]*\.\d/.test(above)) return false;
+    label = above;
+  }
+  if (!spec.label.test(label)) return false;
+  if (spec.name === 'eps') return /basic/i.test(label) ? true : !/diluted/i.test(label);
+  return !NOT_THE_AMOUNT.test(label);
+}
+
+// "(₹ in million)", "(Rs. Lakhs)", "₹ Cr", or a unit column of its own on the row.
+const UNIT_STATED = /(?:\bin\s+|₹\s*|`\s*|\bRs\.?\s*|\bINR\s*|\(\s*)(?:in\s+)?(crore|cr\b|lakh|lac|million)s?\b|\s(Lakhs|Lacs|Millions?|Crores?)\s{2,}/i;
+
+/** The factor from crore that the table itself states, looking up from the row; null when it states none. */
+function statedUnit(lines, at) {
+  for (let i = at; i >= Math.max(0, at - 40); i -= 1) {
+    const found = lines[i].line.match(UNIT_STATED);
+    // A sum in running text ("raised ₹ 5 crore") is not a table's unit.
+    if (!found || /\d\s*(crore|lakh|lac|million)/i.test(lines[i].line)) continue;
+    const word = (found[1] ?? found[2]).toLowerCase();
+    return word.startsWith('cr') ? 1 : word.startsWith('mill') ? 10 : 100;
+  }
+  return null;
+}
+
 /**
  * A statement figure is proven when one labelled line of the document prints the row's full years together, in page
  * order or reversed: that fixes which year each figure belongs to.
@@ -128,34 +165,29 @@ export function judgeStatement(key, value, detail, filings, cg) {
   const agrees = other === null ? null : Math.abs(other - Number(value)) <= Math.max(0.011, Math.abs(other) * 0.001);
   let printed = null;
   let proven = null;
-  const partYear = Boolean(column) && /^\d+M /.test(column);
-  if (spec && (year || partYear) && series.length >= 2) {
-    const units = spec.unit === 'crore' ? CRORE_UNITS : [[1, 'per share']];
+  // A part-year column is never proven here: its months and end date are not read from the header.
+  if (spec && year && series.length >= 2) {
     for (const doc of filings) {
-      for (const [factor, unit] of units) {
-        const hit = doc.lines.findIndex((l, i) => {
-          if (![0, 1, 2].some((back) => spec.label.test(doc.lines[i - back]?.line ?? ''))) return false;
-          // A percentage is never an amount (InCred: "Revenue from operations contributed by 99.85%").
-          if (spec.unit === 'crore' && /\d\s*%/.test(l.line)) return false;
-          const found = numbersIn(l.line);
-          // Which figure is which year comes from the document's own header, never from the page's order.
-          const header = yearOrderAbove(doc.lines, i, series.map(([y]) => y));
-          if (!header) return false;
-          // The row's figures are its last numbers, one under each header year (a footnote mark or label comes first).
-          const figures = found.slice(-header.order.length);
-          if (figures.length !== header.order.length || !series.every(([y, n]) => roundsTo(figures[header.order.indexOf(y)], n, factor))) return false;
-          if (!partYear) return true;
-          // The one part-year column stands just left of the full years.
-          return header.partYear === 1 && found.length > figures.length && roundsTo(found[found.length - figures.length - 1], Number(value), factor);
-        });
-        if (hit >= 0) {
-          printed = { source: `${doc.type} page ${doc.lines[hit].page}`, note: `the row's ${series.length} years are printed together (${unit})` };
-          // Three years each under its own header year cannot agree by chance; two can.
-          if (series.length >= 3) proven = { verdict: 'matches', printed: true, source: printed.source, note: `${printed.note}, each under its header year` };
-          break;
-        }
+      const units = spec.unit === 'crore' ? CRORE_UNITS : [[1, 'per share']];
+      const hit = doc.lines.findIndex((l, i) => {
+        // A percentage is never an amount (InCred: "Revenue from operations contributed by 99.85%").
+        if (spec.unit === 'crore' && /\d\s*%/.test(l.line)) return false;
+        // Which figure is which year comes from the document's own header, never from the page's order.
+        const header = yearOrderAbove(doc.lines, i, series.map(([y]) => y));
+        if (!header || !ownLabel(doc.lines, i, header.order.length + header.partYear, spec)) return false;
+        const factor = spec.unit === 'crore' ? statedUnit(doc.lines, i) : 1;
+        if (factor === null) return false;
+        // The row's figures are its last numbers, one under each header year (a footnote mark or label comes first).
+        const figures = numbersIn(l.line).slice(-header.order.length);
+        return figures.length === header.order.length && series.every(([y, n]) => roundsTo(figures[header.order.indexOf(y)], n, factor));
+      });
+      if (hit >= 0) {
+        const unit = spec.unit === 'crore' ? units.find(([f]) => f === statedUnit(doc.lines, hit))[1] : 'per share';
+        printed = { source: `${doc.type} page ${doc.lines[hit].page}`, note: `the row's ${series.length} years are printed together (${unit})` };
+        // Three years each under its own header year cannot agree by chance; two can.
+        if (series.length >= 3) proven = { verdict: 'matches', printed: true, source: printed.source, note: `${printed.note}, each under its header year` };
+        break;
       }
-      if (printed) break;
     }
   }
   if (agrees === false) return { verdict: 'disputed', source: printed?.source ?? 'Chittorgarh', note: `Chittorgarh prints ${other} for ${column}, we show ${value}${printed ? `; ours: ${printed.note}` : ''}` };
@@ -513,74 +545,6 @@ function faceValueConflict(value, filings) {
   return null;
 }
 
-// ---------------------------------------------------------------- the listed-peer table
-
-const PEER_COLUMNS = { peRatio: /P\s*\/\s*E\b|\bPE\b/i, eps: /\bEPS\b|\bbasic\b/i, dilutedEps: /\bdiluted\b/i, ronw: /\bRo ?NW\b|return on net/i, nav: /\bNAV\b|net asset/i };
-const PEER_NOT_A_NAME = /ebitda|margin|profit|revenue|income|net worth|\bro[ce]+\b|ratio|\bdebt\b/i;
-const CELL = /(?<![\w.])(?:\(\d[\d,]*(?:\.\d+)?\)|-?\d[\d,]*(?:\.\d+)?|NA|N\.A\.|\[●\])%?(?![\w.])/g;
-const cellNumber = (t) => (/\d/.test(t) ? (/^\(|^-/.test(t) ? -1 : 1) * Number(t.replace(/[(),%-]/g, '')) : null);
-
-/** Every table of peer rows in the document: the header's column order, and each named company's cells. */
-function peerTables(lines, names) {
-  const words = names.map((n) => [n, String(n).split(/[^a-z0-9]+/i).find((w) => w.length > 2)?.toLowerCase()]).filter(([n, w]) => w && !PEER_NOT_A_NAME.test(n));
-  const tables = [];
-  for (let top = 0; top < lines.length; top += 1) {
-    if (!/P\s*\/\s*E\b|\bPE\b/i.test(lines[top].line)) continue;
-    const head = lines.slice(Math.max(0, top - 3), top + 5);
-    const columns = {};
-    for (const [field, label] of Object.entries(PEER_COLUMNS)) {
-      const at = head.map((l) => l.line.search(label)).find((x) => x >= 0);
-      if (at !== undefined) columns[field] = at;
-    }
-    if (!('nav' in columns) || !('eps' in columns)) continue;
-    const rows = new Map();
-    for (let i = top + 1; i < Math.min(lines.length, top + 60); i += 1) {
-      const lower = lines[i].line.toLowerCase();
-      for (const [name, word] of words) {
-        if (rows.has(name) || !lower.includes(word)) continue;
-        let text = lines[i].line.slice(lower.indexOf(word));
-        for (let j = 1; j <= 2 && (text.match(CELL) ?? []).length < 4; j += 1) text += `  ${lines[i + j]?.line ?? ''}`;
-        const cellsOfRow = text.match(CELL) ?? [];
-        if (cellsOfRow.length >= 4) rows.set(name, { cells: cellsOfRow.map(cellNumber), page: lines[i].page });
-      }
-    }
-    if (rows.size) tables.push({ columns, rows });
-  }
-  return tables;
-}
-
-/**
- * A peer figure is proven when one cell position holds that field's value on at least two companies' rows, and the
- * positions of the fields run in the same left-to-right order as the header's words. That fixes the column.
- */
-export function judgePeer(key, value, detail, filings) {
-  const [, name, field] = key.match(/^peer\[(.+)\]\.(\w+)$/) ?? [];
-  const peers = (detail.peerCompanies ?? []).map((p) => ({ ...p, name: p.normalizedName ?? p.companyName }));
-  for (const doc of filings) {
-    for (const table of peerTables(doc.lines, peers.map((p) => p.name))) {
-      const row = table.rows.get(name);
-      if (!row) continue;
-      const source = `${doc.type} page ${row.page}`;
-      if (field === 'isListed') return value === true ? { verdict: 'matches', source, note: 'a row of the listed-peer table' } : null;
-      const at = {};
-      for (const f of Object.keys(table.columns)) {
-        const stored = peers.map((p) => [table.rows.get(p.name), Number(p[f])]).filter(([r, v], i) => r && !isEmpty(peers[i][f]) && !Number.isNaN(v));
-        if (stored.length < 2) continue;
-        const width = Math.min(...stored.map(([r]) => r.cells.length));
-        const positions = Array.from({ length: width }, (_, i) => i).filter((i) => stored.every(([r, v]) => r.cells[i] !== null && equals(r.cells[i], v)));
-        if (positions.length) at[f] = positions;
-      }
-      if (!at[field] || row.cells[at[field][0]] === null || !equals(row.cells[at[field][0]], Number(value))) continue;
-      const order = Object.keys(at).sort((a, b) => table.columns[a] - table.columns[b]);
-      // Basic and diluted EPS are often equal, so each field takes the first position right of the one before it.
-      let last = -1;
-      const inOrder = order.every((f) => { const next = at[f].find((i) => i > last); if (next === undefined) return false; last = next; return true; });
-      if (inOrder && order.length >= 3) return { verdict: 'matches', source, note: 'its column of the listed-peer table' };
-    }
-  }
-  return null;
-}
-
 // ---------------------------------------------------------------- the verdict on one value
 
 /**
@@ -606,7 +570,6 @@ export function judge({ key, value, detail, rules = [], filings = [], cg = null,
   }
   if (key.startsWith('page.statement.')) return judgeStatement(key, value, detail, filings, cg);
   if (key.startsWith('peer[')) {
-    const hit = judgePeer(key, value, detail, filings);
     if (hit) return hit;
   }
   const spec = FIELD_PROOF[key];
