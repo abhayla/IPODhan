@@ -260,11 +260,6 @@
     "reason": "UNVERIFIED, not triaged (#1312)"
   },
   {
-    "key": "scraper/src/scrapers/nse-scraper.ts :: timestamp: new Date().toISOString()",
-    "count": 1,
-    "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
     "key": "scraper/src/scrapers/nse-subscription-parser.ts :: timestamp: new Date().toISOString(),",
     "count": 1,
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."

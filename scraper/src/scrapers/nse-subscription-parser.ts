@@ -141,6 +141,7 @@ export function parseNSESubscriptionTableRows(
     ipoCompanyName: companyName,
     ipoSymbol: symbol,
     totalSubscription: found.totalSubscription,
+    // app-clock-ok: the reading's own fetch time, moved unchanged from the browser fallback
     timestamp: new Date().toISOString(),
   };
 }
