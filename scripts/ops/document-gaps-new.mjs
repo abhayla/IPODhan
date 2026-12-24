@@ -60,7 +60,6 @@ export function newOrGrown(latest, previous) {
 }
 
 const SITE = 'https://ipodhan.com';
-const FETCHER = '../../scraper/src/services/field-plan-walk-chittorgarh-fetcher.ts';
 // Where the public detail answer keeps each table's columns.
 const API_PART = { ipos: 'ipo', ipo_details: 'ipoDetails', financial_data: 'financialData', anchor_investors: 'anchorInvestor' };
 const blank = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
@@ -102,7 +101,7 @@ async function getJson(path) {
 
 async function measureChittorgarh() {
   try {
-    const { buildChittorgarhFetcher, ChittorgarhFieldFetcherState, CHITTORGARH_SERVEABLE_FIELDS } = await import(FETCHER);
+    const { buildChittorgarhFetcher, ChittorgarhFieldFetcherState, CHITTORGARH_SERVEABLE_FIELDS } = await import('../../scraper/src/services/field-plan-walk-chittorgarh-fetcher.ts');
     const pages = [];
     for (const status of LIVE) {
       for (let page = 1, more = true; more; page += 1) {
