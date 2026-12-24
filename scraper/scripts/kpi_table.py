@@ -433,7 +433,7 @@ _CAPITALISATION = re.compile(r"capitali[sz]ation", re.I)
 _PRE_OFFER = re.compile(r"\bpre[\s-]*(?:issue|offer)\b", re.I)
 # The pre-offer column is the first figure; the adjusted column beside it is "[●]" or another figure.
 _CAP_TOTAL = re.compile(
-    _MARKER + r"total\s+(?:borrowings?|debts?)\b(?:\s*\([^()]*(?:\([^()]*\))?[^()]*\))?\s+(\d[\d,]*(?:\.\d+)?)\s", re.I)
+    _MARKER + r"total\s+(?:borrowings?|debts?)\b(?:\s*\([^()]*(?:\([^()]*\))?[^()]*\)|\s*[+=])*\s+(\d[\d,]*(?:\.\d+)?)\s", re.I)
 _BORROWING_PART = re.compile(
     _MARKER + r"(?:(long|short)[\s-]*term\s+|(non[\s-]*current|current)\s+)?borrowings?\b", re.I)
 
@@ -443,7 +443,7 @@ def _page_unit(text):
     return detect_unit_detail(re.sub(r"[`₹]", " ", text))[0]
 
 
-def _capitalisation_totals(page_texts):
+def _capitalisation_totals(page_texts, sums=()):
     """The total borrowings a capitalisation statement prints for the date before the offer."""
     for page, text in page_texts:
         if not text or not (_CAPITALISATION.search(text) and _PRE_OFFER.search(text)):
@@ -461,9 +461,34 @@ def _capitalisation_totals(page_texts):
             above = re.sub(r"\s+,", ",", " ".join(lines[:n]))
             dates = ({d for x in lines[:n] for d, _l in financial_ratios.period_tokens(x)}
                      or {d for d, _l in financial_ratios.period_tokens(above)})
+            value = float(m.group(1).replace(",", "")) * UNIT_CRORE[unit]
+            # A balance sheet column that adds up to it dates it better than a date read off the page's
+            # prose, which may name only the last year end while the column is the later stub.
+            summed = {s[1] for s in sums if s[1] is not None and abs(s[2] - value) <= _LOOSE_TOLERANCE}
+            if len(summed) == 1:
+                dates = summed
             if len(dates) == 1:
-                value = float(m.group(1).replace(",", "")) * UNIT_CRORE[unit]
                 yield "totalBorrowing", dates.pop(), value, basis, page, n, line.strip(), True, False
+
+
+# "16a", "VII", "IV-5", "C": the note reference printed between a balance sheet label and its figures.
+_NOTE_REF = re.compile(r"^\s*(?:\d{1,2}[a-z]?|\d\.\d{1,2}|[A-Z]|[IVX]{1,4}(?:-\d{1,2})?)\s+(?=[\d(-])")
+# "1 43.40", "3 ,437.18": the text layer splits a figure after its first digit.
+_SPLIT_FIGURE = re.compile(r"(?<![\d,.])(\d) (?=,\d{3}|\d{0,2},\d{3}|\d{1,3}\.\d\d(?!\d))")
+# Two sums match a printed total only to its own printed precision when no column date is known.
+_LOOSE_TOLERANCE = 0.002
+
+
+def _borrowing_values(rest):
+    return _values(_SPLIT_FIGURE.sub(r"\1", _NOTE_REF.sub(" ", rest)), True)
+
+
+def _agrees(read, period, value):
+    """A balance sheet sum confirms a total of its own date; a sum whose column dates could not be
+    read confirms only an exact match."""
+    if read[1] is None:
+        return abs(read[2] - value) <= _LOOSE_TOLERANCE
+    return read[1] == period and _same(value, read[2], True)
 
 
 def _borrowing_sums(page_texts, issuer):
@@ -481,17 +506,21 @@ def _borrowing_sums(page_texts, issuer):
             m = _BORROWING_PART.match(line)
             if not m:
                 continue
-            values = _values(line[m.end():], True)
-            columns = values and _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
-            if columns:
-                parts.append((n, line.strip(), columns, values))
-        # Exactly the non-current row and the current row, over the same columns.
+            values = _borrowing_values(line[m.end():])
+            if values:
+                columns = _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
+                columns = columns or [None] * len(values)
+                parts.append((n, line.strip(), columns, values, bool(m.group(1) or m.group(2))))
+        # Exactly the non-current row and the current row, over the same columns. A page that names
+        # them so may also carry a note table of bare "Borrowings" rows, which is not the pair.
+        parts = [x for x in parts if x[4]] or parts
         if len(parts) != 2 or parts[0][2] != parts[1][2]:
             continue
-        (n, first, columns, a), (_n, second, _c, b) = parts
+        (n, first, columns, a, _), (_n, second, _c, b, _) = parts
         basis = financial_ratios.statement_basis(text)
         for period, x, y in zip(columns, a, b):
-            if x is not None or y is not None:
+            # A table that deducts the borrowings prints them in brackets; it is no balance sheet column.
+            if (x is not None or y is not None) and min(x or 0, y or 0) >= 0:
                 value = ((x or 0) + (y or 0)) * UNIT_CRORE[unit]
                 yield "totalBorrowing", period, value, basis, page, n, first + " + " + second, True, True
 
@@ -522,7 +551,7 @@ def _confirmed_totals(page_texts, issuer, sums):
                 if value is None:
                     continue
                 value = value * UNIT_CRORE[unit]
-                if any(s[1] == period and _same(s[2], value, True) for s in sums):
+                if any(_agrees(s, period, value) for s in sums):
                     yield "totalBorrowing", period, value, basis, page, n, line.strip(), True, False
 
 
@@ -530,8 +559,8 @@ def _rows(page_texts):
     """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
     issuer = _issuer_key(page_texts)
     tails = page_tails(page_texts)
-    yield from _capitalisation_totals(page_texts)
     sums = list(_borrowing_sums(page_texts, issuer))
+    yield from _capitalisation_totals(page_texts, sums)
     yield from sums
     yield from _confirmed_totals(page_texts, issuer, sums)
     for page, text in page_texts:
@@ -602,8 +631,12 @@ def read_period_figures(page_texts, reads=None):
     counts for the stated one, so it can prove it but never makes a second set of its own.
     """
     seen = {}
+    undated = []
     reads = _rows(page_texts) if reads is None else reads
     for key, period, value, basis, page, n, quote, money, statutory in reads:
+        if period is None:
+            undated.append((value, basis, page, n, quote, money, statutory))
+            continue
         seen.setdefault((key, period), []).append((value, basis, page, n, quote, money, statutory))
     stated = {b for reads in seen.values() for _v, b, *_r in reads if b}
     figures, refused = {}, []
@@ -624,6 +657,8 @@ def read_period_figures(page_texts, reads=None):
             if key == "totalBorrowing" and confirming and len(group) == len(own):
                 refused.append((key, period, basis, "balance_sheet_differs"))
                 continue
+            if key == "totalBorrowing" and len(group) == len(own):
+                group = own + [r for r in undated if abs(r[0] - first[0]) <= _LOOSE_TOLERANCE]
             if any(not _same(first[0], r[0], r[5]) for r in own[1:]):
                 refused.append((key, period, basis, "printed_values_differ"))
                 continue
