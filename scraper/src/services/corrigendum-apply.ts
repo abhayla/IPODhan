@@ -57,6 +57,15 @@ export interface Change {
 const num = (raw: unknown): number | null => (raw === null || raw === undefined || raw === '' ? null : Number(raw));
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 const close = (a: number, b: number): boolean => Math.abs(a - b) < 0.006;
+/**
+ * An amount agrees with the corrected filing when it is the corrected calculation at the precision it is
+ * stored (18.80 crore for 25,07,200 x 75), and no closer to the superseded one.
+ */
+const agrees = (old: number, corrected: number, superseded: number | null): boolean =>
+  Math.abs(old - corrected) <= corrected * 0.001 &&
+  (superseded === null || Math.abs(old - corrected) <= Math.abs(old - superseded));
+/** Rupees or crore: what a market capitalisation column may hold. */
+const AMOUNT_UNITS = [1, 1e7];
 /** The notice prints lakhs or millions; the column may hold crore. */
 const UNIT_SCALES = [0.01, 0.1, 1];
 
@@ -116,10 +125,17 @@ export function planCorrections(
   for (const v of stored.valuations) {
     put('ipo_valuation', v, 'totalSharesAtFloor', totalFloor, offer, total !== undefined);
     put('ipo_valuation', v, 'totalSharesAtCap', totalCap, offer, total !== undefined);
-    put('ipo_valuation', v, 'freshSharesAtFloor', freshFloor, offer);
-    put('ipo_valuation', v, 'freshSharesAtCap', freshCap, offer);
-    put('ipo_valuation', v, 'sharesAtFloor', freshFloor, offer);
-    put('ipo_valuation', v, 'sharesAtCap', freshCap, offer);
+    // With no proof either way about an offer for sale, a count equal to the corrected total still agrees.
+    const unsold = !num(v.ofsShares) && !ofsIssue;
+    for (const [column, fresh, whole] of [
+      ['freshSharesAtFloor', freshFloor, totalFloor],
+      ['freshSharesAtCap', freshCap, totalCap],
+      ['sharesAtFloor', freshFloor, totalFloor],
+      ['sharesAtCap', freshCap, totalCap],
+    ] as const) {
+      if (fresh === undefined && unsold && num(v[column]) === whole) continue;
+      put('ipo_valuation', v, column, fresh, offer);
+    }
     if (values.ofsShares !== undefined) put('ipo_valuation', v, 'ofsShares', values.ofsShares, offer);
     for (const column of ['mcapAtFloor', 'mcapAtCap']) {
       const mcap = num(v[column]);
@@ -128,41 +144,59 @@ export function planCorrections(
       const at = column.slice('mcap'.length);
       const oldFresh = num(v[`freshShares${at}`]) ?? num(v[`shares${at}`]);
       const newFresh = at === 'AtFloor' ? freshFloor : freshCap;
-      const scaled =
-        pre !== null && oldFresh !== null && newFresh !== undefined
-          ? round2((mcap * (pre + newFresh)) / (pre + oldFresh))
-          : null;
+      let scaled: number | null = null;
+      if (pre !== null && newFresh !== undefined) {
+        const price = num(v[`price${at.slice('At'.length)}`]);
+        const already =
+          price !== null &&
+          AMOUNT_UNITS.some((unit) =>
+            agrees(mcap, ((pre + newFresh) * price) / unit, oldPost === null ? null : (oldPost * price) / unit)
+          );
+        if (already) continue;
+        if (oldFresh !== null) scaled = round2((mcap * (pre + newFresh)) / (pre + oldFresh));
+      }
       put('ipo_valuation', v, column, scaled, true, true);
     }
   }
 
   put('ipo_details', stored.details, 'sharesPostIssue', post, offer, true);
-  put('ipo_details', stored.details, 'marketMakerShares', values.marketMakerShares, topics.has('market_maker'));
+  const cap = num(stored.valuations[0]?.priceCap) ?? num(stored.ipo?.priceRangeMax);
+
+  // A notice can strike out the market maker count and leave the offer as it was (Harit). The stored count
+  // stands when it is exactly the offer's shares less the categories.
+  const offerShares = total ?? (!offer && freshOnly && pre !== null && oldPost !== null ? oldPost - pre : undefined);
+  const categories = ['qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered'].map((c) => num(stored.details?.[c]));
+  const extra = (num(stored.details?.employeeSharesOffered) ?? 0) + (num(stored.details?.anchorSharesOffered) ?? 0);
+  const marketMaker = num(stored.details?.marketMakerShares);
+  const addsUp =
+    values.marketMakerShares === undefined &&
+    offerShares !== undefined &&
+    categories.every((c) => c !== null) &&
+    offerShares - (categories as number[]).reduce((sum, c) => sum + c, extra) === marketMaker;
+  if (!addsUp) {
+    put('ipo_details', stored.details, 'marketMakerShares', values.marketMakerShares, topics.has('market_maker'));
+  }
 
   // Money moves only when it was the old share count times the cap price: then it scales with the count.
-  for (const v of stored.valuations.slice(0, 1)) {
-    const cap = num(v.priceCap);
-    const money = (table: FigureTable, row: StoredRow | null, column: string, was: number | null, now: number | undefined) => {
-      const old = num(row?.[column]);
-      if (old === null || !offer || !cap) return;
-      let next: number | null;
-      if (was !== null) {
-        // A figure that is not the old count times the price came from elsewhere (the exchange).
-        if (Math.abs(old - was * cap) > old * 0.005) return;
-        next = now === undefined ? null : round2((old * now) / was);
-      } else {
-        // The old count was never stored: only the corrected count times the price is known to be current.
-        if (now !== undefined && Math.abs(old - now * cap) <= old * 0.001) return;
-        next = now === undefined ? null : round2(now * cap);
-      }
-      if (next !== null && Math.abs(next - old) < old * 0.00001) return;
-      put(table, row, column, next, true, true);
-    };
-    const oldFresh = num(v.freshSharesAtCap) ?? num(v.sharesAtCap);
-    const oldTotal = num(v.totalSharesAtCap) ?? (freshOnly ? oldFresh : null);
-    money('ipo_details', stored.details, 'freshIssue', oldFresh, freshCap);
-    money('ipos', stored.ipo, 'issueSize', oldTotal, totalCap);
-  }
+  const money = (table: FigureTable, row: StoredRow | null, column: string, was: number | null, now: number | undefined) => {
+    const old = num(row?.[column]);
+    if (old === null || !offer || !cap) return;
+    if (now !== undefined && agrees(old, now * cap, was === null ? null : was * cap)) return;
+    let next: number | null = null;
+    if (was !== null) {
+      // A figure that is not the old count times the price came from elsewhere (the exchange).
+      if (Math.abs(old - was * cap) > old * 0.005) return;
+      if (now !== undefined) next = round2((old * now) / was);
+    } else if (now !== undefined) {
+      next = round2(now * cap);
+    }
+    put(table, row, column, next, true, true);
+  };
+  const first = stored.valuations[0];
+  const oldFresh = num(first?.freshSharesAtCap) ?? num(first?.sharesAtCap);
+  const oldTotal = num(first?.totalSharesAtCap) ?? (freshOnly ? oldFresh : null);
+  money('ipo_details', stored.details, 'freshIssue', oldFresh, freshCap);
+  money('ipos', stored.ipo, 'issueSize', oldTotal, totalCap);
 
   // A reservation row is changed only on a proven figure: they also come from the exchange, which
   // publishes the corrected ones.
@@ -219,7 +253,7 @@ async function loadStored(db: NoticeDb, ipoId: string): Promise<StoredFigures> {
   const id = sql`${ipoId}::uuid`;
   const all = async (query: ReturnType<typeof sql>) => (await rows(db, query)).map(camel);
   return {
-    ipo: (await all(sql`SELECT id, issue_size, '' AS key FROM ipos WHERE id = ${id}`))[0] ?? null,
+    ipo: (await all(sql`SELECT id, issue_size, price_range_max, '' AS key FROM ipos WHERE id = ${id}`))[0] ?? null,
     details: (await all(sql`SELECT *, '' AS key FROM ipo_details WHERE ipo_id = ${id}`))[0] ?? null,
     // Row keys are the admin's (child-row-keys.ts), so a row hold matches.
     valuations: (await all(sql`SELECT * FROM ipo_valuation WHERE ipo_id = ${id}`)).map((r) => ({

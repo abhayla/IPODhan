@@ -77,3 +77,65 @@ describe('planCorrections', () => {
     expect(planCorrections(harit, stored, 'apply').map((c) => [c.column, c.value])).toEqual([['marketMakerShares', null]]);
   });
 });
+
+const harit = readNotice(
+  JSON.parse(fs.readFileSync(new URL('../../fixtures/corrigendum/harit.json', import.meta.url), 'utf8')).pages,
+  { floor: 114, cap: 120 }
+);
+const none = { valuations: [], reservation: [], financialData: null, statements: [] };
+
+describe('hold keeps what already agrees with the corrected filing', () => {
+  /** ipodhan.com serves 18.80 crore for Apar: 25,07,200 x 75 = 18,80,40,000, already the corrected amount. */
+  it('keeps the live issue size and a market capitalisation that are already corrected', () => {
+    const live = structuredClone(stored);
+    live.ipo!.issueSize = '188000000.00';
+    live.valuations[0].mcapAtCap = '71.38';
+    const columns = planCorrections(verdict, live, 'hold').map((c) => c.column);
+    expect(columns).not.toContain('issueSize');
+    expect(columns).not.toContain('mcapAtCap');
+    expect(columns).toContain('freshIssue');
+  });
+
+  it('keeps a corrected issue size when an offer for sale cannot be ruled out (production, no details)', () => {
+    const prod: StoredFigures = {
+      ...structuredClone(stored),
+      details: null,
+      ipo: { id: 'i', key: '', issueSize: '188000000.00' },
+    };
+    prod.valuations[0].freshSharesAtCap = '2507200';
+    const columns = planCorrections(verdict, prod, 'hold').map((c) => c.column);
+    expect(columns).not.toContain('issueSize');
+    expect(columns).not.toContain('freshSharesAtCap');
+    expect(columns).toContain('totalSharesAtCap');
+  });
+
+  /** Harit on staging, 24 Dec: 58,33,200 shares less the categories 55,40,400 is the stored 2,92,800. */
+  const haritStored: StoredFigures = {
+    ...none,
+    ipo: { id: 'i', key: '', issueSize: '700000000.00', priceRangeMax: 120 },
+    details: {
+      id: 'd', key: '', marketMakerShares: '292800', sharesPreIssue: '14832000', sharesPostIssue: '20665200',
+      qibSharesOffered: '52800', niiSharesOffered: '1386000', retailSharesOffered: '4101600',
+      freshIssue: '700000000.00', ofsIssue: '0.00',
+    },
+  };
+
+  it.each(['hold', 'apply'] as const)('%s: Harit does not change', (mode) => {
+    expect(planCorrections(harit, haritStored, mode)).toEqual([]);
+  });
+
+  it('blanks a market maker count that does not add up', () => {
+    const wrong = structuredClone(haritStored);
+    wrong.details!.marketMakerShares = '300000';
+    expect(planCorrections(harit, wrong, 'hold').map((c) => c.column)).toEqual(['marketMakerShares']);
+  });
+
+  it.each(['hold', 'apply'] as const)('%s: a second pass plans nothing', (mode) => {
+    const rows = structuredClone(stored);
+    const all = [rows.ipo, rows.details, rows.financialData, ...rows.valuations, ...rows.statements];
+    for (const c of planCorrections(verdict, rows, mode)) {
+      all.find((r) => r?.id === c.rowId)![c.column] = c.value === null ? null : String(c.value);
+    }
+    expect(planCorrections(verdict, rows, mode)).toEqual([]);
+  });
+});

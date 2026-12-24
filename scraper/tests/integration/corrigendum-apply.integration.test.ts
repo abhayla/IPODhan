@@ -103,6 +103,19 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     await seed();
   });
 
+  it('keeps a corrected issue size through repeated hold passes', async () => {
+    await seed();
+    await db.execute(sql`UPDATE ipos SET issue_size = 188000000 WHERE id = ${IPO}::uuid`);
+    for (const pass of [1, 2, 3]) {
+      const changed = await applyCorrections(db, IPO, 'hold');
+      expect(changed.map((c) => c.column)).not.toContain('issueSize');
+      if (pass > 1) expect(changed).toEqual([]);
+    }
+    const row = await one(sql`SELECT issue_size FROM ipos WHERE id = ${IPO}::uuid`);
+    expect(Number(row.issue_size)).toBe(188000000);
+    await seed();
+  });
+
   it('leaves a financial statements list an admin owns', async () => {
     await db.execute(sql`INSERT INTO financial_statements (ipo_id, fiscal_year, basis, unit, net_worth)
       VALUES (${IPO}::uuid, 2026, 'STANDALONE', 'LAKH', 1642.29)`);
