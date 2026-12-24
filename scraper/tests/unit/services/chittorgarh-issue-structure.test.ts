@@ -121,6 +121,34 @@ describe('planIssueStructureFill', () => {
     expect(planIssueStructureFill(kwick, { ...empty(), reservation: rows }, own).reservationSet).toBeNull();
   });
 
+  it('does not treat a value a document also printed as its own (R-PR2166 B1)', () => {
+    const stored: StoredStructure = {
+      ...empty(),
+      valuation: { pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 5641600, freshSharesAtCap: 4561600, ofsShares: 1080000 },
+      receipts: [{ table: 'ipo_valuation', field: 'totalSharesAtCap', value: '5641600' }],
+    };
+    const mine: LastWritten = (t, f) => (t === 'ipo_valuation' ? String(stored.valuation![f]) : undefined);
+    const changed = { ...kwick, totalShares: 5000000, freshShares: 3920000 };
+    const p = planIssueStructureFill(changed, stored, mine);
+    expect(p.ipo_valuation.totalSharesAtCap).toBeUndefined();
+    expect(p.ipo_valuation).toEqual({ freshSharesAtCap: null, ofsShares: null });
+  });
+
+  it('clears its own share counts when they can no longer add up (R-PR2166 B4)', () => {
+    const own = { pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 5641600, freshSharesAtCap: 4561600, ofsShares: 1080000 };
+    const mine: LastWritten = (t, f) => (t === 'ipo_valuation' ? String(own[f as 'ofsShares']) : undefined);
+    // The page's share counts moved before its rupee amount did: no total to check them against.
+    const noTotal = planIssueStructureFill({ ...kwick, totalShares: null, freshShares: 3920000 }, { ...empty(), valuation: own }, mine);
+    expect(noTotal.ipo_valuation).toEqual({ totalSharesAtCap: null, freshSharesAtCap: 3920000 });
+    // A document wrote the split; the fill's total no longer matches it.
+    const doc = { ...own, freshSharesAtCap: 4000000, ofsShares: 1000000 };
+    const total: LastWritten = (t, f) => (t === 'ipo_valuation' && f === 'totalSharesAtCap' ? '5641600' : undefined);
+    expect(planIssueStructureFill(kwick, { ...empty(), valuation: doc }, total).ipo_valuation).toEqual({ totalSharesAtCap: null });
+    // A document total the page cannot confirm: nothing is written beside it.
+    const docTotal = planIssueStructureFill({ ...kwick, totalShares: null }, { ...empty(), valuation: { pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 6000000 } }, nothingMine);
+    expect(docTotal.ipo_valuation).toEqual({});
+  });
+
   it('adds only max allottees to a document\'s reservation rows, where the share count matches', () => {
     const runwal = readChittorgarhIssueStructure(RUNWAL);
     const rows = [

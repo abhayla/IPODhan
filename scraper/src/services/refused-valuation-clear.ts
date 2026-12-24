@@ -57,6 +57,9 @@ interface Provenance {
   data_lineage: { docType?: unknown; documentId?: unknown } | null;
 }
 
+/** Spec section 1, price-dependent figures: a later document in this order is not undone by an earlier one's refusal. */
+const PRICE_DOCUMENT_RANK: Readonly<Record<string, number>> = { DRHP: 0, RHP: 1, PRICE_BAND_AD: 2, CORRIGENDUM: 3, ADDENDUM: 3, PROSPECTUS: 4 };
+
 const isRefusedValue = (stored: unknown, refused: unknown): boolean =>
   refused !== null && refused !== undefined && comparable(stored) === comparable(refused);
 
@@ -71,7 +74,12 @@ export function valuationKeepReason(a: {
 }): string | null {
   const later = a.supporters.some((s) => s.docType !== 'DRHP' && s.documentId !== a.documentId);
   if (a.docType === 'DRHP' && later) return 'a later document printed it';
-  if (isRefusedValue(a.stored, a.refused)) return null;
+  if (isRefusedValue(a.stored, a.refused)) {
+    const refusing = PRICE_DOCUMENT_RANK[a.docType];
+    const outranked =
+      refusing !== undefined && a.supporters.some((s) => s.documentId !== a.documentId && (PRICE_DOCUMENT_RANK[s.docType] ?? -1) > refusing);
+    return outranked ? 'a later document printed it' : null;
+  }
   if (later) return 'another document supplied it';
   if (a.supporters.length > 0) return null;
   const p = a.provenance;

@@ -161,7 +161,14 @@ export function makeIssueStructureFillDeps(args: {
       const reservation = await db.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, ipoId));
       // The row the page reads (web printed-valuation.ts).
       const valuation = valuations.find((v: any) => v.pricingEvent === 'PROSPECTUS') ?? valuations[0] ?? null;
+      const receipted = await db.execute(
+        sql`select r.table_name as "table", r.field_name as field, r.value
+              from document_field_receipts r join documents d on d.id = r.document_id
+             where d.ipo_id = ${ipoId}::uuid and r.table_name in ('ipos', 'ipo_details', 'ipo_valuation')
+               and (r.table_name <> 'ipo_valuation' or r.row_key = ${valuation?.pricingEvent ?? 'PRICE_BAND_AD'})`
+      );
       const stored: StoredStructure = {
+        receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,
         ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
         details: details ?? null,
         valuation,

@@ -91,6 +91,17 @@ describe.skipIf(!RUN)('refused valuation figures and shared receipts (ipodhan_te
     expect(Number(await pe())).toBe(18.5);
   });
 
+  it('keeps the refused figure when a later-ranked document printed it (R-PR2166 B5)', async () => {
+    for (const later of [PRO]) {
+      await stored();
+      await receipt(later, 'ipo_valuation', 'PROSPECTUS', 'peAtCap', '18.5');
+      const result = await clearPe('RHP', RHP, 18.5);
+      expect(result.kept[0].why).toBe('a later document printed it');
+      expect(Number(await pe())).toBe(18.5);
+      expect((await receipts()).map((r) => r.document_id)).toContain(later);
+    }
+  });
+
   it('clears the figure that IS the refused one, and one the row record says a draft wrote', async () => {
     await stored();
     expect((await clearPe('RHP', RHP, 18.5)).cleared).toEqual(['PROSPECTUS.peAtCap']);
