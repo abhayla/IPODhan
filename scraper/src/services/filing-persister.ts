@@ -2987,7 +2987,7 @@ export async function persistFilingExtraction(
   // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
   // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
   const revised =
-    (Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0) &&
+    [readShareFacts.details, readShareFacts.reservation, readShareFacts.valuation].some((part) => Object.keys(part).length > 0) &&
     ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
   const shareFacts = revised
     ? {

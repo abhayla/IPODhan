@@ -158,4 +158,17 @@ describe('filing-persister: share facts', () => {
     expect(JSON.stringify((await run({ extra })).valuationUpsert.mock.calls)).toContain('ofsShares');
     expect(JSON.stringify((await run({ extra, corrigendum: true })).valuationUpsert.mock.calls)).not.toContain('ofsShares');
   });
+
+  it('saves no offer count from a filing whose only share facts are those counts while a corrigendum is on file', async () => {
+    const extra = {
+      reservation: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      shares_pre_issue: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      shares_post_issue: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      market_maker_shares: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      employee_discount: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      issue_size_shares: { value: { total: 3996000, fresh: 3996000, offer_for_sale: null }, page: 1, check: { passed: true, name: 'issue_table_arithmetic' } },
+    };
+    expect(JSON.stringify((await run({ extra })).valuationUpsert.mock.calls)).toContain('totalSharesAtCap');
+    expect(JSON.stringify((await run({ extra, corrigendum: true })).valuationUpsert.mock.calls)).not.toContain('3996000');
+  });
 });
