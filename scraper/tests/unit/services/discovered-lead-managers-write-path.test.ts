@@ -10,6 +10,7 @@ vi.mock('@ipodhan/shared/repositories', async (importOriginal) => {
 
 vi.mock('@ipodhan/shared/services/brlm-child-row-sync', () => ({
   syncBrlmChildRows: vi.fn().mockResolvedValue({ skipped: null, inserted: 0, deleted: 0 }),
+  stampBrlmRowSources: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';

@@ -468,7 +468,7 @@ describe('MarketHolidayRepository', () => {
       await repository.findAll({ upcoming: true });
 
       const getCall = mockGet.mock.calls[0];
-      expect(getCall[0]).toBe('market_holidays:list:upcoming');
+      expect(getCall[0]).toMatch(/^market_holidays:list:upcoming:\d{4}-\d{2}-\d{2}$/);
     });
   });
 

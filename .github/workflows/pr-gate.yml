@@ -319,6 +319,10 @@ jobs:
         # scripts/lib/nse-holiday-calendar.mjs; a weakened answer-state or plan rule turns red here.
         run: node --test scripts/tests/nse-holiday-calendar.test.mjs
 
+      - name: Served holiday-list check self-tests (E-holiday-api-check)
+        # market_holidays_served_matches_table imports its verdict from scripts/lib/served-holiday-checks.mjs.
+        run: node --test scripts/tests/served-holiday-checks.test.mjs
+
       - name: Delisted-row check self-tests (#983)
         # d_delisted_reads imports its predicate from scripts/lib/delisting-checks.mjs.
         run: node --test scripts/tests/delisting-checks.test.mjs
