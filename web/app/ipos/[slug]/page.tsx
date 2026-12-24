@@ -75,6 +75,7 @@ import { InShortCard } from '@/components/ipo-detail/InShortCard';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
 import { ListingNotConfirmedNotice } from '@/components/ipo-detail/ListingNotConfirmedNotice';
 import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
+import { countsBlankInFiling } from '@/lib/ipo-detail/counts-blank';
 import { readAboutSource } from '@/lib/ipo-detail/about-source';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '@/lib/logger';
@@ -918,9 +919,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   category={applicationCategory}
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
-                  countsBlankInFiling={openFailures.some(
-                    (f) => f.tableName === 'ipo_details' && f.fieldName === 'qibSharesOffered' && f.cause?.endsWith(': category_counts_printed_blank')
-                  )}
+                  countsBlankInFiling={countsBlankInFiling(openFailures, documents)}
                 />
                 {isMainboard && <BidLimitsTable />}
               </section>

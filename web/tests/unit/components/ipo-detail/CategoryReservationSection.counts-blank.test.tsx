@@ -8,13 +8,13 @@ const pct = { qib: 50, nii: 15, retail: 35 };
 describe('CategoryReservationSection: why the share counts are blank', () => {
   it('states the proven reason when the offer document prints no counts', () => {
     render(<CategoryReservationSection reservationData={empty} allocationPct={pct} countsBlankInFiling />);
-    expect(screen.getByText(/offer document leaves the share count for each category blank/i)).toBeTruthy();
+    expect(screen.getByText(/offer document leaves the QIB, non-institutional and retail share counts blank/i)).toBeTruthy();
     expect(screen.queryByText(/not available yet/i)).toBeNull();
   });
 
   it('keeps the plain note when nothing proves why', () => {
     render(<CategoryReservationSection reservationData={empty} allocationPct={pct} />);
     expect(screen.getByText(/not available yet/i)).toBeTruthy();
-    expect(screen.queryByText(/leaves the share count/i)).toBeNull();
+    expect(screen.queryByText(/share counts blank/i)).toBeNull();
   });
 });

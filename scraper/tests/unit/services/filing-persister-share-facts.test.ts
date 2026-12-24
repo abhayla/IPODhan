@@ -145,6 +145,11 @@ describe('filing-persister: category counts the filing prints as dots', () => {
     ]);
   });
 
+  it('closes an earlier open row before recording again, so one row stays open', async () => {
+    const { failures } = await run({ fields: DOTS });
+    expect(failures.markResolved.mock.invocationCallOrder[0]).toBeLessThan(failures.recordFailure.mock.invocationCallOrder[0]);
+  });
+
   it('records nothing while the reservation switch is off', async () => {
     const { failures } = await run({ on: false, fields: DOTS });
     expect(countFailures(failures)).toEqual([]);

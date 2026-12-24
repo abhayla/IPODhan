@@ -4957,11 +4957,12 @@ export async function persistFilingExtraction(
     }
   }
 
-  // The page states why its count columns are blank from this record (OD-312 reason for `reservation`).
+  // The page states why its count columns are blank from this record (OD-319). One open row per IPO.
   if (apply && deps.fieldExtractionFailures && (shareFacts.countsPrintedBlank || details.qibSharesOffered !== undefined)) {
     try {
       const stored = shareFacts.countsPrintedBlank ? await loadStoredDetails() : null;
-      if (stored && stored.ok && (stored.row?.qibSharesOffered ?? null) === null) {
+      if (stored?.ok && (stored.row?.qibSharesOffered ?? null) === null) {
+        await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'qibSharesOffered', '', EMPTY_SECTION_RULE_ID);
         await deps.fieldExtractionFailures.recordFailure({
           ipoId,
           tableName: 'ipo_details',

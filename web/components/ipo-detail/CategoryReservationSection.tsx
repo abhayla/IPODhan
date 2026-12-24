@@ -233,7 +233,7 @@ export function CategoryReservationSection({
           {allocationEntries.length > 0 && categories.length === 0 && (
             <p className="text-xs text-muted-foreground">
               {countsBlankInFiling
-                ? 'The offer document leaves the share count for each category blank, to be filled in after the issue price is fixed.'
+                ? 'The offer document leaves the QIB, non-institutional and retail share counts blank, to be filled in after the issue price is fixed.'
                 : 'Share counts for each category are not available yet.'}{' '}
               The split above is the percentage of the net offer printed in the offer document or price band advertisement.
             </p>
