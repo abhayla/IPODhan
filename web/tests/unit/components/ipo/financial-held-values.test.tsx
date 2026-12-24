@@ -102,6 +102,12 @@ describe('a figure the statements table refuses', () => {
     const point = transformFinancialDataWithMargins(column, [impossible], 84).find((r) => r.year === 'FY2024');
     expect(point).toMatchObject({ revenue: 99, totalIncome: null });
   });
+
+  it('stays off when a part-year row of the same year holds a value', () => {
+    const partYear = statement(2024, { periodEnd: '2023-09-30', revenue: null, totalIncome: '900' });
+    const point = transformFinancialDataWithMargins(column, [partYear, impossible], 84).find((r) => r.year === 'FY2024');
+    expect(point?.totalIncome).toBeNull();
+  });
 });
 
 describe('each chart needs two points of its own', () => {

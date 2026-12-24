@@ -150,7 +150,7 @@ export default function FinancialPerformanceCharts({
           aria-live="polite"
         >
           {/* Charts Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 gap-6">
             {/* Revenue Chart */}
             {series.topLine.length > 0 && (
               <div className="bg-card rounded-lg border p-2 sm:p-6">

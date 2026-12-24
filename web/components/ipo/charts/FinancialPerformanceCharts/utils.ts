@@ -106,7 +106,9 @@ const STATEMENT_MEASURES: Array<[Measure, 'revenue' | 'pat' | 'ebitda' | 'totalI
 
 /** `year:measure` for every figure a statement row holds and the sanity check refuses: no column may bring it back. */
 function refusedFigures(statements: FinancialStatementView[], priceCap?: number | null): Set<string> {
-  const { rows } = sanitizeStatementRows(statements, { priceCap });
+  // Only a full year speaks for a year: a part-year row of the same year vouches for nothing.
+  const fullYears = statements.filter((r) => isFullYearRow(r));
+  const { rows } = sanitizeStatementRows(fullYears, { priceCap });
   const kept = new Set<string>();
   for (const row of rows) {
     for (const [measure, key] of STATEMENT_MEASURES) {
@@ -114,7 +116,7 @@ function refusedFigures(statements: FinancialStatementView[], priceCap?: number 
     }
   }
   const refused = new Set<string>();
-  for (const row of statements) {
+  for (const row of fullYears) {
     for (const [measure, key] of STATEMENT_MEASURES) {
       if (parseNumeric(row[key]) !== null && !kept.has(`${row.fiscalYear}:${row.basis}:${measure}`)) {
         refused.add(`${row.fiscalYear}:${measure}`);
