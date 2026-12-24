@@ -658,3 +658,15 @@ def test_year_columns_that_add_up_to_the_figure_count_as_its_second_printing():
     assert o.read_objects_table(pages, lambda i: [row, plain])["items"][0]["printed_amount"] == 1300.0
     plain[1][1] = "3,471.62"  # the total cost is printed once and no years add up to it
     assert o.read_objects_table(pages, lambda i: [row, plain])["items"] == []
+
+
+def test_both_printings_must_stand_in_the_same_object_row():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]"]
+    columns = ["Particulars", "Amount Required", "From IPO Proceeds", "Internal Accruals", "Loan"]
+    refused = [columns, ["Plant", "4,679.76", "990.00", "3,000.00", "1.00"], gcp,
+               ["Total", "4,679.76", "990.00", "3,000.00", "1.00"]]
+    plain = [["Particulars", "Amount"], ["Plant", "4,679.76"], ["General corporate purposes", "[●]"]]
+    head = "Utilisation of Net Proceeds\n(₹ in Lakhs)\n"
+    # The total row repeats it, and the refused table is scanned from two heading pages.
+    pages = [(9, head), (10, head), (11, head)]
+    assert o.read_objects_table(pages, lambda i: {10: [refused], 11: [plain]}.get(i, []))["items"] == []
