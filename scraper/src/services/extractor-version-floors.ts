@@ -124,8 +124,11 @@
  * recorded as doing so (D106).
  * '@2026-12-24u' (E-post-issue-holding): the holding after the issue is read from the combined row or a sentence,
  * worked out from a prospectus's own share counts, or reported as awaiting the price.
+ *
+ * E-ratio-reserves-read takes '@2026-12-24v': ratio and balance sheet columns that stand beside a June or
+ * September column, or under split month headings, are dated and read, so stored offer documents are read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24u';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -224,8 +227,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
   // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
-  // Merge group 22 readers: offer documents only.
-  'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24u': ['RHP', 'PROSPECTUS'],
+  // E-ratio-reserves-read: column headings of the prospectus family's ratio and balance tables.
+  'extract_filing.py@2026-12-24v': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

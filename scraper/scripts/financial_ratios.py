@@ -390,6 +390,16 @@ def row_values(line, label_end):
     return [float(t.replace(",", "")) for t in runs[0]] if runs else []
 
 
+def _without_amounts(values):
+    """The values after a row's numerator and denominator amounts, when it prints them: the two
+    amounts must divide to the first ratio. Anything else is left whole, and the heading count
+    refuses it."""
+    if (len(values) >= 3 and values[1] and max(values[0], values[1]) >= 100
+            and abs(values[0] / values[1] - values[2]) <= 0.006):
+        return values[2:]
+    return values
+
+
 def _is_same_ratio_row(line, key):
     """Another data row of the SAME ratio: the row of the table above. Its
     header belongs to that table, so the search for this row's header stops."""
@@ -555,6 +565,7 @@ def read_ratio(page_texts, key, latest_period, stored_basis=None):
                 if wrapped is None:
                     continue
                 at, values = wrapped
+            values = _without_amounts(values)
             if not values:
                 continue
             headings, header_at, reason = read_row_headings(lines, at, len(values), key)

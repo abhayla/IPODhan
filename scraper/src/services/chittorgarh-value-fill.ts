@@ -35,7 +35,7 @@ import {
 } from './chittorgarh-value-fill-plan.js';
 import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
 import { loadFilingPages } from './chittorgarh-filing-pages.js';
-import type { FilingReading } from './chittorgarh-filing-readings.js';
+import { FilingReadingsBusyError, loadFilingReadings, type FilingReading } from './chittorgarh-filing-readings.js';
 import type { FilingPages } from './chittorgarh-filing-proof.js';
 import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
@@ -144,7 +144,8 @@ export async function runChittorgarhValueFill(
           kpi: readChittorgarhKpiPeriods(html),
           ...stored,
           filingPages,
-          filingReadings: deps.loadFilingReadings?.(filingPages),
+          // An older IPO is only re-proven, which uses no readings.
+          filingReadings: c.backlog ? undefined : deps.loadFilingReadings?.(filingPages),
           reproveOnly: c.backlog,
         });
         if ((await deps.write(c, plan, stored)) === false) {
@@ -161,6 +162,12 @@ export async function runChittorgarhValueFill(
       // An older IPO is settled by one read: what it leaves stays unsourced, so it must not come round again soon.
       await deps.markRead(c.ipoId, c.backlog ? VALUE_FILL_MEMO_SECONDS : VALUE_FILL_REREAD_SECONDS);
     } catch (err) {
+      // A busy box stays busy: end the cycle rather than fetch and wait for every IPO behind this one.
+      if (err instanceof FilingReadingsBusyError) {
+        s.read--;
+        s.deferred += due.length - due.findIndex((d) => d.c === c);
+        break;
+      }
       if (err instanceof ChittorgarhPageNotAsked) {
         s.read--;
         left[budget]++;
@@ -291,6 +298,7 @@ export function makeChittorgarhValueFillDeps(args: {
     pageIsOwn: makePageJudge(db as never),
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
+    loadFilingReadings: (pages) => loadFilingReadings(pages),
     async write(c, plan, decidedOn) {
       if (cellsOf(plan).length === 0 && Object.keys(plan.kpiStamps).length === 0) return true;
       const wrote = await db.transaction(async (tx: any) => {
