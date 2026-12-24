@@ -157,3 +157,73 @@ describe('planChittorgarhFill', () => {
     expect(plan.statements).toEqual([expect.objectContaining({ fiscalYear: 2024, cells: [{ column: 'pat', value: null }] })]);
   });
 });
+
+describe('a document record that contradicts the page (E-cg-fill-draft-conflict)', () => {
+  const at = (docType: string, value: string) => ({ tableName: 'financial_data', rowKey: '', fieldName: 'netWorth', value, docType });
+  const key = provenanceKey('financial_data', '', 'netWorth');
+
+  it('writes nothing where the draft, the RHP record and the page all differ', () => {
+    const plan = planChittorgarhFill(
+      input({ finalDocumentFiled: true, financialData: { netWorth: '100.00' }, hiddenDrafts: new Set([key]), receipts: [at('DRHP', '100.00'), at('RHP', '120.00')] })
+    );
+    expect(fdCell(plan, 'netWorth')).toBeUndefined();
+    expect(plan.skipped.join(' ')).toContain('a document record holds a different number');
+  });
+
+  it('writes nothing into a blank cell an RHP record fills differently, and clears its own earlier number', () => {
+    expect(fdCell(planChittorgarhFill(input({ receipts: [at('RHP', '120.00')] })), 'netWorth')).toBeUndefined();
+    const own = planChittorgarhFill(input({ financialData: { netWorth: '70.69' }, provenance: new Map([[key, cg('70.69')]]), receipts: [at('RHP', '120.00')] }));
+    expect(fdCell(own, 'netWorth')).toEqual({ column: 'netWorth', value: null });
+  });
+
+  it('writes the page number when a non-draft record prints it too', () => {
+    const plan = planChittorgarhFill(input({ receipts: [at('RHP', '70.69'), at('PRICE_BAND_AD', '120.00')] }));
+    expect(fdCell(plan, 'netWorth')?.value).toBe('70.69');
+  });
+});
+
+/** Figures as the live pages printed them on 24 Dec 2026; only the columns a case needs. */
+const printed = (periods: Array<[string, Record<string, number>]>) =>
+  ({ restated: true, consolidated: null, periods: periods.map(([end, values]) => ({ end, values })) }) as never;
+
+describe('two columns for one fiscal year', () => {
+  // Veritas: the fourth column is headed 30 Sep 2024, which shares FY2025 with the 31 March 2025 column.
+  const veritas = printed([
+    ['2026-09-30', { totalIncome: 1094.86 }],
+    ['2026-03-31', { totalIncome: 1848.6 }],
+    ['2025-03-31', { totalIncome: 1557.4 }],
+    ['2024-09-30', { totalIncome: 1117.49 }],
+  ]);
+
+  it('takes the year-end column, never an older part-year heading', () => {
+    const plan = planChittorgarhFill(input({ table: veritas, kpi: null, reads: new Map() }));
+    expect(value(plan, 2025, 'totalIncome')).toBe('1557.40');
+    expect(row(plan, 2025)?.periodEnd).toBe('2025-03-31');
+    expect(value(plan, 2027, 'totalIncome')).toBe('1094.86');
+  });
+
+  it('fills neither where two part-year columns share a year', () => {
+    const table = printed([['2026-09-30', { pat: 4 }], ['2026-06-30', { pat: 2 }], ['2025-12-31', { pat: 9 }]]);
+    const plan = planChittorgarhFill(input({ table, kpi: null, reads: new Map() }));
+    expect(plan.statements.map((s) => s.fiscalYear)).toEqual([2026]);
+  });
+});
+
+describe('a debt to equity printed as a percentage', () => {
+  // Ecofuel: the KPI table prints 33.02 where borrowings 27.53 over net worth 83.49 is 0.33.
+  const table = printed([['2026-03-31', { netWorth: 83.49, totalBorrowing: 27.53, totalIncome: 95.81 }]]);
+  const kpiOf = (debtToEquity: number) => ({ ...page.kpi!, fiscalYear: 2026, yearRatios: { debtToEquity }, full: {} }) as never;
+  const reads = (value: number) => new Map([['debtToEquity', { value }]]) as never;
+
+  it('is not written to the year row or to financial_data', () => {
+    const plan = planChittorgarhFill(input({ table, kpi: kpiOf(33.02), reads: reads(33.02) }));
+    expect(value(plan, 2026, 'debtToEquity')).toBeUndefined();
+    expect(fdCell(plan, 'debtToEquity')).toBeUndefined();
+  });
+
+  it('is written when it agrees in scale with the printed amounts', () => {
+    const plan = planChittorgarhFill(input({ table, kpi: kpiOf(0.33), reads: reads(0.33) }));
+    expect(value(plan, 2026, 'debtToEquity')).toBe('0.33');
+    expect(fdCell(plan, 'debtToEquity')?.value).toBe('0.33');
+  });
+});

@@ -152,6 +152,12 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       return mine ? { column, value: null } : null;
     }
     const receipts = receiptsOf(t, rowKey, column);
+    // A later document holding another number settles it: the page's figure is not a second source for it.
+    const finals = receipts.filter((r) => r.docType !== 'DRHP');
+    if (finals.length > 0 && !finals.some((r) => same(r.value, next))) {
+      plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: a document record holds a different number`);
+      return mine ? { column, value: null } : null;
+    }
     const supersededDraft =
       input.finalDocumentFiled &&
       receipts.some((r) => r.docType === 'DRHP' && same(r.value, next)) &&
@@ -189,8 +195,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const netWorthUnusable = usable.periods.some(
       ({ values: { netWorth, reserves } }) => netWorth !== undefined && reserves !== undefined && netWorth < reserves && !agrees(netWorth, reserves)
     );
-    for (const p of usable.periods) {
-      if (usable.periods.filter((q) => q.end === p.end).length > 1) continue;
+    for (const p of onePerYear(usable.periods)) {
       const values = { ...p.values } as Partial<Record<StatementColumn, number>>;
       if (netWorthUnusable) delete values.netWorth;
       columns.set(financialStatementsRowKey(fiscalYearOf(p.end), 'RESTATED') ?? '', { end: p.end, values });
@@ -218,7 +223,8 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       const n = ratiosOfYear?.[c];
       // Another year's ratio the fill wrote earlier stays; this KPI year's goes once the page stops printing it.
       if (n === undefined && !gone && !ratiosOfYear) continue;
-      const written = cell('financial_statements', key, c, prior?.[c], n === undefined ? null : n.toFixed(2));
+      const next = n === undefined || (c === 'debtToEquity' && offScale(n, column!.values)) ? null : n.toFixed(2);
+      const written = cell('financial_statements', key, c, prior?.[c], next);
       if (written) cells.push(written);
     }
     if (cells.length === 0) continue;
@@ -279,7 +285,10 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     return 'value' in r ? Number(r.value).toFixed(2) : null;
   };
   // Ratios are worked on a basis too: an unclear or clashing one leaves them blank.
-  const debtToEquity = usable ? read('debtToEquity') : null;
+  const printedRatio = usable ? read('debtToEquity') : null;
+  const wrongScale = printedRatio !== null && !!latestFull && offScale(Number(printedRatio), latestFull.values);
+  if (wrongScale) plan.skipped.push('financial_data.debtToEquity: ten times away from the printed borrowings over net worth');
+  const debtToEquity = wrongScale ? null : printedRatio;
   if (debtToEquity !== null) {
     push('debtToEquity', debtToEquity);
     const written = plan.financialData.find((c) => c.column === 'debtToEquity');
@@ -287,7 +296,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       !wasRefused(input.refusals, REFUSAL_TABLES, ['debtToEquity'], debtToEquity)) {
       plan.kpiStamps.debtToEquity = { fy: input.kpi.fiscalYear, v: Number(debtToEquity) };
     }
-  } else if (gone || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
+  } else if (gone || wrongScale || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
   for (const column of PERIOD_RATIOS) {
     const full = usable ? input.kpi?.full[column] : undefined;
     if (full === undefined) {
@@ -301,6 +310,27 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     if (written ? written.value === next : same(stored[column], next)) plan.kpiStamps[column] = { fy: input.kpi!.fiscalYear, v: Number(next) };
   }
   return plan;
+}
+
+type Period = Extract<WitnessTable, { periods: unknown }>['periods'][number];
+
+/**
+ * The columns that can name a fiscal year without doubt. A part-year column older than the newest 31 March one is
+ * not this year's interim (a mistyped heading), and a year two columns claim is read only from its 31 March one.
+ */
+function onePerYear(periods: readonly Period[]): Period[] {
+  const newestYearEnd = periods.map((p) => p.end).filter((e) => e.endsWith('-03-31')).sort().at(-1);
+  const dated = periods.filter((p) => p.end.endsWith('-03-31') || !newestYearEnd || p.end > newestYearEnd);
+  return dated.filter((p) => {
+    const rivals = dated.filter((q) => q !== p && fiscalYearOf(q.end) === fiscalYearOf(p.end));
+    return rivals.length === 0 || (p.end.endsWith('-03-31') && !rivals.some((q) => q.end.endsWith('-03-31')));
+  });
+}
+
+/** A debt to equity ten times away from the same column's borrowings over net worth is a percentage or a misprint. */
+function offScale(ratio: number, values: Partial<Record<StatementColumn, number>>): boolean {
+  const { totalBorrowing, netWorth } = values;
+  return totalBorrowing !== undefined && netWorth !== undefined && netWorth > 0 && tenfold(ratio, totalBorrowing / netWorth);
 }
 
 const unconfirmedYear = (year: number): string => `FY${year} holds document figures whose basis nothing confirms`;
