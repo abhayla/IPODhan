@@ -1,9 +1,9 @@
 /**
  * D94 / OD-296: the one door that writes a Chittorgarh figure into a document-figure column. Each cycle, behind
  * `ENABLE_CHITTORGARH_VALUE_FILL`, a few current IPOs (open, upcoming, closed in the last 30 days) have their page
- * read; `chittorgarh-value-fill-plan.ts` decides, and every written value carries the fill's mark, URL and fetch time.
+ * read: open and upcoming first, then those never read, then the longest unread; `chittorgarh-value-fill-plan.ts` decides, and every written value carries the fill's mark, URL and fetch time.
  */
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { FieldSourcesRepository, FinancialDataRepository } from '@ipodhan/shared/repositories';
@@ -11,6 +11,7 @@ import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/fina
 import { loadFigureEvidence } from '@ipodhan/shared/repositories/final-figure-evidence';
 import * as schema from '@ipodhan/shared/db/schema';
 import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
+import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import {
@@ -20,6 +21,9 @@ import {
 } from '../scrapers/chittorgarh-detail-financials.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
+import { loadRefusedNumbers } from './chittorgarh-document-refusals.js';
+import { lockStoredRows, storedFingerprint } from './chittorgarh-fill-guard.js';
+import { invalidateIPOCaches } from './cache-invalidator.js';
 import {
   planChittorgarhFill,
   provenanceKey,
@@ -32,28 +36,40 @@ import {
 export const VALUE_FILL_PAGES_PER_CYCLE = 25;
 export const VALUE_FILL_REREAD_SECONDS = 6 * 60 * 60;
 export const VALUE_FILL_RETRY_SECONDS = 60 * 60;
+/** How long a read is remembered: far longer than the gap between cycles, so the queue moves on. */
+export const VALUE_FILL_MEMO_SECONDS = 90 * 24 * 60 * 60;
+
+/** Epoch milliseconds. */
+export interface ValueFillRead {
+  readAt: number;
+  dueAt: number;
+}
 
 export interface ValueFillCandidate {
   ipoId: string;
   slug: string;
   companyName: string;
   verifierUrl: string;
+  /** Open or upcoming. */
+  current: boolean;
 }
 
 export type ValueFillStored = Pick<
   FillPlanInput,
-  'statements' | 'financialData' | 'provenance' | 'receipts' | 'finalDocumentFiled' | 'adminHeld'
+  'statements' | 'financialData' | 'provenance' | 'receipts' | 'finalDocumentFiled' | 'adminHeld' | 'refusals'
 >;
 
 export interface ValueFillDeps {
   loadCandidates(): Promise<ValueFillCandidate[]>;
-  /** True when this IPO was read recently. */
-  recentlyRead(ipoId: string): Promise<boolean>;
+  lastRead(ipoId: string): Promise<ValueFillRead | null>;
+  /** `seconds` until it is due again. */
   markRead(ipoId: string, seconds: number): Promise<void>;
+  now?: () => number;
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadStored(ipoId: string): Promise<ValueFillStored>;
-  write(c: ValueFillCandidate, plan: FillPlan): Promise<void>;
+  /** False when the stored rows are no longer the ones the plan was decided on: nothing is written. */
+  write(c: ValueFillCandidate, plan: FillPlan, decidedOn: ValueFillStored): Promise<boolean | void>;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
 }
 
@@ -77,8 +93,13 @@ export async function runChittorgarhValueFill(
   const s: ValueFillSummary = { candidates: 0, read: 0, filled: 0, cleared: 0, notOwnPage: [], failed: [], deferred: 0, systemicFailure: false };
   const all = await deps.loadCandidates();
   s.candidates = all.length;
-  for (const c of all) {
-    if (await deps.recentlyRead(c.ipoId)) continue;
+  const now = (deps.now ?? Date.now)();
+  const reads = await Promise.all(all.map(async (c) => ({ c, last: await deps.lastRead(c.ipoId) })));
+  // Open and upcoming first; then never read before re-reads, oldest first. Ties keep the database's order.
+  const due = reads
+    .filter(({ last }) => !last || last.dueAt <= now)
+    .sort((a, b) => Number(b.c.current) - Number(a.c.current) || (a.last?.readAt ?? -1) - (b.last?.readAt ?? -1));
+  for (const { c } of due) {
     if (s.read >= pagesPerCycle) {
       s.deferred++;
       continue;
@@ -92,13 +113,19 @@ export async function runChittorgarhValueFill(
       if (!own) {
         s.notOwnPage.push(c.slug);
       } else {
+        const stored = await deps.loadStored(c.ipoId);
         const plan = planChittorgarhFill({
           table: readChittorgarhFinancialPeriods(html),
           reads: readChittorgarhFinancialData(html),
           kpi: readChittorgarhKpiPeriods(html),
-          ...(await deps.loadStored(c.ipoId)),
+          ...stored,
         });
-        await deps.write(c, plan);
+        if ((await deps.write(c, plan, stored)) === false) {
+          // Another writer got there first: not marked read, so the next cycle decides again.
+          s.deferred++;
+          deps.logger.info({ slug: c.slug }, 'chittorgarh value fill: stored figures changed since they were read');
+          continue;
+        }
         const cells = cellsOf(plan);
         s.filled += cells.filter((x) => x.value !== null && !x.same).length;
         s.cleared += cells.filter((x) => x.value === null).length;
@@ -117,6 +144,42 @@ export async function runChittorgarhValueFill(
   return s;
 }
 
+const rowsOf = async (dbx: NodePgDatabase<typeof schema>, query: ReturnType<typeof sql>) => (await dbx.execute(query)).rows as Array<Record<string, unknown>>;
+
+/** Uncached, on the connection given: the decision and the check inside the write read the same way (W3). */
+async function readStored(dbx: NodePgDatabase<typeof schema>, ipoId: string): Promise<ValueFillStored> {
+  const [data] = await rowsOf(dbx, sql`select to_jsonb(f) as row from financial_data f where f.ipo_id = ${ipoId}::uuid`);
+  const stored = await dbx.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, ipoId));
+  const sources = await rowsOf(dbx, sql`
+    select table_name, coalesce(row_key, '') as row_key, field_name, source::text as source,
+           data_lineage->>'method' as method, data_lineage->>'value' as value
+      from field_sources where ipo_id = ${ipoId}::uuid and table_name in ('financial_data', 'financial_statements')`);
+  const provenance = new Map<string, StoredProvenance>(
+    sources.map((r) => {
+      const marked = r.method === CHITTORGARH_FILL_METHOD;
+      return [
+        provenanceKey(String(r.table_name), String(r.row_key), String(r.field_name)),
+        { source: String(r.source), marked, ...(marked ? { markedValue: String(r.value) } : {}) },
+      ];
+    })
+  );
+  const evidence = await loadFigureEvidence(dbx, ipoId);
+  // `to_jsonb` names columns in snake case; the plan reads property names.
+  const row = data?.row as Record<string, unknown> | undefined;
+  const camel = row
+    ? Object.fromEntries(Object.entries(row).map(([k, v]) => [k.replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase()), v as string | number | null]))
+    : null;
+  return {
+    statements: stored as never,
+    financialData: camel,
+    provenance,
+    receipts: evidence.receipts,
+    finalDocumentFiled: evidence.documentTypes.some((t) => t === 'RHP' || t === 'PROSPECTUS'),
+    adminHeld: evidence.adminHeld,
+    refusals: await loadRefusedNumbers(dbx, ipoId),
+  };
+  }
+
 /** Live wiring: database, admin holds (inside the repositories), provenance and cache. The decisions are above. */
 export function makeChittorgarhValueFillDeps(args: {
   db: NodePgDatabase<typeof schema>;
@@ -126,14 +189,11 @@ export function makeChittorgarhValueFillDeps(args: {
 }): ValueFillDeps {
   const { db, redis } = args;
   const fieldSources = new FieldSourcesRepository(db, redis);
-  const statements = new FinancialStatementsRepository(db, redis);
-  const financialData = new FinancialDataRepository(db, redis);
   const memo = (ipoId: string) => `chittorgarh-value-fill:${ipoId}`;
-  const rowsOf = async (query: ReturnType<typeof sql>) => (await db.execute(query)).rows as Array<Record<string, unknown>>;
 
-  const mark = async (c: ValueFillCandidate, tableName: string, rowKey: string, cell: FillCell, fetchedAt: string) => {
+  const mark = async (sources: FieldSourcesRepository, c: ValueFillCandidate, tableName: string, rowKey: string, cell: FillCell, fetchedAt: string) => {
     if (cell.value === null) return;
-    await fieldSources.trackFieldUpdate({
+    await sources.trackFieldUpdate({
       ipoId: c.ipoId, tableName, rowKey, fieldName: cell.column, source: 'CHITTORGARH', confidence: 60,
       dataLineage: { method: CHITTORGARH_FILL_METHOD, value: cell.value, url: c.verifierUrl, fetchedAt },
       updatedBy: 'CHITTORGARH_VALUE_FILL',
@@ -143,71 +203,71 @@ export function makeChittorgarhValueFillDeps(args: {
 
   return {
     async loadCandidates() {
-      return (await rowsOf(sql`
-        select id::text as "ipoId", slug, company_name as "companyName", verifier_url as "verifierUrl"
+      return (await rowsOf(db, sql`
+        select id::text as "ipoId", slug, company_name as "companyName", verifier_url as "verifierUrl",
+               status::text in ('OPEN','UPCOMING') as current
           from ${schema.ipos}
          where verifier_url like 'https://www.chittorgarh.com/ipo/%' and hidden_at is null
            and (status::text in ('OPEN','UPCOMING') or close_date >= (now() at time zone 'Asia/Kolkata')::date - 30)
          order by (status::text = 'OPEN') desc, coalesce(close_date, open_date) desc nulls last`)) as unknown as ValueFillCandidate[];
     },
     // Redis is best effort: unreadable means read the page again.
-    recentlyRead: async (ipoId) => redis.get(memo(ipoId)).then((v) => v !== null, () => false),
+    lastRead: async (ipoId) =>
+      redis.get(memo(ipoId)).then(
+        (v) => {
+          const [readAt, dueAt] = String(v ?? '').split(':').map(Number);
+          // app-clock-ok: Redis memo times, compared only with other app-clock times
+          return readAt && dueAt ? { readAt, dueAt } : null;
+        },
+        () => null
+      ),
     markRead: async (ipoId, seconds) => {
-      await redis.set(memo(ipoId), '1', 'EX', seconds).catch((err) => args.logger.warn({ ipoId, err }, 'chittorgarh value fill: memo not set'));
+      const at = Date.now();
+      await redis.set(memo(ipoId), `${at}:${at + seconds * 1000}`, 'EX', VALUE_FILL_MEMO_SECONDS).catch((err) => args.logger.warn({ ipoId, err }, 'chittorgarh value fill: memo not set'));
     },
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db as never),
-    async loadStored(ipoId) {
-      const [data] = await rowsOf(sql`select to_jsonb(f) as row from financial_data f where f.ipo_id = ${ipoId}::uuid`);
-      const stored = await statements.listByIpo(ipoId);
-      const sources = await rowsOf(sql`
-        select table_name, coalesce(row_key, '') as row_key, field_name, source::text as source,
-               data_lineage->>'method' as method, data_lineage->>'value' as value
-          from field_sources where ipo_id = ${ipoId}::uuid and table_name in ('financial_data', 'financial_statements')`);
-      const provenance = new Map<string, StoredProvenance>(
-        sources.map((r) => {
-          const marked = r.method === CHITTORGARH_FILL_METHOD;
-          return [
-            provenanceKey(String(r.table_name), String(r.row_key), String(r.field_name)),
-            { source: String(r.source), marked, ...(marked ? { markedValue: String(r.value) } : {}) },
-          ];
-        })
-      );
-      const evidence = await loadFigureEvidence(db, ipoId);
-      // `to_jsonb` names columns in snake case; the plan reads property names.
-      const row = data?.row as Record<string, unknown> | undefined;
-      const camel = row
-        ? Object.fromEntries(Object.entries(row).map(([k, v]) => [k.replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase()), v as string | number | null]))
-        : null;
-      return {
-        statements: stored,
-        financialData: camel,
-        provenance,
-        receipts: evidence.receipts,
-        finalDocumentFiled: evidence.documentTypes.some((t) => t === 'RHP' || t === 'PROSPECTUS'),
-        adminHeld: evidence.adminHeld,
-      };
-    },
-    async write(c, plan) {
-      const fetchedAt = (await readDatabaseNow(db)).toISOString();
-      // The mark goes first: a value write that then fails leaves a mark that matches nothing.
-      for (const fill of plan.statements) {
-        for (const cell of fill.cells) await mark(c, 'financial_statements', fill.rowKey, cell, fetchedAt);
-        const patch = changes(fill.cells);
-        if (Object.keys(patch).length === 0) continue;
-        await statements.upsert(
-          {
-            ipoId: c.ipoId, fiscalYear: fill.fiscalYear, basis: fill.basis, unit: fill.unit,
-            ...(fill.isNewRow ? { periodEnd: fill.periodEnd, isConsolidated: fill.isConsolidated } : {}),
-            ...patch,
-          } as never,
-          'CHITTORGARH'
-        );
+    loadStored: (ipoId) => readStored(db, ipoId),
+    async write(c, plan, decidedOn) {
+      if (cellsOf(plan).length === 0 && Object.keys(plan.kpiStamps).length === 0) return true;
+      const wrote = await db.transaction(async (tx: any) => {
+        await lockStoredRows(tx, c.ipoId, ['financial_statements', 'financial_data']);
+        if (storedFingerprint(await readStored(tx, c.ipoId)) !== storedFingerprint(decidedOn)) return false;
+        const sources = fieldSources.withDb(tx);
+        const statements = new FinancialStatementsRepository(tx, redis);
+        const financialData = new FinancialDataRepository(tx, redis);
+        const fetchedAt = (await readDatabaseNow(tx)).toISOString();
+        // The mark goes first: a value write that then fails leaves a mark that matches nothing.
+        for (const fill of plan.statements) {
+          for (const cell of fill.cells) await mark(sources, c, 'financial_statements', fill.rowKey, cell, fetchedAt);
+          const patch = changes(fill.cells);
+          if (Object.keys(patch).length === 0) continue;
+          if (fill.isNewRow && fill.isConsolidated !== null) {
+            // Marked as ours, so this flag never counts as the document's basis later (W8).
+            await mark(sources, c, 'financial_statements', fill.rowKey, { column: 'isConsolidated', value: String(fill.isConsolidated) }, fetchedAt);
+          }
+          await statements.upsert(
+            {
+              ipoId: c.ipoId, fiscalYear: fill.fiscalYear, basis: fill.basis, unit: fill.unit,
+              ...(fill.isNewRow ? { periodEnd: fill.periodEnd, isConsolidated: fill.isConsolidated } : {}),
+              ...patch,
+            } as never,
+            'CHITTORGARH'
+          );
+        }
+        for (const cell of plan.financialData) await mark(sources, c, 'financial_data', '', cell, fetchedAt);
+        const patch = changes(plan.financialData);
+        if (Object.keys(patch).length > 0) await financialData.upsert({ ipoId: c.ipoId, ...patch } as never);
+        await financialData.stampKpiPeriods(c.ipoId, plan.kpiStamps);
+        return true;
+      });
+      // After the commit: a page read during the transaction would have cached the old figures again.
+      if (wrote) {
+        await new FinancialStatementsRepository(db, redis).invalidate(c.ipoId);
+        await redis.del(getFinancialDataKey(c.ipoId)).catch((err) => args.logger.warn({ ipoId: c.ipoId, err }, 'chittorgarh value fill: cache not cleared'));
+        await invalidateIPOCaches(redis, c.ipoId, c.slug);
       }
-      for (const cell of plan.financialData) await mark(c, 'financial_data', '', cell, fetchedAt);
-      const patch = changes(plan.financialData);
-      if (Object.keys(patch).length > 0) await financialData.upsert({ ipoId: c.ipoId, ...patch } as never);
-      await financialData.stampKpiPeriods(c.ipoId, plan.kpiStamps);
+      return wrote;
     },
     logger: args.logger,
   };

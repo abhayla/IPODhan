@@ -15,6 +15,7 @@ import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Building2, Users } from 'lucide-react';
 import {
+  currentRegistrarName,
   SEBI_RTA_LIST_AS_ON,
   SEBI_RTA_LIST_URL,
   type RegistrarContact,
@@ -181,7 +182,7 @@ export function LeadManagerSection({
           <div className="mt-6">
             <h4 className="text-sm font-semibold mb-3">Registrar contact</h4>
             <div className="text-sm border rounded-lg p-3 space-y-1">
-              {registrarName && <p className="font-medium">{registrarName}</p>}
+              {registrarName && <p className="font-medium">{currentRegistrarName(registrarName)}</p>}
               {registrarContact.phone && (
                 <p>
                   Phone:{' '}
@@ -218,7 +219,7 @@ export function LeadManagerSection({
             <ul className="space-y-2">
               {group.members.map((m, i) => (
                 <li key={`${m.name}-${i}`} className="text-sm border rounded-lg p-3">
-                  <span className="font-medium">{m.name}</span>
+                  <span className="font-medium">{group.role === 'REGISTRAR' ? currentRegistrarName(m.name) : m.name}</span>
                   {m.sebiRegNo && (
                     <span className="text-muted-foreground">
                       {' '}

@@ -243,21 +243,20 @@ export class MarketHolidayRepository extends BaseRepository {
    * Generate cache key based on filters
    */
   private generateCacheKey(filters?: HolidayFilters): string {
-    if (!filters) {
-      return 'market_holidays:all';
-    }
+    // Every key sits under `market_holidays:` so invalidateHolidayCache's pattern reaches it. The
+    // name is `list`, not the old bare `market_holidays` / `:all`, so entries written by the old
+    // code are never read again after a deploy.
+    const parts = ['market_holidays', 'list'];
 
-    const parts = ['market_holidays'];
-
-    if (filters.year) {
+    if (filters?.year) {
       parts.push(`year:${filters.year}`);
     }
 
-    if (filters.exchange && filters.exchange !== 'ALL') {
+    if (filters?.exchange && filters.exchange !== 'ALL') {
       parts.push(`exchange:${filters.exchange}`);
     }
 
-    if (filters.upcoming) {
+    if (filters?.upcoming) {
       parts.push('upcoming');
     }
 

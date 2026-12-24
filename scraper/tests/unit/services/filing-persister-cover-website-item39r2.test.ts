@@ -129,4 +129,28 @@ describe('filing-persister - item 39 round 2: cover website to ipos.company_webs
     await persistFilingExtraction(IPO_ID, extraction('RHP', VNL), { docType: 'RHP', apply: false }, h.deps);
     expect(hintsMock).not.toHaveBeenCalled();
   });
+
+  it("a lead manager's site printed as the website is refused (OD-300)", async () => {
+    const h = makeDeps({ companyWebsite: null, companyName: 'Exim Routes Limited', leadManagers: ['Narnolia Financial Services Limited'] } as never);
+    const summary = await persistFilingExtraction(IPO_ID, extraction('RHP', { company_website: value('www.narnolia.com', 1) }), { docType: 'RHP', apply: true }, h.deps);
+    expect(hintsMock).not.toHaveBeenCalled();
+    expect(summary.skipped_failed_check.join('\n')).toContain("lead manager's or registrar's site");
+  });
+
+  it('a re-read does not cut back a fuller Chittorgarh promoter list (OD-300)', async () => {
+    const h = makeDeps();
+    const replace = vi.fn(async () => []);
+    Object.assign(h.deps, {
+      promoters: {
+        replacePromoters: replace,
+        replaceAcquisitionRanges: vi.fn(async () => []),
+        listPromotersByIpo: vi.fn(async () => [{ name: 'Sangita Mehta' }, { name: 'Spectron Lasers LLP' }]),
+      },
+    });
+    (h.deps.fieldSources as { findByField: unknown }).findByField = async (_id: string, table: string) => (table === 'promoters' ? { source: 'CHITTORGARH' } : null);
+    const read = { promoter_names: value(['Sangita Mehta', 'Spectron'], 1) };
+    const summary = await persistFilingExtraction(IPO_ID, extraction('RHP', read), { docType: 'RHP', apply: true }, h.deps);
+    expect(replace).not.toHaveBeenCalled();
+    expect(summary.skipped_lower_priority_source.join('\n')).toContain('a fuller list');
+  });
 });

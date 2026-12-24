@@ -37,6 +37,8 @@ import {
 import type { SubscriptionDashboardProps } from './types';
 import { ChartContainer } from '../ChartContainer';
 import { cn } from '@/lib/utils';
+import { formatInIst } from '@/lib/utils/date-formatter';
+import { isReadingAfterClose } from '@/lib/utils/subscription-final';
 import { ipoEmptyStateMessage } from '@/lib/utils/ipo-empty-state-copy';
 import {
   ChevronDown,
@@ -58,6 +60,7 @@ export function SubscriptionDashboard({
   bothExchanges = false,
   isSme = false,
   individualLabel = 'Retail',
+  finality = { state: 'unconfirmed' },
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -91,6 +94,14 @@ export function SubscriptionDashboard({
   // P3-15 (T-302): the dashboard kept "real-time" framing even after the IPO
   // had CLOSED/LISTED — honest only while bidding is genuinely ongoing.
   const isStillBidding = status !== 'CLOSED' && status !== 'LISTED';
+  const readingAt = latestSubscription?.timestamp;
+  const afterClose = !isStillBidding && isReadingAfterClose(readingAt, closeDate);
+  // "Final" needs a record: two agreeing after-close readings, or Chittorgarh's final table.
+  const fromChittorgarh = finality.state === 'chittorgarh';
+  const agreedOnSameShares = finality.state === 'confirmed' && 'agreedWithChittorgarh' in finality && finality.agreedWithChittorgarh === 'SAME';
+  const isFinal = afterClose && finality.state !== 'unconfirmed';
+  const readingDate = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM yyyy, h:mm a')} IST` : 'date not recorded';
+  const readingTime = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM, h:mm a')} IST` : 'an earlier time';
 
   // View toggles
   const viewOptions = [
@@ -117,14 +128,34 @@ export function SubscriptionDashboard({
               )}
               {stats.total > 0 && (
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  {isSme
-                    ? "As the exchange counts it: the total includes the market maker's reserved shares."
-                    : 'Total and shares offered as the exchange counts them.'}
+                  {fromChittorgarh
+                    ? isSme
+                      ? "As Chittorgarh counts it: the total leaves out the market maker's reserved shares."
+                      : 'Totals as Chittorgarh counts them.'
+                    : isSme && agreedOnSameShares
+                      ? "Agrees with Chittorgarh's final total, which leaves out the market maker's reserved shares."
+                      : isSme
+                      ? "As the exchange counts it: the total includes the market maker's reserved shares."
+                      : 'Total and shares offered as the exchange counts them.'}
                 </p>
               )}
               <p className="mt-1.5 text-xs text-muted-foreground">
-                {isStillBidding ? 'Real-time tracking' : 'Final subscription data'} for {companyName}
+                {isStillBidding
+                  ? 'Real-time tracking'
+                  : isFinal
+                    ? 'Final subscription data'
+                    : afterClose && status === 'LISTED'
+                      ? `Last reading, ${readingDate},`
+                    : afterClose
+                      ? `Reading of ${readingTime}, not yet confirmed as final,`
+                      : `Reading of ${readingTime}, before bidding closed,`}{' '}
+                for {companyName}
               </p>
+              {fromChittorgarh && finality.state === 'chittorgarh' && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Source: Chittorgarh, final figures{finality.asOn ? ` as on ${formatInIst(new Date(finality.asOn), 'dd MMM yyyy, h:mm a')} IST` : ''}.
+                </p>
+              )}
             </div>
           </div>
 
@@ -190,6 +221,8 @@ export function SubscriptionDashboard({
                   stats={stats}
                   closeDate={closeDate}
                   status={status}
+                  isFinal={isFinal}
+                  afterClose={afterClose}
                 />
               </ChartContainer>
             )}

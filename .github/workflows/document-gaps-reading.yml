@@ -48,6 +48,8 @@ jobs:
             set -a
             . "$ENV_FILE" || exit 1
             set +a
-            [ "${DATABASE_URL##*/}" = "$EXPECT_DB" ] || [[ "${DATABASE_URL##*/}" == "$EXPECT_DB"\?* ]] || { echo "REFUSED: the database is not $EXPECT_DB"; exit 1; }
+            # Ask the database itself: a suffix match on the URL text refused prod although it is ipodhan (24 Dec).
+            db="$(node -e "const c=new (require('pg').Client)({connectionString:process.env.DATABASE_URL});c.connect().then(()=>c.query('SELECT current_database() AS db')).then((r)=>{console.log(r.rows[0].db);return c.end()}).catch((e)=>{console.error('database check failed: '+(e.code||'')+' '+e.message);process.exit(1)})")" || { echo "REFUSED: the database could not be asked its name"; exit 1; }
+            [ "$db" = "$EXPECT_DB" ] || { echo "REFUSED: expected database $EXPECT_DB, connected to $db"; exit 1; }
             node "$SCRIPT"
           )

@@ -30,6 +30,30 @@ describe('registrar contacts on the IPO page', () => {
   });
 });
 
+describe('a renamed registrar (E-registrar-contact-stale-name)', () => {
+  it.each(['LINK INTIME INDIA PRIVATE LIMITED', 'Link Intime India Private Limited', 'M/s Link Intime India Pvt. Ltd.'])(
+    'shows the current name, not "%s", in the contact block and the registrar list',
+    (stored) => {
+      render(
+        <LeadManagerSection
+          leadManagers={null}
+          registrarName={stored}
+          registrarContact={sebiRegistrarContact(stored)}
+          intermediaries={[{ role: 'REGISTRAR', name: stored, sebiRegNo: 'INR000004058' }]}
+        />
+      );
+      expect(screen.getAllByText('MUFG Intime India Private Limited')).toHaveLength(2);
+      expect(screen.queryByText(/link intime/i)).not.toBeInTheDocument();
+    }
+  );
+
+  it('leaves a name that already says who it was renamed from, and every other registrar, as filed', () => {
+    const filed = 'MUFG Intime India Private Limited (formerly Link Intime India Private Limited)';
+    render(<LeadManagerSection leadManagers={null} registrarName={filed} registrarContact={sebiRegistrarContact(filed)} />);
+    expect(screen.getByText(filed)).toBeInTheDocument();
+  });
+});
+
 describe('company website on the IPO page', () => {
   it('shows the stored website, also when it is the only contact value', () => {
     render(<CompanyContactSection contactData={{ ...blank, website: 'https://www.sagardefence.com' }} />);

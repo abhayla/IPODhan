@@ -20,6 +20,7 @@
  * alert thresholds cover documents like any other source.
  */
 
+import { isNotCompanyWebsite } from './company-website-rule.js';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -2182,7 +2183,7 @@ export async function runDocumentCycle(
       // T-403 M-6: persist the issuer website read off a filing cover, so rung
       // 4 (the investor page) becomes reachable for the NEXT document this IPO
       // needs. Non-fatal, and routed through data-persister.
-      if (result.learnedCompanyWebsite) {
+      if (result.learnedCompanyWebsite && !isNotCompanyWebsite(result.learnedCompanyWebsite, ipo.companyName, ipo.leadManagers ?? [])) {
         try {
           await recordDocumentSourceHints(
             ipoRepository,
