@@ -3592,12 +3592,23 @@ export async function persistFilingExtraction(
         !statementRank(financialStatementsRowKey(fiscalYear, basis) ?? '', 'periodEnd').keepStored &&
         'periodEnd' in (await filterFields('financial_statements', { periodEnd: null }));
       if (relabelled) {
+        // A figure stays when a document other than the one that gave the part-year end printed it; the rest
+        // was the part period's, or nobody's we can name, and is blanked.
+        const rowKey = financialStatementsRowKey(fiscalYear, basis) ?? '';
+        const onRow = (statementReceipts ?? (await tableReceipts('financial_statements')) ?? []).filter((r) => r.rowKey === rowKey);
+        const partDocs = new Set(
+          onRow.filter((r) => r.fieldName === 'periodEnd' && r.value === prior!.periodEnd).map((r) => r.document.documentId)
+        );
+        const printedElsewhere = (c: string): boolean => {
+          const held = numOrNullNum((prior as unknown as Record<string, unknown>)[c] as string | null);
+          return held !== null && onRow.some((r) => r.fieldName === c && !partDocs.has(r.document.documentId) && Number(r.value) === held);
+        };
         const stale = [
           ...STATEMENT_COLUMNS.filter((c) => printed[c] === undefined && !statementProtected.has(c) && !keptFromLater(c)),
           ...Object.keys(await filterFields('financial_statements', Object.fromEntries(BALANCE_COLUMNS.map((c) => [c, null])))).filter(
-            (c) => !statementRank(financialStatementsRowKey(fiscalYear, basis) ?? '', c).keepStored
+            (c) => !statementRank(rowKey, c).keepStored
           ),
-        ];
+        ].filter((c) => !printedElsewhere(c));
         for (const c of ['periodEnd', ...stale]) statementRow[c] = null;
       }
       // A held figure is no source's claim; its receipt below still records what the document printed.

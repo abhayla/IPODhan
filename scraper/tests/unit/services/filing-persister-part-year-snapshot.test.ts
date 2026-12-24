@@ -92,3 +92,43 @@ describe('a year the newer document prints in full', () => {
     expect(h.upsert.mock.calls[0][0]).toMatchObject({ netWorth: '137.45', eps: '1.53' });
   });
 });
+
+describe('a later partial document over a full year still under a stale part-year end', () => {
+  // The RHP printed the full FY2026; the draft's 30 September 2025 end is still on the row.
+  const receipt = (fieldName: string, docType: string, value: string) => ({
+    rowKey: '2026:RESTATED', fieldName, value, document: { documentId: docType, docType, filingDate: null },
+  });
+  const receipts = [
+    receipt('periodEnd', 'DRHP', '2025-09-30'), receipt('totalAssets', 'DRHP', '400'), receipt('opCashFlow', 'DRHP', '7'),
+    receipt('revenue', 'RHP', '600'), receipt('totalIncome', 'RHP', '626.46'), receipt('pat', 'RHP', '28.93'),
+  ];
+
+  it.each(['PRICE_BAND_AD', 'PROSPECTUS'])('%s keeps what another document printed and drops the rest', async (docType) => {
+    const h = harness();
+    const row: Record<string, unknown> = {
+      id: 'r', ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', revenue: '600', totalIncome: '626.46',
+      ebitda: null, pat: '28.93', netWorth: '137.45', epsBasic: '1.53', epsDiluted: null, opCashFlow: '7', dscr: null,
+      rentExpense: null, totalAssets: '400', periodEnd: '2025-09-30',
+    };
+    Object.assign(h.deps.financialStatements, {
+      listByIpo: vi.fn(async () => [{ ...row }]),
+      upsert: vi.fn(async (u: Record<string, unknown>) => Object.assign(row, u)),
+    });
+    Object.assign(h.deps, {
+      ocrPrecedence: {
+        textReceipts: vi.fn(async () => []),
+        documentRef: vi.fn(async () => null),
+        storedDetails: vi.fn(async () => null),
+        tableReceipts: vi.fn(async (_ipo: string, table: string) => (table === 'financial_statements' ? receipts : [])),
+      },
+    });
+    await persistFilingExtraction(
+      IPO_ID,
+      { unit: 'CRORE', fiscal_years: [2026], fields: { net_worth_by_fy: f({ '2026': 137.45 }), eps_basic_by_fy: f({ '2026': 1.53 }) } } as never,
+      { docType: docType as 'PROSPECTUS', documentId: 'now', apply: true },
+      h.deps
+    );
+    expect(row).toMatchObject({ periodEnd: null, revenue: '600', totalIncome: '626.46', pat: '28.93', opCashFlow: null, totalAssets: null });
+  });
+});
+
