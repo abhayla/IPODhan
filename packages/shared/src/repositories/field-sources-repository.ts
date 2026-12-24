@@ -4,6 +4,7 @@
  * Tracks which scraper source provided each field value
  */
 
+import { stampBrlmRowSources } from '../services/brlm-child-row-sync';
 import { sourceKeyLineageFor } from './source-key-lineage';
 import { eq, and, desc, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -365,6 +366,11 @@ export class FieldSourcesRepository extends BaseRepository {
       },
       input as unknown as Record<string, unknown>
     );
+
+    // The BRLM child rows carry the column's source (E-floor-row-keys-no-provenance).
+    if (input.tableName === 'ipos' && input.fieldName === 'leadManagers') {
+      await stampBrlmRowSources(this.db as never, input.ipoId);
+    }
 
     // Invalidate caches
     await this.invalidateFieldSourceCaches(

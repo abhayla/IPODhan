@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql, eq, and } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared/repositories';
+import { FieldSourcesRepository } from '@ipodhan/shared/repositories/field-sources-repository';
 import { writeAdminListChange, readAdminList } from '@ipodhan/shared/services/admin-list-write';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { recordDiscoveredLeadManagers, clearIpoColumnsForRereadAnswer, type TransactionalIposWriter } from '../../src/services/data-persister';
@@ -61,6 +62,48 @@ describe.skipIf(!DATABASE_URL)('LMC-1959-W2 BRLM child rows follow ipos.lead_man
     expect(await column()).toEqual(['Axis Capital Limited', 'Kotak Mahindra Capital Company Limited']);
     expect(await names()).toEqual(['Axis Capital Limited', 'Kotak Mahindra Capital Company Limited']);
     expect((await brlmRows()).find((r) => r.name === 'Axis Capital Limited')?.reg).toBe('INM000012029');
+  });
+
+  // E-floor-row-keys-no-provenance (prod, armour-security-india-ltd): the document pass keyed the registrar
+  // row, then the walk wrote lead_managers and the bare BRLM row this sync inserted had no source record.
+  async function seedKeyedRegistrar() {
+    await db.insert(schema.ipoIntermediaries).values({ ipoId: IPO, role: 'REGISTRAR', name: 'Skyline Financial Services', normalizedName: 'skyline financial services' });
+    await new FieldSourcesRepository(db as never, noRedis).trackFieldUpdate({ ipoId: IPO, tableName: 'ipo_intermediaries', rowKey: 'REGISTRAR:skyline financial services', fieldName: 'name', source: 'DRHP' });
+  }
+  const stampColumn = (source: 'DRHP' | 'BSE') =>
+    new FieldSourcesRepository(db as never, noRedis).trackFieldUpdate({ ipoId: IPO, tableName: 'ipos', fieldName: 'leadManagers', source });
+  async function brlmSources() {
+    const r = await db.execute(sql`SELECT row_key, source::text AS source FROM field_sources WHERE ipo_id = ${IPO}::uuid AND table_name = 'ipo_intermediaries' AND row_key LIKE 'BRLM:%' ORDER BY row_key`);
+    return (r.rows as Array<{ row_key: string; source: string }>).map((x) => `${x.row_key}=${x.source}`);
+  }
+
+  it('the column write then its source record (the writer order) sources every BRLM row', async () => {
+    await seedKeyedRegistrar();
+    await new IPORepository(db as never, noRedis).update(IPO, { leadManagers: ['Sobhagya Capital Options Private Limited'] });
+    await stampColumn('DRHP');
+    expect(await brlmSources()).toEqual(['BRLM:sobhagya capital options=DRHP']);
+  });
+
+  it('a column already sourced gives a new BRLM row its source, and a later source takes it over', async () => {
+    await seedKeyedRegistrar();
+    await stampColumn('BSE');
+    await new IPORepository(db as never, noRedis).update(IPO, { leadManagers: ['Sobhagya Capital Options Private Limited'] });
+    expect(await brlmSources()).toEqual(['BRLM:sobhagya capital options=BSE']);
+    await stampColumn('DRHP');
+    expect(await brlmSources()).toEqual(['BRLM:sobhagya capital options=DRHP']);
+  });
+
+  it('files nothing while another row of the list has no key of its own (the pair is not row-keyed yet)', async () => {
+    await db.insert(schema.ipoIntermediaries).values({ ipoId: IPO, role: 'REGISTRAR', name: 'Skyline Financial Services', normalizedName: 'skyline financial services' });
+    await stampColumn('DRHP');
+    expect(await brlmSources()).toEqual([]);
+  });
+
+  it('recordDiscoveredLeadManagers sources the BRLM rows it creates', async () => {
+    await db.execute(sql`UPDATE ipos SET lead_managers = '[]'::jsonb WHERE id = ${IPO}::uuid`);
+    await db.delete(schema.ipoIntermediaries).where(eq(schema.ipoIntermediaries.ipoId, IPO));
+    await recordDiscoveredLeadManagers({ invalidateIpoCache: async () => undefined }, IPO, ['Axis Capital Limited'], 'BSE', db as unknown as TransactionalIposWriter);
+    expect(await brlmSources()).toEqual(['BRLM:axis capital=BSE']);
   });
 
   it('IPORepository.update that does not touch lead managers leaves the rows alone', async () => {

@@ -115,6 +115,28 @@ describe('MarketHolidayRepository — "today" is the IST calendar day, not UTC (
   });
 });
 
+describe('MarketHolidayRepository — the upcoming cache key carries the IST day (E-holiday-upcoming-cache)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('a list cached at 23:30 IST is not the one read at 00:30 IST', async () => {
+    vi.useFakeTimers();
+    const redis = makeRedis();
+    const repo = new MarketHolidayRepository(makeDb().db, redis);
+
+    vi.setSystemTime(new Date('2026-12-24T18:00:00Z'));
+    await repo.findAll({ upcoming: true });
+    vi.setSystemTime(new Date('2026-12-24T19:00:00Z'));
+    await repo.findAll({ upcoming: true });
+
+    expect(redis.get.mock.calls.map((c: string[]) => c[0])).toEqual([
+      'market_holidays:list:upcoming:2026-12-24',
+      'market_holidays:list:upcoming:2026-12-25',
+    ]);
+  });
+});
+
 describe('MarketHolidayRepository.findAll — year + exchange filters must combine', () => {
   it('year AND exchange together: the generated where() carries BOTH predicates', async () => {
     const { db, whereArgs } = makeDb([]);
