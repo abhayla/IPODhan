@@ -508,7 +508,7 @@ def _parse_pnl_page(text):
     # total income) and would otherwise outscore and displace the KPI table
     # entirely, rather than merely filling its gaps.
     is_kpi_table = bool(re.search(r"key\s+performance\s+indicators", text, re.I))
-    if not (is_kpi_table or re.search(r"(statement|information)\s+of\s+profit\s*(?:and|&)\s*loss", text, re.I)):
+    if not (is_kpi_table or re.search(r"(statement|information|summary)\s+of\s+profit\s*(?:and|&)\s*loss", text, re.I)):
         return None
 
     lines = text.split("\n")
@@ -765,8 +765,12 @@ def _stacked_header_columns(window):
         inline = [_INLINE_YEAR.match(window[at], m.end()) for m in periods]
         march = [(m.group(1) or m.group(4)).lower() == "march" and int(m.group(2) or m.group(3)) == 31
                  for m in periods]
+        # Only the part periods are undated above and take the years below; every March column
+        # prints its own (Atomberg p94).
+        dated_march = (any(march) and march == sorted(march)
+                       and all((y is not None) == is_march for y, is_march in zip(inline, march)))
         if (sum(1 for y in inline if y is None) != len(years)
-                or any(y and is_march for y, is_march in zip(inline, march))
+                or (not dated_march and any(y and is_march for y, is_march in zip(inline, march)))
                 or len(re.findall(r"20\d{2}", window[at])) != sum(1 for y in inline if y)):
             if skipped:
                 # Across a label line only an exact pairing counts; a title such as "For the Year
@@ -776,7 +780,7 @@ def _stacked_header_columns(window):
         below = iter(years)
         column_fy = []
         for own, is_march in zip(inline, march):
-            year = None if own else next(below)
+            year = int(own.group(0).strip(" ,")) if dated_march and own else None if own else next(below)
             column_fy.append(year if is_march else None)
         annual = [y for y in column_fy if y is not None]
         if not annual or len(set(annual)) != len(annual):

@@ -178,6 +178,7 @@
     "scraper/tests/fixtures/extractor/appl-containers-rhp-net-worth-pages.json",
     "scraper/tests/fixtures/extractor/ather-rhp-real.json",
     "scraper/tests/fixtures/extractor/atomberg-diluted-eps-pages.json",
+    "scraper/tests/fixtures/extractor/atomberg-rhp-summary-pnl-page.json",
     "scraper/tests/fixtures/extractor/augmont-financial-pages.json",
     "scraper/tests/fixtures/extractor/augmont-pnl-financial-pages.json",
     "scraper/tests/fixtures/extractor/augmont-statement-pages.json",
