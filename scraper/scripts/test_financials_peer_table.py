@@ -12,6 +12,8 @@ import importlib.util
 import json
 import os
 
+import pytest
+
 HERE = os.path.dirname(__file__)
 spec = importlib.util.spec_from_file_location("efp", os.path.join(HERE, "extract_financials_pdf.py"))
 efp = importlib.util.module_from_spec(spec)
@@ -117,3 +119,25 @@ def test_a_repeated_year_above_the_tables_own_header_does_not_refuse_it():
     own = peer + ["Particulars March 31, 2025 March 31, 2024 March 31, 2023", "EBITDA 793.68 522.68 157.26"]
     assert efp._in_comparison_table(peer + ["EBITDA 793.68 1,232.40 131.13"], 1)
     assert not efp._in_comparison_table(own, 2)
+
+
+@pytest.mark.parametrize("header", [
+    ["Particulars 31-Mar-25 31-Mar-24 31-Mar-23"],
+    ["As at March 31, 2025", "As at March 31, 2024"],
+])
+def test_the_pages_own_year_header_ends_the_carried_peer_table(header):
+    """Composed header lines under the real AppL comparison page."""
+    path = os.path.join(HERE, "..", "tests", "fixtures", "appl-drhp-continued-peer-pages.json")
+    with open(path, encoding="utf-8") as f:
+        first, _second = [t.split("\n") for _i, t in json.load(f)]
+    own = header + ["Net Worth 5,483.54 2,199.12 457.92"]
+    assert not efp._continues_peer_table(first, own, len(header))
+
+
+def test_the_reader_takes_no_ebitda_from_a_carried_peer_table():
+    """Transline's real peer page, split at its EBITDA row so that the row lands on a second page with no
+    header of its own (a composed page break), after the company's real statement pages."""
+    peer = dict(pages(181))[181].split("\n")
+    at = next(i for i, ln in enumerate(peer) if ln.startswith("EBITDA(4)"))
+    split = pages(24, 259) + [(300, "\n".join(peer[:at])), (301, peer[at])]
+    assert "ebitda" not in efp.extract_from_texts(split)["metrics"]

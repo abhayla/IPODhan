@@ -822,11 +822,22 @@ def _is_peer_heading(line):
     return len(line.split()) <= 14 and bool(_PEER_HEADING.match(line))
 
 
+def _years_named(line):
+    """Every year `line` names: "Fiscal 2025", "FY25", "March 31, 2025" or "31-Mar-25"."""
+    years = {int(b) if b else 2000 + int(a) for a, b in _HEADER_YEAR.findall(line)}
+    years.update(int(y) + (2000 if len(y) == 2 else 0)
+                 for y in (m.group(4) or m.group(6) for m in _NUMERIC_DATE.finditer(line)) if y)
+    return years
+
+
 def _continues_peer_table(previous, lines, i):
     """Row `i` sits at the top of a page that carries on the previous page's peer comparison: nothing
     above it on this page names years or opens a new comparison (AppL Containers DRHP p146)."""
-    if not previous or any(_is_peer_heading(ln) or len(set(_HEADER_YEAR.findall(ln))) > 1 or _period_labels(ln)
-           for ln in lines[:i]):
+    above = lines[:i]
+    if not previous or any(_is_peer_heading(ln) or _period_labels(ln) for ln in above):
+        return False
+    # Two different years above the row, on one line or one per line, head the page's own columns.
+    if len(set().union(*(_years_named(ln) for ln in above))) > 1:
         return False
     carried = previous + lines[:i]
     return _in_comparison_table(carried, len(carried)) or _in_peer_table(carried, len(carried))
