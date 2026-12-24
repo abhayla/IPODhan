@@ -198,6 +198,16 @@ function digitsOf(cell: string): string {
 }
 
 /**
+ * The digit run of an amount cell, with a cut paise digit restored. A narrow amount column wraps
+ * the last digit to the next line ("34,54,84,678.0" for .00); without the point's position the last
+ * two digits read as paise and every amount is divided by 10 (Social Worth: 42.43 for 424.32 Cr).
+ */
+function amountDigits(cell: string): string {
+  const digits = digitsOf(cell);
+  return /\d\.\d$/.test(normalizeNumeric(cell)) ? `${digits}0` : digits;
+}
+
+/**
  * Split a cell holding BOTH the bid price and the total amount.
  *
  * The two columns touch on a skewed scan, so the sidecar cannot always separate
@@ -240,7 +250,7 @@ export function splitPriceAndAmount(
   cell: string,
   shares: number
 ): Array<{ price: number; amount: number }> {
-  const digits = digitsOf(cell);
+  const digits = amountDigits(cell);
   const out: Array<{ price: number; amount: number }> = [];
   for (let k = 0; k <= digits.length - 3; k++) {
     const decimalAmount = Number(digits.slice(k, -2) + '.' + digits.slice(-2));
@@ -396,7 +406,7 @@ function readRow(rec: RawRecord): Candidate | null {
  * bounds of its own to fail.
  */
 export function amountMatchesPrice(rawTail: string, shares: number, price: number): number | null {
-  const digits = digitsOf(rawTail);
+  const digits = amountDigits(rawTail);
   const target = shares * price;
   for (let k = 0; k <= digits.length - 3; k++) {
     const decimalAmount = Number(digits.slice(k, -2) + '.' + digits.slice(-2));
