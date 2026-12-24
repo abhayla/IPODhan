@@ -3379,6 +3379,8 @@ DRHP_TYPE_RX = re.compile(
     r"^\s*(FRESH\s+ISSUE\s+AND\b|FRESH\s+ISSUE\b|OFFER\s+FOR\s+SALE\b)", re.I)
 # A data row carries a cell value after its type words; a wrapped header line carries none.
 DRHP_DATA_CELL_RX = re.compile(r"\bUP\s*TO\b|\bNIL\b|\bNOT\b|\d{1,3}(?:,\d{2,3})+", re.I)
+# The fresh cell as the first thing after the type words: "N.A.", "NA", a dash or 0.
+_DRHP_NIL_FIRST_CELL_RX = re.compile(r"^\s*(?:N\.\s?A\.?|NA|0|-|\u2013|\u2014)(?=\s)", re.I)
 _DRHP_WRAPPED_TYPE_RX = re.compile(r"^\s*FRESH(?:\s+ISSUE)?(?:\s+AND(?:\s+OFFER(?:\s+FOR)?)?)?\s*$", re.I)
 DRHP_SLOT_RX = re.compile(r"\bUP\s*TO\b", re.I)
 _DRHP_COUNT_AT_RX = re.compile(
@@ -3427,7 +3429,9 @@ def _drhp_offer_row(blob):
         # The type cell itself can wrap: "Fresh Issue" / "and Offer for" / "Sale" (Lenskart). When the
         # first line carries no value, the data row is the "Offer for Sale ..." one below it, and the
         # "Fresh Issue [and]" line above belongs to the same cell: it is never an offer for sale alone.
-        wrapped = word.startswith("OFFER") and any(_DRHP_WRAPPED_TYPE_RX.match(l) for l in lines[head + 1:k])
+        # A nil printed on the data row itself settles it: that row is an offer for sale alone.
+        printed_nil = _row_prints_nil(dict(line=lines[k], after=lines[k][m.end():], next=nxt))
+        wrapped = word.startswith("OFFER") and not printed_nil and any(_DRHP_WRAPPED_TYPE_RX.match(l) for l in lines[head + 1:k])
         if wrapped or word.startswith("FRESH ISSUE AND") or (word == "FRESH ISSUE"
                                                              and re.match(r"\s*AND\b", nxt, re.I)):
             kind = "FRESH_AND_OFS"
@@ -3464,7 +3468,7 @@ def _drhp_mixed_counts(row):
 def _row_prints_nil(row):
     """The data row's other leg reads nil / not applicable; pdfplumber may split it as "Not" on the
     row and "applicable" opening the next line (NSE)."""
-    return bool(DRHP_NIL_CELL_RX.search(row["line"]) or (
+    return bool(DRHP_NIL_CELL_RX.search(row["line"]) or _DRHP_NIL_FIRST_CELL_RX.match(row["after"]) or (
         re.search(r"\bNOT\b", row["line"], re.I) and re.match(r"\s*APPLICABLE\b", row["next"], re.I)))
 
 
@@ -3719,7 +3723,9 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     # table (HD Fire), so the table's own type cell overrules the nil wording.
     kind, offer_row, _why = _drhp_offer_row(blob)
     sold = bool(COVER_SENTENCE_OFS_RX.search(sentence))
-    sentence_ofs_only = (sold and kind is None and not COVER_SENTENCE_FRESH_RX.search(sentence)
+    # The sentence is cut where the offer table starts: its "Fresh Issue" column title is not a fresh leg.
+    stated = DRHP_TABLE_START_RX.split(sentence)[0]
+    sentence_ofs_only = (sold and kind in (None, "OFS_ONLY") and not COVER_SENTENCE_FRESH_RX.search(stated)
                          and not COVER_FRESH_LEG_RX.search(blob))
     # A fresh issue of 0 is stated only when the offer table prints the fresh cell as nil / not
     # applicable, or the offer sentence itself is wholly an offer for sale. A type cell alone can be the
