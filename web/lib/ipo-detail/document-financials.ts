@@ -2,12 +2,13 @@
  * Document reading 4a: what the IPO page shows from the offer document's own ratios and balance-sheet
  * totals (`financial_statements`), behind a switch that is off until the coordinator turns it on.
  */
+import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { hideUnprovenPeriodFigures, isAdminFinal, type KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
 import { isFullYearRow, partYearLabel, showableRows } from '@ipodhan/shared/utils/statement-period';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 
-export const documentFinancialTablesOn = (): boolean => process.env.ENABLE_DOCUMENT_FINANCIAL_TABLES === 'true';
+export const documentFinancialTablesOn = (): boolean => switchOn('ENABLE_DOCUMENT_FINANCIAL_TABLES');
 
 /** Amounts are stored in the unit the document printed; divide to read them in crore. */
 export const UNIT_DIVISOR: Record<string, number> = { MILLION: 10, LAKH: 100, CRORE: 1 };
