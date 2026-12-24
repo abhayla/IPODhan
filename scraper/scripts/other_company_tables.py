@@ -10,7 +10,10 @@ import re
 
 _SUFFIX = (r"(?:Private\s+Limited|Pvt\.?\s*Ltd\.?|Pte\.?\s*Ltd\.?|Limited|Ltd\.?|LLP|LLC|Inc\.?|"
            r"FZE|FZCO|DMCC|GmbH)(?![a-z])")
-_NAME = re.compile(r"((?:[A-Z][A-Za-z0-9&'.-]*[ \t]+(?:\([A-Za-z]+\)[ \t]+|and[ \t]+|&[ \t]+)?){1,7})(%s)" % _SUFFIX)
+_WORDS = r"((?:[A-Z][A-Za-z0-9&'.-]*[ \t]+(?:\([A-Za-z]+\)[ \t]+|and[ \t]+|&[ \t]+)?){1,7})"
+_NAME = re.compile(_WORDS + "(%s)" % _SUFFIX)
+# A heading may print the whole name in capitals, suffix included.
+_HEADED_NAME = re.compile(_WORDS + "((?i:%s))" % _SUFFIX)
 # The short name a document gives a company: ("Altra Agro"), (“ATSPL”).
 _DEFINED = re.compile(r"(?<![a-z])(%s)\s*\(\s*(?:(?:hereinafter\s+)?(?:referred\s+to\s+as\s+)?(?:the\s+)?)?"
                       r"[“\"]([A-Za-z][^”\"]{1,30})[”\"]\s*\)" % _SUFFIX)
@@ -144,15 +147,44 @@ _PATTERN_OF = re.compile(r"\bshare\s*holding\s+pattern\s+(?:[a-z]+\s+){0,3}?of\s
 _ROLE_FIRST = re.compile(r"(?:(?:our|the|its)\s+)?(?:(?:wholly[- ]owned|material|indian|foreign)\s+)?(?:%s)" % _ROLE.pattern, re.I)
 
 
+_MS = re.compile(r"m\s*/\s*s\.?\s*", re.I)
+_ISSUER_SELF = re.compile(r"(?:our|the)\s+company\b", re.I)
+_ITEM = r"(?:\(?[0-9ivxa-h]{1,3}[.)]\s*)?"
+_NAME_LINE = re.compile(_ITEM + r"(?:[Mm]\s*/\s*[Ss]\.?\s*)?" + _HEADED_NAME.pattern + r"\s*:?")
+_BARE_HEADING = re.compile(_ITEM + r"share\s*holding\s+pattern\b(?!\s+(?:[a-z]+\s+){0,3}?of\b)", re.I)
+# "For the shareholding pattern of X, see page 200" points elsewhere: it heads nothing on this page.
+_REFERS = re.compile(r"(?:\bfor\s+(?:details|further|more|the)\b|\b(?:refer|see)\b)[^.]{0,60}$", re.I)
+_POINTS = re.compile(r"\b(?:see|refer|on\s+page|page\s+(?:no\.?\s*)?\d)", re.I)
+
+
+def _is_cross_reference(flat, found):
+    sentence = re.split(r"[.;:]\s+", flat[max(0, found.start() - 100):found.start()])[-1]
+    return bool(_REFERS.search(sentence) and _POINTS.search(flat[found.end():found.end() + 150]))
+
+
+def _names_other(name, own):
+    return bool(name and own and not _is_own(_key(name.group(1)), _suffix_kind(name.group(2)), own))
+
+
 def another_company_s_pattern(text, own):
     """True when the page heads its shareholding pattern as a subsidiary's or another named company's."""
-    flat = " ".join((text or "").split())
+    lines = [" ".join(line.split()) for line in (text or "").split("\n") if line.strip()]
+    flat = " ".join(lines)
     for found in _PATTERN_OF.finditer(flat):
-        tail = flat[found.end():found.end() + 90]
-        name = _NAME.match(tail)
-        if _ROLE_FIRST.match(tail) or (name and own and not _is_own(_key(name.group(1)), _suffix_kind(name.group(2)), own)):
+        if _is_cross_reference(flat, found):
+            continue
+        prefix = _MS.match(flat, found.end())
+        start = prefix.end() if prefix else found.end()
+        tail = flat[start:start + 90]
+        if _ISSUER_SELF.match(tail):
+            continue
+        if _ROLE_FIRST.match(tail) or _names_other(_HEADED_NAME.match(tail), own):
             return True
-    return False
+    # The name may stand alone on the line above a heading that names nobody.
+    return any(
+        len(heading) < _HEADING and _BARE_HEADING.match(heading) and _names_other(_NAME_LINE.fullmatch(above), own)
+        for above, heading in zip(lines, lines[1:])
+    )
 
 
 def _numbers(line):

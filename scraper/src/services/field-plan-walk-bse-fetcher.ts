@@ -37,8 +37,11 @@ import {
   fetchBSEDetail,
   mapBSEToScrapedIPO,
   parseBSEDate,
+  type BSEDetailRow,
   type BSEListRow,
 } from '../scrapers/bse-api-scraper.js';
+import { parseBsePartyNames } from './bse-party-parser.js';
+import { bankNameWriteViolation } from './bank-name-shape.js';
 import { fetchBSEListings, findBseListing, parseBseListingDay, assertListingShape, type BSEListingRow, type ListingSubject } from '../scrapers/bse-listings.js';
 import { listingDateForIssue } from '../utils/exchange-listing-date.js';
 // `plan.fieldName` is the manifest's snake_case key; `mapBSEToScrapedIPO`'s
@@ -66,6 +69,9 @@ export const BSE_SERVEABLE_FIELDS: ReadonlySet<string> = new Set([
   'ipos.leadManagers', // detail Book_Running_Lead_Manager + Co_Book_Running_Lead_Manager
   'ipos.symbol', // detail Symbol
   'ipos.listingDate', // `Listing/w`, not the IPO board (the IPO has left it by then)
+  'ipo_details.sponsorBanks', // detail Sponsor_Bank (name part)
+  'ipo_details.tickSize', // detail Tick_Size
+  'ipo_details.ipoMarketTimings', // detail IPO_Market_Timings (often blank on SME issues)
 ]);
 
 export interface BseFetcherDeps {
@@ -175,6 +181,33 @@ export class BseFieldFetcherState {
   }
 }
 
+/** ipo_details.ipo_market_timings is varchar(50). */
+const MARKET_TIMINGS_MAX = 50;
+
+/** The bid facts BSE prints on the detail record that the board scraper's ScrapedIPO shape does not carry. */
+function answerBidFact(field: 'sponsorBanks' | 'tickSize' | 'ipoMarketTimings', detail: BSEDetailRow): FieldFetcherAnswer {
+  if (field === 'sponsorBanks') {
+    const names = parseBsePartyNames(typeof detail.Sponsor_Bank === 'string' ? detail.Sponsor_Bank : undefined);
+    if (names.length === 0) return { outcome: 'NOT_AVAILABLE_YET' };
+    for (const name of names) {
+      const violation = bankNameWriteViolation('SPONSOR_BANK', name);
+      if (violation) return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: BSE Sponsor_Bank "${name}": ${violation}` };
+    }
+    return { outcome: 'SUPPLIED', value: names };
+  }
+  const printed = String((field === 'tickSize' ? detail.Tick_Size : detail.IPO_Market_Timings) ?? '').replace(/\s+/g, ' ').trim();
+  if (!printed) return { outcome: 'NOT_AVAILABLE_YET' };
+  if (field === 'tickSize') {
+    const n = Number(printed);
+    return Number.isFinite(n) && n > 0
+      ? { outcome: 'SUPPLIED', value: n }
+      : { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: BSE Tick_Size "${printed}" is not a positive number` };
+  }
+  return printed.length <= MARKET_TIMINGS_MAX
+    ? { outcome: 'SUPPLIED', value: printed }
+    : { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: BSE IPO_Market_Timings is ${printed.length} chars (column holds ${MARKET_TIMINGS_MAX})` };
+}
+
 async function answerListingDate(deps: BseFetcherDeps, state: BseFieldFetcherState, ipoId: string): Promise<FieldFetcherAnswer> {
   try {
     const ipo = (await deps.ipoRepository.findById(ipoId)) as (ListingSubject & { closeDate?: unknown }) | null;
@@ -249,6 +282,10 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
     }
     if (!detail) {
       return { outcome: 'NOT_AVAILABLE_YET' };
+    }
+
+    if (camelFieldName === 'sponsorBanks' || camelFieldName === 'tickSize' || camelFieldName === 'ipoMarketTimings') {
+      return answerBidFact(camelFieldName, detail);
     }
 
     let value: unknown;

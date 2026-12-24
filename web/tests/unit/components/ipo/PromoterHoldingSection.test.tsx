@@ -20,6 +20,8 @@ describe('PromoterHoldingSection', () => {
         <PromoterHoldingSection
           promoterHoldingPreIssue={77.5}
           promoterHoldingPostIssue={62.3}
+          preIssueProven
+          postIssueProven
         />
       );
 
@@ -50,6 +52,23 @@ describe('PromoterHoldingSection', () => {
       expect(screen.getByText('85.67%')).toBeInTheDocument();
       expect(screen.getByText('72.34%')).toBeInTheDocument();
       expect(screen.getByText('13.33%')).toBeInTheDocument(); // dilution
+    });
+  });
+
+  describe('Promoter group label (E-promoter-group-label-unproven)', () => {
+    it('names the promoter group only over a figure the documents prove', () => {
+      render(
+        <PromoterHoldingSection promoterHoldingPreIssue={77.5} promoterHoldingPostIssue={62.3} preIssueProven />
+      );
+      expect(screen.getByText('Promoter and Promoter Group, Pre Issue')).toBeInTheDocument();
+      expect(screen.getByText('Promoter Holding, Post Issue')).toBeInTheDocument();
+      expect(screen.getByText(/Equity dilution represents/)).toHaveTextContent('in the promoter holding due to the IPO');
+    });
+
+    it('says only promoter holding when neither figure is proven', () => {
+      render(<PromoterHoldingSection promoterHoldingPreIssue={77.5} promoterHoldingPostIssue={62.3} />);
+      expect(screen.getByText('Promoter Holding, Pre Issue')).toBeInTheDocument();
+      expect(screen.queryByText(/promoter group/i)).not.toBeInTheDocument();
     });
   });
 
