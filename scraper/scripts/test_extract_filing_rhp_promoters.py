@@ -294,9 +294,25 @@ def test_an_advert_list_whose_end_cannot_be_told_is_blank(text):
 def test_a_list_ending_in_a_full_stop_does_not_take_the_next_heading(following):
     cover = "OUR PROMOTERS: RAM KUMAR, SITA DEVI.\n" + following
     assert read(cover) == ["Ram Kumar", "Sita Devi"]
-    assert advert_names(cover) == ["Ram Kumar", "Sita Devi"]
+    assert advert_names(cover) is None  # no closing AND: the advert proves nothing, the cover states the list
 
 
 @pytest.mark.parametrize("body", ["OUR COMPANY DOES NOT HAVE AN IDENTIFIABLE PROMOTER", "RAM KUMAR\nSITA DEVI"])
 def test_a_bare_heading_over_anything_but_a_separated_list_gives_nothing(body):
     assert read("PROMOTERS OF OUR COMPANY\n" + body + "\nDETAILS OF THE ISSUE") == []
+
+
+@pytest.mark.parametrize("text", [
+    "PROMOTERS OF OUR COMPANY: HARDIK SAVLA, PRITESH SHAH, RUSHABH SAVLA\nThe ISSUE",  # OCR lost the second line
+    "OUR PROMOTERS: SANJAY KUNDALIYA, NAVITA KUNDALIYA AND RISHI MAHESHWARI &\nINITIAL PUBLIC ISSUE",
+])
+def test_an_advert_list_left_open_is_blank(text):
+    assert advert_names(text) is None
+
+
+def test_a_closed_advert_list_with_the_state_or_an_honorific_is_read():
+    state = ("OUR PROMOTERS: PRESIDENT OF INDIA, ACTING THROUGH THE MINISTRY OF COAL, GOVERNMENT OF INDIAAND "
+             "COAL INDIA LIMITED\nINITIAL PUBLIC OFFERING")
+    assert advert_names(state)[-1] == "Coal India Limited"
+    glued = "OUR PROMOTERS: MR. NARENDRA CHORDIA, MR. GAURAV CHORDIAAND MS. KIRTI\nDETAILS OF THE ISSUE"
+    assert advert_names(glued)[-1] == "Ms. Kirti"

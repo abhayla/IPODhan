@@ -1430,7 +1430,16 @@ def _advert_statement(lines, i):
     if (not closed and _PROMOTER_WRAP_LINE.match(following) and not _PROMOTER_BLOCK_END.match(following)
             and not _NOT_A_NAME_RX.search(following)):
         return None
-    return statement
+    return statement if _advert_list_is_proven(statement) else None
+
+
+def _advert_list_is_proven(statement):
+    """A comma list is whole only when its last part closes it with "AND"; OCR can drop the line that did.
+    A list left open is never shown from an advert: the offer document's cover states it."""
+    tail = _take_state_promoter(_GLUED_AND_HONORIFIC_RX.sub(r"\1 AND", statement))[1].rstrip(" .")
+    if tail.endswith("&"):
+        return False
+    return "," not in tail or bool(re.search(r"\bAND\b", tail.rsplit(",", 1)[1], re.I))
 
 
 # The State as promoter is one name with commas inside it, printed as the cover prints it.
