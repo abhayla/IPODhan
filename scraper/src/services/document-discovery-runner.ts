@@ -2945,8 +2945,8 @@ export class DocumentDiscoveryRunner {
           '[document-discovery] outage visit left the row due (E1688)'
         );
       }
-      // OD-313: a row re-asked because it never got BSE's record stays due until that record answers.
-      const bseMarker = nextBseUnansweredMarker(stateRow.lastAttempt, attempts, ipo.bseIpoNo != null);
+      // OD-313: a row re-asked because it never got BSE's record stays due until that visit concludes.
+      const bseMarker = nextBseUnansweredMarker(stateRow.lastAttempt, attempts, ipo.bseIpoNo != null, outcome);
       const bseDueAttempt: FetchAttempt | null = bseMarker ? { source: 'CHAIN', http: 0, ms: 0, outcome: bseMarker } : null;
       if (bseDueAttempt) attempts.push(bseDueAttempt);
       const patch: DocumentFetchStatePatch = {

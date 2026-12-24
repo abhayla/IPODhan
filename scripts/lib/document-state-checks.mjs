@@ -80,8 +80,9 @@ export function checkOutageStampedEarly(row) {
 
 /**
  * FAIL (OD-313) — a LISTED IPO holds its BSE number but BSE was never asked with it: an open RHP or prospectus
- * row's last visit still logs `not_on_board` / `board_unavailable` 48 h on. The data job reopens such a row by
- * itself (`listedRowDue`), so a name here means that path is not running. 48 h leaves room for the backlog bound.
+ * row's last visit still logs `not_on_board` / `board_unavailable`, or an open reopened visit, 48 h on. The data
+ * job reopens such a row by itself (`listedRowDue`), so a name here means that path is not running. The age is the
+ * last visit's: a number filled today on an old row can be named once before the next data slot.
  */
 export const BSE_NEVER_ASKED_MAX_HOURS = 48;
 
@@ -90,7 +91,8 @@ export function checkBseNumberNeverAsked(row, now) {
   if (row.docType !== 'RHP' && row.docType !== 'PROSPECTUS') return null;
   if (!['WANTED', 'NOT_YET_FILED', 'NOT_FOUND', 'BLOCKED_ALL'].includes(row.state)) return null;
   const unasked = Array.isArray(row.lastAttempt) && row.lastAttempt.some(
-    (a) => a?.source === 'BSE' && (a.outcome === 'not_on_board' || a.outcome === 'board_unavailable'));
+    (a) => (a?.source === 'BSE' && (a.outcome === 'not_on_board' || a.outcome === 'board_unavailable')) ||
+      (a?.source === 'CHAIN' && String(a.outcome ?? '').startsWith('bse_unanswered: ')));
   if (!unasked || !row.lastAttemptAt) return null;
   const hours = hoursBetween(now, row.lastAttemptAt);
   if (hours <= BSE_NEVER_ASKED_MAX_HOURS) return null;

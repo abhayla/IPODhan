@@ -166,6 +166,18 @@ describe('OD-313 a failing BSE call does not use up the reopened visit', () => {
     expect(listedRowDue(await visit(SLOT2), null, true)).toBe(false);
   }, 60_000);
 
+  it('stays due when BSE answers with the link but the file download fails, up to the OD-226 limit', async () => {
+    const { visit } = await reopened({
+      '.pdf': fail(503), '.zip': fail(503), GetMkt_ISSUE_BBS_IPO: json(fixture('bse-skyways-core.json')), 'ipo-detail': fail(503),
+    });
+    const first = await visit(SLOT0);
+    expect(first.state).toBe('BLOCKED_ALL'); // the scenario really happened
+    expect(listedRowDue(first, null, true)).toBe(true);
+    expect(first.lastChainBseUnanswered).toBe(true); // what CANDIDATE_IPOS_SQL reads outside the window
+    expect(listedRowDue(await visit(SLOT1), null, true)).toBe(true);
+    expect(listedRowDue(await visit(SLOT2), null, true)).toBe(false);
+  }, 60_000);
+
   it('is asked once when BSE answers', async () => {
     const { visit } = await reopened(CLEAN_EXCHANGES);
     const after = await visit(SLOT0);

@@ -691,7 +691,7 @@ export function outageStaysDue(outcome: AttemptOutcome, priorVisits: number): bo
   return outcome === 'all_sources_failed' && priorVisits + 1 < OUTAGE_MAX_ATTEMPTS;
 }
 
-/** The CHAIN line kept while a visit made WITH the number still got no BSE detail record (OD-313). */
+/** The CHAIN line kept while a reopened visit made WITH the number has not concluded (OD-313). */
 export function bseUnansweredMarker(visit: number): string {
   return `bse_unanswered: ${visit}`;
 }
@@ -700,7 +700,7 @@ type AttemptLine = { source?: string; outcome?: string };
 
 /**
  * OD-313: did the last visit end without BSE's detail record? Either it held no number (`not_on_board`,
- * `board_unavailable`) or a call with the number failed (the marker). CANDIDATE_IPOS_SQL reads the same lines.
+ * `board_unavailable`) or a visit with the number did not conclude (the marker). CANDIDATE_IPOS_SQL reads the same lines.
  */
 export function chainBseUnanswered(lastAttempt: readonly AttemptLine[] | null | undefined): boolean {
   if (!Array.isArray(lastAttempt)) return false;
@@ -713,15 +713,18 @@ export function chainBseUnanswered(lastAttempt: readonly AttemptLine[] | null | 
 
 /**
  * OD-313 with OD-226's limit: after a visit made with the number, the marker to keep (the row stays due), or
- * null when BSE answered, nothing was owed, or this was the OUTAGE_MAX_ATTEMPTS-th unanswered visit.
+ * null when the visit concluded, nothing was owed, or this was the OUTAGE_MAX_ATTEMPTS-th open visit. A visit is
+ * open when BSE's detail record did not answer, or the chain ended in an outage (a failed download) or incomplete.
  */
 export function nextBseUnansweredMarker(
   before: readonly AttemptLine[] | null | undefined,
   thisVisit: readonly AttemptLine[],
-  bseNumberHeld: boolean
+  bseNumberHeld: boolean,
+  outcome: AttemptOutcome
 ): string | null {
   if (!bseNumberHeld || !chainBseUnanswered(before)) return null;
-  if (thisVisit.some((a) => a.source === 'BSE' && (a.outcome === 'ok' || a.outcome === 'no_detail_row'))) return null;
+  const answered = thisVisit.some((a) => a.source === 'BSE' && (a.outcome === 'ok' || a.outcome === 'no_detail_row'));
+  if (answered && outcome !== 'all_sources_failed' && outcome !== 'chain_incomplete') return null;
   const line = before?.find((a) => a?.source === 'CHAIN' && String(a.outcome ?? '').startsWith('bse_unanswered: '));
   const prior = line ? Number.parseInt(String(line.outcome).slice('bse_unanswered: '.length), 10) || 0 : 0;
   return prior + 1 < OUTAGE_MAX_ATTEMPTS ? bseUnansweredMarker(prior + 1) : null;

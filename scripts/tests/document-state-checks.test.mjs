@@ -1256,6 +1256,7 @@ test('(OD-313) checkBseNumberNeverAsked names a numbered LISTED row still loggin
   };
   const now = '2026-12-24T09:00:00Z';
   assert.match(checkBseNumberNeverAsked(row, now), /"Cloud Interiors Limited": RHP never asked of BSE with number 8120/);
+  assert.match(checkBseNumberNeverAsked({ ...row, lastAttempt: [{ source: 'CHAIN', outcome: 'bse_unanswered: 1' }] }, now), /8120/);
   assert.equal(checkBseNumberNeverAsked({ ...row, bseIpoNo: null }, now), null);
   assert.equal(checkBseNumberNeverAsked({ ...row, lastAttempt: [{ source: 'BSE', outcome: 'ok' }] }, now), null);
   assert.equal(checkBseNumberNeverAsked({ ...row, state: 'NOT_APPLICABLE' }, now), null);
