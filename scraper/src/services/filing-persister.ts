@@ -2389,15 +2389,11 @@ export async function persistFilingExtraction(
   }
   // OD-325: `ipos.objectives` comes only from the ruled-table reader (the checks are in filing-text-facts).
   // The text-read `objects_of_offer` table splits wrapped rows and takes page numbers for amounts, so it
-  // is no longer saved. A draft never writes it after a final document; a final document without an
-  // accepted table records a refusal, so the list a draft stored is cleared (`final-refusal-clear`).
-  if (documentMayWriteField('ipos', 'objectives', options.docType)) {
-    const storedObjectives = (existing as unknown as { objectives?: unknown[] | null }).objectives;
-    if (textFacts.objectives) {
-      if (!(await draftAfterFinal())) iposCandidate.objectives = textFacts.objectives;
-    } else if (textSwitches.objectsQuoted && isFinalDocumentType(options.docType) && storedObjectives?.length) {
-      refusals.push({ tableName: 'ipos', fieldName: 'objectives', ruleId: 'DOC_HOLD:OBJECTS_TABLE_NOT_ACCEPTED', value: null, cause: 'the objects of the issue table was not read or failed its checks' });
-    }
+  // is no longer saved. A draft's table is not saved either: objects change before the final document, and
+  // a draft list on a page could not be taken back safely.
+  const docObjs = textFacts.objectives;
+  if (docObjs && isFinalDocumentType(options.docType) && documentMayWriteField('ipos', 'objectives', options.docType)) {
+    iposCandidate.objectives = docObjs;
   }
   // OD-129 (#938): the listing sentence on the cover pages decides the exchanges.
   // #1233 (OD-129, row 23): it decides the BOARD too — `ipos.segment` is this document's claim,

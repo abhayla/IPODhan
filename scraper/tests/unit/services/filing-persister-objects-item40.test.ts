@@ -1,7 +1,8 @@
 /**
  * Item 40 (OD-164(c), row 27): the objects-of-the-offer reader's answer reaches `ipos.objectives`.
  *
- * OD-325: the source is the ruled-table answer `objects_table`; the text-read `objects_of_offer` is not saved.
+ * OD-325: the source is the ruled-table answer `objects_table` of the RHP or prospectus. A draft's table and
+ * the text-read `objects_of_offer` are not saved.
  *
  * The rows are the Hy-Tech Engineers PROSPECTUS's own utilisation table, as the reader returns them for
  * scraper/tests/fixtures/objects-of-offer/hy-tech-mainboard-prospectus.json (scraper/scripts/
@@ -175,36 +176,10 @@ describe('filing-persister — item 40 objectives', () => {
     expect(objectivesReceipt(summary)).toBeUndefined();
   });
 
-  const failures = () => ({
-    findUnresolvedForIPO: vi.fn(async () => []),
-    recordFailure: vi.fn(async () => undefined),
-    markResolved: vi.fn(async () => undefined),
-  });
-  const refusedObjects = async (docType: string, objects: Field, stored: unknown) => {
-    const repo = failures();
-    const deps = { ...makeDeps({ objectives: stored }), fieldExtractionFailures: repo } as unknown as FilingPersisterDeps;
-    await persistFilingExtraction(IPO_ID, extraction(docType, objects), { docType, apply: true, documentId: 'doc-1' } as never, deps);
-    return repo.recordFailure.mock.calls.map((c) => c[0] as unknown as Record<string, string>).filter((r) => r.fieldName === 'objectives');
-  };
-
-  it('a final document with no accepted table records a refusal against a stored list, so a draft list is cleared', async () => {
-    for (const objects of [
-      stateField('MISSED', 'objects_table_not_found'),
-      stateField('REFUSED', 'objects_figures_differ_between_pages'),
-      valueField([{ ...ROWS[0], amount_cr: 9999 }]),
-    ]) {
-      const rows = await refusedObjects('RHP', objects, STORED_FROM_ROWS);
-      expect(rows.length).toBeGreaterThan(0);
-      expect(rows.map((r) => r.ruleId)).toContain('DOC_HOLD:OBJECTS_TABLE_NOT_ACCEPTED');
-      for (const r of rows) expect(r.cause).toMatch(/^RHP: /);
-    }
-    expect(await refusedObjects('RHP', stateField('MISSED', 'objects_table_not_found'), null)).toEqual([]);
-    expect(await refusedObjects('DRHP', stateField('MISSED', 'objects_table_not_found'), STORED_FROM_ROWS)).toEqual([]);
-  });
-
-  it('a draft never writes the list once a final document has been read', async () => {
-    const deps = { ...makeDeps(), ocrPrecedence: { finalDocumentRead: vi.fn(async () => true), storedDetails: vi.fn(async () => null), textReceipts: vi.fn(async () => []), documentRef: vi.fn(async () => null) } } as unknown as FilingPersisterDeps;
-    await persistFilingExtraction(IPO_ID, extraction('DRHP', valueField(ROWS)), { docType: 'DRHP', apply: true }, deps);
+  it('a draft never writes the list or files a receipt: the objects change before the final document (OD-325)', async () => {
+    const summary = await persistFilingExtraction(
+      IPO_ID, extraction('DRHP', valueField(ROWS)), { docType: 'DRHP', apply: true }, makeDeps());
     expect(scrapedOf()).not.toHaveProperty('objectives');
+    expect(objectivesReceipt(summary)).toBeUndefined();
   });
 });
