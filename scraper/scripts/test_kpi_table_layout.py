@@ -490,3 +490,21 @@ def test_a_column_number_heading_between_month_and_year_does_not_cut_the_dates()
                  row(85, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%")))
         got = reads_of(p)
         assert got.get((2026, 6, 30)) == 1.0 and got.get((2025, 3, 31)) == 7.11, stub
+
+
+def test_a_year_is_not_rejoined_beside_a_split_part_year_word():
+    at = (250, 380, 500)
+    for head in ("Ja n 31, 2 026", "De c 31, 2 026", "Nine m onths 2 026", "3 0/0 9/ 2 026"):
+        p = page(0, row(20, "Key performance indicators"),
+                 words(head, 220, 40) + words("March 31, 2025", 350, 40) + words("March 31, 2024", 480, 40),
+                 row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), at))
+        assert reads_of(p).get((2026, 3, 31)) is None, head
+
+
+def test_a_spaced_year_alone_under_its_month_is_joined_only_under_a_whole_month():
+    for month, want in (("March 31,", 9.54), ("De c 31,", None)):
+        p = page(0, row(20, "Key performance indicators"),
+                 words(month, 252, 40) + words("March 31,", 342, 40) + words("March 31,", 432, 40),
+                 words("2 026", 262, 52) + words("2025", 352, 52) + words("2024", 442, 52),
+                 row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "6.00%")))
+        assert reads_of(p).get((2026, 3, 31)) == want, month

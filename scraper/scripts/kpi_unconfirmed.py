@@ -28,14 +28,18 @@ def records(pages):
     shown = {(metric, r["periodEnd"]) for r in rows for metric in r["cells"]}
     reads = list(L.position_rows(pages)) + list(K._rows([(p["i"], p["text"]) for p in pages]))
     reads = kpi_confirm.apply(reads, pages)
+    differ = {(f, p) for f, p, _b, why in refused if why == "printed_values_differ"}
+    consolidated = {(r[0], r[1]) for r in reads if r[3] == "consolidated"}
     out = []
     for field, period, basis, why in refused:
         end = "%04d-%02d-%02d" % period
-        if why != "printed_once" or field not in UNITS or (field, end) in shown:
+        # Differing places in either set of accounts, or a standalone figure beside a consolidated one.
+        if why != "printed_once" or field not in UNITS or (field, end) in shown or (field, period) in differ \
+                or (basis == "standalone" and (field, period) in consolidated):
             continue
         # A read that may only confirm (a statutory ratio note, money outside a statement) is not one.
         hit = next((r for r in reads if r[0] == field and r[1] == period and r[3] in (basis, None) and not r[8]), None)
-        if hit:
+        if hit and field in K._plausible({field: {"value": hit[2]}}):
             out.append({"field": field, "period_end": end, "basis": basis, "value": round(hit[2], 2),
                         "unit": UNITS[field], "page": hit[4], "row": hit[6]})
     return out

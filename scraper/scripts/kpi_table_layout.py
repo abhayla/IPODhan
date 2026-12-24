@@ -18,7 +18,7 @@ import kpi_table as K
 _YEAR = re.compile(r"(?<![\d,.])20\d{2}(?![\d,]|\.\d)")
 _DATEISH = re.compile(
     r"(?<![\d,.])20\d{2}(?![\d,]|\.\d)|\b(?:January|February|March|April|May|June|July|August|September|October|"
-    r"November|December)\b|\b(?:fiscal|FY)\b", re.I)
+    r"November|December)\b|\b(?:fiscal|FY)\b|^2 ?0 ?[23] ?[0-9]$", re.I)  # last: a spaced year alone
 _VALUEISH = re.compile(r"^(?:\(?-?\d[\d,]*(?:\.\d+)?\)?%?\)?[*^#]*x?|NA|N\.A\.?|Nil|-|–|—|%)$", re.I)
 _FISCAL = re.compile(r"(?:\b(?:fiscal|FY|financial\s+year)\b[\s.'’-]*)(20\d{2})(?![-\d])|\bFY[\s'’-]*(\d{2})(?![-\d])", re.I)
 
@@ -202,8 +202,15 @@ _SPACED_MONTH = re.compile(r"\b(?:%s)\b" % "|".join(" ?".join(m) for m in (
     "November", "December")), re.I)
 
 
+_WHOLE_MONTH = re.compile(_SPACED_MONTH.pattern.replace(" ?", ""), re.I)
+
+
 def _mend(text):
     mended = _SPACED_MONTH.sub(lambda m: m.group(0).replace(" ", ""), text)
+    # Digits are rejoined only beside a whole month: a year rejoined beside a split "Ja n" or
+    # "m onths" would read as a bare year, and so as a March year end.
+    if not _WHOLE_MONTH.search(mended):
+        return mended
     mended = re.sub(r"(?<=[a-z] )([123]) ([0-9])(?=\s*,)", r"\1\2", mended)
     return re.sub(r"\b2 ?0 ?([23]) ?([0-9])\b", r"20\1\2", mended)
 

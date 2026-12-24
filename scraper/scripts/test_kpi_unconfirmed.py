@@ -22,3 +22,25 @@ def test_a_figure_two_places_print_is_not_listed():
 def test_two_places_that_differ_are_not_listed():
     assert not U.records(pages(HEAD + "Return on Capital Employed (%) 48.37% 56.09%",
                                HEAD + "Return on Capital Employed (%) 40.00% 50.00%"))
+
+
+def basis(name, value):
+    return ("Restated %s financial information\n" % name) + HEAD \
+        + "Return on Capital Employed (%%) %s 56.09%%" % value
+
+
+def listed(got):
+    return [r["value"] for r in got if r["period_end"] == "2026-03-31"]
+
+
+def test_a_difference_in_one_set_of_accounts_lists_neither():
+    assert not listed(U.records(pages(basis("consolidated", "48.37%"), basis("consolidated", "40.00%"),
+                                      basis("standalone", "40.00%"))))
+
+
+def test_a_standalone_figure_is_not_listed_beside_a_consolidated_one():
+    assert listed(U.records(pages(basis("consolidated", "48.37%"), basis("standalone", "40.00%")))) == [48.37]
+
+
+def test_an_impossible_ratio_is_not_listed():
+    assert not listed(U.records(pages(HEAD + "Return on Capital Employed (%) 4837.00% 56.09%")))
