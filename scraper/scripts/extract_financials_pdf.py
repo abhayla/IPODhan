@@ -1809,7 +1809,6 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
         for n, ln in enumerate(page_lines):
             for rx, key in OTHER_METRICS:
                 if (key in result["metrics"] or _in_peer_table(page_lines, n)
-                        or (key == "netWorth" and _is_eligibility_calculation(t))
                         or _in_other_table(page_lines, n, best["years"])
                         or _in_comparison_table(page_lines, n)):
                     continue
@@ -1818,7 +1817,7 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                 if m and _is_clean_data_row(ln, end):
                     mapped = align(ln)
                     if mapped:
-                        # The eligibility page's net worth is taken only when the balance sheet's Total
+                        # An adjusted eligibility page's net worth is taken only when the balance sheet's Total
                         # Equity prints the same figures (Sonaselection), not an adjusted one (Appl).
                         if (key == "netWorth" and _is_eligibility_calculation(t)
                                 and not _is_balance_sheet_total_equity(page_texts, mapped)):

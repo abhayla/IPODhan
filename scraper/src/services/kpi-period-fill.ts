@@ -1,7 +1,7 @@
 /**
  * E-kpi-part-year-return: name the full fiscal year behind each stored period figure, from the IPO's own Chittorgarh
  * page, and replace a stored part-year figure with the full year the page prints. Runs every scraper cycle, a few
- * pages at a time, open and upcoming issues first; a figure it cannot prove stays unstamped and is not shown.
+ * pages at a time, open, upcoming and just-listed (closed in the last 30 days) issues first; a figure it cannot prove stays unstamped and is not shown.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -123,7 +123,7 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
   s.candidates = all.length;
   const due = all
     .filter((c) => now - (c.periods?.checkedAt ?? 0) >= KPI_PERIOD_REREAD_MS)
-    // Stable: never-checked rows first, open and upcoming ahead of the rest, else the loader's order (most recently listed first).
+    // Stable: never-checked rows first, open, upcoming and just-listed ahead of the rest, else the loader's order (most recently listed first).
     .sort((a, b) => Number(b.live) - Number(a.live) || (a.periods?.checkedAt ?? 0) - (b.periods?.checkedAt ?? 0));
   for (const c of due) {
     if (s.read >= pagesPerCycle) {
@@ -177,7 +177,8 @@ export function makeKpiPeriodFillDeps(args: {
     async loadCandidates() {
       const res = await db.execute(
         sql`select i.id::text as id, i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
-                   i.status::text in ('OPEN','UPCOMING') as "live", f.kpi_periods as "periods",
+                   (i.status::text in ('OPEN','UPCOMING') or i.close_date >= (now() at time zone 'Asia/Kolkata')::date - 30) as "live",
+                   f.kpi_periods as "periods",
                    f.roe, f.ronw, f.debt_to_equity as "debtToEquity", f.pre_ipo_eps as "preIpoEps", f.post_ipo_eps as "postIpoEps", f.eps, f.pe_ratio as "peRatio",
                    (select jsonb_object_agg(s.field_name, s.source) from field_sources s
                      where s.ipo_id = i.id and s.table_name = 'financial_data' and coalesce(s.row_key, '') = '') as "sources",
