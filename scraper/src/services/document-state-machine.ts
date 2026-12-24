@@ -365,6 +365,11 @@ export interface CycleOptions {
    * first seen AFTER that row's last attempt. Absent = no such event known.
    */
   newestDocumentSeenAt?: Date | null;
+  /**
+   * OD-313: when the IPO's ACTIVE BSE_IPO_NO key was bound. A LISTED row last attempted before that was never
+   * answered by BSE's detail record, the only route to a closed BSE issue's filings. Absent = no key held.
+   */
+  exchangeKeyBoundAt?: Date | null;
 }
 
 /** The states from which a document may still be fetched. */
@@ -553,7 +558,7 @@ export function planIpoCycle(params: {
     if (
       params.stage === 'LISTED' &&
       !reopenForPublisherRung &&
-      !listedRowDue(row, options.newestDocumentSeenAt ?? null)
+      !listedRowDue(row, options.newestDocumentSeenAt ?? null, options.exchangeKeyBoundAt ?? null)
     ) {
       continue;
     }
@@ -631,14 +636,17 @@ export function attemptedThisSlot(row: Pick<StateRow, 'nextRetryAt'>, now: Date)
 /**
  * Is an OPEN row of a LISTED IPO due (round 2 of #943)? Due when it has not had
  * a concluded attempt since the IPO entered LISTED (`attemptedAtStage` is not
- * LISTED), or when a document for the IPO was first seen after its last attempt.
+ * LISTED), when a document for the IPO was first seen after its last attempt, or
+ * when its BSE issue number was bound after its last attempt (OD-313).
  * Never due merely because time passed: that is the timer F-151 removed.
  */
 export function listedRowDue(
   row: Pick<StateRow, 'attemptedAtStage' | 'lastAttemptAt'>,
-  newestDocumentSeenAt: Date | null
+  newestDocumentSeenAt: Date | null,
+  exchangeKeyBoundAt: Date | null = null
 ): boolean {
   if (row.attemptedAtStage !== 'LISTED') return true;
+  if (exchangeKeyBoundAt && row.lastAttemptAt && exchangeKeyBoundAt.getTime() > row.lastAttemptAt.getTime()) return true;
   if (!newestDocumentSeenAt) return false;
   if (!row.lastAttemptAt) return true;
   return newestDocumentSeenAt.getTime() > row.lastAttemptAt.getTime();
@@ -1105,10 +1113,13 @@ export function isDiscoveryCandidate(params: {
   bseIpoNo: number | null;
   symbol: string | null;
   listingExchanges?: string[] | null;
+  /** OD-313 (`key_unasked` in CANDIDATE_IPOS_SQL): the BSE number arrived after the offer document was last asked. */
+  keyUnasked?: boolean;
   now?: Date;
 }): boolean {
   if (isInLiveWindow({ status: params.status, listingDate: params.listingDate, now: params.now })) return true;
   if (String(params.status ?? '').toUpperCase() !== 'LISTED') return false;
+  if (params.keyUnasked === true) return true;
   if (params.neverSettled !== true) return false;
   if (params.bseIpoNo !== null) return true;
   const exchanges = params.listingExchanges ?? [];

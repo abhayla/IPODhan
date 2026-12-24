@@ -606,6 +606,8 @@ export interface DiscoveryIpo {
    * the board fetch entirely.
    */
   bseIpoNo?: number | null;
+  /** OD-313: when that number's ACTIVE source key was bound; carried only for `planIpoCycle`. */
+  exchangeKeyBoundAt?: Date | null;
   /**
    * E1687: set by the cycle for a LISTED row admitted only because it never settled a discovery attempt (outside the
    * 10-day live window). The runner never reads it; the cycle orders and enriches these rows behind in-window ones.
@@ -2464,7 +2466,7 @@ export class DocumentDiscoveryRunner {
         stage: ipo.stage,
         rows: existingRows,
         issue: ipo.issue,
-        options: { ...this.deps.cycleOptions, now },
+        options: { ...this.deps.cycleOptions, now, exchangeKeyBoundAt: ipo.exchangeKeyBoundAt ?? null },
       });
 
     const result: IpoRunResult = {
