@@ -518,11 +518,14 @@ _OBJ_PROCEEDS_COLUMN_RX = re.compile(r"from\s+(?:the\s+)?(?:ipo|net|issue|offer)
 _OBJ_SERIAL_RX = re.compile(r"\d{1,2}[.)]?")
 
 
-def _without_percentage(numbers, header):
-    """The row's amounts, leaving out the share-of-total column such a table may end with."""
-    if len(numbers) > 1 and numbers[-1] <= 100 and re.search(r"%|percent", header, re.I):
-        return numbers[:-1]
-    return numbers
+def _without_share_column(row, names):
+    """The row with the figures under a "% of" heading blanked: a share of the total is not an amount."""
+    shares = {p for p, name in names if re.search(r"percentage|%\s*(?:of\b|$)", name, re.I)
+              and not re.search(r"amount|from\s+(?:the\s+)?(?:ipo|net|issue|offer)\s+proceeds", name, re.I)}
+    if not shares:
+        return row
+    return ["" if c and _OBJ_AMOUNT_RX.match(c) and min((abs(k - p), p) for p, _n in names)[1] in shares else c
+            for k, c in enumerate(row)]
 
 
 def _join_wrapped_rows(cells):
@@ -555,7 +558,9 @@ def _paid_from_issue(row, names):
     total = [p for p, name in names if re.search(r"required|total|estimated", name, re.I) and p not in paid]
     if len(paid) != 1 or len(total) != 1 or paid[0] not in under or total[0] not in under:
         return None
-    rest = sum(v for p, v in under.items() if p != total[0])
+    # Year columns split what the issue pays; they are not another source.
+    years = {p for p, name in names if p not in paid and re.search(r"fiscal|\bFY\b|financial\s+year|deploy", name, re.I)}
+    rest = sum(v for p, v in under.items() if p != total[0] and p not in years)
     return under[paid[0]] if abs(rest - under[total[0]]) <= 0.011 else None
 
 
@@ -616,10 +621,14 @@ def _objects_rows(table, unit):
     first = next((k for k, row in enumerate(cells) if any(_OBJ_AMOUNT_RX.match(c) for c in row[1:] if c)), len(cells))
     header = " ".join(c for row in cells[:first] for c in row)
     columns = " ".join(cells[0]) if cells else ""
-    split = bool(_OBJ_PROCEEDS_COLUMN_RX.search(columns) and re.search(r"accrual|\bloans?\b|borrowing|\bdebt\b", columns, re.I))
+    names = [(k, c) for k, c in enumerate(cells[0]) if c] if cells else []
+    cells = cells[:1] + [_without_share_column(row, names) for row in cells[1:]]
+    # "Amount required" beside "From ... Proceeds": the object's amount is only the second, whatever pays the rest.
+    split = bool(_OBJ_PROCEEDS_COLUMN_RX.search(columns) and any(
+        re.search(r"required|total\b|estimated\s+(?:amount|cost)", c, re.I) and not _OBJ_PROCEEDS_COLUMN_RX.search(c)
+        for _k, c in names))
     if split:
         cells = _join_wrapped_rows(cells)
-        names = [(k, c) for k, c in enumerate(cells[0]) if c]
     elif _OBJ_COST_RX.search(header):
         return None
     schedule = bool(_OBJ_SCHEDULE_RX.search(header))
@@ -678,7 +687,7 @@ def _objects_rows(table, unit):
             if whole == second:
                 return None  # neither adds up, or both do and the column cannot be told
             printed = printed if whole else years[0]
-        elif printed is not None and len(set(_without_percentage(numbers, header))) > 1:
+        elif printed is not None and len(set(numbers)) > 1:
             return None  # two different amounts and nothing proves which one the issue pays
         items.append({"serial": len(items) + 1, "label": label, "printed_amount": printed, "printed_unit": unit,
                       "amount_cr": None if printed is None else round(printed * _OBJ_FACTOR[unit], 4),

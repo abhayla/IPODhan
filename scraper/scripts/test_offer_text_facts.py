@@ -530,3 +530,13 @@ def test_two_different_amounts_on_a_row_are_never_told_apart_by_position():
     funded = [["Particulars", "Total estimated amount", "Term loan", "From Net Proceeds to be deployed"],
               ["Plant", "1,000.00", "400.00", "600.00"], ["General corporate purposes", "[●]", "[●]", "[●]"]]
     assert _objects(funded, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0
+
+
+def test_an_issue_column_beside_a_total_column_is_always_read_by_heading():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]"]
+    rows = [["Particulars", "Amount Required", "From IPO Proceeds", "% of Net Proceeds"],
+            ["Plant", "120.00", "90.00", "75.00%"], gcp]
+    assert _objects(rows, "(₹ in crore)")["items"] == []  # 90 of 120 with no other source printed
+    rows = [["Particulars", "Amount Required", "From IPO Proceeds to be deployed", "Own funds"],
+            ["Plant", "1,000.00", "600.00", "400.00"], gcp]
+    assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0
