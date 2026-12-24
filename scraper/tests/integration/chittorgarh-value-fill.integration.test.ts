@@ -223,7 +223,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     await db.update(schema.ipos)
       .set({ status: 'LISTED', openDate: '2026-09-30', closeDate: '2026-10-05', verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' } as never)
       .where(eq(schema.ipos.id, IPO_ID));
-    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '70.69', totalBorrowing: '12.00' } as never);
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '70.69', reservesAndSurplus: '70.18', totalBorrowing: '12.00' } as never);
     const partYear = HTML.replaceAll("<th class='text-end'>31 Mar 2026</th>", "<th class='text-end'>30 Jun 2026</th>");
     const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => partYear, logger: silent });
     const judge = makePageJudge(db as never, async () => []);
@@ -235,7 +235,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect(await go()).toMatchObject({ cleared: 0, notOwnPage: ['d94-fill-test'] });
     await db.update(schema.ipos).set({ openDate: '2026-09-30' } as never).where(eq(schema.ipos.id, IPO_ID));
 
-    expect(await go()).toMatchObject({ cleared: 1, filled: 0, notOwnPage: ['d94-fill-test'] });
+    expect(await go()).toMatchObject({ cleared: 2, filled: 0, notOwnPage: ['d94-fill-test'] });
     expect((await data()).netWorth).toBeNull();
     // 12.00 is not the part-year column: left as stored, and nothing is filled.
     expect((await data()).totalBorrowing).toBe('12.00');
@@ -248,6 +248,8 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     await db.update(schema.ipos).set({ symbol: 'DOVESOFT' } as never).where(eq(schema.ipos.id, IPO_ID));
     await go();
     expect((await data()).netWorth).toBe('58.28');
+    // Reserves are never filled from this page (OD-321).
+    expect((await data()).reservesAndSurplus).toBeNull();
   });
 
   it('never replaces a figure a document wrote', async () => {

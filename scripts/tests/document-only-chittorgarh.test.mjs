@@ -44,5 +44,6 @@ test('before production serves the write refusal, growth is expected: no baselin
 });
 
 test('a value the checked Chittorgarh fill wrote (D94) is not counted', () => {
-  assert.match(CHITTORGARH_STORED_SQL, /data_lineage->>'method', ''\) <> 'CHITTORGARH_VALUE_FILL'/);
+  // Nor is the D107 blank: its record holds no value, only the one taken back.
+  assert.match(CHITTORGARH_STORED_SQL, /data_lineage->>'method', ''\) NOT IN \('CHITTORGARH_VALUE_FILL', 'CHITTORGARH_PART_YEAR_BLANK'\)/);
 });
