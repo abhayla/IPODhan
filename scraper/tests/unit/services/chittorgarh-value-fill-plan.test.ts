@@ -205,22 +205,41 @@ describe('two columns for one fiscal year', () => {
   });
 });
 
-describe('a debt to equity printed as a percentage', () => {
-  // Ecofuel: the KPI table prints 33.02 where borrowings 27.53 over net worth 83.49 is 0.33.
-  const table = printed([['2026-03-31', { netWorth: 83.49, totalBorrowing: 27.53, totalIncome: 95.81 }]]);
-  const kpiOf = (debtToEquity: number) => ({ ...page.kpi!, fiscalYear: 2026, yearRatios: { debtToEquity }, full: {} }) as never;
-  const reads = (value: number) => new Map([['debtToEquity', { value }]]) as never;
+// TMC Transformers: the KPI row "Debt/Equity" prints 0.13, the filing's Net Debt to Total Equity; its debt to equity
+// is 0.66. The row's label does not tell the two apart, so the fill takes no debt to equity from this source.
+describe('planChittorgarhFill: debt to equity', () => {
+  const table = printed([['2026-03-31', { netWorth: 205.33, totalBorrowing: 117.42, totalIncome: 419.65 }]]);
+  const kpi = { ...page.kpi!, fiscalYear: 2026, yearRatios: { debtToEquity: 0.13 }, full: {} } as never;
+  const reads = new Map([['debtToEquity', { value: 0.13 }]]) as never;
 
-  it('is not written to the year row or to financial_data', () => {
-    const plan = planChittorgarhFill(input({ table, kpi: kpiOf(33.02), reads: reads(33.02) }));
+  it('is not written to the year row or to financial_data, and no year stamp is claimed', () => {
+    const plan = planChittorgarhFill(input({ table, kpi, reads }));
+    expect(value(plan, 2026, 'netWorth')).toBe('205.33');
     expect(value(plan, 2026, 'debtToEquity')).toBeUndefined();
     expect(fdCell(plan, 'debtToEquity')).toBeUndefined();
+    expect(plan.kpiStamps).toEqual({});
   });
 
-  it('is written when it agrees in scale with the printed amounts', () => {
-    const plan = planChittorgarhFill(input({ table, kpi: kpiOf(0.33), reads: reads(0.33) }));
-    expect(value(plan, 2026, 'debtToEquity')).toBe('0.33');
-    expect(fdCell(plan, 'debtToEquity')?.value).toBe('0.33');
+  it('takes back the cells the fill wrote earlier', () => {
+    const provenance = new Map([
+      [provenanceKey('financial_data', '', 'debtToEquity'), cg('0.13')],
+      [provenanceKey('financial_statements', '2026:RESTATED', 'debtToEquity'), cg('0.13')],
+    ]);
+    const plan = planChittorgarhFill(input({
+      table, kpi, reads, provenance, financialData: { debtToEquity: '0.13' },
+      statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', debtToEquity: '0.13' }],
+    }));
+    expect(fdCell(plan, 'debtToEquity')?.value).toBeNull();
+    expect(value(plan, 2026, 'debtToEquity')).toBeNull();
+  });
+
+  it('leaves a value the fill did not write', () => {
+    const plan = planChittorgarhFill(input({
+      table, kpi, reads, financialData: { debtToEquity: '0.66' },
+      statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', debtToEquity: '0.66' }],
+    }));
+    expect(fdCell(plan, 'debtToEquity')).toBeUndefined();
+    expect(value(plan, 2026, 'debtToEquity')).toBeUndefined();
   });
 });
 
