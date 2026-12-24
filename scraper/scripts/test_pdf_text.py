@@ -50,3 +50,10 @@ def test_a_space_where_one_text_is_printed_over_another_stays():
              at("6", 481.1, 485.4, 120.1, "Tahoma"), at(" ", 483.3, 485.0, 119.2, "Calibri"),
              at(",", 485.4, 487.8, 120.1, "Tahoma"), at("0", 487.8, 492.2, 120.1, "Tahoma")]
     assert _padding_spaces(chars) == set()
+
+
+def test_a_space_between_a_list_number_and_its_words_stays():
+    # Monomark risk factors: without the space "34. Our Company" stopped being item 34, and the
+    # list of 84 risks came out as 33. Only a figure is mended; words are never joined.
+    chars = figure("34.", 70.0) + [char(" ", 80.0, 83.0)] + figure("Our", 81.3)
+    assert _padding_spaces(chars) == set()

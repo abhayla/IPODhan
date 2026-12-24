@@ -8,6 +8,8 @@
 _SAME_LINE = 2.0
 _TOUCHING = 0.5
 _SAME_BASELINE = 0.5
+# Only a figure is mended: both glyphs beside the space are part of one.
+_IN_A_FIGURE = set("0123456789,.")
 
 
 def _same_printing(a, b):
@@ -38,6 +40,8 @@ def _padding_spaces(chars):
             continue
         left = max(before, key=lambda g: g["x1"])
         right = min(after, key=lambda g: g["x0"])
+        if left["text"] not in _IN_A_FIGURE or right["text"] not in _IN_A_FIGURE:
+            continue
         around = [g for g in line if g["x1"] > left["x0"] and g["x0"] < right["x1"]]
         if _one_word(left, right) and all(_same_printing(left, g) for g in around):
             padding.add((c["x0"], c["top"]))
