@@ -108,6 +108,7 @@ import {
 import { stripSetAside, setAsideFinancialDataColumns } from './set-aside-figures.js';
 import logger from '../utils/logger.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { fiscalYearEnded, isFullYearRow } from '@ipodhan/shared/utils/statement-period';
 import type { ReservationRepository } from '../repositories/reservation-repository.js';
 import { combinedRecordFromExtraction, combinedRecordSwitch } from './filing-lm-combined.js';
 import { shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
@@ -3373,6 +3374,10 @@ export async function persistFilingExtraction(
     ...Object.keys(epsDilutedW),
     ...Object.keys(opCashFlowW),
   ]);
+  /** Years this document gives a part period for (six months to September 2025 is FY2026). */
+  const partYears = new Set(
+    periodFiguresFor(trusted(extraction, 'period_figures'), basis).filter((r) => r.partYear).map((r) => r.fiscalYear)
+  );
 
   if (!unitEnum && fyKeys.size > 0) {
     // unit is NOT NULL on the table and an unlabelled amount is a wrong number
@@ -3594,6 +3599,36 @@ export async function persistFilingExtraction(
         dscr: perShare(dscrW, 'dscr', prior?.dscr ?? null),
         rentExpense: s(rentW, 'rentExpense'),
       };
+      // E-half-year-shown-as-year: the series are annual columns, so a year printed here with no part period of
+      // its own is a full year. A part-year end an earlier read left, and the figures of that part, go with it.
+      const relabelled =
+        !!prior?.periodEnd &&
+        !isFullYearRow(prior) &&
+        fiscalYearEnded(fiscalYear) &&
+        !partYears.has(fiscalYear) &&
+        Object.keys(printed).length > 0 &&
+        !statementRank(financialStatementsRowKey(fiscalYear, basis) ?? '', 'periodEnd').keepStored &&
+        'periodEnd' in (await filterFields('financial_statements', { periodEnd: null }));
+      if (relabelled) {
+        // A figure stays when a document other than the one that gave the part-year end printed it; the rest
+        // was the part period's, or nobody's we can name, and is blanked.
+        const rowKey = financialStatementsRowKey(fiscalYear, basis) ?? '';
+        const onRow = (statementReceipts ?? (await tableReceipts('financial_statements')) ?? []).filter((r) => r.rowKey === rowKey);
+        const partDocs = new Set(
+          onRow.filter((r) => r.fieldName === 'periodEnd' && r.value === prior!.periodEnd).map((r) => r.document.documentId)
+        );
+        const printedElsewhere = (c: string): boolean => {
+          const held = numOrNullNum((prior as unknown as Record<string, unknown>)[c] as string | null);
+          return held !== null && onRow.some((r) => r.fieldName === c && !partDocs.has(r.document.documentId) && Number(r.value) === held);
+        };
+        const stale = [
+          ...STATEMENT_COLUMNS.filter((c) => printed[c] === undefined && !statementProtected.has(c) && !keptFromLater(c)),
+          ...Object.keys(await filterFields('financial_statements', Object.fromEntries(BALANCE_COLUMNS.map((c) => [c, null])))).filter(
+            (c) => !statementRank(rowKey, c).keepStored
+          ),
+        ].filter((c) => !printedElsewhere(c));
+        for (const c of ['periodEnd', ...stale]) statementRow[c] = null;
+      }
       // A held figure is no source's claim; its receipt below still records what the document printed.
       for (const c of STATEMENT_COLUMNS) {
         if (heldCells.has(statementCell(financialStatementsRowKey(fiscalYear, basis) ?? '', c))) delete carried[c];
@@ -3700,7 +3735,7 @@ export async function persistFilingExtraction(
         const { row: heldRow, held } = secondSite.hold(
           statementRow,
           prior ? statementProtected : undefined,
-          (prior as { periodEnd?: string | null } | undefined)?.periodEnd
+          relabelled ? null : (prior as { periodEnd?: string | null } | undefined)?.periodEnd
         );
         Object.assign(statementRow, heldRow);
         for (const column of held) {
@@ -4836,7 +4871,12 @@ export async function persistFilingExtraction(
   // for IPOs with no filing extraction). financial_data is denominated in INR
   // CRORE and has FY2022/23/24 slots only - a filing reporting FY2025/FY2026
   // has nowhere to put those years (W-09 inventory gap).
-  const latestFy = [...fyKeys].map(Number).filter(Number.isInteger).sort((a, b) => b - a)[0];
+  // E-half-year-shown-as-year: the snapshot's yearly figures come from a full year only; six months to
+  // September 2026 arrive as FY2027 and are not the latest year.
+  const latestFy = [...fyKeys]
+    .map(Number)
+    .filter((y) => Number.isInteger(y) && fiscalYearEnded(y) && !partYears.has(y))
+    .sort((a, b) => b - a)[0];
   const fd: Record<string, unknown> = { ipoId };
   let fdFields = 0;
   const putCrore = (col: string, m: Record<string, number>, fy: number): void => {

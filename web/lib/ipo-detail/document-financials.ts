@@ -4,6 +4,7 @@
  */
 import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { hideUnprovenPeriodFigures, isAdminFinal, type KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
+import { isFullYearRow, partYearLabel, showableRows } from '@ipodhan/shared/utils/statement-period';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 
 export const documentFinancialTablesOn = (): boolean => process.env.ENABLE_DOCUMENT_FINANCIAL_TABLES === 'true';
@@ -22,8 +23,6 @@ export const hasStatementFigure = (row: object): boolean =>
     return v !== null && v !== undefined && v !== '';
   });
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 const METRICS = [
   { key: 'roe', label: 'Return on equity (%)', group: 'ratio' },
   { key: 'ronw', label: 'Return on net worth (%)', group: 'ratio' },
@@ -38,13 +37,8 @@ const METRICS = [
 
 export type DocumentMetricKey = (typeof METRICS)[number]['key'];
 
-export const isFullYear = (periodEnd: string | null | undefined): boolean => !periodEnd || periodEnd.slice(5, 7) === '03';
-
-function periodLabel(row: FinancialStatementRow): string {
-  if (isFullYear(row.periodEnd)) return `FY${String(row.fiscalYear).slice(-2)}`;
-  const [year, month, day] = (row.periodEnd as string).split('-').map(Number);
-  return `${day} ${MONTHS[month - 1]} ${year}`;
-}
+const periodLabel = (row: FinancialStatementRow): string =>
+  partYearLabel(row.periodEnd) ?? `FY${String(row.fiscalYear).slice(-2)}`;
 
 function read(row: FinancialStatementRow, key: DocumentMetricKey, group: 'ratio' | 'money'): number | null {
   const raw = row[key];
@@ -63,7 +57,7 @@ function oneBasis(rows: readonly FinancialStatementRow[]): FinancialStatementRow
 }
 
 export function documentFinancialColumns(rows: readonly FinancialStatementRow[]) {
-  const columns = oneBasis(rows)
+  const columns = showableRows(oneBasis(rows))
     .filter((r) => METRICS.some((m) => read(r, m.key, m.group) !== null))
     .sort((a, b) => a.fiscalYear - b.fiscalYear)
     .map((r) => ({
@@ -125,7 +119,7 @@ export function withoutAdminFinal(
 
 const latestFullYear = (rows: readonly FinancialStatementRow[]): FinancialStatementRow | undefined =>
   oneBasis(rows)
-    .filter((r) => isFullYear(r.periodEnd))
+    .filter((r) => isFullYearRow(r))
     .sort((a, b) => b.fiscalYear - a.fiscalYear)[0];
 
 /**
