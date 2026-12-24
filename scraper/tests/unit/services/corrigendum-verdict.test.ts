@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { combineVerdicts, OFFER_TOPICS, readNotice, readSplit, combineVerdicts } from '../../../src/services/corrigendum-verdict';
+import { combineVerdicts, OFFER_TOPICS, readNotice, readSplit, reservationPassage } from '../../../src/services/corrigendum-verdict';
 
 const pages = (name: string): string[] =>
   JSON.parse(fs.readFileSync(new URL(`../../fixtures/corrigendum/${name}.json`, import.meta.url), 'utf8')).pages;
@@ -152,6 +152,33 @@ describe('a reservation passage holds the limits, however it is worded', () => {
   ])('%s', (_, text) => {
     expect(readNotice([text]).topics.has('reservation_split')).toBe(true);
     expect(readNotice([text]).values.supersededPct).toBeDefined();
+  });
+
+  // Review 3 (B1): spellings and a count without the word "shares".
+  it.each([
+    ['RIIs', 'RIIs: 35% shall be read as 10%'],
+    ['RII', 'RII 10%'],
+    ['NIIs', 'NIIs 15%'],
+    ['QIBs', 'QIBs shall be read as 75%'],
+    ['an en dash', 'Non\u2013Institutional Bidders: 34.98% shall be read as 15%'],
+    ['an em dash and a hard space', 'Non\u2014Institutional\u00a0Investors 15 per cent'],
+    ['a soft hyphen', 'Insti\u00adtutional Non-Insti\u00adtutional 15%'],
+    ['a count without "shares"', 'Retail Portion: 3,51,000 shall be read as 12,28,500'],
+    ['an ungrouped count', 'Retail Portion 351000 shall be read as 1228500'],
+    ['a four digit count', 'QIB Portion 9600'],
+    ['individual applicants', 'Individual Applicants 50%'],
+  ])('holds %s', (_, text) => {
+    expect(readNotice([text]).topics.has('reservation_split')).toBe(true);
+  });
+
+  it.each([
+    ['a date change', 'The Issue closes on December 23, 2026 instead of December 22, 2026 for Retail Individual Investors'],
+    ['a bid limit in rupees', 'Retail Individual Investors may bid up to Rs. 2,00,000 shall be read as \u20B9 5,00,000'],
+    ['a regulation year', 'QIBs as defined in the SEBI ICDR Regulations, 2018 shall be read as such'],
+    ['a figure with no category', 'Fresh issue of 57,77,0533 aggregating Rs 750 crore; net worth 1,636.55'],
+    ['an address', 'The registered office shall be read as Plot 12, Pune 411 057'],
+  ])('does not hold for %s', (_, text) => {
+    expect(reservationPassage(text)).toBe(false);
   });
 
   it('takes the new set from the sentence that prints it whole', () => {

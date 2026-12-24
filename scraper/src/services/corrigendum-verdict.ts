@@ -71,13 +71,19 @@ const READ_AS_SPLIT = new RegExp(
 const possibleSplit = ({ qib, nii, retail }: AllocationPct): boolean =>
   (qib <= 50 && nii >= 15 && retail >= 35) || (qib >= 75 && nii <= 15 && retail <= 10);
 
-// The reader glues words ("QIBPortion"), so no pattern here needs a word boundary. Short forms stay
-// case-sensitive: lower-case "nib" sits inside ordinary words.
+/** Every dash as "-", every space run as one space, no invisible hyphens: notices print all kinds. */
+const plain = (text: string): string =>
+  text.replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ');
+
+// The reader glues words ("QIBPortion"), so no pattern here needs a word boundary, and a plural matches
+// its singular. Short forms stay case-sensitive: lower-case "nib" sits inside ordinary words.
 const RESERVATION_WORDS = [
-  /QIB|NII|NIB|RIB/g,
-  /qualified\s*institutional|non\s*-?\s*institutional|retail|individual\s*(?:investor|bidder|portion|category)|anchor|market\s*maker|regulation\s*(?:6|229|253)\s*\(/gi,
+  /Q\.?I\.?B|NII|NIB|RII|RIB|HNI/g,
+  /qualified\s*institution|non\s*-?\s*institution|retail|individual\s*-?\s*(?:investor|bidder|applicant|portion|category)|anchor|market\s*-?\s*maker|reg(?:ulation|\.)\s*(?:6|229|253)\s*\(/gi,
 ];
-const FIGURE = /\d\s*(?:%|per\s*cent)|\d[\d ,.]{2,}\d\s*(?:equity\s*)?shares/i;
+// A percentage, or a share count with or without the word "shares". A rupee amount and a bare year are neither.
+const FIGURE =
+  /%|per\s*cent|(?<!(?:\u20B9|Rs\.?|INR)\s?[\d,. ]*)(?<![\d,.])(?:\d{1,3}(?:[ ,.]{1,2}\d{2,3})*[ ,.]{1,2}\d{3}|(?!(?:19|20)\d\d(?!\d))\d{4,})(?!\d)/i;
 const NEAR = 120;
 
 /**
@@ -86,7 +92,7 @@ const NEAR = 120;
  * such a passage changes the limits cannot be told from text alone, so it holds them (fail safe).
  */
 export function reservationPassage(text: string): boolean {
-  const flat = text.replace(/\s+/g, ' ');
+  const flat = plain(text);
   return RESERVATION_WORDS.some((words) =>
     [...flat.matchAll(words)].some(
       (m) =>
@@ -239,7 +245,7 @@ export function readNotice(
   pageTexts: readonly string[],
   price: { floor: number | null; cap: number | null } = { floor: null, cap: null }
 ): NoticeVerdict {
-  const text = pageTexts.join('\n').replace(/\s+/g, ' ');
+  const text = plain(pageTexts.join('\n'));
   const topics = new Set<CorrectionTopic>();
   const values: CorrectedValues = {};
   const cues = [...text.matchAll(CUE)];
