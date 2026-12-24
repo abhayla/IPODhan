@@ -408,6 +408,32 @@ def _is_same_ratio_row(line, key):
                 and row_values(line, match.end("name")))
 
 
+# "31-03-26", "31.03.26": quarter and year ends with a two-digit year.
+_SHORT_DATE = re.compile(r"(?<![\d.,/-])(30|31)([-./])(03|06|09|12)\2(2\d)(?![\d./-])")
+# Every word a column heading prints, its dates aside. One other word anywhere on a line naming
+# dates makes it a sentence ("Between Fiscal 2025 and Fiscal 2026, EBITDA increased ...").
+_HEADING_WORDS = frozenset(
+    "a amount and as at audited change consolidated crore crores december denominator ended ending "
+    "financial fiscal for fy half in june lakh lakhs march million month months nine no numerator of "
+    "on particular particulars period periods quarter ratio ratios reason reasons remarks restated "
+    "rs s september six sn sr standalone the three times to unaudited variance variation year "
+    "years "
+    # "... are as follows:", "% (In case of variance for more than 25%)", "(whereas exceed 25%)"
+    "are by case exceed follows more than whereas".split())
+
+
+def _heading_tokens(line):
+    """(dates, is_sentence): the period headings in `line`; `is_sentence` when another word is on it."""
+    line = _SHORT_DATE.sub(r"\1\2\3\g<2>20\4", line)
+    toks = period_tokens(line)
+    if not toks:
+        return [], False
+    rest = line
+    for _date, label in toks:
+        rest = rest.replace(label, " ", 1)
+    return toks, any(w.lower() not in _HEADING_WORDS for w in re.findall(r"[A-Za-z]+", rest))
+
+
 def read_row_headings(lines, row_at, count, key):
     """(headings, header_index, reason) for the row at `lines[row_at]` holding
     `count` values. Nearest single header line first, then a wrapped/stranded
@@ -419,7 +445,15 @@ def read_row_headings(lines, row_at, count, key):
             break
     any_tokens = False
     for i in range(row_at - 1, top - 1, -1):
-        toks = period_tokens(lines[i])
+        toks, sentence = _heading_tokens(lines[i])
+        if sentence:
+            # A sentence with as many dates as the row has values could pass for its heading, so
+            # nothing further up is trusted either: it belongs to another table.
+            if len(toks) == count:
+                top = i + 1
+                any_tokens = True
+                break
+            continue
         any_tokens = any_tokens or bool(toks)
         if len(toks) == count and _monotonic([d for d, _l in toks]):
             return toks, i, None
