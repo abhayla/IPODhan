@@ -86,7 +86,8 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   }
   const strengths = input.switches.strengths ? items('competitive_strengths') : null;
   if (strengths) cells.competitive_strengths = listCell(strengths);
-  const sellers = input.switches.sellingShareholders ? items('selling_shareholders') : null;
+  // A draft's seller list is tentative: it must never replace a later document's or a website's list.
+  const sellers = input.switches.sellingShareholders && input.docType !== 'DRHP' ? items('selling_shareholders') : null;
   // Sellers are shown only when their total can be held against the offer for sale.
   const inShares = sellers?.some((r) => typeof r.sharesOffered === 'number') ?? false;
   const rupees = sellers?.reduce((sum, r) => sum + (typeof r.amountInr === 'number' ? r.amountInr : 0), 0) ?? 0;

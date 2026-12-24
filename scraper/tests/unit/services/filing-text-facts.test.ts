@@ -121,6 +121,10 @@ describe('textFactsFromExtraction', () => {
     expect(textFactsFromExtraction(input({ context: {} })).clearSellers).toBe(false);
   });
 
+  it("never saves a draft's seller list", () => {
+    expect(textFactsFromExtraction(input({ docType: 'DRHP' })).sellers).toEqual([]);
+  });
+
   it('refuses a table that mixes share counts with rupee-only rows', () => {
     const fields = structuredClone(REAL.fields!);
     const rows = field(fields, 'selling_shareholders').value;

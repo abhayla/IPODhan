@@ -50,6 +50,16 @@ class IssueShareFactsTest(unittest.TestCase):
         pages = [(i, t.replace("95,09,200", "[\u25cf]")) for i, t in pages_of("apar-advertisers-rhp")]
         self.assertEqual(7010000, read_issue_share_facts(pages)["shares_pre_issue"]["value"])
 
+    def test_a_starred_blank_post_issue_count_still_leaves_the_printed_pre_issue_count(self):
+        got = read("harit-industries-rhp")
+        self.assertEqual(14832000, got["shares_pre_issue"])
+        self.assertNotIn("shares_post_issue", got)
+
+    def test_a_pre_issue_count_printed_under_its_wrapped_label_is_read(self):
+        got = read("monomark-engineering-india-ltd-rhp")
+        self.assertEqual(69041200, got["shares_pre_issue"])
+        self.assertNotIn("shares_post_issue", got)
+
     def test_the_extractor_emits_them_with_its_own_page_shape(self):
         import extract_filing
         fields = extract_filing.run(pages_of("paptech-corp-ltd-rhp"), "RHP", "paptech.pdf", "SME")["fields"]
