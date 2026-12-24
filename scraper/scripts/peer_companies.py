@@ -28,7 +28,8 @@ from peer_table_columns import detect_header_row_count, is_divider_row, map_colu
 from peer_table_rows import parse_peer_table
 from peer_text_rows import parse_peer_text_rows
 from peer_table_section import contains_kpi_comparison_table, find_peer_table_section
-from peer_table_without_heading import _is_ratio_table, find_ratio_table, states_no_peers_beside_peer_pe
+from peer_row_groups import is_issuer_name
+from peer_table_without_heading import _is_ratio_table, find_ratio_table, states_none, states_no_peers_beside_peer_pe
 
 # The document's own cross-reference: every prospectus measured prints, on the
 # same page, which company has the highest and which the lowest P/E "of the peer
@@ -300,12 +301,37 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
     """
     pages = find_peer_section_pages(page_texts)
     by_index = dict(page_texts)
+    failures = []
+
+    def read_tables(index, _raw=tables_for_page):
+        try:
+            return _raw(index)
+        except Exception as err:
+            failures.append(err)
+            raise
+
+    def stated_none(at):
+        """"States no listed peers" may delete stored rows, so it needs every table read to have worked
+        and no table on those pages naming another company beside a P/E."""
+        for index in at:
+            try:
+                tables = read_tables(index) or []
+            except Exception:  # noqa: BLE001 - recorded in `failures`
+                continue
+            if any(_names_another_company(t, issuer_name) for t in tables):
+                return None, NO_ROWS_PARSED
+        if failures:
+            return None, "%s: %s" % (TABLE_EXTRACTION_FAILED, failures[0])
+        return None, NO_LISTED_PEERS
+
+    tables_for_page = read_tables
     if not pages:
         found = find_ratio_table(page_texts, tables_for_page, issuer_name)
         if found is not None:
             return _complete(found, by_index)
-        if states_no_peers_beside_peer_pe(page_texts, _NO_PEERS_STATEMENT):
-            return None, NO_LISTED_PEERS
+        none_at = states_no_peers_beside_peer_pe(page_texts, _NO_PEERS_STATEMENT)
+        if none_at:
+            return stated_none(none_at)
         # Distinguish "no such table" from "the lookalike was there". A document
         # that prints only the KPI comparison is a different finding from one
         # that prints neither, and the second is the one worth chasing.
@@ -323,7 +349,7 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
             return result, reason
         misses.append(reason)
     if NO_LISTED_PEERS in misses:
-        return None, NO_LISTED_PEERS
+        return stated_none([p for page in pages for p in range(page, page + _FOLLOW_PAGES + 1) if p in by_index])
     found = find_ratio_table(page_texts, tables_for_page, issuer_name)
     if found is not None:
         return _complete(found, by_index)
@@ -341,6 +367,15 @@ def _first_of_each(peers):
     for peer in peers:
         seen.setdefault(" ".join(peer["name"].split()).lower(), peer)
     return list(seen.values())
+
+
+def _names_another_company(table, issuer_name):
+    """A table with a P/E column and a company row that is not the issuer's own: peers we failed to read."""
+    if not table or not {"name", "pe"} <= set(map_columns(reconstruct_headers(table, detect_header_row_count(table)))):
+        return False
+    names = [" ".join(next((c for c in row if (c or "").strip()), "").split()) for row in table]
+    others = [n for n in names if _COMPANY_END.search(n) and not is_issuer_name(n, issuer_name)]
+    return len(others) > (0 if issuer_name else 1)
 
 
 def _complete(result, by_index):
@@ -367,7 +402,7 @@ def _read_section(page, by_index, tables_for_page, issuer_name):
     # engaged exclusively in our business; however, the following listed
     # peers..." and then print them - checking the sentence first threw those
     # rows away (#545 round 2).
-    states_no_peers = bool(_NO_PEERS_STATEMENT.search(body_text))
+    states_no_peers = states_none(body_text, _NO_PEERS_STATEMENT)
 
     any_table = False
     # A table with peers but no issuer row may be the tail of a table split over the page (Krishna

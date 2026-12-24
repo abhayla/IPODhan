@@ -15,7 +15,9 @@ _PEER = re.compile(r"peer", re.I)
 _PE = re.compile(r"P\s*/\s*E\b|price\s*/?\s*earning", re.I)
 _RETURN = re.compile(r"Ro\s*N\s*W|return\s+on\s+net\s+worth|\bNAV\b|net\s+asset\s+value", re.I)
 # What turns "no listed peers" into an introduction to some: "... however, the following listed peers".
-_BUT_SOME = re.compile(r"\bhowever\b|\bfollowing\b|\bcomparable\s+(?:listed\s+)?(?:peers|companies)\b", re.I)
+_BUT_SOME = re.compile(
+    r"\bhowever\b|\bbut\s+(?:our|the)\b|\bfollowing\b|\blisted\s+below\b|\bwe\s+have\s+(?:considered|compared|selected)\b", re.I
+)
 _PEER_PE = re.compile(r"industry\s+peer\s+group\s+P\s*/\s*E", re.I)
 # The chapter is short; a longer list of candidate pages means the words are everywhere.
 _MAX_PAGES = 12
@@ -61,13 +63,21 @@ def find_ratio_table(page_texts, tables_for_page, issuer_name):
     return None
 
 
+def states_none(text, statement):
+    """True when `text` says there is no listed peer and nowhere goes on to name some after saying so."""
+    said = list(statement.finditer(text))
+    return bool(said) and not any(_BUT_SOME.search(text[m.end():m.end() + 300]) for m in said)
+
+
 def states_no_peers_beside_peer_pe(page_texts, statement):
-    """True when the "Industry Peer Group P/E ratio" line is followed by the statement that there is none."""
-    for _index, text in page_texts:
+    """The pages whose "Industry Peer Group P/E ratio" line is followed by the statement that there is none."""
+    found = []
+    for index, text in page_texts:
         flat = " ".join((text or "").split())
         for match in _PEER_PE.finditer(flat):
-            after = flat[match.end():match.end() + 300]
-            said = statement.search(after)
-            if said and not _BUT_SOME.search(flat[match.end() + said.end():match.end() + said.end() + 300]):
-                return True
-    return False
+            after = flat[match.end():match.end() + 600]
+            said = statement.search(after[:300])
+            if said and states_none(after[said.start():], statement):
+                found.append(index)
+                break
+    return found

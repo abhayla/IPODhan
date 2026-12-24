@@ -91,3 +91,30 @@ def test_metric_labels_on_a_continuation_page_are_dropped():
     wide = [HEAD, ISSUER, divider("Peer Group#"), TAIL]
     narrow = [HEAD + [""], ["PAT Margin (%)"] + TAIL[1:] + [""], ["Tanla Platforms Limited"] + TAIL[1:] + [""]]
     assert [p["name"] for p in pc._peers_continued(wide, [narrow], None)] == ["Tanla Platforms Limited"]
+
+
+BUT = ("There are no listed companies engaged exclusively in our business; however, the following "
+       "listed peers are comparable:")
+
+
+def none_reason(text, reader, name=None):
+    return pc.extract_peer_companies([(0, text)], reader, name)[1]
+
+
+def test_under_a_heading_an_introduction_to_peers_is_not_a_stated_absence():
+    assert none_reason(HEADING + "\n" + BUT, lambda i: []) != pc.NO_LISTED_PEERS
+    assert none_reason(HEADING + "\nThere are no listed peers.", lambda i: []) == pc.NO_LISTED_PEERS
+
+
+def test_a_failed_table_read_never_states_no_listed_peers():
+    def boom(_index):
+        raise MemoryError("page refused")
+
+    text = "Industry Peer Group P/E ratio There are no listed peers. RoNW NAV"
+    assert none_reason(text, boom).startswith(pc.TABLE_EXTRACTION_FAILED)
+
+
+def test_a_table_naming_another_company_beside_a_pe_blocks_the_absence():
+    table = [HEAD, ["Route Mobile Limited", "", "", "", "", "19.31", ""]]
+    text = HEADING + "\nThere are no listed peers."
+    assert none_reason(text, lambda i: [table], "Meta Tech Ventures Limited") != pc.NO_LISTED_PEERS
