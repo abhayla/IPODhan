@@ -187,6 +187,11 @@ export async function GET(
         ...shownIpo,
         registrarRelation,
       },
+      // The figures behind the computed valuation tiles (already printed in the page's statement table), so the
+      // daily check can recompute them.
+      valuationFigures: statements.map(({ fiscalYear, basis, periodEnd, unit, pat, nav, epsDiluted }) => ({
+        fiscalYear, basis, periodEnd, unit, pat, nav, epsDiluted,
+      })),
       financialData: withReadTimeValuation(
         printableFinancials(
           gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence),

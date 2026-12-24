@@ -53,6 +53,8 @@ export interface IPOListResponse {
 }
 
 export interface IPODetailResponse {
+  /** The statement figures behind the computed valuation tiles. */
+  valuationFigures?: Array<{ fiscalYear: number; basis: string; periodEnd?: string | null; unit: string | null; pat: string | null; nav?: string | null; epsDiluted: string | null }>;
   ipo: IPO;
   subscription?: Subscription[];
   financials?: FinancialData;

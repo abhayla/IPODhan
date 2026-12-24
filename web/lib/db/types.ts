@@ -155,6 +155,8 @@ export type IPOPeer = IPO & {
  * Complete IPO data with all relations for detail page (Story 4.1, 4.7, 4.10, 4.11, 11.10, 11.16)
  */
 export interface IPODetailResponse {
+  /** The statement figures behind the computed valuation tiles. */
+  valuationFigures?: Array<{ fiscalYear: number; basis: string; periodEnd?: string | null; unit: string | null; pat: string | null; nav?: string | null; epsDiluted: string | null }>;
   ipo: IPO & {
     registrarRelation?: Registrar | null;
   };
