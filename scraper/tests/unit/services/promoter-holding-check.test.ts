@@ -61,4 +61,26 @@ describe('promoter holding check (OD-299)', () => {
     expect(summary.systemicFailure).toBe(true);
     expect(write).not.toHaveBeenCalled();
   });
+
+  it('counts a try for a missing page, however many, even while other reads fail', async () => {
+    const run = async (slugs: string[], down: number) => {
+      let calls = 0;
+      const write = vi.fn(async () => {});
+      const summary = await runPromoterHoldingCheck({
+        loadCandidates: async () => slugs.map((s) => candidate(held('50'), held(null), s)),
+        triedRecently: async () => false,
+        markTried: async () => {},
+        listedUrl: async () => null,
+        fetchHtml: async () => { if (calls++ < down) throw new Error('503'); return '<html></html>'; },
+        write,
+        now: () => 't',
+        logger: { info: () => {}, warn: () => {} },
+      });
+      return { summary, writes: write.mock.calls.length };
+    };
+    const allAnswer = await run(['a', 'b', 'c', 'd'], 0);
+    expect([allAnswer.summary.systemicFailure, allAnswer.writes]).toEqual([false, 4]);
+    const halfDown = await run(['a', 'b', 'c', 'd', 'e', 'f'], 3);
+    expect([halfDown.summary.systemicFailure, halfDown.writes]).toEqual([true, 3]);
+  });
 });

@@ -107,32 +107,35 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
 
 export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCycle = HOLDING_PAGES_PER_CYCLE) {
   const summary = { waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[], systemicFailure: false };
-  const misses: Array<{ c: HoldingCandidate; marks: ReturnType<typeof decideHoldingCheck> }> = [];
+  const misses: Array<{ c: HoldingCandidate; marks: ReturnType<typeof decideHoldingCheck>; errored: boolean }> = [];
   for (const c of await deps.loadCandidates()) {
     if (pendingHoldingColumns(c).length === 0) continue;
     summary.waiting++;
     if (summary.checked >= pagesPerCycle || (await deps.triedRecently(c.ipoId))) continue;
     summary.checked++;
     let page: Awaited<ReturnType<typeof findPage>> = null;
+    let errored = false;
     try {
       page = await findPage(deps, c);
     } catch (err) {
+      errored = true;
       const cause = (err as { cause?: { message?: string; code?: string } }).cause;
       summary.failed.push(`${c.slug}: ${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}`);
     }
     const marks = decideHoldingCheck(c, page, deps.now());
     const verdict = marks[0].mark.verdict;
-    if (verdict === 'PENDING' || verdict === 'NO_PAGE') misses.push({ c, marks });
+    if (verdict === 'PENDING' || verdict === 'NO_PAGE') misses.push({ c, marks, errored });
     else {
       await deps.write(c, marks);
       summary[verdict === 'AGREES' ? 'agrees' : 'differs']++;
     }
   }
-  // A source that is down is not a try: misses are counted only when the cycle's reads mostly worked.
-  summary.systemicFailure = summary.checked >= 3 && misses.length * 2 >= summary.checked;
-  for (const { c, marks } of misses) {
+  // A source that is down is not a try, so a thrown read is not counted then. A page that answered and held
+  // no figure is a try in every cycle, or permanently missing pages would never reach NO_PAGE.
+  summary.systemicFailure = summary.checked >= 3 && summary.failed.length * 2 >= summary.checked;
+  for (const { c, marks, errored } of misses) {
     await deps.markTried(c.ipoId);
-    if (summary.systemicFailure) continue;
+    if (errored && summary.systemicFailure) continue;
     await deps.write(c, marks);
     summary[marks[0].mark.verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
   }

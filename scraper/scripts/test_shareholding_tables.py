@@ -61,3 +61,25 @@ def test_a_document_with_no_shareholding_table_says_so():
         None,
         "shareholding_table_not_in_document",
     )
+
+
+@pytest.mark.parametrize("heading", [
+    "Shareholding pattern of our Subsidiary, Beta Trading Private Limited",
+    "The shareholding pattern of our Group Company is as under:",
+    "Shareholding Pattern as on date of\nBeta Trading Private Limited",
+])
+def test_another_companys_shareholding_pattern_is_not_the_issuers(heading):
+    pages = load("vectras-ad")
+    result, reason = read({n: dict(p, text=heading + "\n" + p["text"]) for n, p in pages.items()})
+    assert result is None and reason
+
+
+@pytest.mark.parametrize("heading", [
+    "Shareholding pattern of our Company",
+    "Shareholding pattern of Acme Foods Limited",
+])
+def test_the_issuers_own_shareholding_heading_is_still_read(heading):
+    pages = load("vectras-ad")
+    texts = [(0, "ACME FOODS LIMITED")] + [(int(n) - 1, heading + "\n" + p["text"]) for n, p in pages.items()]
+    result, reason = extract_shareholding(texts, lambda i: pages.get(str(i + 1), {}).get("tables", []))
+    assert reason is None and result is not None
