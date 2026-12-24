@@ -62,6 +62,7 @@ export function SubscriptionDashboard({
   individualLabel = 'Retail',
   finality = { state: 'unconfirmed' },
   priceBand = null,
+  chittorgarhCategories = [],
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -180,6 +181,14 @@ export function SubscriptionDashboard({
         </div>
 
         <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} isSme={isSme} individualLabel={individualLabel} />
+
+        {chittorgarhCategories.length > 0 && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {chittorgarhCategories.length === 1
+              ? `The ${chittorgarhCategories[0]} figure is not from the exchange.`
+              : `${chittorgarhCategories.slice(0, -1).join(', ')} and ${chittorgarhCategories.at(-1)} figures are not from the exchange.`}
+          </p>
+        )}
 
         {/* Unlabeled "90% data" meter removed — an opaque meter erodes trust
             on a finance page (round-8 scorer; spec deletion list). */}
