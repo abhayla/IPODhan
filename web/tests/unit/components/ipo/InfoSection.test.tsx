@@ -62,12 +62,12 @@ describe('InfoSection — Basis of Allotment (P3-15)', () => {
     expect(within(getBasisOfAllotmentValue()).getByText('16 Oct 2025')).toBeInTheDocument();
   });
 
-  it('shows "Date awaited", the timetable wording, for a CLOSED IPO with no allotment date yet', () => {
+  it('shows "Not confirmed yet", the timetable wording, for a CLOSED IPO with no allotment date yet', () => {
     const ipo = buildListedIPO({ status: 'CLOSED', allotmentDate: null });
 
     render(<InfoSection ipo={ipo} ipoDetails={null} />);
 
-    expect(within(getBasisOfAllotmentValue()).getByText('Date awaited')).toBeInTheDocument();
+    expect(within(getBasisOfAllotmentValue()).getByText('Not confirmed yet')).toBeInTheDocument();
   });
 });
 
@@ -75,9 +75,9 @@ describe('InfoSection — unknown dates use the timetable wording', () => {
   const rowOf = (label: string) => screen.getByText(label).parentElement as HTMLElement;
   const DATE_ROWS = ['Basis of Allotment', 'Refunds Initiated', 'Shares Credited', 'Listing Date'];
 
-  it('says "Date awaited" on every date row of a CLOSED IPO with no dates', () => {
+  it('says "Not confirmed yet" on every date row of a CLOSED IPO with no dates', () => {
     render(<InfoSection ipo={buildListedIPO({ status: 'CLOSED', allotmentDate: null, listingDate: null })} ipoDetails={null} />);
-    for (const label of DATE_ROWS) expect(within(rowOf(label)).getByText('Date awaited')).toBeInTheDocument();
+    for (const label of DATE_ROWS) expect(within(rowOf(label)).getByText('Not confirmed yet')).toBeInTheDocument();
   });
 
   it.each(['LISTED', 'WITHDRAWN'])('promises no date on a %s IPO: a row with no date is left out', (status) => {
@@ -85,7 +85,7 @@ describe('InfoSection — unknown dates use the timetable wording', () => {
       <InfoSection ipo={buildListedIPO({ status, allotmentDate: null, listingDate: null })} ipoDetails={null} />
     );
     for (const label of DATE_ROWS) expect(screen.queryByText(label)).not.toBeInTheDocument();
-    expect(container.textContent).not.toContain('Date awaited');
+    expect(container.textContent).not.toContain('Not confirmed yet');
     expect(container.textContent).not.toContain('TBA');
   });
 });

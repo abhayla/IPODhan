@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildInShort, type InShortInput } from '@/lib/ipo-detail/in-short';
+import { blankLabels } from '@/lib/ipo-detail/blank-label';
 
 const base: InShortInput = {
   companyName: 'Harit Industries Ltd', segment: 'SME', issueSize: 700000000, issueType: 'BOOK_BUILDING',
@@ -16,15 +17,15 @@ describe('buildInShort', () => {
     expect(s).toContain('1,200 shares');
     expect(s).toContain('Bigshare Services is the registrar');
   });
-  it('says To be declared for an undeclared price band, lot and dates', () => {
-    const s = buildInShort({ ...base, status: 'UPCOMING', priceRangeMin: null, priceRangeMax: null, lotSize: null, openDate: null, closeDate: null, allotmentDate: null, listingDate: null, registrar: null });
-    expect(s).toContain('Price band: To be declared');
-    expect(s).toContain('Lot size: To be declared');
-    expect(s).toContain('Bidding dates: To be declared');
+  it('says why the price band, lot and dates are blank', () => {
+    const s = buildInShort({ ...base, status: 'UPCOMING', priceRangeMin: null, priceRangeMax: null, lotSize: null, openDate: null, closeDate: null, allotmentDate: null, listingDate: null, registrar: null, blank: blankLabels({ 'ipos.priceRangeMax': 'NOT_ANNOUNCED_YET', 'ipos.lotSize': 'NOT_ANNOUNCED_YET', 'ipos.openDate': 'NOT_ANNOUNCED_YET' }) });
+    expect(s).toContain('Price band: Not announced yet');
+    expect(s).toContain('Lot size: Not announced yet');
+    expect(s).toContain('Bidding dates: Not announced yet');
     expect(s).not.toContain('registrar');
   });
   it('never invents an issue size', () => {
-    expect(buildInShort({ ...base, status: 'UPCOMING', issueSize: null })).toContain('with the size to be declared');
+    expect(buildInShort({ ...base, status: 'UPCOMING', issueSize: null })).toContain('with the size not confirmed yet');
   });
   it('uses past tense once listed', () => {
     const s = buildInShort({ ...base, status: 'LISTED' });
