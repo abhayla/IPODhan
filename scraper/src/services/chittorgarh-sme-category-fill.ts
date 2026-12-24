@@ -150,6 +150,7 @@ export function makeChittorgarhSmeCategoryDeps(args: {
 }): SmeCategoryDeps {
   const { db, redis } = args;
   const fieldSources = new FieldSourcesRepository(db, redis);
+  const subscriptions = new SubscriptionRepository(db, redis);
   const memo = (c: SmeCategoryCandidate) => `chittorgarh-sme-category:${c.ipoId}:${c.snapshotId}`;
 
   return {
@@ -180,7 +181,7 @@ export function makeChittorgarhSmeCategoryDeps(args: {
     pageIsOwn: makePageJudge(db as never),
     async fill(c, decide, fetchedAt) {
       const plan = await db.transaction(async (tx) => {
-        const shown = await new SubscriptionRepository(tx as never, redis).findShown(c.ipoId);
+        const shown = await subscriptions.withDb(tx).findShown(c.ipoId);
         if (!shown || shown.id !== c.snapshotId) return { reason: 'a newer reading arrived' } as SmeCategoryPlan;
         const decided = decide(shown as unknown as StoredSmeSnapshot);
         if ('reason' in decided) return decided;
