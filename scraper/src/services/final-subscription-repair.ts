@@ -2,6 +2,7 @@
  * Row E-final-subscription-early: replaces a subscription figure proven to be from before the close.
  * The exchange is asked again first and wins; Chittorgarh's subscription report (21) is used only where
  * the exchange gives no usable answer. One source writes the whole snapshot, categories never mixed.
+ * A stored after-close reading that Chittorgarh's final table agrees with is confirmed, not replaced.
  */
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { exchangeAnswerDoubt } from '../scheduler/final-subscription-pass.js';
@@ -70,13 +71,79 @@ export function isReadBeforeClose(r: EarlyReading): boolean {
   return (r.at instanceof Date ? r.at.getTime() : Date.parse(r.at)) < biddingCutoffMs(r.closeDate);
 }
 
+/** The exchange's book keeps filling for a while after 17:00; a close-day reading before this may be short. */
+const EXCHANGE_FINISHED_IST = 'T19:00:00+05:30';
+/** A two-exchange total this far below Chittorgarh's, with no combined-book label, is one exchange only. */
+const ONE_BOOK_GAP = 0.2;
+
+export interface CgFinal {
+  total: number;
+  /** Shares offered and bid as Chittorgarh counts them (no market maker), from the IPO's own page. */
+  offered?: number | null;
+  bid?: number | null;
+}
+
+export interface StoredFigures {
+  total: number;
+  sharesOffered?: number | null;
+  sharesBid?: number | null;
+}
+
+/** Two printed two-decimal multiples of the same book. */
+const sameFigure = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.01, b * 0.005) + 1e-9;
+const sameShares = (a: number, b: number) => Math.abs(a - b) <= b * 0.01;
+
+/**
+ * Whether Chittorgarh's final total is the stored one on the same definition. SAME: the figures match.
+ * MARKET_MAKER: SME only, the stored total includes the market maker's reserved shares (offered and bid)
+ * and matches once they are taken out. Null: not agreed.
+ */
+export function chittorgarhAgreement(stored: StoredFigures, cg: CgFinal, sme: boolean, marketMakerShares: number | null): 'SAME' | 'MARKET_MAKER' | null {
+  if (sameFigure(stored.total, cg.total)) return 'SAME';
+  const offered = cg.offered || (cg.bid && cg.total ? cg.bid / cg.total : 0);
+  if (!sme || !marketMakerShares || !offered) return null;
+  const bid = cg.bid ?? cg.total * offered;
+  const { sharesOffered, sharesBid } = stored;
+  if (sharesOffered && sharesBid) {
+    return sameShares(sharesOffered - marketMakerShares, offered) && sameShares(sharesBid - marketMakerShares, bid) ? 'MARKET_MAKER' : null;
+  }
+  return sameFigure(stored.total, (bid + marketMakerShares) / (offered + marketMakerShares)) ? 'MARKET_MAKER' : null;
+}
+
+/** Shares offered to the public (no anchor, no market maker), from the page's reservation table. */
+export function publicSharesOffered(reservation: ReadonlyArray<{ category: string; shares: number }>): number | null {
+  const of = new Map(reservation.map((r) => [r.category, r.shares]));
+  const qib = of.get('QIB_EX_ANCHOR') ?? (of.get('QIB') ?? 0) - (of.get('ANCHOR') ?? 0);
+  const sum = qib + (of.get('NII') ?? 0) + (of.get('RETAIL') ?? 0) + (of.get('EMPLOYEE') ?? 0);
+  return sum > 0 ? sum : null;
+}
+
+export type RepairReason = 'BEFORE_CLOSE' | 'EXCHANGE_UNFINISHED' | 'ONE_BOOK';
+
+/** Why a stored reading is replaceable, or null to leave it. Call only for a reading Chittorgarh does not agree with. */
+export function repairReason(
+  r: EarlyReading & StoredFigures & { combinedBook: boolean; twoExchanges: boolean },
+  cg: CgFinal | null
+): RepairReason | null {
+  if (isReadBeforeClose(r)) return 'BEFORE_CLOSE';
+  if (!cg || cg.total <= r.total || sameFigure(r.total, cg.total)) return null;
+  const at = r.at instanceof Date ? r.at.getTime() : Date.parse(r.at);
+  // Matching bids mean our book was complete and only the shares-offered base differs.
+  const ourBid = r.sharesBid ?? (r.sharesOffered ? r.total * r.sharesOffered : null);
+  const theirBid = cg.bid ?? (cg.offered ? cg.total * cg.offered : null);
+  const bidsAgree = !!ourBid && !!theirBid && sameShares(ourBid, theirBid);
+  if (at < Date.parse(`${r.closeDate}${EXCHANGE_FINISHED_IST}`) && !bidsAgree) return 'EXCHANGE_UNFINISHED';
+  if (r.twoExchanges && !r.combinedBook && cg.total - r.total > cg.total * ONE_BOOK_GAP) return 'ONE_BOOK';
+  return null;
+}
+
 export type RepairDecision =
   | { action: 'EXCHANGE'; reading: ScrapedSubscription; confirmed: boolean; note: string }
   | { action: 'CHITTORGARH'; reading: ScrapedSubscription; url: string; note: string }
   | { action: 'KEEP'; note: string };
 
-export function decideEarlyReadingRepair(stored: EarlyReading, exchange: ScrapedSubscription | null, cg: CgSubscription | null): RepairDecision {
-  if (!isReadBeforeClose(stored)) return { action: 'KEEP', note: 'the stored reading is from after the close' };
+export function decideEarlyReadingRepair(stored: EarlyReading, reason: RepairReason | null, exchange: ScrapedSubscription | null, cg: CgSubscription | null): RepairDecision {
+  if (!reason) return { action: 'KEEP', note: 'the stored reading is from after the close and nothing proves it short' };
   const doubt = exchange ? exchangeAnswerDoubt(exchange, stored.closeDate, stored.total, true) : 'the exchange gave no answer';
   if (exchange && !doubt) {
     // A second, independent after-close reading that agrees makes it confirmed.

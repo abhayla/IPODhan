@@ -13,6 +13,10 @@ import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill'
 import { normalizeCompanyNameForMatching, rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
+import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { chittorgarhAgreement, isReadBeforeClose } from './final-subscription-repair.js';
+import { readChittorgarhIssueStructure, type CgIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { readChittorgarhFinalSubscription, readChittorgarhOfferFacts } from '../scrapers/chittorgarh-detail-offer.js';
 import { validateSubscriptionData, type ScrapedSubscription } from '../utils/validators.js';
@@ -43,6 +47,7 @@ export interface OfferFillDeps {
   loadSubscription(ipoId: string): Promise<Omit<StoredSubscription, 'closeDate' | 'today'>>;
   writeOffer(c: OfferCandidate, plan: OfferPlan, fetchedAt: Date): Promise<string[]>;
   writeSubscription(c: OfferCandidate, reading: ScrapedSubscription, fetchedAt: Date): Promise<boolean>;
+  confirmSubscription?(c: OfferCandidate, reading: ScrapedSubscription, issue: CgIssueStructure, fetchedAt: Date): Promise<boolean>;
   today?(): string;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
 }
@@ -75,6 +80,8 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
           });
           if (decision.write && (await deps.writeSubscription(c, reading, fetchedAt))) count('subscription');
           else if (!decision.write && decision.reason?.startsWith('stored total')) s.skipped.push(`${c.slug}: ${decision.reason}`);
+          // An exchange figure Chittorgarh's final table agrees with is recorded as final.
+          if (!decision.write && (await deps.confirmSubscription?.(c, reading, readChittorgarhIssueStructure(html), fetchedAt))) count('subscriptionConfirmed');
         }
       }
       await deps.markRead(c.ipoId, REREAD_SECONDS);
@@ -190,6 +197,27 @@ export function makeChittorgarhOfferFillDeps(args: {
       if (id === null) return false;
       // Names the snapshot, so the page can say this one figure is Chittorgarh's, and as on when.
       await mark(fieldSources, c, 'subscriptions', 'totalSubscription', reading.totalSubscription, fetchedAt, { snapshotId: id, asOn: reading.timestamp });
+      return true;
+    },
+    async confirmSubscription(c, reading, issue, fetchedAt) {
+      if (!c.closeDate) return false;
+      const latest = await subscriptionRepo.findLatest(c.ipoId, { scope: 'ALL' });
+      const total = latest?.totalSubscription == null ? null : Number(latest.totalSubscription);
+      if (!latest || total === null || isReadBeforeClose({ closeDate: c.closeDate, total, at: latest.timestamp })) return false;
+      if (Date.parse(reading.timestamp) < biddingCutoffMs(c.closeDate)) return false;
+      const prior = await fieldSources.findByField(c.ipoId, 'subscriptions', 'totalSubscription');
+      if (subscriptionFinality(prior, latest.id).state !== 'unconfirmed') return false;
+      const [row] = await rowsOf(sql`select segment::text as segment from ${schema.ipos} where id = ${c.ipoId}::uuid`);
+      const basis = chittorgarhAgreement(
+        { total, sharesOffered: latest.sharesOffered, sharesBid: latest.totalSharesBid },
+        { total: reading.totalSubscription, offered: reading.sharesOffered, bid: reading.totalSharesBid },
+        row?.segment === 'SME', issue.marketMakerShares);
+      if (!basis) return false;
+      await fieldSources.trackFieldUpdate({
+        ipoId: c.ipoId, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'CHITTORGARH', confidence: 100,
+        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: latest.id, agreedWith: 'CHITTORGARH', basis, url: c.verifierUrl, asOn: reading.timestamp, fetchedAt: fetchedAt.toISOString() },
+        updatedBy: 'CHITTORGARH_OFFER_FILL',
+      } as never);
       return true;
     },
     logger: args.logger,
