@@ -10,7 +10,7 @@ import re
 import pytest
 
 from extract_filing import Emitter, extract_rhp
-from extract_financials_pdf import prove_diluted_eps
+from extract_financials_pdf import prove_diluted_eps, prove_eps
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "extractor")
 YEARS = [2026, 2025, 2024]
@@ -67,3 +67,60 @@ def test_the_prospectus_reader_emits_the_years_beside_a_dash():
     emit = Emitter("dasra-rhp.pdf")
     extract_rhp([(0, "(Rs. in lakhs)")] + pages("dasra"), emit, doc_type="RHP")
     assert emit.fields["eps_diluted_by_fy"]["value"] == {"2026": 19.83, "2025": 14.7}
+
+
+# Made-up pages: shapes the review of the change found, each of which must stay blank or read right.
+def made_up(table, proof):
+    head = "BASIS FOR ISSUE PRICE\nQuantitative factors\n"
+    return [(1, head + table), (9, "Key figures\n" + proof)]
+
+
+def rows(values, years=(2024, 2025, 2026)):
+    return "".join("March 31, %d %s\n" % (y, v) for y, v in zip(years, values))
+
+
+PRE = ["66.40", "57.08", "18.91"]  # 2026, 2025, 2024 before the bonus
+POST = {2026: 8.82, 2025: 6.2, 2024: 5.51}
+
+
+def test_a_book_column_printed_first_is_not_taken_as_the_adjusted_one():
+    table = ("Basic & Diluted EPS (Rs.)\nParticulars As per Restated With Retrospective Weight\n"
+             "(Book Value) Effect of Bonus#\n" + rows(["18.91 1.89", "57.08 5.71", "66.40 6.64"]))
+    proof = "EPS - (As per end of Restated period) 66.40 57.08 18.91"
+    assert prove_diluted_eps(made_up(table, proof), YEARS) == ({}, None)
+
+
+def test_a_retrospective_book_title_does_not_drop_a_real_diluted_column():
+    table = ("EPS with retrospective effect of bonus, book value per share\nPeriod Basic Diluted\n"
+             + rows(["3.00 2.00", "4.00 3.00", "6.64 5.00"]))
+    proof = "Diluted EPS 5.00 3.00 2.00"
+    assert prove_diluted_eps(made_up(table, proof), YEARS)[0] == {2026: 5.0, 2025: 3.0, 2024: 2.0}
+
+
+def test_one_pre_bonus_heading_over_two_tables_is_not_read():
+    table = ("Earnings per Share (Pre Bonus)\nStandalone\nPeriod Basic and Diluted EPS\n"
+             + rows(["18.00", "56.00", "65.00"])
+             + "Consolidated\nPeriod Basic and Diluted EPS\n" + rows(reversed(PRE)))
+    proof = "Basic and Diluted EPS 66.40 57.08 18.91"
+    assert prove_diluted_eps(made_up(table, proof), YEARS) == ({}, None)
+
+
+@pytest.mark.parametrize("title", ["Return on Net Worth", "Net Asset Value"])
+def test_a_table_after_a_pre_bonus_one_needs_its_own_post_bonus_heading(title):
+    table = ("Earnings per Share (Pre Bonus)\nPeriod Basic and Diluted EPS\n" + rows(reversed(PRE))
+             + "Basic and Diluted EPS = profit / shares\n" + title + "\n"
+             + rows(["15.20", "20.10", "25.30"]))
+    proof = "EPS is defined in the notes\n" + title + "\n25.30 20.10 15.20"
+    assert prove_diluted_eps(made_up(table, proof), YEARS) == ({}, None)
+
+
+def test_figures_under_another_label_prove_nothing():
+    table = "Earnings per Share\nPeriod Basic and Diluted EPS\n" + rows(["5.51", "6.20", "8.82"])
+    proof = "Basic and Diluted EPS 1.00 1.00 1.00\nReturn on Net Worth (%)\n8.82 6.20 5.51"
+    assert prove_diluted_eps(made_up(table, proof), YEARS) == ({}, None)
+
+
+def test_pre_bonus_figures_under_a_wrapped_label_do_not_replace_the_statement_eps():
+    table = "Earnings per Share\nPeriod Basic and Diluted EPS\n" + rows(reversed(PRE))
+    proof = "Basic and Diluted Earnings per share before the\nbonus\n66.40 57.08 18.91"
+    assert prove_eps(made_up(table, proof), POST, 3) == {}

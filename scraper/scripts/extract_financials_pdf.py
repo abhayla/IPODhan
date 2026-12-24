@@ -983,7 +983,20 @@ def _basis_eps(page_texts):
     return {}, None
 
 
-def _row_elsewhere(page_texts, values, skip):
+def _wrapped_figures(lines, at, label):
+    """True when line `at` is figures only and belongs to an EPS label that wrapped above it
+    (Govindah, A J Packaging): no other figures or ratio title stand between the two."""
+    if not _FIGURES_ONLY.match(lines[at]):
+        return False
+    for above in range(at - 1, max(-1, at - 3), -1):
+        if _DECIMAL.search(lines[above]) or _EPS_TABLE_END.search(lines[above]):
+            return False
+        if label.search(lines[above]):
+            return True
+    return False
+
+
+def _row_elsewhere(page_texts, values, skip, wrapped=False):
     """True when an EPS row outside the pages in `skip` prints these figures side by side."""
     label = re.compile(r"\bbasic\b|\bdiluted\b|\bEPS\b|earnings", re.I)
     for index, text in page_texts:
@@ -991,8 +1004,7 @@ def _row_elsewhere(page_texts, values, skip):
             continue
         lines = (text or "").split("\n")
         for at, ln in enumerate(lines):
-            # The figures can sit on their own line, under a label that wrapped (Govindah, A J Packaging).
-            if not (label.search(ln) or (_FIGURES_ONLY.match(ln) and any(label.search(x) for x in lines[max(0, at - 2):at]))):
+            if not (label.search(ln) or (wrapped and _wrapped_figures(lines, at, label))):
                 continue
             row = [_signed(t) for t in _DECIMAL.findall(ln)]
             for at in range(len(row) - len(values) + 1):
@@ -1057,11 +1069,15 @@ def _standalone_beside_consolidated(lines, first):
                for at in range(first + 1, min(first + 24, len(lines))))
 
 
-def _book_value_second_column(header):
+def _book_value_second_column(header, rows):
     """True when the two figure columns are the bonus-adjusted EPS, then the book EPS before the
-    bonus ("With Retrospective Effect of Bonus | As per Restated (Book Value)")."""
+    bonus ("With Retrospective Effect of Bonus | As per Restated (Book Value)"). Wrapped heading
+    words can read in the wrong order, so the figures must agree: a bonus only adds shares, so the
+    adjusted figure is never the larger one."""
     after, book = re.search(r"retrospective", header, re.I), re.search(r"book\s+value", header, re.I)
-    return bool(after and book and after.start() < book.start())
+    return bool(after and book and after.start() < book.start() and not _TWO_EPS_COLUMNS.search(header)
+                and all(len(c) == 2 and (c[0] < 0) == (c[1] < 0) and abs(c[0]) <= abs(c[1]) + _EPS_TOLERANCE
+                        for c in rows.values()))
 
 
 def _basis_eps_columns(page_texts):
@@ -1073,15 +1089,16 @@ def _basis_eps_columns(page_texts):
         if not _BASIS_HEADING.search(text or ""):
             continue
         lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
-        pre_bonus = set()
+        pre_bonus, pre_end = set(), None
         for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
-            rows, first, last, dashed = {}, None, None, set()
+            rows, first, last, dashed, table_end = {}, None, None, set(), None
             for at in range(start + 1, min(start + 16, len(lines))):
                 row = _EPS_YEAR_ROW.match(lines[at])
                 if row:
                     year = 2000 + int(row.group(2)) if row.group(2) else int(row.group(1))
                     cells = [_signed(t) for t in _DECIMAL.findall(lines[at][row.start(3):])]
-                    rows.setdefault(year, cells)
+                    if year not in rows:
+                        rows[year], table_end = cells, at  # a repeated year is a later table's row
                     first, last = at if first is None else first, at
                     continue
                 dash = _EPS_DASH_ROW.match(lines[at])
@@ -1097,7 +1114,15 @@ def _basis_eps_columns(page_texts):
                 return {}, {}, None
             if half is None and _PRE_ISSUE_OF_SHARES.search(header):
                 pre_bonus.add(first)  # the adjusted table can follow (Shreyas)
+                pre_end = max(pre_end or table_end, table_end)
                 continue
+            # After a pre-bonus table, only one headed post-bonus itself is the adjusted table.
+            if pre_end is not None and half is None:
+                own = " ".join(lines[max(pre_end + 1, first - 6):first])
+                if not _POST_ISSUE_OF_SHARES.search(own) or _EPS_TABLE_END.search(own):
+                    pre_bonus.add(first)
+                    pre_end = max(pre_end, table_end)
+                    continue
             if _standalone_beside_consolidated(lines, first):
                 return {}, {}, None
             if half:
@@ -1109,7 +1134,7 @@ def _basis_eps_columns(page_texts):
             if any(y > min(rows) for y in dashed):
                 return {}, {}, None
             absent = {y: None for y in dashed}
-            if _book_value_second_column(header) and all(len(c) == 2 for c in rows.values()):
+            if _book_value_second_column(header, rows):
                 rows = {y: c[:1] for y, c in rows.items()}
             cells = list(rows.values())
             if _TWO_EPS_COLUMNS.search(header) and all(len(c) == 2 for c in cells):
@@ -1144,7 +1169,7 @@ def _proven_years(page_texts, table, page, annual_years):
         return {}
     values = [table[y] for y in years]
     skip = {page, page + 1, page + 2, page + 3}
-    if _row_elsewhere(page_texts, values, skip) or _row_elsewhere(page_texts, values[::-1], skip):
+    if any(_row_elsewhere(page_texts, v, skip, wrapped=True) for v in (values, values[::-1])):
         return {y: table[y] for y in years}
     return {}
 
