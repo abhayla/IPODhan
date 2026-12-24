@@ -540,3 +540,14 @@ def test_an_issue_column_beside_a_total_column_is_always_read_by_heading():
     rows = [["Particulars", "Amount Required", "From IPO Proceeds to be deployed", "Own funds"],
             ["Plant", "1,000.00", "600.00", "400.00"], gcp]
     assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0
+
+
+def test_the_issue_column_is_read_whatever_the_other_columns_are_called():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]"]
+    for first, other, paid in [("Estimated Fund Requirement", "Term Loan", "Amount to be deployed from Net Proceeds"),
+                               ("Amount", "Bank borrowings", "To be deployed out of Net Proceeds"),
+                               ("Fund Requirement", "Own funds", "To be funded from the Net Proceeds")]:
+        rows = [["Particulars", first, paid, other], ["Plant", "1,000.00", "600.00", "400.00"], gcp]
+        assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0, first
+        rows[1][3] = "100.00"  # nothing proves which figure is which
+        assert _objects(rows, "(₹ in Lakhs)")["items"] == []

@@ -514,7 +514,7 @@ _OBJ_LETTERED_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})\)\s")
 _OBJ_MARKER_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})[.)]$")
 _OBJ_FACTOR = {"million": 0.1, "lakh": 0.01, "lakhs": 0.01, "lac": 0.01, "lacs": 0.01, "crore": 1.0, "crores": 1.0, "thousand": 0.0001, "thousands": 0.0001}
 # A table that prints the total need, the part paid from the issue and the part paid from accruals.
-_OBJ_PROCEEDS_COLUMN_RX = re.compile(r"from\s+(?:the\s+)?(?:ipo|net|issue|offer)\s+proceeds", re.I)
+_OBJ_PROCEEDS_COLUMN_RX = re.compile(r"(?:from|out\s+of)\s+(?:the\s+)?(?:ipo|net|issue|offer)\s+(?:fund\s+)?proceeds", re.I)
 _OBJ_SERIAL_RX = re.compile(r"\d{1,2}[.)]?")
 
 
@@ -543,25 +543,35 @@ def _join_wrapped_rows(cells):
     return out
 
 
+def _has_amount_column_before_proceeds(names):
+    for position, name in names:
+        if _OBJ_PROCEEDS_COLUMN_RX.search(name):
+            return any(p < position and not re.search(r"particular|object|purpose|^s\b|^sr\b|serial|\bno\b|%|percent", n, re.I)
+                       for p, n in names)
+    return False
+
+
 def _paid_from_issue(row, names):
-    """The amount under the "From ... Proceeds" heading, only when the amount required is that plus the other
-    sources. Each cell belongs to the nearest heading; ruled tables often shift a value one cell."""
+    """The amount under the "From ... Proceeds" heading. When the row prints other sources too, one column must
+    be that amount plus the rest. Each cell belongs to the nearest heading; ruled tables often shift a value."""
     under = {}
     for k, cell in enumerate(row):
         match = _OBJ_AMOUNT_RX.match(cell) if cell else None
-        if match and re.search(r"\d", match.group(1)) and not match.group(1).startswith("["):
+        if match and not match.group(1).startswith("["):
             position = min((abs(k - p), p) for p, _name in names)[1]
-            if position in under:
-                return None
-            under[position] = float(match.group(1).replace(",", ""))
-    paid = [p for p, name in names if _OBJ_PROCEEDS_COLUMN_RX.search(name)]
-    total = [p for p, name in names if re.search(r"required|total|estimated", name, re.I) and p not in paid]
-    if len(paid) != 1 or len(total) != 1 or paid[0] not in under or total[0] not in under:
+            under.setdefault(position, []).append(float(match.group(1).replace(",", "")))
+    proceeds = [p for p, name in names if _OBJ_PROCEEDS_COLUMN_RX.search(name)]
+    if len(proceeds) != 1 or len(under.get(proceeds[0], [])) != 1:
         return None
+    paid = under[proceeds[0]][0]
     # Year columns split what the issue pays; they are not another source.
-    years = {p for p, name in names if p not in paid and re.search(r"fiscal|\bFY\b|financial\s+year|deploy", name, re.I)}
-    rest = sum(v for p, v in under.items() if p != total[0] and p not in years)
-    return under[paid[0]] if abs(rest - under[total[0]]) <= 0.011 else None
+    years = {p for p, name in names if p not in proceeds
+             and re.search(r"fiscal|\bFY\b|financial\s+year|deploy", name, re.I)}
+    others = [v for p, values in under.items() if p != proceeds[0] and p not in years for v in values]
+    if all(v == paid for v in others):
+        return paid
+    total = max(others)
+    return paid if abs(paid + sum(others) - total - total) <= 0.011 else None
 
 
 _TEXT_HEADER_RX = re.compile(r"particulars|amount|proceeds|objects?\b|₹|lakhs?|million|crores?|thousands?|^s\.?\s?r?\.?\s?no|^no\.?$|[):]\s*$", re.I)
@@ -623,10 +633,9 @@ def _objects_rows(table, unit):
     columns = " ".join(cells[0]) if cells else ""
     names = [(k, c) for k, c in enumerate(cells[0]) if c] if cells else []
     cells = cells[:1] + [_without_share_column(row, names) for row in cells[1:]]
-    # "Amount required" beside "From ... Proceeds": the object's amount is only the second, whatever pays the rest.
-    split = bool(_OBJ_PROCEEDS_COLUMN_RX.search(columns) and any(
-        re.search(r"required|total\b|estimated\s+(?:amount|cost)", c, re.I) and not _OBJ_PROCEEDS_COLUMN_RX.search(c)
-        for _k, c in names))
+    # When another amount column stands before "From / Out of Net Proceeds", the first figure on a row is not
+    # what the issue pays: read that column by its heading.
+    split = _has_amount_column_before_proceeds(names)
     if split:
         cells = _join_wrapped_rows(cells)
     elif _OBJ_COST_RX.search(header):
