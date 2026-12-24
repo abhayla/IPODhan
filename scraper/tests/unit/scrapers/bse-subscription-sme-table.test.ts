@@ -6,6 +6,7 @@
  * build sandbox), so the rows below are CONSTRUCTED in that layout, not a capture.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import logger from '../../../src/utils/logger.js';
 import { fetchBSESubscription } from '../../../src/scrapers/bse-api-scraper.js';
 
 const row = (SRNo: string, col2: string, col3: string, col4: string, col5: string) => ({
@@ -106,5 +107,23 @@ describe('fetchBSESubscription: the SME demand table', () => {
     });
     const sub = await fetchBSESubscription(8144, 'Meta Tech Ventures', {} as never);
     expect(sub?.totalSubscription).toBe(64.59);
+  });
+
+  it('logs the rows as BSE sent them when a table has rows but no readable total', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    stubBse({
+      Pubissues_GetBkbldgCatdem_ng: ZERO,
+      Pubissues_BSEDemSchd_GrShoe_ng: { table: [{ is_green_shoe: 'S' }] },
+      Pubissues_GetBkbldgCatdem_PAR_bbnew_ng: { table1: [{ SRNo: '', col2: 'Total', col3: '1000', col4: '530', col5: '', col8: '900' }] },
+      Pubissues_GetBkbldgCatdem_PAR_ng: { table1: [] },
+    });
+    await fetchBSESubscription(8167, 'Maharaja Polyfab', {} as never);
+    const calls = warn.mock.calls.filter(([, msg]) => msg === 'BSE SME demand table has rows but no readable total');
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toMatchObject({
+      ipoNo: 8167,
+      table: 'Pubissues_GetBkbldgCatdem_PAR_bbnew_ng',
+      rawRows: [{ SRNo: '', col2: 'Total', col3: '1000', col4: '530', col5: '', col8: '900' }],
+    });
   });
 });
