@@ -35,6 +35,8 @@ import {
   type StoredProvenance,
 } from './chittorgarh-value-fill-plan.js';
 import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
+import { loadFilingPages } from './chittorgarh-filing-pages.js';
+import type { FilingPages } from './chittorgarh-filing-proof.js';
 
 export const VALUE_FILL_PAGES_PER_CYCLE = 25;
 /** OD-309: pages a cycle for older IPOs holding unproven figures, so the window IPOs cannot starve them. */
@@ -75,6 +77,8 @@ export interface ValueFillDeps {
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadStored(ipoId: string): Promise<ValueFillStored>;
+  /** D104: the IPO's own RHP or prospectus text. */
+  loadFilingPages(ipoId: string): Promise<FilingPages>;
   /** False when the stored rows are no longer the ones the plan was decided on: nothing is written. */
   write(c: ValueFillCandidate, plan: FillPlan, decidedOn: ValueFillStored): Promise<boolean | void>;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
@@ -129,6 +133,7 @@ export async function runChittorgarhValueFill(
           reads: readChittorgarhFinancialData(html),
           kpi: readChittorgarhKpiPeriods(html),
           ...stored,
+          filingPages: await deps.loadFilingPages(c.ipoId),
           reproveOnly: c.backlog,
         });
         if ((await deps.write(c, plan, stored)) === false) {
@@ -271,6 +276,7 @@ export function makeChittorgarhValueFillDeps(args: {
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db as never),
     loadStored: (ipoId) => readStored(db, ipoId),
+    loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
     async write(c, plan, decidedOn) {
       if (cellsOf(plan).length === 0 && Object.keys(plan.kpiStamps).length === 0) return true;
       const wrote = await db.transaction(async (tx: any) => {

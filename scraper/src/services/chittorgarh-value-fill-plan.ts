@@ -9,6 +9,7 @@ import { checkFinancials } from '@ipodhan/shared/write-path';
 import type { FigureReceipt } from '@ipodhan/shared/utils/final-figures';
 import type { DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
+import { profitProven, type FilingPages } from './chittorgarh-filing-proof.js';
 import { AMOUNT_UNIT_FACTORS, wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
 
 /** The amounts compared with the documents' figures to prove both are on one basis. */
@@ -18,7 +19,7 @@ const COMPARED_AMOUNTS = [
 /*
  * D103 (24 Dec 2026, 38 to 42 filings checked): one line per field, so one is taken out by moving its line to the
  * withheld list, which only clears what the fill itself wrote. Profit, reserves, ROE, RoNW, ROCE and NAV were wrong
- * against filings. Profit needs the figure found in the filing text, which this step does not hold.
+ * against filings. Profit is filled only when the filing text shows it (D104).
  * What is filled follows the checked error rates (row E-cg-coverage, 24 Dec 2026): borrowings need the figure to be in
  * the filing, which this step cannot check; pre and post issue EPS and the post-issue promoter holding are computed by
  * the source; its pre-issue holding includes the promoter group, which our column is not defined to. Those stay blank.
@@ -29,8 +30,11 @@ export const STATEMENT_FILL_COLUMNS = [
   'netWorth',
   'totalAssets',
 ] as const;
-const STATEMENT_WITHHELD_COLUMNS = [
+/** Filled only when the IPO's filing prints the same number on that row and year (D104). */
+const STATEMENT_PROVEN_COLUMNS = [
   'pat',
+] as const;
+const STATEMENT_WITHHELD_COLUMNS = [
   'reserves',
 ] as const;
 /** Ratios written only into the row of the KPI table's latest 31 March year. */
@@ -107,6 +111,8 @@ export interface FillPlanInput {
    * final-document, exchange or admin value is never among them (OD-306).
    */
   hiddenDrafts?: ReadonlySet<string>;
+  /** D104: the IPO's own RHP or prospectus text. Absent, no profit is filled. */
+  filingPages?: FilingPages;
   /** OD-309: an IPO outside the fill's window. Only its older copies are corrected; nothing is filled. */
   reproveOnly?: boolean;
 }
@@ -258,6 +264,17 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit));
       return written ? [written] : [];
     });
+    for (const c of STATEMENT_PROVEN_COLUMNS) {
+      const crore = column?.values[c];
+      const proven = (end: string, value: number) => profitProven(input.filingPages ?? [], end, value);
+      if (fillable && crore !== undefined && proven(column!.end, crore)) {
+        const written = cell('financial_statements', key, c, prior?.[c], inUnit(crore, unit));
+        if (written) cells.push(written);
+      } else if (!(prior && present(prior[c]) && proven(endOf(prior), Number(prior[c]) / FROM_CRORE[prior.unit]))) {
+        const taken = withdraw('financial_statements', key, c, prior?.[c]);
+        if (taken) cells.push(taken);
+      }
+    }
     for (const c of [...STATEMENT_WITHHELD_COLUMNS, ...WITHHELD_RATIO_COLUMNS]) {
       const taken = withdraw('financial_statements', key, c, prior?.[c]);
       if (taken) cells.push(taken);

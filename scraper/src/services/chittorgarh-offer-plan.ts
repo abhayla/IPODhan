@@ -5,6 +5,7 @@
 import type { CgOfferFacts } from '../scrapers/chittorgarh-detail-offer.js';
 import type { ScrapedSubscription } from '../utils/validators.js';
 import { compareNameLists } from './promoter-list-rule.js';
+import { promotersProven, type FilingPages } from './chittorgarh-filing-proof.js';
 
 export interface StoredOffer {
   employeeDiscount: string | number | null;
@@ -23,12 +24,15 @@ export interface OfferPlan {
   promotersDiffer?: true;
 }
 
-/** D103: names are filled only when found in the filing text, which this step does not hold (2 of 2 cases were wrong). */
-const FILL_PROMOTER_NAMES: boolean = false;
-
 export const joinNames = (names: readonly string[]): string => [...names].sort().join('; ');
 
-export function planOfferFill(page: CgOfferFacts, stored: StoredOffer): OfferPlan {
+/**
+ * D103/D104: promoter names are written only when the filing's cover gives exactly that list (2 of 2 unproven cases
+ * were wrong). Without filing text nothing is proven.
+ */
+export function planOfferFill(page: CgOfferFacts, stored: StoredOffer, filingPages: FilingPages = []): OfferPlan {
+  const proven = (names: readonly string[]) => promotersProven(filingPages, names);
+  const pageProven = proven(page.promoters);
   const plan: OfferPlan = {};
   const { marks } = stored;
   const discount = page.employeeDiscount;
@@ -38,10 +42,10 @@ export function planOfferFill(page: CgOfferFacts, stored: StoredOffer): OfferPla
     if (held === null || (mine && Number(held) !== discount)) plan.employeeDiscount = discount;
   }
   // D103: the list this job wrote earlier is taken back while it is still only this job's.
-  if (!FILL_PROMOTER_NAMES && stored.promoters.length > 0 && !stored.promotersDocumented && joinNames(stored.promoters) === marks.promoters) {
+  if (!pageProven && stored.promoters.length > 0 && !stored.promotersDocumented && joinNames(stored.promoters) === marks.promoters && !proven(stored.promoters)) {
     plan.promoters = [];
   }
-  if (FILL_PROMOTER_NAMES && page.promoters.length > 0) {
+  if (pageProven) {
     const held = joinNames(stored.promoters);
     const mine = held === marks.promoters && held !== joinNames(page.promoters);
     const verdict = stored.promoters.length === 0 ? 'completes' : compareNameLists(stored.promoters, page.promoters);
