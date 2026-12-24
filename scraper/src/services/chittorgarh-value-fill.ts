@@ -256,7 +256,7 @@ export function makeChittorgarhValueFillDeps(args: {
                status::text in ('OPEN','UPCOMING') as current, (${inWindow}) is not true as backlog,
                not exists (select 1 from document_field_receipts r join documents d on d.id = r.document_id
                             where d.ipo_id = ${schema.ipos.id} and r.table_name = 'financial_statements'
-                              and d.type::text <> 'DRHP') as "noTable"
+                              and r.value is not null and d.is_active is not false and d.type::text <> 'DRHP') as "noTable"
           from ${schema.ipos}
          where verifier_url like 'https://www.chittorgarh.com/ipo/%' and hidden_at is null
            and (${inWindow} or ${holdsUnprovenFigure()})

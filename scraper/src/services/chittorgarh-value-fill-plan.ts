@@ -205,8 +205,9 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: equals a superseded draft figure`);
       return mine ? { column, value: null } : null;
     }
-    // A superseded draft figure the page hides is no scale witness: it kept a right net worth blank (Ujin, -6.04).
-    const witnesses = receipts.filter((r) => !(input.finalDocumentFiled && r.docType === 'DRHP' && hidden(t, rowKey, column)));
+    // Once a final document is filed the draft is superseded and no scale witness (Ujin, -6.04 against 132.29). Not
+    // decided by what is stored: after the fill writes, the cell is no longer the hidden draft's.
+    const witnesses = receipts.filter((r) => !(input.finalDocumentFiled && r.docType === 'DRHP'));
     if (witnesses.some((r) => tenfold(Number(r.value), Number(next)))) {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: ten times away from a document figure`);
       return mine ? { column, value: null } : null;
