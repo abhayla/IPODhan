@@ -297,3 +297,24 @@ def test_offer_for_sale_total_is_refused_when_the_largest_figure_is_not_on_the_c
     pages = [(0, "an offer for sale of up to 1,434,234 equity shares by a seller"), (1, ""), (2, ""),
              (90, "Offer for Sale of up to 12,736,000 Equity Shares")]
     assert o.read_stated_offer_for_sale(pages) == {"shares": None, "amount_rupees": None}
+
+
+def test_stated_total_with_a_mark_after_it_is_still_the_total():
+    for mark in ("*", "^", "#", "(1)", " fully paid-up"):
+        cover = ("AN OFFER FOR SALE OF UP TO 12,736,000%s EQUITY SHARES COMPRISING AN OFFER FOR SALE OF UP TO "
+                 "4,933,766 EQUITY SHARES BY ONE SELLER" % mark)
+        assert o.read_stated_offer_for_sale([(1, cover)])["shares"]["value"] == 12736000, mark
+
+
+def test_stated_total_is_refused_when_the_cover_prints_dots_for_one():
+    cover = ("AN OFFER FOR SALE OF UP TO [\u25cf] EQUITY SHARES COMPRISING AN OFFER FOR SALE OF UP TO 4,933,766 "
+             "EQUITY SHARES BY ONE SELLER")
+    assert o.read_stated_offer_for_sale([(1, cover)])["shares"] is None
+
+
+def test_stated_amount_with_a_mark_is_the_total_and_dots_for_it_refuse_one_sellers_amount():
+    part = " COMPRISING AN OFFER FOR SALE AGGREGATING UP TO ₹ 1,080.00 MILLION BY ONE SELLER"
+    marked = "AN OFFER FOR SALE OF EQUITY SHARES AGGREGATING UP TO ₹ 2,870.00* MILLION" + part
+    assert o.read_stated_offer_for_sale([(1, marked)])["amount_rupees"]["value"] == 2870000000
+    dotted = "AN OFFER FOR SALE OF EQUITY SHARES AGGREGATING UP TO ₹ [●] MILLION" + part
+    assert o.read_stated_offer_for_sale([(1, dotted)])["amount_rupees"] is None

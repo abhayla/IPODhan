@@ -356,9 +356,17 @@ def read_selling_shareholders(page_texts, lines_for_page):
     return {"state": "NOT_FOUND", "items": [], "reason": "offer_for_sale_table_not_found", "page": None}
 
 
-_STATED_SHARES_RX = re.compile(r"offer\s+for\s+sale(?:\s*\([^)]{0,30}\))?\s+of\s+(?:up\s*to\s+)?(\d[\d,]{3,})\s+equity\s+shares", re.I)
+# The count is taken whatever follows it (a footnote mark, "fully paid-up"), so the whole is never skipped
+# and one seller's figure taken for it.
+_STATED_SHARES_RX = re.compile(r"offer\s+for\s+sale(?:\s*\([^)]{0,30}\))?\s+of\s+(?:up\s*to\s+)?(\d[\d,]{3,})(?![\d,]|\.\d)"
+                               r"(?!\s*[\^*#]*\s*(?:million|lakhs?|lacs|crores?))", re.I)
 _STATED_AMOUNT_RX = re.compile(r"offer\s+for\s+sale\b[^.]{0,160}?aggregating\s+(?:up\s*to\s+|to\s+)?(?:₹|rs\.?|`)\s*"
-                               r"(\d[\d,]*(?:\.\d+)?)\s*(million|lakhs?|crores?)", re.I)
+                               r"(\d[\d,]*(?:\.\d+)?)\s*[\^*#]*\s*(?:\(\d\)\s*)?(million|lakhs?|crores?)", re.I)
+# A total printed as dots leaves only the sellers' own figures, none of which is the whole.
+_STATED_BLANK_RX = {
+    "shares": re.compile(r"offer\s+for\s+sale[^₹\d.]{0,40}?(?:\[\s*[●•.*]?\s*\]|[●•])[^₹\d.]{0,25}?equity\s+shares", re.I),
+    "amount_rupees": re.compile(r"offer\s+for\s+sale\b[^.]{0,160}?aggregating\s+(?:up\s*to\s+|to\s+)?(?:₹|rs\.?|`)\s*\[", re.I),
+}
 _RUPEES_PER = {"million": 10 ** 6, "lakh": 10 ** 5, "lakhs": 10 ** 5, "crore": 10 ** 7, "crores": 10 ** 7}
 _COVER_PAGES = 3
 
@@ -380,7 +388,8 @@ def read_stated_offer_for_sale(page_texts):
     out = {}
     for key, values in found.items():
         top = max(values, default=None)
-        out[key] = {"value": top, "page": values[top]} if top is not None and values[top] in cover else None
+        blank = any(_STATED_BLANK_RX[key].search(" ".join((t or "").split())) for _, t in page_texts[:_COVER_PAGES])
+        out[key] = {"value": top, "page": values[top]} if top is not None and values[top] in cover and not blank else None
     return out
 
 

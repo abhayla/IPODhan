@@ -139,7 +139,7 @@ class IssueShareFactsTest(unittest.TestCase):
 
 
 class BlankAndNilRows(unittest.TestCase):
-    TABLE = ("THE ISSUE\nIssue of Equity Shares 50,00,000 Equity Shares\nReserved for Market Maker 2,50,000 Equity Shares\n"
+    TABLE = ("THE ISSUE\nFresh Issue of Equity Shares 50,00,000 Equity Shares\nReserved for Market Maker 2,50,000 Equity Shares\n"
              "Net Issue 47,50,000 Equity Shares\nOffer for Sale %s\n"
              "Equity Shares outstanding prior to the Issue 1,00,00,000 Equity Shares\n"
              "Equity Shares outstanding after the Issue 1,50,00,000 Equity Shares\n")
@@ -150,7 +150,8 @@ class BlankAndNilRows(unittest.TestCase):
             self.assertNotIn("offer_shares_ofs", got, row)
 
     def test_a_count_printed_as_a_bare_dot_gives_no_pair(self):
-        for row in ("[.] Equity Shares", "\u25cf Equity Shares", ". Equity Shares"):
+        for row in ("[.] Equity Shares", "\u25cf Equity Shares", ". Equity Shares", "[\u25cf]* Equity Shares", "[\u25cf]# Equity Shares",
+                    "[\u25cf](1) Equity Shares", "[ . ] Equity Shares", "[*] Equity Shares", "of up to [\u25cf] fully paid-up Equity Shares"):
             got = read_issue_share_facts([(0, self.TABLE % row)])
             self.assertNotIn("offer_shares_ofs", got, row)
 

@@ -3969,8 +3969,12 @@ export async function persistFilingExtraction(
     valuation[col] ??= v;
   }
   if ((deps.shareFactSwitches ?? shareFactSwitches()).issueSizeShares && options.docType !== 'DRHP' && options.docType !== 'PRICE_BAND_AD') {
-    completeShareSplit(valuation, extraction.fields ?? {});
-    if (reconciliation.kind === 'ofs_form_disagreement') delete valuation.ofsShares;
+    // A disputed offer for sale completes nothing: a fresh or total worked from it would carry the doubt.
+    if (reconciliation.kind !== 'ofs_form_disagreement') {
+      const storedOfs = Number((await loadStoredDetails()).row?.ofsIssue ?? 0);
+      const documentOfs = ofsAtCapMn === null || unit === null ? 0 : toRupees(ofsAtCapMn, unit);
+      completeShareSplit(valuation, extraction.fields ?? {}, Math.max(storedOfs, documentOfs));
+    }
   }
 
   if (options.docType === 'DRHP' && (await drhpOutranked('ipo_valuation', 'PROSPECTUS'))) {

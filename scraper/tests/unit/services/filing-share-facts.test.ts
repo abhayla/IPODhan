@@ -102,8 +102,20 @@ describe('completing the fresh, sold and total share counts (D105, row E-share-c
 
   it('answers none, with the whole offer fresh, when the filing states there is no offer for sale', () => {
     expect(complete({ totalSharesAtCap: 6002400 }, { selling_shareholders: none })).toEqual({ totalSharesAtCap: 6002400, ofsShares: 0, freshSharesAtCap: 6002400 });
-    // A "Nil" row read as a second part is put right.
-    expect(complete({ totalSharesAtCap: 5000000, freshSharesAtCap: 250000, ofsShares: 4750000 }, { selling_shareholders: none })).toEqual({ totalSharesAtCap: 5000000, ofsShares: 0, freshSharesAtCap: 5000000 });
+  });
+
+  it('never answers none against a read offer for sale, in shares or rupees', () => {
+    expect(complete({ totalSharesAtCap: 5000000, ofsShares: 1500000 }, { selling_shareholders: none })).toEqual({ totalSharesAtCap: 5000000, ofsShares: 1500000, freshSharesAtCap: 3500000 });
+    expect(complete({ totalSharesAtCap: 5000000 }, { selling_shareholders: none, ofs_stated_shares: stated(1500000) })).toMatchObject({ ofsShares: 1500000 });
+    expect(complete({ totalSharesAtCap: 5000000 }, { selling_shareholders: none, ofs_stated_amount_rupees: stated(100000000) })).toEqual({ totalSharesAtCap: 5000000 });
+    const valuation: Record<string, unknown> = { totalSharesAtCap: 5000000 };
+    completeShareSplit(valuation, { selling_shareholders: none } as never, 100000000);
+    expect(valuation).toEqual({ totalSharesAtCap: 5000000 });
+  });
+
+  it('takes nothing from a scanned page', () => {
+    expect(complete({ totalSharesAtCap: 5000000 }, { ofs_stated_shares: { ...stated(1500000), source_text: 'OCR' } })).toEqual({ totalSharesAtCap: 5000000 });
+    expect(complete({ totalSharesAtCap: 5000000 }, { selling_shareholders: { ...none, source_text: 'OCR' } })).toEqual({ totalSharesAtCap: 5000000 });
   });
 
   it('never replaces a read count, and writes nothing that does not add up', () => {

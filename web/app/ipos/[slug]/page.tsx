@@ -807,7 +807,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                         issueSize: toNum(ipo.issueSize ?? null),
                         freshIssue: toNum(ipoDetails?.freshIssue ?? null),
                         offerForSale: toNum(ipoDetails?.ofsIssue ?? null),
-                        upperPrice: ipo.priceRangeMax,
+                        // A fixed-price issue has no upper price to expect counts at.
+                        upperPrice: isFixedPriceIssue(ipoDetails?.issueType ?? null, ipo.priceRangeMin, ipo.priceRangeMax) ? null : ipo.priceRangeMax,
                         marketMakerShares: ipoDetails?.marketMakerShares ?? null,
                         preIssueShares: toNum(ipoDetails?.sharesPreIssue ?? null),
                         postIssueShares: toNum(ipoDetails?.sharesPostIssue ?? null),
