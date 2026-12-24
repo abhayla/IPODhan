@@ -116,7 +116,7 @@ for (const ipo of mapped) {
     const reason = f.reasonKey ? (reasons[f.reasonKey] ?? null) : null;
     const apiReason = typeof reason === 'string' ? reason : reason?.reason ?? null;
     const unread = cg.state === 'unread' || ipw.state === 'unread';
-    const row = { class: classify({ ours: ours[f.key], na, cg: cg.has[f.key], ipw: ipw.has[f.key], apiReason, unread }) };
+    const row = { class: classify({ key: f.key, ours: ours[f.key], na, cg: cg.has[f.key], ipw: ipw.has[f.key], apiReason, unread }) };
     if (row.class !== 'value') Object.assign(row, { words: ours[f.key].words, reason: na ?? apiReason, cg: !!cg.has[f.key], ipowatch: !!ipw.has[f.key] });
     fields[f.key] = row;
   }
@@ -131,7 +131,7 @@ const perField = FIELDS.map((f) => {
   read.forEach((r) => { n[r.fields[f.key].class] += 1; });
   return { key: f.key, block: f.block, label: f.label, ...n };
 });
-const perIpo = read.map((r) => ({ slug: r.slug, status: r.status, failing: FIELDS.filter((f) => !PASS.has(r.fields[f.key].class)).map((f) => f.key) }));
+const perIpo = read.map((r) => ({ slug: r.slug, status: r.status, failing: FIELDS.filter((f) => !PASS.has(r.fields[f.key].class) && r.fields[f.key].class !== 'not_measurable').map((f) => f.key) }));
 const totals = empty();
 perField.forEach((f) => CLASSES.forEach((c) => { totals[c] += f[c]; }));
 const sources = { chittorgarhPagesRead: read.filter((r) => r.chittorgarh === 'read').length, ipowatchPagesRead: read.filter((r) => r.ipowatch === 'read').length };
@@ -141,7 +141,7 @@ const table = [
   `# Page completeness, ${today}, ${args.base}`,
   `${read.length} of ${ipos.length} current IPO pages read, ${FIELDS.length} fields each. Chittorgarh page read for ${sources.chittorgarhPagesRead}, ipowatch for ${sources.ipowatchPagesRead}.`,
   `Cells: ${CLASSES.map((c) => `${c} ${totals[c]}`).join(', ')}.`,
-  '', '| Block | Field | Value | Not applicable | Valid reason | Fail: both sites have it | Fail: one site has it | Fail: no proven reason |', '|---|---|---|---|---|---|---|---|',
+  '', '| Block | Field | Value | Not applicable | Valid reason | Not measurable yet | Fail: both sites have it | Fail: one site has it | Fail: no proven reason |', '|---|---|---|---|---|---|---|---|---|',
   ...perField.map((f) => `| ${f.block} | ${f.label} | ${CLASSES.map((c) => f[c]).join(' | ')} |`),
   '', '| IPO | Status | Failing fields |', '|---|---|---|',
   ...[...perIpo].sort((a, b) => b.failing.length - a.failing.length).map((i) => `| ${i.slug} | ${i.status} | ${i.failing.length} |`),

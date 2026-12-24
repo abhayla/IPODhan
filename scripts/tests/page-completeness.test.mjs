@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { pageText, readSitePage, readOtherSite, notApplicable, classify, parseSharedList, unknownNoteWording, REASON_TEXT, FIELDS } from '../lib/page-completeness.mjs';
+import { pageText, readSitePage, readOtherSite, notApplicable, classify, parseSharedList, unknownNoteWording, REASON_TEXT, FIELDS, NOT_MEASURABLE, PASS } from '../lib/page-completeness.mjs';
 import { WATCHED } from '../ops/scheduled-staleness.mjs';
 
 // Real captures, 2026-12-24 (see the first line of each file).
@@ -171,4 +171,22 @@ test('the reason wording and keys come from the list the page uses', () => {
   const keys = fs.existsSync(live) ? parseSharedList(fs.readFileSync(live, 'utf8')).keys : list2184.keys;
   for (const f of FIELDS) if (f.reasonKey) assert.ok(keys.includes(f.reasonKey), `${f.key}: ${f.reasonKey}`);
   assert.throws(() => parseSharedList('export const x = 1;'), /blank reason list/);
+});
+
+test('every measured field is read as shown on at least one real or rendered page', () => {
+  const pages = [atomberg, utazzo, fx('site-2184-full-main.html'), fx('site-2184-full-sme.html')].map((p) => readSitePage(p));
+  const neverRead = FIELDS.map((f) => f.key).filter((k) => !pages.some((r) => r[k].value));
+  assert.deepEqual(neverRead, [...NOT_MEASURABLE]);
+});
+
+test('a field no page prints is neither a pass nor a fail', () => {
+  const blank = { value: false, words: null };
+  assert.equal(classify({ key: 'marketMakerName', ours: blank, na: null, cg: true, ipw: true }), 'not_measurable');
+  assert.equal(classify({ key: 'lotSize', ours: blank, na: null, cg: true, ipw: true }), 'fail_two_sites');
+  assert.ok(!PASS.has('not_measurable'));
+});
+
+test('blank blocks are not read as shown by the wider patterns', () => {
+  const r = readSitePage('## Business Model\nNot confirmed yet\n## Company strengths\nNot confirmed yet\nObjects of the Issue\nIPO objectives not available\nCategory | Reservation % | Shares Offered | Max Allottees |\nRetail | 100% | N/A | N/A |\nPrice to book\nNot confirmed yet\n');
+  for (const key of ['about', 'strengths', 'objects', 'reservationShares', 'maxAllottees', 'priceToBook']) assert.equal(r[key].value, false, key);
 });
