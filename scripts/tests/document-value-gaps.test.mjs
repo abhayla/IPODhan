@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { classifyGaps, formatGaps } from '../lib/document-value-gaps.mjs';
-import { parseList, newOrGrown, report, countBlankButPrinted, dailyLine } from '../ops/document-gaps-new.mjs';
+import { classifyGaps, formatGaps, rereadGaps } from '../lib/document-value-gaps.mjs';
+import { parseList, newOrGrown, overdueRereads, report, countBlankButPrinted, dailyLine } from '../ops/document-gaps-new.mjs';
 
 const fail = (o) => ({ slug: 'a-ltd', status: 'OPEN', table_name: 'ipos', field_name: 'face_value', rule_id: 'face_value_equity_enum', extracted_value: '710', cause: 'not an equity face value', ...o });
 
@@ -178,4 +178,22 @@ test('workflow guard: another database is refused before the list runs', () => {
   assert.equal(res.status, 1);
   assert.match(res.stdout, /REFUSED: expected database ipodhan, connected to ipodhan_staging/);
   assert.doesNotMatch(res.stdout, /LISTED/);
+});
+
+test('OD-317: a waiting re-read is listed with why, and is overdue once a second daily list still has it', () => {
+  const rows = [
+    { slug: 'a', status: 'OPEN', doc_type: 'RHP', version: 'old' },
+    { slug: 'b', status: 'LISTED', doc_type: 'PROSPECTUS', version: 'old', extraction_error: 'refetch_failed: 2026-12-24T00:00:00.000Z link_failed (HTTP 404)' },
+    { slug: 'c', status: 'OPEN', doc_type: 'RHP', version: 'new' },
+  ];
+  const gaps = rereadGaps(rows, { needsReread: (_t, v) => v === 'old', hasFile: (r) => r.slug === 'a' });
+  assert.deepEqual(gaps.map((g) => `${g.slug}: ${g.detail}`), [
+    'a: waiting, file stored',
+    'b: file purged, refetch_failed: 2026-12-24T00:00:00.000Z link_failed (HTTP 404)',
+  ]);
+  const { entries } = parseList(formatGaps(gaps));
+  assert.equal(entries.length, 2);
+  assert.deepEqual(newOrGrown(entries, []), []);
+  assert.deepEqual(overdueRereads(entries, []), []);
+  assert.deepEqual(overdueRereads(entries, entries).map((e) => e.slug), ['a', 'b']);
 });

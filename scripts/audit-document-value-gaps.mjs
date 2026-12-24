@@ -5,8 +5,10 @@
  * Read-only and report-only: exit 0 with the list, exit 2 when it could not be read.
  * Usage: DATABASE_URL=... node scripts/audit-document-value-gaps.mjs
  */
+import { existsSync, readdirSync } from 'node:fs';
+import { tsImport } from 'tsx/esm/api';
 import { createUtcPool } from './lib/pg-utc.mjs';
-import { classifyGaps, formatGaps } from './lib/document-value-gaps.mjs';
+import { classifyGaps, formatGaps, rereadGaps } from './lib/document-value-gaps.mjs';
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -49,7 +51,34 @@ try {
                        AND d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED')
       ORDER BY i.slug`
   );
-  console.log(formatGaps(classifyGaps(failures.rows, unread.rows, figures.rows, tables.rows)));
+  // Current IPOs here also include the recently listed (30 days), whose pages hide unconfirmed figures.
+  const finals = await pool.query(
+    `SELECT i.slug, i.status::text AS status, i.id::text AS ipo_id, d.type::text AS doc_type, d.sha256, d.extraction_error,
+            s.extractor_version AS version, s.read_switches AS switches
+       FROM documents d JOIN ipos i ON i.id = d.ipo_id
+       LEFT JOIN LATERAL (SELECT f.extractor_version, f.read_switches FROM document_fetch_state f
+                           WHERE f.document_id = d.id OR (f.ipo_id = d.ipo_id AND f.doc_type::text = d.type::text)
+                           ORDER BY (f.document_id = d.id) DESC NULLS LAST LIMIT 1) s ON true
+      WHERE d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED' AND d.sha256 IS NOT NULL
+        AND i.offering_type = 'IPO' AND i.hidden_at IS NULL
+        AND (${LIVE} OR (i.status = 'LISTED' AND COALESCE(i.listing_date, i.close_date) >= now() - interval '30 days'))
+      ORDER BY i.slug, d.type`
+  );
+  const { needsReread } = await tsImport('../scraper/src/services/reread-pending.ts', import.meta.url);
+  const storeDir = [process.env.PROSPECTUS_STORE_DIR, `${process.env.ROOT}/shared/prospectus/${process.env.SLOT}`, `${process.env.ROOT}/shared/prospectus`, `${process.env.ROOT}/prospectus/${process.env.SLOT}`]
+    .find((dir) => dir && existsSync(dir));
+  const hasFile = (r) => {
+    if (!storeDir) return null;
+    try {
+      return readdirSync(`${storeDir}/${r.ipo_id}`).includes(`${r.doc_type}-${r.sha256.slice(0, 8)}.pdf`);
+    } catch (err) {
+      return err.code === 'ENOENT' ? false : null;
+    }
+  };
+  console.log(formatGaps([
+    ...classifyGaps(failures.rows, unread.rows, figures.rows, tables.rows),
+    ...rereadGaps(finals.rows, { needsReread, hasFile }),
+  ]));
 } catch (err) {
   console.error(`audit-document-value-gaps: could not run: ${err?.message ?? String(err)}`);
   process.exitCode = 2;
