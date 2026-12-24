@@ -2726,7 +2726,7 @@ def _rf_split_heading(joined, limit):
 
 
 # The banner that opens the factors themselves. Some chapters print numbered "materiality" notes before it.
-_RF_INTERNAL_RX = re.compile(r"^\s*INTERNAL\s+(?:RISKS?\s+FACTORS?|RISKS)\s*:?\s*$", re.I)
+_RF_INTERNAL_RX = re.compile(r"^\s*INTERNAL\s+RISKS?(?:\s+FACTORS?)?\s*:?\s*$", re.I)
 _RF_MAX_NOTES = 5
 
 

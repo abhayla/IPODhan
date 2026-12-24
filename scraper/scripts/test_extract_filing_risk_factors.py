@@ -241,3 +241,15 @@ def test_factors_before_an_internal_banner_are_kept_when_numbering_continues():
         "2. Second risk heading. Body.",
     ])
     assert [r["heading"] for r in rows] == ["First risk heading.", "Second risk heading."]
+
+
+def test_the_singular_internal_risk_banner_also_ends_the_notes():
+    # Alps Digital Devices RHP prints "INTERNAL RISK" with no "S" and no "FACTORS".
+    rows = run([
+        "1. Some events may not be material individually but may be found material collectively.",
+        "2. Some events may have material impact qualitatively instead of quantitatively.",
+        "INTERNAL RISK",
+        "1. First risk heading. Body.",
+        "2. Second risk heading. Body.",
+    ])
+    assert [r["heading"] for r in rows] == ["First risk heading.", "Second risk heading."]
