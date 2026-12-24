@@ -1669,6 +1669,7 @@ export interface IPOObjective {
   sno: number;                  // Serial number (1, 2, 3...)
   description: string;          // Objective description
   amount: number | null;        // Amount in crores (null for unallocated)
+  basis?: 'table';              // OD-325: read from the offer document's ruled objects table
 }
 
 // ==================== TABLE 20: AUDIT_LOGS ====================

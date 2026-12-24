@@ -79,7 +79,7 @@ describe('textFactsFromExtraction', () => {
   });
 
   it('keeps a table whose every amount is in its row', () => {
-    expect(textFactsFromExtraction(input({ fields: priced() })).objectives).toEqual([{ sno: 1, description: expect.any(String), amount: 55 }]);
+    expect(textFactsFromExtraction(input({ fields: priced() })).objectives).toEqual([{ sno: 1, description: expect.any(String), amount: 55, basis: 'table' }]);
   });
 
   it('gives nothing with the switches off, and nothing from the price band advertisement', () => {
@@ -249,12 +249,9 @@ describe('fund-use lines when the document prints no fresh issue amount (OD-302)
     expect(await savedObjectives('2000000000.00')).toContain(ruled);
   });
 
-  it('keeps the text-read table when the ruled one is refused', async () => {
-    const text = await savedObjectives(null, { ...ALL_ON, objectsQuoted: false });
+  it('saves no fund-use lines at all when the ruled table is refused (OD-325)', async () => {
     for (const stored of [null, '1000']) {
-      const got = await savedObjectives(stored);
-      expect(got.includes('"objectives"')).toBe(text.includes('"objectives"'));
+      expect(await savedObjectives(stored)).not.toContain('"objectives"');
     }
-    expect(text).toContain('"objectives"');
   });
 });

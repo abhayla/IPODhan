@@ -116,7 +116,8 @@
  * Merge group 22 takes '@2026-12-24u' so stored offer documents are read once with all its readers: basic EPS
  * from the Basis for Issue Price table (E-eps-borrowings-revenue-read), the RISK FACTORS chapter
  * (E-risk-factors-missing), ratio and balance columns beside a part-year column (E-ratio-reserves-read),
- * offer-for-sale shares no longer read as fresh, the strengths reader (E-turn-on-doc-sections), and figures the
+ * offer-for-sale shares no longer read as fresh, the strengths reader (E-turn-on-doc-sections), the objects of the
+ * issue from the ruled table (OD-325, E-objects-peers), and figures the
  * page text splits after their first digit. That last one changes the page text of every filing, so price band
  * adverts are read again too.
  */
