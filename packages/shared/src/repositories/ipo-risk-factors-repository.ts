@@ -127,8 +127,9 @@ export class IpoRiskFactorsRepository extends BaseRepository {
       },
       CacheTTL.FILING_SCHEMA
     );
-    // Rows stored before the reader was fixed stay blank until the filing is read again.
-    return stored.filter((row) => isRiskHeading(row.heading));
+    // Rows stored before the reader was fixed lose only their wrong entries, and the kept ones are
+    // numbered again: an older IPO whose filing file is purged is never read again.
+    return stored.filter((row) => isRiskHeading(row.heading)).map((row, i) => ({ ...row, seq: i + 1 }));
   }
 
   /**

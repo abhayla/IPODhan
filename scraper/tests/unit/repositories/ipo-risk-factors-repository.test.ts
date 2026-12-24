@@ -158,3 +158,18 @@ describe('isRiskHeading on row shapes read from live pages', () => {
     expect(isRiskHeading(heading)).toBe(true);
   });
 });
+
+describe('listByIpo on rows stored before the fix', () => {
+  it('drops only the wrong entries and numbers the kept ones 1..n', async () => {
+    const stored = ['We depend on a few customers.', 'Net worth 4123.80 4123.80', 'We lease our premises.'].map(
+      (heading, i) => ({ id: `r${i}`, ipoId: 'ipo-1', seq: i + 1, heading, body: null })
+    );
+    const db = { select: () => ({ from: () => ({ where: () => ({ orderBy: async () => stored }) }) }) };
+    const redis = { get: vi.fn(async () => null), set: vi.fn(), setex: vi.fn(), del: vi.fn() };
+    const rows = await new IpoRiskFactorsRepository(db as never, redis as never).listByIpo('ipo-1');
+    expect(rows.map((r) => [r.seq, r.heading])).toEqual([
+      [1, 'We depend on a few customers.'],
+      [2, 'We lease our premises.'],
+    ]);
+  });
+});
