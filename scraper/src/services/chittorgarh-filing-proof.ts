@@ -274,6 +274,19 @@ export function filingShareCounts(pages: FilingPages, field: ShareCountField): n
   return given;
 }
 
+/** The counts the offer sentence states in prose, as on the cover: "public issue of up to N equity shares". */
+const OFFER_SENTENCE: Partial<Record<ShareCountField, RegExp>> = {
+  totalSharesAtCap: /\b(?:initial public (?:offer(?:ing)?|issue)|public (?:issue|offer))\b(?:(?!fresh|sale)[^.;]){0,30}?\bof (?:up ?to )?([\d,]{5,})[*#^/-]* equity shares/gi,
+  freshSharesAtCap: /\bfresh (?:issue|offer) of (?:up ?to )?([\d,]{5,})[*#^/-]* equity shares/gi,
+  ofsShares: /\boffer for sale of (?:up ?to )?([\d,]{5,})[*#^/-]* equity shares/gi,
+};
+
+export function offerSentenceCounts(pages: FilingPages, field: ShareCountField): number[] {
+  const form = OFFER_SENTENCE[field];
+  if (!form) return [];
+  return pages.flatMap((page) => [...page.replace(/\s+/g, ' ').matchAll(form)].map((m) => Number(m[1].replace(/,/g, ''))));
+}
+
 /** Is `count` the number every row of that name in the filing gives (and at least one does)? */
 export function shareCountProven(pages: FilingPages, field: ShareCountField, count: number): boolean {
   const given = filingShareCounts(pages, field);

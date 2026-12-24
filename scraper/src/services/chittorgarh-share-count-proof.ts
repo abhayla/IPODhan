@@ -10,7 +10,7 @@
  */
 import type { CgIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import type { DotsContext } from './chittorgarh-dots-reservation.js';
-import { filingShareCounts, type FilingPages } from './chittorgarh-filing-proof.js';
+import { filingShareCounts, offerSentenceCounts, type FilingPages } from './chittorgarh-filing-proof.js';
 
 export type ShareCountProof = { columns: ReadonlyMap<string, number> } | { refused: string };
 
@@ -33,7 +33,7 @@ export function proveShareCounts(
 
   const counts = { sharesPreIssue: before, sharesPostIssue: after, totalSharesAtCap: total, freshSharesAtCap: fresh, ofsShares: sold };
   for (const [field, count] of Object.entries(counts) as Array<[keyof typeof counts, number]>) {
-    const other = filingShareCounts(pages, field).find((n) => n !== count);
+    const other = [...filingShareCounts(pages, field), ...offerSentenceCounts(pages, field)].find((n) => n !== count);
     if (other !== undefined) return { refused: `the filing prints ${other} for ${field}, the page ${count}` };
   }
   if (!filingShareCounts(pages, 'sharesPreIssue').length) return { refused: 'the filing prints no pre-issue count' };

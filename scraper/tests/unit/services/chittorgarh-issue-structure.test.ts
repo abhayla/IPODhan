@@ -314,6 +314,8 @@ describe('share counts a filing does not print (D108)', () => {
     ['the filing prints no pre-issue count', {}, {}, ['nothing here']],
     ['the filing prints another number', {}, {}, [...printed, 'Fresh Issue of 99,00,000 Equity Shares']],
     ['no filing text is stored', {}, {}, []],
+    ['the cover sentence states another total', {}, {}, [...printed, 'INITIAL PUBLIC OFFER OF UP TO 1,60,00,000 EQUITY SHARES OF FACE VALUE OF ₹10']],
+    ['the cover sentence states another fresh issue', {}, {}, [...printed, 'comprising a FRESH ISSUE OF UP TO\n1,10,00,000 EQUITY SHARES']],
   ])('writes none of them when %s', (_why, over, figures, pages) => {
     const plan = run(over, figures, pages);
     expect(plan.ipo_valuation).not.toHaveProperty('totalSharesAtCap');
