@@ -49,6 +49,15 @@ describe('walk: credit a value another writer saved', () => {
     expect(h.orchestrator.consolidatedUpsertChildRows).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['its rank timed out', (async () => ({ outcome: 'CHECK_FAILED', reason: 'timeout', transient: true })) as FieldFetcher, 'DOC'],
+    ['the stored source is not ranked', notPrinted, 'CHITTORGARH'],
+  ])('leaves the row open when %s', async (_n, fetcher, source) => {
+    const h = harness('financial_data', 'market_cap', fetcher, { storedValueReader: async () => ({ present: true, source }) });
+    await h.run();
+    expect(h.recorded[0].state).not.toBe('SUPPLIED');
+  });
+
   it('leaves the row open when nothing is stored', async () => {
     const h = harness('financial_data', 'market_cap', unreadable, {
       storedValueReader: async () => ({ present: false, source: null }),
@@ -69,28 +78,56 @@ describe('walk: credit a value another writer saved', () => {
 });
 
 describe('stored value reader', () => {
-  const reader = (values: unknown[], provenance: string | null) =>
+  const doc = (over: Record<string, unknown> = {}) => ({
+    id: 'd-rhp', type: 'RHP', sha256: null, extractionStatus: 'COMPLETED', isActive: true, filingDate: '2026-09-20', ...over,
+  });
+  const reader = (values: unknown[], records: Array<{ source: string; documentId: string | null }>, documents = [doc()]) =>
     makeStoredValueReader({
       columnValues: async () => values,
-      provenanceSource: async () => provenance,
+      provenance: async () => records,
+      documents: async () => documents,
+      manifestDocumentType: () => 'RHP',
     });
+  const read = (r: ReturnType<typeof reader>, table: string, field = 'marketCap') => r(IPO_ID, table, field, 'x');
 
-  it('reads the source from provenance, DRHP meaning a filing', async () => {
-    expect(await reader(['12.00'], 'DRHP')(IPO_ID, 'financial_data', 'marketCap')).toEqual({ present: true, source: 'DOC' });
-    expect(await reader(['12.00'], 'CHITTORGARH')(IPO_ID, 'financial_data', 'marketCap')).toEqual({ present: true, source: 'CHITTORGARH' });
+  it('credits a filing value with the document it names', async () => {
+    const r = reader(['12.00'], [{ source: 'DRHP', documentId: 'd-rhp' }]);
+    expect(await read(r, 'financial_data')).toMatchObject({ present: true, source: 'DOC', documentId: 'd-rhp', documentType: 'RHP' });
   });
 
-  it('does not count a financial figure that no writer recorded', async () => {
-    expect(await reader(['12.00'], null)(IPO_ID, 'financial_data', 'marketCap')).toEqual({ present: false, source: null });
+  it.each([
+    ['a draft', doc({ type: 'DRHP' })],
+    ['a superseded document', doc({ isActive: false })],
+    ['a document not finished reading', doc({ extractionStatus: 'FAILED' })],
+  ])('does not credit a value from %s', async (_n, document) => {
+    const r = reader(['12.00'], [{ source: 'DRHP', documentId: 'd-rhp' }], [document]);
+    expect((await read(r, 'financial_data')).present).toBe(false);
   });
 
-  it('names the only writer for tables that record no provenance', async () => {
-    expect(await reader(['2026-09-20'], null)(IPO_ID, 'documents', 'filingDate')).toEqual({ present: true, source: 'DOC' });
-    expect(await reader(['KFin'], null)(IPO_ID, 'registrars', 'name')).toEqual({ present: true, source: 'REG' });
+  it('does not credit a filing value that names no document', async () => {
+    const r = reader(['12.00'], [{ source: 'DRHP', documentId: null }]);
+    expect((await read(r, 'financial_data')).present).toBe(false);
+  });
+
+  it('keeps a website source as recorded', async () => {
+    const r = reader(['12.00'], [{ source: 'CHITTORGARH', documentId: null }]);
+    expect(await read(r, 'financial_data')).toEqual({ present: true, source: 'CHITTORGARH' });
+  });
+
+  it('assumes no document writer where nothing was recorded', async () => {
+    for (const table of ['financial_data', 'ipo_valuation', 'brlm_track_record', 'anchor_investors']) {
+      expect((await read(reader(['12.00'], []), table)).present).toBe(false);
+    }
+    expect(await read(reader(['KFin'], []), 'registrars', 'name')).toEqual({ present: true, source: 'REG' });
+  });
+
+  it('proves a filing date by its own document row', async () => {
+    expect(await read(reader(['2026-09-20'], []), 'documents', 'filingDate')).toMatchObject({ source: 'DOC', documentId: 'd-rhp' });
+    expect((await read(reader(['2026-09-20'], [], [doc({ type: 'DRHP' })]), 'documents', 'filingDate')).present).toBe(false);
   });
 
   it('counts no empty text or empty list, and no table it does not own', async () => {
-    expect((await reader([null, '', []], 'DRHP')(IPO_ID, 'anchor_investors', 'investorList')).present).toBe(false);
-    expect((await reader(['x'], 'DRHP')(IPO_ID, 'ipos', 'issueSize')).present).toBe(false);
+    expect((await read(reader([null, '', []], []), 'registrars')).present).toBe(false);
+    expect((await read(reader(['x'], []), 'ipos')).present).toBe(false);
   });
 });

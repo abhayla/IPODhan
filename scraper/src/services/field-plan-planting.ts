@@ -22,6 +22,7 @@
  * rebuilds the plan, so the two serialise: a plant that started first finishes before the save
  * rebuilds; a plant that arrives during the save waits and then plants the NEW type.
  */
+import { logger } from '../utils/logger.js';
 import { sql } from 'drizzle-orm';
 import { generateFieldPlanAsync, unplannedFieldKeys, type PlanIpo } from './field-plan-generator.js';
 import type { FieldManifest } from '../config/field-manifest-schema.js';
@@ -136,6 +137,7 @@ async function plantRows(ipo: PlanIpo, deps: FieldPlanPlantingDeps): Promise<Fie
   const retired = deps.fieldPlanRepository.retireUnplannedRows
     ? (await deps.fieldPlanRepository.retireUnplannedRows(ipo.id, unplannedFieldKeys(ipo))).deleted
     : 0;
+  if (retired > 0) logger.info({ ipoId: ipo.id, retired }, 'PASS 3: open plan rows for unplanned fields removed (OD-311)');
   if (rows.length === 0) return { ...NOTHING_PLANTED, retired };
   const planned: GeneratedPlanRowInput[] = rows.map((r) => ({
     ipoId: r.ipoId,

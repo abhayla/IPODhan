@@ -1628,7 +1628,9 @@ export class IpoFieldPlanRepository extends BaseRepository {
       // SUPPLIED with no new evidence, a SUPPLIED naming no source) leaves it
       // as it was, so the date never drifts forward on churn the way
       // updated_at does, and a row that names no source carries no date.
-      const stampRead = state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source.length > 0;
+      // OD-311: crediting a value another writer saved reads no source.
+      const sourceWasRead = !params.cause?.startsWith('STORED_BY_WRITER:');
+      const stampRead = sourceWasRead && state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source.length > 0;
       const result = await this.db.execute(sql`
         UPDATE ipo_field_plan
         SET state = ${state}::field_plan_state,
@@ -1666,7 +1668,7 @@ export class IpoFieldPlanRepository extends BaseRepository {
       const raw = rows[0];
       // OD-142: the field's rank-1 source answered, so its "source no longer first" queue item (a
       // type correction moved rank 1 here) leaves the queue. Only an answer from rank 1 itself.
-      if (state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source === raw.rank1_source) {
+      if (sourceWasRead && state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source === raw.rank1_source) {
         const cleared = await clearSourceNoLongerFirstOnRankOneAnswer(this.db as never, {
           ipoId: raw.ipo_id as string,
           tableName: raw.table_name as string,
