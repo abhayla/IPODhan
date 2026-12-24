@@ -24,10 +24,12 @@ import {
   markLinkedFetch,
   nightDeadline,
   runLinkedFinalDocBackfill,
+  selectLinkedFinalDocs,
   type LinkedDocRow,
   type LinkedFinalDocDeps,
   type LinkedFinalDocSummary,
 } from './linked-final-doc-backfill.js';
+import { recordLinkedDocProgress } from './linked-final-doc-stall-monitor.js';
 
 const CADENCE_KEY = 'linked-final-doc-backfill';
 const CADENCE_TTL_MINUTES = 24 * 60;
@@ -52,6 +54,26 @@ export const LINKED_FINAL_DOCS_SQL = `
          SELECT 1 FROM documents r
           WHERE r.ipo_id = i.id AND r.type IN ('PROSPECTUS', 'RHP') AND r.extracted_at IS NOT NULL)
 `;
+
+async function loadLinkedFinalDocRows(): Promise<LinkedDocRow[]> {
+  const result = await db.execute(sql.raw(LINKED_FINAL_DOCS_SQL));
+  return (result as unknown as { rows: LinkedDocRow[] }).rows;
+}
+
+/** Inputs of the floor check, over the same queue the nightly run takes from. */
+export function linkedFinalDocStallDeps(now: Date) {
+  const storeDir = getStoreDir();
+  return {
+    enabled: FEATURE_FLAGS.ENABLE_LINKED_DOC_FETCH,
+    redis: getRedisClient(),
+    now,
+    countQueued: async () =>
+      selectLinkedFinalDocs(await loadLinkedFinalDocRows(), {
+        version: EXTRACTOR_VERSION,
+        hasFile: (row) => hasStoredFile(row.ipoId, row.type, storeDir, row.sha256),
+      }).length,
+  };
+}
 
 export function buildLinkedFinalDocDeps(startedAt: number): LinkedFinalDocDeps {
   const redis = getRedisClient();
@@ -79,10 +101,7 @@ export function buildLinkedFinalDocDeps(startedAt: number): LinkedFinalDocDeps {
     deadlineMs: nightDeadline(startedAt),
     cap: LINKED_DOC_IPOS_PER_NIGHT,
     hasFile: (row) => onDisk(row.ipoId, row.type, row.sha256),
-    loadRows: async () => {
-      const result = await db.execute(sql.raw(LINKED_FINAL_DOCS_SQL));
-      return (result as unknown as { rows: LinkedDocRow[] }).rows;
-    },
+    loadRows: loadLinkedFinalDocRows,
     acquireLock: async () => {
       const held = await lock.acquire(FILING_EXTRACTION_LOCK_KEY, { ttl: FILING_EXTRACTION_LOCK_TTL_MS });
       const token = held.acquired ? held.token : undefined;
@@ -163,6 +182,7 @@ export async function runLinkedFinalDocWake(): Promise<LinkedFinalDocSummary | n
     if (summary.attempted > 0 || (summary.stopped !== 'locked' && summary.stopped !== 'deadline')) {
       await markCatchUpCadenceRan(redis, CADENCE_KEY, CADENCE_TTL_MINUTES, now);
     }
+    if (summary.attempted > 0) await recordLinkedDocProgress(redis, now);
     logger.info(summary, 'Linked final documents (OD-321): run complete');
     return summary;
   } catch (error) {
