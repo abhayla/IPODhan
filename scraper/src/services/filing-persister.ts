@@ -115,7 +115,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { fiscalYearEnded, isFullYearRow } from '@ipodhan/shared/utils/statement-period';
 import type { ReservationRepository } from '../repositories/reservation-repository.js';
 import { combinedRecordFromExtraction, combinedRecordSwitch } from './filing-lm-combined.js';
-import { shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
+import { COUNTS_PRINTED_BLANK_REASON, shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, decideRereadAnswer, findAmbiguousOcrFields, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
@@ -434,6 +434,8 @@ export interface FilingPersisterDeps {
     tableReceipts?(ipoId: string, tableName: string): Promise<TableReceipt[]>;
     /** A completed RHP or prospectus is on file for this IPO. */
     finalDocumentRead?(ipoId: string): Promise<boolean>;
+    /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
+    corrigendumOnFile?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -2967,7 +2969,7 @@ export async function persistFilingExtraction(
       closeDate, allotmentDate, listingDate,
     }).filter(([, v]) => v !== null && v !== undefined)
   );
-  const shareFacts = shareFactsFromExtraction({
+  const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
     context: {
@@ -2980,6 +2982,21 @@ export async function persistFilingExtraction(
     switches: deps.shareFactSwitches ?? shareFactSwitches(),
     today: istDayIso(),
   });
+  // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
+  // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
+  const revised =
+    (Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0 || Object.keys(readShareFacts.valuation).length > 0) &&
+    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  const shareFacts = revised
+    ? {
+        ...readShareFacts,
+        details: {},
+        fillOnly: [],
+        reservation: [],
+        valuation: {},
+        refused: [...readShareFacts.refused, 'a corrigendum is on file, so no share count is taken from this document'],
+      }
+    : readShareFacts;
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
@@ -4954,6 +4971,37 @@ export async function persistFilingExtraction(
     } else if (await replaceAllowed('ipo_reservation', { reservation: true })) {
       if (apply) await deps.reservation.replaceForIpo(ipoId, shareFacts.reservation);
       bump(written, 'ipo_reservation', shareFacts.reservation.length);
+    }
+  }
+
+  // The page states why its count columns are blank from this record (OD-328). One open row per IPO.
+  if (apply && deps.fieldExtractionFailures && (shareFacts.countsPrintedBlank || details.qibSharesOffered !== undefined)) {
+    try {
+      // Recorded even beside a stored count: the Chittorgarh fill (D106) stands on this record, and the page
+      // states the reason only while no count is shown.
+      if (shareFacts.countsPrintedBlank) {
+        await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'qibSharesOffered', '', EMPTY_SECTION_RULE_ID);
+        await deps.fieldExtractionFailures.recordFailure({
+          ipoId,
+          tableName: 'ipo_details',
+          fieldName: 'qibSharesOffered',
+          rowKey: '',
+          documentId: options.documentId ?? null,
+          documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
+          ruleId: EMPTY_SECTION_RULE_ID,
+          rankAttempted: source,
+          extractedValue: null,
+          cause: `${options.docType} rsv_qib: ${COUNTS_PRINTED_BLANK_REASON}`,
+        });
+      } else {
+        await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'qibSharesOffered', '', EMPTY_SECTION_RULE_ID);
+      }
+    } catch (error) {
+      const inner = (error as { cause?: { message?: string; code?: string } } | undefined)?.cause;
+      logger.error(
+        { event: 'counts-blank-reason-write-failed', ipoId, causeMessage: inner?.message ?? (error as Error)?.message ?? 'unknown', causeCode: inner?.code ?? null },
+        '[FilingPersister] could not record why the category share counts are blank'
+      );
     }
   }
 

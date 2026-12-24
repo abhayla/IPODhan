@@ -26,6 +26,7 @@ const CARD_TITLE_FILES = [
   'components/ipo/ValuationSection.tsx',
   'components/ipo/charts/FinancialPerformanceCharts/index.tsx',
   'components/ipo/PeerComparisonSection.tsx',
+  'components/ipo/IndustryPeersSection.tsx',
   'components/ipo-detail/IpoFaq.tsx',
   'components/ipo/CompanyOverview.tsx',
 ];

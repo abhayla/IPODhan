@@ -110,10 +110,16 @@
  * '@2026-12-24s': a day-count footnote is not read as revenue, a repeated year above a table's own header
  * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
  *
- * E-ratio-reserves-read takes '@2026-12-24t': ratio and balance sheet columns that stand beside a June or
- * September column are dated and read, so stored offer documents are read again.
+ * E-upcoming-28dec-complete takes '@2026-12-24t': the category split is judged by the spec 1.3 field 50
+ * bounds, so a QIB portion under 50 is read instead of leaving the draft's split on the page.
+ *
+ * E-reservation-counts-dots takes '@2026-12-24u': a filing that prints [●] for its category share counts is
+ * recorded as doing so (D106).
+ *
+ * E-ratio-reserves-read takes '@2026-12-24v': ratio and balance sheet columns that stand beside a June or
+ * September column, or under split month headings, are dated and read, so stored offer documents are read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24t';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -210,8 +216,11 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Peer-table guards of the financials reader, which runs on the offer documents only.
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
-  // E-ratio-reserves-read: column headings beside a part-year column in the prospectus family's ratio and balance tables.
-  'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
+  'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  'extract_filing.py@2026-12-24u': ['RHP', 'PROSPECTUS'],
+  // E-ratio-reserves-read: column headings of the prospectus family's ratio and balance tables.
+  'extract_filing.py@2026-12-24v': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

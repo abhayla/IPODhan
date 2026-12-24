@@ -98,3 +98,20 @@ describe('final-figures: what may show once the IPO has its final document (OD-2
     expect(shown('1234567890123456.00', '1234567890123455')).toBeNull();
   });
 });
+
+describe('a checked fill number a document record contradicts (E-cg-fill-draft-conflict)', () => {
+  const mark = (value: string) => [{ tableName: 'financial_statements', rowKey: '2025:RESTATED', fieldName: 'pat', value }];
+  const stored = { fiscalYear: 2025, basis: 'RESTATED', pat: '110.00' };
+
+  it('is blank while a non-draft record holds another number, however old the listing', () => {
+    const contradicted = evidence({ receipts: [receipt('pat', '100.00', 'DRHP'), receipt('pat', '120.00', 'RHP')], checkedFills: mark('110.00') });
+    expect(gateStatements({ status: 'CLOSED' }, [stored], contradicted)[0].pat).toBeNull();
+    expect(gateStatements({ status: 'LISTED', listingDate: '2026-01-05' }, [stored], contradicted, new Date('2026-12-24T06:00:00Z'))[0].pat).toBeNull();
+  });
+
+  it('shows where no record holds another number, or one prints the same', () => {
+    expect(gateStatements({ status: 'CLOSED' }, [stored], evidence({ checkedFills: mark('110.00') }))[0].pat).toBe('110.00');
+    const agreed = evidence({ receipts: [receipt('pat', '110.00', 'RHP')], checkedFills: mark('110.00') });
+    expect(gateStatements({ status: 'CLOSED' }, [stored], agreed)[0].pat).toBe('110.00');
+  });
+});

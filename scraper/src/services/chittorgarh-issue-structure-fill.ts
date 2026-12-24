@@ -12,7 +12,6 @@ import { IPORepository } from '@ipodhan/shared';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import { readChittorgarhSellers } from '../scrapers/chittorgarh-detail-sellers.js';
@@ -34,6 +33,11 @@ import {
   type LastWritten,
   type StoredStructure,
 } from './chittorgarh-issue-structure-plan.js';
+import { loadFilingPages } from './chittorgarh-filing-pages.js';
+import type { FilingPages } from './chittorgarh-filing-proof.js';
+import type { DotsContext } from './chittorgarh-dots-reservation.js';
+import { hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const STRUCTURE_FILL_BY = 'CHITTORGARH_ISSUE_STRUCTURE_FILL';
 export const STRUCTURE_PAGES_PER_CYCLE = 25;
@@ -62,7 +66,9 @@ export interface StructureFillDeps {
   now?: () => number;
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
-  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; anchor: AnchorContext; snapshot?: string }>;
+  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; anchor: AnchorContext; dots?: DotsContext; snapshot?: string }>;
+  /** D104: the IPO's own RHP or prospectus text. */
+  loadFilingPages(ipoId: string): Promise<FilingPages>;
   /**
    * Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written, or
    * null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written.
@@ -128,15 +134,15 @@ export async function runIssueStructureFillJob(
       }
       await deps.markTried(c.id, now());
       const pageName = readChittorgarhIssuerPageName(html);
-      if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
+      if (!isSameCompanyPageName(pageName, c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
         s.identityMismatch.push(`${c.slug}~${pageName}`);
         continue;
       }
       const page = readChittorgarhIssueStructure(html);
-      const { stored, last, anchor, snapshot } = await deps.loadStored(c.id);
+      const { stored, last, anchor, dots, snapshot } = await deps.loadStored(c.id);
       const sellers = readChittorgarhSellers(html);
       const anchorPlan = planAnchorFill(readChittorgarhAnchor(html), anchor);
-      const plan = { ...planIssueStructureFill(page, stored, last, sellers), anchor: anchorPlan.write };
+      const plan = { ...planIssueStructureFill(page, stored, last, sellers, await deps.loadFilingPages(c.id), dots), anchor: anchorPlan.write };
       const reasons = [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
       for (const reason of reasons) s.refused.push({ slug: c.slug, reason });
       const wrote = await deps.apply(c, plan, snapshot);
@@ -161,6 +167,37 @@ export async function runIssueStructureFillJob(
   s.systemicFailure = s.read >= 3 && s.failed.length * 2 >= s.read;
   deps.logger.info({ ...s, filledIds: s.filledIds.length }, 'issue structure fill complete');
   return s;
+}
+
+/** D106: what the dots checks need beside the page. Exchange readings carry a scope; a Chittorgarh one does not. */
+async function readDotsContext(
+  dbx: any,
+  ipoId: string,
+  percentages: DotsContext['percentages'],
+  offer: { priceCap: number | null; lotSize: number | null }
+): Promise<DotsContext> {
+  const [flags] = (await dbx.execute(sql`
+    select exists(select 1 from field_extraction_failures f
+                   where f.ipo_id = ${ipoId}::uuid and f.table_name = 'ipo_details' and f.field_name = 'qibSharesOffered'
+                     and f.rule_id = 'NOT_PRINTED' and f.resolved_at is null
+                     and f.cause ~ '^(RHP|PROSPECTUS) rsv_qib: category_counts_printed_blank$') as "printedBlank",
+           exists(select 1 from documents d
+                   where d.ipo_id = ${ipoId}::uuid and d.is_active is not false and d.type::text = 'PROSPECTUS') as "finalProspectus",
+           (select s.shares_offered from subscriptions s
+             where s.ipo_id = ${ipoId}::uuid and s.scope is not null and s.shares_offered > 0
+             order by s.timestamp desc limit 1) as "exchangeOffered",
+           (select s.employee_shares_offered from subscriptions s
+             where s.ipo_id = ${ipoId}::uuid and s.scope is not null and s.shares_offered > 0
+             order by s.timestamp desc limit 1) as "exchangeEmployee"`)).rows as Array<{ printedBlank: boolean; finalProspectus: boolean; exchangeOffered: string | number | null; exchangeEmployee: string | number | null }>;
+  return {
+    printedBlank: flags?.printedBlank === true,
+    finalProspectus: flags?.finalProspectus === true,
+    uncheckedCorrigendum: await hasUncheckedCorrigendum(dbx, ipoId),
+    percentages,
+    ...offer,
+    exchangeOffered: flags?.exchangeOffered == null ? null : Number(flags.exchangeOffered),
+    exchangeEmployee: flags?.exchangeEmployee == null ? null : Number(flags.exchangeEmployee),
+  };
 }
 
 /** Uncached, on the connection given: the decision and the check inside the write read the same way (W3). */
@@ -214,8 +251,12 @@ async function readStored(dbx: any, ipoId: string) {
     openDate: ipo.openDate,
   };
   stored.refusals = await loadRefusedNumbers(dbx, ipoId);
+  const dots = await readDotsContext(dbx, ipoId, (details?.allocationPct ?? null) as DotsContext['percentages'], {
+    priceCap: ipo.priceRangeMax ?? null,
+    lotSize: ipo.lotSize ?? null,
+  });
   const last: LastWritten = (table, field) => written.get(`${table}.${field}`);
-  return { stored, anchor, last, snapshot: storedFingerprint({ stored, written, anchor }) };
+  return { stored, anchor, last, dots, snapshot: storedFingerprint({ stored, written, anchor, dots }) };
 }
 
 /** Live wiring. The decisions are in the plan module. */
@@ -252,6 +293,7 @@ export function makeIssueStructureFillDeps(args: {
     pageIsOwn: makePageJudge(db, args.listPages),
 
     loadStored: (ipoId) => readStored(db, ipoId),
+    loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
 
     async apply(c, plan, snapshot) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)

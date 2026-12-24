@@ -97,6 +97,8 @@ export interface StateRow {
    * re-downloaded -- every data slot while it stays open. Absent reads as false.
    */
   lastChainEscalatedAfterClose?: boolean;
+  /** OD-313: the row's last visit never got BSE's detail record. Derived by `toStateRow`; absent reads as false. */
+  lastChainBseUnanswered?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -365,6 +367,11 @@ export interface CycleOptions {
    * first seen AFTER that row's last attempt. Absent = no such event known.
    */
   newestDocumentSeenAt?: Date | null;
+  /**
+   * OD-313: the IPO row holds its BSE issue number, so BSE's detail record (the only route to a closed BSE
+   * issue's filings) can be asked. A LISTED row whose last visit never got that record is due again.
+   */
+  bseNumberHeld?: boolean;
 }
 
 /** The states from which a document may still be fetched. */
@@ -553,7 +560,7 @@ export function planIpoCycle(params: {
     if (
       params.stage === 'LISTED' &&
       !reopenForPublisherRung &&
-      !listedRowDue(row, options.newestDocumentSeenAt ?? null)
+      !listedRowDue(row, options.newestDocumentSeenAt ?? null, options.bseNumberHeld === true)
     ) {
       continue;
     }
@@ -631,14 +638,17 @@ export function attemptedThisSlot(row: Pick<StateRow, 'nextRetryAt'>, now: Date)
 /**
  * Is an OPEN row of a LISTED IPO due (round 2 of #943)? Due when it has not had
  * a concluded attempt since the IPO entered LISTED (`attemptedAtStage` is not
- * LISTED), or when a document for the IPO was first seen after its last attempt.
+ * LISTED), when a document for the IPO was first seen after its last attempt, or
+ * when the IPO now holds its BSE issue number and that attempt never got BSE's detail record (OD-313).
  * Never due merely because time passed: that is the timer F-151 removed.
  */
 export function listedRowDue(
-  row: Pick<StateRow, 'attemptedAtStage' | 'lastAttemptAt'>,
-  newestDocumentSeenAt: Date | null
+  row: Pick<StateRow, 'attemptedAtStage' | 'lastAttemptAt' | 'lastChainBseUnanswered'>,
+  newestDocumentSeenAt: Date | null,
+  bseNumberHeld = false
 ): boolean {
   if (row.attemptedAtStage !== 'LISTED') return true;
+  if (bseNumberHeld && row.lastChainBseUnanswered) return true;
   if (!newestDocumentSeenAt) return false;
   if (!row.lastAttemptAt) return true;
   return newestDocumentSeenAt.getTime() > row.lastAttemptAt.getTime();
@@ -679,6 +689,45 @@ export function priorOutageVisits(
  */
 export function outageStaysDue(outcome: AttemptOutcome, priorVisits: number): boolean {
   return outcome === 'all_sources_failed' && priorVisits + 1 < OUTAGE_MAX_ATTEMPTS;
+}
+
+/** The CHAIN line kept while a reopened visit made WITH the number has not concluded (OD-313). */
+export function bseUnansweredMarker(visit: number): string {
+  return `bse_unanswered: ${visit}`;
+}
+
+type AttemptLine = { source?: string; outcome?: string };
+
+/**
+ * OD-313: did the last visit end without BSE's detail record? Either it held no number (`not_on_board`,
+ * `board_unavailable`) or a visit with the number did not conclude (the marker). CANDIDATE_IPOS_SQL reads the same lines.
+ */
+export function chainBseUnanswered(lastAttempt: readonly AttemptLine[] | null | undefined): boolean {
+  if (!Array.isArray(lastAttempt)) return false;
+  return lastAttempt.some(
+    (a) =>
+      (a?.source === 'BSE' && (a.outcome === 'not_on_board' || a.outcome === 'board_unavailable')) ||
+      (a?.source === 'CHAIN' && String(a.outcome ?? '').startsWith('bse_unanswered: '))
+  );
+}
+
+/**
+ * OD-313 with OD-226's limit: after a visit made with the number, the marker to keep (the row stays due), or
+ * null when the visit concluded, nothing was owed, or this was the OUTAGE_MAX_ATTEMPTS-th open visit. A visit is
+ * open when BSE's detail record did not answer, or the chain ended in an outage (a failed download) or incomplete.
+ */
+export function nextBseUnansweredMarker(
+  before: readonly AttemptLine[] | null | undefined,
+  thisVisit: readonly AttemptLine[],
+  bseNumberHeld: boolean,
+  outcome: AttemptOutcome
+): string | null {
+  if (!bseNumberHeld || !chainBseUnanswered(before)) return null;
+  const answered = thisVisit.some((a) => a.source === 'BSE' && (a.outcome === 'ok' || a.outcome === 'no_detail_row'));
+  if (answered && outcome !== 'all_sources_failed' && outcome !== 'chain_incomplete') return null;
+  const line = before?.find((a) => a?.source === 'CHAIN' && String(a.outcome ?? '').startsWith('bse_unanswered: '));
+  const prior = line ? Number.parseInt(String(line.outcome).slice('bse_unanswered: '.length), 10) || 0 : 0;
+  return prior + 1 < OUTAGE_MAX_ATTEMPTS ? bseUnansweredMarker(prior + 1) : null;
 }
 
 export interface Transition {
@@ -1105,10 +1154,13 @@ export function isDiscoveryCandidate(params: {
   bseIpoNo: number | null;
   symbol: string | null;
   listingExchanges?: string[] | null;
+  /** OD-313 (`bse_unasked` in CANDIDATE_IPOS_SQL): number held, offer document's last visit got no BSE record. */
+  bseUnasked?: boolean;
   now?: Date;
 }): boolean {
   if (isInLiveWindow({ status: params.status, listingDate: params.listingDate, now: params.now })) return true;
   if (String(params.status ?? '').toUpperCase() !== 'LISTED') return false;
+  if (params.bseUnasked === true) return true;
   if (params.neverSettled !== true) return false;
   if (params.bseIpoNo !== null) return true;
   const exchanges = params.listingExchanges ?? [];

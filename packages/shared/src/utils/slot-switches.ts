@@ -1,7 +1,7 @@
 /**
  * OD-302: the one slot rule for switches decided in code. A listed switch that no server file sets is ON
- * in staging and OFF in production and in an unknown slot; an explicit server value always wins.
- * Turning production on is a reviewed change here after the staging proof.
+ * in staging and OFF in production (unless proven, below) and in an unknown slot; an explicit server value
+ * always wins. Turning production on is a reviewed change here after the proof.
  */
 export const SLOT_DECIDED_SWITCHES = [
   'ENABLE_DOC_ABOUT',
@@ -17,7 +17,26 @@ export const SLOT_DECIDED_SWITCHES = [
   'ENABLE_IPO_SELLING_SHAREHOLDERS',
   'ENABLE_DOC_LM_COMBINED_RECORD',
   'ENABLE_DOC_OBJECTS_QUOTED',
+  'ENABLE_DOCUMENT_FINANCIAL_TABLES',
+  'ENABLE_SHAREHOLDING_BLOCK',
 ] as const;
+
+/**
+ * OD-314: slot-decided switches value-checked and now on in production too. Unset is still off with no
+ * known slot, and an explicit server value still wins (`false` switches it off).
+ */
+export const PRODUCTION_PROVEN_SWITCHES = [
+  'ENABLE_IPO_MAX_APPLICANTS',
+  'ENABLE_IPO_SHARE_COUNTS',
+  'ENABLE_IPO_SELLING_SHAREHOLDERS',
+  // OD-318: measured against the filings.
+  'ENABLE_DOC_STRENGTHS',
+  'ENABLE_IPO_STRENGTHS',
+  'ENABLE_DOC_OBJECTS_QUOTED',
+  // OD-319: measured against the filings.
+  'ENABLE_DOC_RESERVATION',
+  'ENABLE_DOC_ABOUT',
+] as const satisfies readonly (typeof SLOT_DECIDED_SWITCHES)[number][];
 
 export type SwitchEnv = Readonly<Record<string, string | undefined>>;
 
@@ -30,7 +49,10 @@ const FALSY = new Set(['false', '0', 'no', 'off']);
  */
 export function slotAwareSwitch(name: string, env: SwitchEnv = process.env): boolean {
   const explicit = env[name];
-  if (explicit === undefined) return env.DEPLOY_SLOT === 'staging';
+  if (explicit === undefined) {
+    if (env.DEPLOY_SLOT === 'prod') return (PRODUCTION_PROVEN_SWITCHES as readonly string[]).includes(name);
+    return env.DEPLOY_SLOT === 'staging';
+  }
   const normalized = explicit.trim().toLowerCase();
   if (normalized === '') {
     console.warn(
