@@ -6,6 +6,7 @@
  */
 import { sql, eq, and } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
+import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
 import { IPORepository } from '@ipodhan/shared';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
@@ -48,7 +49,7 @@ export interface StructureFillDeps {
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten }>;
   /** Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written. */
-  apply(candidate: StructureCandidate, plan: ColumnPlan, fetchedAt: string): Promise<string[]>;
+  apply(candidate: StructureCandidate, plan: ColumnPlan): Promise<string[]>;
   logger: { info(o: unknown, m: string): void; warn(o: unknown, m: string): void };
 }
 
@@ -95,7 +96,6 @@ export async function runIssueStructureFillJob(
     try {
       await deps.markTried(c.id, now());
       const html = await deps.fetchHtml(c.verifierUrl);
-      const fetchedAt = new Date(now()).toISOString();
       const pageName = readChittorgarhIssuerPageName(html);
       if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
         s.identityMismatch.push(`${c.slug}~${pageName}`);
@@ -105,7 +105,7 @@ export async function runIssueStructureFillJob(
       const { stored, last } = await deps.loadStored(c.id);
       const plan = planIssueStructureFill(page, stored, last);
       for (const reason of [...page.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName)]) s.refused.push({ slug: c.slug, reason });
-      const wrote = await deps.apply(c, plan, fetchedAt);
+      const wrote = await deps.apply(c, plan);
       if (wrote.length === 0) continue;
       s.filledIds.push(c.id);
       for (const key of wrote) s.written[key] = (s.written[key] ?? 0) + 1;
@@ -178,13 +178,14 @@ export function makeIssueStructureFillDeps(args: {
       return { stored, last: (table, field) => written.get(`${table}.${field}`) };
     },
 
-    async apply(c, plan, fetchedAt) {
+    async apply(c, plan) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)
         && !plan.reservationSet && plan.reservationAllottees.length === 0;
       if (nothing) return [];
       // One transaction: a value without its source row would look like someone else's and never refresh.
       return db.transaction(async (tx: any) => {
         const out: string[] = [];
+        const fetchedAt = (await readDatabaseNow(tx)).toISOString();
         const track = async (tableName: string, fieldName: string, value: unknown, rowKey = '', extra: Record<string, unknown> = {}) => {
           await fieldSources.withDb(tx).trackFieldUpdate({
             ipoId: c.id, tableName, rowKey, fieldName, source: 'CHITTORGARH', confidence: CONFIDENCE,
@@ -217,7 +218,7 @@ export function makeIssueStructureFillDeps(args: {
           await track('ipo_reservation', 'rows', reservationFingerprint(rows));
         }
         for (const a of reservationHeld ? [] : plan.reservationAllottees) {
-          await tx.update(schema.ipoReservation).set({ maxAllottees: a.maxAllottees, updatedAt: new Date() })
+          await tx.update(schema.ipoReservation).set({ maxAllottees: a.maxAllottees, updatedAt: sql`now()` })
             .where(and(eq(schema.ipoReservation.id, a.id), sql`${schema.ipoReservation.maxAllottees} is null`));
           await track('ipo_reservation', 'maxAllottees', a.maxAllottees, a.category);
         }

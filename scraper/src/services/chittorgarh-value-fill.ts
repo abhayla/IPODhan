@@ -10,6 +10,7 @@ import { FieldSourcesRepository, FinancialDataRepository } from '@ipodhan/shared
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { loadFigureEvidence } from '@ipodhan/shared/repositories/final-figure-evidence';
 import * as schema from '@ipodhan/shared/db/schema';
+import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import {
@@ -52,7 +53,7 @@ export interface ValueFillDeps {
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadStored(ipoId: string): Promise<ValueFillStored>;
-  write(c: ValueFillCandidate, plan: FillPlan, fetchedAt: Date): Promise<void>;
+  write(c: ValueFillCandidate, plan: FillPlan): Promise<void>;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
 }
 
@@ -84,7 +85,6 @@ export async function runChittorgarhValueFill(
     }
     s.read++;
     try {
-      const fetchedAt = new Date();
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
       const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
@@ -98,7 +98,7 @@ export async function runChittorgarhValueFill(
           kpi: readChittorgarhKpiPeriods(html),
           ...(await deps.loadStored(c.ipoId)),
         });
-        await deps.write(c, plan, fetchedAt);
+        await deps.write(c, plan);
         const cells = cellsOf(plan);
         s.filled += cells.filter((x) => x.value !== null && !x.same).length;
         s.cleared += cells.filter((x) => x.value === null).length;
@@ -131,11 +131,11 @@ export function makeChittorgarhValueFillDeps(args: {
   const memo = (ipoId: string) => `chittorgarh-value-fill:${ipoId}`;
   const rowsOf = async (query: ReturnType<typeof sql>) => (await db.execute(query)).rows as Array<Record<string, unknown>>;
 
-  const mark = async (c: ValueFillCandidate, tableName: string, rowKey: string, cell: FillCell, fetchedAt: Date) => {
+  const mark = async (c: ValueFillCandidate, tableName: string, rowKey: string, cell: FillCell, fetchedAt: string) => {
     if (cell.value === null) return;
     await fieldSources.trackFieldUpdate({
       ipoId: c.ipoId, tableName, rowKey, fieldName: cell.column, source: 'CHITTORGARH', confidence: 60,
-      dataLineage: { method: CHITTORGARH_FILL_METHOD, value: cell.value, url: c.verifierUrl, fetchedAt: fetchedAt.toISOString() },
+      dataLineage: { method: CHITTORGARH_FILL_METHOD, value: cell.value, url: c.verifierUrl, fetchedAt },
       updatedBy: 'CHITTORGARH_VALUE_FILL',
     } as never);
   };
@@ -188,7 +188,8 @@ export function makeChittorgarhValueFillDeps(args: {
         adminHeld: evidence.adminHeld,
       };
     },
-    async write(c, plan, fetchedAt) {
+    async write(c, plan) {
+      const fetchedAt = (await readDatabaseNow(db)).toISOString();
       // The mark goes first: a value write that then fails leaves a mark that matches nothing.
       for (const fill of plan.statements) {
         for (const cell of fill.cells) await mark(c, 'financial_statements', fill.rowKey, cell, fetchedAt);
