@@ -593,3 +593,38 @@ def test_a_primary_business_heading_outside_the_business_chapter_is_not_read():
     got = _read_on(o.read_about, _B(72, "OUR GROUP COMPANIES", 0), _B(72, "a. PRIMARY BUSINESS:"),
                    _P(72, _ABOUT_ONE))
     assert got["value"] is None
+
+
+def _list_with_third(third_heading, *after):
+    return _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
+                    _B(72, "1. Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                    _B(72, "2. Diversified product portfolio today"), _P(72, "We sell many products."),
+                    _B(72, third_heading), *after,
+                    _B(72, "OUR BUSINESS STRATEGY"))
+
+
+def test_a_far_chart_title_never_removes_a_numbered_strength():
+    got = _list_with_third("3. Strong growth in sales", _B(250, "Sales over the years"),
+                           _P(72, "Our sales have grown steadily."))
+    assert [i["text"][:25] for i in got["items"]][2] == "Strong growth in sales. O"
+    assert len(got["items"]) == 3
+
+
+def test_a_far_chart_title_in_an_unnumbered_list_leaves_no_short_list():
+    got = _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
+                   _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                   _B(72, "Diversified product portfolio today"), _P(72, "We sell many products."),
+                   _B(72, "Strong growth in sales"), _B(250, "Sales over the years"),
+                   _P(72, "Our sales have grown steadily."), _B(72, "OUR BUSINESS STRATEGY"))
+    assert got["items"] == []
+
+
+def test_a_numbered_strength_ending_in_a_lead_in_stays_in_the_list():
+    got = _list_with_third("3. We hold the following certificates:", _P(72, "Our plant is certified."))
+    assert len(got["items"]) == 3
+
+
+def test_about_is_not_taken_from_another_companys_business_overview_page():
+    got = _read_on(o.read_about, _B(72, "Acme Rival Limited", 0), _B(72, "BUSINESS OVERVIEW"),
+                   _B(56, "OVERVIEW"), _P(56, _ABOUT_ONE))
+    assert got["value"] is None

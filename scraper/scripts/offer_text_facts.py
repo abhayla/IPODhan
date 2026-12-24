@@ -165,8 +165,11 @@ def read_about(page_texts, lines_for_page):
         if answer:
             return answer
     for chapter_rx in (_CHAPTER_RX, _OVERVIEW_CHAPTER_RX):
+        # "Business Overview" also heads a peer's profile, under the peer's name: it opens the company's
+        # own chapter only as the page's first heading.
         chapter = next((p for p, (_i, t) in enumerate(page_texts)
-                        if any(chapter_rx.match(ln.strip()) for ln in (t or "").split("\n")[:14])), None)
+                        if any(chapter_rx.match(ln) for ln in
+                               _page_heads(t)[:1 if chapter_rx is _OVERVIEW_CHAPTER_RX else 14])), None)
         if chapter is None:
             continue
         sub_heading = False
@@ -183,6 +186,10 @@ def read_about(page_texts, lines_for_page):
             if answer:
                 return answer
     return {"value": None, "reason": "business_summary_not_read", "page": None}
+
+
+def _page_heads(text):
+    return [t for t in (ln.strip() for ln in (text or "").split("\n")) if t and not _is_page_number(t)]
 
 
 def _about_at(page_texts, pos, lines_for_page, head_rx, chapter_opening=False):
@@ -370,7 +377,7 @@ def _strength_items(page_texts, pos, lines_for_page):
             # The next section's heading ends the list, whether or not the print set it in bold.
             if (items or heading) and stripped.isupper() and _STRENGTH_END_RX.search(stripped):
                 bold = True
-            if bold and _LEAD_IN_RX.search(stripped):
+            if bold and not marker and _LEAD_IN_RX.search(stripped):
                 continue
             # A wrapped heading line starts in small letters ("... efficiencies in our / operations"): not a new section.
             if bold and ((stripped[:1].isupper() and _STRENGTH_END_RX.search(stripped)) or (stripped.isupper() and len(stripped) < 60
@@ -387,6 +394,10 @@ def _strength_items(page_texts, pos, lines_for_page):
                 continue
             wraps = bold and heading and not body
             if wraps and not marker and abs(left - heading_left) > _WRAP_REACH:
+                if listed:
+                    continue  # the held heading is a numbered item: the far line is a chart's label
+                if items:
+                    mixed.append(_join(heading))  # which of the two is the strength cannot be told
                 # Not the same heading: what was held is a chart's or diagram's label.
                 heading, wraps = [], False
                 if not items:
