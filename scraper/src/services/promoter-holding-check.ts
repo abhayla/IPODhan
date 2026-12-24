@@ -1,7 +1,7 @@
 /**
  * OD-308: a stored promoter holding the documents have not proven is kept only when Chittorgarh's figure for the same
- * column is within 0.5 points. Chittorgarh's figure is never shown or stored as ours. Runs in every slot: it decides
- * only whether to keep our own figure.
+ * column is within 0.5 points. A proven one is never blanked: a difference raises an alarm (OD-324). Chittorgarh's
+ * figure is never shown or stored as ours. Runs in every slot: it decides only about our own figure.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -40,32 +40,34 @@ export interface HoldingCandidate {
   columns: Record<HoldingColumn, StoredHolding>;
 }
 
-/** Columns still waiting for a verdict: stored, unproven, not an admin's, not already judged on this value. */
+/** Columns still to be compared: stored, not an admin's, not already judged on this value. */
 export function pendingHoldingColumns(c: HoldingCandidate): HoldingColumn[] {
   return HOLDING_COLUMNS.filter((column) => {
     const s = c.columns[column];
-    if (s.value === null || s.source === 'ADMIN' || isHoldingProven(s.lineage)) return false;
+    if (s.value === null || s.source === 'ADMIN') return false;
     const mark = holdingMarkFor(s.lineage, s.value);
     return !mark || mark.verdict === 'PENDING';
   });
 }
 
-/**
- * Pure. `page` is Chittorgarh's two figures, or null when its page could not be found. An unproven holding before
- * the issue decides both columns (one table gave both); a holding after the issue left alone is compared with its own.
- */
+const isProven = (c: HoldingCandidate, column: HoldingColumn) => isHoldingProven(c.columns[column].lineage);
+
+/** Whose figure decides `column`: its own when proven, else the first unproven one (before the issue decides both). */
+function judgedBy(c: HoldingCandidate, column: HoldingColumn): HoldingColumn {
+  return isProven(c, column) ? column : pendingHoldingColumns(c).find((p) => !isProven(c, p))!;
+}
+
+/** Pure. `page` is Chittorgarh's two figures, or null when its page could not be found. */
 export function decideHoldingCheck(
   c: HoldingCandidate,
   page: { url: string; figures: Partial<Record<HoldingColumn, number>> } | null,
   at: string
 ): Array<{ column: HoldingColumn; mark: HoldingCheckMark }> {
-  const pending = pendingHoldingColumns(c);
-  if (pending.length === 0) return [];
-  const judge = pending[0];
-  const compared = page?.figures[judge] ?? null;
-  const agrees =
-    compared !== null && Math.abs(Number(c.columns[judge].value) - compared) <= HOLDING_TOLERANCE_POINTS + 1e-9;
-  return pending.map((column) => {
+  return pendingHoldingColumns(c).map((column) => {
+    const judge = judgedBy(c, column);
+    const compared = page?.figures[judge] ?? null;
+    const agrees =
+      compared !== null && Math.abs(Number(c.columns[judge].value) - compared) <= HOLDING_TOLERANCE_POINTS + 1e-9;
     const value = c.columns[column].value as string;
     const tries = (holdingMarkFor(c.columns[column].lineage, value)?.tries ?? 0) + 1;
     const verdict =
@@ -130,20 +132,24 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
 
 const PROOF_PAGES = 3;
 
-const wasCompared = (c: HoldingCandidate) =>
-  HOLDING_COLUMNS.some(
-    (column) => (c.columns[column].lineage as { holdingCheck?: { compared?: number | null } } | null)?.holdingCheck?.compared != null
-  );
+const storedCompared = (c: HoldingCandidate, column: HoldingColumn): number | null =>
+  (c.columns[column].lineage as { holdingCheck?: { compared?: number | null } } | null)?.holdingCheck?.compared ?? null;
 
 /**
- * A missing page or figure may be the site's new layout, not the IPO. It is believed only while a page already
- * compared is still found in the list and still gives a holding figure.
+ * A missing or differing figure may be the site's new layout, not the IPO. It is believed only while a page already
+ * compared is still found in the list, still gives that column, and still reads the figure it gave before.
  */
-async function siteStillReads(deps: HoldingCheckDeps, known: HoldingCandidate[]): Promise<boolean> {
-  for (const c of known.filter((k) => k.openDate).slice(0, PROOF_PAGES)) {
+async function siteStillReads(deps: HoldingCheckDeps, known: HoldingCandidate[], column: HoldingColumn): Promise<boolean> {
+  // The stored figure before the issue is always that column's own; the one after it may be a copy of it.
+  const check = (k: HoldingCandidate): HoldingColumn =>
+    storedCompared(k, 'promoterHoldingPreIssue') !== null ? 'promoterHoldingPreIssue' : 'promoterHoldingPostIssue';
+  const usable = known.filter((k) => k.openDate && storedCompared(k, check(k)) !== null);
+  for (const c of usable.slice(0, PROOF_PAGES)) {
     try {
       const page = await findPage(deps, { ...c, verifierUrl: null });
-      if (page && Object.keys(page.figures).length > 0) return true;
+      const read = page?.figures[check(c)];
+      if (read === undefined || page?.figures[column] === undefined) continue;
+      if (Math.abs(read - storedCompared(c, check(c))!) < 0.005) return true;
     } catch (err) {
       deps.logger.warn({ slug: c.slug, err }, 'promoter holding check: proof page not read');
     }
@@ -151,18 +157,33 @@ async function siteStillReads(deps: HoldingCheckDeps, known: HoldingCandidate[])
   return false;
 }
 
+type Marks = ReturnType<typeof decideHoldingCheck>;
+
 export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCycle = HOLDING_PAGES_PER_CYCLE) {
-  const summary = { waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[] };
+  const summary = {
+    waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[], alarms: [] as string[],
+  };
   const candidates = await deps.loadCandidates();
-  const known = candidates.filter(wasCompared);
-  const unseen: Array<{ c: HoldingCandidate; marks: ReturnType<typeof decideHoldingCheck> }> = [];
-  const record = async (c: HoldingCandidate, marks: ReturnType<typeof decideHoldingCheck>) => {
+  const unproven = (c: HoldingCandidate) => pendingHoldingColumns(c).some((column) => !isProven(c, column));
+  const waiting = candidates.filter((c) => pendingHoldingColumns(c).length > 0);
+  // A holding that can still be blanked is read before one that can only raise an alarm.
+  waiting.sort((a, b) => Number(unproven(b)) - Number(unproven(a)));
+  /** Columns the site was seen to read in this cycle: one of our own figures agreed. */
+  const read = new Set<HoldingColumn>();
+  const unseen: Array<{ c: HoldingCandidate; marks: Marks }> = [];
+  const record = async (c: HoldingCandidate, marks: Marks) => {
     await deps.write(c, marks);
     const { verdict } = marks[0].mark;
     summary[verdict === 'AGREES' ? 'agrees' : verdict === 'DIFFERS' ? 'differs' : verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
+    for (const { column, mark } of marks) {
+      if (mark.verdict === 'DIFFERS' && isProven(c, column)) {
+        summary.alarms.push(
+          `${c.slug}: ${column.slice('promoterHolding'.length)} ours ${mark.value}, second site ${mark.compared}; ours kept, our filing proves it`
+        );
+      }
+    }
   };
-  for (const c of candidates) {
-    if (pendingHoldingColumns(c).length === 0) continue;
+  for (const c of waiting) {
     summary.waiting++;
     if (summary.checked >= pagesPerCycle || (await deps.triedRecently(c.ipoId))) continue;
     summary.checked++;
@@ -177,30 +198,47 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
       continue;
     }
     const marks = decideHoldingCheck(c, page, deps.now());
-    if (marks[0].mark.compared === null) {
-      await deps.markTried(c.ipoId);
-      unseen.push({ c, marks });
-      continue;
-    }
-    known.unshift(c);
-    await record(c, marks);
+    for (const m of marks) if (m.mark.verdict === 'AGREES') read.add(judgedBy(c, m.column));
+    // Recorded at once: an agreement, and a proven value the page gives no figure for (nothing can blank it).
+    const needsNoProof = ({ column, mark }: Marks[number]) =>
+      mark.verdict === 'AGREES' || (mark.compared === null && isProven(c, column));
+    const sure = marks.filter(needsNoProof);
+    const doubted = marks.filter((m) => !needsNoProof(m));
+    if (marks.some((m) => m.mark.verdict !== 'AGREES')) await deps.markTried(c.ipoId);
+    if (sure.length > 0) await record(c, sure);
+    if (doubted.length > 0) unseen.push({ c, marks: doubted });
   }
-  if (unseen.length > 0) {
-    if (await siteStillReads(deps, known)) {
-      for (const { c, marks } of unseen) await record(c, marks);
-    } else {
-      summary.failed.push(
-        `${unseen.length} with no holding figure not counted, no compared page still reads: ${unseen.map((u) => u.c.slug).join(', ')}`
-      );
-    }
+  const known = candidates.filter((c) => HOLDING_COLUMNS.some((column) => storedCompared(c, column) !== null));
+  const proofs = new Map<HoldingColumn, boolean>();
+  const proven = async (column: HoldingColumn) => {
+    if (read.has(column)) return true;
+    if (!proofs.has(column)) proofs.set(column, await siteStillReads(deps, known, column));
+    return proofs.get(column)!;
+  };
+  const uncounted: string[] = [];
+  for (const { c, marks } of unseen) {
+    const believed: Marks = [];
+    for (const m of marks) if (await proven(judgedBy(c, m.column))) believed.push(m);
+    if (believed.length > 0) await record(c, believed);
+    if (believed.length < marks.length) uncounted.push(c.slug);
+  }
+  if (uncounted.length > 0) {
+    summary.failed.push(
+      `${uncounted.length} with a missing or differing figure not counted, no compared page still reads: ${uncounted.join(', ')}`
+    );
   }
   deps.logger.info(summary, 'promoter holding check complete');
   return summary;
 }
 
-export function holdingCheckStepResult(summary: { checked: number; failed: string[] }): { success: boolean; errors?: string[] } {
-  if (summary.failed.length === 0) return { success: true };
-  return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...summary.failed] };
+export function holdingCheckStepResult(summary: {
+  checked: number;
+  failed: string[];
+  alarms?: string[];
+}): { success: boolean; errors?: string[] } {
+  const problems = [...summary.failed, ...(summary.alarms ?? [])];
+  if (problems.length === 0) return { success: true };
+  return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...problems] };
 }
 
 const LIST_URL = 'https://webnodejs.chittorgarh.com/cloud/report/data-read/118';
