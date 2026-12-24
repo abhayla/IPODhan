@@ -106,7 +106,6 @@ import { individualCategory, retailMinLots } from '@ipodhan/shared/utils/retail-
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
-import { servedIpoDetails } from '@ipodhan/shared/utils/sebi-regulation';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
 import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
@@ -303,7 +302,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     },
     financialData: ipoWithRelations.financialData ?? null,
     ipoFinancials: ipoWithRelations.ipoFinancials ?? null,
-    ipoDetails: servedIpoDetails(ipoWithRelations.segment, ipoWithRelations.ipoDetails),
+    ipoDetails: ipoWithRelations.ipoDetails ?? null,
     documents: ipoWithRelations.documents || [],
     subscriptions: ipoWithRelations.subscriptions || [],
     listingPerformance: ipoWithRelations.listingPerformance ?? null,

@@ -2901,8 +2901,10 @@ export async function persistFilingExtraction(
     const cited = `Regulation ${regulation}`;
     // OD-338: some SME filings print mainboard cover text ("Regulation 6(1)"). Such a
     // citation is refused, so a draft's stored copy is cleared by a final filing's read.
-    if (!regulationFitsSegment(existing.segment, cited)) {
-      const cause = `${cited} cannot apply to a ${existing.segment} issue`;
+    // The board this same document claims wins over the stored one it is correcting.
+    const board = (iposCandidate.segment as string | undefined) ?? existing.segment;
+    if (!regulationFitsSegment(board, cited)) {
+      const cause = `${cited} cannot apply to a ${board} issue`;
       refusals.push({ tableName: 'ipo_details', fieldName: 'sebiRegulationCited', ruleId: 'DOC_CHECK:SEBI_REGULATION_SEGMENT', value: cited, cause });
       skippedFailedCheck.push(`ipo_details.sebiRegulationCited: ${cause}`);
     } else if (cited.length <= 32) mark('sebiRegulationCited', cited);
