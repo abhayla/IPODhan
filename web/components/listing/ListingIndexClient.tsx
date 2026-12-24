@@ -46,6 +46,8 @@ type SectionKey = 'upcoming' | 'open' | 'closed' | 'listed';
 const CLOSED_WINDOW_DAYS = 30;
 
 interface ListingIndexClientProps {
+  /** Lots in the smallest individual application, per IPO id (SME rows; see minLotsByIpoId). */
+  minLotsById?: Record<string, number | null>;
   segmentLabel: string; // "Mainboard" | "SME"
   data: IPO[]; // year-filtered detailed list
   allTimeTotal: number; // metrics.totalIPOs (all-time, all years)
@@ -198,8 +200,9 @@ const priceBandCol: ColumnDef<IPO> = {
   render: (_v, row) => orDash(formatPriceBand(row.priceRangeMin, row.priceRangeMax)),
 };
 
-// Min investment (retail's real question: what does 1 lot cost) = lot × upper band.
-const minInvestCol: ColumnDef<IPO> = {
+// Min investment = smallest individual application in lots × lot × upper band. An SME row with no
+// verified lot count stays blank: one lot would understate it by half.
+export const minInvestColumn = (minLotsById: Record<string, number | null>): ColumnDef<IPO> => ({
   key: 'minInvest',
   header: 'Min invest',
   sortable: false,
@@ -209,10 +212,11 @@ const minInvestCol: ColumnDef<IPO> = {
   render: (_v, row) => {
     const lot = row.lotSize;
     const price = row.priceRangeMax;
-    if (!lot || !price) return <span className="text-gray-400">—</span>;
-    return orDash(formatPriceBand(lot * price, lot * price));
+    const lots = row.segment === 'SME' ? minLotsById[row.id] ?? null : 1;
+    if (!lot || !price || !lots) return <span className="text-gray-400">—</span>;
+    return orDash(formatPriceBand(lots * lot * price, lots * lot * price));
   },
-};
+});
 
 // Unit ("₹ Cr") lives in the header so the value column is a clean numeric ruler.
 const issueSizeCol: ColumnDef<IPO> = {
@@ -233,7 +237,9 @@ export function ListingIndexClient({
   liveMetricsMap,
   initialYear,
   asOf,
+  minLotsById = {},
 }: ListingIndexClientProps) {
+  const minInvestCol = minInvestColumn(minLotsById);
   const router = useRouter();
   const pathname = usePathname();
   const { isAdmin } = useAdminSession();

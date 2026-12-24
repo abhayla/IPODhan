@@ -14,8 +14,8 @@ export const ipoCategories: Guide = {
       paragraphs: ['The offer document states the split for each issue. Three categories appear in most book-built issues.'],
       bullets: [
         'QIB: qualified institutional buyers such as mutual funds and insurers.',
-        'NII: non-institutional investors, meaning other investors who bid for more than ₹2 lakh.',
-        'Retail: individual investors who bid for up to ₹2 lakh.',
+        'NII: non-institutional investors, meaning other investors who bid for more than ₹2 lakh (in an SME IPO, more than two lots).',
+        'Retail: individual investors who bid for up to ₹2 lakh. SME issues opening on or after 1 July 2025 call this the individual investor category, and its application is exactly two lots, above ₹2 lakh.',
       ],
     },
     {
