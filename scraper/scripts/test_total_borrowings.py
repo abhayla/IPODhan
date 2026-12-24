@@ -169,3 +169,23 @@ def test_net_debt_another_amount_or_a_debt_ratio_is_not_read(row):
 def test_another_name_alone_with_no_balance_sheet_is_not_read():
     note = ("Notes (Rs. in million)\nParticulars 31st March 2026 31st March 2025\nGross Debt 2,333.18 1,184.27")
     assert figures(note, note) == {}
+
+
+# A row that names no set of accounts takes the set of the balance sheet that adds up to it.
+def alone(row):
+    return ("Note (Rs. in lakhs)\nParticulars 30-09-26 31-03-26\n%s" % row)
+
+
+STANDALONE = sheet("STANDALONE", "500.00 400.00", "600.00 300.00")
+CONSOLIDATED_ELSEWHERE = capitalisation("CONSOLIDATED", "3,000.00", when="as at June 30, 2025")
+
+
+def test_a_standalone_amount_under_another_name_is_never_shown_as_consolidated():
+    note = alone("Gross Debt 1,100.00 700.00")
+    assert "2026-09-30" not in figures(STANDALONE, CONSOLIDATED_ELSEWHERE, note, note)
+
+
+def test_a_standalone_amount_does_not_blank_a_consolidated_total():
+    total = capitalisation("CONSOLIDATED", "3,000.00")
+    got = figures(STANDALONE, total, total, alone("Gross Debt 1,100.00 700.00"))
+    assert got["2026-09-30"] == (30.0, True)

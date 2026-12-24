@@ -650,8 +650,11 @@ def _confirmed_totals(page_texts, issuer, sums):
                 if value is None:
                     continue
                 value = value * UNIT_CRORE[unit]
-                if any(s[1] in (period, None) and abs(s[2] - value) <= _EXACT for s in sums):
-                    yield "totalBorrowing", period, value, basis, page, n, line.strip(), True, False
+                bases = {s[3] for s in sums if s[1] in (period, None) and abs(s[2] - value) <= _EXACT}
+                if bases:
+                    # A row naming no set of accounts takes the set of the sheet that adds up to it.
+                    named = basis or (next(iter(bases)) if len(bases) == 1 else None)
+                    yield "totalBorrowing", period, value, named, page, n, line.strip(), True, False
 
 
 def _borrowing_figures(reads):
