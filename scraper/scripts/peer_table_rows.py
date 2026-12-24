@@ -109,7 +109,7 @@ def parse_peer_table(table, issuer_name=None):
 
 _NAME_TAIL_MAX = 40
 # An "Average of Listed Peers" or "Industry P/E" row is arithmetic, not a company.
-_SUMMARY_ROW = re.compile(r"^(average|median|mean|industry|highest|lowest)\b", re.I)
+_SUMMARY_ROW = re.compile(r"^(?:peer\s+|industry\s+)?(average|median|mean|industry|highest|lowest)\b", re.I)
 # A wrapped name's last line ends in the company's legal form. Requiring that
 # keeps a note or a stray label from being glued onto the row above it.
 _LEGAL_FORM_END = re.compile(r"\b(limited|ltd\.?|corporation|corp\.?|plc|inc\.?)\s*[*#]*$", re.I)

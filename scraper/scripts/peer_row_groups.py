@@ -50,8 +50,9 @@ def split_issuer_and_peers(rows, any_divider, issuer_name=None):
     as the string "unknown" so it differs from "above the divider").
     Each peer record gets ``is_listed`` (True / False / None).
     """
-    own = next((record for record, _g in rows if _OWN_ROW.match(record.get("name") or "")), None)
-    rows = [(record, group) for record, group in rows if record is not own]
+    mine = [record for record, _g in rows if _OWN_ROW.match(record.get("name") or "")]
+    own = mine[0] if mine else None
+    rows = [(record, group) for record, group in rows if record not in mine]
     issuer = own
     peers = []
     if any_divider:

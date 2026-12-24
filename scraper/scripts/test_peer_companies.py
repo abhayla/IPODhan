@@ -204,3 +204,13 @@ def test_a_row_called_our_company_is_never_a_peer():
     got = parse_peer_table(table)
     assert [p["name"] for p in got["peers"]] == ["ASM Technologies Limited"]
     assert got["issuer"]["name"] == "Our Company**"
+
+
+def test_every_own_row_and_an_average_row_stay_out_of_the_peers():
+    table = [["Name of the Company", "CMP", "Basic EPS", "Face Value", "P/E Ratio"],
+             ["Our Company (Standalone)", "[●]", "8.57", "10", "[●]"],
+             ["Our Company (Consolidated)", "[●]", "8.60", "10", "[●]"],
+             ["Peer Group", "", "", "", ""],
+             ["ASM Technologies Limited", "6,768.45", "51.06", "10", "132.56"],
+             ["Peer Average", "", "34.00", "", "119.86"]]
+    assert [p["name"] for p in parse_peer_table(table)["peers"]] == ["ASM Technologies Limited"]
