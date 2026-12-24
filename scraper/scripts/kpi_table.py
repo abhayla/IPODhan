@@ -429,10 +429,111 @@ _SIDE_HEADING = re.compile(
 _BARE_TOTAL = re.compile(r"^\s*total(?:\s*\([^)]*\))?(?=\s+\(?-?\d)", re.I)
 
 
+_CAPITALISATION = re.compile(r"capitali[sz]ation", re.I)
+_PRE_OFFER = re.compile(r"\bpre[\s-]*(?:issue|offer)\b", re.I)
+# The pre-offer column is the first figure; the adjusted column beside it is "[●]" or another figure.
+_CAP_TOTAL = re.compile(
+    _MARKER + r"total\s+(?:borrowings?|debts?)\b(?:\s*\([^()]*(?:\([^()]*\))?[^()]*\))?\s+(\d[\d,]*(?:\.\d+)?)\s", re.I)
+_BORROWING_PART = re.compile(
+    _MARKER + r"(?:(long|short)[\s-]*term\s+|(non[\s-]*current|current)\s+)?borrowings?\b", re.I)
+
+
+def _page_unit(text):
+    # "(₹ million)": the rupee glyph between the bracket and the word hides the unit from the detector.
+    return detect_unit_detail(re.sub(r"[`₹]", " ", text))[0]
+
+
+def _capitalisation_totals(page_texts):
+    """The total borrowings a capitalisation statement prints for the date before the offer."""
+    for page, text in page_texts:
+        if not text or not (_CAPITALISATION.search(text) and _PRE_OFFER.search(text)):
+            continue
+        unit = _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        lines = text.split("\n")
+        basis = financial_ratios.statement_basis(text)
+        for n, line in enumerate(lines):
+            m = _CAP_TOTAL.match(_normalize_numbers(line) + " ")
+            if not m:
+                continue
+            # "as at June\n30 , 2026": the statement's own date is often wrapped or spaced, so read it joined.
+            above = re.sub(r"\s+,", ",", " ".join(lines[:n]))
+            dates = ({d for x in lines[:n] for d, _l in financial_ratios.period_tokens(x)}
+                     or {d for d, _l in financial_ratios.period_tokens(above)})
+            if len(dates) == 1:
+                value = float(m.group(1).replace(",", "")) * UNIT_CRORE[unit]
+                yield "totalBorrowing", dates.pop(), value, basis, page, n, line.strip(), True, False
+
+
+def _borrowing_sums(page_texts, issuer):
+    """Long-term plus short-term borrowings off one balance sheet. It confirms or refutes a printed
+    total; it is never published on its own."""
+    for page, text in page_texts:
+        if not text or not _OWN_STATEMENT.search(text) or _NOT_OWN_STATEMENT.search(text):
+            continue
+        unit = _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        lines = text.split("\n")
+        parts = []
+        for n, line in enumerate(lines):
+            m = _BORROWING_PART.match(line)
+            if not m:
+                continue
+            values = _values(line[m.end():], True)
+            columns = values and _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
+            if columns:
+                parts.append((n, line.strip(), columns, values))
+        # Exactly the non-current row and the current row, over the same columns.
+        if len(parts) != 2 or parts[0][2] != parts[1][2]:
+            continue
+        (n, first, columns, a), (_n, second, _c, b) = parts
+        basis = financial_ratios.statement_basis(text)
+        for period, x, y in zip(columns, a, b):
+            if x is not None or y is not None:
+                value = ((x or 0) + (y or 0)) * UNIT_CRORE[unit]
+                yield "totalBorrowing", period, value, basis, page, n, first + " + " + second, True, True
+
+
+def _confirmed_totals(page_texts, issuer, sums):
+    """A total borrowings row on a page that is no statement (a KPI or indebtedness table) counts only
+    when the balance sheet's two borrowing rows add up to it."""
+    tails = page_tails(page_texts)
+    rx = re.compile(_MARKER + MONEY_LABELS["totalBorrowing"], re.I)
+    for page, text in page_texts:
+        if not text:
+            continue
+        unit = _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        lines = _join_wrapped(text.split("\n"))
+        basis = financial_ratios.statement_basis(text)
+        before = tails.get(page - 1, ())
+        for n, line in enumerate(lines):
+            m = rx.match(line)
+            if not m or _narrowed(line[m.end():]) or _pro_forma(lines, n, before):
+                continue
+            values = _values(line[m.end():].lstrip("”\"'’)"), True)
+            columns = values and _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
+            if not columns:
+                continue
+            for period, value in zip(columns, values):
+                if value is None:
+                    continue
+                value = value * UNIT_CRORE[unit]
+                if any(s[1] == period and _same(s[2], value, True) for s in sums):
+                    yield "totalBorrowing", period, value, basis, page, n, line.strip(), True, False
+
+
 def _rows(page_texts):
     """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
     issuer = _issuer_key(page_texts)
     tails = page_tails(page_texts)
+    yield from _capitalisation_totals(page_texts)
+    sums = list(_borrowing_sums(page_texts, issuer))
+    yield from sums
+    yield from _confirmed_totals(page_texts, issuer, sums)
     for page, text in page_texts:
         if not text or not re.search(r"20\d{2}", text):
             continue
@@ -515,7 +616,14 @@ def read_period_figures(page_texts, reads=None):
             if not own:
                 continue
             first = own[0]
-            group = own + [r for r in group if r[6] and _same(first[0], r[0], r[5])]
+            confirming = [r for r in group if r[6]]
+            # A total on a page naming no set of accounts may be confirmed by either set's balance sheet.
+            if key == "totalBorrowing" and basis is None:
+                confirming = [r for r in reads if r[6]]
+            group = own + [r for r in confirming if _same(first[0], r[0], r[5])]
+            if key == "totalBorrowing" and confirming and len(group) == len(own):
+                refused.append((key, period, basis, "balance_sheet_differs"))
+                continue
             if any(not _same(first[0], r[0], r[5]) for r in own[1:]):
                 refused.append((key, period, basis, "printed_values_differ"))
                 continue
