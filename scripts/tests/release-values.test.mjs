@@ -106,3 +106,20 @@ test('a read-time hiding rule lists the production values the deploy will blank'
     ['financialData.debtToEquity', 'blanked_at_deploy'], ['ipoDetails.promoterSharesHeld', 'blanked_at_deploy'],
   ]);
 });
+
+// Krishna Buildspace style listing row: the four listing-day figures each have their own exchange column.
+test('a listing-day figure is judged against its own column of the exchange file', () => {
+  const exchange = { listingDay: [{ exchange: 'BSE', open: 79, high: 82.95, low: 75.05, close: 80 }] };
+  const verdict = (key, value) => judge({ key: `listingPerformance.${key}`, value, detail: {}, exchange }).verdict;
+  assert.equal(verdict('listingOpenPrice', '79.00'), 'matches');
+  assert.equal(verdict('listingHighPrice', '82.95'), 'matches');
+  assert.equal(verdict('listingClosePrice', '79.00'), 'wrong');
+});
+
+test('a slot with an older or no subscription reading is not compared on subscription', () => {
+  const before = { subscriptions: [{ timestamp: '2026-12-11T19:30:12.940Z', totalSubscription: '4.41' }] };
+  assert.deepEqual(diffCells(before, { subscriptions: [] }), []);
+  assert.deepEqual(diffCells(before, { subscriptions: [{ timestamp: '2026-12-07T13:45:05.000Z', totalSubscription: '0.22' }] }), []);
+  const newer = { subscriptions: [{ timestamp: '2026-12-11T20:00:00.000Z', totalSubscription: '4.50' }] };
+  assert.ok(diffCells(before, newer).some((c) => c.key === 'subscription.totalSubscription'));
+});

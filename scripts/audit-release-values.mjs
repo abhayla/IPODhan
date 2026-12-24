@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
-import { cells, diffCells, withheldRows, filingLines, judge, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, summarize } from './lib/release-values.mjs';
+import { cells, diffCells, withheldRows, filingLines, judge, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize } from './lib/release-values.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -188,15 +188,16 @@ async function bhavcopy(isoDay) {
   bhav.set(isoDay, value);
   return value;
 }
-async function listingOpen(ipo) {
+async function listingDay(ipo) {
   if (!ipo.listingDate || day(ipo.listingDate) > today) return [];
   const { nse, bse } = await bhavcopy(day(ipo.listingDate));
   const out = [];
+  const row = (exchange, r, columns) => ({ exchange, ...Object.fromEntries(Object.entries(columns).map(([k, i]) => [k, Number(r[i])])) });
   const n = nse.find((r) => r[0] === ipo.symbol);
-  if (n) out.push({ exchange: 'NSE', open: Number(n[4]) });
+  if (n) out.push(row('NSE', n, { open: 4, high: 5, low: 6, close: 8 }));
   const col = (name) => bse[0]?.indexOf(name) ?? -1;
   const b = ipo.isin ? bse.find((r) => r[col('ISIN')] === ipo.isin) : null;
-  if (b) out.push({ exchange: 'BSE', open: Number(b[col('OpnPric')]) });
+  if (b) out.push(row('BSE', b, { open: col('OpnPric'), high: col('HghPric'), low: col('LwPric'), close: col('ClsPric') }));
   return out;
 }
 
@@ -232,6 +233,7 @@ const cg = await secondOpinions(slugs.filter((s) => after[s]).map((s) => ({ ...a
 const withheld = readJson(args.withheld, []);
 const rows = [];
 let noDocument = 0;
+const staleSubscriptions = [];
 const documents = new Map();
 const queue = slugs.filter((s) => !unread.includes(s));
 await Promise.all(Array.from({ length: 6 }, async () => {
@@ -244,15 +246,16 @@ for (const slug of slugs) {
   const changes = diffCells(prodDetail, stagingDetail);
   const rules = ruleFindings(stagingDetail);
   const current = cells(stagingDetail);
+  if (staleSubscription(prodDetail, stagingDetail)) staleSubscriptions.push(slug);
   const moved = new Set(changes.map((c) => c.key));
-  const extra = [...current.keys()].filter((k) => !moved.has(k) && (args.all || rules.some((r) => r.keys.includes(k))))
+  const extra = [...current.keys()].filter((k) => !moved.has(k) && !(staleSubscriptions.includes(slug) && k.startsWith('subscription.')) && (args.all || rules.some((r) => r.keys.includes(k))))
     .map((key) => ({ key, before: current.get(key), after: current.get(key), change: 'same' }));
   const hidden = withheldRows(prodDetail, withheld);
   const todo = [...changes, ...extra, ...hidden];
   if (!todo.length) continue;
   const filings = documents.get(slug) ?? [];
   if (!filings.length) noDocument += 1;
-  const exchange = { listingOpen: await listingOpen(stagingDetail.ipo) };
+  const exchange = { listingDay: await listingDay(stagingDetail.ipo) };
   for (const change of todo) {
     // A value going blank is judged as it stands on production: was it right?
     const blanked = change.change === 'blanked' || change.change === 'blanked_at_deploy';
@@ -268,8 +271,8 @@ for (const slug of slugs) {
   }
 }
 
-const summary = { ...summarize(rows), currentIpos: slugs.length, comparedIpos: slugs.length - unread.length, ipoWithoutDocument: noDocument, secondOpinionPages: Object.keys(cg).length };
-const header = `# Release value check, ${today}\n\nProduction ${args.prod} against ${args.staging}. ${summary.comparedIpos} of ${summary.currentIpos} current IPOs compared; ${noDocument} had no readable offer document; ${summary.secondOpinionPages} Chittorgarh pages read.`;
+const summary = { ...summarize(rows), currentIpos: slugs.length, comparedIpos: slugs.length - unread.length, ipoWithoutDocument: noDocument, secondOpinionPages: Object.keys(cg).length, subscriptionNotCompared: staleSubscriptions.length };
+const header = `# Release value check, ${today}\n\nProduction ${args.prod} against ${args.staging}. ${summary.comparedIpos} of ${summary.currentIpos} current IPOs compared; ${noDocument} had no readable offer document; ${summary.secondOpinionPages} Chittorgarh pages read. Subscription not compared on ${staleSubscriptions.length} IPOs where staging holds an older or no reading.`;
 writeFileSync(join(args.out, 'release-values.json'), JSON.stringify({ summary, unread, rows }, null, 1));
 writeFileSync(join(args.out, 'release-values.md'), renderReport({ summary, rows, unread, owners: readJson(args.owners, {}), header }));
 console.log(JSON.stringify(summary));

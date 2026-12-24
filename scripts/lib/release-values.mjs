@@ -9,7 +9,7 @@ export const VERDICTS = ['matches', 'wrong', 'disputed', 'not_provable'];
 // ---------------------------------------------------------------- cells
 
 // Row ids, timestamps, live market data and internal marks: they differ between slots without any reader meaning.
-const SKIP_KEY = /(^id$|Id$|_id$|At$|AsOf$|^lastUpdated$|^lastScrapedAt$|^current|^dayVolume$|^day(Low|High)Price$|^lastTradedPrice$|^previousClosePrice$|^sinceListing|Score|lineage|^source|^periodYears$|^companyName$|^slug$|^ipoDemandGraph$|^registrarRelation$|^normalizedName$|^scraper|^answersRound|^historicalData|^timestamp$|^price(LastAttempt|NseSeries))/;
+const SKIP_KEY = /(^id$|Id$|_id$|At$|AsOf$|^lastUpdated$|^lastScrapedAt$|^current|^dayVolume$|^day(Low|High)Price$|^lastTradedPrice$|^previousClosePrice$|^sinceListing|Score|lineage|^source|^periodYears$|^companyName$|^slug$|^ipoDemandGraph$|^registrarRelation$|^normalizedName$|^scraper|^answersRound|^historicalData|^timestamp$|^price(LastAttempt|NseSeries)|^dataSource$|^fromSecondSite$)/;
 
 const isEmpty = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 const canon = (v) => {
@@ -36,12 +36,20 @@ export function cells(detail) {
   return out;
 }
 
+/** Subscription is collected per slot: a slot whose newest reading is older (or missing) says nothing about the release. */
+export function staleSubscription(before, after) {
+  const a = latestSubscription(before);
+  const b = latestSubscription(after);
+  return !!a && (!b || String(b.timestamp) < String(a.timestamp));
+}
+
 export function diffCells(before, after) {
+  const stale = staleSubscription(before, after);
   const a = cells(before);
   const b = cells(after);
   const out = [];
   for (const key of [...new Set([...a.keys(), ...b.keys()])].sort()) {
-    if (sameValue(a.get(key), b.get(key))) continue;
+    if (sameValue(a.get(key), b.get(key)) || (stale && key.startsWith('subscription.'))) continue;
     out.push({ key, before: a.get(key) ?? null, after: b.get(key) ?? null, change: !a.has(key) ? 'added' : !b.has(key) ? 'blanked' : 'changed' });
   }
   return out;
@@ -224,6 +232,7 @@ export const FIELD_PROOF = {
   'ipoDetails.complianceOfficerEmail': F('text'),
   'ipoDetails.sponsorBanks': F('list'),
   'ipo.leadManagers': F('list'),
+  'ipoDetails.competitiveStrengths': F('list'),
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -348,7 +357,7 @@ function faceValueConflict(value, filings) {
 // ---------------------------------------------------------------- the verdict on one value
 
 /**
- * filings: [{ type, lines }] best first. exchange: { listingOpen: [{ exchange, open }] }. hand: a settled entry for
+ * filings: [{ type, lines }] best first. exchange: { listingDay: [{ exchange, open, high, low, close }] }. hand: a settled entry for
  * exactly this IPO, cell and value, { verdict, source, note }.
  */
 export function judge({ key, value, detail, rules = [], filings = [], cg = null, exchange = {}, hand = null }) {
@@ -357,9 +366,11 @@ export function judge({ key, value, detail, rules = [], filings = [], cg = null,
   if (broken) return { verdict: 'wrong', source: 'arithmetic', note: broken.why };
   const sum = arithmetic(key, detail);
   if (sum) return sum;
-  if (/^listingPerformance\.(listingPrice|listingOpenPrice)/.test(key) && exchange.listingOpen?.length) {
-    const hit = exchange.listingOpen.find((e) => equals(e.open, Number(value)));
-    const list = exchange.listingOpen.map((e) => `${e.exchange} open ${e.open}`).join(', ');
+  const listed = key.match(/^listingPerformance\.listing(Price|OpenPrice|ClosePrice|HighPrice|LowPrice)$/)?.[1];
+  if (listed && exchange.listingDay?.length) {
+    const column = { Price: 'open', OpenPrice: 'open', ClosePrice: 'close', HighPrice: 'high', LowPrice: 'low' }[listed];
+    const hit = exchange.listingDay.find((e) => equals(e[column], Number(value)));
+    const list = exchange.listingDay.map((e) => `${e.exchange} ${column} ${e[column]}`).join(', ');
     return { verdict: hit ? 'matches' : 'wrong', source: 'exchange price file', note: list };
   }
   if (/\.faceValue$/.test(key)) {
