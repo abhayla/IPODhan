@@ -47,7 +47,7 @@ export interface RefetchDeps {
   download: (url: string) => Promise<DownloadResponse>;
   store: (params: { ipoId: string; docType: string; pdf: Buffer; sha256: string }) => Promise<StoreResult>;
   /** Null clears the reason after a restore. */
-  recordError: (documentId: string, error: string | null) => Promise<void>;
+  recordError: (doc: PurgedFinal, error: string | null) => Promise<void>;
   now?: () => Date;
 }
 
@@ -68,7 +68,7 @@ export async function restorePurgedFinals(
         if ('pdf' in got) {
           const stored = await deps.store({ ipoId: doc.ipoId, docType: doc.type, pdf: got.pdf, sha256: doc.sha256 });
           if (stored.stored) {
-            await deps.recordError(doc.documentId, null);
+            await deps.recordError(doc, null);
             summary.restored++;
             continue;
           }
@@ -77,7 +77,7 @@ export async function restorePurgedFinals(
           reason = (got as { reason: string }).reason;
         }
       }
-      await deps.recordError(doc.documentId, `${REFETCH_ERROR_PREFIX}${now().toISOString()} ${reason}`);
+      await deps.recordError(doc, `${REFETCH_ERROR_PREFIX}${now().toISOString()} ${reason}`);
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
       logger.warn({ documentId: doc.documentId, cause: reason }, 'Purged filing download failed (non-fatal)');

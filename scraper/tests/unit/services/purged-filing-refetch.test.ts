@@ -27,7 +27,7 @@ describe('restorePurgedFinals (OD-317)', () => {
     const d = deps(pdf);
     expect(await restorePurgedFinals([doc()], d)).toEqual({ restored: 1, failed: 0, waiting: 0 });
     expect(d.store).toHaveBeenCalledWith({ ipoId: 'ipo-1', docType: 'RHP', pdf, sha256 });
-    expect(d.recordError).toHaveBeenCalledWith('doc-1', null);
+    expect(d.recordError).toHaveBeenCalledWith(doc(), null);
   });
 
   it.each([
@@ -37,7 +37,7 @@ describe('restorePurgedFinals (OD-317)', () => {
     const d = deps(body as Buffer, status as number);
     expect(await restorePurgedFinals([doc()], d)).toMatchObject({ restored: 0, failed: 1 });
     expect(d.store).not.toHaveBeenCalled();
-    expect(d.recordError.mock.calls[0]).toEqual(['doc-1', expect.stringContaining(`${REFETCH_ERROR_PREFIX}${NOW.toISOString()} ${reason}`)]);
+    expect(d.recordError.mock.calls[0]).toEqual([doc(), expect.stringContaining(`${REFETCH_ERROR_PREFIX}${NOW.toISOString()} ${reason}`)]);
   });
 
   it('asks a failed link again only after a day, and at most 3 a run', async () => {

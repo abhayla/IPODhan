@@ -3554,8 +3554,9 @@ async function loadRereadCandidatesRestoring(): Promise<RereadSelection> {
       return defaultFetcher(url, { headers: downloadHeadersFor(sourceOfDocumentUrl(url)), timeoutMs: 60_000 });
     },
     store: storeDocument,
-    recordError: async (documentId, extractionError) => {
+    recordError: async ({ documentId, ipoId }, extractionError) => {
       await db.update(documentsTable).set({ extractionError }).where(eq(documentsTable.id, documentId));
+      await new DocumentRepository(db, getRedisClient()).invalidateForIpo(ipoId);
     },
   });
   return restored > 0 ? loadRereadCandidates() : selection;
