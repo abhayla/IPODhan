@@ -35,6 +35,18 @@ export interface FinancialData {
   ronw?: number | null;
   roe?: number | null;
   netWorth?: number | null;
+  /** P/E at the bottom of the price band; absent for a single price. */
+  peRatioFloor?: number;
+  peBasis?: string;
+  /** Computed at read time from one full year's figures (OD-297); absent when blank. */
+  epsAfterIssue?: number;
+  peAfterIssue?: number;
+  earningsYear?: number;
+  earningsBasis?: string;
+  priceToBook?: number;
+  priceToBookFloor?: number;
+  bookYear?: number;
+  bookBasis?: string;
   /** The full fiscal year behind each period figure (`hideUnprovenPeriodFigures`). */
   periodYears?: Partial<Record<'roe' | 'ronw' | 'preIpoEps' | 'postIpoEps' | 'peRatio', number>>;
 }
@@ -129,6 +141,16 @@ export function KPIHighlightSection({
     roe: storedRoe,
     netWorth,
     periodYears = {},
+    peRatioFloor,
+    peBasis,
+    epsAfterIssue,
+    peAfterIssue,
+    earningsYear,
+    earningsBasis,
+    priceToBook,
+    priceToBookFloor,
+    bookYear,
+    bookBasis,
   } = financialData ?? ({} as FinancialData);
   const roe = stated?.roe ?? storedRoe;
   const ronw = stated?.ronw ?? storedRonw;
@@ -150,7 +172,13 @@ export function KPIHighlightSection({
   const showRonw = num(ronw) !== null;
   const showEps = num(preIpoEps) !== null || num(postIpoEps) !== null;
   const showPe = num(peRatio) !== null;
-  const hasAnyData = showMarketCap || showRoe || showRonw || showEps || showPe;
+  // The document's own post-issue EPS, when we hold it, is the one the comparison card shows.
+  const showEpsAfter = num(epsAfterIssue) !== null && num(postIpoEps) === null;
+  const showPeAfter = num(peAfterIssue) !== null;
+  const showPb = num(priceToBook) !== null;
+  const hasAnyData = showMarketCap || showRoe || showRonw || showEps || showPe || showEpsAfter || showPeAfter || showPb;
+  const range = (low: number | undefined, high: number) =>
+    low === undefined ? formatRatio(high) : `${formatRatio(low)} to ${formatRatio(high)}`;
 
   if (!hasAnyData && !hasExtras) {
     return (
@@ -232,9 +260,36 @@ export function KPIHighlightSection({
           {showPe && (
             <KPICard
               icon={BarChart}
-              title={named('Price-to-Earnings (P/E)', periodYears.peRatio)}
-              value={formatPE(num(peRatio))}
-              tooltip="Upper price of the band divided by the diluted earnings per share of the latest full financial year. Not shown for a loss."
+              title={named('Price-to-Earnings (P/E)', periodYears.peRatio, peBasis)}
+              value={range(peRatioFloor, num(peRatio)!)}
+              tooltip="Price divided by the diluted earnings per share of the latest full financial year, from the bottom to the top of the price band. Not shown for a loss."
+            />
+          )}
+
+          {showEpsAfter && (
+            <KPICard
+              icon={Signal}
+              title={named('EPS after the issue', earningsYear, earningsBasis)}
+              value={formatEPS(num(epsAfterIssue))}
+              tooltip="Worked out by us: profit of the named full year divided by the number of shares after the issue. Not shown for a loss."
+            />
+          )}
+
+          {showPeAfter && (
+            <KPICard
+              icon={BarChart}
+              title={named('P/E after the issue', earningsYear, earningsBasis)}
+              value={formatPE(num(peAfterIssue))}
+              tooltip="Worked out by us: the upper price divided by the named year's profit per share after the issue (the same as market cap divided by that profit)."
+            />
+          )}
+
+          {showPb && (
+            <KPICard
+              icon={BarChart}
+              title={named('Price to book', bookYear, bookBasis)}
+              value={range(priceToBookFloor, num(priceToBook)!)}
+              tooltip="Worked out by us: price divided by the net asset value per share at the end of the named year, before the money raised in this issue."
             />
           )}
         </div>
@@ -247,7 +302,7 @@ export function KPIHighlightSection({
         {/* Footer Note */}
         <div className="mt-6 text-xs text-muted-foreground border-t pt-4">
           <p>
-            <strong>Note:</strong> KPI data is calculated based on financial statements from the company&apos;s DRHP/RHP documents.
+            <strong>Note:</strong> KPI data comes from the company&apos;s reported financial figures and share counts; each figure names its year.
             Pre-IPO metrics reflect the company&apos;s position before the offering and post-IPO metrics its position after it.
             An offer for sale on its own issues no new shares. All values are approximate and should be used for informational
             purposes only.

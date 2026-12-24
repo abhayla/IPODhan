@@ -12,6 +12,7 @@ const DRHP = '00000000-0000-4000-8000-000000064101';
 const RHP = '00000000-0000-4000-8000-000000064102';
 const RHP2 = '00000000-0000-4000-8000-000000064103';
 const PRO = '00000000-0000-4000-8000-000000064104';
+const AD = '00000000-0000-4000-8000-000000064105';
 
 const COLUMNS = [
   'priceFloor', 'priceCap', 'sharesAtFloor', 'sharesAtCap', 'freshSharesAtFloor', 'freshSharesAtCap', 'ofsShares', 'totalSharesAtFloor',
@@ -57,6 +58,7 @@ describe.skipIf(!RUN)('refused valuation figures and shared receipts (ipodhan_te
     await addDoc(RHP, 'RHP', 'b', 2);
     await addDoc(RHP2, 'RHP', 'c', 3);
     await addDoc(PRO, 'PROSPECTUS', 'd', 4);
+    await addDoc(AD, 'PRICE_BAND_AD', 'e', 5);
     await db.execute(sql`INSERT INTO ipo_valuation (ipo_id, pricing_event) VALUES (${IPO}::uuid, 'PROSPECTUS')`);
   });
 
@@ -92,7 +94,8 @@ describe.skipIf(!RUN)('refused valuation figures and shared receipts (ipodhan_te
   });
 
   it('keeps the refused figure when a later-ranked document printed it (R-PR2166 B5)', async () => {
-    for (const later of [PRO]) {
+    for (const later of [AD, PRO]) {
+      await db.execute(sql`DELETE FROM document_field_receipts WHERE document_id IN (${AD}::uuid, ${PRO}::uuid)`);
       await stored();
       await receipt(later, 'ipo_valuation', 'PROSPECTUS', 'peAtCap', '18.5');
       const result = await clearPe('RHP', RHP, 18.5);
@@ -110,6 +113,19 @@ describe.skipIf(!RUN)('refused valuation figures and shared receipts (ipodhan_te
       VALUES (${IPO}::uuid, 'ipo_valuation', '', 'PROSPECTUS', 'DRHP', 100, ${JSON.stringify({ docType: 'DRHP', documentId: DRHP })}::jsonb, 'TEST')`);
     expect((await clearPe('RHP', RHP)).cleared).toEqual(['PROSPECTUS.peAtCap']);
     expect(await pe()).toBeNull();
+  });
+
+  it('a refusal with no document type leaves a later figure, and a draft figure it did not name (R-PR2166 W6, W11)', async () => {
+    await stored();
+    await receipt(PRO, 'ipo_valuation', 'PROSPECTUS', 'peAtCap', '18.5');
+    const untyped = (value: number) =>
+      clearRefusedValuation(db, { ipoId: IPO, documentId: null, docType: '', refused: [{ column: 'peAtCap', value }], written: new Set() });
+    expect((await untyped(18.5)).kept[0].why).toBe('a later document printed it');
+    await db.execute(sql`DELETE FROM document_field_receipts WHERE document_id = ${PRO}::uuid`);
+    await receipt(DRHP, 'ipo_valuation', 'PROSPECTUS', 'peAtCap', '18.5');
+    expect((await untyped(99)).kept[0].why).toBe('the refusal names no document type');
+    expect(Number(await pe())).toBe(18.5);
+    expect((await receipts()).map((r) => r.document_id)).toEqual([DRHP]);
   });
 
   const KEY = { tableName: 'ipos', rowKey: '', fieldName: 'faceValue' };

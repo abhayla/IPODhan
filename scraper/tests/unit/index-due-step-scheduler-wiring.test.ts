@@ -61,6 +61,10 @@ vi.mock('../../src/services/kpi-period-fill.js', () => ({
   makeKpiPeriodFillDeps: vi.fn(() => ({})),
   runKpiPeriodFill: vi.fn(async () => ({ systemicFailure: false, failed: [] })),
 }));
+vi.mock('../../src/services/chittorgarh-issuer-contact-fill.js', () => ({
+  makeIssuerContactJobDeps: vi.fn(() => ({})),
+  runIssuerContactFillJob: vi.fn(async () => ({ systemicFailure: false, failed: [] })),
+}));
 vi.mock('../../src/scrapers/nse-scraper-orchestrator-v2.js', () => ({ runNSEScraper: runNSEScraperMock }));
 vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScraper: runBSEScraperMock }));
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: runMoneycontrolScraperMock }));
@@ -122,6 +126,7 @@ vi.mock('../../src/services/cross-source-disagreement-monitor.js', () => ({
   checkCrossSourceDisagreements: vi.fn().mockResolvedValue({ openIpoCount: 0, disagreements: [], highValueCount: 0, otherCount: 0 }),
 }));
 vi.mock('@ipodhan/shared', () => ({
+  FieldSourcesRepository: class {},
   db: {
     delete: () => ({ where: () => ({ returning: dbReturningMock }) }),
     select: () => ({ from: () => ({ where: dbCountRowsMock }) }),
