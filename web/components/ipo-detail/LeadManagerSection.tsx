@@ -20,6 +20,7 @@ import {
   SEBI_RTA_LIST_URL,
   type RegistrarContact,
   type ShownRegistrarContact,
+  firstPhoneHref,
 } from '@/lib/registrars/sebi-registrar-contacts';
 
 /** One appointed intermediary (`ipo_intermediaries`). */
@@ -187,7 +188,7 @@ export function LeadManagerSection({
               {registrarContact.phone && (
                 <p>
                   Phone:{' '}
-                  <a href={`tel:${registrarContact.phone.replace(/\s/g, '')}`} className={LINK_CLASS}>
+                  <a href={firstPhoneHref(registrarContact.phone)} className={LINK_CLASS}>
                     {registrarContact.phone}
                   </a>
                 </p>

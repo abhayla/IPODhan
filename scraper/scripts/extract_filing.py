@@ -1372,10 +1372,10 @@ _PROMOTER_LIST_CONTINUES = re.compile(r"(,|\bAND)\s*$", re.I)
 
 # The cover wraps the statement anywhere, mid-name included ("... AND MANOJ" / "KANHAIYALAL AGRAWAL").
 # An upper-case line of name characters that is not the next cover block is the rest of the list.
-_PROMOTER_WRAP_LINE = re.compile(r"^[A-Z0-9 .,&'\u2019()/\-]+$")
+_PROMOTER_WRAP_LINE = re.compile(r"^(?=.*[A-Z])[A-Z0-9 .,&'\u2019()/\-]+$")
 _PROMOTER_BLOCK_END = re.compile(
     r"^(?:DETAILS|INITIAL|PUBLIC (?:ISSUE|OFFER)|TYPE|FRESH|OFFER|ISSUE|SIZE|RED HERRING|DRAFT|PROSPECTUS|"
-    r"BOOK|PLEASE|SCAN|CORPORATE|REGISTERED|OUR |THE |DATED|\(|100%)")
+    r"BOOK|PLEASE|SCAN|CORPORATE|REGISTERED|GENERAL|NOTICE|NOT |RISK|STATUTORY|ABRIDGED|PAGE|OUR |THE |DATED|\(|100%)")
 
 
 def _promoter_list_wraps(statement, following):
@@ -1462,9 +1462,11 @@ def _unglue_and(raw, evidence):
     return raw
 
 
-# A full stop inside a name ("MRIDUL BABBAR LAKSHAY DANG. SAURABH ...", an OCR advert) means two names
-# ran together. "Mr.", "Pvt.", "Pte." are shorter; "Corp." is the one long abbreviation.
-_RUN_TOGETHER_RX = re.compile(r"(?<![A-Za-z])(?!CORP\.)[A-Za-z]{4,}\.\s+[A-Za-z]", re.I)
+# Two names run together ("MRIDUL BABBAR LAKSHAY DANG. SAURABH AVINASH PATIL", an OCR advert): a full stop
+# after a whole word, with a full name (two words or more) on BOTH sides. A stray stop inside one name
+# ("MR. MOHAMMED. IMRAN", "PROF. C GUPTA") is not that.
+_RUN_TOGETHER_RX = re.compile(
+    r"[A-Za-z]{2,}\s+(?!CORP\.)[A-Za-z]{4,}\.\s+[A-Za-z]{2,}\s+[A-Za-z]{2,}", re.I)
 
 
 def promoter_names_from_statement(raw, document=""):
@@ -1575,6 +1577,9 @@ def read_cover_promoters(page_texts):
                 statement = statement.rstrip() + " " + lines[j].strip()
             if _PROMOTER_LIST_CONTINUES.search(statement):
                 cut_page = index  # the page ended mid-list
+                continue
+            if _RUN_TOGETHER_RX.search(statement):
+                cut_page = index  # another copy of the statement may read whole
                 continue
             names = _split_promoter_statement(statement, evidence)
             if names is None:

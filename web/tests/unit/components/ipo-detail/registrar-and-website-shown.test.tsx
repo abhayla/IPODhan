@@ -102,4 +102,24 @@ describe("the offer document's registrar contact", () => {
     expect(registrarContactToShow(name, [{ ...row, email: 'sagardefence.ipo@in.mpms.mufg.com' }], 'Sagar Defence'))
       .toMatchObject({ email: 'sagardefence.ipo@in.mpms.mufg.com', emailFromDocument: true });
   });
+
+  it.each([
+    ['+914067162222/18003094001', 'tel:+914067162222'],
+    ['080-23460815/816/817/818', 'tel:08023460815'],
+  ])('links only the first number of %s and prints the line as filed', (phone, href) => {
+    render(<LeadManagerSection leadManagers={null} registrarName={name}
+      registrarContact={registrarContactToShow(name, [{ ...row, phone }], company)} />);
+    expect(screen.getByRole('link', { name: phone })).toHaveAttribute('href', href);
+  });
+
+  it('refuses a mailbox that only shares a first word, and an old-name row', () => {
+    expect(registrarContactToShow(name, [{ ...row, email: 'ganesh@in.mpms.mufg.com' }], 'Ganesh Infra Limited'))
+      .toMatchObject({ emailFromDocument: false });
+    expect(registrarContactToShow(name, [{ ...row, name: 'Link Intime India Private Limited' }], company))
+      .toMatchObject({ phoneFromDocument: false, emailFromDocument: false });
+  });
+
+  it.each(['einward.ris@kfintech.com', 'newissue@purvashare.com'])('shows the desk %s', (email) => {
+    expect(registrarContactToShow(name, [{ ...row, email }], company)).toMatchObject({ email, emailFromDocument: true });
+  });
 });
