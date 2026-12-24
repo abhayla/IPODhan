@@ -47,4 +47,21 @@ describe('financial_data promoter holding', () => {
     await persist(deps, { promoter_holding_pre_pct: field(61.15), promoter_holding_post_pct_at_cap: field(52.02) });
     for (const [w] of upsert.mock.calls as any[]) expect(w.promoterHoldingPreIssue).toBeUndefined();
   });
+
+  it('writes no document holding on production, and still does on staging', async () => {
+    for (const [slot, expected] of [['prod', undefined], ['staging', '84.04']] as const) {
+      vi.stubEnv('DEPLOY_SLOT', slot);
+      const { deps, upsert, trackFieldUpdate } = makeDeps();
+      await persist(deps, {
+        promoter_group_holding_pre_pct: field(84.04),
+        promoter_group_holding_post_pct: field(60.5),
+      });
+      vi.unstubAllEnvs();
+      const written = upsert.mock.calls.map((c: any[]) => c[0]);
+      expect(written.find((w: any) => w.promoterHoldingPreIssue !== undefined)?.promoterHoldingPreIssue).toBe(expected);
+      expect(written.every((w: any) => (w.promoterHoldingPostIssue === undefined) === (slot === 'prod'))).toBe(true);
+      const tracked = trackFieldUpdate.mock.calls.map((c) => c[0].fieldName);
+      expect(tracked.includes('promoterHoldingPreIssue')).toBe(slot === 'staging');
+    }
+  });
 });

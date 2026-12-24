@@ -129,8 +129,9 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     await seed();
   });
 
-  // A new IPO whose notice is on file before its red herring prospectus is first read.
-  it.each(['hold', 'apply'] as const)('publishes no superseded figure when the RHP is read after the notice (%s)', async (mode) => {
+  // A new IPO whose notice is on file before a filing is first read, for every type the persister takes.
+  const orders = (['PRICE_BAND_AD', 'RHP', 'DRHP', 'PROSPECTUS'] as const).flatMap((type) => [[type, 'hold'], [type, 'apply']] as const);
+  it.each(orders)('publishes no superseded figure when the %s is read after the notice (%s)', async (docType, mode) => {
     await seed();
     await db.execute(sql`UPDATE ipos SET issue_size = NULL WHERE id = ${IPO}::uuid`);
     for (const table of ['ipo_details', 'ipo_valuation', 'financial_data', 'field_sources']) {
@@ -140,24 +141,31 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     const result = await persistFilingExtraction(
       IPO,
       {
-        doc_type: 'RHP', source_doc: 'od332.pdf', pages: 4, extraction_status: 'OK', unit: 'lakhs', fiscal_years: [],
+        doc_type: docType, source_doc: 'od332.pdf', pages: 4, extraction_status: 'OK', unit: 'lakhs', fiscal_years: [],
         fields: {
           fresh_issue_amount: passed(1874.4), ofs_amount: passed(0), offer_shares_total: passed(2499200),
           shares_pre_issue: passed(7010000), price_band_floor: passed(71), price_band_cap: passed(75),
+          shares_post_issue: passed(9509200), market_cap_at_cap: passed(7131.9),
         },
       } as never,
-      { docType: 'RHP', apply: true },
+      { docType, apply: true },
       buildFilingPersistDeps(noRedis)
     );
     expect(result).toBeDefined();
     await applyCorrections(db, IPO, noRedis, mode);
-    const stored = await one(sql`SELECT i.issue_size, d.fresh_issue, v.total_shares_at_cap, v.fresh_shares_at_cap, v.price_cap::float AS price_cap
+    const stored = await one(sql`SELECT i.issue_size, d.fresh_issue, d.shares_post_issue, f.market_cap, v.mcap_at_cap,
+             v.total_shares_at_cap, v.fresh_shares_at_cap, v.price_cap::float AS price_cap
       FROM ipos i
       LEFT JOIN ipo_details d ON d.ipo_id = i.id
+      LEFT JOIN financial_data f ON f.ipo_id = i.id
       LEFT JOIN ipo_valuation v ON v.ipo_id = i.id
      WHERE i.id = ${IPO}::uuid`);
     // The price proves the document was saved; nothing superseded came with it.
-    expect(stored).toEqual({ issue_size: null, fresh_issue: null, total_shares_at_cap: null, fresh_shares_at_cap: null, price_cap: 75 });
+    // A draft has no price band.
+    expect(stored).toEqual({
+      issue_size: null, fresh_issue: null, shares_post_issue: null, market_cap: null, mcap_at_cap: null,
+      total_shares_at_cap: null, fresh_shares_at_cap: null, price_cap: docType === 'DRHP' ? null : 75,
+    });
     await seed();
   });
 

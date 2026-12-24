@@ -2354,10 +2354,13 @@ export async function persistFilingExtraction(
   // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
   // reads the revision back into these fields, so no share count is taken from a filing while one is on file,
   // nor an offer amount: that is a share count times the price, and the apply step can only recognise a
-  // superseded amount while the superseded count is stored.
+  // superseded amount while the superseded count is stored. The count after the offer and the market
+  // capitalisation are held for the same reason.
   const revised = (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false;
   if (revised) {
-    heldBack.set(mappedField('ipo_details', 'freshIssue'), 'persister hold-back: a corrigendum is on file');
+    for (const [table, column] of [['ipo_details', 'freshIssue'], ['ipo_details', 'sharesPostIssue'], ['financial_data', 'marketCap']] as const) {
+      heldBack.set(mappedField(table, column), 'persister hold-back: a corrigendum is on file');
+    }
     skippedFailedCheck.push('offer amounts: a corrigendum is on file, so no offer amount is taken from this document');
   }
   if (issueSizeRupees !== null && !withholdDerivedTotal && !revised) iposCandidate.issueSize = issueSizeRupees;
@@ -2984,10 +2987,11 @@ export async function persistFilingExtraction(
     : readShareFacts;
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
-  // Both legs together (F-51).
+  // Both legs together (F-51). The count after the offer comes from the advert too, outside the share facts.
   if (revised) {
     delete details.freshIssue;
     delete details.ofsIssue;
+    delete details.sharesPostIssue;
   }
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
@@ -5059,7 +5063,7 @@ export async function persistFilingExtraction(
     fd.peRatio = peCap.toString();
     fdFields += 1;
   }
-  if (mcapCapMn !== null) {
+  if (mcapCapMn !== null && !revised) {
     // F7 UNIT CONTRACT: CRORE here, rupees in ipo_valuation.mcap_at_cap.
     const mc = withUnit('financial_data.marketCap', (u) => round2(toCrore(mcapCapMn, u)));
     if (mc !== null) {
@@ -5067,12 +5071,15 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
   }
-  const preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
+  // Production takes no holding from a document until the reader that checks it ships (row E-holding-from-filing):
+  // this one keeps a draft's superseded figure and Airpro's post-issue misprint. Remove with that reader.
+  const documentHoldingOn = process.env.DEPLOY_SLOT !== 'prod';
+  const preHold = documentHoldingOn ? num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue')) : null;
   if (preHold !== null) {
     fd.promoterHoldingPreIssue = preHold.toString();
     fdFields += 1;
   }
-  const postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
+  const postHold = documentHoldingOn ? num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue')) : null;
   if (postHold !== null) {
     fd.promoterHoldingPostIssue = postHold.toString();
     fdFields += 1;
