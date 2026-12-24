@@ -8,10 +8,14 @@ import {
   readAdminFieldVersion,
   type AdminFieldWriteInput,
 } from '@ipodhan/shared/services/admin-field-write';
-import { generateFieldPlan, type PlanIpo } from '../../src/services/field-plan-generator';
+import { generateFieldPlan as generateForIpo, type PlanIpo } from '../../src/services/field-plan-generator';
 import { loadFieldManifest } from '../../src/config/field-manifest-loader';
 import { plantFieldPlanForIpo, createIpoTypeShareLock } from '../../src/services/field-plan-planting';
 import { IpoFieldPlanRepository } from '@ipodhan/shared/repositories';
+
+/** Every fixture IPO here is UPCOMING, and the plan depends on that (OD-311). */
+const generateFieldPlan = (ipo: Parameters<typeof generateForIpo>[0], m: Parameters<typeof generateForIpo>[1]) =>
+  generateForIpo({ status: 'UPCOMING', ...ipo }, m);
 
 /**
  * Contract 2 Phase B item 18 core proof (spec §9.2 item 18, §2.8, §1.11, OD-35):

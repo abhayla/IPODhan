@@ -5,6 +5,7 @@
  * from that page's template; no live fixed-price response could be captured (BSE refuses the
  * build sandbox), so the rows below are CONSTRUCTED in that layout, not a capture.
  */
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fetchBSESubscription } from '../../../src/scrapers/bse-api-scraper.js';
 
@@ -106,5 +107,74 @@ describe('fetchBSESubscription: the SME demand table', () => {
     });
     const sub = await fetchBSESubscription(8144, 'Meta Tech Ventures', {} as never);
     expect(sub?.totalSubscription).toBe(64.59);
+  });
+});
+
+/**
+ * The rows are BSE's own, captured for IPO 8167 on 24 Dec 2026 13:38 IST: bids, but no shares
+ * offered and no times. The detail values are BSE's for 8167, read the same day: issue 56,51,200,
+ * largest QIB bid 51,07,200 (so market maker 5,44,000), and a blank price band (fixed price).
+ */
+const captured = JSON.parse(readFileSync(new URL('../../fixtures/bse-sme-demand-8167-20261224.json', import.meta.url), 'utf8'));
+const DETAIL = {
+  Issue_Size_No_of_shares: '5651200',
+  Maximum_Bid_Quantity_For_Qualified_Institutional_Investors: '5107200',
+  Price_Band: '',
+};
+type Row = Record<string, string>;
+
+function stub8167(edit: (rows: Row[]) => Row[] = (r) => r, extra: Record<string, unknown> = {}) {
+  const sme = (name: string) => ({ table1: edit(captured[name].table1.map((r: Row) => ({ ...r }))) });
+  return stubBse({
+    Pubissues_GetBkbldgCatdem_ng: captured.Pubissues_GetBkbldgCatdem_ng,
+    Pubissues_BSEDemSchd_GrShoe_ng: { table: [{ is_green_shoe: 'S' }] },
+    Pubissues_GetBkbldgCatdem_PAR_bbnew_ng: sme('Pubissues_GetBkbldgCatdem_PAR_bbnew_ng'),
+    Pubissues_GetBkbldgCatdem_PAR_ng: sme('Pubissues_GetBkbldgCatdem_PAR_ng'),
+    ...extra,
+  });
+}
+const read = (detail: object | null = DETAIL) => fetchBSESubscription(8167, 'Maharaja Polyfab', (detail ?? {}) as never);
+const atTotal = (patch: Row) => (rows: Row[]) => rows.map((r) => (r.col2 === 'Total' ? { ...r, ...patch } : r));
+
+describe('fetchBSESubscription: BSE prints the bids but no shares offered and no times', () => {
+  it('computes the total on the whole issue, market maker in both, with no category figures', async () => {
+    stub8167();
+    const sub = await read();
+    expect(sub).toMatchObject({
+      totalSubscription: 1.13,
+      sharesOffered: 5651200,
+      totalSharesBid: 6372800,
+      computedFromBids: true,
+      timestamp: '2026-12-24T08:08:11.000Z',
+    });
+    expect(sub?.fetchTimed).toBeUndefined();
+    for (const key of ['qibSubscription', 'niiSubscription', 'retailSubscription', 'employeeSubscription', 'qibSharesBid', 'retailSharesBid']) {
+      expect(sub).not.toHaveProperty(key);
+    }
+  });
+
+  it('a printed total wins, whichever table prints it', async () => {
+    stub8167(undefined, {
+      Pubissues_GetBkbldgCatdem_PAR_ng: { table1: [row('', 'Total', '5107200', '6000000', '1.1700')] },
+    });
+    const sub = await read();
+    expect(sub?.totalSubscription).toBe(1.17);
+    expect(sub).not.toHaveProperty('computedFromBids');
+  });
+
+  const blank: Array<[string, (rows: Row[]) => Row[], object | null]> = [
+    ['the share count is missing', (r) => r, { ...DETAIL, Issue_Size_No_of_shares: '' }],
+    ['the market maker portion is unknown', (r) => r, { ...DETAIL, Maximum_Bid_Quantity_For_Qualified_Institutional_Investors: '' }],
+    ['the book does not show the market maker\'s bid', (r) => r.map((x) => (x.col4 === '544000' ? { ...x, col4: '500000' } : x.col2 === 'Total' ? { ...x, col4: '6328800' } : x)), DETAIL],
+    ['the market maker\'s shares are not one application', (r) => r.map((x) => (x.col4 === '544000' ? { ...x, col8: '3' } : x)), DETAIL],
+    ['the issue is book-built, so an anchor part may sit in the issue', (r) => r, { ...DETAIL, Price_Band: '80.00-84.00' }],
+    ['the categories do not add up to the total', atTotal({ col4: '7000000' }), DETAIL],
+    ['BSE printed a times figure on a category', (r) => r.map((x) => (x.SRNo === '1' ? { ...x, col5: '0.0000' } : x)), DETAIL],
+    ['the book carries no readable time', atTotal({ Maxdt: '' }), DETAIL],
+    ['BSE printed a shares offered figure', atTotal({ col3: '5107200' }), DETAIL],
+  ];
+  it.each(blank)('stays blank when %s', async (_name, edit, detail) => {
+    stub8167(edit);
+    expect(await read(detail)).toBeNull();
   });
 });

@@ -1479,6 +1479,7 @@ jobs:
           tests/integration/ipo-alerts-fallback.integration.test.ts
           tests/integration/document-fetch-state-repository.integration.test.ts
           tests/integration/document-never-settled.integration.test.ts
+          tests/integration/document-late-exchange-key.integration.test.ts
           tests/integration/w45-pair-readmit-od155.integration.test.ts
           tests/integration/child-table-normalized-name.integration.test.ts
           tests/integration/child-table-row-key-unique-constraint.integration.test.ts
@@ -1638,7 +1639,7 @@ jobs:
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
-          tests/integration/chittorgarh-offer-fill.integration.test.ts
+          tests/integration/chittorgarh-offer-fill.integration.test.ts tests/integration/chittorgarh-sme-category-fill.integration.test.ts
           tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
           tests/integration/promoter-holding-check.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts

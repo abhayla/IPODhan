@@ -1,8 +1,9 @@
 /**
  * "Promoter holding" means promoter plus promoter group. A stored percentage is blanked only when its own comparison
- * failed (OD-308); an unchecked one stays, so a release never blanks every page at once.
+ * failed (OD-308); an unchecked one stays, so a release never blanks every page at once. When the verdicts cannot
+ * be read at all, a refused figure cannot be told apart, so the holding is blank.
  */
-import { isHoldingRefuted } from '@ipodhan/shared/utils/promoter-holding-check';
+import { isHoldingProven, isHoldingRefuted } from '@ipodhan/shared/utils/promoter-holding-check';
 
 const COLUMNS = ['promoterHoldingPreIssue', 'promoterHoldingPostIssue'] as const;
 
@@ -12,15 +13,44 @@ export interface HoldingProvenance {
   dataLineage?: unknown;
 }
 
+/** The verdicts, or null when the read failed (logged with its cause). */
+export async function readHoldingProvenance(
+  load: () => Promise<readonly HoldingProvenance[]>,
+  context: object,
+  log: { error(o: object, m: string): void }
+): Promise<readonly HoldingProvenance[] | null> {
+  try {
+    return await load();
+  } catch (error) {
+    const err = error as Error & { cause?: { message?: string; code?: string } };
+    log.error(
+      { ...context, err: err.message, cause: err.cause?.message, code: err.cause?.code },
+      'promoter holding source read failed: holding shown blank'
+    );
+    return null;
+  }
+}
+
 export function withPromoterHoldingBasis<T extends object>(
   financialData: T | null,
-  provenance: readonly HoldingProvenance[]
+  provenance: readonly HoldingProvenance[] | null
 ): T | null {
   if (!financialData) return financialData;
   const next: Record<string, unknown> = { ...(financialData as Record<string, unknown>) };
   for (const column of COLUMNS) {
+    if (provenance === null) {
+      if (column in next) next[column] = null;
+      continue;
+    }
     const row = provenance.find((p) => p.fieldName === column);
     if (row && row.source !== 'ADMIN' && isHoldingRefuted(row.dataLineage, next[column])) next[column] = null;
   }
   return next as T;
+}
+
+/** Which columns the documents prove as promoter plus promoter group: only those may be labelled so. */
+export function provenHolding(provenance: readonly HoldingProvenance[] | null) {
+  const proven = (column: (typeof COLUMNS)[number]) =>
+    isHoldingProven(provenance?.find((p) => p.fieldName === column && p.source !== 'ADMIN')?.dataLineage);
+  return { preIssueProven: proven('promoterHoldingPreIssue'), postIssueProven: proven('promoterHoldingPostIssue') };
 }

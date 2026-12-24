@@ -715,6 +715,10 @@ _NOT_THE_METRIC_ROW = re.compile(
     r"\bcontribution\b|\btop\s*\d|\bcustomers?\b|\bsuppliers?\b|\bpercentage\b|"
     r"\bconcentration\b|\bgrowth\b|%\s*of\b", re.I)
 
+# A formula footnote ("revenue from operations * 365 days (366 days for Fiscal 2024)") names a metric and
+# prints year-like numbers, but it is not a row of figures (Kanohar prospectus p255).
+_DAY_COUNT = re.compile(r"\b36[56]\s*days\b", re.I)
+
 # Two header layouts where pdfplumber breaks a date across lines.
 _YEARS_WITH_MARCH = re.compile(r"^\s*20\d{2}(?:\s+March,?\s*20\d{2})+\s*$", re.I)
 _DAY_THEN_YEARS = re.compile(r"^\s*(30|31),?\s+((?:20\d{2}\s*){2,})$")
@@ -786,14 +790,57 @@ _DENOMINATOR = re.compile(r"(?:\bto|\bof|\bon|\bper|\bover|\bby|/)\s*$", re.I)
 def _in_comparison_table(lines, i):
     """True when the columns around row `i` are not this company's years: the same year is printed
     under two columns, or the row sits under a peer comparison heading."""
-    for ln in lines[max(0, i - 40):i + 4]:
-        if _PERIOD_ONLY_LINE.match(ln):
-            labels = [re.sub(r"[\s()']", "", m).lower()
-                      for m in re.findall(_PERIOD_LABEL, ln, re.I)]
-            if len(set(labels)) < len(labels):
-                return True
-    return any(len(ln.split()) <= 14 and _PEER_HEADING.match(ln)
-               for ln in lines[max(0, i - 60):i])
+    # Looking up, the row's own header ends the search: a repeated year above it is another table's.
+    for ln in reversed(lines[max(0, i - 40):i]):
+        if _repeats_a_year(ln):
+            return True
+        if _is_own_year_header(ln):
+            break
+    if any(_repeats_a_year(ln) for ln in lines[i:i + 4]):
+        return True
+    return any(_is_peer_heading(ln) for ln in lines[max(0, i - 60):i])
+
+
+def _period_labels(line):
+    if not _PERIOD_ONLY_LINE.match(line):
+        return []
+    return [re.sub(r"[\s()']", "", m).lower() for m in re.findall(_PERIOD_LABEL, line, re.I)]
+
+
+def _repeats_a_year(line):
+    labels = _period_labels(line)
+    return len(set(labels)) < len(labels)
+
+
+def _is_own_year_header(line):
+    """A header line of two or more different years: one column per year."""
+    labels = _period_labels(line) or (_COLUMN_YEARS_LINE.match(line) and re.findall(r"20\d\d", line)) or []
+    return len(labels) > 1 and len(set(labels)) == len(labels)
+
+
+def _is_peer_heading(line):
+    return len(line.split()) <= 14 and bool(_PEER_HEADING.match(line))
+
+
+def _years_named(line):
+    """Every year `line` names: "Fiscal 2025", "FY25", "March 31, 2025" or "31-Mar-25"."""
+    years = {int(b) if b else 2000 + int(a) for a, b in _HEADER_YEAR.findall(line)}
+    years.update(int(y) + (2000 if len(y) == 2 else 0)
+                 for y in (m.group(4) or m.group(6) for m in _NUMERIC_DATE.finditer(line)) if y)
+    return years
+
+
+def _continues_peer_table(previous, lines, i):
+    """Row `i` sits at the top of a page that carries on the previous page's peer comparison: nothing
+    above it on this page names years or opens a new comparison (AppL Containers DRHP p146)."""
+    above = lines[:i]
+    if not previous or any(_is_peer_heading(ln) or _period_labels(ln) for ln in above):
+        return False
+    # Two different years above the row, on one line or one per line, head the page's own columns.
+    if len(set().union(*(_years_named(ln) for ln in above))) > 1:
+        return False
+    carried = previous + lines[:i]
+    return _in_comparison_table(carried, len(carried)) or _in_peer_table(carried, len(carried))
 
 
 def _table_disagrees_with_statement(lines, i, align, statement, page_unit, unit):
@@ -802,7 +849,8 @@ def _table_disagrees_with_statement(lines, i, align, statement, page_unit, unit)
     basis, so no other row of it can be trusted."""
     for ln in lines[max(0, i - 30):i + 11]:
         ln = _rejoin_split_initial(ln)
-        if _NOT_AN_AMOUNT_ROW.search(ln) or _NOT_THE_METRIC_ROW.search(ln) or _SEGMENT_PROFIT.search(ln):
+        if (_NOT_AN_AMOUNT_ROW.search(ln) or _NOT_THE_METRIC_ROW.search(ln) or _SEGMENT_PROFIT.search(ln)
+                or _DAY_COUNT.search(ln)):
             continue
         for rx, key in PNL_METRICS:
             # EPS and EBITDA are defined differently from table to table (Sonaselection, Hy-Tech).
@@ -1200,6 +1248,8 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     share_count = _share_count_lines(lines)
     for i, raw_ln in enumerate(lines):
         ln = _rejoin_split_initial(raw_ln)
+        if _DAY_COUNT.search(ln):
+            continue
         for rx, key in PNL_METRICS:
             if (key in metrics or (key == "eps" and i in share_count)
                     or (rx.search(ln) and _in_comparison_table(lines, i))):
@@ -1803,12 +1853,17 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     align = best["align"]
 
     # 2. EBITDA + Net Worth searched doc-wide, aligned to the chosen page's columns.
+    previous_lines, previous_index = [], None
     for _i, t in page_texts:
         page_unit = detect_unit_detail(t)[0]
         page_lines = t.split("\n")
+        # Only the page physically before this one can run into it.
+        carried = previous_lines if previous_index == _i - 1 else []
+        previous_lines, previous_index = page_lines, _i
         for n, ln in enumerate(page_lines):
             for rx, key in OTHER_METRICS:
                 if (key in result["metrics"] or _in_peer_table(page_lines, n)
+                        or (rx.search(ln) and _continues_peer_table(carried, page_lines, n))
                         or _in_other_table(page_lines, n, best["years"])
                         or _in_comparison_table(page_lines, n)):
                     continue

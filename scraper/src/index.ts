@@ -21,7 +21,7 @@ import {
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
-import { makePromoterHoldingCheckDeps, runPromoterHoldingCheck } from './services/promoter-holding-check.js';
+import { holdingCheckStepResult, makePromoterHoldingCheckDeps, runPromoterHoldingCheck } from './services/promoter-holding-check.js';
 import { createCyclePageReader } from './services/chittorgarh-page-reader.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { runIssueStructureFillJob, makeIssueStructureFillDeps } from './services/chittorgarh-issue-structure-fill.js';
@@ -58,6 +58,7 @@ import {
 import { CLI_SOURCE_ARGS } from './config/runnable-sources.js';
 import {
   runDocumentCycle,
+  runCurrentRereadDrain,
   runDocumentPurge,
   formatCycleReason,
   releaseHeldLocks,
@@ -152,6 +153,7 @@ import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
 import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from './services/chittorgarh-value-fill.js';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from './services/chittorgarh-offer-fill.js';
+import { makeChittorgarhSmeCategoryDeps, runChittorgarhSmeCategoryFill } from './services/chittorgarh-sme-category-fill.js';
 import { sweepIntermediaryWebsites } from './services/company-website-sweep.js';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
@@ -505,7 +507,7 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
       if (!latest || !Number.isFinite(total)) return null;
       const finality = subscriptionFinality(await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription'), latest.id);
-      return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed: isSettled(finality) };
+      return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed: isSettled(finality), chittorgarhFill: finality.state === 'chittorgarh' };
     },
     confirm: (c, snapshotId) => confirmReading(fieldSources, c.id, c.bseIpoNo ? 'BSE' : 'NSE', snapshotId),
     persist: async (ipoId, subscription) => {
@@ -1483,8 +1485,7 @@ async function runDueStepCycle(
     const summary = await runPromoterHoldingCheck(
       makePromoterHoldingCheckDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
     );
-    if (summary.systemicFailure) return { success: false, errors: [`promoter holding check: ${summary.checked} reads, mostly failed`, ...summary.failed] };
-    return { success: true };
+    return holdingCheckStepResult(summary);
   });
 
   // D94 / OD-296: blank figures of current IPOs from their Chittorgarh page, documents and exchanges first.
@@ -1509,6 +1510,14 @@ async function runDueStepCycle(
         makeChittorgarhOfferFillDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh offer fill: ${f}`) };
+      return { success: true };
+    });
+    // OD-319: a closed SME issue's blank categories, which no exchange answer carries.
+    await runCycleStep('aggregator:CHITTORGARH_SME_CATEGORIES', async () => {
+      const summary = await runChittorgarhSmeCategoryFill(
+        makeChittorgarhSmeCategoryDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
+      );
+      if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh sme category fill: ${f}`) };
       return { success: true };
     });
   }
@@ -2475,6 +2484,22 @@ const PRIMARY_SOURCE_DISCOVERY_INTERVAL_MINUTES = 24 * 60;
  */
 export const DOCUMENT_CYCLE_LAST_RUN_KEY = 'due-step:last-document-cycle';
 
+
+/** OD-320: a wake between data slots reads current IPOs' re-opened final documents, nothing else. */
+async function runDrainBetweenSlots(slot: string): Promise<StepResult> {
+  const notDue = `data job not due: slot ${slot} already finished`;
+  if (!FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST) return { status: 'skipped', reason: notDue };
+  try {
+    const drain = await runCurrentRereadDrain();
+    if (drain.outcome !== 'read') return { status: 'skipped', reason: `${notDue}; re-read drain: ${drain.outcome}` };
+    logger.info(drain, 'Current re-read drain (OD-320) complete');
+    return { status: 'ok', reason: `re-read drain: ipos=${drain.ipos} reads=${drain.spawned}` };
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
+    logger.error({ cause }, 'Current re-read drain (OD-320) failed (non-fatal)');
+    return { status: 'failed', reason: cause };
+  }
+}
 /**
  * Item 7 S2 review finding (LOW): the slot-stamp read already fails open
  * (slot treated as due) on a Redis ERROR, but a Redis that hangs instead of
@@ -2540,7 +2565,7 @@ export async function triggerPrimarySourceDiscovery(options: PrimarySourceDiscov
           { slot, lastRun: lastRun?.toISOString() ?? null },
           'Data job not due at this wake — document cycle skipped (OD-19 slots 00:00/08:00/14:00 IST)'
         );
-        return { status: 'skipped', reason: `data job not due: slot ${slot} already finished` };
+        return runDrainBetweenSlots(slot);
       }
     }
     try {

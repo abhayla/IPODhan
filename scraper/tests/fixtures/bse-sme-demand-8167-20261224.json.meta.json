@@ -1,0 +1,6 @@
+{
+  "sourceUrl": "https://api.bseindia.com/BseIndiaAPI/api/Pubissues_GetBkbldgCatdem_PAR_bbnew_ng/w?IPO_NO=8167",
+  "capturedAt": "2026-12-24",
+  "company": "Maharaja Polyfab",
+  "note": "Three demand tables for IPO 8167 (PAR_bbnew_ng, PAR_ng, ng), keyed by endpoint, bodies as BSE answered; server read-only run 51542495825."
+}

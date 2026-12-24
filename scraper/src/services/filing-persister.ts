@@ -5113,7 +5113,12 @@ export async function persistFilingExtraction(
   // The legacy columns hold copies of the same set-aside figures.
   if (apply && cleared.length > 0 && !(await draftAfterFinal())) {
     const latestStored = Math.max(...rowsBefore.map((r) => r.fiscalYear));
-    const blank = new Set(setAsideFinancialDataColumns(cleared, latestStored).filter((c) => !(c in fd)));
+    const asStored = (column: string, value: number): number =>
+      round2(column === 'eps' ? value : toCrore(value, unit!));
+    const storedFd = await deps.financialData.findByIPO(ipoId);
+    const blank = new Set(
+      setAsideFinancialDataColumns(cleared, latestStored, storedFd, asStored).filter((c) => !(c in fd))
+    );
     for (const column of await adminHeld('financial_data', [...blank])) blank.delete(column);
     if (blank.size > 0) {
       await deps.financialData.upsert({ ipoId, ...Object.fromEntries([...blank].map((c) => [c, null])) } as never);

@@ -57,3 +57,115 @@ describe('value fill queue', () => {
     expect(third).toEqual(first);
   });
 });
+
+describe('value fill queue: older unproven figures (OD-309)', () => {
+  it('reads them on their own budget, so the window IPOs cannot starve them', async () => {
+    const read: string[] = [];
+    const candidates: ValueFillCandidate[] = [...Array(70)].map((_, i) => ({
+      ipoId: `id-${i}`, slug: `${i < 40 ? 'window' : 'older'}-${i}`, companyName: 'X Ltd', verifierUrl: `u${i}`,
+      current: false, backlog: i >= 40,
+    }));
+    await runChittorgarhValueFill({
+      loadCandidates: async () => candidates,
+      lastRead: async () => null,
+      markRead: async () => undefined,
+      fetchHtml: async (url) => (read.push(candidates.find((c) => c.verifierUrl === url)!.slug), '<html></html>'),
+      pageIsOwn: async () => false,
+      loadStored: async () => { throw new Error('not reached'); },
+      write: async () => true,
+      logger: { info: () => undefined, warn: () => undefined },
+    });
+    expect(read.filter((s) => s.startsWith('window'))).toHaveLength(25);
+    expect(read.filter((s) => s.startsWith('older'))).toHaveLength(10);
+  });
+
+  it('reads each older IPO once, so the backlog drains', async () => {
+    let now = 0;
+    const reads = new Map<string, ValueFillRead>();
+    let cycle: string[] = [];
+    const candidates: ValueFillCandidate[] = [...Array(23)].map((_, i) => ({
+      ipoId: `id-${i}`, slug: `older-${i}`, companyName: 'X Ltd', verifierUrl: `u${i}`, current: false, backlog: true,
+    }));
+    const sizes: number[] = [];
+    for (let c = 0; c < 4; c++) {
+      cycle = [];
+      await runChittorgarhValueFill({
+        loadCandidates: async () => candidates,
+        lastRead: async (id) => reads.get(id) ?? null,
+        markRead: async (id, seconds) => void reads.set(id, { readAt: now, dueAt: now + seconds * 1000 }),
+        now: () => now,
+        fetchHtml: async (url) => (cycle.push(url), '<html></html>'),
+        pageIsOwn: async () => false,
+        loadStored: async () => { throw new Error('not reached'); },
+        write: async () => true,
+        logger: { info: () => undefined, warn: () => undefined },
+      });
+      sizes.push(cycle.length);
+      now += 8 * HOUR;
+    }
+    expect(sizes).toEqual([10, 10, 3, 0]);
+  });
+
+  it('reads a never-read IPO whose table may be empty before the others, once', async () => {
+    const candidates = [
+      { ipoId: 'open', slug: 'open', companyName: 'A', verifierUrl: 'u1', current: true },
+      { ipoId: 'empty', slug: 'empty', companyName: 'B', verifierUrl: 'u2', current: false, noTable: true },
+    ];
+    const reads = new Map<string, { readAt: number; dueAt: number }>();
+    let now = 1_000_000;
+    const order: string[] = [];
+    const cycle = () =>
+      runChittorgarhValueFill(
+        {
+          loadCandidates: async () => candidates,
+          lastRead: async (id) => reads.get(id) ?? null,
+          markRead: async (id, seconds) => void reads.set(id, { readAt: now, dueAt: now + seconds * 1000 }),
+          now: () => now,
+          fetchHtml: async (url) => (order.push(url), '<html></html>'),
+          pageIsOwn: async () => false,
+          loadStored: async () => { throw new Error('not reached'); },
+          write: async () => true,
+          logger: { info: () => undefined, warn: () => undefined },
+        },
+        1
+      );
+    await cycle();
+    now += 8 * HOUR;
+    await cycle();
+    now += 8 * HOUR;
+    await cycle();
+    // The empty one first; then the never-read open one; then the older read, by the usual order.
+    expect(order).toEqual(['u2', 'u1', 'u1']);
+  });
+});
+
+describe('value fill queue: a postponed IPO that comes back (OD-309)', () => {
+  it('is read at once, not when its 90-day backlog mark ends', async () => {
+    let now = 0;
+    let backlog = true;
+    const reads = new Map<string, ValueFillRead>();
+    let cycle: string[] = [];
+    const run = async () => {
+      cycle = [];
+      await runChittorgarhValueFill({
+        loadCandidates: async () => [{ ipoId: 'id-1', slug: 'back-1', companyName: 'X Ltd', verifierUrl: 'u1', current: !backlog, backlog }],
+        lastRead: async (id) => reads.get(id) ?? null,
+        markRead: async (id, seconds) => void reads.set(id, { readAt: now, dueAt: now + seconds * 1000 }),
+        now: () => now,
+        fetchHtml: async (url) => (cycle.push(url), '<html></html>'),
+        pageIsOwn: async () => false,
+        loadStored: async () => { throw new Error('not reached'); },
+        write: async () => true,
+        logger: { info: () => undefined, warn: () => undefined },
+      });
+      return cycle.length;
+    };
+    expect(await run()).toBe(1);
+    now += 10 * 24 * HOUR;
+    expect(await run()).toBe(0);
+    backlog = false;
+    expect(await run()).toBe(1);
+    now += HOUR;
+    expect(await run()).toBe(0);
+  });
+});

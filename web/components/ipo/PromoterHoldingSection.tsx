@@ -31,6 +31,9 @@ export interface PromoterAcquisitionRangeView {
 interface PromoterHoldingSectionProps {
   promoterHoldingPreIssue: number | null;
   promoterHoldingPostIssue: number | null;
+  /** True only where the documents prove the figure is promoter plus promoter group (OD-308). */
+  preIssueProven?: boolean;
+  postIssueProven?: boolean;
   /** Named promoters with shares held and cost per share. */
   promoters?: PromoterRowView[];
   /** 1Y / 18M / 3Y acquisition windows with their cost and cap multiple. */
@@ -70,6 +73,8 @@ function rupees(v: string | number | null | undefined): string {
 export function PromoterHoldingSection({
   promoterHoldingPreIssue,
   promoterHoldingPostIssue,
+  preIssueProven = false,
+  postIssueProven = false,
   promoters = [],
   acquisitionRanges = [],
   preIpoPlacement = null,
@@ -127,7 +132,7 @@ export function PromoterHoldingSection({
             {/* Pre-Issue Holding */}
             <div className="space-y-2 p-4 rounded-lg bg-muted/50">
               <p className="text-sm font-medium text-muted-foreground">
-                Promoter and Promoter Group, Pre Issue
+                {preIssueProven ? 'Promoter and Promoter Group' : 'Promoter Holding'}, Pre Issue
               </p>
               {promoterHoldingPreIssue !== null ? (
                 <p className="text-2xl font-bold text-foreground">
@@ -143,7 +148,7 @@ export function PromoterHoldingSection({
             {/* Post-Issue Holding */}
             <div className="space-y-2 p-4 rounded-lg bg-muted/50">
               <p className="text-sm font-medium text-muted-foreground">
-                Promoter and Promoter Group, Post Issue
+                {postIssueProven ? 'Promoter and Promoter Group' : 'Promoter Holding'}, Post Issue
               </p>
               {promoterHoldingPostIssue !== null ? (
                 <p className="text-2xl font-bold text-foreground">
@@ -175,7 +180,8 @@ export function PromoterHoldingSection({
                     </p>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Equity dilution represents the reduction in the promoter and promoter group holding
+                    Equity dilution represents the reduction in the{' '}
+                    {preIssueProven && postIssueProven ? 'promoter and promoter group holding' : 'promoter holding'}{' '}
                     due to the IPO: the holding before the issue minus the holding after it.
                   </p>
                 </div>

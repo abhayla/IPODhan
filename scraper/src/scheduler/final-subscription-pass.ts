@@ -39,6 +39,11 @@ export const FINAL_PASS_WINDOW_DAYS = 2;
 export const FINAL_PASS_REASK_DAYS = 30;
 /** Attempts per IPO across the whole window; a failed attempt is retried by a later wake, never in a loop. */
 export const FINAL_PASS_MAX_ATTEMPTS = 6;
+/**
+ * Bump when a subscription reader this pass calls changes what it can read. The attempt count is kept per
+ * reader version, so an IPO an older reader failed on is asked again at once (2: OD-310, BSE bids only).
+ */
+export const FINAL_SUBSCRIPTION_READER_VERSION = 2;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
 export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
 export type FinalPassStage = 'close-day' | 'final' | 'shares';
@@ -99,6 +104,8 @@ export interface StoredReading {
   /** The reading's own time (the exchange's, when it sends one). */
   at: string | Date;
   hasShares: boolean;
+  /** A Chittorgarh fill, which an exchange's lower figure may replace. */
+  chittorgarhFill?: boolean;
   /** True when this snapshot is already recorded as confirmed final. */
   confirmed: boolean;
 }
@@ -214,7 +221,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const previous = stored?.total ?? null;
       const figures = { attempt, previousTotal: previous, finalTotal: fetched.totalSubscription };
       // A proven source (NSE mainboard) is held only to the close; the others to the full checks.
-      const doubt = exchangeAnswerDoubt(fetched, c.closeDate, previous, !!c.unproven);
+      const floor = stored?.chittorgarhFill ? null : previous;
+      const doubt = exchangeAnswerDoubt(fetched, c.closeDate, floor, !!c.unproven);
       if (doubt) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: doubt });
         continue;
@@ -290,7 +298,7 @@ export function finalPassSpacingKey(ipoId: string): string {
 }
 
 export function finalPassAttemptsKey(ipoId: string): string {
-  return `subscription:final:attempts:${ipoId}`;
+  return `subscription:final:attempts:reader${FINAL_SUBSCRIPTION_READER_VERSION}:${ipoId}`;
 }
 
 export interface FinalPassProductionPorts {

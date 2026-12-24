@@ -29,9 +29,16 @@ const write = (store: MarkStore, ipoId: string, source: string, confidence: numb
     dataLineage, updatedBy: 'FINAL_SUBSCRIPTION_PASS',
   } as never);
 
+/** A total computed from BSE's bids (OD-310) stays marked as computed on the same snapshot's later marks. */
+const computedMark = (prior: Marker, snapshotId: string) => {
+  const lineage = prior?.dataLineage as { snapshotId?: string; computedFromBids?: boolean } | null | undefined;
+  return lineage?.computedFromBids && lineage.snapshotId === snapshotId ? { computedFromBids: true } : {};
+};
+
 /** Records a reading the pass stored, with the time its source gave. */
 export async function markReading(store: MarkStore, ipoId: string, source: 'NSE' | 'BSE', snapshotId: string, readAt: string): Promise<void> {
-  await write(store, ipoId, source, 100, { method: SUBSCRIPTION_READ_METHOD, snapshotId, readAt });
+  const prior = await store.findByField(ipoId, 'subscriptions', 'totalSubscription');
+  await write(store, ipoId, source, 100, { method: SUBSCRIPTION_READ_METHOD, snapshotId, readAt, ...computedMark(prior, snapshotId) });
 }
 
 /**
@@ -46,6 +53,6 @@ export async function confirmReading(store: MarkStore, ipoId: string, exchange: 
     return;
   }
   await write(store, ipoId, exchange, 100, {
-    method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId, ...(finality.readAt ? { readAt: finality.readAt } : {}),
+    method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId, ...(finality.readAt ? { readAt: finality.readAt } : {}), ...computedMark(prior, snapshotId),
   });
 }

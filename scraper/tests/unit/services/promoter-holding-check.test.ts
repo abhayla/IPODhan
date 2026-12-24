@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   decideHoldingCheck,
+  holdingCheckStepResult,
+  makePromoterHoldingCheckDeps,
   pendingHoldingColumns,
   runPromoterHoldingCheck,
   type HoldingCandidate,
@@ -45,42 +47,72 @@ describe('promoter holding check (OD-308)', () => {
     expect(pendingHoldingColumns(candidate({ ...judged, value: '60' }, held(null)))).toEqual(['promoterHoldingPreIssue']);
   });
 
-  it('counts no try in a cycle where the source is down', async () => {
-    const write = vi.fn(async () => {});
-    const deps: HoldingCheckDeps = {
-      loadCandidates: async () => ['a', 'b', 'c'].map((s) => candidate(held('50'), held(null), s)),
+  const pageNaming = (name: string) => `<script>"company_name":"${name}","address_1":"1 Road"</script>`;
+  const cycle = async (fetchHtml: HoldingCheckDeps['fetchHtml'], slugs = ['a'], over: Partial<HoldingCheckDeps> = {}) => {
+    const write = vi.fn<HoldingCheckDeps['write']>(async () => {});
+    const summary = await runPromoterHoldingCheck({
+      loadCandidates: async () => slugs.map((s) => candidate(held('50'), held(null), s)),
       triedRecently: async () => false,
       markTried: async () => {},
       listedUrl: async () => null,
-      fetchHtml: async () => { throw new Error('503'); },
+      fetchHtml,
       write,
       now: () => 't',
       logger: { info: () => {}, warn: () => {} },
-    };
-    const summary = await runPromoterHoldingCheck(deps);
-    expect(summary.systemicFailure).toBe(true);
+      ...over,
+    });
+    return { summary, write };
+  };
+
+  it('counts no try when every read throws, and fails the step', async () => {
+    const { summary, write } = await cycle(async () => { throw new Error('503'); }, ['a', 'b', 'c']);
     expect(write).not.toHaveBeenCalled();
+    expect(holdingCheckStepResult(summary)).toMatchObject({ success: false });
   });
 
-  it('counts a try for a missing page, however many, even while other reads fail', async () => {
-    const run = async (slugs: string[], down: number) => {
-      let calls = 0;
-      const write = vi.fn(async () => {});
-      const summary = await runPromoterHoldingCheck({
-        loadCandidates: async () => slugs.map((s) => candidate(held('50'), held(null), s)),
-        triedRecently: async () => false,
-        markTried: async () => {},
-        listedUrl: async () => null,
-        fetchHtml: async () => { if (calls++ < down) throw new Error('503'); return '<html></html>'; },
-        write,
-        now: () => 't',
-        logger: { info: () => {}, warn: () => {} },
-      });
-      return { summary, writes: write.mock.calls.length };
-    };
-    const allAnswer = await run(['a', 'b', 'c', 'd'], 0);
-    expect([allAnswer.summary.systemicFailure, allAnswer.writes]).toEqual([false, 4]);
-    const halfDown = await run(['a', 'b', 'c', 'd', 'e', 'f'], 3);
-    expect([halfDown.summary.systemicFailure, halfDown.writes]).toEqual([true, 3]);
+  it.each(['<html>Just a moment...</html>', '', '<script>"address_1":"1 Road"</script>'])(
+    'reads a 200 answer with no issuer name (%j) as a failed read, not a missing page',
+    async (html) => {
+      const { summary, write } = await cycle(async () => html);
+      expect(write).not.toHaveBeenCalled();
+      expect([summary.pending, summary.noPage, summary.failed.length]).toEqual([0, 0, 1]);
+      expect(holdingCheckStepResult(summary).errors?.join(' ')).toContain('no issuer name');
+    }
+  );
+
+  it('still counts a try for a page that reads and names another company', async () => {
+    const { summary, write } = await cycle(async () => pageNaming('Another Limited'));
+    expect([summary.pending, summary.failed.length, write.mock.calls.length]).toEqual([1, 0, 1]);
+    expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('counts no try for one failed read in a cycle where the other reads answer', async () => {
+    let calls = 0;
+    const { summary, write } = await cycle(
+      async () => { if (calls++ === 0) throw new Error('503'); return pageNaming('Another Limited'); },
+      ['a', 'b', 'c', 'd']
+    );
+    expect([summary.failed.length, write.mock.calls.length]).toEqual([1, 3]);
+    expect(holdingCheckStepResult(summary).success).toBe(false);
+  });
+
+  it('asks the list when the stored link does not read', async () => {
+    const listed = 'https://www.chittorgarh.com/ipo/x/2/';
+    const { summary } = await cycle(
+      async (url) => (url === listed ? pageNaming('X Limited') : '<html></html>'),
+      ['a'],
+      { listedUrl: async () => listed }
+    );
+    expect([summary.pending, summary.failed.length]).toEqual([1, 0]);
+  });
+
+  it('reads a first list page with no rows as a failed read', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ reportTableData: [] }))));
+    try {
+      const deps = makePromoterHoldingCheckDeps({ db: {} as never, redis: {} as never, fetchHtml: async () => '', logger: { info: () => {}, warn: () => {} } });
+      await expect(deps.listedUrl(candidate(held('50'), held(null)))).rejects.toThrow('no rows');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

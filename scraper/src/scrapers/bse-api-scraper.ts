@@ -492,6 +492,11 @@ export function bseMarketMakerShares(
   return share >= 0.045 && share <= 0.105 ? reserved : undefined;
 }
 
+/** One SME demand table prints its time day first with dashes ("24-12-2026"); every other one month first. */
+function monthFirst(maxdt: string): string {
+  return maxdt.replace(/^(\d{1,2})-(\d{1,2})-(\d{4})/, '$2/$1/$3');
+}
+
 /**
  * Map BSE bid-demand category rows (Pubissues_GetBkbldgCatdem_ng/w `table2`)
  * into a ScrapedSubscription: `col3` = shares offered, `col4` = shares bid,
@@ -511,7 +516,7 @@ export function mapBSESubscription(
     const sr = String(r.SRNo ?? '').trim();
     const cat = String(r.col2 ?? '').trim();
     if (cat === 'Category' || sr === 'Sr.No.') continue; // header row
-    if (r.Maxdt) maxdt = String(r.Maxdt);
+    if (r.Maxdt) maxdt = monthFirst(String(r.Maxdt));
     const times = parseSubCell(r.col5);
     const offered = parseSubCell(r.col3);
     const bid = parseSubCell(r.col4);
@@ -624,15 +629,64 @@ const BSE_SME_DEMAND_TABLES = [
   'Pubissues_GetBkbldgCatdem_PAR_ng',
 ] as const;
 
+/** A range means a book-built issue, whose share count may hold an anchor part nobody can bid for. */
+function isPriceRange(priceBand: unknown): boolean {
+  return new Set(String(priceBand ?? '').match(/\d+(?:\.\d+)?/g)?.map(Number)).size > 1;
+}
+
+/**
+ * The total for an SME whose demand table prints bids but no shares offered and no times (BSE IPO
+ * 8167): all shares bid over all shares of the issue, the market maker's part in both. Null, so the
+ * figure stays blank, unless every part of that basis can be seen. No category figures.
+ */
+export function bseSmeTotalFromBids(
+  rows: BSESubscriptionRow[],
+  detail: BSEDetailRow,
+  companyName: string
+): ScrapedSubscription | null {
+  const data = rows.filter((r) => String(r.SRNo ?? '').trim() !== 'Sr.No.');
+  const totalRow = data.find((r) => String(r.col2 ?? '').trim() === 'Total');
+  if (!totalRow || data.some((r) => parseSubCell(r.col3) || String(r.col5 ?? '').trim() !== '')) return null;
+
+  const issue = parseSubCell(detail.Issue_Size_No_of_shares);
+  const marketMaker = bseMarketMakerShares(detail, {});
+  const bid = parseSubCell(totalRow.col4);
+  if (!issue || !marketMaker || !bid || isPriceRange(detail.Price_Band)) return null;
+
+  const sr = (r: BSESubscriptionRow) => String(r.SRNo ?? '').trim();
+  const marketMakerBidSeen = data.some(
+    (r) => sr(r).startsWith('2') && parseSubCell(r.col4) === marketMaker && parseSubCell(r.col8) === 1
+  );
+  const categorySum = data.filter((r) => /^[1-9]$/.test(sr(r))).reduce((sum, r) => sum + (parseSubCell(r.col4) ?? 0), 0);
+  if (!marketMakerBidSeen || categorySum !== bid) return null;
+
+  // A figure of ours carries the exchange's own time or is not made at all.
+  const asOn = parseIstMdyToUtcIso(monthFirst(String(totalRow.Maxdt ?? '')));
+  if (!asOn) return null;
+  return {
+    ipoCompanyName: companyName,
+    totalSubscription: Math.round((bid / issue) * 100) / 100,
+    sharesOffered: issue,
+    totalSharesBid: bid,
+    computedFromBids: true,
+    timestamp: asOn, // app-clock-ok: parsed from the time BSE prints on the row, never the app clock
+  };
+}
+
 /**
  * The SME demand table. BSE's own demand-schedule page reads an issue whose
  * `is_green_shoe` flag is S or BS from there, not from the book-built table.
- * Null when the issue is not flagged or neither table states a total with bids.
+ * A printed total wins; only when neither table prints one is it computed from the bids.
  */
-async function fetchBSESmeSubscription(ipoNo: number, companyName: string): Promise<ScrapedSubscription | null> {
+async function fetchBSESmeSubscription(
+  ipoNo: number,
+  companyName: string,
+  detail: () => Promise<BSEDetailRow | null>
+): Promise<ScrapedSubscription | null> {
   const schedule = await fetchBSEDemand('Pubissues_BSEDemSchd_GrShoe_ng', ipoNo);
   const flag = String(asArray<{ is_green_shoe?: unknown }>(schedule?.table)[0]?.is_green_shoe ?? '').trim();
   if (flag !== 'S' && flag !== 'BS') return null;
+  const unprinted: BSESubscriptionRow[][] = [];
   for (const table of BSE_SME_DEMAND_TABLES) {
     const json = await fetchBSEDemand(table, ipoNo);
     const rows = asArray<BSESubscriptionRow>(json?.table1);
@@ -642,7 +696,21 @@ async function fetchBSESmeSubscription(ipoNo: number, companyName: string): Prom
       'BSE SME demand table read (book-built table had nothing)'
     );
     if (reading && !isNothingRead(reading)) return reading;
+    if (!reading && rows.length > 0) unprinted.push(rows);
   }
+  if (unprinted.length === 0) return null;
+  const own = await detail();
+  for (const rows of unprinted) {
+    const computed = own ? bseSmeTotalFromBids(rows, own, companyName) : null;
+    if (computed) {
+      logger.info(
+        { ipoNo, total: computed.totalSubscription, sharesBid: computed.totalSharesBid, sharesOffered: computed.sharesOffered },
+        'BSE SME demand table read: total computed from BSE bids, BSE prints none'
+      );
+      return computed;
+    }
+  }
+  logger.warn({ ipoNo }, 'BSE SME demand table has no printed total and the bids cannot be turned into one');
   return null;
 }
 
@@ -654,9 +722,12 @@ export async function fetchBSESubscription(
 ): Promise<ScrapedSubscription | null> {
   const subJson = await fetchBSEDemand('Pubissues_GetBkbldgCatdem_ng', ipoNo);
   let reading = mapBSESubscription(asArray<BSESubscriptionRow>(subJson), companyName);
+  // A failed detail read only leaves the reserved count unknown (an SME's NII then stays blank).
+  let detailRead: Promise<BSEDetailRow | null> | undefined = knownDetail && Promise.resolve(knownDetail);
+  const readDetail = () => (detailRead ??= fetchBSEDetail(ipoNo).catch(() => null));
   if (!reading || isNothingRead(reading)) {
     // A failed read here leaves the first answer: nothing is stored from a zero one.
-    const sme = await fetchBSESmeSubscription(ipoNo, companyName).catch((err) => {
+    const sme = await fetchBSESmeSubscription(ipoNo, companyName, readDetail).catch((err) => {
       const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
       logger.warn({ ipoNo, error: err instanceof Error ? err.message : String(err), cause }, 'BSE SME demand table read failed');
       return null;
@@ -664,8 +735,7 @@ export async function fetchBSESubscription(
     reading = sme ?? reading;
   }
   if (!reading) return null;
-  // A failed detail read only leaves the reserved count unknown (an SME's NII then stays blank).
-  const detail = knownDetail ?? (await fetchBSEDetail(ipoNo).catch(() => null));
+  const detail = await readDetail();
   const marketMakerShares = detail ? bseMarketMakerShares(detail, reading) : undefined;
   return marketMakerShares ? { ...reading, marketMakerShares } : reading;
 }

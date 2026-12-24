@@ -8,14 +8,17 @@
  * @returns {IPODetailResponse} Comprehensive IPO data with relationships
  */
 
+import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 import { statementsOf } from '@/lib/services/financial-statements-read';
+import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
+import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { printableFinancials } from '@/lib/ipo-detail/document-financials';
-import { withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
+import { readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
@@ -184,6 +187,21 @@ export async function GET(
       hideNotApplicableRows(ipoWithRelations, 'financial_statements', await statementsOf(ipoWithRelations.id, evidence.adminHeld)),
       evidence
     );
+    const financialData = withReadTimeValuation(
+        withPromoterHoldingBasis(
+          printableFinancials(
+            gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence),
+            statements,
+            ipoWithRelations.priceRangeMax
+          ),
+          await readHoldingProvenance(
+            () => new FieldSourcesRepository(db, redis).findByTable(ipoWithRelations.id, 'financial_data'),
+            { ipoId: ipoWithRelations.id },
+            requestLogger
+          )
+        ),
+        await readTimeValuationFor(ipoWithRelations)
+      );
     const response: IPODetailResponse = {
       ipo: {
         ...shownIpo,
@@ -194,17 +212,18 @@ export async function GET(
       valuationFigures: statements.map(({ fiscalYear, basis, periodEnd, unit, pat, nav, epsDiluted }) => ({
         fiscalYear, basis, periodEnd, unit, pat, nav, epsDiluted,
       })),
-      financialData: withReadTimeValuation(
-        withPromoterHoldingBasis(
-          printableFinancials(
-            gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence),
-            statements,
-            ipoWithRelations.priceRangeMax
-          ),
-          await new FieldSourcesRepository(db, redis).findByTable(ipoWithRelations.id, 'financial_data').catch(() => [])
+      financialData,
+      // OD-312: a reason code for every field with no value; UNCONFIRMED counts as our failure.
+      blankReasons: await loadBlankReasons(ipoWithRelations, {
+        financialData,
+        listingNotConfirmed: (shownIpo as { listingNotConfirmed?: boolean }).listingNotConfirmed,
+        // An unproven ROE is blank on the page, so it is blank here too.
+        statements: withProvenReturns(
+          statements,
+          await new FinancialStatementsRepository(db, redis).listReturnProofs(ipoWithRelations.id).catch(() => []),
+          evidence.adminHeld
         ),
-        await readTimeValuationFor(ipoWithRelations)
-      ),
+      }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],

@@ -383,16 +383,21 @@ def _combine(*results):
 
 
 def check_allocation(qib, nii, retail):
-    """QIB+NII+Retail <= 100 and, book-built, QIB >= 50."""
+    """Spec 1.3 field 50: Reg 6(1) is QIB <= 50, NII >= 15, retail >= 35; Reg 6(2) is QIB >= 75,
+    NII <= 15, retail <= 10; either way the three are the whole Net Offer. A QIB portion far under 50
+    is legal (Shriram Food: 1 / 29 / 70)."""
     parts = [p for p in (qib, nii, retail) if p is not None]
     if len(parts) != 3:
         return missed("one or more allocation percentages missing")
     total = sum(parts)
-    if total > 100.0001:
-        return refused("allocation sums to %s > 100" % total)
-    if qib < 50:
-        return refused("book-built QIB portion %s%% < 50%%" % qib)
-    return True, "QIB %s + NII %s + Retail %s = %s" % (qib, nii, retail, total)
+    split = "QIB %s + NII %s + Retail %s" % (qib, nii, retail)
+    if abs(total - 100) > 0.5:
+        return refused("%s = %s, not the whole Net Offer" % (split, total))
+    capped = qib <= 50 and nii >= 15 and retail >= 35
+    floored = qib >= 75 and nii <= 15 and retail <= 10
+    if not (capped or floored):
+        return refused("%s fits neither Reg 6(1) nor Reg 6(2)" % split)
+    return True, "%s = %s" % (split, total)
 
 
 def _working_days_between(a, b):
@@ -1897,7 +1902,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         bound = r"\s*:\s*NOT\s+(?:MORE|LESS)\s+THAN\s*([\d.]+)\s*%"
         m = re.search(r"QIB PORTION" + bound, block, re.I)
         n = re.search(r"NON-?\s?INSTITUTIONAL PORTION" + bound, block, re.I)
-        r = re.search(r"RETAIL PORTION" + bound, block, re.I)
+        r = re.search(r"(?:RETAIL(?:\s+INDIVIDUAL)?|INDIVIDUAL\s+INVESTORS?)\s+PORTION" + bound, block, re.I)
         qib = float(m.group(1)) if m else None
         nii = float(n.group(1)) if n else None
         retail = float(r.group(1)) if r else None

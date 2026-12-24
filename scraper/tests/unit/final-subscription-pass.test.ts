@@ -6,6 +6,8 @@ import {
   isSubscriptionWriteProtected,
   finalPassDoneKey,
   finalPassSpacingKey,
+  finalPassAttemptsKey,
+  FINAL_SUBSCRIPTION_READER_VERSION,
   FINAL_PASS_MAX_ATTEMPTS,
   type FinalPassDeps,
   type FinalPassCandidate,
@@ -138,6 +140,20 @@ describe('runFinalSubscriptionPass', () => {
     expect(deps.fetchFinal).not.toHaveBeenCalled();
     expect(r.items[0].outcome).toBe('PROTECTED');
     expect([...done].some((k) => k.endsWith(':ipo-encube'))).toBe(true);
+  });
+
+  it('an unproven exchange may answer lower than a Chittorgarh fill, but not lower than an exchange figure', async () => {
+    const lower = async (chittorgarhFill: boolean) => {
+      const { deps } = makeDeps({
+        loadCandidates: async () => [{ id: 'i', companyName: 'S Ltd', symbol: 'S', closeDate: '2026-12-07', unproven: true }],
+        fetchFinal: async () => sub(80),
+        latest: async () => ({ ...after(85), chittorgarhFill }),
+      });
+      const r = await runFinalSubscriptionPass(deps, new Date('2026-12-08T04:00:00Z'));
+      return [r.items[0].outcome, vi.mocked(deps.persist).mock.calls.length];
+    };
+    expect(await lower(true)).toEqual(['WRITTEN', 1]);
+    expect(await lower(false)).toEqual(['SUPPRESSED', 0]);
   });
 
   it('reports a declined write (snapshot guard) without marking done, and names the figures on the last attempt', async () => {
@@ -284,6 +300,14 @@ describe('buildFinalSubscriptionPassDeps once-only state', () => {
     redis.store.delete(finalPassSpacingKey('a'));
     expect(await deps.claimAttempt('a')).toBe(2);
     expect(redis.expire).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives an IPO whose attempts an older reader used up fresh attempts under the new reader', async () => {
+    const redis = fakeRedis();
+    redis.counters.set('subscription:final:attempts:a', 6); // reader 1 keyed the count by IPO alone
+    const deps = buildFinalSubscriptionPassDeps(ports(redis));
+    expect(await deps.claimAttempt('a')).toBe(1);
+    expect(finalPassAttemptsKey('a')).toContain(`reader${FINAL_SUBSCRIPTION_READER_VERSION}`);
   });
 
   it('keeps done markers per stage and per IPO', async () => {

@@ -123,7 +123,7 @@ describe('IssueFactsCards: offer for sale on an SME issue (D75)', () => {
 
 describe('IpoDetailsTiles', () => {
   const t = {
-    blank: blankLabels('UPCOMING', new Set<string>()), priceMin: 114, priceMax: 120, issueType: 'BOOK_BUILDING', lotSize: 1200, minRetailLots: 2, issueSize: 700000000, marketCap: null };
+    blank: blankLabels({ 'ipos.priceRangeMax': 'NOT_ANNOUNCED_YET' }), priceMin: 114, priceMax: 120, issueType: 'BOOK_BUILDING', lotSize: 1200, minRetailLots: 2, issueSize: 700000000, marketCap: null };
   it('labels a band "Price band" and a fixed price "Issue price"', () => {
     expect(render(<IpoDetailsTiles {...t} />).container.textContent).toContain('Price band₹114 to ₹120');
     const fixed = render(<IpoDetailsTiles {...t} issueType="FIXED_PRICE" priceMin={120} />);
@@ -133,9 +133,9 @@ describe('IpoDetailsTiles', () => {
   it('works out the minimum investment from the lots rule', () => {
     expect(render(<IpoDetailsTiles {...t} />).container.textContent).toContain('₹2,88,0002 lots at ₹120');
   });
-  it('shows "To be declared", never N/A, for an undeclared price', () => {
+  it('shows "Not announced yet", never N/A, for an undeclared price', () => {
     const { container } = render(<IpoDetailsTiles {...t} priceMin={null} priceMax={null} lotSize={null} />);
-    expect(container.textContent).toContain('To be declared');
+    expect(container.textContent).toContain('Not announced yet');
     expect(container.textContent).not.toContain('N/A');
   });
 });

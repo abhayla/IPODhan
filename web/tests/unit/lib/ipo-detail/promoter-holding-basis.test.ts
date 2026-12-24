@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
+import { describe, it, expect, vi } from 'vitest';
+import { provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 
 const stored = { promoterHoldingPreIssue: '28.79', promoterHoldingPostIssue: '16.94' };
 const row = (fieldName: string, dataLineage: unknown, source = 'DRHP') => ({ fieldName, source, dataLineage });
@@ -25,5 +25,24 @@ describe('withPromoterHoldingBasis (OD-308)', () => {
     const proven = { basis: 'PROMOTER_AND_GROUP', ...mark('DIFFERS', '28.79') };
     expect(withPromoterHoldingBasis(stored, [row('promoterHoldingPreIssue', proven)])).toEqual(stored);
     expect(withPromoterHoldingBasis(stored, [row('promoterHoldingPreIssue', mark('DIFFERS', '28.79'), 'ADMIN')])).toEqual(stored);
+  });
+
+  it('blanks the holding and logs the cause when the source read fails', async () => {
+    const log = vi.fn();
+    const failure = new Error('read failed', { cause: new Error('connection refused') });
+    const provenance = await readHoldingProvenance(async () => { throw failure; }, { slug: 'x' }, { error: log });
+    expect(withPromoterHoldingBasis({ ...stored, revenue: '1' }, provenance)).toEqual({
+      promoterHoldingPreIssue: null, promoterHoldingPostIssue: null, revenue: '1',
+    });
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: 'x', err: 'read failed', cause: 'connection refused' }),
+      expect.stringContaining('holding')
+    );
+  });
+
+  it('reports a column as proven only on the documents own total, never when unread', () => {
+    expect(provenHolding([row('promoterHoldingPreIssue', { basis: 'PROMOTER_AND_GROUP' }), row('promoterHoldingPostIssue', mark('AGREES', '16.94'))]))
+      .toEqual({ preIssueProven: true, postIssueProven: false });
+    expect(provenHolding(null)).toEqual({ preIssueProven: false, postIssueProven: false });
   });
 });

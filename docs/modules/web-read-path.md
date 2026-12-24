@@ -17,6 +17,7 @@ None logged yet.
 ### Added 22-23 Dec
 - D61 (OD-270): strengths and RHP About are verbatim with the label "As stated by the company in the offer document". Label not built.
 - D74: Abhay approved (23 Dec 10:43 IST) the remaining PRs of `document-reading/mockup-rest-plan-2026-12-23.md`: subscription detail (row E-sub-detail), market cap and P/E (E-mockup-mcap-pe), share price after listing (E-mockup-after-listing), recently listed in the same industry (E-mockup-peers). Its first part, the listing price, is PR 2068.
+- E-mockup-peers (D74): the IPO page block "Recently listed in <industry>" (`IndustryPeersSection`) is built from our own rows: same `ipos.sector`, offering type IPO, listed in the past 12 months, visible, listing confirmed. Hidden under 3 peers; a median needs 3 figures; listing-day gain only from an exchange opening price; P/E is the read-time issue P/E. Separate from the prospectus "Listed peers" table.
 - D75 (OD-273): SME IPO pages show the offer for sale line when the split adds up.
 
 ## Gotchas

@@ -58,7 +58,15 @@ const PROSPECTUS_PRINTED = STANDALONE_ROWS.flatMap((r) =>
   }))
 );
 
-async function persist(rows: unknown[], ex: FilingExtraction, docType: 'RHP' | 'PRICE_BAND_AD' = 'RHP') {
+/** The legacy copies of the FY2024 standalone figures, in rupees crore. */
+const STORED_LEGACY = { revenueFy2024: '81.50', totalIncomeFy2024: '82.61', profitFy2024: '10.12' };
+
+async function persist(
+  rows: unknown[],
+  ex: FilingExtraction,
+  docType: 'RHP' | 'PRICE_BAND_AD' = 'RHP',
+  storedFinancialData: Record<string, string> | null = STORED_LEGACY
+) {
   const upsert = vi.fn(async (row: unknown) => row);
   const finData = vi.fn(async (row: unknown) => row);
   const deps = {
@@ -75,7 +83,7 @@ async function persist(rows: unknown[], ex: FilingExtraction, docType: 'RHP' | '
     intermediaries: { replaceForIpo: vi.fn(async () => []) },
     brlmTrackRecord: { upsert: vi.fn() },
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
-    financialData: { upsert: finData },
+    financialData: { upsert: finData, findByIPO: vi.fn(async () => storedFinancialData) },
     fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn(async () => ({})) },
     ipoDetailsWriter: { upsert: vi.fn() },
   } as unknown as FilingPersisterDeps;
@@ -93,6 +101,28 @@ describe('stored standalone figures give way to the group figures of the same do
     expect(byYear.get(2026)).toMatchObject({ revenue: '11709.34', totalIncome: '11876.01', pat: '1818.35', epsBasic: '12.11' });
     expect(byYear.get(2025)).toMatchObject({ pat: '1140.87' });
     expect(byYear.get(2024)).toMatchObject({ revenue: null, totalIncome: null, pat: null, epsBasic: null });
+  });
+
+  it('keeps a stored legacy figure that is not the set-aside figure of that year', async () => {
+    // profitFy2024 holds another reading (group figure), not the standalone 1011.76 lakh.
+    const { financial } = await persist(STANDALONE_ROWS, extraction(SET_ASIDE), 'RHP', {
+      ...STORED_LEGACY,
+      profitFy2024: '10.45',
+    });
+    expect(financial).toContainEqual(expect.objectContaining({ revenueFy2024: null, totalIncomeFy2024: null }));
+    expect(financial.some((row) => 'profitFy2024' in row)).toBe(false);
+  });
+
+  it('keeps net worth and EPS unless they hold the set-aside number of the latest year', async () => {
+    const rows = [stored(2026, { netWorth: '5000.00', epsBasic: '11.96' })];
+    const printed = { netWorth: [5000], epsBasic: [11.96] };
+    // No EPS in this reading, so the legacy EPS is not overwritten by the run itself.
+    const reading = extraction(printed);
+    delete reading.fields.eps_basic_by_fy;
+    const same = await persist(rows, reading, 'RHP', { netWorth: '50.00', eps: '11.96' });
+    expect(same.financial).toContainEqual(expect.objectContaining({ netWorth: null, eps: null }));
+    const other = await persist(rows, reading, 'RHP', { netWorth: '62.40', eps: '12.11' });
+    expect(other.financial.some((row) => row.netWorth === null || row.eps === null)).toBe(false);
   });
 
   it('still blocks when the stored figure is not one the document set aside (two group readings differ)', async () => {

@@ -1,12 +1,32 @@
 import { describe, it, expect } from 'vitest';
-import { SLOT_DECIDED_SWITCHES, switchOn } from './slot-switches';
+import { PRODUCTION_PROVEN_SWITCHES, SLOT_DECIDED_SWITCHES, switchOn } from './slot-switches';
 
 describe('OD-302: document-field switches decided by the deploy slot', () => {
-  it.each(SLOT_DECIDED_SWITCHES)('%s is on in staging and off in production and an unknown slot', (name) => {
+  const stillStagingOnly = SLOT_DECIDED_SWITCHES.filter(
+    (name) => !(PRODUCTION_PROVEN_SWITCHES as readonly string[]).includes(name)
+  );
+
+  it.each(stillStagingOnly)('%s is on in staging and off in production and an unknown slot', (name) => {
     expect(switchOn(name, { DEPLOY_SLOT: 'staging' })).toBe(true);
     expect(switchOn(name, { DEPLOY_SLOT: 'prod' })).toBe(false);
     expect(switchOn(name, { DEPLOY_SLOT: 'qa' })).toBe(false);
     expect(switchOn(name, {})).toBe(false);
+  });
+
+  it.each(['ENABLE_IPO_SHARE_COUNTS', 'ENABLE_IPO_SELLING_SHAREHOLDERS', 'ENABLE_IPO_MAX_APPLICANTS'])(
+    '%s is proven, so it is on in production too, off with no known slot, and "false" switches it off',
+    (name) => {
+      expect(switchOn(name, { DEPLOY_SLOT: 'staging' })).toBe(true);
+      expect(switchOn(name, { DEPLOY_SLOT: 'prod' })).toBe(true);
+      expect(switchOn(name, { DEPLOY_SLOT: 'qa' })).toBe(false);
+      expect(switchOn(name, {})).toBe(false);
+      expect(switchOn(name, { DEPLOY_SLOT: 'prod', [name]: 'false' })).toBe(false);
+      expect(switchOn(name, { DEPLOY_SLOT: 'prod', [name]: '' })).toBe(false);
+    }
+  );
+
+  it('keeps the offer-document share-count reader off in production: a draft figure would replace the page value', () => {
+    expect(switchOn('ENABLE_DOC_SHARE_COUNTS', { DEPLOY_SLOT: 'prod' })).toBe(false);
   });
 
   it('lets an explicit server setting win over the slot, and fails closed on an empty one', () => {

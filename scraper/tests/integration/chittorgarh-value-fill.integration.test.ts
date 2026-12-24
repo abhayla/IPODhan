@@ -87,7 +87,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     const rows = await db.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, IPO_ID));
     expect(gateStatements(ipo, rows as never[], evidence).map((r: any) => r.totalIncome)).not.toContain(null);
     const shown = gateStatements(ipo, rows as never[], evidence).find((r: any) => r.fiscalYear === 2025) as any; // the KPI table's latest year
-    expect([shown.roce, shown.nav]).not.toContain(null);
+    expect([shown.roce ?? null, shown.nav ?? null]).toEqual([null, null]); // D103: ratios are withheld
   });
 
   it('writes nothing decided on an older read, and marks the basis flag it set (R-PR2166 W3, W8)', async () => {
@@ -140,7 +140,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
 
     expect(await run()).toMatchObject({ read: 1, failed: [] });
     expect((await shown()).year.totalIncome).toBe('274.74');
-    expect((await shown()).year.pat).not.toBeNull();
+    expect((await shown()).year.pat).toBeNull(); // D103: profit is withheld, the draft figure stays hidden
     expect((await shown()).data.netWorth).toBe('70.69');
     expect((await data()).totalAssets).toBe('900.00');
     expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
@@ -185,6 +185,26 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect(await sourceOf('netWorth')).toBe('DRHP');
     expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
     expect((await shown()).income).toBe('274.74');
+  });
+
+  it('corrects older part-year copies of an IPO outside the window, and fills nothing new (OD-309)', async () => {
+    await db.update(schema.ipos)
+      .set({ status: 'LISTED', closeDate: '2026-01-10', verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' } as never)
+      .where(eq(schema.ipos.id, IPO_ID));
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '70.69', totalBorrowing: '12.00', profitFy2022: '3.00' } as never);
+    // The captured page with its newest column made a part year, so FY2025 is the latest full one.
+    const partYear = HTML.replaceAll("<th class='text-end'>31 Mar 2026</th>", "<th class='text-end'>30 Jun 2026</th>");
+    const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => partYear, logger: silent });
+    const mine = async () => (await live.loadCandidates()).filter((c) => c.ipoId === IPO_ID);
+    expect(await mine()).toMatchObject([{ backlog: true }]);
+
+    await runChittorgarhValueFill({ ...live, pageIsOwn: async () => true, loadCandidates: mine });
+    expect((await data()).netWorth).toBe('58.28');
+    // Neither matches a part-year column, or a printed full year: left as stored.
+    expect((await data()).totalBorrowing).toBe('12.00');
+    expect((await data()).profitFy2022).toBe('3.00');
+    expect((await data()).reservesAndSurplus).toBeNull();
+    expect(await statement(2026)).toBeUndefined();
   });
 
   it('never replaces a figure a document wrote', async () => {
