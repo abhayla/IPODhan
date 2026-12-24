@@ -1651,6 +1651,8 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
   upcoming?: boolean;
   /** Closed or listed, and listed (or, with no listing date, closed) within `RECENT_LISTING_DAYS`. */
   justClosed?: boolean;
+  /** Closed and not yet listed: read in the same first group as upcoming and open issues. */
+  awaitingListing?: boolean;
   /** The purge takes the files within `REREAD_PURGE_IMMINENT_MS`: read now or never. */
   purgeImminent?: boolean;
   /** OD-330: the oldest version any of its pending documents was last read at (`rereadAgeKey`). */
@@ -1706,6 +1708,9 @@ export interface RereadSelection {
  */
 const FILING_REREAD_TYPES: ReadonlySet<string> = new Set(EXTRACTABLE_DOC_TYPES.map((t) => String(t).toUpperCase()));
 
+/** Stored statuses an issue can have before it lists (a stale UPCOMING or OPEN is past its close). */
+const AWAITING_LISTING_STATUSES: ReadonlySet<string> = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
+
 export function selectRereadCandidates(
   ipos: ReadonlyArray<RereadIpoRow>,
   documentsByIpoId: ReadonlyMap<string, StoredReadDocument[]>,
@@ -1740,6 +1745,10 @@ export function selectRereadCandidates(
     const justClosed =
       !upcomingOrOpen && (status !== 'WITHDRAWN' && status !== 'POSTPONED') &&
       listed !== null && istDayIso(listed) >= istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
+    // Allotment and listing are still ahead, so readers treat the issue as a current one.
+    const listingDay = day(ipo.listingDate);
+    const awaitingListing =
+      justClosed && AWAITING_LISTING_STATUSES.has(status) && (!listingDay || istDayIso(listingDay) >= istDayIso(now));
     for (const d of documentsByIpoId.get(ipo.id) ?? []) {
       const type = d.type.toUpperCase();
       // The filing re-read path's own types (anchors and corrigenda have their own readers, not re-opened here).
@@ -1772,7 +1781,7 @@ export function selectRereadCandidates(
       : null;
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
     const { closeDate: _c, openDate: _o, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
-    out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, purgeImminent, oldestReadVersion, oldestFinalReadVersion }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
+    out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
   }
   return out;
 }
@@ -1797,14 +1806,14 @@ export function orderForRereads<T extends { id: string }>(
   // Compared left to right, ascending: tier, then that tier's own keys.
   const keys = (ipo: T): number[] => {
     const r = rereads.get(ipo.id);
-    if (!r) return [4, 0, 0, 0];
+    if (!r) return [5, 0, 0, 0];
     const purge = r.purgeDueAt?.getTime() ?? LAST;
     const opens = r.openDate?.getTime() ?? LAST;
     const closedRecency = r.closeDate ? -r.closeDate.getTime() : LAST;
     const current = r.upcomingOrOpen === true;
     if (r.purgeImminent) return [0, purge, current ? opens : LAST, closedRecency];
     if (current) return [r.upcoming ? 1 : 2, opens, purge, 0];
-    return [3, purge, closedRecency, 0];
+    return [r.awaitingListing ? 3 : 4, purge, closedRecency, 0];
   };
   return ipos
     .map((ipo, index) => ({ ipo, index, key: keys(ipo) }))
@@ -1836,7 +1845,7 @@ export function planRereadPasses(
   const outOfWindow = outside
     .slice(0, limit)
     .map(
-      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, purgeImminent: _i, oldestReadVersion: _v, oldestFinalReadVersion: _f, ...c }) =>
+      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, awaitingListing: _a, purgeImminent: _i, oldestReadVersion: _v, oldestFinalReadVersion: _f, ...c }) =>
         c as ExtractionOnlyCandidate
     );
   return {
@@ -1847,8 +1856,8 @@ export function planRereadPasses(
 }
 
 /**
- * The visits of a re-read pass, in order. A cycle has about three slots, so every upcoming, open or
- * just listed IPO's final offer document is offered before any IPO's remaining documents. Files about to be
+ * The visits of a re-read pass, in order. A cycle has about three slots, so every upcoming, open,
+ * not yet listed or just listed IPO's final offer document is offered before any IPO's remaining documents. Files about to be
  * purged still go first, whole.
  *
  * OD-330: among just listed IPOs, and among older ones, the one last read at the oldest version goes first,
@@ -1866,9 +1875,15 @@ export function rereadVisits<T extends { id: string }>(
     const version = (i: T): string => rereads.get(i.id)?.[key] ?? NO_PENDING_READ;
     return [...list].sort((a, b) => (version(a) < version(b) ? -1 : version(a) > version(b) ? 1 : 0));
   };
-  const current = rest.filter((i) => rereads.get(i.id)?.upcomingOrOpen);
-  const justClosed = rest.filter((i) => rereads.get(i.id)?.justClosed).sort((a, b) => closed(b) - closed(a));
-  const older = rest.filter((i) => !rereads.get(i.id)?.upcomingOrOpen && !rereads.get(i.id)?.justClosed);
+  const first = (i: T): boolean => {
+    const r = rereads.get(i.id);
+    return r?.upcomingOrOpen === true || r?.awaitingListing === true;
+  };
+  const current = rest.filter(first);
+  const justClosed = rest
+    .filter((i) => !first(i) && rereads.get(i.id)?.justClosed)
+    .sort((a, b) => closed(b) - closed(a));
+  const older = rest.filter((i) => !first(i) && !rereads.get(i.id)?.justClosed);
   return [
     ...imminent.map(visit(false)),
     ...[...current, ...oldestFirst(justClosed, 'oldestFinalReadVersion')].map(visit(true)),
