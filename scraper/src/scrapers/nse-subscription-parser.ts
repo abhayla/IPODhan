@@ -108,6 +108,43 @@ function emptySubscription(
   };
 }
 
+/** One row of the subscription table on NSE's detail page: the category cell and the last cell. */
+export interface NSESubscriptionTableRow {
+  category: string;
+  value: string;
+}
+
+/**
+ * The browser fallback's table. A category the table does not list stays absent, never 0, and a
+ * table with no Total row is not a reading: the largest category is not the issue's total.
+ */
+export function parseNSESubscriptionTableRows(
+  rows: NSESubscriptionTableRow[],
+  symbol: string,
+  companyName: string
+): ScrapedSubscription | null {
+  const found: Partial<ScrapedSubscription> = {};
+  for (const row of rows) {
+    const category = row.category.trim().toUpperCase();
+    const match = row.value.replace(/,/g, '').match(/\d+(\.\d+)?/);
+    if (!match) continue;
+    const times = Number(match[0]);
+    if (category.includes('QIB') || category.includes('QUALIFIED INSTITUTIONAL')) found.qibSubscription = times;
+    else if (category.includes('NII') || category.includes('NON-INSTITUTIONAL') || category.includes('NON INSTITUTIONAL')) found.niiSubscription = times;
+    else if (category.includes('RETAIL') || category.includes('RII') || category.includes('INDIVIDUAL')) found.retailSubscription = times;
+    else if (category.includes('EMPLOYEE')) found.employeeSubscription = times;
+    else if (category.includes('TOTAL') || category.includes('OVERALL')) found.totalSubscription = times;
+  }
+  if (found.totalSubscription === undefined) return null;
+  return {
+    ...found,
+    ipoCompanyName: companyName,
+    ipoSymbol: symbol,
+    totalSubscription: found.totalSubscription,
+    timestamp: new Date().toISOString(),
+  };
+}
+
 /**
  * Parse `/api/ipo-active-category` into a CONSOLIDATED subscription snapshot.
  *
