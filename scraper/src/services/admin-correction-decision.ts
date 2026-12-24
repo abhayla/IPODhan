@@ -14,6 +14,11 @@ export interface StoredIpo {
   closeDate: string | null;
   allotmentDate: string | null;
   listingDate: string | null;
+  /** financial_data per-year figures in Rs crore. */
+  revenueFy2022?: number | null; revenueFy2023?: number | null; revenueFy2024?: number | null;
+  totalIncomeFy2022?: number | null; totalIncomeFy2023?: number | null; totalIncomeFy2024?: number | null;
+  profitFy2022?: number | null; profitFy2023?: number | null; profitFy2024?: number | null;
+  ebitdaFy2022?: number | null; ebitdaFy2023?: number | null; ebitdaFy2024?: number | null;
 }
 
 export interface CorrectionRequest {
@@ -30,7 +35,7 @@ export interface CorrectionRequest {
 }
 
 export interface CorrectionWrite {
-  tableName: 'ipos' | 'listing_performance';
+  tableName: 'ipos' | 'listing_performance' | 'financial_data';
   fieldName: keyof StoredIpo;
   value: number | string | null;
 }
@@ -39,7 +44,11 @@ export type CorrectionPlan = { ok: true; writes: CorrectionWrite[] } | { ok: fal
 
 const NUMBER_FIELDS = { price_min: 'priceRangeMin', price_max: 'priceRangeMax', issue_price: 'issuePrice', lot_size: 'lotSize', face_value: 'faceValue', issue_size: 'issueSize' } as const;
 const DATE_FIELDS = { open_date: 'openDate', close_date: 'closeDate', allotment_date: 'allotmentDate', listing_date: 'listingDate' } as const;
-export const CORRECTABLE_FIELDS = ['price_band', ...Object.keys(NUMBER_FIELDS), ...Object.keys(DATE_FIELDS)];
+const PER_YEAR = [['revenue', 'revenueFy'], ['total_income', 'totalIncomeFy'], ['profit', 'profitFy'], ['ebitda', 'ebitdaFy']] as const;
+export const YEAR_FIELDS = Object.fromEntries(
+  PER_YEAR.flatMap(([field, column]) => ([2022, 2023, 2024] as const).map((y) => [`${field}_fy${y}`, `${column}${y}` as const])),
+);
+export const CORRECTABLE_FIELDS = ['price_band', ...Object.keys(NUMBER_FIELDS), ...Object.keys(DATE_FIELDS), ...Object.keys(YEAR_FIELDS)];
 
 const EVIDENCE_HOSTS = ['bseindia.com', 'nseindia.com', 'sebi.gov.in'];
 /** Whole-share rounding of a printed issue size. */
@@ -68,6 +77,21 @@ function isDate(v: string): boolean {
 }
 const toNumber = (v: string) => (/^\d+(\.\d+)?$/.test(v) && Number(v) > 0 ? Number(v) : null);
 const show = (v: number | string | null) => (v === null ? 'blank' : String(v));
+/** Rs crore as stored: at most two decimals; only profit and EBITDA can be a loss. */
+const toCrore = (v: string, field: string) =>
+  (/^-?\d+(\.\d{1,2})?$/.test(v) && Number(v) !== 0 && (Number(v) > 0 || /^(profit|ebitda)_/.test(field)) ? Number(v) : null);
+
+/** Revenue and profit are parts of total income, so neither can be above it in the same year. */
+function yearProblem(next: StoredIpo, fieldName: string): string | null {
+  const year = fieldName.slice(-4) as '2022' | '2023' | '2024';
+  const total = next[`totalIncomeFy${year}`];
+  if (total === null || total === undefined) return null;
+  for (const part of ['revenue', 'profit'] as const) {
+    const value = next[`${part}Fy${year}`];
+    if (value !== null && value !== undefined && value > total * 1.001) return `${part} ${value} would be above total income ${total} for FY${year}`;
+  }
+  return null;
+}
 
 function bandProblem(next: StoredIpo, changed: ReadonlySet<keyof StoredIpo>): string | null {
   const { priceRangeMin: floor, priceRangeMax: cap, faceValue, issuePrice } = next;
@@ -88,6 +112,9 @@ function bandProblem(next: StoredIpo, changed: ReadonlySet<keyof StoredIpo>): st
   return null;
 }
 
+const tableOf = (field: keyof StoredIpo): CorrectionWrite['tableName'] =>
+  field === 'issuePrice' ? 'listing_performance' : (Object.values(YEAR_FIELDS) as string[]).includes(field) ? 'financial_data' : 'ipos';
+
 export function planCorrection(req: CorrectionRequest, stored: StoredIpo): CorrectionPlan {
   if (!CORRECTABLE_FIELDS.includes(req.field)) return no(`field must be one of ${CORRECTABLE_FIELDS.join(', ')}`);
   if (!isOfficialEvidence(req.evidence)) return no('evidence must be an https link on bseindia.com, nseindia.com or sebi.gov.in');
@@ -97,7 +124,14 @@ export function planCorrection(req: CorrectionRequest, stored: StoredIpo): Corre
   if (blank && !req.reason?.trim()) return no('setting a value blank needs a reason');
 
   let targets: Array<{ fieldName: keyof StoredIpo; value: number | string | null }>;
-  if (req.field === 'price_band') {
+  if (req.field in YEAR_FIELDS) {
+    const fieldName = YEAR_FIELDS[req.field];
+    const have = stored[fieldName] ?? null;
+    if (have === null ? expected !== 'blank' : Number(expected) !== have) return no(`stored value is ${show(have)}, not ${expected}`);
+    const next = blank ? null : toCrore(value, req.field);
+    if (!blank && next === null) return no(`${value} is not a Rs crore figure for ${req.field}`);
+    targets = [{ fieldName, value: next }];
+  } else if (req.field === 'price_band') {
     const have = `${show(stored.priceRangeMin)}-${show(stored.priceRangeMax)}`;
     if (expected !== have && !(expected === 'blank' && have === 'blank-blank')) return no(`stored value is ${have}, not ${expected}`);
     const parts = blank ? [null, null] : value.split('-').map((p) => toNumber(p));
@@ -126,6 +160,10 @@ export function planCorrection(req: CorrectionRequest, stored: StoredIpo): Corre
 
   const band = bandProblem(next, changed);
   if (band) return no(band);
+  if (req.field in YEAR_FIELDS) {
+    const year = yearProblem(next, YEAR_FIELDS[req.field]);
+    if (year) return no(year);
+  }
 
   if (changed.has('issueSize') && next.issueSize !== null) {
     const shares = toNumber(req.shares?.trim() ?? '');
@@ -146,5 +184,5 @@ export function planCorrection(req: CorrectionRequest, stored: StoredIpo): Corre
   const capFirst = changed.has('priceRangeMin') && changed.has('priceRangeMax') && (next.priceRangeMax ?? 0) >= (stored.priceRangeMin ?? 0)
     && (next.priceRangeMin ?? 0) > (stored.priceRangeMin ?? 0);
   if (capFirst) changes.reverse();
-  return { ok: true, writes: changes.map((c) => ({ tableName: c.fieldName === 'issuePrice' ? 'listing_performance' : 'ipos', ...c })) };
+  return { ok: true, writes: changes.map((c) => ({ tableName: tableOf(c.fieldName), ...c })) };
 }
