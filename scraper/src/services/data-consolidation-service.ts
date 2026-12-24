@@ -1496,8 +1496,10 @@ export class DataConsolidationService {
         ) {
           const key = fieldSource.fieldName;
           existingSourceMap.set(key, {
-            // Use value from field source (stored in DB) or fall back to existingData parameter
-            value: input.existingData?.[key] ?? fieldSource.value,
+            // The stored cell wins, blank included: a blanked impossible figure keeps its old field_sources
+            // row, and falling back to it would write the figure back (E-doc-eps-followups W3). The
+            // provenance value stands in only when the caller did not read the column.
+            value: input.existingData?.[key] !== undefined ? input.existingData[key] : fieldSource.value,
             source: fieldSource.source,
             updatedAt: fieldSource.updatedAt,
             // T-520 round 2: the document this value came from, so a

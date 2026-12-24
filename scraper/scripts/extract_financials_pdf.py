@@ -422,6 +422,17 @@ def _unit_cell(line, label_end):
     return _CELL_UNITS[cell.group(1).lower()], tail[cell.end():]
 
 
+# "Net worth(3), as restated (C) 1,374.49 ...": the qualifier after the label says whose figure it is, not
+# that the row is prose.
+_RESTATED_QUALIFIER = re.compile(r"\s*(?:\(\d{1,2}\))?\s*,?\s*as\s+restated\b(?:\s*\([A-Z]\))?", re.I)
+
+
+def _label_end(line, end):
+    """Where the row's figures may start: past an "as restated" qualifier that follows the label."""
+    qualifier = _RESTATED_QUALIFIER.match(line, end)
+    return qualifier.end() if qualifier else end
+
+
 def _is_clean_data_row(line, label_end):
     return not _HAS_LETTER.search(_unit_cell(line, label_end)[1])
 
@@ -858,7 +869,7 @@ def _basis_eps(page_texts):
         lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
         # The section names EPS in its preamble first (Atharva); the table is under a later mention.
         for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
-            found = {}
+            found, first = {}, None
             for at in range(start + 1, min(start + 16, len(lines))):
                 ln = lines[at]
                 row = _EPS_YEAR_ROW.match(ln)
@@ -866,6 +877,7 @@ def _basis_eps(page_texts):
                     year = 2000 + int(row.group(2)) if row.group(2) else int(row.group(1))
                     value = row.group(3)
                     if not found:
+                        first = at
                         post_half = _bonus_columns(lines[max(0, at - 6):at])
                     if post_half:
                         # The bonus-adjusted figure wins (E-DOC-pr1 decision_eps). A row whose
@@ -878,6 +890,8 @@ def _basis_eps(page_texts):
                 elif found and _EPS_TABLE_END.search(ln):
                     break
             if len(found) >= 2:
+                if _standalone_beside_consolidated(lines, first):
+                    return {}, None
                 return found, index
     return {}, None
 
@@ -1052,6 +1066,12 @@ _SHARE_COUNT_HEADING = re.compile(
     r"^\W*(?:\(?\w{1,3}[).]\s*)?(?:total\s+)?(?:the\s+)?"
     r"(?:weighted\s+average\s+(?:number|no\.)"
     r"|(?:number|no\.)\s+of\s+(?:weighted\s+average\s+)?(?:equity\s+)?shares)", re.I)
+# "Basic weighted average number of shares 45,000": a count row that opens with Basic/Diluted. Only a row
+# carrying figures counts, so a formula line ("Diluted Weighted average number of ... shares") opens no block.
+_BASIC_SHARE_COUNT_ROW = re.compile(
+    r"^\W*(?:\(?\w{1,3}[).]\s*)?(?:basic|diluted)(?:\s*(?:and|&)\s*diluted)?\W{0,4}"
+    r"(?:weighted\s+average\s+(?:number|no\.)"
+    r"|(?:number|no\.)\s+of\s+(?:weighted\s+average\s+)?(?:equity\s+)?shares)", re.I)
 _PER_SHARE_HEADING = re.compile(
     r"per\s+(?:equity\s+)?share|\bEPS\b|earnings?\s+per", re.I)
 
@@ -1071,6 +1091,9 @@ def _share_count_lines(lines):
             out.add(i)
             if not money_values(ln):
                 inside = True
+            continue
+        if _BASIC_SHARE_COUNT_ROW.search(ln) and money_values(ln):
+            out.add(i)
             continue
         if inside and _PER_SHARE_HEADING.search(ln):
             inside = False
@@ -1624,6 +1647,31 @@ def run_plausibility(metrics, unit_stated, unit_phrase, unit_page, table_page,
     return checks, kept, rejected
 
 
+# A statement's own title line: "STANDALONE FINANCIAL STATEMENT OF PROFIT & LOSS", "Notes forming part of
+# the Restated Consolidated Financial Statements".
+_STATEMENT_TITLE = re.compile(
+    r"^\W*(?:notes?\s+(?:forming\s+(?:an?\s+)?(?:integral\s+)?part\s+of|to)\s+(?:the\s+)?)?(?:restated\s+)?"
+    r"(?:(standalone|consolidated)\s+(?:restated\s+)?(?:financial|statement|summary|balance\s+sheet|profit)"
+    r"|statements?\s+of\s+(?:restated\s+)?(standalone|consolidated))", re.I)
+_TITLE_LINE = 100
+
+
+def _statement_bases(text):
+    """The bases ('standalone', 'consolidated') the statement titles on a page name."""
+    return {(m.group(1) or m.group(2)).lower()
+            for m in (_STATEMENT_TITLE.match(ln) for ln in (text or "").split("\n") if len(ln) <= _TITLE_LINE) if m}
+
+
+def _without_standalone_statements(page_texts):
+    """`page_texts` with every standalone statement page emptied, when the document also prints a
+    consolidated profit and loss statement: the company's figures are then the group's, and a figure
+    the consolidated pages do not give stays blank."""
+    bases = {i: _statement_bases(t) for i, t in page_texts}
+    if not any("consolidated" in bases[i] and _parse_pnl_page(t) for i, t in page_texts):
+        return page_texts
+    return [(i, "" if bases[i] == {"standalone"} else t) for i, t in page_texts]
+
+
 def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     """Pure core: given [(page_index, text)], return the extracted financials.
 
@@ -1648,7 +1696,7 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     }
 
     # A subsidiary's or group company's table carries the same labels: it is emptied before any read.
-    page_texts = without_other_companies(page_texts)
+    page_texts = _without_standalone_statements(without_other_companies(page_texts))
 
     # 1. Parse EVERY candidate P&L page; keep the richest (most metrics, then most
     #    annual columns). This skips summary/index pages that carry the title but no
@@ -1697,10 +1745,11 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                         or _in_comparison_table(page_lines, n)):
                     continue
                 m = rx.search(ln)
-                if m and _is_clean_data_row(ln, m.end()):
+                end = m and (_label_end(ln, m.end()) if key == "netWorth" else m.end())
+                if m and _is_clean_data_row(ln, end):
                     mapped = align(ln)
                     if mapped:
-                        row_unit = _unit_cell(ln, m.end())[0] or page_unit
+                        row_unit = _unit_cell(ln, end)[0] or page_unit
                         if _table_disagrees_with_statement(
                                 page_lines, n, align, best["metrics"], page_unit,
                                 best["unit"] if best["unitStated"] else None):
