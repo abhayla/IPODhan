@@ -299,6 +299,8 @@ def header_columns(rows, row_at, columns, reach, issuer):
             if dates[n] is None and len(years) == 1 \
                     and not (K._MONTH_MARK.search(" ".join(c)) or _PART_YEAR.search(" ".join(c))):
                 bare[n] = int(years.pop())
+        if _may_hold_the_comparative_quarter(dates, bare):
+            return None
         anchored = _past_the_latest_quarter(dates, bare)
         for n, year in bare.items():
             if n in anchored or _nearer_a_full_year([rows[i] for i in band], centres[n]):
@@ -324,6 +326,22 @@ def _past_the_latest_quarter(dates, bare):
             found.add(n)
             n += step
     return found
+
+
+def _may_hold_the_comparative_quarter(dates, bare):
+    """"June 2025 | 2024 | 2025": the bare year beside the latest quarter is earlier and a later one
+    returns to the quarter's year, so it may be last year's quarter. A wide March heading can stand
+    nearer to it than the quarter heading does."""
+    part = [(d[0], n) for n, d in enumerate(dates) if d and d[1] != 3]
+    if not part:
+        return False
+    year, at = max(part)
+    # A March heading wide enough to reach that column dates it just as wrongly as a bare year does.
+    march = {n: d[0] for n, d in enumerate(dates) if d and d[1] == 3}
+    march.update(bare)
+    return any(march.get(at + step, year) < year and any(
+        march.get(n) == year for n in range(at + 2 * step, len(dates) if step > 0 else -1, step))
+        for step in (-1, 1))
 
 
 def _nearer_a_full_year(band, centre):

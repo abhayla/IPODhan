@@ -310,3 +310,17 @@ def test_a_short_month_name_is_still_a_quarter_heading():
                      row(52, "Particulars", ("2025", "2024", "2025"), (290, 390, 490)),
                      row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 390, 490)))
             assert (2024, 3, 31) not in reads_of(p), (month, full)
+
+
+def test_a_wide_march_heading_does_not_claim_last_years_quarter():
+    for quarter, full in (("June 30,", "Fiscal year ended March 31,"), ("Sep 30,", "As at March 31,")):
+        p = page(0, row(20, "Key performance indicators"),
+                 words(quarter, 290, 40) + words(full, 430, 40),
+                 row(52, "Particulars", ("2025", "2024", "2025"), (290, 390, 490)),
+                 row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 390, 490)))
+        assert reads_of(p) == {}, (quarter, full)
+        near = page(0, row(20, "Key performance indicators"),
+                    words(quarter, 290, 40) + words("Fiscal year ended March 31,", 380, 40),
+                    row(52, "Particulars", ("2025", "2024", "2025"), (290, 350, 410)),
+                    row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 350, 410)))
+        assert (2024, 3, 31) not in reads_of(near), quarter
