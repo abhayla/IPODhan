@@ -204,6 +204,9 @@ export interface FinancialPerformanceChartsProps {
   /** Columns whose stored value an admin saved (OD-102): final, shown with no year. */
   adminFinal?: readonly string[];
 
+  /** Whether the document figure tables are on the page (they print total assets). */
+  documentTables?: boolean;
+
   /** Initial expanded state (default: false) */
   defaultExpanded?: boolean;
 

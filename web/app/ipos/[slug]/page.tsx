@@ -635,7 +635,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     const value = stored?.[field];
     return value !== null && value !== undefined && isAdminFinal(field, Number(value), stored?.kpiPeriods);
   });
-  const showFinancials = hasFinancialsContent(financialData, financialStatementRows, ipo.priceRangeMax, adminFinalFigures);
+  const showFinancials = hasFinancialsContent(financialData, financialStatementRows, ipo.priceRangeMax, adminFinalFigures, documentFinancialTablesOn());
   const hasSubscriptionContent = showSubscription && hasMinimumSubscriptionData(subscriptions || []);
 
   // Sticky anchor nav (Screener pattern) — only sections that actually render
@@ -1080,6 +1080,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   statements={financialStatementRows}
                   priceCap={ipo.priceRangeMax}
                   adminFinal={adminFinalFigures}
+                  documentTables={documentFinancialTablesOn()}
                 />
                 </section>
               )}

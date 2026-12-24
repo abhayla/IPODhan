@@ -129,9 +129,8 @@ export function EBITDAChart({
   };
 
   // Calculate average margin for badge
-  const avgMargin = ebitdaData.reduce((sum, d) => {
-    return sum + (d.ebitdaMargin || 0);
-  }, 0) / ebitdaData.length;
+  const margins = ebitdaData.flatMap((d) => (d.ebitdaMargin === null ? [] : [d.ebitdaMargin]));
+  const avgMargin = margins.length > 0 ? margins.reduce((sum, m) => sum + m, 0) / margins.length : 0;
 
   return (
     <ChartContainer

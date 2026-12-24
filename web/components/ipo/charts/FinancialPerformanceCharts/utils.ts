@@ -98,9 +98,35 @@ const toCrore = (v: string | null | undefined, unit: string): number | null => {
   return n;
 };
 
+type Measure = keyof ChartFigures;
+
+const STATEMENT_MEASURES: Array<[Measure, 'revenue' | 'pat' | 'ebitda' | 'totalIncome']> = [
+  ['revenue', 'revenue'], ['profit', 'pat'], ['ebitda', 'ebitda'], ['totalIncome', 'totalIncome'],
+];
+
+/** `year:measure` for every figure a statement row holds and the sanity check refuses: no column may bring it back. */
+function refusedFigures(statements: FinancialStatementView[], priceCap?: number | null): Set<string> {
+  const { rows } = sanitizeStatementRows(statements, { priceCap });
+  const kept = new Set<string>();
+  for (const row of rows) {
+    for (const [measure, key] of STATEMENT_MEASURES) {
+      if (parseNumeric(row[key]) !== null) kept.add(`${row.fiscalYear}:${row.basis}:${measure}`);
+    }
+  }
+  const refused = new Set<string>();
+  for (const row of statements) {
+    for (const [measure, key] of STATEMENT_MEASURES) {
+      if (parseNumeric(row[key]) !== null && !kept.has(`${row.fiscalYear}:${row.basis}:${measure}`)) {
+        refused.add(`${row.fiscalYear}:${measure}`);
+      }
+    }
+  }
+  return refused;
+}
+
 /**
  * Figures per full fiscal year: the FY2022-FY2024 columns, then every full year the statement rows
- * print (restated wins over standalone). The columns stop at FY2024; later years exist only in the rows.
+ * print, on one basis (restated when there is one). The columns stop at FY2024; later years exist only in the rows.
  */
 function chartFigures(
   data: FinancialDataFromDB | null,
@@ -118,18 +144,21 @@ function chartFigures(
     };
     if (Object.values(merged).some((v) => v !== null)) years.set(year, merged);
   };
+  const refused = refusedFigures(statements, priceCap);
   for (const fy of [2022, 2023, 2024] as const) {
+    const column = (measure: Measure) =>
+      refused.has(`${fy}:${measure}`) ? null : parseNumeric(data?.[`${measure}Fy${fy}`]);
     put(fy, {
-      revenue: parseNumeric(data?.[`revenueFy${fy}`]),
-      profit: parseNumeric(data?.[`profitFy${fy}`]),
-      ebitda: parseNumeric(data?.[`ebitdaFy${fy}`]),
-      totalIncome: parseNumeric(data?.[`totalIncomeFy${fy}`]),
+      revenue: column('revenue'),
+      profit: column('profit'),
+      ebitda: column('ebitda'),
+      totalIncome: column('totalIncome'),
     });
   }
   const full = showableRows(sanitizeStatementRows(statements, { priceCap }).rows.filter(hasStatementFigure))
-    .filter((r) => isFullYearRow(r))
-    .sort((a, b) => Number(a.basis === 'RESTATED') - Number(b.basis === 'RESTATED'));
-  for (const row of full) {
+    .filter((r) => isFullYearRow(r));
+  const restated = full.filter((r) => r.basis === 'RESTATED');
+  for (const row of restated.length > 0 ? restated : full) {
     put(row.fiscalYear, {
       revenue: toCrore(row.revenue, row.unit),
       profit: toCrore(row.pat, row.unit),
@@ -163,17 +192,31 @@ export function transformFinancialDataWithMargins(
     });
 }
 
-/** A chart needs two points: two years of revenue (or total income), or two years of profit. */
+/**
+ * A chart needs two points of its own series. The top line is revenue, or total income when revenue
+ * has fewer than two; the two are never plotted on one line.
+ */
+export function chartSeries(rows: FinancialChartDataWithMargins[]) {
+  const two = (points: FinancialChartDataWithMargins[]) => (points.length >= 2 ? points : []);
+  const revenue = two(rows.filter((r) => r.revenue !== null));
+  return {
+    topLine:
+      revenue.length > 0
+        ? revenue.map((r) => ({ ...r, totalIncome: null }))
+        : two(rows.filter((r) => r.totalIncome !== null)).map((r) => ({ ...r, revenue: null })),
+    profit: two(rows.filter((r) => r.profit !== null)),
+    ebitda: two(rows.filter((r) => r.ebitda !== null)),
+  };
+}
+
+/** True when at least one chart has its two points. */
 export function hasMinimumFinancialData(
   data: FinancialDataFromDB | null,
   statements: FinancialStatementView[] = [],
   priceCap?: number | null
 ): boolean {
-  const years = [...chartFigures(data, statements, priceCap).values()];
-  return (
-    years.filter((y) => (y.revenue ?? y.totalIncome) !== null).length >= 2 ||
-    years.filter((y) => y.profit !== null).length >= 2
-  );
+  const series = chartSeries(transformFinancialDataWithMargins(data, statements, priceCap));
+  return series.topLine.length + series.profit.length + series.ebitda.length > 0;
 }
 
 /**
@@ -324,7 +367,8 @@ export function prepareFinancialRatios(
 export function prepareStoredAmounts(
   data: FinancialDataFromDB | null,
   statements: FinancialStatementView[],
-  priceCap?: number | null
+  priceCap?: number | null,
+  documentTables = false
 ): FinancialRatioItem[] {
   if (!data) return [];
   const { years, rows } = restatedStatementTable(statements, priceCap);
@@ -333,9 +377,10 @@ export function prepareStoredAmounts(
       .find((r) => r.label === label)
       ?.values.some((v, i) => v !== null && (year === undefined || years[i].fiscalYear === year)) ?? false;
   const out: FinancialRatioItem[] = [];
-  const add = (raw: string | null | undefined, label: string) => {
+  const refused = refusedFigures(statements, priceCap);
+  const add = (raw: string | null | undefined, label: string, key?: string) => {
     const value = parseNumeric(raw);
-    if (value === null) return;
+    if (value === null || (key && refused.has(key))) return;
     out.push({
       label,
       value: formatFinancialValue(value),
@@ -351,12 +396,13 @@ export function prepareStoredAmounts(
   if (!printed('Net worth (₹ Cr)', netWorthYear)) {
     add(data.netWorth, netWorthYear ? `Net Worth (FY${netWorthYear})` : 'Net Worth');
   }
-  if (!statements.some((s) => (s as { totalAssets?: string | null }).totalAssets)) add(data.totalAssets, 'Total Assets');
+  // Total assets print only in the document tables, and only while those are switched on.
+  if (!documentTables || !statements.some((s) => (s as { totalAssets?: string | null }).totalAssets)) add(data.totalAssets, 'Total Assets');
   for (const fy of [2022, 2023, 2024] as const) {
-    if (!printed('Revenue from operations (₹ Cr)', fy)) add(data[`revenueFy${fy}`], `Revenue (FY${fy})`);
-    if (!printed('Total income (₹ Cr)', fy)) add(data[`totalIncomeFy${fy}`], `Total Income (FY${fy})`);
-    if (!printed('EBITDA (₹ Cr)', fy)) add(data[`ebitdaFy${fy}`], `EBITDA (FY${fy})`);
-    if (!printed('Profit after tax (₹ Cr)', fy)) add(data[`profitFy${fy}`], `Profit after Tax (FY${fy})`);
+    if (!printed('Revenue from operations (₹ Cr)', fy)) add(data[`revenueFy${fy}`], `Revenue (FY${fy})`, `${fy}:revenue`);
+    if (!printed('Total income (₹ Cr)', fy)) add(data[`totalIncomeFy${fy}`], `Total Income (FY${fy})`, `${fy}:totalIncome`);
+    if (!printed('EBITDA (₹ Cr)', fy)) add(data[`ebitdaFy${fy}`], `EBITDA (FY${fy})`, `${fy}:ebitda`);
+    if (!printed('Profit after tax (₹ Cr)', fy)) add(data[`profitFy${fy}`], `Profit after Tax (FY${fy})`, `${fy}:profit`);
   }
   return out;
 }
@@ -478,12 +524,13 @@ export function hasFinancialsContent(
   data: FinancialDataFromDB | null,
   statements: FinancialStatementView[],
   priceCap?: number | null,
-  adminFinal: readonly string[] = []
+  adminFinal: readonly string[] = [],
+  documentTables = false
 ): boolean {
   return (
     hasMinimumFinancialData(data, statements, priceCap) ||
     restatedStatementTable(statements, priceCap).rows.length > 0 ||
     (data !== null && prepareFinancialRatios(data, adminFinal).length > 0) ||
-    prepareStoredAmounts(data, statements, priceCap).length > 0
+    prepareStoredAmounts(data, statements, priceCap, documentTables).length > 0
   );
 }

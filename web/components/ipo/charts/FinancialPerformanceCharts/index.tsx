@@ -14,6 +14,7 @@ import {
   transformFinancialDataWithMargins,
   hasMinimumFinancialData,
   hasFinancialsContent,
+  chartSeries,
   restatedStatementTable,
   prepareFinancialRatios,
   prepareStoredAmounts,
@@ -53,6 +54,7 @@ export default function FinancialPerformanceCharts({
   companyName,
   status,
   adminFinal = [],
+  documentTables = false,
   statements = [],
   priceCap,
   defaultExpanded = false,
@@ -64,14 +66,14 @@ export default function FinancialPerformanceCharts({
   const hasCharts = hasMinimumFinancialData(financialData, statements, priceCap);
 
   // Nothing to print: the block hides, and so does its tab (same predicate).
-  if (!hasFinancialsContent(financialData, statements, priceCap, adminFinal)) {
+  if (!hasFinancialsContent(financialData, statements, priceCap, adminFinal, documentTables)) {
     return null;
   }
 
   // Cards need one value each, not two years, and are never folded away with the charts.
   const cards = [
     ...(financialData ? prepareFinancialRatios(financialData, adminFinal) : []),
-    ...prepareStoredAmounts(financialData, statements, priceCap),
+    ...prepareStoredAmounts(financialData, statements, priceCap, documentTables),
   ];
   const cardGrid = cards.length > 0 && (
     <div className="bg-card rounded-lg border p-2 sm:p-6">
@@ -90,6 +92,7 @@ export default function FinancialPerformanceCharts({
 
   // Transform data with margins and growth
   const chartData = transformFinancialDataWithMargins(financialData, statements, priceCap);
+  const series = chartSeries(chartData);
 
   // Calculate data completeness
   return (
@@ -149,31 +152,35 @@ export default function FinancialPerformanceCharts({
           {/* Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Revenue Chart */}
-            <div className="bg-card rounded-lg border p-2 sm:p-6">
-              <RevenueChart
-                data={chartData}
-                companyName={companyName}
-                height={300}
-                showGrowth={true}
-              />
-            </div>
+            {series.topLine.length > 0 && (
+              <div className="bg-card rounded-lg border p-2 sm:p-6">
+                <RevenueChart
+                  data={series.topLine}
+                  companyName={companyName}
+                  height={300}
+                  showGrowth={true}
+                />
+              </div>
+            )}
 
             {/* Profitability Chart */}
-            <div className="bg-card rounded-lg border p-2 sm:p-6">
-              <ProfitabilityChart
-                data={chartData}
-                companyName={companyName}
-                height={300}
-                showMargin={true}
-              />
-            </div>
+            {series.profit.length > 0 && (
+              <div className="bg-card rounded-lg border p-2 sm:p-6">
+                <ProfitabilityChart
+                  data={series.profit}
+                  companyName={companyName}
+                  height={300}
+                  showMargin={true}
+                />
+              </div>
+            )}
           </div>
 
-          {/* EBITDA Chart (Full Width if data exists) */}
-          {chartData.some((d) => d.ebitda !== null) && (
+          {/* EBITDA Chart (full width) */}
+          {series.ebitda.length > 0 && (
             <div className="bg-card rounded-lg border p-2 sm:p-6">
               <EBITDAChart
-                data={chartData}
+                data={series.ebitda}
                 companyName={companyName}
                 height={300}
                 showMargin={true}
