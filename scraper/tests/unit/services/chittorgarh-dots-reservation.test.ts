@@ -70,7 +70,7 @@ describe('proveDotsReservation', () => {
   });
 
   it('refuses a total the filing prints differently (Conceptia: 26,05,000 in the filing)', () => {
-    const result = proveDotsReservation(CONCEPTIA, context({ percentages: { qib: 50, nii: 15, retail: 35 }, exchangeOffered: null }), [
+    const result = proveDotsReservation(CONCEPTIA, context({ percentages: { qib: 50, nii: 15, retail: 35 }, exchangeOffered: null, exchangeEmployee: null }), [
       'Market Maker Reservation Portion of 1,31,200 Equity Shares',
       'THE ISSUE\nEquity Shares Issued through Public Issue 26,05,000 Equity Shares of face value of Rs 10 each',
     ]);
