@@ -209,7 +209,9 @@ export async function applyCorrections(
   for (const change of changes) {
     await db.execute(sql`
       UPDATE ${sql.identifier(change.table)}
-         SET ${sql.identifier(snake(change.column))} = ${change.value}, updated_at = (now() AT TIME ZONE 'UTC')
+         SET ${sql.identifier(snake(change.column))} = ${change.value}${
+           change.table === 'financial_data' ? sql`` : sql`, updated_at = (now() AT TIME ZONE 'UTC')`
+         }
        WHERE id = ${change.rowId}::uuid`);
     logger.warn({ ipoId, documentId, ...change }, '[OD-332] stored figure replaced after a correction notice');
 

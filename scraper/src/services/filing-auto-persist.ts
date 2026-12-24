@@ -1682,7 +1682,7 @@ export interface AutoPersistDeps {
   /** OD-332: notices whose page text is not stored yet. */
   loadUnreadNotices?: (ipoId: string) => Promise<Array<{ id: string }>>;
   /** OD-332: replace or blank stored figures a correction notice changed. */
-  applyCorrections?: (ipoId: string) => Promise<unknown>;
+  applyCorrections?: (ipoId: string) => Promise<unknown[]>;
   runCorrigendumSuggestions?: CorrigendumSuggestionRunner;
   persistFiling: typeof persistFilingExtraction;
   persisterDeps: FilingPersisterDeps;
@@ -2451,7 +2451,8 @@ export async function processPendingFilings(
   const result = await persistPendingFilings(ipo, deps);
   // OD-332: after every pass, so a figure an older filing just wrote back is corrected again.
   try {
-    await deps.applyCorrections?.(ipo.id);
+    const changed = await deps.applyCorrections?.(ipo.id);
+    if (changed?.length) await deps.invalidateCaches(ipo.slug ?? '');
   } catch (error) {
     logger.warn(
       { ipoId: ipo.id, error: error instanceof Error ? error.message : String(error) },
