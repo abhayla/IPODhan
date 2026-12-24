@@ -1636,7 +1636,7 @@ jobs:
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
-          tests/integration/chittorgarh-offer-fill.integration.test.ts
+          tests/integration/chittorgarh-offer-fill.integration.test.ts tests/integration/chittorgarh-sme-category-fill.integration.test.ts
           tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
           tests/integration/promoter-holding-check.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts

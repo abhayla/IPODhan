@@ -15,7 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
-import { getSubscriptionFinality } from '@/lib/services/subscription-finality';
+import { getChittorgarhCategories, getSubscriptionFinality } from '@/lib/services/subscription-finality';
 import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
 import { Metadata } from 'next';
 import Link from 'next/link';
@@ -319,6 +319,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // Latest subscription snapshot for the page's subscription figures
   const newestSubscription = subscriptions?.[0];
   const subscriptionMark = await getSubscriptionFinality(ipo.id, newestSubscription?.id);
+  const chittorgarhCategories = await getChittorgarhCategories(ipo.id, newestSubscription?.id);
   // A replacement is stored after the reading it replaces; the page prints the source's own time.
   const latestSubscription =
     newestSubscription && subscriptionMark.readAt ? { ...newestSubscription, timestamp: new Date(subscriptionMark.readAt) } : newestSubscription;
@@ -992,6 +993,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     isSme={ipo.segment === 'SME'}
                     individualLabel={applicationCategory === 'sme_individual' ? 'Individual' : 'Retail'}
                     finality={subscriptionMark}
+                    chittorgarhCategories={chittorgarhCategories}
                     priceBand={
                       ipo.priceRangeMin && ipo.priceRangeMax
                         ? { min: Number(ipo.priceRangeMin), max: Number(ipo.priceRangeMax) }

@@ -153,6 +153,7 @@ import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
 import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from './services/chittorgarh-value-fill.js';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from './services/chittorgarh-offer-fill.js';
+import { makeChittorgarhSmeCategoryDeps, runChittorgarhSmeCategoryFill } from './services/chittorgarh-sme-category-fill.js';
 import { sweepIntermediaryWebsites } from './services/company-website-sweep.js';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
@@ -1509,6 +1510,14 @@ async function runDueStepCycle(
         makeChittorgarhOfferFillDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh offer fill: ${f}`) };
+      return { success: true };
+    });
+    // OD-319: a closed SME issue's blank categories, which no exchange answer carries.
+    await runCycleStep('aggregator:CHITTORGARH_SME_CATEGORIES', async () => {
+      const summary = await runChittorgarhSmeCategoryFill(
+        makeChittorgarhSmeCategoryDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
+      );
+      if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh sme category fill: ${f}`) };
       return { success: true };
     });
   }

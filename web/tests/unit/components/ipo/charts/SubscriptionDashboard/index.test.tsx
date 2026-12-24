@@ -182,3 +182,21 @@ describe('SubscriptionDashboard: which shares-on-offer count the total uses (E-f
     expect(screen.queryByText(SME)).not.toBeInTheDocument();
   });
 });
+
+describe('SubscriptionDashboard: categories no exchange gave (OD-319)', () => {
+  const show = (chittorgarhCategories?: string[]) =>
+    render(<SubscriptionDashboard subscriptions={subscriptions} latestSubscription={subscriptions[0]} companyName="Test Co Ltd" status="LISTED" isSme chittorgarhCategories={chittorgarhCategories} />);
+
+  it('names the figures that did not come from the exchange, without naming the site (OD-258)', () => {
+    show(['QIB', 'NII', 'Retail']);
+    expect(screen.getByText('QIB, NII and Retail figures are not from the exchange.')).toBeInTheDocument();
+  });
+
+  it('names one figure in the singular and says nothing when none did', () => {
+    const { unmount } = show(['QIB']);
+    expect(screen.getByText('The QIB figure is not from the exchange.')).toBeInTheDocument();
+    unmount();
+    show([]);
+    expect(screen.queryByText(/not from the exchange/)).not.toBeInTheDocument();
+  });
+});
