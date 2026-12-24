@@ -98,7 +98,7 @@ export interface StatementFill {
 export interface FillPlan {
   statements: StatementFill[];
   financialData: FillCell[];
-  kpiStamps: Partial<Record<(typeof PERIOD_RATIOS)[number], { fy: number; v: number }>>;
+  kpiStamps: Partial<Record<(typeof PERIOD_RATIOS)[number] | 'debtToEquity', { fy: number; v: number }>>;
   /** Why figures stayed blank. */
   skipped: string[];
 }
@@ -265,8 +265,14 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   };
   // Ratios are worked on a basis too: an unclear or clashing one leaves them blank.
   const debtToEquity = usable ? read('debtToEquity') : null;
-  if (debtToEquity !== null) push('debtToEquity', debtToEquity);
-  else if (gone || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
+  if (debtToEquity !== null) {
+    push('debtToEquity', debtToEquity);
+    const written = plan.financialData.find((c) => c.column === 'debtToEquity');
+    if (input.kpi && (written ? written.value === debtToEquity : same(stored.debtToEquity, debtToEquity)) &&
+      !wasRefused(input.refusals, REFUSAL_TABLES, ['debtToEquity'], debtToEquity)) {
+      plan.kpiStamps.debtToEquity = { fy: input.kpi.fiscalYear, v: Number(debtToEquity) };
+    }
+  } else if (gone || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
   for (const column of PERIOD_RATIOS) {
     const full = usable ? input.kpi?.full[column] : undefined;
     if (full === undefined) {

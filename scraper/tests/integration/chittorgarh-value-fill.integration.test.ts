@@ -12,6 +12,7 @@ import { readChittorgarhIssuerPageName } from '../../src/scrapers/chittorgarh-de
 import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from '../../src/services/chittorgarh-value-fill.js';
 import { planChittorgarhFill } from '../../src/services/chittorgarh-value-fill-plan.js';
 import { readChittorgarhFinancialData, readChittorgarhFinancialPeriods, readChittorgarhKpiPeriods } from '../../src/scrapers/chittorgarh-detail-financials.js';
+import { makeKpiPeriodFillDeps } from '../../src/services/kpi-period-fill.js';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
@@ -117,5 +118,20 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     await db.insert(schema.fieldSources).values({ ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'netWorth', source: 'DRHP' } as never);
     await run();
     expect((await data()).netWorth).toBe('71.00');
+  });
+
+  it('loads unsourced debt to equity and the statement rows for the year proof, and hides nothing it can prove (OD-304)', async () => {
+    await db.update(schema.ipos).set({ verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' }).where(eq(schema.ipos.id, IPO_ID));
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, debtToEquity: '0.18' } as never);
+    await db.insert(schema.financialStatements).values({
+      ipoId: IPO_ID, fiscalYear: 2025, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2025-03-31', debtToEquity: '0.55',
+    } as never);
+    const deps = makeKpiPeriodFillDeps({ db: db as never, redis: noRedis, filterPatchUnderHold: (async (_t: unknown, _i: string, _n: string, patch: object) => ({ patch, hold: null })) as never, fetchHtml: async () => '', logger: silent });
+    const c = (await deps.loadCandidates()).find((x) => x.ipoId === IPO_ID)!;
+    expect(c.stored.debtToEquity).toEqual({ value: 0.18, source: null });
+    expect(c.statements).toEqual([expect.objectContaining({ fiscalYear: 2025, periodEnd: '2025-03-31', debtToEquity: 0.55 })]);
+    await deps.save(c, { stamps: { debtToEquity: { fy: 2025, v: 0.55 } }, replace: { debtToEquity: 0.55 } }, Date.parse('2026-12-24T00:00:00Z'));
+    expect((await data()).debtToEquity).toBe('0.55');
+    expect((await data()).kpiPeriods).toMatchObject({ debtToEquity: { fy: 2025, v: 0.55 } });
   });
 });
