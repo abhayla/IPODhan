@@ -40,6 +40,11 @@
       "reason": "promoters_issuer_states_no_identifiable_promoter",
       "emittedBy": "scraper/scripts/extract_filing.py NO_IDENTIFIABLE_PROMOTER (promoter_names, promoter_name)",
       "printedStatement": "our company does not have an identifiable promoter (offer document cover)"
+    },
+    {
+      "reason": "post_issue_holding_awaits_price",
+      "emittedBy": "scraper/scripts/post_issue_holding.py (promoter_group_holding_post_pct)",
+      "printedStatement": "the price is a [*] placeholder on the cover and the post-issue holding columns print [*]"
     }
   ]
 }

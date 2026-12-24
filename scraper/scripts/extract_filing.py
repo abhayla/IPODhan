@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import memory_guard  # noqa: E402 — light (no heavy deps), safe to import first
 import box_lock  # noqa: E402 — light, safe to import first (W-178c round 2)
 import peer_companies  # noqa: E402 — pure-python, no heavy deps (item 8a)
+import post_issue_holding  # noqa: E402 — pure-python, no heavy deps
 import shareholding_tables  # noqa: E402 — pure-python, no heavy deps (part 4b)
 import kpi_table_layout  # noqa: E402 — pure-python (document reading 4a3)
 import kpi_table  # noqa: E402 — pure-python (document reading 4a)
@@ -3448,6 +3449,39 @@ def _emit_offer_text_facts(page_texts, emit, lines_for_page, tables_for_page=Non
         emit.null("objects_table", table["reason"], table["page"])
 
 
+def _emit_group_holding(page_texts, emit, doc_type, holding, why):
+    """Promoter and group holding before and after the issue (post_issue_holding.py has the rule)."""
+    def value(name):
+        cell = emit.fields.get(name) or {}
+        return cell.get("value")
+
+    counts = {k: v["value"] for k, v in read_issue_share_facts(page_texts).items()}
+    answer = post_issue_holding.decide(doc_type, page_texts, holding, {
+        "shares_pre_issue": counts.get("shares_pre_issue"),
+        "shares_post_issue": counts.get("shares_post_issue"),
+        "offer": {k: counts.get("offer_shares_" + k) for k in ("total", "fresh", "ofs")},
+        "sellers": value("selling_shareholders"),
+    })
+    pre, post, page = answer["pre"], answer["post"], answer["page"]
+    if pre is None:
+        emit.null("promoter_group_holding_pre_pct", why or "no_post_issue_holding_in_the_table")
+    else:
+        emit.put("promoter_group_holding_pre_pct", pre, answer["pre_page"], "shareholding_adds_to_100", (True, "%s" % pre))
+    name = "promoter_group_holding_post_pct"
+    if answer["state"] == "REFUSED" and holding:
+        # The holding table beside it must not print the refused figure either (same list as emitted).
+        for row in holding["rows"]:
+            row["pctPost"] = row["sharesPost"] = None
+    if answer["state"] == "VALUE":
+        emit.put(name, post, page, "post_issue_holding_proven", (True, answer["detail"]))
+    elif answer["state"] == "REFUSED":
+        emit.refuse(name, post, page, post_issue_holding.DISAGREES, answer["detail"])
+    elif answer["state"] == "AWAITS":
+        emit.null(name, answer["detail"], page)
+    else:
+        emit.null(name, why or answer["detail"])
+
+
 def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", words_by_page=None,
                 doc_type=None, tables_for_page=None, lines_for_page=None):
     # Strip the rupee glyphs before the shared core: prospectuses write
@@ -3647,12 +3681,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
                      (True, "read from page %d" % (holding["page"] + 1)))
         # The page's "promoter holding" is this class only (promoter plus promoter group); a single
         # promoter's row is never it (promoter_holding_pre_pct stays the advert's own read).
-        group = shareholding_tables.promoter_group_percentages(holding["rows"] if holding else [])
-        for name, value in zip(("promoter_group_holding_pre_pct", "promoter_group_holding_post_pct"), group):
-            if value is None:
-                emit.null(name, why or "no_post_issue_holding_in_the_table")
-            else:
-                emit.put(name, value, holding["page"], "shareholding_adds_to_100", (True, "%s" % value))
+        _emit_group_holding(page_texts, emit, doc_type, holding, why)
 
         found, reason = peer_companies.extract_peer_companies(
             page_texts, tables_for_page, issuer_name=read_cover_company_name(page_texts))

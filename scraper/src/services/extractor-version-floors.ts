@@ -122,6 +122,8 @@
  * that could be fetched on 24 Dec 2026 has that spacing.
  * E-reservation-counts-dots takes '@2026-12-24u': a filing that prints [●] for its category share counts is
  * recorded as doing so (D106).
+ * '@2026-12-24u' (E-post-issue-holding): the holding after the issue is read from the combined row or a sentence,
+ * worked out from a prospectus's own share counts, or reported as awaiting the price.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24u';
 

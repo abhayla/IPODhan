@@ -121,7 +121,7 @@ import {
   IpoFieldPlanRepository,
   summariseFieldGroup,
 } from '@/lib/repositories/ipo-field-plan-repository';
-import { provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
+import { hasAnyHolding, provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 import { PROVENANCE_FIELD_GROUPS } from '@/lib/services/provenance-field-groups';
 import { getAdminSessionFromCookies } from '@/lib/admin-accounts/admin-session';
 import { IpoPageEditor, AdminEditButton } from '@/components/admin/ipo-editor/IpoPageEditor';
@@ -546,9 +546,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         (allocationPct && Object.keys(allocationPct).length > 0))
   );
   const hasObjectives = (ipo.objectives?.length ?? 0) > 0;
-  const hasPromoterHolding = Boolean(
-    financialData?.promoterHoldingPreIssue && financialData?.promoterHoldingPostIssue
-  );
+  const hasPromoterHolding = hasAnyHolding(financialData);
   const showPromoter = showPromoterSection({
     hasPromoterHolding,
     promoterRows: promoterRows.length,
