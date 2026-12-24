@@ -206,3 +206,27 @@ test('a blanked current ratio is seen, and an IPO or page lost on the after side
   assert.equal(diffCells({ financialData: { currentRatio: '1.20' } }, { financialData: {} })[0].key, 'financialData.currentRatio');
   assert.deepEqual(lostReads({ a: {}, b: { page: {} }, c: {} }, { b: {}, c: {} }), ['a (API)', 'b (page)']);
 });
+
+test('a date is bound to the one event named just before it, in wrapped and one-line timetables', () => {
+  const wrapped = filingLines('Bid/Offer opens on\nDecember 8, 2026\nBid/Offer closes on\nDecember 10, 2026\nFinalisation of Basis of Allotment\nDecember 11, 2026\nInitiation of refunds\nDecember 14, 2026');
+  assert.ok(findInFiling('ipo.closeDate', '2026-12-10', wrapped));
+  assert.ok(findInFiling('ipo.allotmentDate', '2026-12-11', wrapped));
+  assert.equal(findInFiling('ipo.closeDate', '2026-12-08', wrapped), null);
+  assert.equal(findInFiling('ipo.allotmentDate', '2026-12-10', wrapped), null);
+  assert.equal(findInFiling('ipoDetails.initiationOfRefundsDate', '2026-12-11', wrapped), null);
+  const oneLine = filingLines('OPENS ON: December 8, 2026 CLOSES ON: December 10, 2026');
+  assert.ok(findInFiling('ipo.openDate', '2026-12-08', oneLine));
+  assert.ok(findInFiling('ipo.closeDate', '2026-12-10', oneLine));
+  assert.equal(findInFiling('ipo.openDate', '2026-12-10', oneLine), null);
+  assert.equal(findInFiling('ipo.closeDate', '2026-12-08', oneLine), null);
+});
+
+test('the year order comes from the nearest header only, in every form it is printed', () => {
+  const page = (a, b, c) => ({ page: { 'statement.Basic EPS.FY2024': a, 'statement.Basic EPS.FY2025': b, 'statement.Basic EPS.FY2026': c } });
+  const judged = (header, detail, value) => judge({ key: 'page.statement.Basic EPS.FY2026', value, detail, filings: [{ type: 'RHP', lines: filingLines(`Earnings for Fiscal 2024, Fiscal 2025 and Fiscal 2026 is given below\n${header}\nBasic 1.53 1.58 1.41`) }] }).verdict;
+  for (const header of ['Particulars Fiscal 2026 2025 2024', 'Particulars 31-Mar-26 31-Mar-25 31-Mar-24', 'Particulars FY26 FY25 FY24', 'Particulars\nMarch 31, 2026 2025 2024']) {
+    assert.equal(judged(header, page('1.41', '1.58', '1.53'), '1.53'), 'matches', header);
+    assert.equal(judged(header, page('1.53', '1.58', '1.41'), '1.41'), 'not_provable', header);
+  }
+  assert.equal(judged('Particulars', page('1.53', '1.58', '1.41'), '1.41'), 'not_provable');
+});

@@ -323,6 +323,12 @@ export const FIELD_PROOF = {
   'ipoDetails.competitiveStrengths': F('list'),
 };
 
+// Which event each date cell is, by its label's pattern.
+const DATE_EVENT = {
+  'ipo.openDate': 'open', 'ipo.closeDate': 'clos', 'ipo.allotmentDate': 'allotment', 'ipoDetails.basisOfAllotmentDate': 'allotment',
+  'ipoDetails.initiationOfRefundsDate': 'refund|unblock', 'ipoDetails.creditOfSharesDate': 'credit', 'ipo.listingDate': 'listing|trading',
+};
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const plainText = (s) => String(s).toLowerCase().replace(/https?:\/\//g, '').replace(/\blimited\b/g, 'ltd').replace(/[^a-z0-9]+/g, '');
 
@@ -344,7 +350,7 @@ export function findInFiling(key, value, lines) {
     const [y, m, day] = String(value).slice(0, 10).split('-').map(Number);
     if (!y || !m || !day) return null;
     const re = new RegExp(`${MONTHS[m - 1]}\\s+0?${day},?\\s+${y}`, 'i');
-    return near(lines, spec.label, (line) => re.test(line), 'date printed');
+    return dateNear(lines, key, re, 'date printed');
   }
   const ours = Number(value);
   if (value === true || Number.isNaN(ours)) return null;
@@ -360,42 +366,57 @@ export function findInFiling(key, value, lines) {
   return null;
 }
 
-// The value on the labelled line itself. Only a date may sit two lines from its label (wrapped timetable cells), and
-// never across another date: a timetable has one event to a line. A number near a label is too often another row's.
-const ANY_DATE = new RegExp(`(${MONTHS.join('|')})\\s+\\d{1,2},?\\s+\\d{4}`, 'i');
+// The value on the labelled line itself: a number near a label is too often another row's.
 function near(lines, label, test, note, not) {
-  const reach = note.startsWith('date') ? 2 : 0;
-  const names = (line) => label.test(line) && !not?.test(line);
+  const i = lines.findIndex((l) => test(l.line) && label.test(l.line) && !not?.test(l.line));
+  return i < 0 ? null : { page: lines[i].page, note };
+}
+
+const EVENTS = { open: /open/i, close: /clos/i, allotment: /allotment/i, refund: /refund|unblock/i, credit: /credit/i, listing: /listing|trading/i };
+const ANY_DATE = new RegExp(`(?:${MONTHS.join('|')})\\s+\\d{1,2},?\\s+\\d{4}`, 'gi');
+
+/**
+ * A date belongs to the event named between it and the date before it, on its own line or the two above. Exactly one
+ * event must be named there and it must be ours: none or two is not proof. A label printed after its date is not read.
+ */
+function dateNear(lines, key, date, note) {
   for (let i = 0; i < lines.length; i += 1) {
-    if (!test(lines[i].line)) continue;
-    const hit = { page: lines[i].page, note };
-    if (names(lines[i].line)) return hit;
-    for (const step of [-1, 1]) {
-      for (let j = i + step; Math.abs(j - i) <= reach && lines[j] && !ANY_DATE.test(lines[j].line); j += step) {
-        if (names(lines[j].line)) return hit;
-      }
+    const window = [lines[i - 2], lines[i - 1], lines[i]].filter(Boolean).map((l) => l.line);
+    const here = window.at(-1);
+    const above = window.slice(0, -1).join(' ');
+    for (const m of here.matchAll(ANY_DATE)) {
+      if (!date.test(m[0])) continue;
+      const before = `${above} ${here.slice(0, m.index)}`;
+      const last = [...before.matchAll(ANY_DATE)].at(-1);
+      const segment = last ? before.slice(last.index + last[0].length) : before;
+      const named = Object.keys(EVENTS).filter((k) => EVENTS[k].test(segment));
+      if (named.length === 1 && EVENTS[named[0]].source === DATE_EVENT[key]) return { page: lines[i].page, note };
     }
   }
   return null;
 }
 
-/** The years a table header line names, in printed order. */
+/** The years a table header line names, in printed order. A part-year column (30 June) is not one of them. */
 function headerYears(line) {
-  const range = [...line.matchAll(/\b(20\d\d)\s*-\s*\d\d\b/g)].map((m) => Number(m[1]) + 1);
-  if (range.length) return range;
-  const named = [...line.matchAll(/(?:\bFY|\bFiscals?|F\.Y\.|March\s*31,?|31(?:st)?\s*March,?|31[./-]03[./-])\s*(20\d\d)/gi)].map((m) => Number(m[1]));
-  if (named.length) return named;
-  const bare = [...line.matchAll(/\b20\d\d\b/g)].map((m) => Number(m[0]));
-  return bare.length >= 2 && !/\d\.\d|\d,\d/.test(line) ? bare : [];
+  const text = line.replace(/(?:June|September|December)\s+\d{1,2},?\s+20\d\d|\b\d{1,2}[-./ ](?:Jun|Sep|Dec)[a-z]*[-./ ]\d{2,4}/gi, ' ');
+  const tokens = /\b(20\d\d)\s*-\s*\d\d\b|\bFY\s*'?(?:20)?(\d\d)\b|\b\d{1,2}[-./ ]Mar[a-z]*[-./ ](\d\d)\b|\b(20\d\d)\b/gi;
+  return [...text.matchAll(tokens)].map(([, range, fy, mar, year]) => (range ? Number(range) + 1 : year ? Number(year) : 2000 + Number(fy ?? mar)));
 }
 
-/** The wanted years in the order the nearest header above the line prints them, or null when none names them all. */
+const PROSE = /\b(and|is|are|was|were|given|below|compared)\b/i;
+
+/**
+ * The year order of the header nearest above the line. Only that header is read: when it is a sentence or does not
+ * name every wanted year, nothing further up is trusted.
+ */
 function yearOrderAbove(lines, at, wanted) {
-  for (let top = at - 1; top >= Math.max(0, at - 40); top -= 1) {
-    const found = [];
-    for (let i = top; i < Math.min(at, top + 4); i += 1) found.push(...headerYears(lines[i].line));
-    const order = [...new Set(found)];
-    if (wanted.every((y) => order.includes(y))) return order;
+  for (let i = at - 1; i >= Math.max(0, at - 40); i -= 1) {
+    if (!headerYears(lines[i].line).length) continue;
+    if (PROSE.test(lines[i].line)) return null;
+    let top = i;
+    while (top > Math.max(0, i - 3) && headerYears(lines[top - 1].line).length && !PROSE.test(lines[top - 1].line)) top -= 1;
+    const order = [...new Set(lines.slice(top, i + 1).flatMap((l) => headerYears(l.line)))];
+    return wanted.every((y) => order.includes(y)) ? order : null;
   }
   return null;
 }
