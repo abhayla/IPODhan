@@ -81,12 +81,26 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
 
   it('a replacement is the reading the page shows even when the stored one is later (review B1)', async () => {
     await db.insert(schema.subscriptions).values({ ipoId: IPO_ID, timestamp: new Date('2026-12-12T10:00:00Z'), totalSubscription: '0.80' } as never);
-    const repo = new SubscriptionRepository(db as never, noRedis);
+    // A Redis that keeps values: the read before the write must not answer the read after it.
+    const kept = new Map<string, string>();
+    const redis = {
+      get: async (k: string) => kept.get(k) ?? null,
+      set: async (k: string, v: string) => void kept.set(k, v),
+      setex: async (k: string, _s: number, v: string) => void kept.set(k, v),
+      del: async (...ks: string[]) => ks.filter((k) => kept.delete(k)).length,
+      keys: async (p: string) => [...kept.keys()].filter((k) => k.startsWith(p.replace(/\*$/, ''))),
+      incr: async () => 1,
+      expire: async () => 1,
+    } as never;
+    const repo = new SubscriptionRepository(db as never, redis);
+    const before = await repo.findLatest(IPO_ID, { scope: 'ALL' });
     const id = await createSubscriptionSnapshot(
       repo, IPO_ID,
       { ipoCompanyName: NAME, totalSubscription: 1.06, timestamp: '2026-12-10T12:23:00.000Z' } as never,
-      { source: 'CHITTORGARH', redis: noRedis, replacesEarlyReading: true },
+      { source: 'CHITTORGARH', redis, replacesEarlyReading: true },
     );
+    expect(before?.id).not.toBe(id);
+    expect((await repo.findShown(IPO_ID))?.id).toBe(id);
     expect((await repo.findLatest(IPO_ID, { scope: 'ALL' }))?.id).toBe(id);
   });
 

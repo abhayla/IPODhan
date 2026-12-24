@@ -250,7 +250,7 @@ async function main(): Promise<number> {
         console.error(`${ipo.slug}: the writer refused the reading`);
         continue;
       }
-      const shown = await subscriptionRepository.findLatest(ipo.id, { scope: 'ALL' });
+      const shown = await subscriptionRepository.findShown(ipo.id);
       if (shown?.id !== snapshotId) {
         failed++;
         console.error(`${ipo.slug}: written, but the page would still show reading ${shown?.id} (total ${shown?.totalSubscription})`);

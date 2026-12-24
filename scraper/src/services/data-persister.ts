@@ -2736,7 +2736,7 @@ export async function createSubscriptionSnapshot(
   // The page shows the newest row of any scope. The source's own "as on" time is kept on the provenance row.
   let { timestamp } = resolvedTimestamp;
   if (options.mustBeShown || options.replacesEarlyReading) {
-    const shown = await subscriptionRepository.findLatest(ipoId, { scope: 'ALL' });
+    const shown = await subscriptionRepository.findShown(ipoId);
     // A Date from the database, or its ISO string (with zone) from the cache.
     const shownAt = shown ? new Date(shown.timestamp).valueOf() : -Infinity;
     if (shownAt >= timestamp.getTime()) timestamp = new Date(shownAt + 1000);
