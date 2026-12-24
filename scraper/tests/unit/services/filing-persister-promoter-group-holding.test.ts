@@ -76,3 +76,26 @@ describe('financial_data promoter holding while a corrigendum is on file', () =>
     }
   });
 });
+
+// InCred, 2026: the 9 Dec corrigendum revised only the offer counts, and the 11 Dec prospectus was filed after it.
+// The stored 0.75% (one promoter's row) must be replaced by the prospectus figure, not held.
+describe('a final prospectus is read although a corrigendum is on file', () => {
+  it('replaces the stored one-promoter figure with the promoter and group figure', async () => {
+    const { deps, upsert } = makeDeps();
+    (deps as any).fieldSources.findByField = vi.fn(async () => ({ source: 'DRHP', dataLineage: {} }));
+    (deps as any).ocrPrecedence = {
+      storedDetails: vi.fn(async () => null),
+      finalDocumentRead: vi.fn(async () => false),
+      documentRef: vi.fn(async () => null),
+      corrigendumOnFile: vi.fn(async () => true),
+    };
+    await persistFilingExtraction(
+      IPO_ID,
+      { unit: 'MILLION', fields: { promoter_group_holding_pre_pct: field(21.05) } } as never,
+      { apply: true, docType: 'PROSPECTUS' } as never,
+      deps
+    );
+    const written = upsert.mock.calls.map((c: any[]) => c[0]);
+    expect(written.some((w: any) => w.promoterHoldingPreIssue === '21.05')).toBe(true);
+  });
+});

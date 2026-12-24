@@ -2969,6 +2969,10 @@ export async function persistFilingExtraction(
       closeDate, allotmentDate, listingDate,
     }).filter(([, v]) => v !== null && v !== undefined)
   );
+  // A corrigendum can revise the holding the offer document prints, so none is taken from it while one is on file.
+  // The final prospectus is filed after the issue closes and carries the corrections, so it is read.
+  const holdingHeldByCorrigendum = async () =>
+    options.docType !== 'PROSPECTUS' && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
   const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
@@ -4740,7 +4744,7 @@ export async function persistFilingExtraction(
     }
     if (issues.length > 0) {
       skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
-    } else if (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) {
+    } else if (await holdingHeldByCorrigendum()) {
       skippedFailedCheck.push('ipo_shareholding (a corrigendum is on file, so no holding is taken from this document)');
     } else if (await keptForHigherDocument('ipo_shareholding', holding.map((row) => [row.holderClass, row] as const))) {
       // Recorded by the helper.
@@ -5071,10 +5075,9 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
   }
-  // A corrigendum can revise the holding the offer document prints, so none is taken while one is on file.
   let preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
   let postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
-  if ((preHold !== null || postHold !== null) && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false)) {
+  if ((preHold !== null || postHold !== null) && (await holdingHeldByCorrigendum())) {
     skippedFailedCheck.push('financial_data.promoterHolding (a corrigendum is on file, so no holding is taken from this document)');
     preHold = postHold = null;
   }
