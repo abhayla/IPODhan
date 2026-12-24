@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
-import { readChittorgarhIssueStructure } from '../../../src/scrapers/chittorgarh-detail-issue-structure.js';
+import { readChittorgarhIssueStructure, pickCompanyWebsite } from '../../../src/scrapers/chittorgarh-detail-issue-structure.js';
 import { planIssueStructureFill, reservationFingerprint, type StoredStructure, type LastWritten } from '../../../src/services/chittorgarh-issue-structure-plan.js';
 import { runIssueStructureFillJob, type StructureFillDeps } from '../../../src/services/chittorgarh-issue-structure-fill.js';
 
@@ -12,7 +12,7 @@ const page = (name: string) => readFileSync(join(__dirname, '../../fixtures/chit
 const RUNWAL = page('chittorgarh-runwal-enterprises-detail-2026-10-02.html');
 const KWICK = page('chittorgarh-kwick-forensic-solutions-detail.html');
 
-const empty = (): StoredStructure => ({ ipos: { objectives: null }, details: null, valuation: null, reservation: [] });
+const empty = (): StoredStructure => ({ ipos: { objectives: null, companyName: 'Runwal Enterprises Ltd.', companyWebsite: null }, details: null, valuation: null, reservation: [] });
 const nothingMine: LastWritten = () => undefined;
 
 describe('readChittorgarhIssueStructure (real pages)', () => {
@@ -61,6 +61,33 @@ describe('readChittorgarhIssueStructure (real pages)', () => {
     expect(readChittorgarhIssueStructure(RUNWAL.replace(/Thursday, October 1, 2026/g, 'Friday, October 1, 2026')).refundDate).toBeNull();
     const none = readChittorgarhIssueStructure('<html><body>Total Issue Size 100 shares</body></html>');
     expect([none.totalShares, none.reservation.length, none.marketMakerName, none.refundDate]).toEqual([null, 0, null, null]);
+  });
+});
+
+describe('company website', () => {
+  it('takes the one link whose domain carries the company name, not the lead managers\' or registrar\'s', () => {
+    expect(pickCompanyWebsite(readChittorgarhIssueStructure(RUNWAL).websites, 'Runwal Enterprises Ltd.')).toBe('https://runwalenterprises.com/');
+  });
+
+  it('refuses another company\'s domain, a plain http link, two different matches, and a name made of generic words', () => {
+    expect(pickCompanyWebsite(['https://www.jefferies.com'], 'Runwal Enterprises Ltd.')).toBeNull();
+    expect(pickCompanyWebsite(['http://runwalenterprises.com/'], 'Runwal Enterprises Ltd.')).toBeNull();
+    expect(pickCompanyWebsite(['https://runwal.com/', 'https://runwalgroup.in/'], 'Runwal Enterprises Ltd.')).toBeNull();
+    expect(pickCompanyWebsite(['https://indiaenterprises.com/'], 'India Enterprises Ltd.')).toBeNull();
+  });
+
+  it('accepts a domain made of the initials', () => {
+    expect(pickCompanyWebsite(['https://www.kfsl.co.in'], 'Kwick Forensic Solutions Ltd.')).toBe('https://www.kfsl.co.in');
+  });
+
+  it('fills a blank website, follows the page for its own value, and keeps anyone else\'s', () => {
+    const page = readChittorgarhIssueStructure(RUNWAL);
+    const site = 'https://runwalenterprises.com/';
+    const at = (companyWebsite: string | null, mine?: string) =>
+      planIssueStructureFill(page, { ...empty(), ipos: { ...empty().ipos, companyWebsite } }, (t, f) => (f === 'companyWebsite' ? mine : undefined)).ipos.companyWebsite;
+    expect(at(null)).toBe(site);
+    expect(at('https://old.runwalenterprises.com/', 'https://old.runwalenterprises.com/')).toBe(site);
+    expect(at('https://document.runwalenterprises.com/')).toBeUndefined();
   });
 });
 

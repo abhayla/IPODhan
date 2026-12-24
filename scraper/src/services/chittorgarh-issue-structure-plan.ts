@@ -6,7 +6,7 @@
  * else (exchange, document, admin, unknown) is kept. A group whose stored numbers disagree with the page is
  * left alone as a whole, so two sources are never mixed into figures that do not add up.
  */
-import type { CgIssueStructure, CgReservationRow } from '../scrapers/chittorgarh-detail-issue-structure.js';
+import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from '../scrapers/chittorgarh-detail-issue-structure.js';
 
 export interface Objective {
   serial?: number;
@@ -23,7 +23,7 @@ export interface StoredReservationRow {
 }
 
 export interface StoredStructure {
-  ipos: { objectives: Objective[] | null };
+  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null };
   details: Record<string, unknown> | null;
   /** The valuation row the IPO page reads (PROSPECTUS first), if any. */
   valuation: ({ pricingEvent: string } & Record<string, unknown>) | null;
@@ -174,6 +174,9 @@ export function planIssueStructureFill(page: CgIssueStructure, stored: StoredStr
   ];
   for (const group of groups) planGroup(group, last, plan);
 
+  const website = pickCompanyWebsite(page.websites, stored.ipos.companyName);
+  const held = stored.ipos.companyWebsite;
+  if (website && (blank(held) || (held !== website && same(held, last('ipos', 'companyWebsite'))))) plan.ipos.companyWebsite = website;
   planObjectives(page, stored.ipos.objectives, last, plan);
   planReservation(page, stored, last, plan);
   return plan;

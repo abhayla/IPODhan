@@ -25,6 +25,8 @@ export interface CgIssueStructure {
   creditDate: string | null;
   /** Objects-of-issue lines that print an amount (crore). Used only to match a stored line, never stored as text. */
   objectAmounts: Array<{ description: string; amountCrore: number }>;
+  /** Every "website" link in the page record: the company's, the lead managers', others. */
+  websites: string[];
   /** Why a part was left out. */
   refused: string[];
 }
@@ -146,6 +148,30 @@ function printedDate(text: string, key: string): string | null {
   return weekday === actual ? iso : null;
 }
 
+/** Words too common in company names to identify a domain by. */
+const GENERIC_NAME_WORDS = new Set(
+  ('limited ltd private pvt the and company co india indian industries industry enterprises enterprise services solutions ' +
+    'technologies technology tech international global group holdings ventures infra infrastructure products').split(' ')
+);
+
+/**
+ * The page's link for the company itself: https, and a domain that carries a distinctive word of the
+ * company's name or its initials. Anything else (or two different matches) is left blank.
+ */
+export function pickCompanyWebsite(websites: readonly string[], companyName: string): string | null {
+  const words = companyName.toLowerCase().replace(/&/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+  const distinctive = words.filter((w) => w.length >= 4 && !GENERIC_NAME_WORDS.has(w));
+  const initials = words.filter((w) => !['limited', 'ltd', 'private', 'pvt', 'the', 'and'].includes(w)).map((w) => w[0]).join('');
+  const matches = new Set<string>();
+  for (const link of websites) {
+    const host = /^https:\/\/(?:www\.)?([a-z0-9][a-z0-9.-]*\.[a-z]{2,})(?:\/|$)/i.exec(link.trim())?.[1]?.toLowerCase();
+    if (!host) continue;
+    const name = host.split('.')[0].replace(/-/g, '');
+    if (distinctive.some((w) => name.includes(w)) || (initials.length >= 3 && (name === initials || name === `${initials}l`))) matches.add(link.trim());
+  }
+  return matches.size === 1 ? [...matches][0] : null;
+}
+
 export function readChittorgarhIssueStructure(html: string): CgIssueStructure {
   const text = unescapePage(html ?? '');
   const refused: string[] = [];
@@ -197,6 +223,7 @@ export function readChittorgarhIssueStructure(html: string): CgIssueStructure {
     objectAmounts: extractObjectivesFromDetailHtml(html)
       .filter((o) => o.amount !== null && o.amount > 0)
       .map((o) => ({ description: o.description, amountCrore: o.amount as number })),
+    websites: [...new Set([...text.matchAll(/"website":"([^"]*)"/g)].map((m) => m[1].trim()).filter(Boolean))],
     refused,
   };
 }
