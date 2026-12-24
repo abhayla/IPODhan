@@ -300,10 +300,8 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     else if (gone || usable) push(column, null);
   }
   // Borrowings and the per-year columns are never filled: only an older copy is corrected.
-  if (older.has('totalBorrowing')) {
-    const crore = latestFull?.values.totalBorrowing;
-    push('totalBorrowing', crore === undefined ? null : inUnit(crore, 'CRORE'));
-  }
+  // A part-year borrowings copy is blanked, not replaced: the fill does not trust this source's borrowings (error rate).
+  if (older.has('totalBorrowing')) push('totalBorrowing', null);
   for (const [column, next] of perYear) {
     push(column, next);
     // A number the new value cannot be checked against is left alone, never blanked.

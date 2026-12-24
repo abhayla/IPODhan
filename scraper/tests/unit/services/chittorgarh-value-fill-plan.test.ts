@@ -168,10 +168,10 @@ describe('planChittorgarhFill: older copies with no proof', () => {
   const partYear: Period = { end: '2026-09-30', values: { netWorth: 90.4, totalBorrowing: 9.11 } };
   const withPartYear = { ...(page.table as object), periods: [partYear, ...periods] } as never;
   const older = (over: Partial<FillPlanInput>) => planChittorgarhFill(input({ reproveOnly: true, table: withPartYear, ...over }));
-  it('replaces a part-year balance figure with the latest full year, borrowings included', () => {
+  it('replaces a part-year balance figure with the latest full year, and blanks part-year borrowings', () => {
     const plan = older({ financialData: { netWorth: '90.40', totalBorrowing: '9.11' } });
     expect(fdCell(plan, 'netWorth')?.value).toBe('70.69');
-    expect(fdCell(plan, 'totalBorrowing')?.value).toBe(at('2026-03-31', 'totalBorrowing'));
+    expect(fdCell(plan, 'totalBorrowing')).toEqual({ column: 'totalBorrowing', value: null });
   });
 
   it('blanks a part-year balance figure when the page has no full-year one', () => {
