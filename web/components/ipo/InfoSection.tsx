@@ -245,6 +245,9 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
                   : empty.leadManagers
               }
             />
+            {ipo.segment === 'SME' && ipoDetails?.marketMakerName ? (
+              <InfoRow label="Market Maker" value={ipoDetails.marketMakerName} />
+            ) : null}
 
             {/* NSE-specific High Priority Fields */}
             {ipoDetails?.sponsorBanks && ipoDetails.sponsorBanks.length > 0 ? (

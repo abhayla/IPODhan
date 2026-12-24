@@ -116,6 +116,7 @@ import { fiscalYearEnded, isFullYearRow } from '@ipodhan/shared/utils/statement-
 import type { ReservationRepository } from '../repositories/reservation-repository.js';
 import { combinedRecordFromExtraction, combinedRecordSwitch } from './filing-lm-combined.js';
 import { COUNTS_PRINTED_BLANK_REASON, shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
+import { marketMakerNameFromExtraction } from './filing-market-maker-name.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, decideRereadAnswer, findAmbiguousOcrFields, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
@@ -2988,6 +2989,8 @@ export async function persistFilingExtraction(
       }
     : readShareFacts;
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
+  const marketMakerName = marketMakerNameFromExtraction(extraction.fields ?? {}, options.docType, existing.segment ?? null);
+  if (marketMakerName) details.marketMakerName = marketMakerName;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
@@ -3056,9 +3059,9 @@ export async function persistFilingExtraction(
   // The share facts follow the same document order. A market maker count or an employee discount an
   // exchange states has no document type on its source record, so it is kept; one with no record at
   // all could be anyone's, so it is kept too.
-  const proposed = Object.keys(shareFacts.details).filter((col) => col in details);
+  const proposed = [...Object.keys(shareFacts.details), 'marketMakerName'].filter((col) => col in details);
   await dropIssuerOutranked(details, proposed);
-  for (const col of shareFacts.fillOnly.filter((c) => c in details)) {
+  for (const col of [...shareFacts.fillOnly, 'marketMakerName'].filter((c) => c in details)) {
     const stored = await loadStoredDetails();
     const filled = stored.row?.[col] !== null && stored.row?.[col] !== undefined;
     const prior = filled ? await deps.fieldSources.findByField(ipoId, 'ipo_details', col).catch(() => null) : null;

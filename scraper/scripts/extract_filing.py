@@ -37,6 +37,7 @@ import cover_share_split  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
 from issue_share_facts import COUNTS_BLANK_REASON, read_issue_share_facts  # noqa: E402 — stdlib only
+from market_maker_name import read_market_maker_name  # noqa: E402 — stdlib only
 from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
@@ -3567,6 +3568,11 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
             continue
         emit.put(name, cell["value"], cell["page"], "issue_table_arithmetic", (True, "figures add up"))
         emit.fields[name]["quote"] = cell["quote"]
+
+    maker = read_market_maker_name(page_texts) if segment == "SME" else None
+    if maker:
+        emit.put("market_maker_name", maker["value"], maker["page"], "market_maker_appointment", (True, "stated"))
+        emit.fields["market_maker_name"]["quote"] = maker["quote"]
 
     # A placement can still happen after a DRHP, so only a final document answers.
     if doc_type in pre_ipo_placement.FINAL_DOC_TYPES:

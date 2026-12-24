@@ -31,9 +31,10 @@ interface Setup {
   extra?: Record<string, unknown>;
   sellers?: boolean;
   fields?: Record<string, unknown>;
+  segment?: 'SME' | 'MAINBOARD';
 }
 
-async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false, fields }: Setup) {
+async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false, fields, segment = 'SME' }: Setup) {
   const failures = { recordFailure: vi.fn(async (_row: Record<string, unknown>) => undefined), markResolved: vi.fn(async () => 0), findUnresolvedForIPO: vi.fn(async () => []) };
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
@@ -41,7 +42,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
-        id: IPO_ID, companyName: 'Paptech Corp Limited', slug: 'paptech-corp-ltd', segment: 'SME', offeringType: 'IPO',
+        id: IPO_ID, companyName: 'Paptech Corp Limited', slug: 'paptech-corp-ltd', segment, offeringType: 'IPO',
         status: 'OPEN', priceRangeMin: 100, priceRangeMax: 100, lotSize: 1200, issueSize: 399600000,
       })),
     },
@@ -195,5 +196,38 @@ describe('filing-persister: category counts the filing prints as dots', () => {
     const { failures, reservation } = await run({ docType: 'PROSPECTUS' });
     expect(reservation).toHaveBeenCalled();
     expect(failures.markResolved).toHaveBeenCalledWith(IPO_ID, 'ipo_details', 'qibSharesOffered', '', 'NOT_PRINTED');
+  });
+});
+
+describe('filing-persister: market maker name', () => {
+  // market_maker_name as scripts/market_maker_name.py emits it for the Paptech RHP.
+  const named = {
+    market_maker_name: {
+      value: 'Aryaman Capital Markets Limited', page: 10, source_text: 'TEXT', check: { passed: true },
+      quote: 'Aryaman Capital Markets Limited will act as the Market Maker',
+    },
+  };
+
+  it('saves the name an SME offer document appoints, whatever the share count switch says', async () => {
+    const { written } = await run({ on: false, extra: named });
+    expect(written.marketMakerName).toBe('Aryaman Capital Markets Limited');
+  });
+
+  it('saves no name on a mainboard issue', async () => {
+    const { written } = await run({ segment: 'MAINBOARD', extra: named });
+    expect(written).not.toHaveProperty('marketMakerName');
+  });
+
+  it('saves no name read off a scanned page', async () => {
+    const { written } = await run({ extra: { market_maker_name: { ...named.market_maker_name, source_text: 'OCR' } } });
+    expect(written).not.toHaveProperty('marketMakerName');
+  });
+
+  it('replaces a Chittorgarh name and keeps an exchange one', async () => {
+    const stored = { marketMakerName: 'Some Other Broking Limited' };
+    const overCg = await run({ extra: named, stored, receipts: { marketMakerName: { source: 'CHITTORGARH' } } });
+    expect(overCg.written.marketMakerName).toBe('Aryaman Capital Markets Limited');
+    const overNse = await run({ extra: named, stored, receipts: { marketMakerName: { source: 'NSE' } } });
+    expect(overNse.written).not.toHaveProperty('marketMakerName');
   });
 });
