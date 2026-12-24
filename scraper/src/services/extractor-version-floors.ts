@@ -109,8 +109,11 @@
  *
  * '@2026-12-24s': a day-count footnote is not read as revenue, a repeated year above a table's own header
  * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
+ *
+ * E-upcoming-28dec-complete takes '@2026-12-24t': the category split is judged by the spec 1.3 field 50
+ * bounds, so a QIB portion under 50 is read instead of leaving the draft's split on the page.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24s';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24t';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -207,6 +210,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Peer-table guards of the financials reader, which runs on the offer documents only.
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
+  'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
