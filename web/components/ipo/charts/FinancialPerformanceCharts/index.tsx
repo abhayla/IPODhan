@@ -109,7 +109,6 @@ export default function FinancialPerformanceCharts({
               className="text-sm text-gray-600 dark:text-gray-400 mt-2"
             >
               Comprehensive analysis of {companyName}'s financial trends across fiscal years
-              FY2022-FY2024
             </p>
 
             {/* Data completeness indicator */}
@@ -321,7 +320,7 @@ function RestatedStatementsTable({
               <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Metric</th>
               {years.map((y) => (
                 <th key={y.fiscalYear} className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
-                  FY{y.fiscalYear}
+                  {y.label}
                 </th>
               ))}
             </tr>

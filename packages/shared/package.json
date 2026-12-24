@@ -54,6 +54,7 @@
     "./utils/final-figures": "./src/utils/final-figures.ts",
     "./repositories/final-figure-evidence": "./src/repositories/final-figure-evidence.ts",
     "./utils/ist-day": "./src/utils/ist-day.ts",
+    "./utils/statement-period": "./src/utils/statement-period.ts",
     "./utils/listing-day": "./src/utils/listing-day.ts",
     "./utils/current-quote": "./src/utils/current-quote.ts",
     "./utils/price-since-listing": "./src/utils/price-since-listing.ts",
