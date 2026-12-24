@@ -5,8 +5,8 @@
  *
  * Every check must hold: no prospectus and no unchecked corrigendum on file; the filing prints the page's
  * pre-issue count; before + fresh = after and fresh + sold = total, exactly; the filing prints no other number
- * for any of them; and the total is one an exchange offers (it excludes the anchor portion, some also the
- * market maker) or, at the upper price, is within one lot of the rupee size the filing prints.
+ * for any of them; and the total is the one an exchange offers (it excludes the anchor portion, some also the
+ * market maker) or, while no exchange gives one, is within one lot, at the upper price, of the filing's rupee size.
  */
 import type { CgIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import type { DotsContext } from './chittorgarh-dots-reservation.js';
@@ -40,12 +40,18 @@ export function proveShareCounts(
 
   const anchor = page.reservation.find((r) => r.category === 'ANCHOR')?.shares ?? 0;
   const marketMaker = page.marketMakerShares ?? 0;
-  const offered = context.exchangeOffered !== null && [total, total - anchor, total - anchor - marketMaker].includes(context.exchangeOffered);
-  const { priceCap, lotSize } = context;
-  const sized =
-    !!priceCap && !!lotSize && filedSizeRupees.length > 0 &&
-    filedSizeRupees.every((rupees) => Math.abs(total * priceCap - rupees) <= lotSize * priceCap);
-  if (!offered && !sized) return { refused: `the total ${total} is neither offered on an exchange nor the filing's issue size` };
+  // An exchange's own total, once there is one, decides alone: the rupee size never overrules it.
+  if (context.exchangeOffered !== null) {
+    if (![total, total - anchor, total - anchor - marketMaker].includes(context.exchangeOffered)) {
+      return { refused: `an exchange offers ${context.exchangeOffered}, not the page's ${total}` };
+    }
+  } else {
+    const { priceCap, lotSize } = context;
+    const sized =
+      !!priceCap && !!lotSize && filedSizeRupees.length > 0 &&
+      filedSizeRupees.every((rupees) => Math.abs(total * priceCap - rupees) <= lotSize * priceCap);
+    if (!sized) return { refused: `the total ${total} is neither offered on an exchange nor the filing's issue size` };
+  }
 
   const columns = new Map<string, number>([['totalSharesAtCap', total], ['sharesPostIssue', after]]);
   if (fresh > 0) columns.set('freshSharesAtCap', fresh);

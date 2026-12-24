@@ -319,4 +319,24 @@ describe('share counts a filing does not print (D108)', () => {
     expect(plan.ipo_valuation).not.toHaveProperty('totalSharesAtCap');
     expect(plan.ipo_details).not.toHaveProperty('sharesPostIssue');
   });
+
+  it('lets a disagreeing exchange total win over a fitting size, and takes back its own counts', () => {
+    const size = [{ table: 'ipos', field: 'issueSize', value: '1500000000', docType: 'RHP' }];
+    const stored = { ...empty(), receipts: size, valuation: { pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 15_000_000 } };
+    const mine: LastWritten = (t, f) => (f === 'totalSharesAtCap' ? '15000000' : undefined);
+    const plan = planIssueStructureFill(page, stored, mine, undefined, printed, { ...context, exchangeOffered: 14_999_950 });
+    expect(plan.ipo_valuation.totalSharesAtCap).toBeNull();
+    expect(plan.ipo_valuation).not.toHaveProperty('freshSharesAtCap');
+  });
+
+  it.each([
+    ['fresh', { valuation: { pricingEvent: 'PRICE_BAND_AD', freshSharesAtCap: 9_000_000 } }],
+    ['sold', { valuation: { pricingEvent: 'PRICE_BAND_AD', ofsShares: 6_000_000 } }],
+    ['after-issue', { details: { sharesPostIssue: 109_000_000 } }],
+  ])("proves none beside another writer's different %s count", (_name, over) => {
+    const plan = planIssueStructureFill(page, { ...empty(), ...over }, nothingMine, undefined, printed, context);
+    expect(plan.ipo_valuation).not.toHaveProperty('totalSharesAtCap');
+    expect(plan.ipo_valuation).not.toHaveProperty('freshSharesAtCap');
+    expect(plan.ipo_details).not.toHaveProperty('sharesPostIssue');
+  });
 });

@@ -281,6 +281,24 @@ function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): nu
   return printed.some((v) => Math.abs(v - page.totalShares!) <= OFFER_SLACK) ? null : printed[0];
 }
 
+/** The first share count another writer stored that is not the page's, else null. */
+function otherWritersCount(page: CgIssueStructure, stored: StoredStructure, last: LastWritten): string | null {
+  const counts: Array<[table: 'ipo_details' | 'ipo_valuation', column: string, value: number, olderColumn?: string]> = [
+    ['ipo_details', 'sharesPreIssue', page.sharesPreIssue ?? 0],
+    ['ipo_details', 'sharesPostIssue', page.sharesPostIssue ?? 0],
+    ['ipo_valuation', 'totalSharesAtCap', page.totalShares ?? 0],
+    ['ipo_valuation', 'freshSharesAtCap', page.freshShares ?? 0, 'sharesAtCap'],
+    ['ipo_valuation', 'ofsShares', page.ofsShares ?? 0],
+  ];
+  for (const [table, column, value, olderColumn] of counts) {
+    const row = table === 'ipo_details' ? stored.details : stored.valuation;
+    const own = row?.[column];
+    const held = blank(own) && olderColumn ? row?.[olderColumn] : own;
+    if (!blank(held) && Number(held) !== value && !isMine(stored, last, table, column, own)) return `${column} ${String(held)}`;
+  }
+  return null;
+}
+
 export function planIssueStructureFill(
   source: CgIssueStructure,
   stored: StoredStructure,
@@ -350,7 +368,10 @@ export function planIssueStructureFill(
   const filedSize = (stored.receipts ?? [])
     .filter((r) => r.table === 'ipos' && r.field === 'issueSize' && r.docType !== 'DRHP' && Number(r.value) > 0)
     .map((r) => Number(r.value));
-  const counts = dots && clash === null && !revised ? proveShareCounts(source, dots, filingPages, filedSize) : null;
+  let counts = dots && clash === null && !revised ? proveShareCounts(source, dots, filingPages, filedSize) : null;
+  // The five counts are one set: a stored one from another writer that differs leaves none for the page to prove.
+  const other = counts && 'columns' in counts ? otherWritersCount(source, stored, last) : null;
+  if (other) counts = { refused: `stored ${other} differs from the page` };
   if (counts && 'refused' in counts && source.totalShares !== null) plan.disagreements.push(`share counts without a printed number: ${counts.refused}`);
   const tied = new Map([...(proof && 'columns' in proof ? proof.columns : []), ...(counts && 'columns' in counts ? counts.columns : [])]);
   withholdShareCounts(stored, last, plan, revised ? [] : filingPages, tied);
