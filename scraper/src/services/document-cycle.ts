@@ -3512,7 +3512,7 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
       {
         ...purgeInputsFromRow(row),
         rereadPending: rereadPending.has(String(row.id)),
-        newestFileStoredAt: rereadPending.has(String(row.id)) ? newestStoredAt(String(row.id)) : null,
+        newestFileStoredAt: rereadPending.has(String(row.id)) ? newestStoredAt(String(row.id)) : null, // app-clock-ok: file mtime, compared only with the process clock, never with a database time
       },
       { retentionDays, maxRetentionDays }
     );
