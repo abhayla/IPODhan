@@ -71,6 +71,7 @@ export function readChittorgarhFinalSubscription(html: string): ScrapedSubscript
   if (!timestamp || !printedOffered || !bid) return null;
 
   const times = (b: number, o: number) => Math.round((b / o) * 100) / 100;
+  // app-clock-ok: the page's own report time (source time), not this process's clock
   const reading: Record<string, unknown> = { timestamp, totalSharesBid: bid };
   let offeredSum = count('other_offered') ?? 0;
   let bidSum = count('other_shares_bid_for') ?? 0;

@@ -51,6 +51,7 @@ const WRITERS: Record<string, Listed> = {
   },
   'packages/shared/src/services/admin-list-write.ts': { writers: ['writeList > anchorInvestors'], check: 'packages/shared/src/services/admin-list-write.ts' },
   // D94: the plan is gated (`gatePlan`) before `apply` writes it.
+  [`${S}/chittorgarh-offer-fill.ts`]: { writers: ['makeChittorgarhOfferFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-offer-fill.ts` },
   [`${S}/chittorgarh-issue-structure-fill.ts`]: { writers: ['makeIssueStructureFillDeps > ipoReservation', 'makeIssueStructureFillDeps > ipoSellingShareholders', 'makeIssueStructureFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-issue-structure-fill.ts` },
   [`${S}/chittorgarh-issuer-contact-fill.ts`]: { writers: ['makeIssuerContactJobDeps > ipoDetails'], check: `${S}/chittorgarh-issuer-contact-fill.ts` },
   [`${S}/daily-close-store.ts`]: { writers: ['reworkDayPrices > writeDayPrices'], check: `${R}/listing-performance-repository.ts` },

@@ -57,6 +57,7 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
     if (await deps.recentlyRead(c.ipoId)) continue;
     s.read++;
     try {
+      // app-clock-ok: lineage note of when the page was read, never ordered against a database time
       const fetchedAt = new Date();
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
@@ -105,6 +106,7 @@ export function makeChittorgarhOfferFillDeps(args: {
   const mark = (repo: FieldSourcesRepository, c: OfferCandidate, tableName: string, fieldName: string, value: unknown, fetchedAt: Date, extra: Record<string, unknown> = {}) =>
     repo.trackFieldUpdate({
       ipoId: c.ipoId, tableName, rowKey: '', fieldName, source: 'CHITTORGARH', confidence: 60,
+      // app-clock-ok: lineage note of when the page was read, never ordered against a database time
       dataLineage: { method: CHITTORGARH_FILL_METHOD, value: String(value), url: c.verifierUrl, fetchedAt: fetchedAt.toISOString(), ...extra },
       updatedBy: 'CHITTORGARH_OFFER_FILL',
     } as never);
@@ -160,7 +162,7 @@ export function makeChittorgarhOfferFillDeps(args: {
         // One transaction: a value without its source row would never refresh or yield to a document.
         await db.transaction(async (tx: any) => {
           if (gate.refused.includes('employeeDiscount')) return;
-          const res = await new IPORepository(tx, redis as never).writeChildRowFields('ipo_details', c.ipoId, '', { employeeDiscount: String(plan.employeeDiscount) }, 'CHITTORGARH');
+          const res = await new IPORepository(tx, redis).writeChildRowFields('ipo_details', c.ipoId, '', { employeeDiscount: String(plan.employeeDiscount) }, 'CHITTORGARH');
           if (res.written && !res.dropped.includes('employeeDiscount')) {
             await mark(fieldSources.withDb(tx), c, 'ipo_details', 'employeeDiscount', plan.employeeDiscount, fetchedAt);
             out.push('employeeDiscount');
