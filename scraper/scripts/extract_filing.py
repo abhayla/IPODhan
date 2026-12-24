@@ -4056,7 +4056,8 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
                 words_of = getattr(page, "extract_words", None)
                 try:
                     if words_of:
-                        lines = offer_text_facts.lines_from_words(words_of(extra_attrs=["fontname"]))
+                        lines = offer_text_facts.lines_from_words(
+                            words_of(extra_attrs=["fontname"], return_chars=True))
                 finally:
                     getattr(page, "close", lambda: None)()
             lines_by_page[index] = lines

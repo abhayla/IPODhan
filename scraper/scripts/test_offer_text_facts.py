@@ -208,3 +208,49 @@ def test_a_not_applicable_on_a_mixed_offers_cover_is_not_a_stated_none():
 def test_the_sellers_heading_may_name_the_kind_of_seller():
     # Hotel Polo Towers RHP cover.
     assert o._OFS_HEAD_RX.search("DETAILS OF THE PROMOTER SELLING SHAREHOLDERS, OFFER FOR SALE AND WEIGHTED AVERAGE")
+
+
+def _word(text, x0, x1, top, sizes, raised=()):
+    """One pdfplumber word with its characters; `raised` are the positions printed as superscript."""
+    chars = [{"text": c, "size": s, "bottom": top + (7.5 if i in raised else 10.0)}
+             for i, (c, s) in enumerate(zip(text, sizes))]
+    return {"text": text, "x0": x0, "x1": x1, "top": top, "bottom": top + 10.0, "fontname": "Times", "chars": chars}
+
+
+def test_a_superscript_footnote_number_is_not_part_of_the_word():
+    # Carlsberg RHP page 197: "market share21)," with the marker at 8pt, raised, on a 10pt line.
+    words = [_word("share21),", 0, 40, 100, [10] * 5 + [8, 8, 10, 10], raised=(5, 6)),
+             _word("growing11", 45, 90, 100, [10] * 7 + [8, 8], raised=(7, 8)),
+             _word("m2", 95, 105, 100, [10, 7], raised=(1,)),
+             _word("FY2026.", 110, 140, 100, [10] * 7)]
+    assert [w["text"] for w in o.lines_from_words(words)[0]["words"]] == ["share),", "growing", "m2", "FY2026."]
+
+
+def _strengths_of(*headed):
+    """Pages holding a strengths section: each (heading, sentence) pair, then the strategy heading."""
+    def line(text, bold, top):
+        return {"words": [{"text": text, "x0": 72, "x1": 300, "bold": bold}], "top": top, "bottom": top + 10}
+
+    lines = [line("OUR COMPETITIVE STRENGTHS", True, 0)]
+    for n, (heading, sentence) in enumerate(headed):
+        lines += [line(heading, True, 20 + 40 * n), line(sentence, False, 30 + 40 * n)]
+    lines.append(line("OUR BUSINESS STRATEGY", True, 500))
+    return o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: lines)["items"]
+
+
+def test_a_table_head_of_repeated_units_is_not_a_strength():
+    # Krishna Buildspace RHP page 279.
+    items = _strengths_of(
+        ("Established track record with strong capabilities", "We have delivered many projects."),
+        ("Type of Projects % of % of Order Order Book Book million) million) million) million)", "Institutional work."),
+        ("Diversified Order Book and strong credentials", "Our Order Book covers several segments."))
+    assert [i["text"].split(".")[0] for i in items] == [
+        "Established track record with strong capabilities", "Diversified Order Book and strong credentials"]
+
+
+def test_a_section_that_describes_processes_gives_no_strengths():
+    # Eco Fuel Systems RHP page 141 prints how it works under the strengths heading.
+    assert _strengths_of(
+        ("Poised to capture growth in the CNG market", "We distribute conversion kits."),
+        ("Process for procurement of our customers", "Institutional customers come first."),
+        ("Diversified product portfolio", "We deal in many kits.")) == []
