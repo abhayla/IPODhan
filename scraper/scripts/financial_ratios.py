@@ -408,6 +408,19 @@ def _is_same_ratio_row(line, key):
                 and row_values(line, match.end("name")))
 
 
+# "31-03-26": quarter and year ends with a two-digit year (kpi_table._SHORT_DATE reads the same shape).
+_SHORT_DATE = re.compile(r"(?<![\d.,/-])(30|31)-(03|06|09|12)-(2\d)(?![\d-])")
+# A footnote or commentary that names two dates ("... are not comparable with ... 31st March 2026",
+# "has increased by 41.60 % from ... FY 2024-25 to ... FY 2025-26") is no column heading.
+_SENTENCE = re.compile(r"\b(?:not comparable|compared|increased|decreased)\b|₹\s*\d|\d\.\d+\s*%", re.I)
+
+
+def _heading_tokens(line):
+    if _SENTENCE.search(line):
+        return []
+    return period_tokens(_SHORT_DATE.sub(r"\1-\2-20\3", line))
+
+
 def read_row_headings(lines, row_at, count, key):
     """(headings, header_index, reason) for the row at `lines[row_at]` holding
     `count` values. Nearest single header line first, then a wrapped/stranded
@@ -419,7 +432,7 @@ def read_row_headings(lines, row_at, count, key):
             break
     any_tokens = False
     for i in range(row_at - 1, top - 1, -1):
-        toks = period_tokens(lines[i])
+        toks = _heading_tokens(lines[i])
         any_tokens = any_tokens or bool(toks)
         if len(toks) == count and _monotonic([d for d, _l in toks]):
             return toks, i, None
