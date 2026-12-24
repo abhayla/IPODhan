@@ -298,3 +298,21 @@ describe('buildFinalSubscriptionPassDeps once-only state', () => {
     expect(r.errors[0]).toContain('redis down');
   });
 });
+
+describe('a stored total without share counts (row E-fill-subscription-closed)', () => {
+  it('writes the exchange reading with shares even when the total is unchanged', async () => {
+    const { deps } = makeDeps({ latestTotal: vi.fn().mockResolvedValue(85.96), latestHasShares: vi.fn().mockResolvedValue(false), fetchFinal: vi.fn().mockResolvedValue({ ...sub(85.96), sharesOffered: 10 }) });
+    const r = await runFinalSubscriptionPass(deps, nextMorning);
+    expect(r.items[0].outcome).toBe('WRITTEN');
+  });
+  it('asks the exchange again after the two-day window only while shares are missing, and never fails the job for it', async () => {
+    const late = new Date('2026-12-20T05:00:00Z');
+    const { deps } = makeDeps({ latestHasShares: vi.fn().mockResolvedValue(false), fetchFinal: vi.fn().mockResolvedValue(null), claimAttempt: vi.fn(async () => FINAL_PASS_MAX_ATTEMPTS) });
+    const r = await runFinalSubscriptionPass(deps, late);
+    expect(deps.fetchFinal).toHaveBeenCalled();
+    expect(r.errors).toEqual([]);
+    const full = makeDeps({ latestHasShares: vi.fn().mockResolvedValue(true) });
+    await runFinalSubscriptionPass(full.deps, late);
+    expect(full.deps.fetchFinal).not.toHaveBeenCalled();
+  });
+});
