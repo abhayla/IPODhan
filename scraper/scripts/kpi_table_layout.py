@@ -598,8 +598,9 @@ def position_rows(pages):
     tails = K.page_tails([(p["i"], p["text"]) for p in pages])
     for page in pages:
         text = page["text"]
-        if not text or not re.search(r"20\d{2}", text):
+        if not text or not re.search(r"20\d{2}", text) or K._UNRESTATED_SOURCE.search(text):
             continue
+        after_bonus = bool(K._NAV_AFTER_BONUS.search(text))
         rows = build_rows(page["words"])
         lines = _figure_lines(rows)
         plain = [r.text for r in rows]
@@ -626,8 +627,12 @@ def position_rows(pages):
             else:
                 patched = rows
             line = tidy_label(K._normalize_numbers(line))
-            found = [(key, m, money) for key, rx, money in K._LABELS for m in [rx.match(line)] if m]
+            found = [(key, m, money) for key, rx, money in K._LABELS for m in [rx.match(line)] if m
+                     and not (key == "totalBorrowing" and K._subsidiary_page(text))]
             for key, m, money in found:
+                if key == "nav" and after_bonus and not K._SAYS_BONUS.search(
+                        line + " " + " ".join(_lines_under(patched, n))):
+                    continue
                 # The rest of a wrapped label, below the figures, may say the NAV is the one before the bonus issue.
                 if (key == "nav" and (K._PRE_BONUS.search(line)
                                       # Joined: the phrase itself can break over two lines, at a hyphen too.

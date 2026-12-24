@@ -137,6 +137,8 @@
  * columns (E-ratio-reserves-read), total borrowings, wrapped six-month headings, share counts and selling
  * shareholders, promoter holding, printed-blank category counts, the Chittorgarh filing gate, risk factor
  * location, the SME market maker name and split digits on pages read by word position.
+ * The same '@2026-12-24s' also reads basic EPS from the Basis for Issue Price table when the statement page
+ * gives no EPS row (E-eps-borrowings-revenue-read). Offer documents only.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 

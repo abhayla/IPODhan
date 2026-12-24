@@ -652,8 +652,14 @@ def _borrowing_figures(reads):
     standalone, and a standalone balance sheet never confirms a figure where a consolidated one exists.
     Without the two rows, the total must be printed the same in two places.
     """
-    totals = [r for r in reads if not r[8] and r[1] is not None]
     sums = [r for r in reads if r[8]]
+    # A total read from word positions outside the statements counts when the balance sheet's own two
+    # rows add up to it exactly, the same rule as for a text read (OD-333 (3)).
+    sheet = [r for r in sums if not isinstance(r[5], tuple) and r[1] is not None]
+    proven = [r for r in sums if isinstance(r[5], tuple)
+              and any(s[1] == r[1] and s[3] in (r[3], None) and abs(s[2] - r[2]) <= _EXACT for s in sheet)]
+    totals = [r for r in reads if not r[8] and r[1] is not None] + proven
+    sums = [r for r in sums if r not in proven]
     consolidated_filing = any(r[3] == "consolidated" for r in reads)
     figures, refused = {}, []
     for period in sorted({r[1] for r in totals}):
@@ -694,6 +700,21 @@ def _borrowing_figures(reads):
     return figures, refused
 
 
+# An industry report's own analysis of figures the company handed it, not the restated ones.
+_UNRESTATED_SOURCE = re.compile(
+    r"source\s*:\s*audited\s+financials?\s+(?:as\s+)?provided\s+by\s+the\s+company", re.I)
+# "Net Asset Value ... after giving effect to bonus": the NAV row beside it is the one before the bonus.
+_NAV_AFTER_BONUS = re.compile(
+    r"(?:net\s+asset\s+value|\bnav\b).{0,200}?after\s+giving\s+effect\s+to\s+(?:the\s+)?bonus", re.I | re.S)
+_SAYS_BONUS = re.compile(r"\bbonus\b", re.I)
+
+
+def _says_bonus(lines, n):
+    """The row, or the wrapped rest of its label (a line without figures), names the bonus issue."""
+    below = lines[n + 1] if n + 1 < len(lines) else ""
+    return bool(_SAYS_BONUS.search(lines[n] + " " + ("" if re.search(r"\d\.\d", below) else below)))
+
+
 def _rows(page_texts):
     """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
     issuer = _issuer_key(page_texts)
@@ -703,8 +724,9 @@ def _rows(page_texts):
     yield from sums
     yield from _confirmed_totals(page_texts, issuer, sums)
     for page, text in page_texts:
-        if not text or not re.search(r"20\d{2}", text):
+        if not text or not re.search(r"20\d{2}", text) or _UNRESTATED_SOURCE.search(text):
             continue
+        after_bonus = bool(_NAV_AFTER_BONUS.search(text))
         lines = _join_wrapped(text.split("\n"))
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
@@ -726,7 +748,8 @@ def _rows(page_texts):
                 if key == "totalBorrowing" and subsidiary:
                     continue
                 m = rx.match(line)
-                if (not m or (key == "nav" and _PRE_BONUS.search(line))
+                if (not m or (key == "nav" and (_PRE_BONUS.search(line) or (
+                        after_bonus and not _says_bonus(lines, n))))
                         or (money and (not own_statement or _narrowed(line[m.end():])))):
                     continue
                 if _pro_forma(lines, n, before):
