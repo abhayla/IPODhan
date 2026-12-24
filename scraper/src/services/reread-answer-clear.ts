@@ -120,7 +120,7 @@ export function objectsListAnswer(
   const hasList = Array.isArray(table.value) && table.value.length > 0;
   const detail = typeof table.check?.detail === 'string' ? table.check.detail : '';
   if (hasList) {
-    return persisterRefusedRows ? { value: null, state: 'REFUSED', check: { name: 'objects_rows', passed: false, detail: 'a row is broken' } } : table;
+    return persisterRefusedRows ? { value: null, state: 'REFUSED', check: { name: 'objects_rows', passed: false, detail: 'the save step refused the list' } } : table;
   }
   // Only the objects chapter's own statement proves a pure offer for sale: a fresh amount of 0 can be a
   // misread cover table. An amount above 0 anywhere contradicts the statement, so the list is kept.
