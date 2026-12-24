@@ -95,7 +95,7 @@
  *
  * Group merge 12 takes '@2026-12-24o' ('24n' is group merge 11's): net worth is read from a row labelled
  * "as restated" (Oswal Cables), and no standalone statement or diluted EPS table is read where a consolidated
- * one is printed. Offer documents of the prospectus family only.
+ * one is printed. Adverts are named too, so one version covers every document read in this release.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24o';
 
@@ -185,7 +185,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // refusal of another company's table (prospectus family).
   'extract_filing.py@2026-12-24n': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Group merge 12: "Net worth, as restated" rows; no standalone figure where a consolidated one is printed.
-  'extract_filing.py@2026-12-24o': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24o': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
