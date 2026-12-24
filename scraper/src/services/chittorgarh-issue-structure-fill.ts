@@ -20,6 +20,7 @@ import { sellerFingerprint } from './chittorgarh-sellers-plan.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
+import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import { loadRefusedNumbers } from './chittorgarh-document-refusals.js';
 import { lockStoredRows, storedFingerprint } from './chittorgarh-fill-guard.js';
 import { invalidateIPOCaches } from './cache-invalidator.js';
@@ -42,12 +43,16 @@ const CONFIDENCE = 70;
 const OBJECTIVE_AMOUNTS = 'objectivesAmount';
 const REREAD_AFTER_MS = 20 * 60 * 60 * 1000;
 const TRIED_MEMO_SECONDS = 90 * 24 * 60 * 60;
+/** A page that could not be read comes due again after this, not after the re-read window (R-group14 W2). */
+const FAILED_RETRY_MS = 2 * 60 * 60 * 1000;
 
 export interface StructureCandidate {
   id: string;
   slug: string;
   companyName: string;
   verifierUrl: string;
+  /** Open or upcoming. */
+  current?: boolean;
 }
 
 export interface StructureFillDeps {
@@ -83,7 +88,7 @@ export function gatePlan(plan: ColumnPlan, ipoId: string, companyName: string): 
   if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
   // An empty set takes this job's own rows back; there is no value to check.
   if (plan.reservationSet?.length) values.reservation = plan.reservationSet;
-  if (plan.sellerSet) values.sellingShareholders = plan.sellerSet;
+  if (plan.sellerSet?.length) values.sellingShareholders = plan.sellerSet;
   const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: { companyName } });
   for (const field of gate.refused) {
     delete plan.ipo_details[field];
@@ -107,13 +112,21 @@ export async function runIssueStructureFillJob(
   s.candidates = all.length;
   const due = (await Promise.all(all.map(async (c) => ({ c, last: (await deps.lastTriedAt(c.id)) ?? 0 }))))
     .filter((r) => now() - r.last >= REREAD_AFTER_MS)
-    .sort((a, b) => a.last - b.last)
-    .slice(0, cap);
+    // Open and upcoming first, then least recently tried.
+    .sort((a, b) => Number(b.c.current ?? false) - Number(a.c.current ?? false) || a.last - b.last);
   for (const { c } of due) {
+    if (s.read >= cap) break;
     s.read++;
     try {
+      let html: string;
+      try {
+        html = await deps.fetchHtml(c.verifierUrl);
+      } catch (err) {
+        // Not a read: due again shortly, behind the rows never asked for.
+        if (!(err instanceof ChittorgarhPageNotAsked)) await deps.markTried(c.id, now() - REREAD_AFTER_MS + FAILED_RETRY_MS);
+        throw err;
+      }
       await deps.markTried(c.id, now());
-      const html = await deps.fetchHtml(c.verifierUrl);
       const pageName = readChittorgarhIssuerPageName(html);
       if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
         s.identityMismatch.push(`${c.slug}~${pageName}`);
@@ -137,6 +150,10 @@ export async function runIssueStructureFillJob(
       s.filledIds.push(c.id);
       for (const key of wrote) s.written[key] = (s.written[key] ?? 0) + 1;
     } catch (err) {
+      if (err instanceof ChittorgarhPageNotAsked) {
+        s.read--;
+        continue;
+      }
       s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
       deps.logger.warn({ ipoId: c.id, slug: c.slug, source: 'CHITTORGARH', err }, 'issue structure fill: failed');
     }
@@ -155,7 +172,7 @@ async function readStored(dbx: any, ipoId: string) {
   // The row the page reads (web printed-valuation.ts).
   const valuation = valuations.find((v: any) => v.pricingEvent === 'PROSPECTUS') ?? valuations[0] ?? null;
   const receipted = await dbx.execute(
-    sql`select r.table_name as "table", r.field_name as field, r.value
+    sql`select r.table_name as "table", r.field_name as field, r.value, d.type::text as "docType"
           from document_field_receipts r join documents d on d.id = r.document_id
          where d.ipo_id = ${ipoId}::uuid and r.table_name in ('ipos', 'ipo_details', 'ipo_valuation')
            and (r.table_name <> 'ipo_valuation' or r.row_key = ${valuation?.pricingEvent ?? 'PRICE_BAND_AD'})`
@@ -219,7 +236,8 @@ export function makeIssueStructureFillDeps(args: {
     async loadCandidates() {
       const today = args.today?.() ?? istDayIso(new Date());
       const res = await db.execute(
-        sql`select id::text as id, slug, company_name as "companyName", verifier_url as "verifierUrl"
+        sql`select id::text as id, slug, company_name as "companyName", verifier_url as "verifierUrl",
+                   status::text in ('OPEN','UPCOMING') as current
             from ${schema.ipos}
             where verifier_url like 'https://www.chittorgarh.com/ipo/%'
               and status::text <> 'WITHDRAWN' and offering_type::text = 'IPO'
@@ -293,7 +311,7 @@ export function makeIssueStructureFillDeps(args: {
           // Two names that fold to one key would drop a seller: take the whole list or none of it.
           if (byName.length === plan.sellerSet.length && new Set(byName.map((r) => r.normalizedName)).size === byName.length) {
             await tx.delete(schema.ipoSellingShareholders).where(eq(schema.ipoSellingShareholders.ipoId, c.id));
-            const rows = await tx.insert(schema.ipoSellingShareholders).values(byName).returning();
+            const rows = byName.length === 0 ? [] : await tx.insert(schema.ipoSellingShareholders).values(byName).returning();
             await track('ipo_selling_shareholders', 'rows', sellerFingerprint(rows));
           }
         }

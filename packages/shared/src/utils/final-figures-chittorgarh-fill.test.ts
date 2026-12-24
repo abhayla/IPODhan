@@ -18,9 +18,16 @@ describe('final-figure gate with a checked Chittorgarh fill', () => {
   it('blanks the column once it no longer holds the marked number', () => {
     expect(gateFinancialData(ipo, { netWorth: '71.00' }, evidence({ checkedFills: [fill('70.69')] }))).toEqual({ netWorth: null });
   });
-  it('blanks a marked value that only the draft printed (superseded figure)', () => {
-    const receipts = [{ tableName: 'financial_data', rowKey: '', fieldName: 'netWorth', value: '70.69', docType: 'DRHP' }];
+  const draft = { tableName: 'financial_data', rowKey: '', fieldName: 'netWorth', value: '70.69', docType: 'DRHP' };
+  it('shows a draft number the checked fill confirms (OD-306)', () => {
+    expect(gateFinancialData(ipo, { netWorth: '70.69' }, evidence({ receipts: [draft], checkedFills: [fill('70.69')] }))).toEqual({ netWorth: '70.69' });
+  });
+  it('blanks it when a final document printed another number for the cell', () => {
+    const receipts = [draft, { ...draft, value: '71.90', docType: 'RHP' }];
     expect(gateFinancialData(ipo, { netWorth: '70.69' }, evidence({ receipts, checkedFills: [fill('70.69')] }))).toEqual({ netWorth: null });
+  });
+  it('blanks a draft number nothing confirms', () => {
+    expect(gateFinancialData(ipo, { netWorth: '70.69' }, evidence({ receipts: [draft] }))).toEqual({ netWorth: null });
   });
   it('still blanks an unmarked value', () => {
     expect(gateFinancialData(ipo, { netWorth: '70.69' }, evidence())).toEqual({ netWorth: null });

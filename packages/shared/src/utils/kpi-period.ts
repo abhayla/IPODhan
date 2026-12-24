@@ -7,8 +7,11 @@
  */
 import { fiscalYearEnded, isFullYearRow } from './statement-period';
 
-/** Columns measured over a period. `eps` and `peRatio` are built on the post-issue (possibly annualised) earnings. */
-export const PERIOD_FIELDS = ['roe', 'ronw', 'preIpoEps', 'postIpoEps', 'eps', 'peRatio'] as const;
+/**
+ * Columns that belong to a period. `eps` and `peRatio` are built on the post-issue (possibly annualised) earnings;
+ * debt to equity is a balance-sheet ratio that the source prints per period too (OD-304).
+ */
+export const PERIOD_FIELDS = ['roe', 'ronw', 'debtToEquity', 'preIpoEps', 'postIpoEps', 'eps', 'peRatio'] as const;
 export type PeriodField = (typeof PERIOD_FIELDS)[number];
 
 export interface KpiStamp {
@@ -26,6 +29,7 @@ export interface PeriodStatementRow {
   periodEnd?: string | null;
   roe?: string | number | null;
   ronw?: string | number | null;
+  debtToEquity?: string | number | null;
   epsBasic?: string | number | null;
   epsDiluted?: string | number | null;
 }
@@ -41,6 +45,7 @@ export const sameFigure = (a: number, b: number): boolean => Math.abs(a - b) < 0
 const STATEMENT_COLUMNS: Partial<Record<PeriodField, readonly (keyof PeriodStatementRow)[]>> = {
   roe: ['roe'],
   ronw: ['ronw'],
+  debtToEquity: ['debtToEquity'],
   preIpoEps: ['epsBasic', 'epsDiluted'],
   eps: ['epsBasic', 'epsDiluted'],
 };

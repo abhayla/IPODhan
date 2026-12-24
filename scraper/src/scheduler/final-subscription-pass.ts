@@ -48,7 +48,8 @@ const LAST_BIDDING_MINUTE_IST = 18 * 60 + 30;
 const IST_OFFSET_MS = 330 * 60_000;
 /** Longer than the re-ask window, so a confirmed figure is not read again. */
 const DONE_TTL_SECONDS = 40 * 24 * 60 * 60;
-const ATTEMPTS_TTL_SECONDS = 3 * 24 * 60 * 60;
+/** The count must outlive the whole re-ask window, or the cap starts again (R-PR2171 W6). */
+const ATTEMPTS_TTL_SECONDS = DONE_TTL_SECONDS;
 
 export interface FinalPassCandidate {
   id: string;
@@ -221,6 +222,11 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const sharesMissing = !!fetched.sharesOffered && !stored?.hasShares;
       const agrees = !!stored && takenAfterClose(stored.at) && !sharesMissing && Math.abs(stored.total - fetched.totalSubscription) < SAME_FIGURE_EPSILON;
       if (agrees) {
+        // An answer with no time of its own cannot show it is the closed book (R-PR2171 W3): ask again.
+        if (stage !== 'close-day' && fetched.fetchTimed) {
+          items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the answer carries no exchange time, so it confirms nothing' });
+          continue;
+        }
         // Two readings the same evening are not yet "a later day".
         if (stage !== 'close-day') await deps.confirm(c, stored!.id);
         await deps.markDone(c.id, stage);

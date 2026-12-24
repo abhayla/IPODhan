@@ -5048,7 +5048,7 @@ export async function persistFilingExtraction(
       // only where it names the stored value, so a figure another document holds differently changes nothing.
       if (apply && latestFy !== undefined) {
         const periods: PeriodStamps = {};
-        for (const col of ['ronw', 'eps', 'peRatio'] as const) {
+        for (const col of ['ronw', 'debtToEquity', 'eps', 'peRatio'] as const) {
           // From the unprotected set: an admin-held column keeps the admin's own stamp (OD-102).
           const v = fdAllowed[col];
           if (v !== undefined && v !== null) periods[col] = { fy: latestFy, v: Number(v) };
