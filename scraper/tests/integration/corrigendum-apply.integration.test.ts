@@ -7,11 +7,11 @@
  */
 import fs from 'node:fs';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
+import type { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { DocumentRepository } from '@ipodhan/shared/repositories';
+import { cleanupTestDb, getTestDb } from '../test-utils/db';
 import { applyCorrections } from '../../src/services/corrigendum-apply';
 import { hasUncheckedCorrigendum, loadUnreadNotices } from '../../src/services/unchecked-corrigendum';
 
@@ -24,7 +24,6 @@ const pages: string[] = JSON.parse(
 ).pages;
 
 describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored rows', () => {
-  let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
   const one = async (query: ReturnType<typeof sql>) =>
     ((await db.execute(query)) as unknown as { rows: Record<string, unknown>[] }).rows[0];
@@ -47,8 +46,7 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
   };
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
-    db = drizzle(pool, { schema });
+    db = (await getTestDb()) as unknown as typeof db;
     await cleanup();
     await db.insert(schema.ipos).values({
       id: IPO, companyName: 'OD332 Test Ltd', slug: 'od332-test-ltd', status: 'CLOSED', segment: 'SME',
@@ -62,7 +60,7 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
 
   afterAll(async () => {
     await cleanup();
-    await pool.end();
+    await cleanupTestDb();
   });
 
   it('lists the zip of an unlisted IPO again after a day', async () => {
