@@ -77,11 +77,26 @@ _LABEL_NOISE = re.compile(
     r"|(?<=[a-z][a-z])\d(?:\s*&\s*\d)?(?=[\s(%]|$)", re.I)
 
 
+# Label forms that name a measure the label list already knows: a quoted abbreviation, a note
+# reference, a leading item letter, a cell whose "share" wrapped below the figures.
+_LABEL_FORMS = [(re.compile(p, re.I), r) for p, r in (
+    (r"\(\s*[“”\"'‘’]\s*NAV\s*[“”\"'‘’]\s*\)", "(NAV)"),
+    (r"^\s*NAV\s*\(\s*(?:in\s+)?(?:₹|rs\.?|inr)\s*\)", "NAV per share"),
+    (r"(net\s+asset\s+value(?:\s*\(nav\))?\s+per)(?:\s+equity)?(?=\s+\(?-?\d[\d,]*\.\d+\)?(?:\s+\(?-?\d|\s*$))",
+     r"\1 share"),
+    (r"\bnet-worth\b", "Net worth"),
+    (r"^\s*(?:total\s+|[a-z]\s+)(?=(?:other\s+equity|reserves)\b)", ""),
+    (r"\b(other\s+equity|surplus)\s+(?:(?-i:[IVXL]{2,5})|\d{1,2}(?-i:[A-Z]))(?=\s+\(?\d)", r"\1"),
+)]
+
+
 def tidy_label(line):
     """A row with the noise in its label taken out; the figures are untouched."""
     line = re.sub(r"^\s*\(\s*[ivx]{1,4}(?=\s)|^\s*[A-Z]\s+(?=(?:Net|Return|Total|Debt|Reserves)\b)", "", line)
     line = re.sub(r"\bassets\s+value\b", "Asset Value", line, flags=re.I)
     line = _NAV_ALIAS.sub("NAV per share", line)
+    for form, plain in _LABEL_FORMS:
+        line = form.sub(plain, line)
     line = _LABEL_NOISE.sub(" ", line)
     # A one-letter formula reference between the label and its first figure: "Reserves & Surplus A 3,140.84".
     return re.sub(r"(?<=[a-z)])\s+[A-Z](?=\s+\(?-?\d)", "", " ".join(line.split()))

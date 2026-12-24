@@ -388,3 +388,24 @@ def test_a_six_months_line_continues_the_heading():
              words("September 30,", 312, 74), words("2026", 320, 85),
              row(100, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%", "13.23%"), (331, 387, 443, 499)))
     assert reads_of(p).get((2026, 3, 31)) == 9.54
+
+
+def _named(line):
+    return [k for k, rx, _m in K._LABELS if rx.match(L.tidy_label(line))]
+
+
+def test_label_forms_filings_use_are_named():
+    for line, key in (("Net Asset Value per Equity 39.77 34.60", "nav"),
+                      ("Net Asset Value (“NAV”) per 7.19 7.73", "nav"),
+                      ("NAV (in ₹)(10) 57.44 46.35", "nav"),
+                      ("Total other equity 6,017.54 1,851.64", "reserves"),
+                      ("d Other Equity 25 2,030.59 1,911.33", "reserves"),
+                      ("Reserves and Surplus XI 5,902.76 4,875.84", "reserves"),
+                      ("Return on Net-worth (%) 7.67% 26.19%", "ronw")):
+        assert key in _named(line), line
+
+
+def test_a_label_that_is_not_the_measure_stays_unnamed():
+    for line in ("Net Asset Value per 10,000.00 shares held by others", "Change in other equity 10.00 20.00",
+                 "Total equity 6,017.54 1,851.64"):
+        assert _named(line) == [], line
