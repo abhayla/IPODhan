@@ -4,7 +4,7 @@ import json
 import pathlib
 import unittest
 
-from issue_share_facts import read_issue_share_facts
+from issue_share_facts import _BLANK_PART_RX, read_issue_share_facts
 
 FIXTURES = pathlib.Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "issue-share-facts"
 
@@ -24,6 +24,15 @@ class IssueShareFactsTest(unittest.TestCase):
     def test_a_fresh_only_issue_states_its_fresh_shares_in_words(self):
         # The cover says "Fresh Issue of upto 39,96,000 Equity Shares", the whole offer.
         self.assertEqual(3996000, read("paptech-corp-ltd-rhp")["offer_shares_fresh"])
+
+    def test_a_blank_price_or_amount_near_the_label_is_not_a_blank_share_count(self):
+        # Cloud Interiors RHP: the offer table wraps "Fresh issue" between the count and its blank price (p47),
+        # and the objects table prints the rupee amount of the proceeds as a blank (p81). Both counts are printed.
+        for text in ("Fresh issue\na price of [\u25cf] per share aggregating to [\u25cf] Lakhs",
+                     "Offer for Sale**\na price of [\u25cf] per share aggregating to [\u25cf] Lakhs",
+                     "Gross Proceeds from the Fresh Issue #\n [\u25cf]"):
+            self.assertIsNone(_BLANK_PART_RX.search(text), text)
+        self.assertIsNotNone(_BLANK_PART_RX.search("Fresh Issue of [\u25cf] Equity Shares"))
 
     def test_a_blank_total_never_lets_another_figure_stand_in_for_it(self):
         # Drafts and red herrings often print "[\u25cf]" for the offer and fresh issue, keeping the sale.
