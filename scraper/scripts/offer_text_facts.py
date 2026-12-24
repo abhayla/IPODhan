@@ -509,10 +509,63 @@ _OBJ_CALCULATION_RX = re.compile(r"\bgross\s+(?:offer\s+|issue\s+)?proceeds\b|\(
 _OBJ_COST_RX = re.compile(r"\bcost\b|internal\s+accrual|already|deployed\s+(?:as|till|up\s?to)", re.I)
 _OBJ_SCHEDULE_RX = re.compile(r"fiscal|\bFY\b|financial\s+year|deploy", re.I)
 _OBJ_AMOUNT_RX = re.compile(r"^(?:up\s?to\s+)?(?:₹\s*)?(\d[\d,]*(?:\.\d+)?|\[\s*[●•]?\s*\])\s*(?:\(\d\)|[*^#@$])*$", re.I)
-_OBJ_UNIT_RX = re.compile(r"(?:₹|\bRs\.?|\bINR|\bin)\s*(million|lakhs?|lacs?|crores?)\b", re.I)
+_OBJ_UNIT_RX = re.compile(r"(?:₹|\bRs\.?|\bINR|\bin)\s*(million|lakhs?|lacs?|crores?|thousands?)\b", re.I)
 _OBJ_LETTERED_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})\)\s")
 _OBJ_MARKER_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})[.)]$")
-_OBJ_FACTOR = {"million": 0.1, "lakh": 0.01, "lakhs": 0.01, "lac": 0.01, "lacs": 0.01, "crore": 1.0, "crores": 1.0}
+_OBJ_FACTOR = {"million": 0.1, "lakh": 0.01, "lakhs": 0.01, "lac": 0.01, "lacs": 0.01, "crore": 1.0, "crores": 1.0, "thousand": 0.0001, "thousands": 0.0001}
+# A table that prints the total need, the part paid from the issue and the part paid from accruals.
+_OBJ_PROCEEDS_COLUMN_RX = re.compile(r"from\s+(?:the\s+)?(?:ipo|net|issue|offer)\s+proceeds", re.I)
+_OBJ_SERIAL_RX = re.compile(r"\d{1,2}[.)]?")
+
+
+def _join_wrapped_rows(cells):
+    """One row per object, where a ruled row carries the rest of the numbered row above it."""
+    out = []
+    for row in cells:
+        filled = [c for c in row if c]
+        previous = out[-1] if out else []
+        numbered = next((c for c in previous if c), "")
+        if (filled and not row[0] and _OBJ_SERIAL_RX.fullmatch(numbered) and not _OBJ_SERIAL_RX.fullmatch(filled[0])
+                and not any(_OBJ_AMOUNT_RX.match(c) and re.search(r"\d", c) for c in previous[1:])):
+            out[-1] = [" ".join(x for x in pair if x) for pair in zip(previous, row)]
+        else:
+            out.append(row)
+    return out
+
+
+_TEXT_LABEL_RX = re.compile(r"particulars|\bs\.?\s?no\b|estimated\s+amount|\bamount\b|\bfiscal\b|\[", re.I)
+_TEXT_DANGLING_RX = re.compile(r"(?:\b(?:of|by|and|or|the|in|to|for|our|a)|,)$", re.I)
+_TEXT_MONEY_RX = re.compile(r"(?<![\w./-])\d{1,3}(?:,\d{2,3})*\.\d{2}(?![\d%])")
+
+
+def _confirmed_text_table(page_texts):
+    """A table whose rows carry no ruling lines, read from the running text and kept only when a second
+    printing of it in the same document states the same amounts and no other (OD-326)."""
+    read = objects_of_offer.read_objects_of_offer(page_texts)
+    if read["state"] != "TABLE":
+        return None
+    items = read["items"]
+    if any(i["check"] not in ("priced", "not_priced_yet") or len(i["label"]) > 220 or not i["label"][:1].isupper()
+           or _TEXT_LABEL_RX.search(i["label"]) or _TEXT_DANGLING_RX.search(i["label"].strip()) for i in items):
+        return None
+    amounts = {round(i["printed_amount"], 2) for i in items if i["printed_amount"] is not None}
+    if not amounts or not any(re.search(r"general\s+corporate", i["label"], re.I) for i in items):
+        return None
+    printings = []
+    for index, text in page_texts:
+        for end in re.finditer(r"general\s+corporate\s+purposes?[^\n]{0,40}\[", text or "", re.I):
+            starts = [m.start() for m in re.finditer(r"(?im)^.*\b(?:particulars|objects?)\b.*$", text[:end.start()])]
+            if not starts:
+                continue
+            block = text[starts[-1]:end.start()]
+            found = {round(float(n.replace(",", "")), 2) for n in _TEXT_MONEY_RX.findall(block)}
+            if found == amounts:
+                printings.append(index)
+            elif found & amounts:
+                return None  # another printing of this table states something else
+    if len(printings) < 2:
+        return None
+    return {"items": items, "page": read["page"], "reason": None}
 
 
 def _objects_rows(table, unit):
@@ -520,7 +573,11 @@ def _objects_rows(table, unit):
     cells = [[re.sub(r"\s+", " ", c or "").strip() for c in row] for row in table]
     first = next((k for k, row in enumerate(cells) if any(_OBJ_AMOUNT_RX.match(c) for c in row[1:] if c)), len(cells))
     header = " ".join(c for row in cells[:first] for c in row)
-    if _OBJ_COST_RX.search(header):
+    columns = " ".join(cells[0]) if cells else ""
+    split = bool(_OBJ_PROCEEDS_COLUMN_RX.search(columns) and re.search(r"internal\s+accrual", columns, re.I))
+    if split:
+        cells = _join_wrapped_rows(cells)
+    elif _OBJ_COST_RX.search(header):
         return None
     schedule = bool(_OBJ_SCHEDULE_RX.search(header))
     # The proceeds calculation (gross, less expenses, net) is told by its row labels; a "% of Gross Proceeds"
@@ -562,11 +619,22 @@ def _objects_rows(table, unit):
                 continue  # a description under an object already priced
             heading_open = bool(items) or not re.search(r"particular|amount", " ".join(filled), re.I)
             continue
-        if schedule and not amounts[0].startswith("["):
-            years = [float(a.replace(",", "")) for a in amounts[1:] if not a.startswith("[")]
-            if not years or abs(sum(years) - float(amounts[0].replace(",", ""))) > 0.011:
+        numbers = [float(a.replace(",", "")) for a in amounts if not a.startswith("[")]
+        printed = None if amounts[0].startswith("[") else numbers[0]
+        if split and printed is not None:
+            # Amount required = from the issue + the rest; the object's amount is what the issue pays.
+            if len(numbers) < 2 or abs(sum(numbers[1:]) - numbers[0]) > 0.011:
                 return None
-        printed = None if amounts[0].startswith("[") else float(amounts[0].replace(",", ""))
+            printed = numbers[1]
+        elif schedule and printed is not None:
+            years = numbers[1:]
+            if not years:
+                return None
+            if abs(sum(years) - printed) > 0.011:
+                # A total estimated column before the net proceeds column: the years add up to the second.
+                if len(years) < 2 or years[0] > printed or abs(sum(years[1:]) - years[0]) > 0.011:
+                    return None
+                printed = years[0]
         items.append({"serial": len(items) + 1, "label": label, "printed_amount": printed, "printed_unit": unit,
                       "amount_cr": None if printed is None else round(printed * _OBJ_FACTOR[unit], 4),
                       "check": "not_priced_yet" if printed is None else "priced", "quote": " ".join(filled)})
@@ -605,7 +673,8 @@ def _join_split_initials(items, page_texts):
         return whole if whole.lower() in words else match.group(0)
 
     for item in items:
-        item["label"] = re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"])
+        label = re.sub(r"(?<=\w)- (?=\w)", "-", re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"]))
+        item["label"] = label.rstrip(" ;,")
     return items
 
 
@@ -629,7 +698,7 @@ def read_objects_table(page_texts, tables_for_page):
         if found:
             break
     if not found:
-        return {"items": [], "page": None, "reason": "objects_table_not_found"}
+        return _confirmed_text_table(page_texts) or {"items": [], "page": None, "reason": "objects_table_not_found"}
     amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
     if len(amounts) > 1:
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}

@@ -430,3 +430,61 @@ def test_a_short_unnumbered_heading_with_prose_gives_no_list():
     assert _strengths_of(("Integrated manufacturing operations here", "We make our own tape."),
                          ("Diversified product portfolio today", "We sell many products."),
                          ("Quality assurance", "We keep standards.")) == []
+
+
+def test_the_proceeds_column_is_read_when_the_table_also_prints_the_total_need_and_accruals():
+    # Conceptia Technologies RHP p86: each object wraps into a second ruled row.
+    rows = [["Sr.\nNo.", "Particulars", "Amount\nRequired", "From IPO\nProceeds", "Internal\nAccruals", "% of Net\nProceeds"],
+            ["1.", "Funding working capital requirements of our", "Upto", "Upto", "Upto", "[●]"],
+            ["", "company", "4679.76", "990.00", "3689.76", ""],
+            ["2.", "Repayment/prepayment of all or certain of our", "Upto", "Upto", "-", "[●]"],
+            ["", "borrowings availed of by our Company", "650.00", "650.00", "", ""],
+            ["3.", "General Corporate Purposes#", "[●]", "[●]", "[●]", "[●]"]]
+    got = _objects(rows, "(₹ in Lakhs)")
+    assert [(i["label"], i["printed_amount"]) for i in got["items"]] == [
+        ("Funding working capital requirements of our company", 990.0),
+        ("Repayment/prepayment of all or certain of our borrowings availed of by our Company", 650.0),
+        ("General Corporate Purposes", None)]
+    rows[2][3] = "980.00"  # total need no longer equals proceeds plus accruals: refused, not guessed
+    assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+
+
+def test_a_schedule_that_repeats_the_total_estimated_and_funded_amounts_is_read():
+    # Anjali Labtech RHP p135.
+    rows = [["Particulars", "Total estimated amount", "Amount funded from Net Proceeds", "Fiscal 2027", "Fiscal 2028"],
+            ["Funding capital expenditure for machines", "5,149.69", "5,149.69", "2,961.07", "2,188.62"],
+            ["General corporate purposes", "[●]", "[●]", "[●]", "[●]"]]
+    assert [i["printed_amount"] for i in _objects(rows, "(₹ in million)")["items"]] == [5149.69, None]
+
+
+def test_amounts_in_thousands_are_read():
+    # Neptune Holidays RHP p128.
+    rows = [["Particulars", "Amount"], ["Repayment of borrowings", "65,628.00"], ["General Corporate Purpose#", "[●]"]]
+    got = _objects(rows, "(₹ in Thousands)")
+    assert got["items"][0]["amount_cr"] == 6.5628
+
+
+_PRINTED_TWICE = [
+    (9, "Utilisation of Net Proceeds\n(in ₹ lakhs)\nParticulars Amount\nRepayment of certain borrowings 7,000.00\n"
+        "General corporate purposes [●]\nTotal [●]\n"),
+    (10, "(in ₹ lakhs)\nParticulars Amount to be funded Fiscal 2027\nRepayment of certain borrowings 7,000.00 7,000.00\n"
+         "General corporate purposes [●] [●]\n"),
+]
+
+
+def test_a_table_without_row_lines_is_read_when_a_second_printing_agrees(monkeypatch):
+    # Shriram Food Industry RHP p117: only the header row is ruled.
+    text = {"state": "TABLE", "page": 9, "items": [
+        {"serial": 1, "label": "Repayment of certain borrowings", "printed_amount": 7000.0, "printed_unit": "lakhs",
+         "amount_cr": 70.0, "check": "priced", "quote": "x"},
+        {"serial": 2, "label": "General corporate purposes", "printed_amount": None, "printed_unit": "lakhs",
+         "amount_cr": None, "check": "not_priced_yet", "quote": "y"}]}
+    monkeypatch.setattr(o.objects_of_offer, "read_objects_of_offer", lambda pages: text)
+    got = o.read_objects_table(_PRINTED_TWICE, lambda i: [])
+    assert [i["printed_amount"] for i in got["items"]] == [7000.0, None] and got["page"] == 9
+    # Printed once only, a second printing with another row, or a label that swallowed a header: refused.
+    assert o.read_objects_table(_PRINTED_TWICE[:1], lambda i: [])["items"] == []
+    other = [_PRINTED_TWICE[0], (10, _PRINTED_TWICE[1][1].replace("General", "Working capital 500.00\nGeneral"))]
+    assert o.read_objects_table(other, lambda i: [])["items"] == []
+    text["items"][0]["label"] = "Repayment of borrowings availed by"
+    assert o.read_objects_table(_PRINTED_TWICE, lambda i: [])["items"] == []
