@@ -651,10 +651,15 @@ def _descending(years):
     return len(years) >= 2 and all(a - b == 1 for a, b in zip(years, years[1:]))
 
 
+_COLUMN_WORD = re.compile(
+    r"(?P<part>(?:for\s+the\s+)?\bsix\b|\bas\s+of\s+and\s+for\b)|(?P<year>\bfor\s+the\b|\byears?\b|\bfiscals?\b)", re.I)
+
+
 # A note's summary of a joint venture or subsidiary, not the issuer's statement.
 _ANOTHER_COMPANYS_SUMMARY = re.compile(
-    r"summari[sz]es\s+the\s+financial\s+information\s+of|joint\s+venture\s+company|"
-    r"\((?:i|ii|iii|iv|v)\)\s*summari[sz]ed\b", re.I)
+    r"(?m)^\s*(?:\([a-z]{1,4}\)\s*)?summari[sz]ed\b|summari[sz]es\s+the\s+financial\s+information\s+of|"
+    r"financial\s+information\s+of\s+(?:the\s+)?(?:joint\s+venture|associate|subsidiar)|"
+    r"joint\s+venture\s+company|interest\s+in\s+(?:a\s+|the\s+)?(?:joint\s+venture|associate)", re.I)
 
 
 def _interim_beside_march(window):
@@ -665,10 +670,10 @@ def _interim_beside_march(window):
     30, 2026*" (Sillverton). Every count and year order must agree, else None.
     """
     head = " ".join(window)
-    # The part periods are read as the left-hand columns only when the heading names them first.
-    stub_at = re.search(r"\bsix\b|\bas\s+of\s+and\s+for\b|\bperiod\s+ended\b", head, re.I)
-    year_at = re.search(r"\b(?:years?\s+ended|for\s+the\s+(?:financial\s+)?(?:year|fiscal)s?)\b", head, re.I)
-    if not stub_at or (year_at and year_at.start() < stub_at.start()):
+    # The part periods are read as the left-hand columns only when the line that names the columns
+    # names one first. A line carrying a year is a title or a date row, not that line.
+    named = next((m for m in (_COLUMN_WORD.search(ln) for ln in window if not re.search(r"20\d{2}", ln)) if m), None)
+    if not named or not named.group("part"):
         return None
     for i in range(len(window) - 2):
         march = [int(y) for y in _MARCH_DATE.findall(window[i])]
@@ -686,7 +691,9 @@ def _interim_beside_march(window):
         # 2026 2025": the March years stand after the part-period ends, their own years on the line below.
         bare = len(re.findall(r"\bMarch\s+31,(?!\s*20\d{2})", window[i], re.I))
         ends = list(_PERIOD_END.finditer(window[i + 1]))
-        if bare >= 2 and ends and _YEARS_ONLY_LINE.match(window[i + 2]):
+        first_year = re.search(r"20\d{2}", window[i + 1])
+        if (bare >= 2 and ends and _YEARS_ONLY_LINE.match(window[i + 2])
+                and first_year and ends[-1].end() <= first_year.start()):
             march = [int(y) for y in re.findall(r"20\d{2}", window[i + 1])]
             stubs = [int(y) for y in re.findall(r"20\d{2}", window[i + 2])]
             if (len(march) == bare and _descending(march) and len(stubs) == len(ends)

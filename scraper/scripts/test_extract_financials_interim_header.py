@@ -71,3 +71,29 @@ def test_a_joint_ventures_summarised_statement_is_not_read():
 def test_the_issuers_own_page_maps_each_figure_to_its_year():
     r = e._parse_pnl_page(page(SOCIAL))
     assert r["metrics"]["revenue"] == {2026: 700.3, 2025: 600.4, 2024: 500.5}
+
+
+def test_the_column_naming_line_decides_which_side_the_part_periods_are_on():
+    two_lines = ["Particulars For the For the For the For the six months For the six months",
+                 "year ended year ended year ended period ended period ended",
+                 "March 31, 2026 March 31, 2025 March 31, 2024", "September 30, September 30,", "2026 2025"]
+    years_first_on_the_line = ["Particulars six months period", "ended ended ended March 31, March 31, March 31, ended ended",
+                               "2026 2025 2024 September 30, September 30,", "2026 2025"]
+    bare_fiscal = ["Particulars Fiscal Fiscal Fiscal For the six For the six",
+                   "ended March ended March ended March months period months period",
+                   "31, 2026 31, 2025 31, 2024 ended ended", "September 30, September 30,", "2026 2025"]
+    sillverton = ["Fiscal As of and for", "six months", "Particulars period ended",
+                  "2026 2025 2024", "September", "30, 2026*"]
+    titled = ["For the six months period ended September 30, 2026 and years ended March 31",
+              "Particulars For the year For the year For the year For the six For the six",
+              "ended ended March ended March months period months period",
+              "March 31, 2026 March 31, 2025 March 31, 2024", "September 30, September 30,", "2026 2025"]
+    for heading in (two_lines, years_first_on_the_line, bare_fiscal, sillverton, titled):
+        assert e._interim_beside_march(heading) is None
+
+
+def test_another_companys_summary_is_refused_in_other_wording():
+    for title, note in (("Summarised Restated Consolidated Statement of Profit and Loss",
+                         "The table below sets out the financial information of the joint venture"),
+                        ("(a) Summarised Statement of Profit and Loss", "Interest in associate")):
+        assert e._parse_pnl_page(page(SOCIAL, title, [note])) is None
