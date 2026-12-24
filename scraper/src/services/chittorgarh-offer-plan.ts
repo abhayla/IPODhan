@@ -10,6 +10,8 @@ export interface StoredOffer {
   employeeDiscount: string | number | null;
   promoters: string[];
   priceUpper: number | null;
+  /** A document or another read added something to a promoter row, or printed the list. */
+  promotersDocumented?: boolean;
   /** The value this job wrote last, per field (promoters: names joined by "; "). */
   marks: Partial<Record<'employeeDiscount' | 'promoters', string>>;
 }
@@ -34,6 +36,10 @@ export function planOfferFill(page: CgOfferFacts, stored: StoredOffer): OfferPla
     const held = stored.employeeDiscount;
     const mine = held !== null && marks.employeeDiscount !== undefined && Number(held) === Number(marks.employeeDiscount);
     if (held === null || (mine && Number(held) !== discount)) plan.employeeDiscount = discount;
+  }
+  // D103: the list this job wrote earlier is taken back while it is still only this job's.
+  if (!FILL_PROMOTER_NAMES && stored.promoters.length > 0 && !stored.promotersDocumented && joinNames(stored.promoters) === marks.promoters) {
+    plan.promoters = [];
   }
   if (FILL_PROMOTER_NAMES && page.promoters.length > 0) {
     const held = joinNames(stored.promoters);

@@ -51,7 +51,7 @@ const SNAPSHOT_FILL = {
 const SNAPSHOT_WITHHELD = {
   reservesAndSurplus: 'reserves',
 } as const;
-const FINANCIAL_DATA_WITHHELD = [...Object.keys(SNAPSHOT_WITHHELD), 'roe', 'ronw'] as const;
+const FINANCIAL_DATA_WITHHELD = [...Object.keys(SNAPSHOT_WITHHELD), 'roe', 'ronw', 'profitFy2022', 'profitFy2023', 'profitFy2024'] as const;
 const BALANCE_COLUMNS = { ...SNAPSHOT_FILL, ...SNAPSHOT_WITHHELD, totalBorrowing: 'totalBorrowing' } as const;
 /** `financial_data` per-year columns -> the statement metric of that 31 March year. */
 const PER_YEAR_COLUMNS = Object.entries({ totalIncomeFy: 'totalIncome', ebitdaFy: 'ebitda' } as const).flatMap(
@@ -216,10 +216,13 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   };
 
   /** A withheld field: take back only what the fill marked as its own, or an older copy found above. */
-  const withdraw = (t: 'financial_statements' | 'financial_data', rowKey: string, column: string, stored: unknown): FillCell | null =>
-    input.provenance.get(provenanceKey(t, rowKey, column))?.marked || (t === 'financial_data' && older.has(column))
+  const withdraw = (t: 'financial_statements' | 'financial_data', rowKey: string, column: string, stored: unknown): FillCell | null => {
+    // A number a document printed is the document's, even where the fill had recorded it as confirmed (OD-306).
+    if (receiptsOf(t, rowKey, column).some((r) => same(r.value, stored))) return null;
+    return input.provenance.get(provenanceKey(t, rowKey, column))?.marked || (t === 'financial_data' && older.has(column))
       ? cell(t, rowKey, column, stored, null)
       : null;
+  };
 
   const flagIsOurs = (rowKey: string) => input.provenance.get(provenanceKey('financial_statements', rowKey, 'isConsolidated'))?.source === 'CHITTORGARH';
   const clash = basisClash(table, input.statements, owns, flagIsOurs, hidden);
@@ -241,15 +244,15 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     }
   }
   const storedByKey = new Map(input.statements.map((r) => [financialStatementsRowKey(r.fiscalYear, r.basis) ?? '', r]));
-  for (const key of new Set([...columns.keys(), ...(gone ? storedByKey.keys() : [])])) {
+  for (const key of new Set([...columns.keys(), ...storedByKey.keys()])) {
     const column = columns.get(key);
     const prior = storedByKey.get(key);
-    if (prior && column && endOf(prior) !== column.end) {
-      plan.skipped.push(`financial_statements ${key}: the stored row is for the period ending ${endOf(prior)}, the page's for ${column.end}`);
-      continue;
-    }
+    const otherPeriod = !!(prior && column && endOf(prior) !== column.end);
+    if (otherPeriod) plan.skipped.push(`financial_statements ${key}: the stored row is for the period ending ${endOf(prior!)}, the page's for ${column!.end}`);
+    // A row the page does not print now gets no figure, but its withheld ones are still taken back.
+    const fillable = !otherPeriod && (!!column || gone);
     const unit = prior?.unit ?? 'CRORE';
-    let cells = STATEMENT_FILL_COLUMNS.flatMap((c) => {
+    let cells = !fillable ? [] : STATEMENT_FILL_COLUMNS.flatMap((c) => {
       const crore = column?.values[c];
       // A column the page no longer prints for a period it still shows is cleared if the fill wrote it.
       const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit));
@@ -262,7 +265,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const year = prior?.fiscalYear ?? (column ? fiscalYearOf(column.end) : null);
     const ratiosOfYear =
       usable && column?.end.endsWith('-03-31') && input.kpi?.fiscalYear === year ? input.kpi.yearRatios : null;
-    for (const c of STATEMENT_RATIO_COLUMNS) {
+    for (const c of fillable ? STATEMENT_RATIO_COLUMNS : []) {
       const n = ratiosOfYear?.[c];
       // Another year's ratio the fill wrote earlier stays; this KPI year's goes once the page stops printing it.
       if (n === undefined && !gone && !ratiosOfYear) continue;

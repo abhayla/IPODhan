@@ -54,7 +54,9 @@ export function planSellersFill(
     ? 'selling shareholders: a row has no amount'
     : mismatch(page.sellers, stored);
   if (refused) return { rows: takeBack, refused };
+  // D103: a holder's share count is a share count. It proves the list adds up and is not stored.
+  const rows = page.sellers.map((s) => ({ ...s, sharesOffered: null }));
   const have = stored.rows.map((r) => rowText(r.name, r.sharesOffered, r.amountInr === null ? null : Number(r.amountInr))).sort();
-  const next = page.sellers.map((s) => rowText(s.name, s.sharesOffered, s.amountInr)).sort();
-  return { rows: have.join(';') === next.join(';') ? null : page.sellers, refused: null };
+  const next = rows.map((s) => rowText(s.name, s.sharesOffered, s.amountInr)).sort();
+  return { rows: have.join(';') === next.join(';') ? null : rows, refused: null };
 }

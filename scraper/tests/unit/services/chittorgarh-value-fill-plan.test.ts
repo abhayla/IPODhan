@@ -338,3 +338,34 @@ describe('planChittorgarhFill withholds what was wrong against filings (D103)', 
     expect(fdCell(older, 'profitFy2024')).toBeUndefined();
   });
 });
+
+// D103: what the earlier, wider fill wrote on staging is taken back, and nothing else is.
+describe('taking back the wider fill (Hotel Polo Towers, Encube)', () => {
+  const roce = provenanceKey('financial_statements', '2025:RESTATED', 'roce');
+  const nav = provenanceKey('financial_statements', '2025:RESTATED', 'nav');
+  const reserves = provenanceKey('financial_statements', '2025:RESTATED', 'reserves');
+  const income = provenanceKey('financial_statements', '2025:RESTATED', 'totalIncome');
+  const fdReserves = provenanceKey('financial_data', '', 'reservesAndSurplus');
+  const profit = provenanceKey('financial_data', '', 'profitFy2024');
+  // Year 2025 is not on this page any more: its withheld figures go all the same, and its money fields stay.
+  const stored: Partial<FillPlanInput> = {
+    statements: [{ fiscalYear: 2025, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2025-03-31', roce: '6.05', nav: '70.44', reserves: '3934.93', roe: '15.00', pat: '4.16', totalIncome: '95.00' }],
+    financialData: { reservesAndSurplus: '3934.93', profitFy2024: '4.18', roe: '12.00' },
+    provenance: new Map([[roce, cg('6.05')], [nav, cg('70.44')], [reserves, cg('3934.93')], [income, cg('95.00')], [fdReserves, cg('3934.93')], [profit, cg('4.18')]]),
+    table: { refused: 'unit unclear' } as never,
+    reads: new Map(),
+    kpi: null,
+  };
+
+  it('clears the marked ROCE, NAV, reserves and profit, and nothing a document or exchange wrote', () => {
+    const plan = planChittorgarhFill(input(stored));
+    expect(plan.statements.map((x) => [x.fiscalYear, x.cells.map((c) => [c.column, c.value])])).toEqual([[2025, [['reserves', null], ['roce', null], ['nav', null]]]]);
+    expect(plan.financialData).toEqual([{ column: 'reservesAndSurplus', value: null }, { column: 'profitFy2024', value: null }]);
+  });
+
+  it('keeps a number a document also printed, even where the fill marked it (OD-306)', () => {
+    const receipts = [{ tableName: 'financial_data', rowKey: '', fieldName: 'reservesAndSurplus', value: '3934.93', docType: 'DRHP' }];
+    const plan = planChittorgarhFill(input({ ...stored, receipts }));
+    expect(fdCell(plan, 'reservesAndSurplus')).toBeUndefined();
+  });
+});

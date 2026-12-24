@@ -51,7 +51,7 @@ describe('readChittorgarhSellers (real pages)', () => {
 
 describe('planSellersFill', () => {
   it('fills a blank list whose rupees make the offer for sale', () => {
-    expect(planSellersFill(OSWAL, none(), undefined)).toEqual({ rows: OSWAL.sellers, refused: null });
+    expect(planSellersFill(OSWAL, none(), undefined)).toEqual({ rows: OSWAL.sellers.map((s) => ({ ...s, sharesOffered: null })), refused: null });
   });
 
   it('leaves it blank when the rupees make something else', () => {
@@ -79,7 +79,9 @@ describe('planSellersFill', () => {
 
   it('follows the page on its own list and writes nothing when unchanged', () => {
     const mine = 'id-0,id-1,id-2,id-3';
-    expect(planSellersFill(OSWAL, none({ rows: storedRows }), mine).rows).toBeNull();
+    // D103: the stored list carries no share count.
+    const uncounted = storedRows.map((r) => ({ ...r, sharesOffered: null }));
+    expect(planSellersFill(OSWAL, none({ rows: uncounted }), mine).rows).toBeNull();
     const changed = { ...OSWAL, sellers: OSWAL.sellers.map((s, i) => (i === 0 ? { ...s, name: 'Manak C. Talera' } : s)) };
     expect(planSellersFill(changed, none({ rows: storedRows }), mine).rows).toHaveLength(4);
   });
@@ -120,5 +122,15 @@ describe('a selling shareholder row with no amount (D103, Travelstack)', () => {
     ];
     const plan = planSellersFill({ sellers, refused: [] }, { rows: [], ofsIssueInr: 1_000_000, ofsShares: null }, undefined);
     expect(plan).toEqual({ rows: null, refused: 'selling shareholders: a row has no amount' });
+  });
+});
+
+describe('selling shareholder share counts (D103, review B1)', () => {
+  const sellers = [{ name: 'A', holderType: null, sharesOffered: 100, amountInr: 1_000_000 }];
+  const offer = { ofsIssueInr: 1_000_000, ofsShares: 100 };
+  it('stores no share count, and rewrites a count its own earlier list carried', () => {
+    expect(planSellersFill({ sellers, refused: [] }, { rows: [], ...offer }, undefined).rows).toEqual([{ ...sellers[0], sharesOffered: null }]);
+    const rows = [{ id: 'r1', name: 'A', sharesOffered: 100, amountInr: '1000000.00' }];
+    expect(planSellersFill({ sellers, refused: [] }, { rows, ...offer }, 'r1').rows).toEqual([{ ...sellers[0], sharesOffered: null }]);
   });
 });

@@ -104,9 +104,9 @@ describe('issue structure fill, real SQL (D94)', () => {
     expect((await run(id)).written['ipo_selling_shareholders.rows']).toBe(1);
     const rows = await sellersOf(id);
     expect(rows.map((r) => [r.name, r.sharesOffered, r.amountInr, r.holderType]).sort()).toEqual([
-      ['Sejal Shammer Shah', 648000, '58300000.00', 'PROMOTER'],
-      ['Shammer Saralal Shah', 216000, '19400000.00', 'PROMOTER'],
-      ['Tulsidas Hinduja Ashok Kumar', 216000, '19400000.00', 'PROMOTER'],
+      ['Sejal Shammer Shah', null, '58300000.00', 'PROMOTER'],
+      ['Shammer Saralal Shah', null, '19400000.00', 'PROMOTER'],
+      ['Tulsidas Hinduja Ashok Kumar', null, '19400000.00', 'PROMOTER'],
     ]);
     const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.tableName, 'ipo_selling_shareholders')));
     expect([mark.source, (mark.dataLineage as { value: string }).value]).toEqual(['CHITTORGARH', rows.map((r) => r.id).sort().join(',')]);
