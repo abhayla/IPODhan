@@ -5,6 +5,10 @@ import { sanitizeStatementRows } from './financial-sanity';
  *
  * Market cap = shares after the issue x upper price. P/E = upper price / diluted EPS of the latest
  * full fiscal year. The figure the offer document prints is a cross-check: a mismatch shows blank.
+ *
+ * OD-297, from the same year's row: EPS after the issue = profit / shares after the issue, P/E after
+ * the issue = upper price / that EPS, price to book = price / net asset value per share. A price band
+ * gives a range where the figure depends on the price alone. An input that cannot be checked is blank.
  */
 export interface ValuationStatement {
   fiscalYear: number;
@@ -12,6 +16,13 @@ export interface ValuationStatement {
   periodEnd?: string | null;
   epsDiluted: string | number | null;
   pat: string | number | null;
+  netWorth?: string | number | null;
+  /** Rupees per share. */
+  nav?: string | number | null;
+  /** The unit `pat` and `netWorth` are printed in. */
+  unit?: string | null;
+  isConsolidated?: boolean | null;
+  ronw?: string | number | null;
 }
 
 export interface PrintedValuation {
@@ -23,6 +34,10 @@ export interface PrintedValuation {
 
 export interface ValuationInputs {
   priceCap: number | string | null | undefined;
+  priceFloor?: number | string | null;
+  sharesPreIssue?: number | null;
+  /** An after-issue EPS a document prints: a cross-check, like `printed`. */
+  printedPostEps?: number | string | null;
   /** Rupees (ipos.issue_size). */
   issueSize: number | string | null | undefined;
   sharesPostIssue: number | null | undefined;
@@ -37,13 +52,36 @@ export interface ReadTimeValuation {
   peRatio: number | null;
   /** E-kpi-part-year-return: the full fiscal year whose earnings the P/E uses; absent without a P/E. */
   peFiscalYear?: number;
+  /** The statement basis of that year's earnings. */
+  peBasis?: string;
+  /** P/E at the bottom of the band; absent for a single price. */
+  peRatioFloor?: number;
+  epsAfterIssue?: number;
+  /** At the upper price. */
+  peAfterIssue?: number;
+  earningsYear?: number;
+  earningsBasis?: string;
+  priceToBook?: number;
+  priceToBookFloor?: number;
+  bookYear?: number;
+  bookBasis?: string;
 }
 
 // Printed figures are rounded: market cap to two decimals of a million, P/E to two decimals.
 const MCAP_TOLERANCE = 0.005;
 const PE_TOLERANCE = 0.01;
 const MAX_PE = 1000;
+// Below this an after-issue P/E means the profit was read in the wrong unit, not a cheap issue.
+const MIN_PE = 2;
+const PRINTED_EPS_TOLERANCE = 0.05;
+// Shares added by the issue can only lower EPS; far below the diluted figure the two do not belong together.
+const EPS_VS_DILUTED = { min: 0.2, max: 1.02 };
+// How closely the printed return on net worth must equal profit / net worth to show the profit is the owners'.
+const RONW_FIT = 0.01;
+// Net worth / book value per share must come to the company's share count before the issue.
+const BOOK_SHARES_FIT = { min: 0.8, max: 1.25 };
 const RUPEES_PER_CRORE = 10_000_000;
+const RUPEES_PER_UNIT: Record<string, number> = { LAKH: 100_000, MILLION: 1_000_000, CRORE: RUPEES_PER_CRORE };
 
 function num(v: string | number | null | undefined): number | null {
   if (v === null || v === undefined || v === '') return null;
@@ -71,6 +109,57 @@ function latestFullYear(statements: readonly ValuationStatement[], todayIst: str
   return rows.find((s) => s.basis === 'RESTATED') ?? rows[0];
 }
 
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+const basisOf = (row: ValuationStatement): string => {
+  const scope = row.isConsolidated === true ? ' consolidated' : row.isConsolidated === false ? ' standalone' : '';
+  return `${row.basis.toLowerCase()}${row.basis === 'STANDALONE' ? '' : scope}`;
+};
+
+function rupeesIn(row: ValuationStatement, value: string | number | null | undefined): number | null {
+  const n = num(value);
+  const per = RUPEES_PER_UNIT[(row.unit ?? '').toUpperCase()];
+  return n === null || per === undefined ? null : n * per;
+}
+
+/**
+ * A consolidated profit can include the minority share of subsidiaries, which no shareholder of the
+ * issuer earns. With no diluted EPS to compare, the printed return on net worth must come from it.
+ */
+function isOwnersProfit(row: ValuationStatement, pat: number): boolean {
+  // Pages head a consolidated table as such; a standalone or unheaded one has no minority share.
+  if (row.isConsolidated !== true) return true;
+  const netWorth = rupeesIn(row, row.netWorth);
+  const ronw = num(row.ronw);
+  return netWorth !== null && netWorth > 0 && ronw !== null && ronw > 0 && Math.abs((pat / netWorth) * 100 / ronw - 1) <= RONW_FIT;
+}
+
+/** EPS on the shares after the issue. `shares` has already passed the market cap checks. */
+function epsAfter(row: ValuationStatement, shares: number, cap: number, input: ValuationInputs): number | null {
+  const pat = rupeesIn(row, row.pat);
+  const pre = num(input.sharesPreIssue);
+  if (pat === null || pat <= 0 || (pre !== null && shares < pre)) return null;
+  const eps = pat / shares;
+  const pe = cap / eps;
+  if (pe < MIN_PE || pe > MAX_PE) return null;
+  // The stored figure, not the checked one: a refused diluted EPS is a contradiction, not an absent one.
+  const diluted = num(input.statements.find((s) => s.fiscalYear === row.fiscalYear && s.basis === row.basis)?.epsDiluted);
+  if (diluted !== null) {
+    if (diluted <= 0 || eps > diluted * EPS_VS_DILUTED.max || eps < diluted * EPS_VS_DILUTED.min) return null;
+  } else if (!isOwnersProfit(row, pat)) return null;
+  return agrees(eps, num(input.printedPostEps), PRINTED_EPS_TOLERANCE) ? eps : null;
+}
+
+function bookValue(row: ValuationStatement, input: ValuationInputs): number | null {
+  const nav = num(row.nav);
+  const netWorth = rupeesIn(row, row.netWorth);
+  const pre = num(input.sharesPreIssue);
+  const pat = num(row.pat);
+  if (nav === null || nav <= 0 || netWorth === null || pre === null || pre <= 0 || (pat !== null && pat <= 0)) return null;
+  const fit = pre / (netWorth / nav);
+  return fit >= BOOK_SHARES_FIT.min && fit <= BOOK_SHARES_FIT.max ? nav : null;
+}
+
 export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   const cap = num(input.priceCap);
   if (cap === null || cap <= 0) return { marketCapCr: null, peRatio: null };
@@ -85,17 +174,40 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
     }
   }
 
-  let peRatio: number | null = null;
+  const out: ReadTimeValuation = { marketCapCr, peRatio: null };
   // An earnings figure the shared check refuses (e.g. above the issue price) is not used.
   const checked = sanitizeStatementRows(input.statements, { priceCap: cap }).rows;
   const latest = latestFullYear(checked, input.todayIst);
-  const eps = num(latest?.epsDiluted);
-  const pat = num(latest?.pat);
+  if (!latest) return out;
+  const floorPrice = num(input.priceFloor);
+  const floor = floorPrice !== null && floorPrice > 0 && floorPrice < cap ? floorPrice : null;
+
+  const eps = num(latest.epsDiluted);
+  const pat = num(latest.pat);
   if (eps !== null && eps > 0 && !(pat !== null && pat <= 0)) {
     const pe = cap / eps;
     if (pe <= MAX_PE && agrees(pe, num(printed?.peAtCap), PE_TOLERANCE)) {
-      peRatio = Math.round(pe * 100) / 100;
+      out.peRatio = round2(pe);
+      out.peFiscalYear = latest.fiscalYear;
+      out.peBasis = basisOf(latest);
+      if (floor !== null) out.peRatioFloor = round2(floor / eps);
     }
   }
-  return peRatio === null || !latest ? { marketCapCr, peRatio } : { marketCapCr, peRatio, peFiscalYear: latest.fiscalYear };
+
+  const after = marketCapCr !== null && shares !== null ? epsAfter(latest, shares, cap, input) : null;
+  if (after !== null) {
+    out.epsAfterIssue = round2(after);
+    out.peAfterIssue = round2(cap / after);
+    out.earningsYear = latest.fiscalYear;
+    out.earningsBasis = basisOf(latest);
+  }
+
+  const nav = bookValue(latest, input);
+  if (nav !== null) {
+    out.priceToBook = round2(cap / nav);
+    if (floor !== null) out.priceToBookFloor = round2(floor / nav);
+    out.bookYear = latest.fiscalYear;
+    out.bookBasis = basisOf(latest);
+  }
+  return out;
 }
