@@ -519,3 +519,14 @@ def test_the_text_fallback_refuses_a_cut_first_label_and_one_printing_counted_tw
     once = [(9, "Particulars Amount\nPurchase of plant 500.00\nGeneral corporate purposes [●]\n"
                 "General corporate purposes [●] shall not exceed 25%\n")]
     assert o.read_objects_table(once, lambda i: [])["items"] == []
+
+
+def test_two_different_amounts_on_a_row_are_never_told_apart_by_position():
+    gcp = ["General corporate purposes", "[●]", "[●]"]
+    rows = [["Particulars", "Amount Required", "From IPO Proceeds"], ["Working capital", "4,679.76", "990.00"], gcp]
+    assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+    rows[1][2] = "4,679.76"  # the two columns agree (Jayesh Logistics p95)
+    assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 4679.76
+    funded = [["Particulars", "Total estimated amount", "Term loan", "From Net Proceeds to be deployed"],
+              ["Plant", "1,000.00", "400.00", "600.00"], ["General corporate purposes", "[●]", "[●]", "[●]"]]
+    assert _objects(funded, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0

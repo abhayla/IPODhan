@@ -518,6 +518,13 @@ _OBJ_PROCEEDS_COLUMN_RX = re.compile(r"from\s+(?:the\s+)?(?:ipo|net|issue|offer)
 _OBJ_SERIAL_RX = re.compile(r"\d{1,2}[.)]?")
 
 
+def _without_percentage(numbers, header):
+    """The row's amounts, leaving out the share-of-total column such a table may end with."""
+    if len(numbers) > 1 and numbers[-1] <= 100 and re.search(r"%|percent", header, re.I):
+        return numbers[:-1]
+    return numbers
+
+
 def _join_wrapped_rows(cells):
     """One row per object, where a ruled row carries the rest of the numbered row above it."""
     out = []
@@ -609,7 +616,7 @@ def _objects_rows(table, unit):
     first = next((k for k, row in enumerate(cells) if any(_OBJ_AMOUNT_RX.match(c) for c in row[1:] if c)), len(cells))
     header = " ".join(c for row in cells[:first] for c in row)
     columns = " ".join(cells[0]) if cells else ""
-    split = bool(_OBJ_PROCEEDS_COLUMN_RX.search(columns) and re.search(r"internal\s+accrual", columns, re.I))
+    split = bool(_OBJ_PROCEEDS_COLUMN_RX.search(columns) and re.search(r"accrual|\bloans?\b|borrowing|\bdebt\b", columns, re.I))
     if split:
         cells = _join_wrapped_rows(cells)
         names = [(k, c) for k, c in enumerate(cells[0]) if c]
@@ -671,6 +678,8 @@ def _objects_rows(table, unit):
             if whole == second:
                 return None  # neither adds up, or both do and the column cannot be told
             printed = printed if whole else years[0]
+        elif printed is not None and len(set(_without_percentage(numbers, header))) > 1:
+            return None  # two different amounts and nothing proves which one the issue pays
         items.append({"serial": len(items) + 1, "label": label, "printed_amount": printed, "printed_unit": unit,
                       "amount_cr": None if printed is None else round(printed * _OBJ_FACTOR[unit], 4),
                       "check": "not_priced_yet" if printed is None else "priced", "quote": " ".join(filled)})
