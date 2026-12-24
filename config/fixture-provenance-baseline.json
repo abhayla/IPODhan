@@ -242,6 +242,7 @@
     "scraper/tests/fixtures/issue-share-facts/cells.json",
     "scraper/tests/fixtures/issue-share-facts/gsp-crop-science-ltd-prospectus.json",
     "scraper/tests/fixtures/issue-share-facts/hd-fire-protect-ltd-prospectus.json",
+    "scraper/tests/fixtures/issue-share-facts/lalbaba-engineering-ltd-rhp.json",
     "scraper/tests/fixtures/issue-share-facts/lalithaa-jewellery-mart-ltd-prospectus.json",
     "scraper/tests/fixtures/issue-share-facts/maharaja-polyfab-prospectus.json",
     "scraper/tests/fixtures/issue-share-facts/meta-tech-ventures-ltd-prospectus.json",
