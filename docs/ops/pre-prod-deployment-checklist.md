@@ -42,6 +42,28 @@ already went wrong once.
 9. **Disk checked first.** ~3.1 GB per release; refuse above 80% used. The brief prints free disk,
    release count, and when `vps-disk-hygiene.sh` last ran.
 
+## B2. Release value check (required, D112; every release from C36)
+
+Which values the candidate changes on the current IPO pages, and whether each is right. Read-only.
+
+```bash
+S=scripts/audit-release-values.mjs
+node $S --prod https://staging.ipodhan.com --snapshot staging-before.json   # before the candidate reaches staging
+# deploy the candidate to staging, then at once (before the next 30 minute scraper cycle):
+node $S --prod https://staging.ipodhan.com --snapshot staging-after.json
+node $S --before staging-before.json --after staging-after.json --out value-at-deploy --gate   # blanked at deploy
+node $S --out value-release --gate                                                             # production against staging
+```
+
+- A wrong value, or a proven value going blank, holds back its PR or switch. The release owner decides.
+- Settle `disputed` rows by hand and pass them back with `--verdicts`; report the proven and not provable counts on
+  the release row. Not provable is never counted as right.
+- `--withheld file.json` names the candidate's read-time hiding rules, to list production values they will blank.
+- `--owners file.json` names the PR or switch beside each field.
+- Known limits: reads the public API, so a tile hidden only by the page is not seen (compare
+  `scripts/audit-page-completeness.mjs` before and after for that); a value found in a document's text is never `matches`
+  (it reads `printed on <page>, check by hand`); only arithmetic, the exchange price file and a hand verdict prove one.
+
 ## C. The window
 
 10. **One prod deploy per project per day**, low-traffic window (~21:00–23:30 IST). No
