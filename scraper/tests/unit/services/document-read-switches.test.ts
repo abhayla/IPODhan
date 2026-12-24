@@ -13,10 +13,8 @@ describe('switchesReadWith', () => {
     expect(rhp).toEqual([...rhp].sort());
     expect(switchesReadWith('PRICE_BAND_AD', staging)).toBe('ENABLE_DOC_LM_COMBINED_RECORD');
     expect(switchesReadWith('CORRIGENDUM', staging)).toBe('');
-    // OD-314: the one reader switch proven for production so far.
-    expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe(
-      'ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_RESERVATION,ENABLE_DOC_SHARE_COUNTS,ENABLE_DOC_STRENGTHS'
-    );
+    // OD-318: the two reader switches proven for production so far.
+    expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe('ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_STRENGTHS');
   });
 });
 
@@ -27,8 +25,7 @@ describe('readCoversSwitches', () => {
   });
   it('is true when every switch on now was on at the read, or none is on', () => {
     expect(readCoversSwitches(switchesReadWith('RHP', staging), 'RHP', staging)).toBe(true);
-    expect(readCoversSwitches(null, 'RHP', { DEPLOY_SLOT: 'qa' })).toBe(true);
-    expect(readCoversSwitches(null, 'RHP', { DEPLOY_SLOT: 'prod' })).toBe(false);
+    expect(readCoversSwitches(null, 'RHP', { DEPLOY_SLOT: 'prod' })).toBe(true);
     expect(readCoversSwitches('ENABLE_DOC_ABOUT,ENABLE_DOC_STRENGTHS', 'RHP', { ENABLE_DOC_ABOUT: 'true' })).toBe(true);
   });
 });
