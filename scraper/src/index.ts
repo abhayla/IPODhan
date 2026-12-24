@@ -498,7 +498,7 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       const latest = await subscriptionRepository.findLatest(c.id, c.unproven ? { scope: 'ALL' } : undefined);
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
       if (!latest || !Number.isFinite(total)) return null;
-      return { total, at: new Date(latest.timestamp).toISOString(), hasShares: latest.sharesOffered != null && latest.totalSharesBid != null };
+      return { total, at: latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null };
     },
     persist: async (ipoId, subscription) => {
       const validated = validateSubscriptionData(subscription);

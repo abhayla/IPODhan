@@ -93,7 +93,7 @@ export interface FinalPassSummary {
 export interface StoredReading {
   total: number;
   /** The reading's own time (the exchange's, when it sends one). */
-  at: string;
+  at: string | Date;
   hasShares: boolean;
 }
 
@@ -157,7 +157,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
     // revised, so only a read on a LATER IST day makes it final.
     const stage: FinalPassStage = late ? 'shares' : c.closeDate === today ? 'close-day' : 'final';
     const quiet = late || !!c.unproven;
-    const takenAfterClose = (at: string) => Date.parse(at) >= biddingCutoffMs(c.closeDate);
+    const takenAfterClose = (at: string | Date) => new Date(at).getTime() >= biddingCutoffMs(c.closeDate);
     try {
       const stored = await deps.latest(c);
       // A "done" mark never protects a reading from before the close.
@@ -192,7 +192,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const figures = { attempt, previousTotal: previous, finalTotal: fetched.totalSubscription };
       // An unproven source's answer is frozen only when it cannot be a blanked or older book: a
       // total above zero, not below what was read while bidding, and stamped by the exchange.
-      const doubt = !takenAfterClose(fetched.timestamp as string)
+      const doubt = !takenAfterClose(fetched.timestamp)
         ? 'the exchange answer is timed before bidding closed'
         : !c.unproven
           ? null
