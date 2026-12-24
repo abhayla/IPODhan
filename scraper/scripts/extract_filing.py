@@ -96,6 +96,7 @@ try:
         extract_from_texts as extract_pnl_from_texts,
         prove_eps,
         prove_diluted_eps,
+    prove_basis_basic_eps,
         check_pat_not_above_revenue,
         check_ebitda_at_least_pat,
         check_yoy_ratio_within_bounds,
@@ -3490,9 +3491,18 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
             values = _in_unit(key, values, table_unit, unit)
         series = {str(k): v for k, v in values.items()}
         page = (pnl.get("metricPages") or {}).get(key) if series else None
+        years = fiscal_years
+        from_basis = False
+        # No statement EPS survived (no row, or a plausibility check rejected the one read): the
+        # Basis for Issue Price table, which has its own proof, is used in both cases.
+        if key == "eps" and not metrics.get("eps"):
+            basic, basic_page = prove_basis_basic_eps(own_cleaned, fiscal_years)
+            if basic:
+                series, page, from_basis = {str(k): v for k, v in basic.items()}, basic_page, True
+                years = fiscal_years or list(basic)
         emit.put_c_money(unit, name, series or None, page, "%s_year_series" % name,
-                          check_fy_series(series, fiscal_years))
-        if series and emit.fields[name]["value"] is not None:
+                          check_fy_series(series, years))
+        if series and not from_basis and emit.fields[name]["value"] is not None:
             emit.fields[name]["quote"] = (pnl.get("metricQuotes") or {}).get(key)
 
     # The P&L reader above takes basic EPS only; diluted comes from the Basis for Issue Price table.
@@ -3539,7 +3549,8 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
         name = {"revenue": "revenue_by_fy", "totalIncome": "total_income_by_fy",
                 "profit": "pat_by_fy", "eps": "eps_basic_by_fy",
                 "ebitda": "ebitda_by_fy", "netWorth": "net_worth_by_fy"}.get(key)
-        if name:
+        # A figure the Basis table proved stands; the rejected one was the statement reader's.
+        if name and (emit.fields.get(name) or {}).get("value") is None:
             emit.put(name, None, None, "plausibility_rejected", (False, reason))
 
     if lines_for_page is not None:

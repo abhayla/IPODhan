@@ -118,6 +118,8 @@
  *
  * E-ratio-reserves-read takes '@2026-12-24v': ratio and balance sheet columns that stand beside a June or
  * September column, or under split month headings, are dated and read, so stored offer documents are read again.
+ * The same '@2026-12-24s' also reads basic EPS from the Basis for Issue Price table when the statement page
+ * gives no EPS row (E-eps-borrowings-revenue-read). Offer documents only.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 
@@ -214,7 +216,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 16: offer text facts, net worth and statement bases, promoter group holding, set-aside figures.
   'extract_filing.py@2026-12-24q': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
-  // Peer-table guards of the financials reader, which runs on the offer documents only.
+  // Peer-table guards, and basic EPS from the Basis for Issue Price table: offer documents only.
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
   // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
