@@ -102,6 +102,7 @@ try:
         check_cross_document_agreement,
     )
     from set_aside_figures import set_aside_figures
+    from pdf_text import without_padding_spaces
 except BaseException as _import_exc:  # noqa: BLE001
     _emit_memory_ceiling_and_exit(_import_exc)
 
@@ -3953,10 +3954,11 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
         # one page's text, keep only the string, then release that page's
         # cache immediately (`close()` also clears the shared textmap cache).
         for i, p in enumerate(pdf.pages):
-            text = p.extract_text() or ""
+            page = without_padding_spaces(p)
+            text = page.extract_text() or ""
             page_texts.append((i, text))
             if doc_type != "PRICE_BAND_AD":
-                words_by_page[i] = kpi_table_layout.page_words(p, text)
+                words_by_page[i] = kpi_table_layout.page_words(page, text)
             p.close()
 
     ocr_confidence = {}
@@ -4070,7 +4072,7 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
         with pdfplumber.open(pdf_path) as one:
             page = one.pages[index]
             try:
-                return page.extract_tables()
+                return without_padding_spaces(page).extract_tables()
             finally:
                 page.close()
 
