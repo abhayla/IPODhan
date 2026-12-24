@@ -3,6 +3,7 @@ import {
   selectLinkedFinalDocs,
   fetchOutcomeFromAttempts,
   markLinkedFetch,
+  nightDeadline,
   parseLinkedFetch,
   runLinkedFinalDocBackfill,
   linkSource,
@@ -74,12 +75,27 @@ describe('selectLinkedFinalDocs', () => {
     expect(select([row({ extractionError: error })])).toHaveLength(0);
   });
 
-  it('keeps the older error text behind its own mark, without stacking marks', () => {
+  it('replaces an older error with its own mark, so no half-parsed reader tag is left behind', () => {
     const old = 'blocked_after_10_attempts@extract_filing.py@2026-09-03';
     const twice = markLinkedFetch(markLinkedFetch(old, 'unreachable', VERSION), 'unreachable', VERSION);
-    expect(twice.endsWith(old)).toBe(true);
-    expect(twice.match(/linked_fetch:/g)).toHaveLength(1);
+    expect(twice).toBe(`linked_fetch:unreachable tries=2 at=${VERSION}`);
     expect(parseLinkedFetch(twice)).toEqual({ outcome: 'unreachable', tries: 2, version: VERSION });
+  });
+});
+
+describe('nightDeadline', () => {
+  const at = (ist: string) => Date.parse(`2026-12-24T${ist}:00+05:30`);
+
+  it.each([
+    ['22:10', '22:55'],
+    ['23:10', '23:30'],
+    ['23:40', '23:40'],
+  ])('a run starting at %s IST starts no new IPO after %s', (start, stop) => {
+    expect(nightDeadline(at(start))).toBe(at(stop));
+  });
+
+  it('gives a run outside the night window no time', () => {
+    expect(nightDeadline(at('09:00'))).toBe(at('09:00'));
   });
 });
 
@@ -87,7 +103,7 @@ describe('fetchOutcomeFromAttempts', () => {
   const at = (outcome: string, http: number) => [{ source: 'NSE', outcome, http, ms: 1 }];
   it.each([
     [at('rejected:http_error', 404), 'link_dead'],
-    [at('rejected:html_body', 200), 'link_dead'],
+    [at('rejected:html_body', 200), 'unreachable'],
     [at('rejected:http_error', 503), 'unreachable'],
     [at('rejected:http_error', 403), 'unreachable'],
     [at('rejected:http_error', 0), 'unreachable'],
@@ -173,6 +189,13 @@ describe('runLinkedFinalDocBackfill', () => {
     const summary = await runLinkedFinalDocBackfill(d);
     expect(d.fetch).not.toHaveBeenCalled();
     expect(summary.stopped).toBe('locked');
+  });
+
+  it('counts a download that throws as a try, so it cannot take a slot every night', async () => {
+    const d = deps([row()], { fetch: vi.fn().mockRejectedValue(new Error('socket hang up')) });
+    const summary = await runLinkedFinalDocBackfill(d);
+    expect(d.mark).toHaveBeenCalledWith(expect.objectContaining({ documentId: 'doc-1' }), 'unreachable');
+    expect(summary.outcomes).toEqual({ error: 1 });
   });
 
   it('keeps going when one IPO throws', async () => {

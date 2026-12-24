@@ -5,12 +5,26 @@
  * for old IPOs (OD-19): latest closed first, at most 10 a night, never repeating a settled outcome.
  */
 import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
+import { istMinuteOfDay } from './admin-alerts.js';
 import { documentExtractionBlocked } from './filing-auto-persist.js';
 import type { FetchAttempt } from '@ipodhan/shared/repositories/document-fetch-state-repository';
 
 export const LINKED_DOC_IPOS_PER_NIGHT = 10;
 /** A link that did not answer is asked this many nights per reader version. */
 export const LINKED_DOC_MAX_TRIES = 3;
+
+/** IST minutes of the night window: the 22:00 job, and a stop well before the 00:00 data job. */
+const NIGHT_START_IST = 22 * 60;
+const NIGHT_STOP_IST = 23 * 60 + 30;
+/** No new IPO after this long, however early the run started. */
+const RUN_BUDGET_MS = 45 * 60 * 1000;
+
+/** When a run started at `startedAt` stops taking new IPOs. Outside the night window it takes none. */
+export function nightDeadline(startedAt: number): number {
+  const minute = istMinuteOfDay(new Date(startedAt));
+  if (minute < NIGHT_START_IST || minute >= NIGHT_STOP_IST) return startedAt;
+  return startedAt + Math.min(RUN_BUDGET_MS, (NIGHT_STOP_IST - minute) * 60_000);
+}
 
 export interface LinkedDocRow {
   ipoId: string;
@@ -41,18 +55,22 @@ export interface LinkedDocIpo {
 export type LinkedFetchOutcome = 'link_dead' | 'unreachable' | 'scan' | 'refused' | 'store_full';
 export type LinkedOutcome = LinkedFetchOutcome | 'read' | 'read_refused' | 'stored_unread' | 'error';
 
-const MARK_RE = /^linked_fetch:([a-z_]+) tries=(\d+) at=([^;]+); ?/;
+const MARK_RE = /^linked_fetch:([a-z_]+) tries=(\d+) at=(\S+)$/;
 
 export function parseLinkedFetch(error: string | null | undefined): { outcome: string; tries: number; version: string } | null {
   const m = MARK_RE.exec(error ?? '');
   return m ? { outcome: m[1], tries: Number(m[2]), version: m[3] } : null;
 }
 
-/** The mark goes in front so the version tags other readers parse at the end of the text survive. */
+/**
+ * The mark replaces the older text: the row holds no file, so no reader parses that text, and a
+ * half-kept version tag would block the document once a file arrives. Attempt history is in
+ * `document_extraction_attempts`.
+ */
 export function markLinkedFetch(previous: string | null, outcome: LinkedFetchOutcome, version: string): string {
   const before = parseLinkedFetch(previous);
   const tries = before && before.version === version ? before.tries + 1 : 1;
-  return `linked_fetch:${outcome} tries=${tries} at=${version}; ${(previous ?? '').replace(MARK_RE, '')}`.slice(0, 1000);
+  return `linked_fetch:${outcome} tries=${tries} at=${version}`;
 }
 
 function settled(error: string | null, version: string): boolean {
@@ -120,7 +138,8 @@ export function fetchOutcomeFromAttempts(attempts: Array<Pick<FetchAttempt, 'out
   if (last.outcome === 'rejected:http_error') {
     return last.http === 404 || last.http === 410 ? 'link_dead' : 'unreachable';
   }
-  if (last.outcome === 'rejected:html_body') return 'link_dead';
+  // A maintenance page answers 200 too, so it gets the three tries before it settles.
+  if (last.outcome === 'rejected:html_body') return 'unreachable';
   return 'refused';
 }
 
@@ -167,10 +186,13 @@ export async function runLinkedFinalDocBackfill(deps: LinkedFinalDocDeps): Promi
     }
     summary.attempted++;
     let current = ipo.docs[0];
+    let downloading = false;
     try {
       for (const doc of ipo.docs) {
         current = doc;
+        downloading = true;
         const fetched = await deps.fetch(ipo, doc);
+        downloading = false;
         if (!fetched.stored) {
           const outcome = fetchOutcomeFromAttempts(fetched.attempts);
           if (outcome === 'store_full') {
@@ -188,6 +210,11 @@ export async function runLinkedFinalDocBackfill(deps: LinkedFinalDocDeps): Promi
       }
     } catch (error) {
       count(current, 'error', error instanceof Error ? error.message : String(error));
+      if (downloading) {
+        await deps.mark(current, 'unreachable').catch((markError: unknown) =>
+          count(current, 'error', markError instanceof Error ? markError.message : String(markError))
+        );
+      }
     } finally {
       await release();
     }

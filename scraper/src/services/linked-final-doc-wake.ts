@@ -22,6 +22,7 @@ import {
   LINKED_DOC_IPOS_PER_NIGHT,
   linkSource,
   markLinkedFetch,
+  nightDeadline,
   runLinkedFinalDocBackfill,
   type LinkedDocRow,
   type LinkedFinalDocDeps,
@@ -30,8 +31,6 @@ import {
 
 const CADENCE_KEY = 'linked-final-doc-backfill';
 const CADENCE_TTL_MINUTES = 24 * 60;
-/** No new IPO after this long, so the night's reads are over before the 00:00 data job. */
-const RUN_BUDGET_MS = 45 * 60 * 1000;
 /** A prospectus and, when it is stored beside it, one more pending filing of the same IPO. */
 const READS_PER_IPO = 2;
 
@@ -77,7 +76,7 @@ export function buildLinkedFinalDocDeps(startedAt: number): LinkedFinalDocDeps {
   return {
     version: EXTRACTOR_VERSION,
     now: Date.now,
-    deadlineMs: startedAt + RUN_BUDGET_MS,
+    deadlineMs: nightDeadline(startedAt),
     cap: LINKED_DOC_IPOS_PER_NIGHT,
     hasFile: (row) => onDisk(row.ipoId, row.type, row.sha256),
     loadRows: async () => {
@@ -136,7 +135,7 @@ export function buildLinkedFinalDocDeps(startedAt: number): LinkedFinalDocDeps {
     mark: async (doc, outcome) => {
       const error = markLinkedFetch(doc.extractionError, outcome, EXTRACTOR_VERSION);
       await db.execute(
-        sql`UPDATE documents SET extraction_error = ${error}, updated_at = ${new Date().toISOString()} WHERE id = ${doc.documentId}`
+        sql`UPDATE documents SET extraction_status = 'PENDING', extraction_error = ${error}, updated_at = ${new Date().toISOString()} WHERE id = ${doc.documentId}`
       );
       if (doc.slug) await persistDeps.invalidateCaches(doc.slug);
     },
@@ -160,7 +159,8 @@ export async function runLinkedFinalDocWake(): Promise<LinkedFinalDocSummary | n
     if (!isClosedIpoJobDue(now, await readCatchUpCadenceLastRun(redis, CADENCE_KEY))) return null;
     const summary = await runLinkedFinalDocBackfill(buildLinkedFinalDocDeps(now.getTime()));
     // A held lock leaves the night open for the next closed wake.
-    if (summary.stopped !== 'locked' || summary.attempted > 0) {
+    // So does a run outside the night window, which has no time to take an IPO.
+    if (summary.attempted > 0 || (summary.stopped !== 'locked' && summary.stopped !== 'deadline')) {
       await markCatchUpCadenceRan(redis, CADENCE_KEY, CADENCE_TTL_MINUTES, now);
     }
     logger.info(summary, 'Linked final documents (OD-321): run complete');
