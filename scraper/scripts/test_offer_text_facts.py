@@ -22,6 +22,12 @@ def test_a_closing_page_reference_is_not_part_of_about():
     assert o.without_closing_reference(text) == "We hold certification under ISO 9001:2015, ISO 45001:2018, and ISO 14001:2015."
     atomberg = "We are a deep-tech company. See “Industry Overview – Deep-tech engineering platforms” on page 217."
     assert o.without_closing_reference(atomberg) == "We are a deep-tech company."
+    for mid in ("For a description of our business, see “Our Business” on page 100.", "Also see “Our Business” on page 100.",
+                "Please see “Our Business” on page 100."):
+        assert o.without_closing_reference("We make steel. " + mid) in ("We make steel.", "We make steel. " + mid), mid
+        assert o.without_closing_reference(mid) == mid
+    assert o.without_closing_reference("We make steel. For a list of plants, see “Plants” on page 100.") == (
+        "We make steel. For a list of plants, see “Plants” on page 100.")
     kept = "We serve clients in India. For details see page 2. We also export."
     assert o.without_closing_reference(kept) == kept
 

@@ -175,8 +175,9 @@ def _about_at(page_texts, pos, lines_for_page, head_rx):
 
 
 # A closing "For further details, see ... page 216" points into the printed document, not at anything on a web page.
-_CLOSING_REFERENCE_RX = re.compile(r"\s+(?:For (?:further |more |additional )?(?:details|information)\b[^.]*\.|"
-                                   r"See\s[^.]*\bon page\s+\d+\.)[\"”']?\s*$", re.I)
+# A whole sentence only: it follows a finished one, so a "see" in the middle of a sentence is never cut off it.
+_CLOSING_REFERENCE_RX = re.compile(r"(?<=[.!?])\s+(?:For (?:further |more |additional )?(?:details|information)\b[^.]*\.|"
+                                   r"(?:Also,? [Ss]ee|Please [Ss]ee|See)\s[^.]*\bon page\s+\d+\.)[\"”']?\s*$")
 
 
 def without_closing_reference(text):
