@@ -19,6 +19,7 @@ export function OverallSubscriptionChart({
   closeDate,
   status,
   isFinal = false,
+  afterClose = false,
   className,
 }: OverallSubscriptionChartProps) {
   // P3-15 (T-302): "Current ... closes {date}" is present/future-tense framing
@@ -148,7 +149,7 @@ export function OverallSubscriptionChart({
           (round-8 scorer). The current multiple lives in the fact ribbon;
           the chart carries the trend. One caption line replaces the tiles. */}
       <p className="mb-4 text-xs text-muted-foreground">
-        {isStillBidding ? 'Current' : isFinal ? 'Final' : 'Before bidding closed:'} {formatSubscription(stats.total)}
+        {isStillBidding ? 'Current' : isFinal ? 'Final' : afterClose ? 'Not yet confirmed:' : 'Before bidding closed:'} {formatSubscription(stats.total)}
         {closeDate
           ? isStillBidding
             ? ` · closes ${formatInIst(closeDate, 'MMM dd')}`

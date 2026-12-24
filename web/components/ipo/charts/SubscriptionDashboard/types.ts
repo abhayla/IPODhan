@@ -99,6 +99,8 @@ export interface OverallSubscriptionChartProps {
   status?: string;
   /** True only when the latest reading was taken after bidding closed; "Final" is said for nothing else. */
   isFinal?: boolean;
+  /** The latest reading is from after the close; without isFinal it is unconfirmed, not early. */
+  afterClose?: boolean;
   className?: string;
 }
 

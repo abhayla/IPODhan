@@ -212,6 +212,7 @@ export function SubscriptionDashboard({
                   closeDate={closeDate}
                   status={status}
                   isFinal={isFinal}
+                  afterClose={afterClose}
                 />
               </ChartContainer>
             )}
