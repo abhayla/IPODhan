@@ -16,7 +16,7 @@ describe('objectsBlankReason', () => {
   it('records differing figures with their page', () => {
     const table = { value: null, page: 24, check: { passed: true, detail: 'objects_figures_differ_between_pages' } };
     expect(objectsBlankReason({ objects_table: table }, 'RHP')?.cause).toBe(
-      'RHP objects_table: objects_figures_differ_between_pages (page 24)'
+      'RHP objects_table: objects_figures_differ_between_pages (page 25)'
     );
   });
   it('a reader miss is not a reason', () => {

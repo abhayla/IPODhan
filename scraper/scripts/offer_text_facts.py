@@ -596,6 +596,33 @@ def objects_amounts_conflict(ruled, running):
     return False
 
 
+_OBJ_FILLER = frozenset("to fund funding the of for towards up our company expenditure requirement requirements and a".split())
+
+
+def _object_words(label):
+    return set(re.findall(r"[a-z]+", label.lower())) - _OBJ_FILLER
+
+
+def conflict_is_provable(ruled, running, ruled_page, running_page):
+    """True only when the difference can be told to a reader as the filing's own: two pages, the same list in the
+    same unit, every other object equal, and the differing one the same object by its words. A shifted or split
+    text read, or one side rounded to whole units, proves nothing."""
+    if ruled_page == running_page or len(ruled) != len(running):
+        return False
+    differing = 0
+    for mine, other in zip(ruled, running):
+        a, b = mine.get("printed_amount"), other.get("printed_amount")
+        if mine.get("printed_unit") != other.get("printed_unit") or (a is None) != (b is None):
+            return False
+        if a == b:
+            continue
+        words, theirs = _object_words(mine["label"]), _object_words(other["label"])
+        if float(a).is_integer() or float(b).is_integer() or not words or len(words & theirs) < 0.6 * len(words | theirs):
+            return False
+        differing += 1
+    return differing > 0
+
+
 def _join_split_initials(items, page_texts):
     """Some documents print "F unding"; join only when the whole word is printed elsewhere in the document."""
     words = {w for _i, t in page_texts for w in re.findall(r"[a-z]{3,}", (t or "").lower())}
@@ -635,5 +662,7 @@ def read_objects_table(page_texts, tables_for_page):
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
     running = objects_of_offer.read_objects_of_offer(page_texts)
     if running["state"] == "TABLE" and objects_amounts_conflict(found[0][1], running["items"]):
-        return {"items": [], "page": found[0][0], "reason": "objects_figures_differ_between_pages"}
+        provable = conflict_is_provable(found[0][1], running["items"], found[0][0], running["page"])
+        return {"items": [], "page": found[0][0],
+                "reason": "objects_figures_differ_between_pages" if provable else "objects_tables_disagree"}
     return {"items": _join_split_initials(found[0][1], page_texts), "page": found[0][0], "reason": None}

@@ -4759,21 +4759,24 @@ export async function persistFilingExtraction(
     const why = textFacts.objectives ? null : objectsBlankReason(objectsFields, options.docType);
     try {
       const open = (await failures.findUnresolvedForIPO(ipoId)).filter((o) => o.tableName === 'ipos' && o.fieldName === 'objectives');
-      if (why && !open.some((o) => o.cause === why.cause)) {
+      const ours = open.filter((o) => isObjectsBlankRow(o.cause));
+      const documentId = options.documentId ?? null;
+      const current = ours.length === 1 && why !== null && ours[0].cause === why.cause && ours[0].documentId === documentId;
+      // Only this feature's rows are ever closed here: a refusal of the same field stays open.
+      if (!current && ours.length > 0 && ours.length === open.length) await failures.markResolved(ipoId, 'ipos', 'objectives', '');
+      if (why && !current) {
         await failures.recordFailure({
           ipoId,
           tableName: 'ipos',
           fieldName: 'objectives',
           rowKey: '',
-          documentId: options.documentId ?? null,
+          documentId,
           documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
           ruleId: why.ruleId,
           rankAttempted: source,
           extractedValue: null,
           cause: why.cause,
         });
-      } else if (!why && open.length > 0 && open.every((o) => isObjectsBlankRow(o.cause))) {
-        await failures.markResolved(ipoId, 'ipos', 'objectives', '');
       }
     } catch (error) {
       const inner = (error as { cause?: { message?: string; code?: string } } | undefined)?.cause;

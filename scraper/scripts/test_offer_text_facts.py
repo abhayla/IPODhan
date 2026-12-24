@@ -122,10 +122,15 @@ def test_a_ruled_amount_that_the_running_text_table_prints_slightly_differently_
     # Jayesh Logistics: the summary table says 71.37, the Objects chapter says 71.50.
     rows = [["Particulars", "Amount (₹ in lakhs)"], ["Smart Logistics Application", "71.37"],
             ["General corporate purposes", "[●]"]]
-    other = {"state": "TABLE", "items": [{"serial": 1, "amount_cr": 0.715}]}
+    other = {"state": "TABLE", "page": 40, "items": [
+        {"serial": 1, "label": "Smart Logistics Application", "printed_amount": 71.5, "printed_unit": "lakhs", "amount_cr": 0.715},
+        {"serial": 2, "label": "General corporate purposes", "printed_amount": None, "printed_unit": "lakhs", "amount_cr": None}]}
     monkeypatch.setattr(o.objects_of_offer, "read_objects_of_offer", lambda pages: other)
     got = _objects(rows, "(₹ in lakhs)")
     assert got["items"] == [] and got["reason"] == "objects_figures_differ_between_pages"
+    # A difference that cannot be told apart from a misread is refused without blaming the filing.
+    del other["items"][1]
+    assert _objects(rows, "(₹ in lakhs)")["reason"] == "objects_tables_disagree"
     # A wild difference is the text reader's misread, not the filing's conflict.
     other["items"][0]["amount_cr"] = 0.04
     assert _objects(rows, "(₹ in lakhs)")["items"]
@@ -438,3 +443,18 @@ def test_the_footnote_under_the_seller_table_is_not_read_into_the_last_name():
     items = _read(o.read_selling_shareholders, json.loads(path.read_text(encoding="utf-8")))["items"]
     assert [i["name"] for i in items][-1] == "Kishan Dhanuka & Sons HUF (through its karta Kishan Dhanuka)"
     assert len(items) == 6
+
+
+def _obj(label, amount, unit="lakhs"):
+    return {"label": label, "printed_amount": amount, "printed_unit": unit}
+
+
+def test_a_conflict_is_told_to_readers_only_when_it_can_only_be_the_filing():
+    ruled = [_obj("To fund purchase of side wall trailers", 884.75), _obj("Phase 2 of Smart Logistics Application", 71.37)]
+    other = [_obj("Funding purchase of side wall trailers", 884.75), _obj("Phase 2 of Smart Up to Logistics Application", 71.5)]
+    assert o.conflict_is_provable(ruled, other, 24, 94)
+    assert not o.conflict_is_provable(ruled, other, 24, 24)
+    assert not o.conflict_is_provable(ruled, other + [_obj("Working capital", 5.1)], 24, 94)
+    assert not o.conflict_is_provable(ruled, [other[1], other[0]], 24, 94)
+    assert not o.conflict_is_provable([_obj("Capex", 5.5, "crore")], [_obj("Capex", 549.67)], 1, 2)
+    assert not o.conflict_is_provable([_obj("Capex", 885.0)], [_obj("Capex", 884.75)], 1, 2)

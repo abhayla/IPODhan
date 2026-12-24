@@ -15,13 +15,15 @@ export interface ObjectsBlankReason {
 
 export function objectsBlankReason(fields: Record<string, unknown> | undefined, docType: string): ObjectsBlankReason | null {
   const table = fields?.objects_table as Field;
-  const page = Number(table?.page);
+  // The reader counts pages from 0.
+  const page = typeof table?.page === 'number' ? table.page + 1 : 0;
   if (table?.check?.detail === FIGURES_DIFFER_REASON && Number.isInteger(page) && page > 0) {
     return { ruleId: 'EXTRACTION_FAILED', cause: `${docType} objects_table: ${FIGURES_DIFFER_REASON} (page ${page})` };
   }
   const offer = fields?.objects_of_offer as Field;
   const fresh = (fields?.fresh_issue_amount as Field)?.value;
-  if (offer?.check?.passed === true && offer.check.detail === OFS_ONLY_REASON && !(Number(fresh) > 0)) {
+  const rows = Array.isArray(table?.value) && table.value.length > 0;
+  if (offer?.check?.passed === true && offer.check.detail === OFS_ONLY_REASON && !(Number(fresh) > 0) && !rows) {
     return { ruleId: 'NOT_PRINTED', cause: `${docType} objects_of_offer: ${OFS_ONLY_REASON}` };
   }
   return null;
