@@ -31,6 +31,7 @@ import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { BidLimitsTable } from '@/components/ipo-detail/BidLimitsTable';
 import { MoreOnThisPage } from '@/components/ipo-detail/MoreOnThisPage';
+import { expectedShares } from '@/lib/ipo-detail/expected-shares';
 import { isFixedPriceIssue, priceLabel } from '@/lib/ipo-detail/issue-facts';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
@@ -798,6 +799,21 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                         preIssue: toNum(ipoDetails?.sharesPreIssue ?? null),
                         postIssue: toNum(ipoDetails?.sharesPostIssue ?? null),
                       }
+                    : null
+                }
+                expected={
+                  switchOn('ENABLE_IPO_SHARE_COUNTS') && !valuation?.freshSharesAtCap && !valuation?.sharesAtCap
+                    ? expectedShares({
+                        issueSize: toNum(ipo.issueSize ?? null),
+                        freshIssue: toNum(ipoDetails?.freshIssue ?? null),
+                        offerForSale: toNum(ipoDetails?.ofsIssue ?? null),
+                        upperPrice: ipo.priceRangeMax,
+                        marketMakerShares: ipoDetails?.marketMakerShares ?? null,
+                        preIssueShares: toNum(ipoDetails?.sharesPreIssue ?? null),
+                        postIssueShares: toNum(ipoDetails?.sharesPostIssue ?? null),
+                        employeeDiscount: toNum(ipoDetails?.employeeDiscount ?? null),
+                        preIpoPlacement: ipoDetails?.preIpoPlacement ?? null,
+                      })
                     : null
                 }
                 netOfferShares={
