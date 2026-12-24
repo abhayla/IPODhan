@@ -54,8 +54,11 @@ export function proveDotsReservation(page: CgIssueStructure, context: DotsContex
   if (reserved > 0 && reserved !== context.exchangeEmployee && !shareCountProven(pages, 'employeeSharesOffered', reserved)) {
     return { refused: `the page's ${reserved} employee shares are given by neither the filing nor an exchange` };
   }
-  if (reserved === 0 && pages.some((text) => EMPLOYEE_ROW.test(text))) {
+  if (reserved === 0 && ((context.exchangeEmployee ?? 0) > 0 || pages.some((text) => EMPLOYEE_ROW.test(text)))) {
     return { refused: 'the filing has an employee reservation the page does not print' };
+  }
+  if (marketMaker === 0 && pages.some((text) => /market\s+maker\s+reservation\s+portion/i.test(text))) {
+    return { refused: 'the filing reserves market maker shares the page does not print' };
   }
   if (marketMaker > 0 && !shareCountProven(pages, 'marketMakerShares', marketMaker)) {
     return { refused: `the filing does not give ${marketMaker} market maker shares` };

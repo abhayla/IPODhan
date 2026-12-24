@@ -51,6 +51,20 @@ describe('proveDotsReservation', () => {
     expect(refusal(proveDotsReservation(omitted, context({ exchangeOffered: 57397409 }), ['Employee Reservation Portion(5) Up to [\u25cf] Equity Shares of face value of Rs 10 each']))).toMatch(/employee reservation/);
   });
 
+  // 26,00,000 split 50/15/35 on the gross issue: the sums hold, but the filing reserves 1,31,200 of it.
+  it('refuses a page that omits the market maker the filing reserves', () => {
+    const omitted = page(2600000, [['QIB', 1300000], ['NII', 390000], ['RETAIL', 910000]]);
+    const result = proveDotsReservation(omitted, context({ percentages: { qib: 50, nii: 15, retail: 35 }, exchangeOffered: 2600000, exchangeEmployee: null }), [
+      'Market Maker Reservation Portion of 1,31,200 Equity Shares',
+    ]);
+    expect(refusal(result)).toMatch(/market maker/);
+  });
+
+  it('refuses a page that omits the employee shares an exchange offers', () => {
+    const omitted = page(104358926, [['QIB', 78269196], ['ANCHOR', 46961517], ['NII', 15653838], ['RETAIL', 10435892]]);
+    expect(refusal(proveDotsReservation(omitted, context({ exchangeOffered: 57397409 }), []))).toMatch(/employee reservation/);
+  });
+
   it('refuses when the categories do not add up to the page total', () => {
     expect(refusal(proveDotsReservation({ ...ATOMBERG, totalShares: 104697910 }, context(), []))).toMatch(/add up/);
   });
