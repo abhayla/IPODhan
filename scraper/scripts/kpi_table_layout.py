@@ -31,8 +31,12 @@ _FULL_YEARS = re.compile(
 _LABEL_HEAD = re.compile(r"^\s*(?:particulars|metrics?|kpis?|ratios)(?:\s+(?:units?|notes?))?\s*$", re.I)
 
 
-_PART_YEAR = re.compile(r"\b(?:April|May|June|July|August|September|October|November|December|January|February)\b"
-                        r"|\bmonths?\b|\bquarter\b|\bhalf[\s-]*year", re.I)
+# Any sign of a quarter or half year: a month other than March in full, short ("Sept.") or numbers.
+_PART_YEAR = re.compile(
+    r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|"
+    r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?![a-z])"
+    r"|\b\d{1,2}[./-](?:0?[124-9]|1[0-2])[./-](?:20)?\d{2}\b"
+    r"|\bmonths?\b|\bquarter\b|\bhalf[\s-]*year", re.I)
 
 
 # Words that make the figures after a ratio's name something other than the ratio.
@@ -292,7 +296,8 @@ def header_columns(rows, row_at, columns, reach, issuer):
         bare = {}
         for n, c in enumerate(cells):
             years = set(_YEAR.findall(" ".join(c)))
-            if dates[n] is None and len(years) == 1 and not K._MONTH_MARK.search(" ".join(c)):
+            if dates[n] is None and len(years) == 1 \
+                    and not (K._MONTH_MARK.search(" ".join(c)) or _PART_YEAR.search(" ".join(c))):
                 bare[n] = int(years.pop())
         anchored = _past_the_latest_quarter(dates, bare)
         for n, year in bare.items():

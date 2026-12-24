@@ -300,3 +300,13 @@ def test_the_same_year_beside_the_latest_quarter_is_the_full_year():
              row(80, "Return on Capital Employed (%)", ("14.29%", "46.23%", "58.04%", "80.93%"), at))
     assert reads_of(p) == {(2026, 6, 30): 14.29, (2026, 3, 31): 46.23, (2025, 3, 31): 58.04,
                            (2024, 3, 31): 80.93}
+
+
+def test_a_short_month_name_is_still_a_quarter_heading():
+    for month in ("Sep 30,", "Sept. 30,", "Jun 30,", "Dec 31,", "30 Sep", "As at Sep 30,"):
+        for full in ("Fiscal", "As at March 31,"):
+            p = page(0, row(20, "Key performance indicators"),
+                     words(month, 320, 40) + words(full, 485, 40),
+                     row(52, "Particulars", ("2025", "2024", "2025"), (290, 390, 490)),
+                     row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 390, 490)))
+            assert (2024, 3, 31) not in reads_of(p), (month, full)
