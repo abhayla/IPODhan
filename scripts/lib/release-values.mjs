@@ -1,0 +1,423 @@
+// Which values a release changes on the current IPO pages, and whether each is right (D112). Pure functions only;
+// the CLI is scripts/audit-release-values.mjs. A value is "proven" only by the offer document, the exchange price
+// file or arithmetic. Chittorgarh can dispute a value; alone it never proves one. "Not provable" is never "right".
+
+import { stripTags } from './reference-diff.mjs';
+
+export const VERDICTS = ['matches', 'wrong', 'disputed', 'not_provable'];
+
+// ---------------------------------------------------------------- cells
+
+// Row ids, timestamps, live market data and internal marks: they differ between slots without any reader meaning.
+const SKIP_KEY = /(^id$|Id$|_id$|At$|AsOf$|^lastUpdated$|^lastScrapedAt$|^current|^dayVolume$|^day(Low|High)Price$|^lastTradedPrice$|^previousClosePrice$|^sinceListing|Score|lineage|^source|^periodYears$|^companyName$|^slug$|^ipoDemandGraph$|^registrarRelation$|^normalizedName$|^scraper|^answersRound|^historicalData|^timestamp$|^price(LastAttempt|NseSeries))/;
+
+const isEmpty = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
+const canon = (v) => {
+  if (Array.isArray(v)) return JSON.stringify(v.map(canon).sort());
+  if (v && typeof v === 'object') return JSON.stringify(Object.keys(v).filter((k) => !SKIP_KEY.test(k)).sort().map((k) => [k, canon(v[k])]));
+  const s = String(v).trim();
+  return /^-?\d+(\.\d+)?$/.test(s) ? String(Number(s)) : s;
+};
+export const sameValue = (a, b) => (isEmpty(a) && isEmpty(b)) || (!isEmpty(a) && !isEmpty(b) && canon(a) === canon(b));
+
+export const latestSubscription = (detail) =>
+  [...(detail.subscriptions ?? [])].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0] ?? null;
+
+export function cells(detail) {
+  const out = new Map();
+  const add = (block, object) => {
+    for (const [k, v] of Object.entries(object ?? {})) {
+      if (!SKIP_KEY.test(k) && !isEmpty(v)) out.set(`${block}.${k}`, v);
+    }
+  };
+  for (const block of ['ipo', 'financialData', 'ipoFinancials', 'ipoDetails', 'anchorInvestor', 'listingPerformance']) add(block, detail[block]);
+  add('subscription', latestSubscription(detail));
+  for (const peer of detail.peerCompanies ?? []) add(`peer[${peer.normalizedName ?? peer.companyName}]`, peer);
+  return out;
+}
+
+export function diffCells(before, after) {
+  const a = cells(before);
+  const b = cells(after);
+  const out = [];
+  for (const key of [...new Set([...a.keys(), ...b.keys()])].sort()) {
+    if (sameValue(a.get(key), b.get(key))) continue;
+    out.push({ key, before: a.get(key) ?? null, after: b.get(key) ?? null, change: !a.has(key) ? 'added' : !b.has(key) ? 'blanked' : 'changed' });
+  }
+  return out;
+}
+
+/** Production values the candidate's read-time rules will hide the moment it is live, before any re-read. */
+export function withheldRows(detail, rules) {
+  const out = [];
+  for (const [key, value] of cells(detail)) {
+    const rule = rules.find((r) => new RegExp(r.key).test(key) && (r.below === undefined || Number(value) < r.below));
+    if (rule) out.push({ key, before: value, after: null, change: 'blanked_at_deploy', pr: rule.pr, hiddenBy: rule.why });
+  }
+  return out;
+}
+
+const isLoss = (r) => r.change === 'blanked' || r.change === 'blanked_at_deploy';
+/** The rows that fail the gate: a wrong value that changes, or a proven value that goes blank. */
+export const holdsBack = (rows) => rows.filter((r) => (isLoss(r) ? r.verdict === 'matches' : r.change !== 'same' && r.verdict === 'wrong'));
+
+// ---------------------------------------------------------------- rules: a value that contradicts itself is wrong
+
+const num = (v) => (isEmpty(v) || Number.isNaN(Number(v)) ? null : Number(v));
+const off = (a, b, pct) => Math.abs(a - b) > Math.abs(b) * pct;
+const CATEGORY_KEYS = ['qibSubscription', 'niiSubscription', 'retailSubscription'];
+
+/** Every contradiction on one IPO as { keys, why }. Runs on all cells, changed or not. */
+export function ruleFindings(detail) {
+  const found = [];
+  const flag = (keys, why) => found.push({ keys, why });
+  const ipo = detail.ipo ?? {};
+  const d = detail.ipoDetails ?? {};
+  const f = detail.financialData ?? {};
+  const anchor = detail.anchorInvestor ?? {};
+  const sub = latestSubscription(detail);
+  const price = num(ipo.priceRangeMax);
+  if (sub && num(sub.totalSubscription) > 0) {
+    const zero = CATEGORY_KEYS.filter((k) => num(sub[k]) === 0);
+    if (zero.length === CATEGORY_KEYS.length) flag(zero.map((k) => `subscription.${k}`), `every category reads 0.00x while the total is ${sub.totalSubscription}x`);
+  }
+  if (sub && ['CLOSED', 'LISTED'].includes(ipo.status) && ipo.closeDate) {
+    const close = Date.parse(`${String(ipo.closeDate).slice(0, 10)}T17:00:00+05:30`);
+    if (Date.parse(sub.timestamp) < close) flag(['subscription.totalSubscription'], `shown as final but read at ${sub.timestamp}, before the close (${ipo.closeDate} 17:00 IST)`);
+  }
+  const bid = num(sub?.totalSharesBid);
+  const offered = num(sub?.sharesOffered);
+  if (bid && offered && num(sub.totalSubscription) !== null && Math.abs(bid / offered - num(sub.totalSubscription)) > 0.02) {
+    flag(['subscription.totalSubscription'], `bid / offered = ${(bid / offered).toFixed(2)}x, page total ${sub.totalSubscription}x`);
+  }
+  const shares = num(anchor.totalSharesOffered);
+  const amount = num(anchor.totalAmountRaised);
+  if (shares && amount && price) {
+    const expect = (shares * price) / 1e7;
+    if (off(amount, expect, 0.05)) flag(['anchorInvestor.totalAmountRaised'], `${shares} shares x ${price} = ${expect.toFixed(2)} crore, shown ${amount}`);
+  }
+  const lot = num(ipo.lotSize);
+  if (num(d.minInvestment) && lot && price && num(d.minInvestment) % (lot * price) !== 0) {
+    flag(['ipoDetails.minInvestment'], `not a multiple of lot ${lot} x price ${price}`);
+  }
+  const size = num(ipo.issueSize);
+  if (size && (num(d.freshIssue) ?? 0) + (num(d.ofsIssue) ?? 0) > size * 1.01) {
+    flag(['ipoDetails.freshIssue', 'ipoDetails.ofsIssue'], `fresh + offer for sale exceeds the issue size ${size}`);
+  }
+  const pre = num(f.promoterHoldingPreIssue);
+  const post = num(f.promoterHoldingPostIssue);
+  if (pre !== null && (pre > 100 || (post !== null && post > pre + 0.01))) {
+    flag(['financialData.promoterHoldingPreIssue', 'financialData.promoterHoldingPostIssue'], `promoter holding ${pre}% before and ${post}% after cannot both be true`);
+  }
+  const reserved = [d.qibSharesOffered, d.niiSharesOffered, d.retailSharesOffered].map(num);
+  const pct = d.allocationPct;
+  if (pct && reserved.every((v) => v !== null)) {
+    const total = reserved.reduce((s, v) => s + v, 0);
+    const qib = (reserved[0] / total) * 100;
+    if (total > 0 && num(pct.qib) !== null && Math.abs(qib - num(pct.qib)) > 10) {
+      flag(['ipoDetails.allocationPct'], `QIB shares are ${qib.toFixed(0)}% of the reserved shares, page says ${pct.qib}%`);
+    }
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------- arithmetic proof of calculated values
+
+export function arithmetic(key, detail) {
+  const ipo = detail.ipo ?? {};
+  const price = num(ipo.priceRangeMax);
+  const check = (shown, expect, text) =>
+    shown === null || expect === null ? null : { verdict: off(shown, expect, 0.01) ? 'wrong' : 'matches', source: 'arithmetic', note: `${text} = ${expect.toFixed(2)}, shown ${shown}` };
+  if (key === 'financialData.marketCap') {
+    const post = num(detail.ipoDetails?.sharesPostIssue);
+    return price && post ? check(num(detail.financialData?.marketCap), (post * price) / 1e7, `${post} shares x ${price} / 1e7`) : null;
+  }
+  if (key === 'financialData.peRatio') {
+    const eps = num(detail.financialData?.eps);
+    const result = price && eps > 0 ? check(num(detail.financialData?.peRatio), price / eps, `${price} / EPS ${eps}`) : null;
+    // P/E may be built on the after-issue earnings, so a gap from the shown EPS is a question, not yet a wrong value.
+    return result?.verdict === 'wrong' ? { ...result, verdict: 'disputed' } : result;
+  }
+  if (key === 'ipoDetails.minInvestment') {
+    const lot = num(ipo.lotSize);
+    return price && lot ? check(num(detail.ipoDetails?.minInvestment), lot * price, `lot ${lot} x ${price}`) : null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- the offer document
+
+/** pdftotext output to lines carrying their page (form feed starts a new page). */
+export function filingLines(text) {
+  return String(text).split('\f').flatMap((page, i) => page.split('\n').map((line) => ({ page: i + 1, line })));
+}
+
+const NUMBER = /-?\(?\d[\d,]*(?:\.\d+)?\)?/g;
+const numbersIn = (line) => (line.match(NUMBER) ?? []).map((t) => (t.startsWith('(') || t.startsWith('-(') ? -1 : 1) * Number(t.replace(/[(),]/g, '')));
+// A printed figure equals ours when it rounds to it at our two decimals (or is the exact integer).
+const equals = (printed, ours) => Math.abs(printed - ours) <= (Number.isInteger(ours) && Math.abs(ours) >= 1000 ? 0 : 0.0051);
+// Crore on our side; filings print lakhs, millions or crores.
+const CRORE_UNITS = [[1, 'crore'], [100, 'lakh'], [10, 'million']];
+const RUPEE_UNITS = [[1e-7, 'crore'], [1e-5, 'lakh'], [1e-6, 'million'], [1, 'rupees']];
+
+const F = (unit, label, extra = {}) => ({ unit, label, ...extra });
+const FINANCIAL = { yearly: true };
+export const FIELD_PROOF = {
+  'ipoDetails.sharesPreIssue': F('count', /prior to|before the|pre[- ]?(issue|offer)|outstanding/i),
+  'ipoDetails.sharesPostIssue': F('count', /after the|post[- ]?(issue|offer)/i),
+  'ipoDetails.qibSharesOffered': F('count', /QIB|qualified institutional/i),
+  'ipoDetails.niiSharesOffered': F('count', /non[- ]?institutional|\bNII/i),
+  'ipoDetails.retailSharesOffered': F('count', /retail|individual/i),
+  'ipoDetails.employeeSharesOffered': F('count', /employee/i),
+  'ipoDetails.marketMakerShares': F('count', /market maker/i),
+  'ipoDetails.anchorSharesOffered': F('count', /anchor/i),
+  'ipoDetails.retailMaxAllottees': F('count', /allottee|allotment/i),
+  'ipo.lotSize': F('count', /lot|multiples of|minimum/i),
+  'ipoDetails.freshIssue': F('rupees', /fresh (issue|offer)/i),
+  'ipoDetails.ofsIssue': F('rupees', /offer for sale/i),
+  'ipo.issueSize': F('rupees', /(issue|offer) size|aggregating|total (issue|offer)/i),
+  'ipoDetails.employeeDiscount': F('plain', /employee discount|discount of/i),
+  'ipoDetails.maxRetailSubscription': F('rupees', /retail|individual|employee/i),
+  'ipoDetails.maxEmployeeSubscription': F('rupees', /employee/i),
+  'ipo.faceValue': F('plain', /face value/i),
+  'ipoDetails.faceValue': F('plain', /face value/i),
+  'ipoDetails.tickSize': F('plain', /tick size/i),
+  'financialData.netWorth': F('crore', /net ?worth/i, FINANCIAL),
+  'financialData.totalAssets': F('crore', /total assets/i, FINANCIAL),
+  'financialData.reservesAndSurplus': F('crore', /reserves|other equity/i, FINANCIAL),
+  'financialData.totalBorrowing': F('crore', /borrowing/i, FINANCIAL),
+  'financialData.totalBorrowings': F('crore', /borrowing/i, FINANCIAL),
+  ...Object.fromEntries([2022, 2023, 2024, 2025, 2026].flatMap((y) => [
+    [`financialData.revenueFy${y}`, F('crore', /revenue from operations/i, FINANCIAL)],
+    [`financialData.profitFy${y}`, F('crore', /profit (after tax|for the (year|period))|\bPAT\b/i, FINANCIAL)],
+    [`financialData.ebitdaFy${y}`, F('crore', /EBITDA/i, FINANCIAL)],
+    [`financialData.totalIncomeFy${y}`, F('crore', /total (income|revenue)/i, FINANCIAL)],
+  ])),
+  'financialData.ronw': F('plain', /ro ?nw|return on net ?worth/i, FINANCIAL),
+  'financialData.roe': F('plain', /\bROE\b|return on equity|ro ?nw|return on net ?worth/i, FINANCIAL),
+  'financialData.eps': F('plain', /\bEPS\b|earnings per|basic/i, FINANCIAL),
+  'financialData.debtToEquity': F('plain', /debt.{0,12}equity/i, FINANCIAL),
+  'financialData.currentRatio': F('plain', /current ratio/i, FINANCIAL),
+  'financialData.inventoryTurnover': F('plain', /inventory turnover/i, FINANCIAL),
+  'financialData.promoterHoldingPreIssue': F('plain', /promoter/i),
+  'financialData.promoterHoldingPostIssue': F('plain', /promoter/i),
+  'ipo.openDate': F('date', /open/i),
+  'ipo.closeDate': F('date', /clos/i),
+  'ipo.allotmentDate': F('date', /allotment/i),
+  'ipoDetails.basisOfAllotmentDate': F('date', /allotment/i),
+  'ipoDetails.initiationOfRefundsDate': F('date', /refund|unblock/i),
+  'ipoDetails.creditOfSharesDate': F('date', /credit/i),
+  'ipo.listingDate': F('date', /listing|trading/i),
+  'ipo.cin': F('text'),
+  'ipo.isin': F('text'),
+  'ipoDetails.isin': F('text'),
+  'ipo.registrar': F('text'),
+  'ipo.companyWebsite': F('text'),
+  'ipo.companyDescription': F('text'),
+  'ipoDetails.companyDescription': F('text'),
+  'ipoDetails.companyAddress': F('text'),
+  'ipoDetails.companyPhone': F('text'),
+  'ipoDetails.companyEmail': F('text'),
+  'ipoDetails.companyPincode': F('text'),
+  'ipoDetails.complianceOfficer': F('text'),
+  'ipoDetails.complianceOfficerPhone': F('text'),
+  'ipoDetails.complianceOfficerEmail': F('text'),
+  'ipoDetails.sponsorBanks': F('list'),
+  'ipo.leadManagers': F('list'),
+};
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const plainText = (s) => String(s).toLowerCase().replace(/https?:\/\//g, '').replace(/\blimited\b/g, 'ltd').replace(/[^a-z0-9]+/g, '');
+
+/** Where the offer document prints this value, or null. { page, note }. */
+export function findInFiling(key, value, lines) {
+  const spec = FIELD_PROOF[key];
+  if (!spec || !lines.length) return null;
+  if (spec.unit === 'text' || spec.unit === 'list') {
+    const whole = lines.map((l) => plainText(l.line));
+    const joined = whole.join('');
+    const wanted = (spec.unit === 'list' ? [].concat(value) : [value]).map(plainText);
+    if (!wanted.every((w) => w.length >= 5 && joined.includes(w))) return null;
+    let at = joined.indexOf(wanted[0]);
+    let i = 0;
+    while (i < whole.length - 1 && at >= whole[i].length) { at -= whole[i].length; i += 1; }
+    return { page: lines[i].page, note: 'printed' };
+  }
+  if (spec.unit === 'date') {
+    const [y, m, day] = String(value).slice(0, 10).split('-').map(Number);
+    if (!y || !m || !day) return null;
+    const re = new RegExp(`${MONTHS[m - 1]}\\s+0?${day},?\\s+${y}`, 'i');
+    return near(lines, spec.label, (line) => re.test(line), 'date printed');
+  }
+  const ours = Number(value);
+  if (value === true || Number.isNaN(ours)) return null;
+  const units = spec.unit === 'crore' ? CRORE_UNITS : spec.unit === 'rupees' ? RUPEE_UNITS : [[1, spec.unit]];
+  for (const [factor, unit] of units) {
+    const target = Math.round(ours * factor * 100) / 100;
+    if (target === 0) continue;
+    // Money printed in a unit must sit in a document section that states the unit; the label row is what we require.
+    const hit = near(lines, spec.label, (line) => numbersIn(line).some((n) => equals(n, target)), `printed as ${target} ${unit}`);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// The value on the labelled line itself. Only a date may sit two lines from its label (wrapped timetable cells): a
+// number that near a label is too often another row's.
+function near(lines, label, test, note) {
+  const reach = note.startsWith('date') ? 2 : 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!test(lines[i].line)) continue;
+    for (let j = Math.max(0, i - reach); j <= Math.min(lines.length - 1, i + reach); j += 1) {
+      if (label.test(lines[j].line)) return { page: lines[i].page, note };
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- Chittorgarh: a second opinion only
+
+const CG_ROWS = {
+  revenue: /^Revenue/i, profit: /^Profit After Tax/i, ebitda: /^EBITDA/i, totalIncome: /^Total Income/i,
+  netWorth: /^NET Worth/i, totalAssets: /^Assets/i, reservesAndSurplus: /^Reserves/i, totalBorrowing: /^Total Borrowing/i,
+};
+
+/** Text of a Chittorgarh IPO page (cells split by "|") to { figures: { '2026.netWorth': n }, promoterPre, promoterPost }. */
+export function readSecondOpinion(text) {
+  const lines = String(text).split('\n').map((l) => l.split('|').map((c) => c.trim()));
+  const figures = {};
+  let years = null;
+  for (const row of lines) {
+    if (/^Period Ended/i.test(row[0])) {
+      years = row.slice(1).map((c) => c.match(/^31 Mar (\d{4})$/i)?.[1] ?? null);
+      continue;
+    }
+    if (!years) continue;
+    const name = Object.keys(CG_ROWS).find((k) => CG_ROWS[k].test(row[0]));
+    if (!name) continue;
+    row.slice(1).forEach((c, i) => {
+      const n = Number(c.replace(/,/g, ''));
+      if (years[i] && c !== '' && !Number.isNaN(n)) figures[`${years[i]}.${name}`] = n;
+    });
+  }
+  const holding = lines.find((r) => /^Promoter and Promoter Group$/i.test(r[0]));
+  const pct = (c) => (c && /%$/.test(c) ? Number(c.replace('%', '')) : null);
+  return { figures, promoterPre: pct(holding?.[1]), promoterPost: pct(holding?.[2]) };
+}
+
+/** A Chittorgarh page's HTML as lines, table cells split by "|". */
+export const secondOpinionText = (html) =>
+  stripEach(String(html).replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/\s*\n\s*/g, ' ').replace(/<\/t[dh]>/g, ' | ').replace(/<\/(tr|p|div|li|h\d)>/g, '\n'));
+const stripEach = (text) => text.split('\n').map((l) => stripTags(l)).join('\n');
+
+/** The Chittorgarh number for this cell, or null when it prints none. */
+export function secondOpinion(key, detail, cg) {
+  if (!cg) return null;
+  if (key === 'financialData.promoterHoldingPreIssue') return cg.promoterPre;
+  if (key === 'financialData.promoterHoldingPostIssue') return cg.promoterPost;
+  const yearly = key.match(/^financialData\.(revenue|profit|ebitda|totalIncome)Fy(\d{4})$/);
+  if (yearly) return cg.figures[`${yearly[2]}.${yearly[1]}`] ?? null;
+  const name = key.replace(/^financialData\./, '').replace('totalBorrowings', 'totalBorrowing');
+  if (!CG_ROWS[name]) return null;
+  // A balance-sheet figure carries no year of its own: it is the latest full year either side prints.
+  const years = Object.keys(cg.figures).filter((k) => k.endsWith(`.${name}`)).sort();
+  return years.length ? cg.figures[years.at(-1)] : null;
+}
+
+// A document prints its face value many times; a stored one that is not the printed one is wrong (Paptech: Rs 1 for 10).
+function faceValueConflict(value, filings) {
+  for (const doc of filings) {
+    const seen = new Map();
+    for (const { page, line } of doc.lines) {
+      for (const m of line.matchAll(/face value of (?:₹|Rs\.?)\s*(\d+)/gi)) {
+        const entry = seen.get(Number(m[1])) ?? { count: 0, page };
+        seen.set(Number(m[1]), { ...entry, count: entry.count + 1 });
+      }
+    }
+    const [top] = [...seen].sort((a, b) => b[1].count - a[1].count);
+    if (!top || top[1].count < 3) continue;
+    const ours = seen.get(Number(value))?.count ?? 0;
+    if (top[0] !== Number(value) && top[1].count >= ours * 3) {
+      return { verdict: 'wrong', source: `${doc.type} page ${top[1].page}`, note: `the document prints face value ${top[0]} (${top[1].count} times), we show ${value}` };
+    }
+    return null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- the verdict on one value
+
+/**
+ * filings: [{ type, lines }] best first. exchange: { listingOpen: [{ exchange, open }] }. hand: a settled entry for
+ * exactly this IPO, cell and value, { verdict, source, note }.
+ */
+export function judge({ key, value, detail, rules = [], filings = [], cg = null, exchange = {}, hand = null }) {
+  if (hand) return { verdict: hand.verdict, source: hand.source, note: `checked by hand: ${hand.note ?? ''}`.trim() };
+  const broken = rules.find((r) => r.keys.includes(key));
+  if (broken) return { verdict: 'wrong', source: 'arithmetic', note: broken.why };
+  const sum = arithmetic(key, detail);
+  if (sum) return sum;
+  if (/^listingPerformance\.(listingPrice|listingOpenPrice)/.test(key) && exchange.listingOpen?.length) {
+    const hit = exchange.listingOpen.find((e) => equals(e.open, Number(value)));
+    const list = exchange.listingOpen.map((e) => `${e.exchange} open ${e.open}`).join(', ');
+    return { verdict: hit ? 'matches' : 'wrong', source: 'exchange price file', note: list };
+  }
+  if (/\.faceValue$/.test(key)) {
+    const conflict = faceValueConflict(value, filings);
+    if (conflict) return conflict;
+  }
+  const spec = FIELD_PROOF[key];
+  const other = secondOpinion(key, detail, cg);
+  const agrees = other === null ? null : Math.abs(other - Number(value)) <= Math.max(0.011, Math.abs(other) * 0.001);
+  let printed = null;
+  for (const doc of filings) {
+    const hit = findInFiling(key, value, doc.lines);
+    if (hit) { printed = { source: `${doc.type} page ${hit.page}`, note: hit.note }; break; }
+  }
+  if (agrees === false) return { verdict: 'disputed', source: printed?.source ?? 'Chittorgarh', note: `Chittorgarh prints ${other}, we show ${value}${printed ? `; ours is ${printed.note}` : '; ours was not found in the document'}` };
+  // A yearly figure found in a labelled row can still be another year or a subsidiary: it needs a second reading.
+  if (printed && spec?.yearly && agrees !== true) return { verdict: 'not_provable', source: printed.source, note: `${printed.note}; which year it belongs to is not confirmed` };
+  if (printed) return { verdict: 'matches', ...printed };
+  return { verdict: 'not_provable', source: null, note: !spec ? 'no automatic proof for this field' : !filings.length ? 'no readable offer document' : 'not found in the offer document' };
+}
+
+// ---------------------------------------------------------------- the report
+
+export function summarize(rows) {
+  const count = () => Object.fromEntries(VERDICTS.map((v) => [v, 0]));
+  const changed = rows.filter((r) => !isLoss(r) && r.change !== 'same');
+  const totals = count();
+  changed.forEach((r) => { totals[r.verdict] += 1; });
+  const blanked = rows.filter(isLoss);
+  return {
+    changedValues: changed.length, ...totals,
+    provenShare: changed.length ? Number(((totals.matches + totals.wrong) / changed.length).toFixed(3)) : null,
+    blanked: blanked.length, correctValuesGoingBlank: blanked.filter((r) => r.verdict === 'matches').length,
+    wrongUnchanged: rows.filter((r) => r.change === 'same' && r.verdict === 'wrong').length,
+  };
+}
+
+const cell = (v) => (v === null ? '(blank)' : (typeof v === 'object' ? JSON.stringify(v) : String(v)).replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 60));
+
+export function renderReport({ summary, rows, unread, owners = {}, header }) {
+  const ownerOf = (key) => Object.entries(owners).find(([pattern]) => new RegExp(pattern).test(key))?.[1] ?? 'not attributed';
+  const table = (title, list) => list.length
+    ? ['', `## ${title} (${list.length})`, '', '| IPO | Field | Before | After | Source | Why | PR or switch |', '|---|---|---|---|---|---|---|',
+      ...list.map((r) => `| ${r.slug} | ${r.key} | ${cell(r.before)} | ${cell(r.after)} | ${cell(r.source ?? '')} | ${String(r.note ?? '').replace(/\|/g, '/')} | ${r.pr ?? ownerOf(r.key)}${r.hiddenBy ? ` (${r.hiddenBy})` : ''} |`)]
+    : ['', `## ${title} (0)`];
+  const unproven = {};
+  rows.filter((r) => r.verdict === 'not_provable' && !isLoss(r)).forEach((r) => { unproven[r.key] = (unproven[r.key] ?? 0) + 1; });
+  return [
+    header, '',
+    `Changed or new values: ${summary.changedValues}. Matches the filing, exchange or arithmetic: ${summary.matches}. Wrong: ${summary.wrong}. Disputed: ${summary.disputed}. Not provable: ${summary.not_provable}.`,
+    `Proven either way: ${summary.provenShare === null ? 'none' : `${(summary.provenShare * 100).toFixed(1)}%`}. Values going blank: ${summary.blanked} (${summary.correctValuesGoingBlank} of them proven correct). Wrong values the release leaves unchanged: ${summary.wrongUnchanged}.`,
+    ...(unread.length ? ['', `Not compared (page unread on one side): ${unread.join(', ')}.`] : []),
+    ...table('Wrong', rows.filter((r) => r.verdict === 'wrong' && r.change !== 'same' && !isLoss(r))),
+    ...table('Correct values going blank', rows.filter((r) => isLoss(r) && r.verdict === 'matches')),
+    ...table('Disputed: settle by hand before release', rows.filter((r) => r.verdict === 'disputed' && !isLoss(r))),
+    ...table('Other values going blank', rows.filter((r) => isLoss(r) && r.verdict !== 'matches')),
+    ...table('Wrong and unchanged by this release', rows.filter((r) => r.verdict === 'wrong' && r.change === 'same')),
+    '', '## Not provable, by field', '', '| Field | Values |', '|---|---|',
+    ...Object.entries(unproven).sort((a, b) => b[1] - a[1]).map(([k, n]) => `| ${k} | ${n} |`),
+  ].join('\n') + '\n';
+}

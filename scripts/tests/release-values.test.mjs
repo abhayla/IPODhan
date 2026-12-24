@@ -1,0 +1,108 @@
+// Values below are captures of 24 Dec 2026: public API of ipodhan.com (875bc3ee), the offer documents' own lines,
+// and Chittorgarh's Integris Medtech page. Each known-wrong case was found by hand that day (recent-pages check).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  diffCells, filingLines, findInFiling, holdsBack, judge, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
+  summarize, withheldRows,
+} from '../lib/release-values.mjs';
+
+const socialWorth = {
+  ipo: { status: 'LISTED', priceRangeMax: 179, closeDate: '2026-12-16' },
+  anchorInvestor: { totalSharesOffered: 23704912, totalAmountRaised: '42.43' },
+};
+const harit = {
+  ipo: { status: 'CLOSED', priceRangeMax: 120, lotSize: 1200, closeDate: '2026-12-21' },
+  subscriptions: [{ timestamp: '2026-12-21T12:35:08.574Z', totalSubscription: '4.01', qibSubscription: '0.00', niiSubscription: '0.00', retailSubscription: '0.00', totalSharesBid: 24592800, sharesOffered: 6139200 }],
+};
+const cloud = {
+  ipo: { status: 'LISTED', closeDate: '2026-12-09' },
+  subscriptions: [{ timestamp: '2026-12-08T17:00:00.000Z', totalSubscription: '2.35' }],
+};
+const keys = (detail) => ruleFindings(detail).flatMap((f) => f.keys);
+
+test('an anchor amount ten times too small is wrong (Social Worth 42.43 for 424.32 crore)', () => {
+  assert.deepEqual(keys(socialWorth), ['anchorInvestor.totalAmountRaised']);
+  assert.equal(judge({ key: 'anchorInvestor.totalAmountRaised', value: '42.43', detail: socialWorth, rules: ruleFindings(socialWorth) }).verdict, 'wrong');
+});
+
+test('categories at 0.00x under a positive total are wrong, and a correct total is not', () => {
+  assert.deepEqual(keys(harit), ['subscription.qibSubscription', 'subscription.niiSubscription', 'subscription.retailSubscription']);
+});
+
+test('a "final" subscription read before the close is wrong', () => {
+  assert.deepEqual(keys(cloud), ['subscription.totalSubscription']);
+  const open = { ...cloud, ipo: { status: 'OPEN', closeDate: '2026-12-28' } };
+  assert.deepEqual(keys(open), []);
+});
+
+// Oswal Cables RHP lines, as pdftotext prints them.
+const oswal = filingLines([
+  'Equity Shares outstanding prior to the Offer (as at the date 189,000,000 Equity Shares of face value of ₹ 5/- each',
+  '\fsub-divided from 94,500,000 equity shares of face value of ₹10 each to 189,000,000 Equity Shares of face value of ₹ 5/- each.',
+  'Net worth 13,745.00 10,200.00 8,000.00',
+].join('\n'));
+
+test('a share count printed beside its label is proven, with its page', () => {
+  assert.deepEqual(findInFiling('ipoDetails.sharesPreIssue', 189000000, oswal), { page: 1, note: 'printed as 189000000 count' });
+});
+
+test('wrong values are never proven: another number, another row, a blank', () => {
+  assert.equal(findInFiling('ipoDetails.sharesPreIssue', 189000001, oswal), null);
+  assert.equal(findInFiling('ipoDetails.sharesPreIssue', 94500000, oswal), null);
+  assert.equal(findInFiling('financialData.totalAssets', '137.45', oswal), null);
+  assert.equal(findInFiling('ipoDetails.sharesPreIssue', 189000000, []), null);
+});
+
+test('a yearly figure in a labelled row needs a second reading of its year', () => {
+  const input = { key: 'financialData.netWorth', value: '137.45', detail: {}, filings: [{ type: 'RHP', lines: oswal }] };
+  assert.equal(judge(input).verdict, 'not_provable');
+  assert.equal(judge({ ...input, cg: { figures: { '2026.netWorth': 137.45 } } }).verdict, 'matches');
+  assert.equal(judge({ ...input, cg: { figures: { '2026.netWorth': 200 } } }).verdict, 'disputed');
+});
+
+test('a second opinion alone never proves a value', () => {
+  assert.equal(judge({ key: 'financialData.netWorth', value: '137.45', detail: {}, cg: { figures: { '2026.netWorth': 137.45 } } }).verdict, 'not_provable');
+});
+
+test('a face value the document does not print is wrong (Paptech Rs 1 for Rs 10)', () => {
+  const lines = filingLines(Array(5).fill('Equity Shares of face value of ₹ 10 each').join('\n'));
+  assert.equal(judge({ key: 'ipo.faceValue', value: 1, detail: {}, filings: [{ type: 'RHP', lines }] }).verdict, 'wrong');
+  assert.equal(judge({ key: 'ipo.faceValue', value: 10, detail: {}, filings: [{ type: 'RHP', lines }] }).verdict, 'matches');
+});
+
+test('promoter holding that differs from the second site is disputed (Integris 28.79 against 83.50)', () => {
+  const html = `<table><thead><tr><th>Period Ended</th><th>30 Jun 2026</th><th>31 Mar 2026</th></tr></thead><tbody><tr><td>NET Worth</td><td>3,836.30</td><td>3,789.75</td></tr></tbody></table>
+<table><tbody>
+        <tr>
+          <td>Promoter and Promoter Group</td>
+          <td class="text-end">83.50%</td>
+          <td class="text-end">  66.81%</td>
+        </tr></tbody></table>`;
+  const cg = readSecondOpinion(secondOpinionText(html));
+  assert.deepEqual([cg.promoterPre, cg.promoterPost, cg.figures['2026.netWorth']], [83.5, 66.81, 3789.75]);
+  assert.equal(judge({ key: 'financialData.promoterHoldingPreIssue', value: '28.79', detail: {}, cg }).verdict, 'disputed');
+});
+
+test('a proven value that goes blank holds the release back; an unproven blank does not', () => {
+  const before = { ipo: { faceValue: 10 }, financialData: { eps: '1.53', debtToEquity: '1.70' }, ipoDetails: {} };
+  const after = { ipo: { faceValue: 10 }, financialData: {}, ipoDetails: {} };
+  assert.deepEqual(diffCells(before, after).map((c) => [c.key, c.change]), [['financialData.debtToEquity', 'blanked'], ['financialData.eps', 'blanked']]);
+  const rows = [
+    { key: 'financialData.eps', change: 'blanked', verdict: 'matches' },
+    { key: 'financialData.debtToEquity', change: 'blanked', verdict: 'not_provable' },
+    { key: 'ipo.lotSize', change: 'added', verdict: 'not_provable' },
+  ];
+  assert.deepEqual(holdsBack(rows).map((r) => r.key), ['financialData.eps']);
+  const summary = summarize(rows);
+  assert.deepEqual([summary.changedValues, summary.matches, summary.blanked, summary.correctValuesGoingBlank], [1, 0, 2, 1]);
+  assert.match(renderReport({ summary, rows: rows.map((r) => ({ slug: 'oswal-cables', before: '1', after: null, ...r })), unread: [], header: '# h' }), /Correct values going blank \(1\)/);
+});
+
+test('a read-time hiding rule lists the production values the deploy will blank', () => {
+  const detail = { financialData: { debtToEquity: '1.70', eps: '1.53' }, ipoDetails: { promoterSharesHeld: 28 } };
+  const rules = [{ key: '^financialData\\.debtToEquity$', pr: 'OD-304', why: 'no proven year' }, { key: 'promoterSharesHeld', below: 10000, pr: 'x', why: 'y' }];
+  assert.deepEqual(withheldRows(detail, rules).map((r) => [r.key, r.change]), [
+    ['financialData.debtToEquity', 'blanked_at_deploy'], ['ipoDetails.promoterSharesHeld', 'blanked_at_deploy'],
+  ]);
+});
