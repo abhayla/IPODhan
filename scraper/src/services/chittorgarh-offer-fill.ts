@@ -13,7 +13,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { FieldSourcesRepository, IPORepository, SubscriptionRepository } from '@ipodhan/shared/repositories';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { normalizeCompanyNameForMatching, rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
@@ -28,6 +28,7 @@ import { createSubscriptionSnapshot } from './data-persister.js';
 import { makePageJudge } from './page-link-gate.js';
 import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import { joinNames, planFinalSubscription, planOfferFill, type OfferPlan, type StoredOffer, type StoredSubscription } from './chittorgarh-offer-plan.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const OFFER_FILL_PAGES_PER_CYCLE = 25;
 const REREAD_SECONDS = 20 * 60 * 60;
@@ -72,7 +73,7 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
       const fetchedAt = new Date();
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+      const own = isSameCompanyPageName(name, c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       if (!own) {
         s.notOwnPage.push(c.slug);

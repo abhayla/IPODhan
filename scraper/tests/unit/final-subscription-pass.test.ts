@@ -142,6 +142,20 @@ describe('runFinalSubscriptionPass', () => {
     expect([...done].some((k) => k.endsWith(':ipo-encube'))).toBe(true);
   });
 
+  it('an unproven exchange may answer lower than a Chittorgarh fill, but not lower than an exchange figure', async () => {
+    const lower = async (chittorgarhFill: boolean) => {
+      const { deps } = makeDeps({
+        loadCandidates: async () => [{ id: 'i', companyName: 'S Ltd', symbol: 'S', closeDate: '2026-12-07', unproven: true }],
+        fetchFinal: async () => sub(80),
+        latest: async () => ({ ...after(85), chittorgarhFill }),
+      });
+      const r = await runFinalSubscriptionPass(deps, new Date('2026-12-08T04:00:00Z'));
+      return [r.items[0].outcome, vi.mocked(deps.persist).mock.calls.length];
+    };
+    expect(await lower(true)).toEqual(['WRITTEN', 1]);
+    expect(await lower(false)).toEqual(['SUPPRESSED', 0]);
+  });
+
   it('reports a declined write (snapshot guard) without marking done, and names the figures on the last attempt', async () => {
     const { deps, done } = makeDeps({ persist: vi.fn().mockResolvedValue(null) });
     let r = await runFinalSubscriptionPass(deps, closeDayAt1835);

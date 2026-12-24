@@ -105,6 +105,38 @@ describe('value fill queue: older unproven figures (OD-309)', () => {
     }
     expect(sizes).toEqual([10, 10, 3, 0]);
   });
+
+  it('reads a never-read IPO whose table may be empty before the others, once', async () => {
+    const candidates = [
+      { ipoId: 'open', slug: 'open', companyName: 'A', verifierUrl: 'u1', current: true },
+      { ipoId: 'empty', slug: 'empty', companyName: 'B', verifierUrl: 'u2', current: false, noTable: true },
+    ];
+    const reads = new Map<string, { readAt: number; dueAt: number }>();
+    let now = 1_000_000;
+    const order: string[] = [];
+    const cycle = () =>
+      runChittorgarhValueFill(
+        {
+          loadCandidates: async () => candidates,
+          lastRead: async (id) => reads.get(id) ?? null,
+          markRead: async (id, seconds) => void reads.set(id, { readAt: now, dueAt: now + seconds * 1000 }),
+          now: () => now,
+          fetchHtml: async (url) => (order.push(url), '<html></html>'),
+          pageIsOwn: async () => false,
+          loadStored: async () => { throw new Error('not reached'); },
+          write: async () => true,
+          logger: { info: () => undefined, warn: () => undefined },
+        },
+        1
+      );
+    await cycle();
+    now += 8 * HOUR;
+    await cycle();
+    now += 8 * HOUR;
+    await cycle();
+    // The empty one first; then the never-read open one; then the older read, by the usual order.
+    expect(order).toEqual(['u2', 'u1', 'u1']);
+  });
 });
 
 describe('value fill queue: a postponed IPO that comes back (OD-309)', () => {
