@@ -6,7 +6,7 @@ import os
 import pytest
 
 from other_company_tables import another_company_s_pattern
-from shareholding_tables import extract_shareholding
+from shareholding_tables import extract_shareholding, parse_pattern_text
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "shareholding")
 
@@ -170,3 +170,26 @@ Total 1,00,00,000 100.00
 """
     result, _reason = extract_shareholding([(0, text)], lambda _i: [])
     assert result is None
+
+
+# Real lines: Shriram Food RHP p106, Swara Baby RHP p131, Oravel RHP p301 (row E-holding-from-filing).
+@pytest.mark.parametrize("text,pct", [
+    ("(A) Promoters and 8 8,40,00,070 - - 8,40,00,070 100% Equity - 8,40,00,070 100% - 100% - - - - 8,40,00,070\n"
+     "(B) Public - - - - - - - - - - - - - - - - -\n(C) Non-Promoter - - - - - - - - - - - - - - - -\n"
+     "Total 8 8,40,00,070 - - 8,40,00,070 100% Equity - 8,40,00,070 100.00 - - - - - - 8,40,00,070", 100.0),
+    ("(A) Promoters 8 244,284,747 - - 244,284,747 100% 244,284,747 - 244,284,747 100%\n"
+     "(B) Public - - - - - - - - - - - -\n(C) Non- - - - - - - - - - - - -\n"
+     "Total 8 244,284,747 - - 244,284,747 100% 244,284,747 - 244,284,747 100%", 100.0),
+    ("(A) Promoter 6 11,172,164,1 0 0 11,172,164,167 74.07 11,172,164,1 - 11,172,164,167 74.07\n"
+     "(B) Public 89,773 3,829,109,47 0 0 3,829,109,473 25.39 3,829,109,47 - 3,829,109,473 25.39\n(C) Non-\n"
+     "(C1) Shares - - - - - - - - - - - -\n(C2) Shares 1 81,001,423 0 0 81,001,423 0.54 81,001,423 - 81,001,423 0.54\n"
+     "Total 89,780 15,082,275,0 0 0 15,082,275,063 100.00 15,082,275,0 - 15,082,275,063 100.00", 74.07),
+])
+def test_dashed_and_split_public_classes_still_reconcile(text, pct):
+    assert parse_pattern_text(text)["promoter"][1] == pct
+
+
+def test_a_public_row_that_only_lost_its_figures_is_not_nil():
+    text = ("(A) Promoters 8 70,00,000 - - 70,00,000 70.00\n(B) Public 12 - - -\n"
+            "Total 20 1,00,00,000 - - 1,00,00,000 100.00")
+    assert parse_pattern_text(text) is None
