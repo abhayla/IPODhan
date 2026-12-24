@@ -77,6 +77,8 @@ import { InShortCard } from '@/components/ipo-detail/InShortCard';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
 import { ListingNotConfirmedNotice } from '@/components/ipo-detail/ListingNotConfirmedNotice';
 import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
+import { countsBlankInFiling } from '@/lib/ipo-detail/counts-blank';
+import { readAboutSource } from '@/lib/ipo-detail/about-source';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '@/lib/logger';
 import { computeListingNotConfirmed } from '@/lib/services/listing-not-confirmed';
@@ -471,6 +473,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     logger
   );
   const financialData = withReadTimeValuation(withPromoterHoldingBasis(printable, holdingProvenance), readTime);
+  const aboutSource = ipo.companyDescription
+    ? await readAboutSource(
+        () => new FieldSourcesRepository(db, redis).findByField(ipo.id, 'ipos', 'companyDescription'),
+        { slug: ipo.slug },
+        logger
+      )
+    : null;
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -884,7 +893,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* 6. About the company (hides when empty) */}
             {ipo.companyDescription && (
               <section id="overview" className="scroll-mt-28">
-                <CompanyOverview companyName={ipo.companyName} companyDescription={ipo.companyDescription} riskFactors={[]} riskFactorItems={[]} />
+                <CompanyOverview companyName={ipo.companyName} companyDescription={ipo.companyDescription} descriptionSource={aboutSource} riskFactors={[]} riskFactorItems={[]} />
               </section>
             )}
 
@@ -914,6 +923,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   category={applicationCategory}
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
+                  countsBlankInFiling={countsBlankInFiling(openFailures, documents)}
                 />
                 {isMainboard && <BidLimitsTable />}
               </section>

@@ -8,7 +8,7 @@
  * share one behaviour, not two independently-maintained copies.
  */
 
-import { slotAwareSwitch } from '@ipodhan/shared/utils/slot-switches';
+import { slotAwareSwitch, switchOn } from '@ipodhan/shared/utils/slot-switches';
 
 /**
  * Slot-aware feature-flag default (item 01 slice s5a).
@@ -57,5 +57,5 @@ export function slotAwareFlagDefault(envVarName: string): boolean {
 
 /** Spec row 8: the shareholding block on the IPO page. Off everywhere until switched on by name. */
 export function isShareholdingBlockEnabled(): boolean {
-  return process.env.ENABLE_SHAREHOLDING_BLOCK === 'true';
+  return switchOn('ENABLE_SHAREHOLDING_BLOCK');
 }
