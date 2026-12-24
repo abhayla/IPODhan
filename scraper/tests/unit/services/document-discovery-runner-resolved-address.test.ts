@@ -338,6 +338,33 @@ describe('#586 — what is cached depends on WHY, and the reason reaches the log
     );
   });
 
+  // Utazzo Services, production 23 Dec 2026 14:03 IST: one 5 s lookup timeout on api.bseindia.com was recorded as
+  // "resolves to a private address", never retried, and cached, so no BSE rung ran for any IPO in that cycle.
+  it('one lookup timeout is a transport failure: the ladder retries and reaches the host', async () => {
+    let lookups = 0;
+    const fetched: string[] = [];
+    const runner = new DocumentDiscoveryRunner({
+      fetcher: (async (url: string) => { fetched.push(url); return notFound(url); }) as HttpFetcher,
+      store: new InMemoryDocumentFetchStateStore(),
+      documents: { async upsertDocument() { return { id: 'doc-1' }; } } as never,
+      counter: new NetworkCounter(),
+      now: () => new Date('2026-09-10T06:00:00Z'),
+      storeDir,
+      skipDownload: true,
+      sleep: async () => {},
+      resolveVerdict: async (host: string) =>
+        host === 'api.bseindia.com' && lookups++ === 0
+          ? { refused: true, reason: 'dns_timeout', addresses: [] }
+          : { refused: false, reason: 'public_address', addresses: ['203.0.113.5'] },
+    } as never);
+
+    const result = await runner.runIpo(IPO, []);
+
+    const bse = fetched.filter((u) => u.includes('api.bseindia.com'));
+    expect(bse.length).toBeGreaterThan(0);
+    expect(JSON.stringify(result)).not.toContain('refused:resolved_private_address');
+  });
+
   it('a host whose lookup TIMED OUT is cached, because retrying it is the expensive one', async () => {
     // Five seconds each, and several rungs share a host. Not caching a timeout
     // spends 15s per affected IPO per cycle instead of 5s, for no extra safety —
@@ -348,8 +375,9 @@ describe('#586 — what is cached depends on WHY, and the reason reaches the log
     await runner.runIpo(IPO, []);
 
     expect(asked.length, 'the boundary did not run at all - a zero-call pass is vacuous').toBeGreaterThan(0);
-    const unique = new Set(asked);
-    expect(asked.length, 'a timing-out host must be asked once per host').toBe(unique.size);
+    for (const host of new Set(asked)) {
+      expect(asked.filter((h) => h === host).length, 'a timing-out host is looked up at most twice').toBeLessThanOrEqual(2);
+    }
   });
 
   it('a genuinely private address is still cached, as it always was', async () => {
