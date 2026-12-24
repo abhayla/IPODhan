@@ -12,7 +12,7 @@ def stored(*pages, metric="ronw"):
 
 
 def inputs(i, worth=("200.00", "160.00", "120.00"), profit=("40.00", "30.00", "20.00"), capital=None):
-    body = [row(70, "Net Worth", worth), row(82, "Profit after tax", profit)]
+    body = [row(8, "Restated financial information"), row(70, "Net Worth", worth), row(82, "Profit after tax", profit)]
     if capital:
         body.append(row(94, "Equity share capital", capital))
     return page(i, *HEAD, row(62, "(Rs. in crore)"), *body)
@@ -67,3 +67,12 @@ def test_a_passing_mention_of_a_subsidiary_drops_nothing():
     pages = [ratio(0, ("15.00%", "14.00%", "13.00%"), "Return on Net Worth (%)", note),
              ratio(1, ("9.00%", "8.00%", "7.00%")), ratio(2, ("9.00%", "8.00%", "7.00%"))]
     assert stored(*pages) == {}
+
+
+def test_another_entitys_table_under_any_heading_does_not_prove_itself():
+    for head in ("2. BHARAT AGRO PRIVATE LIMITED", "(a) Bharat Agro Private Limited - Financial Information"):
+        group = page(5, row(2, head), row(10, "Audited financial information"), *HEAD, row(62, "(Rs. in crore)"),
+                     row(70, "Net Worth", ("200.00", "160.00", "120.00")),
+                     row(82, "Profit after tax", ("40.00", "30.00", "20.00")),
+                     row(94, "Return on Net Worth (%)", ("20.00%", "18.75%", "16.67%")))
+        assert stored(group) == {}, head

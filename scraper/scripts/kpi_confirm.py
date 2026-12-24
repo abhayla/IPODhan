@@ -39,6 +39,10 @@ def _handed_over(text, issuer):
                for x in lines)
 
 
+# Proof figures come only from the issuer's restated information. A group company's or subsidiary's
+# summary is its audited accounts, never restated, so its own table cannot prove itself.
+_RESTATED = re.compile(r"\brestated\b", re.I)
+
 _CONFIRMED = ("roe", "ronw", "nav", "reserves")
 # Half a unit of the second decimal, with room for the rounding of the inputs.
 _RATIO_SLACK = 0.006
@@ -54,7 +58,7 @@ def _inputs(pages, issuer, closed):
     for page in pages:
         text = page["text"]
         if not page["words"] or not re.search(r"20\d{2}", text) or K._NOT_OWN_STATEMENT.search(text) \
-                or page["i"] in closed:
+                or page["i"] in closed or not _RESTATED.search(text):
             continue
         unit = K.detect_unit_detail(text)[0]
         unit = unit if unit in K.UNIT_CRORE else usual
