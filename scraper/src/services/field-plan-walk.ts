@@ -71,6 +71,7 @@ import { resolveIpoTypeKey, type PlanIpo } from './field-plan-generator.js';
 import { narrowRanksForReopen } from '@ipodhan/shared/utils/settled-field-override-reopen';
 import { OVERRIDE_SOURCE_LOST_TO_PRIORITY } from '@ipodhan/shared/utils/conflict-reasons';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
+import type { StoredValueReader } from './field-plan-walk-stored-values.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { orderWalkRanks, reportWalkValues, type RankOrderDeps } from './rank-order-live.js';
 import { STRUCTURAL_WRITE_SKIP_REASONS, consolidatedWriterCapability } from './consolidated-writer-capability.js';
@@ -535,6 +536,8 @@ export interface FieldPlanWalkIPORepository {
 }
 
 export interface FieldPlanWalkDeps {
+  /** OD-311: a value another writer already saved, read only when no ranked source supplied. */
+  storedValueReader?: StoredValueReader;
   /** Test seam for the source-order switch; production reads the rank table and the IPO row. */
   rankOrderDeps?: RankOrderDeps;
   fieldPlanRepository: FieldPlanWalkRepository;
@@ -1270,6 +1273,57 @@ async function restoreReopened(
 }
 
 /**
+ * OD-311: closes a row whose value another writer saved, after every ranked source failed to supply.
+ * Nothing is written. `null` when nothing is stored or it cannot be read, so the row stays as before.
+ */
+async function creditStoredValue(
+  ipoId: string,
+  plan: any,
+  deps: FieldPlanWalkDeps,
+  result: FieldPlanWalkResult,
+  policyOrigin: string,
+  ranks: ReadonlyArray<string | null>,
+  answers: readonly RankAnswer[],
+  unsettledRanks: readonly number[]
+): Promise<'SETTLED' | 'SUPERSEDED' | null> {
+  if (!deps.storedValueReader || (plan.rowKey ?? '') !== '') return null;
+  let stored: Awaited<ReturnType<StoredValueReader>>;
+  try {
+    stored = await deps.storedValueReader(ipoId, plan.tableName, columnToCamelCase(plan.fieldName), plan.fieldName);
+  } catch (error) {
+    logger.warn(
+      { ipoId, table: plan.tableName, field: plan.fieldName, cause: causeOf(error) },
+      'PASS 3: the stored value could not be read — the row is left as the sources answered'
+    );
+    return null;
+  }
+  if (!stored.present || !stored.source) return null;
+  const rank = ranks.indexOf(stored.source) + 1;
+  // A source the field does not rank, or a rank at or above it that may still answer (a timeout, a
+  // refused value), leaves the row open so it is asked again.
+  if (rank === 0 || unsettledRanks.some((r) => r <= rank)) return null;
+  const answer = {
+    outcome: 'SUPPLIED' as const,
+    value: null,
+    credited: 'STORED_BY_WRITER' as const,
+    documentId: stored.documentId,
+    documentType: stored.documentType,
+    sha256: stored.sha256,
+  };
+  result.fieldsSupplied += 1;
+  return recordAndClassify(deps, result, {
+    planRowId: plan.id,
+    claimToken: plan.claimToken,
+    policyOrigin,
+    writeHappened: true,
+    state: 'SUPPLIED',
+    chosen: evidenceFor(stored.source, rank, answer),
+    cause: `STORED_BY_WRITER:${stored.source}`,
+    ...planRowAnswers(answers),
+  });
+}
+
+/**
  * One field: walk ranks 1..3, write on the first SUPPLIED answer, and record
  * an outcome in EVERY branch. Returns 'SUPERSEDED' when `recordOutcome`
  * refused — the signal that another walker has taken this plan over.
@@ -1379,6 +1433,8 @@ async function attemptOneField(
    * never a hot loop.
    */
   let sawTransientFailure = false;
+  /** Ranks that failed for this minute's reason only (no structural gap): they may answer later. */
+  const unsettledRanks: number[] = [];
 
   /**
    * S3a (docs/design/s3a-collect-witnesses-plan.md): every SUPPLIED answer in
@@ -1438,6 +1494,7 @@ async function attemptOneField(
       failures.push(`rank${rank}:${source}:THROWN:${causeOf(error)}`);
       answers.push(rankAnswer(rank, source, 'FAILED', { cause: failures[failures.length - 1] }));
       sawTransientFailure = true;
+      unsettledRanks.push(rank);
       continue;
     }
 
@@ -1461,6 +1518,7 @@ async function attemptOneField(
       );
       answers.push(rankAnswer(rank, source, 'CHECK_FAILED', { cause: failures[failures.length - 1] }));
       if (isTransient) sawTransientFailure = true;
+      if (isTransient && !answer.gap) unsettledRanks.push(rank);
       if (answer.adminListing) await listDocDifference(deps, answer.adminListing);
       continue;
     }
@@ -1595,6 +1653,7 @@ async function attemptOneField(
         const cause = refusalCause('', candidate.rank, candidate.source, 'same value refused before', token, true);
         refusals.push(cause);
         markAnswerRefused(answers, candidate.rank, candidate.source, cause);
+        unsettledRanks.push(candidate.rank);
         continue;
       }
       // OD-144 (§2.8): a value kept and queued under OD-142 is replaced by the answer of the plan's
@@ -1614,6 +1673,7 @@ async function attemptOneField(
         const cause = refusalCause('', candidate.rank, candidate.source, candidateVerdict.reason, token, false);
         refusals.push(cause);
         markAnswerRefused(answers, candidate.rank, candidate.source, cause);
+        unsettledRanks.push(candidate.rank);
         if (candidate.answer.adminListing && candidateVerdict.refusalKind === 'VALIDATION') await listRefusedDocValue(deps, candidate.answer.adminListing, candidateVerdict.reason);
         logger.warn(
           { ipoId, table: plan.tableName, rowKey: plan.rowKey, field: plan.fieldName, source: candidate.source, rank: candidate.rank, reason: candidateVerdict.reason },
@@ -1833,6 +1893,12 @@ async function attemptOneField(
       policyOrigin,
       fullRanks
     );
+  }
+
+  // OD-311: the value is already stored by its own writer (tables this walk cannot read).
+  if (!reopenedUnder) {
+    const credited = await creditStoredValue(ipoId, plan, deps, result, policyOrigin, policy.ranks, answers, unsettledRanks);
+    if (credited) return credited;
   }
 
   // Every rank fell through. Which of the two fallthroughs this is decides
@@ -2444,14 +2510,14 @@ async function runWriteInner(
 export function isCreditedAnswer(
   answer: FieldFetcherAnswer
 ): answer is Extract<FieldFetcherAnswer, { outcome: 'SUPPLIED' }> & { credited: CreditedMarker } {
-  return answer.outcome === 'SUPPLIED' && (answer.credited === 'DOCUMENT_ROWS_STORED' || answer.credited === 'DOCUMENT_VALUE_STORED');
+  return answer.outcome === 'SUPPLIED' && (answer.credited === 'DOCUMENT_ROWS_STORED' || answer.credited === 'DOCUMENT_VALUE_STORED' || answer.credited === 'STORED_BY_WRITER');
 }
 
 /**
  * The credited kinds. Item 38: "the document supplied rows already stored by the filing persister".
  * Item 41 (OD-161(a)): "the document prints the value already stored" -- equal value, nothing written.
  */
-export type CreditedMarker = 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED';
+export type CreditedMarker = 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED' | 'STORED_BY_WRITER';
 
 /** OD-161 + OD-62/OD-63: the document's text value failed the field's checks -- list it under FAILED_VALIDATION with the check. */
 async function listRefusedDocValue(deps: FieldPlanWalkDeps, row: DocAdminListing, failedCheck: string): Promise<void> {

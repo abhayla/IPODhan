@@ -379,7 +379,7 @@ export interface FieldPlanAnswer {
   docType?: string;
   cause?: string;
   /** Item 38: the document supplied rows already stored (value null; never a pickable value). */
-  credited?: 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED';
+  credited?: 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED' | 'STORED_BY_WRITER';
   /** Item 38: stored rows carrying the asked column -- evidence, never the field's value. */
   rowCount?: number;
 }
@@ -713,6 +713,32 @@ export class IpoFieldPlanRepository extends BaseRepository {
     } catch (error) {
       throw new DatabaseError(
         `Failed to upsert generated field plan rows${rows[0] ? ` for IPO ${rows[0].ipoId}` : ''}`,
+        undefined,
+        error instanceof Error ? error : undefined
+      );
+    }
+  }
+
+  /**
+   * OD-311: removes one IPO's rows for `table.field` keys the generator no longer plans. A SUPPLIED row
+   * (evidence), a row an override reopened and a keyed child row are kept.
+   */
+  async retireUnplannedRows(ipoId: string, fieldKeys: readonly string[]): Promise<{ deleted: number }> {
+    if (fieldKeys.length === 0) return { deleted: 0 };
+    try {
+      const result = await this.db.execute(sql`
+        DELETE FROM ipo_field_plan
+         WHERE ipo_id = ${ipoId}::uuid
+           AND row_key = ''
+           AND state <> 'SUPPLIED'
+           AND reopened_under_policy IS NULL
+           AND (table_name || '.' || field_name) IN (${sql.join(fieldKeys.map((k) => sql`${k}`), sql`, `)})
+        RETURNING id
+      `);
+      return { deleted: (result as unknown as { rows: unknown[] }).rows?.length ?? 0 };
+    } catch (error) {
+      throw new DatabaseError(
+        `Failed to retire unplanned field plan rows for IPO ${ipoId}`,
         undefined,
         error instanceof Error ? error : undefined
       );
@@ -1602,7 +1628,9 @@ export class IpoFieldPlanRepository extends BaseRepository {
       // SUPPLIED with no new evidence, a SUPPLIED naming no source) leaves it
       // as it was, so the date never drifts forward on churn the way
       // updated_at does, and a row that names no source carries no date.
-      const stampRead = state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source.length > 0;
+      // OD-311: crediting a value another writer saved reads no source.
+      const sourceWasRead = !params.cause?.startsWith('STORED_BY_WRITER:');
+      const stampRead = sourceWasRead && state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source.length > 0;
       const result = await this.db.execute(sql`
         UPDATE ipo_field_plan
         SET state = ${state}::field_plan_state,
@@ -1640,7 +1668,7 @@ export class IpoFieldPlanRepository extends BaseRepository {
       const raw = rows[0];
       // OD-142: the field's rank-1 source answered, so its "source no longer first" queue item (a
       // type correction moved rank 1 here) leaves the queue. Only an answer from rank 1 itself.
-      if (state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source === raw.rank1_source) {
+      if (sourceWasRead && state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source === raw.rank1_source) {
         const cleared = await clearSourceNoLongerFirstOnRankOneAnswer(this.db as never, {
           ipoId: raw.ipo_id as string,
           tableName: raw.table_name as string,

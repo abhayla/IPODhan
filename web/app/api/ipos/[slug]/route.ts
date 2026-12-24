@@ -15,7 +15,7 @@ import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { printableFinancials } from '@/lib/ipo-detail/document-financials';
-import { withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
+import { readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
@@ -201,7 +201,11 @@ export async function GET(
             statements,
             ipoWithRelations.priceRangeMax
           ),
-          await new FieldSourcesRepository(db, redis).findByTable(ipoWithRelations.id, 'financial_data').catch(() => [])
+          await readHoldingProvenance(
+            () => new FieldSourcesRepository(db, redis).findByTable(ipoWithRelations.id, 'financial_data'),
+            { ipoId: ipoWithRelations.id },
+            requestLogger
+          )
         ),
         await readTimeValuationFor(ipoWithRelations)
       ),

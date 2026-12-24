@@ -146,7 +146,9 @@ export function buildWitnesses(args: {
         cause: credited
           ? w.credited === 'DOCUMENT_VALUE_STORED'
             ? 'the document prints the value already stored (credited, nothing written)'
-            : `the document supplied ${typeof w.rowCount === 'number' ? `${w.rowCount} stored row(s)` : 'stored rows'} (no single value)`
+            : w.credited === 'STORED_BY_WRITER'
+              ? 'another writer had already saved the value (credited, nothing written)'
+              : `the document supplied ${typeof w.rowCount === 'number' ? `${w.rowCount} stored row(s)` : 'stored rows'} (no single value)`
           : typeof w.cause === 'string'
             ? w.cause
             : null,

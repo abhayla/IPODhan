@@ -3,6 +3,7 @@ import {
   resolveIpoTypeKey,
   generateFieldPlan,
   applyWriteResult,
+  unplannedFieldKeys,
   type PlanIpo,
   type PlannedFieldRow,
 } from '../../../src/services/field-plan-generator.js';
@@ -87,12 +88,8 @@ describe('generateFieldPlan - over the real manifest', () => {
       'CHITTORGARH',
       null,
     ]);
-    const minInvestment = rowFor(rows, 'ipo_details', 'min_investment')!;
-    expect([minInvestment.rank1Source, minInvestment.rank2Source, minInvestment.rank3Source]).toEqual([
-      'DOC',
-      null,
-      null,
-    ]);
+    // OD-311: a computed field gets no plan row although the manifest ranks it.
+    expect(rowFor(rows, 'ipo_details', 'min_investment')).toBeUndefined();
   });
 
   it('resolves ranks from the IPO OWN type key, not from MAINBOARD', () => {
@@ -147,8 +144,9 @@ describe('generateFieldPlan - over the real manifest', () => {
 
   it('plans one row per manifest field that declares this type, and no duplicates', () => {
     const rows = generateFieldPlan(MAINBOARD_IPO, manifest);
-    const expected = Object.entries(manifest.fields).filter(([, e]) =>
-      Array.isArray(e.rank.MAINBOARD)
+    const unplanned = unplannedFieldKeys(MAINBOARD_IPO);
+    const expected = Object.entries(manifest.fields).filter(
+      ([key, e]) => Array.isArray(e.rank.MAINBOARD) && !new Set(unplanned).has(key)
     ).length;
     expect(rows.length).toBe(expected);
     const keys = rows.map((r) => r.tableName + '.' + r.fieldName);
@@ -340,8 +338,9 @@ describe('generateFieldPlan - §1.11 offering-type na (PR #1327 round 1: an offe
     expect(has(asBuyback, 'ipos', 'open_date')).toBe(true);
     expect(unknown.length).toBe(asIpo.length);
     // Exactly the manifest's BUYBACK na entries that the type key ranks leave the plan.
+    const unplanned = unplannedFieldKeys(ipo);
     const naForBuyback = Object.entries(manifest.fields).filter(
-      ([, e]) => ((e as { na?: string[] }).na ?? []).includes('BUYBACK') && ((e as { rank: Record<string, string[]> }).rank.MAINBOARD ?? []).length > 0
+      ([key, e]) => !new Set(unplanned).has(key) && ((e as { na?: string[] }).na ?? []).includes('BUYBACK') && ((e as { rank: Record<string, string[]> }).rank.MAINBOARD ?? []).length > 0
     ).length;
     expect(asIpo.length - asBuyback.length).toBe(naForBuyback);
   });

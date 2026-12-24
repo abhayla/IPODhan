@@ -36,6 +36,8 @@ export interface PlanIpo {
    * plans every field the type key ranks, as before.
    */
   offeringType?: string | null;
+  /** `ipos.status`. Fields that exist only after listing are planned once it is LISTED; `undefined` plans them. */
+  status?: string | null;
 }
 
 /** The slice of `scraper/config/field-manifest.json` the plan needs (the scraper's zod type fits it). */
@@ -80,6 +82,47 @@ export interface PlanOverridesReader {
 
 /** How many rank columns `ipo_field_plan` has. A longer rank list is refused, never truncated. */
 export const PLAN_RANK_COLUMNS = 3;
+
+/**
+ * Fields that keep their manifest ranks (writers and the write gates still use them) but are never a
+ * PLAN row, because no walk answer could ever change what a reader sees (OD-311).
+ */
+const NEVER_PLANNED: readonly string[] = [
+  'ipo_details.min_investment', // computed from lot and price on the page
+  'ipo_details.lead_managers', // a copy of ipos.lead_managers
+  'ipo_details.cut_off_price', // no page shows it
+  'ipo_details.registrar_link', // no page shows it
+  'financial_data.current_ratio', // no page shows it
+  'financial_data.quick_ratio', // no page shows it
+  'financial_data.inventory_turnover', // no page shows it
+];
+/** Nothing exists to print before listing. */
+const PLANNED_ONLY_WHEN_LISTED: readonly string[] = [
+  'ipo_details.isin',
+  'listing_performance.listing_price',
+  'listing_performance.current_price',
+];
+/**
+ * A BSE SME issue: BSE's detail record does not print these and the document reader does not save the
+ * first two, so a plan row could never close. A stated employee quota is saved by the document reader
+ * itself, plan row or not.
+ */
+const NOT_PLANNED_FOR_SME_BSE: readonly string[] = [
+  'ipo_details.category_details',
+  'ipo_details.max_retail_subscription',
+  'ipo_details.employee_shares_offered',
+  'ipo_details.employee_discount',
+  'ipo_details.max_employee_subscription',
+];
+
+/** The `table.field` keys this IPO must hold no open plan row for. */
+export function unplannedFieldKeys(ipo: Pick<PlanIpo, 'segment' | 'listingExchanges' | 'status'>): string[] {
+  return [
+    ...NEVER_PLANNED,
+    ...(ipo.status != null && ipo.status !== 'LISTED' ? PLANNED_ONLY_WHEN_LISTED : []),
+    ...(resolveIpoTypeKey(ipo) === 'SME_BSE' ? NOT_PLANNED_FOR_SME_BSE : []),
+  ];
+}
 
 export function resolveIpoTypeKey(ipo: Pick<PlanIpo, 'segment' | 'listingExchanges'> & { id?: string }): IpoTypeKey {
   if (ipo.segment !== 'SME') return 'MAINBOARD';
@@ -131,6 +174,7 @@ export function isFieldApplicable(
 export function generateFieldPlan(ipo: PlanIpo, manifest: PlanManifest): PlannedFieldRow[] {
   const typeKey = resolveIpoTypeKey(ipo);
   const rows: PlannedFieldRow[] = [];
+  const unplanned = new Set(unplannedFieldKeys(ipo));
 
   for (const [fieldKey, entry] of Object.entries(manifest.fields)) {
     const dot = fieldKey.indexOf('.');
@@ -142,6 +186,8 @@ export function generateFieldPlan(ipo: PlanIpo, manifest: PlanManifest): Planned
     }
     const tableName = fieldKey.slice(0, dot);
     const fieldName = fieldKey.slice(dot + 1);
+
+    if (unplanned.has(fieldKey)) continue;
 
     const ranks = registryRanksFor(entry, typeKey);
     if (ranks === null || ranks.length === 0) continue;
