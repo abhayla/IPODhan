@@ -1043,8 +1043,8 @@ async function enrichRotatingCandidates(
       c.lastActivityIsProxy = proxy !== null;
     }
 
-    const exchangeKeyBoundAt = c.exchangeKeyBoundAt ?? null;
-    let plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { exchangeKeyBoundAt } });
+    const bseNumberHeld = c.bseIpoNo != null;
+    let plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { bseNumberHeld } });
 
     // Round 2 of #943 (OD-81 event 2): a LISTED row already attempted at
     // LISTED is due again only when a document for the IPO was first seen after
@@ -1072,7 +1072,7 @@ async function enrichRotatingCandidates(
         );
       }
       if (newestDocumentSeenAt) {
-        plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { newestDocumentSeenAt, exchangeKeyBoundAt } });
+        plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { newestDocumentSeenAt, bseNumberHeld } });
       }
     }
     c.alreadyComplete = plan.skipIpo;
@@ -1139,20 +1139,19 @@ export const CANDIDATE_IPOS_SQL = `
                  AND sx.attempted_at_stage IS NOT NULL
                  AND sx.state::text NOT IN ('WANTED', 'BLOCKED_ALL')
             )) AS never_settled,
-           -- OD-313: when the ACTIVE BSE number was bound (UTC epoch ms), and whether an offer document is still
-           -- open from a visit made before that, with no official copy held.
-           (SELECT (EXTRACT(EPOCH FROM kb.bound_at) * 1000)::bigint FROM ipo_source_keys kb
-             WHERE kb.ipo_id = i.id AND kb.source = 'BSE' AND kb.key_type = 'BSE_IPO_NO' AND kb.state = 'ACTIVE'
-             ORDER BY kb.bound_at DESC LIMIT 1) AS exchange_key_bound_ms,
-           (EXISTS (
-              SELECT 1 FROM ipo_source_keys ku
-                JOIN document_fetch_state su ON su.ipo_id = ku.ipo_id
-               WHERE ku.ipo_id = i.id AND ku.source = 'BSE' AND ku.key_type = 'BSE_IPO_NO' AND ku.state = 'ACTIVE'
+           -- OD-313: the row holds its BSE number, an offer document is still open and its last visit never got
+           -- BSE's detail record (same lines as chainBseUnanswered), and no official copy is held.
+           (i.bse_ipo_no IS NOT NULL AND EXISTS (
+              SELECT 1 FROM document_fetch_state su,
+                     jsonb_array_elements(CASE WHEN jsonb_typeof(su.last_attempt::jsonb) = 'array'
+                                               THEN su.last_attempt::jsonb ELSE '[]'::jsonb END) la
+               WHERE su.ipo_id = i.id
                  AND su.doc_type::text IN ('RHP', 'PROSPECTUS')
                  AND su.state::text IN (${OPEN_STATES.map((s) => `'${s}'`).join(', ')})
-                 AND su.last_attempt_at < ku.bound_at)
+                 AND ((la->>'source' = 'BSE' AND la->>'outcome' IN ('not_on_board', 'board_unavailable'))
+                   OR (la->>'source' = 'CHAIN' AND la->>'outcome' LIKE 'bse_unanswered: %')))
             AND NOT EXISTS (SELECT 1 FROM documents du WHERE du.ipo_id = i.id AND du.type::text IN ('RHP', 'PROSPECTUS')
-                  AND du.is_active IS NOT FALSE AND du.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS key_unasked
+                  AND du.is_active IS NOT FALSE AND du.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS bse_unasked
       FROM ipos i
       LEFT JOIN (
         SELECT ipo_id, MAX(last_attempt_at) AS last_activity
@@ -1261,7 +1260,7 @@ export async function loadCandidateIpos(deps: {
         bseIpoNo: r.bse_ipo_no === null || r.bse_ipo_no === undefined ? null : Number(r.bse_ipo_no),
         symbol: (r.symbol as string | null) ?? null,
         listingExchanges: (r.listing_exchanges as string[] | null) ?? null,
-        keyUnasked: r.key_unasked === true,
+        bseUnasked: r.bse_unasked === true,
       });
     })
     .map((r) => ({
@@ -1301,10 +1300,6 @@ export async function loadCandidateIpos(deps: {
           ),
       }),
       bseIpoNo: r.bse_ipo_no === null || r.bse_ipo_no === undefined ? null : Number(r.bse_ipo_no),
-      exchangeKeyBoundAt:
-        r.exchange_key_bound_ms === null || r.exchange_key_bound_ms === undefined
-          ? null
-          : new Date(Number(r.exchange_key_bound_ms)),
       companyWebsite: (r.company_website as string | null) ?? null,
       // T-403 r5 (3): validated on the READ, not only on the write. The column
       // is reachable by a backfill, an admin edit or a future scraper, and the

@@ -10,6 +10,7 @@ import * as os from 'node:os';
 import { join } from 'node:path';
 import {
   DocumentDiscoveryRunner,
+  toStateRow,
   type DiscoveryIpo,
   type HttpFetcher,
   type HttpResponse,
@@ -53,10 +54,10 @@ afterEach(async () => {
   await fsp.rm(storeDir, { recursive: true, force: true });
 });
 
-function build() {
+function build(exchanges: Record<string, HttpResponse> = CLEAN_EXCHANGES) {
   let clock = SLOT0;
   const fetcher: HttpFetcher = async (url) => {
-    for (const [needle, response] of Object.entries(CLEAN_EXCHANGES)) {
+    for (const [needle, response] of Object.entries(exchanges)) {
       if (url.includes(needle)) return response;
     }
     return { status: 404, contentType: 'text/html', body: Buffer.from('x'), url };
@@ -134,5 +135,40 @@ describe('E1688 an all_sources_failed visit does not lock a LISTED row out', () 
     const row = await drhp();
     expect(row.attemptedAtStage).toBe('UPCOMING');
     expect(listedRowDue(row, null)).toBe(true);
+  }, 60_000);
+});
+
+/** OD-313: the reopened visit (the number arrived after a `not_on_board` visit) must survive a BSE failure. */
+describe('OD-313 a failing BSE call does not use up the reopened visit', () => {
+  const NOT_ON_BOARD = [{ source: 'BSE', http: 200, ms: 0, outcome: 'not_on_board' }];
+  const sme: DiscoveryIpo = { ...ipo('LISTED'), segment: 'SME', listingExchanges: ['BSE'] };
+
+  async function reopened(exchanges: Record<string, HttpResponse>) {
+    const { runner, store, setNow } = build(exchanges);
+    await store.ensureRow('ipo-e1688', 'RHP');
+    const [seed] = await store.listForIpo('ipo-e1688');
+    await store.update(seed.id, {
+      state: 'BLOCKED_ALL', attemptedAtStage: 'LISTED', lastAttemptAt: new Date('2026-12-14T19:01:08Z'), lastAttempt: NOT_ON_BOARD,
+    } as never);
+    const rhp = async () => (await store.listForIpo('ipo-e1688')).find((r) => r.docType === 'RHP')!;
+    const visit = async (at: Date) => {
+      setNow(at);
+      await runner.runIpo(sme, (await store.listForIpo('ipo-e1688')).map(toStateRow));
+      return toStateRow(await rhp());
+    };
+    return { visit };
+  }
+
+  it('stays due after visits 1 and 2 with BSE down, and stops after visit 3', async () => {
+    const { visit } = await reopened({ GetMkt_ISSUE_BBS_IPO: fail(503), IPO_HomePageDetail: fail(503) });
+    expect(listedRowDue(await visit(SLOT0), null, true)).toBe(true);
+    expect(listedRowDue(await visit(SLOT1), null, true)).toBe(true);
+    expect(listedRowDue(await visit(SLOT2), null, true)).toBe(false);
+  }, 60_000);
+
+  it('is asked once when BSE answers', async () => {
+    const { visit } = await reopened(CLEAN_EXCHANGES);
+    const after = await visit(SLOT0);
+    expect(after.lastChainBseUnanswered).toBe(false);
   }, 60_000);
 });

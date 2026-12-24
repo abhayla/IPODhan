@@ -92,6 +92,8 @@ import {
   applyOutcome,
   outageStaysDue,
   outageVisitMarker,
+  nextBseUnansweredMarker,
+  chainBseUnanswered,
   priorOutageVisits,
   toPersistedState,
   dueDocTypesForStage,
@@ -606,8 +608,6 @@ export interface DiscoveryIpo {
    * the board fetch entirely.
    */
   bseIpoNo?: number | null;
-  /** OD-313: when that number's ACTIVE source key was bound; carried only for `planIpoCycle`. */
-  exchangeKeyBoundAt?: Date | null;
   /**
    * E1687: set by the cycle for a LISTED row admitted only because it never settled a discovery attempt (outside the
    * 10-day live window). The runner never reads it; the cycle orders and enriches these rows behind in-window ones.
@@ -2466,7 +2466,7 @@ export class DocumentDiscoveryRunner {
         stage: ipo.stage,
         rows: existingRows,
         issue: ipo.issue,
-        options: { ...this.deps.cycleOptions, now, exchangeKeyBoundAt: ipo.exchangeKeyBoundAt ?? null },
+        options: { ...this.deps.cycleOptions, now, bseNumberHeld: ipo.bseIpoNo != null },
       });
 
     const result: IpoRunResult = {
@@ -2945,6 +2945,10 @@ export class DocumentDiscoveryRunner {
           '[document-discovery] outage visit left the row due (E1688)'
         );
       }
+      // OD-313: a row re-asked because it never got BSE's record stays due until that record answers.
+      const bseMarker = nextBseUnansweredMarker(stateRow.lastAttempt, attempts, ipo.bseIpoNo != null);
+      const bseDueAttempt: FetchAttempt | null = bseMarker ? { source: 'CHAIN', http: 0, ms: 0, outcome: bseMarker } : null;
+      if (bseDueAttempt) attempts.push(bseDueAttempt);
       const patch: DocumentFetchStatePatch = {
         state: persistedState,
         nextRetryAt: transition.nextRetryAt,
@@ -2973,7 +2977,7 @@ export class DocumentDiscoveryRunner {
         // every row.
         lastAttempt: attempts.filter((a) =>
           a.source === 'CHAIN'
-            ? a === chainAttempt || a === stateIntentAttempt || a === outageDueAttempt
+            ? a === chainAttempt || a === stateIntentAttempt || a === outageDueAttempt || a === bseDueAttempt
             : !a.url || triedUrls.has(a.url) || !DOC_URL_RE.test(a.url)
         ),
       };
@@ -3079,6 +3083,7 @@ export function toStateRow(row: DocumentFetchStateRow): StateRow {
     attemptedAtStage: row.attemptedAtStage ?? null,
     lastChainSettledByExchanges: chainSettledByExchanges(row.lastAttempt, row.docType),
     lastChainEscalatedAfterClose: chainEscalatedAfterClose(row.lastAttempt, row.docType),
+    lastChainBseUnanswered: chainBseUnanswered(row.lastAttempt),
   };
 }
 
