@@ -302,6 +302,29 @@ export function ocrValueKeepsWebsiteOwner(args: {
   return kind === null && args.unknownMarkHolds === true;
 }
 
+/**
+ * OD-307 (F-240 at the filing persister): an OCR-only or MIXED value is not written into an EMPTY column unless
+ * the IPO's best text-page read prints the same value. "Best" = the text reads no other text read supersedes
+ * (the plan-row comparator), so an older draft never proves a figure a later document prints differently.
+ * A text or unknown mark never fires (OD-97(b)).
+ */
+export function ocrValueStaysBlank(args: {
+  incomingMark: OcrMark | null;
+  incomingNormalized: string | null;
+  textReceipts: readonly TextReceipt[];
+  family: readonly string[];
+  fixedPrice: boolean;
+}): boolean {
+  const kind = args.incomingMark?.sourceText;
+  if (kind !== 'OCR' && kind !== 'MIXED') return false;
+  if (args.incomingNormalized === null) return false;
+  const opts = { family: args.family, fixedPrice: args.fixedPrice };
+  const best = args.textReceipts.filter(
+    (r) => !args.textReceipts.some((o) => o !== r && decidePlanRowSupersession(r.document, o.document, opts).supersede)
+  );
+  return best.length === 0 || best.some((r) => normalizeReceiptValue(r.value) !== args.incomingNormalized);
+}
+
 /** One text-layer receipt for a field, with the document that wrote it. */
 export interface TextReceipt {
   value: string;

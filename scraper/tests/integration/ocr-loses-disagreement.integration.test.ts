@@ -62,6 +62,10 @@ describe.skipIf(!DATABASE_URL)('OD-97 OCR-only value loses to a text read (ipodh
     await db.execute(sql`
       INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text)
       VALUES (${sameRank}::uuid, 'ipos', '', 'priceRangeMax', '80', 'TEXT')`);
+    // OD-307: an empty column takes an OCR value only when a text read proves it (the lot multiple), never otherwise (face value).
+    await db.execute(sql`
+      INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text)
+      VALUES (${sameRank}::uuid, 'ipo_details', '', 'lotMultiple', '185', 'TEXT')`);
     // A TEXT-layer read of a LOWER-ranked document (the DRHP) that printed a lot of 190.
     const drhp = rows(await db.execute(sql`
       INSERT INTO documents (ipo_id, type, title, url, extraction_status, sequence_number, filing_date)
@@ -132,12 +136,14 @@ describe.skipIf(!DATABASE_URL)('OD-97 OCR-only value loses to a text read (ipodh
     expect(receipts.every((r) => r.source_text !== null)).toBe(true);
 
     const ipo = rows(await db.execute(sql`
-      SELECT price_range_min::text AS min, price_range_max::text AS max, lot_size FROM ipos WHERE id = ${IPO}::uuid`))[0];
+      SELECT price_range_min::text AS min, price_range_max::text AS max, lot_size, face_value FROM ipos WHERE id = ${IPO}::uuid`))[0];
     expect(Number(ipo.max)).toBe(80);
     expect(Number(ipo.min)).toBe(77);
     // OD-224: the stored 190 has no field_sources row (no recorded writer), so the OCR-only 185 never replaces it.
     // The receipt above still records the OCR read (185); the stored value stays (a text read or exchange decides).
     expect(ipo.lot_size).toBe(190);
+    expect(byKey.get('ipos.faceValue')).toMatchObject({ value: '2', source_text: 'OCR' });
+    expect(ipo.face_value).toBeNull();
 
     const lineage = rows(await db.execute(sql`
       SELECT data_lineage->'ocr' AS ocr FROM field_sources
