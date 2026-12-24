@@ -33,6 +33,8 @@ interface IPOTimelineWidgetProps {
    */
   /** Not shown: the stored text is raw document extraction and can be garbled; the approved mockup has no such table. */
   bidWindows?: { activity: string; window: string }[] | null;
+  /** What a date still to come says (OD-312). */
+  awaitedLabel?: string;
   /** Custom class name */
   className?: string;
 }
@@ -64,6 +66,7 @@ export function IPOTimelineWidget({
   rhpFilingDate = null,
   upiCutoffTime = null,
   computedUpiCutoffTime = null,
+  awaitedLabel = DATE_AWAITED,
   className,
 }: IPOTimelineWidgetProps) {
   // Dates that sit outside the eight-milestone track but still belong to the
@@ -233,7 +236,7 @@ export function IPOTimelineWidget({
               {label ? (
                 <span>{label}</span>
               ) : m.dateAwaited ? (
-                <span className="italic">{DATE_AWAITED}</span>
+                <span className="italic">{awaitedLabel}</span>
               ) : null}
             </li>,
           ];

@@ -1,7 +1,7 @@
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatMarketCap } from '@/lib/utils/kpi-formatters';
 import { isFixedPriceIssue, priceLabel } from '@/lib/ipo-detail/issue-facts';
-import { NOT_AVAILABLE_YET, type BlankLabels } from '@/lib/ipo-detail/blank-label';
+import { type BlankLabels } from '@/lib/ipo-detail/blank-label';
 
 interface IpoDetailsTilesProps {
   priceMin: number | null;
@@ -17,7 +17,7 @@ interface IpoDetailsTilesProps {
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
-/** Block 3: five facts every IPO has. An empty one says whose gap it is (blank-label.ts), never "N/A". */
+/** Block 3: five facts every IPO has. An empty one says why (blank-label.ts), never "N/A". */
 export function IpoDetailsTiles(p: IpoDetailsTilesProps) {
   const fixed = isFixedPriceIssue(p.issueType, p.priceMin, p.priceMax);
   const hi = p.priceMax ?? p.priceMin;
@@ -31,12 +31,11 @@ export function IpoDetailsTiles(p: IpoDetailsTilesProps) {
     {
       label: 'Minimum investment',
       value: minInvestment ? rupees(minInvestment) : null,
-      empty: hi === null ? p.blank.price : !p.lotSize ? p.blank.lot : NOT_AVAILABLE_YET,
+      empty: p.blank.minInvestment,
       note: minInvestment && p.minRetailLots && hi ? `${p.minRetailLots} ${p.minRetailLots === 1 ? 'lot' : 'lots'} at ${rupees(hi)}` : null,
     },
     { label: 'Issue size', value: sizeText && sizeText !== 'N/A' ? sizeText : null, note: null, empty: p.blank.issueSize },
-    // Market cap is worked out by us from the price, so with a price on the page a blank one is ours.
-    { label: 'Market cap', value: cap && cap !== 'N/A' ? cap : null, note: cap && cap !== 'N/A' ? 'at upper price' : null, empty: hi === null ? p.blank.price : NOT_AVAILABLE_YET },
+    { label: 'Market cap', value: cap && cap !== 'N/A' ? cap : null, note: cap && cap !== 'N/A' ? 'at upper price' : null, empty: p.blank.marketCap },
   ];
   return (
     <section id="details" className="ds-card scroll-mt-28" aria-labelledby="details-h" data-testid="ipo-details-tiles">
