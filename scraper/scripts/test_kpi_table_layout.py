@@ -324,3 +324,13 @@ def test_a_wide_march_heading_does_not_claim_last_years_quarter():
                     row(52, "Particulars", ("2025", "2024", "2025"), (290, 350, 410)),
                     row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 350, 410)))
         assert (2024, 3, 31) not in reads_of(near), quarter
+
+
+def test_an_earlier_full_year_beside_the_latest_quarter_is_refused_whatever_the_march_wording():
+    for full in ("For the period ended March 31,", "For the twelve months ended March 31,", "As at March 31,"):
+        for at in ((300, 360, 420), (290, 390, 490)):
+            p = page(0, row(20, "Key performance indicators"),
+                     words("June 30,", at[0] - 15, 40) + words(full, at[2] - 40, 40),
+                     row(52, "Particulars", ("2025", "2024", "2025"), at),
+                     row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), at))
+            assert (2024, 3, 31) not in reads_of(p), (full, at)

@@ -299,8 +299,6 @@ def header_columns(rows, row_at, columns, reach, issuer):
             if dates[n] is None and len(years) == 1 \
                     and not (K._MONTH_MARK.search(" ".join(c)) or _PART_YEAR.search(" ".join(c))):
                 bare[n] = int(years.pop())
-        if _may_hold_the_comparative_quarter(dates, bare):
-            return None
         anchored = _past_the_latest_quarter(dates, bare)
         for n, year in bare.items():
             if n in anchored or _nearer_a_full_year([rows[i] for i in band], centres[n]):
@@ -328,22 +326,6 @@ def _past_the_latest_quarter(dates, bare):
     return found
 
 
-def _may_hold_the_comparative_quarter(dates, bare):
-    """"June 2025 | 2024 | 2025": the bare year beside the latest quarter is earlier and a later one
-    returns to the quarter's year, so it may be last year's quarter. A wide March heading can stand
-    nearer to it than the quarter heading does."""
-    part = [(d[0], n) for n, d in enumerate(dates) if d and d[1] != 3]
-    if not part:
-        return False
-    year, at = max(part)
-    # A March heading wide enough to reach that column dates it just as wrongly as a bare year does.
-    march = {n: d[0] for n, d in enumerate(dates) if d and d[1] == 3}
-    march.update(bare)
-    return any(march.get(at + step, year) < year and any(
-        march.get(n) == year for n in range(at + 2 * step, len(dates) if step > 0 else -1, step))
-        for step in (-1, 1))
-
-
 def _nearer_a_full_year(band, centre):
     """A heading over two quarter columns is often narrower than both, so a bare year is a March year
     end only where a March or Fiscal heading stands nearer to it than any quarter or half-year one.
@@ -362,12 +344,19 @@ def _nearer_a_full_year(band, centre):
 
 def _in_column_order(dates):
     """Columns run one way in date order, or the part-year columns stand as one group at an end
-    ("June 2025, June 2024, March 2025, March 2024"). A repeated period is a misread heading."""
+    ("June 2025, June 2024, March 2025, March 2024"). The full year beside that group must be the
+    latest one: an earlier year there may be last year's quarter taken for a March year end."""
     if len(set(dates)) != len(dates):
         return False
     part = [d[1] != 3 for d in dates]
-    if sum(1 for a, b in zip(part, part[1:]) if a != b) > 1:
+    switches = [n for n in range(1, len(part)) if part[n] != part[n - 1]]
+    if len(switches) > 1:
         return False
+    if switches:
+        at = switches[0]
+        beside = dates[at] if part[at - 1] else dates[at - 1]
+        if beside != max(d for d, p in zip(dates, part) if not p):
+            return False
     groups = [[d for d, p in zip(dates, part) if p == flag] for flag in (True, False)]
     return any(all(sign(a, b) for group in groups for a, b in zip(group, group[1:]))
                for sign in (lambda a, b: a > b, lambda a, b: a < b))
