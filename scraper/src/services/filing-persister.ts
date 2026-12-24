@@ -1737,6 +1737,8 @@ export async function persistFilingExtraction(
             const stored = (await loadStoredDetails()).row?.[col];
             if (typeof stored === 'string' && typeof candidate[col] === 'string' && issuerValuesDisagree(col as never, stored, candidate[col] as string)) {
               logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page value');
+            } else if (typeof candidate[col] === 'number' && stored != null && Number(stored) !== candidate[col]) {
+              logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page number');
             }
           } catch { /* detection only; never blocks the write */ }
           continue;

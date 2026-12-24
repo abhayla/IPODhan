@@ -52,6 +52,20 @@ export interface TextFactsInput {
 
 type Item = Record<string, unknown>;
 
+/** A few shares of rounding between a cover page and a table; the same slack as the website's seller fill. */
+const SHARE_SLACK = 10;
+const RUPEE_SLACK = 0.005;
+
+function addsUp(
+  sellers: ReadonlyArray<Record<string, unknown>>,
+  inShares: boolean,
+  ofsShares: number | null | undefined,
+  ofsIssueInr: number | null | undefined
+): boolean {
+  const total = sellers.reduce((n, r) => n + Number(inShares ? r.sharesOffered : (r.amountInr ?? 0)), 0);
+  return inShares ? Math.abs(total - ofsShares!) <= SHARE_SLACK : Math.abs(total - ofsIssueInr!) <= ofsIssueInr! * RUPEE_SLACK;
+}
+
 export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   const out: TextFacts = { about: null, strengths: null, sellers: [], clearSellers: false, objectives: null, refused: [] };
   // The readers run on offer documents only; the advertisement keeps its own readers.
@@ -96,8 +110,9 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     out.refused.push('selling_shareholders: share counts and rupee-only rows are mixed, the total cannot be checked');
   } else if (sellers && (inShares ? ofsShares == null : ofsIssueInr == null)) {
     out.refused.push('selling_shareholders: the offer for sale size is not read, the total cannot be checked');
-  } else if (sellers && !inShares && rupees > ofsIssueInr! * 1.005) {
-    out.refused.push('selling_shareholders: the sellers add up to more than the offer for sale');
+  } else if (sellers && !addsUp(sellers, inShares, ofsShares, ofsIssueInr)) {
+    // Short is refused too: a lost or merged row would otherwise replace a whole list with a partial one.
+    out.refused.push('selling_shareholders: the sellers do not add up to the offer for sale');
   } else if (sellers) {
     cells.selling_shareholders = listCell(sellers);
   }
@@ -108,6 +123,7 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     out.clearSellers =
       input.switches.sellingShareholders &&
       input.docType !== 'DRHP' &&
+      !((ofsShares ?? 0) > 0 || (ofsIssueInr ?? 0) > 0) &&
       read?.value === null &&
       read.check?.detail === 'no_offer_for_sale';
   };

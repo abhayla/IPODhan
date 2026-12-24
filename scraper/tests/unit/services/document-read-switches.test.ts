@@ -16,6 +16,10 @@ describe('switchesReadWith', () => {
     // OD-322: the two reader switches proven for production.
     expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe('ENABLE_DOC_SELLING_SHAREHOLDERS,ENABLE_DOC_SHARE_COUNTS');
   });
+  it('never asks for a draft to be read again for share counts or sellers, which a draft does not write', () => {
+    const got = switchesReadWith('DRHP', { DEPLOY_SLOT: 'prod' });
+    expect(got).toBe('');
+  });
 });
 
 describe('readCoversSwitches', () => {

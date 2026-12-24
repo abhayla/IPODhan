@@ -25,7 +25,7 @@ const ALL_OFF = { about: false, strengths: false, objectsQuoted: false, sellingS
 const input = (over: Partial<TextFactsInput> = {}): TextFactsInput => ({
   fields: structuredClone(REAL.fields!),
   docType: 'RHP',
-  context: { segment: 'MAINBOARD', issueSizeInr: 3_000_000_000, freshIssueInr: 2_000_000_000, ofsShares: 3_000_000 },
+  context: { segment: 'MAINBOARD', issueSizeInr: 3_000_000_000, freshIssueInr: 2_000_000_000, ofsShares: 2_515_000 },
   switches: ALL_ON,
   today: '2026-12-23',
   ...over,
@@ -107,7 +107,8 @@ describe('textFactsFromExtraction', () => {
 
   it('clears an older list only when a final document states there is no offer for sale', () => {
     const fields = sellerNull('no_offer_for_sale');
-    expect(textFactsFromExtraction(input({ fields })).clearSellers).toBe(true);
+    const noSale = { context: { segment: 'MAINBOARD' } };
+    expect(textFactsFromExtraction(input({ fields, ...noSale })).clearSellers).toBe(true);
     expect(textFactsFromExtraction(input({ fields, docType: 'DRHP' })).clearSellers).toBe(false);
     expect(textFactsFromExtraction(input({ fields, switches: ALL_OFF })).clearSellers).toBe(false);
   });
@@ -120,6 +121,24 @@ describe('textFactsFromExtraction', () => {
     field(scanned, 'selling_shareholders').source_text = 'OCR';
     expect(textFactsFromExtraction(input({ fields: scanned })).clearSellers).toBe(false);
     expect(textFactsFromExtraction(input({ context: {} })).clearSellers).toBe(false);
+  });
+
+  it('refuses a list that adds up to less than the offer for sale: a row was lost', () => {
+    const fields = structuredClone(REAL.fields!);
+    field(fields, 'selling_shareholders').value.pop();
+    expect(textFactsFromExtraction(input({ fields })).sellers).toEqual([]);
+    const rupees = structuredClone(REAL.fields!);
+    const list = field(rupees, 'selling_shareholders');
+    list.value = list.value.map((r: Record<string, unknown>) => ({ ...r, sharesOffered: null, amountInr: 10_000_000 }));
+    expect(textFactsFromExtraction(input({ fields: rupees, context: { ofsIssueInr: 100_000_000 } })).sellers).toEqual([]);
+    expect(textFactsFromExtraction(input({ fields: rupees, context: { ofsIssueInr: 80_000_000 } })).sellers).toHaveLength(8);
+  });
+
+  it('keeps the stored list when a "no offer for sale" reading disagrees with a read offer for sale', () => {
+    const fields = sellerNull('no_offer_for_sale');
+    expect(textFactsFromExtraction(input({ fields, context: { ofsShares: 2_515_000 } })).clearSellers).toBe(false);
+    expect(textFactsFromExtraction(input({ fields, context: { ofsIssueInr: 100_000_000 } })).clearSellers).toBe(false);
+    expect(textFactsFromExtraction(input({ fields, context: { ofsShares: 0 } })).clearSellers).toBe(true);
   });
 
   it("never saves a draft's seller list", () => {
