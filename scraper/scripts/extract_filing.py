@@ -3041,6 +3041,7 @@ DRHP_TYPE_RX = re.compile(
     r"^\s*(FRESH\s+ISSUE\s+AND\b|FRESH\s+ISSUE\b|OFFER\s+FOR\s+SALE\b)", re.I)
 # A data row carries a cell value after its type words; a wrapped header line carries none.
 DRHP_DATA_CELL_RX = re.compile(r"\bUP\s*TO\b|\bNIL\b|\bNOT\b|\d{1,3}(?:,\d{2,3})+", re.I)
+_DRHP_WRAPPED_TYPE_RX = re.compile(r"^\s*FRESH(?:\s+ISSUE)?(?:\s+AND(?:\s+OFFER(?:\s+FOR)?)?)?\s*$", re.I)
 DRHP_SLOT_RX = re.compile(r"\bUP\s*TO\b", re.I)
 _DRHP_COUNT_AT_RX = re.compile(
     r"\s*(\d{1,3}(?:,\d{2,3})+|\d{4,})(?![\d,])(\.\d+)?"
@@ -3085,9 +3086,12 @@ def _drhp_offer_row(blob):
             continue
         nxt = lines[k + 1] if k + 1 < len(lines) else ""
         word = re.sub(r"\s+", " ", m.group(1).upper())
-        # The type cell itself can wrap: "Fresh Issue" / "and Offer for" / "Sale" (Lenskart).
-        if word.startswith("FRESH ISSUE AND") or (word == "FRESH ISSUE"
-                                                  and re.match(r"\s*AND\b", nxt, re.I)):
+        # The type cell itself can wrap: "Fresh Issue" / "and Offer for" / "Sale" (Lenskart). When the
+        # first line carries no value, the data row is the "Offer for Sale ..." one below it, and the
+        # "Fresh Issue [and]" line above belongs to the same cell: it is never an offer for sale alone.
+        wrapped = word.startswith("OFFER") and any(_DRHP_WRAPPED_TYPE_RX.match(l) for l in lines[head + 1:k])
+        if wrapped or word.startswith("FRESH ISSUE AND") or (word == "FRESH ISSUE"
+                                                             and re.match(r"\s*AND\b", nxt, re.I)):
             kind = "FRESH_AND_OFS"
         else:
             kind = "FRESH_ONLY" if word.startswith("FRESH") else "OFS_ONLY"
@@ -3119,13 +3123,18 @@ def _drhp_mixed_counts(row):
     return out, None
 
 
+def _row_prints_nil(row):
+    """The data row's other leg reads nil / not applicable; pdfplumber may split it as "Not" on the
+    row and "applicable" opening the next line (NSE)."""
+    return bool(DRHP_NIL_CELL_RX.search(row["line"]) or (
+        re.search(r"\bNOT\b", row["line"], re.I) and re.match(r"\s*APPLICABLE\b", row["next"], re.I)))
+
+
 def _drhp_single_leg_count(row):
     """Fresh-only / OFS-only row: (the one share count, None) or (None, why)."""
-    region, line = row["region"], row["line"]
-    # The other leg's NIL / "Not applicable" cell sits on the data row itself; pdfplumber
-    # may split it as "Not" on the row and "applicable" opening the next line (NSE).
-    nil = DRHP_NIL_CELL_RX.search(line) or (
-        re.search(r"\bNOT\b", line, re.I) and re.match(r"\s*APPLICABLE\b", row["next"], re.I))
+    region = row["region"]
+    # The other leg's NIL / "Not applicable" cell sits on the data row itself.
+    nil = _row_prints_nil(row)
     if DRHP_PLACEHOLDER_COUNT_RX.search(region):
         return None, "share count printed as a placeholder"
     counts = [v for k, v in (_drhp_cell_at(region, m.end()) for m in DRHP_SLOT_RX.finditer(region))
@@ -3346,11 +3355,15 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     entirely_fresh = stated_nil and not COVER_OFS_PRESENT_RX.search(blob)
     # "Not applicable" beside "Offer for Sale" can be the FRESH cell of an offer-for-sale-only
     # table (HD Fire), so the table's own type cell overrules the nil wording.
-    kind = _drhp_offer_row(blob)[0]
+    kind, offer_row, _why = _drhp_offer_row(blob)
     sold = bool(COVER_SENTENCE_OFS_RX.search(sentence))
     sentence_ofs_only = (sold and kind is None and not COVER_SENTENCE_FRESH_RX.search(sentence)
                          and not COVER_FRESH_LEG_RX.search(blob))
-    ofs_only = (kind == "OFS_ONLY" or sentence_ofs_only) and not COVER_NO_OFS_RX.search(blob)
+    # A fresh issue of 0 is stated only when the offer table prints the fresh cell as nil / not
+    # applicable, or the offer sentence itself is wholly an offer for sale. A type cell alone can be the
+    # second line of a wrapped "Fresh Issue and Offer for Sale".
+    table_ofs_only = kind == "OFS_ONLY" and _row_prints_nil(offer_row) and not COVER_FRESH_LEG_RX.search(blob)
+    ofs_only = (table_ofs_only or sentence_ofs_only) and not COVER_NO_OFS_RX.search(blob)
     if sold or kind in ("OFS_ONLY", "FRESH_AND_OFS"):
         entirely_fresh = False
     _emit_cover_split(blob, shares, entirely_fresh, cover_page, emit)
