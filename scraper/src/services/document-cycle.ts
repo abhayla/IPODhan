@@ -39,6 +39,7 @@ import { runStoredZipExpansionPass } from './stored-zip-expansion-pass.js';
 import {
   DocumentDiscoveryRunner,
   defaultFetcher,
+  DOWNLOAD_TIMEOUT_MS,
   downloadHeadersFor,
   sourceOfDocumentUrl,
   hostnameOf,
@@ -1599,6 +1600,8 @@ export interface StoredReadDocument {
   /** `documents.url` and `.extraction_error`, read to download a purged final filing again (OD-317). */
   url?: string | null;
   extractionError?: string | null;
+  /** `documents.is_active`; a retired document is never downloaded again. */
+  isActive?: boolean | null;
 }
 
 /** An IPO holding at least one version re-read, with the date its files become purgeable. */
@@ -1704,7 +1707,7 @@ export function selectRereadCandidates(
       if (state.kind === 'absent') {
         out.skippedNoFile++;
         out.skippedNoFileIds.push(label);
-        if ((upcomingOrOpen || justClosed) && FINAL_FILING_TYPES.has(type) && d.documentId) {
+        if ((upcomingOrOpen || justClosed) && FINAL_FILING_TYPES.has(type) && d.documentId && d.isActive !== false) {
           out.purgedCurrent!.push({ ipoId: ipo.id, documentId: d.documentId, type, sha256: d.sha256, url: d.url ?? null, lastError: d.extractionError ?? null });
         }
         continue;
@@ -1844,7 +1847,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
     SELECT i.id, i.company_name AS "companyName", i.slug, i.segment, i.close_date AS "closeDate",
            i.open_date AS "openDate", i.listing_date AS "listingDate", i.status::text AS status,
            d.id AS "documentId", d.type::text AS type, d.sha256 AS "sha256",
-           d.url AS "url", d.extraction_error AS "extractionError",
+           d.url AS "url", d.extraction_error AS "extractionError", d.is_active AS "isActive",
            COALESCE(
              (SELECT s.extractor_version FROM document_fetch_state s
                WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1),
@@ -1901,6 +1904,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
       documentId: r.documentId === undefined || r.documentId === null ? undefined : String(r.documentId),
       url: (r.url as string | null) ?? null,
       extractionError: (r.extractionError as string | null) ?? null,
+      isActive: (r.isActive as boolean | null) ?? null,
     };
     const list = docsByIpoId.get(id);
     if (list) list.push(doc);
@@ -3550,7 +3554,7 @@ async function loadRereadCandidatesRestoring(): Promise<RereadSelection> {
     download: async (url) => {
       const host = hostnameOf(url);
       if (host === null || (await isResolvedAddressPrivate(host))) throw new Error(`refused address: ${url}`);
-      return defaultFetcher(url, { headers: downloadHeadersFor(sourceOfDocumentUrl(url)), timeoutMs: 60_000 });
+      return defaultFetcher(url, { headers: downloadHeadersFor(sourceOfDocumentUrl(url)), timeoutMs: DOWNLOAD_TIMEOUT_MS });
     },
     store: storeDocument,
     recordError: async ({ documentId, ipoId }, extractionError) => {

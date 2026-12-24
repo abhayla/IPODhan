@@ -50,6 +50,13 @@ describe('restorePurgedFinals (OD-317)', () => {
     expect(d.download).toHaveBeenCalledTimes(3);
   });
 
+  it.each(['download', 'store'] as const)('a %s that throws is recorded too, so it waits a day and others get a turn', async (step) => {
+    const d = deps(pdf);
+    d[step].mockRejectedValueOnce(new Error('ETIMEDOUT'));
+    expect(await restorePurgedFinals([doc()], d)).toEqual({ restored: 0, failed: 1, waiting: 0 });
+    expect(d.recordError).toHaveBeenCalledWith(doc(), `${REFETCH_ERROR_PREFIX}${NOW.toISOString()} ETIMEDOUT`);
+  });
+
   it('a download that answers with an error status is never matched', () => {
     expect(matchDownload({ status: 500, body: pdf }, sha256)).toEqual({ reason: 'link_failed (HTTP 500)' });
   });
@@ -61,6 +68,13 @@ describe('selectRereadCandidates names the purged final filings of current IPOs'
   });
   const stale = (ipoId: string, type: string) => ({
     ipoId, type, extractionStatus: 'COMPLETED', purgedUnread: false, sha256, recordedVersion: null, documentId: `${ipoId}-${type}`, url: 'https://x.example/f.pdf', extractionError: null,
+  });
+
+  it('leaves a retired document alone', () => {
+    const ipos = [ipo('open', { status: 'OPEN', closeDate: '2026-12-26' })];
+    const docs = new Map([['open', [{ ...stale('open', 'RHP'), isActive: false }]]]);
+    const got = selectRereadCandidates(ipos, docs, { now: NOW, fileState: () => ({ kind: 'absent' }) });
+    expect(got.purgedCurrent).toEqual([]);
   });
 
   it('takes final filings of open and recently listed IPOs, not drafts and not old ones', () => {

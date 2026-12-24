@@ -61,26 +61,26 @@ export async function restorePurgedFinals(
   for (const doc of due.slice(0, PURGED_REFETCH_PER_RUN)) {
     let reason: string;
     try {
-      if (!doc.url) {
-        reason = 'no_stored_link';
-      } else {
-        const got = matchDownload(await deps.download(doc.url.split('#')[0]), doc.sha256);
-        if ('pdf' in got) {
-          const stored = await deps.store({ ipoId: doc.ipoId, docType: doc.type, pdf: got.pdf, sha256: doc.sha256 });
-          if (stored.stored) {
-            await deps.recordError(doc, null);
-            summary.restored++;
-            continue;
-          }
-          reason = 'store_full';
-        } else {
-          reason = (got as { reason: string }).reason;
+      const got = doc.url ? matchDownload(await deps.download(doc.url.split('#')[0]), doc.sha256) : { reason: 'no_stored_link' };
+      if ('pdf' in got) {
+        const stored = await deps.store({ ipoId: doc.ipoId, docType: doc.type, pdf: got.pdf, sha256: doc.sha256 });
+        if (stored.stored) {
+          await deps.recordError(doc, null);
+          summary.restored++;
+          continue;
         }
+        reason = 'store_full';
+      } else {
+        reason = (got as { reason: string }).reason;
       }
-      await deps.recordError(doc, `${REFETCH_ERROR_PREFIX}${now().toISOString()} ${reason}`);
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
-      logger.warn({ documentId: doc.documentId, cause: reason }, 'Purged filing download failed (non-fatal)');
+    }
+    // Recorded for every failure, thrown or not: an unrecorded one would take a place on every run.
+    try {
+      await deps.recordError(doc, `${REFETCH_ERROR_PREFIX}${now().toISOString()} ${reason}`);
+    } catch (error) {
+      logger.warn({ documentId: doc.documentId, cause: error instanceof Error ? error.message : String(error) }, 'Could not record a failed download (non-fatal)');
     }
     summary.failed++;
     logger.warn({ ipoId: doc.ipoId, documentId: doc.documentId, type: doc.type, reason }, 'Purged final filing not restored (OD-317)');

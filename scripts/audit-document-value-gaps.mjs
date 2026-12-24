@@ -59,14 +59,16 @@ try {
        LEFT JOIN LATERAL (SELECT f.extractor_version, f.read_switches FROM document_fetch_state f
                            WHERE f.document_id = d.id OR (f.ipo_id = d.ipo_id AND f.doc_type::text = d.type::text)
                            ORDER BY (f.ipo_id = d.ipo_id AND f.doc_type::text = d.type::text) DESC LIMIT 1) s ON true
-      WHERE d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED' AND d.sha256 IS NOT NULL
+      WHERE d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED' AND d.sha256 IS NOT NULL AND d.is_active IS NOT FALSE
         AND i.offering_type = 'IPO' AND i.hidden_at IS NULL
-        AND (${LIVE} OR (i.status = 'LISTED' AND COALESCE(i.listing_date, i.close_date) >= now() - interval '30 days'))
+        AND (i.status IN ('UPCOMING', 'OPEN') OR (i.status IN ('CLOSED', 'LISTED') AND COALESCE(i.listing_date, i.close_date) >= now() - interval '30 days'))
       ORDER BY i.slug, d.type`
   );
+  // The field switches that force a re-read differ by slot, and the scraper's env names it DEPLOY_SLOT.
+  process.env.DEPLOY_SLOT ||= process.env.SLOT;
   const { needsReread } = await tsImport('../scraper/src/services/reread-pending.ts', import.meta.url);
   const storeDir = [process.env.PROSPECTUS_STORE_DIR, `${process.env.ROOT}/shared/prospectus/${process.env.SLOT}`, `${process.env.ROOT}/shared/prospectus`, `${process.env.ROOT}/prospectus/${process.env.SLOT}`]
-    .find((dir) => dir && existsSync(dir));
+    .find((dir) => dir && existsSync(dir) && readdirSync(dir).some((name) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(name)));
   const hasFile = (r) => {
     if (!storeDir) return null;
     try {
