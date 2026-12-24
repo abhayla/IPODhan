@@ -44,3 +44,8 @@ def test_a_standalone_figure_is_not_listed_beside_a_consolidated_one():
 
 def test_an_impossible_ratio_is_not_listed():
     assert not listed(U.records(pages(HEAD + "Return on Capital Employed (%) 4837.00% 56.09%")))
+
+
+def test_a_return_on_negative_worth_is_not_listed():
+    text = HEAD + "Return on Capital Employed (%) 48.37% 56.09%\nNet Asset Value per Equity Share -5.00 4.00"
+    assert not [r for r in U.records(pages(text)) if r["field"] == "roce" and r["period_end"] == "2026-03-31"]

@@ -30,6 +30,7 @@ def records(pages):
     reads = kpi_confirm.apply(reads, pages)
     differ = {(f, p) for f, p, _b, why in refused if why == "printed_values_differ"}
     consolidated = {(r[0], r[1]) for r in reads if r[3] == "consolidated"}
+    negative = {r[1] for r in reads if r[0] == "nav" and r[2] <= 0}  # returns on negative worth mean nothing
     out = []
     for field, period, basis, why in refused:
         end = "%04d-%02d-%02d" % period
@@ -39,7 +40,8 @@ def records(pages):
             continue
         # A read that may only confirm (a statutory ratio note, money outside a statement) is not one.
         hit = next((r for r in reads if r[0] == field and r[1] == period and r[3] in (basis, None) and not r[8]), None)
-        if hit and field in K._plausible({field: {"value": hit[2]}}):
+        if hit and field in K._plausible({field: {"value": hit[2]}}) \
+                and not (field in K._RATIO_BOUNDS and period in negative):
             out.append({"field": field, "period_end": end, "basis": basis, "value": round(hit[2], 2),
                         "unit": UNITS[field], "page": hit[4], "row": hit[6]})
     return out

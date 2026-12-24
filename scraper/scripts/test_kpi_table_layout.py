@@ -508,3 +508,11 @@ def test_a_spaced_year_alone_under_its_month_is_joined_only_under_a_whole_month(
                  words("2 026", 262, 52) + words("2025", 352, 52) + words("2024", 442, 52),
                  row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "6.00%")))
         assert reads_of(p).get((2026, 3, 31)) == want, month
+
+
+def test_a_part_year_column_with_a_split_word_is_not_a_bare_full_year():
+    for head in ("De c 31, 2026", "Nine m onths 2026", "M ay 31, 2026", "Se pt 30, 2026"):
+        p = page(0, row(20, "Key performance indicators for fiscals"),
+                 words(head, 220, 40) + words("March 31, 2 025", 350, 40) + words("March 31, 2024", 480, 40),
+                 row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), (250, 380, 500)))
+        assert reads_of(p).get((2026, 3, 31)) is None, head

@@ -215,6 +215,10 @@ def _mend(text):
     return re.sub(r"\b2 ?0 ?([23]) ?([0-9])\b", r"20\1\2", mended)
 
 
+# A day or a lone letter beside a year is a month or period word the PDF split ("De c 31,", "m onths").
+_UNREAD_DATE = re.compile(r"(?<![\w,.])(?:[12]?\d|3[01])(?:st|nd|rd|th)?\s*,|(?<![\w(])[A-Za-z](?![\w)])|\d ?/ ?\d")
+
+
 def _phrases(row):
     """Words closer than a space and a half are one header phrase."""
     out = []
@@ -366,7 +370,8 @@ def header_columns(rows, row_at, columns, reach, issuer):
         for n, c in enumerate(cells):
             years = set(_YEAR.findall(" ".join(c)))
             if dates[n] is None and len(years) == 1 \
-                    and not (K._MONTH_MARK.search(" ".join(c)) or _PART_YEAR.search(" ".join(c))):
+                    and not (K._MONTH_MARK.search(" ".join(c)) or _PART_YEAR.search(" ".join(c))
+                             or _UNREAD_DATE.search(" ".join(c))):
                 bare[n] = int(years.pop())
         anchored = _past_the_latest_quarter(dates, bare)
         for n, year in bare.items():
