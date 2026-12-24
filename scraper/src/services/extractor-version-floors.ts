@@ -90,7 +90,8 @@
  * advert's sentence and table (E-lm-track-record-unread). Only adverts are read again.
  *
  * Group merge 11 takes '@2026-12-24n': the advert's one combined track record for all lead managers
- * (E-lm-combined-track-record). Only adverts are read again.
+ * (E-lm-combined-track-record), and a subsidiary's or group company's table is never read as the issuer's (PR
+ * members of this group), which changes the prospectus family too, so all four types are read again.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24n';
 
@@ -176,8 +177,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24l': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Group merge 9: the price band advert's lead manager track record (E-lm-track-record-unread).
   'extract_filing.py@2026-12-24m': ['PRICE_BAND_AD'],
-  // Group merge 11: the advert's combined lead manager track record (E-lm-combined-track-record).
-  'extract_filing.py@2026-12-24n': ['PRICE_BAND_AD'],
+  // Group merge 11: the advert's combined lead manager track record (E-lm-combined-track-record) and the
+  // refusal of another company's table (prospectus family).
+  'extract_filing.py@2026-12-24n': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

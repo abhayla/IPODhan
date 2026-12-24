@@ -36,10 +36,9 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('keeps today\'s floors exactly (merge 11 re-opens the advert only; the prospectus family stays at merge 8)', () => {
-    expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe(persist.EXTRACTOR_VERSION);
-    for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24l');
+  it('keeps today\'s floors exactly (merge 11 re-opens the advert and the prospectus family)', () => {
+    for (const type of ['PRICE_BAND_AD', 'RHP', 'DRHP', 'PROSPECTUS']) {
+      expect(persist.rereadSinceFor(type)).toBe(persist.EXTRACTOR_VERSION);
     }
   });
 });
