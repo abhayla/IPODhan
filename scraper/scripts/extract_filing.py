@@ -2880,6 +2880,13 @@ COVER_OFS_NIL_RX = re.compile(
 COVER_OFS_PRESENT_RX = re.compile(
     r"OFFER\s+FOR\s+SALE\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)[\d,]+\s*[\^&*#@~$]*\s+EQUITY\s+SHARES", re.I)
 
+# The offer sentence's own words for what is being offered. A cover whose offer table cannot be resolved
+# (a wrapped type cell, an unexpected table title) is still settled by this sentence.
+COVER_SENTENCE_OFS_RX = re.compile(r"\bTHROUGH\s+(?:AN\s+)?OFFER\s+FOR\s+SALE\b", re.I)
+COVER_SENTENCE_FRESH_RX = re.compile(r"\bFRESH\s+(?:ISSUE|OFFER)\b", re.I)
+# A fresh leg named anywhere on the cover: the offer sentence window is cut at "OF WHICH" / "NET OFFER".
+COVER_FRESH_LEG_RX = re.compile(r"\bFRESH\s+(?:ISSUE|OFFER)\s+OF\s+(?:UP\s*TO\b|EQUITY\b|\[|\d)", re.I)
+
 _UNIT_RUPEES = {"lakhs": 1e5, "millions": 1e6, "crores": 1e7}
 # Sane issue size per segment, in INR crore. An SME issue is bounded by the SEBI
 # ICDR Chapter IX post-issue-capital limit; a mainboard issue below Rs 10 crore
@@ -3324,8 +3331,11 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     # "Not applicable" beside "Offer for Sale" can be the FRESH cell of an offer-for-sale-only
     # table (HD Fire), so the table's own type cell overrules the nil wording.
     kind = _drhp_offer_row(blob)[0]
-    ofs_only = kind == "OFS_ONLY" and not COVER_NO_OFS_RX.search(blob)
-    if kind in ("OFS_ONLY", "FRESH_AND_OFS"):
+    sold = bool(COVER_SENTENCE_OFS_RX.search(sentence))
+    sentence_ofs_only = (sold and kind is None and not COVER_SENTENCE_FRESH_RX.search(sentence)
+                         and not COVER_FRESH_LEG_RX.search(blob))
+    ofs_only = (kind == "OFS_ONLY" or sentence_ofs_only) and not COVER_NO_OFS_RX.search(blob)
+    if sold or kind in ("OFS_ONLY", "FRESH_AND_OFS"):
         entirely_fresh = False
     _emit_cover_split(blob, shares, entirely_fresh, cover_page, emit)
     # W-147 round 2 / MAJOR-1: an UNCHECKED identity is not a passed identity.
@@ -3339,7 +3349,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     nil_ofs = (True, "the cover states the entire issue is a fresh issue")
 
     if ofs_only:
-        nil_fresh = (True, "the cover's offer table states the offer is an offer for sale only")
+        nil_fresh = (True, "the cover states the offer is an offer for sale only")
         emit.put("issue_structure", "OFS_ONLY", cover_page, "offer_type_named_on_cover", nil_fresh)
         emit.put("fresh_issue_amount", 0.0, cover_page, "offer_type_named_on_cover", nil_fresh)
         emit.put("ofs_shares", shares, cover_page, "cover_share_count_plausible",
