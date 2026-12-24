@@ -312,6 +312,8 @@ _HOLDER_WORD_RX = re.compile(r"^(?:promoter|investor|corporate|individual|other)
 _HOLDER_RX = re.compile(r"^((?:promoter\s+group|promoter|investor|corporate|individual|other))\s+selling", re.I)
 
 
+_OVERLEAF_LINES = 8
+_NAME_MARK_RX = re.compile(r"\s*[*^#&@$]+$")
 _PUBLIC_TABLE_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:issue|offer)\s+to\s+(?:the\s+)?public", re.I)
 _SELLER_NAMED_RX = re.compile(r"selling\s+share\s*holder|offer\s+for\s+sale\s+(?:of|by)\b|and\s+(?:an\s+)?offer\s+for\s+sale", re.I)
 
@@ -344,10 +346,27 @@ def read_selling_shareholders(page_texts, lines_for_page):
             if re.search(r"top\s+(?:ten|10)\s+selling|complete\s+list\s+of\s+(?:the\s+)?selling",
                          _join(_text(x) for x in lines[n + 1:]), re.I):
                 return _unreadable("cover_lists_only_top_sellers", index)
-            return _seller_table(lines[n + 1:], index)
+            table = _seller_table(lines[n + 1:], index)
+            ended = any(_OFS_END_RX.match(_text(x)) for x in lines[n + 1:])
+            if table["state"] == "TABLE" and not ended and _continues_overleaf(page_texts, index, lines_for_page):
+                return _unreadable("seller_table_continues_on_next_page", index)
+            return table
     if _fresh_issue_only(page_texts):
         return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": page_texts[0][0]}
     return {"state": "NOT_FOUND", "items": [], "reason": "offer_for_sale_table_not_found", "page": None}
+
+
+def _continues_overleaf(page_texts, index, lines_for_page):
+    """True when the page after the cover's table opens with another share row: the list is then not whole."""
+    following = next((i for i, _t in page_texts if i == index + 1), None)
+    if following is None:
+        return False
+    for line in lines_for_page(following)[:_OVERLEAF_LINES]:
+        words = line["words"]
+        for k, w in enumerate(words):
+            if w["x0"] > 120 and _COUNT_RX.match(" ".join(x["text"] for x in words[k:])):
+                return True
+    return False
 
 
 def _unreadable(reason, page):
@@ -400,7 +419,7 @@ def _seller_table(lines, page):
     items = []
     for i, start in enumerate(anchors):
         band = body[start: anchors[i + 1] if i + 1 < len(anchors) else len(body)]
-        name = _join(_column(x, 0, name_hi) for x in band)
+        name = _NAME_MARK_RX.sub("", _join(_column(x, 0, name_hi) for x in band))
         kind = _join(_column(x, name_hi, type_hi) for x in band)
         rest = _join(_column(x, type_hi, cost_x - 3) for x in band)
         holder = _HOLDER_RX.match(kind)

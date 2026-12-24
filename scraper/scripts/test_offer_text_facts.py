@@ -254,3 +254,20 @@ def test_a_section_that_describes_processes_gives_no_strengths():
         ("Poised to capture growth in the CNG market", "We distribute conversion kits."),
         ("Process for procurement of our customers", "Institutional customers come first."),
         ("Diversified product portfolio", "We deal in many kits.")) == []
+
+
+def test_a_seller_list_that_runs_onto_the_next_page_is_not_published_in_part():
+    # Social Worth (Fibe) RHP: nine sellers are on the first page and "M/s Utkarsh" is on the second.
+    pages = json.loads((_FIXTURE.parent / "social-worth-rhp-sellers-pages.json").read_text(encoding="utf-8"))
+    answer = _read(o.read_selling_shareholders, pages)
+    assert answer["items"] == [] and answer["reason"] == "seller_table_continues_on_next_page"
+
+
+def test_a_footnote_symbol_is_not_part_of_a_sellers_name():
+    # Atomberg RHP prints "JV4*".
+    pages = copy.deepcopy([p for p in _PAGES if p["index"] == 0])
+    for line in pages[0]["lines"]:
+        for word in line["words"]:
+            if word["text"] == "Viradiya":
+                word["text"] = "Viradiya*"
+    assert all("*" not in i["name"] for i in _read(o.read_selling_shareholders, pages)["items"])
