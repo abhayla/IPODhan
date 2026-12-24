@@ -52,9 +52,17 @@ def test_a_fresh_issue_only_needs_no_seller_list():
     assert a["post"] == 72.3
 
 
-def test_an_offer_document_that_is_not_the_prospectus_is_never_worked_out():
-    a = pih.decide("RHP", [], holding(77448478, 92.75), facts(**AUGMONT))
+def test_an_offer_document_without_the_count_after_the_issue_is_never_worked_out():
+    a = pih.decide("RHP", [], holding(77448478, 92.75), facts(**dict(AUGMONT, post=None)))
     assert (a["state"], a["post"]) == ("MISSED", None)
+
+
+def test_an_offer_document_with_printed_counts_is_worked_out():
+    # A J Packaging RHP prints both counts; its own sentence says 66.07%.
+    sellers = [seller("PROMOTER", 250000)]
+    a = pih.decide("RHP", [], holding(7190395, 92.72), facts(7755245, 10505245, 3000000, 2750000, 250000, sellers))
+    assert (a["state"], a["post"]) == ("VALUE", 66.07)
+    assert a["detail"].startswith("worked out")
 
 
 def test_the_printed_figure_comes_first():
@@ -108,7 +116,8 @@ def test_a_sentence_figure_the_share_counts_cannot_give_is_not_read():
     # Shreyas Fabtech's RHP says "upto 72.97%"; its own counts give 71.97%.
     pages = [(60, "After completion of the Issue, our Promoters and Promoter Group will collectively own upto 72.97% of the post Issue")]
     a = pih.decide("RHP", pages, holding(14837553, 99.96), facts(14842953, 20614953, 5772000, 5772000))
-    assert a["post"] is None
+    # The ceiling is not taken; the printed counts give the figure.
+    assert (a["post"], a["detail"].startswith("worked out")) == (71.97, True)
 
 
 # An unpriced mainboard RHP: the cover's price and the post-issue cells are placeholders.
@@ -146,3 +155,25 @@ def test_the_extractor_emits_the_figure():
     out = extract_filing.run([(n, t) for n, t in META], "PROSPECTUS", "meta.pdf",
                              tables_for_page=lambda _i: [])
     assert out["fields"]["promoter_group_holding_post_pct"]["value"] == 65.45
+
+
+# A J Packaging RHP page 85: the columns after the issue are still to be decided.
+def test_the_total_row_gives_the_holding_before_the_issue():
+    pages = [(84, "Promoter Group\nTotal Promoter & Promoter Group 71,90,395 92.72 [\u25cf] [\u25cf]\nShareholding")]
+    a = pih.decide("RHP", pages, None, facts(pre=7755245))
+    assert (a["pre"], a["pre_page"]) == (92.72, 84)
+
+
+# Shreyas Fabtech RHP page 102.
+def test_an_a_plus_b_total_row_is_proven_by_the_share_count():
+    pages = [(101, "B) Promoter Group\nTotal (A+B) 1,48,37,553 99.96 1,48,37,553 [\u25cf]")]
+    assert pih.decide("RHP", pages, None, facts(pre=14842953))["pre"] == 99.96
+    assert pih.decide("RHP", pages, None, facts(pre=20000000))["pre"] is None
+
+
+# Apar Advertisers RHP page 40.
+def test_an_expected_to_hold_sentence_after_completion_is_read():
+    pages = [(39, "Following the completion of the Issue, our Promoters and Promoter Group are expected to collectively"
+                  " hold approximately\n73.72 % of our outstanding Equity Shares.")]
+    a = pih.decide("RHP", pages, holding(1000000, 100.0), facts(1000000, 1356400, 356400, 356400))
+    assert (a["state"], a["post"]) == ("VALUE", 73.72)

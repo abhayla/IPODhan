@@ -3,10 +3,11 @@
 The printed figure comes first. It is refused when it disagrees with the share counts printed
 for it (Airpro printed 68.12% for 84,22,720 of 1,25,01,970 shares, which is 67.37%).
 
-Only a final prospectus may be worked out: (promoter and group shares before the issue, less
-the shares they sell) over the shares after the issue, and only when the seller list adds up
-to the whole offer for sale. An offer document that is not yet priced prints no figure; that
-is reported as a fact about the document, so the page can say so.
+Otherwise it is worked out, only from counts the same document prints: (promoter and group
+shares before the issue, less the shares they sell) over the shares after the issue, and only
+when the seller list adds up to the whole offer for sale. The page calls the figure expected
+until the IPO lists. An unpriced offer document prints neither the figure nor the count after
+the issue; that is reported as a fact about the document, so the page can say so.
 
 Pure: no I/O.
 """
@@ -39,11 +40,13 @@ _SENTENCE_RX = re.compile(
     r"(\d{1,3}\.\d{1,2})\s*%\s+(?:of\s+)?(?:the\s+|our\s+)?(?:fully\s+diluted\s+)?post[\s\-\u2013]*(?:issue|offer|ipo)", re.I)
 # "Post this Offer, our Promoter and Promoter Group will collectively own 66.07 % of our equity ..."
 _SENTENCE_LEAD_RX = re.compile(
-    r"post\s+(?:this|the)\s+(?:issue|offer),?\s+our\s+promoters?\s+(?:and|&)\s+promoters?\s+group\s+will\s+"
-    r"(?:(?:collectively|together)\s+)?(?:hold|own)\s+(\d{1,3}\.\d{1,2})\s*%", re.I)
+    r"(?:post\s+(?:this|the)\s+(?:issue|offer)|(?:following|after|upon)\s+(?:the\s+)?completion\s+of\s+(?:this|the)\s+"
+    r"(?:issue|offer)),?\s+our\s+promoters?\s+(?:and|&)\s+promoters?\s+group\s+(?:will|are\s+expected\s+to)\s+"
+    r"(?:(?:collectively|together)\s+)?(?:hold|own)\s+(?:approximately\s+)?(\d{1,3}\.\d{1,2})\s*%", re.I)
 # The pre-issue half of the combined row, when the post-issue cells are not figures yet or not readable.
 _PRE_ROW_RX = re.compile(
-    r"^[ \t]*(?:total[ \t]+)?promoters?[ \t]*(?:and|&)[ \t]*promoters?[ \t]+group[ \t]+" + _COUNT + r"[ \t]+" + _PCT, re.I | re.M)
+    r"^[ \t]*(?:(?:total[ \t]+)?promoters?[ \t]*(?:and|&)[ \t]*promoters?[ \t]+group|total[ \t]*\(a[ \t]*\+[ \t]*b\))"
+    r"[ \t]+" + _COUNT + r"[ \t]+" + _PCT, re.I | re.M)
 _PROMOTER_GROUP_RX = re.compile(r"promoters?[\s\u2019']*group", re.I)
 
 
@@ -82,10 +85,21 @@ def _text_row(page_texts, pre_total, post_total):
     return row + (index,)
 
 
-def _pre_row_shares(page_texts, pre_total):
-    found = {int(m.group(1).replace(",", "")) for _i, t in page_texts for m in _PRE_ROW_RX.finditer(t or "")
-             if pre_total and _agrees(int(m.group(1).replace(",", "")), float(m.group(2)), pre_total)}
-    return found.pop() if len(found) == 1 else None
+def _pre_row(page_texts, pre_total):
+    """``(shares, pct, page)`` of the one combined row whose holding before the issue agrees with the
+    count before the issue, else None."""
+    found = {}
+    for index, text in page_texts:
+        if not _PROMOTER_GROUP_RX.search(text or ""):
+            continue
+        for m in _PRE_ROW_RX.finditer(text):
+            shares, pct = int(m.group(1).replace(",", "")), float(m.group(2))
+            if pre_total and _agrees(shares, pct, pre_total):
+                found.setdefault((shares, pct), index)
+    if len(found) != 1:
+        return None
+    (row, index), = found.items()
+    return row + (index,)
 
 
 def _sentence(page_texts, pre_shares, post_total, offer):
@@ -148,6 +162,10 @@ def decide(doc_type, page_texts, holding, facts):
             pre_shares, pre_pct, shares, pct, page = printed
 
     pre_page = page
+    if pre_pct is None:
+        total_row = _pre_row(page_texts, pre_total)
+        if total_row:
+            pre_shares, pre_pct, pre_page = total_row
 
     def answer(state, post=None, detail=""):
         return {"state": state, "post": post, "pre": pre_pct, "page": page, "pre_page": pre_page, "detail": detail}
@@ -157,13 +175,13 @@ def decide(doc_type, page_texts, holding, facts):
             return answer("REFUSED", pct, "%s: %s%% printed, %d of %d shares is %.2f%%" % (
                 DISAGREES, pct, shares, post_total, shares * 100.0 / post_total))
         return answer("VALUE", pct, "printed")
-    said = _sentence(page_texts, pre_shares or _pre_row_shares(page_texts, pre_total), post_total, facts.get("offer") or {})
+    said = _sentence(page_texts, pre_shares, post_total, facts.get("offer") or {})
     if said:
         pct, page = said
         return answer("VALUE", pct, "printed in a sentence")
     if pre_shares is None:
         return answer("MISSED", detail=NOT_READ)
-    if doc_type != "PROSPECTUS":
+    if doc_type != "PROSPECTUS" and not post_total:
         if _awaits_price(page_texts):
             return answer("AWAITS", detail=AWAITS_PRICE)
         return answer("MISSED", detail=NOT_READ)

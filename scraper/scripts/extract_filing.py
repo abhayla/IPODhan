@@ -3422,6 +3422,11 @@ def _emit_group_holding(page_texts, emit, doc_type, holding, why):
         cell = emit.fields.get(name) or {}
         return cell.get("value")
 
+    stated_none_page = cover_states_no_identifiable_promoter(page_texts)
+    if stated_none_page is not None:
+        emit.null("promoter_group_holding_pre_pct", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
+        emit.null("promoter_group_holding_post_pct", NO_IDENTIFIABLE_PROMOTER, stated_none_page)
+        return
     counts = {k: v["value"] for k, v in read_issue_share_facts(page_texts).items()}
     answer = post_issue_holding.decide(doc_type, page_texts, holding, {
         "shares_pre_issue": counts.get("shares_pre_issue"),

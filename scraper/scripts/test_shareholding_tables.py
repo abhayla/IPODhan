@@ -105,3 +105,32 @@ def test_the_issuers_own_shareholding_heading_is_still_read(heading):
     texts = [(0, "ACME FOODS LIMITED")] + [(int(n) - 1, heading + "\n" + p["text"]) for n, p in pages.items()]
     result, reason = extract_shareholding(texts, lambda i: pages.get(str(i + 1), {}).get("tables", []))
     assert reason is None and result is not None
+
+
+# Ujin Pharma RHP page 162: the table's rows are only in the page text.
+UJIN = """Category of shareholder Shareholding pattern Promoter Public
+(A) Promoter 8 5,41,75,000 - - 5,41,75,000 83.72 5,41,75,000 - 5,41,75,000 83.72 - 5,41,75,000 83.72 - - 5,41,75,000
+(B) Public 2 10,530,883 - - 10,530,883 16.28 10,530,883 - 10,530,883 16.28 - 10,530,883 16.28 - - 10,530,883
+(C) Non - - - - - - - - - -
+Total 10 64,705,883 - - 64,705,883 100.00 64,705,883 - 64,705,883 100.00 - 64,705,883 100.00 - - 64,705,883
+"""
+
+# Encube Ethicals RHP page 125: the first count lost its last digit in the print.
+ENCUBE = """Category of shareholder Shareholding pattern
+(A) Promoter and 10 245,867,40 - - 245,867,400 80.63 245,867,40 245,867,40 80.63 - 245,867,400 80.63
+Promoter Group 0 0 0
+(B) Public 130 59,058,840 - - 59,058,840 19.37 59,058,840 59,058,840 19.37
+Total 140 304,926,24 - - 304,926,240 100% 304,926,24 304,926,24 100%
+"""
+
+
+@pytest.mark.parametrize("text, pct, shares", [(UJIN, 83.72, 54175000), (ENCUBE, 80.63, 245867400)])
+def test_the_pattern_is_read_from_the_text_when_the_table_loses_it(text, pct, shares):
+    result, reason = extract_shareholding([(0, text)], lambda _i: [])
+    assert reason is None
+    assert (result["rows"][0]["pctPre"], result["rows"][0]["sharesPre"]) == (pct, shares)
+
+
+def test_a_text_pattern_that_does_not_add_up_is_refused():
+    result, _reason = extract_shareholding([(0, UJIN.replace("10,530,883", "10,530,000"))], lambda _i: [])
+    assert result is None

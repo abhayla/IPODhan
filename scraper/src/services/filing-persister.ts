@@ -5069,12 +5069,17 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
   }
-  const preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
+  // A corrigendum can revise the holding the offer document prints, so none is taken while one is on file.
+  let preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
+  let postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
+  if ((preHold !== null || postHold !== null) && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false)) {
+    skippedFailedCheck.push('financial_data.promoterHolding (a corrigendum is on file, so no holding is taken from this document)');
+    preHold = postHold = null;
+  }
   if (preHold !== null) {
     fd.promoterHoldingPreIssue = preHold.toString();
     fdFields += 1;
   }
-  const postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
   if (postHold !== null) {
     fd.promoterHoldingPostIssue = postHold.toString();
     fdFields += 1;
