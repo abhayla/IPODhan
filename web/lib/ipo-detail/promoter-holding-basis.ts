@@ -1,10 +1,9 @@
 /**
- * "Promoter holding" on the site means promoter plus promoter group. A stored percentage is shown
- * only when its provenance says it is that: stored by the document reader with that basis, by
- * Chittorgarh (whose column is promoter and group) or by an admin. Older document reads took one
- * promoter's own row (Integris 28.79% beside a group holding of 84.04%), so they stay blank.
+ * "Promoter holding" means promoter plus promoter group. A stored percentage is blanked only when its own comparison
+ * failed (OD-299); an unchecked one stays, so a release never blanks every page at once.
  */
-const SOURCES_ON_BASIS: ReadonlySet<string> = new Set(['CHITTORGARH', 'ADMIN']);
+import { isHoldingRefuted } from '@ipodhan/shared/utils/promoter-holding-check';
+
 const COLUMNS = ['promoterHoldingPreIssue', 'promoterHoldingPostIssue'] as const;
 
 export interface HoldingProvenance {
@@ -21,8 +20,7 @@ export function withPromoterHoldingBasis<T extends object>(
   const next: Record<string, unknown> = { ...(financialData as Record<string, unknown>) };
   for (const column of COLUMNS) {
     const row = provenance.find((p) => p.fieldName === column);
-    const basis = (row?.dataLineage as { basis?: unknown } | null | undefined)?.basis;
-    if (!row || (basis !== 'PROMOTER_AND_GROUP' && !SOURCES_ON_BASIS.has(row.source))) next[column] = null;
+    if (row && row.source !== 'ADMIN' && isHoldingRefuted(row.dataLineage, next[column])) next[column] = null;
   }
   return next as T;
 }

@@ -381,6 +381,40 @@ export class FieldSourcesRepository extends BaseRepository {
    * Bulk track field updates for multiple fields
    * Efficient for processing scraper results
    */
+  /**
+   * Adds keys to a scalar value's lineage and changes nothing else about who wrote it or when.
+   * `sourceIfNew` names the row's source only when the value has no provenance row yet.
+   */
+  async mergeLineage(input: {
+    ipoId: string;
+    tableName: string;
+    fieldName: string;
+    patch: Record<string, unknown>;
+    sourceIfNew: TrackFieldUpdateInput['source'];
+    updatedBy: string;
+  }): Promise<void> {
+    const patch = JSON.stringify(input.patch);
+    await this.executeQuery('mergeLineage', async () => {
+      await this.db
+        .insert(fieldSources)
+        .values({
+          ipoId: input.ipoId,
+          tableName: input.tableName,
+          rowKey: '',
+          fieldName: input.fieldName,
+          source: input.sourceIfNew,
+          confidence: 0,
+          dataLineage: input.patch as unknown,
+          updatedBy: input.updatedBy,
+        })
+        .onConflictDoUpdate({
+          target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName],
+          set: { dataLineage: sql`coalesce(${fieldSources.dataLineage}::jsonb, '{}'::jsonb) || ${patch}::jsonb` },
+        });
+    });
+    await this.invalidateFieldSourceCaches(input.ipoId, input.tableName, input.fieldName, '');
+  }
+
   async bulkTrackFieldUpdates(
     ipoId: string,
     tableName: string,
