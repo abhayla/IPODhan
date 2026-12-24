@@ -2629,6 +2629,9 @@ export function resolveSubscriptionScope(
   }
 }
 
+/** Provenance mark: the exchange printed bids but no total, so the total is ours. */
+export const SUBSCRIPTION_COMPUTED_METHOD = 'computed-from-bse-bids';
+
 /**
  * Create subscription snapshot with retry logic and validation
  * Enhanced for Story 11.3 - validates subscription data before persistence (AC4, AC6)
@@ -2651,6 +2654,8 @@ export async function createSubscriptionSnapshot(
     replacesEarlyReading?: boolean;
     /** The final pass and the repair replace what the page shows, even when the source timed its answer earlier. */
     mustBeShown?: boolean;
+    /** Where a computed total is recorded; the persister's own provenance repository unless a test passes one. */
+    fieldSources?: Pick<FieldSourcesRepository, 'trackFieldUpdate'>;
   } = {}
 ): Promise<string | null> {
   const startTime = Date.now();
@@ -2834,6 +2839,18 @@ export async function createSubscriptionSnapshot(
     },
     `Create subscription snapshot for IPO: ${ipoId}`
   );
+
+  if (scrapedSubscription.computedFromBids) {
+    // The snapshot is stored either way; a lost note must not fail the write.
+    try {
+      await (options.fieldSources ?? getFieldSourcesRepository()).trackFieldUpdate({
+        ipoId, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'BSE', confidence: 100,
+        dataLineage: { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result }, updatedBy: 'BSE_BIDS_COMPUTED',
+      });
+    } catch (error) {
+      logger.warn({ ipoId, snapshotId: result, error: error instanceof Error ? error.message : String(error) }, 'computed subscription total was stored but not marked as computed');
+    }
+  }
 
   const duration = Date.now() - startTime;
   logger.info(

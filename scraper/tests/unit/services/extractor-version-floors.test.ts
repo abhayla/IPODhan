@@ -36,9 +36,9 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('keeps today\'s floors exactly (24s re-opens the prospectus family, not the advert or the anchor letter)', () => {
+  it('keeps today\'s floors exactly (24t re-opens the prospectus family, not the advert or the anchor letter)', () => {
     for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24s');
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24t');
     }
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24r');
     expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-24p');
