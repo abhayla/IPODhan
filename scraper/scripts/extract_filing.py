@@ -96,12 +96,14 @@ try:
         extract_from_texts as extract_pnl_from_texts,
         prove_eps,
         prove_diluted_eps,
+    prove_basis_basic_eps,
         check_pat_not_above_revenue,
         check_ebitda_at_least_pat,
         check_yoy_ratio_within_bounds,
         check_cross_document_agreement,
     )
     from set_aside_figures import set_aside_figures
+    from pdf_text import without_padding_spaces
 except BaseException as _import_exc:  # noqa: BLE001
     _emit_memory_ceiling_and_exit(_import_exc)
 
@@ -2798,8 +2800,8 @@ def extract_objects_of_offer(page_texts):
     return ans["items"], ans["page"]
 
 
-_RF_HEAD_RX = re.compile(r"^\s*(?:SECTION\s+[IVXL]+\s*[-–—:]?\s*)?RISK FACTORS\s*$", re.I)
-_SECTION_RX = re.compile(r"^\s*SECTION\s+[IVXL]+\b", re.I)
+_RF_HEAD_RX = re.compile(r"^\s*(?:(?:SECTION\s*[-–—:]?\s*[IVXL]+\s*[-–—:]?\s*)RISK FACTORS?|RISK FACTORS)\s*$", re.I)
+_SECTION_RX = re.compile(r"^\s*SECTION\s*[-–—:]?\s*[IVXL]+\b", re.I)
 _RF_ITEM_RX = re.compile(r"^(\d{1,3})\.\s+(.+)$")
 # A risk-factor category banner ("INTERNAL RISKS", "RISKS RELATING TO OUR
 # BUSINESS") sits between two risk factors; it is neither's body.
@@ -2864,6 +2866,24 @@ def _rf_split_heading(joined, limit):
     return heading.strip(), joined[len(heading):].strip()
 
 
+# The banner that opens the factors themselves. Some chapters print numbered "materiality" notes before it.
+_RF_INTERNAL_RX = re.compile(r"^\s*INTERNAL\s+RISKS?(?:\s+FACTORS?)?\s*:?\s*$", re.I)
+_RF_MAX_NOTES = 5
+
+
+def _rf_drop_preamble(lines, start):
+    """Drop what precedes the first "INTERNAL RISK FACTORS" banner when the numbering restarts
+    at 1 after it and only a short note list came before: otherwise the notes are stored as risk
+    factors 1..3 and the real 1..3 are swallowed."""
+    if start is None:
+        return lines
+    numbers = lambda part: [int(m.group(1)) for m in map(_RF_ITEM_RX.match, part) if m]
+    before, after = numbers(lines[:start]), numbers(lines[start:])
+    if before and max(before) <= _RF_MAX_NOTES and after[:1] == [1]:
+        return lines[start:]
+    return lines
+
+
 def extract_risk_factors(page_texts, limit=480):
     """E8: the numbered risk factors of the RISK FACTORS chapter, each with its
     heading AND its body (spec fields 146/147/159: `heading`, `body`).
@@ -2879,7 +2899,7 @@ def extract_risk_factors(page_texts, limit=480):
     reprinted factor (same number again) is never a second row, while two
     genuine factors that share a first sentence (different numbers) are both
     kept with their own bodies. The heading text is never a dedupe key."""
-    lines, first_page, in_section = [], None, False
+    lines, first_page, in_section, internal_at = [], None, False, None
     for idx, text in page_texts:
         raw = [ln.strip() for ln in (text or "").split("\n")]
         headings = [ln for ln in raw if "...." not in ln]
@@ -2892,9 +2912,12 @@ def extract_risk_factors(page_texts, limit=480):
         elif any(_SECTION_RX.match(ln) and not _RF_HEAD_RX.match(ln) for ln in headings):
             break
         for ln in raw:
-            if not ln or re.match(r"^\d{1,4}$", ln) or _RF_HEAD_RX.match(ln) or _RF_BANNER_RX.match(ln):
+            if internal_at is None and _RF_INTERNAL_RX.match(ln):
+                internal_at = len(lines)
+            if not ln or re.match(r"^\d{1,4}$", ln) or _RF_INTERNAL_RX.match(ln) or _RF_HEAD_RX.match(ln) or _RF_BANNER_RX.match(ln):
                 continue
             lines.append(ln)
+    lines = _rf_drop_preamble(lines, internal_at)
     cands = []
     for pos, ln in enumerate(lines):
         m = _RF_ITEM_RX.match(ln)
@@ -2991,6 +3014,13 @@ COVER_OFS_NIL_RX = re.compile(
     r"(?:OFFER|ISSUE)\s+FOR\s+SALE\b.{0,400}?\b(?:NOT\s+APPLICABLE|NIL)\b", re.I | re.S)
 COVER_OFS_PRESENT_RX = re.compile(
     r"OFFER\s+FOR\s+SALE\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)[\d,]+\s*[\^&*#@~$]*\s+EQUITY\s+SHARES", re.I)
+
+# The offer sentence's own words for what is being offered. A cover whose offer table cannot be resolved
+# (a wrapped type cell, an unexpected table title) is still settled by this sentence.
+COVER_SENTENCE_OFS_RX = re.compile(r"\bTHROUGH\s+(?:AN\s+)?OFFER\s+FOR\s+SALE\b", re.I)
+COVER_SENTENCE_FRESH_RX = re.compile(r"\bFRESH\s+(?:ISSUE|OFFER)\b", re.I)
+# A fresh leg named anywhere on the cover: the offer sentence window is cut at "OF WHICH" / "NET OFFER".
+COVER_FRESH_LEG_RX = re.compile(r"\bFRESH\s+(?:ISSUE|OFFER)\s+OF\s+(?:UP\s*TO\b|EQUITY\b|\[|\d)", re.I)
 
 _UNIT_RUPEES = {"lakhs": 1e5, "millions": 1e6, "crores": 1e7}
 # Sane issue size per segment, in INR crore. An SME issue is bounded by the SEBI
@@ -3436,8 +3466,11 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     # "Not applicable" beside "Offer for Sale" can be the FRESH cell of an offer-for-sale-only
     # table (HD Fire), so the table's own type cell overrules the nil wording.
     kind = _drhp_offer_row(blob)[0]
-    ofs_only = kind == "OFS_ONLY" and not COVER_NO_OFS_RX.search(blob)
-    if kind in ("OFS_ONLY", "FRESH_AND_OFS"):
+    sold = bool(COVER_SENTENCE_OFS_RX.search(sentence))
+    sentence_ofs_only = (sold and kind is None and not COVER_SENTENCE_FRESH_RX.search(sentence)
+                         and not COVER_FRESH_LEG_RX.search(blob))
+    ofs_only = (kind == "OFS_ONLY" or sentence_ofs_only) and not COVER_NO_OFS_RX.search(blob)
+    if sold or kind in ("OFS_ONLY", "FRESH_AND_OFS"):
         entirely_fresh = False
     _emit_cover_split(blob, shares, entirely_fresh, cover_page, emit)
     # W-147 round 2 / MAJOR-1: an UNCHECKED identity is not a passed identity.
@@ -3451,7 +3484,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     nil_ofs = (True, "the cover states the entire issue is a fresh issue")
 
     if ofs_only:
-        nil_fresh = (True, "the cover's offer table states the offer is an offer for sale only")
+        nil_fresh = (True, "the cover states the offer is an offer for sale only")
         emit.put("issue_structure", "OFS_ONLY", cover_page, "offer_type_named_on_cover", nil_fresh)
         emit.put("fresh_issue_amount", 0.0, cover_page, "offer_type_named_on_cover", nil_fresh)
         emit.put("ofs_shares", shares, cover_page, "cover_share_count_plausible",
@@ -3619,9 +3652,17 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
             values = _in_unit(key, values, table_unit, unit)
         series = {str(k): v for k, v in values.items()}
         page = (pnl.get("metricPages") or {}).get(key) if series else None
+        years = fiscal_years
+        from_basis = False
+        # The statement page gave no EPS row at all: the Basis for Issue Price table, proven twice.
+        if key == "eps" and not metrics.get("eps"):
+            basic, basic_page = prove_basis_basic_eps(own_cleaned, fiscal_years)
+            if basic:
+                series, page, from_basis = {str(k): v for k, v in basic.items()}, basic_page, True
+                years = fiscal_years or list(basic)
         emit.put_c_money(unit, name, series or None, page, "%s_year_series" % name,
-                          check_fy_series(series, fiscal_years))
-        if series and emit.fields[name]["value"] is not None:
+                          check_fy_series(series, years))
+        if series and not from_basis and emit.fields[name]["value"] is not None:
             emit.fields[name]["quote"] = (pnl.get("metricQuotes") or {}).get(key)
 
     # The P&L reader above takes basic EPS only; diluted comes from the Basis for Issue Price table.
@@ -3668,7 +3709,8 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
         name = {"revenue": "revenue_by_fy", "totalIncome": "total_income_by_fy",
                 "profit": "pat_by_fy", "eps": "eps_basic_by_fy",
                 "ebitda": "ebitda_by_fy", "netWorth": "net_worth_by_fy"}.get(key)
-        if name:
+        # A figure the Basis table proved stands; the rejected one was the statement reader's.
+        if name and (emit.fields.get(name) or {}).get("value") is None:
             emit.put(name, None, None, "plausibility_rejected", (False, reason))
 
     if lines_for_page is not None:
@@ -4094,14 +4136,15 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
         # one page's text, keep only the string, then release that page's
         # cache immediately (`close()` also clears the shared textmap cache).
         for i, p in enumerate(pdf.pages):
-            text = p.extract_text() or ""
+            page = without_padding_spaces(p)
+            text = page.extract_text() or ""
             page_texts.append((i, text))
             if doc_type == "PRICE_BAND_AD":
                 import ocr_pages
                 if ocr_pages.text_layer_is_stamp(p):
                     stamped.add(i)
             if doc_type != "PRICE_BAND_AD":
-                words_by_page[i] = kpi_table_layout.page_words(p, text)
+                words_by_page[i] = kpi_table_layout.page_words(page, text)
             p.close()
 
     ocr_confidence = {}
@@ -4217,7 +4260,7 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
         with pdfplumber.open(pdf_path) as one:
             page = one.pages[index]
             try:
-                return page.extract_tables()
+                return without_padding_spaces(page).extract_tables()
             finally:
                 page.close()
 

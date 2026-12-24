@@ -3,7 +3,7 @@
  * an input is missing or the inputs disagree.
  */
 
-/** On for staging, off for production, as the Chittorgarh fill is (D94). Production is turned on by code. */
+/** Net offer only: on for staging, off for production (D94). The UPI cut-off rule is shown everywhere (OD-315). */
 export const derivedFieldsOn = (env: Record<string, string | undefined> = process.env): boolean => env.DEPLOY_SLOT === 'staging';
 
 export interface NetOfferInput {

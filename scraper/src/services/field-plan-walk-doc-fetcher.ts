@@ -653,6 +653,7 @@ const nonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.t
  * column is refused (fail closed): its shape is not known here.
  */
 const JSONB_SHAPES: Readonly<Record<string, (v: unknown) => boolean>> = {
+  // OD-325: a stored receipt can hold the unverified text-read table; only a ruled-table line (`basis`) is written.
   'ipos.objectives': (v) =>
     Array.isArray(v) &&
     v.length > 0 &&
@@ -661,6 +662,7 @@ const JSONB_SHAPES: Readonly<Record<string, (v: unknown) => boolean>> = {
         o !== null &&
         typeof o === 'object' &&
         !Array.isArray(o) &&
+        (o as Record<string, unknown>).basis === 'table' &&
         nonEmptyString((o as Record<string, unknown>).description) &&
         ((o as Record<string, unknown>).amount === null ||
           (typeof (o as Record<string, unknown>).amount === 'number' && Number.isFinite((o as Record<string, unknown>).amount) && ((o as Record<string, unknown>).amount as number) >= 0)) &&
