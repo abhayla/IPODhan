@@ -170,6 +170,8 @@ const runDocumentCycleMock = vi.fn().mockResolvedValue({
 const runDocumentPurgeMock = vi.fn().mockResolvedValue({
   candidates: 2, purged: 1, filesDeleted: 3, bytesFreed: 4096,
 });
+const runCurrentRereadDrainMock = vi.fn().mockResolvedValue({ outcome: 'read', ipos: 2, spawned: 3, durationMs: 5 });
+
 vi.mock('../../src/services/document-cycle.js', async (importOriginal) => {
   // formatCycleReason is PURE and is the thing under test on the ledger line —
   // mocking it would make the assertion vacuous, so the real one is kept.
@@ -178,6 +180,7 @@ vi.mock('../../src/services/document-cycle.js', async (importOriginal) => {
     ...actual,
     runDocumentCycle: runDocumentCycleMock,
     runDocumentPurge: runDocumentPurgeMock,
+    runCurrentRereadDrain: runCurrentRereadDrainMock,
   };
 });
 
@@ -313,6 +316,24 @@ describe('item 7 S2 — the document cycle runs only when the data job is due', 
     expect(result.status).toBe('skipped');
     expect(result.reason).toContain('data job not due');
     expect(redis.set).not.toHaveBeenCalled();
+  });
+
+  it('OD-320: a wake between slots re-reads current IPOs and leaves the slot stamp alone', async () => {
+    const { triggerPrimarySourceDiscovery, DOCUMENT_CYCLE_LAST_RUN_KEY } = await import('../../src/index.js');
+    const { FEATURE_FLAGS } = await import('../../src/config/feature-flags.js');
+    const flags = FEATURE_FLAGS as { ENABLE_FILING_AUTO_PERSIST: boolean };
+    const before = flags.ENABLE_FILING_AUTO_PERSIST;
+    flags.ENABLE_FILING_AUTO_PERSIST = true;
+    const redis = fakeRedis({ [DOCUMENT_CYCLE_LAST_RUN_KEY]: ist('2026-09-23', 8, 0).toISOString() });
+    try {
+      const result = await triggerPrimarySourceDiscovery({ now: ist('2026-09-23', 10, 30), dueStepScheduler: true, redis });
+      expect(runCurrentRereadDrainMock).toHaveBeenCalledTimes(1);
+      expect(runDocumentCycleMock).not.toHaveBeenCalled();
+      expect(result).toEqual({ status: 'ok', reason: 're-read drain: ipos=2 reads=3' });
+      expect(redis.set).not.toHaveBeenCalled();
+    } finally {
+      flags.ENABLE_FILING_AUTO_PERSIST = before;
+    }
   });
 
   it('the 08:00 wake runs the document cycle and stamps the slot finished', async () => {
