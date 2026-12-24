@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { like } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
-import { configureUtcTimestampParsing } from '@ipodhan/shared/db';
 import { loadIndustryPeers } from '@/lib/services/industry-peers';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
 const PREFIX = 'Industry Peer Fixture';
 const SECTOR = 'Industry Peer Fixture Textiles';
@@ -27,8 +27,7 @@ async function seed(name: string, over: Record<string, unknown> = {}, listing?: 
 const cleanup = () => db.delete(schema.ipos).where(like(schema.ipos.companyName, `${PREFIX}%`));
 
 beforeAll(async () => {
-  configureUtcTimestampParsing();
-  pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2, options: '-c timezone=UTC' });
+  pool = createUtcPool({ connectionString: process.env.DATABASE_URL });
   db = drizzle(pool, { schema });
   await cleanup();
   selfId = await seed('Self');

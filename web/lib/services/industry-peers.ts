@@ -3,6 +3,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 import { db, ipos, listingPerformance } from '@/lib/db';
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { logger } from '@/lib/logger';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { loadListingNotConfirmedIds } from './listing-not-confirmed-rows';
@@ -27,7 +28,7 @@ export async function loadIndustryPeers(
     const since = istDayIso(new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000));
     const [rows, notConfirmed] = await Promise.all([
       db
-        .select({ ipo: ipos, listing: listingPerformance })
+        .select({ ipo: PUBLIC_IPO_COLUMNS, listing: listingPerformance })
         .from(ipos)
         .leftJoin(listingPerformance, eq(listingPerformance.ipoId, ipos.id))
         .where(
