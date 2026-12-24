@@ -48,3 +48,65 @@ describe('financial_data promoter holding', () => {
     for (const [w] of upsert.mock.calls as any[]) expect(w.promoterHoldingPreIssue).toBeUndefined();
   });
 });
+
+// A corrigendum can revise the holding the offer document prints.
+describe('financial_data promoter holding while a corrigendum is on file', () => {
+  it('takes no holding from the document', async () => {
+    const { deps, upsert } = makeDeps();
+    const replaceForIpo = vi.fn(async () => undefined);
+    (deps as any).shareholding = { replaceForIpo };
+    (deps as any).ocrPrecedence = {
+      storedDetails: vi.fn(async () => null),
+      finalDocumentRead: vi.fn(async () => false),
+      corrigendumOnFile: vi.fn(async () => true),
+    };
+    const rows = [
+      { holderClass: 'Promoter and promoter group', sharesPre: null, pctPre: 84.04, sharesPost: null, pctPost: null },
+      { holderClass: 'Public and others', sharesPre: null, pctPre: 15.96, sharesPost: null, pctPost: null },
+    ];
+    await persist(deps, {
+      promoter_group_holding_pre_pct: field(84.04),
+      promoter_group_holding_post_pct: field(61.5),
+      shareholding: { value: rows, check: { passed: true } },
+    });
+    expect(replaceForIpo).not.toHaveBeenCalled();
+    for (const [w] of upsert.mock.calls as any[]) {
+      expect(w.promoterHoldingPreIssue).toBeUndefined();
+      expect(w.promoterHoldingPostIssue).toBeUndefined();
+    }
+  });
+});
+
+// InCred, 2026: the 9 Dec corrigendum revised only the offer counts, and the 11 Dec prospectus was filed after it.
+// The stored 0.75% (one promoter's row) must be replaced by the prospectus figure, not held. A fixed-price
+// prospectus is filed before the open, so a corrigendum can still correct it: that one is held.
+describe('a prospectus while a corrigendum is on file', () => {
+  const run = async (priceRangeMin: string, priceRangeMax: string) => {
+    const { deps, upsert } = makeDeps();
+    (deps as any).ipoRepository.findById = vi.fn(async () => ({
+      id: IPO_ID, companyName: 'InCred Holdings Limited', status: 'LISTED', priceRangeMin, priceRangeMax,
+    }));
+    (deps as any).fieldSources.findByField = vi.fn(async () => ({ source: 'DRHP', dataLineage: {} }));
+    (deps as any).ocrPrecedence = {
+      storedDetails: vi.fn(async () => null),
+      finalDocumentRead: vi.fn(async () => false),
+      documentRef: vi.fn(async () => null),
+      corrigendumOnFile: vi.fn(async () => true),
+    };
+    await persistFilingExtraction(
+      IPO_ID,
+      { unit: 'MILLION', fields: { promoter_group_holding_pre_pct: field(21.05) } } as never,
+      { apply: true, docType: 'PROSPECTUS' } as never,
+      deps
+    );
+    return upsert.mock.calls.map((c: any[]) => c[0]).map((w: any) => w.promoterHoldingPreIssue).filter(Boolean);
+  };
+
+  it('replaces the stored figure when the issue is book-built', async () => {
+    expect(await run('123', '130')).toEqual(['21.05']);
+  });
+
+  it('holds the figure when the issue is fixed-price', async () => {
+    expect(await run('123', '123')).toEqual([]);
+  });
+});

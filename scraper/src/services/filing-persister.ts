@@ -2949,6 +2949,16 @@ export async function persistFilingExtraction(
       closeDate, allotmentDate, listingDate,
     }).filter(([, v]) => v !== null && v !== undefined)
   );
+  // A corrigendum can revise the holding the offer document prints, so none is taken from it while one is on file.
+  // A book-built issue's final prospectus is filed after the issue closes and carries the corrections, so it is
+  // read. A fixed-price prospectus is filed before the open and can itself be corrected, so it is held too.
+  const closingProspectus =
+    options.docType === 'PROSPECTUS' &&
+    existing.priceRangeMin != null &&
+    existing.priceRangeMax != null &&
+    Number(existing.priceRangeMin) < Number(existing.priceRangeMax);
+  const holdingHeldByCorrigendum = async () =>
+    !closingProspectus && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
   const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
@@ -4720,6 +4730,8 @@ export async function persistFilingExtraction(
     }
     if (issues.length > 0) {
       skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
+    } else if (await holdingHeldByCorrigendum()) {
+      skippedFailedCheck.push('ipo_shareholding (a corrigendum is on file, so no holding is taken from this document)');
     } else if (await keptForHigherDocument('ipo_shareholding', holding.map((row) => [row.holderClass, row] as const))) {
       // Recorded by the helper.
     } else if (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null })) {
@@ -5083,12 +5095,16 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
   }
-  const preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
+  let preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
+  let postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
+  if ((preHold !== null || postHold !== null) && (await holdingHeldByCorrigendum())) {
+    skippedFailedCheck.push('financial_data.promoterHolding (a corrigendum is on file, so no holding is taken from this document)');
+    preHold = postHold = null;
+  }
   if (preHold !== null) {
     fd.promoterHoldingPreIssue = preHold.toString();
     fdFields += 1;
   }
-  const postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
   if (postHold !== null) {
     fd.promoterHoldingPostIssue = postHold.toString();
     fdFields += 1;
