@@ -57,3 +57,9 @@ test('CLI: accepted differences pass, unaccepted fail, values are never printed'
   assert.equal(good.status, 0, good.stdout);
   assert.match(good.stdout, /ACCEPTED \(T: r\)/);
 });
+
+test('a switch proven in production with no line is on in both slots; a false line turns it off (OD-321)', () => {
+  const src = `A: provenFlagDefault('ENABLE_PROVEN')`;
+  assert.deepEqual(compareSlots(src, '', ''), []);
+  assert.deepEqual(compareSlots(src, '', 'ENABLE_PROVEN=false\n').map((x) => [x.flag, x.staging, x.prod]), [['ENABLE_PROVEN', 'on', 'off']]);
+});
