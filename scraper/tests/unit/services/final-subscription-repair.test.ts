@@ -62,6 +62,12 @@ describe('Chittorgarh agreement on the same definition', () => {
   it('agrees two printed totals within rounding', () => {
     expect(chittorgarhAgreement({ total: 294.22 }, { total: 294.2151 }, false, null)).toBe('SAME');
   });
+  it('confirms identical bids on a different shares-offered count (Crystal Crop, Purple Style Labs)', () => {
+    expect(chittorgarhAgreement({ total: 17.06, sharesOffered: 12_170_076 }, { total: 17.6836, offered: 11_764_869 }, false, null)).toBe('SAME_BIDS');
+    expect(chittorgarhAgreement({ total: 1.29, sharesOffered: 6_849_816 }, { total: 1.36, offered: 6_504_347 }, false, null)).toBe('SAME_BIDS');
+    // Travelstack's bids are 0.8% apart: not identical.
+    expect(chittorgarhAgreement({ total: 10, sharesOffered: 1_000_000 }, { total: 10.6, offered: 951_000 }, false, null)).toBeNull();
+  });
   it('does not agree without the market maker figure, on a mainboard issue, or when the shares do not reconcile', () => {
     expect(chittorgarhAgreement(ours, theirs, true, null)).toBeNull();
     expect(chittorgarhAgreement(ours, theirs, false, 301_200)).toBeNull();

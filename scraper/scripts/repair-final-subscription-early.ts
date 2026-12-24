@@ -20,7 +20,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 import { buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected, istDayMinus, type FinalPassCandidate } from '../src/scheduler/final-subscription-pass.js';
-import { chittorgarhAgreement, decideEarlyReadingRepair, isReadBeforeClose, parseReport21Row, publicSharesOffered, repairReason, type CgFinal, type CgSubscription, type RepairDecision, type RepairReason } from '../src/services/final-subscription-repair.js';
+import { chittorgarhAgreement, decideEarlyReadingRepair, isReadBeforeClose, parseReport21Row, publicSharesOffered, repairReason, type CgFinal, type ChittorgarhBasis, type CgSubscription, type RepairDecision, type RepairReason } from '../src/services/final-subscription-repair.js';
 import { createSubscriptionSnapshot } from '../src/services/data-persister.js';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { fetchConsolidatedSubscription } from '../src/scrapers/nse-api-client.js';
@@ -145,7 +145,7 @@ async function main(): Promise<number> {
     return { offered: book?.sharesOffered ?? publicSharesOffered(issue.reservation), bid: book?.totalSharesBid ?? null, mm: issue.marketMakerShares };
   };
 
-  const agreed: Array<{ ipo: (typeof ipos)[number]; snapshotId: string; basis: 'SAME' | 'MARKET_MAKER'; cg: CgSubscription }> = [];
+  const agreed: Array<{ ipo: (typeof ipos)[number]; snapshotId: string; basis: ChittorgarhBasis; cg: CgSubscription }> = [];
   const early: Array<(typeof pending)[number] & { reason: RepairReason }> = [];
   const unconfirmed: string[] = [];
   for (const e of pending) {
@@ -155,7 +155,7 @@ async function main(): Promise<number> {
     const usable = !!cg && (!cg.closeDate || cg.closeDate === ipo.closeDate) && Date.parse(cg.reading.timestamp) >= biddingCutoffMs(ipo.closeDate);
     let figuresCg: CgFinal | null = usable ? { total: cg!.reading.totalSubscription } : null;
     const stored = { total: e.total, sharesOffered: e.stored.sharesOffered, sharesBid: e.stored.totalSharesBid };
-    let basis: 'SAME' | 'MARKET_MAKER' | null = null;
+    let basis: ChittorgarhBasis | null = null;
     const beforeClose = isReadBeforeClose({ closeDate: ipo.closeDate, total: e.total, at: e.at });
     if (figuresCg && !beforeClose) {
       basis = chittorgarhAgreement(stored, figuresCg, sme, null);
@@ -180,7 +180,7 @@ async function main(): Promise<number> {
     else unconfirmed.push(`${ipo.slug} [${ipo.segment}] closed ${ipo.closeDate}: ours ${e.total}, Chittorgarh ${figuresCg?.total ?? 'none'}${e.stored.sharesOffered ? `, our shares offered ${e.stored.sharesOffered}` : ''}${figuresCg?.offered ? `, theirs ${figuresCg.offered}` : ''}`);
   }
   const by = (basis: string) => agreed.filter((a) => a.basis === basis).length;
-  console.log(`confirmed by Chittorgarh: same=${by('SAME')} market maker=${by('MARKET_MAKER')}; to replace=${early.length}; left unconfirmed=${unconfirmed.length}`);
+  console.log(`confirmed by Chittorgarh: same=${by('SAME')} market maker=${by('MARKET_MAKER')} same bids=${by('SAME_BIDS')}; to replace=${early.length}; left unconfirmed=${unconfirmed.length}`);
   for (const line of unconfirmed) console.log(`unconfirmed ${line}`);
 
   const plan: Array<{ ipo: (typeof ipos)[number]; candidate: FinalPassCandidate | undefined; decision: RepairDecision }> = [];

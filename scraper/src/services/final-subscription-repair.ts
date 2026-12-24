@@ -93,21 +93,33 @@ export interface StoredFigures {
 const sameFigure = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.01, b * 0.005) + 1e-9;
 const sameShares = (a: number, b: number) => Math.abs(a - b) <= b * 0.01;
 
+export type ChittorgarhBasis = 'SAME' | 'MARKET_MAKER' | 'SAME_BIDS';
+
+/** The two sides' shares bid. A count we did not store is the multiple times the shares offered, so it carries that rounding. */
+function identicalBids(stored: StoredFigures, cg: CgFinal): boolean {
+  const ours = stored.sharesBid ?? (stored.sharesOffered ? stored.total * stored.sharesOffered : null);
+  const theirs = cg.bid ?? (cg.offered ? cg.total * cg.offered : null);
+  if (!ours || !theirs) return false;
+  return Math.abs(ours - theirs) <= Math.max(theirs * 0.0025, stored.sharesBid ? 0 : 0.005 * stored.sharesOffered!);
+}
+
 /**
  * Whether Chittorgarh's final total is the stored one on the same definition. SAME: the figures match.
  * MARKET_MAKER: SME only, the stored total includes the market maker's reserved shares (offered and bid)
- * and matches once they are taken out. Null: not agreed.
+ * and matches once they are taken out. SAME_BIDS: identical shares bid on a different shares-offered count, so
+ * the book was complete; the stored figure stays. Null: not agreed.
  */
-export function chittorgarhAgreement(stored: StoredFigures, cg: CgFinal, sme: boolean, marketMakerShares: number | null): 'SAME' | 'MARKET_MAKER' | null {
+export function chittorgarhAgreement(stored: StoredFigures, cg: CgFinal, sme: boolean, marketMakerShares: number | null): ChittorgarhBasis | null {
   if (sameFigure(stored.total, cg.total)) return 'SAME';
   const offered = cg.offered || (cg.bid && cg.total ? cg.bid / cg.total : 0);
-  if (!sme || !marketMakerShares || !offered) return null;
+  const byBids = identicalBids(stored, cg) ? ('SAME_BIDS' as const) : null;
+  if (!sme || !marketMakerShares || !offered) return byBids;
   const bid = cg.bid ?? cg.total * offered;
   const { sharesOffered, sharesBid } = stored;
   if (sharesOffered && sharesBid) {
-    return sameShares(sharesOffered - marketMakerShares, offered) && sameShares(sharesBid - marketMakerShares, bid) ? 'MARKET_MAKER' : null;
+    return sameShares(sharesOffered - marketMakerShares, offered) && sameShares(sharesBid - marketMakerShares, bid) ? 'MARKET_MAKER' : byBids;
   }
-  return sameFigure(stored.total, (bid + marketMakerShares) / (offered + marketMakerShares)) ? 'MARKET_MAKER' : null;
+  return sameFigure(stored.total, (bid + marketMakerShares) / (offered + marketMakerShares)) ? 'MARKET_MAKER' : byBids;
 }
 
 /** Shares offered to the public (no anchor, no market maker), from the page's reservation table. */
