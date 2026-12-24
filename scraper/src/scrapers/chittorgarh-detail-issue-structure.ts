@@ -172,7 +172,8 @@ export function readChittorgarhIssueStructure(html: string): CgIssueStructure {
     refused.push(`shareholding: after minus before is not the fresh issue ${freshShares}`);
     sharesPostIssue = null;
   }
-  const price = Number(recordValue(text, 'issue_price_upper') ?? NaN);
+  // A fixed price page has no band: the upper price is blank and the one price is the final price.
+  const price = Number(recordValue(text, 'issue_price_upper') || recordValue(text, 'issue_price_final') || NaN);
   const amount = Number(recordValue(text, 'ttl_issue_size_in_amt') ?? NaN);
   const sizeAgrees = totalShares !== null && price > 0 && amount > 0 && Math.abs(totalShares * price - amount) <= amount / 100;
   if (totalShares !== null && !sizeAgrees) refused.push(`issue size: ${totalShares} shares at ${price} is not ${amount}`);

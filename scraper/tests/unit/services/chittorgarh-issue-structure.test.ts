@@ -141,3 +141,12 @@ describe('runIssueStructureFillJob', () => {
     expect(d.apply).not.toHaveBeenCalled();
   });
 });
+
+describe('readChittorgarhIssueStructure (fixed price page)', () => {
+  it('checks the issue size against the single issue price when there is no band', () => {
+    const r = readChittorgarhIssueStructure(page('chittorgarh-utazzo-services-fixed-price-detail-2026-12-24.html'));
+    expect([r.totalShares, r.freshShares, r.ofsShares]).toEqual([2776000, 2776000, 0]);
+    expect([r.sharesPreIssue, r.sharesPostIssue]).toEqual([7648318, 10424318]);
+    expect(r.refused).toEqual([]);
+  });
+});
