@@ -1,4 +1,4 @@
-"""About, strengths, sellers and anchor letters read word positions, not page text: those words must
+"""Pages read by word position (anchor letters here; lines_for_page in extract_filing does the same)
 come from the same page with the padding spaces removed, or a split figure returns there."""
 import anchor_report_text
 
