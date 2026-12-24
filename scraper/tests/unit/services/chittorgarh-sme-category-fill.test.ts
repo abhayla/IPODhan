@@ -31,6 +31,12 @@ describe('planSmeCategoryFill', () => {
     expect('categories' in p && p.categories).toEqual(['niiSubscription', 'bNIISubscription', 'sNIISubscription']);
   });
 
+  it('leaves a category blank when a stored share count differs from the page', () => {
+    const p = plan({ page: { ...page, qibSharesBid: 100, niiSharesBid: 200 } as never, stored: { ...blank, qibSharesBid: 99, niiSharesBid: 200 } });
+    expect('categories' in p && p.categories).not.toContain('qibSubscription');
+    expect('categories' in p && p.categories).toContain('niiSubscription');
+  });
+
   it('leaves the cells blank, with the reason, when any condition fails', () => {
     expect(reason({ today: '2026-12-17' })).toBe('bidding has not closed');
     expect(reason({ page: null })).toBe('the page has no bid book whose categories add up to its total');

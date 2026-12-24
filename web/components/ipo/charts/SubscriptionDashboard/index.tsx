@@ -185,8 +185,8 @@ export function SubscriptionDashboard({
         {chittorgarhCategories.length > 0 && (
           <p className="mt-2 text-xs text-muted-foreground">
             {chittorgarhCategories.length === 1
-              ? `The ${chittorgarhCategories[0]} figure is from Chittorgarh.`
-              : `${chittorgarhCategories.slice(0, -1).join(', ')} and ${chittorgarhCategories.at(-1)} figures are from Chittorgarh.`}
+              ? `The ${chittorgarhCategories[0]} figure is not from the exchange.`
+              : `${chittorgarhCategories.slice(0, -1).join(', ')} and ${chittorgarhCategories.at(-1)} figures are not from the exchange.`}
           </p>
         )}
 

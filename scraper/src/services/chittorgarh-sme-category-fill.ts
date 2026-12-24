@@ -13,6 +13,7 @@ import { FieldSourcesRepository, SubscriptionRepository } from '@ipodhan/shared/
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { SUBSCRIPTION_CATEGORY_FILL_METHOD } from '@ipodhan/shared/utils/subscription-finality';
 import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
@@ -26,6 +27,8 @@ import { invalidateIPOCaches } from './cache-invalidator.js';
 export const SME_CATEGORY_PAGES_PER_CYCLE = 10;
 const REREAD_SECONDS = 7 * 24 * 60 * 60;
 const RETRY_SECONDS = 60 * 60;
+/** A blank that a later page read can cure (no bid book yet, an early one, a total not yet equal). */
+const BLANK_SECONDS = 6 * 60 * 60;
 
 /** [times, shares offered, shares bid] of every category the page's bid book can carry. */
 const CATEGORIES = [
@@ -39,7 +42,9 @@ const CATEGORIES = [
 
 export type CategoryField = (typeof CATEGORIES)[number][0];
 
-export type StoredSmeSnapshot = Record<CategoryField, string | number | null> & {
+type CountField = (typeof CATEGORIES)[number][1 | 2];
+
+export type StoredSmeSnapshot = Record<CategoryField, string | number | null> & Partial<Record<CountField, number | null>> & {
   totalSubscription: string | number | null;
   sharesOffered: number | null;
   totalSharesBid: number | null;
@@ -72,10 +77,19 @@ export function planSmeCategoryFill(input: {
   const categories: CategoryField[] = [];
   for (const [times, offeredKey, bidKey] of CATEGORIES) {
     if (stored[times] !== null || read[times] === undefined) continue;
+    // A share count the exchange did give must agree, or the row would mix two books.
+    if ([offeredKey, bidKey].some((key) => stored[key] != null && Number(stored[key]) !== read[key])) continue;
     categories.push(times);
     for (const key of [times, offeredKey, bidKey]) if (read[key] !== undefined) values[key] = read[key]!;
   }
   return categories.length ? { categories, values } : { reason: 'no blank category the page can fill' };
+}
+
+/** The plan cut down to the categories whose times figure survived the hold, with their counts. */
+function onlyCategories(plan: { categories: CategoryField[]; values: Record<string, number> }, kept: Partial<Record<string, number>>) {
+  const categories = plan.categories.filter((c) => c in kept);
+  const keys = CATEGORIES.filter(([times]) => categories.includes(times)).flat() as string[];
+  return { categories, values: Object.fromEntries(Object.entries(plan.values).filter(([k]) => keys.includes(k) && k in kept)) };
 }
 
 /** The filled categories in the shape the subscription check reads. */
@@ -122,6 +136,7 @@ export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pages
       const name = readChittorgarhIssuerPageName(html);
       const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
+      let seconds = REREAD_SECONDS;
       if (!own) {
         s.blank.push(`${c.slug}: the linked page is not this IPO's`);
       } else {
@@ -130,10 +145,12 @@ export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pages
         const plan = await deps.fill(c, (stored) => planSmeCategoryFill({
           closeDate: c.closeDate, today: deps.today?.() ?? istDayIso(new Date()), page, stored, marketMakerShares,
         }), fetchedAt);
-        if ('reason' in plan) s.blank.push(`${c.slug}: ${plan.reason}`);
-        else s.filled++;
+        if ('reason' in plan) {
+          s.blank.push(`${c.slug}: ${plan.reason}`);
+          if (plan.reason !== 'no blank category the page can fill') seconds = BLANK_SECONDS;
+        } else s.filled++;
       }
-      await deps.markRead(c, REREAD_SECONDS);
+      await deps.markRead(c, seconds);
     } catch (err) {
       if (err instanceof ChittorgarhPageNotAsked) {
         s.read--;
@@ -195,24 +212,28 @@ export function makeChittorgarhSmeCategoryDeps(args: {
         if ('reason' in decided) return decided;
         // D56/D62: each filled category still passes the subscription check (times = bids / offered). OD-319 is the
         // one case where Chittorgarh follows an exchange reading, so D59's flag is off here.
+        // §9.2 item 19: a locked IPO or a held category is not written, read inside this transaction.
+        const held = await filterPatchUnderHold(tx as never, c.ipoId, 'subscriptions', decided.values, { honourScraperLock: true });
+        const allowed = onlyCategories(decided, held.patch);
+        if (!allowed.categories.length) return { reason: 'an admin lock or hold covers these cells' } as SmeCategoryPlan;
         const gate = gateNewFieldWrite({
           door: 'cg-sme-category-fill', source: 'CHITTORGARH', ipoId: c.ipoId,
-          values: { subscription: categoryRows(decided) }, context: { companyName: c.companyName, segment: 'SME' },
+          values: { subscription: categoryRows(allowed) }, context: { companyName: c.companyName, segment: 'SME' },
         });
         if (gate.refused.length) return { reason: `the new-field check refused it: ${gate.findings.map((f) => f.code).join(', ')}` } as SmeCategoryPlan;
         const columns = schema.subscriptions as unknown as Record<string, unknown>;
         // COALESCE: a cell an exchange wrote meanwhile is kept.
-        const set = Object.fromEntries(Object.entries(decided.values).map(([key, v]) => [key, sql`coalesce(${columns[key]}, ${v})`]));
+        const set = Object.fromEntries(Object.entries(allowed.values).map(([key, v]) => [key, sql`coalesce(${columns[key]}, ${v})`]));
         await tx.update(schema.subscriptions).set(set as never).where(sql`${schema.subscriptions.id} = ${shown.id}::uuid`);
-        for (const field of decided.categories) {
+        for (const field of allowed.categories) {
           await fieldSources.withDb(tx as never).trackFieldUpdate({
             ipoId: c.ipoId, tableName: 'subscriptions', rowKey: '', fieldName: field, source: 'CHITTORGARH', confidence: 60,
             // app-clock-ok: lineage note of when the page was read, never ordered against a database time
-            dataLineage: { method: SUBSCRIPTION_CATEGORY_FILL_METHOD, snapshotId: shown.id, value: String(decided.values[field]), url: c.verifierUrl, fetchedAt: fetchedAt.toISOString() },
+            dataLineage: { method: SUBSCRIPTION_CATEGORY_FILL_METHOD, snapshotId: shown.id, value: String(allowed.values[field]), url: c.verifierUrl, fetchedAt: fetchedAt.toISOString() },
             updatedBy: 'CHITTORGARH_SME_CATEGORY_FILL',
           } as never);
         }
-        return decided;
+        return allowed;
       });
       if (!('reason' in plan)) await invalidateIPOCaches(redis, c.ipoId, c.slug);
       return plan;

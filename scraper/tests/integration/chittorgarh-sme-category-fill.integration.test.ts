@@ -79,4 +79,22 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh SME category fill on real Postgres',
     expect(row.qibSubscription).toBeNull();
     expect(await sources()).toEqual([]);
   });
+
+  it('writes nothing on a locked IPO', async () => {
+    await db.update(schema.ipos).set({ scraperLocked: true } as never).where(eq(schema.ipos.id, IPO_ID));
+    const s = await run(page(70160400));
+    expect(s.filled).toBe(0);
+    expect(s.blank[0]).toContain('admin lock or hold');
+    expect((await rows())[0].qibSubscription).toBeNull();
+    expect(await sources()).toEqual([]);
+  });
+
+  it('leaves a held category and its share counts alone and fills the rest', async () => {
+    await db.insert(schema.fieldProtectionMetadata).values({ ipoId: IPO_ID, tableName: 'subscriptions', fieldName: 'qibSubscription', isProtected: true } as never);
+    const s = await run(page(70160400));
+    expect(s.filled).toBe(1);
+    const [row] = await rows();
+    expect(row).toMatchObject({ qibSubscription: null, qibSharesBid: null, niiSubscription: '33.96' });
+    expect((await sources()).map((r) => r.fieldName).sort()).toEqual(['niiSubscription', 'retailSubscription']);
+  });
 });
