@@ -12,7 +12,6 @@ import { IPORepository } from '@ipodhan/shared';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import { readChittorgarhSellers } from '../scrapers/chittorgarh-detail-sellers.js';
@@ -36,6 +35,7 @@ import {
 } from './chittorgarh-issue-structure-plan.js';
 import { loadFilingPages } from './chittorgarh-filing-pages.js';
 import type { FilingPages } from './chittorgarh-filing-proof.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const STRUCTURE_FILL_BY = 'CHITTORGARH_ISSUE_STRUCTURE_FILL';
 export const STRUCTURE_PAGES_PER_CYCLE = 25;
@@ -132,7 +132,7 @@ export async function runIssueStructureFillJob(
       }
       await deps.markTried(c.id, now());
       const pageName = readChittorgarhIssuerPageName(html);
-      if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
+      if (!isSameCompanyPageName(pageName, c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
         s.identityMismatch.push(`${c.slug}~${pageName}`);
         continue;
       }

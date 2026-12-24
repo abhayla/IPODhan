@@ -15,7 +15,6 @@ import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import {
   readChittorgarhIssuerContact,
   readChittorgarhIssuerPageName,
@@ -26,6 +25,7 @@ import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared/repositor
 import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { webClaim } from './write-source-claims.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const ISSUER_CONTACT_COLUMNS: readonly IssuerContactColumn[] = [
   'companyAddress', 'companyCity', 'companyState', 'companyPincode', 'companyPhone', 'companyEmail',
@@ -142,7 +142,7 @@ export async function runIssuerContactFillJob(
       // Before anything else can throw, so a write that fails still goes to the back of the queue.
       await deps.markTried(c.id, (deps.now ?? Date.now)());
       const pageName = readChittorgarhIssuerPageName(html);
-      if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName)) {
+      if (!isSameCompanyPageName(pageName, c.companyName)) {
         s.identityMismatch.push({ slug: c.slug, pageName });
         continue;
       }
