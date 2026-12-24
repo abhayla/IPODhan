@@ -14,7 +14,7 @@
  * field-protection filter.
  */
 
-import { hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
+import { hasSplitCorrigendum, hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
 import { shareFactSwitches } from './filing-share-facts.js';
 import { ReservationRepository } from '../repositories/reservation-repository.js';
 import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
@@ -474,6 +474,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
       }));
     },
     corrigendumOnFile: (ipoId: string) => hasUncheckedCorrigendum(db, ipoId),
+    splitCorrigendumOnFile: (ipoId: string) => hasSplitCorrigendum(db, ipoId),
     async finalDocumentRead(ipoId: string): Promise<boolean> {
       const res = await db.execute(sql`
         SELECT 1 FROM documents d

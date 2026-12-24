@@ -13,6 +13,7 @@ export type CorrectionTopic =
   | 'offer_shares'
   | 'market_maker'
   | 'reservation_counts'
+  | 'reservation_split'
   | 'bid_rules'
   | 'price'
   | 'dates'
@@ -24,6 +25,7 @@ export const OFFER_TOPICS: readonly CorrectionTopic[] = [
   'offer_shares',
   'market_maker',
   'reservation_counts',
+  'reservation_split',
   'price',
   'dates',
 ];
@@ -37,9 +39,65 @@ export interface CorrectedValues {
   totalSharesCap?: number;
   marketMakerShares?: number;
   qibShares?: number;
+  /** The reservation limits, only when the notice prints all three. */
+  allocationPct?: AllocationPct;
+  /** Limits the notice says are replaced, for the categories it prints as old and new. */
+  supersededPct?: Partial<AllocationPct>;
   /** As printed, in the notice's own unit; the caller matches the old figure to find the unit. */
   netWorth?: { fiscalYear: number; old: number; new: number };
   promoterHoldingPost?: { old: number; new: number };
+}
+
+export interface AllocationPct {
+  qib: number;
+  nii: number;
+  retail: number;
+}
+
+const PCT = String.raw`(\d{1,3}(?:\.\d{1,2})?)\s*%`;
+const CATEGORY: ReadonlyArray<[key: keyof AllocationPct, label: string]> = [
+  ['qib', String.raw`QIB\s*Portion`],
+  ['nii', String.raw`Non[\s-]*Institutional\s*(?:Bidders?|Investors?)?\s*Portion`],
+  ['retail', String.raw`(?:Individual|Retail)\s*(?:Individual\s*)?(?:Bidders?|Investors?)?\s*Portion`],
+];
+const LIMIT = String.raw`Not\s*(?:more|less)\s*than\s*`;
+/** "it should be read as: not more than 50% ... QIBs, not less than 15% ... and not less than 35% ... Individual" */
+const READ_AS_SPLIT = new RegExp(
+  String.raw`read\s*as\s*:?\s*not\s*more\s*than\s*${PCT}[^%]{0,60}?QIBs?[^%]{0,20}?not\s*less\s*than\s*${PCT}[^%]{0,60}?Non[\s-]*Institutional[^%]{0,30}?not\s*less\s*than\s*${PCT}[^%]{0,60}?(?:Individual|Retail)`,
+  'i'
+);
+
+/** SEBI's two shapes (Reg 6(1) and 6(2)); a set inside neither was misread. */
+const possibleSplit = ({ qib, nii, retail }: AllocationPct): boolean =>
+  (qib <= 50 && nii >= 15 && retail >= 35) || (qib >= 75 && nii <= 15 && retail <= 10);
+
+/**
+ * Does the notice CHANGE the reservation limits? Only a printed old-and-new pair that differs says so: a
+ * notice that reprints the limits it keeps is not a change.
+ */
+export function readSplit(text: string): { changed: boolean; split?: AllocationPct; superseded: Partial<AllocationPct> } {
+  const superseded: Partial<AllocationPct> = {};
+  const next: Partial<AllocationPct> = {};
+  for (const [key, label] of CATEGORY) {
+    const pair = new RegExp(
+      `${label}\\s*:?\\s*${LIMIT}${PCT}[^%]{0,160}?${label}\\s*:?\\s*${LIMIT}${PCT}`,
+      'i'
+    ).exec(text);
+    if (pair && Number(pair[1]) !== Number(pair[2])) {
+      superseded[key] = Number(pair[1]);
+      next[key] = Number(pair[2]);
+    }
+  }
+  if (Object.keys(superseded).length === 0) return { changed: false, superseded };
+  const sentence = READ_AS_SPLIT.exec(text);
+  const split = sentence
+    ? { qib: Number(sentence[1]), nii: Number(sentence[2]), retail: Number(sentence[3]) }
+    : next.qib !== undefined && next.nii !== undefined && next.retail !== undefined
+      ? (next as AllocationPct)
+      : undefined;
+  // The sentence and the pairs must agree.
+  const agrees = split && CATEGORY.every(([key]) => next[key] === undefined || next[key] === split[key]);
+  return { changed: true, superseded, ...(split && agrees && possibleSplit(split) && { split }) };
 }
 
 export interface NoticeVerdict {
@@ -53,7 +111,7 @@ export interface NoticeVerdict {
 const CUE =
   /(?:shall|should)\s*(?:now\s*)?be\s*read(?!\s*(?:in\s*conjunction|together|along))|read\s*as\s*follows|is\s*being\s*substituted|are\s*being\s*substituted|instead\s*of|stands?\s*(?:revised|corrected|modified|amended)/gi;
 
-const TOPIC_WORDS: Record<CorrectionTopic, RegExp> = {
+const TOPIC_WORDS: Record<Exclude<CorrectionTopic, 'reservation_split'>, RegExp> = {
   offer_shares: /total\s*issue|fresh\s*issue|total\s*offer\s*size|issue\s*structure\s*and\s*post|initial\s*public\s*offer(?:ing)?\s*of\s*\d/i,
   market_maker: /market\s*maker\s*reservation/i,
   reservation_counts: /QIB\s*(?:portion|applicants)|(?<!market\s*maker\s*)reservation\s*portion|allocation\s*of\s*(?:the\s*)?equity\s*shares|percentage\s*of\s*issue\s*size/i,
@@ -172,6 +230,12 @@ export function readNotice(
       if (words.test(around)) topics.add(topic);
     }
   }
+  const limits = readSplit(text);
+  if (limits.changed) {
+    topics.add('reservation_split');
+    values.supersededPct = limits.superseded;
+    if (limits.split) values.allocationPct = limits.split;
+  }
   // "The number of Equity Shares ... remains as disclosed": only percentages changed (Eco Fuel).
   if (/number\s*of\s*equity\s*shares[^.]{0,80}remains?\s*(?:as\s*disclosed|unchanged)/i.test(text)) {
     topics.delete('offer_shares');
@@ -202,6 +266,7 @@ const TOPIC_VALUES: Partial<Record<CorrectionTopic, ReadonlyArray<keyof Correcte
   ],
   market_maker: ['marketMakerShares'],
   reservation_counts: ['qibShares'],
+  reservation_split: ['allocationPct', 'supersededPct'],
   net_worth: ['netWorth'],
   holding: ['promoterHoldingPost'],
 };

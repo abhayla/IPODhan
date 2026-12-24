@@ -226,10 +226,10 @@ export async function loadBlankReasons(
     or<unknown[]>('risk factors', () => new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id), unknown),
     or<unknown[]>('intermediaries', () => new IpoIntermediariesRepository(db, redis).listByIpo(ipo.id), unknown),
     or<unknown[]>('selling shareholders', () => new SellingShareholderRepository(db, redis).listByIpo(ipo.id).then((s) => [...s.rows]), unknown),
-    or<Array<{ fieldName: string; source: string; witnesses: unknown }>>(
+    or<Array<{ fieldName: string; source: string; witnesses: unknown; dataLineage?: unknown }>>(
       'field sources',
       async () =>
-        db.select({ fieldName: fieldSources.fieldName, source: fieldSources.source, witnesses: fieldSources.witnesses })
+        db.select({ fieldName: fieldSources.fieldName, source: fieldSources.source, witnesses: fieldSources.witnesses, dataLineage: fieldSources.dataLineage })
           .from(fieldSources)
           .where(and(eq(fieldSources.ipoId, ipo.id), eq(fieldSources.tableName, 'ipo_details'))),
       []
@@ -275,6 +275,8 @@ export async function loadBlankReasons(
     reservation:
       [d.qibSharesOffered, d.niiSharesOffered, d.retailSharesOffered, d.employeeSharesOffered, d.anchorSharesOffered].some(filled) ||
       filled(Object.values((d.allocationPct as Row | null) ?? {}).filter(filled)),
+    // Listed only when a correction notice is why the limits are blank (set below).
+    'ipo_details.allocationPct': true,
     anchor: Boolean(ipo.anchorInvestor),
     subscription: filled(ipo.subscriptions),
     listingPrice: !served.listingNotConfirmed && filled((ipo.listingPerformance as Row | null | undefined)?.listingPrice),
@@ -331,6 +333,12 @@ export async function loadBlankReasons(
   ) {
     evidence.valueNotApplicable.add('anchor');
   }
+  const changedByNotice = new Set<string>();
+  const limits = detailSources.find((r) => r.fieldName === 'allocationPct');
+  if (!d.allocationPct && (limits?.dataLineage as { docType?: string } | null)?.docType === 'CORRIGENDUM') {
+    if (has.reservation) has['ipo_details.allocationPct'] = false;
+    changedByNotice.add(has.reservation ? 'ipo_details.allocationPct' : 'reservation');
+  }
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);
   const offerTermsFiled = (ipo.documents ?? []).some((doc) => OFFER_TERMS.has(String((doc as Row).type)));
@@ -342,5 +350,6 @@ export async function loadBlankReasons(
     offerTermsFiled,
     typeNotApplicable: typeNotApplicableFields(ipo),
     ...evidence,
+    changedByNotice,
   });
 }

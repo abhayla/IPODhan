@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { combineVerdicts, OFFER_TOPICS, readNotice } from '../../../src/services/corrigendum-verdict';
+import { combineVerdicts, OFFER_TOPICS, readNotice, readSplit } from '../../../src/services/corrigendum-verdict';
 
 const pages = (name: string): string[] =>
   JSON.parse(fs.readFileSync(new URL(`../../fixtures/corrigendum/${name}.json`, import.meta.url), 'utf8')).pages;
@@ -44,10 +44,10 @@ describe('readNotice on the real notices', () => {
     expect(readNotice(pages('incred'), { floor: 200, cap: 210 }).values).toEqual({});
   });
 
-  it('Eco Fuel: share counts unchanged, so nothing is touched', () => {
+  it('Eco Fuel: share counts unchanged, only the reservation split changes', () => {
     const v = readNotice(pages('ecofuel'), { floor: 102, cap: 108 });
     expect(v.readable).toBe(true);
-    expect([...v.topics]).toEqual([]);
+    expect([...v.topics]).toEqual(['reservation_split']);
   });
 
   it.each(['fibe', 'fibe-b'])('Fibe (%s): only the bid rules', (name) => {
@@ -100,5 +100,28 @@ describe('a later notice that cannot prove a figure', () => {
 
   it('"should be read in conjunction with" is not a correction', () => {
     expect(readNotice(['This should be read in conjunction with the Red Herring Prospectus.']).readable).toBe(false);
+  });
+});
+
+describe('readSplit (the reservation limits a notice changes)', () => {
+  const read = (name: string) =>
+    readNotice(JSON.parse(fs.readFileSync(new URL(`../../fixtures/corrigendum/${name}.json`, import.meta.url), 'utf8')).pages);
+
+  it('reads the new set Eco Fuel prints, and the set it replaces', () => {
+    const v = read('ecofuel');
+    expect(v.topics.has('reservation_split')).toBe(true);
+    expect(v.values.allocationPct).toEqual({ qib: 50, nii: 15, retail: 35 });
+    expect(v.values.supersededPct).toEqual({ qib: 1.03, nii: 34.98, retail: 63.99 });
+  });
+
+  it.each(['apar', 'incred', 'fibe', 'fibe-b', 'harit', 'shree', 'shree-first'])('%s changes no limit', (name) => {
+    expect(read(name).topics.has('reservation_split')).toBe(false);
+  });
+
+  it('gives no new set when only one category is printed old and new', () => {
+    expect(readSplit('QIB Portion: Not more than 40% of the Net Issue, QIB Portion: Not more than 50% of the Net Issue')).toEqual({
+      changed: true,
+      superseded: { qib: 40 },
+    });
   });
 });

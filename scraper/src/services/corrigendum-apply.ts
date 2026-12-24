@@ -46,17 +46,23 @@ export interface Change {
   rowId: string;
   rowKey: string;
   column: string;
-  old: number | null;
+  /** A string is the reservation limits as JSON. */
+  old: number | string | null;
   /** null = blank the old figure. */
-  value: number | null;
+  value: number | string | null;
   /** What the notice (or the sum of two proven figures) says, even when the value written is blank. */
-  proposed: number | null;
+  proposed: number | string | null;
   /** True when worked out from the correction rather than printed by it. */
   derived: boolean;
 }
 
 const num = (raw: unknown): number | null => (raw === null || raw === undefined || raw === '' ? null : Number(raw));
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+/** The stored or printed limits in one spelling, so they compare as text. */
+export function splitText(raw: unknown): string | null {
+  const v = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Partial<Record<'qib' | 'nii' | 'retail', unknown>> | null | undefined;
+  return v ? JSON.stringify({ qib: num(v.qib), nii: num(v.nii), retail: num(v.retail) }) : null;
+}
 const close = (a: number, b: number): boolean => Math.abs(a - b) < 0.006;
 /** Rounding a stored amount may carry: 18.74 crore for 24,99,200 x 75. */
 const ROUNDING = 0.0005;
@@ -194,6 +200,30 @@ export function planCorrections(
   money('ipo_details', stored.details, 'freshIssue', oldFresh, freshCap);
   money('ipos', stored.ipo, 'issueSize', storedTotal(first) ?? (total !== undefined ? oldFresh : null), totalCap);
 
+  // The reservation limits. With none stored, 'hold' still records that the notice is why it is blank.
+  if (stored.details && topics.has('reservation_split')) {
+    const old = splitText(stored.details.allocationPct);
+    const next = splitText(values.allocationPct);
+    const limits = stored.details.allocationPct ? (JSON.parse(old as string) as Record<string, number | null>) : null;
+    // Without the new set, only a limit the notice prints as replaced is proven wrong.
+    const conflicts = next
+      ? old !== next
+      : Object.entries(values.supersededPct ?? {}).some(([key, pct]) => limits?.[key] === pct);
+    if (old === null ? values.allocationPct !== undefined || values.supersededPct !== undefined : conflicts) {
+      const value = mode === 'apply' ? next : null;
+      changes.push({
+        table: 'ipo_details',
+        rowId: stored.details.id,
+        rowKey: stored.details.key,
+        column: 'allocationPct',
+        old,
+        value,
+        proposed: next,
+        derived: false,
+      });
+    }
+  }
+
   // A reservation row is changed only on a proven figure: they also come from the exchange, which
   // publishes the corrected ones.
   for (const row of stored.reservation) {
@@ -320,7 +350,7 @@ export async function applyCorrections(
     const at = `${c.table}|${c.rowId}|${c.column}`;
     const before = replaced.get(at);
     if (!before) return [c];
-    const now = num(current.get(at));
+    const now = c.column === 'allocationPct' ? splitText(current.get(at)) : num(current.get(at));
     // Blank: fill it if there is a value to write. A figure that is not one we replaced is someone's newer one.
     if (now === null) return c.value === null ? [] : [{ ...c, old: null }];
     return before.includes(String(now)) ? [{ ...c, old: now }] : [];
@@ -329,6 +359,15 @@ export async function applyCorrections(
   const changes: Change[] = [];
   const applied = mode === 'apply';
   for (const change of planned) {
+    // A blank over a blank only records why it is blank, once.
+    if (change.old === null && change.value === null) {
+      const noted = await rows(
+        db,
+        sql`SELECT 1 FROM field_sources WHERE ipo_id = ${ipoId}::uuid AND table_name = ${change.table}
+              AND field_name = ${change.column} AND data_lineage->>'docType' = 'CORRIGENDUM'`
+      );
+      if (noted.length > 0) continue;
+    }
     const singleton = change.table === 'ipos' || change.table === 'ipo_details' || change.table === 'financial_data';
     const rowKey = singleton ? '' : change.rowKey;
     // One transaction per figure: the value, its log and its field_sources receipt stand or fall together,
@@ -345,14 +384,16 @@ export async function applyCorrections(
           if ((await lockAndReadListOwnership(tx as never, ipoId, 'financial_statements')).owned) return false;
         }
 
+        // The limits are one jsonb column; every other figure is a number.
+        const bind = (v: number | string | null) => (change.column === 'allocationPct' ? sql`${v}::jsonb` : sql`${v}`);
         // Only over the value the plan was made against: a newer one is left alone.
         const updated = await rows(
           tx,
           sql`UPDATE ${sql.identifier(change.table)}
-                 SET ${sql.identifier(snake(change.column))} = ${change.value}${
+                 SET ${sql.identifier(snake(change.column))} = ${bind(change.value)}${
                    change.table === 'financial_data' ? sql`` : sql`, updated_at = (now() AT TIME ZONE 'UTC')`
                  }
-               WHERE id = ${change.rowId}::uuid AND ${sql.identifier(snake(change.column))} IS NOT DISTINCT FROM ${change.old}
+               WHERE id = ${change.rowId}::uuid AND ${sql.identifier(snake(change.column))} IS NOT DISTINCT FROM ${bind(change.old)}
                RETURNING id`
         );
         if (updated.length === 0) return false;

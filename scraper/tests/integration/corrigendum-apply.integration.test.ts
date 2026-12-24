@@ -197,6 +197,58 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     await seed();
   });
 
+  // Eco Fuel: the notice keeps every share count and changes the limits from 1.03/34.98/63.99 to 50/15/35.
+  describe('a changed reservation split', () => {
+    const split = async () =>
+      (await one(sql`SELECT allocation_pct FROM ipo_details WHERE ipo_id = ${IPO}::uuid`)).allocation_pct;
+    const useNotice = async (name: string) => {
+      const text: string[] = JSON.parse(fs.readFileSync(new URL(`../fixtures/corrigendum/${name}.json`, import.meta.url), 'utf8')).pages;
+      await db.execute(sql`DELETE FROM document_pages WHERE document_id = ${DOC}::uuid`);
+      await db.insert(schema.documentPages).values(text.map((t, i) => ({ documentId: DOC, pageNumber: i + 1, text: t })));
+    };
+    const stored = async (value: string | null) => {
+      await seed();
+      await db.execute(sql`DELETE FROM field_sources WHERE ipo_id = ${IPO}::uuid`);
+      await db.execute(sql`UPDATE ipo_details SET allocation_pct = ${value}::jsonb WHERE ipo_id = ${IPO}::uuid`);
+    };
+    const OLD = JSON.stringify({ qib: 1.03, nii: 34.98, retail: 63.99 });
+    const NEW = { qib: 50, nii: 15, retail: 35 };
+    const receipt = () =>
+      one(sql`SELECT source, data_lineage->>'docType' AS doc_type, data_lineage->>'correction' AS mode FROM field_sources
+        WHERE ipo_id = ${IPO}::uuid AND table_name = 'ipo_details' AND field_name = 'allocationPct'`);
+
+    beforeAll(() => useNotice('ecofuel'));
+    afterAll(async () => {
+      await useNotice('apar');
+      await seed();
+    });
+
+    it('blanks the old limits in hold, keeps them blank, and apply writes the printed ones', async () => {
+      await stored(OLD);
+      expect((await applyCorrections(db, IPO, noRedis, 'hold')).map((c) => c.column)).toEqual(['allocationPct']);
+      expect(await split()).toBeNull();
+      expect(await receipt()).toEqual({ source: 'DRHP', doc_type: 'CORRIGENDUM', mode: 'hold' });
+      expect(await applyCorrections(db, IPO, noRedis, 'hold')).toEqual([]);
+      expect(await applyCorrections(db, IPO, noRedis, 'apply')).toHaveLength(1);
+      expect(await split()).toEqual(NEW);
+      expect(await applyCorrections(db, IPO, noRedis, 'apply')).toEqual([]);
+    });
+
+    it('leaves limits that already match', async () => {
+      await stored(JSON.stringify(NEW));
+      expect(await applyCorrections(db, IPO, noRedis, 'hold')).toEqual([]);
+      expect(await split()).toEqual(NEW);
+    });
+
+    it('records why nothing is shown when nothing was stored, once', async () => {
+      await stored(null);
+      expect(await applyCorrections(db, IPO, noRedis, 'hold')).toHaveLength(1);
+      expect(await applyCorrections(db, IPO, noRedis, 'hold')).toEqual([]);
+      expect((await receipt()).mode).toBe('hold');
+      expect(await split()).toBeNull();
+    });
+  });
+
   it('leaves a financial statements list an admin owns', async () => {
     await db.execute(sql`INSERT INTO financial_statements (ipo_id, fiscal_year, basis, unit, net_worth)
       VALUES (${IPO}::uuid, 2026, 'STANDALONE', 'LAKH', 1642.29)`);

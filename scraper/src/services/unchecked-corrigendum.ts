@@ -88,6 +88,12 @@ export async function loadCountingNotices(
   }));
 }
 
+/** A notice that changes the reservation limits, or one nobody has read yet. */
+export async function hasSplitCorrigendum(db: NoticeDb, ipoId: string): Promise<boolean> {
+  const notices = await loadCountingNotices(db, ipoId);
+  return notices.some((n) => n.pages.length === 0 || readNotice(n.pages).topics.has('reservation_split'));
+}
+
 export async function hasUncheckedCorrigendum(db: NoticeDb, ipoId: string): Promise<boolean> {
   const notices = await loadCountingNotices(db, ipoId);
   return notices.some((n) => {

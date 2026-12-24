@@ -436,6 +436,8 @@ export interface FilingPersisterDeps {
     finalDocumentRead?(ipoId: string): Promise<boolean>;
     /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
     corrigendumOnFile?(ipoId: string): Promise<boolean>;
+    /** A correction on file changes the reservation limits: no filing's split is taken. */
+    splitCorrigendumOnFile?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -2829,7 +2831,12 @@ export async function persistFilingExtraction(
   const nii = num(extraction, 'nii_pct');
   const retail = num(extraction, 'retail_pct');
   if (qib !== null || nii !== null || retail !== null) {
-    mark('allocationPct', { qib, nii, retail });
+    // Eco Fuel, 24 Dec 2026: the notice changed the limits the RHP prints; the apply step owns them then.
+    if (await deps.ocrPrecedence?.splitCorrigendumOnFile?.(ipoId)) {
+      skippedFailedCheck.push('ipo_details.allocationPct: a corrigendum changes the reservation');
+    } else {
+      mark('allocationPct', { qib, nii, retail });
+    }
   }
 
   // fresh + ofs must SUM to ipos.issue_size (both in rupees) - GitHub #8.

@@ -26,7 +26,7 @@ import { SHARE_FACT_SWITCHES, shareFactSwitches } from '../../../src/services/fi
 import cells from '../../fixtures/issue-share-facts/cells.json';
 
 const DOC_TYPES: FilingDocType[] = ['PRICE_BAND_AD', 'RHP', 'DRHP', 'PROSPECTUS'];
-const OFFER_FIGURE = /shares|mcap|marketCap|^issueSize$|^freshIssue$|^ofsIssue$/i;
+const OFFER_FIGURE = /shares|mcap|marketCap|^issueSize$|^freshIssue$|^ofsIssue$|^allocationPct$/i;
 /** Holdings from before the offer: a notice about the offer does not revise them. */
 const NOT_AN_OFFER_FIGURE = new Set(['promoterSharesHeld', 'sharesHeld']);
 
@@ -47,6 +47,9 @@ const FIELDS = {
   price_band_floor: field(100),
   price_band_cap: field(100),
   lot_size: field(1200),
+  qib_pct: field(1.03),
+  nii_pct: field(34.98),
+  retail_pct: field(63.99),
   fresh_issue_amount: field(3996),
   ofs_amount: field(0),
   ofs_amount_at_cap: field(0),
@@ -105,7 +108,7 @@ async function written(docType: FilingDocType, corrigendum: boolean): Promise<Se
     riskFactors: writer(),
     ipoDetailsWriter: recorder(log),
     fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn(async () => ({})) },
-    ocrPrecedence: { documentRef: vi.fn(async () => null), textReceipts: vi.fn(async () => []), tableReceipts: vi.fn(async () => []), storedDetails: vi.fn(async () => null), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => corrigendum) },
+    ocrPrecedence: { documentRef: vi.fn(async () => null), textReceipts: vi.fn(async () => []), tableReceipts: vi.fn(async () => []), storedDetails: vi.fn(async () => null), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => corrigendum), splitCorrigendumOnFile: vi.fn(async () => corrigendum) },
     textFactSwitches: { about: true, strengths: true, sellingShareholders: true, objectsQuoted: true },
     shareFactSwitches: shareFactSwitches(Object.fromEntries(Object.values(SHARE_FACT_SWITCHES).map((name) => [name, 'true']))),
   } as unknown as FilingPersisterDeps;
