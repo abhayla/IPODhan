@@ -22,8 +22,9 @@
  * rebuilds the plan, so the two serialise: a plant that started first finishes before the save
  * rebuilds; a plant that arrives during the save waits and then plants the NEW type.
  */
+import { logger } from '../utils/logger.js';
 import { sql } from 'drizzle-orm';
-import { generateFieldPlanAsync, type PlanIpo } from './field-plan-generator.js';
+import { generateFieldPlanAsync, unplannedFieldKeys, type PlanIpo } from './field-plan-generator.js';
 import type { FieldManifest } from '../config/field-manifest-schema.js';
 
 type OverridesReader = NonNullable<Parameters<typeof generateFieldPlanAsync>[1]['overrides']>;
@@ -47,6 +48,8 @@ export interface PlanRowWriter {
   reconcileSettledToOverrides?(
     rows: GeneratedPlanRowInput[]
   ): Promise<{ reopened: number; retargeted: number; restoreDue: number }>;
+  /** Deletes the IPO's open rows for `table.field` keys that are no longer planned (OD-311). */
+  retireUnplannedRows?(ipoId: string, fieldKeys: readonly string[]): Promise<{ deleted: number }>;
 }
 
 /**
@@ -67,15 +70,15 @@ export function createIpoTypeShareLock(db: TxCapableDb, writerFor: (tx: unknown)
   return (ipoId, fn) =>
     db.transaction(async (tx) => {
       const res = await tx.execute(
-        sql`SELECT id, segment, listing_exchanges, offering_type::text AS offering_type FROM ipos WHERE id = ${ipoId}::uuid FOR SHARE`
+        sql`SELECT id, segment, listing_exchanges, offering_type::text AS offering_type, status::text AS status FROM ipos WHERE id = ${ipoId}::uuid FOR SHARE`
       );
       const row = res.rows[0] as
-        | { id: string; segment: string | null; listing_exchanges: string[] | null; offering_type: string | null }
+        | { id: string; segment: string | null; listing_exchanges: string[] | null; offering_type: string | null; status: string | null }
         | undefined;
       // offering_type too (§1.11, PR #1327 round 1): an admin offering-type correction drops the
       // rows the new type makes not applicable, and a plant must not put them back.
       const current: PlanIpo | null = row
-        ? { id: row.id, segment: row.segment, listingExchanges: row.listing_exchanges, offeringType: row.offering_type }
+        ? { id: row.id, segment: row.segment, listingExchanges: row.listing_exchanges, offeringType: row.offering_type, status: row.status }
         : null;
       return fn(current, writerFor(tx));
     });
@@ -103,6 +106,8 @@ export interface FieldPlanPlantingResult {
   settledReopened: number;
   settledRetargeted: number;
   settledRestoreDue: number;
+  /** Open rows removed because their field is no longer planned for this IPO. */
+  retired: number;
 }
 
 const NOTHING_PLANTED: FieldPlanPlantingResult = {
@@ -112,6 +117,7 @@ const NOTHING_PLANTED: FieldPlanPlantingResult = {
   settledReopened: 0,
   settledRetargeted: 0,
   settledRestoreDue: 0,
+  retired: 0,
 };
 
 export async function plantFieldPlanForIpo(
@@ -128,7 +134,11 @@ async function plantRows(ipo: PlanIpo, deps: FieldPlanPlantingDeps): Promise<Fie
   const rows = deps.manifest
     ? await generateFieldPlanAsync(ipo, { overrides: deps.overrides }, deps.manifest)
     : await generateFieldPlanAsync(ipo, { overrides: deps.overrides });
-  if (rows.length === 0) return { ...NOTHING_PLANTED };
+  const retired = deps.fieldPlanRepository.retireUnplannedRows
+    ? (await deps.fieldPlanRepository.retireUnplannedRows(ipo.id, unplannedFieldKeys(ipo))).deleted
+    : 0;
+  if (retired > 0) logger.info({ ipoId: ipo.id, retired }, 'PASS 3: open plan rows for unplanned fields removed (OD-311)');
+  if (rows.length === 0) return { ...NOTHING_PLANTED, retired };
   const planned: GeneratedPlanRowInput[] = rows.map((r) => ({
     ipoId: r.ipoId,
     tableName: r.tableName,
@@ -155,5 +165,6 @@ async function plantRows(ipo: PlanIpo, deps: FieldPlanPlantingDeps): Promise<Fie
     settledReopened: settled.reopened,
     settledRetargeted: settled.retargeted,
     settledRestoreDue: settled.restoreDue,
+    retired,
   };
 }
