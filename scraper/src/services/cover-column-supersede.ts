@@ -6,7 +6,8 @@
  * Yes only when a document stored the value AND the incoming document outranks every document known
  * to have printed it (provenance lineage and text receipts). Anything unknown keeps the stored value,
  * so a website, exchange or ADMIN value is never replaced here. A list is replaced whole, and never
- * by a shorter one: the reader may have cut it off.
+ * by a shorter one: the reader may have cut it off. The ruled objects table is the exception (OD-325):
+ * it is read whole, up to its own total, or not at all.
  */
 import { normalizeReceiptValue } from '../../config/plan-supersession-rule.mjs';
 import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
@@ -31,7 +32,9 @@ export function laterDocumentSupersedes(input: CoverSupersedeInput): boolean {
   // Every filing document type writes `field_sources.source` as DRHP.
   if (provenance?.source !== 'DRHP') return false;
   if (column !== 'registrar') {
-    if (!Array.isArray(stored) || !Array.isArray(incoming) || incoming.length < stored.length) return false;
+    if (!Array.isArray(stored) || !Array.isArray(incoming)) return false;
+    const wholeTable = column === 'objectives' && incoming.every((o) => (o as { basis?: unknown })?.basis === 'table');
+    if (incoming.length === 0 || (incoming.length < stored.length && !wholeTable)) return false;
   }
   const storedValue = normalizeReceiptValue(stored);
   if (storedValue === null || normalizeReceiptValue(incoming) === null) return false;

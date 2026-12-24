@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DataConsolidationService } from '../../../src/services/data-consolidation-service.js';
 import type { FieldSourcesRepository, DataConflictsRepository } from '@ipodhan/shared';
-import { pickSupersedingReceipt } from '../../../src/services/cover-column-supersede.js';
+import { laterDocumentSupersedes, pickSupersedingReceipt } from '../../../src/services/cover-column-supersede.js';
 
 vi.mock('../../../src/config/feature-flags.js', () => ({
   FEATURE_FLAGS: {
@@ -119,5 +119,23 @@ describe('stored-row repair plan: the same decision as the live path (A13)', () 
 
   it('keeps a stored value the final document printed', () => {
     expect(plan(FINAL, [receipt(DRAFT, 'DRHP'), receipt(FINAL, 'RHP')])).toBeNull();
+  });
+});
+
+describe('a shorter objects list from the final document (OD-325)', () => {
+  const line = (sno: number, basis?: 'table') => ({ sno, description: `Object ${sno}`, amount: sno, ...(basis ? { basis } : {}) });
+  const supersedes = (incoming: unknown) =>
+    laterDocumentSupersedes({
+      column: 'objectives',
+      stored: [line(1, 'table'), line(2, 'table'), line(3, 'table')],
+      incoming,
+      incomingDocument: { docType: 'RHP', documentId: 'rhp-1' },
+      provenance: { source: 'DRHP', dataLineage: { docType: 'DRHP', documentId: 'drhp-1' } },
+      receipts: [],
+    });
+
+  it('replaces the draft list when it was read from the ruled table, which is whole or refused', () => {
+    expect(supersedes([line(1, 'table'), line(2, 'table')])).toBe(true);
+    expect(supersedes([line(1), line(2)])).toBe(false);
   });
 });
