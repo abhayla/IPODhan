@@ -5,6 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createSubscriptionSnapshot } from '../../../src/services/data-persister.js';
 import { validateSubscriptionData } from '../../../src/utils/validators.js';
+import { confirmReading, markReading } from '../../../src/services/final-subscription-marks.js';
 
 const computed = {
   ipoCompanyName: 'Maharaja Polyfab',
@@ -55,5 +56,19 @@ describe('a subscription total computed from BSE bids', () => {
     await createSubscriptionSnapshot(repository as never, 'ipo-8167', printed, { source: 'BSE', fieldSources: fieldSources as never });
 
     expect(fieldSources.trackFieldUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('the final pass marks keep a computed total marked (OD-310)', () => {
+  it.each([
+    ['the read mark', (store: never) => markReading(store, 'ipo-8167', 'BSE', 'snap-1', computed.timestamp)],
+    ['the confirmation', (store: never) => confirmReading(store, 'ipo-8167', 'BSE', 'snap-1')],
+  ])('%s', async (_name, mark) => {
+    const trackFieldUpdate = vi.fn(async (_input: { dataLineage: Record<string, unknown> }) => ({}));
+    const findByField = async () => ({ source: 'BSE', dataLineage: { method: 'computed-from-bse-bids', computedFromBids: true, snapshotId: 'snap-1' } });
+
+    await mark({ findByField, trackFieldUpdate } as never);
+
+    expect(trackFieldUpdate.mock.calls[0][0].dataLineage).toMatchObject({ snapshotId: 'snap-1', computedFromBids: true });
   });
 });

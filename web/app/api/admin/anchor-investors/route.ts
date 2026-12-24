@@ -53,7 +53,9 @@ const AnchorInvestorSchema = z.object({
   anchorInvestorsCount: z
     .number()
     .int('Investor count must be an integer')
-    .nonnegative('Investor count cannot be negative'),
+    .nonnegative('Investor count cannot be negative')
+    // Null = the source printed no count; it is saved blank, never as 0 (R-group14 W3).
+    .nullable(),
   investorList: z.array(IndividualInvestorSchema).optional().nullable(),
 });
 

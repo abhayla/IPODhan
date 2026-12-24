@@ -22,6 +22,7 @@ import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { makePromoterHoldingCheckDeps, runPromoterHoldingCheck } from './services/promoter-holding-check.js';
+import { createCyclePageReader } from './services/chittorgarh-page-reader.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { runIssueStructureFillJob, makeIssueStructureFillDeps } from './services/chittorgarh-issue-structure-fill.js';
 import { runMarketMakerFillJob, makeMarketMakerFillDeps } from './services/market-maker-fill.js';
@@ -136,7 +137,8 @@ import { IPORepository, IpoFieldPlanRepository } from '@ipodhan/shared';
 import { FieldSourceOverridesRepository } from '@ipodhan/shared/repositories/field-source-overrides-repository';
 import { randomUUID, createHash } from 'crypto';
 import { db, ScraperLogRepository, getRedisClient, SubscriptionRepository } from '@ipodhan/shared';
-import { subscriptionFinality, SUBSCRIPTION_CONFIRMED_METHOD } from '@ipodhan/shared/utils/subscription-finality';
+import { subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { confirmReading, isSettled, markReading } from './services/final-subscription-marks.js';
 import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
 import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
 import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
@@ -502,23 +504,18 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       const latest = await subscriptionRepository.findLatest(c.id, c.unproven ? { scope: 'ALL' } : undefined);
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
       if (!latest || !Number.isFinite(total)) return null;
-      const marker = await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription');
-      const confirmed = subscriptionFinality(marker, latest.id).state === 'confirmed';
-      return { id: latest.id, total, at: latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed };
+      const finality = subscriptionFinality(await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription'), latest.id);
+      return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed: isSettled(finality) };
     },
-    confirm: async (c, snapshotId) => {
-      // A total computed from BSE's bids stays marked as computed once it is confirmed.
-      const computed = ((await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription'))?.dataLineage as { computedFromBids?: boolean } | null)?.computedFromBids;
-      await fieldSources.trackFieldUpdate({
-        ipoId: c.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: c.bseIpoNo ? 'BSE' : 'NSE', confidence: 100,
-        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId, ...(computed ? { computedFromBids: true } : {}) }, updatedBy: 'FINAL_SUBSCRIPTION_PASS',
-      } as never);
-    },
+    confirm: (c, snapshotId) => confirmReading(fieldSources, c.id, c.bseIpoNo ? 'BSE' : 'NSE', snapshotId),
     persist: async (ipoId, subscription) => {
       const validated = validateSubscriptionData(subscription);
       if (!validated.success) throw new Error(`Final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
       // Only the NSE whole-market reading carries `coverage`; the BSE one is BSE's own book.
-      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: validated.data!.coverage ? 'NSE' : 'BSE', redis, mustBeShown: true });
+      const source = validated.data!.coverage ? 'NSE' : 'BSE';
+      const id = await createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source, redis, mustBeShown: true });
+      if (id !== null) await markReading(fieldSources, ipoId, source, id, validated.data!.timestamp);
+      return id;
     },
     isProtected: (ipoId) => isSubscriptionWriteProtected(fieldProtection, ipoId),
   });
@@ -1445,6 +1442,9 @@ async function runDueStepCycle(
     });
   }
 
+  // One page read per IPO and cycle for every fill below: spaced, stopped after failures in a row, time-boxed.
+  const cgPages = createCyclePageReader(fetchChittorgarhDetailHtml, { logger });
+
   // OD-241 + field 13: the issuer's registered office, contact and sector from the IPO's own Chittorgarh page,
   // fill-only, every status. Every cycle (25 pages a day left 200 listed IPOs blank for over a week); the cap is
   // ISSUER_CONTACT_PAGES_PER_CYCLE, and a row read recently is skipped. Least recently tried row first.
@@ -1454,7 +1454,7 @@ async function runDueStepCycle(
         makeIssuerContactJobDeps({
           db, filterPatchUnderHold: filterPatchUnderHold as never,
           insertDetailsRowIfMissing: (id) => makeIpoDetailsWriter().insertIfMissing!(id, { dataSource: 'CHITTORGARH' }),
-          fieldSources: new FieldSourcesRepository(db, redis), redis, fetchHtml: fetchChittorgarhDetailHtml, logger,
+          fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: cgPages.fetchHtml, logger,
         })
       );
       // A dead page goes to the back of the queue and is named in the log; only a systemic failure (most reads failed) fails the step.
@@ -1470,7 +1470,7 @@ async function runDueStepCycle(
       const summary = await runIssueStructureFillJob(
         makeIssueStructureFillDeps({
           db, redis, filterPatchUnderHold: filterPatchUnderHold as never,
-          fieldSources: new FieldSourcesRepository(db, redis) as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
+          fieldSources: new FieldSourcesRepository(db, redis) as never, fetchHtml: cgPages.fetchHtml, logger,
         })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issue structure fill: ${f.slug}: ${f.cause}`) };
@@ -1491,7 +1491,7 @@ async function runDueStepCycle(
   if (FEATURE_FLAGS.ENABLE_CHITTORGARH_VALUE_FILL) {
     await runCycleStep('aggregator:CHITTORGARH_VALUE_FILL', async () => {
       const summary = await runChittorgarhValueFill(
-        makeChittorgarhValueFillDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
+        makeChittorgarhValueFillDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh value fill: ${f.slug}: ${f.cause}`) };
       return { success: true };
@@ -1506,7 +1506,7 @@ async function runDueStepCycle(
     });
     await runCycleStep('aggregator:CHITTORGARH_OFFER_FILL', async () => {
       const summary = await runChittorgarhOfferFill(
-        makeChittorgarhOfferFillDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })
+        makeChittorgarhOfferFillDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
       );
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh offer fill: ${f}`) };
       return { success: true };
@@ -1519,12 +1519,14 @@ async function runDueStepCycle(
     const summary = await runKpiPeriodFill(
       makeKpiPeriodFillDeps({
         db, filterPatchUnderHold: filterPatchUnderHold as never,
-        redis, fetchHtml: fetchChittorgarhDetailHtml, logger,
+        redis, fetchHtml: cgPages.fetchHtml, logger,
       })
     );
     if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `kpi period fill: ${f.slug}: ${f.cause}`) };
     return { success: true };
   });
+
+  logger.info(cgPages.summary(), 'chittorgarh pages this cycle');
 
   // Each step stamps its OWN key on its OWN result. A failed fill must not
   // suppress its own retry (the original bug), and must not un-stamp the

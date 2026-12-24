@@ -1,7 +1,7 @@
 /**
  * E-kpi-part-year-return: name the full fiscal year behind each stored period figure, from the IPO's own Chittorgarh
  * page, and replace a stored part-year figure with the full year the page prints. Runs every scraper cycle, a few
- * pages at a time, open and upcoming issues first; a figure it cannot prove stays unstamped and is not shown.
+ * pages at a time, open, upcoming and just-listed (closed in the last 30 days) issues first; a figure it cannot prove stays unstamped and is not shown.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -9,18 +9,19 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import * as schema from '@ipodhan/shared/db/schema';
-import { PERIOD_FIELDS, isAdminFinal, provenYear, sameFigure, type KpiPeriods, type PeriodField } from '@ipodhan/shared/utils/kpi-period';
+import { PERIOD_FIELDS, isAdminFinal, provenYear, sameFigure, type KpiPeriods, type PeriodField, type PeriodStatementRow } from '@ipodhan/shared/utils/kpi-period';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { readChittorgarhKpiPeriods, type KpiPeriodRead } from '../scrapers/chittorgarh-detail-financials.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
+import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 
 export const KPI_PERIOD_PAGES_PER_CYCLE = 25;
 export const KPI_PERIOD_REREAD_MS = 20 * 60 * 60 * 1000;
 /** A page that failed is asked again after this, behind the rows never read. */
 export const KPI_PERIOD_RETRY_MS = 2 * 60 * 60 * 1000;
 const COLUMN: Record<PeriodField, string> = {
-  roe: 'roe', ronw: 'ronw', preIpoEps: 'pre_ipo_eps', postIpoEps: 'post_ipo_eps', eps: 'eps', peRatio: 'pe_ratio',
+  roe: 'roe', ronw: 'ronw', debtToEquity: 'debt_to_equity', preIpoEps: 'pre_ipo_eps', postIpoEps: 'post_ipo_eps', eps: 'eps', peRatio: 'pe_ratio',
 };
 
 export interface KpiPeriodDecision {
@@ -31,28 +32,45 @@ export interface KpiPeriodDecision {
 }
 
 /**
+ * A value with no source record is unproven (OD-304), so the page's full-year figure may replace these ratios whatever
+ * is stored. Earnings per share and P/E are not in the list: the source computes them, and OD-296 does not take them.
+ */
+const UNSOURCED_REPLACEABLE: ReadonlySet<PeriodField> = new Set(['roe', 'ronw', 'debtToEquity']);
+
+/**
  * The one decision, pure. A stored value equal to the page's full-year cell is stamped. A different value is replaced
- * only when the page itself wrote it: its source is CHITTORGARH, or no source is recorded and it equals the page's
- * part-year cell. A document or admin value is never replaced.
+ * when the page itself wrote it (source CHITTORGARH), or nothing proves it: no source is recorded and it is a ratio or
+ * it equals the page's part-year cell. A value an offer document's statements print for their latest full year, a
+ * value with a document source, and an admin value are never replaced.
  */
 export function decideKpiPeriods(
   stored: Partial<Record<PeriodField, { value: number | null; source: string | null }>>,
   periods: KpiPeriods | null,
-  page: KpiPeriodRead
+  page: KpiPeriodRead,
+  statements: readonly PeriodStatementRow[] = []
 ): KpiPeriodDecision {
   const out: KpiPeriodDecision = { stamps: {}, replace: {} };
+  // A page whose full year is older than the document's cannot correct anything.
+  const documentIsNewer = statements.some((r) => r.fiscalYear > page.fiscalYear && (!r.periodEnd || r.periodEnd.slice(5, 7) === '03'));
   for (const field of PERIOD_FIELDS) {
     const s = stored[field];
     const full = page.full[field];
-    if (!s || s.value === null || s.source === 'ADMIN' || full === undefined) continue;
-    if (provenYear(field, s.value, periods) !== null) continue;
+    if (!s || s.value === null) continue;
+    if (s.source === 'ADMIN') {
+      // Debt to equity an admin saved before it needed a year carries no stamp; it is final (OD-102), so stamp it.
+      if (field === 'debtToEquity' && !isAdminFinal(field, s.value, periods)) out.stamps[field] = { fy: null, v: s.value };
+      continue;
+    }
+    if (full === undefined || isAdminFinal(field, s.value, periods)) continue;
+    if (provenYear(field, s.value, periods, statements) !== null) continue;
     if (sameFigure(s.value, full)) {
       out.stamps[field] = { fy: page.fiscalYear, v: s.value };
       continue;
     }
     const partYear = field === 'roe' || field === 'ronw' ? page.partYear[field] ?? [] : [];
-    const pageWroteIt = s.source === 'CHITTORGARH' || (s.source === null && partYear.some((p) => sameFigure(p, s.value!)));
-    if (!pageWroteIt) continue;
+    const unproven =
+      s.source === null && (UNSOURCED_REPLACEABLE.has(field) || partYear.some((p) => sameFigure(p, s.value!)));
+    if (documentIsNewer || !(s.source === 'CHITTORGARH' || unproven)) continue;
     out.replace[field] = full;
     out.stamps[field] = { fy: page.fiscalYear, v: full };
   }
@@ -67,6 +85,7 @@ export interface KpiPeriodCandidate {
   live: boolean;
   stored: Partial<Record<PeriodField, { value: number | null; source: string | null }>>;
   periods: KpiPeriods | null;
+  statements?: readonly PeriodStatementRow[];
 }
 
 export interface KpiPeriodFillDeps {
@@ -93,7 +112,7 @@ export interface KpiPeriodFillSummary {
 const unprovenRow = (c: KpiPeriodCandidate): boolean =>
   PERIOD_FIELDS.some((f) => {
     const v = c.stored[f]?.value;
-    return v !== null && v !== undefined && provenYear(f, v, c.periods) === null && !isAdminFinal(f, v, c.periods);
+    return v !== null && v !== undefined && provenYear(f, v, c.periods, c.statements) === null && !isAdminFinal(f, v, c.periods);
   });
 
 export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = KPI_PERIOD_PAGES_PER_CYCLE): Promise<KpiPeriodFillSummary> {
@@ -104,10 +123,13 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
   s.candidates = all.length;
   const due = all
     .filter((c) => now - (c.periods?.checkedAt ?? 0) >= KPI_PERIOD_REREAD_MS)
-    // Stable: never-checked rows first, open and upcoming ahead of the rest, else the loader's order (most recently listed first).
+    // Stable: never-checked rows first, open, upcoming and just-listed ahead of the rest, else the loader's order (most recently listed first).
     .sort((a, b) => Number(b.live) - Number(a.live) || (a.periods?.checkedAt ?? 0) - (b.periods?.checkedAt ?? 0));
-  s.deferred = Math.max(0, due.length - pagesPerCycle);
-  for (const c of due.slice(0, pagesPerCycle)) {
+  for (const c of due) {
+    if (s.read >= pagesPerCycle) {
+      s.deferred++;
+      continue;
+    }
     s.read++;
     try {
       const html = await deps.fetchHtml(c.verifierUrl);
@@ -115,12 +137,17 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
       const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       const page = own ? readChittorgarhKpiPeriods(html) : null;
-      const decision = page ? decideKpiPeriods(c.stored, c.periods, page) : { stamps: {}, replace: {} };
+      const decision = page ? decideKpiPeriods(c.stored, c.periods, page, c.statements) : { stamps: {}, replace: {} };
       const replaced = await deps.save(c, decision, now);
       s.stamped += Object.keys(decision.stamps).length;
       if (replaced.length > 0) s.replaced.push({ slug: c.slug, fields: replaced });
       if (Object.keys(decision.stamps).length === 0) s.unproven.push(c.slug);
     } catch (err) {
+      if (err instanceof ChittorgarhPageNotAsked) {
+        s.read--;
+        s.deferred++;
+        continue;
+      }
       s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
       deps.logger.warn({ ipoId: c.ipoId, slug: c.slug, err }, 'kpi period fill: failed');
       try {
@@ -150,13 +177,18 @@ export function makeKpiPeriodFillDeps(args: {
     async loadCandidates() {
       const res = await db.execute(
         sql`select i.id::text as id, i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
-                   i.status::text in ('OPEN','UPCOMING') as "live", f.kpi_periods as "periods",
-                   f.roe, f.ronw, f.pre_ipo_eps as "preIpoEps", f.post_ipo_eps as "postIpoEps", f.eps, f.pe_ratio as "peRatio",
+                   (i.status::text in ('OPEN','UPCOMING') or i.close_date >= (now() at time zone 'Asia/Kolkata')::date - 30) as "live",
+                   f.kpi_periods as "periods",
+                   f.roe, f.ronw, f.debt_to_equity as "debtToEquity", f.pre_ipo_eps as "preIpoEps", f.post_ipo_eps as "postIpoEps", f.eps, f.pe_ratio as "peRatio",
                    (select jsonb_object_agg(s.field_name, s.source) from field_sources s
-                     where s.ipo_id = i.id and s.table_name = 'financial_data' and coalesce(s.row_key, '') = '') as "sources"
+                     where s.ipo_id = i.id and s.table_name = 'financial_data' and coalesce(s.row_key, '') = '') as "sources",
+                   (select jsonb_agg(jsonb_build_object('fiscalYear', st.fiscal_year, 'periodEnd', st.period_end,
+                             'roe', st.roe, 'ronw', st.ronw, 'debtToEquity', st.debt_to_equity,
+                             'epsBasic', st.eps_basic, 'epsDiluted', st.eps_diluted))
+                      from financial_statements st where st.ipo_id = i.id) as "statements"
             from ${schema.ipos} i join ${schema.financialData} f on f.ipo_id = i.id
             where i.verifier_url like 'https://www.chittorgarh.com/ipo/%' and i.hidden_at is null
-              and coalesce(f.roe, f.ronw, f.pre_ipo_eps, f.post_ipo_eps, f.eps, f.pe_ratio) is not null
+              and coalesce(f.roe, f.ronw, f.debt_to_equity, f.pre_ipo_eps, f.post_ipo_eps, f.eps, f.pe_ratio) is not null
             order by coalesce(i.listing_date, i.open_date) desc nulls last`
       );
       return (res.rows as Array<Record<string, unknown>>).map((r) => {
@@ -164,8 +196,9 @@ export function makeKpiPeriodFillDeps(args: {
         return {
           ipoId: String(r.id), slug: String(r.slug), companyName: String(r.companyName), verifierUrl: String(r.verifierUrl),
           live: r.live === true, periods: (r.periods ?? null) as KpiPeriods | null,
+          statements: (r.statements ?? []) as PeriodStatementRow[],
           stored: Object.fromEntries(
-            PERIOD_FIELDS.map((f) => [f, { value: r[f] === null || r[f] === undefined ? null : Number(r[f]), source: sources[f] ?? null }])
+            PERIOD_FIELDS.map((f) => [f, { value: r[f] === null || r[f] === undefined ? null : Number(r[f]), source: sources[f] ?? sources[COLUMN[f]] ?? null }])
           ),
         };
       });

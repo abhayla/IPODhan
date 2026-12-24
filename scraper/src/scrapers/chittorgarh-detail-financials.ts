@@ -400,7 +400,7 @@ export function readChittorgarhFinancialData(html: string): Map<string, DetailRe
 export interface KpiPeriodRead {
   /** The latest full fiscal year of the KPI table; every value in `full` is for it. */
   fiscalYear: number;
-  full: Partial<Record<'roe' | 'ronw' | 'preIpoEps' | 'postIpoEps' | 'eps' | 'peRatio', number>>;
+  full: Partial<Record<'roe' | 'ronw' | 'debtToEquity' | 'preIpoEps' | 'postIpoEps' | 'eps' | 'peRatio', number>>;
   /** Figures of the same 31 March column that only `financial_statements` holds or also holds. */
   yearRatios: Partial<Record<'roe' | 'ronw' | 'debtToEquity' | 'roce' | 'nav', number>>;
   /** The part-year cells of the same rows: a stored value equal to one of these is a part-year figure. */
@@ -428,6 +428,7 @@ export function readChittorgarhKpiPeriods(html: string): KpiPeriodRead | null {
   };
   take('roe');
   take('ronw');
+  take('debtToEquity');
   take('preIpoEps');
   // The post-issue EPS and P/E are built on the newest earnings. With a part year newer than the last full year the
   // source annualised it, so neither is a yearly figure and neither is claimed.

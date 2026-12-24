@@ -127,8 +127,8 @@ function rupeesIn(row: ValuationStatement, value: string | number | null | undef
  * issuer earns. With no diluted EPS to compare, the printed return on net worth must come from it.
  */
 function isOwnersProfit(row: ValuationStatement, pat: number): boolean {
-  // Pages head a consolidated table as such; a standalone or unheaded one has no minority share.
-  if (row.isConsolidated !== true) return true;
+  // Only a row known to be the parent's alone has no minority share; unknown is treated as consolidated.
+  if (row.isConsolidated === false || row.basis === 'STANDALONE') return true;
   const netWorth = rupeesIn(row, row.netWorth);
   const ronw = num(row.ronw);
   return netWorth !== null && netWorth > 0 && ronw !== null && ronw > 0 && Math.abs((pat / netWorth) * 100 / ronw - 1) <= RONW_FIT;

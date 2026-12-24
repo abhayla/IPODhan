@@ -10,6 +10,12 @@ describe('hideUnprovenPeriodFigures', () => {
     expect(out).toMatchObject({ roe: null, ronw: null, preIpoEps: null, postIpoEps: null, eps: null, peRatio: null, netWorth: '102.33' });
   });
 
+  it('hides debt to equity with no proven year, and shows it once stamped or printed by a full-year statement (OD-304)', () => {
+    expect(hideUnprovenPeriodFigures({ debtToEquity: '0.18' })!.debtToEquity).toBeNull();
+    expect(hideUnprovenPeriodFigures({ debtToEquity: '0.55', kpiPeriods: { debtToEquity: { fy: 2025, v: 0.55 } } })!.debtToEquity).toBe('0.55');
+    expect(hideUnprovenPeriodFigures({ debtToEquity: '0.55' }, [{ fiscalYear: 2025, periodEnd: '2025-03-31', debtToEquity: '0.55' }])!.debtToEquity).toBe('0.55');
+  });
+
   it('shows a figure whose stamp matches the stored value, naming the year', () => {
     const out = hideUnprovenPeriodFigures({ ...innovision, roe: '35.45', kpiPeriods: { roe: { fy: 2025, v: 35.45 } } })!;
     expect(out.roe).toBe('35.45');

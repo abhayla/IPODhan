@@ -15,9 +15,22 @@ import logger from '../utils/logger.js';
 const LIST_TTL_MS = 30 * 60 * 1000;
 let cached: { at: number; pages: ReportPage[] } | undefined;
 
+const LIST_RETRY_MS = 5 * 60 * 1000;
+let failedRead: { at: number; error: unknown } | undefined;
+
 /** The list read, kept for half an hour. A failed or short read throws: a link that cannot be checked writes nothing. */
 export async function readListPages(): Promise<readonly ReportPage[]> {
   if (cached && Date.now() - cached.at < LIST_TTL_MS) return cached.pages; // app-clock-ok: cache age in this process
+  if (failedRead && Date.now() - failedRead.at < LIST_RETRY_MS) throw failedRead.error; // app-clock-ok: age in this process
+  try {
+    return await fetchListPages();
+  } catch (error) {
+    failedRead = { at: Date.now(), error }; // app-clock-ok: age in this process
+    throw error;
+  }
+}
+
+async function fetchListPages(): Promise<readonly ReportPage[]> {
   const records = await fetchReport82({ requireAllYears: true });
   if (records.length < REPORT82_MIN_ROWS) throw new Error(`Chittorgarh report 82 returned ${records.length} rows, below the floor of ${REPORT82_MIN_ROWS}: page links not checked`);
   cached = { at: Date.now(), pages: reportPagesOf(records) }; // app-clock-ok: cache age in this process

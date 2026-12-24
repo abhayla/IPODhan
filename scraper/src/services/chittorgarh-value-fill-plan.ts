@@ -75,6 +75,11 @@ export interface FillPlanInput {
   adminHeld: ReadonlySet<string>;
   /** Figures a document check refused and no later read accepted. */
   refusals?: readonly RefusedNumber[];
+  /**
+   * `table|rowKey|column` of stored draft figures the page hides (OD-281/287). The fill may replace one; a
+   * final-document, exchange or admin value is never among them (OD-306).
+   */
+  hiddenDrafts?: ReadonlySet<string>;
 }
 
 /** `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim. */
@@ -98,7 +103,7 @@ export interface StatementFill {
 export interface FillPlan {
   statements: StatementFill[];
   financialData: FillCell[];
-  kpiStamps: Partial<Record<(typeof PERIOD_RATIOS)[number], { fy: number; v: number }>>;
+  kpiStamps: Partial<Record<(typeof PERIOD_RATIOS)[number] | 'debtToEquity', { fy: number; v: number }>>;
   /** Why figures stayed blank. */
   skipped: string[];
 }
@@ -127,15 +132,19 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   const owns = (t: string, rowKey: string, column: string, stored: unknown): boolean => {
     const p = input.provenance.get(provenanceKey(t, rowKey, column));
     if (!p || p.source !== 'CHITTORGARH') return false;
-    if (receiptsOf(t, rowKey, column).some((r) => same(r.value, stored))) return false;
+    // A draft's number the fill recorded as confirmed stays the fill's: it follows the page (OD-306).
+    const confirmed = p.markedValue !== undefined && receiptsOf(t, rowKey, column).every((r) => r.docType === 'DRHP');
+    if (!confirmed && receiptsOf(t, rowKey, column).some((r) => same(r.value, stored))) return false;
     return p.markedValue === undefined || same(p.markedValue, stored);
   };
+
+  const hidden = (t: string, rowKey: string, column: string) => !!input.hiddenDrafts?.has(provenanceKey(t, rowKey, column));
 
   /** The cell to write for one column, or null to leave it as it is. */
   const cell = (t: 'financial_statements' | 'financial_data', rowKey: string, column: string, stored: unknown, next: string | null): FillCell | null => {
     if (input.adminHeld.has(`${t}.${column}`) || input.adminHeld.has(`${t}.*`)) return null;
     const mine = present(stored) && owns(t, rowKey, column, stored);
-    if (present(stored) && !mine) return null;
+    if (present(stored) && !mine && !hidden(t, rowKey, column)) return null;
     if (next === null) return mine ? { column, value: null } : null;
     const factors = RATIOS.has(column) ? [1] : AMOUNT_UNIT_FACTORS;
     if (wasRefused(input.refusals, REFUSAL_TABLES, [column, ...(REFUSAL_ALIASES[column] ?? [])], next, factors)) {
@@ -148,6 +157,12 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       receipts.some((r) => r.docType === 'DRHP' && same(r.value, next)) &&
       !receipts.some((r) => r.docType !== 'DRHP' && same(r.value, next));
     if (supersededDraft) {
+      // OD-306: the page prints the hidden draft's own number and no other document printed this cell:
+      // record Chittorgarh as the second source, which shows it.
+      if ((mine || hidden(t, rowKey, column)) && same(stored, next) && receipts.every((r) => r.docType === 'DRHP')) {
+        const marked = mine && input.provenance.get(provenanceKey(t, rowKey, column))?.marked;
+        return marked ? null : { column, value: next, same: true };
+      }
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: equals a superseded draft figure`);
       return mine ? { column, value: null } : null;
     }
@@ -162,7 +177,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   };
 
   const flagIsOurs = (rowKey: string) => input.provenance.get(provenanceKey('financial_statements', rowKey, 'isConsolidated'))?.source === 'CHITTORGARH';
-  const clash = basisClash(table, input.statements, owns, flagIsOurs);
+  const clash = basisClash(table, input.statements, owns, flagIsOurs, hidden);
   if (clash) plan.skipped.push(`figures left blank: ${clash}`);
   const usable = table && !clash ? table : null;
   // The fill's own cells go when the page is on another basis or prints no table. A table that cannot be read keeps them.
@@ -209,7 +224,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     if (cells.length === 0) continue;
     const fiscalYear = prior?.fiscalYear ?? fiscalYearOf(column!.end);
     const merged = { fiscalYear, basis: 'RESTATED' as const, unit, isConsolidated: prior?.isConsolidated ?? usable?.consolidated ?? null,
-      ...Object.fromEntries(COMPARED_AMOUNTS.map((c) => [c, present(prior?.[c]) ? Number(prior![c]) : null])),
+      ...Object.fromEntries(COMPARED_AMOUNTS.map((c) => [c, present(prior?.[c]) && !hidden('financial_statements', key, c) ? Number(prior![c]) : null])),
       ...Object.fromEntries(cells.map((x) => [x.column, x.value === null ? null : Number(x.value)])) };
     const faults = checkFinancials([merged], {} as never);
     if (faults.some((f) => /NET_WORTH_ABOVE_ASSETS/.test(JSON.stringify(f)))) {
@@ -246,7 +261,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   }
   const after = (column: string) => {
     const written = plan.financialData.find((c) => c.column === column);
-    return written ? written.value : stored[column];
+    return written ? written.value : hidden('financial_data', '', column) ? null : stored[column];
   };
   const [netWorth, totalAssets] = BALANCE_PAIR.map(after);
   if (present(netWorth) && present(totalAssets)) {
@@ -265,8 +280,14 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   };
   // Ratios are worked on a basis too: an unclear or clashing one leaves them blank.
   const debtToEquity = usable ? read('debtToEquity') : null;
-  if (debtToEquity !== null) push('debtToEquity', debtToEquity);
-  else if (gone || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
+  if (debtToEquity !== null) {
+    push('debtToEquity', debtToEquity);
+    const written = plan.financialData.find((c) => c.column === 'debtToEquity');
+    if (input.kpi && (written ? written.value === debtToEquity : same(stored.debtToEquity, debtToEquity)) &&
+      !wasRefused(input.refusals, REFUSAL_TABLES, ['debtToEquity'], debtToEquity)) {
+      plan.kpiStamps.debtToEquity = { fy: input.kpi.fiscalYear, v: Number(debtToEquity) };
+    }
+  } else if (gone || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
   for (const column of PERIOD_RATIOS) {
     const full = usable ? input.kpi?.full[column] : undefined;
     if (full === undefined) {
@@ -289,7 +310,8 @@ function basisClash(
   table: Extract<WitnessTable, { periods: unknown }> | null,
   statements: readonly StoredStatement[],
   owns: (t: string, rowKey: string, column: string, stored: unknown) => boolean,
-  flagIsOurs: (rowKey: string) => boolean
+  flagIsOurs: (rowKey: string) => boolean,
+  hidden: (t: string, rowKey: string, column: string) => boolean
 ): string | null {
   if (!table) return null;
   if (!table.restated) return 'the page does not say its figures are restated';
@@ -297,16 +319,19 @@ function basisClash(
   let unprinted: number | null = null;
   for (const row of statements) {
     const key = financialStatementsRowKey(row.fiscalYear, row.basis) ?? '';
-    const theirs = Object.entries(row)
+    const stored = Object.entries(row)
       .filter(([c, x]) => !NOT_A_FIGURE.has(c) && present(x) && !owns('financial_statements', key, c, x))
       .map(([c]) => c);
-    if (theirs.length === 0) continue;
+    // A hidden draft figure is not evidence of the page's numbers, but its row keeps the draft's basis label.
+    const theirs = stored.filter((c) => !hidden('financial_statements', key, c));
+    if (stored.length === 0 || (theirs.length === 0 && row.basis === 'STANDALONE')) continue;
     if (row.basis === 'STANDALONE') return 'the documents give standalone figures';
     // A flag the fill set when it created the row says nothing about the document's basis.
     const consolidated = flagIsOurs(key) ? null : (row.isConsolidated ?? null);
     if (consolidated !== null && (table.consolidated === null ? consolidated : consolidated !== table.consolidated)) {
       return `the documents' figures are ${consolidated ? 'consolidated' : 'standalone'}, the page's basis differs or is not stated`;
     }
+    if (theirs.length === 0) continue;
     const column = table.periods.find((p) => p.end === endOf(row));
     let confirmed = consolidated !== null && consolidated === table.consolidated;
     for (const c of COMPARED_AMOUNTS.filter((k) => theirs.includes(k))) {
