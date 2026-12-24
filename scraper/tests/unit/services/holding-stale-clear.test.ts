@@ -55,6 +55,11 @@ describe('staleHoldingReason', () => {
     expect(staleHoldingReason({ ...base, column: 'promoterSharesHeld', stored: { source: 'ADMIN', data_lineage: {} } })).toBeNull();
   });
 
+  it('keeps a figure the same filing gave when it is read again and missed', () => {
+    const same = { source: 'DRHP', data_lineage: { method: 'FILING_EXTRACTION', docType: 'RHP', documentId: 'rhp' } };
+    expect(staleHoldingReason({ ...base, column: 'promoterHoldingPostIssue', stored: same })).toBeNull();
+  });
+
   it('blanks an advert or draft figure the final filing does not give', () => {
     const noPre = { ...base, preWritten: false, column: 'promoterHoldingPreIssue' } as const;
     expect(staleHoldingReason({ ...noPre, stored: stored('PRICE_BAND_AD') })).toContain('one promoter row');
@@ -80,7 +85,13 @@ describe.each([
   ['Travelstack', 90.42, 25.48],
   ['Supreet', 81.26, 73.22],
 ])("%s: a draft's holding is never shown once the final filing is read", (_name, draft, final) => {
-  const run = async (docType: string, pre: number | null, db: unknown, finalRead: boolean) => {
+  const run = async (
+    docType: string,
+    pre: number | null,
+    db: unknown,
+    finalRead: boolean,
+    extra: { receipts?: unknown[]; post?: number } = {}
+  ) => {
     const upsert = vi.fn(async () => undefined);
     const deps = {
       ipoRepository: { findById: vi.fn(async () => ({ id: IPO_ID, companyName: 'X Limited', status: 'CLOSED' })) },
@@ -99,12 +110,17 @@ describe.each([
         finalDocumentRead: vi.fn(async () => finalRead),
         documentRef: vi.fn(async () => null),
         corrigendumOnFile: vi.fn(async () => false),
-        tableReceipts: vi.fn(async () => []),
+        tableReceipts: vi.fn(async (_id: string, table: string) => (table === 'financial_data' ? (extra.receipts ?? []) : [])),
       },
     } as unknown as FilingPersisterDeps;
-    const fields = pre === null ? {} : { promoter_group_holding_pre_pct: { value: pre, check: { passed: true } } };
+    const fields = {
+      ...(pre === null ? {} : { promoter_group_holding_pre_pct: { value: pre, check: { passed: true } } }),
+      ...(extra.post ? { promoter_group_holding_post_pct: { value: extra.post, check: { passed: true } } } : {}),
+    };
     await persistFilingExtraction(IPO_ID, { unit: 'MILLION', fields } as never, { apply: true, docType } as never, deps);
-    return (upsert.mock.calls as any[]).map((c) => c[0].promoterHoldingPreIssue).filter(Boolean);
+    return (upsert.mock.calls as any[])
+      .flatMap((c) => [c[0].promoterHoldingPreIssue, c[0].promoterHoldingPostIssue])
+      .filter(Boolean);
   };
 
   it('draft first: the final figure replaces it', async () => {
@@ -128,6 +144,14 @@ describe.each([
     );
     expect(await run('DRHP', draft, db, true)).toEqual([]);
     expect(values.promoter_holding_pre_issue).toBe(final);
+  });
+
+  // A version bump reads the prospectus first and the RHP after it.
+  it('writes no after-issue figure from an RHP read after the prospectus', async () => {
+    const { db } = store({ promoter_holding_pre_issue: final, promoter_holding_post_issue: null, promoter_shares_held: null }, {});
+    const receipts = [{ rowKey: '', fieldName: 'promoterHoldingPreIssue', value: String(final), document: { documentId: 'pro', docType: 'PROSPECTUS' } }];
+    const written = await run('RHP', final, db, false, { receipts, post: 20 });
+    expect(written).toEqual([]);
   });
 
   it('blanks the older after-issue figure and shares line beside a new before-issue figure', async () => {

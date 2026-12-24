@@ -5133,6 +5133,9 @@ export async function persistFilingExtraction(
     const fdWritable = Object.fromEntries(
       Object.entries(fdAllowed).filter(([col]) => !fdRank('', col).keepStored && !heldColumns.has(col))
     ) as typeof fdAllowed;
+    // The pair comes from one filing: a read whose before-issue figure is outranked (an RHP read again after
+    // the prospectus), or that gives none, writes no after-issue figure beside another filing's.
+    if (preHold === null || fdRank('', 'promoterHoldingPreIssue').keepStored) delete fdWritable.promoterHoldingPostIssue;
     for (const col of ['promoterHoldingPreIssue', 'promoterHoldingPostIssue'] as const) {
       if (col in fdWritable) holdingWritten.add(col);
     }

@@ -52,14 +52,18 @@ export function staleHoldingReason(input: {
 }): string | null {
   const { column, docType, documentId, writtenNow, preWritten, stored } = input;
   if (writtenNow || stored?.source === 'ADMIN') return null;
-  const lineage = (stored?.data_lineage ?? {}) as { method?: unknown; docType?: unknown };
+  const lineage = (stored?.data_lineage ?? {}) as { method?: unknown; docType?: unknown; documentId?: unknown };
   const from = lineage.method === 'FILING_EXTRACTION' && typeof lineage.docType === 'string' ? lineage.docType : null;
   const fromAdvert = from === 'PRICE_BAND_AD';
+  // The same filing read again: a figure it gave before stays unless that read refuses it (reread-answer-clear.ts).
+  if (from && documentId && lineage.documentId === documentId) return null;
   if (from && !fromAdvert && incomingDocumentOutranksStored(from, { docType, documentId }, column, 'financial_data') === false) {
     return null;
   }
   const paired = column !== 'promoterHoldingPreIssue' && preWritten;
-  if (paired) return column === 'promoterHoldingPostIssue' ? AWAITS_PRICE_REASON : 'not read from the filing that gave the holding';
+  if (paired) {
+    return column === 'promoterHoldingPostIssue' && docType !== 'PROSPECTUS' ? AWAITS_PRICE_REASON : 'not read from the filing that gave the holding';
+  }
   if (fromAdvert) return 'a price band advert gives one promoter row, not the promoter group';
   if (from === 'DRHP' && isFinalDocumentType(docType)) return 'the final filing read does not give the draft figure';
   return null;
