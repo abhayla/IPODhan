@@ -1931,6 +1931,10 @@ async function upsertIPOInScope(
         // and never clobbers an existing value with a fresh non-match).
         registrarId: (await resolveRegistrarIdSafe(sanitizeRegistrar(scrapedIPO.registrar))) ?? undefined,
         leadManagers: sanitizeLeadManagers(scrapedIPO.leadManagers),
+        // The offer document's objects of the issue. An empty list claims nothing, so it never erases stored lines.
+        objectives: (scrapedIPO as { objectives?: IPOInsert['objectives'] }).objectives?.length
+          ? (scrapedIPO as { objectives?: IPOInsert['objectives'] }).objectives
+          : undefined,
         // Never two boards on a new SME row: a page naming both leaves the exchange unknown.
         listingExchanges: violatesSmeSingleExchange(scrapedIPO.segment, listingExchanges) ? undefined : listingExchanges,
         lastScrapedAt: new Date(), // Track last successful scrape time (Story 7.4)
