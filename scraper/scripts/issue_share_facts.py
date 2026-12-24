@@ -46,9 +46,9 @@ _DISCOUNT_PAGES = 6
 # A fresh issue or offer for sale row whose share count is printed as "[\u25cf]", a bare dot or bullet.
 # Whatever follows the blank (a footnote mark, more words), only a rupee unit makes it an amount.
 _BLANK_PART_RX = re.compile(
-    r"(?:fresh\s+(?:issue|offer)|offer\s+for\s+sale)(?:\s*\(\d\))?[^\n\u20b9\d]{0,30}?"
-    r"(?:\[\s*[\u25cf\u2022.*]?\s*\]|[\u25cf\u2022]|(?<=\s)\.(?=\s))"
-    r"(?![\s*#^]*(?:\(\d\)\s*)?(?:million|lakhs?|lacs|crores?))", re.I)
+    r"(?:fresh\s+(?:issue|offer)|offer\s+for\s+sale)(?:\(\d{1,2}\)|[^\u20b9\d]){0,60}?"
+    r"(?:\[[^\]\d]{0,4}\]|[\u25cf\u2022]|(?<=\s)\.(?=\s))"
+    r"(?![\s*#^]*(?:\(\d{1,2}\)\s*)*(?:million|lakhs?|lacs|crores?))", re.I)
 # "Offer for Sale Nil": there is no second part, so no two other figures may be taken for the two.
 _NIL_OFS_RX = re.compile(r"offer\s+for\s+sale\s*(?:\(\d\)\s*)?(?:[:\-\u2013\u2014]\s*)?(?:nil\b|not\s+applicable|n\.\s*a\.?|[-\u2013\u2014]\s*$)", re.I | re.M)
 _FRESH_WORDS_RX = re.compile(

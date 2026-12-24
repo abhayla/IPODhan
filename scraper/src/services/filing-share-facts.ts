@@ -187,6 +187,8 @@ export function completeShareSplit(
     const known = (count('freshSharesAtCap') ?? 0) + statedShares;
     if (total === null || known <= total) valuation.ofsShares = statedShares;
   }
+  // Nothing is worked out from a count a scanned page gave.
+  if (['total_offer_shares_at_cap', 'shares_at_cap', 'offer_shares_total', 'ofs_shares'].some((n) => scanned(fields[n]))) return;
   const fresh = count('freshSharesAtCap');
   const ofs = count('ofsShares');
   if (total !== null && ofs !== null && fresh === null && ofs <= total) valuation.freshSharesAtCap = total - ofs;

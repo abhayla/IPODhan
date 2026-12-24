@@ -3970,10 +3970,12 @@ export async function persistFilingExtraction(
   }
   if ((deps.shareFactSwitches ?? shareFactSwitches()).issueSizeShares && options.docType !== 'DRHP' && options.docType !== 'PRICE_BAND_AD') {
     // A disputed offer for sale completes nothing: a fresh or total worked from it would carry the doubt.
-    if (reconciliation.kind !== 'ofs_form_disagreement') {
-      const storedOfs = Number((await loadStoredDetails()).row?.ofsIssue ?? 0);
-      const documentOfs = ofsAtCapMn === null || unit === null ? 0 : toRupees(ofsAtCapMn, unit);
-      completeShareSplit(valuation, extraction.fields ?? {}, Math.max(storedOfs, documentOfs));
+    const stored = await loadStoredDetails();
+    // An unread stored record could hold an offer for sale, so nothing is completed without it.
+    if (reconciliation.kind !== 'ofs_form_disagreement' && stored.ok) {
+      // An amount with no unit still says there is an offer for sale.
+      const documentOfs = ofsAtCapMn === null ? 0 : unit === null ? ofsAtCapMn : toRupees(ofsAtCapMn, unit);
+      completeShareSplit(valuation, extraction.fields ?? {}, Math.max(Number(stored.row?.ofsIssue ?? 0), documentOfs));
     }
   }
 

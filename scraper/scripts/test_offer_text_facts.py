@@ -318,3 +318,15 @@ def test_stated_amount_with_a_mark_is_the_total_and_dots_for_it_refuse_one_selle
     assert o.read_stated_offer_for_sale([(1, marked)])["amount_rupees"]["value"] == 2870000000
     dotted = "AN OFFER FOR SALE OF EQUITY SHARES AGGREGATING UP TO ₹ [●] MILLION" + part
     assert o.read_stated_offer_for_sale([(1, dotted)])["amount_rupees"] is None
+
+
+def test_stated_total_is_found_when_words_come_between_the_offer_and_the_count():
+    seller = " AN OFFER FOR SALE OF UP TO 4,933,766 EQUITY SHARES BY ONE SELLER"
+    for head in ("AN OFFER FOR SALE BY THE SELLING SHAREHOLDERS OF UP TO 12,736,000 EQUITY SHARES",
+                 "AN OFFER FOR SALE AGGREGATING UP TO 12,736,000 EQUITY SHARES"):
+        assert o.read_stated_offer_for_sale([(1, head + seller)])["shares"]["value"] == 12736000, head
+
+
+def test_a_table_header_beside_a_count_states_no_total():
+    header = "OFFER FOR SALE TYPE FRESH ISSUE SIZE TOTAL ISSUE SIZE ELIGIBILITY SIZE Up to 28,64,000* Equity Shares"
+    assert o.read_stated_offer_for_sale([(0, header)])["shares"] is None

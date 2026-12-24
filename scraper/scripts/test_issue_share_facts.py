@@ -157,3 +157,12 @@ class BlankAndNilRows(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MarkedLabelBlankRows(unittest.TestCase):
+    """R-5 B6: Supreet Chemicals prints "Fresh Issue (1)(6) Up to [●]"."""
+
+    def test_any_number_of_marks_and_a_line_break_before_the_blank(self):
+        for marks in ("(1)(2)", "(1)(6)", "(1) (2)", "(1)(6)\n"):
+            table = BlankAndNilRows.TABLE.replace("Offer for Sale %s", "Offer for Sale " + marks + " Up to [\u25cf] Equity Shares")
+            self.assertNotIn("offer_shares_ofs", read_issue_share_facts([(0, table)]), marks)

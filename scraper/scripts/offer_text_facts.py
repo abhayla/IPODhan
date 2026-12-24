@@ -338,7 +338,8 @@ def read_selling_shareholders(page_texts, lines_for_page):
             if not _OFS_HEAD_RX.search(t):
                 continue
             following = _join([t] + [_text(x) for x in lines[n + 1: n + 3]])
-            if _OFS_NONE_RX.search(following[:260]):
+            # A share count beside the heading means a row "... - Nil" (a cost), not an empty offer for sale.
+            if _OFS_NONE_RX.search(following[:260]) and not re.search(r"\d[\d,]{3,}\s+equity\s+shares", following[:260], re.I):
                 return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": index}
             if re.search(r"\btop\s+(?:ten|\d+)\b", following[:260], re.I):
                 return {"state": "UNREADABLE", "items": [], "reason": "cover_lists_only_top_sellers", "page": index}
@@ -358,7 +359,9 @@ def read_selling_shareholders(page_texts, lines_for_page):
 
 # The count is taken whatever follows it (a footnote mark, "fully paid-up"), so the whole is never skipped
 # and one seller's figure taken for it.
-_STATED_SHARES_RX = re.compile(r"offer\s+for\s+sale(?:\s*\([^)]{0,30}\))?\s+of\s+(?:up\s*to\s+)?(\d[\d,]{3,})(?![\d,]|\.\d)"
+# Only the words a total's own sentence uses may sit between: a table header also reads "Offer for Sale ... Up to N".
+_STATED_SHARES_RX = re.compile(r"offer\s+for\s+sale(?:\s*\([^)]{0,30}\))?(?:\s+by\s+(?:the\s+)?(?:[a-z-]+\s+){0,3}?shareholders?)?"
+                               r"\s+(?:of|aggregating)\s+(?:up\s*to\s+)?(\d[\d,]{3,})(?![\d,]|\.\d)"
                                r"(?!\s*[\^*#]*\s*(?:million|lakhs?|lacs|crores?))", re.I)
 _STATED_AMOUNT_RX = re.compile(r"offer\s+for\s+sale\b[^.]{0,160}?aggregating\s+(?:up\s*to\s+|to\s+)?(?:₹|rs\.?|`)\s*"
                                r"(\d[\d,]*(?:\.\d+)?)\s*[\^*#]*\s*(?:\(\d\)\s*)?(million|lakhs?|crores?)", re.I)

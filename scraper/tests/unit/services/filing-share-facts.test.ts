@@ -118,6 +118,11 @@ describe('completing the fresh, sold and total share counts (D105, row E-share-c
     expect(complete({ totalSharesAtCap: 5000000 }, { selling_shareholders: { ...none, source_text: 'OCR' } })).toEqual({ totalSharesAtCap: 5000000 });
   });
 
+  it('takes nothing from a total read off a scanned page', () => {
+    const scan = { value: 100000, source_text: 'OCR', check: { passed: true } };
+    expect(complete({ totalSharesAtCap: 100000, ofsShares: 40000 }, { total_offer_shares_at_cap: scan })).toEqual({ totalSharesAtCap: 100000, ofsShares: 40000 });
+  });
+
   it('never replaces a read count, and writes nothing that does not add up', () => {
     expect(complete({ totalSharesAtCap: 100000, ofsShares: 40000 }, { ofs_stated_shares: stated(90000) })).toEqual({ totalSharesAtCap: 100000, ofsShares: 40000, freshSharesAtCap: 60000 });
     expect(complete({ totalSharesAtCap: 100000 }, { ofs_stated_shares: stated(200000) })).toEqual({ totalSharesAtCap: 100000 });
