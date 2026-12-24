@@ -1750,7 +1750,11 @@ def not_an_english_advert(page_texts):
     text = "\n".join(t or "" for _i, t in page_texts)
     if sum("\u0900" <= c < "\u0d80" for c in text) > 0.05 * len(text):
         return "indian_language_page"
-    if re.search(r"(?im)^\W*CORRIGENDUM\b.{0,80}?(?:PRICE\s*BAND|RED\s*HERRING|PROSPECTUS)", text):
+    # Only a file that IS a corrigendum: its title is at the head and it prints no bid lot. A genuine
+    # advert carries a notice about one further down.
+    head = [ln.strip() for ln in text.split("\n") if ln.strip()][:15]
+    if (any(re.match(r"\W*CORRIGENDUM\b", ln) for ln in head)
+            and not re.search(r"BIDS\s*CAN\s*BE\s*MADE", text, re.I)):
         return "corrigendum"
     if len(text) > 3000 and not re.search(r"PRICE\s*BAND|EQUITY\s*SHARE", text, re.I):
         return "no_english_advert_text"
@@ -3972,11 +3976,14 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
                 "fields": {}}
 
     # Every reader below reads these pages, so a file that is not an English advert is emptied for all.
-    if doc_type == "PRICE_BAND_AD" and not_an_english_advert(page_texts):
-        page_texts = [(i, "") for i, _t in page_texts]
+    # The envelope keeps the pages' own text either way (the purge counts a document with none as unread).
     if doc_type == "PRICE_BAND_AD":
-        meta = extract_price_band_ad(page_texts, emit, segment)
-        read_advert_cover_fields(page_texts, emit)
+        refused = not_an_english_advert(page_texts)
+        read = [(i, "") for i, _t in page_texts] if refused else page_texts
+        meta = extract_price_band_ad(read, emit, segment)
+        read_advert_cover_fields(read, emit)
+        if refused:
+            sys.stderr.write("price band advert not read: %s\n" % refused)
     else:
         meta = extract_rhp(page_texts, emit, issue_size_rupees=issue_size_rupees,
                            segment=segment, doc_type=doc_type,

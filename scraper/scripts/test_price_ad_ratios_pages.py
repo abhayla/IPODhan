@@ -1,4 +1,6 @@
 """Adverts reached through NSE's ratios zip: other-language pages and corrigenda, and two read faults."""
+import pytest
+
 import extract_filing
 from test_price_ad_share_facts import fields
 
@@ -24,6 +26,15 @@ def test_issuer_number_is_read_when_ocr_splits_it_and_a_return_may_end_a_sentenc
 def test_another_companys_number_far_down_the_page_is_not_the_issuers():
     out = fields([ADVERT[0], ADVERT[2]] + ["filler"] * 60 + ["CIN: L51226MH1983PLC165499"])
     assert value(out, "cin") is None
+
+
+@pytest.mark.parametrize("notice", [
+    "CORRIGENDUM TO PROSPECTUS DATED NOVEMBER 30, 2026",
+    "corrigendum dated November 20, 2026 to the Red Herring Prospectus is available on the website.",
+])
+def test_an_advert_with_a_corrigendum_notice_further_down_is_read(notice):
+    out = fields(ADVERT + ["BIDS CAN BE MADE FOR A MINIMUM OF 800 EQUITY SHARES"] + ["filler"] * 20 + [notice])
+    assert value(out, "price_band_cap") == 180
 
 
 def test_a_corrigendum_gives_nothing():
