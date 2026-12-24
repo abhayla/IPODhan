@@ -2653,14 +2653,18 @@ export async function persistFilingExtraction(
         // F-241 (OD-91, OD-161): the record holds the in-family, E7-passing website in the shape the
         // writer stores, whether or not the write-once rule below lets it be written.
         receiptFields.push(receipt('ipos', 'companyWebsite', website.slice(0, 255)));
-        if (existing.companyWebsite) {
+        // D94: a website the Chittorgarh blank fill wrote is not write-once; the document replaces it.
+        const prior = existing.companyWebsite ? await deps.fieldSources.findByField(ipoId, 'ipos', 'companyWebsite') : null;
+        const lineage = prior?.dataLineage as { method?: string; value?: unknown } | null | undefined;
+        const ourFill = prior?.source === 'CHITTORGARH' && lineage?.method === CHITTORGARH_FILL_METHOD && lineage.value === existing.companyWebsite;
+        if (existing.companyWebsite && !ourFill) {
           skippedNoColumn.push('company_website: write-once, the column already holds a website');
         } else if (apply) {
           await recordDocumentSourceHints(
             deps.ipoRepository,
             ipoId,
             { companyWebsite: docWebsite },
-            { companyWebsite: existing.companyWebsite ?? null },
+            { companyWebsite: ourFill ? null : existing.companyWebsite ?? null },
             { source, evidence: filingEvidence(extraction as FilingExtraction & PageTextCarrier, { companyWebsite: website.slice(0, 255) }) }
           );
           iposFields.push('companyWebsite');

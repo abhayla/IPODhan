@@ -66,6 +66,8 @@ describe('issue structure fill, real SQL (D94)', () => {
     expect(first.failed).toEqual([]);
     const [details] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
     expect(details.sharesPreIssue).toBe(16874840);
+    const [ipoRow] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, id));
+    expect(ipoRow.companyWebsite).toMatch(/^https:\/\/[^ ]*kwick/i);
     expect(details.marketMakerName).toBe('R.K.Stock Holding Pvt.Ltd.');
     expect(details.initiationOfRefundsDate).toBe('2026-09-02');
     expect(details.creditOfSharesDate).toBe('2026-09-04');

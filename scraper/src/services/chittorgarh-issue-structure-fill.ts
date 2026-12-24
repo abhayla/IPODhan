@@ -66,10 +66,12 @@ export interface StructureFillSummary {
 /** The new-field write check (D53/D55): a value that fails is left out of the plan. */
 export function gatePlan(plan: ColumnPlan, ipoId: string, companyName: string): string[] {
   const values: Record<string, unknown> = { ...plan.ipo_details };
+  if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
   if (plan.reservationSet) values.reservation = plan.reservationSet;
   const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: { companyName } });
   for (const field of gate.refused) {
     delete plan.ipo_details[field];
+    if (field === 'companyWebsite') delete plan.ipos.companyWebsite;
     if (field === 'reservation') plan.reservationSet = null;
   }
   return gate.findings.filter((f) => gate.refused.includes(f.field)).map((f) => `${f.field}: ${f.message}`);
@@ -159,7 +161,7 @@ export function makeIssueStructureFillDeps(args: {
       // The row the page reads (web printed-valuation.ts).
       const valuation = valuations.find((v: any) => v.pricingEvent === 'PROSPECTUS') ?? valuations[0] ?? null;
       const stored: StoredStructure = {
-        ipos: { objectives: ipo.objectives },
+        ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
         details: details ?? null,
         valuation,
         reservation,
@@ -172,6 +174,7 @@ export function makeIssueStructureFillDeps(args: {
         written.set(`${table}.${field}`, field === OBJECTIVE_AMOUNTS ? { json: lineage.value, serials: lineage.serials ?? [] } : lineage.value);
       };
       await remember('ipos', OBJECTIVE_AMOUNTS);
+      await remember('ipos', 'companyWebsite');
       for (const f of ['sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered', 'employeeSharesOffered', 'retailMaxAllottees', 'marketMakerShares', 'marketMakerName', 'initiationOfRefundsDate', 'creditOfSharesDate']) await remember('ipo_details', f);
       if (valuation) for (const f of ['totalSharesAtCap', 'freshSharesAtCap', 'ofsShares']) await remember('ipo_valuation', f, valuation.pricingEvent);
       await remember('ipo_reservation', 'rows');
@@ -198,7 +201,8 @@ export function makeIssueStructureFillDeps(args: {
         if (Object.keys(patch).length > 0) {
           await new IPORepository(tx, redis as never).update(c.id, patch as never, { honourProtection: { source: 'CHITTORGARH' } });
           // Objectives keep the document's source row: only the amounts are this job's, filed beside it.
-          await track('ipos', OBJECTIVE_AMOUNTS, JSON.stringify(patch.objectives), '', { serials: plan.objectiveSerials });
+          if (patch.objectives) await track('ipos', OBJECTIVE_AMOUNTS, JSON.stringify(patch.objectives), '', { serials: plan.objectiveSerials });
+          if (patch.companyWebsite) await track('ipos', 'companyWebsite', patch.companyWebsite);
         }
         for (const [table, rowKey, values] of [['ipo_details', '', plan.ipo_details], ['ipo_valuation', plan.pricingEvent, plan.ipo_valuation]] as const) {
           if (Object.keys(values).length === 0) continue;
