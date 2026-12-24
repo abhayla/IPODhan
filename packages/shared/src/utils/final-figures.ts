@@ -4,7 +4,8 @@
  * when the figure is read: stored values are not changed, and a later read of the final document that
  * prints the figure brings it back with no repair.
  *
- * Kept: a receipt of any other document with the stored number, and an admin-held column.
+ * Kept: a receipt of any other document with the stored number, an admin-held column, and a number the checked
+ * Chittorgarh fill wrote (D94) that no draft receipt carries.
  * When the evidence cannot be read, every figure is blank, whatever the IPO's age.
  */
 import { istDayIso } from './ist-day';
@@ -39,6 +40,8 @@ export interface FigureEvidence {
   receipts: readonly FigureReceipt[];
   /** `table.field` an admin holds; `financial_statements.*` holds the whole list. */
   adminHeld: ReadonlySet<string>;
+  /** Numbers the checked Chittorgarh fill wrote (D94), as its mark records them. */
+  checkedFills?: readonly Omit<FigureReceipt, 'docType'>[];
   /** The record could not be read, so nothing about any figure is proven. */
   unreadable?: boolean;
 }
@@ -92,7 +95,11 @@ function originOf(evidence: FigureEvidence, tableName: string, rowKey: string, c
     (r) => r.tableName === tableName && r.rowKey === rowKey && r.fieldName === column && sameNumber(r.value, value)
   );
   if (printed.some((r) => r.docType !== 'DRHP')) return 'PRINTED';
-  return printed.length > 0 ? 'DRAFT' : 'UNTIED';
+  if (printed.length > 0) return 'DRAFT';
+  const filled = evidence.checkedFills?.some(
+    (f) => f.tableName === tableName && f.rowKey === rowKey && f.fieldName === column && sameNumber(f.value, value)
+  );
+  return filled ? 'PRINTED' : 'UNTIED';
 }
 
 const present = (v: unknown): boolean => v !== null && v !== undefined && v !== '';

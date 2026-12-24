@@ -119,6 +119,12 @@ export const FEATURE_FLAGS = {
   ENABLE_SECOND_SITE_HOLD: process.env.ENABLE_SECOND_SITE_HOLD === 'true',
 
   /**
+   * D94 / OD-294: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
+   * gave one. Default OFF until staging has proven it.
+   */
+  ENABLE_CHITTORGARH_VALUE_FILL: process.env.ENABLE_CHITTORGARH_VALUE_FILL === 'true',
+
+  /**
    * OD-187: the daily closed-row reconcile (`scheduler/closed-row-reconcile.ts`): page link, and the
    * later steps added to it, for rows of every status. It is the root fix for values that were
    * otherwise correct only after a hand-started tool.
