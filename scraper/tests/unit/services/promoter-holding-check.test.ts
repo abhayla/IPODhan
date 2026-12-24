@@ -19,7 +19,7 @@ const page = (pre?: number, post?: number) => ({
 const verdicts = (c: HoldingCandidate, p: ReturnType<typeof page> | null) =>
   decideHoldingCheck(c, p, 't').map((m) => `${m.column.slice(15)}:${m.mark.verdict}`);
 
-describe('promoter holding check (OD-299)', () => {
+describe('promoter holding check (OD-308)', () => {
   it('keeps a figure within 0.5 points, and the holding before the issue decides both', () => {
     expect(verdicts(candidate(held('72.40'), held('53.10')), page(72.9, 40))).toEqual(['PreIssue:AGREES', 'PostIssue:AGREES']);
     expect(verdicts(candidate(held('28.79'), held('16.94')), page(83.5, 66.81))).toEqual(['PreIssue:DIFFERS', 'PostIssue:DIFFERS']);

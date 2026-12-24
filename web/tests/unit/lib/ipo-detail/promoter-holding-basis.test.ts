@@ -5,7 +5,7 @@ const stored = { promoterHoldingPreIssue: '28.79', promoterHoldingPostIssue: '16
 const row = (fieldName: string, dataLineage: unknown, source = 'DRHP') => ({ fieldName, source, dataLineage });
 const mark = (verdict: string, value: string) => ({ holdingCheck: { verdict, value } });
 
-describe('withPromoterHoldingBasis (OD-299)', () => {
+describe('withPromoterHoldingBasis (OD-308)', () => {
   it('keeps a figure no comparison has judged yet, with or without a provenance row', () => {
     expect(withPromoterHoldingBasis(stored, [])).toEqual(stored);
     expect(withPromoterHoldingBasis(stored, [row('promoterHoldingPreIssue', mark('PENDING', '28.79'))])).toEqual(stored);

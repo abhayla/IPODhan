@@ -1478,7 +1478,7 @@ async function runDueStepCycle(
     });
   }
 
-  // OD-299: keep an unproven stored promoter holding only if Chittorgarh's figure agrees. Every slot, prod too.
+  // OD-308: keep an unproven stored promoter holding only if Chittorgarh's figure agrees. Every slot, prod too.
   await runCycleStep('check:PROMOTER_HOLDING', async () => {
     const summary = await runPromoterHoldingCheck(
       makePromoterHoldingCheckDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })

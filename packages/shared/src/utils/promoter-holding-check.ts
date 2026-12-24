@@ -1,5 +1,5 @@
 /**
- * OD-299: a stored promoter holding with no proven basis stays on the page until its comparison has failed. The
+ * OD-308: a stored promoter holding with no proven basis stays on the page until its comparison has failed. The
  * scraper writes the verdict onto the value's own provenance row; the web only reads it.
  */
 export const PROMOTER_HOLDING_BASIS = 'PROMOTER_AND_GROUP';
