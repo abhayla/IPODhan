@@ -1994,7 +1994,8 @@ export function buildAutoPersistDeps(
     runAnchorPersist: (args) => runAnchorAutoPersist(args, persisterDeps, redis),
     runCorrigendumSuggestions: buildCorrigendumSuggestionRunner(),
     loadUnreadNotices: (ipoId: string) => loadUnreadNotices(db, ipoId),
-    applyCorrections: (ipoId: string) => applyCorrections(db, ipoId),
+    applyCorrections: (ipoId: string) =>
+      applyCorrections(db, ipoId, undefined, (input) => persisterDeps.fieldSources.trackFieldUpdate(input)),
     persistFiling: persistFilingExtraction,
     relaunchClearBeforePersist: (ipoId, doc, extraction) => relaunchClearBeforePersist(db as never, ipoId, doc, extraction, persisterDeps),
     persisterDeps,
@@ -2455,7 +2456,11 @@ export async function processPendingFilings(
     if (changed?.length) await deps.invalidateCaches(ipo.slug ?? '');
   } catch (error) {
     logger.warn(
-      { ipoId: ipo.id, error: error instanceof Error ? error.message : String(error) },
+      {
+        ipoId: ipo.id,
+        error: error instanceof Error ? error.message : String(error),
+        cause: (error as { cause?: { message?: string; code?: string } }).cause,
+      },
       'Applying a correction notice to stored figures failed (non-fatal)'
     );
   }

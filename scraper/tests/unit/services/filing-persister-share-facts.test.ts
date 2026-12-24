@@ -36,6 +36,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
   const replaceSellers = vi.fn(async () => undefined);
+  const valuation = vi.fn(async (row: unknown) => row);
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
@@ -44,7 +45,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
       })),
     },
     financialStatements: { upsert: vi.fn(), listByIpo: vi.fn(async () => []) },
-    ipoValuation: { upsert: vi.fn(async (row: unknown) => row) },
+    ipoValuation: { upsert: valuation },
     promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },
     intermediaries: { replaceForIpo: vi.fn(async () => []) },
     brlmTrackRecord: { upsert: vi.fn() },
@@ -74,7 +75,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
     { docType, apply: true, documentId: 'newer' },
     deps
   );
-  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers };
+  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, valuation };
 }
 
 describe('filing-persister: share facts', () => {
@@ -140,6 +141,17 @@ describe('filing-persister: share facts', () => {
   it('replaces the reservation rows from a document that is allowed to', async () => {
     const { reservation } = await run({});
     expect(reservation).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves no share count or market capitalisation to the valuation row while a corrigendum is on file', async () => {
+    const extra = Object.fromEntries(
+      ['shares_at_floor', 'shares_at_cap', 'total_offer_shares_at_cap', 'market_cap_at_cap'].map((k) => [
+        k, { value: 1000, page: 1, check: { passed: true, name: 'cover_arithmetic' } },
+      ])
+    );
+    const columns = (r: Awaited<ReturnType<typeof run>>) => Object.keys(r.valuation.mock.calls[0]?.[0] ?? {});
+    expect(columns(await run({ extra }))).toContain('totalSharesAtCap');
+    expect(columns(await run({ extra, corrigendum: true })).filter((c) => /shares|^mcap/i.test(c))).toEqual([]);
   });
 
   it('saves no seller list while a corrigendum is on file', async () => {

@@ -169,7 +169,7 @@ export function planCorrections(
   const marketMaker = num(stored.details?.marketMakerShares);
   if (values.marketMakerShares !== undefined) {
     put('ipo_details', stored.details, 'marketMakerShares', values.marketMakerShares);
-  } else if (topics.has('market_maker') && stored.details && marketMaker !== null) {
+  } else if (verdict.readable && topics.has('market_maker') && stored.details && marketMaker !== null) {
     const offerShares = total ?? storedTotal(first);
     const categories = ['qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered'].map((c) => num(stored.details?.[c]));
     const employee = num(stored.details.employeeSharesOffered) ?? 0;
@@ -241,7 +241,7 @@ async function loadStored(db: NoticeDb, ipoId: string): Promise<StoredFigures> {
     ipo: (await all(sql`SELECT id, issue_size, price_range_max, '' AS key FROM ipos WHERE id = ${id}`))[0] ?? null,
     details: (await all(sql`SELECT *, '' AS key FROM ipo_details WHERE ipo_id = ${id}`))[0] ?? null,
     // Row keys are the admin's (child-row-keys.ts), so a row hold matches.
-    valuations: (await all(sql`SELECT * FROM ipo_valuation WHERE ipo_id = ${id}`)).map((r) => ({
+    valuations: (await all(sql`SELECT * FROM ipo_valuation WHERE ipo_id = ${id} ORDER BY pricing_event`)).map((r) => ({
       ...r,
       key: ipoValuationRowKey(r.pricingEvent as string) ?? '',
     })),
@@ -256,11 +256,23 @@ async function loadStored(db: NoticeDb, ipoId: string): Promise<StoredFigures> {
 
 type ApplyDb = NoticeDb & { transaction<T>(run: (tx: NoticeDb) => Promise<T>): Promise<T> };
 
+/** Records in field_sources that the stored figure, or the blank, now comes from the notice. */
+export type TrackCorrection = (input: {
+  ipoId: string;
+  tableName: string;
+  rowKey: string;
+  fieldName: string;
+  source: 'DRHP';
+  previousValue?: string;
+  dataLineage: Record<string, unknown>;
+}) => Promise<unknown>;
+
 /** Returns the changes written. Safe to run after every filing pass: a corrected row plans no change. */
 export async function applyCorrections(
   db: ApplyDb,
   ipoId: string,
-  mode: CorrectionMode = CORRECTION_APPLY_MODE
+  mode: CorrectionMode = CORRECTION_APPLY_MODE,
+  track?: TrackCorrection
 ): Promise<Change[]> {
   const notices = await loadCountingNotices(db, ipoId);
   const read = notices.filter((n) => n.pages.length > 0);
@@ -305,7 +317,9 @@ export async function applyCorrections(
         const before = replaced.get(at);
         if (!before) continue;
         current.set(at, row[column]);
-        if (row[column] === null) row[column] = before[before.length - 1];
+        // A share count is planned from the older filing's figure even once corrected, so that money
+        // written back from that filing is still recognised as superseded.
+        if (row[column] === null || table === 'ipo_valuation') row[column] = before[before.length - 1];
       }
     }
   }
@@ -357,12 +371,30 @@ export async function applyCorrections(
              change.table === 'financial_data' ? sql`` : sql`, updated_at = (now() AT TIME ZONE 'UTC')`
            }
          WHERE id = ${change.rowId}::uuid`);
+      // The queue rows 'hold' opened for this figure are answered once a value is written.
+      if (applied) {
+        await tx.execute(sql`
+          UPDATE data_conflicts
+             SET resolved_at = (now() AT TIME ZONE 'UTC'), resolved_by = 'SYSTEM', resolution_reason = 'CORRIGENDUM'
+           WHERE ipo_id = ${ipoId}::uuid AND table_name = ${change.table} AND field_name = ${change.column}
+             AND evidence->>'rowId' = ${change.rowId} AND resolution_reason = ${CORRECTION_HELD} AND resolved_at IS NULL`);
+      }
       return true;
     });
     if (!written) {
       logger.info({ ipoId, documentId, ...change }, '[OD-332] figure held by an admin; left as it is');
       continue;
     }
+    const singleton = change.table === 'ipos' || change.table === 'ipo_details' || change.table === 'financial_data';
+    await track?.({
+      ipoId,
+      tableName: change.table,
+      rowKey: singleton ? '' : change.rowKey,
+      fieldName: change.column,
+      source: 'DRHP',
+      ...(change.old !== null && { previousValue: String(change.old) }),
+      dataLineage: { docType: 'CORRIGENDUM', documentId, correction: mode },
+    });
     logger.warn({ ipoId, documentId, ...change }, '[OD-332] stored figure replaced after a correction notice');
     changes.push(change);
   }

@@ -10,7 +10,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
-import { DocumentRepository } from '@ipodhan/shared/repositories';
+import { DocumentRepository, FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { cleanupTestDb, getTestDb } from '../test-utils/db';
 import { applyCorrections } from '../../src/services/corrigendum-apply';
 import { hasUncheckedCorrigendum, loadUnreadNotices } from '../../src/services/unchecked-corrigendum';
@@ -97,6 +97,18 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     expect(Number(await money())).toBe(188040000);
     const fin = await one(sql`SELECT net_worth FROM financial_data WHERE ipo_id = ${IPO}::uuid`);
     expect(Number(fin.net_worth)).toBe(16.37);
+    // The queue rows 'hold' opened are answered by the value 'apply' wrote.
+    const open = await one(sql`SELECT count(*) AS n FROM data_conflicts
+      WHERE ipo_id = ${IPO}::uuid AND field_name = 'issueSize' AND resolved_at IS NULL`);
+    expect(Number(open.n)).toBe(0);
+    // The old filing writes the superseded amount back after the shares were corrected.
+    await db.execute(sql`UPDATE ipos SET issue_size = 187440000 WHERE id = ${IPO}::uuid`);
+    const repo = new FieldSourcesRepository(db as never, noRedis);
+    await applyCorrections(db, IPO, 'apply', (input) => repo.trackFieldUpdate(input));
+    expect(Number(await money())).toBe(188040000);
+    const receipt = await one(sql`SELECT source, data_lineage->>'docType' AS doc_type FROM field_sources
+      WHERE ipo_id = ${IPO}::uuid AND table_name = 'ipos' AND field_name = 'issueSize'`);
+    expect(receipt).toEqual({ source: 'DRHP', doc_type: 'CORRIGENDUM' });
     // Back to the old figures for the next case.
     await seed();
   });

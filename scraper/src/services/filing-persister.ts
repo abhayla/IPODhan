@@ -2984,10 +2984,9 @@ export async function persistFilingExtraction(
   });
   // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
   // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
-  const revised =
-    (Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0) &&
-    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
-  const shareFacts = revised
+  const revised = (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false;
+  const hasShareFacts = Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0;
+  const shareFacts = revised && hasShareFacts
     ? {
         ...readShareFacts,
         details: {},
@@ -3987,6 +3986,11 @@ export async function persistFilingExtraction(
   if (options.docType === 'DRHP' && (await drhpOutranked('ipo_valuation', 'PROSPECTUS'))) {
     for (const col of ['sharesAtFloor', 'sharesAtCap', 'freshSharesAtFloor', 'freshSharesAtCap', 'ofsShares', 'totalSharesAtCap'])
       delete valuation[col];
+  }
+  // A correction on file: none of the document's share counts, nor the market capitalisation worked from
+  // them, is written. An omitted column keeps what is stored.
+  if (revised) {
+    for (const col of Object.keys(valuation)) if (/shares|^mcap/i.test(col)) delete valuation[col];
   }
   dropFinalRefused('ipo_valuation', valuation);
   if (Object.keys(valuation).length > 0) {
