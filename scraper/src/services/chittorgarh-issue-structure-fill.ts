@@ -5,10 +5,11 @@
  * Older issues are postponed (owner, 24 Dec 2026).
  */
 import type { Redis } from 'ioredis';
-import { sql, eq, and } from 'drizzle-orm';
+import { sql, eq } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
 import { IPORepository } from '@ipodhan/shared';
+import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -19,6 +20,9 @@ import { sellerFingerprint } from './chittorgarh-sellers-plan.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
+import { loadRefusedNumbers } from './chittorgarh-document-refusals.js';
+import { lockStoredRows, storedFingerprint } from './chittorgarh-fill-guard.js';
+import { invalidateIPOCaches } from './cache-invalidator.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import {
   planIssueStructureFill,
@@ -51,9 +55,12 @@ export interface StructureFillDeps {
   now?: () => number;
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
-  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten }>;
-  /** Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written. */
-  apply(candidate: StructureCandidate, plan: ColumnPlan): Promise<string[]>;
+  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; snapshot?: string }>;
+  /**
+   * Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written, or
+   * null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written.
+   */
+  apply(candidate: StructureCandidate, plan: ColumnPlan, snapshot?: string): Promise<string[] | null>;
   logger: { info(o: unknown, m: string): void; warn(o: unknown, m: string): void };
 }
 
@@ -72,7 +79,8 @@ export interface StructureFillSummary {
 export function gatePlan(plan: ColumnPlan, ipoId: string, companyName: string): string[] {
   const values: Record<string, unknown> = { ...plan.ipo_details };
   if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
-  if (plan.reservationSet) values.reservation = plan.reservationSet;
+  // An empty set takes this job's own rows back; there is no value to check.
+  if (plan.reservationSet?.length) values.reservation = plan.reservationSet;
   if (plan.sellerSet) values.sellingShareholders = plan.sellerSet;
   const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: { companyName } });
   for (const field of gate.refused) {
@@ -110,11 +118,17 @@ export async function runIssueStructureFillJob(
         continue;
       }
       const page = readChittorgarhIssueStructure(html);
-      const { stored, last } = await deps.loadStored(c.id);
+      const { stored, last, snapshot } = await deps.loadStored(c.id);
       const sellers = readChittorgarhSellers(html);
       const plan = planIssueStructureFill(page, stored, last, sellers);
       for (const reason of [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName)]) s.refused.push({ slug: c.slug, reason });
-      const wrote = await deps.apply(c, plan);
+      const wrote = await deps.apply(c, plan, snapshot);
+      if (wrote === null) {
+        // Another writer got there first: due again on the next cycle.
+        await deps.markTried(c.id, 0);
+        deps.logger.info({ slug: c.slug }, 'issue structure fill: stored values changed since they were read');
+        continue;
+      }
       if (wrote.length === 0) continue;
       s.filledIds.push(c.id);
       for (const key of wrote) s.written[key] = (s.written[key] ?? 0) + 1;
@@ -128,12 +142,58 @@ export async function runIssueStructureFillJob(
   return s;
 }
 
+/** Uncached, on the connection given: the decision and the check inside the write read the same way (W3). */
+async function readStored(dbx: any, ipoId: string) {
+  const [ipo] = await dbx.select().from(schema.ipos).where(eq(schema.ipos.id, ipoId));
+  const [details] = await dbx.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, ipoId));
+  const valuations = await dbx.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, ipoId));
+  const reservation = await dbx.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, ipoId));
+  // The row the page reads (web printed-valuation.ts).
+  const valuation = valuations.find((v: any) => v.pricingEvent === 'PROSPECTUS') ?? valuations[0] ?? null;
+  const receipted = await dbx.execute(
+    sql`select r.table_name as "table", r.field_name as field, r.value
+          from document_field_receipts r join documents d on d.id = r.document_id
+         where d.ipo_id = ${ipoId}::uuid and r.table_name in ('ipos', 'ipo_details', 'ipo_valuation')
+           and (r.table_name <> 'ipo_valuation' or r.row_key = ${valuation?.pricingEvent ?? 'PRICE_BAND_AD'})`
+  );
+  const stored: StoredStructure = {
+    receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,
+    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
+    details: details ?? null,
+    valuation,
+    reservation,
+    sellers: await dbx.select().from(schema.ipoSellingShareholders).where(eq(schema.ipoSellingShareholders.ipoId, ipoId)),
+  };
+  const written = new Map<string, unknown>();
+  // Not the repository's cached read: ownership is decided on what is stored now.
+  const remember = async (table: string, field: string, rowKey = '') => {
+    const [prior] = (await dbx.execute(
+      sql`select source::text as source, data_lineage as lineage from field_sources
+           where ipo_id = ${ipoId}::uuid and table_name = ${table} and field_name = ${field} and row_key = ${rowKey}`
+    )).rows as Array<{ source: string; lineage: { method?: string; value?: string; serials?: number[] } | null }>;
+    const lineage = prior?.lineage;
+    if (prior?.source !== 'CHITTORGARH' || lineage?.method !== CHITTORGARH_FILL_METHOD) return;
+    const key = table === 'ipo_reservation' && rowKey ? `${table}.${field}:${rowKey}` : `${table}.${field}`;
+    written.set(key, field === OBJECTIVE_AMOUNTS ? { json: lineage.value, serials: lineage.serials ?? [] } : lineage.value);
+  };
+  await remember('ipos', OBJECTIVE_AMOUNTS);
+  await remember('ipos', 'companyWebsite');
+  for (const f of ['sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered', 'employeeSharesOffered', 'retailMaxAllottees', 'marketMakerShares', 'marketMakerName', 'initiationOfRefundsDate', 'creditOfSharesDate']) await remember('ipo_details', f);
+  if (valuation) for (const f of ['totalSharesAtCap', 'freshSharesAtCap', 'ofsShares']) await remember('ipo_valuation', f, valuation.pricingEvent);
+  await remember('ipo_reservation', 'rows');
+  for (const row of reservation) await remember('ipo_reservation', 'maxAllottees', row.category);
+  await remember('ipo_selling_shareholders', 'rows');
+  stored.refusals = await loadRefusedNumbers(dbx, ipoId);
+  const last: LastWritten = (table, field) => written.get(`${table}.${field}`);
+  return { stored, last, snapshot: storedFingerprint({ stored, written }) };
+}
+
 /** Live wiring. The decisions are in the plan module. */
 export function makeIssueStructureFillDeps(args: {
   db: any;
   redis: Redis;
   filterPatchUnderHold: (tx: any, ipoId: string, table: string, patch: Record<string, unknown>) => Promise<{ patch: Record<string, unknown>; hold: { hidden?: boolean } | null }>;
-  fieldSources: { findByField(ipoId: string, table: string, field: string, rowKey?: string): Promise<{ source: string; dataLineage?: unknown } | null>; withDb(tx: any): { trackFieldUpdate(input: never): Promise<unknown> } };
+  fieldSources: { withDb(tx: any): { trackFieldUpdate(input: never): Promise<unknown> } };
   fetchHtml: (url: string) => Promise<string>;
   listPages?: () => Promise<readonly ReportPage[]>;
   logger: StructureFillDeps['logger'];
@@ -160,49 +220,16 @@ export function makeIssueStructureFillDeps(args: {
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db, args.listPages),
 
-    async loadStored(ipoId) {
-      const [ipo] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, ipoId));
-      const [details] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, ipoId));
-      const valuations = await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, ipoId));
-      const reservation = await db.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, ipoId));
-      // The row the page reads (web printed-valuation.ts).
-      const valuation = valuations.find((v: any) => v.pricingEvent === 'PROSPECTUS') ?? valuations[0] ?? null;
-      const receipted = await db.execute(
-        sql`select r.table_name as "table", r.field_name as field, r.value
-              from document_field_receipts r join documents d on d.id = r.document_id
-             where d.ipo_id = ${ipoId}::uuid and r.table_name in ('ipos', 'ipo_details', 'ipo_valuation')
-               and (r.table_name <> 'ipo_valuation' or r.row_key = ${valuation?.pricingEvent ?? 'PRICE_BAND_AD'})`
-      );
-      const stored: StoredStructure = {
-        receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,
-        ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
-        details: details ?? null,
-        valuation,
-        reservation,
-        sellers: await db.select().from(schema.ipoSellingShareholders).where(eq(schema.ipoSellingShareholders.ipoId, ipoId)),
-      };
-      const written = new Map<string, unknown>();
-      const remember = async (table: string, field: string, rowKey = '') => {
-        const prior = await fieldSources.findByField(ipoId, table, field, rowKey);
-        const lineage = prior?.dataLineage as { method?: string; value?: string; serials?: number[] } | undefined;
-        if (prior?.source !== 'CHITTORGARH' || lineage?.method !== CHITTORGARH_FILL_METHOD) return;
-        written.set(`${table}.${field}`, field === OBJECTIVE_AMOUNTS ? { json: lineage.value, serials: lineage.serials ?? [] } : lineage.value);
-      };
-      await remember('ipos', OBJECTIVE_AMOUNTS);
-      await remember('ipos', 'companyWebsite');
-      for (const f of ['sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered', 'employeeSharesOffered', 'retailMaxAllottees', 'marketMakerShares', 'marketMakerName', 'initiationOfRefundsDate', 'creditOfSharesDate']) await remember('ipo_details', f);
-      if (valuation) for (const f of ['totalSharesAtCap', 'freshSharesAtCap', 'ofsShares']) await remember('ipo_valuation', f, valuation.pricingEvent);
-      await remember('ipo_reservation', 'rows');
-      await remember('ipo_selling_shareholders', 'rows');
-      return { stored, last: (table, field) => written.get(`${table}.${field}`) };
-    },
+    loadStored: (ipoId) => readStored(db, ipoId),
 
-    async apply(c, plan) {
+    async apply(c, plan, snapshot) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)
         && !plan.reservationSet && plan.reservationAllottees.length === 0 && !plan.sellerSet;
       if (nothing) return [];
       // One transaction: a value without its source row would look like someone else's and never refresh.
-      return db.transaction(async (tx: any) => {
+      const wrote: string[] | null = await db.transaction(async (tx: any) => {
+        await lockStoredRows(tx, c.id, ['ipo_details', 'ipo_valuation', 'ipo_reservation', 'ipo_selling_shareholders']);
+        if (snapshot !== undefined && (await readStored(tx, c.id)).snapshot !== snapshot) return null;
         const out: string[] = [];
         const fetchedAt = (await readDatabaseNow(tx)).toISOString();
         const track = async (tableName: string, fieldName: string, value: unknown, rowKey = '', extra: Record<string, unknown> = {}) => {
@@ -232,14 +259,14 @@ export function makeIssueStructureFillDeps(args: {
           : false;
         if (plan.reservationSet && !reservationHeld) {
           await tx.delete(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, c.id));
-          const rows = await tx.insert(schema.ipoReservation)
+          const rows = plan.reservationSet.length === 0 ? [] : await tx.insert(schema.ipoReservation)
             .values(plan.reservationSet.map((r) => ({ ipoId: c.id, category: r.category, shares: r.shares, maxAllottees: r.maxAllottees })))
             .returning();
           await track('ipo_reservation', 'rows', reservationFingerprint(rows));
         }
         for (const a of reservationHeld ? [] : plan.reservationAllottees) {
           await tx.update(schema.ipoReservation).set({ maxAllottees: a.maxAllottees, updatedAt: sql`now()` })
-            .where(and(eq(schema.ipoReservation.id, a.id), sql`${schema.ipoReservation.maxAllottees} is null`));
+            .where(eq(schema.ipoReservation.id, a.id));
           await track('ipo_reservation', 'maxAllottees', a.maxAllottees, a.category);
         }
         const sellersHeld = plan.sellerSet
@@ -259,6 +286,12 @@ export function makeIssueStructureFillDeps(args: {
         }
         return out;
       });
+      // After the commit: a page read during the transaction would have cached the old values again.
+      if (wrote && wrote.length > 0) {
+        await new IpoValuationRepository(db, redis).invalidate(c.id);
+        await invalidateIPOCaches(redis, c.id, c.slug);
+      }
+      return wrote;
     },
     logger: args.logger,
   };
