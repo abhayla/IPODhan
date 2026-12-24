@@ -1,47 +1,39 @@
 name: BSE reference read (read-only)
 
-# TEMPORARY, this branch only, reverted before merge: prints BSE's raw demand-table answers for
-# BSE 7 SME issues, to check the computed total against BSE's own. GET only.
+# READ-ONLY (tracker row B20b, OD-187). Second reference for stored IPO values: compares the site's open date, close
+# date, price band and lot size with BSE's own per-issue answer (GetMkt_ISSUE_BBS_IPO, keyed on the stored bse_ipo_no)
+# for every IPO opened in the last 120 IST days. Until now both the nightly job and the guard read only Chittorgarh
+# report 82. Nothing is written: the script reads the public site API and BSE, and prints DIFFER / UNREADABLE /
+# UNCOVERED lines and a final BSEREF_VERDICT. The run conclusion is the verdict: green = OK, red = DIFFER or UNMEASURED
+# (a BSE refusal or a format change reads UNMEASURED, never agreement). Consumer: red-team item 13.
+# BSE's CDN refuses curl and serves Node fetch, so this runs on the VPS runner (the sandbox IP is refused too).
 on:
+  schedule:
+    # 00:30 UTC = 06:00 IST: after the 05:00 IST floor reading, before the 07:30 IST red-team. GitHub may start a
+    # scheduled run hours late (tracker E-A36d); the red-team dispatches one when none ran since 06:00 IST.
+    - cron: '30 0 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: bse-reference-read
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   read:
-    name: BSE raw demand read
+    name: BSE reference read
     runs-on: [self-hosted, linux, ipodhan]
-    timeout-minutes: 6
+    timeout-minutes: 20
     steps:
-      - name: Print BSE answers
+      - name: Check out main (read-only)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Compare the site with BSE
         shell: bash
         run: |
-          node --input-type=module <<'JS'
-          const headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            Accept: 'application/json',
-            Referer: 'https://www.bseindia.com/',
-            Origin: 'https://www.bseindia.com',
-          };
-          const get = async (p, no) => {
-            const res = await fetch(`https://api.bseindia.com/BseIndiaAPI/api/${p}/w?IPO_NO=${no}`, { headers, signal: AbortSignal.timeout(30000) });
-            if (!res.ok) throw new Error(`${p} ${no} HTTP ${res.status}`);
-            return res.json();
-          };
-          const arr = (j) => Object.values(j ?? {}).find(Array.isArray) ?? [];
-          for (const no of [8162, 8156, 8143, 8137, 8128, 8120, 8167]) {
-            try {
-              const d = arr(await get('GetMkt_ISSUE_BBS_IPO', no))[0] ?? {};
-              console.log('PROOF', JSON.stringify({ no, kind: 'detail', name: d.ScripName, size: d.Issue_Size_No_of_shares, qibMax: d.Maximum_Bid_Quantity_For_Qualified_Institutional_Investors, band: d.Price_Band }));
-              const flag = arr(await get('Pubissues_BSEDemSchd_GrShoe_ng', no))[0]?.is_green_shoe;
-              console.log('PROOF', JSON.stringify({ no, kind: 'flag', flag }));
-              for (const [t, key] of [['Pubissues_GetBkbldgCatdem_ng', 'table2'], ['Pubissues_GetBkbldgCatdem_PAR_bbnew_ng', 'table1'], ['Pubissues_GetBkbldgCatdem_PAR_ng', 'table1']]) {
-                const rows = (await get(t, no))?.[key] ?? [];
-                console.log('PROOF', JSON.stringify({ no, kind: 'table', t, maxdt: rows[1]?.Maxdt, rows: rows.map((r) => [r.SRNo, r.col2 === 'Total' ? 'Total' : '', r.col3, r.col8 ?? null, r.col4, r.col5]) }));
-              }
-            } catch (e) {
-              console.log('PROOF', JSON.stringify({ no, kind: 'error', error: String(e.message) }));
-            }
-          }
-          JS
+          # GitHub starts this shell with -e; the script's exit code (0 OK, 3 DIFFER, 4 UNMEASURED) is the verdict.
+          node scripts/ops/bse-reference-read.mjs
