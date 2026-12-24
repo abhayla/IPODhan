@@ -138,3 +138,34 @@ describe('value fill queue: older unproven figures (OD-309)', () => {
     expect(order).toEqual(['u2', 'u1', 'u1']);
   });
 });
+
+describe('value fill queue: a postponed IPO that comes back (OD-309)', () => {
+  it('is read at once, not when its 90-day backlog mark ends', async () => {
+    let now = 0;
+    let backlog = true;
+    const reads = new Map<string, ValueFillRead>();
+    let cycle: string[] = [];
+    const run = async () => {
+      cycle = [];
+      await runChittorgarhValueFill({
+        loadCandidates: async () => [{ ipoId: 'id-1', slug: 'back-1', companyName: 'X Ltd', verifierUrl: 'u1', current: !backlog, backlog }],
+        lastRead: async (id) => reads.get(id) ?? null,
+        markRead: async (id, seconds) => void reads.set(id, { readAt: now, dueAt: now + seconds * 1000 }),
+        now: () => now,
+        fetchHtml: async (url) => (cycle.push(url), '<html></html>'),
+        pageIsOwn: async () => false,
+        loadStored: async () => { throw new Error('not reached'); },
+        write: async () => true,
+        logger: { info: () => undefined, warn: () => undefined },
+      });
+      return cycle.length;
+    };
+    expect(await run()).toBe(1);
+    now += 10 * 24 * HOUR;
+    expect(await run()).toBe(0);
+    backlog = false;
+    expect(await run()).toBe(1);
+    now += HOUR;
+    expect(await run()).toBe(0);
+  });
+});

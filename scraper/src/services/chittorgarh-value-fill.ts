@@ -116,7 +116,8 @@ export async function runChittorgarhValueFill(
   // first. Ties keep the database's order.
   const first = (r: { c: ValueFillCandidate; last: ValueFillRead | null }) => Number(!r.last && !!r.c.noTable && !r.c.backlog);
   const due = reads
-    .filter(({ last }) => !last || last.dueAt <= now)
+    // A backlog read is remembered far longer than a window read; once the IPO is in the window that mark is void.
+    .filter(({ c, last }) => !last || last.dueAt <= now || (!c.backlog && last.dueAt - last.readAt > VALUE_FILL_REREAD_SECONDS * 1000))
     .sort((a, b) => first(b) - first(a) || Number(b.c.current) - Number(a.c.current) || (a.last?.readAt ?? -1) - (b.last?.readAt ?? -1));
   const left = { window: pagesPerCycle, backlog: VALUE_FILL_BACKLOG_PAGES_PER_CYCLE };
   for (const { c } of due) {
