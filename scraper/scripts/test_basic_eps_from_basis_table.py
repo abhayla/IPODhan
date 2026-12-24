@@ -9,6 +9,7 @@ import re
 
 import pytest
 
+import extract_filing
 from extract_filing import Emitter, extract_rhp
 from extract_financials_pdf import prove_basis_basic_eps
 
@@ -54,3 +55,30 @@ def test_a_statement_that_prints_other_figures_refuses_it():
 
 def test_a_year_the_table_does_not_print_is_refused():
     assert prove_basis_basic_eps(pages("svatantra"), [2027, 2026, 2025]) == ({}, None)
+
+
+def _with_rejected_statement_eps(monkeypatch, page_texts):
+    real = extract_filing.extract_pnl_from_texts
+
+    def rejected_eps(*args, **kwargs):
+        pnl = real(*args, **kwargs)
+        pnl["annualYears"] = YEARS
+        pnl["metrics"] = {k: v for k, v in (pnl.get("metrics") or {}).items() if k != "eps"}
+        pnl["rejected"] = {"eps": "outside the year-on-year band"}
+        return pnl
+
+    monkeypatch.setattr(extract_filing, "extract_pnl_from_texts", rejected_eps)
+    emit = Emitter("svatantra-rhp.pdf")
+    extract_rhp([(0, "(Rs. in million)")] + page_texts, emit, doc_type="RHP")
+    return emit.fields["eps_basic_by_fy"]
+
+
+def test_a_table_figure_stands_when_the_statement_eps_was_rejected(monkeypatch):
+    field = _with_rejected_statement_eps(monkeypatch, pages("svatantra"))
+    assert field["value"] == {"2026": 9.17, "2025": 8.18, "2024": 7.21}
+
+
+def test_a_rejected_statement_eps_stays_rejected_without_a_proven_table(monkeypatch):
+    field = _with_rejected_statement_eps(monkeypatch, [p for p in pages("svatantra") if p[0] != 133])
+    assert field["value"] is None
+    assert field["check"]["name"] == "plausibility_rejected"
