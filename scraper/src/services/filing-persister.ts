@@ -25,7 +25,7 @@
 import { isNotCompanyWebsite } from './company-website-rule.js';
 import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
-import type { PeriodStamps } from '@ipodhan/shared/utils/kpi-period';
+import type { PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, gateStoredNewFields, gateStoredChildColumns, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence, type NewFieldContext } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
@@ -569,6 +569,13 @@ export function trusted(extraction: FilingExtraction, name: string): unknown {
 function num(extraction: FilingExtraction, name: string): number | null {
   const v = trusted(extraction, name);
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** The fiscal year of the column a ratio was read from (`ratio_read.period`, a March year end). */
+function ratioFiscalYear(extraction: FilingExtraction, name: string): number | undefined {
+  const read = (extraction.fields?.[name] as { ratio_read?: { period?: string | null } } | undefined)?.ratio_read;
+  const year = /^(\d{4})-03-31$/.exec(read?.period ?? '')?.[1];
+  return year ? Number(year) : undefined;
 }
 
 function str(extraction: FilingExtraction, name: string): string | null {
@@ -5184,14 +5191,18 @@ export async function persistFilingExtraction(
       }
       // E-kpi-part-year-return: name the full year each period figure was printed for. The repository takes a stamp
       // only where it names the stored value, so a figure another document holds differently changes nothing.
-      if (apply && latestFy !== undefined) {
+      if (apply) {
         const periods: PeriodStamps = {};
-        for (const col of ['ronw', 'debtToEquity', 'eps', 'peRatio'] as const) {
-          // From the unprotected set: an admin-held column keeps the admin's own stamp (OD-102).
+        // From the unprotected set: an admin-held column keeps the admin's own stamp (OD-102).
+        const stamp = (col: StampField, fy: number | undefined): void => {
           const v = fdAllowed[col];
-          if (v !== undefined && v !== null) periods[col] = { fy: latestFy, v: Number(v) };
-        }
-        await deps.financialData.stampKpiPeriods?.(ipoId, periods);
+          if (fy !== undefined && v !== undefined && v !== null) periods[col] = { fy, v: Number(v) };
+        };
+        for (const col of ['ronw', 'debtToEquity', 'eps', 'peRatio', 'netWorth'] as const) stamp(col, latestFy);
+        // A ratio read from the issuer's note carries the period of its own column heading.
+        stamp('currentRatio', ratioFiscalYear(extraction, mappedField('financial_data', 'currentRatio')));
+        stamp('inventoryTurnover', ratioFiscalYear(extraction, mappedField('financial_data', 'inventoryTurnover')));
+        if (Object.keys(periods).length > 0) await deps.financialData.stampKpiPeriods?.(ipoId, periods);
       }
       if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
     }
