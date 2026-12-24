@@ -530,6 +530,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasAnchor = Boolean(anchorInvestor);
   const hasKpis = Boolean(financialData);
   const hasPeers = (peerCompanies?.length ?? 0) > 0;
+  // ipos.lead_managers is the home of this list; the ipo_details copy is no longer planned (OD-311).
+  const leadManagers = ipo.leadManagers?.length ? ipo.leadManagers : (ipoDetails?.leadManagers ?? null);
   const registrarName = ipo.registrar || ipo.registrarRelation?.name || null;
   const registrarContact = sebiRegistrarContact(registrarName);
 
@@ -704,7 +706,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 lotSize: ipo.lotSize,
                 minRetailLots,
                 category: applicationCategory,
-                leadManager: ipoDetails?.leadManagers?.[0] ?? null,
+                leadManager: leadManagers?.[0] ?? null,
                 openDate: ipo.openDate,
                 closeDate: ipo.closeDate,
                 allotmentDate: ipo.allotmentDate,
@@ -1091,11 +1093,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {/* 16 and 17. Registrar and lead manager beside the company contact */}
             <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-              {(ipoDetails?.leadManagers || intermediaryRows.length > 0 || registrarContact) && (
+              {(leadManagers || intermediaryRows.length > 0 || registrarContact) && (
                 <LeadManagerSection
                   registrarContact={registrarContact}
                   registrarName={registrarName}
-                  leadManagers={ipoDetails?.leadManagers ?? null}
+                  leadManagers={leadManagers}
                   intermediaries={intermediaryRows}
                   brlmTrackRecords={brlmTrackRecordRows}
                   combinedRecord={ipoDetails?.leadManagersCombinedRecord ?? null}
