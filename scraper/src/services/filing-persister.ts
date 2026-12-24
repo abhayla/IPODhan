@@ -714,6 +714,8 @@ export const EMPTY_SECTION_RULE_ID = 'NOT_PRINTED';
  */
 export const EMPTY_SECTION_READ_FAILED_RULE_ID = 'EXTRACTION_FAILED';
 
+const PEERS_STATED_NONE = 'peer_comparison_issuer_states_no_listed_peers';
+
 /**
  * #1420 design point 3 (OD-158, F-219): an empty section is NOT_PRINTED only when the extractor's
  * reason is on the ONE shared stated-absence list (scraper/src/config/stated-absence-reasons.json),
@@ -4926,6 +4928,17 @@ export async function persistFilingExtraction(
         '[FilingPersister] could not record why the objects list is blank'
       );
     }
+    }
+  }
+  // A successful read saying the filing lists none replaces the rows that document type (or an older one)
+  // wrote, as a shorter list does; a failed or partial read removes nothing. Admin holds stay.
+  const peerCheck = extraction.fields?.peer_companies?.check;
+  if (apply && peerAction !== 'skip-draft' && peers.length === 0 && peerCheck?.passed === true && peerCheck.detail === PEERS_STATED_NONE) {
+    await deps.peerCompanies.removeDraftDocumentRows?.(
+      ipoId,
+      `the ${options.docType} states no listed peers (document ${options.documentId ?? 'unknown'})`,
+      options.docType
+    );
   }
   if (peers.length === 0) await recordEmptySection('peer_companies', ['peer_companies']);
   if (peers.length > 0) {

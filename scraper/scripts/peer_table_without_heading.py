@@ -14,6 +14,8 @@ from peer_table_rows import parse_peer_table
 _PEER = re.compile(r"peer", re.I)
 _PE = re.compile(r"P\s*/\s*E\b|price\s*/?\s*earning", re.I)
 _RETURN = re.compile(r"Ro\s*N\s*W|return\s+on\s+net\s+worth|\bNAV\b|net\s+asset\s+value", re.I)
+# What turns "no listed peers" into an introduction to some: "... however, the following listed peers".
+_BUT_SOME = re.compile(r"\bhowever\b|\bfollowing\b|\bcomparable\s+(?:listed\s+)?(?:peers|companies)\b", re.I)
 _PEER_PE = re.compile(r"industry\s+peer\s+group\s+P\s*/\s*E", re.I)
 # The chapter is short; a longer list of candidate pages means the words are everywhere.
 _MAX_PAGES = 12
@@ -30,15 +32,25 @@ def _is_ratio_table(columns):
 def find_ratio_table(page_texts, tables_for_page, issuer_name):
     """``{"page", "issuer", "peers", "columns"}`` or None."""
     pages = [i for i, t in page_texts if t and _PEER.search(t) and _PE.search(t) and _RETURN.search(t)]
+    known = {i for i, _t in page_texts}
     for page in pages[:_MAX_PAGES]:
         try:
             tables = tables_for_page(page) or []
         except Exception:  # noqa: BLE001 - a page that will not yield tables is a miss, not a failed document
             continue
-        for table in tables:
+        for position, table in enumerate(tables):
             if not table or len(table[0]) < 5:
                 continue
-            parsed = parse_peer_table(table, issuer_name)
+            # The table may run over the page break, exactly as under a heading.
+            from peer_companies import _peers_continued, _with_continuation  # the caller imports this module
+
+            try:
+                next_tables = (tables_for_page(page + 1) or []) if page + 1 in known else []
+            except Exception:  # noqa: BLE001 - an unreadable next page leaves the list unproven
+                continue
+            ends_page = not any(t and len(t[0]) == len(table[0]) for t in tables[position + 1:])
+            parsed = parse_peer_table(_with_continuation(table, next_tables, ends_page), issuer_name)
+            parsed["peers"] = parsed["peers"] + _peers_continued(table, next_tables, issuer_name)
             issuer = parsed["issuer"]
             ours = parsed["issuer_labelled"] or (issuer_name and issuer and is_issuer_name(issuer.get("name"), issuer_name))
             if parsed["peers"] and issuer and ours and _is_ratio_table(parsed["columns"]):
@@ -54,6 +66,8 @@ def states_no_peers_beside_peer_pe(page_texts, statement):
     for _index, text in page_texts:
         flat = " ".join((text or "").split())
         for match in _PEER_PE.finditer(flat):
-            if statement.search(flat[match.end():match.end() + 300]):
+            after = flat[match.end():match.end() + 300]
+            said = statement.search(after)
+            if said and not _BUT_SOME.search(flat[match.end() + said.end():match.end() + said.end() + 300]):
                 return True
     return False
