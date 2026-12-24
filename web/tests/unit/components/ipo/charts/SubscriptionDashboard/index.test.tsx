@@ -45,7 +45,7 @@ describe('SubscriptionDashboard — status-aware header (P3-15)', () => {
     render(
       <SubscriptionDashboard
         subscriptions={subscriptions}
-        latestSubscription={subscriptions[0]}
+        latestSubscription={{ ...subscriptions[0], timestamp: '2025-08-14T13:05:00.000Z' }}
         companyName="Test Co Ltd"
         closeDate={new Date('2025-08-14')}
         status="LISTED"
@@ -86,5 +86,20 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
       <SubscriptionDashboard subscriptions={noTotal} latestSubscription={noTotal[0]} companyName="Test Co Ltd" closeDate={null} status="OPEN" />
     );
     expect(screen.queryByText('0.00x')).not.toBeInTheDocument();
+  });
+
+  it('does not call a reading from before bidding closed final (Cloud Interiors: 2.35x against 21.14x)', () => {
+    render(
+      <SubscriptionDashboard
+        subscriptions={subscriptions}
+        latestSubscription={{ ...subscriptions[0], timestamp: '2025-08-13T17:00:00.000Z' }}
+        companyName="Test Co Ltd"
+        closeDate={new Date('2025-08-14')}
+        status="LISTED"
+      />
+    );
+
+    expect(screen.queryByText(/Final subscription data/)).not.toBeInTheDocument();
+    expect(screen.getByText(/before bidding closed/)).toHaveTextContent('13 Aug, 10:30 PM IST');
   });
 });

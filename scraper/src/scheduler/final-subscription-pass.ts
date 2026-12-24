@@ -11,8 +11,12 @@
  * WHAT IT DOES: for each IPO that closed today (after the 18:30 IST bidding window) or in the
  * last FINAL_PASS_WINDOW_DAYS days, fetch the consolidated NSE figure and write it through the
  * same door as every live figure (`createSubscriptionSnapshot`, which keeps the never-reduce
- * guard). Once a figure is confirmed final the IPO is marked done and never read again; an
- * IPO with no answer is retried on later wakes up to MAX_ATTEMPTS, then left alone.
+ * guard). An IPO with no answer is retried on later wakes up to MAX_ATTEMPTS, then left alone.
+ *
+ * WHAT IS FINAL (E-final-subscription-early): the exchange sends no "final" mark, so a figure is
+ * final only when two readings taken after bidding closed agree, the second on a later IST day.
+ * Until then, and whenever the stored reading is from before the close or has no share counts,
+ * the IPO is asked again for FINAL_PASS_REASK_DAYS days.
  *
  * SOURCE: NSE `/api/ipo-active-category`, whole-market (CONSOLIDATED), the only exchange
  * endpoint carrying both books. A BSE-only IPO has one book, so BSE's answer is its final
@@ -24,13 +28,14 @@ import { and, eq, gte, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import type { ScrapedSubscription } from '../utils/validators.js';
 import logger from '../utils/logger.js';
 
 /** An IPO is read for its final figure on its close day (after 18:30 IST) and for this many days after. */
 export const FINAL_PASS_WINDOW_DAYS = 2;
-/** An IPO whose stored figure has no share counts is asked again for this many days after its close (D94). */
-export const FINAL_PASS_SHARES_DAYS = 30;
+/** An IPO whose figure is not yet final, or has no share counts (D94), is asked again for this many days after its close. */
+export const FINAL_PASS_REASK_DAYS = 30;
 /** Attempts per IPO across the whole window; a failed attempt is retried by a later wake, never in a loop. */
 export const FINAL_PASS_MAX_ATTEMPTS = 6;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
@@ -40,7 +45,8 @@ export type FinalPassStage = 'close-day' | 'final' | 'shares';
 const SAME_FIGURE_EPSILON = 0.005;
 const LAST_BIDDING_MINUTE_IST = 18 * 60 + 30;
 const IST_OFFSET_MS = 330 * 60_000;
-const DONE_TTL_SECONDS = 14 * 24 * 60 * 60;
+/** Longer than the re-ask window, so a confirmed figure is not read again. */
+const DONE_TTL_SECONDS = 40 * 24 * 60 * 60;
 const ATTEMPTS_TTL_SECONDS = 3 * 24 * 60 * 60;
 
 export interface FinalPassCandidate {
@@ -83,6 +89,14 @@ export interface FinalPassSummary {
   errors: string[];
 }
 
+/** The stored reading a new one is compared with: same book only (never one exchange against both). */
+export interface StoredReading {
+  total: number;
+  /** The reading's own time (the exchange's, when it sends one). */
+  at: string;
+  hasShares: boolean;
+}
+
 export interface FinalPassDeps {
   loadCandidates(fromIso: string, toIso: string): Promise<FinalPassCandidate[]>;
   isDone(ipoId: string, stage: FinalPassStage): Promise<boolean>;
@@ -90,10 +104,8 @@ export interface FinalPassDeps {
   claimAttempt(ipoId: string): Promise<number>;
   markDone(ipoId: string, stage: FinalPassStage): Promise<void>;
   fetchFinal(candidate: FinalPassCandidate): Promise<ScrapedSubscription | null>;
-  /** The newest persisted total for the IPO, or null when none. */
-  latestTotal(candidate: FinalPassCandidate): Promise<number | null>;
-  /** False when the newest persisted reading is missing or has no shares offered and bid. */
-  latestHasShares?(candidate: FinalPassCandidate): Promise<boolean>;
+  /** The newest persisted reading for the IPO, or null when none. */
+  latest(candidate: FinalPassCandidate): Promise<StoredReading | null>;
   /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
   persist(ipoId: string, subscription: ScrapedSubscription): Promise<string | null>;
   /** True when an admin lock or subscription field protection covers the IPO. */
@@ -127,7 +139,7 @@ export function isFinalFigureDue(now: Date, closeDateIso: string): boolean {
 
 export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = new Date()): Promise<FinalPassSummary> {
   const today = istDayIso(now);
-  const candidates = await deps.loadCandidates(istDayMinus(now, deps.latestHasShares ? FINAL_PASS_SHARES_DAYS : FINAL_PASS_WINDOW_DAYS), today);
+  const candidates = await deps.loadCandidates(istDayMinus(now, FINAL_PASS_REASK_DAYS), today);
   const items: FinalPassItem[] = [];
   const errors: string[] = [];
 
@@ -135,8 +147,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
     const base = { ipoId: c.id, companyName: c.companyName, closeDate: c.closeDate };
     const daysSince = dayIndex(today) - dayIndex(c.closeDate);
     const inWindow = isFinalFigureDue(now, c.closeDate);
-    // Past the window only an IPO still missing its share counts is read; such a read never fails the live job.
-    const late = !inWindow && !!deps.latestHasShares && daysSince > FINAL_PASS_WINDOW_DAYS && daysSince <= FINAL_PASS_SHARES_DAYS;
+    // Past the window the read never fails the live job.
+    const late = !inWindow && daysSince > FINAL_PASS_WINDOW_DAYS && daysSince <= FINAL_PASS_REASK_DAYS;
     if (!inWindow && !late) {
       items.push({ ...base, outcome: 'NOT_DUE' });
       continue;
@@ -145,8 +157,15 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
     // revised, so only a read on a LATER IST day makes it final.
     const stage: FinalPassStage = late ? 'shares' : c.closeDate === today ? 'close-day' : 'final';
     const quiet = late || !!c.unproven;
+    const takenAfterClose = (at: string) => Date.parse(at) >= biddingCutoffMs(c.closeDate);
     try {
-      if (late ? (await deps.isDone(c.id, 'shares')) || (await deps.latestHasShares!(c)) : await deps.isDone(c.id, 'final')) continue;
+      const stored = await deps.latest(c);
+      // A "done" mark never protects a reading from before the close.
+      const storedAfterClose = !stored || takenAfterClose(stored.at);
+      const marked = late
+        ? (await deps.isDone(c.id, 'shares')) || ((await deps.isDone(c.id, 'final')) && !!stored?.hasShares)
+        : await deps.isDone(c.id, 'final');
+      if (marked && storedAfterClose) continue;
       if (stage === 'close-day' && (await deps.isDone(c.id, 'close-day'))) continue;
       const attempt = await deps.claimAttempt(c.id);
       if (attempt === 0) continue;
@@ -169,36 +188,42 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         if (attempt === FINAL_PASS_MAX_ATTEMPTS && !quiet) errors.push(`final-subscription ${c.companyName} (${c.id}): gave up after ${attempt} attempts: ${cause}`);
         continue;
       }
-      const previous = await deps.latestTotal(c);
+      const previous = stored?.total ?? null;
+      const figures = { attempt, previousTotal: previous, finalTotal: fetched.totalSubscription };
       // An unproven source's answer is frozen only when it cannot be a blanked or older book: a
       // total above zero, not below what was read while bidding, and stamped by the exchange.
-      const doubt = !c.unproven
-        ? null
-        : !(fetched.totalSubscription > 0)
-          ? 'the exchange answered a zero total'
-          : previous !== null && fetched.totalSubscription < previous - SAME_FIGURE_EPSILON
-            ? `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`
-            : fetched.fetchTimed
-              ? 'the answer carries no exchange time'
-              : null;
+      const doubt = !takenAfterClose(fetched.timestamp as string)
+        ? 'the exchange answer is timed before bidding closed'
+        : !c.unproven
+          ? null
+          : !(fetched.totalSubscription > 0)
+            ? 'the exchange answered a zero total'
+            : previous !== null && fetched.totalSubscription < previous - SAME_FIGURE_EPSILON
+              ? `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`
+              : fetched.fetchTimed
+                ? 'the answer carries no exchange time'
+                : null;
       if (doubt) {
-        items.push({ ...base, outcome: 'SUPPRESSED', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription, cause: doubt });
+        items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: doubt });
         continue;
       }
-      const sharesMissing = !!fetched.sharesOffered && !!deps.latestHasShares && !(await deps.latestHasShares(c));
-      if (previous !== null && !sharesMissing && Math.abs(previous - fetched.totalSubscription) < SAME_FIGURE_EPSILON) {
+      const sharesMissing = !!fetched.sharesOffered && !stored?.hasShares;
+      const agrees = !!stored && takenAfterClose(stored.at) && !sharesMissing && Math.abs(stored.total - fetched.totalSubscription) < SAME_FIGURE_EPSILON;
+      if (agrees) {
         await deps.markDone(c.id, stage);
-        items.push({ ...base, outcome: 'ALREADY_FINAL', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription });
+        items.push({ ...base, outcome: 'ALREADY_FINAL', ...figures });
         continue;
       }
       const written = await deps.persist(c.id, fetched);
       if (written === null) {
-        items.push({ ...base, outcome: 'SUPPRESSED', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription, cause: 'the snapshot guard declined the write' });
+        items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the snapshot guard declined the write' });
         if (attempt === FINAL_PASS_MAX_ATTEMPTS && !quiet) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
         continue;
       }
-      await deps.markDone(c.id, stage);
-      items.push({ ...base, outcome: 'WRITTEN', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription });
+      // A newly written figure is not final until a later read agrees with it. The close-day mark only
+      // stops a second read the same evening.
+      if (stage === 'close-day') await deps.markDone(c.id, stage);
+      items.push({ ...base, outcome: 'WRITTEN', ...figures });
     } catch (error) {
       const cause = error instanceof Error ? `${error.message}${error.cause ? ` (cause: ${String(error.cause)})` : ''}` : String(error);
       items.push({ ...base, outcome: 'ERROR', cause });
@@ -253,8 +278,7 @@ export interface FinalPassProductionPorts {
   db: NodePgDatabase<typeof schema>;
   redis: FinalPassRedis;
   fetchFinal: FinalPassDeps['fetchFinal'];
-  latestTotal: FinalPassDeps['latestTotal'];
-  latestHasShares?: FinalPassDeps['latestHasShares'];
+  latest: FinalPassDeps['latest'];
   persist: FinalPassDeps['persist'];
   isProtected: FinalPassDeps['isProtected'];
 }
@@ -328,8 +352,7 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
       await redis.set(finalPassDoneKey(ipoId, stage), new Date().toISOString(), 'EX', DONE_TTL_SECONDS);
     },
     fetchFinal: ports.fetchFinal,
-    latestTotal: ports.latestTotal,
-    latestHasShares: ports.latestHasShares,
+    latest: ports.latest,
     persist: ports.persist,
     isProtected: ports.isProtected,
   };

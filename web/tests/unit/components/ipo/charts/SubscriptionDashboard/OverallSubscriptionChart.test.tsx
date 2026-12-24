@@ -63,6 +63,7 @@ describe('OverallSubscriptionChart — status-aware caption (P3-15)', () => {
         stats={stats}
         closeDate={new Date('2025-08-14')}
         status="LISTED"
+        isFinal
       />
     );
 
@@ -79,6 +80,7 @@ describe('OverallSubscriptionChart — status-aware caption (P3-15)', () => {
         stats={stats}
         closeDate={new Date('2025-08-14')}
         status="CLOSED"
+        isFinal
       />
     );
 

@@ -493,15 +493,12 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       setIfAbsent: async (key: string, seconds: number) => (await redis.set(key, '1', 'EX', seconds, 'NX')) === 'OK',
     }) as unknown as FinalPassRedis,
     fetchFinal: (c) => (c.bseIpoNo ? fetchBSESubscription(c.bseIpoNo, c.companyName) : fetchConsolidatedSubscription(c.symbol, c.companyName)),
-    latestTotal: async (c) => {
-      // A BSE-only IPO's rows are all BSE_ONLY, which the default (whole-market) read leaves out.
-      const latest = await subscriptionRepository.findLatest(c.id, c.bseIpoNo ? { scope: 'ALL' } : undefined);
+    latest: async (c) => {
+      // An SME or BSE-only IPO has one book, whatever its scope label; a mainboard one is compared with both-exchange rows only.
+      const latest = await subscriptionRepository.findLatest(c.id, c.unproven ? { scope: 'ALL' } : undefined);
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
-      return Number.isFinite(total) ? total : null;
-    },
-    latestHasShares: async (c) => {
-      const latest = await subscriptionRepository.findLatest(c.id, c.bseIpoNo ? { scope: 'ALL' } : undefined);
-      return latest?.sharesOffered != null && latest.totalSharesBid != null;
+      if (!latest || !Number.isFinite(total)) return null;
+      return { total, at: new Date(latest.timestamp).toISOString(), hasShares: latest.sharesOffered != null && latest.totalSharesBid != null };
     },
     persist: async (ipoId, subscription) => {
       const validated = validateSubscriptionData(subscription);

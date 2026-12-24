@@ -37,6 +37,8 @@ import {
 import type { SubscriptionDashboardProps } from './types';
 import { ChartContainer } from '../ChartContainer';
 import { cn } from '@/lib/utils';
+import { formatInIst } from '@/lib/utils/date-formatter';
+import { isReadingAfterClose } from '@/lib/utils/subscription-final';
 import { ipoEmptyStateMessage } from '@/lib/utils/ipo-empty-state-copy';
 import {
   ChevronDown,
@@ -88,6 +90,8 @@ export function SubscriptionDashboard({
   // P3-15 (T-302): the dashboard kept "real-time" framing even after the IPO
   // had CLOSED/LISTED — honest only while bidding is genuinely ongoing.
   const isStillBidding = status !== 'CLOSED' && status !== 'LISTED';
+  const readingAt = latestSubscription?.timestamp;
+  const isFinal = !isStillBidding && isReadingAfterClose(readingAt, closeDate);
 
   // View toggles
   const viewOptions = [
@@ -120,7 +124,12 @@ export function SubscriptionDashboard({
                 </p>
               )}
               <p className="mt-1.5 text-xs text-muted-foreground">
-                {isStillBidding ? 'Real-time tracking' : 'Final subscription data'} for {companyName}
+                {isStillBidding
+                  ? 'Real-time tracking'
+                  : isFinal
+                    ? 'Final subscription data'
+                    : `Reading of ${readingAt ? formatInIst(new Date(readingAt), 'dd MMM, h:mm a') : 'an earlier time'} IST, before bidding closed,`}{' '}
+                for {companyName}
               </p>
             </div>
           </div>
@@ -186,6 +195,7 @@ export function SubscriptionDashboard({
                   stats={stats}
                   closeDate={closeDate}
                   status={status}
+                  isFinal={isFinal}
                 />
               </ChartContainer>
             )}

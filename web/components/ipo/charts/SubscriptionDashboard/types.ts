@@ -94,6 +94,8 @@ export interface OverallSubscriptionChartProps {
   closeDate: Date | null;
   /** IPO lifecycle status — drives past- vs present-tense caption wording (P3-15) */
   status?: string;
+  /** True only when the latest reading was taken after bidding closed; "Final" is said for nothing else. */
+  isFinal?: boolean;
   className?: string;
 }
 
