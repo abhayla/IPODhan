@@ -96,6 +96,14 @@ describe('filing-persister - item 39 round 2: cover website to ipos.company_webs
     expect(summary.skipped_no_column.join('\n')).toContain('company_website: write-once');
   });
 
+  it('a website the Chittorgarh blank fill wrote is replaced by the document (D94)', async () => {
+    const stored = 'https://vishalnirmiti.in/';
+    const h = makeDeps({ companyWebsite: stored });
+    (h.deps.fieldSources as { findByField: unknown }).findByField = async () => ({ source: 'CHITTORGARH', dataLineage: { method: 'CHITTORGARH_VALUE_FILL', value: stored } });
+    await persistFilingExtraction(IPO_ID, extraction('RHP', VNL), { docType: 'RHP', apply: true }, h.deps);
+    expect(hintsMock).toHaveBeenCalledWith(h.ipoRepository, IPO_ID, { companyWebsite: 'www.vishalnirmiti.com' }, { companyWebsite: null }, expect.anything());
+  });
+
   it('a PRICE_BAND_AD carrying the same answer writes nothing (OD-96)', async () => {
     const h = makeDeps({ companyWebsite: null });
     const summary = await persistFilingExtraction(IPO_ID, extraction('PRICE_BAND_AD', VNL), { docType: 'PRICE_BAND_AD', apply: true }, h.deps);

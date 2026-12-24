@@ -51,6 +51,7 @@ import { bestPlanDocument, decidePlanRowSupersession, isFixedPriceIssue, type Pl
 import { logger } from '../utils/logger.js';
 import { DOC_TYPE_FAMILIES, docTypeFamily as sharedDocTypeFamily, familyForField, normalizeReceiptValue } from '../../config/plan-supersession-rule.mjs';
 import { legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
+import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { WEBSITE_OWNER_SOURCES, ocrValueKeepsWebsiteOwner } from './ocr-value-mark.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { mapManifestSourceToScraperSource } from '../config/field-source-codes.js';
@@ -468,6 +469,7 @@ type OwnRecordArgs = {
   docs: MinimalDocument[];
   /** `field_sources.source` of the stored value (scraper_source enum), null when no provenance row. */
   owner: string | null;
+  ownerLineage?: { method?: string; value?: unknown } | null;
   /** The walk's rank list for this field and IPO (manifest codes), from FieldFetcherContext. */
   ranks?: ReadonlyArray<string | null>;
 };
@@ -555,6 +557,14 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
   if (normalizeReceiptValue(read.value) === receipted) {
     // OD-161(a): equal -- credit the document, write nothing, re-stamp nothing.
     return { outcome: 'SUPPLIED', value: null, ...evidence, credited: 'DOCUMENT_VALUE_STORED' };
+  }
+
+  // D94: a value the Chittorgarh blank fill wrote owns nothing; the document replaces it whatever its rank or mark.
+  if (a.owner === 'CHITTORGARH' && a.ownerLineage?.method === CHITTORGARH_FILL_METHOD && normalizeReceiptValue(a.ownerLineage.value) === normalizeReceiptValue(read.value)) {
+    const filled = decodeReceiptForColumn(receipted, read.value);
+    if (filled && !(await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, filled.value))) {
+      return { outcome: 'SUPPLIED', value: filled.value, ...evidence };
+    }
   }
 
   const kept = (why: string, adminListing?: DocAdminListing): FieldFetcherAnswer => ({
@@ -1050,6 +1060,7 @@ function buildDocAnswerFetcher(deps: DocFetcherDeps): FieldFetcher {
       const own = await answerFromOwnRecord(deps, {
         ipoId, tableName, rowKey: rowKey || '', camelFieldName, manifestDocType, family, docs,
         owner: provenance?.source ?? null, ranks: context?.ranks,
+        ownerLineage: provenance?.dataLineage as OwnRecordArgs['ownerLineage'],
       });
       if (own) return own;
       // Every filing doc type writes field_sources.source as 'DRHP' (the

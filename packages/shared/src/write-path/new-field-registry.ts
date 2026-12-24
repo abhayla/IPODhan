@@ -17,9 +17,12 @@ const name = z.string().trim().min(2).max(255);
 const opt = <T extends z.ZodType>(s: T) => s.nullable().optional();
 
 const EXCHANGES: SourceType[] = ['NSE', 'BSE'];
-// D52: document-only fields. Never Chittorgarh and never an exchange page.
+// D52: document-only fields. Never an exchange page. D94 adds Chittorgarh as the last source of their figures,
+// through the checked fill only (`checkedFillOnly`); written text stays without it.
 const DOCUMENTS: SourceType[] = ['RHP', 'DRHP', 'CORRIGENDUM', 'ADDENDUM', 'PROSPECTUS'];
 const EXCHANGE_THEN_DOCS: SourceType[] = [...EXCHANGES, ...DOCUMENTS];
+const DOCUMENTS_THEN_CG: SourceType[] = [...DOCUMENTS, 'CHITTORGARH'];
+const EXCHANGE_DOCS_THEN_CG: SourceType[] = [...EXCHANGE_THEN_DOCS, 'CHITTORGARH'];
 /** A field with all of these moves with its linked group (D16); a narrowed one is decided alone. */
 export const ANY_SOURCE: readonly SourceType[] = [...EXCHANGES, 'ADVERT', ...DOCUMENTS, 'ANCHOR_REPORT', 'CHITTORGARH'];
 
@@ -40,6 +43,8 @@ export interface NewFieldSpec {
   sources: readonly SourceType[];
   /** Spec row 14: the documents outrank the exchange pages for this field. */
   exchangesAfterDocuments?: boolean;
+  /** D94: Chittorgarh ranks for this figure, but only the checked blank fill may write it; every other door refuses. */
+  checkedFillOnly?: boolean;
   check: NewFieldCheck;
 }
 
@@ -64,7 +69,7 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     doorKeys: ['creditOfSharesDate'], schema: day, check: check.checkCreditDate,
   }),
   entry({
-    key: 'reservation', specRows: [3], shape: 'list', group: 'size', sources: DOCUMENTS,
+    key: 'reservation', specRows: [3], shape: 'list', group: 'size', sources: DOCUMENTS_THEN_CG, checkedFillOnly: true,
     storage: { ipo_reservation: ['category', 'shares', 'pct_net_offer', 'pct_total_issue', 'max_allottees'] },
     doorKeys: ['reservation'],
     schema: z.object({ category: z.enum(['QIB', 'ANCHOR', 'QIB_EX_ANCHOR', 'NII', 'BNII', 'SNII', 'RETAIL', 'EMPLOYEE', 'SHAREHOLDER', 'MARKET_MAKER']), shares: opt(count), pctNetOffer: opt(amount), pctTotalIssue: opt(amount), maxAllottees: opt(count) }),
@@ -76,7 +81,7 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     doorKeys: ['companyDescription'], schema: z.string().trim().min(40).max(5000), check: check.noCrossCheck,
   }),
   entry({
-    key: 'financials', specRows: [5, 7], shape: 'list', group: 'other', sources: DOCUMENTS,
+    key: 'financials', specRows: [5, 7], shape: 'list', group: 'other', sources: DOCUMENTS_THEN_CG, checkedFillOnly: true,
     storage: { financial_statements: ['fiscal_year', 'basis', 'is_consolidated', 'unit', 'period_end', 'revenue', 'total_income', 'ebitda', 'pat', 'net_worth', 'total_assets', 'total_borrowing', 'total_liabilities', 'reserves', 'eps_basic', 'eps_diluted', 'nav', 'ronw', 'debt_to_equity', 'roce', 'roe'] },
     doorKeys: ['financialStatements'],
     schema: z.object({
@@ -88,24 +93,24 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     check: check.checkFinancials,
   }),
   entry({
-    key: 'objectives', specRows: [6], shape: 'list', group: 'other', sources: DOCUMENTS,
+    key: 'objectives', specRows: [6], shape: 'list', group: 'other', sources: DOCUMENTS_THEN_CG, checkedFillOnly: true,
     storage: { ipos: ['objectives'] }, doorKeys: ['objectives'],
     schema: z.object({ sno: count, description: z.string().trim().min(3).max(1000), amount: amount.nullable() }),
     // The amount is stored in crore; the quote shows it in the table's own unit.
     quotedKeys: ['printedAmount'], check: check.checkObjectives,
   }),
   entry({
-    key: 'shareholding', specRows: [8], shape: 'list', group: 'other', sources: DOCUMENTS,
+    key: 'shareholding', specRows: [8], shape: 'list', group: 'other', sources: DOCUMENTS_THEN_CG, checkedFillOnly: true,
     storage: { ipo_shareholding: ['holder_class', 'shares_pre', 'pct_pre', 'shares_post', 'pct_post'] }, doorKeys: ['shareholding'],
     schema: z.object({ holderClass: name, sharesPre: opt(count), pctPre: opt(amount), sharesPost: opt(count), pctPost: opt(amount) }),
     quotedKeys: ['sharesPre', 'pctPre', 'sharesPost', 'pctPost'], check: check.checkShareholding,
   }),
   entry({
-    key: 'shares_pre_issue', specRows: [9], shape: 'scalar', group: 'size', sources: DOCUMENTS,
+    key: 'shares_pre_issue', specRows: [9], shape: 'scalar', group: 'size', sources: DOCUMENTS_THEN_CG, checkedFillOnly: true,
     storage: { ipo_details: ['shares_pre_issue'] }, doorKeys: ['sharesPreIssue'], schema: count, check: check.noCrossCheck,
   }),
   entry({
-    key: 'shares_post_issue', specRows: [9], shape: 'scalar', group: 'size', sources: DOCUMENTS,
+    key: 'shares_post_issue', specRows: [9], shape: 'scalar', group: 'size', sources: DOCUMENTS_THEN_CG, checkedFillOnly: true,
     storage: { ipo_details: ['shares_post_issue'] }, doorKeys: ['sharesPostIssue'], schema: count, check: check.checkSharesPostIssue,
   }),
   entry({
@@ -115,7 +120,7 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     schema: z.object({ total: opt(count), fresh: opt(count), ofs: opt(count) }), check: check.checkIssueSizeShares,
   }),
   entry({
-    key: 'kpis', specRows: [11], shape: 'list', group: 'other', sources: DOCUMENTS,
+    key: 'kpis', specRows: [11], shape: 'list', group: 'other', sources: DOCUMENTS_THEN_CG, checkedFillOnly: true,
     storage: { ipo_kpis: ['name', 'period_label', 'period_end', 'value', 'unit'] }, doorKeys: ['kpis'],
     schema: z.object({ name, periodLabel: z.string().min(2).max(20), periodEnd: opt(day), value: numeric, unit: z.enum(['PERCENT', 'TIMES', 'RUPEES', 'CRORE', 'LAKH', 'NUMBER']) }),
     quotedKeys: ['value'], check: check.checkKpis,
@@ -127,11 +132,11 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     quotedKeys: ['price', 'eps', 'peRatio', 'ronw', 'nav'], check: check.checkPeers,
   }),
   entry({
-    key: 'market_maker_name', specRows: [13], shape: 'scalar', group: 'other', sources: EXCHANGE_THEN_DOCS,
+    key: 'market_maker_name', specRows: [13], shape: 'scalar', group: 'other', sources: EXCHANGE_DOCS_THEN_CG, checkedFillOnly: true,
     storage: { ipo_details: ['market_maker_name'] }, doorKeys: ['marketMakerName'], schema: name, check: check.checkMarketMakerName,
   }),
   entry({
-    key: 'market_maker_shares', specRows: [13], shape: 'scalar', group: 'other', sources: EXCHANGE_THEN_DOCS,
+    key: 'market_maker_shares', specRows: [13], shape: 'scalar', group: 'other', sources: EXCHANGE_DOCS_THEN_CG, checkedFillOnly: true,
     storage: { ipo_details: ['market_maker_shares'] }, doorKeys: ['marketMakerShares'], schema: count, check: check.checkMarketMakerShares,
   }),
   entry({

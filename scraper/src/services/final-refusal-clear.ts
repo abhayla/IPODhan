@@ -14,7 +14,8 @@ import { refusedByFinalDocument } from './final-document-refusals.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 import logger from '../utils/logger.js';
 
-type Table = 'ipos' | 'ipo_details';
+type Table = 'ipos' | 'ipo_details' | 'financial_data';
+const TABLES: ReadonlySet<string> = new Set<Table>(['ipos', 'ipo_details', 'financial_data']);
 
 /** Columns a refusal can name that no single extractor field writes. */
 const COMBINED_SQL_COLUMNS: Readonly<Record<string, string>> = {
@@ -39,7 +40,7 @@ interface Provenance {
 
 const lineageOf = (p: Provenance) => (p.data_lineage ?? {}) as { docType?: unknown; documentId?: unknown };
 
-const comparable = (v: unknown): string => {
+export const comparable = (v: unknown): string => {
   const text = typeof v === 'string' ? v.trim() : JSON.stringify(v);
   const n = Number(text);
   return text !== '' && Number.isFinite(n) ? String(n) : String(text).toLowerCase();
@@ -81,7 +82,7 @@ export async function clearDraftValuesFinalRefused(
     for (const id of [...refused].sort()) {
       const [table, column] = id.split('.') as [Table, string];
       const sqlColumn = oneToOne(id)?.sqlColumn ?? COMBINED_SQL_COLUMNS[id];
-      if (!sqlColumn || (table !== 'ipos' && table !== 'ipo_details') || input.written.has(id)) continue;
+      if (!sqlColumn || !TABLES.has(table) || input.written.has(id)) continue;
       const hold = (await lockAndReadFieldHolds(tx, [input.ipoId], protectionTableName(table, ''))).get(input.ipoId);
       if (!hold) return;
       const key = table === 'ipos' ? sql`id` : sql`ipo_id`;
@@ -108,7 +109,8 @@ export async function clearDraftValuesFinalRefused(
         await clearIpoColumnsForRereadAnswer(tx, input.ipoId, [column]);
       } else {
         await tx.execute(sql`
-          UPDATE ${sql.identifier(table)} SET ${sql.identifier(sqlColumn)} = NULL, updated_at = now() WHERE ${key} = ${input.ipoId}::uuid`);
+          UPDATE ${sql.identifier(table)} SET ${sql.identifier(sqlColumn)} = NULL${table === 'financial_data' ? sql`` : sql`, updated_at = now()`}
+           WHERE ${key} = ${input.ipoId}::uuid`);
       }
       const cause = 'the final document was refused this value; the value a draft or an earlier read stored is cleared';
       await tx.execute(sql`

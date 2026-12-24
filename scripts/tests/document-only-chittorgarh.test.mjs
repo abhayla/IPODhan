@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { judgeDocumentOnlyChittorgarh } from '../lib/document-only-chittorgarh-checks.mjs';
+import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh } from '../lib/document-only-chittorgarh-checks.mjs';
 
 const rule = JSON.parse(readFileSync(new URL('../../scraper/config/document-only-columns.json', import.meta.url), 'utf8'));
 const rows = [
@@ -41,4 +41,8 @@ test('before production serves the write refusal, growth is expected: no baselin
   assert.match(r.detail, /not yet served/);
   assert.equal(judgeDocumentOnlyChittorgarh(rows, rule, 268, { refusalServed: true }).status, 'FAIL');
   assert.equal(judgeDocumentOnlyChittorgarh(rows, rule, 268, { refusalServed: null }).status, 'FAIL');
+});
+
+test('a value the checked Chittorgarh fill wrote (D94) is not counted', () => {
+  assert.match(CHITTORGARH_STORED_SQL, /data_lineage->>'method', ''\) <> 'CHITTORGARH_VALUE_FILL'/);
 });

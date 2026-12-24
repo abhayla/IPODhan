@@ -1812,43 +1812,71 @@ export async function dropReturnReceipts(tx: { execute: (q: any) => Promise<any>
   `);
 }
 
+type ReceiptKey = { tableName: string; rowKey: string | null; fieldName: string | null };
+
+/** The documents this read judges: the one read, and a copy that is the same file. */
+const sameFile = (sql: typeof import('drizzle-orm').sql, documentId: string) => sql`(
+  SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
+  WHERE r.id = ${documentId}::uuid AND (d.id = r.id OR d.sha256 = r.sha256))`;
+
+/** Every copy of this document type of the IPO. */
+const sameType = (sql: typeof import('drizzle-orm').sql, documentId: string) => sql`(
+  SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
+  WHERE r.id = ${documentId}::uuid)`;
+
+const keyMatch = (sql: typeof import('drizzle-orm').sql, k: ReceiptKey) => sql`table_name = ${k.tableName}
+  ${k.rowKey === null ? sql`` : sql`AND row_key = ${k.rowKey}`}
+  ${k.fieldName === null ? sql`` : sql`AND field_name = ${k.fieldName}`}`;
+
 /**
- * A value this read refused must not be offered again with the quote an earlier read filed: its
- * receipts go, for every copy of this document type of the IPO.
+ * A value this read refused must not be offered again with the quote an earlier read filed: its receipts
+ * go, from the file this read judged and from any other copy of the type that holds the same figure. A
+ * copy that read a different figure keeps it.
  */
 export async function dropRefusedReceipts(
   tx: { execute: (q: any) => Promise<any> },
   documentId: string,
-  refused: ReadonlyArray<{ tableName: string; rowKey: string | null; fieldName: string | null }>
+  refused: ReadonlyArray<ReceiptKey>
 ): Promise<void> {
   const { sql } = await import('drizzle-orm');
   for (const k of refused) {
     await tx.execute(sql`
       DELETE FROM document_field_receipts
-      WHERE table_name = ${k.tableName}
-        ${k.rowKey === null ? sql`` : sql`AND row_key = ${k.rowKey}`}
-        ${k.fieldName === null ? sql`` : sql`AND field_name = ${k.fieldName}`}
-        AND document_id IN (
-          SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
-          WHERE r.id = ${documentId}::uuid
-        )
+      WHERE ${keyMatch(sql, k)}
+        AND (document_id IN ${sameFile(sql, documentId)}
+          OR (document_id IN ${sameType(sql, documentId)}
+            AND value IN (SELECT value FROM document_field_receipts
+                           WHERE ${keyMatch(sql, k)} AND document_id IN ${sameFile(sql, documentId)})))
     `);
   }
 }
 
 /**
- * A quote and page vouch for the LATEST read only. Cleared for every receipt of this document type before
- * the read's own receipts are written, so a value dropped by any check, named or not, keeps no proof.
+ * A quote and page vouch for the LATEST read only. Cleared on the file read, before the read's own
+ * receipts are written, so a value dropped by any check, named or not, keeps no proof. Another copy of
+ * the type loses a proof only for a figure this file had and the read no longer gives.
  */
-export async function clearReceiptProofs(tx: { execute: (q: any) => Promise<any> }, documentId: string): Promise<void> {
+export async function clearReceiptProofs(
+  tx: { execute: (q: any) => Promise<any> },
+  documentId: string,
+  read: ReadonlyArray<{ tableName: string; rowKey: string; fieldName: string }>
+): Promise<void> {
   const { sql } = await import('drizzle-orm');
+  const given = JSON.stringify(read.map((f) => ({ t: f.tableName, r: f.rowKey ?? '', f: f.fieldName })));
+  await tx.execute(sql`
+    UPDATE document_field_receipts s SET quote = NULL, page = NULL, derived_from = NULL
+    FROM document_field_receipts mine
+    WHERE mine.document_id IN ${sameFile(sql, documentId)}
+      AND s.document_id IN ${sameType(sql, documentId)}
+      AND s.table_name = mine.table_name AND s.row_key = mine.row_key AND s.field_name = mine.field_name
+      AND s.value IS NOT DISTINCT FROM mine.value
+      AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(${given}::jsonb) AS g(t text, r text, f text)
+                       WHERE g.t = s.table_name AND g.r = s.row_key AND g.f = s.field_name)
+  `);
   await tx.execute(sql`
     UPDATE document_field_receipts SET quote = NULL, page = NULL, derived_from = NULL
     WHERE (quote IS NOT NULL OR page IS NOT NULL OR derived_from IS NOT NULL)
-      AND document_id IN (
-        SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
-        WHERE r.id = ${documentId}::uuid
-      )
+      AND document_id IN ${sameFile(sql, documentId)}
   `);
 }
 
@@ -1998,8 +2026,9 @@ export function buildAutoPersistDeps(
             const updated = await tx.update(documentsTable).set(patch as never).where(eq(documentsTable.id, documentId))
               .returning({ ipoId: documentsTable.ipoId, type: documentsTable.type, filingDate: documentsTable.filingDate, sha256: documentsTable.sha256 });
             if (updated[0]) await dropReturnReceipts(tx as never, documentId);
+            // Proofs first: the comparison needs this file's earlier receipts, which the delete removes.
+            if (updated[0]) await clearReceiptProofs(tx as never, documentId, receiptFields);
             if (updated[0]) await dropRefusedReceipts(tx as never, documentId, refusedReceipts ?? []);
-            if (updated[0]) await clearReceiptProofs(tx as never, documentId);
             if (updated[0] && receiptFields.length > 0) {
               const written = await writeReceiptAndReopen(tx as never, { id: documentId, ...updated[0] }, receiptFields);
               relaunchCleared = written.relaunchCleared ?? null;

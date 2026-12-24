@@ -34,7 +34,7 @@ export const scorePageOf = (p: ReportPage): ScorePage => ({
 /** The facts a detail page prints about its own issue. Null = the page could not be read as an IPO page. */
 export function readDetailPage(html: string): ScorePage | null {
   const clean = html.replace(/<!--[\s\S]*?-->/g, '');
-  const h1 = /<h1[^>]*class="title-header"[^>]*>([\s\S]*?)<\/h1>/i.exec(clean)?.[1] ?? '';
+  const h1 = /<h1[^>]*class="(?:[^"]*\s)?title-header(?:\s[^"]*)?"[^>]*>([\s\S]*?)<\/h1>/i.exec(clean)?.[1] ?? '';
   const name = h1.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(/\bIPO\b[\s\S]*$/i, '').trim();
   if (!name) return null;
   const day = (title: string) => {
@@ -121,6 +121,7 @@ export async function judgeLinkedChecks(deps: JudgeDeps): Promise<LinkedPageDeci
       try {
         page = readDetailPage(await deps.fetchDetailHtml!(d.row.verifierUrl as string));
         readFailed = page === null;
+        if (readFailed) logger.warn({ slug: d.row.slug, pageId }, 'Page link judge: linked page not recognised as an IPO page (layout changed?)');
       } catch (error) {
         readFailed = true;
         logger.warn({ slug: d.row.slug, pageId, error: error instanceof Error ? error.message : String(error) }, 'Page link judge: linked page could not be read');
@@ -164,6 +165,7 @@ export async function judgeFetchedPage(
   const stored = (await loadPageVerdicts(db)).get(ipoId);
   const prior = stored?.pageId === pageId ? stored.pageVerdict : null;
   const page = readDetailPage(html);
+  if (!page) logger.warn({ ipoId, pageId }, 'Page link judge: linked page not recognised as an IPO page (layout changed?)');
   // The same subject the list pass scores, so the two callers cannot disagree about one row.
   const j = judgeStoredLink(subjectOf(row as unknown as StoredRow), page, prior, row.second === true, rules);
   await savePageVerdict(db, ipoId, pageId, page ? (j.verdict === 'FAIL' ? 'FAIL' : 'PASS') : null, j.score, judgedRowKey(row as unknown as StoredRow));
