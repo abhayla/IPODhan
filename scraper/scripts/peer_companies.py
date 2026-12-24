@@ -28,7 +28,7 @@ from peer_table_columns import detect_header_row_count, is_divider_row, map_colu
 from peer_table_rows import parse_peer_table
 from peer_text_rows import parse_peer_text_rows
 from peer_table_section import contains_kpi_comparison_table, find_peer_table_section
-from peer_table_without_heading import find_ratio_table, states_no_peers_beside_peer_pe
+from peer_table_without_heading import _is_ratio_table, find_ratio_table, states_no_peers_beside_peer_pe
 
 # The document's own cross-reference: every prospectus measured prints, on the
 # same page, which company has the highest and which the lowest P/E "of the peer
@@ -155,7 +155,8 @@ def _peers_continued(table, next_tables, issuer_name):
         if other and len(other[0]) != len(table[0]) and len(titles) > 3 and _column_titles(other) == titles:
             h = detect_header_row_count(other)
             divider = ["Listed Peers"] + [""] * (len(other[0]) - 1)
-            return parse_peer_table(other[:h] + [divider] + other[h:], issuer_name)["peers"]
+            peers = parse_peer_table(other[:h] + [divider] + other[h:], issuer_name)["peers"]
+            return [p for p in peers if not _METRIC_NAME.search(p["name"])]
     return []
 
 
@@ -329,10 +330,24 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
     return None, misses[0]
 
 
+def _names(result):
+    """First two words a company: one filing prints "Ltd" and "Limited" for the same peer."""
+    return {_first_two_words(p["name"]) for p in result["peers"]}
+
+
+def _first_of_each(peers):
+    """One row a company: a "(Standalone)" block then a "(Consolidated)" one repeats every name."""
+    seen = {}
+    for peer in peers:
+        seen.setdefault(" ".join(peer["name"].split()).lower(), peer)
+    return list(seen.values())
+
+
 def _complete(result, by_index):
     """``(result, None)``, or a miss when the document's own P/E extremes show a peer is missing."""
     page = result.pop("page_of_heading", result["page"])
     near = [by_index[p] for p in range(page - 1, page + _FOLLOW_PAGES + 1) if p in by_index]
+    result["peers"] = _first_of_each(result["peers"])
     missing = missing_peer_reason(result["peers"], near)
     if missing:
         return None, "%s: %s" % (INCOMPLETE, missing)
@@ -395,7 +410,13 @@ def _read_section(page, by_index, tables_for_page, issuer_name):
                     "columns": parsed["columns"],
                 }
                 if result["issuer"] is not None:
-                    return result, None
+                    # A later table only replaces an earlier list when it is itself an accounting-ratio
+                    # table and keeps every company that list named; a KPI table does neither.
+                    if without_issuer is None or (
+                        _is_ratio_table(result["columns"]) and _names(without_issuer) <= _names(result)
+                    ):
+                        return result, None
+                    continue
                 without_issuer = without_issuer or result
     if without_issuer is not None:
         return without_issuer, None

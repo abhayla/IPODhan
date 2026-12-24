@@ -50,3 +50,44 @@ def test_rows_continued_without_the_filler_columns_are_spread_back():
 
 def test_the_rupee_sign_is_not_part_of_a_figure():
     assert pc.drop_footnote_refs({"name": "SJ Logistics India Ltd", "closing_price": "₹ 369.45"})["closing_price"] == "369.45"
+
+
+def test_no_listed_peers_followed_by_however_is_not_a_stated_absence():
+    said = "Industry Peer Group P/E ratio There are no listed peers engaged solely in our business"
+    assert pc.extract_peer_companies([(0, said + ".")], lambda i: [])[1] == pc.NO_LISTED_PEERS
+    but = said + "; however, the following listed peers are comparable."
+    assert pc.extract_peer_companies([(0, but)], lambda i: [])[1] != pc.NO_LISTED_PEERS
+
+
+HEADING = "Comparison of Accounting Ratios with listed industry peers"
+TAIL = ["Route Mobile Limited", "413.10", "10.00", "21.39", "210.33", "19.31", "10.17%"]
+
+
+def test_a_later_table_that_drops_an_earlier_peer_does_not_replace_it():
+    ratios = [HEAD, divider("Peer Group#"), TAIL]
+    other = [HEAD, ISSUER, divider("Peer Group#"), ["Tanla Platforms Limited"] + TAIL[1:]]
+    found, _ = pc.extract_peer_companies([(0, HEADING)], lambda i: [ratios, other] if i == 0 else [], "Meta Tech Ventures Limited")
+    assert [p["name"] for p in found["peers"]] == ["Route Mobile Limited"]
+
+
+def test_a_ratio_table_without_heading_is_read_onto_the_next_page():
+    first = [HEAD, ISSUER, divider("Peer Group#"), TAIL]
+    second = [HEAD, ["Tanla Platforms Limited"] + TAIL[1:]]
+    found, _ = pc.extract_peer_companies(
+        [(0, "Peer group P/E RoNW NAV"), (1, "")],
+        lambda i: [first] if i == 0 else [second],
+        "Meta Tech Ventures Limited",
+    )
+    assert [p["name"] for p in found["peers"]] == ["Route Mobile Limited", "Tanla Platforms Limited"]
+
+
+def test_a_company_repeated_in_a_consolidated_block_is_listed_once():
+    table = [HEAD, ISSUER, divider("Listed peers (Standalone)"), TAIL, divider("Listed peers (Consolidated)"), TAIL]
+    found, _ = pc.extract_peer_companies([(0, HEADING)], lambda i: [table] if i == 0 else [], "Meta Tech Ventures Limited")
+    assert [p["name"] for p in found["peers"]] == ["Route Mobile Limited"]
+
+
+def test_metric_labels_on_a_continuation_page_are_dropped():
+    wide = [HEAD, ISSUER, divider("Peer Group#"), TAIL]
+    narrow = [HEAD + [""], ["PAT Margin (%)"] + TAIL[1:] + [""], ["Tanla Platforms Limited"] + TAIL[1:] + [""]]
+    assert [p["name"] for p in pc._peers_continued(wide, [narrow], None)] == ["Tanla Platforms Limited"]
