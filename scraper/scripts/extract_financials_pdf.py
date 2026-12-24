@@ -1685,9 +1685,11 @@ _TITLE_LINE = 100
 
 
 def _statement_bases(text):
-    """The bases ('standalone', 'consolidated') the statement titles on a page name."""
+    """The bases ('standalone', 'consolidated') the statement titles on a page name. A line starting in
+    lower case is wrapped prose ("standalone financial statements of our Company ..."), not a title."""
     return {(m.group(1) or m.group(2)).lower()
-            for m in (_STATEMENT_TITLE.match(ln) for ln in (text or "").split("\n") if len(ln) <= _TITLE_LINE) if m}
+            for m in (_STATEMENT_TITLE.match(ln) for ln in (text or "").split("\n") if len(ln) <= _TITLE_LINE)
+            if m and not re.sub(r"^[^A-Za-z]+", "", m.group(0))[:1].islower()}
 
 
 def _without_standalone_statements(page_texts):
