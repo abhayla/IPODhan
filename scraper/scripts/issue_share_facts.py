@@ -38,6 +38,7 @@ _LABELS = {
 }
 _PRE_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:prior|before)\b|(?:prior\s+to|before)\s+the\s+(?:issue|offer)", re.I)
 _POST_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?after\b|after\s+the\s+(?:issue|offer)\b", re.I)
+_ROW_START_RX = re.compile(r"^\s*\d[\d,]*\s+equity\s+shares", re.I)
 _DISCOUNT_RX = re.compile(
     r"discount\s+of\s+(?:₹|`|Rs\.?)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(?:\([^)]*\)\s*)?per\s+equity\s+share"
     r"[^.]{0,80}?eligible\s+employees", re.I)
@@ -228,9 +229,13 @@ def read_issue_share_facts(page_texts):
                    next((i for i, line in enumerate(joined) if rx.search(line)), None))
         if hit is None:
             return []
-        if re.search(r"\[[^\]\d]{0,3}\]\s*(?:Equity|$)", lines[hit][1]):
+        if re.search(r"\[[^\]\d]{0,3}\][\^*#]*\s*(?:Equity|$)", lines[hit][1]):
             return []
-        own_rows.update(k for k, (_v, at) in enumerate(counts) if at == hit)
+        own = {hit}
+        # A label that wraps mid-sentence prints its figure on the next line, ahead of "Equity Shares".
+        if not any(at == hit for _v, at in counts) and hit + 1 < len(lines) and _ROW_START_RX.match(lines[hit + 1][1]):
+            own.add(hit + 1)
+        own_rows.update(k for k, (_v, at) in enumerate(counts) if at in own)
         return [(v, k) for k, (v, at) in enumerate(counts) if hit - 1 <= at <= hit + 3]
 
     own_rows = set()

@@ -408,3 +408,11 @@ def test_a_short_unnumbered_heading_with_prose_gives_no_list():
     assert _strengths_of(("Integrated manufacturing operations here", "We make our own tape."),
                          ("Diversified product portfolio today", "We sell many products."),
                          ("Quality assurance", "We keep standards.")) == []
+
+
+def test_the_footnote_under_the_seller_table_is_not_read_into_the_last_name():
+    # Lalbaba prints "(1) As certified by ..." and the text layer drops the digit: "() As certified by".
+    path = _FIXTURE.parent / "lalbaba-engineering-ltd-rhp-cover-pages.json"
+    items = _read(o.read_selling_shareholders, json.loads(path.read_text(encoding="utf-8")))["items"]
+    assert [i["name"] for i in items][-1] == "Kishan Dhanuka & Sons HUF (through its karta Kishan Dhanuka)"
+    assert len(items) == 6
