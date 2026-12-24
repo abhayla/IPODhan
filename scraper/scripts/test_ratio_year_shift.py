@@ -62,3 +62,13 @@ def test_words_after_the_last_date_do_not_hide_a_heading():
                                      "For the year ended March 31, 2026 For the year ended March 31, 2025"])
 def test_a_heading_with_two_digit_years_or_heading_words_is_read(heading):
     assert ratio(heading, "Current Ratio 1.55 1.53") == 1.55
+
+
+@pytest.mark.parametrize("sentence", [
+    "Between Fiscal 2025 and Fiscal 2026, EBITDA increased by 43.10% on higher sales.",
+    "Our revenue grew between March 31, 2025 and March 31, 2026",
+    "Fiscal 2025 to Fiscal 2026 saw our margins improve.",
+])
+def test_a_sentence_with_only_and_or_to_between_its_dates_is_not_a_heading(sentence):
+    assert ratio("Particulars 31-03-26 31-03-25", "Trade ratio 2.00 1.00", sentence,
+                 "Current Ratio 1.55 1.53") is None
