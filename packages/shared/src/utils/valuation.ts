@@ -211,3 +211,77 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   }
   return out;
 }
+
+const PE_MISREAD_FACTOR = 5;
+
+/**
+ * OD-331: where no P/E can be worked out from a diluted EPS, the one a filing or the price band advert prints at the
+ * upper price, else Chittorgarh's on the shares held before the issue. Never a peer's or an industry's figure.
+ */
+export type PagePeSource = 'PRICE_BAND_AD' | 'PROSPECTUS' | 'CHITTORGARH';
+
+export interface PagePeInputs {
+  /** `computeValuation`'s P/E: when it exists it is the one shown, and this returns nothing. */
+  computedPe: number | null;
+  priceCap: number | string | null | undefined;
+  /** As stored, before any display gate: a diluted EPS that exists but is refused is not an absent one. */
+  statements: readonly (ValuationStatement & { epsBasic?: string | number | null })[];
+  printed: readonly {
+    pricingEvent: string;
+    priceCap?: string | number | null;
+    peAtCap?: string | number | null;
+    peNotAscertainableReason?: string | null;
+  }[];
+  backup: {
+    pe: string | number | null | undefined;
+    fiscalYear: number | null | undefined;
+    /** The upper price the backup was proven at. */
+    priceCap: string | number | null | undefined;
+  } | null;
+  todayIst: string;
+}
+
+export interface PagePe {
+  peRatio: number;
+  source: PagePeSource;
+  /** Chittorgarh only: the full fiscal year whose profit it divides. */
+  fiscalYear?: number;
+}
+
+export function printedOrBackupPe(input: PagePeInputs): PagePe | null {
+  const cap = num(input.priceCap);
+  if (input.computedPe !== null || cap === null || cap <= 0) return null;
+  const latest = latestFullYear(input.statements, input.todayIst);
+  const lossOrEps = latest
+    ? input.statements
+        .filter((s) => s.fiscalYear === latest.fiscalYear)
+        .some((s) => {
+          const pat = num(s.pat);
+          const basic = num(s.epsBasic);
+          return num(s.epsDiluted) !== null || (pat !== null && pat <= 0) || (basic !== null && basic <= 0);
+        })
+    : false;
+  if (lossOrEps || input.printed.some((v) => v.peNotAscertainableReason)) return null;
+
+  const usable = (pe: number | null): pe is number => pe !== null && pe > 0 && pe <= MAX_PE;
+  const pe = num(input.backup?.pe);
+  const year = input.backup?.fiscalYear;
+  const backup =
+    usable(pe) && year && !(latest && latest.fiscalYear > year) && num(input.backup?.priceCap) === cap
+      ? { peRatio: pe, source: 'CHITTORGARH' as const, fiscalYear: year }
+      : null;
+
+  const printed = ['PROSPECTUS', 'PRICE_BAND_AD'].flatMap((event) =>
+    input.printed
+      .filter((v) => v.pricingEvent === event && usable(num(v.peAtCap)))
+      // A figure worked at another price is not this band's P/E.
+      // Only the advert may omit its price: a prospectus row can hold a draft's figure.
+      .filter((v) => num(v.priceCap) === cap || (event === 'PRICE_BAND_AD' && num(v.priceCap) === null))
+  );
+  if (printed.length === 0) return backup;
+  const printedPe = num(printed[0].peAtCap)!;
+  if (printed.some((v) => Math.abs(num(v.peAtCap)! / printedPe - 1) > PE_TOLERANCE)) return null;
+  // Far from the backup, one of the two is misread (a lost or split digit): the basis is unclear.
+  if (backup && Math.max(printedPe / backup.peRatio, backup.peRatio / printedPe) >= PE_MISREAD_FACTOR) return null;
+  return { peRatio: printedPe, source: printed[0].pricingEvent as PagePeSource };
+}
