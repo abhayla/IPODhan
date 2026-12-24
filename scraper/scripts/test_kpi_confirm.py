@@ -36,8 +36,8 @@ def test_a_figure_the_arithmetic_does_not_give_stays_blank():
 
 
 def test_reserves_are_net_worth_less_share_capital():
-    reserves = page(0, *HEAD, row(62, "(Rs. in crore)"), row(70, "Reserves and Surplus", ("150.00", "110.00", "70.02")),
-                    )
+    reserves = page(0, row(8, "Restated statement of assets and liabilities"), *HEAD, row(62, "(Rs. in crore)"),
+                    row(70, "Reserves and Surplus", ("150.00", "110.00", "70.02")))
     got = stored(reserves, inputs(1, capital=("50.00", "50.00", "50.00")), metric="reserves")
     assert got == {"2026-03-31": 150.0, "2025-03-31": 110.0}
 
@@ -52,3 +52,18 @@ def test_a_subsidiarys_differing_figure_is_set_aside():
 def test_two_differing_figures_with_no_such_heading_stay_blank():
     own = ("11.00%", "12.00%", "13.00%")
     assert stored(ratio(0, own), ratio(1, own), ratio(5, ("41.00%", "42.00%", "43.00%"))) == {}
+
+
+def test_a_group_companys_own_table_does_not_prove_itself():
+    head = (row(2, "2. Bharat Agro Private Limited"), row(10, "Registered office at Pune"))
+    group = page(5, *head, *HEAD, row(62, "(Rs. in crore)"), row(70, "Net Worth", ("200.00", "160.00", "120.00")),
+                 row(82, "Profit after tax", ("40.00", "30.00", "20.00")),
+                 row(94, "Return on Net Worth (%)", ("20.00%", "18.75%", "16.67%")))
+    assert stored(group) == {}
+
+
+def test_a_passing_mention_of_a_subsidiary_drops_nothing():
+    note = row(8, "These include the results of our wholly owned subsidiary.")
+    pages = [ratio(0, ("15.00%", "14.00%", "13.00%"), "Return on Net Worth (%)", note),
+             ratio(1, ("9.00%", "8.00%", "7.00%")), ratio(2, ("9.00%", "8.00%", "7.00%"))]
+    assert stored(*pages) == {}
