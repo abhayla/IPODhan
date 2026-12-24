@@ -312,8 +312,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData: storedFinancialData, anchorInvestor, documents } = data;
 
   // Latest subscription snapshot for the page's subscription figures
-  const latestSubscription = subscriptions?.[0];
-  const subscriptionMark = await getSubscriptionFinality(ipo.id, latestSubscription?.id);
+  const newestSubscription = subscriptions?.[0];
+  const subscriptionMark = await getSubscriptionFinality(ipo.id, newestSubscription?.id);
+  // A replacement is stored after the reading it replaces; the page prints the source's own time.
+  const latestSubscription =
+    newestSubscription && subscriptionMark.readAt ? { ...newestSubscription, timestamp: new Date(subscriptionMark.readAt) } : newestSubscription;
 
   const subscriptionValue = latestSubscription?.totalSubscription ?? null;
 

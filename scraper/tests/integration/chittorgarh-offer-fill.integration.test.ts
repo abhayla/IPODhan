@@ -6,6 +6,8 @@ import * as schema from '../../../packages/shared/src/db/schema';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from '../../src/services/chittorgarh-offer-fill.js';
 import { filterPatchUnderHold } from '../../../packages/shared/src/services/field-hold';
 import { sweepIntermediaryWebsites } from '../../src/services/company-website-sweep.js';
+import { createSubscriptionSnapshot } from '../../src/services/data-persister.js';
+import { SubscriptionRepository } from '../../../packages/shared/src/repositories/subscription-repository';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
@@ -68,6 +70,24 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     expect(sources.filter((r) => r.source === 'CHITTORGARH').map((r) => r.fieldName).sort()).toEqual(
       expect.arrayContaining(['employeeDiscount', 'promoters', 'totalSubscription'])
     );
+  });
+
+  it('keeps the share cost a document read for a held name (review B2)', async () => {
+    await db.insert(schema.promoters).values({ ipoId: IPO_ID, name: 'Asha Mehta', normalizedName: 'asha mehta', waca: '12.50', sharesHeld: 900 } as never);
+    await run();
+    const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
+    expect(rows.map((r) => [r.name, r.waca, r.sharesHeld]).sort()).toEqual([['Asha Mehta', '12.50', 900], ['Ravi Mehta', null, null]]);
+  });
+
+  it('a replacement is the reading the page shows even when the stored one is later (review B1)', async () => {
+    await db.insert(schema.subscriptions).values({ ipoId: IPO_ID, timestamp: new Date('2026-12-12T10:00:00Z'), totalSubscription: '0.80' } as never);
+    const repo = new SubscriptionRepository(db as never, noRedis);
+    const id = await createSubscriptionSnapshot(
+      repo, IPO_ID,
+      { ipoCompanyName: NAME, totalSubscription: 1.06, timestamp: '2026-12-10T12:23:00.000Z' } as never,
+      { source: 'CHITTORGARH', redis: noRedis, replacesEarlyReading: true },
+    );
+    expect((await repo.findLatest(IPO_ID, { scope: 'ALL' }))?.id).toBe(id);
   });
 
   it('writes nothing twice', async () => {

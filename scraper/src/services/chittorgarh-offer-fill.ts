@@ -3,6 +3,7 @@
  * closed issue's final bid book from the IPO's own Chittorgarh page. Behind `ENABLE_CHITTORGARH_VALUE_FILL`.
  * `chittorgarh-offer-plan.ts` decides; this reads and writes.
  */
+import { matchNames } from './promoter-list-rule.js';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -180,9 +181,16 @@ export function makeChittorgarhOfferFillDeps(args: {
         // Replaced as a list, so a document's own list replaces this one the same way. An admin's list is kept.
         const rows = plan.promoters.flatMap((n) => {
           const key = rowKeyForName(n);
-          return key ? [{ ipoId: c.ipoId, name: n, normalizedName: key, sharesHeld: null }] : [];
+          return key ? [{ ipoId: c.ipoId, name: n, normalizedName: key, sharesHeld: null as number | null }] : [];
         });
         const unique = [...new Map(rows.map((r) => [r.normalizedName, r])).values()];
+        // The page prints names only: what a document read for a held name stays with that name.
+        const held = await promotersRepo.listPromotersByIpo(c.ipoId);
+        const found = matchNames(held.map((p) => p.name), unique.map((r) => r.name));
+        found?.forEach(({ at }, i) => {
+          const { sharesHeld, waca, wacaLastYear, isPromoterGroup } = held[i];
+          Object.assign(unique[at], { sharesHeld, waca, wacaLastYear, isPromoterGroup });
+        });
         const stored = await promotersRepo.replacePromoters(c.ipoId, unique as never, 'CHITTORGARH');
         const names = joinNames(unique.map((r) => r.name));
         if (joinNames(stored.map((p) => p.name)) === names) {

@@ -23,7 +23,7 @@
  */
 
 import { isNotCompanyWebsite } from './company-website-rule.js';
-import { compareNameLists } from './promoter-list-rule.js';
+import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
 import type { PeriodStamps } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
@@ -4040,13 +4040,26 @@ export async function persistFilingExtraction(
     });
 
   // OD-300: a fuller Chittorgarh list that contains every name read here is not cut back by a re-read.
-  const fullerListStands = async (read: string[]): Promise<boolean> => {
+  // The names stay; the share cost this read printed for one of them is taken.
+  const fullerListStands = async (rows: PromoterInsert[]): Promise<boolean> => {
     const prior = await deps.fieldSources.findByField(ipoId, 'promoters', 'promoters');
     if (prior?.source !== 'CHITTORGARH' || !deps.promoters.listPromotersByIpo) return false;
-    const stored = (await deps.promoters.listPromotersByIpo(ipoId)).map((r) => r.name);
-    const stands = compareNameLists(read, stored) === 'completes';
-    if (stands) skippedLowerPriority.push('promoters (a fuller list holding every name read here is kept)');
-    return stands;
+    const stored = await deps.promoters.listPromotersByIpo(ipoId);
+    const [read, kept] = [rows.map((r) => r.name), stored.map((r) => r.name)];
+    if (compareNameLists(read, kept) !== 'completes') return false;
+    skippedLowerPriority.push('promoters (a fuller list holding every name read here is kept)');
+    const waca = new Map<number, string>();
+    matchNames(read, kept)?.forEach(({ at }, i) => {
+      const value = rows[i].waca;
+      if (value != null && Number(value) !== Number(stored[at].waca ?? NaN)) waca.set(at, value);
+    });
+    if (apply && waca.size > 0) {
+      await deps.promoters.replacePromoters(
+        ipoId,
+        stored.map(({ id: _id, createdAt: _c, updatedAt: _u, ...r }, i) => ({ ...r, waca: waca.get(i) ?? r.waca }))
+      );
+    }
+    return true;
   };
 
   const promoterAction = await listTableAction('promoters', namesWithKeys.length, ['promoter_names', 'promoter_name']);
@@ -4075,7 +4088,7 @@ export async function persistFilingExtraction(
       promoterAction === 'write' &&
       !(await keptForHigherDocument('promoters', rows.map((row, i) => [namesWithKeys[i].key as string, row] as const))) &&
       (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null })) &&
-      !(await fullerListStands(rows.map((r) => r.name)))
+      !(await fullerListStands(rows))
     ) {
       if (apply) {
         // Item 1 slice s7a. Row key = `rowKeyForName(name)`, matching

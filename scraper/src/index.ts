@@ -515,7 +515,7 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       const validated = validateSubscriptionData(subscription);
       if (!validated.success) throw new Error(`Final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
       // Only the NSE whole-market reading carries `coverage`; the BSE one is BSE's own book.
-      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: validated.data!.coverage ? 'NSE' : 'BSE', redis });
+      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: validated.data!.coverage ? 'NSE' : 'BSE', redis, mustBeShown: true });
     },
     isProtected: (ipoId) => isSubscriptionWriteProtected(fieldProtection, ipoId),
   });
