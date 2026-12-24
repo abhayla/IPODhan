@@ -720,6 +720,32 @@ export class IpoFieldPlanRepository extends BaseRepository {
   }
 
   /**
+   * OD-311: removes one IPO's rows for `table.field` keys the generator no longer plans. A SUPPLIED row
+   * (evidence), a row an override reopened and a keyed child row are kept.
+   */
+  async retireUnplannedRows(ipoId: string, fieldKeys: readonly string[]): Promise<{ deleted: number }> {
+    if (fieldKeys.length === 0) return { deleted: 0 };
+    try {
+      const result = await this.db.execute(sql`
+        DELETE FROM ipo_field_plan
+         WHERE ipo_id = ${ipoId}::uuid
+           AND row_key = ''
+           AND state <> 'SUPPLIED'
+           AND reopened_under_policy IS NULL
+           AND (table_name || '.' || field_name) IN (${sql.join(fieldKeys.map((k) => sql`${k}`), sql`, `)})
+        RETURNING id
+      `);
+      return { deleted: (result as unknown as { rows: unknown[] }).rows?.length ?? 0 };
+    } catch (error) {
+      throw new DatabaseError(
+        `Failed to retire unplanned field plan rows for IPO ${ipoId}`,
+        undefined,
+        error instanceof Error ? error : undefined
+      );
+    }
+  }
+
+  /**
    * Item 3 slice S2 — the rows a manifest-version reconciliation must look at:
    * every row whose `manifest_version` is older than the current registry
    * version AND whose state is non-terminal (`state <> 'SUPPLIED'`). A
