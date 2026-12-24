@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
-import { cells, diffCells, withheldRows, filingLines, judge, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize } from './lib/release-values.mjs';
+import { cells, diffCells, withheldRows, filingLines, judge, pageCells, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize } from './lib/release-values.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -78,6 +78,8 @@ async function snapshot(base, slugs) {
   const out = {};
   for (const slug of slugs) {
     out[slug] = await getJson(`${base}/api/ipos/${slug}`);
+    const page = out[slug] && (await get(`${base}/ipos/${slug}`));
+    if (page) out[slug].page = pageCells(page);
     await sleep(150);
   }
   return out;

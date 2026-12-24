@@ -32,6 +32,7 @@ export function cells(detail) {
   };
   for (const block of ['ipo', 'financialData', 'ipoFinancials', 'ipoDetails', 'anchorInvestor', 'listingPerformance']) add(block, detail[block]);
   add('subscription', latestSubscription(detail));
+  for (const [k, v] of Object.entries(detail.page ?? {})) out.set(`page.${k}`, v);
   for (const peer of detail.peerCompanies ?? []) add(`peer[${peer.normalizedName ?? peer.companyName}]`, peer);
   return out;
 }
@@ -50,6 +51,8 @@ export function diffCells(before, after) {
   const out = [];
   for (const key of [...new Set([...a.keys(), ...b.keys()])].sort()) {
     if (sameValue(a.get(key), b.get(key)) || (stale && key.startsWith('subscription.'))) continue;
+    // A page that was not read on one side says nothing about its tables.
+    if (key.startsWith('page.') && (!before.page || !after.page)) continue;
     out.push({ key, before: a.get(key) ?? null, after: b.get(key) ?? null, change: !a.has(key) ? 'added' : !b.has(key) ? 'blanked' : 'changed' });
   }
   return out;
@@ -68,6 +71,77 @@ export function withheldRows(detail, rules) {
 const isLoss = (r) => r.change === 'blanked' || r.change === 'blanked_at_deploy';
 /** The rows that fail the gate: a wrong value that changes, or a proven value that goes blank. */
 export const holdsBack = (rows) => rows.filter((r) => (isLoss(r) ? r.verdict === 'matches' : r.change !== 'same' && r.verdict === 'wrong'));
+
+// The statement table is printed by the page only (the public API carries none of it).
+const STATEMENT = {
+  'Revenue from operations': { name: 'revenue', label: /revenue from operations/i, unit: 'crore' },
+  'Total income': { name: 'totalIncome', label: /total (income|revenue)/i, unit: 'crore' },
+  EBITDA: { name: 'ebitda', label: /EBITDA/i, unit: 'crore' },
+  'Profit after tax': { name: 'profit', label: /profit (after tax|for the (year|period))|\bPAT\b/i, unit: 'crore' },
+  'Net worth': { name: 'netWorth', label: /net ?worth/i, unit: 'crore' },
+  'Basic EPS': { name: 'eps', label: /\bEPS\b|earnings per|basic/i, unit: 'plain' },
+};
+const stripCell = (html) => stripTags(html).replace(/\s+/g, ' ').trim();
+
+/** The page's statement table as { 'statement.<metric>.<column>': 'figure' }; a cell with no figure is left out. */
+export function pageCells(html) {
+  const out = {};
+  const clean = String(html).replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  for (const table of clean.match(/<table[\s\S]*?<\/table>/g) ?? []) {
+    const rows = (table.match(/<tr[\s\S]*?<\/tr>/g) ?? []).map((r) => [...r.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => stripCell(m[1])));
+    if (rows[0]?.[0] !== 'Metric') continue;
+    for (const [label, ...values] of rows.slice(1)) {
+      const metric = Object.keys(STATEMENT).find((m) => label.startsWith(m));
+      if (!metric) continue;
+      values.forEach((v, i) => {
+        if (/^-?[\d,.]+$/.test(v) && rows[0][i + 1]) out[`statement.${metric}.${rows[0][i + 1]}`] = v.replace(/,/g, '');
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * A statement figure is proven when one labelled line of the document prints the row's full years together, in page
+ * order or reversed: that fixes which year each figure belongs to.
+ */
+export function judgeStatement(key, value, detail, filings, cg) {
+  const [, metric, column] = key.match(/^page\.statement\.(.+)\.([^.]+)$/) ?? [];
+  const spec = STATEMENT[metric];
+  const year = column?.match(/^FY(\d{4})$/)?.[1];
+  const series = Object.entries(detail.page ?? {})
+    .filter(([k]) => k.startsWith(`statement.${metric}.FY`))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, v]) => Number(v));
+  const other = year ? (cg?.figures?.[`${year}.${spec?.name}`] ?? null) : null;
+  const agrees = other === null ? null : Math.abs(other - Number(value)) <= Math.max(0.011, Math.abs(other) * 0.001);
+  let printed = null;
+  if (spec && year && series.length >= 2) {
+    const units = spec.unit === 'crore' ? CRORE_UNITS : [[1, 'per share']];
+    for (const doc of filings) {
+      for (const [factor, unit] of units) {
+        const forward = series.map((n) => Math.round(n * factor * 100) / 100);
+        const hit = doc.lines.findIndex((l, i) => {
+          if (![0, 1, 2].some((back) => spec.label.test(doc.lines[i - back]?.line ?? ''))) return false;
+          const found = numbersIn(l.line);
+          return [forward, [...forward].reverse()].some((run) => found.some((_, at) => run.every((n, k) => found[at + k] !== undefined && equals(found[at + k], n))));
+        });
+        if (hit >= 0) { printed = { source: `${doc.type} page ${doc.lines[hit].page}`, note: `the row's ${series.length} years are printed together (${unit})` }; break; }
+      }
+      if (printed) break;
+    }
+  }
+  if (agrees === false) return { verdict: 'disputed', source: printed?.source ?? 'Chittorgarh', note: `Chittorgarh prints ${other} for ${column}, we show ${value}${printed ? `; ours: ${printed.note}` : ''}` };
+  if (!printed && agrees) {
+    // Without the whole series, the year rests on the second site and the figure on the document's labelled line.
+    for (const doc of filings) {
+      const hit = findInFiling(`financialData.${['netWorth', 'eps'].includes(spec.name) ? spec.name : `${spec.name}Fy${year}`}`, value, doc.lines);
+      if (hit) { printed = { source: `${doc.type} page ${hit.page}`, note: `${hit.note}, and Chittorgarh agrees on the year` }; break; }
+    }
+  }
+  if (printed) return { verdict: 'matches', ...printed };
+  return { verdict: 'not_provable', source: null, note: !filings.length ? 'no readable offer document' : 'the years are not printed together on a labelled line' };
+}
 
 // ---------------------------------------------------------------- rules: a value that contradicts itself is wrong
 
@@ -377,6 +451,7 @@ export function judge({ key, value, detail, rules = [], filings = [], cg = null,
     const conflict = faceValueConflict(value, filings);
     if (conflict) return conflict;
   }
+  if (key.startsWith('page.statement.')) return judgeStatement(key, value, detail, filings, cg);
   const spec = FIELD_PROOF[key];
   const other = secondOpinion(key, detail, cg);
   const agrees = other === null ? null : Math.abs(other - Number(value)) <= Math.max(0.011, Math.abs(other) * 0.001);

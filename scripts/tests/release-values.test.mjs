@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  diffCells, filingLines, findInFiling, holdsBack, judge, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
+  diffCells, filingLines, findInFiling, holdsBack, judge, pageCells, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
   summarize, withheldRows,
 } from '../lib/release-values.mjs';
 
@@ -122,4 +122,31 @@ test('a slot with an older or no subscription reading is not compared on subscri
   assert.deepEqual(diffCells(before, { subscriptions: [{ timestamp: '2026-12-07T13:45:05.000Z', totalSubscription: '0.22' }] }), []);
   const newer = { subscriptions: [{ timestamp: '2026-12-11T20:00:00.000Z', totalSubscription: '4.50' }] };
   assert.ok(diffCells(before, newer).some((c) => c.key === 'subscription.totalSubscription'));
+});
+
+// Oswal Cables' page table as staging served it on 24 Dec, and the RHP's EPS line (newest year first).
+const oswalPage = `<table><thead><tr><th>Metric</th><th>FY2024</th><th>FY2025</th><th>FY2026</th><th>6M Sep 2026</th></tr></thead><tbody>
+<tr><td>Basic EPS (₹)</td><td>1.41</td><td>1.58</td><td>1.53</td><td>Not available</td></tr>
+<tr><td>Net worth (₹ Cr)</td><td>78.95</td><td>108.58</td><td>Not available</td><td>181.77</td></tr></tbody></table>`;
+
+test('a statement table that disappears from the page is a lost correct value', () => {
+  const before = { page: pageCells(oswalPage) };
+  const lost = diffCells(before, { page: {} });
+  assert.ok(lost.every((c) => c.change === 'blanked'));
+  assert.ok(lost.some((c) => c.key === 'page.statement.Basic EPS.FY2026'));
+  const filings = [{ type: 'RHP', lines: filingLines('Earnings per share\n(1) Basic 1.53 1.58 1.41') }];
+  const eps = judge({ key: 'page.statement.Basic EPS.FY2026', value: '1.53', detail: before, filings });
+  assert.equal(eps.verdict, 'matches');
+  assert.deepEqual(holdsBack([{ change: 'blanked', ...eps }]).length, 1);
+});
+
+test('a statement figure printed out of its year order, or alone, is not proven', () => {
+  const detail = { page: pageCells(oswalPage) };
+  const judged = (text) => judge({ key: 'page.statement.Basic EPS.FY2026', value: '1.53', detail, filings: [{ type: 'RHP', lines: filingLines(text) }] }).verdict;
+  assert.equal(judged('(1) Basic 1.41 1.53 1.58'), 'not_provable');
+  assert.equal(judged('(1) Basic 1.53'), 'not_provable');
+});
+
+test('an unread page hides no value', () => {
+  assert.deepEqual(diffCells({ page: pageCells(oswalPage) }, {}), []);
 });
