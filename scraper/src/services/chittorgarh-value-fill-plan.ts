@@ -16,22 +16,45 @@ const COMPARED_AMOUNTS = [
   'totalIncome', 'ebitda', 'pat', 'netWorth', 'reserves', 'totalAssets', 'totalBorrowing',
 ] as const;
 /*
+ * D103 (24 Dec 2026, 38 to 42 filings checked): one line per field, so one is taken out by moving its line to the
+ * withheld list, which only clears what the fill itself wrote. Profit, reserves, ROE, RoNW, ROCE and NAV were wrong
+ * against filings. Profit needs the figure found in the filing text, which this step does not hold.
  * What is filled follows the checked error rates (row E-cg-coverage, 24 Dec 2026): borrowings need the figure to be in
  * the filing, which this step cannot check; pre and post issue EPS and the post-issue promoter holding are computed by
  * the source; its pre-issue holding includes the promoter group, which our column is not defined to. Those stay blank.
  */
 export const STATEMENT_FILL_COLUMNS = [
-  'totalIncome', 'ebitda', 'pat', 'netWorth', 'reserves', 'totalAssets',
+  'totalIncome',
+  'ebitda',
+  'netWorth',
+  'totalAssets',
+] as const;
+const STATEMENT_WITHHELD_COLUMNS = [
+  'pat',
+  'reserves',
 ] as const;
 /** Ratios written only into the row of the KPI table's latest 31 March year. */
-export const STATEMENT_RATIO_COLUMNS = ['roe', 'ronw', 'debtToEquity', 'roce', 'nav'] as const;
+export const STATEMENT_RATIO_COLUMNS = [
+  'debtToEquity',
+] as const;
+const WITHHELD_RATIO_COLUMNS = [
+  'roe',
+  'ronw',
+  'roce',
+  'nav',
+] as const;
 /** `financial_data` balance-sheet column -> the statement metric of the latest full year. */
 const SNAPSHOT_FILL = {
-  netWorth: 'netWorth', reservesAndSurplus: 'reserves', totalAssets: 'totalAssets',
+  netWorth: 'netWorth',
+  totalAssets: 'totalAssets',
 } as const;
-const BALANCE_COLUMNS = { ...SNAPSHOT_FILL, totalBorrowing: 'totalBorrowing' } as const;
+const SNAPSHOT_WITHHELD = {
+  reservesAndSurplus: 'reserves',
+} as const;
+const FINANCIAL_DATA_WITHHELD = [...Object.keys(SNAPSHOT_WITHHELD), 'roe', 'ronw'] as const;
+const BALANCE_COLUMNS = { ...SNAPSHOT_FILL, ...SNAPSHOT_WITHHELD, totalBorrowing: 'totalBorrowing' } as const;
 /** `financial_data` per-year columns -> the statement metric of that 31 March year. */
-const PER_YEAR_COLUMNS = Object.entries({ totalIncomeFy: 'totalIncome', profitFy: 'pat', ebitdaFy: 'ebitda' } as const).flatMap(
+const PER_YEAR_COLUMNS = Object.entries({ totalIncomeFy: 'totalIncome', ebitdaFy: 'ebitda' } as const).flatMap(
   ([prefix, metric]) => [2022, 2023, 2024].map((year) => ({ column: `${prefix}${year}`, year, metric }))
 );
 /** OD-309: the `financial_data` columns an older copy with no proof is looked for in. */
@@ -40,15 +63,12 @@ export const REPROVE_COLUMNS: readonly string[] = [...Object.keys(BALANCE_COLUMN
 const REFUSAL_ALIASES: Readonly<Record<string, readonly string[]>> = { reserves: ['reservesAndSurplus'], reservesAndSurplus: ['reserves'] };
 const REFUSAL_TABLES = ['financial_data', 'financial_statements'] as const;
 const RATIOS: ReadonlySet<string> = new Set(STATEMENT_RATIO_COLUMNS);
-/** Ratios named by the fiscal year of the KPI table's latest full year. */
-const PERIOD_RATIOS = ['roe', 'ronw'] as const;
-
 /** Statement row keys that are not a figure; every other one says which basis the row is on. */
 const NOT_A_FIGURE: ReadonlySet<string> = new Set(['id', 'ipoId', 'fiscalYear', 'basis', 'unit', 'isConsolidated', 'periodEnd', 'createdAt', 'updatedAt']);
 const BALANCE_PAIR = ['netWorth', 'totalAssets'] as const;
 
 type StatementColumn = (typeof COMPARED_AMOUNTS)[number];
-type RatioColumn = (typeof STATEMENT_RATIO_COLUMNS)[number];
+type RatioColumn = (typeof STATEMENT_RATIO_COLUMNS)[number] | (typeof WITHHELD_RATIO_COLUMNS)[number];
 type Unit = 'CRORE' | 'LAKH' | 'MILLION';
 type Basis = 'RESTATED' | 'STANDALONE';
 
@@ -112,7 +132,7 @@ export interface StatementFill {
 export interface FillPlan {
   statements: StatementFill[];
   financialData: FillCell[];
-  kpiStamps: Partial<Record<(typeof PERIOD_RATIOS)[number] | 'debtToEquity', { fy: number; v: number }>>;
+  kpiStamps: Partial<Record<'debtToEquity', { fy: number; v: number }>>;
   /** Why figures stayed blank. */
   skipped: string[];
 }
@@ -195,6 +215,12 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     return { column, value: next };
   };
 
+  /** A withheld field: take back only what the fill marked as its own, or an older copy found above. */
+  const withdraw = (t: 'financial_statements' | 'financial_data', rowKey: string, column: string, stored: unknown): FillCell | null =>
+    input.provenance.get(provenanceKey(t, rowKey, column))?.marked || (t === 'financial_data' && older.has(column))
+      ? cell(t, rowKey, column, stored, null)
+      : null;
+
   const flagIsOurs = (rowKey: string) => input.provenance.get(provenanceKey('financial_statements', rowKey, 'isConsolidated'))?.source === 'CHITTORGARH';
   const clash = basisClash(table, input.statements, owns, flagIsOurs, hidden);
   if (clash) plan.skipped.push(`figures left blank: ${clash}`);
@@ -229,6 +255,10 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit));
       return written ? [written] : [];
     });
+    for (const c of [...STATEMENT_WITHHELD_COLUMNS, ...WITHHELD_RATIO_COLUMNS]) {
+      const taken = withdraw('financial_statements', key, c, prior?.[c]);
+      if (taken) cells.push(taken);
+    }
     const year = prior?.fiscalYear ?? (column ? fiscalYearOf(column.end) : null);
     const ratiosOfYear =
       usable && column?.end.endsWith('-03-31') && input.kpi?.fiscalYear === year ? input.kpi.yearRatios : null;
@@ -345,17 +375,9 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       plan.kpiStamps.debtToEquity = { fy: input.kpi.fiscalYear, v: Number(debtToEquity) };
     }
   } else if (gone || wrongScale || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
-  for (const column of PERIOD_RATIOS) {
-    const full = usable ? input.kpi?.full[column] : undefined;
-    if (full === undefined) {
-      if (gone || (usable && input.kpi)) push(column, null);
-      continue;
-    }
-    const next = full.toFixed(2);
-    push(column, next);
-    if (wasRefused(input.refusals, REFUSAL_TABLES, [column], next)) continue;
-    const written = plan.financialData.find((c) => c.column === column);
-    if (written ? written.value === next : same(stored[column], next)) plan.kpiStamps[column] = { fy: input.kpi!.fiscalYear, v: Number(next) };
+  for (const column of FINANCIAL_DATA_WITHHELD) {
+    const taken = withdraw('financial_data', '', column, stored[column]);
+    if (taken) plan.financialData.push(taken);
   }
   if (input.reproveOnly) {
     plan.statements = [];

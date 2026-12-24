@@ -49,7 +49,10 @@ export function planSellersFill(
   // An empty list takes the fill's own rows back: the page stopped printing them, or they no longer add up.
   const takeBack = mine ? [] : null;
   if (page.sellers.length === 0) return { rows: takeBack, refused: null };
-  const refused = mismatch(page.sellers, stored);
+  // D103: a row with no amount (Travelstack) means the list cannot be shown as full, so none of it is stored.
+  const refused = page.sellers.some((s) => !(Number(s.amountInr) > 0))
+    ? 'selling shareholders: a row has no amount'
+    : mismatch(page.sellers, stored);
   if (refused) return { rows: takeBack, refused };
   const have = stored.rows.map((r) => rowText(r.name, r.sharesOffered, r.amountInr === null ? null : Number(r.amountInr))).sort();
   const next = page.sellers.map((s) => rowText(s.name, s.sharesOffered, s.amountInr)).sort();

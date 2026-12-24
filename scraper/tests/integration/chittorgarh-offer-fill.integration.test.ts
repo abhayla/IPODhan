@@ -63,12 +63,12 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     const s = await run();
     expect(s.failed).toEqual([]);
     expect(Number((await details()).employeeDiscount)).toBe(22);
-    expect(await promoters()).toEqual(['Asha Mehta', 'Ravi Mehta']);
+    expect(await promoters()).toEqual([]); // D103: promoter names are not filled
     const [row] = await subs();
     expect(row).toMatchObject({ totalSubscription: '1.06', sharesOffered: 1000, totalSharesBid: 1060, scope: null });
     const sources = await db.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, IPO_ID));
     expect(sources.filter((r) => r.source === 'CHITTORGARH').map((r) => r.fieldName).sort()).toEqual(
-      expect.arrayContaining(['employeeDiscount', 'promoters', 'totalSubscription'])
+      expect.arrayContaining(['employeeDiscount', 'totalSubscription'])
     );
   });
 
@@ -76,7 +76,7 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     await db.insert(schema.promoters).values({ ipoId: IPO_ID, name: 'Asha Mehta', normalizedName: 'asha mehta', waca: '12.50', sharesHeld: 900 } as never);
     await run();
     const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
-    expect(rows.map((r) => [r.name, r.waca, r.sharesHeld]).sort()).toEqual([['Asha Mehta', '12.50', 900], ['Ravi Mehta', null, null]]);
+    expect(rows.map((r) => [r.name, r.waca, r.sharesHeld]).sort()).toEqual([['Asha Mehta', '12.50', 900]]);
   });
 
   it('a replacement is the reading the page shows even when the stored one is later (review B1)', async () => {
@@ -123,12 +123,10 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     expect((await details())?.employeeDiscount ?? null).toBeNull();
   });
 
-  it('keeps the share cost of the names that stay when the page drops one of the fill\'s own (R-PR2171 W10)', async () => {
+  it('adds no promoter name beside an empty list, whatever the page lists (D103)', async () => {
     await run();
-    await db.update(schema.promoters).set({ waca: '3.25' }).where(eq(schema.promoters.ipoId, IPO_ID));
     await run(HTML.replace('Asha Mehta, Ravi Mehta', 'Asha Mehta, Neel Mehta'));
-    const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
-    expect(rows.map((r) => [r.name, r.waca]).sort()).toEqual([['Asha Mehta', '3.25'], ['Neel Mehta', null]]);
+    expect(await promoters()).toEqual([]);
   });
 
   it('calls no reading Final from Chittorgarh agreement on the close day (R-PR2171 W2)', async () => {

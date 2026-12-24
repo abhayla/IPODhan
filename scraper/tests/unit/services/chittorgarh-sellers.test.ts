@@ -111,3 +111,14 @@ describe('readChittorgarhIssuerPageName', () => {
     expect(readChittorgarhIssuerPageName(html)).toBe('Vishwas Refoils & Consumer Ltd.');
   });
 });
+
+describe('a selling shareholder row with no amount (D103, Travelstack)', () => {
+  it('stores no list, though the other rows add up', () => {
+    const sellers = [
+      { name: 'A', holderType: null, sharesOffered: 100, amountInr: 1_000_000 },
+      { name: 'B', holderType: null, sharesOffered: 97, amountInr: 0 },
+    ];
+    const plan = planSellersFill({ sellers, refused: [] }, { rows: [], ofsIssueInr: 1_000_000, ofsShares: null }, undefined);
+    expect(plan).toEqual({ rows: null, refused: 'selling shareholders: a row has no amount' });
+  });
+});

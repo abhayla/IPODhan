@@ -32,7 +32,7 @@ describe('planChittorgarhFill', () => {
     expect(value(plan, 2026, 'totalIncome')).toBe('274.74');
     expect(value(plan, 2024, 'netWorth')).toBe('29.99');
     expect(fdCell(plan, 'netWorth')?.value).toBe('70.69');
-    expect(fdCell(plan, 'reservesAndSurplus')?.value).toBe('70.18');
+    expect(fdCell(plan, 'reservesAndSurplus')).toBeUndefined();
   });
 
   it('leaves a document value and fills only the blanks of its row, in the row unit', () => {
@@ -73,14 +73,13 @@ describe('planChittorgarhFill', () => {
     expect(fdCell(planChittorgarhFill(input({ financialData: { netWorth: '50.00' }, provenance, receipts })), 'netWorth')).toBeUndefined();
   });
 
-  it('refreshes a ratio an older Chittorgarh read left, but not a value of unknown origin', () => {
+  it('refreshes nothing on ROE or RoNW, whoever wrote the stored one (D103)', () => {
     const stored = { roe: '1.00', ronw: '1.00' };
     const provenance = new Map([[provenanceKey('financial_data', '', 'roe'), cg()]]);
     const plan = planChittorgarhFill(input({ financialData: stored, provenance }));
-    expect(fdCell(plan, 'roe')?.value).toBe(page.kpi!.full.roe!.toFixed(2));
+    expect(fdCell(plan, 'roe')).toBeUndefined();
     expect(fdCell(plan, 'ronw')).toBeUndefined();
-    expect(plan.kpiStamps.roe).toEqual({ fy: page.kpi!.fiscalYear, v: page.kpi!.full.roe });
-    expect(plan.kpiStamps.ronw).toBeUndefined();
+    expect(plan.kpiStamps).not.toHaveProperty('roe');
   });
 
   it('claims an unmarked Chittorgarh value the page still prints, so the page can show it', () => {
@@ -108,13 +107,10 @@ describe('planChittorgarhFill', () => {
     }
   });
 
-  it('writes the 31 March ratios, ROCE and NAV included, into that year row only', () => {
+  it('writes no ROE, RoNW, ROCE or NAV into any year row (D103)', () => {
     const plan = planChittorgarhFill(input());
-    const fy = page.kpi!.fiscalYear;
-    expect(value(plan, fy, 'roce')).toBe(page.kpi!.yearRatios.roce!.toFixed(2));
-    expect(value(plan, fy, 'nav')).toBe(page.kpi!.yearRatios.nav!.toFixed(2));
-    expect(value(plan, fy - 1, 'roce')).toBeUndefined();
-    expect(value(plan, fy - 1, 'nav')).toBeUndefined();
+    const written = plan.statements.flatMap((x) => x.cells).map((c) => c.column);
+    for (const c of ['roe', 'ronw', 'roce', 'nav', 'pat', 'reserves']) expect(written, c).not.toContain(c);
   });
 
   it('never writes an admin-held column', () => {
@@ -203,7 +199,7 @@ describe('two columns for one fiscal year', () => {
   });
 
   it('fills neither where two part-year columns share a year', () => {
-    const table = printed([['2026-09-30', { pat: 4 }], ['2026-06-30', { pat: 2 }], ['2025-12-31', { pat: 9 }]]);
+    const table = printed([['2026-09-30', { ebitda: 4 }], ['2026-06-30', { ebitda: 2 }], ['2025-12-31', { ebitda: 9 }]]);
     const plan = planChittorgarhFill(input({ table, kpi: null, reads: new Map() }));
     expect(plan.statements.map((s) => s.fiscalYear)).toEqual([2026]);
   });
@@ -295,5 +291,50 @@ describe('planChittorgarhFill: older copies with no proof', () => {
     expect(fdCell(plan, 'totalIncomeFy2024')?.value).toBe(at('2024-03-31', 'totalIncome'));
     expect(fdCell(plan, 'profitFy2024')).toBeUndefined();
     expect(fdCell(plan, 'totalBorrowing')).toBeUndefined();
+  });
+});
+
+// D103: the nine wrong figures the filings check found, as page values the plan must not write.
+describe('planChittorgarhFill withholds what was wrong against filings (D103)', () => {
+  const periods = [
+    { end: '2026-09-30', values: { totalIncome: 100, ebitda: 20, pat: 4.18, netWorth: 5000, reserves: 3934.93, totalAssets: 9000 } },
+    { end: '2026-03-31', values: { totalIncome: 200, ebitda: 40, pat: 1.24, netWorth: 100, reserves: 90, totalAssets: 150 } },
+  ];
+  const table = { ...(page.table as object), periods } as never;
+  const ratios = { roe: 6.05, ronw: 9.76, roce: 33.86, nav: 70.44 };
+  const kpi = { fiscalYear: 2026, full: ratios, yearRatios: ratios } as never;
+  const plan = planChittorgarhFill(input({ table, kpi }));
+  const written = [...plan.financialData, ...plan.statements.flatMap((s) => s.cells)];
+
+  it.each([
+    ['Hotel Polo Towers ROCE', 'roce'],
+    ['Appl net asset value', 'nav'],
+    ['Svatantra part-year reserves', 'reserves'],
+    ['Encube reserves (share capital included)', 'reservesAndSurplus'],
+    ['Apar ROE', 'roe'],
+    ['InCred RoNW', 'ronw'],
+    ['Meta Tech profit', 'pat'],
+  ])('%s is not written', (_case, column) => {
+    expect(written.filter((c) => c.column === column)).toEqual([]);
+    expect(plan.kpiStamps).not.toHaveProperty(column);
+  });
+
+  it('still fills the four checked money fields, part-year rows under their own period end', () => {
+    for (const c of ['totalIncome', 'ebitda', 'netWorth', 'totalAssets']) expect(value(plan, 2027, c), c).toBeDefined();
+    expect(row(plan, 2027)?.periodEnd).toBe('2026-09-30');
+    expect(fdCell(plan, 'netWorth')?.value).toBe('100.00');
+  });
+
+  it('takes back a withheld figure the fill marked itself, and leaves any other Chittorgarh figure', () => {
+    const key = provenanceKey('financial_data', '', 'roe');
+    const mine = planChittorgarhFill(input({ financialData: { roe: '6.05' }, provenance: new Map([[key, cg('6.05')]]) }));
+    expect(fdCell(mine, 'roe')).toEqual({ column: 'roe', value: null });
+    const other = planChittorgarhFill(input({ financialData: { roe: '6.05' }, provenance: new Map([[key, cg()]]) }));
+    expect(fdCell(other, 'roe')).toBeUndefined();
+  });
+
+  it('never rewrites a per-year profit', () => {
+    const older = planChittorgarhFill(input({ financialData: { profitFy2024: '999.00' } }));
+    expect(fdCell(older, 'profitFy2024')).toBeUndefined();
   });
 });

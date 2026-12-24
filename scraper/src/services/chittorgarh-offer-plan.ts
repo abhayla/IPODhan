@@ -21,6 +21,9 @@ export interface OfferPlan {
   promotersDiffer?: true;
 }
 
+/** D103: names are filled only when found in the filing text, which this step does not hold (2 of 2 cases were wrong). */
+const FILL_PROMOTER_NAMES: boolean = false;
+
 export const joinNames = (names: readonly string[]): string => [...names].sort().join('; ');
 
 export function planOfferFill(page: CgOfferFacts, stored: StoredOffer): OfferPlan {
@@ -32,7 +35,7 @@ export function planOfferFill(page: CgOfferFacts, stored: StoredOffer): OfferPla
     const mine = held !== null && marks.employeeDiscount !== undefined && Number(held) === Number(marks.employeeDiscount);
     if (held === null || (mine && Number(held) !== discount)) plan.employeeDiscount = discount;
   }
-  if (page.promoters.length > 0) {
+  if (FILL_PROMOTER_NAMES && page.promoters.length > 0) {
     const held = joinNames(stored.promoters);
     const mine = held === marks.promoters && held !== joinNames(page.promoters);
     const verdict = stored.promoters.length === 0 ? 'completes' : compareNameLists(stored.promoters, page.promoters);
