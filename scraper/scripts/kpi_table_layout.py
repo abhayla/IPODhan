@@ -31,6 +31,10 @@ _FULL_YEARS = re.compile(
 _LABEL_HEAD = re.compile(r"^\s*(?:particulars|metrics?|kpis?|ratios)(?:\s+(?:units?|notes?))?\s*$", re.I)
 
 
+_PART_YEAR = re.compile(r"\b(?:April|May|June|July|August|September|October|November|December|January|February)\b"
+                        r"|\bmonths?\b|\bquarter\b|\bhalf[\s-]*year", re.I)
+
+
 # Words that make the figures after a ratio's name something other than the ratio.
 _NOT_THE_RATIO = re.compile(r"change|increase|decrease|varian|growth|margin|weight", re.I)
 
@@ -285,13 +289,52 @@ def header_columns(rows, row_at, columns, reach, issuer):
     dates = [_cell_date(" ".join(c)) for c in cells]
     # Beside a June or September column, a year alone is the full year the heading names.
     if march or _FULL_YEARS.search(whole):
+        bare = {}
         for n, c in enumerate(cells):
             years = set(_YEAR.findall(" ".join(c)))
             if dates[n] is None and len(years) == 1 and not K._MONTH_MARK.search(" ".join(c)):
-                dates[n] = (int(years.pop()), 3, 31)
+                bare[n] = int(years.pop())
+        anchored = _past_the_latest_quarter(dates, bare)
+        for n, year in bare.items():
+            if n in anchored or _nearer_a_full_year([rows[i] for i in band], centres[n]):
+                dates[n] = (year, 3, 31)
     if any(d is None for d in dates):
         return None
     return dates if _in_column_order(dates) else None
+
+
+def _past_the_latest_quarter(dates, bare):
+    """Bare-year columns that cannot be quarters: a run starting beside the latest part-year column
+    with that column's own year. A comparative quarter is always an earlier year."""
+    part = [(d[0], n) for n, d in enumerate(dates) if d and d[1] != 3]
+    if not part:
+        return set()
+    year, at = max(part)
+    found = set()
+    for step in (-1, 1):
+        n = at + step
+        if bare.get(n) != year:
+            continue
+        while n in bare:
+            found.add(n)
+            n += step
+    return found
+
+
+def _nearer_a_full_year(band, centre):
+    """A heading over two quarter columns is often narrower than both, so a bare year is a March year
+    end only where a March or Fiscal heading stands nearer to it than any quarter or half-year one.
+    "Fiscal" set over a December or June heading names that year end, not March."""
+    phrases = [p[:3] for row in band for p in _phrases(row)]
+    part = [(a, b) for a, b, text in phrases if _PART_YEAR.search(text)]
+    full = [(a, b) for a, b, text in phrases
+            if re.search(r"\bMarch\b", text, re.I)
+            or (_FULL_YEARS.search(text) and not any(a <= d and c <= b for c, d in part))]
+
+    def gap(spans):
+        return min((max(a - centre, centre - b, 0) for a, b in spans), default=float("inf"))
+
+    return gap(full) < gap(part)
 
 
 def _in_column_order(dates):

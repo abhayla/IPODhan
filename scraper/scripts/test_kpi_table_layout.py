@@ -261,3 +261,42 @@ def test_a_particulars_row_inside_the_heading_does_not_cut_it():
              row(76, "", ("2026",), (300,)),
              row(90, "Return on Capital Employed (%)", ("12.33%", "18.92%", "23.86%"), at))
     assert reads_of(p) == {(2026, 9, 30): 12.33, (2026, 3, 31): 18.92, (2025, 3, 31): 23.86}
+
+
+# A heading over two quarter columns, narrower than both, dates only one of them (Opus review).
+
+def test_a_bare_year_beside_a_narrow_quarter_heading_is_not_a_full_year():
+    p = page(0, row(20, "Key performance indicators"),
+             words("September 30,", 310, 40) + words("Fiscal", 485, 40),
+             row(52, "Particulars", ("2025", "2024", "2025"), (290, 390, 490)),
+             row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (290, 390, 490)))
+    assert reads_of(p) == {}
+
+
+def test_two_quarter_columns_with_fiscal_printed_past_them_are_not_full_years():
+    p = page(0, row(20, "Key performance indicators"),
+             words("Three months ended", 200, 40) + words("Fiscal", 520, 40),
+             words("June 30,", 230, 52),
+             row(64, "Particulars", ("2025", "2024"), (250, 340)),
+             row(80, "Return on Capital Employed (%)", ("9.54%", "7.11%"), (250, 340)))
+    assert reads_of(p) == {}
+
+
+def test_a_fiscal_year_ending_in_december_is_not_dated_march():
+    p = page(0, row(20, "Key performance indicators"),
+             words("Fiscal year ended", 285, 40), words("December 31,", 295, 52),
+             row(64, "Particulars", ("2024", "2023"), (300, 400)),
+             row(80, "Return on Capital Employed (%)", ("9.54%", "7.11%"), (300, 400)))
+    assert reads_of(p) == {}
+
+
+def test_the_same_year_beside_the_latest_quarter_is_the_full_year():
+    at = (350, 404, 464, 519)
+    p = page(0, row(20, "Key performance indicators"),
+             row(40, "Particulars", ("Fiscal",), (445,)),
+             words("Three months ended", 287, 52),
+             words("June 30, 2026", 318, 64) + words("2026", 389, 64) + words("2025", 445, 64)
+             + words("2024", 503, 64),
+             row(80, "Return on Capital Employed (%)", ("14.29%", "46.23%", "58.04%", "80.93%"), at))
+    assert reads_of(p) == {(2026, 6, 30): 14.29, (2026, 3, 31): 46.23, (2025, 3, 31): 58.04,
+                           (2024, 3, 31): 80.93}
