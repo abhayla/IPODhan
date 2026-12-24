@@ -5063,7 +5063,7 @@ async function checkMarketHolidaysServed() {
   );
   const v = judgeServedHolidays(rows, answers, year, today);
   for (const o of v.offenders) notify(id, 'P1', o.slice(0, o.indexOf(': ')), 'the holiday list the API serves differs from market_holidays', o);
-  record(id, 'GET /api/market-holidays serves the rows market_holidays holds (no query, current year, upcoming)', v.status, v.detail);
+  record('market_holidays_served_matches_table', 'GET /api/market-holidays serves the rows market_holidays holds (no query, current year, upcoming)', v.status, v.detail);
 }
 
 async function main() {
