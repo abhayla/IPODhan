@@ -79,5 +79,5 @@ export function readChittorgarhIssuerPageName(html: string): string | null {
   if (at < 0) return null;
   const before = text.slice(Math.max(0, at - 6000), at);
   const all = [...before.matchAll(/"company_name":"([^"]+)"/g)];
-  return all.length ? all[all.length - 1][1].replace(/\s+/g, ' ').trim() : null;
+  return all.length ? clean(all[all.length - 1][1]) || null : null;
 }
