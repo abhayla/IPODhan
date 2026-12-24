@@ -68,6 +68,16 @@ def test_pe_stays_blank_without_a_proven_basis(old, new):
     assert (got["pe_at_floor"], got["pe_at_cap"]) == (None, None)
 
 
+def test_one_figure_stated_for_basic_and_diluted_eps_is_read():
+    # A J Packaging price band advertisement, NSE RATIOS_AJPACK.zip, page 1.
+    got = fields([
+        "PRICE BAND: 175 TO 180 PER EQUITY SHARE OF FACE VALUE OF 10 EACH",
+        "THE PRICE TO EARNING RATIO BASED ON BASIC AND DILUTED EPS FOR FY 2026 AT THE FLOOR PRICE (175) IS 17.16 "
+        "TIMES AND AT THE CAP PRICE (180) IS 17.65 TIMES.",
+    ], segment="SME")
+    assert (got["pe_at_floor"], got["pe_at_cap"]) == (17.16, 17.65)
+
+
 def test_an_older_years_table_row_does_not_displace_the_headline_pe():
     got = fields(OSWAL + ["Based on diluted EPS for Fiscal 2024 33.25 35.24"])
     assert (got["pe_at_floor"], got["pe_at_cap"]) == (65.33, 69.25)

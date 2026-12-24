@@ -1711,6 +1711,8 @@ def _advert_pe(lines, floor, cap):
         if len(times) != 2 or not floor or not cap:
             continue
         span = sentence[:times[1].end()]
+        # "BASIC AND DILUTED EPS" is one figure for both; "BASIC EPS" alone or beside another is not.
+        span = re.sub(r"BASIC\s*(?:AND|&)\s*(?=DILUTED)", "", span, flags=re.I)
         if not re.search(r"DILUTED\s*EPS", span, re.I) or re.search(r"BASIC", span, re.I) \
                 or _PE_END_RX.search(sentence[:times[1].start()]):
             continue
