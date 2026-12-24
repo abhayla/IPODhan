@@ -36,6 +36,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from json_safe import strip_nul_bytes  # noqa: E402
 from other_company_tables import without_other_companies  # noqa: E402
+from pdf_text import without_padding_spaces  # noqa: E402
 
 # A money token: optional sign/paren, digit run with thousands commas, optional
 # decimals. Unlike the old 2-decimals-only form, this also matches whole-number
@@ -391,7 +392,7 @@ def extract(pdf_path, issue_size_rupees=None, segment="MAINBOARD"):
         # W-137: release each page's pdfplumber cache as we go rather than
         # holding the whole document's char/object cache alive at once.
         for i, p in enumerate(pdf.pages):
-            page_texts.append((i, p.extract_text() or ""))
+            page_texts.append((i, without_padding_spaces(p).extract_text() or ""))
             p.close()
     out = extract_from_texts(page_texts, issue_size_rupees=issue_size_rupees,
                              segment=segment)
