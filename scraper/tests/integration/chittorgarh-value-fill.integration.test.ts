@@ -187,22 +187,24 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect((await shown()).income).toBe('274.74');
   });
 
-  it('re-proves or blanks older unsourced figures of an IPO outside the window, and fills nothing new (OD-309)', async () => {
+  it('corrects older part-year copies of an IPO outside the window, and fills nothing new (OD-309)', async () => {
     await db.update(schema.ipos)
       .set({ status: 'LISTED', closeDate: '2026-01-10', verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' } as never)
       .where(eq(schema.ipos.id, IPO_ID));
-    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '90.40', totalBorrowing: '12.00' } as never);
-    const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '70.69', totalBorrowing: '12.00', profitFy2022: '3.00' } as never);
+    // The captured page with its newest column made a part year, so FY2025 is the latest full one.
+    const partYear = HTML.replaceAll("<th class='text-end'>31 Mar 2026</th>", "<th class='text-end'>30 Jun 2026</th>");
+    const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => partYear, logger: silent });
     const mine = async () => (await live.loadCandidates()).filter((c) => c.ipoId === IPO_ID);
     expect(await mine()).toMatchObject([{ backlog: true }]);
 
     await runChittorgarhValueFill({ ...live, pageIsOwn: async () => true, loadCandidates: mine });
-    expect((await data()).netWorth).toBe('70.69');
-    expect((await data()).totalBorrowing).toBeNull();
+    expect((await data()).netWorth).toBe('58.28');
+    // Neither matches a part-year column, or a printed full year: left as stored.
+    expect((await data()).totalBorrowing).toBe('12.00');
+    expect((await data()).profitFy2022).toBe('3.00');
     expect((await data()).reservesAndSurplus).toBeNull();
     expect(await statement(2026)).toBeUndefined();
-    // Proven or blank now: it leaves the queue.
-    expect(await mine()).toEqual([]);
   });
 
   it('never replaces a figure a document wrote', async () => {

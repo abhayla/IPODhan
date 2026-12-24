@@ -57,7 +57,7 @@ export interface ValueFillCandidate {
   verifierUrl: string;
   /** Open or upcoming. */
   current: boolean;
-  /** Outside the fill window: only its unproven `financial_data` figures are re-proven or blanked. */
+  /** Outside the fill window: only its older unproven `financial_data` copies are corrected. */
   backlog?: boolean;
 }
 
@@ -142,7 +142,8 @@ export async function runChittorgarhValueFill(
         s.cleared += cells.filter((x) => x.value === null).length;
         if (plan.skipped.length > 0) deps.logger.info({ slug: c.slug, skipped: plan.skipped }, 'chittorgarh value fill: left blank');
       }
-      await deps.markRead(c.ipoId, VALUE_FILL_REREAD_SECONDS);
+      // An older IPO is settled by one read: what it leaves stays unsourced, so it must not come round again soon.
+      await deps.markRead(c.ipoId, c.backlog ? VALUE_FILL_MEMO_SECONDS : VALUE_FILL_REREAD_SECONDS);
     } catch (err) {
       if (err instanceof ChittorgarhPageNotAsked) {
         s.read--;

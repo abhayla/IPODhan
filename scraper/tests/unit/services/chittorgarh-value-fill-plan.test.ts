@@ -160,54 +160,70 @@ describe('planChittorgarhFill', () => {
 
 // OD-309: stored financial_data figures from before the checked fill (no source record, or an unmarked Chittorgarh one).
 describe('planChittorgarhFill: older copies with no proof', () => {
+  type Period = { end: string; values: Record<string, number | undefined> };
+  const periods = (page.table as unknown as { periods: Period[] }).periods;
+  const at = (end: string, metric: string) => periods.find((p) => p.end === end)!.values[metric]!.toFixed(2);
   const fd = (column: string, p: StoredProvenance) => new Map([[provenanceKey('financial_data', '', column), p]]);
-  // The page's part-year column (30 September 2025) prints net worth 90.40; FY2025 prints 70.69.
-  it('replaces an unsourced part-year net worth with the latest full year', () => {
-    const plan = planChittorgarhFill(input({ financialData: { netWorth: '90.40' } }));
+  // The captured page prints three full years, so a part-year column is added to it for these cases.
+  const partYear: Period = { end: '2026-09-30', values: { netWorth: 90.4, totalBorrowing: 9.11 } };
+  const withPartYear = { ...(page.table as object), periods: [partYear, ...periods] } as never;
+  const older = (over: Partial<FillPlanInput>) => planChittorgarhFill(input({ reproveOnly: true, table: withPartYear, ...over }));
+  it('replaces a part-year balance figure with the latest full year, borrowings included', () => {
+    const plan = older({ financialData: { netWorth: '90.40', totalBorrowing: '9.11' } });
     expect(fdCell(plan, 'netWorth')?.value).toBe('70.69');
+    expect(fdCell(plan, 'totalBorrowing')?.value).toBe(at('2026-03-31', 'totalBorrowing'));
   });
 
-  it('records the proof of an unsourced figure the page still prints', () => {
-    const plan = planChittorgarhFill(input({ financialData: { netWorth: '70.69' } }));
-    expect(fdCell(plan, 'netWorth')).toMatchObject({ value: '70.69', same: true });
+  it('blanks a part-year balance figure when the page has no full-year one', () => {
+    const table = { ...(page.table as object), periods: [partYear] } as never;
+    expect(fdCell(older({ table, financialData: { netWorth: '90.40' } }), 'netWorth')).toEqual({ column: 'netWorth', value: null });
   });
 
-  it('blanks unproven borrowings, which the source cannot prove', () => {
-    for (const provenance of [new Map(), fd('totalBorrowing', cg())]) {
-      const plan = planChittorgarhFill(input({ financialData: { totalBorrowing: '12.00' }, provenance }));
-      expect(fdCell(plan, 'totalBorrowing')).toEqual({ column: 'totalBorrowing', value: null });
+  it('leaves a balance figure that matches no part-year column', () => {
+    for (const financialData of [{ netWorth: '12.34', totalBorrowing: '12.00' }, { netWorth: '70.69' }, { netWorth: '29.99' }]) {
+      expect(older({ financialData }).financialData).toEqual([]);
     }
   });
 
-  it('re-proves an unsourced per-year figure from that year, and blanks one the page does not print', () => {
-    const plan = planChittorgarhFill(input({ financialData: { totalIncomeFy2024: '1.00', revenueFy2024: '5.00', profitFy2022: '3.00' } }));
-    const fy2024 = (page.table as { periods: Array<{ end: string; values: { totalIncome?: number } }> }).periods.find((p) => p.end === '2024-03-31')!;
-    expect(fdCell(plan, 'totalIncomeFy2024')?.value).toBe(fy2024.values.totalIncome!.toFixed(2));
-    expect(fdCell(plan, 'revenueFy2024')?.value).toBeNull();
-    expect(fdCell(plan, 'profitFy2022')?.value).toBeNull();
+  it('replaces a per-year figure the page prints differently for the same full year', () => {
+    const plan = older({ financialData: { totalIncomeFy2024: '1.00' } });
+    expect(fdCell(plan, 'totalIncomeFy2024')?.value).toBe(at('2024-03-31', 'totalIncome'));
   });
 
-  it('never fills a blank per-year or borrowing column', () => {
-    const plan = planChittorgarhFill(input({ financialData: {} }));
-    expect(fdCell(plan, 'totalIncomeFy2024')).toBeUndefined();
-    expect(fdCell(plan, 'totalBorrowing')).toBeUndefined();
+  it('leaves a per-year figure the page does not print, matches, or has no row for', () => {
+    const financialData = { profitFy2022: '3.00', totalIncomeFy2024: at('2024-03-31', 'totalIncome'), revenueFy2024: '5.00' };
+    expect(older({ financialData }).financialData).toEqual([]);
   });
 
-  it('leaves a figure a document, an exchange or an admin proves', () => {
-    const stored = { totalBorrowing: '12.00' };
-    const receipts = [{ tableName: 'financial_data', rowKey: '', fieldName: 'totalBorrowing', value: '12.00', docType: 'RHP' }];
+  it('leaves a per-year figure whose replacement is ten times away from a document figure', () => {
+    const receipts = [{ tableName: 'financial_data', rowKey: '', fieldName: 'totalIncomeFy2024', value: '1.50', docType: 'RHP' }];
+    expect(older({ financialData: { totalIncomeFy2024: '1.00' }, receipts }).financialData).toEqual([]);
+  });
+
+  it('leaves a figure a document, an exchange or an admin backs', () => {
+    const financialData = { netWorth: '90.40', totalIncomeFy2024: '1.00' };
+    const receipts = [
+      { tableName: 'financial_data', rowKey: '', fieldName: 'netWorth', value: '90.40', docType: 'RHP' },
+      { tableName: 'financial_data', rowKey: '', fieldName: 'totalIncomeFy2024', value: '1.00', docType: 'DRHP' },
+    ];
+    const provenance = (source: string) => new Map([
+      ...fd('netWorth', { source, marked: false }), ...fd('totalIncomeFy2024', { source, marked: false }),
+    ]);
     for (const over of [
       { receipts },
-      { provenance: fd('totalBorrowing', { source: 'DRHP', marked: false }) },
-      { provenance: fd('totalBorrowing', { source: 'NSE', marked: false }) },
-      { adminHeld: new Set(['financial_data.totalBorrowing']) },
+      { provenance: provenance('DRHP') },
+      { provenance: provenance('NSE') },
+      { adminHeld: new Set(['financial_data.netWorth', 'financial_data.totalIncomeFy2024']) },
     ]) {
-      expect(fdCell(planChittorgarhFill(input({ financialData: stored, ...over })), 'totalBorrowing')).toBeUndefined();
+      expect(older({ financialData, ...over }).financialData).toEqual([]);
     }
   });
 
-  it('keeps unproven figures when the financial table cannot be read', () => {
-    const plan = planChittorgarhFill(input({ table: { refused: 'two different financial tables on the page' } as never, financialData: { netWorth: '90.40', totalBorrowing: '12.00' } }));
-    expect(plan.financialData).toEqual([]);
+  it('corrects the same copies for an IPO inside the window, and fills no blank per-year column', () => {
+    const plan = planChittorgarhFill(input({ table: withPartYear, financialData: { netWorth: '90.40', totalIncomeFy2024: '1.00' } }));
+    expect(fdCell(plan, 'netWorth')?.value).toBe('70.69');
+    expect(fdCell(plan, 'totalIncomeFy2024')?.value).toBe(at('2024-03-31', 'totalIncome'));
+    expect(fdCell(plan, 'profitFy2024')).toBeUndefined();
+    expect(fdCell(plan, 'totalBorrowing')).toBeUndefined();
   });
 });

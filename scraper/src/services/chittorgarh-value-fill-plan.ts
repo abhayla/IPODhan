@@ -29,19 +29,13 @@ export const STATEMENT_RATIO_COLUMNS = ['roe', 'ronw', 'debtToEquity', 'roce', '
 const SNAPSHOT_FILL = {
   netWorth: 'netWorth', reservesAndSurplus: 'reserves', totalAssets: 'totalAssets',
 } as const;
-/** `financial_data` per-year columns -> the statement metric of that 31 March year; the source prints no revenue row. */
-const PER_YEAR_METRICS = { totalIncomeFy: 'totalIncome', profitFy: 'pat', ebitdaFy: 'ebitda', revenueFy: null } as const;
-const PER_YEAR_COLUMNS = Object.entries(PER_YEAR_METRICS).flatMap(([prefix, metric]) =>
-  [2022, 2023, 2024].map((year) => ({ column: `${prefix}${year}`, year, metric }))
+const BALANCE_COLUMNS = { ...SNAPSHOT_FILL, totalBorrowing: 'totalBorrowing' } as const;
+/** `financial_data` per-year columns -> the statement metric of that 31 March year. */
+const PER_YEAR_COLUMNS = Object.entries({ totalIncomeFy: 'totalIncome', profitFy: 'pat', ebitdaFy: 'ebitda' } as const).flatMap(
+  ([prefix, metric]) => [2022, 2023, 2024].map((year) => ({ column: `${prefix}${year}`, year, metric }))
 );
-/**
- * OD-309: `financial_data` columns where a stored number with no source record is unproven (older copies of the
- * page's part-year column). The page's latest full year, or that column's year, replaces it, else it is blanked.
- */
-export const REPROVE_COLUMNS: readonly string[] = [
-  ...Object.keys(SNAPSHOT_FILL), 'totalBorrowing', ...PER_YEAR_COLUMNS.map((c) => c.column),
-];
-const REPROVE: ReadonlySet<string> = new Set(REPROVE_COLUMNS);
+/** OD-309: the `financial_data` columns an older copy with no proof is looked for in. */
+export const REPROVE_COLUMNS: readonly string[] = [...Object.keys(BALANCE_COLUMNS), ...PER_YEAR_COLUMNS.map((c) => c.column)];
 /** A refused figure is refused wherever the fill would print it, under either table's column name. */
 const REFUSAL_ALIASES: Readonly<Record<string, readonly string[]>> = { reserves: ['reservesAndSurplus'], reservesAndSurplus: ['reserves'] };
 const REFUSAL_TABLES = ['financial_data', 'financial_statements'] as const;
@@ -93,7 +87,7 @@ export interface FillPlanInput {
    * final-document, exchange or admin value is never among them (OD-306).
    */
   hiddenDrafts?: ReadonlySet<string>;
-  /** OD-309: an IPO outside the fill's window. Only stored unproven figures are re-proven or blanked; nothing is filled. */
+  /** OD-309: an IPO outside the fill's window. Only its older copies are corrected; nothing is filled. */
   reproveOnly?: boolean;
 }
 
@@ -144,9 +138,12 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   const receiptsOf = (t: string, rowKey: string, column: string) =>
     input.receipts.filter((r) => r.tableName === t && r.rowKey === rowKey && r.fieldName === column && present(r.value));
 
+  // OD-309: older copies this plan corrects although no source record says the fill wrote them.
+  const older = new Set<string>();
+
   const owns = (t: string, rowKey: string, column: string, stored: unknown): boolean => {
     const p = input.provenance.get(provenanceKey(t, rowKey, column));
-    if (!p) return t === 'financial_data' && REPROVE.has(column) && !receiptsOf(t, rowKey, column).some((r) => same(r.value, stored));
+    if (!p) return t === 'financial_data' && older.has(column);
     if (p.source !== 'CHITTORGARH') return false;
     // A draft's number the fill recorded as confirmed stays the fill's: it follows the page (OD-306).
     const confirmed = p.markedValue !== undefined && receiptsOf(t, rowKey, column).every((r) => r.docType === 'DRHP');
@@ -265,6 +262,33 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   }
 
   const stored = input.financialData ?? {};
+  // OD-309. A figure with no source record (or an unmarked Chittorgarh one) and no document record of its number is
+  // an older copy when it is a balance figure the page prints for a part year, or a per-year figure for which the
+  // page prints a different number for the same full year. Anything else is left as it is.
+  const unproven = (column: string): boolean => {
+    const p = input.provenance.get(provenanceKey('financial_data', '', column));
+    return present(stored[column]) && (!p || (p.source === 'CHITTORGARH' && !p.marked)) &&
+      !receiptsOf('financial_data', '', column).some((r) => same(r.value, stored[column]));
+  };
+  const fullYear = (year: number, metric: StatementColumn): number | undefined => {
+    const column = columns.get(financialStatementsRowKey(year, 'RESTATED') ?? '');
+    return column?.end === `${year}-03-31` ? column.values[metric] : undefined;
+  };
+  const perYear = new Map<string, string>();
+  if (table) {
+    for (const [column, metric] of Object.entries(BALANCE_COLUMNS)) {
+      if (!unproven(column)) continue;
+      const printedFor = table.periods.filter((p) => p.values[metric] !== undefined && same(stored[column], inUnit(p.values[metric]!, 'CRORE')));
+      const latest = table.periods.map((p) => p.end).filter((e) => e.endsWith('-03-31')).sort().at(-1);
+      if (printedFor.some((p) => !p.end.endsWith('-03-31')) && !printedFor.some((p) => p.end === latest)) older.add(column);
+    }
+    for (const { column, year, metric } of PER_YEAR_COLUMNS) {
+      const page = fullYear(year, metric);
+      if (page === undefined || !unproven(column) || agrees(Number(stored[column]), page)) continue;
+      older.add(column);
+      perYear.set(column, inUnit(page, 'CRORE'));
+    }
+  }
   const push = (column: string, next: string | null) => {
     const written = cell('financial_data', '', column, stored[column], next);
     if (written) plan.financialData.push(written);
@@ -275,15 +299,15 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     if (crore !== undefined) push(column, inUnit(crore, 'CRORE'));
     else if (gone || usable) push(column, null);
   }
-  if (gone || usable) {
-    for (const { column, year, metric } of PER_YEAR_COLUMNS) {
-      if (!present(stored[column])) continue;
-      const crore = metric ? columns.get(financialStatementsRowKey(year, 'RESTATED') ?? '') : undefined;
-      const value = crore?.end === `${year}-03-31` ? crore.values[metric!] : undefined;
-      push(column, value === undefined ? null : inUnit(value, 'CRORE'));
-    }
-    // Borrowings are never filled from this source (error rate), so an unproven one cannot be re-proven by it.
-    if (present(stored.totalBorrowing)) push('totalBorrowing', null);
+  // Borrowings and the per-year columns are never filled: only an older copy is corrected.
+  if (older.has('totalBorrowing')) {
+    const crore = latestFull?.values.totalBorrowing;
+    push('totalBorrowing', crore === undefined ? null : inUnit(crore, 'CRORE'));
+  }
+  for (const [column, next] of perYear) {
+    push(column, next);
+    // A number the new value cannot be checked against is left alone, never blanked.
+    plan.financialData = plan.financialData.filter((c) => c.column !== column || c.value !== null);
   }
   const after = (column: string) => {
     const written = plan.financialData.find((c) => c.column === column);
@@ -329,7 +353,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   if (input.reproveOnly) {
     plan.statements = [];
     plan.kpiStamps = {};
-    plan.financialData = plan.financialData.filter((c) => REPROVE.has(c.column) && present(stored[c.column]));
+    plan.financialData = plan.financialData.filter((c) => older.has(c.column));
   }
   return plan;
 }
