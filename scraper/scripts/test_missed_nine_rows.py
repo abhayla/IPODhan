@@ -61,6 +61,11 @@ def test_a_positive_net_worth_step_that_large_is_still_refused():
     assert "netWorth" not in _metrics(SAGAR.replace("(14.37)", "14.37"))
 
 
+def test_a_footnote_mark_in_the_oldest_column_is_not_a_negative_net_worth():
+    for tail in ("- (1)", "(1)"):
+        assert "netWorth" not in _metrics(SAGAR.replace("(14.37)", tail))
+
+
 # Conceptia RHP p228: the pre-bonus row does not say so; the row beside it says it is after the bonus.
 NAV_PAGE = """Restated ratios for the year ended March 31
 Particulars 31 March 2026 31 March 2025 31 March 2024

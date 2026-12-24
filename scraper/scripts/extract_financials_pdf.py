@@ -1480,7 +1480,8 @@ def check_yoy_ratio_within_bounds(metrics, segment="MAINBOARD"):
             if a == 0 or b == 0:
                 continue
             # A net worth that turns from negative to positive has no meaningful multiple.
-            if key == "netWorth" and b < 0 < a:
+            # A bare bracketed footnote mark, "(1)", reads as a small negative whole number: still checked.
+            if key == "netWorth" and b < 0 < a and abs(b) >= 0.5 and not (b == int(b) and b > -100):
                 continue
             ratio = abs(a) / abs(b)
             if lo <= ratio <= hi:
