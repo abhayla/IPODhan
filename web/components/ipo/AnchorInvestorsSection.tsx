@@ -23,6 +23,8 @@ interface AnchorInvestorsSectionProps {
   totalSharesOffered: number | null;
   totalAmountRaised: number | null; // in ₹ Crores
   anchorInvestorsCount: number | null;
+  /** The figures are still the ones the second-site fill wrote. */
+  fromSecondSite?: boolean;
   lockIn50PercentDate: string | null;
   lockInRemainingDate: string | null;
   /** false hides the 30/90 block: the issue predates that rule. */
@@ -102,9 +104,10 @@ export function AnchorInvestorsSection({
   lockInRemainingDate,
   lockInSplitApplies = true,
   investorList,
+  fromSecondSite = false,
 }: AnchorInvestorsSectionProps) {
-  // The exchange report always gives a count; a row filled from the second site has none.
-  const fromExchangeReport = anchorInvestorsCount !== null;
+  // Where the figures came from (field_sources), never guessed from a blank count.
+  const fromExchangeReport = !fromSecondSite;
 
   // Show empty state if no data
   if (

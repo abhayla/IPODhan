@@ -146,6 +146,24 @@ describe('a failed read is not a read', () => {
     return asked.length;
   }
 
+  it('contact fill: a row read weekly is also asked again within hours after a failed read', async () => {
+    let now = Date.parse('2026-12-23T00:00:00Z');
+    const tried = new Map<string, number>();
+    let asked = 0;
+    const deps = {
+      loadCandidates: async () => [{ id: 'i', slug: 's', companyName: 'X Ltd', verifierUrl: 'u', blank: ['companyCity'], live: false }],
+      lastTriedAt: async (id: string) => tried.get(id) ?? null,
+      markTried: async (id: string, at: number) => void tried.set(id, at),
+      fetchHtml: async (): Promise<string> => (asked++, timeout()),
+      now: () => now,
+      logger,
+    } as unknown as IssuerContactFillDeps;
+    await runIssuerContactFillJob(deps);
+    now += 3 * HOUR;
+    await runIssuerContactFillJob(deps);
+    expect(asked).toBe(2);
+  });
+
   it.each(['contact', 'structure'] as const)('%s fill asks again within hours, not after the re-read window', async (kind) => {
     expect(await runTwice(kind)).toBe(2);
   });

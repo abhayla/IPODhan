@@ -33,7 +33,7 @@ interface AnchorFormData {
   bidDate: string;
   totalSharesOffered: number;
   totalAmountRaised: string;
-  anchorInvestorsCount: number;
+  anchorInvestorsCount: number | null;
   investorList: IndividualInvestor[];
 }
 
@@ -64,7 +64,7 @@ export default function AnchorInvestorsAdminPage() {
     bidDate: istDateIso(new Date()),
     totalSharesOffered: 0,
     totalAmountRaised: '',
-    anchorInvestorsCount: 0,
+    anchorInvestorsCount: null,
     investorList: [],
   });
 
@@ -126,7 +126,7 @@ export default function AnchorInvestorsAdminPage() {
           bidDate: istDateIso(new Date()),
           totalSharesOffered: 0,
           totalAmountRaised: '',
-          anchorInvestorsCount: 0,
+          anchorInvestorsCount: null,
           investorList: [],
         });
       }
@@ -138,7 +138,7 @@ export default function AnchorInvestorsAdminPage() {
         bidDate: istDateIso(new Date()),
         totalSharesOffered: 0,
         totalAmountRaised: '',
-        anchorInvestorsCount: 0,
+        anchorInvestorsCount: null,
         investorList: [],
       });
     } finally {
@@ -201,7 +201,7 @@ export default function AnchorInvestorsAdminPage() {
       bidDate: istDateIso(new Date()),
       totalSharesOffered: 0,
       totalAmountRaised: '',
-      anchorInvestorsCount: 0,
+      anchorInvestorsCount: null,
       investorList: [],
     });
     setErrors({});
@@ -252,7 +252,7 @@ export default function AnchorInvestorsAdminPage() {
       newErrors.totalAmountRaised = 'Total amount must be a valid positive number';
     }
 
-    if (formData.anchorInvestorsCount < 0) {
+    if (formData.anchorInvestorsCount !== null && formData.anchorInvestorsCount < 0) {
       newErrors.anchorInvestorsCount = 'Investor count cannot be negative';
     }
 
@@ -494,15 +494,18 @@ export default function AnchorInvestorsAdminPage() {
                     {/* Anchor Investors Count */}
                     <div>
                       <Label htmlFor="investor-count">
-                        Total Investors <span className="text-red-500">*</span>
+                        Total Investors (blank if the source prints none)
                       </Label>
                       <Input
                         id="investor-count"
                         type="number"
                         min="0"
-                        value={formData.anchorInvestorsCount || ''}
+                        value={formData.anchorInvestorsCount ?? ''}
                         onChange={(e) =>
-                          handleFormChange('anchorInvestorsCount', parseInt(e.target.value) || 0)
+                          handleFormChange(
+                            'anchorInvestorsCount',
+                            e.target.value === '' ? null : parseInt(e.target.value, 10) || 0
+                          )
                         }
                         className="mt-1"
                       />

@@ -91,6 +91,9 @@ export interface IssuerContactFillSummary {
   systemicFailure: boolean;
 }
 
+const rereadAfter = (c: IssuerContactCandidate): number =>
+  c.live || c.sectorBlank || c.blank.includes('companyAddress') ? REREAD_AFTER_MS : MINOR_REREAD_AFTER_MS;
+
 /**
  * Least recently tried first (never tried counts as oldest; ties keep the query's order). Open and upcoming issues
  * lead, but part of the cap is left for the others. Rows read within the last 20 h are left out.
@@ -98,7 +101,7 @@ export interface IssuerContactFillSummary {
 async function inReadOrder(all: IssuerContactCandidate[], deps: IssuerContactFillDeps, cap: number): Promise<IssuerContactCandidate[]> {
   const now = (deps.now ?? Date.now)();
   const due = (await Promise.all(all.map(async (c) => ({ c, last: (await deps.lastTriedAt(c.id)) ?? 0 }))))
-    .filter((r) => now - r.last >= (r.c.live || r.c.sectorBlank || r.c.blank.includes('companyAddress') ? REREAD_AFTER_MS : MINOR_REREAD_AFTER_MS))
+    .filter((r) => now - r.last >= rereadAfter(r.c))
     .sort((a, b) => a.last - b.last)
     .map((r) => r.c);
   const live = due.filter((c) => c.live);
@@ -133,7 +136,7 @@ export async function runIssuerContactFillJob(
         html = await deps.fetchHtml(c.verifierUrl);
       } catch (err) {
         // Not a read: due again shortly, behind the rows never asked for.
-        if (!(err instanceof ChittorgarhPageNotAsked)) await deps.markTried(c.id, (deps.now ?? Date.now)() - REREAD_AFTER_MS + FAILED_RETRY_MS);
+        if (!(err instanceof ChittorgarhPageNotAsked)) await deps.markTried(c.id, (deps.now ?? Date.now)() - rereadAfter(c) + FAILED_RETRY_MS);
         throw err;
       }
       // Before anything else can throw, so a write that fails still goes to the back of the queue.
