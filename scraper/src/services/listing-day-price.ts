@@ -8,6 +8,7 @@
  * The second test is what stops a wrong stored listing date from publishing a later day's open.
  */
 import { listingGain } from '@ipodhan/shared/utils/listing-day';
+import { nameSimilarity } from '@ipodhan/shared/write-path';
 
 export type Exchange = 'NSE' | 'BSE';
 
@@ -19,6 +20,8 @@ export interface DailyRow {
   scripCode: string;
   symbol: string;
   series: string;
+  /** The security's name; the files before July 2024 print only a short code, so they have none. */
+  name?: string;
   open: number;
   high: number;
   low: number;
@@ -34,6 +37,7 @@ export type DailyFileRead =
   | { state: 'failed'; reason: string };
 
 export interface ListingDayIpo {
+  companyName?: string;
   listingDate: string;
   isin: string | null;
   bseScripCode: string | null;
@@ -57,21 +61,51 @@ export type ListingDayDecision =
 
 /** Block and institutional windows trade the same ISIN outside the market's open. */
 const NOT_THE_MARKET = new Set(['BL', 'IL']);
+/** As the identity fill: an exchange name proves a key only when it is the same name. */
+const SAME_NAME = 0.97;
 const COLUMNS = ['TradDt', 'FinInstrmTp', 'FinInstrmId', 'ISIN', 'TckrSymb', 'SctySrs', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'PrvsClsgPric', 'TtlTradgVol'];
+
+/** "31-Dec-21" (BSE) and "31-DEC-2021" (NSE) of the old files, as an ISO day. */
+function isoDay(text: string): string {
+  const [day = '', month = '', year = ''] = text.split('-');
+  const m = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(month.toUpperCase()) / 3 + 1;
+  return `${year.length === 2 ? `20${year}` : year}-${String(m).padStart(2, '0')}-${day.padStart(2, '0')}`;
+}
+
+/** The old files (up to July 2024) name their columns differently; BSE marks equity with SC_TYPE Q. */
+function parseOldDailyFile(names: string[], lines: string[], exchange: Exchange): DailyRow[] | null {
+  const wanted = exchange === 'BSE'
+    ? ['TRADING_DATE', 'ISIN_CODE', 'SC_CODE', 'SC_NAME', 'SC_GROUP', 'OPEN', 'HIGH', 'LOW', 'CLOSE', 'PREVCLOSE', 'NO_OF_SHRS', 'SC_TYPE']
+    : ['TIMESTAMP', 'ISIN', 'SYMBOL', 'SYMBOL', 'SERIES', 'OPEN', 'HIGH', 'LOW', 'CLOSE', 'PREVCLOSE', 'TOTTRDQTY'];
+  const at = wanted.map((c) => names.indexOf(c));
+  if (at.includes(-1)) return null;
+  const rows: DailyRow[] = [];
+  for (const line of lines) {
+    const cells = line.split(',');
+    const [date, isin, code, symbol, series, open, high, low, close, prev, volume, type] = at.map((i) => (cells[i] ?? '').trim());
+    if (!isin || NOT_THE_MARKET.has(series) || (exchange === 'BSE' && type !== 'Q')) continue;
+    rows.push({
+      exchange, date: isoDay(date), isin, scripCode: exchange === 'BSE' ? code : '', symbol, series,
+      open: Number(open), high: Number(high), low: Number(low), close: Number(close), prevClose: Number(prev), ...(volume === '' ? {} : { volume: Number(volume) }),
+    });
+  }
+  return rows;
+}
 
 /** The equity rows of one daily file; null for anything that is not that file. */
 export function parseDailyFile(text: string, exchange: Exchange): DailyRow[] | null {
   const [header = '', ...lines] = text.split(/\r?\n/);
   const names = header.split(',').map((c) => c.trim());
   const at = COLUMNS.map((c) => names.indexOf(c));
-  if (at.includes(-1)) return null;
+  if (at.includes(-1)) return parseOldDailyFile(names, lines, exchange);
+  const nameAt = names.indexOf('FinInstrmNm');
   const rows: DailyRow[] = [];
   for (const line of lines) {
     const cells = line.split(',');
     const [date, type, scripCode, isin, symbol, series, open, high, low, close, prev, volume] = at.map((i) => (cells[i] ?? '').trim());
     if (type !== 'STK' || NOT_THE_MARKET.has(series) || !isin) continue;
     rows.push({
-      exchange, date, isin, scripCode, symbol, series,
+      exchange, date, isin, scripCode, symbol, series, ...(nameAt < 0 ? {} : { name: (cells[nameAt] ?? '').trim() }),
       open: Number(open), high: Number(high), low: Number(low), close: Number(close), prevClose: Number(prev), ...(volume === '' ? {} : { volume: Number(volume) }),
     });
   }
@@ -103,7 +137,23 @@ function findRow(ipo: ListingDayIpo, isin: string, rows: DailyRow[]): DailyRow |
   return rows.find((r) => r.date === ipo.listingDate && isSecurity(r, isin, ipo.bseScripCode));
 }
 
-/** The ISIN to look for: stored, else read off the BSE scrip-code row, else off a first-day NSE symbol row. */
+/**
+ * A listing no identity source has yet (row E-listing-price-open): its name AND the first trading day, together. Only
+ * a security whose first day is this one is looked at, so a name alone never joins two records (OD-69).
+ */
+function firstDayIsinByName(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): string {
+  if (!ipo.companyName || ipo.bseScripCode) return '';
+  const isins = new Set<string>();
+  for (const file of [files.BSE, files.NSE]) {
+    if (file.state !== 'ok') continue;
+    for (const row of file.rows) {
+      if (row.date === ipo.listingDate && isFirstDay(row, ipo.issuePrice) && nameSimilarity(ipo.companyName, row.name) >= SAME_NAME) isins.add(row.isin);
+    }
+  }
+  return isins.size === 1 ? [...isins][0] : '';
+}
+
+/** The ISIN to look for: stored, else read off the BSE scrip-code row, else a first-day NSE symbol row or name. */
 function resolveIsin(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): string {
   if (upper(ipo.isin)) return upper(ipo.isin);
   if (files.BSE.state === 'ok') {
@@ -114,7 +164,7 @@ function resolveIsin(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>)
     const bySymbol = files.NSE.rows.filter((r) => r.date === ipo.listingDate && upper(r.symbol) === upper(ipo.symbol) && isFirstDay(r, ipo.issuePrice));
     if (bySymbol.length === 1) return bySymbol[0].isin;
   }
-  return '';
+  return firstDayIsinByName(ipo, files);
 }
 
 /** NSE's previous close on a first day is the issue price; BSE's previous close 0 for the same ISIN proves the day. */
