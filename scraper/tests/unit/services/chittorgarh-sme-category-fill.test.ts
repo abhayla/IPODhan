@@ -1,6 +1,6 @@
 // implements: E-final-sub-base-difference (OD-319): Chittorgarh fills a blank category of a closed SME issue.
 import { describe, it, expect } from 'vitest';
-import { planSmeCategoryFill, type StoredSmeSnapshot } from '../../../src/services/chittorgarh-sme-category-fill.js';
+import { planSmeCategoryFill, runChittorgarhSmeCategoryFill, type StoredSmeSnapshot } from '../../../src/services/chittorgarh-sme-category-fill.js';
 import type { ScrapedSubscription } from '../../../src/utils/validators.js';
 
 // Alps Digital (close 17 Dec 2026): the page's bid book, and the stored NSE reading, both read 24 Dec 2026.
@@ -48,5 +48,22 @@ describe('planSmeCategoryFill', () => {
       .toBe('total differs: ours 4.16 without the market maker, page 4.39');
     expect(reason({ stored: { ...blank, qibSubscription: '1', niiSubscription: '1', retailSubscription: '1', bNIISubscription: '1', sNIISubscription: '1' } }))
       .toBe('no blank category the page can fill');
+  });
+});
+
+describe('runChittorgarhSmeCategoryFill: how soon a blank is read again', () => {
+  it.each([['2026-12-23', 6 * 3600], ['2026-12-01', 7 * 86400]])('an issue closed %s is retried after %i seconds', async (closeDate, seconds) => {
+    const marks: number[] = [];
+    await runChittorgarhSmeCategoryFill({
+      loadCandidates: async () => [{ ipoId: 'i', slug: 's', companyName: 'Acme Ltd', verifierUrl: 'u', closeDate, snapshotId: 'n', marketMakerShares: 1 }],
+      recentlyRead: async () => false,
+      markRead: async (_c, s) => void marks.push(s),
+      fetchHtml: async () => `<script>self.__x("${JSON.stringify([{ company_name: 'Acme Ltd' }, { address_1: 'A', email: 'a@acme.in', website: 'https://acme.in/' }]).replace(/"/g, '\\"')}")</script>`,
+      pageIsOwn: async () => true,
+      fill: async () => ({ reason: 'the page has no bid book whose categories add up to its total' }),
+      today: () => '2026-12-24',
+      logger: { info: () => {}, warn: () => {} },
+    });
+    expect(marks).toEqual([seconds]);
   });
 });

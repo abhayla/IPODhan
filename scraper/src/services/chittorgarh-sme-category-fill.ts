@@ -29,6 +29,8 @@ const REREAD_SECONDS = 7 * 24 * 60 * 60;
 const RETRY_SECONDS = 60 * 60;
 /** A blank that a later page read can cure (no bid book yet, an early one, a total not yet equal). */
 const BLANK_SECONDS = 6 * 60 * 60;
+/** Past this, an old issue's page will not change soon, and short retries would crowd out the rest of the queue. */
+const RECENT_CLOSE_DAYS = 7;
 
 /** [times, shares offered, shares bid] of every category the page's bid book can carry. */
 const CATEGORIES = [
@@ -125,6 +127,7 @@ export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pages
   const s = { candidates: 0, read: 0, filled: 0, blank: [] as string[], failed: [] as string[], systemicFailure: false };
   const all = await deps.loadCandidates();
   s.candidates = all.length;
+  const today = () => deps.today?.() ?? istDayIso(new Date());
   for (const c of all) {
     if (s.read >= pagesPerCycle) break;
     if (await deps.recentlyRead(c)) continue;
@@ -143,11 +146,12 @@ export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pages
         const page = readChittorgarhFinalSubscription(html);
         const marketMakerShares = readChittorgarhIssueStructure(html).marketMakerShares ?? c.marketMakerShares;
         const plan = await deps.fill(c, (stored) => planSmeCategoryFill({
-          closeDate: c.closeDate, today: deps.today?.() ?? istDayIso(new Date()), page, stored, marketMakerShares,
+          closeDate: c.closeDate, today: today(), page, stored, marketMakerShares,
         }), fetchedAt);
         if ('reason' in plan) {
           s.blank.push(`${c.slug}: ${plan.reason}`);
-          if (plan.reason !== 'no blank category the page can fill') seconds = BLANK_SECONDS;
+          const recent = Date.parse(today()) - Date.parse(c.closeDate) <= RECENT_CLOSE_DAYS * 86_400_000;
+          if (recent && plan.reason !== 'no blank category the page can fill') seconds = BLANK_SECONDS;
         } else s.filled++;
       }
       await deps.markRead(c, seconds);
