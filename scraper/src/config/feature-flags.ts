@@ -120,9 +120,10 @@ export const FEATURE_FLAGS = {
 
   /**
    * D94 / OD-296: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
-   * gave one. Default OFF until staging has proven it.
+   * gave one. Unset means ON in staging and OFF everywhere else (prod, local, unknown slot); turning prod on is a
+   * reviewed change here after the staging proof.
    */
-  ENABLE_CHITTORGARH_VALUE_FILL: process.env.ENABLE_CHITTORGARH_VALUE_FILL === 'true',
+  ENABLE_CHITTORGARH_VALUE_FILL: slotAwareFlagDefault('ENABLE_CHITTORGARH_VALUE_FILL'),
 
   /**
    * OD-187: the daily closed-row reconcile (`scheduler/closed-row-reconcile.ts`): page link, and the
