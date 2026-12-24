@@ -205,7 +205,9 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: equals a superseded draft figure`);
       return mine ? { column, value: null } : null;
     }
-    if (receipts.some((r) => tenfold(Number(r.value), Number(next)))) {
+    // A superseded draft figure the page hides is no scale witness: it kept a right net worth blank (Ujin, -6.04).
+    const witnesses = receipts.filter((r) => !(input.finalDocumentFiled && r.docType === 'DRHP' && hidden(t, rowKey, column)));
+    if (witnesses.some((r) => tenfold(Number(r.value), Number(next)))) {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: ten times away from a document figure`);
       return mine ? { column, value: null } : null;
     }

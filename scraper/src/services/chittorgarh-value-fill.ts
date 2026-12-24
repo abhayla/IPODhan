@@ -13,7 +13,6 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
 import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import {
   readChittorgarhFinancialData,
   readChittorgarhFinancialPeriods,
@@ -35,6 +34,7 @@ import {
   type StoredProvenance,
 } from './chittorgarh-value-fill-plan.js';
 import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const VALUE_FILL_PAGES_PER_CYCLE = 25;
 /** OD-309: pages a cycle for older IPOs holding unproven figures, so the window IPOs cannot starve them. */
@@ -118,7 +118,7 @@ export async function runChittorgarhValueFill(
     try {
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+      const own = isSameCompanyPageName(name, c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       if (!own) {
         s.notOwnPage.push(c.slug);
