@@ -14,7 +14,9 @@ describe('switchesReadWith', () => {
     expect(switchesReadWith('PRICE_BAND_AD', staging)).toBe('ENABLE_DOC_LM_COMBINED_RECORD');
     expect(switchesReadWith('CORRIGENDUM', staging)).toBe('');
     // OD-314: the one reader switch proven for production so far.
-    expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe('ENABLE_DOC_SHARE_COUNTS');
+    expect(switchesReadWith('RHP', { DEPLOY_SLOT: 'prod' })).toBe(
+      'ENABLE_DOC_OBJECTS_QUOTED,ENABLE_DOC_RESERVATION,ENABLE_DOC_SHARE_COUNTS,ENABLE_DOC_STRENGTHS'
+    );
   });
 });
 
