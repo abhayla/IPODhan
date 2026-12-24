@@ -256,10 +256,16 @@ def check_price_band(floor, cap, segment="MAINBOARD"):
 
 
 def check_lot_value(lot, floor, segment="MAINBOARD"):
-    """lot x floor must clear the SEBI minimum application value (Rs 10,000)."""
+    """lot x floor must clear the SEBI minimum application value (Rs 10,000).
+
+    An SME lot is far larger: an individual applies for two lots, above Rs 2 lakh."""
     if lot is None or floor is None:
         return missed("lot or floor missing")
     value = lot * floor
+    if segment == "SME":
+        if not 50000 <= value <= 400000:
+            return refused("SME lot value %s outside 50000..400000" % value)
+        return True, "lot value %s" % value
     if value < 10000:
         return refused("lot value %s < 10000" % value)
     if value > 20000:
@@ -1658,7 +1664,9 @@ def _put_market_cap(emit, lines, mi, page, doc_unit, floor, cap, fresh_floor, fr
     two amounts only is proven against the fresh-issue shares, as before."""
     share_names = ("post_offer_shares_at_floor", "post_offer_shares_at_cap")
     amounts = money_values(lines[mi]) if mi >= 0 else []
-    if len(amounts) == 2:
+    unit, sides = advert_market_cap.read_row(lines, mi, floor, cap) if mi >= 0 else (None, {})
+    # A row of two amounts and no share counts is proven against the fresh issue instead.
+    if len(amounts) == 2 and not any(sides.values()):
         check = _combine(
             check_monotonic_mcap(amounts[0], amounts[1]),
             check_mcap_consistency(amounts[0], floor, fresh_floor, amounts[1], cap, fresh_cap),
@@ -1668,7 +1676,6 @@ def _put_market_cap(emit, lines, mi, page, doc_unit, floor, cap, fresh_floor, fr
         for name in share_names:
             emit.null(name, "market_cap_row_has_no_share_count", page)
         return
-    unit, sides = advert_market_cap.read_row(lines, mi, floor, cap) if mi >= 0 else (None, {})
     for side in ("floor", "cap"):
         pair = sides.get(side)
         if not pair or not doc_unit:
@@ -1685,14 +1692,66 @@ def _put_market_cap(emit, lines, mi, page, doc_unit, floor, cap, fresh_floor, fr
                  "post_offer_shares_x_price_equals_market_cap", detail)
 
 
+_PRICE_GLYPH = r"(?:RS\.?\s*)?" + _GLYPH_SLOT
+_PE_SENTENCE_RX = re.compile(r"PRICE\s*(?:TO|/)\s*EARNINGS?\s*(?:\(\s*)?(?:\(?\s*\"?P\s*/\s*E|RATIO)", re.I)
+_PE_TIMES_RX = re.compile(r"(\d{1,4}(?:\.\d{1,2})?)\s*TIMES", re.I)
+_PE_END_RX = re.compile(r"COMPARED|AVERAGE|INDUSTRY|BIDS\s*CAN|WEIGHTED", re.I)
+
+
+def _advert_pe(lines, floor, cap):
+    """(floor P/E, cap P/E, line index) from the advert's headline sentence, or (None, None, index).
+
+    Kept only when the sentence says diluted EPS (the basis the site computes on) and the two
+    ratios stand to each other as the two band prices do, which fixes which end each belongs to
+    and rejects a misread digit."""
+    start = -1
+    for i, line in enumerate(lines):
+        if not _PE_SENTENCE_RX.search(line):
+            continue
+        start = i
+        sentence = " ".join(lines[i:i + 4])
+        sentence = sentence[_PE_SENTENCE_RX.search(sentence).start():]
+        times = list(_PE_TIMES_RX.finditer(sentence))[:2]
+        if len(times) != 2 or not floor or not cap:
+            continue
+        span = sentence[:times[1].end()]
+        # "BASIC AND DILUTED EPS" is one figure for both; "BASIC EPS" alone or beside another is not.
+        span = re.sub(r"BASIC\s*(?:AND|&)\s*(?=DILUTED)", "", span, flags=re.I)
+        if not re.search(r"DILUTED\s*EPS", span, re.I) or re.search(r"BASIC", span, re.I) \
+                or _PE_END_RX.search(sentence[:times[1].start()]):
+            continue
+        low, high = sorted(float(m.group(1)) for m in times)
+        # Each ratio is printed to two decimals.
+        if low > 0 and abs(high / low - cap / floor) <= 0.006 / low + 0.006 / high:
+            return low, high, i
+    return None, None, start
+
+
+# "4.000.00" and "22.095.00": the grouping comma read as a full stop. Two decimal points are never printed.
+_STOP_FOR_COMMA_RX = re.compile(r"(?<=\d)\.(?=\d{3}\.\d{2}(?!\d))")
+# "AMAN ANUP GOYAL. ORIENT DEALTRADE ...": a comma read as a full stop joins two promoters into one.
+_STOP_INSIDE_NAME_RX = re.compile(r"\b(?!(?:Shri|Messrs)\.)[A-Za-z]{4,}\.\s+[A-Za-z]{2,}")
+
+
+def _million_factor(page_texts):
+    """Millions in one of the advert's stated unit; 1 when it states none (the million case)."""
+    unit = _find_unit(page_texts)[0]
+    return _UNIT_MILLIONS.get((unit or "").lower().rstrip("s"), 1.0)
+
+
 _UNIT_MILLIONS = {"million": 1.0, "lakh": 0.1, "lac": 0.1, "crore": 10.0}
 
 
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
-    all_lines = [(i, _normalize_numbers(ln)) for i, t in page_texts for ln in (t or "").split("\n")]
+    all_lines = [(i, _STOP_FOR_COMMA_RX.sub(",", _normalize_numbers(ln)))
+                 for i, t in page_texts for ln in (t or "").split("\n")]
     lines = [ln for _i, ln in all_lines]
     page_of = [i for i, _ln in all_lines]
     whole = "\n".join(lines)
+    to_mn = _million_factor(page_texts)
+
+    def in_mn(amount):
+        return None if amount is None else amount * to_mn
 
     def page_for(idx):
         return page_of[idx] if 0 <= idx < len(page_of) else None
@@ -1706,20 +1765,22 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         # can be one. As `\S?` it swallowed the price's own leading digit whenever the glyph was not
         # printed (OCR drops it): "PRICE BAND: 172.00 TO 182.00" read 72 / 82 (glass-wall), and a
         # face value of 10 read 0.
-        m = re.search(r"PRICE BAND\s*:\s*" + _GLYPH_SLOT + r"([\d,]+(?:\.\d+)?)\s*TO\s*" + _GLYPH_SLOT
+        m = re.search(r"PRICE BAND\s*:\s*" + _PRICE_GLYPH + r"([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*TO\s*" + _PRICE_GLYPH
                       + r"([\d,]+(?:\.\d+)?)", lines[i], re.I)
-        fm = re.search(r"FACE VALUE OF\s*" + _GLYPH_SLOT + r"([\d,]+(?:\.\d+)?)", lines[i], re.I)
+        # OCR prints the zero of "10/-" as the letter O; the floor multiple below still checks the number.
+        fm = re.search(r"FACE VALUE\s*(?:OF\s*)?" + _PRICE_GLYPH + r"([\d,]+(?:\.\d+)?)",
+                       re.sub(r"(?<=\d)O(?=\s*/-)", "0", lines[i]), re.I)
         if m:
             floor, cap = _num(m.group(1)), _num(m.group(2))
         if fm:
             face = _num(fm.group(1))
             # OCR splits "10/-" into "1 0/-": a number followed by more digits is not the number.
-            split_face = re.match(r"\s+\d", lines[i][fm.end():]) is not None
+            split_face = re.match(r"\s+\d", fm.string[fm.end():]) is not None
     band = check_price_band(floor, cap, segment)
     emit.put("price_band_floor", floor, page_for(i), "price_band_ordering", band)
     emit.put("price_band_cap", cap, page_for(i), "price_band_ordering", band)
     # "60/- TO" does not read as a band, but its first number is still the floor to check against.
-    lead = re.search(r"PRICE BAND\s*:\s*" + _GLYPH_SLOT + r"([\d,]+(?:\.\d+)?)", lines[i], re.I) if i >= 0 else None
+    lead = re.search(r"PRICE BAND\s*:\s*" + _PRICE_GLYPH + r"([\d,]+(?:\.\d+)?)", lines[i], re.I) if i >= 0 else None
     misread = _advert_face_value_misread(face, floor or (_num(lead.group(1)) if lead else None), whole, split_face)
     if misread:
         emit.null("face_value", misread, page_for(i))
@@ -1736,6 +1797,13 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         mm = re.search(r"MULTIPLES OF\s+([\d,]+)\s+EQUITY SHARES", block, re.I)
         lot = _num(m.group(1)) if m else None
         lot_multiple = _num(mm.group(1)) if mm else None
+        # An SME advert states the two-lot minimum application; the lot is the multiple.
+        # Anything else means one of the two was misread, and a doubled lot passes every value check.
+        if segment == "SME" and lot:
+            if lot_multiple and lot == 2 * lot_multiple:
+                lot = lot_multiple
+            elif lot != lot_multiple:
+                lot = None
     emit.put("lot_size", lot, page_for(j), "lot_min_application_value",
              check_lot_value(lot, floor, segment))
     emit.put("lot_multiple", lot_multiple, page_for(j), "lot_multiple_matches_lot",
@@ -1750,7 +1818,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     k = _find(lines, re.compile(r"FLOOR PRICE (?:AND THE CAP PRICE ARE|IS)", re.I))
     fm_floor = fm_cap = None
     if k >= 0:
-        block = " ".join(lines[k:k + 3])
+        block = re.sub(r"(?<=\d)\s+(?=\.\d)", "", " ".join(lines[k:k + 3]))  # OCR's "71 .00"
         m = re.search(r"ARE\s+([\d.]+)\s+TIMES\s+AND\s+([\d.]+)\s+TIMES", block, re.I)
         if m:
             fm_floor, fm_cap = float(m.group(1)), float(m.group(2))
@@ -1766,7 +1834,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
 
     # ---- A7/A8: the fresh-issue / market-cap table -------------------------
     shares_floor = amt_floor = shares_cap = amt_cap = None
-    fi = _find_row(lines, re.compile(r"^\s*Fresh Issue\s+[\d,]", re.I), 4)
+    fi = _find_row(lines, re.compile(r"^\s*Fresh Issue(?:\s+Size)?\s+[\d,]", re.I), 4)
     if fi >= 0:
         vals = money_values(lines[fi])
         if len(vals) >= 4:
@@ -1774,29 +1842,29 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     # The offer-for-sale row: singular OR the "Offer for Sales" plural the Deepa
     # Jewellers ad prints, and either the 4-cell (shares + amount at each price)
     # or the amount-only shape.
-    ofs_amount = ofs_amount_cap = ofs_shares = None
-    oi = _find_row(lines, re.compile(r"^\s*Offer for sales?\b", re.I), 1)
+    ofs_amount = ofs_amount_cap = ofs_shares = ofs_shares_cap = None
+    oi = _find_row(lines, re.compile(r"^\s*Offer\s*for\s*sales?\b", re.I), 1)
     if oi >= 0:
         vals = money_values(lines[oi])
         if len(vals) >= 4:
-            ofs_shares, ofs_amount, _shares_cap, ofs_amount_cap = vals[-4:]
+            ofs_shares, ofs_amount, ofs_shares_cap, ofs_amount_cap = vals[-4:]
         elif vals:
             ofs_amount = vals[-1]
         else:
             ofs_amount = 0.0
     mi = _find_row(lines, advert_market_cap.LABEL_RX, 2)
-    total_shares_floor = total_amount_floor = total_shares_cap = None
-    ti2 = _find(lines, re.compile(r"^\s*Total Offer Size\b", re.I))
+    total_shares_floor = total_amount_floor = total_shares_cap = total_amount_cap = None
+    ti2 = _find(lines, re.compile(r"^\s*Total (?:Offer|Issue) Size\b", re.I))
     if ti2 >= 0:
         vals = money_values(lines[ti2])
         if len(vals) >= 4:
             total_shares_floor, total_amount_floor = vals[-4], vals[-3]
-            total_shares_cap = vals[-2]
+            total_shares_cap, total_amount_cap = vals[-2], vals[-1]
 
     emit.put("shares_at_floor", shares_floor, page_for(fi), "shares_x_price_equals_amount",
-             check_shares_amount(shares_floor, floor, amt_floor))
+             check_shares_amount(shares_floor, floor, in_mn(amt_floor)))
     emit.put("shares_at_cap", shares_cap, page_for(fi), "shares_x_price_equals_amount",
-             check_shares_amount(shares_cap, cap, amt_cap))
+             check_shares_amount(shares_cap, cap, in_mn(amt_cap)))
     prose_fresh_amt, pf_idx = _prose_fresh_issue_amount_line(lines)
     prose_ofs_shares, po_idx = _prose_ofs_shares_line(lines)
 
@@ -1812,7 +1880,16 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     # ("1,990.52" read as ",990.52" -> 1) and a non-negativity test would happily
     # publish that stray 1 as the offer-for-sale size.
     ofs_row_empty = oi >= 0 and ofs_shares is None and ofs_amount == 0.0
-    if ofs_row_empty:
+    # An offer for sale of a fixed AMOUNT sells fewer shares at the cap: each side proves itself.
+    amount_fixed = (ofs_shares is not None and ofs_shares_cap != ofs_shares and ofs_amount == ofs_amount_cap
+                    and check_shares_amount(ofs_shares, floor, in_mn(ofs_amount))[0]
+                    and check_shares_amount(ofs_shares_cap, cap, in_mn(ofs_amount_cap))[0])
+    if amount_fixed:
+        detail = (True, "%s at both prices" % ofs_amount)
+        emit.put("ofs_amount", ofs_amount, page_for(oi), "ofs_shares_x_price_equals_amount", detail)
+        emit.put("ofs_amount_at_cap", ofs_amount_cap, page_for(oi), "ofs_shares_x_price_equals_amount", detail)
+        emit.null("ofs_shares", "offer_for_sale_shares_depend_on_price", page_for(oi))
+    elif ofs_row_empty:
         emit.put("ofs_amount", 0.0, page_for(oi), "ofs_row_carries_no_amount", (True, "0"))
         emit.null("ofs_shares", "offer_for_sale_row_has_no_share_count", page_for(oi))
         emit.null("ofs_amount_at_cap", "offer_for_sale_row_has_no_cap_amount", page_for(oi))
@@ -1822,8 +1899,8 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         emit.null("ofs_amount_at_cap", "offer_for_sale_row_has_no_cap_amount", page_for(oi))
     else:
         ofs_check = _combine(
-            check_shares_amount(ofs_shares, floor, ofs_amount),
-            check_shares_amount(ofs_shares, cap, ofs_amount_cap),
+            check_shares_amount(ofs_shares, floor, in_mn(ofs_amount)),
+            check_shares_amount(ofs_shares, cap, in_mn(ofs_amount_cap)),
         )
         _put_table_or_prose(emit, "ofs_shares", ofs_shares, page_for(oi),
                             "ofs_shares_x_price_equals_amount", ofs_check,
@@ -1832,14 +1909,16 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                  "ofs_shares_x_price_equals_amount", ofs_check)
         emit.put("ofs_amount_at_cap", ofs_amount_cap, page_for(oi),
                  "ofs_shares_x_price_equals_amount", ofs_check)
+    # A table with no offer-for-sale row is a fresh issue: the total adds nothing to it.
+    offered_shares, offered_amount = (0.0, 0.0) if oi < 0 else (ofs_shares, ofs_amount)
     if total_shares_floor is None:
         emit.null("total_offer_shares_at_floor", "total_offer_size_row_not_in_document", page_for(ti2))
         emit.null("total_offer_amount_at_floor", "total_offer_size_row_not_in_document", page_for(ti2))
     else:
         tot_check = _combine(
-            check_sum_equals([shares_floor, ofs_shares], total_shares_floor,
+            check_sum_equals([shares_floor, offered_shares], total_shares_floor,
                              "fresh + OFS shares at floor", tol=1.0),
-            check_sum_equals([amt_floor, ofs_amount], total_amount_floor,
+            check_sum_equals([amt_floor, offered_amount], total_amount_floor,
                              "fresh + OFS amount at floor", tol=0.02),
         )
         emit.put("total_offer_shares_at_floor", total_shares_floor, page_for(ti2),
@@ -1854,10 +1933,22 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         emit.null("total_offer_shares_at_cap", "total_offer_size_row_has_no_cap_share_count",
                   page_for(ti2))
     else:
+        # A share cell counts as a part of the sum only when its own row proves it.
+        fresh_at_cap = shares_cap if check_shares_amount(shares_cap, cap, in_mn(amt_cap))[0] else None
+        offered_at_cap = ofs_shares_cap if amount_fixed else offered_shares
+        if fresh_at_cap is None or offered_at_cap is None:
+            # A part of the sum is unreadable: the total row still proves itself at the cap price.
+            # Held tighter than a sum of parts, and what is left after a proven offer for sale
+            # must also be the fresh issue: a misread middle digit moves a count by little.
+            cap_check = check_shares_amount(total_shares_cap, cap, in_mn(total_amount_cap), tol=0.0005)
+            if cap_check[0] and offered_at_cap and amt_cap:
+                cap_check = check_shares_amount(total_shares_cap - offered_at_cap, cap, in_mn(amt_cap),
+                                                tol=0.0005)
+        else:
+            cap_check = check_sum_equals([fresh_at_cap, offered_at_cap], total_shares_cap,
+                                         "fresh + OFS shares at cap", tol=1.0)
         emit.put("total_offer_shares_at_cap", total_shares_cap, page_for(ti2),
-                 "total_offer_size_reconciles",
-                 check_sum_equals([shares_cap, ofs_shares], total_shares_cap,
-                                  "fresh + OFS shares at cap", tol=1.0))
+                 "total_offer_size_reconciles", cap_check)
     emit.put("shares_monotonic", shares_floor is not None and shares_cap is not None,
              page_for(fi), "more_shares_at_floor_than_cap",
              check_monotonic_shares(shares_floor, shares_cap))
@@ -2201,15 +2292,28 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     eps_latest = None
     if eps_diluted and fiscal_years:
         eps_latest = eps_diluted.get(str(max(fiscal_years)))
-    if pe_floor is None:
-        if not emit.fields.get("pe_at_floor"):
-            emit.null("pe_at_floor", "pe_table_not_in_document")
-            emit.null("pe_at_cap", "pe_table_not_in_document")
-    else:
+    pe_check = None
+    if pe_floor is not None:
         pe_check = _combine(
             check_ratio_equals(floor, eps_latest, pe_floor, "P/E at floor"),
             check_ratio_equals(cap, eps_latest, pe_cap, "P/E at cap"),
         )
+    said_floor, said_cap, si = _advert_pe(lines, floor, cap)
+    proven_table = bool(pe_check and pe_check[0])
+    if said_cap is not None and proven_table and (said_floor, said_cap) != (pe_floor, pe_cap):
+        # Both are proven and they differ: one was misread, and neither is kept.
+        emit.null("pe_at_floor", "pe_sentence_table_disagree", page_for(si))
+        emit.null("pe_at_cap", "pe_sentence_table_disagree", page_for(si))
+    elif said_cap is not None and not proven_table:
+        # An unproven table row can be an older year's, so the headline sentence is read instead.
+        detail = (True, "%s / %s == %s / %s, diluted EPS" % (said_cap, said_floor, cap, floor))
+        emit.put("pe_at_floor", said_floor, page_for(si), "pe_ratio_matches_price_band", detail)
+        emit.put("pe_at_cap", said_cap, page_for(si), "pe_ratio_matches_price_band", detail)
+    elif pe_floor is None:
+        if not emit.fields.get("pe_at_floor"):
+            emit.null("pe_at_floor", "pe_sentence_not_proven" if si >= 0 else "pe_table_not_in_document")
+            emit.null("pe_at_cap", "pe_sentence_not_proven" if si >= 0 else "pe_table_not_in_document")
+    else:
         emit.put("pe_at_floor", pe_floor, page_for(pei), "pe_equals_price_over_diluted_eps", pe_check)
         emit.put("pe_at_cap", pe_cap, page_for(pei), "pe_equals_price_over_diluted_eps", pe_check)
 
@@ -2230,8 +2334,13 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     if pn >= 0:
         prom_names = _split_promoter_statement(promoter_statement_tail(lines[pn]), promoter_evidence(page_texts))
         prom = prom_names[0] if prom_names else None
-    if prom_names is None:
+    list_unclear = prom_names is None or any(_STOP_INSIDE_NAME_RX.search(name) for name in prom_names)
+    if list_unclear and (prom_names is None or _STOP_INSIDE_NAME_RX.search(prom)):
         emit.null("promoter_name", PROMOTERS_AND_JOIN_UNCLEAR, page_for(pn))
+        emit.null("promoter_names", PROMOTERS_AND_JOIN_UNCLEAR, page_for(pn))
+    elif list_unclear:
+        # The first name is whole; only the list after it is in doubt.
+        emit.put("promoter_name", prom, page_for(pn), "promoter_name_present", (bool(prom), "%s" % prom))
         emit.null("promoter_names", PROMOTERS_AND_JOIN_UNCLEAR, page_for(pn))
     else:
         emit.put("promoter_name", prom, page_for(pn), "promoter_name_present", (bool(prom), "%s" % prom))
@@ -4075,6 +4184,7 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
             return _password_protected_envelope(pdf_path, doc_type, exc)
         raise
     words_by_page = {}
+    stamped = set()
     with pdf_ctx as pdf:
         # W-137: pdfplumber caches every page's chars/objects for the life of
         # `pdf.pages` — for a 400-page prospectus that pins gigabytes. Extract
@@ -4084,6 +4194,10 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
             page = without_padding_spaces(p)
             text = page.extract_text() or ""
             page_texts.append((i, text))
+            if doc_type == "PRICE_BAND_AD":
+                import ocr_pages
+                if ocr_pages.text_layer_is_stamp(p):
+                    stamped.add(i)
             if doc_type != "PRICE_BAND_AD":
                 words_by_page[i] = kpi_table_layout.page_words(page, text)
             p.close()
@@ -4096,7 +4210,9 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
     unread_pages = []
     if ocr:
         import ocr_pages
-        scanned = [i for i, t in page_texts if ocr_pages.needs_ocr(t)]
+        scanned = [i for i, t in page_texts if i in stamped or ocr_pages.needs_ocr(t)]
+        # A price band advert keeps a table cell's number whole and its wide headline lines upright.
+        advert_read = {"advert": True} if doc_type == "PRICE_BAND_AD" else {}
         if scanned:
             backend = ocr_backend or ocr_pages.DEFAULT_BACKEND
             if not ocr_pages.backend_available(backend):
@@ -4140,7 +4256,7 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
                         try:
                             (text, conf), _used, edge = ocr_pages.read_page_with_fallback(
                                 pdf_path, idx, ref, scale,
-                                lambda im: ocr_pages.ocr_image(im, backend), dpi)
+                                lambda im: ocr_pages.ocr_image(im, backend, **advert_read), dpi)
                         except ocr_pages.OcrPageUnreadable as unreadable:
                             page_failures[idx] = unreadable.reason
                             sys.stderr.write("%s; page named in the envelope\n"
