@@ -5,7 +5,7 @@
  * - cleared when the stored figure IS the refused figure, or its record is a draft's or the refusing
  *   document's own;
  * - kept when an admin holds it, when another later document printed it, or (for another figure than
- *   the refused one) when no record says where it came from.
+ *   the refused one) when no record says where it came from or the refusing claim names no document type.
  *
  * The receipts holding the cleared figure go with it, with their quotes, so no stored copy can write it
  * back. The column is left NULL and its plan row open, so a lower-ranked source may fill it (D94).
@@ -63,6 +63,19 @@ const PRICE_DOCUMENT_RANK: Readonly<Record<string, number>> = { DRHP: 0, RHP: 1,
 const isRefusedValue = (stored: unknown, refused: unknown): boolean =>
   refused !== null && refused !== undefined && comparable(stored) === comparable(refused);
 
+/**
+ * A website or exchange answer names no document type, so it outranks no document: a later document's figure
+ * stays, and a different figure is not the one it was refused.
+ */
+function untypedKeepReason(a: Parameters<typeof valuationKeepReason>[0]): string | null {
+  if (!isRefusedValue(a.stored, a.refused)) return 'the refusal names no document type';
+  const other = (docType: unknown, documentId: unknown) =>
+    typeof docType === 'string' && docType !== '' && docType !== 'DRHP' && (a.documentId === null || documentId !== a.documentId);
+  const lineage = a.provenance?.data_lineage;
+  const printedLater = a.supporters.some((s) => other(s.docType, s.documentId)) || other(lineage?.docType, lineage?.documentId);
+  return printedLater ? 'a later document printed it' : null;
+}
+
 export function valuationKeepReason(a: {
   stored: unknown;
   refused: unknown;
@@ -72,12 +85,12 @@ export function valuationKeepReason(a: {
   supporters: ReadonlyArray<{ documentId: string; docType: string }>;
   provenance: Provenance | undefined;
 }): string | null {
+  if (PRICE_DOCUMENT_RANK[a.docType] === undefined) return untypedKeepReason(a);
   const later = a.supporters.some((s) => s.docType !== 'DRHP' && s.documentId !== a.documentId);
   if (a.docType === 'DRHP' && later) return 'a later document printed it';
   if (isRefusedValue(a.stored, a.refused)) {
     const refusing = PRICE_DOCUMENT_RANK[a.docType];
-    const outranked =
-      refusing !== undefined && a.supporters.some((s) => s.documentId !== a.documentId && (PRICE_DOCUMENT_RANK[s.docType] ?? -1) > refusing);
+    const outranked = a.supporters.some((s) => s.documentId !== a.documentId && (PRICE_DOCUMENT_RANK[s.docType] ?? -1) > refusing);
     return outranked ? 'a later document printed it' : null;
   }
   if (later) return 'another document supplied it';
