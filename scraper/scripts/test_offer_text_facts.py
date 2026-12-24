@@ -408,3 +408,188 @@ def test_a_short_unnumbered_heading_with_prose_gives_no_list():
     assert _strengths_of(("Integrated manufacturing operations here", "We make our own tape."),
                          ("Diversified product portfolio today", "We sell many products."),
                          ("Quality assurance", "We keep standards.")) == []
+
+
+def _page_lines(*rows):
+    """Rows of (x0, text, bold, italic, gap_before) as printed lines, top to bottom."""
+    lines, top = [], 0
+    for x0, text, bold, italic, gap in rows:
+        top += 12 + gap
+        words = [{"text": w, "x0": x0 + 20 * k, "x1": x0 + 20 * k + 16, "bold": bold, "italic": italic}
+                 for k, w in enumerate(text.split())]
+        lines.append({"words": words, "top": top, "bottom": top + 10})
+    return lines
+
+
+def _read_on(reader, *rows, head=None):
+    lines = _page_lines(*rows)
+    text = head if head is not None else "\n".join(o._text(l) for l in lines)
+    return reader([(0, text)], lambda _i: lines)
+
+
+def _B(x0, text, gap=8):
+    return (x0, text, True, False, gap)
+
+
+def _P(x0, text, gap=0):
+    return (x0, text, False, False, gap)
+
+
+def _I(x0, text, gap=0):
+    return (x0, text, False, True, gap)
+
+
+def _two_strengths(heading):
+    got = _read_on(o.read_strengths, _B(72, heading),
+                   _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                   _B(72, "Diversified product portfolio today"), _P(72, "We sell many products."),
+                   _B(72, "OUR BUSINESS STRATEGY"))
+    return [i["text"] for i in got["items"]]
+
+
+def test_the_strengths_heading_may_be_worded_as_the_filings_print_it():
+    # A J Packaging (misspelt), Maharaja Polyfab, Meta Tech / Mother Agri, Sobo Films, Shreyas (split letters).
+    for heading in ("OUR COMPETITVE STRENGTHS", "BUSINESS STRENGTH", "STRENGTHS OF THE COMPANY",
+                    "KEY STRENGTHS OF OUR COMPANY", "OUR COMPETITIVE STRE NGTHS"):
+        assert len(_two_strengths(heading)) == 2, heading
+
+
+def test_a_peer_list_heading_is_still_not_the_companys_strengths():
+    for heading in ("Strengths", "Business Strengths", "Strengths of peers"):
+        assert _two_strengths(heading) == [], heading
+
+
+def test_a_lead_in_sentence_printed_bold_is_not_a_heading():
+    # SSMD Agrotech RHP page 173.
+    got = _read_on(o.read_strengths, _B(36, "OUR STRENGTH"),
+                   _B(37, "We consider our business strengths to be the following:"),
+                   _B(25, "Comprehensive Manufacturing Network Here"), _P(43, "We run three units."),
+                   _P(43, "169 | P age"),
+                   _B(25, "Wide Range of Products Today"), _P(43, "We sell many products."),
+                   _B(36, "OUR STRATERGIES"))
+    assert [i["text"] for i in got["items"]] == ["Comprehensive Manufacturing Network Here. We run three units.",
+                                                 "Wide Range of Products Today. We sell many products."]
+
+
+def test_diagram_labels_above_the_headings_are_not_a_heading():
+    # Alps Digital RHP page 156.
+    got = _read_on(o.read_strengths, _B(54, "OUR STRENGTHS"), _B(279, "Established"), _B(278, "Distribution Network"),
+                   _B(160, "Consistent performance"),
+                   _B(54, "Established Distribution Rights and Network"), _P(54, "We distribute in three states."),
+                   _B(54, "Asset Light business model"), _P(54, "We focus on marketing."),
+                   _B(54, "OUR STRATEGIES"))
+    assert [i["text"] for i in got["items"]] == ["Established Distribution Rights and Network. We distribute in three states.",
+                                                 "Asset Light business model. We focus on marketing."]
+
+
+def test_a_bulleted_person_under_a_lettered_strength_is_not_a_strength():
+    # Sobo Films prospectus page 171.
+    got = _read_on(o.read_strengths, _B(77, "KEY STRENGTHS OF OUR COMPANY"),
+                   _B(72, "A) Strategic Location of Office"), _P(72, "We operate from Mumbai."),
+                   _B(72, "B) Experienced Promoters of Ours"), _B(72, "• Visionary Leadership - Smruti Shinde"),
+                   _P(72, "The founder leads us."),
+                   _B(77, "BUSINESS STRATEGIES OF OUR COMPANY"))
+    assert [i["text"].split(".")[0] for i in got["items"]] == ["Strategic Location of Office",
+                                                              "Experienced Promoters of Ours"]
+    assert "Visionary" not in got["items"][1]["text"]
+
+
+def test_a_future_plan_heading_ends_the_strengths_section():
+    # Game Changers RHP page 164: a strengths diagram, then the future plan in bold capitals.
+    got = _read_on(o.read_strengths, _B(56, "OUR COMPETITIVE STRENGTHS"), _B(56, "OUR FUTURE PLAN"),
+                   _B(56, "Sales expansion through new stores"), _P(56, "We will open stores."),
+                   _B(56, "Augmentation of the supply chain"), _P(56, "We will add suppliers."),
+                   _B(56, "OUR SWOT ANALYSIS"))
+    assert got["items"] == []
+
+
+_ABOUT_ONE = ("We are a manufacturer of technical fabrics with a plant in Gujarat, selling to industrial customers "
+              "across India and overseas markets.")
+
+
+def test_about_is_read_from_a_business_overview_chapter():
+    # Eco Fuel RHP page 135, K K Silk RHP page 123.
+    got = _read_on(o.read_about, _B(255, "BUSINESS OVERVIEW", 0), _B(56, "OVERVIEW"), _P(56, _ABOUT_ONE))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_about_skips_the_reading_disclaimer_under_a_repeated_heading():
+    # Sobo Films prospectus page 166.
+    disclaimer = ("Some of the information in the following section involves risks and uncertainties that you "
+                  "should read in the section titled Risk Factors of this Prospectus.")
+    got = _read_on(o.read_about, _B(245, "BUSINESS OVERVIEW", 0), _I(72, disclaimer), _B(72, "CORPORATE HISTORY"),
+                   _B(72, "BUSINESS OVERVIEW"), _P(72, _ABOUT_ONE))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_about_reads_a_primary_business_heading():
+    # Meta Tech prospectus page 118.
+    got = _read_on(o.read_about, _B(265, "OUR BUSINESS", 0), _B(57, "a. PRIMARY BUSINESS:"), _P(75, _ABOUT_ONE))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_about_reads_a_heading_with_split_letters_and_skips_the_incorporation_paragraph():
+    # Shreyas Fabtech RHP page 153.
+    history = ("The Company was incorporated in 2022 under the name of Shreyas Fabtech Limited, and in 2023 we "
+               "acquired the running business of a proprietorship concern.")
+    got = _read_on(o.read_about, _B(261, "OUR BUSI NESS", 0), _B(56, "OVERVIEW OF OUR BUSI N ESS"),
+                   _P(56, history), _P(56, _ABOUT_ONE, gap=10))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_a_lead_in_to_a_table_is_not_part_of_about():
+    # Hotel Polo Towers RHP page 234.
+    got = _read_on(o.read_about, _B(261, "OUR BUSINESS", 0), _B(72, "OVERVIEW"),
+                   _P(72, _ABOUT_ONE + " Our occupancy is as detailed below:"), _B(337, "Average Occupancy"))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_about_reads_a_business_chapter_that_has_no_overview_sub_heading():
+    # Workmates RHP page 113.
+    disclaimer = ("Some of the information in the following section involves risks and uncertainties that you "
+                  "should read in the section titled Risk Factors.")
+    history = ("Our Company was incorporated on November 14, 2018 as a private limited company under the Companies "
+               "Act, 2013, pursuant to a certificate of incorporation dated November 14, 2018.")
+    got = _read_on(o.read_about, _B(270, "OUR BUSINESS", 0), _I(53, disclaimer), _P(53, history, gap=10),
+                   _P(53, _ABOUT_ONE, gap=10))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_a_business_chapter_that_opens_with_a_sub_section_gives_no_about():
+    got = _read_on(o.read_about, _B(270, "OUR BUSINESS", 0), _B(53, "OUR PRODUCTS"), _P(53, _ABOUT_ONE))
+    assert got["value"] is None
+
+
+def test_a_lettered_list_keeps_every_letter_though_the_letters_differ_in_width():
+    # SSMD Agrotech RHP page 174: "C." and "D." start their words a little further in than "A.".
+    def line(x0, text, bold, top):
+        words = [{"text": w, "x0": x0 + 30 * k, "x1": x0 + 30 * k + 16, "bold": bold} for k, w in enumerate(text.split())]
+        return {"words": words, "top": top, "bottom": top + 10}
+
+    def head(letter, x0, text, top):
+        row = line(x0, text, True, top)
+        row["words"].insert(0, {"text": letter, "x0": 25, "x1": 35, "bold": True})
+        return row
+
+    lines = [line(36, "OUR STRENGTH", True, 0), head("A.", 52, "Comprehensive Manufacturing Network Here", 20),
+             line(43, "We run three units.", False, 32), head("C.", 49, "Efficient Resource Utilization Here", 50),
+             line(43, "We reuse by-products.", False, 62), line(36, "OUR STRATERGIES", True, 90)]
+    got = o.read_strengths([(0, "OUR STRENGTH")], lambda _i: lines)["items"]
+    assert [i["text"].split(".")[0] for i in got] == ["Comprehensive Manufacturing Network Here",
+                                                     "Efficient Resource Utilization Here"]
+
+
+def test_an_unlettered_bulleted_heading_in_a_lettered_list_gives_no_list():
+    # Sobo Films prospectus page 172.
+    got = _read_on(o.read_strengths, _B(77, "KEY STRENGTHS OF OUR COMPANY"),
+                   _B(72, "A) Strategic Location of Office"), _P(72, "We operate from Mumbai."),
+                   _B(72, "B) Experienced Promoters of Ours"), _P(72, "They lead."),
+                   _B(79, "• Integrated Business Model and Capabilities"), _P(96, "We produce content."),
+                   _B(77, "BUSINESS STRATEGIES OF OUR COMPANY"))
+    assert got["items"] == []
+
+
+def test_a_primary_business_heading_outside_the_business_chapter_is_not_read():
+    got = _read_on(o.read_about, _B(72, "OUR GROUP COMPANIES", 0), _B(72, "a. PRIMARY BUSINESS:"),
+                   _P(72, _ABOUT_ONE))
+    assert got["value"] is None
