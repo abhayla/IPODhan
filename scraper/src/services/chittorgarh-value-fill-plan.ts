@@ -29,6 +29,13 @@ export const STATEMENT_RATIO_COLUMNS = ['roe', 'ronw', 'debtToEquity', 'roce', '
 const SNAPSHOT_FILL = {
   netWorth: 'netWorth', reservesAndSurplus: 'reserves', totalAssets: 'totalAssets',
 } as const;
+const BALANCE_COLUMNS = { ...SNAPSHOT_FILL, totalBorrowing: 'totalBorrowing' } as const;
+/** `financial_data` per-year columns -> the statement metric of that 31 March year. */
+const PER_YEAR_COLUMNS = Object.entries({ totalIncomeFy: 'totalIncome', profitFy: 'pat', ebitdaFy: 'ebitda' } as const).flatMap(
+  ([prefix, metric]) => [2022, 2023, 2024].map((year) => ({ column: `${prefix}${year}`, year, metric }))
+);
+/** OD-309: the `financial_data` columns an older copy with no proof is looked for in. */
+export const REPROVE_COLUMNS: readonly string[] = [...Object.keys(BALANCE_COLUMNS), ...PER_YEAR_COLUMNS.map((c) => c.column)];
 /** A refused figure is refused wherever the fill would print it, under either table's column name. */
 const REFUSAL_ALIASES: Readonly<Record<string, readonly string[]>> = { reserves: ['reservesAndSurplus'], reservesAndSurplus: ['reserves'] };
 const REFUSAL_TABLES = ['financial_data', 'financial_statements'] as const;
@@ -80,6 +87,8 @@ export interface FillPlanInput {
    * final-document, exchange or admin value is never among them (OD-306).
    */
   hiddenDrafts?: ReadonlySet<string>;
+  /** OD-309: an IPO outside the fill's window. Only its older copies are corrected; nothing is filled. */
+  reproveOnly?: boolean;
 }
 
 /** `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim. */
@@ -129,9 +138,13 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   const receiptsOf = (t: string, rowKey: string, column: string) =>
     input.receipts.filter((r) => r.tableName === t && r.rowKey === rowKey && r.fieldName === column && present(r.value));
 
+  // OD-309: older copies this plan corrects although no source record says the fill wrote them.
+  const older = new Set<string>();
+
   const owns = (t: string, rowKey: string, column: string, stored: unknown): boolean => {
     const p = input.provenance.get(provenanceKey(t, rowKey, column));
-    if (!p || p.source !== 'CHITTORGARH') return false;
+    if (!p) return t === 'financial_data' && older.has(column);
+    if (p.source !== 'CHITTORGARH') return false;
     // A draft's number the fill recorded as confirmed stays the fill's: it follows the page (OD-306).
     const confirmed = p.markedValue !== undefined && receiptsOf(t, rowKey, column).every((r) => r.docType === 'DRHP');
     if (!confirmed && receiptsOf(t, rowKey, column).some((r) => same(r.value, stored))) return false;
@@ -255,6 +268,33 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   }
 
   const stored = input.financialData ?? {};
+  // OD-309. A figure with no source record (or an unmarked Chittorgarh one) and no document record of its number is
+  // an older copy when it is a balance figure the page prints for a part year, or a per-year figure for which the
+  // page prints a different number for the same full year. Anything else is left as it is.
+  const unproven = (column: string): boolean => {
+    const p = input.provenance.get(provenanceKey('financial_data', '', column));
+    return present(stored[column]) && (!p || (p.source === 'CHITTORGARH' && !p.marked)) &&
+      !receiptsOf('financial_data', '', column).some((r) => same(r.value, stored[column]));
+  };
+  const fullYear = (year: number, metric: StatementColumn): number | undefined => {
+    const column = columns.get(financialStatementsRowKey(year, 'RESTATED') ?? '');
+    return column?.end === `${year}-03-31` ? column.values[metric] : undefined;
+  };
+  const perYear = new Map<string, string>();
+  if (table) {
+    for (const [column, metric] of Object.entries(BALANCE_COLUMNS)) {
+      if (!unproven(column)) continue;
+      const printedFor = table.periods.filter((p) => p.values[metric] !== undefined && same(stored[column], inUnit(p.values[metric]!, 'CRORE')));
+      const latest = table.periods.map((p) => p.end).filter((e) => e.endsWith('-03-31')).sort().at(-1);
+      if (printedFor.some((p) => !p.end.endsWith('-03-31')) && !printedFor.some((p) => p.end === latest)) older.add(column);
+    }
+    for (const { column, year, metric } of PER_YEAR_COLUMNS) {
+      const page = fullYear(year, metric);
+      if (page === undefined || !unproven(column) || agrees(Number(stored[column]), page)) continue;
+      older.add(column);
+      perYear.set(column, inUnit(page, 'CRORE'));
+    }
+  }
   const push = (column: string, next: string | null) => {
     const written = cell('financial_data', '', column, stored[column], next);
     if (written) plan.financialData.push(written);
@@ -264,6 +304,14 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const crore = latestFull?.values[metric];
     if (crore !== undefined) push(column, inUnit(crore, 'CRORE'));
     else if (gone || usable) push(column, null);
+  }
+  // Borrowings and the per-year columns are never filled: only an older copy is corrected.
+  // A part-year borrowings copy is blanked, not replaced: the fill does not trust this source's borrowings (error rate).
+  if (older.has('totalBorrowing')) push('totalBorrowing', null);
+  for (const [column, next] of perYear) {
+    push(column, next);
+    // A number the new value cannot be checked against is left alone, never blanked.
+    plan.financialData = plan.financialData.filter((c) => c.column !== column || c.value !== null);
   }
   const after = (column: string) => {
     const written = plan.financialData.find((c) => c.column === column);
@@ -308,6 +356,11 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     if (wasRefused(input.refusals, REFUSAL_TABLES, [column], next)) continue;
     const written = plan.financialData.find((c) => c.column === column);
     if (written ? written.value === next : same(stored[column], next)) plan.kpiStamps[column] = { fy: input.kpi!.fiscalYear, v: Number(next) };
+  }
+  if (input.reproveOnly) {
+    plan.statements = [];
+    plan.kpiStamps = {};
+    plan.financialData = plan.financialData.filter((c) => older.has(c.column));
   }
   return plan;
 }
