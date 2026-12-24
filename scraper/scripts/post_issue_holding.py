@@ -52,7 +52,8 @@ _PRE_ROW_RX = re.compile(
 # "(A+B)" means promoters plus group only under a part B headed as the promoter group.
 _PART_B_GROUP_RX = re.compile(
     r"^[ \t]*(?:\(?b\)?[.)]?[ \t]*)?promoters?[\u2019']?[ \t]*group(?:[ \t]*\(b\))?[ \t]*:?[ \t]*$", re.I | re.M)
-_OTHER_HOLDERS_RX = re.compile(r"\bpublic\b|selling", re.I)
+# A part A total after the heading means the heading was a sub-heading of part A, not part B's.
+_OTHER_HOLDERS_RX = re.compile(r"\bpublic\b|selling|top[\s\-]*(?:10|ten)\b|other\s+than|total\s*\(a\)", re.I)
 # A row's own percentage is the count's, to the print's rounding.
 _ROW_TOLERANCE = 0.01
 _PROMOTER_GROUP_RX = re.compile(r"promoters?[\s\u2019']*group", re.I)

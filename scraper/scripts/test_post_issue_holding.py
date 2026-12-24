@@ -198,3 +198,12 @@ def test_the_pre_and_post_total_of_something_else_is_not_the_holding():
                   "Total (B) 4,79,250 5.00 4,79,250 3.83\nTotal (A+B) 95,81,970 100.00 89,01,970 71.20")]
     a = pih.decide("PROSPECTUS", pages, holding(9102720, 95.0), facts(pre=9581970, post=12501970))
     assert (a["pre"], a["post"]) == (95.0, None)
+
+
+# Most filings head the public block "Additional Top 10 Shareholders", with a "Promoter Group" sub-heading in part A.
+def test_a_promoter_group_sub_heading_inside_part_a_does_not_make_part_b_the_group():
+    pages = [(9, "Promoters\nPromoter Group\n2. Y 1,02,720 1.07 1,02,720 0.82\nTotal (A) 91,02,720 95.00 84,22,720 67.37\n"
+                 "Additional Top 10 Shareholders\nTotal (B) 4,79,250 5.00 4,79,250 3.83\n"
+                 "Total (A+B) 95,81,970 100.00 89,01,970 71.20")]
+    a = pih.decide("PROSPECTUS", pages, None, facts(pre=9581970, post=12501970))
+    assert (a["pre"], a["post"]) == (None, None)
