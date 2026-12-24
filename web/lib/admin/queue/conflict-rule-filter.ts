@@ -121,7 +121,7 @@ export function ruleFilterFor(c: ConflictForRules): RuleFilter | null {
   if (c.resolutionReason === ADMIN_LIST_SUGGESTION) return 'OD-107';
   // OD-142 (§2.8, §9.2 item 18): a type correction's kept value, waiting for its new rank-1 source.
   if (c.resolutionReason === SOURCE_NO_LONGER_FIRST) return 'OD-142';
-  // OD-332: a held correction is always the admin's to see (Apar's amounts differ by under 0.5%).
+  // OD-339: a held correction is always the admin's to see (Apar's amounts differ by under 0.5%).
   if (c.resolutionReason === CORRECTION_HELD) return null;
   if (c.source1 === c.source2) return 'OD-75';
   if (c.resolutionReason !== null && ADMIN_ONLY_CONFLICT_REASONS.includes(c.resolutionReason)) return 'OD-75';

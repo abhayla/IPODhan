@@ -1,5 +1,5 @@
 /**
- * Puts what a correction notice says into the stored rows (OD-332). The hold on NEW writes from the
+ * Puts what a correction notice says into the stored rows (OD-339). The hold on NEW writes from the
  * older filing lives in unchecked-corrigendum.ts; this handles values ALREADY stored.
  *
  * `planCorrections` is pure; `applyCorrections` reads the rows, writes the plan and logs every old value.
@@ -16,7 +16,7 @@ import { combineVerdicts, readNotice, type NoticeVerdict } from './corrigendum-v
 import { loadCountingNotices, type NoticeDb } from './unchecked-corrigendum.js';
 
 /**
- * The one switch (OD-332). 'apply': write the corrected value. 'hold': blank the old value and queue
+ * The one switch (OD-339). 'apply': write the corrected value. 'hold': blank the old value and queue
  * it for admin review, as OD-90 did. Stays 'hold' until the owner has seen the change.
  */
 export type CorrectionMode = 'apply' | 'hold';
@@ -382,7 +382,7 @@ export async function applyCorrections(
     const rowKey = singleton ? '' : change.rowKey;
     // One transaction per figure: the value, its log and its field_sources receipt stand or fall together,
     // and the admin's lock is held from the check to the write. This SQL write is the recorded exception
-    // to writing through upsertIPO (OD-332).
+    // to writing through upsertIPO (OD-339).
     let written: boolean;
     try {
       written = await db.transaction(async (tx) => {
@@ -447,21 +447,21 @@ export async function applyCorrections(
       // Nothing of this figure was saved; the next pass plans it again. The others still go on.
       logger.error(
         { ipoId, documentId, ...change, error: (error as Error).message, cause: (error as { cause?: { message?: string } }).cause?.message },
-        '[OD-332] figure not corrected'
+        '[OD-339] figure not corrected'
       );
       continue;
     }
     if (!written) {
-      logger.info({ ipoId, documentId, ...change }, '[OD-332] figure held by an admin or changed since it was read; left as it is');
+      logger.info({ ipoId, documentId, ...change }, '[OD-339] figure held by an admin or changed since it was read; left as it is');
       continue;
     }
     // Again after the commit: a reader may have refilled a key while the transaction was open.
     try {
       await cache.del(...fieldSourceCacheKeys(ipoId, change.table, change.column, rowKey));
     } catch (error) {
-      logger.warn({ ipoId, error: (error as Error).message }, '[OD-332] cache not cleared; it expires on its own');
+      logger.warn({ ipoId, error: (error as Error).message }, '[OD-339] cache not cleared; it expires on its own');
     }
-    logger.warn({ ipoId, documentId, ...change }, '[OD-332] stored figure replaced after a correction notice');
+    logger.warn({ ipoId, documentId, ...change }, '[OD-339] stored figure replaced after a correction notice');
     changes.push(change);
   }
   return changes;

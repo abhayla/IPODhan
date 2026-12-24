@@ -104,7 +104,7 @@ describe('loadBlankReasons', () => {
   });
 });
 
-describe('noticeBlanks (OD-332)', () => {
+describe('noticeBlanks (OD-339)', () => {
   const receipt = [{ fieldName: 'allocationPct', dataLineage: { docType: 'CORRIGENDUM' } }];
   const has = (reservation: boolean) => ({ reservation, 'ipo_details.allocationPct': true }) as Parameters<typeof noticeBlanks>[2];
 

@@ -179,7 +179,7 @@ export interface BlankIpo extends ApplicabilityIpo {
 const filled = (v: unknown): boolean =>
   v !== null && v !== undefined && v !== '' && v !== 0 && !(Array.isArray(v) && v.length === 0);
 
-/** Marks what is blank because a correction notice replaced it (OD-332). */
+/** Marks what is blank because a correction notice replaced it (OD-339). */
 export function noticeBlanks(
   allocationPct: unknown,
   sources: ReadonlyArray<{ fieldName: string; dataLineage?: unknown }>,

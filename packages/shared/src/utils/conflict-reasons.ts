@@ -49,7 +49,7 @@ export const SOURCE_NO_LONGER_FIRST = 'SOURCE_NO_LONGER_FIRST';
 export const UNTRACKED_STORED_VALUE_DIFFERS = 'UNTRACKED_STORED_VALUE_DIFFERS';
 
 /**
- * OD-332: a figure blanked after a correction notice and waiting for the admin. A real item to decide,
+ * OD-339: a figure blanked after a correction notice and waiting for the admin. A real item to decide,
  * even when the old and corrected money values are within the equal-in-meaning tolerance.
  */
 export const CORRECTION_HELD = 'CORRECTION_HELD';

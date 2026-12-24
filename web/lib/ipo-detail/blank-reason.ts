@@ -87,7 +87,7 @@ export interface BlankContext {
   statedAbsent: ReadonlySet<string>;
   /** A check refused a value, or a source gave one: the value exists and we are not showing it. */
   unconfirmed: ReadonlySet<string>;
-  /** A correction notice replaced the offer document's figure, and no new one is shown (OD-332). */
+  /** A correction notice replaced the offer document's figure, and no new one is shown (OD-339). */
   changedByNotice?: ReadonlySet<string>;
 }
 

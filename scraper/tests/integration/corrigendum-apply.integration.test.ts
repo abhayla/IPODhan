@@ -1,5 +1,5 @@
 /**
- * OD-332 on ipodhan_test with the real SQL: an unread notice holds, a read one is applied to the stored
+ * OD-339 on ipodhan_test with the real SQL: an unread notice holds, a read one is applied to the stored
  * rows with the old value logged, and a zip of an unlisted IPO is listed again after a day.
  *
  *   DATABASE_URL=postgresql://<user>:<pw>@localhost:5432/ipodhan_test \
@@ -26,7 +26,7 @@ const pages: string[] = JSON.parse(
   fs.readFileSync(new URL('../fixtures/corrigendum/apar.json', import.meta.url), 'utf8')
 ).pages;
 
-describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored rows', () => {
+describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored rows', () => {
   let db: ReturnType<typeof drizzle<typeof schema>>;
   const one = async (query: ReturnType<typeof sql>) =>
     ((await db.execute(query)) as unknown as { rows: Record<string, unknown>[] }).rows[0];
