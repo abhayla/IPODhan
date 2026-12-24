@@ -132,6 +132,11 @@
  * '@2026-12-24u': the risk factor chapter starts at its "SECTION ... RISK FACTORS" heading, not at the offer
  * summary's subheading, numbered table rows are not factors, and an abbreviation does not end a heading
  * (E-risk-factor-wrong-text).
+ *
+ * The C37 release (25 Dec 2026, D117) takes '@2026-12-24v' once for all its merge groups: ratio and reserves
+ * columns (E-ratio-reserves-read), total borrowings, wrapped six-month headings, share counts and selling
+ * shareholders, promoter holding, printed-blank category counts, risk factor location, the SME market maker name
+ * and split digits on pages read by word position.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
 

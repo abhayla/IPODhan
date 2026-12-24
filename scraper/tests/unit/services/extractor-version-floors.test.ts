@@ -36,14 +36,9 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('keeps today\'s floors exactly (the group 22 readers re-open the prospectus family, not adverts or anchor letters)', () => {
-    expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24t');
+  it('keeps today\'s floors exactly (the C37 readers re-open the prospectus family, not adverts or anchor letters)', () => {
     for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24u');
-    }
-    // D106: the printed blank is recorded from the red herring and the prospectus.
-    for (const type of ['RHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24u');
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24v');
     }
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24t');
     expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-24p');
