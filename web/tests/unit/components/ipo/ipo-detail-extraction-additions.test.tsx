@@ -81,8 +81,24 @@ describe('CategoryReservationSection — allocation split and designated exchang
 
     expect(screen.getByText('Allocation as offered')).toBeInTheDocument();
     expect(screen.getByText('Qualified Institutional Buyers (QIB)')).toBeInTheDocument();
-    expect(screen.getByText('50.00%')).toBeInTheDocument();
+    expect(screen.getByText('Up to 50.00%')).toBeInTheDocument();
+    expect(screen.getByText('At least 15.00%')).toBeInTheDocument();
+    expect(screen.getByText('At least 35.00%')).toBeInTheDocument();
     expect(screen.getByText('BSE')).toBeInTheDocument();
+  });
+
+  it('states the Reg 6(2) split as a floor for QIB and ceilings for the rest', () => {
+    render(<CategoryReservationSection reservationData={null} allocationPct={{ qib: 75, nii: 15, retail: 10 }} />);
+
+    expect(screen.getByText('At least 75.00%')).toBeInTheDocument();
+    expect(screen.getByText('Up to 15.00%')).toBeInTheDocument();
+    expect(screen.getByText('Up to 10.00%')).toBeInTheDocument();
+  });
+
+  it('puts no bound on a split that is not one of the two SEBI shapes', () => {
+    render(<CategoryReservationSection reservationData={null} allocationPct={{ qib: 50, nii: 20, retail: 30 }} />);
+
+    expect(screen.getByText('20.00%')).toBeInTheDocument();
   });
 
   it('still renders nothing when there is no reservation data at all', () => {
