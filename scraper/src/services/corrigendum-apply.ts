@@ -7,7 +7,10 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
+import { lockAndReadListOwnership } from '@ipodhan/shared/services/admin-list-hold';
+import { CORRECTION_HELD } from '@ipodhan/shared/utils/conflict-reasons';
 import logger from '../utils/logger.js';
+import { financialStatementsRowKey, ipoValuationRowKey } from './child-row-keys.js';
 import { combineVerdicts, readNotice, type NoticeVerdict } from './corrigendum-verdict.js';
 import { loadCountingNotices, type NoticeDb } from './unchecked-corrigendum.js';
 
@@ -60,9 +63,7 @@ const UNIT_SCALES = [0.01, 0.1, 1];
 export function planCorrections(
   verdict: NoticeVerdict,
   stored: StoredFigures,
-  mode: CorrectionMode,
-  /** `table|rowId|column` this step blanked before: 'apply' may fill those. */
-  blanked: ReadonlySet<string> = new Set()
+  mode: CorrectionMode
 ): Change[] {
   const changes: Change[] = [];
   const { topics, values } = verdict;
@@ -78,9 +79,9 @@ export function planCorrections(
     if (!row) return;
     const old = num(row[column]);
     const known = proposed ?? null;
-    if (old === null && !(mode === 'apply' && known !== null && blanked.has(`${table}|${row.id}|${column}`))) return;
+    if (old === null) return;
     if (known === null && !touched) return;
-    if (known !== null && old !== null && close(known, old)) return;
+    if (known !== null && close(known, old)) return;
     changes.push({
       table,
       rowId: row.id,
@@ -143,8 +144,17 @@ export function planCorrections(
     const cap = num(v.priceCap);
     const money = (table: FigureTable, row: StoredRow | null, column: string, was: number | null, now: number | undefined) => {
       const old = num(row?.[column]);
-      if (old === null || !offer || !cap || was === null || Math.abs(old - was * cap) > old * 0.005) return;
-      const next = now === undefined ? null : round2((old * now) / was);
+      if (old === null || !offer || !cap) return;
+      let next: number | null;
+      if (was !== null) {
+        // A figure that is not the old count times the price came from elsewhere (the exchange).
+        if (Math.abs(old - was * cap) > old * 0.005) return;
+        next = now === undefined ? null : round2((old * now) / was);
+      } else {
+        // The old count was never stored: only the corrected count times the price is known to be current.
+        if (now !== undefined && Math.abs(old - now * cap) <= old * 0.001) return;
+        next = now === undefined ? null : round2(now * cap);
+      }
       if (next !== null && Math.abs(next - old) < old * 0.00001) return;
       put(table, row, column, next, true, true);
     };
@@ -211,16 +221,25 @@ async function loadStored(db: NoticeDb, ipoId: string): Promise<StoredFigures> {
   return {
     ipo: (await all(sql`SELECT id, issue_size, '' AS key FROM ipos WHERE id = ${id}`))[0] ?? null,
     details: (await all(sql`SELECT *, '' AS key FROM ipo_details WHERE ipo_id = ${id}`))[0] ?? null,
-    valuations: await all(sql`SELECT *, id::text AS key FROM ipo_valuation WHERE ipo_id = ${id}`),
+    // Row keys are the admin's (child-row-keys.ts), so a row hold matches.
+    valuations: (await all(sql`SELECT * FROM ipo_valuation WHERE ipo_id = ${id}`)).map((r) => ({
+      ...r,
+      key: ipoValuationRowKey(r.pricingEvent as string) ?? '',
+    })),
     reservation: await all(sql`SELECT *, category AS key FROM ipo_reservation WHERE ipo_id = ${id}`),
     financialData: (await all(sql`SELECT *, '' AS key FROM financial_data WHERE ipo_id = ${id}`))[0] ?? null,
-    statements: await all(sql`SELECT *, fiscal_year::text AS key FROM financial_statements WHERE ipo_id = ${id}`),
+    statements: (await all(sql`SELECT * FROM financial_statements WHERE ipo_id = ${id}`)).map((r) => ({
+      ...r,
+      key: financialStatementsRowKey(Number(r.fiscalYear), r.basis as string) ?? '',
+    })),
   };
 }
 
+type ApplyDb = NoticeDb & { transaction<T>(run: (tx: NoticeDb) => Promise<T>): Promise<T> };
+
 /** Returns the changes written. Safe to run after every filing pass: a corrected row plans no change. */
 export async function applyCorrections(
-  db: NoticeDb,
+  db: ApplyDb,
   ipoId: string,
   mode: CorrectionMode = CORRECTION_APPLY_MODE
 ): Promise<Change[]> {
@@ -235,57 +254,96 @@ export async function applyCorrections(
   const documentId = notice.id;
   const exchange = /bseindia/i.test(notice.url ?? '') ? 'BSE' : 'NSE';
 
-  // What this step did before: a figure is changed again only if the superseded one came back.
-  const seen = new Map<string, Set<string>>();
+  // What this step replaced before, under any notice: the figures the older filing printed.
+  const replaced = new Map<string, string[]>();
   for (const r of await rows(
     db,
     sql`SELECT table_name, evidence->>'rowId' AS row_id, field_name, value1 FROM data_conflicts
-         WHERE ipo_id = ${ipoId}::uuid AND document_id = ${documentId}::uuid AND evidence->>'origin' = 'CORRIGENDUM'
-           AND evidence ? 'rowId'`
+         WHERE ipo_id = ${ipoId}::uuid AND evidence->>'origin' = 'CORRIGENDUM' AND evidence ? 'rowId'
+         ORDER BY detected_at`
   )) {
     const at = `${r.table_name}|${r.row_id}|${r.field_name}`;
-    seen.set(at, (seen.get(at) ?? new Set()).add(String(r.value1)));
+    replaced.set(at, [...(replaced.get(at) ?? []), String(r.value1)]);
   }
-  const planned = planCorrections(verdict, await loadStored(db, ipoId), mode, new Set(seen.keys())).filter((c) => {
-    const before = seen.get(`${c.table}|${c.rowId}|${c.column}`);
-    return !before || c.old === null || before.has(String(Number(c.old)));
+
+  // Plan against the older filing's figures (a blank stands for the one replaced), so that money and
+  // other worked-out figures can still be derived, and 'apply' can fill what 'hold' blanked.
+  const actual = await loadStored(db, ipoId);
+  const basis = structuredClone(actual);
+  const current = new Map<string, unknown>();
+  const byTable: Array<[FigureTable, StoredRow[]]> = [
+    ['ipos', basis.ipo ? [basis.ipo] : []],
+    ['ipo_details', basis.details ? [basis.details] : []],
+    ['ipo_valuation', basis.valuations],
+    ['ipo_reservation', basis.reservation],
+    ['financial_data', basis.financialData ? [basis.financialData] : []],
+    ['financial_statements', basis.statements],
+  ];
+  for (const [table, list] of byTable) {
+    for (const row of list) {
+      for (const column of Object.keys(row)) {
+        const at = `${table}|${row.id}|${column}`;
+        const before = replaced.get(at);
+        if (!before) continue;
+        current.set(at, row[column]);
+        if (row[column] === null) row[column] = before[before.length - 1];
+      }
+    }
+  }
+
+  const planned = planCorrections(verdict, basis, mode).flatMap((c): Change[] => {
+    const at = `${c.table}|${c.rowId}|${c.column}`;
+    const before = replaced.get(at);
+    if (!before) return [c];
+    const now = num(current.get(at));
+    // Blank: fill it if there is a value to write. A figure that is not one we replaced is someone's newer one.
+    if (now === null) return c.value === null ? [] : [{ ...c, old: null }];
+    return before.includes(String(now)) ? [{ ...c, old: now }] : [];
   });
 
   const changes: Change[] = [];
+  const applied = mode === 'apply';
   for (const change of planned) {
-    // An admin's lock, hide or field hold always wins.
-    const singleton = change.table === 'ipos' || change.table === 'ipo_details' || change.table === 'financial_data';
-    const holdTable = protectionTableName(change.table, singleton ? '' : change.rowKey);
-    const hold = (await lockAndReadFieldHolds(db as never, [ipoId], holdTable)).get(ipoId);
-    if (!hold || hold.writeBlocked || hold.hidden || hold.protectedFields.has(change.column)) {
+    // One transaction per figure: the admin's lock is held from the check to the write.
+    const written = await db.transaction(async (tx) => {
+      // An admin's lock, hide, field hold or list ownership always wins.
+      const singleton = change.table === 'ipos' || change.table === 'ipo_details' || change.table === 'financial_data';
+      const holdTable = protectionTableName(change.table, singleton ? '' : change.rowKey);
+      const hold = (await lockAndReadFieldHolds(tx as never, [ipoId], holdTable)).get(ipoId);
+      if (!hold || hold.writeBlocked || hold.hidden || hold.protectedFields.has(change.column)) return false;
+      if (change.table === 'financial_statements') {
+        if ((await lockAndReadListOwnership(tx as never, ipoId, 'financial_statements')).owned) return false;
+      }
+
+      // Logged first, so the old value survives a failed update.
+      if (change.old !== null) {
+        const key = createHash('sha256')
+          .update(`${documentId}|${change.table}|${change.rowId}|${change.column}|${change.old}`)
+          .digest('hex');
+        await tx.execute(sql`
+          INSERT INTO data_conflicts
+            (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2,
+             severity, document_id, suggestion_key, evidence, resolved_at, resolved_by, resolution_reason)
+          VALUES (${ipoId}::uuid, ${change.table}, ${change.rowKey}, ${change.column}, 'DRHP', ${String(change.old)},
+             ${exchange}, ${change.proposed === null ? 'not readable in the notice' : String(change.proposed)},
+             'WARNING', ${documentId}::uuid, ${key},
+             ${JSON.stringify({ origin: 'CORRIGENDUM', derived: change.derived, mode, rowId: change.rowId })}::jsonb,
+             ${applied ? sql`(now() AT TIME ZONE 'UTC')` : null}, ${applied ? 'SYSTEM' : null},
+             ${applied ? 'CORRIGENDUM' : CORRECTION_HELD})
+          ON CONFLICT (suggestion_key) DO NOTHING`);
+      }
+      await tx.execute(sql`
+        UPDATE ${sql.identifier(change.table)}
+           SET ${sql.identifier(snake(change.column))} = ${change.value}${
+             change.table === 'financial_data' ? sql`` : sql`, updated_at = (now() AT TIME ZONE 'UTC')`
+           }
+         WHERE id = ${change.rowId}::uuid`);
+      return true;
+    });
+    if (!written) {
       logger.info({ ipoId, documentId, ...change }, '[OD-332] figure held by an admin; left as it is');
       continue;
     }
-
-    // Logged first, so the old value survives a failed update.
-    const applied = mode === 'apply';
-    if (change.old !== null) {
-      const key = createHash('sha256')
-        .update(`${documentId}|${change.table}|${change.rowId}|${change.column}|${change.old}`)
-        .digest('hex');
-      await db.execute(sql`
-        INSERT INTO data_conflicts
-          (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2,
-           severity, document_id, suggestion_key, evidence, resolved_at, resolved_by, resolution_reason)
-        VALUES (${ipoId}::uuid, ${change.table}, ${change.rowKey}, ${change.column}, 'DRHP', ${String(change.old)},
-           ${exchange}, ${change.proposed === null ? 'not readable in the notice' : String(change.proposed)},
-           'WARNING', ${documentId}::uuid, ${key},
-           ${JSON.stringify({ origin: 'CORRIGENDUM', derived: change.derived, mode, rowId: change.rowId })}::jsonb,
-           ${applied ? sql`(now() AT TIME ZONE 'UTC')` : null}, ${applied ? 'SYSTEM' : null},
-           ${applied ? 'CORRIGENDUM' : null})
-        ON CONFLICT (suggestion_key) DO NOTHING`);
-    }
-    await db.execute(sql`
-      UPDATE ${sql.identifier(change.table)}
-         SET ${sql.identifier(snake(change.column))} = ${change.value}${
-           change.table === 'financial_data' ? sql`` : sql`, updated_at = (now() AT TIME ZONE 'UTC')`
-         }
-       WHERE id = ${change.rowId}::uuid`);
     logger.warn({ ipoId, documentId, ...change }, '[OD-332] stored figure replaced after a correction notice');
     changes.push(change);
   }

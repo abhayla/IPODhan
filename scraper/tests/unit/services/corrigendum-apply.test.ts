@@ -61,14 +61,6 @@ describe('planCorrections', () => {
     expect(plan.find((c) => c.column === 'sharesPostIssue')?.value).toBeNull();
   });
 
-  it('fills, in apply mode, a figure this step blanked while on hold', () => {
-    const blank = structuredClone(stored);
-    blank.details!.marketMakerShares = null;
-    expect(planCorrections(verdict, blank, 'apply').some((c) => c.column === 'marketMakerShares')).toBe(false);
-    const plan = planCorrections(verdict, blank, 'apply', new Set(['ipo_details|d|marketMakerShares']));
-    expect(plan.find((c) => c.column === 'marketMakerShares')?.value).toBe(126400);
-  });
-
   it('plans nothing once the rows are corrected', () => {
     const after = structuredClone(stored);
     for (const c of planCorrections(verdict, stored, 'apply')) {

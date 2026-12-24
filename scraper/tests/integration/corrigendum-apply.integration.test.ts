@@ -30,6 +30,22 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     ((await db.execute(query)) as unknown as { rows: Record<string, unknown>[] }).rows[0];
   const cleanup = () => db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
 
+  const seed = async () => {
+    await db.execute(sql`DELETE FROM data_conflicts WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`DELETE FROM field_protection_metadata WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`DELETE FROM financial_statements WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`DELETE FROM financial_data WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`DELETE FROM ipo_details WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`UPDATE ipos SET issue_size = 187440000 WHERE id = ${IPO}::uuid`);
+    await db.execute(sql`INSERT INTO ipo_details (ipo_id, market_maker_shares, shares_pre_issue, shares_post_issue, fresh_issue, data_source)
+      VALUES (${IPO}::uuid, 120000, 7010000, 9509200, 187440000, 'TEST')`);
+    await db.execute(sql`INSERT INTO financial_data (ipo_id, net_worth, promoter_holding_post_issue)
+      VALUES (${IPO}::uuid, 16.42, 73.72)`);
+    await db.execute(sql`DELETE FROM ipo_valuation WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`INSERT INTO ipo_valuation (ipo_id, pricing_event, price_cap, total_shares_at_cap, fresh_shares_at_cap, shares_at_cap)
+      VALUES (${IPO}::uuid, ${schema.pricingEventEnum.enumValues[0]}::pricing_event, 75, 2499200, 2499200, 2499200)`);
+  };
+
   beforeAll(async () => {
     pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
     db = drizzle(pool, { schema });
@@ -38,10 +54,7 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
       id: IPO, companyName: 'OD332 Test Ltd', slug: 'od332-test-ltd', status: 'CLOSED', segment: 'SME',
       offeringType: 'IPO', priceRangeMin: 71, priceRangeMax: 75,
     } as never);
-    await db.execute(sql`INSERT INTO ipo_details (ipo_id, market_maker_shares, shares_pre_issue, shares_post_issue, data_source)
-      VALUES (${IPO}::uuid, 120000, 7010000, 9509200, 'TEST')`);
-    await db.execute(sql`INSERT INTO financial_data (ipo_id, net_worth, promoter_holding_post_issue)
-      VALUES (${IPO}::uuid, 16.42, 73.72)`);
+    await seed();
     await db.execute(sql`INSERT INTO documents (id, ipo_id, type, url, title, sha256, zip_members_checked_at)
       VALUES (${DOC}::uuid, ${IPO}::uuid, 'CORRIGENDUM', 'https://example.invalid/od332.zip', 'Notice', ${'a'.repeat(64)},
               (now() AT TIME ZONE 'UTC') - interval '2 days')`);
@@ -71,6 +84,33 @@ describe.skipIf(!DATABASE_URL)('OD-332: a correction notice reaches the stored r
     const changed = await applyCorrections(db, IPO, 'apply');
     expect(changed.map((c) => c.column)).not.toContain('marketMakerShares');
     await db.execute(sql`DELETE FROM field_protection_metadata WHERE ipo_id = ${IPO}::uuid`);
+  });
+
+  it('blanks again a superseded amount the old filing wrote back, and apply later fills everything', async () => {
+    await seed();
+    const money = async () =>
+      (await one(sql`SELECT issue_size FROM ipos WHERE id = ${IPO}::uuid`)).issue_size;
+    await applyCorrections(db, IPO, 'hold');
+    expect(await money()).toBeNull();
+    await db.execute(sql`UPDATE ipos SET issue_size = 187440000 WHERE id = ${IPO}::uuid`);
+    await applyCorrections(db, IPO, 'hold');
+    expect(await money()).toBeNull();
+    await applyCorrections(db, IPO, 'apply');
+    expect(Number(await money())).toBe(188040000);
+    const fin = await one(sql`SELECT net_worth FROM financial_data WHERE ipo_id = ${IPO}::uuid`);
+    expect(Number(fin.net_worth)).toBe(16.37);
+    // Back to the old figures for the next case.
+    await seed();
+  });
+
+  it('leaves a financial statements list an admin owns', async () => {
+    await db.execute(sql`INSERT INTO financial_statements (ipo_id, fiscal_year, basis, unit, net_worth)
+      VALUES (${IPO}::uuid, 2026, 'STANDALONE', 'LAKH', 1642.29)`);
+    await db.execute(sql`INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
+      VALUES (${IPO}::uuid, 'financial_statements', '*', true)`);
+    const changed = await applyCorrections(db, IPO, 'apply');
+    expect(changed.map((c) => c.table)).not.toContain('financial_statements');
+    await seed();
   });
 
   it('writes the corrected figures, logs the old ones, and then has nothing left to do', async () => {

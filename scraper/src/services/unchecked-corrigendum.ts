@@ -36,7 +36,8 @@ export function isCorrigendum(document: DocumentRef): boolean {
   if (document.type === 'CORRIGENDUM') return true;
   // A file inside a correction zip is judged by its own name: the zip can carry the whole RHP.
   const [zip, member] = (document.url ?? '').split('#member=');
-  if (/corrigend/i.test(member === undefined ? zip : member)) return true;
+  const fileName = member === undefined ? zip : (decodeURIComponent(member).split('/').pop() as string);
+  if (/corrigend/i.test(fileName)) return true;
   return document.type === 'ADDENDUM' && !PRICE_BAND_NAME.test(`${document.url ?? ''} ${document.title ?? ''}`);
 }
 
