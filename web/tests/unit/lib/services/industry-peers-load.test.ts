@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   select: vi.fn(),
   evidenceFor: vi.fn(),
   valuation: vi.fn(),
+  notConfirmed: vi.fn(),
   warn: vi.fn(),
 }));
 
@@ -20,7 +21,7 @@ vi.mock('@/lib/cache/redis-client', () => ({
 }));
 vi.mock('@/lib/logger', () => ({ logger: { warn: h.warn } }));
 vi.mock('@/lib/repositories/public-ipo-visibility', () => ({ publicIpoVisible: () => undefined }));
-vi.mock('@/lib/services/listing-not-confirmed-rows', () => ({ loadListingNotConfirmedIds: async () => new Set() }));
+vi.mock('@/lib/services/listing-not-confirmed-rows', () => ({ loadListingNotConfirmedIds: h.notConfirmed }));
 vi.mock('@/lib/services/final-figures-read', () => ({ figureEvidenceFor: h.evidenceFor }));
 vi.mock('@/lib/services/read-time-valuation', () => ({ readTimeValuationFor: h.valuation }));
 
@@ -40,6 +41,7 @@ beforeEach(() => {
   rowsAre([row('self'), row('a'), row('b'), row('c')]);
   h.evidenceFor.mockImplementation(async (_db: unknown, ids: string[]) => new Map(ids.map((id) => [id, `evidence-${id}`])));
   h.valuation.mockResolvedValue({ peRatio: 12 });
+  h.notConfirmed.mockResolvedValue(new Set());
 });
 
 describe('loadIndustryPeers', () => {
@@ -65,5 +67,17 @@ describe('loadIndustryPeers', () => {
     expect(await loadIndustryPeers({ id: 'self', sector: 'Coal' }, NOW)).toEqual([]);
     expect(h.warn.mock.calls[0][0]).toMatchObject({ cause: 'too many clients', code: '53300' });
     expect(h.store.size).toBe(0);
+  });
+
+  it('neither shows nor caches a list when the figure evidence is unreadable', async () => {
+    h.evidenceFor.mockImplementation(async (_db: unknown, ids: string[]) => new Map(ids.map((id) => [id, { unreadable: true }])));
+    expect(await loadIndustryPeers({ id: 'self', sector: 'Coal' }, NOW)).toEqual([]);
+    expect(h.store.size).toBe(0);
+  });
+
+  it('asks the other two reads to fail loudly, so a partial list is never cached', async () => {
+    await loadIndustryPeers({ id: 'self', sector: 'Coal' }, NOW);
+    expect(h.notConfirmed.mock.calls[0][2]).toBe(true);
+    expect(h.valuation.mock.calls[0][2]).toBe(true);
   });
 });

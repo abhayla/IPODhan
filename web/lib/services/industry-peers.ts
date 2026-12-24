@@ -44,14 +44,16 @@ async function queryIndustryPeers(sector: string, now: Date): Promise<IndustryPe
         )
       )
       .orderBy(desc(ipos.listingDate)),
-    loadListingNotConfirmedIds(db, now),
+    loadListingNotConfirmedIds(db, now, true),
   ]);
   const rows = all.filter(({ ipo }) => !notConfirmed.has(ipo.id));
   // One evidence read for all of them: per peer it is four queries in a row.
   const evidence = await figureEvidenceFor(db, rows.map(({ ipo }) => ipo.id));
+  // Throwing keeps a list with blanked figures out of the cache.
+  if ([...evidence.values()].some((e) => e.unreadable)) throw new Error('figure evidence unreadable');
   return Promise.all(
     rows.map(async ({ ipo, listing }): Promise<IndustryPeer> => {
-      const { peRatio } = await readTimeValuationFor(ipo, evidence.get(ipo.id));
+      const { peRatio } = await readTimeValuationFor(ipo, evidence.get(ipo.id), true);
       return {
         id: ipo.id,
         slug: ipo.slug,

@@ -20,7 +20,9 @@ type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] &
 export async function readTimeValuationFor(
   ipo: ValuationIpo,
   /** Already read by a caller that values many IPOs at once. */
-  figureEvidence?: Awaited<ReturnType<typeof figureEvidenceOf>>
+  figureEvidence?: Awaited<ReturnType<typeof figureEvidenceOf>>,
+  /** A caller that caches the answer passes true, so a failed read is never stored as a blank figure. */
+  strict = false
 ): Promise<ReadTimeValuation> {
   try {
     const redis = getRedisClient();
@@ -44,6 +46,7 @@ export async function readTimeValuationFor(
       ipoId: ipo.id,
       error: error instanceof Error ? error.message : String(error),
     }, '[readTimeValuationFor] valuation inputs could not be read');
+    if (strict) throw error;
     return { marketCapCr: null, peRatio: null };
   }
 }
