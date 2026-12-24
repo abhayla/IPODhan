@@ -112,7 +112,8 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   };
   // A refused ruled table leaves `objectives` null: nothing is saved (OD-325).
   const objects = input.switches.objectsQuoted ? items('objects_table') : null;
-  if (objects && input.context.freshIssueInr == null) {
+  // A fresh amount of 0 beside a ruled objects table is a misread cover, so the total cannot be checked either.
+  if (objects && !((input.context.freshIssueInr ?? 0) > 0)) {
     // The total cannot be checked against the fresh issue, so the switch's promise is not met.
     out.refused.push('objectives: the fresh issue amount is not read, the total cannot be checked');
   } else if (objects?.some((r) => r.check === 'no_amount_printed' || !/^[A-Z]/.test(String(r.label)))) {

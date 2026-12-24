@@ -161,6 +161,12 @@ describe('textFactsFromExtraction', () => {
     expect(textFactsFromExtraction(input({ fields: priced(), context: { freshIssueInr: 100_000_000, ofsShares: 3_000_000 } })).objectives).toBeNull();
     expect(textFactsFromExtraction(input({ fields: priced(), context: { ofsShares: 3_000_000 } })).objectives).toBeNull();
   });
+
+  it('reads a fresh amount of 0 beside a ruled table as not read, so a stored list is not removed', () => {
+    const facts = textFactsFromExtraction(input({ fields: priced(), context: { freshIssueInr: 0, ofsShares: 3_000_000 } }));
+    expect(facts.objectives).toBeNull();
+    expect(facts.refused.filter((r) => r.startsWith('objectives:'))).toEqual(['objectives: the fresh issue amount is not read, the total cannot be checked']);
+  });
 });
 
 function makeDeps(switches: typeof ALL_ON) {
