@@ -1,0 +1,270 @@
+{
+ "figures": [
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 56.1,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Equity (ROE) (%)(10) 56.10% 90.21% 83.76%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 90.21,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Equity (ROE) (%)(10) 56.10% 90.21% 83.76%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 83.76,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Equity (ROE) (%)(10) 56.10% 90.21% 83.76%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 38.29,
+   "unit": null,
+   "page": 328,
+   "quote": "Return on Net worth (%) as Restated (A/B) 38.29% 56.93% 59.03%",
+   "note": "differs"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 56.93,
+   "unit": null,
+   "page": 328,
+   "quote": "Return on Net worth (%) as Restated (A/B) 38.29% 56.93% 59.03%",
+   "note": "differs"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 59.03,
+   "unit": null,
+   "page": 328,
+   "quote": "Return on Net worth (%) as Restated (A/B) 38.29% 56.93% 59.03%",
+   "note": "differs"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 48.55,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Capital Employed\n48.55% 34.60% 11.33%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 34.6,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Capital Employed\n48.55% 34.60% 11.33%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 11.33,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Capital Employed\n48.55% 34.60% 11.33%"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.38,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt to equity ratio (times) (11) 0.38 0.72 1.78"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.72,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt to equity ratio (times) (11) 0.38 0.72 1.78"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 1.78,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt to equity ratio (times) (11) 0.38 0.72 1.78"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 30.28,
+   "unit": null,
+   "page": 328,
+   "quote": "Net Asset Value per Equity share after split of shares as Restated (B/C) 30.28 86.98 24.29",
+   "note": "differs"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 86.98,
+   "unit": null,
+   "page": 328,
+   "quote": "Net Asset Value per Equity share after split of shares as Restated (B/C) 30.28 86.98 24.29",
+   "note": "differs"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 24.29,
+   "unit": null,
+   "page": 328,
+   "quote": "Net Asset Value per Equity share after split of shares as Restated (B/C) 30.28 86.98 24.29",
+   "note": "differs"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 720553,
+   "unit": "thousands",
+   "page": 291,
+   "quote": "Total 7 ,20,553 3,67,152 1,35,544"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 367152,
+   "unit": "thousands",
+   "page": 291,
+   "quote": "Total 7 ,20,553 3,67,152 1,35,544"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 135544,
+   "unit": "thousands",
+   "page": 291,
+   "quote": "Total 7 ,20,553 3,67,152 1,35,544"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2026-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2025-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 147301,
+   "unit": "thousands",
+   "page": 335,
+   "quote": "Total Borrowings (A) 1,47,301 1,47,301"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 261260,
+   "unit": "thousands",
+   "page": 76,
+   "quote": "(b) Reserves and surplus 2,61,260 1,26,071 21,975"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 126071,
+   "unit": "thousands",
+   "page": 76,
+   "quote": "(b) Reserves and surplus 2,61,260 1,26,071 21,975"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 21975,
+   "unit": "thousands",
+   "page": 76,
+   "quote": "(b) Reserves and surplus 2,61,260 1,26,071 21,975"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2026-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2025-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2026-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2025-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  }
+ ]
+}

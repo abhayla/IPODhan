@@ -1,0 +1,356 @@
+{
+ "figures": [
+  {
+   "metric": "roe",
+   "periodEnd": "2025-09-30",
+   "value": 7.85,
+   "unit": null,
+   "page": 230,
+   "quote": "Return on Equity (ROE) 7.85 34.08 52.09 149.14",
+   "note": "differs"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 34.08,
+   "unit": null,
+   "page": 230,
+   "quote": "Return on Equity (ROE) 7.85 34.08 52.09 149.14",
+   "note": "differs"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 52.09,
+   "unit": null,
+   "page": 230,
+   "quote": "Return on Equity (ROE) 7.85 34.08 52.09 149.14",
+   "note": "differs"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2023-03-31",
+   "value": 149.14,
+   "unit": null,
+   "page": 230,
+   "quote": "Return on Equity (ROE) 7.85 34.08 52.09 149.14",
+   "note": "differs"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-09-30",
+   "value": 16.73,
+   "unit": null,
+   "page": 331,
+   "quote": "Return on net worth(3) (in %) 16.73 59.36 (148.84) (99.48)"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 59.36,
+   "unit": null,
+   "page": 331,
+   "quote": "Return on net worth(3) (in %) 16.73 59.36 (148.84) (99.48)"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": -148.84,
+   "unit": null,
+   "page": 331,
+   "quote": "Return on net worth(3) (in %) 16.73 59.36 (148.84) (99.48)"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2023-03-31",
+   "value": -99.48,
+   "unit": null,
+   "page": 331,
+   "quote": "Return on net worth(3) (in %) 16.73 59.36 (148.84) (99.48)"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-09-30",
+   "value": 7.82,
+   "unit": null,
+   "page": 328,
+   "quote": "10 Return on Capital Employed Earnings before TotalDebt-Deferred 7.82% 23.92% 55.32% 115.16% (56.76%) (51.96%) increaseinprofitandincreasein capital employed",
+   "note": "differs"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 23.92,
+   "unit": null,
+   "page": 328,
+   "quote": "10 Return on Capital Employed Earnings before TotalDebt-Deferred 7.82% 23.92% 55.32% 115.16% (56.76%) (51.96%) increaseinprofitandincreasein capital employed",
+   "note": "differs"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 55.32,
+   "unit": null,
+   "page": 328,
+   "quote": "10 Return on Capital Employed Earnings before TotalDebt-Deferred 7.82% 23.92% 55.32% 115.16% (56.76%) (51.96%) increaseinprofitandincreasein capital employed",
+   "note": "differs"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2023-03-31",
+   "value": 115.16,
+   "unit": null,
+   "page": 328,
+   "quote": "10 Return on Capital Employed Earnings before TotalDebt-Deferred 7.82% 23.92% 55.32% 115.16% (56.76%) (51.96%) increaseinprofitandincreasein capital employed",
+   "note": "differs"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-09-30",
+   "value": 0.49,
+   "unit": null,
+   "page": 155,
+   "quote": "Debt to equity ratio 0.49 0.37 - - 1.07 1.84 2.01 1.05 0.89 0.87 0.90 1.10 1.25",
+   "note": "differs"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.37,
+   "unit": null,
+   "page": 155,
+   "quote": "Debt to equity ratio 0.49 0.37 - - 1.07 1.84 2.01 1.05 0.89 0.87 0.90 1.10 1.25",
+   "note": "differs"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2023-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-09-30",
+   "value": 55.02,
+   "unit": null,
+   "page": 331,
+   "quote": "Net asset value per Equity Share(4) (in ₹) 55.02 45.82 NA NA"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 45.82,
+   "unit": null,
+   "page": 331,
+   "quote": "Net asset value per Equity Share(4) (in ₹) 55.02 45.82 NA NA"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2023-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-09-30",
+   "value": 3527.02,
+   "unit": "millions",
+   "page": 83,
+   "quote": "Total Assets 3,527.02 2,268.35 1,583.28 1,239.26"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 2268.35,
+   "unit": "millions",
+   "page": 83,
+   "quote": "Total Assets 3,527.02 2,268.35 1,583.28 1,239.26"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 1583.28,
+   "unit": "millions",
+   "page": 83,
+   "quote": "Total Assets 3,527.02 2,268.35 1,583.28 1,239.26"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2023-03-31",
+   "value": 1239.26,
+   "unit": "millions",
+   "page": 83,
+   "quote": "Total Assets 3,527.02 2,268.35 1,583.28 1,239.26"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2025-09-30",
+   "value": 2323.94,
+   "unit": "millions",
+   "page": 84,
+   "quote": "Total Liabilities 2,323.94 1,266.44 1,868.24 1,759.43"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2025-03-31",
+   "value": 1266.44,
+   "unit": "millions",
+   "page": 84,
+   "quote": "Total Liabilities 2,323.94 1,266.44 1,868.24 1,759.43"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2024-03-31",
+   "value": 1868.24,
+   "unit": "millions",
+   "page": 84,
+   "quote": "Total Liabilities 2,323.94 1,266.44 1,868.24 1,759.43"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2023-03-31",
+   "value": 1759.43,
+   "unit": "millions",
+   "page": 84,
+   "quote": "Total Liabilities 2,323.94 1,266.44 1,868.24 1,759.43"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-09-30",
+   "value": 1302.49,
+   "unit": "millions",
+   "page": 28,
+   "quote": "Total borrowings(5) 1,302.49 906.50 - -"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": 906.5,
+   "unit": "millions",
+   "page": 28,
+   "quote": "Total borrowings(5) 1,302.49 906.50 - -"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2023-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-09-30",
+   "value": 984.42,
+   "unit": "millions",
+   "page": 324,
+   "quote": "Other equity 984.42 953.32 (376.40) (607.42)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 953.32,
+   "unit": "millions",
+   "page": 324,
+   "quote": "Other equity 984.42 953.32 (376.40) (607.42)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": -376.4,
+   "unit": "millions",
+   "page": 324,
+   "quote": "Other equity 984.42 953.32 (376.40) (607.42)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2023-03-31",
+   "value": -607.42,
+   "unit": "millions",
+   "page": 324,
+   "quote": "Other equity 984.42 953.32 (376.40) (607.42)"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2025-09-30",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2025-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2023-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2025-09-30",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2025-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2023-03-31",
+   "value": null,
+   "status": "not_printed"
+  }
+ ]
+}

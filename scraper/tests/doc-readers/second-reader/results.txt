@@ -1,0 +1,84 @@
+===== sonnet
+  all {'right': 185, 'wrong': 11, 'blank': 13} 209
+  missed {'wrong': 10, 'blank': 10, 'right': 67} 87
+  read {'right': 118, 'wrong': 1, 'blank': 3} 122
+  combined {'right': 189, 'wrong': 10, 'blank': 10} | extra 34 (conflict cells 15 ) | failed code check 9
+ WRONG (1, 'missed', ('nav', '2024-03-31'), 3.47, None, 150, 24.29, None, 328, 'Net Asset Value per Equity share after split of shares as Restated (B/C) 30.28 86.98 24.29', 'differs')
+ WRONG (1, 'missed', ('nav', '2025-03-31'), 13.11, None, 150, 86.98, None, 328, 'Net Asset Value per Equity share after split of shares as Restated (B/C) 30.28 86.98 24.29', 'differs')
+ WRONG (1, 'missed', ('nav', '2026-03-31'), 30.38, None, 150, 30.28, None, 328, 'Net Asset Value per Equity share after split of shares as Restated (B/C) 30.28 86.98 24.29', 'differs')
+ WRONG (3, 'missed', ('nav', '2024-03-31'), 8.96, None, 236, 1800.74, None, 236, 'Net Asset Value per Equity share as Restated (D/E)\n19.47 17.31 2,198.45 1,800.74', 'differs')
+ WRONG (3, 'missed', ('nav', '2025-03-31'), 10.94, None, 236, 2198.45, None, 236, 'Net Asset Value per Equity share as Restated (D/E)\n19.47 17.31 2,198.45 1,800.74', 'differs')
+ WRONG (5, 'missed', ('roce', '2025-09-30'), 25.2, None, 218, 7.82, None, 328, '10 Return on Capital Employed Earnings before TotalDebt-Deferred 7.82% 23.92% 55.32% 115.16% (56.76%) (51.96%) increaseinprofitandincreasein capital employed', 'differs')
+ WRONG (5, 'missed', ('roe', '2025-09-30'), 18.3, None, 218, 7.85, None, 230, 'Return on Equity (ROE) 7.85 34.08 52.09 149.14', 'differs')
+ WRONG (6, 'read', ('nav', '2024-03-31'), 11.84, None, 172, 29.59, None, 343, 'Net Asset Value Per Share (Rs) – based on 51.58 40.47 47.48 29.59', 'differs')
+ WRONG (9, 'missed', ('nav', '2023-03-31'), 21.3, None, 228, 13.69, None, 228, 'Net Asset Value Per Share (Rs) 25.67 18.25 16.50 13.69', 'differs')
+ WRONG (9, 'missed', ('nav', '2024-03-31'), 23.24, None, 228, 16.5, None, 228, 'Net Asset Value Per Share (Rs) 25.67 18.25 16.50 13.69', 'differs')
+ WRONG (9, 'missed', ('nav', '2025-03-31'), 18.4, None, 228, 18.25, None, 228, 'Net Asset Value Per Share (Rs) 25.67 18.25 16.50 13.69', 'differs')
+ EXTRA (1, ('ronw', '2026-03-31'), 38.29, None, 328, 'two places differ: 38.29% p328', 'Return on Net worth (%) as Restated (A/B) 38.29% 56.93% 59.03%')
+ EXTRA (1, ('ronw', '2025-03-31'), 56.93, None, 328, 'two places differ: 56.93% p328', 'Return on Net worth (%) as Restated (A/B) 38.29% 56.93% 59.03%')
+ EXTRA (1, ('ronw', '2024-03-31'), 59.03, None, 328, 'two places differ: 59.03% p328', 'Return on Net worth (%) as Restated (A/B) 38.29% 56.93% 59.03%')
+ EXTRA (1, ('totalBorrowing', '2026-03-31'), 147301, 'thousands', 335, None, 'Total Borrowings (A) 1,47,301 1,47,301')
+ EXTRA (1, ('reserves', '2026-03-31'), 261260, 'thousands', 76, None, '(b) Reserves and surplus 2,61,260 1,26,071 21,975')
+ EXTRA (1, ('reserves', '2025-03-31'), 126071, 'thousands', 76, None, '(b) Reserves and surplus 2,61,260 1,26,071 21,975')
+ EXTRA (1, ('reserves', '2024-03-31'), 21975, 'thousands', 76, None, '(b) Reserves and surplus 2,61,260 1,26,071 21,975')
+ EXTRA (2, ('ronw', '2026-06-30'), 12.43, None, 182, 'two places differ: 13.25% p101', 'Restated Return on net worth ()% (C=B/A) 12.43% 43.03% 39.40% 49.02%')
+ EXTRA (2, ('ronw', '2026-03-31'), 43.03, None, 182, 'two places differ: 54.83% p101', 'Restated Return on net worth ()% (C=B/A) 12.43% 43.03% 39.40% 49.02%')
+ EXTRA (2, ('ronw', '2025-03-31'), 39.4, None, 182, 'two places differ: 49.07% p101', 'Restated Return on net worth ()% (C=B/A) 12.43% 43.03% 39.40% 49.02%')
+ EXTRA (2, ('ronw', '2024-03-31'), 49.02, None, 182, 'two places differ: 64.94% p101', 'Restated Return on net worth ()% (C=B/A) 12.43% 43.03% 39.40% 49.02%')
+ EXTRA (2, ('totalLiabilities', '2026-03-31'), 1590.91, 'lakhs', 248, None, 'Net Outsiders Liabilities 1,590.91 1,445.16 1,515.51')
+ EXTRA (2, ('totalLiabilities', '2025-03-31'), 1445.16, 'lakhs', 248, None, 'Net Outsiders Liabilities 1,590.91 1,445.16 1,515.51')
+ EXTRA (2, ('totalLiabilities', '2024-03-31'), 1515.51, 'lakhs', 248, None, 'Net Outsiders Liabilities 1,590.91 1,445.16 1,515.51')
+ EXTRA (2, ('totalBorrowing', '2025-03-31'), 139.77, 'lakhs', 249, None, 'Total Debt (II) 31.03 139.77 221.51')
+ EXTRA (2, ('totalBorrowing', '2024-03-31'), 221.51, 'lakhs', 249, None, 'Total Debt (II) 31.03 139.77 221.51')
+ EXTRA (2, ('reserves', '2026-03-31'), 935.55, 'lakhs', 186, 'two places differ: 941.29 p225', '(b) Reserves and surplus 4 1167.75 935.55 931.28 563.97')
+ EXTRA (4, ('totalBorrowing', '2025-03-31'), 0.5, 'lakhs', 328, None, 'Total Debt (A) 0.50 0.50 2.89')
+ EXTRA (4, ('totalBorrowing', '2024-03-31'), 2.89, 'lakhs', 328, None, 'Total Debt (A) 0.50 0.50 2.89')
+ EXTRA (5, ('roe', '2025-03-31'), 34.08, None, 230, None, 'Return on Equity (ROE) 7.85 34.08 52.09 149.14')
+ EXTRA (5, ('roe', '2024-03-31'), 52.09, None, 230, None, 'Return on Equity (ROE) 7.85 34.08 52.09 149.14')
+ EXTRA (5, ('roe', '2023-03-31'), 149.14, None, 230, None, 'Return on Equity (ROE) 7.85 34.08 52.09 149.14')
+ EXTRA (5, ('roce', '2025-03-31'), 23.92, None, 328, None, '10 Return on Capital Employed Earnings before TotalDebt-Deferred 7.82% 23.92% 55.32% 115.16% (56.76%) (51.96%) increaseinprofitandincreasein capital employed')
+ EXTRA (5, ('roce', '2024-03-31'), 55.32, None, 328, None, '10 Return on Capital Employed Earnings before TotalDebt-Deferred 7.82% 23.92% 55.32% 115.16% (56.76%) (51.96%) increaseinprofitandincreasein capital employed')
+ EXTRA (5, ('roce', '2023-03-31'), 115.16, None, 328, None, '10 Return on Capital Employed Earnings before TotalDebt-Deferred 7.82% 23.92% 55.32% 115.16% (56.76%) (51.96%) increaseinprofitandincreasein capital employed')
+ EXTRA (5, ('debtToEquity', '2025-09-30'), 0.49, None, 155, 'two places differ: 1.1 p218', 'Debt to equity ratio 0.49 0.37 - - 1.07 1.84 2.01 1.05 0.89 0.87 0.90 1.10 1.25')
+ EXTRA (6, ('nav', '2025-03-31'), 47.48, None, 343, 'two places differ: 66.81 p337', 'Net Asset Value Per Share (Rs) – based on 51.58 40.47 47.48 29.59')
+ EXTRA (6, ('totalBorrowing', '2026-08-31'), 7756.9, 'lakhs', 392, 'two places differ: 7,756.90 p392', 'Total Debt (A) 7,756.90 7,987.70')
+ EXTRA (7, ('nav', '2026-03-31'), 32.47, None, 349, 'two places differ: 32.47 p349', 'Net Asset Value Per Share (Rs.) E/D * 32.47 2 5.53 16.13')
+ EXTRA (7, ('totalBorrowing', '2026-03-31'), 525.39, 'millions', 349, 'two places differ: 525.38 p382', 'Total debts 525.39 2 22.66 196.86')
+ EXTRA (8, ('totalBorrowing', '2025-03-31'), 215.43, 'millions', 381, 'two places differ: 215.42 p408', 'Total Debt 126.72 0.01 215.43 0.05 548.64 0.30 -74% -82% repayment of long term borrowings.')
+ EXTRA (9, ('totalLiabilities', '2026-01-31'), 6812.67, 'lakhs', 272, None, 'Less: Outstanding Liabilities 6,812.67 2083.34')
+ EXTRA (9, ('totalLiabilities', '2025-03-31'), 2083.34, 'lakhs', 272, None, 'Less: Outstanding Liabilities 6,812.67 2083.34')
+ EXTRA (9, ('reserves', '2025-03-31'), 663.54, 'lakhs', 196, 'two places differ: 663.69 p272', '(b) Reserves & Surplus 2 1,260.86 663.54 294.97 73.72')
+ FAIL (1, 'value', 'totalAssets', '2026-03-31', 720553, 291, 'Total 7 ,20,553 3,67,152 1,35,544')
+ FAIL (7, 'value', 'nav', '2025-03-31', 25.53, 349, 'Net Asset Value Per Share (Rs.) E/D * 32.47 2 5.53 16.13')
+ FAIL (7, 'value', 'totalAssets', '2026-03-31', 3418.23, 295, 'Total Assets (A+B) 3 ,418.23 2 ,333.66 1 ,613.39')
+ FAIL (7, 'value', 'totalAssets', '2025-03-31', 2333.66, 295, 'Total Assets (A+B) 3 ,418.23 2 ,333.66 1 ,613.39')
+ FAIL (7, 'value', 'totalAssets', '2024-03-31', 1613.39, 295, 'Total Assets (A+B) 3 ,418.23 2 ,333.66 1 ,613.39')
+ FAIL (7, 'value', 'totalBorrowing', '2025-03-31', 222.66, 349, 'Total debts 525.39 2 22.66 196.86')
+ FAIL (7, 'value', 'reserves', '2026-03-31', 1074.52, 295, 'ii.) Other Equity 18 1 ,074.52 7 42.47 6 63.95')
+ FAIL (7, 'value', 'reserves', '2025-03-31', 742.47, 295, 'ii.) Other Equity 18 1 ,074.52 7 42.47 6 63.95')
+ FAIL (7, 'value', 'reserves', '2024-03-31', 663.95, 295, 'ii.) Other Equity 18 1 ,074.52 7 42.47 6 63.95')
+===== haiku
+  all {'right': 175, 'wrong': 11, 'blank': 23} 209
+  missed {'wrong': 10, 'blank': 22, 'right': 55} 87
+  read {'right': 120, 'blank': 1, 'wrong': 1} 122
+  combined {'right': 177, 'wrong': 10, 'blank': 22} | extra 32 (conflict cells 17 ) | failed code check 15
+--- stability
+3 asked 47 with value 20 20 differ 0 []
+5 asked 47 with value 30 30 differ 0 []
+9 asked 47 with value 30 30 differ 0 []
+===== sonnet repeat
+  all {'wrong': 7, 'right': 63, 'blank': 6} 76
+  missed {'wrong': 7, 'right': 32, 'blank': 6} 45
+  read {'right': 31} 31
+  combined {'wrong': 7, 'right': 63, 'blank': 6} | extra 10 (conflict cells 2 ) | failed code check 0
+===== sonnet first, same 3
+  all {'wrong': 7, 'right': 63, 'blank': 6} 76
+  missed {'wrong': 7, 'right': 32, 'blank': 6} 45
+  read {'right': 31} 31
+  combined {'wrong': 7, 'right': 63, 'blank': 6} | extra 10 (conflict cells 2 ) | failed code check 0
+--- decoys / invented, and post-hoc: blank when note=differs
+sonnet asked 379 decoy asked 91 decoy answered 0 | differs-blanked {'right': 175, 'blank': 34}
+haiku asked 380 decoy asked 92 decoy answered 0 | differs-blanked {'right': 170, 'blank': 36, 'wrong': 3}
+--- extra
+missed, differs blanked {'blank': 24, 'right': 63} blanks 13 from digit split 7
+conflict cells 15 flagged differs 13

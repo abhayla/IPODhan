@@ -1,0 +1,365 @@
+{
+ "figures": [
+  {
+   "metric": "roe",
+   "periodEnd": "2026-06-30",
+   "value": 13.25,
+   "unit": null,
+   "page": 100,
+   "quote": "Return on equity ratio 13.25% 54.83% 49.07% 64.94%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 54.83,
+   "unit": null,
+   "page": 100,
+   "quote": "Return on equity ratio 13.25% 54.83% 49.07% 64.94%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 49.07,
+   "unit": null,
+   "page": 100,
+   "quote": "Return on equity ratio 13.25% 54.83% 49.07% 64.94%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 64.94,
+   "unit": null,
+   "page": 100,
+   "quote": "Return on equity ratio 13.25% 54.83% 49.07% 64.94%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-06-30",
+   "value": 12.43,
+   "unit": null,
+   "page": 182,
+   "quote": "Restated Return on net worth ()% (C=B/A) 12.43% 43.03% 39.40% 49.02%",
+   "note": "differs"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 43.03,
+   "unit": null,
+   "page": 182,
+   "quote": "Restated Return on net worth ()% (C=B/A) 12.43% 43.03% 39.40% 49.02%",
+   "note": "differs"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 39.4,
+   "unit": null,
+   "page": 182,
+   "quote": "Restated Return on net worth ()% (C=B/A) 12.43% 43.03% 39.40% 49.02%",
+   "note": "differs"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 49.02,
+   "unit": null,
+   "page": 182,
+   "quote": "Restated Return on net worth ()% (C=B/A) 12.43% 43.03% 39.40% 49.02%",
+   "note": "differs"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-06-30",
+   "value": 16.37,
+   "unit": null,
+   "page": 100,
+   "quote": "Return on capital employed 16.37% 57.18% 47.88% 49.74%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 57.18,
+   "unit": null,
+   "page": 100,
+   "quote": "Return on capital employed 16.37% 57.18% 47.88% 49.74%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 47.88,
+   "unit": null,
+   "page": 100,
+   "quote": "Return on capital employed 16.37% 57.18% 47.88% 49.74%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 49.74,
+   "unit": null,
+   "page": 100,
+   "quote": "Return on capital employed 16.37% 57.18% 47.88% 49.74%"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-06-30",
+   "value": 0.06,
+   "unit": null,
+   "page": 100,
+   "quote": "Debt-equity ratio 0.06 0.02 0.15 0.39"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.02,
+   "unit": null,
+   "page": 100,
+   "quote": "Debt-equity ratio 0.06 0.02 0.15 0.39"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.15,
+   "unit": null,
+   "page": 100,
+   "quote": "Debt-equity ratio 0.06 0.02 0.15 0.39"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 0.39,
+   "unit": null,
+   "page": 100,
+   "quote": "Debt-equity ratio 0.06 0.02 0.15 0.39"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-06-30",
+   "value": 26.66,
+   "unit": null,
+   "page": 182,
+   "quote": "(E=A/)F 26.66 23.35 13.30 8.06"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 23.35,
+   "unit": null,
+   "page": 182,
+   "quote": "(E=A/)F 26.66 23.35 13.30 8.06"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 13.3,
+   "unit": null,
+   "page": 182,
+   "quote": "(E=A/)F 26.66 23.35 13.30 8.06",
+   "note": "differs"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 8.06,
+   "unit": null,
+   "page": 182,
+   "quote": "(E=A/)F 26.66 23.35 13.30 8.06",
+   "note": "differs"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-06-30",
+   "value": 3815.0,
+   "unit": "lakhs",
+   "page": 186,
+   "quote": "Total 3815.00 3227.46 2377.44 2080.48"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 3227.46,
+   "unit": "lakhs",
+   "page": 186,
+   "quote": "Total 3815.00 3227.46 2377.44 2080.48",
+   "note": "differs"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 2377.44,
+   "unit": "lakhs",
+   "page": 186,
+   "quote": "Total 3815.00 3227.46 2377.44 2080.48"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 2080.48,
+   "unit": "lakhs",
+   "page": 186,
+   "quote": "Total 3815.00 3227.46 2377.44 2080.48"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2026-06-30",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2026-03-31",
+   "value": 1590.91,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "Net Outsiders Liabilities 1,590.91 1,445.16 1,515.51"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2025-03-31",
+   "value": 1445.16,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "Net Outsiders Liabilities 1,590.91 1,445.16 1,515.51"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2024-03-31",
+   "value": 1515.51,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "Net Outsiders Liabilities 1,590.91 1,445.16 1,515.51"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-06-30",
+   "value": 106.32,
+   "unit": "lakhs",
+   "page": 225,
+   "quote": "Total Borrowings (I) + (II) = (A) 106.32 31.04 [●]"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 31.03,
+   "unit": "lakhs",
+   "page": 249,
+   "quote": "Total Debt (II) 31.03 139.77 221.51",
+   "note": "differs"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": 139.77,
+   "unit": "lakhs",
+   "page": 249,
+   "quote": "Total Debt (II) 31.03 139.77 221.51"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": 221.51,
+   "unit": "lakhs",
+   "page": 249,
+   "quote": "Total Debt (II) 31.03 139.77 221.51"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-06-30",
+   "value": 1167.75,
+   "unit": "lakhs",
+   "page": 186,
+   "quote": "(b) Reserves and surplus 4 1167.75 935.55 931.28 563.97"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 935.55,
+   "unit": "lakhs",
+   "page": 186,
+   "quote": "(b) Reserves and surplus 4 1167.75 935.55 931.28 563.97",
+   "note": "differs"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 931.28,
+   "unit": "lakhs",
+   "page": 186,
+   "quote": "(b) Reserves and surplus 4 1167.75 935.55 931.28 563.97"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 563.97,
+   "unit": "lakhs",
+   "page": 186,
+   "quote": "(b) Reserves and surplus 4 1167.75 935.55 931.28 563.97"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2026-06-30",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2026-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2025-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "netRevenueRetention",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2026-06-30",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2026-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2025-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "economicValueAdded",
+   "periodEnd": "2024-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2019-03-31",
+   "value": null,
+   "status": "not_printed"
+  }
+ ]
+}
