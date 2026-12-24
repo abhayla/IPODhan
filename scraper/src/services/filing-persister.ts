@@ -432,6 +432,8 @@ export interface FilingPersisterDeps {
     textReceipts(ipoId: string, tableName: string, fieldName: string): Promise<TextReceipt[]>;
     /** Every value the IPO's active documents printed for one table, with its row and document. */
     tableReceipts?(ipoId: string, tableName: string): Promise<TableReceipt[]>;
+    /** OD-340: this document's latest read gives no list for `tableName`; a later complete read clears the mark. */
+    markReceiptsStale?(documentId: string, tableName: string): Promise<void>;
     /** A completed RHP or prospectus is on file for this IPO. */
     finalDocumentRead?(ipoId: string): Promise<boolean>;
     /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
@@ -4216,6 +4218,11 @@ export async function persistFilingExtraction(
   } else {
     if (promoterAction === 'clear-draft' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
       await clearDraftRows('promoters', () => deps.promoters.replacePromoters(ipoId, []));
+    }
+    // OD-340: only a read that finished (every page, and its price band read, so the text was there) says so.
+    const unread = (extraction as unknown as { unread_pages?: unknown[] }).unread_pages?.length ?? 0;
+    if (apply && options.docType === 'PRICE_BAND_AD' && options.documentId && extraction.fields?.promoter_names && unread === 0 && num(extraction, 'price_band_floor') !== null) {
+      await deps.ocrPrecedence?.markReceiptsStale?.(options.documentId, 'promoters');
     }
     await recordEmptySection('promoters', ['promoter_names', 'promoter_name']);
   }

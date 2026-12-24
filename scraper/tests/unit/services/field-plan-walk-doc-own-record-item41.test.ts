@@ -82,6 +82,17 @@ describe('item 41 DOC answer-state table (OD-161) -- the real fetcher', () => {
     });
   }
 
+  it('OD-340: a STALE promoter receipt leaves the walk answer as it was and does not fail', async () => {
+    const answer = async (mark: string) => {
+      const d = deps({ owner: 'CHITTORGARH', mark, manifestDocType: 'RHP', receipts: [[RHP_ID, 'promoters|hardik savla|name', 'Hardik Savla']] });
+      return { a: await buildDocFetcher(d)(IPO_ID, 'promoters', 'hardik savla', 'name', { ranks: ['DOC', 'CHITTORGARH'] }), d };
+    };
+    const stale = await answer('STALE');
+    expect(stale.a).toEqual((await answer('TEXT')).a);
+    expect((stale.a as { outcome?: string } | null)?.outcome).not.toBe('SUPPLIED');
+    expect(stale.d.receiptMarkReader).not.toHaveBeenCalled();
+  });
+
   it('exchange-first: NSE ranks above DOC, owner CHITTORGARH, different -> kept, nothing listed (OD-161(c))', async () => {
     const a: any = await buildDocFetcher(deps({ owner: 'CHITTORGARH' }))(IPO_ID, 'ipos', '', 'lot_size', { ranks: ['NSE', 'DOC', 'CHITTORGARH'] });
     expect(a).toMatchObject({ outcome: 'CHECK_FAILED', transient: true });
