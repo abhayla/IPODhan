@@ -1408,6 +1408,20 @@ export class DocumentDiscoveryRunner {
     return null;
   }
 
+  /**
+   * OD-321: download one link already on a `documents` row, through the same verification, identity
+   * binding and storage as a discovered link. The cover-page company check applies to every host;
+   * the caller's source decides the binding (a company-hosted copy needs a CIN or date match).
+   */
+  async fetchLinkedDocument(
+    ipo: DiscoveryIpo,
+    link: DiscoveredDocument & { type: DocumentType }
+  ): Promise<{ attempts: FetchAttempt[] }> {
+    const attempts: FetchAttempt[] = [];
+    await this.tryStoreCandidate(link, ipo, link.type, attempts, new Map());
+    return { attempts };
+  }
+
   /** Download + verify one discovered link. */
   private async fetchAndVerify(
     doc: DiscoveredDocument,

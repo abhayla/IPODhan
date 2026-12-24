@@ -69,6 +69,7 @@ import { reserveDailyAttempt, clearAttemptGap } from './scheduler/daily-attempt-
 import { runListingExistenceJob } from './scheduler/jobs/listing-existence-job.js';
 import { runClosedListedWitnessJob } from './scheduler/jobs/closed-listed-witness-job.js';
 import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
+import { runLinkedFinalDocWake } from './services/linked-final-doc-wake.js';
 import {
   isDiscoveryDue,
   isBiddingHoursIST,
@@ -1824,6 +1825,7 @@ export async function main() {
     // steps or post-steps (the closedIpoJob post-step below is gone, item 2).
     if (job === 'closed') {
       const closedExitCode = await runClosedIpoWake();
+      await runLinkedFinalDocWake(); // OD-321, after scraper:cycle is released
       await finishRun();
       process.exit(closedExitCode);
       return;
