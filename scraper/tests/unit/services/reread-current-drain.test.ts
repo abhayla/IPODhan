@@ -24,6 +24,7 @@ function harness(candidates: RereadCandidate[], perIpo: { spawns?: number; ms?: 
   let clock = START;
   const read: Array<{ id: string; finalsOnly: boolean | undefined; phase: string | undefined }> = [];
   const release = vi.fn(async () => {});
+  const ledger = new Set<string>();
   const deps: CurrentRereadDrainDeps = {
     loadCandidates: async () => ({ candidates, skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [] }),
     visits: (current) => {
@@ -32,8 +33,13 @@ function harness(candidates: RereadCandidate[], perIpo: { spawns?: number; ms?: 
     },
     acquireLock: vi.fn(async () => release),
     buildPersistDeps: () => ({}) as never,
+    readLedger: { load: async () => [...ledger], add: async (ids) => { ids.forEach((i) => ledger.add(i)); } },
     persist: async (ipo, persistDeps) => {
       const budget = persistDeps.spawnBudget!;
+      const doc = `${ipo.id}-rhp`;
+      // As processPendingFilings does: an attempted document is not spawned again.
+      if (persistDeps.attemptedDocumentIds!.has(doc)) return { spawned: 0 } as never;
+      persistDeps.attemptedDocumentIds!.add(doc);
       read.push({ id: ipo.id, finalsOnly: budget.finalsOnly, phase: budget.phase });
       const spawned = perIpo.spawns ?? 2;
       budget.remaining -= spawned;
@@ -42,10 +48,10 @@ function harness(candidates: RereadCandidate[], perIpo: { spawns?: number; ms?: 
     },
     now: () => clock,
   };
-  return { deps, read, release };
+  return { deps, read, release, ledger };
 }
 
-describe('OD-314: current IPOs are re-read between data slots', () => {
+describe('OD-315: current IPOs are re-read between data slots', () => {
   it('reads upcoming, open and recently listed final documents, never an older closed IPO', async () => {
     const h = harness([
       candidate('old'),
@@ -59,6 +65,34 @@ describe('OD-314: current IPOs are re-read between data slots', () => {
     ]);
     expect(out).toMatchObject({ outcome: 'read', ipos: 2, spawned: 4 });
     expect(h.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('never reads a document twice at one version, even when its stamp was lost and it stays pending', async () => {
+    const h = harness([candidate('open', { upcomingOrOpen: true })]);
+    await drainCurrentRereads(h.deps);
+    const second = await drainCurrentRereads(h.deps);
+    expect(h.read).toHaveLength(1);
+    expect(second.spawned).toBe(0);
+  });
+
+  it('does not record a read the busy box never made', async () => {
+    const h = harness([candidate('open', { upcomingOrOpen: true })], { spawns: 0, boxBusy: true });
+    await drainCurrentRereads(h.deps);
+    expect(h.ledger.size).toBe(0);
+  });
+
+  it('reads nothing when the ledger cannot be read', async () => {
+    const h = harness([candidate('open', { upcomingOrOpen: true })]);
+    h.deps.readLedger.load = async () => { throw new Error('redis down'); };
+    await expect(drainCurrentRereads(h.deps)).rejects.toThrow('redis down');
+    expect(h.read).toHaveLength(0);
+    expect(h.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads finals only for an IPO whose files are about to be purged', async () => {
+    const h = harness([candidate('soon', { justClosed: true, purgeImminent: true })]);
+    await drainCurrentRereads(h.deps);
+    expect(h.read).toEqual([{ id: 'soon', finalsOnly: true, phase: 'rereads' }]);
   });
 
   it('takes no lock when only older IPOs are pending', async () => {
@@ -94,9 +128,11 @@ describe('OD-314: current IPOs are re-read between data slots', () => {
     expect(h.read).toHaveLength(0);
   });
 
-  it('is off before the 09:45 opening check and the night closed-IPO wakes', () => {
+  it('is off before each data slot, the 09:45 opening check and the night closed-IPO wakes', () => {
     const at = (ist: string) => isDrainQuietTime(new Date(`2026-12-25T${ist}:00+05:30`));
     expect([at('09:00'), at('09:30'), at('09:45'), at('10:00'), at('21:30'), at('23:30'), at('00:30')])
       .toEqual([false, true, true, false, true, true, false]);
+    expect([at('07:15'), at('07:30'), at('07:45'), at('08:00'), at('13:30'), at('14:00')])
+      .toEqual([false, true, true, false, true, false]);
   });
 });

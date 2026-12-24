@@ -58,7 +58,7 @@ try {
        FROM documents d JOIN ipos i ON i.id = d.ipo_id
        LEFT JOIN LATERAL (SELECT f.extractor_version, f.read_switches FROM document_fetch_state f
                            WHERE f.document_id = d.id OR (f.ipo_id = d.ipo_id AND f.doc_type::text = d.type::text)
-                           ORDER BY (f.document_id = d.id) DESC NULLS LAST LIMIT 1) s ON true
+                           ORDER BY (f.ipo_id = d.ipo_id AND f.doc_type::text = d.type::text) DESC LIMIT 1) s ON true
       WHERE d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED' AND d.sha256 IS NOT NULL
         AND i.offering_type = 'IPO' AND i.hidden_at IS NULL
         AND (${LIVE} OR (i.status = 'LISTED' AND COALESCE(i.listing_date, i.close_date) >= now() - interval '30 days'))

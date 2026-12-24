@@ -21,7 +21,7 @@
  */
 
 import { isNotCompanyWebsite } from './company-website-rule.js';
-import { drainCurrentRereads, type CurrentRereadDrainSummary } from './current-reread-drain.js';
+import { drainCurrentRereads, redisReadLedger, type CurrentRereadDrainSummary } from './current-reread-drain.js';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -1846,14 +1846,14 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
            d.id AS "documentId", d.type::text AS type, d.sha256 AS "sha256",
            d.url AS "url", d.extraction_error AS "extractionError",
            COALESCE(
-             (SELECT s.extractor_version FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1),
              (SELECT s.extractor_version FROM document_fetch_state s
-               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1)
+               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1),
+             (SELECT s.extractor_version FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1)
            ) AS "recordedVersion",
            COALESCE(
-             (SELECT s.read_switches FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1),
              (SELECT s.read_switches FROM document_fetch_state s
-               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1)
+               WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text LIMIT 1),
+             (SELECT s.read_switches FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1)
            ) AS "recordedSwitches"
       FROM documents d
       JOIN ipos i ON i.id = d.ipo_id
@@ -3542,7 +3542,6 @@ function coverWinnerSource(docType: string | undefined): string | undefined {
   return docType === 'DRHP' || docType === 'RHP' || docType === 'PROSPECTUS' ? docType : undefined;
 }
 
-/** OD-314: the current-IPO re-read drain over the cycle's own lock, order and writer. */
 /** The re-read selection, after current IPOs' purged final filings are downloaded again (OD-317). */
 async function loadRereadCandidatesRestoring(): Promise<RereadSelection> {
   const selection = await loadRereadCandidates();
@@ -3562,6 +3561,7 @@ async function loadRereadCandidatesRestoring(): Promise<RereadSelection> {
   return restored > 0 ? loadRereadCandidates() : selection;
 }
 
+/** OD-315: the current-IPO re-read drain over the cycle's own lock, order and writer. */
 export async function runCurrentRereadDrain(): Promise<CurrentRereadDrainSummary> {
   const lock = new DistributedLock(getRedisClient());
   return drainCurrentRereads({
@@ -3588,6 +3588,7 @@ export async function runCurrentRereadDrain(): Promise<CurrentRereadDrainSummary
       };
     },
     buildPersistDeps: () => buildAutoPersistDeps(),
+    readLedger: redisReadLedger(getRedisClient(), EXTRACTOR_VERSION),
     persist: (ipo, deps) =>
       processPendingFilings(
         { id: ipo.id, companyName: ipo.companyName, slug: ipo.slug ?? null, segment: ipo.segment ?? null },
