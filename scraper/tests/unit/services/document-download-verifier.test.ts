@@ -12,6 +12,8 @@ import {
   MAX_DOCUMENT_BYTES,
   getMaxDocumentBytes,
   selectZipMemberForType,
+  classifyCorrectionMember,
+  isCorrectionZipUrl,
 } from '../../../src/services/document-download-verifier.js';
 
 /** A PDF buffer of `bytes` total, starting with the %PDF magic. */
@@ -420,5 +422,33 @@ describe('W-90 — the NSE ratios archive name overrides the member name', () =>
     );
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.memberTypeMismatch).toBe('PRICE_BAND_AD');
+  });
+});
+
+describe('a correction zip (Apar: whole RHP beside the newspaper notice)', () => {
+  const rhp = { name: 'RHP-AAL.pdf', content: fakePdf(6 * MIN_DOCUMENT_BYTES), position: 1 };
+  const notice = { name: 'Financial Express.pdf', content: fakePdf(MIN_DOCUMENT_BYTES + 2048), position: 2 };
+
+  it('asked for the correction, takes the notice and not the biggest member', () => {
+    expect(selectZipMemberForType([rhp, notice], 'CORRIGENDUM')?.name).toBe('Financial Express.pdf');
+  });
+
+  it('a member named corrigendum still wins over size', () => {
+    const named = { name: 'Corrigendum.pdf', content: fakePdf(2 * MIN_DOCUMENT_BYTES), position: 3 };
+    expect(selectZipMemberForType([rhp, notice, named], 'CORRIGENDUM')?.name).toBe('Corrigendum.pdf');
+  });
+
+  it('types the unnamed newspaper page as CORRIGENDUM', () => {
+    expect(classifyCorrectionMember(notice.name, notice.content.length)).toEqual({ type: 'CORRIGENDUM', typedBy: 'folder' });
+  });
+
+  it('does not type a prospectus-sized or classified member that way', () => {
+    expect(classifyCorrectionMember('RHP-AAL.pdf', 6 * 1024 * 1024)).toBeNull();
+    expect(classifyCorrectionMember('Price Band Advertisement.pdf', 500_000)).toBeNull();
+  });
+
+  it('knows a correction zip from its URL', () => {
+    expect(isCorrectionZipUrl('https://x/Corrigendum%20to%20RHP-AAL_1.zip')).toBe(true);
+    expect(isCorrectionZipUrl('https://x/RHP_HARITIND.zip')).toBe(false);
   });
 });

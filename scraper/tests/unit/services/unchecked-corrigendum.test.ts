@@ -22,3 +22,14 @@ describe('hasUncheckedCorrigendum', () => {
     expect(await hasUncheckedCorrigendum(db(LALBABA), 'ipo')).toBe(false);
   });
 });
+
+describe('an addendum', () => {
+  it('counts as unchecked, like a corrigendum', () => {
+    expect(isCorrigendum({ type: 'ADDENDUM', url: 'https://example.invalid/Addendum_APPL_23012026.pdf' })).toBe(true);
+  });
+
+  it('does not count when it is really a price band advertisement stored as one', () => {
+    expect(isCorrigendum({ type: 'ADDENDUM', url: 'https://example.invalid/PriceBandAdvertisement.pdf' })).toBe(false);
+    expect(isCorrigendum({ type: 'ADDENDUM', url: 'https://example.invalid/a.pdf', title: 'Price Band Advertisement' })).toBe(false);
+  });
+});
