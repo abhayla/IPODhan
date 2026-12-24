@@ -4180,9 +4180,20 @@ export async function persistFilingExtraction(
     rows.forEach((row, i) =>
       childReceipts('promoters', namesWithKeys[i].key, row as unknown as Record<string, unknown>, ['name', 'waca'])
     );
+    // The share cost only an advert printed is carried onto the RHP's fuller list, never written away.
+    if (options.docType === 'RHP') {
+      const advertWaca = (await tableReceipts('promoters'))?.filter((r) => r.fieldName === 'waca' && r.document.docType === 'PRICE_BAND_AD');
+      rows.forEach((row, i) => {
+        row.waca ??= advertWaca?.find((r) => r.rowKey === namesWithKeys[i].key)?.value ?? null;
+      });
+    }
     if (
       promoterAction === 'write' &&
-      !(await keptForHigherDocument('promoters', rows.map((row, i) => [namesWithKeys[i].key as string, row] as const))) &&
+      !(await keptForHigherDocument(
+        'promoters',
+        rows.map((row, i) => [namesWithKeys[i].key as string, row] as const),
+        { advertListMayBeCut: true }
+      )) &&
       (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null })) &&
       !(await fullerListStands(rows))
     ) {

@@ -41,6 +41,11 @@ export interface TableRankOptions {
   followsColumn?: (rowKey: string) => boolean;
   /** Rows are added or dropped per group; a group no higher document printed is open. */
   groupOf?: (rowKey: string) => string;
+  /**
+   * A price band advert is read by OCR and can lose a line of a list. An RHP that prints every row the advert
+   * printed, with the same values, completes that list: the rows only the RHP prints do not count as a loss.
+   */
+  advertListMayBeCut?: boolean;
 }
 
 /** Why replacing the whole table with `rows` would lose what a higher document printed, else null. */
@@ -64,7 +69,11 @@ export function higherDocumentWouldLose(
     return `a ${r.document.docType} printed a different ${r.fieldName}`;
   }
   const group = options.groupOf ?? (() => '');
-  const printedGroups = new Map(held.map((r) => [group(r.rowKey), r.document.docType]));
+  const completes = (docType: string | null | undefined) =>
+    options.advertListMayBeCut === true && incoming.docType === 'RHP' && docType === 'PRICE_BAND_AD';
+  const printedGroups = new Map(
+    held.filter((r) => !completes(r.document.docType)).map((r) => [group(r.rowKey), r.document.docType])
+  );
   for (const key of rows.keys()) {
     if (!printedKeys.has(key) && printedGroups.has(group(key))) return `a ${printedGroups.get(group(key))} printed the list without this row`;
   }
