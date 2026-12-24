@@ -198,10 +198,13 @@ def text_layer_is_stamp(page):
 
     A newspaper e-paper page carries a few hundred filler characters along its top edge, which
     pass the character count while the advert itself is only in the picture."""
+    images = getattr(page, "images", None)
+    if not images:
+        return False
     area = float(page.width) * float(page.height)
     covered = sum(max(0.0, min(i["x1"], page.width) - max(i["x0"], 0))
                   * max(0.0, min(i["bottom"], page.height) - max(i["top"], 0))
-                  for i in (getattr(page, "images", None) or []))
+                  for i in images)
     if not area or covered / area < STAMPED_IMAGE_MIN_COVER:
         return False
     bands = {int(_HEIGHT_BANDS * min(max(c["top"] / float(page.height), 0.0), 0.999))
@@ -361,19 +364,20 @@ def _reading_order(boxes):
     return "\n".join(out)
 
 
-def ocr_image(image, backend=DEFAULT_BACKEND, whole_numbers=False):
+def ocr_image(image, backend=DEFAULT_BACKEND, advert=False):
     """OCR one page image. Returns (text, confidence).
 
     `image` is a numpy array, a PIL image, or a path to an image file.
     Confidence is the mean of the per-box scores (0.0 when nothing was read).
-    `whole_numbers` re-reads a table cell the word split cut inside a number.
+    `advert` re-reads a number the word split cut, and a line the angle
+    classifier turned upside down.
     """
     if backend == "tesseract":
         return _ocr_image_tesseract(image)
-    return _ocr_image_rapidocr(image, whole_numbers)
+    return _ocr_image_rapidocr(image, advert)
 
 
-def _rapidocr_lines(image, whole_numbers=False):
+def _rapidocr_lines(image, advert=False):
     """Detect lines, split each into words, recognise the words.
 
     This deliberately replaces `RapidOCR.__call__`: its one-crop-per-line
@@ -394,6 +398,7 @@ def _rapidocr_lines(image, whole_numbers=False):
         return []
     boxes = engine.sorted_boxes(boxes)
     crops = engine.get_crop_img_list(img, boxes)
+    printed = list(crops)
     if engine.use_angle_cls:
         crops, _cls, _cls_elapse = engine.text_cls(crops)
 
@@ -407,7 +412,8 @@ def _rapidocr_lines(image, whole_numbers=False):
         return []
 
     rec_res, _rec_elapse = engine.text_recognizer(word_crops)
-    rejoined = _rejoin_numbers(engine, crops, spans, rec_res) if whole_numbers else {}
+    rejoined = _rejoin_numbers(engine, crops, spans, rec_res) if advert else {}
+    upright = _turned_lines(engine, printed, crops, spans, rec_res) if advert else {}
 
     lines = []
     for index, (box, (start, cols, width)) in enumerate(zip(boxes, spans)):
@@ -416,6 +422,8 @@ def _rapidocr_lines(image, whole_numbers=False):
         ys = [float(p[1]) for p in quad]
         x0, x1, top, bottom = min(xs), max(xs), min(ys), max(ys)
         parts = [rec_res[start + i] for i in range(len(cols))]
+        if index in upright:
+            parts, cols = upright[index]
         if index in rejoined:
             parts, cols = [rejoined[index]], [(cols[0][0], cols[-1][1])]
         words, scores = [], []
@@ -464,6 +472,25 @@ def _rejoin_numbers(engine, crops, spans, rec_res):
         number = one_number(result[0])
         if number:
             out[index] = (number, result[1])
+    return out
+
+
+def _turned_lines(engine, printed, crops, spans, rec_res):
+    """{box index: (parts, spans)} for each line the angle classifier wrongly turned over.
+
+    It flips wide bold headline lines ("BIDS CAN BE MADE FOR A MINIMUM OF ...") with high
+    confidence; upside down they read as noise and are dropped. A line that would be
+    dropped is read again as printed."""
+    out = {}
+    for index, (start, cols, _width) in enumerate(spans):
+        scores = [float(rec_res[start + i][1]) for i in range(len(cols)) if (rec_res[start + i][0] or "").strip()]
+        if printed[index] is crops[index] or (scores and sum(scores) / len(scores) >= engine.text_score):
+            continue
+        if (printed[index] == crops[index]).all():
+            continue
+        again = split_word_spans(printed[index])
+        read, _elapse = engine.text_recognizer([printed[index][:, a:b] for a, b in again])
+        out[index] = (list(read), again)
     return out
 
 
@@ -526,8 +553,8 @@ def ocr_image_lines(image, backend=DEFAULT_BACKEND):
     return _tesseract_lines(image) if backend == "tesseract" else _rapidocr_lines(image)
 
 
-def _ocr_image_rapidocr(image, whole_numbers=False):
-    lines = _rapidocr_lines(image, whole_numbers)
+def _ocr_image_rapidocr(image, advert=False):
+    lines = _rapidocr_lines(image, advert)
     if not lines:
         return "", 0.0
     text = _reading_order([(ln["box"], ln["text"], ln["score"]) for ln in lines])

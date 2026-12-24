@@ -124,3 +124,53 @@ class _Page:
 ])
 def test_a_scanned_page_with_a_text_stamp_is_told_apart(image_height, char_tops, stamped):
     assert ocr_pages.text_layer_is_stamp(_Page(image_height, char_tops)) is stamped
+
+
+SHRIRAM = [
+    "(Rs in lakhs)",
+    "PRICE BAND: 52/- TO 57/- PER EQUITY SHARE OF FACE VALUE OF 10/- EACH.",
+    "OUR PROMOTERS: ANUP RAMAVTAR GOYAL, NITESH CHAUDHARI, AMAN ANUP GOYAL. ORIENT DEALTRADE PRIVATE LIMITED "
+    "AND GRETA INDUSTRIES PTE LIMITED",
+    "Fresh Issue 2,12,00,000 11,019.00 2,12,00,000 12,079.00",
+    "Offerfor Sale 52,00,000 2,704.00 52,00,000 2,964.00",
+    "Total Offer Size 2,64,00,000 13,723.00* 2,64,00,000 15,043.00*",
+]
+
+
+def test_a_table_in_lakhs_proves_its_share_counts():
+    got = fields(SHRIRAM)
+    assert got["ofs_shares"] == 5200000
+    assert got["total_offer_shares_at_cap"] == 26400000
+
+
+def test_promoters_joined_by_a_misread_comma_are_left_blank():
+    assert fields(SHRIRAM)["promoter_names"] is None
+
+
+def test_the_total_row_proves_itself_when_the_fresh_row_is_unreadable():
+    got = fields([
+        "(Rs in million)",
+        "PRICE BAND: 93.00 TO 98.00 PER EQUITY SHARE OF FACE VALUE OF R2 EACH.",
+        "Fresh Issue 12.90,58 1 79 12,000.00 1224.72195 12,000.00",
+        "Offer for Sale 23,75,80,633 22.095.00 22,54,59,169 22.095.00",
+        "Total Offer Size 36,66,38,812 34,095.00 34,79,31,364 34,095.00",
+    ])
+    assert got["ofs_amount"] == pytest.approx(22095.0)
+    assert got["ofs_shares"] is None  # a fixed amount: the share count depends on the price
+    assert got["total_offer_shares_at_cap"] == 347931364
+
+
+class _Engine:
+    text_score = 0.5
+
+    def text_recognizer(self, crops):
+        return [("BIDS" if crop[0, 0] == 1 else "", 0.9 if crop[0, 0] == 1 else 0.0) for crop in crops], 0.0
+
+
+def test_a_line_the_angle_classifier_turned_over_is_read_as_printed(monkeypatch):
+    np = pytest.importorskip("numpy")
+    printed = np.array([[1, 2], [3, 4]])
+    turned = printed[::-1, ::-1]
+    monkeypatch.setattr(ocr_pages, "split_word_spans", lambda crop: [(0, 2)])
+    out = ocr_pages._turned_lines(_Engine(), [printed], [turned], [(0, [(0, 2)], 2.0)], [("", 0.0)])
+    assert out[0][0] == [("BIDS", 0.9)]
