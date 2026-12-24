@@ -1,0 +1,100 @@
+// implements: E-cg-fill-financials (D94 / OD-296) — the checked Chittorgarh fill on real Postgres.
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { and, eq } from 'drizzle-orm';
+// Relative imports, not the `@ipodhan/shared` alias (see rhp-promoters-peers-persist.integration.test.ts).
+import * as schema from '../../../packages/shared/src/db/schema';
+import { loadFigureEvidence } from '../../../packages/shared/src/repositories/final-figure-evidence';
+import { gateFinancialData, gateStatements } from '../../../packages/shared/src/utils/final-figures';
+import { readChittorgarhIssuerPageName } from '../../src/scrapers/chittorgarh-detail-issuer-contact.js';
+import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from '../../src/services/chittorgarh-value-fill.js';
+import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const pool = createUtcPool({ ...resolveTestPoolTarget(), max: 3 });
+const IPO_ID = '00000000-0000-4000-8000-0000000d9400';
+const HTML = readFileSync(
+  fileURLToPath(new URL('../fixtures/chittorgarh/chittorgarh-dove-soft-detail-2026-10-03.html', import.meta.url)),
+  'utf8'
+);
+const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [] } as never;
+const silent = { info: () => {}, warn: () => {} };
+
+describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres', () => {
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  const clear = () => db.delete(schema.ipos).where(eq(schema.ipos.id, IPO_ID));
+  const run = (html = HTML) =>
+    runChittorgarhValueFill({
+      ...makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => html, logger: silent }),
+      // The page-link judge reads every linked page; the IPO's own page name is still checked.
+      pageIsOwn: async () => true,
+      loadCandidates: async () => [
+        {
+          ipoId: IPO_ID,
+          slug: 'd94-fill-test',
+          companyName: readChittorgarhIssuerPageName(HTML)!,
+          verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/',
+        },
+      ],
+    });
+  const data = async () => (await db.select().from(schema.financialData).where(eq(schema.financialData.ipoId, IPO_ID)))[0];
+  const statement = async (fy: number) =>
+    (await db.select().from(schema.financialStatements).where(and(eq(schema.financialStatements.ipoId, IPO_ID), eq(schema.financialStatements.fiscalYear, fy))))[0];
+
+  beforeAll(async () => {
+    const { rows } = await pool.query('select current_database()');
+    if (rows[0].current_database !== 'ipodhan_test') throw new Error(`Refusing: connected to ${rows[0].current_database}`);
+    db = drizzle(pool, { schema });
+  });
+  afterAll(async () => {
+    await clear();
+    await pool.end();
+  });
+  beforeEach(async () => {
+    await clear();
+    await db.insert(schema.ipos).values({
+      id: IPO_ID, companyName: readChittorgarhIssuerPageName(HTML)!, slug: 'd94-fill-test', segment: 'SME',
+      offeringType: 'IPO', status: 'OPEN',
+    } as never);
+    await db.insert(schema.documents).values({
+      ipoId: IPO_ID, type: 'RHP', url: 'https://example.com/d94-rhp.pdf', title: 'RHP',
+    } as never);
+  });
+
+  it('fills blank figures, marks each with URL and fetch time, and the page gate shows them', async () => {
+    const summary = await run();
+    expect(summary).toMatchObject({ read: 1, failed: [], cleared: 0 });
+    expect((await data()).netWorth).toBe('70.69');
+    expect((await statement(2026)).totalIncome).toBe('274.74');
+
+    const [mark] = await db
+      .select()
+      .from(schema.fieldSources)
+      .where(and(eq(schema.fieldSources.ipoId, IPO_ID), eq(schema.fieldSources.fieldName, 'netWorth'), eq(schema.fieldSources.rowKey, '')));
+    expect(mark.source).toBe('CHITTORGARH');
+    expect(mark.dataLineage).toMatchObject({ method: 'CHITTORGARH_VALUE_FILL', value: '70.69', url: expect.stringContaining('chittorgarh.com'), fetchedAt: expect.any(String) });
+
+    const evidence = await loadFigureEvidence(db as never, IPO_ID);
+    const ipo = { status: 'OPEN' };
+    expect(gateFinancialData(ipo, await data(), evidence).netWorth).toBe('70.69');
+    const rows = await db.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, IPO_ID));
+    expect(gateStatements(ipo, rows as never[], evidence).map((r: any) => r.totalIncome)).not.toContain(null);
+  });
+
+  it('writes nothing new on a second run, and follows the page when it changes', async () => {
+    await run();
+    expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
+    await run(HTML.replaceAll('274.74', '280.00'));
+    expect((await statement(2026)).totalIncome).toBe('280.00');
+  });
+
+  it('never replaces a figure a document wrote', async () => {
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '71.00' } as never);
+    await db.insert(schema.fieldSources).values({ ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'netWorth', source: 'DRHP' } as never);
+    await run();
+    expect((await data()).netWorth).toBe('71.00');
+  });
+});

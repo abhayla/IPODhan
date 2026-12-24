@@ -1,7 +1,8 @@
 import { NEW_FIELDS } from '@ipodhan/shared/write-path';
 
-// D52 / D63: Chittorgarh only CHECKS a document-only field, it never fills one. The page fields come from the
-// new-field registry (a field whose sources omit CHITTORGARH); the lists below are the tables and columns
+// D52 / D63: an ordinary write door takes no Chittorgarh value for a document-only field (D94 fills the figures
+// through `chittorgarh-value-fill.ts` alone). The page fields come from the new-field registry (a field whose
+// sources omit CHITTORGARH, or that is `checkedFillOnly`); the lists below are the tables and columns
 // that hold the same kinds of figure (financials, shareholding, KPIs, peers, risks, reservation) but are not
 // registry storage.
 const WHOLE_TABLES = [
@@ -30,7 +31,8 @@ const fold = (name: string): string => name.replace(/_/g, '').toLowerCase();
 
 const COLUMNS = new Set<string>(
   [
-    ...NEW_FIELDS.filter((f) => !f.sources.includes('CHITTORGARH')).flatMap((f) => Object.entries(f.storage)),
+    // D94: a `checkedFillOnly` field stays refused at every ordinary door; only the checked fill writes it.
+    ...NEW_FIELDS.filter((f) => f.checkedFillOnly || !f.sources.includes('CHITTORGARH')).flatMap((f) => Object.entries(f.storage)),
     ...Object.entries(EXTRA_COLUMNS),
   ].flatMap(([table, columns]) => columns.map((column) => `${table}.${fold(column)}`))
 );

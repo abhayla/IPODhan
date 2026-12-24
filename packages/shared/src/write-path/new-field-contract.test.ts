@@ -129,10 +129,17 @@ describe('source rows use their own values (review R-2028-1)', () => {
 
 describe('rank rows (D52, D59)', () => {
   const tiers = (field: string) => rankTiers(SEED_RANK_RULES, 'BSE_MAINBOARD', field);
-  it('document-only fields never rank an exchange or Chittorgarh', () => {
-    for (const field of ['financials', 'shareholding', 'kpis', 'objectives']) {
+  it('document figures rank Chittorgarh last and never an exchange (D94)', () => {
+    for (const field of ['financials', 'shareholding', 'kpis', 'objectives', 'reservation', 'shares_pre_issue', 'shares_post_issue']) {
+      const flat = tiers(field).flat();
+      expect(flat.slice(-2)).toEqual(['CHITTORGARH', 'LEGACY']);
+      expect(flat).not.toContain('BSE');
+    }
+    expect(tiers('market_maker_name').flat().slice(-2)).toEqual(['CHITTORGARH', 'LEGACY']);
+  });
+  it('written text never ranks Chittorgarh (D94: copyright)', () => {
+    for (const field of ['company_description', 'competitive_strengths']) {
       expect(tiers(field).flat()).not.toContain('CHITTORGARH');
-      expect(tiers(field).flat()).not.toContain('BSE');
     }
   });
   it('subscription: own exchange, other exchange, Chittorgarh', () => {
