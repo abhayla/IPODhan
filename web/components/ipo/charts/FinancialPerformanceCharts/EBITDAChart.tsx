@@ -153,7 +153,6 @@ export function EBITDAChart({
         ]}
         xAxisKey="year"
         xAxisLabel="Fiscal Year"
-        yAxisLabel="EBITDA (₹ Crores)"
         yAxisFormatter={yAxisFormatter}
         tooltipFormatter={tooltipFormatter}
         height={height}

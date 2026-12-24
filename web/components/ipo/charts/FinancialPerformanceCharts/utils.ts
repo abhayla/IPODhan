@@ -13,10 +13,8 @@ import type {
   FinancialDataFromDB,
   FinancialStatementView,
   FinancialChartDataWithMargins,
-  DataCompletenessResult,
   GrowthTrend,
   FinancialRatioItem,
-  IndustryBenchmarks,
 } from './types';
 
 /**
@@ -90,239 +88,92 @@ export function calculateEBITDAMargin(
   return (ebitda / revenue) * 100;
 }
 
+type ChartFigures = Pick<FinancialChartDataWithMargins, 'revenue' | 'profit' | 'ebitda' | 'totalIncome'>;
+
+const toCrore = (v: string | null | undefined, unit: string): number | null => {
+  const n = parseNumeric(v);
+  if (n === null) return null;
+  if (unit === 'MILLION') return n / 10;
+  if (unit === 'LAKH') return n / 100;
+  return n;
+};
+
 /**
- * Transform financial data with calculated margins and growth rates
- *
- * Converts database financial data (wide format) to chart-ready data
- * (long format) with calculated margins and YoY growth percentages.
- *
- * @param data - Financial data from database
- * @returns Array of financial data points with margins and growth
- *
- * @example
- * ```ts
- * const data = {
- *   revenueFy2022: "1000", revenueFy2023: "1500", revenueFy2024: "2000",
- *   profitFy2022: "200", profitFy2023: "300", profitFy2024: "400",
- *   ebitdaFy2022: "300", ebitdaFy2023: "450", ebitdaFy2024: "600",
- * };
- *
- * const chartData = transformFinancialDataWithMargins(data);
- * // Returns: [
- * //   {
- * //     year: 'FY2022',
- * //     revenue: 1000, profit: 200, ebitda: 300,
- * //     profitMargin: 20.0, ebitdaMargin: 30.0,
- * //     revenueGrowth: null, // No previous year
- * //   },
- * //   {
- * //     year: 'FY2023',
- * //     revenue: 1500, profit: 300, ebitda: 450,
- * //     profitMargin: 20.0, ebitdaMargin: 30.0,
- * //     revenueGrowth: 50.0, // (1500-1000)/1000 * 100
- * //   },
- * //   ...
- * // ]
- * ```
+ * Figures per full fiscal year: the FY2022-FY2024 columns, then every full year the statement rows
+ * print (restated wins over standalone). The columns stop at FY2024; later years exist only in the rows.
  */
-export function transformFinancialDataWithMargins(
-  data: FinancialDataFromDB | null
-): FinancialChartDataWithMargins[] {
-  if (!data) return [];
-
-  // Parse all numeric values
-  const revenue2022 = parseNumeric(data.revenueFy2022);
-  const revenue2023 = parseNumeric(data.revenueFy2023);
-  const revenue2024 = parseNumeric(data.revenueFy2024);
-
-  const profit2022 = parseNumeric(data.profitFy2022);
-  const profit2023 = parseNumeric(data.profitFy2023);
-  const profit2024 = parseNumeric(data.profitFy2024);
-
-  const ebitda2022 = parseNumeric(data.ebitdaFy2022);
-  const ebitda2023 = parseNumeric(data.ebitdaFy2023);
-  const ebitda2024 = parseNumeric(data.ebitdaFy2024);
-
-  const totalIncome2022 = parseNumeric(data.totalIncomeFy2022);
-  const totalIncome2023 = parseNumeric(data.totalIncomeFy2023);
-  const totalIncome2024 = parseNumeric(data.totalIncomeFy2024);
-
-  const years: FinancialChartDataWithMargins[] = [];
-
-  // FY2022
-  if (
-    revenue2022 !== null ||
-    profit2022 !== null ||
-    ebitda2022 !== null ||
-    totalIncome2022 !== null
-  ) {
-    years.push({
-      year: 'FY2022',
-      revenue: revenue2022,
-      profit: profit2022,
-      ebitda: ebitda2022,
-      totalIncome: totalIncome2022,
-      profitMargin: calculateProfitMargin(revenue2022, profit2022),
-      ebitdaMargin: calculateEBITDAMargin(revenue2022, ebitda2022),
-      revenueGrowth: null, // No previous year
-      profitGrowth: null,
-      ebitdaGrowth: null,
+function chartFigures(
+  data: FinancialDataFromDB | null,
+  statements: FinancialStatementView[],
+  priceCap?: number | null
+): Map<number, ChartFigures> {
+  const years = new Map<number, ChartFigures>();
+  const put = (year: number, next: ChartFigures) => {
+    const old = years.get(year);
+    const merged = {
+      revenue: next.revenue ?? old?.revenue ?? null,
+      profit: next.profit ?? old?.profit ?? null,
+      ebitda: next.ebitda ?? old?.ebitda ?? null,
+      totalIncome: next.totalIncome ?? old?.totalIncome ?? null,
+    };
+    if (Object.values(merged).some((v) => v !== null)) years.set(year, merged);
+  };
+  for (const fy of [2022, 2023, 2024] as const) {
+    put(fy, {
+      revenue: parseNumeric(data?.[`revenueFy${fy}`]),
+      profit: parseNumeric(data?.[`profitFy${fy}`]),
+      ebitda: parseNumeric(data?.[`ebitdaFy${fy}`]),
+      totalIncome: parseNumeric(data?.[`totalIncomeFy${fy}`]),
     });
   }
-
-  // FY2023
-  if (
-    revenue2023 !== null ||
-    profit2023 !== null ||
-    ebitda2023 !== null ||
-    totalIncome2023 !== null
-  ) {
-    years.push({
-      year: 'FY2023',
-      revenue: revenue2023,
-      profit: profit2023,
-      ebitda: ebitda2023,
-      totalIncome: totalIncome2023,
-      profitMargin: calculateProfitMargin(revenue2023, profit2023),
-      ebitdaMargin: calculateEBITDAMargin(revenue2023, ebitda2023),
-      revenueGrowth: calculateGrowth(revenue2022, revenue2023),
-      profitGrowth: calculateGrowth(profit2022, profit2023),
-      ebitdaGrowth: calculateGrowth(ebitda2022, ebitda2023),
+  const full = showableRows(sanitizeStatementRows(statements, { priceCap }).rows.filter(hasStatementFigure))
+    .filter((r) => isFullYearRow(r))
+    .sort((a, b) => Number(a.basis === 'RESTATED') - Number(b.basis === 'RESTATED'));
+  for (const row of full) {
+    put(row.fiscalYear, {
+      revenue: toCrore(row.revenue, row.unit),
+      profit: toCrore(row.pat, row.unit),
+      ebitda: toCrore(row.ebitda, row.unit),
+      totalIncome: toCrore(row.totalIncome, row.unit),
     });
   }
-
-  // FY2024
-  if (
-    revenue2024 !== null ||
-    profit2024 !== null ||
-    ebitda2024 !== null ||
-    totalIncome2024 !== null
-  ) {
-    years.push({
-      year: 'FY2024',
-      revenue: revenue2024,
-      profit: profit2024,
-      ebitda: ebitda2024,
-      totalIncome: totalIncome2024,
-      profitMargin: calculateProfitMargin(revenue2024, profit2024),
-      ebitdaMargin: calculateEBITDAMargin(revenue2024, ebitda2024),
-      revenueGrowth: calculateGrowth(revenue2023, revenue2024),
-      profitGrowth: calculateGrowth(profit2023, profit2024),
-      ebitdaGrowth: calculateGrowth(ebitda2023, ebitda2024),
-    });
-  }
-
   return years;
 }
 
-/**
- * Calculate data completeness percentage
- *
- * Checks how many of the core financial fields have data.
- * Returns percentage (0-100) and list of missing fields.
- *
- * @param data - Financial data from database
- * @returns Data completeness result with percentage and missing fields
- *
- * @example
- * ```ts
- * const result = calculateDataCompleteness(financialData);
- * // Returns: {
- * //   percentage: 67,
- * //   filledFields: 6,
- * //   totalFields: 9,
- * //   missingFields: ['ebitdaFy2022', 'ebitdaFy2023', 'ebitdaFy2024']
- * // }
- * ```
- */
-export function calculateDataCompleteness(
-  data: FinancialDataFromDB | null
-): DataCompletenessResult {
-  if (!data) {
-    return {
-      percentage: 0,
-      filledFields: 0,
-      totalFields: 9,
-      missingFields: [
-        'revenueFy2022', 'revenueFy2023', 'revenueFy2024',
-        'profitFy2022', 'profitFy2023', 'profitFy2024',
-        'ebitdaFy2022', 'ebitdaFy2023', 'ebitdaFy2024',
-      ],
-    };
-  }
-
-  // Top-line completeness counts revenue OR total income (#54): the compact
-  // Chittorgarh source carries "Total Income" but not "Revenue from operations",
-  // so counting only revenue under-reports ~132 IPOs as "No revenue data".
-  const topLine = (rev: string | null | undefined, inc: string | null | undefined) =>
-    rev !== null && rev !== undefined && rev !== '' ? rev : inc;
-  const fields = [
-    { name: 'revenueFy2022', value: topLine(data.revenueFy2022, data.totalIncomeFy2022) },
-    { name: 'revenueFy2023', value: topLine(data.revenueFy2023, data.totalIncomeFy2023) },
-    { name: 'revenueFy2024', value: topLine(data.revenueFy2024, data.totalIncomeFy2024) },
-    { name: 'profitFy2022', value: data.profitFy2022 },
-    { name: 'profitFy2023', value: data.profitFy2023 },
-    { name: 'profitFy2024', value: data.profitFy2024 },
-    { name: 'ebitdaFy2022', value: data.ebitdaFy2022 },
-    { name: 'ebitdaFy2023', value: data.ebitdaFy2023 },
-    { name: 'ebitdaFy2024', value: data.ebitdaFy2024 },
-  ];
-
-  const filledFields = fields.filter((f) => f.value !== null && f.value !== '').length;
-  const missingFields = fields
-    .filter((f) => f.value === null || f.value === '')
-    .map((f) => f.name);
-
-  return {
-    percentage: Math.round((filledFields / fields.length) * 100),
-    filledFields,
-    totalFields: fields.length,
-    missingFields,
-  };
+export function transformFinancialDataWithMargins(
+  data: FinancialDataFromDB | null,
+  statements: FinancialStatementView[] = [],
+  priceCap?: number | null
+): FinancialChartDataWithMargins[] {
+  const figures = chartFigures(data, statements, priceCap);
+  return [...figures.keys()]
+    .sort((a, b) => a - b)
+    .map((year) => {
+      const f = figures.get(year)!;
+      const previous = figures.get(year - 1);
+      return {
+        year: `FY${year}`,
+        ...f,
+        profitMargin: calculateProfitMargin(f.revenue, f.profit),
+        ebitdaMargin: calculateEBITDAMargin(f.revenue, f.ebitda),
+        revenueGrowth: calculateGrowth(previous?.revenue ?? null, f.revenue),
+        profitGrowth: calculateGrowth(previous?.profit ?? null, f.profit),
+        ebitdaGrowth: calculateGrowth(previous?.ebitda ?? null, f.ebitda),
+      };
+    });
 }
 
-/**
- * Check if financial data has sufficient information to render charts
- *
- * Minimum requirement: At least 2 consecutive years of revenue OR profit data
- *
- * @param data - Financial data from database
- * @returns True if sufficient data exists, false otherwise
- *
- * @example
- * ```ts
- * // Has FY2023 and FY2024 revenue
- * hasMinimumFinancialData({ revenueFy2023: "100", revenueFy2024: "150", ... }); // true
- *
- * // Only has FY2022 revenue
- * hasMinimumFinancialData({ revenueFy2022: "100", ... }); // false
- *
- * // No data
- * hasMinimumFinancialData(null); // false
- * ```
- */
-export function hasMinimumFinancialData(data: FinancialDataFromDB | null): boolean {
-  if (!data) return false;
-
-  // Count top-line years — revenue OR total income (#54). The compact Chittorgarh
-  // source carries total income but not "Revenue from operations", so counting only
-  // revenue wrongly gates the whole section as "Financial Performance Data Unavailable"
-  // for income-only IPOs even though the charts can plot total income.
-  const topLineYears = [
-    parseNumeric(data.revenueFy2022) ?? parseNumeric(data.totalIncomeFy2022),
-    parseNumeric(data.revenueFy2023) ?? parseNumeric(data.totalIncomeFy2023),
-    parseNumeric(data.revenueFy2024) ?? parseNumeric(data.totalIncomeFy2024),
-  ].filter((v) => v !== null).length;
-
-  // Count profit years
-  const profitYears = [
-    parseNumeric(data.profitFy2022),
-    parseNumeric(data.profitFy2023),
-    parseNumeric(data.profitFy2024),
-  ].filter((v) => v !== null).length;
-
-  // Need at least 2 years of top-line OR profit data
-  return topLineYears >= 2 || profitYears >= 2;
+/** A chart needs two points: two years of revenue (or total income), or two years of profit. */
+export function hasMinimumFinancialData(
+  data: FinancialDataFromDB | null,
+  statements: FinancialStatementView[] = [],
+  priceCap?: number | null
+): boolean {
+  const years = [...chartFigures(data, statements, priceCap).values()];
+  return (
+    years.filter((y) => (y.revenue ?? y.totalIncome) !== null).length >= 2 ||
+    years.filter((y) => y.profit !== null).length >= 2
+  );
 }
 
 /**
@@ -417,142 +268,97 @@ export function calculateGrowthTrends(
   return trends;
 }
 
+type YearNamed = 'currentRatio' | 'quickRatio' | 'inventoryTurnover';
+
 /**
- * Prepare financial ratios for grid display
- *
- * Converts raw ratio values into display-ready format with
- * trend indicators and color schemes.
- *
- * @param data - Financial data from database
- * @param industryBenchmarks - Optional industry benchmarks for comparison
- * @returns Array of financial ratio items for grid display
- *
- * @example
- * ```ts
- * const ratios = prepareFinancialRatios(financialData, {
- *   industryPe: 25,
- *   sectorName: 'Technology'
- * });
- * // Returns array of ratio items with formatted values and trends
- * ```
+ * Cards for the figures no other block prints. ROE, RoNW and P/E have their own KPI tiles.
+ * A liquidity or turnover ratio is shown only with the year of its column, unless an admin saved it.
  */
 export function prepareFinancialRatios(
   data: FinancialDataFromDB,
-  industryBenchmarks?: IndustryBenchmarks
+  adminFinal: readonly string[] = []
 ): FinancialRatioItem[] {
   const ratios: FinancialRatioItem[] = [];
-  const named = (label: string, field: 'roe' | 'ronw' | 'peRatio') => {
-    const year = data.periodYears?.[field];
-    return year ? `${label} (FY${year})` : label;
-  };
-
-  // ROE (Return on Equity)
-  const roe = parseNumeric(data.roe);
-  if (roe !== null) {
+  const named = (label: string, year: number | undefined) => (year ? `${label} (FY${year})` : label);
+  const times = (
+    value: number,
+    label: string,
+    description: string,
+    bands: (v: number) => FinancialRatioItem['colorScheme']
+  ) => {
+    const colorScheme = bands(value);
     ratios.push({
-      label: named('ROE', 'roe'),
-      value: `${roe.toFixed(2)}%`,
-      rawValue: roe,
-      trend: roe >= 15 ? 'up' : roe >= 10 ? 'neutral' : 'down',
+      label,
+      value: `${value.toFixed(2)}x`,
+      rawValue: value,
+      trend: colorScheme === 'green' ? 'up' : colorScheme === 'red' ? 'down' : 'neutral',
       trendPercentage: null,
-      description: 'Return on Equity - Profitability efficiency',
-      unit: '%',
-      colorScheme: roe >= 15 ? 'green' : roe >= 10 ? 'blue' : 'red',
-    });
-  }
-
-  // Debt-to-Equity Ratio
-  const debtToEquity = parseNumeric(data.debtToEquity);
-  if (debtToEquity !== null) {
-    ratios.push({
-      label: 'Debt-to-Equity',
-      value: `${debtToEquity.toFixed(2)}x`,
-      rawValue: debtToEquity,
-      trend: debtToEquity <= 1 ? 'up' : debtToEquity <= 2 ? 'neutral' : 'down',
-      trendPercentage: null,
-      description: 'Leverage ratio - Lower is better',
-      unit: 'x',
-      colorScheme: debtToEquity <= 1 ? 'green' : debtToEquity <= 2 ? 'blue' : 'red',
-    });
-  }
-
-  // Current Ratio
-  const currentRatio = parseNumeric(data.currentRatio);
-  if (currentRatio !== null) {
-    ratios.push({
-      label: 'Current Ratio',
-      value: `${currentRatio.toFixed(2)}x`,
-      rawValue: currentRatio,
-      trend: currentRatio >= 1.5 ? 'up' : currentRatio >= 1 ? 'neutral' : 'down',
-      trendPercentage: null,
-      description: 'Liquidity ratio - Ability to cover short-term liabilities',
-      unit: 'x',
-      colorScheme: currentRatio >= 1.5 ? 'green' : currentRatio >= 1 ? 'blue' : 'red',
-    });
-  }
-
-  // Quick Ratio
-  const quickRatio = parseNumeric(data.quickRatio);
-  if (quickRatio !== null) {
-    ratios.push({
-      label: 'Quick Ratio',
-      value: `${quickRatio.toFixed(2)}x`,
-      rawValue: quickRatio,
-      trend: quickRatio >= 1 ? 'up' : quickRatio >= 0.5 ? 'neutral' : 'down',
-      trendPercentage: null,
-      description: 'Short-term liquidity without inventory',
-      unit: 'x',
-      colorScheme: quickRatio >= 1 ? 'green' : quickRatio >= 0.5 ? 'blue' : 'red',
-    });
-  }
-
-  // P/E Ratio (with industry comparison if available)
-  const peRatio = parseNumeric(data.peRatio);
-  if (peRatio !== null) {
-    let trend: 'up' | 'down' | 'neutral' = 'neutral';
-    let colorScheme: FinancialRatioItem['colorScheme'] = 'blue';
-
-    if (industryBenchmarks?.industryPe) {
-      const industryPe = industryBenchmarks.industryPe;
-      if (peRatio < industryPe * 0.8) {
-        trend = 'up'; // Undervalued
-        colorScheme = 'green';
-      } else if (peRatio > industryPe * 1.2) {
-        trend = 'down'; // Overvalued
-        colorScheme = 'red';
-      }
-    }
-
-    ratios.push({
-      label: named('P/E Ratio', 'peRatio'),
-      value: `${peRatio.toFixed(2)}x`,
-      rawValue: peRatio,
-      trend,
-      trendPercentage: null,
-      description: industryBenchmarks?.industryPe
-        ? `Industry Avg: ${industryBenchmarks.industryPe.toFixed(2)}x`
-        : 'Price-to-Earnings ratio',
+      description,
       unit: 'x',
       colorScheme,
     });
+  };
+
+  const debtToEquity = parseNumeric(data.debtToEquity);
+  if (debtToEquity !== null) {
+    times(debtToEquity, named('Debt-to-Equity', data.periodYears?.debtToEquity), 'Leverage ratio - Lower is better',
+      (v) => (v <= 1 ? 'green' : v <= 2 ? 'blue' : 'red'));
   }
 
-  // RONW (Return on Net Worth)
-  const ronw = parseNumeric(data.ronw);
-  if (ronw !== null) {
-    ratios.push({
-      label: named('RONW', 'ronw'),
-      value: `${ronw.toFixed(2)}%`,
-      rawValue: ronw,
-      trend: ronw >= 15 ? 'up' : ronw >= 10 ? 'neutral' : 'down',
-      trendPercentage: null,
-      description: 'Return on Net Worth',
-      unit: '%',
-      colorScheme: ronw >= 15 ? 'green' : ronw >= 10 ? 'blue' : 'red',
-    });
-  }
+  const dated = (field: YearNamed, label: string, description: string, bands: (v: number) => FinancialRatioItem['colorScheme']) => {
+    const value = parseNumeric(data[field]);
+    const year = field === 'quickRatio' ? undefined : data.periodYears?.[field];
+    if (value === null || (!year && !adminFinal.includes(field))) return;
+    times(value, named(label, year), description, bands);
+  };
+  dated('currentRatio', 'Current Ratio', 'Liquidity ratio - Ability to cover short-term liabilities',
+    (v) => (v >= 1.5 ? 'green' : v >= 1 ? 'blue' : 'red'));
+  dated('quickRatio', 'Quick Ratio', 'Short-term liquidity without inventory',
+    (v) => (v >= 1 ? 'green' : v >= 0.5 ? 'blue' : 'red'));
+  dated('inventoryTurnover', 'Inventory Turnover', 'How many times stock was sold in the year', () => 'gray');
 
   return ratios;
+}
+
+/** Stored amounts (₹ Cr) that the statements table does not print for their year. */
+export function prepareStoredAmounts(
+  data: FinancialDataFromDB | null,
+  statements: FinancialStatementView[],
+  priceCap?: number | null
+): FinancialRatioItem[] {
+  if (!data) return [];
+  const { years, rows } = restatedStatementTable(statements, priceCap);
+  const printed = (label: string, year?: number) =>
+    rows
+      .find((r) => r.label === label)
+      ?.values.some((v, i) => v !== null && (year === undefined || years[i].fiscalYear === year)) ?? false;
+  const out: FinancialRatioItem[] = [];
+  const add = (raw: string | null | undefined, label: string) => {
+    const value = parseNumeric(raw);
+    if (value === null) return;
+    out.push({
+      label,
+      value: formatFinancialValue(value),
+      rawValue: value,
+      trend: 'neutral',
+      trendPercentage: null,
+      description: '',
+      unit: '₹ Cr',
+      colorScheme: 'gray',
+    });
+  };
+  const netWorthYear = data.periodYears?.netWorth;
+  if (!printed('Net worth (₹ Cr)', netWorthYear)) {
+    add(data.netWorth, netWorthYear ? `Net Worth (FY${netWorthYear})` : 'Net Worth');
+  }
+  if (!statements.some((s) => (s as { totalAssets?: string | null }).totalAssets)) add(data.totalAssets, 'Total Assets');
+  for (const fy of [2022, 2023, 2024] as const) {
+    if (!printed('Revenue from operations (₹ Cr)', fy)) add(data[`revenueFy${fy}`], `Revenue (FY${fy})`);
+    if (!printed('Total income (₹ Cr)', fy)) add(data[`totalIncomeFy${fy}`], `Total Income (FY${fy})`);
+    if (!printed('EBITDA (₹ Cr)', fy)) add(data[`ebitdaFy${fy}`], `EBITDA (FY${fy})`);
+    if (!printed('Profit after tax (₹ Cr)', fy)) add(data[`profitFy${fy}`], `Profit after Tax (FY${fy})`);
+  }
+  return out;
 }
 
 /**
@@ -658,6 +464,7 @@ export function restatedStatementTable(stored: FinancialStatementView[], priceCa
       values: years.map((y) => toCrore(y.opCashFlow, y.unit)),
     },
     { label: 'Basic EPS (₹)', values: years.map((y) => toNumber(y.epsBasic)) },
+    { label: 'Diluted EPS (₹)', values: years.map((y) => toNumber(y.epsDiluted)) },
     returnOnNetWorth,
     { label: 'DSCR', values: years.map((y) => toNumber(y.dscr)) },
     { label: 'Rent expense (₹ Cr)', values: years.map((y) => toCrore(y.rentExpense, y.unit)) },
@@ -670,7 +477,13 @@ export function restatedStatementTable(stored: FinancialStatementView[], priceCa
 export function hasFinancialsContent(
   data: FinancialDataFromDB | null,
   statements: FinancialStatementView[],
-  priceCap?: number | null
+  priceCap?: number | null,
+  adminFinal: readonly string[] = []
 ): boolean {
-  return hasMinimumFinancialData(data) || restatedStatementTable(statements, priceCap).rows.length > 0;
+  return (
+    hasMinimumFinancialData(data, statements, priceCap) ||
+    restatedStatementTable(statements, priceCap).rows.length > 0 ||
+    (data !== null && prepareFinancialRatios(data, adminFinal).length > 0) ||
+    prepareStoredAmounts(data, statements, priceCap).length > 0
+  );
 }

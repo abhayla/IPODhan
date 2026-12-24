@@ -15,7 +15,8 @@ import {
   hasMinimumFinancialData,
   hasFinancialsContent,
   restatedStatementTable,
-  calculateDataCompleteness,
+  prepareFinancialRatios,
+  prepareStoredAmounts,
 } from './utils';
 import { RevenueChart } from './RevenueChart';
 import { ProfitabilityChart } from './ProfitabilityChart';
@@ -51,8 +52,7 @@ export default function FinancialPerformanceCharts({
   financialData,
   companyName,
   status,
-  industryBenchmarks,
-  peerData,
+  adminFinal = [],
   statements = [],
   priceCap,
   defaultExpanded = false,
@@ -61,30 +61,37 @@ export default function FinancialPerformanceCharts({
   // State for collapsible sections
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
-  const hasCharts = hasMinimumFinancialData(financialData);
+  const hasCharts = hasMinimumFinancialData(financialData, statements, priceCap);
 
   // Nothing to print: the block hides, and so does its tab (same predicate).
-  if (!hasFinancialsContent(financialData, statements, priceCap)) {
+  if (!hasFinancialsContent(financialData, statements, priceCap, adminFinal)) {
     return null;
   }
+
+  // Cards need one value each, not two years, and are never folded away with the charts.
+  const cards = [
+    ...(financialData ? prepareFinancialRatios(financialData, adminFinal) : []),
+    ...prepareStoredAmounts(financialData, statements, priceCap),
+  ];
+  const cardGrid = cards.length > 0 && (
+    <div className="bg-card rounded-lg border p-2 sm:p-6">
+      <FinancialRatiosGrid ratios={cards} />
+    </div>
+  );
 
   if (!hasCharts) {
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
+        {cardGrid}
         <RestatedStatementsTable statements={statements} priceCap={priceCap} />
       </section>
     );
   }
 
   // Transform data with margins and growth
-  const chartData = transformFinancialDataWithMargins(financialData);
+  const chartData = transformFinancialDataWithMargins(financialData, statements, priceCap);
 
   // Calculate data completeness
-  const completeness = calculateDataCompleteness(financialData);
-
-  // Determine if we should show warning
-  const showCompletenessWarning = completeness.percentage < 67;
-
   return (
     <section
       className="space-y-6"
@@ -110,33 +117,6 @@ export default function FinancialPerformanceCharts({
             >
               Comprehensive analysis of {companyName}'s financial trends across fiscal years
             </p>
-
-            {/* Data completeness indicator */}
-            <div className="flex items-center gap-4 mt-3">
-              <div className="flex items-center gap-2">
-                <div className="h-2 w-24 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-500 ${
-                      completeness.percentage >= 80
-                        ? 'bg-green-500'
-                        : completeness.percentage >= 50
-                        ? 'bg-amber-500'
-                        : 'bg-red-500'
-                    }`}
-                    style={{ width: `${completeness.percentage}%` }}
-                    aria-label={`Data completeness: ${completeness.percentage}%`}
-                  />
-                </div>
-                <span className="text-xs text-gray-600 dark:text-gray-400">
-                  {completeness.percentage}% data available
-                </span>
-              </div>
-              {showCompletenessWarning && (
-                <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-                  ⚠️ Limited data
-                </span>
-              )}
-            </div>
           </div>
 
           {/* Expand/Collapse Button */}
@@ -169,7 +149,7 @@ export default function FinancialPerformanceCharts({
           {/* Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Revenue Chart */}
-            <div className="bg-card rounded-lg border p-6">
+            <div className="bg-card rounded-lg border p-2 sm:p-6">
               <RevenueChart
                 data={chartData}
                 companyName={companyName}
@@ -179,7 +159,7 @@ export default function FinancialPerformanceCharts({
             </div>
 
             {/* Profitability Chart */}
-            <div className="bg-card rounded-lg border p-6">
+            <div className="bg-card rounded-lg border p-2 sm:p-6">
               <ProfitabilityChart
                 data={chartData}
                 companyName={companyName}
@@ -191,23 +171,12 @@ export default function FinancialPerformanceCharts({
 
           {/* EBITDA Chart (Full Width if data exists) */}
           {chartData.some((d) => d.ebitda !== null) && (
-            <div className="bg-card rounded-lg border p-6">
+            <div className="bg-card rounded-lg border p-2 sm:p-6">
               <EBITDAChart
                 data={chartData}
                 companyName={companyName}
                 height={300}
                 showMargin={true}
-              />
-            </div>
-          )}
-
-          {/* Financial Ratios Grid */}
-          {financialData && (
-            <div className="bg-card rounded-lg border p-6">
-              <FinancialRatiosGrid
-                financialData={financialData}
-                industryBenchmarks={industryBenchmarks}
-                showComparison={!!industryBenchmarks}
               />
             </div>
           )}
@@ -223,13 +192,6 @@ export default function FinancialPerformanceCharts({
                   disclosures. Figures are presented in Indian Rupees (₹) Crores. YoY growth
                   percentages are calculated based on fiscal year comparisons.
                 </p>
-                {showCompletenessWarning && (
-                  <p className="text-amber-700 dark:text-amber-300 mt-2 font-medium">
-                    ⚠️ Note: Some financial data is incomplete. Missing fields:{' '}
-                    {completeness.missingFields.slice(0, 3).join(', ')}
-                    {completeness.missingFields.length > 3 && ` and ${completeness.missingFields.length - 3} more`}
-                  </p>
-                )}
               </div>
             </div>
           </div>
@@ -268,6 +230,7 @@ export default function FinancialPerformanceCharts({
           </div>
         </div>
       )}
+      {cardGrid}
       <RestatedStatementsTable statements={statements} priceCap={priceCap} />
     </section>
   );

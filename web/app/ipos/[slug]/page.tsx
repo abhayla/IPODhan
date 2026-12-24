@@ -73,6 +73,7 @@ import {
   DemandGraph,
 } from '@/components/ipo/charts';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
+import { isAdminFinal, YEAR_NAMED_FIELDS, type KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
 import { hasMinimumSubscriptionData } from '@/components/ipo/charts/SubscriptionDashboard/utils';
 import { IPOObjectivesSection } from '@/components/ipo-detail/IPOObjectivesSection';
 import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSection';
@@ -628,7 +629,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasFaq = buildIpoFaq(faqInput).length > 0;
 
   // A section and its tab share one condition, so a tab never opens onto nothing.
-  const showFinancials = hasFinancialsContent(financialData, financialStatementRows, ipo.priceRangeMax);
+  // An admin's saved figure is final (OD-102) and is shown with no year named.
+  const adminFinalFigures = YEAR_NAMED_FIELDS.filter((field) => {
+    const stored = storedFinancialData as (Partial<Record<typeof field, unknown>> & { kpiPeriods?: KpiPeriods | null }) | null | undefined;
+    const value = stored?.[field];
+    return value !== null && value !== undefined && isAdminFinal(field, Number(value), stored?.kpiPeriods);
+  });
+  const showFinancials = hasFinancialsContent(financialData, financialStatementRows, ipo.priceRangeMax, adminFinalFigures);
   const hasSubscriptionContent = showSubscription && hasMinimumSubscriptionData(subscriptions || []);
 
   // Sticky anchor nav (Screener pattern) — only sections that actually render
@@ -1072,6 +1079,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   status={ipo.status}
                   statements={financialStatementRows}
                   priceCap={ipo.priceRangeMax}
+                  adminFinal={adminFinalFigures}
                 />
                 </section>
               )}
