@@ -110,7 +110,7 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
       read?.value === null &&
       read.check?.detail === 'no_offer_for_sale';
   };
-  // A refused ruled table leaves `objectives` null and the persister saves the text-read table (OD-302).
+  // A refused ruled table leaves `objectives` null: nothing is saved (OD-325).
   const objects = input.switches.objectsQuoted ? items('objects_table') : null;
   if (objects && input.context.freshIssueInr == null) {
     // The total cannot be checked against the fresh issue, so the switch's promise is not met.
