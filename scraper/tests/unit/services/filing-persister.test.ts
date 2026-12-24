@@ -243,8 +243,9 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     expect(scraped.faceValue).toBe(2);
     expect(scraped.openDate).toBe('2026-09-01');
     expect(scraped.closeDate).toBe('2026-09-03');
-    expect(scraped.allotmentDate).toBe('2026-09-04');
-    expect(scraped.listingDate).toBe('2026-09-08');
+    // E-1: allotment and listing are recorded against the document, never claimed on `ipos`.
+    expect('allotmentDate' in scraped).toBe(false);
+    expect('listingDate' in scraped).toBe(false);
   });
 
   it('writes ipo_details timeline, category split, UPI cut-off and fresh/OFS in rupees', async () => {

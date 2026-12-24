@@ -150,3 +150,47 @@ def test_the_no_identifiable_promoter_sentence_in_body_prose_is_not_a_cover_stat
     field = run(pages, "RHP", "synthetic", "MAINBOARD")["fields"]["promoter_names"]
     assert field["check"]["detail"] == "our_promoters_statement_not_on_cover"
     assert field["state"] == "MISSED"
+
+
+# The cover statement as pdfplumber prints it: the second line is indented, and may cut a name in two.
+@pytest.mark.parametrize("cover, expected", [
+    ("  OUR PROMOTERS: ANUP RAMAVTAR GOYAL, NITESH CHAUDHARI, AMAN ANUP GOYAL, ORIENT DEALTRADE PRIVATE\n"
+     "                                  LIMITED AND GRETA INDUSTRIES PTE LIMITED\n  INITIAL PUBLIC OFFERING",
+     ["Anup Ramavtar Goyal", "Nitesh Chaudhari", "Aman Anup Goyal", "Orient Dealtrade Private Limited",
+      "Greta Industries Pte Limited"]),
+    ("THE PROMOTERS OF OUR COMPANY ARE NIKUNJ PARASHAR, MRIDUL BABBAR AND MANOJ\n"
+     "                              KANHAIYALAL AGRAWAL\n  INITIAL PUBLIC OFFER",
+     ["Nikunj Parashar", "Mridul Babbar", "Manoj Kanhaiyalal Agrawal"]),
+    ("  OUR PROMOTERS: SANDIP MOHANBHAI SORATHIA, PANKAJBHAI\n"
+     "      HARIBHAI BHANDERI AND JAYANTIBHAI CHANABHAI SORATHIA.\n   \n",
+     ["Sandip Mohanbhai Sorathia", "Pankajbhai Haribhai Bhanderi", "Jayantibhai Chanabhai Sorathia"]),
+])
+def test_an_indented_wrap_line_is_read_to_the_end(cover, expected):
+    from extract_filing import read_cover_promoters
+    assert read_cover_promoters([(0, cover)])[0] == expected
+
+
+@pytest.mark.parametrize("cover", [
+    "OUR PROMOTERS: ARUN GUPTA, AMITA GUPTA AND",
+    "OUR PROMOTERS: NIKUNJ PARASHAR, MRIDUL BABBAR LAKSHAY DANG. SAURABH AVINASH PATIL AND ANKIT KUMAR",
+])
+def test_a_list_that_cannot_be_read_whole_is_left_blank(cover):
+    from extract_filing import read_cover_promoters
+    assert read_cover_promoters([(0, cover)]) == ([], 0)
+
+
+@pytest.mark.parametrize("fixture", ["rkfal-sme-rhp.json", "rkfal-sme-drhp.json"])
+def test_a_stray_stop_inside_one_name_does_not_blank_the_list(fixture):
+    from extract_filing import read_cover_promoters
+    path = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "cover-block", fixture)
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    pages = data["pages"] if isinstance(data, dict) else data
+    pages = [tuple(p) if isinstance(p, list) else (i, p) for i, p in enumerate(pages)]
+    assert len(read_cover_promoters(pages)[0]) == 4
+
+
+def test_a_following_heading_is_not_glued_to_the_last_name():
+    from extract_filing import read_cover_promoters
+    cover = "OUR PROMOTERS: A KUMAR AND C GUPTA\n   GENERAL RISKS\n"
+    assert read_cover_promoters([(0, cover)])[0] == ["A Kumar", "C Gupta"]

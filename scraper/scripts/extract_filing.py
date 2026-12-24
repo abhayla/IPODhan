@@ -41,6 +41,7 @@ from market_maker_name import read_market_maker_name  # noqa: E402 — stdlib on
 from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
+import offer_timetable  # noqa: E402 — pure-python, stdlib only
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
 
@@ -1379,6 +1380,21 @@ def promoter_statement_tail(line):
 # A statement line that ends mid-list ("A, B AND") continues on the next line.
 _PROMOTER_LIST_CONTINUES = re.compile(r"(,|\bAND)\s*$", re.I)
 
+# The cover wraps the statement anywhere, mid-name included ("... AND MANOJ" / "KANHAIYALAL AGRAWAL").
+# An upper-case line of name characters that is not the next cover block is the rest of the list.
+_PROMOTER_WRAP_LINE = re.compile(r"^(?=.*[A-Z])[A-Z0-9 .,&'\u2019()/\-]+$")
+_PROMOTER_BLOCK_END = re.compile(
+    r"^(?:DETAILS|INITIAL|PUBLIC (?:ISSUE|OFFER)|TYPE|FRESH|OFFER|ISSUE|SIZE|RED HERRING|DRAFT|PROSPECTUS|"
+    r"BOOK|PLEASE|SCAN|CORPORATE|REGISTERED|GENERAL|NOTICE|NOT |RISK|STATUTORY|ABRIDGED|PAGE|OUR |THE |DATED|\(|100%)")
+
+
+def _promoter_list_wraps(statement, following):
+    line = following.strip()
+    if not line or statement.rstrip().endswith(".") and not _CORPORATE_SUFFIX_RX.search(statement.rstrip()):
+        return False
+    return bool(_PROMOTER_WRAP_LINE.match(line)) and not _PROMOTER_BLOCK_END.match(line)
+
+
 # The cover statement sits on the first pages of every SEBI ICDR offer document.
 _PROMOTER_COVER_PAGES = 5
 
@@ -1456,6 +1472,13 @@ def _unglue_and(raw, evidence):
     return raw
 
 
+# Two names run together ("MRIDUL BABBAR LAKSHAY DANG. SAURABH AVINASH PATIL", an OCR advert): a full stop
+# after a whole word, with a full name (two words or more) on BOTH sides. A stray stop inside one name
+# ("MR. MOHAMMED. IMRAN", "PROF. C GUPTA") is not that.
+_RUN_TOGETHER_RX = re.compile(
+    r"[A-Za-z]{2,}\s+(?!CORP\.)[A-Za-z]{4,}\.\s+[A-Za-z]{2,}\s+[A-Za-z]{2,}", re.I)
+
+
 def promoter_names_from_statement(raw, document=""):
     """Split the text after "OUR PROMOTER(S):" into title-cased names; [] when a join is unclear."""
     return _split_promoter_statement(raw, document) or []
@@ -1466,6 +1489,8 @@ def _split_promoter_statement(raw, document):
     raw = (raw or "").strip()
     raw = re.split(r"\s{2,}|(?<=[a-z])\s+INITIAL PUBLIC", raw)[0]
     raw = _unglue_and(raw, document)
+    if _RUN_TOGETHER_RX.search(raw):
+        return None
     names = []
     segments = raw.split(",")
     parts = []
@@ -1546,7 +1571,7 @@ def read_cover_promoters(page_texts):
     wrapped copy can never shorten the list another copy prints whole.
     A copy whose join is unclear gives ([], its page): a shorter copy never stands in for it.
     """
-    best, best_page = [], None
+    best, best_page, cut_page = [], None, None
     evidence = promoter_evidence(page_texts)
     for index, text in page_texts[:_PROMOTER_COVER_PAGES]:
         lines = (text or "").split("\n")
@@ -1556,16 +1581,23 @@ def read_cover_promoters(page_texts):
                 continue
             j = i
             while j + 1 < len(lines) and (_PROMOTER_LIST_CONTINUES.search(statement)
-                                          or re.match(r"\s*(?:LIMITED|LTD|AND)\b", lines[j + 1], re.I)):
+                                          or re.match(r"\s*(?:LIMITED|LTD|AND)\b", lines[j + 1], re.I)
+                                          or line == line.upper() and _promoter_list_wraps(statement, lines[j + 1])):
                 j += 1
-                statement = statement + " " + lines[j]
+                statement = statement.rstrip() + " " + lines[j].strip()
+            if _PROMOTER_LIST_CONTINUES.search(statement):
+                cut_page = index  # the page ended mid-list
+                continue
+            if _RUN_TOGETHER_RX.search(statement):
+                cut_page = index  # another copy of the statement may read whole
+                continue
             names = _split_promoter_statement(statement, evidence)
             if names is None:
                 return [], index
             # More names first, then more of each name: a copy that wraps inside the last one is cut short.
             if (len(names), sum(map(len, names))) > (len(best), sum(map(len, best))):
                 best, best_page = names, index
-    return best, best_page
+    return best, best_page if best else cut_page
 
 
 def emit_cover_promoters(page_texts, emit):
@@ -2983,7 +3015,7 @@ COVER_FACE_VALUE_RX = re.compile(
 COVER_SHARES_EACH_RX = re.compile(
     r"EQUITY\s+SHARES\s+OF\s+" + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:/\s*-)?\s*EACH\b", re.I)
 COVER_PRICE_RX = re.compile(
-    r"AT\s+(?:A|AN)\s+(?:ISSUE\s+)?PRICE\s+OF\s+" + _CV_CCY +
+    r"AT\s+(?:A|AN)\s+(?:(?:ISSUE|OFFER)\s+)?PRICE\s+OF\s+" + _CV_CCY +
     r"\s*([\d,]+(?:\.\d+)?)\s*/?\s*-?\s*PER\s+EQUITY\s+SHARE", re.I)
 COVER_BAND_RX = re.compile(
     r"PRICE\s+BAND\s*(?:OF|:)?\s*" + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:TO|[-–])\s*"
@@ -3347,6 +3379,27 @@ def _emit_cover_split(blob, total_shares, states_no_ofs, cover_page, emit):
             emit.put(name, split[leg], cover_page, "cover_fresh_plus_ofs_equals_total_shares", proof)
 
 
+# A fixed-price SME prospectus prints its lot in "Minimum Application Value, Market Lot and Trading
+# Lot", not on the cover (Maharaja Polyfab p.363).
+CONTRACT_SIZE_RX = re.compile(r"minimum\s+contract\s+size\s+of\s+([\d,]+)\s+Equity\s+Shares", re.I)
+MULTIPLES_RX = re.compile(r"in\s+multiples\s+of\s+([\d,]+)\s+Equity\s+Shares", re.I)
+
+
+def _market_lot(page_texts):
+    """(lot, page) only when every "minimum contract size" agrees and an allotment "multiples of"
+    sentence states the same number; else (None, None)."""
+    sizes, multiples = {}, set()
+    for idx, text in page_texts:
+        flat = re.sub(r"\s+", " ", text or "")
+        for m in CONTRACT_SIZE_RX.finditer(flat):
+            sizes.setdefault(_num(m.group(1)), idx)
+        multiples.update(_num(m.group(1)) for m in MULTIPLES_RX.finditer(flat))
+    if len(sizes) != 1:
+        return None, None
+    lot, page = next(iter(sizes.items()))
+    return (lot, page) if lot in multiples else (None, None)
+
+
 def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=None,
                                doc_type=None):
     """The SEBI ICDR cover-page offering headline, emitted under the SAME field
@@ -3467,7 +3520,10 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
 
     lm = COVER_LOT_RX.search(blob)
     lot = _num(lm.group(1)) if lm else None
-    emit.put("lot_size", lot, cover_page, "cover_lot_within_bounds", check_cover_lot(lot))
+    lot_page = cover_page
+    if lot is None and fixed and segment == "SME":
+        lot, lot_page = _market_lot(page_texts)
+    emit.put("lot_size", lot, lot_page, "cover_lot_within_bounds", check_cover_lot(lot))
 
     # ---- fresh vs OFS legs --------------------------------------------------
     # Only a cover that states the offer is ENTIRELY fresh gets its legs split
@@ -3636,6 +3692,17 @@ def _emit_group_holding(page_texts, emit, doc_type, holding, why):
     else:
         # The table reader's own failure is no reason once the holding was read another way.
         emit.null(name, answer["detail"] if pre is not None else why or answer["detail"])
+
+
+def _emit_offer_timetable(page_texts, doc_type, emit):
+    """The document's own indicative dates. Never stored as the IPO's dates (spec E-1)."""
+    if doc_type not in offer_timetable.FINAL_DOC_TYPES:
+        return
+    dates, pages, _why = offer_timetable.read(page_texts, doc_type, check_timeline)
+    # Only what was read is emitted: a row not found says nothing about a stored value.
+    for name, value in dates.items():
+        emit.put(name, value, pages[name], "indicative_timetable_ordering",
+                 (True, "indicative (on or about): %s" % value))
 
 
 def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", words_by_page=None,
@@ -3815,6 +3882,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # company website and compliance officer from the cover / Definitions /
     # General Information blocks; candidates must agree, else a MISSED cause.
     cover_block.read_cover_block(page_texts, emit)
+    _emit_offer_timetable(page_texts, doc_type, emit)
     company_isin.emit_company_isin(page_texts, emit)
     # W-133 MAJOR-3: `pnl["status"]` (shared core's own OK/PARTIAL verdict —
     # every headline P&L metric present for >= 2 fiscal years) can be PARTIAL

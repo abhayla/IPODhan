@@ -94,7 +94,7 @@ import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listi
 import { priceSinceListing, type PriceSinceListing } from '@ipodhan/shared/utils/price-since-listing';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
-import { sebiRegistrarContact } from '@/lib/registrars/sebi-registrar-contacts';
+import { registrarContactToShow } from '@/lib/registrars/sebi-registrar-contacts';
 import { getSectorAverage } from '@/lib/utils/sector-averages';
 import { cache } from 'react';
 import { db } from '@/lib/db/index';
@@ -559,7 +559,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // ipos.lead_managers is the home of this list; the ipo_details copy is no longer planned (OD-311).
   const leadManagers = ipo.leadManagers?.length ? ipo.leadManagers : (ipoDetails?.leadManagers ?? null);
   const registrarName = ipo.registrar || ipo.registrarRelation?.name || null;
-  const registrarContact = sebiRegistrarContact(registrarName);
+  const registrarContact = registrarContactToShow(registrarName, intermediaryRows, ipo.companyName);
 
   const hasDocuments = (documents?.length ?? 0) > 0;
 
