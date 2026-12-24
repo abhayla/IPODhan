@@ -4,7 +4,7 @@ name: BSE IPO number resolve for rows with no BSE key (manual)
 # runner, against that slot's own database (web/.env.local DATABASE_URL). Manual only.
 #
 # apply=false (default) is a dry run: prints a verdict or a SKIPPED line per stored row, writes nothing.
-# One run reads the whole number window (1 a second, from the VPS: BSE serves Node fetch from there, F-140), so two
+# One run reads every number back to the oldest row it judges (1 a second, from the VPS: BSE serves Node fetch from there, F-140), so two
 # records of one issue are judged together. If more than `cap` numbers are unread, nothing is linked.
 # apply=true needs expect_db to equal current_database(); the tool refuses otherwise. For slot=prod,
 # apply=true is refused unless this run is on a release/prod-* branch (same line as dedupe-ipo-intermediaries).
@@ -25,11 +25,11 @@ on:
         type: string
         default: ipodhan_staging
       from_no:
-        description: 'Widen the window up to this BSE IPO_NO (empty = derived; never narrows)'
+        description: 'Widen the starting range to include this BSE IPO_NO (empty = derived; never narrows)'
         type: string
         default: ''
       to_no:
-        description: 'Widen the window down to this BSE IPO_NO (empty = derived; never narrows)'
+        description: 'Second number for the same (either order)'
         type: string
         default: ''
       cap:

@@ -1462,6 +1462,9 @@ export const ipoDetails = pgTable(
     initiationOfRefundsDate: date('initiation_of_refunds_date'),
     creditOfSharesDate: date('credit_of_shares_date'),
     leadManagers: text('lead_managers').array(),
+    // E-lm-combined-track-record (D88): the one figure an advert prints for ALL its lead managers
+    // together: {issues, closedBelow, period, quote, page}. Per-manager rows are in brlm_track_record.
+    leadManagersCombinedRecord: jsonb('lead_managers_combined_record'),
     exchanges: text('exchanges').array(),
     companyDescription: text('company_description'),
     dataSource: varchar('data_source', { length: 50 }).notNull(),
@@ -2478,6 +2481,12 @@ export const documentFieldReceipts = pgTable(
     // page confidence behind an 'OCR' value.
     sourceText: varchar('source_text', { length: 8 }),
     ocrConfidence: numeric('ocr_confidence', { precision: 5, scale: 4 }),
+    // D36: the sentence of THIS document that prints the value, and the page a reader turns to. A
+    // calculated column (issue size, exchanges) has none of its own and keeps the quoted figures it
+    // was calculated from in derived_from. NULL = no line prints it, or a read before these columns.
+    quote: text('quote'),
+    page: integer('page'),
+    derivedFrom: jsonb('derived_from').$type<{ inputs: Array<{ value: unknown; quote: string; page: number }>; scale?: number }>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => ({

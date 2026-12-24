@@ -458,7 +458,7 @@ export const E_STEP_FIELDS: Record<string, string[]> = {
     'promoter_shares_held', 'promoter_selling_shareholders', 'promoter_group_transactions_since_drhp',
     'syndicate_members', 'issue_banks', 'registrar_sebi_reg', 'compliance_officer',
     'compliance_officer_email', 'compliance_officer_phone', 'brlm_track_record', 'brlm_sebi_regs',
-    'brlm_issues_3y_total', 'brlm_closed_below_total', 'brlm_sole_manager_sentence',
+    'brlm_issues_3y_total', 'brlm_closed_below_total', 'brlm_sole_manager_sentence', 'brlm_combined_record',
   ],
   E8: ['risk_factors', 'risk_factor_count', 'litigation_notices'],
 };
