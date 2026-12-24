@@ -38,3 +38,68 @@ def test_a_total_the_two_borrowing_rows_do_not_add_up_to_is_refused():
 def test_the_sum_of_the_two_rows_is_never_published_on_its_own():
     only_rows = [p for p in pages("ujin") if p[0] in (0, 439)]
     assert borrowings(only_rows) == {}
+
+
+# The owner's three rules (coordinator, 24 Dec 2026). The pages below are made up, to fix each rule on
+# its own; the real filings behind them are proven by the fixtures above.
+def sheet(basis, long_term, short_term, unit="lakhs"):
+    return ("RESTATED %s STATEMENT OF ASSETS AND LIABILITIES\n(Rs. in %s)\n"
+            "Particulars 30-09-26 31-03-26\nLong Term Borrowings 5 %s\nShort Term Borrowings 7 %s"
+            % (basis, unit, long_term, short_term))
+
+
+def capitalisation(basis, total, when="as at September 30, 2026"):
+    return ("RESTATED %s CAPITALISATION STATEMENT\n(Rs. in lakhs)\nPre-Issue %s\nTotal Borrowings (C) %s [*]"
+            % (basis, when, total))
+
+
+def read(*texts):
+    return kpi_table.period_rows(list(enumerate(texts)))[0]
+
+
+def figures(*texts):
+    return {r["periodEnd"]: (r["totalBorrowing"], r["isConsolidated"]) for r in read(*texts)
+            if "totalBorrowing" in r}
+
+
+def test_a_subsidiarys_own_table_is_never_a_second_figure():
+    subsidiary = ("Summary of accumulated profits or losses of our Subsidiary\n(Rs. in lakhs)\n"
+                  "Particulars 30-09-26\nTotal Borrowings 500.00")
+    got = figures(sheet("CONSOLIDATED", "1,000.00 900.00", "2,000.00 800.00"),
+                  capitalisation("CONSOLIDATED", "3,000.00"), subsidiary)
+    assert got["2026-09-30"] == (30.0, True)
+
+
+def test_the_consolidated_total_wins_over_the_standalone_one():
+    got = figures(sheet("CONSOLIDATED", "1,000.00 900.00", "2,000.00 800.00"),
+                  sheet("STANDALONE", "100.00 90.00", "200.00 80.00"),
+                  capitalisation("CONSOLIDATED", "3,000.00"), capitalisation("STANDALONE", "300.00"))
+    assert got["2026-09-30"] == (30.0, True)
+
+
+def test_a_standalone_sheet_never_confirms_a_figure_where_a_consolidated_one_exists():
+    unlabelled = "Indebtedness\n(Rs. in lakhs)\nParticulars 30-09-26 31-03-26\nTotal Borrowings 300.00 170.00"
+    got = figures(sheet("CONSOLIDATED", "1,000.00 900.00", "2,000.00 800.00"),
+                  sheet("STANDALONE", "100.00 90.00", "200.00 80.00"), unlabelled)
+    assert got == {}
+
+
+def test_the_total_the_balance_sheet_rows_add_up_to_stands_over_a_table_that_differs():
+    other = "Key Performance Indicators\n(Rs. in lakhs)\nParticulars 30-09-26 31-03-26\nTotal Borrowings 3,015.00 1,690.00"
+    got = figures(sheet("CONSOLIDATED", "1,000.00 900.00", "2,000.00 800.00"),
+                  capitalisation("CONSOLIDATED", "3,000.00"), other)
+    assert got["2026-09-30"] == (30.0, True)
+    assert "2026-03-31" not in got  # 1,690.00 is printed, and the two rows add up to 1,700.00
+
+
+def test_a_capitalisation_total_is_never_dated_by_other_text_on_its_page():
+    undated = ("Balance Sheet of restated summary statements\n(Rs. in lakhs)\n"
+               "Long Term Borrowings 1,000.00\nShort Term Borrowings 2,000.00")
+    page = ("Our lease expires on March 31, 2026\nCONSOLIDATED CAPITALISATION STATEMENT\n(Rs. in lakhs)\n"
+            "Pre-Issue Post-Issue\nTotal Borrowings (C) 3,000.00 [*]")
+    assert figures(undated, page) == {}
+
+
+def test_a_note_reference_and_a_figure_split_after_its_first_digit_are_read():
+    assert kpi_table._borrowing_values(" Annexure IV, Note 8 9 32.86 7 65.99") == [932.86, 765.99]
+    assert kpi_table._borrowing_values(" IV-5 1 ,309.58 1,168.70") == [1309.58, 1168.70]
