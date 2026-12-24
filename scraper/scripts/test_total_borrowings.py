@@ -103,3 +103,32 @@ def test_a_capitalisation_total_is_never_dated_by_other_text_on_its_page():
 def test_a_note_reference_and_a_figure_split_after_its_first_digit_are_read():
     assert kpi_table._borrowing_values(" Annexure IV, Note 8 9 32.86 7 65.99") == [932.86, 765.99]
     assert kpi_table._borrowing_values(" IV-5 1 ,309.58 1,168.70") == [1309.58, 1168.70]
+
+
+def test_an_undated_consolidated_sheet_still_stops_a_standalone_figure():
+    undated = ("RESTATED CONSOLIDATED STATEMENT OF ASSETS AND LIABILITIES\n(Rs. in lakhs)\n"
+               "Long Term Borrowings 1,000.00 900.00\nShort Term Borrowings 2,000.00 800.00")
+    got = figures(undated, sheet("STANDALONE", "100.00 90.00", "200.00 80.00"),
+                  capitalisation("STANDALONE", "300.00"))
+    assert got == {}
+
+
+def test_an_undated_sheet_that_does_not_add_up_to_a_total_refuses_it():
+    undated = ("Restated summary of assets and liabilities\n(Rs. in lakhs)\n"
+               "Long Term Borrowings 1,000.00 900.00\nShort Term Borrowings 2,000.00 800.00")
+    twice = capitalisation("CONSOLIDATED", "3,100.00")
+    assert figures(undated, twice, twice) == {}
+
+
+def test_a_debt_notes_own_two_rows_do_not_confirm_the_total_under_them():
+    note = sheet("CONSOLIDATED", "1,000.00 900.00", "2,000.00 800.00") + "\nTotal Borrowings 3,000.00 1,700.00"
+    assert figures(note) == {}
+
+
+def test_a_sentence_naming_consolidated_statements_does_not_label_the_figure():
+    tail = "i) The aforesaid statement has been prepared as per the restated consolidated statement of profits and"
+    assert kpi_table._basis_at([tail, "Total Debt 1.00"], 1) is None
+
+
+def test_an_annexure_heading_names_the_accounts():
+    assert kpi_table._basis_at(["Annexure I - Restated Consolidated Summary Statement of Assets"], 0) == "consolidated"

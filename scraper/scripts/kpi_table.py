@@ -445,16 +445,25 @@ def _page_unit(text):
 
 # A heading naming one set of accounts ("Based on Restated Standalone Financial Statement"); a note
 # saying "consolidated / standalone" names neither.
+_HEADING_START = re.compile(
+    r"\s*(?:(?:annexure|note)\b[\s:.ivxl\d–-]{0,14})?(?:notes?\s+forming|restated|summary|statements?\b|based\s+on|"
+    r"(?:consolidated|standalone)\b)", re.I)
 _BASIS_HEADING = re.compile(r"\b(?:restated|statements?\s+of|based\s+on|financial\s+statements?)\b", re.I)
 
 
-def _basis_at(lines, n, text):
-    """The set of accounts the nearest heading above `lines[n]` names, else what the page states."""
+def _basis_at(lines, n):
+    """The set of accounts the nearest heading above `lines[n]` names, else None. A sentence that
+    merely mentions consolidated statements is no heading."""
     for line in reversed(lines[:n + 1]):
         cons, alone = re.search(r"\bconsolidated\b", line, re.I), re.search(r"\bstandalone\b", line, re.I)
-        if bool(cons) != bool(alone) and _BASIS_HEADING.search(line) and len(line) < 120:
+        if bool(cons) != bool(alone) and len(line) < 120 and _BASIS_HEADING.search(line) and _is_heading(line):
             return "consolidated" if cons else "standalone"
-    return financial_ratios.statement_basis(text)
+    return None
+
+
+def _is_heading(line):
+    letters = [c for c in line if c.isalpha()]
+    return bool(_HEADING_START.match(line)) or sum(c.isupper() for c in letters) > 0.8 * len(letters)
 
 
 # The "Our Subsidiary" section prints the subsidiary's own figures under the same labels.
@@ -546,7 +555,7 @@ def _borrowing_sums(page_texts, issuer):
         if len(parts) != 2 or parts[0][2] != parts[1][2]:
             continue
         (n, first, columns, a, _), (_n, second, _c, b, _) = parts
-        basis = _basis_at(lines, n, text)
+        basis = _basis_at(lines, n)
         for period, x, y in zip(columns, a, b):
             # A table that deducts the borrowings prints them in brackets; it is no balance sheet column.
             if (x is not None or y is not None) and min(x or 0, y or 0) >= 0:
@@ -581,14 +590,15 @@ def _capitalisation_totals(page_texts, sums=()):
             if not m:
                 continue
             value = float(m.group(1).replace(",", "")) * UNIT_CRORE[unit]
-            basis = _basis_at(lines, n, text)
+            basis = _basis_at(lines, n)
             dates = {s[1] for s in sums if s[1] is not None and abs(s[2] - value) <= _EXACT
-                     and s[3] in (basis, None)}
+                     and (basis is None or s[3] in (basis, None))}
             if len(dates) != 1:
                 stated = _CAP_DATE.search(re.sub(r"\s+,", ",", " ".join(lines[:n])))
                 dates = {d for d, _l in financial_ratios.period_tokens(stated.group("date"))} if stated else set()
-            if len(dates) == 1:
-                yield "totalBorrowing", dates.pop(), value, basis, page, n, line.strip(), True, False
+            # An undated total is never published, but it still says which accounts the filing has.
+            yield ("totalBorrowing", dates.pop() if len(dates) == 1 else None, value, basis, page, n,
+                   line.strip(), True, False)
 
 
 def _confirmed_totals(page_texts, issuer, sums):
@@ -612,7 +622,7 @@ def _confirmed_totals(page_texts, issuer, sums):
             columns = values and _columns(lines, n, len(values), issuer)
             if not columns:
                 continue
-            basis = _basis_at(lines, n, text)
+            basis = _basis_at(lines, n)
             for period, value in zip(columns, values):
                 if value is None:
                     continue
@@ -629,30 +639,31 @@ def _borrowing_figures(reads):
     standalone, and a standalone balance sheet never confirms a figure where a consolidated one exists.
     Without the two rows, the total must be printed the same in two places.
     """
-    totals = [r for r in reads if not r[8]]
+    totals = [r for r in reads if not r[8] and r[1] is not None]
     sums = [r for r in reads if r[8]]
-    consolidated_filing = any(r[3] == "consolidated" for r in sums)
+    consolidated_filing = any(r[3] == "consolidated" for r in reads)
     figures, refused = {}, []
     for period in sorted({r[1] for r in totals}):
         here = [r for r in totals if r[1] == period]
         dated = [r for r in sums if r[1] == period]
         stated = {r[3] for r in here + dated}
         basis = next((b for b in ("consolidated", "standalone") if b in stated), None)
-        if basis is None and consolidated_filing:
+        if consolidated_filing:
             basis = "consolidated"
         own = [r for r in here if r[3] in (basis, None)]
         if not own:
             continue
         allowed = (basis, None) if basis else (None,)
         confirming = [r for r in sums if r[1] in (period, None) and r[3] in allowed]
-        matched = [(t, c) for t in own for c in confirming if abs(t[2] - c[2]) <= _EXACT]
+        # A debt note's own two rows are the same table as the total under them, not a second place.
+        matched = [(t, c) for t in own for c in confirming if t[4] != c[4] and abs(t[2] - c[2]) <= _EXACT]
         values = sorted({round(t[2], 2) for t, _c in matched})
         if len(values) == 1:
             first, second = matched[0][0], matched[0][1][4]
         elif values:
             refused.append(("totalBorrowing", period, basis, "printed_values_differ"))
             continue
-        elif any(r[1] == period and r[3] in allowed for r in sums):
+        elif confirming:
             refused.append(("totalBorrowing", period, basis, "balance_sheet_differs"))
             continue
         elif any(abs(r[2] - own[0][2]) > _EXACT for r in own[1:]):
