@@ -116,7 +116,9 @@
  * Merge group 22 takes '@2026-12-24u' so stored offer documents are read once with all its readers: basic EPS
  * from the Basis for Issue Price table (E-eps-borrowings-revenue-read), the RISK FACTORS chapter
  * (E-risk-factors-missing), ratio and balance columns beside a part-year column (E-ratio-reserves-read),
- * offer-for-sale shares no longer read as fresh, and the strengths reader (E-turn-on-doc-sections).
+ * offer-for-sale shares no longer read as fresh, the strengths reader (E-turn-on-doc-sections), and figures the
+ * page text splits after their first digit. That last one changes the page text of every filing, so price band
+ * adverts are read again too.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24u';
 
@@ -218,7 +220,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Merge group 22 readers: offer documents only.
-  'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

@@ -229,6 +229,7 @@
     "scraper/tests/fixtures/extractor/supreet-price-band-ad-track-record.json",
     "scraper/tests/fixtures/extractor/svatantra-basic-eps-pages.json",
     "scraper/tests/fixtures/extractor/technocrats-financial-pages.json",
+    "scraper/tests/fixtures/extractor/ujin-pharma-split-total-assets-chars.json",
     "scraper/tests/fixtures/extractor/veritas-financial-pages.json",
     "scraper/tests/fixtures/extractor/vishwas-basic-eps-pages.json",
     "scraper/tests/fixtures/extractor/wiscon-eps-financial-pages.json",
