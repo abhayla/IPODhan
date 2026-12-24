@@ -57,6 +57,8 @@ _NO_PEERS_STATEMENT = re.compile(
     re.I,
 )
 
+_METRIC_NAME = re.compile(r"₹|\(%\)|\b(?:margin|ebitda|measures|total income|revenue)\b", re.I)
+
 # How far a peer table may run past its heading's page. A-One Steels' RHP prints
 # the heading at the foot of p220 and the whole table on p221 (#545).
 _FOLLOW_PAGES = 2
@@ -168,7 +170,12 @@ def _looks_like_the_peer_table(table, issuer_name=None):
         parsed = parse_peer_table(table, issuer_name)
     except Exception:
         return None
-    return parsed if parsed["peers"] else None
+    return parsed if _is_company_list(parsed["peers"]) else None
+
+
+def _is_company_list(peers):
+    """False for no rows, or a metric label read as a company (Ecofuel's KPI table)."""
+    return bool(peers) and not any(_METRIC_NAME.search(p["name"]) for p in peers)
 
 
 # Item 46 (OD-165): a footnote reference glued to a cell - "BSE Limited(1)",
@@ -342,7 +349,7 @@ def _read_section(page, by_index, tables_for_page, issuer_name):
         None,
     ) if any_table else None
     parsed = parse_peer_text_rows(body, issuer_name, header)
-    if parsed["peers"]:
+    if _is_company_list(parsed["peers"]):
         return (
             {"page": page, "issuer": parsed["issuer"] and drop_footnote_refs(parsed["issuer"]),
              "peers": [drop_footnote_refs(peer) for peer in parsed["peers"]], "columns": {}},
