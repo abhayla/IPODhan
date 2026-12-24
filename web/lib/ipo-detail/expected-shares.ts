@@ -13,6 +13,8 @@ export interface ExpectedSharesInput {
   postIssueShares: number | null;
   /** Either makes the arithmetic wrong: discounted shares, or a fresh issue that a placement shrinks. */
   employeeDiscount: number | null;
+  /** Shares reserved for employees: with no discount read, their price is unknown. */
+  employeeShares: number | null;
   preIpoPlacement: boolean | null;
 }
 
@@ -24,6 +26,7 @@ export interface ExpectedShares {
 
 export function expectedShares(p: ExpectedSharesInput): ExpectedShares | null {
   if (p.postIssueShares || p.employeeDiscount || p.preIpoPlacement) return null;
+  if (p.employeeShares && p.employeeDiscount === null) return null;
   if (!p.freshIssue || p.freshIssue <= 0 || !p.upperPrice || !p.issueSize) return null;
   // The stored rupee fresh issue leaves the market maker's part out on some SME issues. The issue size
   // says which: the parts either add up to it, or fall short by exactly that part. Otherwise, blank.

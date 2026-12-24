@@ -10,6 +10,8 @@ export interface StoredOffer {
   employeeDiscount: string | number | null;
   promoters: string[];
   priceUpper: number | null;
+  /** A document or another read added something to a promoter row, or printed the list. */
+  promotersDocumented?: boolean;
   /** The value this job wrote last, per field (promoters: names joined by "; "). */
   marks: Partial<Record<'employeeDiscount' | 'promoters', string>>;
 }
@@ -20,6 +22,9 @@ export interface OfferPlan {
   /** Stored names the page's list does not contain: reported, never replaced. */
   promotersDiffer?: true;
 }
+
+/** D103: names are filled only when found in the filing text, which this step does not hold (2 of 2 cases were wrong). */
+const FILL_PROMOTER_NAMES: boolean = false;
 
 export const joinNames = (names: readonly string[]): string => [...names].sort().join('; ');
 
@@ -32,7 +37,11 @@ export function planOfferFill(page: CgOfferFacts, stored: StoredOffer): OfferPla
     const mine = held !== null && marks.employeeDiscount !== undefined && Number(held) === Number(marks.employeeDiscount);
     if (held === null || (mine && Number(held) !== discount)) plan.employeeDiscount = discount;
   }
-  if (page.promoters.length > 0) {
+  // D103: the list this job wrote earlier is taken back while it is still only this job's.
+  if (!FILL_PROMOTER_NAMES && stored.promoters.length > 0 && !stored.promotersDocumented && joinNames(stored.promoters) === marks.promoters) {
+    plan.promoters = [];
+  }
+  if (FILL_PROMOTER_NAMES && page.promoters.length > 0) {
     const held = joinNames(stored.promoters);
     const mine = held === marks.promoters && held !== joinNames(page.promoters);
     const verdict = stored.promoters.length === 0 ? 'completes' : compareNameLists(stored.promoters, page.promoters);

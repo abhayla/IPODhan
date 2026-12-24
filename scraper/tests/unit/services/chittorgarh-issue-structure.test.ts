@@ -96,10 +96,14 @@ describe('planIssueStructureFill', () => {
 
   it('fills blanks', () => {
     const p = planIssueStructureFill(kwick, empty(), nothingMine);
-    expect(p.ipo_details).toMatchObject({ sharesPreIssue: 16874840, sharesPostIssue: 21436440, marketMakerShares: 283200, retailSharesOffered: 1878400, initiationOfRefundsDate: '2026-09-02' });
-    expect(p.ipo_valuation).toEqual({ totalSharesAtCap: 5641600, freshSharesAtCap: 4561600, ofsShares: 1080000 });
+    expect(p.ipo_details).toMatchObject({ initiationOfRefundsDate: '2026-09-02' });
+    // D103: no share count is written, the reservation rows included.
+    expect(p.ipo_valuation).toEqual({});
+    for (const c of ['sharesPreIssue', 'sharesPostIssue', 'marketMakerShares', 'retailSharesOffered', 'qibSharesOffered']) {
+      expect(p.ipo_details, c).not.toHaveProperty(c);
+    }
     expect(p.pricingEvent).toBe('PRICE_BAND_AD');
-    expect(p.reservationSet).toHaveLength(8);
+    expect(p.reservationSet).toBeNull();
   });
 
   it('keeps another source\'s value and drops the whole group it disagrees with', () => {
@@ -108,17 +112,17 @@ describe('planIssueStructureFill', () => {
     expect(p.ipo_details.sharesPreIssue).toBeUndefined();
     expect(p.ipo_details.sharesPostIssue).toBeUndefined();
     expect(p.ipo_details.marketMakerName).toBeUndefined();
-    expect(p.ipo_details.marketMakerShares).toBe(283200);
     expect(p.disagreements[0]).toContain('shares before and after');
   });
 
   it('follows the page for a value this job wrote, and writes nothing when the page is unchanged', () => {
     const stored = { ...empty(), details: { sharesPreIssue: 16000000 } };
     const mine: LastWritten = (t, f) => (t === 'ipo_details' && f === 'sharesPreIssue' ? '16000000' : undefined);
-    expect(planIssueStructureFill(kwick, stored, mine).ipo_details.sharesPreIssue).toBe(16874840);
+    // D103: a share count this job wrote is taken back, not refreshed.
+    expect(planIssueStructureFill(kwick, stored, mine).ipo_details.sharesPreIssue).toBeNull();
     const rows = kwick.reservation.map((r, i) => ({ id: `r${i}`, ...r }));
     const own: LastWritten = (t) => (t === 'ipo_reservation' ? reservationFingerprint(rows) : undefined);
-    expect(planIssueStructureFill(kwick, { ...empty(), reservation: rows }, own).reservationSet).toBeNull();
+    expect(planIssueStructureFill(kwick, { ...empty(), reservation: rows }, own).reservationSet).toEqual([]);
   });
 
   it('does not treat a value a document also printed as its own (R-PR2166 B1)', () => {
@@ -139,7 +143,7 @@ describe('planIssueStructureFill', () => {
     const mine: LastWritten = (t, f) => (t === 'ipo_valuation' ? String(own[f as 'ofsShares']) : undefined);
     // The page's share counts moved before its rupee amount did: no total to check them against.
     const noTotal = planIssueStructureFill({ ...kwick, totalShares: null, freshShares: 3920000 }, { ...empty(), valuation: own }, mine);
-    expect(noTotal.ipo_valuation).toEqual({ totalSharesAtCap: null, freshSharesAtCap: 3920000 });
+    expect(noTotal.ipo_valuation).toEqual({ totalSharesAtCap: null, freshSharesAtCap: null, ofsShares: null });
     // A document wrote the split; the fill's total no longer matches it.
     const doc = { ...own, freshSharesAtCap: 4000000, ofsShares: 1000000 };
     const total: LastWritten = (t, f) => (t === 'ipo_valuation' && f === 'totalSharesAtCap' ? '5641600' : undefined);
@@ -230,9 +234,11 @@ describe('share counts on another offer size than our document (apar-advertisers
     expect(planIssueStructureFill(kwick, own, mine).ipo_details.marketMakerShares).toBeNull();
   });
 
-  it('fills them when the document agrees, or only a draft differs', () => {
-    for (const r of [receipts(kwick.totalShares!), receipts(1, 'DRHP')]) {
-      expect(planIssueStructureFill(kwick, { ...empty(), receipts: r }, nothingMine).ipo_details.marketMakerShares).toBe(kwick.marketMakerShares);
-    }
+  it('writes no share count even where the document agrees, and takes back its own reservation rows (D103, Apar)', () => {
+    const p = planIssueStructureFill(kwick, { ...empty(), receipts: receipts(kwick.totalShares!) }, nothingMine);
+    expect(counts(p)).toEqual([undefined, undefined, undefined, undefined]);
+    const rows = kwick.reservation.map((r, i) => ({ id: `r${i}`, ...r }));
+    const own: LastWritten = (t) => (t === 'ipo_reservation' ? reservationFingerprint(rows) : undefined);
+    expect(planIssueStructureFill(kwick, { ...empty(), reservation: rows }, own).reservationSet).toEqual([]);
   });
 });

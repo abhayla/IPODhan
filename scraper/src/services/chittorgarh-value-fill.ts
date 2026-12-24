@@ -104,7 +104,8 @@ export async function runChittorgarhValueFill(
   const reads = await Promise.all(all.map(async (c) => ({ c, last: await deps.lastRead(c.ipoId) })));
   // Open and upcoming first; then never read before re-reads, oldest first. Ties keep the database's order.
   const due = reads
-    .filter(({ last }) => !last || last.dueAt <= now)
+    // A backlog read is remembered far longer than a window read; once the IPO is in the window that mark is void.
+    .filter(({ c, last }) => !last || last.dueAt <= now || (!c.backlog && last.dueAt - last.readAt > VALUE_FILL_REREAD_SECONDS * 1000))
     .sort((a, b) => Number(b.c.current) - Number(a.c.current) || (a.last?.readAt ?? -1) - (b.last?.readAt ?? -1));
   const left = { window: pagesPerCycle, backlog: VALUE_FILL_BACKLOG_PAGES_PER_CYCLE };
   for (const { c } of due) {

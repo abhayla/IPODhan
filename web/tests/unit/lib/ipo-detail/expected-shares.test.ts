@@ -4,7 +4,7 @@ import { aboutShares, expectedShares, type ExpectedSharesInput } from '@/lib/ipo
 // Figures of real filings (24 Dec 2026): the printed count is what the final prospectus or RHP gives.
 const base: ExpectedSharesInput = {
   issueSize: 399_600_000, freshIssue: 379_200_000, offerForSale: null, upperPrice: 100, marketMakerShares: 204_000,
-  preIssueShares: 10_099_899, postIssueShares: null, employeeDiscount: null, preIpoPlacement: false,
+  preIssueShares: 10_099_899, postIssueShares: null, employeeDiscount: null, employeeShares: null, preIpoPlacement: false,
 };
 
 describe('share counts worked out at the upper price (D105)', () => {
@@ -24,6 +24,7 @@ describe('share counts worked out at the upper price (D105)', () => {
   it('stays blank where it cannot be right', () => {
     expect(expectedShares({ ...base, postIssueShares: 14_095_899 })).toBeNull();
     expect(expectedShares({ ...base, employeeDiscount: 25 })).toBeNull();
+    expect(expectedShares({ ...base, employeeShares: 50_000 })).toBeNull();
     expect(expectedShares({ ...base, preIpoPlacement: true })).toBeNull();
     expect(expectedShares({ ...base, marketMakerShares: null })).toBeNull();
     expect(expectedShares({ ...base, upperPrice: null })).toBeNull();

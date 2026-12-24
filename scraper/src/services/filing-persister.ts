@@ -434,6 +434,8 @@ export interface FilingPersisterDeps {
     tableReceipts?(ipoId: string, tableName: string): Promise<TableReceipt[]>;
     /** A completed RHP or prospectus is on file for this IPO. */
     finalDocumentRead?(ipoId: string): Promise<boolean>;
+    /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
+    corrigendumOnFile?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -2969,7 +2971,7 @@ export async function persistFilingExtraction(
       closeDate, allotmentDate, listingDate,
     }).filter(([, v]) => v !== null && v !== undefined)
   );
-  const shareFacts = shareFactsFromExtraction({
+  const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
     context: {
@@ -2982,6 +2984,21 @@ export async function persistFilingExtraction(
     switches: deps.shareFactSwitches ?? shareFactSwitches(),
     today: istDayIso(),
   });
+  // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
+  // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
+  const revised =
+    (Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0) &&
+    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  const shareFacts = revised
+    ? {
+        ...readShareFacts,
+        details: {},
+        fillOnly: [],
+        reservation: [],
+        valuation: {},
+        refused: [...readShareFacts.refused, 'a corrigendum is on file, so no share count is taken from this document'],
+      }
+    : readShareFacts;
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
@@ -3972,7 +3989,9 @@ export async function persistFilingExtraction(
     // A disputed offer for sale completes nothing: a fresh or total worked from it would carry the doubt.
     const stored = await loadStoredDetails();
     // An unread stored record could hold an offer for sale, so nothing is completed without it.
-    if (reconciliation.kind !== 'ofs_form_disagreement' && stored.ok) {
+    // Held counts must not come back through completion from the document's other sentences.
+    const held = (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false;
+    if (reconciliation.kind !== 'ofs_form_disagreement' && stored.ok && !held) {
       // An amount with no unit still says there is an offer for sale.
       const documentOfs = ofsAtCapMn === null ? 0 : unit === null ? ofsAtCapMn : toRupees(ofsAtCapMn, unit);
       completeShareSplit(valuation, extraction.fields ?? {}, Math.max(Number(stored.row?.ofsIssue ?? 0), documentOfs));
@@ -4949,7 +4968,10 @@ export async function persistFilingExtraction(
       'name', 'holderType', 'sharesOffered', 'amountInr',
     ]);
   }
-  if ((textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
+  // Held like the share counts: a corrigendum can revise who sells and how much.
+  const sellersHeld = (textFacts.sellers.length > 0 || textFacts.clearSellers) && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  if (sellersHeld) skippedFailedCheck.push('text facts: a corrigendum is on file, so no seller list is taken from this document');
+  if (!sellersHeld && (textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
     if (options.docType === 'DRHP' && (await finalDocumentRead())) {
       skippedLowerPriority.push('ipo_selling_shareholders (a final document is on file)');
     } else if (await keptForHigherDocument('ipo_selling_shareholders', textFacts.sellers.map((row) => [row.normalizedName, row] as const))) {

@@ -27,11 +27,16 @@ interface Setup {
   stored?: Record<string, unknown> | null;
   /** field_sources receipt per ipo_details column. */
   receipts?: Record<string, { source: string; docType?: string }>;
+  corrigendum?: boolean;
+  extra?: Record<string, unknown>;
+  sellers?: boolean;
 }
 
-async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }: Setup) {
+async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false }: Setup) {
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
+  const replaceSellers = vi.fn(async () => undefined);
+  const valuationUpsert = vi.fn(async (row: unknown) => row);
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
@@ -40,7 +45,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }:
       })),
     },
     financialStatements: { upsert: vi.fn(), listByIpo: vi.fn(async () => []) },
-    ipoValuation: { upsert: vi.fn(async (row: unknown) => row) },
+    ipoValuation: { upsert: valuationUpsert },
     promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },
     intermediaries: { replaceForIpo: vi.fn(async () => []) },
     brlmTrackRecord: { upsert: vi.fn() },
@@ -54,8 +59,10 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }:
       trackFieldUpdate: vi.fn(async () => ({})),
     },
     ipoDetailsWriter: { upsert: details },
-    ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false) },
+    ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => corrigendum) },
     reservation: { replaceForIpo: reservation },
+    sellingShareholders: { replaceForIpo: replaceSellers },
+    textFactSwitches: { about: false, strengths: false, sellingShareholders: sellers, objectsQuoted: false },
     shareFactSwitches: on ? allOn : shareFactSwitches({}),
   } as unknown as FilingPersisterDeps;
 
@@ -63,17 +70,26 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }:
     IPO_ID,
     {
       doc_type: docType, source_doc: 'paptech.pdf', pages: 4, extraction_status: 'OK', unit: 'lakhs', fiscal_years: [],
-      fields: (cells as any)[DOC],
+      fields: { ...(cells as any)[DOC], ...extra },
     } as never,
     { docType, apply: true, documentId: 'newer' },
     deps
   );
-  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation };
+  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, valuationUpsert };
 }
 
 describe('filing-persister: share facts', () => {
   it('saves nothing from them while the switches are off', async () => {
     const { written, reservation } = await run({ on: false });
+    for (const col of ['marketMakerShares', 'sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered']) {
+      expect(written).not.toHaveProperty(col);
+    }
+    expect(reservation).not.toHaveBeenCalled();
+  });
+
+  // Apar Advertisers: a corrigendum revised the issue from 24,99,200 to 25,07,200 shares after the RHP.
+  it('saves no share count from a filing while a corrigendum is on file for the IPO', async () => {
+    const { written, reservation } = await run({ corrigendum: true });
     for (const col of ['marketMakerShares', 'sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered']) {
       expect(written).not.toHaveProperty(col);
     }
@@ -125,5 +141,21 @@ describe('filing-persister: share facts', () => {
   it('replaces the reservation rows from a document that is allowed to', async () => {
     const { reservation } = await run({});
     expect(reservation).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves no seller list while a corrigendum is on file', async () => {
+    const value = [{ name: 'A Seller', holderType: 'PROMOTER', sharesOffered: 1000, amountInr: null, quote: 'A Seller 1,000', page: 0 }];
+    const extra = {
+      selling_shareholders: { value, page: 0, check: { passed: true, name: 'offer_for_sale_table_read' } },
+      offer_shares_ofs: { value: 1000, page: 1, check: { passed: true, name: 'issue_table_arithmetic' } },
+    };
+    expect((await run({ sellers: true, extra })).replaceSellers).toHaveBeenCalledTimes(1);
+    expect((await run({ sellers: true, extra, corrigendum: true })).replaceSellers).not.toHaveBeenCalled();
+  });
+
+  it('completes no share count from the filing while a corrigendum is on file', async () => {
+    const extra = { ofs_stated_shares: { value: 1000, page: 1, check: { passed: true, name: 'offer_for_sale_sentence_read' } } };
+    expect(JSON.stringify((await run({ extra })).valuationUpsert.mock.calls)).toContain('ofsShares');
+    expect(JSON.stringify((await run({ extra, corrigendum: true })).valuationUpsert.mock.calls)).not.toContain('ofsShares');
   });
 });

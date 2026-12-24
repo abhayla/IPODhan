@@ -66,6 +66,8 @@ export interface SubscriptionHeatmapPoint {
 export interface SubscriptionDashboardProps {
   /** Whether the latest snapshot is recorded as final, and by whom; absent means not confirmed. */
   finality?: SubscriptionFinality;
+  /** The issue's price band; two different prices mean the exchange's shares on offer are counted at the lower one. */
+  priceBand?: { min: number; max: number } | null;
   /** Historical subscription data */
   subscriptions: SubscriptionDataRaw[];
   /** Latest subscription value */

@@ -90,14 +90,14 @@ function formatNumber(value: number): string {
 }
 
 /**
- * The two statutory splits are limits, not the shares on offer: Paptech prints 50/15/35 as limits
- * and offers 10/45/45. ICDR Reg 6(1): QIB at most 50, the others at least. Reg 6(2): QIB at least
- * 75, the others at most. Any other set is shown as stored.
+ * SEBI bounds (spec 1.3 field 50): under Reg 6(1) the QIB figure is a ceiling (at most 50) and the others
+ * floors; under Reg 6(2) QIB is the floor (at least 75) and the others ceilings. A set inside neither is
+ * shown as stored.
  */
 function allocationBound(allocationPct: Record<string, number>, key: string): string {
   const { qib, nii, retail } = allocationPct;
-  const capped = qib === 50 && nii === 15 && retail === 35;
-  const floored = qib === 75 && nii === 15 && retail === 10;
+  const capped = qib <= 50 && nii >= 15 && retail >= 35;
+  const floored = qib >= 75 && nii <= 15 && retail <= 10;
   if ((!capped && !floored) || !['qib', 'nii', 'retail'].includes(key)) return '';
   return (key === 'qib') === capped ? 'Up to ' : 'At least ';
 }
@@ -178,6 +178,14 @@ export function CategoryReservationSection({
     });
   }
 
+  // The printed percentages are limits, not the split on offer (Dasra prints 50/15/35 and reserves 1% for
+  // QIB). With all three counts the table below is the split, so the limits are not shown beside it.
+  const hasCategorySplit = [
+    reservationData?.qibSharesOffered,
+    reservationData?.niiSharesOffered,
+    reservationData?.retailSharesOffered,
+  ].every((v) => typeof v === 'number');
+
   // Don't render if there is neither a category table nor a published split
   if (categories.length === 0 && allocationEntries.length === 0 && !designatedExchange) {
     return null;
@@ -199,16 +207,18 @@ export function CategoryReservationSection({
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
-          {/* Allocation split as published in the price-band advertisement.
-              Shown even when the per-category share counts are not out yet. */}
-          {allocationEntries.length > 0 && (
+          {/* The limits as published in the offer document, until the per-category share counts are known. */}
+          {allocationEntries.length > 0 && !hasCategorySplit && (
             <div className="overflow-x-auto">
-              <p className="text-sm font-semibold mb-3">Allocation as offered</p>
+              <p className="text-sm font-semibold mb-1">Reservation limits</p>
+              <p className="text-sm text-muted-foreground mb-3">
+                The limits stated for the offer, not the number of shares reserved for each category.
+              </p>
               <table className="w-full text-[13px]">
                 <thead>
                   <tr className="border-b bg-muted/50">
                     <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Category</th>
-                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Share of net offer</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Limit, share of net offer</th>
                   </tr>
                 </thead>
                 <tbody>

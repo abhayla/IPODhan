@@ -1238,8 +1238,10 @@ export function selectPendingFilings(
       skipped.push(`${type}: no stored file for ${doc.sha256.slice(0, 8)}`);
       continue;
     }
+    // The read stamps the row of the document's own type, so that row is asked first: a row of
+    // another type still pointing at this document would keep it pending after every read.
     const recordedVersion =
-      versionByDocumentId.get(doc.id) ?? versionByDocType.get(type) ?? null;
+      versionByDocType.get(type) ?? versionByDocumentId.get(doc.id) ?? null;
     // Item 9 (OD-33, OD-90): a corrigendum is read ONCE per document — its reader records
     // suggestions and keeps no document_fetch_state version, so COMPLETED alone means done.
     const alreadyDone =
@@ -1247,7 +1249,7 @@ export function selectPendingFilings(
       doc.extractedAt &&
       (type === CORRIGENDUM_DOC_TYPE ||
         ((recordedVersion === version || versionAtLeast(recordedVersion, rereadSinceFor(type, version))) &&
-          readCoversSwitches(switchesByDocumentId.get(doc.id) ?? switchesByDocType.get(type), type)));
+          readCoversSwitches(switchesByDocType.get(type) ?? switchesByDocumentId.get(doc.id), type)));
     if (alreadyDone) {
       skipped.push(`${type}: already extracted by ${version}`);
       continue;
