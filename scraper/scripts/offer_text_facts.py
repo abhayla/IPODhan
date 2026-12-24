@@ -560,7 +560,10 @@ def _paid_from_issue(row, names):
     for k, cell in enumerate(row):
         match = _OBJ_AMOUNT_RX.match(cell) if cell else None
         if match and not match.group(1).startswith("["):
-            position = min((abs(k - p), p) for p, _name in names)[1]
+            near = sorted((abs(k - p), p) for p, _name in names)
+            if len(near) > 1 and near[0][0] == near[1][0]:
+                return None  # halfway between two headings: whose figure it is cannot be told
+            position = near[0][1]
             under.setdefault(position, []).append(float(match.group(1).replace(",", "")))
     proceeds = [p for p, name in names if _OBJ_PROCEEDS_COLUMN_RX.search(name)]
     if len(proceeds) != 1 or len(under.get(proceeds[0], [])) != 1:
@@ -573,6 +576,8 @@ def _paid_from_issue(row, names):
     if all(v == paid for v in others):
         return paid
     total = max(others)
+    if not any(total in values for p, values in under.items() if p < proceeds[0]):
+        return None  # the total stands before the issue's share
     return paid if abs(paid + sum(others) - total - total) <= 0.011 else None
 
 
@@ -752,7 +757,7 @@ def _join_split_initials(items, page_texts):
         return whole if whole.lower() in words else match.group(0)
 
     for item in items:
-        label = re.sub(r"(?<=\w)- (?=\w)", "-", re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"]))
+        label = re.sub(r"(?<=\w)- (?!(?:and|or)\b)(?=\w)", "-", re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"]))
         item["label"] = label.rstrip(" ;,")
         if item.get("quote"):
             item["quote"] = re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["quote"])

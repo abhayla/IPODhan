@@ -581,3 +581,11 @@ def test_a_word_left_broken_is_refused_and_the_quote_is_joined_with_the_label():
     got = o.read_objects_table(pages, lambda i: [[head, ["F unding of a plant at Unit B of the campus", "100.00"], gcp]])
     assert got["items"][0]["label"] == "Funding of a plant at Unit B of the campus"
     assert got["items"][0]["quote"].startswith("Funding")
+
+
+def test_a_value_halfway_between_two_headings_is_never_given_to_one_of_them():
+    # Shaded header cells: headings in columns 1, 3, 5, 7 and the values in 0, 2, 4, 6.
+    rows = [["", "Particulars", "", "Amount Required", "", "From IPO Proceeds", "", "Internal Accruals", ""],
+            ["Plant", "", "4,679.76", "", "990.00", "", "3,689.76", "", ""],
+            ["General corporate purposes", "", "[●]", "", "[●]", "", "[●]", "", ""]]
+    assert _objects(rows, "(₹ in Lakhs)")["items"] == []
