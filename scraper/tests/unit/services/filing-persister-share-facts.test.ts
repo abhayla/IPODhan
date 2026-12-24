@@ -27,9 +27,10 @@ interface Setup {
   stored?: Record<string, unknown> | null;
   /** field_sources receipt per ipo_details column. */
   receipts?: Record<string, { source: string; docType?: string }>;
+  corrigendum?: boolean;
 }
 
-async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }: Setup) {
+async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false }: Setup) {
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
   const deps = {
@@ -54,7 +55,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }:
       trackFieldUpdate: vi.fn(async () => ({})),
     },
     ipoDetailsWriter: { upsert: details },
-    ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false) },
+    ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => corrigendum) },
     reservation: { replaceForIpo: reservation },
     shareFactSwitches: on ? allOn : shareFactSwitches({}),
   } as unknown as FilingPersisterDeps;
@@ -74,6 +75,15 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }:
 describe('filing-persister: share facts', () => {
   it('saves nothing from them while the switches are off', async () => {
     const { written, reservation } = await run({ on: false });
+    for (const col of ['marketMakerShares', 'sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered']) {
+      expect(written).not.toHaveProperty(col);
+    }
+    expect(reservation).not.toHaveBeenCalled();
+  });
+
+  // Apar Advertisers: a corrigendum revised the issue from 24,99,200 to 25,07,200 shares after the RHP.
+  it('saves no share count from a filing while a corrigendum is on file for the IPO', async () => {
+    const { written, reservation } = await run({ corrigendum: true });
     for (const col of ['marketMakerShares', 'sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered']) {
       expect(written).not.toHaveProperty(col);
     }
