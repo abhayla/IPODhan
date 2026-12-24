@@ -223,6 +223,14 @@ const holdsUnprovenFigure = (): ReturnType<typeof sql> => sql`exists (
           where d.ipo_id = financial_data.ipo_id and r.table_name = 'financial_data' and r.field_name = v.col
             and case when r.value ~ '^-?[0-9]+([.][0-9]+)?$' then round(r.value::numeric, 2) = v.val end))`;
 
+/** OD-321: live IPOs with an unproven figure and no page link, which the fill above can therefore never reach. */
+export async function loadUnlinkedUnprovenIpoIds(db: NodePgDatabase<typeof schema>): Promise<Set<string>> {
+  const rows = await rowsOf(db, sql`
+    select id::text as id from ${schema.ipos}
+     where verifier_url is null and hidden_at is null and offering_type = 'IPO' and ${holdsUnprovenFigure()}`);
+  return new Set(rows.map((r) => String(r.id)));
+}
+
 /** Live wiring: database, admin holds (inside the repositories), provenance and cache. The decisions are above. */
 export function makeChittorgarhValueFillDeps(args: {
   db: NodePgDatabase<typeof schema>;

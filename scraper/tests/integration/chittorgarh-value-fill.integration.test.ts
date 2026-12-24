@@ -9,7 +9,7 @@ import * as schema from '../../../packages/shared/src/db/schema';
 import { loadFigureEvidence } from '../../../packages/shared/src/repositories/final-figure-evidence';
 import { gateFinancialData, gateStatements } from '../../../packages/shared/src/utils/final-figures';
 import { readChittorgarhIssuerPageName } from '../../src/scrapers/chittorgarh-detail-issuer-contact.js';
-import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from '../../src/services/chittorgarh-value-fill.js';
+import { loadUnlinkedUnprovenIpoIds, makeChittorgarhValueFillDeps, runChittorgarhValueFill } from '../../src/services/chittorgarh-value-fill.js';
 import { planChittorgarhFill } from '../../src/services/chittorgarh-value-fill-plan.js';
 import { readChittorgarhFinancialData, readChittorgarhFinancialPeriods, readChittorgarhKpiPeriods } from '../../src/scrapers/chittorgarh-detail-financials.js';
 import { makeKpiPeriodFillDeps } from '../../src/services/kpi-period-fill.js';
@@ -205,6 +205,17 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect((await data()).profitFy2022).toBe('3.00');
     expect((await data()).reservesAndSurplus).toBeNull();
     expect(await statement(2026)).toBeUndefined();
+  });
+
+  it('names an unlinked IPO holding an unproven figure as one needing its page link (OD-321)', async () => {
+    const wanted = async () => (await loadUnlinkedUnprovenIpoIds(db as never)).has(IPO_ID);
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, netWorth: '70.69' } as never);
+    expect(await wanted()).toBe(true);
+    await db.insert(schema.fieldSources).values({ ipoId: IPO_ID, tableName: 'financial_data', fieldName: 'netWorth', source: 'DRHP' } as never);
+    expect(await wanted()).toBe(false);
+    await db.delete(schema.fieldSources).where(eq(schema.fieldSources.ipoId, IPO_ID));
+    await db.update(schema.ipos).set({ verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' }).where(eq(schema.ipos.id, IPO_ID));
+    expect(await wanted()).toBe(false);
   });
 
   it('never replaces a figure a document wrote', async () => {
