@@ -37,3 +37,37 @@ SOCIAL_ANNEXURE = ["No. month period month period ended ended ended", "ended end
 def test_march_years_printed_after_the_part_period_ends():
     head = ["Particulars For the six- month period"] + SOCIAL_ANNEXURE
     assert e._interim_beside_march(head) == [None, None, 2026, 2025, 2024]
+
+
+# Review of PR 2208: the made-up pages below put the part periods on the right, or are another company's.
+def page(heading, title="Restated Statement of Profit and Loss", extra=()):
+    return "\n".join([title, "(Rs. in million)", *heading, *extra,
+                      "Revenue from operations 900.10 800.20 700.30 600.40 500.50",
+                      "Total income 910.10 810.20 710.30 610.40 510.50",
+                      "Profit for the year 90.10 80.20 70.30 60.40 50.50"])
+
+
+def test_part_periods_on_the_right_are_refused():
+    social = ["Particulars For the year For the year For the year For the six For the six",
+              "ended ended March ended March months period months period",
+              "March 31, 2026 March 31, 2025 March 31, 2024",
+              "September 30, September 30,", "2026 2025"]
+    sillverton = ["For the Fiscal ended As of and for", "six months", "Particulars period ended",
+                  "2026 2025 2024", "September", "30, 2026*"]
+    annexure = ["For the year For the year For the year For the six month period",
+                "ended ended March 31, March 31, March 31,",
+                "September 30, September 30, 2026 2025 2024", "2026 2025"]
+    for heading in (social, sillverton, annexure):
+        assert e._interim_beside_march(heading) is None
+        assert e._parse_pnl_page(page(heading)) is None
+
+
+def test_a_joint_ventures_summarised_statement_is_not_read():
+    jv = page(SOCIAL, "(iii) Summarised Restated Consolidated Statement of Profit and Loss",
+              ["The following table summarises the financial information of NCC"])
+    assert e._parse_pnl_page(jv) is None
+
+
+def test_the_issuers_own_page_maps_each_figure_to_its_year():
+    r = e._parse_pnl_page(page(SOCIAL))
+    assert r["metrics"]["revenue"] == {2026: 700.3, 2025: 600.4, 2024: 500.5}

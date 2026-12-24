@@ -537,8 +537,14 @@ def _parse_pnl_page(text):
         stacked = _part_date_then_years(window)
     if stacked is None:
         stacked = _interim_beside_march(window)
+        if stacked is not None and _ANOTHER_COMPANYS_SUMMARY.search(text):
+            return None
     if stacked is None:
         stacked = _stacked_header_columns(window)
+    # Ordinal day headings ("30th September") are newly paired: the same refusal applies.
+    if (stacked is not None and any(re.search(r"\b(?:30th|31st)\b", ln) for ln in window)
+            and _ANOTHER_COMPANYS_SUMMARY.search(text)):
+        return None
     if stacked == "UNRESOLVED":
         # Item 46 round 2 (OD-165, fail closed): a stacked header whose period
         # line and year line do not pair column for column is not guessed at.
@@ -645,6 +651,12 @@ def _descending(years):
     return len(years) >= 2 and all(a - b == 1 for a, b in zip(years, years[1:]))
 
 
+# A note's summary of a joint venture or subsidiary, not the issuer's statement.
+_ANOTHER_COMPANYS_SUMMARY = re.compile(
+    r"summari[sz]es\s+the\s+financial\s+information\s+of|joint\s+venture\s+company|"
+    r"\((?:i|ii|iii|iv|v)\)\s*summari[sz]ed\b", re.I)
+
+
 def _interim_beside_march(window):
     """Two wrapped headings where the part periods stand left of the March years: column_fy, or None.
 
@@ -653,7 +665,10 @@ def _interim_beside_march(window):
     30, 2026*" (Sillverton). Every count and year order must agree, else None.
     """
     head = " ".join(window)
-    if not re.search(r"six\s+months|period\s+ended", head, re.I):
+    # The part periods are read as the left-hand columns only when the heading names them first.
+    stub_at = re.search(r"\bsix\b|\bas\s+of\s+and\s+for\b|\bperiod\s+ended\b", head, re.I)
+    year_at = re.search(r"\b(?:years?\s+ended|for\s+the\s+(?:financial\s+)?(?:year|fiscal)s?)\b", head, re.I)
+    if not stub_at or (year_at and year_at.start() < stub_at.start()):
         return None
     for i in range(len(window) - 2):
         march = [int(y) for y in _MARCH_DATE.findall(window[i])]
