@@ -47,6 +47,7 @@ describe('financial_data promoter holding', () => {
     await persist(deps, { promoter_holding_pre_pct: field(61.15), promoter_holding_post_pct_at_cap: field(52.02) });
     for (const [w] of upsert.mock.calls as any[]) expect(w.promoterHoldingPreIssue).toBeUndefined();
   });
+
 });
 
 // A corrigendum can revise the holding the offer document prints.
