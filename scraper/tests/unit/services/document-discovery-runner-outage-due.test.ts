@@ -16,7 +16,7 @@ import {
   type HttpResponse,
 } from '../../../src/services/document-discovery-runner.js';
 import { InMemoryDocumentFetchStateStore } from '../../../src/services/in-memory-document-fetch-state-store.js';
-import { listedRowDue } from '../../../src/services/document-state-machine.js';
+import { listedRowDue, nextBseUnansweredMarker } from '../../../src/services/document-state-machine.js';
 import { NetworkCounter } from '../../../src/utils/network-counter.js';
 
 const FIXTURES = join(__dirname, '../../fixtures/documents');
@@ -178,9 +178,11 @@ describe('OD-313 a failing BSE call does not use up the reopened visit', () => {
     expect(listedRowDue(await visit(SLOT2), null, true)).toBe(false);
   }, 60_000);
 
-  it('is asked once when BSE answers', async () => {
-    const { visit } = await reopened(CLEAN_EXCHANGES);
-    const after = await visit(SLOT0);
-    expect(after.lastChainBseUnanswered).toBe(false);
-  }, 60_000);
+  it('keeps nothing once BSE has answered and the visit concluded', () => {
+    const answered = [{ source: 'BSE', outcome: 'ok' }];
+    for (const outcome of ['found', 'no_link'] as const) {
+      expect(nextBseUnansweredMarker(NOT_ON_BOARD, answered, true, outcome)).toBeNull();
+    }
+    expect(nextBseUnansweredMarker(NOT_ON_BOARD, answered, true, 'chain_incomplete')).toBe('bse_unanswered: 1');
+  });
 });
