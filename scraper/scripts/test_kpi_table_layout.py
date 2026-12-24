@@ -457,7 +457,7 @@ def test_a_year_row_whose_part_period_wraps_below_is_not_a_full_year():
 
 def test_the_comparative_half_year_under_a_six_month_period_heading():
     p = page(0, row(20, "Key performance indicators"),
-             words("For the six month period", 250, 40) + words("For the years ended March 31,", 412, 40),
+             words("For the six months period", 250, 40) + words("For the years ended March 31,", 412, 40),
              words("ended September 30,", 250, 52),
              words("2026", 286, 64) + words("2025", 347, 64) + words("2026", 408, 64) + words("2025", 469, 64),
              row(80, "Return on Capital Employed (%)", ("1.00%", "2.00%", "9.54%", "7.11%"), (290, 351, 412, 473)))
