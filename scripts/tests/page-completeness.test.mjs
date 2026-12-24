@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { pageText, readSitePage, readOtherSite, notApplicable, classify, FIELDS } from '../lib/page-completeness.mjs';
+import { WATCHED } from '../ops/scheduled-staleness.mjs';
 
 // Real captures, 2026-12-24 (see the first line of each file).
 const fx = (f) => pageText(fs.readFileSync(new URL(`./fixtures/page-completeness/${f}`, import.meta.url), 'utf8'));
@@ -91,4 +92,9 @@ test('a reservation table that prints NA for every class has no maximum allottee
   const none = 'Max Allottees |\nQIB |\n7,82,69,196 | 75.00% | 74.76% | NA |\n';
   assert.equal(readOtherSite(none, 'cg').maxAllottees, false);
   assert.equal(readOtherSite(`${none}bNII |\n1,04,35,892 | | 9.97% | 6,317 |\n`, 'cg').maxAllottees, true);
+});
+
+// A nightly check that stops running must raise its own signal (signal-ownership R3).
+test('the nightly run of this check is watched for staleness', () => {
+  assert.ok(WATCHED.some((w) => w.file === 'page-completeness.yml' && w.maxAgeHours === 26));
 });
