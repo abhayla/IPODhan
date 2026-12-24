@@ -52,6 +52,20 @@ describe('profitProven on real layout faults', () => {
     expect(profitProven([WRAPPED], '2026-03-31', 534.51, SERIES.slice(0, 2))).toBe(false);
   });
 
+  it('refuses a wrapped head whose years or months are not the page\'s (R-gate-2 B2)', () => {
+    const older = WRAPPED.replace(/2025/g, '2023').replace('31, 2026', '31, 2025').replace('31, 2024', '31, 2024');
+    expect(profitProven([older], '2026-03-31', 534.51, SERIES)).toBe(false);
+    const june = WRAPPED.replace(/September/g, 'June');
+    expect(profitProven([june], '2026-03-31', 534.51, SERIES)).toBe(false);
+  });
+
+  it('lets a full profit row that disagrees block the figure, and ignores a continuing-operations row (B1)', () => {
+    const other = `${WRAPPED}\nProfit(Loss) for the Period 3,000.00 2,907.58 5,000.00 4,379.43 3,210.25`;
+    expect(profitProven([other], '2026-03-31', 534.51, SERIES)).toBe(false);
+    const part = WRAPPED.replace('Restated profit for the period/year (VII + VIII = IX)', 'Profit for the period from continuing operations');
+    expect(profitProven([part], '2026-03-31', 534.51, SERIES)).toBe(false);
+  });
+
   it('reads a number the text layer split after its leading digit', () => {
     const split = INCRED.replace('3,204.98 1,937.93', '3 ,204.98 1 ,937.93').replace('4,157.32', '4 ,157.32');
     expect(profitProven([split], '2026-03-31', 415.73)).toBe(true);
@@ -144,6 +158,12 @@ describe('cover layouts', () => {
     expect(promotersProven(pages, ['Mohit Gupta', 'Manju Gupta', 'Vandana Rubber & Chemicals Pvt.Ltd.'])).toBe(true);
     expect(promotersProven(pages, ['Mohit Gupta', 'Vandana Rubber & Chemicals Pvt.Ltd.'])).toBe(false);
     expect(promotersProven(cover('OUR PROMOTERS: JASWANTSINGH SARNA'), ['Jaswant Singh Sarna'])).toBe(true);
+  });
+
+  it('takes no name that leaves an initial or half a word over (W3), nor a list that goes on after the address (W4)', () => {
+    expect(promotersProven(cover('OUR PROMOTERS: V RAMESH'), ['Ramesh'])).toBe(false);
+    expect(promotersProven(cover('OUR PROMOTERS: VIVEK SHAH'), ['Vek Shah'])).toBe(false);
+    expect(promotersProven(cover('OUR PROMOTERS: A VORA, B VORA AND C VORA\nGhatkopar East, Mumbai,\nAND D VORA'), ['A Vora', 'B Vora', 'C Vora'])).toBe(false);
   });
 
   it('stops at an address once the list has reached its last name, and only then', () => {
