@@ -340,7 +340,9 @@ def _stranded_periods(lines):
     for line in lines:
         dated = period_tokens(line)
         if len(dated) == 1 and line.strip() == dated[0][1] and len(re.findall(r"\d+", line)) >= 2:
-            whole.append(dated[0])
+            # Only one printed inside the wrapped heading: after its day-months, before its years.
+            if stranded and not years:
+                whole.append(dated[0])
             continue
         hits = []
         for rx in _STRANDED_RXS:
@@ -366,7 +368,8 @@ def _stranded_periods(lines):
     found = [((years[i], month, day), "%d-%02d-%02d" % (years[i], month, day))
              for i, (month, day) in enumerate(stranded)]
     # It leads newest-first columns, the only order in which it keeps them in time order.
-    if len(whole) == 1 and whole[0][0] > found[0][0]:
+    # One wrapped year end alone shows no order, so it takes at least two.
+    if len(whole) == 1 and len(found) >= 2 and whole[0][0] > found[0][0]:
         found = whole + found
     return found
 
@@ -442,11 +445,12 @@ def _heading_tokens(line):
     return toks, any(w.lower() not in _HEADING_WORDS for w in re.findall(r"[A-Za-z]+", rest))
 
 
-def _without_captions(toks, count):
+def _without_captions(line, toks, count):
     """The dated columns, when the only other headings on the line are month-year captions of the
-    change columns printed after them ("... March 31, 2024 in Jun'26* in Mar'26")."""
+    change columns printed after them, each set opened by "in" ("... March 31, 2024 in Jun'26* in Mar'26")."""
     dated = [t for t in toks if len(re.findall(r"\d+", t[1])) >= 2]
-    if len(dated) == count and toks[:count] == dated:
+    if len(dated) == count < len(toks) and toks[:count] == dated and re.search(
+            r"\bin\s+" + re.escape(toks[count][1]), line):
         return dated
     return toks
 
@@ -472,7 +476,7 @@ def read_row_headings(lines, row_at, count, key):
                 break
             continue
         any_tokens = any_tokens or bool(toks)
-        toks = _without_captions(toks, count)
+        toks = _without_captions(lines[i], toks, count)
         if len(toks) == count and _monotonic([d for d, _l in toks]):
             return toks, i, None
     stranded = _stranded_periods(lines[top:row_at])

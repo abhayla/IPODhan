@@ -39,3 +39,25 @@ def test_a_part_period_on_its_own_line_leads_the_wrapped_year_ends():
 def test_an_older_date_on_its_own_line_is_not_put_in_front():
     page = KK.replace("June 30, 2025\n", "June 30, 2022\n")
     assert value(page, "inventory_turnover", (2025, 3, 31)) is None
+
+
+def test_one_wrapped_year_end_shows_no_order_so_nothing_leads_it():
+    page = """RESTATED STATEMENT OF RATIO ANALYSIS
+As at
+March 31,
+June 30, 2025
+2025
+Current Ratio 1.10 1.55 40.91%"""
+    assert value(page, "current_ratio", (2025, 3, 31)) is None
+
+
+def test_a_whole_date_above_the_wrapped_heading_is_not_put_in_front():
+    page = KK.replace("June 30, 2025\n", "").replace("Year Year Year", "June 30, 2025\nYear Year Year")
+    assert value(page, "inventory_turnover", (2025, 3, 31)) is None
+
+
+def test_a_trailing_month_year_column_without_in_is_kept():
+    page = """RESTATED STATEMENT OF RATIO ANALYSIS
+Particulars 31 March 2026 31 March 2025 March 2024
+Current Ratio - 1.55 1.20"""
+    assert value(page, "current_ratio", (2026, 3, 31)) is None
