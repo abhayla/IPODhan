@@ -149,6 +149,8 @@ describe('isRiskHeading on row shapes read from live pages', () => {
   it.each([
     'We have had negative cash flows in the past and may have them in the future The following table sets out our cash flows derived from the Restated Summary Statements for the periods and years indicated in lakhs Particulars Fiscal Fiscal Net cash from operating activities 12.50 14.20',
     'Absence of order book.',
+    '15 Directors of our Group Companies have resigned.',
+    'Our project cost may rise between ₹ 1,200.50 - 1,300.00 million.',
     '82.33% of our disbursements for years ended March 31, 2026 March 31, 2025 are student loans in one country.',
     'Our Promoters, certain of our Directors, Key Managerial Personnel and Senior Management',
     'We are subject to stringent testing requirements which could expose us to product liability claims by our customers wh…',

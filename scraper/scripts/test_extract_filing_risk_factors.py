@@ -294,3 +294,14 @@ def test_numbered_table_rows_that_continue_the_chapter_numbering_are_not_factors
     ])
     assert [r["heading"] for r in rows] == [
         "First risk heading.", "Second risk heading.", "Third risk heading."]
+
+
+@pytest.mark.parametrize("second", [
+    "43 FIRs have been filed against our Promoters.",
+    "Our project cost may rise between ₹ 1,200.50 - 1,300.00 million.",
+])
+def test_a_factor_that_looks_like_a_table_row_does_not_cut_the_list(second):
+    rows = run(["1. First risk heading. Body.", "2. " + second,
+                "3. Third risk heading. Body.", "4. Fourth risk heading. Body."])
+    assert [r["n"] for r in rows] == [1, 2, 3, 4]
+    assert rows[1]["heading"] == second

@@ -2805,8 +2805,15 @@ def extract_risk_factors(page_texts, limit=480):
     cands = []
     for pos, ln in enumerate(lines):
         m = _RF_ITEM_RX.match(ln)
-        if m and not _RF_TABLE_ROW_RX.search(m.group(2)):
+        if m:
             cands.append((pos, int(m.group(1))))
+    # A row-like line gives way only to another line with the same number: dropping the only line for a
+    # number would end the sequence there and lose every factor after it.
+    def is_row(pos):
+        return bool(_RF_TABLE_ROW_RX.search(_RF_ITEM_RX.match(lines[pos]).group(2)))
+
+    plain = {n for pos, n in cands if not is_row(pos)}
+    cands = [(pos, n) for pos, n in cands if not (n in plain and is_row(pos))]
     real = [cands[i] for i in _rf_real_candidates(cands)]
     out = []
     for k, (pos, n) in enumerate(real):
