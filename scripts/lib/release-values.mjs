@@ -120,11 +120,11 @@ export function judgeStatement(key, value, detail, filings, cg) {
     const units = spec.unit === 'crore' ? CRORE_UNITS : [[1, 'per share']];
     for (const doc of filings) {
       for (const [factor, unit] of units) {
-        const forward = series.map((n) => Math.round(n * factor * 100) / 100);
+        const forward = series;
         const hit = doc.lines.findIndex((l, i) => {
           if (![0, 1, 2].some((back) => spec.label.test(doc.lines[i - back]?.line ?? ''))) return false;
           const found = numbersIn(l.line);
-          return [forward, [...forward].reverse()].some((run) => found.some((_, at) => run.every((n, k) => found[at + k] !== undefined && equals(found[at + k], n))));
+          return [forward, [...forward].reverse()].some((run) => found.some((_, at) => run.every((n, k) => found[at + k] !== undefined && roundsTo(found[at + k], n, factor))));
         });
         if (hit >= 0) { printed = { source: `${doc.type} page ${doc.lines[hit].page}`, note: `the row's ${series.length} years are printed together (${unit})` }; break; }
       }
@@ -238,6 +238,8 @@ const NUMBER = /-?\(?\d[\d,]*(?:\.\d+)?\)?/g;
 const numbersIn = (line) => (line.match(NUMBER) ?? []).map((t) => (t.startsWith('(') || t.startsWith('-(') ? -1 : 1) * Number(t.replace(/[(),]/g, '')));
 // A printed figure equals ours when it rounds to it at our two decimals (or is the exact integer).
 const equals = (printed, ours) => Math.abs(printed - ours) <= (Number.isInteger(ours) && Math.abs(ours) >= 1000 ? 0 : 0.0051);
+// Ours is crore to two decimals, so in lakhs or millions the printed figure may differ by that same half paisa-crore.
+const roundsTo = (printed, ours, factor) => Math.abs(printed - ours * factor) <= 0.0051 * factor;
 // Crore on our side; filings print lakhs, millions or crores.
 const CRORE_UNITS = [[1, 'crore'], [100, 'lakh'], [10, 'million']];
 const RUPEE_UNITS = [[1e-7, 'crore'], [1e-5, 'lakh'], [1e-6, 'million'], [1, 'rupees']];
@@ -339,7 +341,8 @@ export function findInFiling(key, value, lines) {
     const target = Math.round(ours * factor * 100) / 100;
     if (target === 0) continue;
     // Money printed in a unit must sit in a document section that states the unit; the label row is what we require.
-    const hit = near(lines, spec.label, (line) => numbersIn(line).some((n) => equals(n, target)), `printed as ${target} ${unit}`);
+    const same = spec.unit === 'crore' ? (n) => roundsTo(n, ours, factor) : (n) => equals(n, target);
+    const hit = near(lines, spec.label, (line) => numbersIn(line).some(same), `printed as ${target} ${unit}`);
     if (hit) return hit;
   }
   return null;

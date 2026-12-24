@@ -150,3 +150,12 @@ test('a statement figure printed out of its year order, or alone, is not proven'
 test('an unread page hides no value', () => {
   assert.deepEqual(diffCells({ page: pageCells(oswalPage) }, {}), []);
 });
+
+// Dasra Healthcare RHP, in lakhs: the page shows the same figures in crore to two decimals.
+test('a figure printed in lakhs matches our crore figure to its rounding, and a neighbour does not', () => {
+  const detail = { page: { 'statement.Revenue from operations.FY2024': '46.12', 'statement.Revenue from operations.FY2025': '51.1', 'statement.Revenue from operations.FY2026': '62.25' } };
+  const filings = [{ type: 'RHP', lines: filingLines('Revenue from Operations(1) 3,594.61 6,224.74 5,109.92 4,612.10') }];
+  const judged = (value) => judge({ key: 'page.statement.Revenue from operations.FY2026', value, detail, filings }).verdict;
+  assert.equal(judged('62.25'), 'matches');
+  assert.equal(findInFiling('financialData.revenueFy2026', '62.30', filings[0].lines), null);
+});
