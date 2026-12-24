@@ -170,6 +170,7 @@ describe('fetchBSESubscription: BSE prints the bids but no shares offered and no
     ['the issue is book-built, so an anchor part may sit in the issue', (r) => r, { ...DETAIL, Price_Band: '80.00-84.00' }],
     ['the categories do not add up to the total', atTotal({ col4: '7000000' }), DETAIL],
     ['BSE printed a times figure on a category', (r) => r.map((x) => (x.SRNo === '1' ? { ...x, col5: '0.0000' } : x)), DETAIL],
+    ['the book carries no readable time', atTotal({ Maxdt: '' }), DETAIL],
     ['BSE printed a shares offered figure', atTotal({ col3: '5107200' }), DETAIL],
   ];
   it.each(blank)('stays blank when %s', async (_name, edit, detail) => {

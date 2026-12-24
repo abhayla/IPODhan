@@ -492,6 +492,11 @@ export function bseMarketMakerShares(
   return share >= 0.045 && share <= 0.105 ? reserved : undefined;
 }
 
+/** One SME demand table prints its time day first with dashes ("24-12-2026"); every other one month first. */
+function monthFirst(maxdt: string): string {
+  return maxdt.replace(/^(\d{1,2})-(\d{1,2})-(\d{4})/, '$2/$1/$3');
+}
+
 /**
  * Map BSE bid-demand category rows (Pubissues_GetBkbldgCatdem_ng/w `table2`)
  * into a ScrapedSubscription: `col3` = shares offered, `col4` = shares bid,
@@ -511,7 +516,7 @@ export function mapBSESubscription(
     const sr = String(r.SRNo ?? '').trim();
     const cat = String(r.col2 ?? '').trim();
     if (cat === 'Category' || sr === 'Sr.No.') continue; // header row
-    if (r.Maxdt) maxdt = String(r.Maxdt);
+    if (r.Maxdt) maxdt = monthFirst(String(r.Maxdt));
     const times = parseSubCell(r.col5);
     const offered = parseSubCell(r.col3);
     const bid = parseSubCell(r.col4);
@@ -532,8 +537,8 @@ export function mapBSESubscription(
   }
   if (total === undefined) return null;
 
-  const exchangeTimed = Boolean(maxdt && bseDemandTime(maxdt));
-  const timestamp = (maxdt && bseDemandTime(maxdt)) || new Date().toISOString();
+  const exchangeTimed = Boolean(maxdt && parseIstMdyToUtcIso(maxdt));
+  const timestamp = (maxdt && parseIstMdyToUtcIso(maxdt)) || new Date().toISOString();
 
   return {
     ...figures,
@@ -624,11 +629,6 @@ const BSE_SME_DEMAND_TABLES = [
   'Pubissues_GetBkbldgCatdem_PAR_ng',
 ] as const;
 
-/** The exchange's time on a demand row; one SME table prints it day first with dashes. */
-function bseDemandTime(maxdt: string): string | null {
-  return parseIstMdyToUtcIso(maxdt.replace(/^(\d{1,2})-(\d{1,2})-(\d{4})/, '$2/$1/$3'));
-}
-
 /** A range means a book-built issue, whose share count may hold an anchor part nobody can bid for. */
 function isPriceRange(priceBand: unknown): boolean {
   return new Set(String(priceBand ?? '').match(/\d+(?:\.\d+)?/g)?.map(Number)).size > 1;
@@ -660,15 +660,16 @@ export function bseSmeTotalFromBids(
   const categorySum = data.filter((r) => /^[1-9]$/.test(sr(r))).reduce((sum, r) => sum + (parseSubCell(r.col4) ?? 0), 0);
   if (!marketMakerBidSeen || categorySum !== bid) return null;
 
-  const timestamp = bseDemandTime(String(totalRow.Maxdt ?? ''));
+  // A figure of ours carries the exchange's own time or is not made at all.
+  const asOn = parseIstMdyToUtcIso(monthFirst(String(totalRow.Maxdt ?? '')));
+  if (!asOn) return null;
   return {
     ipoCompanyName: companyName,
     totalSubscription: Math.round((bid / issue) * 100) / 100,
     sharesOffered: issue,
     totalSharesBid: bid,
     computedFromBids: true,
-    timestamp: timestamp ?? new Date().toISOString(),
-    ...(timestamp ? {} : { fetchTimed: true }),
+    timestamp: asOn, // app-clock-ok: parsed from the time BSE prints on the row, never the app clock
   };
 }
 
