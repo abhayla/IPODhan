@@ -263,6 +263,9 @@ def _zip_years(lines, i, row_at):
     return dates
 
 
+_PART_COLUMN = re.compile(
+    r"\b(?:three|six|nine)[\s-]*months?\b|\bhalf[\s-]*year|\bquarter\b|\bstub\b"
+    r"|\bperiod\s+ended\s+(?:on\s+)?(?:June|September|December)", re.I)
 _LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
 
 
@@ -338,6 +341,10 @@ def _header_columns(lines, row_at, count, reach, issuer):
             if len(stubs) == 1:
                 dates = sorted(stubs) + dates if dates and dates[0] > dates[-1] else dates
         if len(dates) == count:
+            # Only fiscal years under a heading that also names a part period: the row is a cell short
+            # (wrapped onto the next line) and every figure would move one column left.
+            if all(d[1] == 3 for d in dates) and _PART_COLUMN.search(" ".join(lines[max(top, i - 2):min(row_at, i + 4)])):
+                return None
             if _names_a_company(lines[max(0, i - 6):i + 1], issuer):
                 return None
             descending = all(a > b for a, b in zip(dates, dates[1:]))

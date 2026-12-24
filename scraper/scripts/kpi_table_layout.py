@@ -377,6 +377,11 @@ def header_columns(rows, row_at, columns, reach, issuer):
         for n, year in bare.items():
             if n in anchored or _nearer_a_full_year([rows[i] for i in band], centres[n]):
                 dates[n] = (year, 3, 31)
+    # A table whose heading had to be rejoined is trusted only where every column names its month:
+    # otherwise "9M FY 2026", read as a fiscal year, would pass once its neighbours became readable.
+    texts = [rows[i].text for i in band] + [" ".join(c) for c in cells]
+    if any(_mend(t) != t for t in texts) and not all(K._MONTH_MARK.search(_mend(" ".join(c))) for c in cells):
+        return None
     if any(d is None for d in dates):
         return None
     return dates if _in_column_order(dates) else None

@@ -49,3 +49,11 @@ def test_an_impossible_ratio_is_not_listed():
 def test_a_return_on_negative_worth_is_not_listed():
     text = HEAD + "Return on Capital Employed (%) 48.37% 56.09%\nNet Asset Value per Equity Share -5.00 4.00"
     assert not [r for r in U.records(pages(text)) if r["field"] == "roce" and r["period_end"] == "2026-03-31"]
+
+
+def test_a_short_row_under_a_six_month_heading_is_not_shifted_into_the_fiscal_years():
+    # Oswal Cables p56: the third figure wrapped below, so three figures met three fiscal headings.
+    text = ("Key performance indicators\nParticulars Metric Six months Fiscal 2026 Fiscal 2025 Fiscal 2024\n"
+            "period ended\nSeptember 30,\n2026\nPAT Margin % 6.73 4.62 4.66 5.30\n"
+            "Return on Equity % 24.33% 21.05% 33.87%\n27.42")
+    assert not [r for r in U.records(pages(text)) if r["field"] == "roe"]
