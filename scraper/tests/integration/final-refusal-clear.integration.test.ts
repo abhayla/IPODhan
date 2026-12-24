@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
-import { clearDraftValuesFinalRefused } from '../../src/services/final-refusal-clear.js';
+import { clearDraftValuesFinalRefused, clearOwnRefusedAbout } from '../../src/services/final-refusal-clear.js';
 
 const RUN = Boolean(process.env.DATABASE_URL || process.env.TEST_DB_NAME);
 const IPO = '00000000-0000-4000-8000-000000063001';
@@ -74,5 +74,21 @@ describe.skipIf(!RUN)('stored draft values of fields the final document was refu
       VALUES (${IPO}::uuid, 'ipos', 'issueSize', '', 'DOC_CHECK:x', 'DRHP', 'DRHP: refused')`);
     await from('ipos', 'issueSize', 'DRHP', 'DRHP');
     expect((await clear()).cleared).toEqual([]);
+  });
+
+  it('takes back the About its own document now refuses, and keeps one another document wrote', async () => {
+    const AD = '00000000-0000-4000-8000-000000063103';
+    const about = async () =>
+      (await q(sql`SELECT i.company_description AS a, d.company_description AS b FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id WHERE i.id = ${IPO}::uuid`))[0];
+    const run = (documentId: string) => clearOwnRefusedAbout(db, { ipoId: IPO, documentId, written: new Set() });
+    await db.execute(sql`UPDATE ipos SET company_description = 'risk text' WHERE id = ${IPO}::uuid`);
+    await db.execute(sql`UPDATE ipo_details SET company_description = 'risk text' WHERE ipo_id = ${IPO}::uuid`);
+    await from('ipos', 'companyDescription', 'DRHP', 'PRICE_BAND_AD');
+    await from('ipo_details', 'companyDescription', 'DRHP', 'PRICE_BAND_AD');
+
+    expect((await run(RHP)).cleared).toEqual([]);
+    expect(await about()).toEqual({ a: 'risk text', b: 'risk text' });
+    expect((await run(AD)).cleared).toEqual(['ipo_details.companyDescription', 'ipos.companyDescription']);
+    expect(await about()).toEqual({ a: null, b: null });
   });
 });

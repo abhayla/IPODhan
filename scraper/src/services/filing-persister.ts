@@ -81,7 +81,7 @@ import {
   draftFigure, heldOnEarlierRead, type FinalFigure,
 } from './final-document-figures.js';
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
-import { clearDraftValuesFinalRefused } from './final-refusal-clear.js';
+import { clearDraftValuesFinalRefused, clearOwnRefusedAbout } from './final-refusal-clear.js';
 import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
@@ -5284,6 +5284,21 @@ export async function persistFilingExtraction(
       logger.error(
         { ipoId, documentId: options.documentId ?? null, errorClass: 'REFUSED_VALUATION_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
         '[FilingPersister] refused valuation figures could not be cleared; stored values kept'
+      );
+    }
+  }
+  if (apply && deps.rereadAnswerDb && extraction.fields?.business_description?.check?.detail === 'description_is_risk_text') {
+    try {
+      await clearOwnRefusedAbout(deps.rereadAnswerDb, {
+        ipoId,
+        documentId: options.documentId ?? null,
+        written: new Set([...iposFields.map((f) => `ipos.${f}`), ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`)]),
+      });
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
+      logger.error(
+        { ipoId, documentId: options.documentId ?? null, errorClass: 'REFUSED_ABOUT_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+        '[FilingPersister] refused About text could not be cleared; stored value kept'
       );
     }
   }
