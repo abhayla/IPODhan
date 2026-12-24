@@ -100,6 +100,23 @@ describe('planChittorgarhFill', () => {
     expect(fdCell(planChittorgarhFill(input({ receipts })), 'netWorth')).toBeUndefined();
   });
 
+  it('fills only the fields the checked error rates allow', () => {
+    const plan = planChittorgarhFill(input());
+    const written = new Set([...plan.financialData, ...plan.statements.flatMap((s) => s.cells)].map((c) => c.column));
+    for (const c of ['totalBorrowing', 'preIpoEps', 'postIpoEps', 'promoterHoldingPreIssue', 'promoterHoldingPostIssue']) {
+      expect(written.has(c), c).toBe(false);
+    }
+  });
+
+  it('writes the 31 March ratios, ROCE and NAV included, into that year row only', () => {
+    const plan = planChittorgarhFill(input());
+    const fy = page.kpi!.fiscalYear;
+    expect(value(plan, fy, 'roce')).toBe(page.kpi!.yearRatios.roce!.toFixed(2));
+    expect(value(plan, fy, 'nav')).toBe(page.kpi!.yearRatios.nav!.toFixed(2));
+    expect(value(plan, fy - 1, 'roce')).toBeUndefined();
+    expect(value(plan, fy - 1, 'nav')).toBeUndefined();
+  });
+
   it('never writes an admin-held column', () => {
     const plan = planChittorgarhFill(input({ adminHeld: new Set(['financial_data.netWorth', 'financial_statements.*']) }));
     expect(fdCell(plan, 'netWorth')).toBeUndefined();

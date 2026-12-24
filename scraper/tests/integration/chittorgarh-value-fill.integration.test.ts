@@ -82,6 +82,8 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect(gateFinancialData(ipo, await data(), evidence).netWorth).toBe('70.69');
     const rows = await db.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, IPO_ID));
     expect(gateStatements(ipo, rows as never[], evidence).map((r: any) => r.totalIncome)).not.toContain(null);
+    const shown = gateStatements(ipo, rows as never[], evidence).find((r: any) => r.fiscalYear === 2025) as any; // the KPI table's latest year
+    expect([shown.roce, shown.nav]).not.toContain(null);
   });
 
   it('writes nothing new on a second run, and follows the page when it changes', async () => {

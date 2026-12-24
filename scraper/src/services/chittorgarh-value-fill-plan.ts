@@ -10,22 +10,33 @@ import type { FigureReceipt } from '@ipodhan/shared/utils/final-figures';
 import type { DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
 
-export const STATEMENT_FILL_COLUMNS = [
+/** The amounts compared with the documents' figures to prove both are on one basis. */
+const COMPARED_AMOUNTS = [
   'totalIncome', 'ebitda', 'pat', 'netWorth', 'reserves', 'totalAssets', 'totalBorrowing',
 ] as const;
+/*
+ * What is filled follows the checked error rates (row E-cg-coverage, 24 Dec 2026): borrowings need the figure to be in
+ * the filing, which this step cannot check; pre and post issue EPS and the post-issue promoter holding are computed by
+ * the source; its pre-issue holding includes the promoter group, which our column is not defined to. Those stay blank.
+ */
+export const STATEMENT_FILL_COLUMNS = [
+  'totalIncome', 'ebitda', 'pat', 'netWorth', 'reserves', 'totalAssets',
+] as const;
+/** Ratios written only into the row of the KPI table's latest 31 March year. */
+export const STATEMENT_RATIO_COLUMNS = ['roe', 'ronw', 'debtToEquity', 'roce', 'nav'] as const;
 /** `financial_data` balance-sheet column -> the statement metric of the latest full year. */
 const SNAPSHOT_FILL = {
-  netWorth: 'netWorth', reservesAndSurplus: 'reserves', totalAssets: 'totalAssets', totalBorrowing: 'totalBorrowing',
+  netWorth: 'netWorth', reservesAndSurplus: 'reserves', totalAssets: 'totalAssets',
 } as const;
 /** Ratios named by the fiscal year of the KPI table's latest full year. */
-const PERIOD_RATIOS = ['roe', 'ronw', 'preIpoEps', 'postIpoEps'] as const;
-const HOLDINGS = ['promoterHoldingPreIssue', 'promoterHoldingPostIssue'] as const;
+const PERIOD_RATIOS = ['roe', 'ronw'] as const;
 
-type StatementColumn = (typeof STATEMENT_FILL_COLUMNS)[number];
+type StatementColumn = (typeof COMPARED_AMOUNTS)[number];
+type RatioColumn = (typeof STATEMENT_RATIO_COLUMNS)[number];
 type Unit = 'CRORE' | 'LAKH' | 'MILLION';
 type Basis = 'RESTATED' | 'STANDALONE';
 
-export interface StoredStatement extends Partial<Record<StatementColumn, string | null>> {
+export interface StoredStatement extends Partial<Record<StatementColumn | RatioColumn, string | null>> {
   fiscalYear: number;
   basis: Basis;
   unit: Unit;
@@ -42,7 +53,7 @@ export interface StoredProvenance {
 
 export interface FillPlanInput {
   table: WitnessTable;
-  /** The page's financial_data reads (debt to equity, promoter holdings). */
+  /** The page's financial_data reads (debt to equity). */
   reads: ReadonlyMap<string, DetailRead>;
   kpi: KpiPeriodRead | null;
   statements: readonly StoredStatement[];
@@ -166,10 +177,20 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit));
       return written ? [written] : [];
     });
+    const year = prior?.fiscalYear ?? (column ? fiscalYearOf(column.end) : null);
+    const ratiosOfYear =
+      usable && column?.end.endsWith('-03-31') && input.kpi?.fiscalYear === year ? input.kpi.yearRatios : null;
+    for (const c of STATEMENT_RATIO_COLUMNS) {
+      const n = ratiosOfYear?.[c];
+      // Another year's ratio the fill wrote earlier stays; only a basis clash clears it.
+      if (n === undefined && !clash) continue;
+      const written = cell('financial_statements', key, c, prior?.[c], n === undefined ? null : n.toFixed(2));
+      if (written) cells.push(written);
+    }
     if (cells.length === 0) continue;
     const fiscalYear = prior?.fiscalYear ?? fiscalYearOf(column!.end);
     const merged = { fiscalYear, basis: 'RESTATED' as const, unit, isConsolidated: prior?.isConsolidated ?? usable?.consolidated ?? null,
-      ...Object.fromEntries(STATEMENT_FILL_COLUMNS.map((c) => [c, present(prior?.[c]) ? Number(prior![c]) : null])),
+      ...Object.fromEntries(COMPARED_AMOUNTS.map((c) => [c, present(prior?.[c]) ? Number(prior![c]) : null])),
       ...Object.fromEntries(cells.map((x) => [x.column, x.value === null ? null : Number(x.value)])) };
     const faults = checkFinancials([merged], {} as never);
     if (faults.some((f) => /NET_WORTH_ABOVE_ASSETS/.test(JSON.stringify(f)))) {
@@ -221,10 +242,6 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const written = plan.financialData.find((c) => c.column === column);
     if (written ? written.value === next : same(stored[column], next)) plan.kpiStamps[column] = { fy: input.kpi!.fiscalYear, v: Number(next) };
   }
-  for (const column of HOLDINGS) {
-    const next = read(column);
-    if (next !== null) push(column, next);
-  }
   return plan;
 }
 
@@ -238,7 +255,7 @@ function basisClash(
   if (!table.restated) return 'the page does not say its figures are restated';
   for (const row of statements) {
     const key = financialStatementsRowKey(row.fiscalYear, row.basis) ?? '';
-    const theirs = STATEMENT_FILL_COLUMNS.filter((c) => present(row[c]) && !owns('financial_statements', key, c, row[c]));
+    const theirs = COMPARED_AMOUNTS.filter((c) => present(row[c]) && !owns('financial_statements', key, c, row[c]));
     if (theirs.length === 0) continue;
     if (row.basis === 'STANDALONE') return 'the documents give standalone figures';
     const consolidated = row.isConsolidated ?? null;
