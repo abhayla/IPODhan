@@ -58,6 +58,36 @@ class MarketMakerName(unittest.TestCase):
                  (2, "Market Maker of the Company, in this case being Alpha Broking Private Limited")]
         self.assertEqual("Alpha Broking Pvt. Ltd", read_market_maker_name(pages)["value"])
 
+    def test_another_intermediary_named_after_the_words_market_maker_is_not_taken(self):
+        for text in (
+            "the Market Maker and the Lead Manager, in this case being Holani Consultants Private Limited",
+            "Market Maker and Underwriter to the Issue, in this case being Gretex Corporate Services Limited",
+            "the Market Maker and Syndicate Member, in this case being Alpha Securities Limited",
+        ):
+            with self.subTest(text):
+                self.assertIsNone(read_market_maker_name([(1, text)]))
+
+    def test_every_maker_of_a_list_is_read(self):
+        for text in (
+            "The Market Maker to the Issue, in this case being SKSE Securities Limited and Shreni Shares Limited.",
+            "reserved for subscription by the Market Maker, SKSE Securities Limited and Shreni Shares Limited.",
+            "Designated Market Maker SKSE Securities Limited, Shreni Shares Limited will act as the Market Maker",
+        ):
+            with self.subTest(text):
+                value = read_market_maker_name([(1, text)])["value"]
+                self.assertIn("SKSE Securities Limited", value)
+                self.assertIn("Shreni Shares Limited", value)
+
+    def test_a_cut_or_glued_name_gives_nothing(self):
+        for text in (
+            "Giriraj Stock broking Private Limited will act as the Market Maker",
+            "The Market Maker to the Issue, in this case being Basan Equity Market Maker Broking Limited.",
+            "Lead Manager Holani Consultants Private Limited Shreni Shares Limited will act as the Market Maker",
+            "Designated Stock Exchange BSE Limited Shreni Shares Limited will act as the Market Maker",
+        ):
+            with self.subTest(text):
+                self.assertIsNone(read_market_maker_name([(1, text)]))
+
 
 if __name__ == "__main__":
     unittest.main()
