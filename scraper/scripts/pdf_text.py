@@ -50,7 +50,7 @@ def _padding_spaces(chars):
 
 def without_padding_spaces(page):
     """`page` with the space glyphs that overlap printed glyphs removed."""
-    padding = _padding_spaces(page.chars)
+    padding = _padding_spaces(getattr(page, "chars", None) or [])
     if not padding:
         return page
     return page.filter(lambda o: not (o.get("object_type") == "char" and o["text"].isspace()
