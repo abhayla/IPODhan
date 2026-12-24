@@ -1837,6 +1837,22 @@ export async function dropRefusedReceipts(
 }
 
 /**
+ * A quote and page vouch for the LATEST read only. Cleared for every receipt of this document type before
+ * the read's own receipts are written, so a value dropped by any check, named or not, keeps no proof.
+ */
+export async function clearReceiptProofs(tx: { execute: (q: any) => Promise<any> }, documentId: string): Promise<void> {
+  const { sql } = await import('drizzle-orm');
+  await tx.execute(sql`
+    UPDATE document_field_receipts SET quote = NULL, page = NULL, derived_from = NULL
+    WHERE (quote IS NOT NULL OR page IS NOT NULL OR derived_from IS NOT NULL)
+      AND document_id IN (
+        SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
+        WHERE r.id = ${documentId}::uuid
+      )
+  `);
+}
+
+/**
  * Item 6 (OD-91): write this document's receipt, then reopen the plan rows it
  * supersedes for the fields in that receipt. Runs inside the COMPLETED
  * transaction (`tx`). A receipt is not provenance: nothing here touches
@@ -1983,6 +1999,7 @@ export function buildAutoPersistDeps(
               .returning({ ipoId: documentsTable.ipoId, type: documentsTable.type, filingDate: documentsTable.filingDate, sha256: documentsTable.sha256 });
             if (updated[0]) await dropReturnReceipts(tx as never, documentId);
             if (updated[0]) await dropRefusedReceipts(tx as never, documentId, refusedReceipts ?? []);
+            if (updated[0]) await clearReceiptProofs(tx as never, documentId);
             if (updated[0] && receiptFields.length > 0) {
               const written = await writeReceiptAndReopen(tx as never, { id: documentId, ...updated[0] }, receiptFields);
               relaunchCleared = written.relaunchCleared ?? null;

@@ -175,6 +175,30 @@ describe.skipIf(!DATABASE_URL)('document_field_receipts + reopen on the COMPLETE
     expect(await held()).toEqual(['faceValue']);
   });
 
+  // Group 11 (R-GROUP11 B1): every way a re-read can drop a value, against every reader of the receipt.
+  it.each([
+    ['a refusal the read names (write check, field rule, hold, reader REFUSED)', true],
+    ['a drop it does not name (another company\'s table emptied, a value no longer read)', false],
+  ])('%s leaves the walk no quote and the admin no page', async (_how, named) => {
+    const { buildAutoPersistDeps } = await import('../../src/services/filing-auto-persist');
+    const { makeReceiptProofReader } = await import('../../src/services/field-plan-walk-deps');
+    const rhp = await doc('RHP');
+    const deps = buildAutoPersistDeps({} as never);
+    const proofOf = (table: string, field: string) => makeReceiptProofReader(db as never)(rhp, table, '', field);
+    const size = { tableName: 'ipos', rowKey: '', fieldName: 'issueSize', value: '1750620000.00', quote: 'aggregating to Rs 1,750.62 million', page: 3 };
+    const face = { tableName: 'ipo_details', rowKey: '', fieldName: 'faceValue', value: '10', quote: 'face value of Rs 10 each', page: 1 };
+    const read = (receiptFields: unknown[], refusedReceipts: unknown[]) =>
+      deps.setDocumentExtractionState({ documentId: rhp, status: 'COMPLETED', error: null, receiptFields, refusedReceipts } as never);
+
+    await read([size, face], []);
+    expect((await proofOf('ipos', 'issueSize'))?.proof).toEqual({ quote: size.quote, page: 3 });
+    await read([face], named ? [{ tableName: 'ipos', rowKey: '', fieldName: 'issueSize' }] : []);
+    expect((await proofOf('ipos', 'issueSize'))?.proof ?? null).toBeNull();
+    const [suggestible] = rows(await db.execute(sql`SELECT count(*)::int AS n FROM document_field_receipts WHERE document_id = ${rhp}::uuid AND field_name = 'issueSize' AND page IS NOT NULL`));
+    expect(suggestible.n).toBe(0);
+    expect((await proofOf('ipo_details', 'faceValue'))?.proof).toEqual({ quote: face.quote, page: 1 });
+  });
+
   it('jsonb round-trip: a receipt value equals the column read back, whatever key order Postgres returns', async () => {
     const { normalizeReceiptValue } = await import('../../config/plan-supersession-rule.mjs');
     const extracted = { qib: 50, nii: 15, retail: 35, nested: { z: [3, 1], a: 1 } };

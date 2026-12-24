@@ -81,7 +81,7 @@ import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from
 import type { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
-import { recordDocumentRefusals, type DocumentRefusal } from './document-refusals.js';
+import { documentRefusals, recordDocumentRefusals, targetsOf, type DocumentRefusal } from './document-refusals.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import {
   compareWithSecondSite,
@@ -5077,7 +5077,15 @@ export async function persistFilingExtraction(
     ...(planRebuildNote !== undefined ? { plan_rebuild: planRebuildNote } : {}),
     receipt_fields: receiptFields,
     refused_receipts: [
-      ...refusals.map((r) => ({ tableName: r.tableName, rowKey: '', fieldName: r.fieldName })),
+      // The checks' and the reader's own refusals, their second copies, and what the re-read cleared.
+      ...[...refusedKeys([
+        ...documentRefusals(extraction, refusals),
+        // A value read but not vouched for is not written either.
+        ...Object.entries(extraction.fields ?? {}).flatMap(([name, f]) =>
+          f && f.value !== null && f.value !== undefined && !f.check?.passed ? targetsOf(name) : []
+        ),
+        ...(rereadAnswers?.cleared ?? []).map((c) => ({ tableName: c.field.split('.')[0], fieldName: c.field.split('.')[1] })),
+      ])].map((key) => ({ tableName: key.split('.')[0], rowKey: '', fieldName: key.split('.')[1] })),
       ...refusedRows,
     ].filter(
       (k) =>

@@ -237,3 +237,38 @@ describe('group 11: a refused value leaves no quote behind that the walk could h
     expect(off.receipts.find((f) => f.fieldName === 'companyEmail')?.quote).toContain('investors@oswalcables');
   });
 });
+
+describe('group 11: a value the reader itself refuses on a re-read gives up the earlier receipt', () => {
+  it('the refused column and its second copy are listed for deletion; a column this read supplied is not', async () => {
+    const refused = { value: null, state: 'REFUSED', refused_value: 7, page: 1, check: { name: 'face_value_allowed', passed: false } };
+    const extraction = doc({ company_phone: '022-23456789' }) as unknown as { fields: Record<string, unknown> };
+    extraction.fields.face_value = refused;
+    const r = await persist(extraction);
+    const listed = (r.summary.refused_receipts ?? []).map((k) => `${k.tableName}.${k.fieldName}`);
+    expect(listed).toEqual(expect.arrayContaining(['ipos.faceValue', 'ipo_details.faceValue']));
+    expect(listed).not.toContain('ipo_details.companyPhone');
+  });
+});
+
+describe('group 11: every persister-side way of dropping a value', () => {
+  const listed = (r: Awaited<ReturnType<typeof persist>>) => (r.summary.refused_receipts ?? []).map((k) => `${k.tableName}.${k.fieldName}`);
+
+  it('a value the reader could not vouch for (check failed, not REFUSED) is listed', async () => {
+    const extraction = doc({ company_phone: '022-23456789' }) as unknown as { fields: Record<string, unknown> };
+    extraction.fields.face_value = { value: 7, state: 'VALUE', page: 1, check: { name: 'c', passed: false } };
+    const r = await persist(extraction);
+    expect(listed(r)).toEqual(expect.arrayContaining(['ipos.faceValue', 'ipo_details.faceValue']));
+  });
+
+  it('a value the write check holds (CIN of the wrong shape) is listed', async () => {
+    const r = await persist(doc({ cin: 'NOT-A-CIN' }));
+    expect(listed(r)).toContain('ipos.cin');
+  });
+
+  it('row receipts, which second-site and draft holds keep on purpose, never carry a quote', async () => {
+    const r = await persist({ ...(doc({ ebitda_by_fy: { '2025': 586.69 } }) as object), page_texts: [[132, 'EBITDA 586.69']] });
+    const rowReceipts = r.receipts.filter((f) => (f.rowKey ?? '') !== '');
+    expect(rowReceipts.length).toBeGreaterThan(0);
+    expect(rowReceipts.every((f) => !(f as { quote?: string | null }).quote)).toBe(true);
+  });
+});

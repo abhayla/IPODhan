@@ -52,13 +52,31 @@ const ALLOCATION_FIELDS = ['qib_pct', 'nii_pct', 'retail_pct'] as const;
 const ISSUE_SIZE_PARTS = ['ipo_details.freshIssue', 'ipo_details.ofsIssue'] as const;
 
 // The field's column, then any derived or combined one. An extractor field with no column is listed under its own name.
-function targetsOf(extractorField: string): Target[] {
+export function targetsOf(extractorField: string): Target[] {
   const own = FILING_CLEARABLE_COLUMNS.find((c) => c.extractorField === extractorField);
   const all = [...(own ? [at(own.tableName, own.column)] : []), ...(COMBINED_FIELDS[extractorField] ?? [])];
   return all.length > 0 ? all : [at('document', extractorField)];
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value ?? null));
+
+/** Every refusal of one read: what the persister's checks held back, and what the reader itself refused. */
+export function documentRefusals(extraction: Pick<FilingExtraction, 'fields'>, held: readonly DocumentRefusal[]): DocumentRefusal[] {
+  const all = [...held];
+  for (const [name, field] of Object.entries(extraction.fields ?? {})) {
+    const answer = field as { state?: string; refused_value?: unknown; check?: { name?: string; detail?: string } | null };
+    if (answer.state !== 'REFUSED') continue;
+    for (const target of targetsOf(name)) {
+      all.push({
+        ...target,
+        ruleId: `DOC_CHECK:${answer.check?.name ?? 'no_check'}`,
+        value: answer.refused_value,
+        cause: answer.check?.detail ?? 'the reader refused the value',
+      });
+    }
+  }
+  return all;
+}
 
 /** `written`: the `table.column` claims this document saved. Best effort: never fails the document write. */
 export async function recordDocumentRefusals(
@@ -70,22 +88,11 @@ export async function recordDocumentRefusals(
 ): Promise<void> {
   if (!repository?.findUnresolvedForIPO) return;
   try {
-    const refusals = [...held];
+    const refusals = documentRefusals(extraction, held);
     const accepted = new Set(written);
     for (const [name, field] of Object.entries(extraction.fields ?? {})) {
-      const answer = field as { state?: string; refused_value?: unknown; check?: { name?: string; detail?: string } | null };
-      for (const target of targetsOf(name)) {
-        if (answer.state === 'REFUSED') {
-          refusals.push({
-            ...target,
-            ruleId: `DOC_CHECK:${answer.check?.name ?? 'no_check'}`,
-            value: answer.refused_value,
-            cause: answer.check?.detail ?? 'the reader refused the value',
-          });
-        } else if (answer.state === 'VALUE') {
-          accepted.add(`${target.tableName}.${target.fieldName}`);
-        }
-      }
+      if ((field as { state?: string }).state !== 'VALUE') continue;
+      for (const target of targetsOf(name)) accepted.add(`${target.tableName}.${target.fieldName}`);
     }
     const final = isFinalDocumentType(context.docType);
     const open = await repository.findUnresolvedForIPO(context.ipoId);
