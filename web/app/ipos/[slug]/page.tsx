@@ -26,7 +26,7 @@ import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
-import { computedUpiCutoff, derivedFieldsOn, netOfferShares } from '@/lib/ipo-detail/derived-fields';
+import { computedUpiCutoff, derivedFieldsOn, netOfferBlankReasonHolds, netOfferShares } from '@/lib/ipo-detail/derived-fields';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
@@ -43,7 +43,8 @@ import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
 import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
-import { shownRetailMaxAllottees } from '@/lib/utils/max-applicants';
+import { maxNiiApplicants, shownRetailMaxAllottees } from '@/lib/utils/max-applicants';
+import { IpoDetailsRepository } from '@/lib/repositories/ipo-details-repository';
 import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
@@ -411,6 +412,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     sellers,
     returnProofs,
     industryPeers,
+    reservationRows,
   ] = await Promise.all([
     adminLookup,
     // Sector average for listed IPOs (Story 6.3)
@@ -438,6 +440,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // Empty on any failure: an unproven ROE or RoNW stays blank.
     safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
     loadIndustryPeers(ipo),
+    safeLoad(() => new IpoDetailsRepository(db, redis).listReservation(ipo.id), []),
   ]);
 
   // Once the final prospectus is out, a figure not tied to a final document is never shown as final.
@@ -820,9 +823,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       }
                     : null
                 }
+                netOfferBlankInFiling={netOfferBlankReasonHolds({
+                  status: ipo.status,
+                  blankInFiling: countsBlankInFiling(openFailures, documents),
+                  documents,
+                  counts: [ipoDetails?.qibSharesOffered, ipoDetails?.niiSharesOffered, ipoDetails?.retailSharesOffered],
+                })}
                 netOfferShares={
-                  derivedFieldsOn()
-                    ? netOfferShares({
+                    netOfferShares({
                         segment: ipo.segment ?? null,
                         issueShares: toNum(valuation?.totalSharesAtCap ?? null),
                         issueSizeInr: toNum(ipo.issueSize ?? null),
@@ -834,7 +842,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                         employee: toNum(ipoDetails?.employeeSharesOffered ?? null),
                         marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
                       })
-                    : null
                 }
                 isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
               />
@@ -925,6 +932,20 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   }}
                   allocationPct={allocationPct}
                   category={applicationCategory}
+                  niiMaxAllottees={
+                    switchOn('ENABLE_IPO_MAX_APPLICANTS')
+                      ? maxNiiApplicants({
+                          niiShares: ipoDetails.niiSharesOffered,
+                          rows: reservationRows,
+                          lotSize: ipo.lotSize,
+                          capPrice: toNum(ipo.priceRangeMax),
+                          minRetailLots,
+                          category: applicationCategory,
+                        })
+                      : null
+                  }
+                  niiAllotteesUnconfirmed={switchOn('ENABLE_IPO_MAX_APPLICANTS')}
+                  retailWorkedOut={ipoDetails.retailMaxAllottees == null}
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
                   countsBlankInFiling={countsBlankInFiling(openFailures, documents)}
