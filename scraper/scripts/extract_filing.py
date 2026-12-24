@@ -27,6 +27,7 @@ import peer_companies  # noqa: E402 — pure-python, no heavy deps (item 8a)
 import shareholding_tables  # noqa: E402 — pure-python, no heavy deps (part 4b)
 import kpi_table_layout  # noqa: E402 — pure-python (document reading 4a3)
 import kpi_table  # noqa: E402 — pure-python (document reading 4a)
+from other_company_tables import without_other_companies  # noqa: E402 — pure-python
 import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
 import company_isin  # noqa: E402 — pure-python, stdlib only
@@ -3396,6 +3397,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # match across the glyph, so it would silently fall back to the SME default.
     # Money parsing is unaffected (the glyph is never part of a number token).
     cleaned = [(i, re.sub(r"[`₹]", " ", t or "")) for i, t in page_texts]
+    own_cleaned = without_other_companies(cleaned)
     # W-129: issue_size_rupees (from the caller's --issue-size / the IPO's known
     # issue size) backs the shared core's net_worth_vs_issue_size and
     # unit_matches_magnitude checks. None when not supplied — those checks then
@@ -3453,7 +3455,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
                       ("ebitda", "ebitda_by_fy"), ("netWorth", "net_worth_by_fy")):
         values = metrics.get(key) or {}
         if key == "eps":
-            values = prove_eps(cleaned, values, (pnl.get("metricPages") or {}).get(key))
+            values = prove_eps(own_cleaned, values, (pnl.get("metricPages") or {}).get(key))
         if unit is not None and table_unit is not None:
             values = _in_unit(key, values, table_unit, unit)
         series = {str(k): v for k, v in values.items()}
@@ -3617,8 +3619,12 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # and the ratio is a named miss, never a stale year's value.
     # Document reading 4a: ratios and balance-sheet totals per period, each kept only when the
     # document prints the same figure twice (kpi_table.py).
-    figures, _refused = (kpi_table_layout.figures(page_texts, words_by_page) if words_by_page
-                         else kpi_table.period_rows(page_texts))
+    # Another company's table is never read: its page also loses its word positions, which would rebuild it.
+    own_texts = without_other_companies(page_texts)
+    emptied = {i for (i, was), (_j, now) in zip(page_texts, own_texts) if was != now}
+    own_words = {i: w for i, w in (words_by_page or {}).items() if i not in emptied}
+    figures, _refused = (kpi_table_layout.figures(own_texts, own_words) if words_by_page
+                         else kpi_table.period_rows(own_texts))
     figures = [f for f in figures if f["cells"]]
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
@@ -3628,7 +3634,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     stored_basis = financial_ratios.statement_basis(
         next((t for i, t in page_texts if i == pnl_page), "")) if pnl_page is not None else None
     for name in ("current_ratio", "inventory_turnover"):
-        read = financial_ratios.read_ratio(page_texts, name, latest_period, stored_basis)
+        read = financial_ratios.read_ratio(own_texts, name, latest_period, stored_basis)
         if read.get("value") is None and read.get("reason") in financial_ratios.REFUSAL_REASONS:
             # #1420 / F-219: a value WAS read and a rule rejected it.
             refused = read.get("read") or {}
