@@ -74,3 +74,20 @@ def test_full_years_printed_oldest_first_under_part_years_are_refused():
     assert _stacked_header_columns([
         "September 30, September 30, March 31, 2024 March 31, 2025 March 31, 2026",
         "2026 2025"]) == "UNRESOLVED"
+
+
+@pytest.mark.parametrize("header", [
+    ["Particulars " + HEADER[0], "Particulars", HEADER[1]],
+    ["Particulars 30 September 30 September 31 March 2026 31 March 2025 31 March 2024", "2026 2025"],
+])
+@pytest.mark.parametrize("title", [
+    "PROFORMA STATEMENT OF PROFIT AND LOSS",
+    "STANDALONE STATEMENT OF PROFIT AND LOSS",
+    "Statement of profit and loss of our Material Subsidiary",
+])
+def test_every_newly_paired_header_refuses_what_is_not_the_issuers(title, header):
+    assert another_companys_page(title, header) == {}
+
+
+def test_a_summary_naming_another_limited_company_is_not_read():
+    assert another_companys_page("Summary of profit and loss of XYZ Private Limited") == {}

@@ -547,7 +547,8 @@ def _parse_pnl_page(text):
         r"(statement|information)\s+of\s+profit\s*(?:and|&)\s*loss", text, re.I))
     if stacked is None:
         stacked = _stacked_header_columns(window)
-        newly_readable = newly_readable or _only_part_years_below(window)
+        # Whatever pairs only because the March columns may carry their own year was blank before.
+        newly_readable = newly_readable or stacked != _stacked_header_columns(window, dated_march_allowed=False)
     # Ordinal day headings ("30th September") are newly paired: the same refusal applies.
     if (stacked is not None and any(re.search(r"\b(?:30th|31st)\b", ln) for ln in window)
             and _ANOTHER_COMPANYS_SUMMARY.search(text)):
@@ -665,15 +666,8 @@ _COLUMN_WORD = re.compile(
 
 
 _NOT_THE_ISSUERS_STATEMENT = re.compile(
-    r"subsidiar|associate|joint\s+venture|group\s+compan|pro[\s-]*forma|stand[\s-]*alone|summari[sz]ed", re.I)
-
-
-def _only_part_years_below(window):
-    """True for the header whose March columns print their year and whose part periods take theirs
-    from the next line: unread before, so it is held to the stricter rule above."""
-    return any(_YEARS_ONLY_LINE.match(window[i]) and _PERIOD_END.search(window[i - 1])
-               and re.search(r"March\s+31\s*,?\s*20\d{2}", window[i - 1], re.I)
-               for i in range(1, len(window)))
+    r"subsidiar|associate|joint\s+venture|group\s+compan|pro[\s-]*forma|stand[\s-]*alone|summari[sz]ed|"
+    r"profit\s*(?:and|&)\s*loss\s+(?:statement\s+)?of\s+(?!(?:the|our)\s+company\b)[^\n]*\blimited\b", re.I)
 
 
 # A note's summary of a joint venture or subsidiary, not the issuer's statement.
@@ -761,7 +755,7 @@ def _rejoin_split_initial(line):
     return _SPLIT_INITIAL.sub(lambda m: m.group(1), line)
 
 
-def _stacked_header_columns(window):
+def _stacked_header_columns(window, dated_march_allowed=True):
     """column_fy for a stacked period/year header in `window`, None when the
     window has no stacked header, or "UNRESOLVED" when it has one whose two
     lines do not pair (a count mismatch, a March 31 period carrying a year of its
@@ -788,7 +782,7 @@ def _stacked_header_columns(window):
         # Only the part periods are undated above and take the years below; every March column
         # prints its own (Atomberg p94).
         own_years = [int(y.group(1)) for y, is_march in zip(inline, march) if is_march and y]
-        dated_march = (any(march) and march == sorted(march) and own_years == sorted(own_years, reverse=True)
+        dated_march = (dated_march_allowed and any(march) and march == sorted(march) and own_years == sorted(own_years, reverse=True)
                        and all((y is not None) == is_march for y, is_march in zip(inline, march)))
         if (sum(1 for y in inline if y is None) != len(years)
                 or (not dated_march and any(y and is_march for y, is_march in zip(inline, march)))
