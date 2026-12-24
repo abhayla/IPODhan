@@ -86,6 +86,7 @@ describe('a price band gives a range', () => {
     const v = run({}, { epsDiluted: '7.48' });
     expect(v.peRatio).toBe(17.91);
     expect(v.peRatioFloor).toBe(16.98);
+    expect(v.peBasis).toBe('restated consolidated');
     expect(v.priceToBook).toBe(2.79);
     expect(v.priceToBookFloor).toBe(2.65);
   });

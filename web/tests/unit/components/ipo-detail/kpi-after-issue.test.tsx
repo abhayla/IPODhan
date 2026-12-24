@@ -5,7 +5,7 @@ import { KPIHighlightSection } from '@/components/ipo-detail/KPIHighlightSection
 
 const ipoData = { priceRangeMax: 134, issueSize: null };
 const computed = {
-  marketCap: 600.43, peRatio: 17.91, peRatioFloor: 16.98, periodYears: { peRatio: 2026 },
+  marketCap: 600.43, peRatio: 17.91, peRatioFloor: 16.98, peBasis: 'restated consolidated', periodYears: { peRatio: 2026 },
   epsAfterIssue: 7.48, peAfterIssue: 17.92, earningsYear: 2026, earningsBasis: 'restated consolidated',
   priceToBook: 2.79, priceToBookFloor: 2.65, bookYear: 2026, bookBasis: 'restated consolidated',
 };
@@ -23,6 +23,7 @@ describe('computed valuation tiles', () => {
   it('shows a price band as a range', () => {
     show(computed);
     expect(screen.getByText('16.98x to 17.91x')).toBeTruthy();
+    expect(screen.getByText('Price-to-Earnings (P/E), FY2026, restated consolidated')).toBeTruthy();
     expect(screen.getByText('Price to book, FY2026, restated consolidated')).toBeTruthy();
     expect(screen.getByText('2.65x to 2.79x')).toBeTruthy();
   });

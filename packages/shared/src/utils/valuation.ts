@@ -52,6 +52,8 @@ export interface ReadTimeValuation {
   peRatio: number | null;
   /** E-kpi-part-year-return: the full fiscal year whose earnings the P/E uses; absent without a P/E. */
   peFiscalYear?: number;
+  /** The statement basis of that year's earnings. */
+  peBasis?: string;
   /** P/E at the bottom of the band; absent for a single price. */
   peRatioFloor?: number;
   epsAfterIssue?: number;
@@ -187,6 +189,7 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
     if (pe <= MAX_PE && agrees(pe, num(printed?.peAtCap), PE_TOLERANCE)) {
       out.peRatio = round2(pe);
       out.peFiscalYear = latest.fiscalYear;
+      out.peBasis = basisOf(latest);
       if (floor !== null) out.peRatioFloor = round2(floor / eps);
     }
   }

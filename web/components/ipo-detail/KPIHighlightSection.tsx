@@ -37,6 +37,7 @@ export interface FinancialData {
   netWorth?: number | null;
   /** P/E at the bottom of the price band; absent for a single price. */
   peRatioFloor?: number;
+  peBasis?: string;
   /** Computed at read time from one full year's figures (OD-297); absent when blank. */
   epsAfterIssue?: number;
   peAfterIssue?: number;
@@ -141,6 +142,7 @@ export function KPIHighlightSection({
     netWorth,
     periodYears = {},
     peRatioFloor,
+    peBasis,
     epsAfterIssue,
     peAfterIssue,
     earningsYear,
@@ -258,7 +260,7 @@ export function KPIHighlightSection({
           {showPe && (
             <KPICard
               icon={BarChart}
-              title={named('Price-to-Earnings (P/E)', periodYears.peRatio)}
+              title={named('Price-to-Earnings (P/E)', periodYears.peRatio, peBasis)}
               value={range(peRatioFloor, num(peRatio)!)}
               tooltip="Price divided by the diluted earnings per share of the latest full financial year, from the bottom to the top of the price band. Not shown for a loss."
             />
