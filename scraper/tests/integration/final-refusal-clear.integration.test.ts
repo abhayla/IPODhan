@@ -69,6 +69,31 @@ describe.skipIf(!RUN)('stored draft values of fields the final document was refu
     expect((await clear()).cleared).toEqual([]);
   });
 
+  const split = async () =>
+    (await q(sql`SELECT allocation_pct FROM ipo_details WHERE ipo_id = ${IPO}::uuid`))[0].allocation_pct;
+  const clearUnread = () =>
+    clearDraftValuesFinalRefused(db, { ipoId: IPO, documentId: RHP, written: new Set(), unread: new Set(['ipo_details.allocationPct']) });
+  const storeSplit = () =>
+    db.execute(sql`UPDATE ipo_details SET allocation_pct = '{"qib":50,"nii":15,"retail":35}'::jsonb WHERE ipo_id = ${IPO}::uuid`);
+
+  it('clears a draft split the read final document did not give', async () => {
+    await storeSplit();
+    await from('ipo_details', 'allocationPct', 'DRHP', 'DRHP');
+    expect((await clearUnread()).cleared).toEqual(['ipo_details.allocationPct']);
+    expect(await split()).toBeNull();
+  });
+
+  it.each([
+    ['the final document itself, on an earlier read', 'DRHP', 'RHP'],
+    ['a price band advert', 'DRHP', 'PRICE_BAND_AD'],
+    ['an exchange', 'NSE', null],
+  ] as const)('keeps a split written by %s', async (_who, source, docType) => {
+    await storeSplit();
+    await from('ipo_details', 'allocationPct', source, docType);
+    expect((await clearUnread()).cleared).toEqual([]);
+    expect(await split()).not.toBeNull();
+  });
+
   it('leaves a value the refusal of a draft names', async () => {
     await db.execute(sql`INSERT INTO field_extraction_failures (ipo_id, table_name, field_name, row_key, rule_id, rank_attempted, cause)
       VALUES (${IPO}::uuid, 'ipos', 'issueSize', '', 'DOC_CHECK:x', 'DRHP', 'DRHP: refused')`);

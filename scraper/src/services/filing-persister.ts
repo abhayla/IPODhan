@@ -2816,9 +2816,14 @@ export async function persistFilingExtraction(
   const qib = num(extraction, 'qib_pct');
   const nii = num(extraction, 'nii_pct');
   const retail = num(extraction, 'retail_pct');
-  if (qib !== null || nii !== null || retail !== null) {
+  const splitRead = qib !== null || nii !== null || retail !== null;
+  if (splitRead && (await draftAfterFinal())) {
+    skippedLowerPriority.push('ipo_details.allocationPct (a final document is on file)');
+  } else if (splitRead) {
     mark('allocationPct', { qib, nii, retail });
   }
+  // The reader looked for the split in this document and took none (E-draft-split-outlives-final).
+  const splitUnread = !splitRead && ['qib_pct', 'nii_pct', 'retail_pct'].some((f) => f in (extraction.fields ?? {}));
 
   // fresh + ofs must SUM to ipos.issue_size (both in rupees) - GitHub #8.
   // ipo_details.fresh_issue / ofs_issue are in RUPEES (they must sum to
@@ -5271,6 +5276,7 @@ export async function persistFilingExtraction(
       await clearDraftValuesFinalRefused(deps.rereadAnswerDb, {
         ipoId,
         documentId: options.documentId ?? null,
+        unread: new Set(splitUnread ? ['ipo_details.allocationPct'] : []),
         written: new Set([
           ...iposFields.map((f) => `ipos.${f}`),
           ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`),
