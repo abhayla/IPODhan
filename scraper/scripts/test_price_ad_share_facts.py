@@ -184,3 +184,22 @@ def test_a_line_the_angle_classifier_turned_over_is_read_as_printed(monkeypatch)
     monkeypatch.setattr(ocr_pages, "split_word_spans", lambda crop: [(0, 2)])
     out = ocr_pages._turned_lines(_Engine(), [printed], [turned], [(0, [(0, 2)], 2.0)], [("", 0.0)])
     assert out[0][0] == [("BIDS", 0.9)]
+
+
+@pytest.mark.parametrize("multiple", ["1 600", "16OO", "1500", None])
+def test_an_sme_two_lot_minimum_is_never_stored_as_the_lot(multiple):
+    tail = "." if multiple is None else " AND IN MULTIPLES OF %s EQUITY SHARES THEREAFTER." % multiple
+    lines = SME[:-1] + ["BIDS CAN BE MADE FOR A MINIMUM OF 3200 EQUITY SHARES" + tail]
+    assert fields(lines, segment="SME")["lot_size"] is None
+
+
+@pytest.mark.parametrize("total", ["34,79,81,364", "34,78,31,364"])
+def test_a_misread_total_is_not_proven_by_its_own_row(total):
+    got = fields([
+        "(Rs in million)",
+        "PRICE BAND: 93.00 TO 98.00 PER EQUITY SHARE OF FACE VALUE OF R2 EACH.",
+        "Fresh Issue 12.90,58 1 79 12,000.00 1224.72195 12,000.00",
+        "Offer for Sale 23,75,80,633 22.095.00 22,54,59,169 22.095.00",
+        "Total Offer Size 36,66,38,812 34,095.00 %s 34,095.00" % total,
+    ])
+    assert got["total_offer_shares_at_cap"] is None

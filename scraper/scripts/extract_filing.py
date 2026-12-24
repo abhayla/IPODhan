@@ -1794,8 +1794,12 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         lot = _num(m.group(1)) if m else None
         lot_multiple = _num(mm.group(1)) if mm else None
         # An SME advert states the two-lot minimum application; the lot is the multiple.
-        if segment == "SME" and lot and lot_multiple and lot == 2 * lot_multiple:
-            lot = lot_multiple
+        # Anything else means one of the two was misread, and a doubled lot passes every value check.
+        if segment == "SME" and lot:
+            if lot_multiple and lot == 2 * lot_multiple:
+                lot = lot_multiple
+            elif lot != lot_multiple:
+                lot = None
     emit.put("lot_size", lot, page_for(j), "lot_min_application_value",
              check_lot_value(lot, floor, segment))
     emit.put("lot_multiple", lot_multiple, page_for(j), "lot_multiple_matches_lot",
@@ -1930,7 +1934,12 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         offered_at_cap = ofs_shares_cap if amount_fixed else offered_shares
         if fresh_at_cap is None or offered_at_cap is None:
             # A part of the sum is unreadable: the total row still proves itself at the cap price.
-            cap_check = check_shares_amount(total_shares_cap, cap, in_mn(total_amount_cap))
+            # Held tighter than a sum of parts, and what is left after a proven offer for sale
+            # must also be the fresh issue: a misread middle digit moves a count by little.
+            cap_check = check_shares_amount(total_shares_cap, cap, in_mn(total_amount_cap), tol=0.0005)
+            if cap_check[0] and offered_at_cap and amt_cap:
+                cap_check = check_shares_amount(total_shares_cap - offered_at_cap, cap, in_mn(amt_cap),
+                                                tol=0.0005)
         else:
             cap_check = check_sum_equals([fresh_at_cap, offered_at_cap], total_shares_cap,
                                          "fresh + OFS shares at cap", tol=1.0)
