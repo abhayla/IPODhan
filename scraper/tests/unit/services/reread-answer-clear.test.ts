@@ -211,7 +211,8 @@ describe('objects list on a re-read (E-objects-ofs-stale-list)', () => {
   const OLDER = 'extract_filing.py@2026-09-26';
   const NEWER = 'extract_filing.py@2026-10-02';
   const miss = (detail: string) => ({ value: null, state: 'MISSED', check: { name: 'not_extractable', passed: true, detail } });
-  const pureOfs = { objects_table: miss('objects_table_not_found'), fresh_issue_amount: { value: 0, state: 'VALUE' } };
+  // As the extractor emits them: the statement is on objects_of_offer (emit.null), the table is a plain miss.
+  const pureOfs = { objects_table: miss('objects_table_not_found'), objects_of_offer: miss('no_fresh_issue_pure_offer_for_sale') };
   const run = async (
     fields: Record<string, unknown>,
     o: { refusedRows?: boolean; lineage?: Record<string, unknown>; docType?: string; held?: boolean } = {}
@@ -237,6 +238,11 @@ describe('objects list on a re-read (E-objects-ofs-stale-list)', () => {
 
   it('removes the list of a pure offer for sale', async () => {
     expect(cleared(await run(pureOfs))).toContain('ipos.objectives');
+  });
+  it('keeps the list on a fresh amount of 0 alone, and when a fresh amount contradicts the statement', async () => {
+    const zero = { objects_table: miss('objects_table_not_found'), fresh_issue_amount: { value: 0, state: 'VALUE' } };
+    expect(cleared(await run(zero))).toEqual([]);
+    expect(cleared(await run({ ...pureOfs, fresh_issue_amount: { value: 500, state: 'VALUE' } }))).toEqual([]);
   });
   it('removes a refused list, from the extractor or the save step', async () => {
     expect(cleared(await run({ objects_table: miss('objects_tables_disagree') }))).toContain('ipos.objectives');
