@@ -23,7 +23,7 @@ const LIVE = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
 
 // One `kind=count` per kind the list writer knows; the entries read must add up to them.
 const HEADER = /^DOCUMENT_GAPS ipos=\d+((?: [a-z_]+=\d+)+)\s*$/;
-const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread|mismatch|newer_missing|unwitnessed) (.+?): (.*)$/;
+const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread|mismatch|newer_missing|unwitnessed|reread) (.+?): (.*)$/;
 // Added to every line by the Actions log download.
 const stripLogPrefix = (line) => line.replace(/^\uFEFF?(\d{4}-\d\d-\d\dT[\d:.]+Z )?/, '').replace(/\r$/, '');
 
@@ -52,7 +52,8 @@ export function newOrGrown(latest, previous) {
   const before = count(previous);
   const now = count(latest);
   const seen = new Set();
-  return latest.filter((e) => LIVE.has(e.status)).flatMap((e) => {
+  // A waiting re-read is normal for a day; `overdueRereads` names the ones that stay.
+  return latest.filter((e) => e.kind !== 'reread' && LIVE.has(e.status)).flatMap((e) => {
     const key = keyOf(e);
     if (seen.has(key) || now.get(key) <= (before.get(key) ?? 0)) return [];
     seen.add(key);
@@ -126,7 +127,7 @@ export function partYearLine({ problem, copies = [], checked = 0, failed = 0, of
 }
 
 export function dailyLine(gaps, chittorgarh, tiles, partYear) {
-  const list = gaps.found === null || gaps.code ? 'list not checked' : `${gaps.found} new or grown`;
+  const list = gaps.found === null || gaps.code ? 'list not checked' : `${gaps.found} new or grown${gaps.overdue ? `, ${gaps.overdue} overdue re-reads` : ''}`;
   const { problem, byField = {}, failed = 0, asked = 0, ipos = 0 } = chittorgarh;
   // A read that failed could hide a printed value, so more than one in ten failing is not a measurement.
   const why = problem ?? (ipos === 0 ? 'no live IPO was read' : failed * 10 > asked ? `${failed} of ${asked} reads failed` : null);
@@ -138,7 +139,7 @@ export function dailyLine(gaps, chittorgarh, tiles, partYear) {
   const tilesOk = !tiles || (!tiles.mismatches?.length && !valuation.includes('NOT CHECKED'));
   const years = partYear ? partYearLine(partYear) : null;
   const yearsOk = !partYear || (!partYear.copies?.length && !years.includes('NOT CHECKED'));
-  const ok = !gaps.code && gaps.found === 0 && !why && total === 0 && tilesOk && yearsOk;
+  const ok = !gaps.code && gaps.found === 0 && !gaps.overdue && !why && total === 0 && tilesOk && yearsOk;
   return `${ok ? 'PASS' : 'FAIL'}: document gaps: ${list}; blank although Chittorgarh prints a value: ${count}${valuation ? `; ${valuation}` : ''}${years ? `; ${years}` : ''}`;
 }
 
@@ -202,6 +203,12 @@ async function measureSite() {
   }
 }
 
+/** Current IPOs whose re-read was already waiting in the earlier daily list (OD-317). */
+export function overdueRereads(latest, previous) {
+  const before = new Set(previous.filter((e) => e.kind === 'reread').map(keyOf));
+  return latest.filter((e) => e.kind === 'reread' && before.has(keyOf(e)));
+}
+
 const ist = (iso) => `${new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
 
 /** `lists`: production runs, newest first, each `{ at, log }`. */
@@ -228,7 +235,12 @@ export function report(lists, { now = new Date(), maxAgeHours = MAX_AGE_HOURS } 
     return `${e.slug} (${e.status}) ${e.kind} ${e.field}${grown}: ${e.detail}`;
   });
   if (found.length > MAX_LINES) lines.push(`(${found.length - MAX_LINES} more not shown)`);
-  return { code: old ? 1 : 0, found: found.length, text: [...head, ...lines].join('\n') };
+  const overdue = overdueRereads(latest.entries, previous?.entries ?? []);
+  if (overdue.length) {
+    head.push(`OVERDUE RE-READS: ${overdue.length}, waiting since the earlier list or before`);
+    head.push(...overdue.map((e) => `${e.slug} (${e.status}) ${e.field}: ${e.detail}`));
+  }
+  return { code: old ? 1 : 0, found: found.length, overdue: overdue.length, text: [...head, ...lines].join('\n') };
 }
 
 function fetchLists() {

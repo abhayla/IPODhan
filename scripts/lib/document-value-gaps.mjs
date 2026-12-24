@@ -46,9 +46,36 @@ export function classifyGaps(failureRows, documentRows, figureRows, tableRows) {
   return [...values, ...blankFigures(figureRows), ...emptyTables(tableRows), ...unread];
 }
 
+/**
+ * OD-317: make `env` decide field switches as the scraper does. Its values come from scraper/.env and
+ * the slot name; the web app's env, loaded for the database URL, must not add or change a switch.
+ */
+export function useScraperSwitches(env, scraperEnv) {
+  for (const key of Object.keys(env)) if (key.startsWith('ENABLE_')) delete env[key];
+  for (const [key, value] of Object.entries(scraperEnv)) if (key.startsWith('ENABLE_') || key === 'DEPLOY_SLOT') env[key] = value;
+  env.DEPLOY_SLOT ||= env.SLOT;
+}
+
+/**
+ * OD-317: every current IPO's final filing still waiting for a re-read, and why. `needsReread` is the
+ * scraper's own rule; `hasFile` answers true, false, or null when the store cannot be looked at.
+ */
+export function rereadGaps(rows, { needsReread, hasFile }) {
+  return (rows ?? [])
+    .filter((r) => needsReread(r.doc_type, r.version, r.switches))
+    .map((r) => {
+      const file = hasFile(r);
+      const failed = r.extraction_error?.startsWith('refetch_failed: ') ? r.extraction_error : null;
+      const detail = file === true ? 'waiting, file stored'
+        : file === false ? `file purged${failed ? `, ${failed}` : ''}`
+        : 'waiting, file store not readable';
+      return { slug: r.slug, status: r.status, field: r.doc_type, kind: 'reread', detail };
+    });
+}
+
 export function formatGaps(gaps) {
   const count = (kind) => gaps.filter((g) => g.kind === kind).length;
-  const head = `DOCUMENT_GAPS ipos=${new Set(gaps.map((g) => g.slug)).size} refused=${count('refused')} missed=${count('missed')} unread=${count('unread')} mismatch=${count('mismatch')} newer_missing=${count('newer_missing')} unwitnessed=${count('unwitnessed')}`;
+  const head = `DOCUMENT_GAPS ipos=${new Set(gaps.map((g) => g.slug)).size} refused=${count('refused')} missed=${count('missed')} unread=${count('unread')} mismatch=${count('mismatch')} newer_missing=${count('newer_missing')} unwitnessed=${count('unwitnessed')} reread=${count('reread')}`;
   const lines = gaps.map(
     (g) => `${g.slug} (${g.status}) ${g.kind} ${g.field}: ${String(g.detail).slice(0, 200)}${g.read ? ` [read: ${String(g.read).slice(0, 80)}]` : ''}`
   );

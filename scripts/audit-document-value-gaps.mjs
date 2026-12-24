@@ -5,8 +5,11 @@
  * Read-only and report-only: exit 0 with the list, exit 2 when it could not be read.
  * Usage: DATABASE_URL=... node scripts/audit-document-value-gaps.mjs
  */
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import dotenv from 'dotenv';
+import { tsImport } from 'tsx/esm/api';
 import { createUtcPool } from './lib/pg-utc.mjs';
-import { classifyGaps, formatGaps } from './lib/document-value-gaps.mjs';
+import { classifyGaps, formatGaps, rereadGaps, useScraperSwitches } from './lib/document-value-gaps.mjs';
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -49,7 +52,50 @@ try {
                        AND d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED')
       ORDER BY i.slug`
   );
-  console.log(formatGaps(classifyGaps(failures.rows, unread.rows, figures.rows, tables.rows)));
+  // Current IPOs here also include the recently listed (30 days), whose pages hide unconfirmed figures.
+  const finals = await pool.query(
+    `SELECT i.slug, i.status::text AS status, i.id::text AS ipo_id, d.type::text AS doc_type, d.sha256, d.extraction_error,
+            s.extractor_version AS version, s.read_switches AS switches
+       FROM documents d JOIN ipos i ON i.id = d.ipo_id
+       LEFT JOIN LATERAL (SELECT f.extractor_version, f.read_switches FROM document_fetch_state f
+                           WHERE f.document_id = d.id OR (f.ipo_id = d.ipo_id AND f.doc_type::text = d.type::text)
+                           ORDER BY (f.ipo_id = d.ipo_id AND f.doc_type::text = d.type::text) DESC LIMIT 1) s ON true
+      WHERE d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED' AND d.sha256 IS NOT NULL AND d.is_active IS NOT FALSE
+        AND i.offering_type = 'IPO' AND i.hidden_at IS NULL
+        AND (i.status IN ('UPCOMING', 'OPEN') OR (i.status IN ('CLOSED', 'LISTED') AND COALESCE(i.listing_date, i.close_date) >= now() - interval '30 days'))
+      ORDER BY i.slug, d.type`
+  );
+  // A switch turned on forces a re-read, so the list must see the values the scraper runs with.
+  const scraperEnv = new URL('../scraper/.env', import.meta.url);
+  if (existsSync(scraperEnv)) useScraperSwitches(process.env, dotenv.parse(readFileSync(scraperEnv)));
+  else {
+    console.error('audit-document-value-gaps: no scraper/.env, switch values may differ from the scraper');
+    process.env.DEPLOY_SLOT ||= process.env.SLOT;
+  }
+  const { needsReread } = await tsImport('../scraper/src/services/reread-pending.ts', import.meta.url);
+  // An unreadable folder only loses the file check, never the whole list.
+  const holdsIpoFolders = (dir) => {
+    try {
+      return readdirSync(dir).some((name) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(name));
+    } catch (err) {
+      console.error(`audit-document-value-gaps: cannot read ${dir}: ${err.message}`);
+      return false;
+    }
+  };
+  const storeDir = [process.env.PROSPECTUS_STORE_DIR, `${process.env.ROOT}/shared/prospectus/${process.env.SLOT}`, `${process.env.ROOT}/shared/prospectus`, `${process.env.ROOT}/prospectus/${process.env.SLOT}`]
+    .find((dir) => dir && existsSync(dir) && holdsIpoFolders(dir));
+  const hasFile = (r) => {
+    if (!storeDir) return null;
+    try {
+      return readdirSync(`${storeDir}/${r.ipo_id}`).includes(`${r.doc_type}-${r.sha256.slice(0, 8)}.pdf`);
+    } catch (err) {
+      return err.code === 'ENOENT' ? false : null;
+    }
+  };
+  console.log(formatGaps([
+    ...classifyGaps(failures.rows, unread.rows, figures.rows, tables.rows),
+    ...rereadGaps(finals.rows, { needsReread, hasFile }),
+  ]));
 } catch (err) {
   console.error(`audit-document-value-gaps: could not run: ${err?.message ?? String(err)}`);
   process.exitCode = 2;
