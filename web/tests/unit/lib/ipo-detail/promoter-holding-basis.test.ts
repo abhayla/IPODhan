@@ -22,6 +22,11 @@ describe('withPromoterHoldingBasis (OD-308)', () => {
     expect(withPromoterHoldingBasis(stored, [row('promoterHoldingPostIssue', null, 'ADMIN')])).toEqual(stored);
   });
 
+  it('never shows a figure stored from a website, whatever its verdict', () => {
+    const provenance = [row('promoterHoldingPreIssue', mark('AGREES', '28.79'), 'CHITTORGARH')];
+    expect(withPromoterHoldingBasis(stored, provenance)!.promoterHoldingPreIssue).toBeNull();
+  });
+
   it('blanks a figure whose own comparison failed or never found a page', () => {
     const out = withPromoterHoldingBasis(stored, [
       row('promoterHoldingPreIssue', mark('DIFFERS', '28.79')),

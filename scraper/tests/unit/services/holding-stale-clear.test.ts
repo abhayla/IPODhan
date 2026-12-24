@@ -60,6 +60,11 @@ describe('staleHoldingReason', () => {
     expect(staleHoldingReason({ ...base, column: 'promoterHoldingPostIssue', stored: same })).toBeNull();
   });
 
+  it('blanks a website figure the filing does not give', () => {
+    const cg = { source: 'CHITTORGARH', data_lineage: {} };
+    expect(staleHoldingReason({ ...base, preWritten: false, column: 'promoterHoldingPreIssue', stored: cg })).toContain('website');
+  });
+
   it('blanks an advert or draft figure the final filing does not give', () => {
     const noPre = { ...base, preWritten: false, column: 'promoterHoldingPreIssue' } as const;
     expect(staleHoldingReason({ ...noPre, stored: stored('PRICE_BAND_AD') })).toContain('one promoter row');

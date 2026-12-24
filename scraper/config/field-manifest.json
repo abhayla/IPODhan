@@ -2851,26 +2851,19 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_BSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_NSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source"
-        },
-        "CHITTORGARH": {
-          "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source"
+          "reason": "OD-308: read from the offer document; no website figure is stored as ours"
         }
       },
       "na": [
