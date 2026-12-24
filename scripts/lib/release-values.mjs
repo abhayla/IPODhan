@@ -569,9 +569,6 @@ export function judge({ key, value, detail, rules = [], filings = [], cg = null,
     if (conflict) return conflict;
   }
   if (key.startsWith('page.statement.')) return judgeStatement(key, value, detail, filings, cg);
-  if (key.startsWith('peer[')) {
-    if (hit) return hit;
-  }
   const spec = FIELD_PROOF[key];
   const other = secondOpinion(key, detail, cg);
   const agrees = other === null ? null : Math.abs(other - Number(value)) <= Math.max(0.011, Math.abs(other) * 0.001);

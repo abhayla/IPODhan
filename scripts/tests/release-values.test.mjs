@@ -301,3 +301,8 @@ test('a diluted row never proves basic EPS', () => {
   assert.equal(proof('Basic EPS', ['5.57', '7.6', '9.28'], eps), 'matches');
   assert.equal(proof('Basic EPS', ['3.91', '5.44', '6.75'], eps), 'not_provable');
 });
+
+test('a listed-peer figure is never proven by the script', () => {
+  const lines = filingLines('Peer  P/E  EPS  RoNW\nAcme  10.00  5.00  12.00');
+  assert.equal(judge({ key: 'peer[acme].eps', value: '5.00', detail: { peerCompanies: [] }, filings: [{ type: 'RHP', lines }] }).verdict, 'not_provable');
+});
