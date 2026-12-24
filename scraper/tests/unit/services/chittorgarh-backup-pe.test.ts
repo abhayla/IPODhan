@@ -13,7 +13,7 @@ describe('readChittorgarhBackupPe', () => {
     ['govindah-nutrition', 178, 16.39],
     ['a-j-packaging', 180, 17.65],
   ])('%s: takes the printed pre-issue P/E the page figures prove', (name, cap, pe) => {
-    expect(readChittorgarhBackupPe(page(name), cap)).toEqual({ pe, fiscalYear: 2026 });
+    expect(readChittorgarhBackupPe(page(name), cap)).toEqual({ pe, fiscalYear: 2026, priceCap: cap });
   });
 
   it('gives a loss-making company no P/E', () => {
@@ -56,6 +56,7 @@ describe('planChittorgarhFill: backup P/E', () => {
     const plan = planChittorgarhFill(input());
     expect(cell(plan, 'backupPe')?.value).toBe('9.28');
     expect(cell(plan, 'backupPeYear')?.value).toBe('2026');
+    expect(cell(plan, 'backupPeCap')?.value).toBe('118.00');
     expect(cell(plan, 'peRatio')).toBeUndefined();
   });
 
@@ -63,14 +64,16 @@ describe('planChittorgarhFill: backup P/E', () => {
     const plan = planChittorgarhFill(
       input({
         backupPe: { refused: 'loss: no P/E' },
-        financialData: { backupPe: '9.28', backupPeYear: 2026 },
+        financialData: { backupPe: '9.28', backupPeYear: 2026, backupPeCap: '118.00' },
         provenance: new Map([
           [provenanceKey('financial_data', '', 'backupPe'), mine('9.28')],
           [provenanceKey('financial_data', '', 'backupPeYear'), mine('2026')],
+          [provenanceKey('financial_data', '', 'backupPeCap'), mine('118.00')],
         ]),
       })
     );
     expect(cell(plan, 'backupPe')?.value).toBeNull();
     expect(cell(plan, 'backupPeYear')?.value).toBeNull();
+    expect(cell(plan, 'backupPeCap')?.value).toBeNull();
   });
 });

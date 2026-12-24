@@ -1,5 +1,5 @@
 {
-  "id": "91b608a3-6ed7-4caf-9c24-48e08d34d6a8",
+  "id": "5b14fb57-8ec9-493e-9f53-1e47b7097bf4",
   "prevId": "9ede60f0-ba64-4ecb-83c2-99324bce5e3e",
   "version": "7",
   "dialect": "postgresql",
@@ -3419,6 +3419,12 @@
         "backup_pe_year": {
           "name": "backup_pe_year",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "backup_pe_cap": {
+          "name": "backup_pe_cap",
+          "type": "numeric(10, 2)",
           "primaryKey": false,
           "notNull": false
         },

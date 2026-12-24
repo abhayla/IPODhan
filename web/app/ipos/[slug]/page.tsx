@@ -467,7 +467,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     priceCap: ipo.priceRangeMax,
     statements: storedStatementRows,
     printed: valuationRows,
-    backup: { pe: storedFinancialData?.backupPe, fiscalYear: storedFinancialData?.backupPeYear },
+    backup: {
+      pe: storedFinancialData?.backupPe,
+      fiscalYear: storedFinancialData?.backupPeYear,
+      priceCap: storedFinancialData?.backupPeCap,
+    },
     todayIst: istDayIso(new Date()),
   });
   const peNote = pagePe ? peSourceNote(pagePe, documents) : undefined;

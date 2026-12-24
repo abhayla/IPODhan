@@ -212,6 +212,8 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   return out;
 }
 
+const PE_MISREAD_FACTOR = 5;
+
 /**
  * OD-331: where no P/E can be worked out from a diluted EPS, the one a filing or the price band advert prints at the
  * upper price, else Chittorgarh's on the shares held before the issue. Never a peer's or an industry's figure.
@@ -230,7 +232,12 @@ export interface PagePeInputs {
     peAtCap?: string | number | null;
     peNotAscertainableReason?: string | null;
   }[];
-  backup: { pe: string | number | null | undefined; fiscalYear: number | null | undefined } | null;
+  backup: {
+    pe: string | number | null | undefined;
+    fiscalYear: number | null | undefined;
+    /** The upper price the backup was proven at. */
+    priceCap: string | number | null | undefined;
+  } | null;
   todayIst: string;
 }
 
@@ -257,20 +264,23 @@ export function printedOrBackupPe(input: PagePeInputs): PagePe | null {
   if (lossOrEps || input.printed.some((v) => v.peNotAscertainableReason)) return null;
 
   const usable = (pe: number | null): pe is number => pe !== null && pe > 0 && pe <= MAX_PE;
+  const pe = num(input.backup?.pe);
+  const year = input.backup?.fiscalYear;
+  const backup =
+    usable(pe) && year && !(latest && latest.fiscalYear > year) && num(input.backup?.priceCap) === cap
+      ? { peRatio: pe, source: 'CHITTORGARH' as const, fiscalYear: year }
+      : null;
+
   const printed = ['PROSPECTUS', 'PRICE_BAND_AD'].flatMap((event) =>
     input.printed
       .filter((v) => v.pricingEvent === event && usable(num(v.peAtCap)))
       // A figure worked at another price is not this band's P/E.
       .filter((v) => num(v.priceCap) === null || num(v.priceCap) === cap)
   );
-  if (printed.length > 0) {
-    const pe = num(printed[0].peAtCap)!;
-    if (printed.some((v) => Math.abs(num(v.peAtCap)! / pe - 1) > PE_TOLERANCE)) return null;
-    return { peRatio: pe, source: printed[0].pricingEvent as PagePeSource };
-  }
-
-  const pe = num(input.backup?.pe);
-  const year = input.backup?.fiscalYear;
-  if (!usable(pe) || !year || (latest && latest.fiscalYear > year)) return null;
-  return { peRatio: pe, source: 'CHITTORGARH', fiscalYear: year };
+  if (printed.length === 0) return backup;
+  const printedPe = num(printed[0].peAtCap)!;
+  if (printed.some((v) => Math.abs(num(v.peAtCap)! / printedPe - 1) > PE_TOLERANCE)) return null;
+  // Far from the backup, one of the two is misread (a lost or split digit): the basis is unclear.
+  if (backup && Math.max(printedPe / backup.peRatio, backup.peRatio / printedPe) >= PE_MISREAD_FACTOR) return null;
+  return { peRatio: printedPe, source: printed[0].pricingEvent as PagePeSource };
 }

@@ -52,7 +52,7 @@ export function withReadTimeValuation<T extends object>(
   if (!financialData) return null;
   const years = (financialData as { periodYears?: Record<string, number | undefined> }).periodYears;
   // The backup P/E is only ever shown with its source named (OD-331), so no served row carries it bare.
-  const { backupPe: _pe, backupPeYear: _year, ...served } = financialData as T & Record<string, unknown>;
+  const { backupPe: _pe, backupPeYear: _year, backupPeCap: _cap, ...served } = financialData as T & Record<string, unknown>;
   return {
     ...(served as T),
     // The P/E is the computed one, so its year is the computed one too.

@@ -385,6 +385,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     if ('refused' in input.backupPe) plan.skipped.push(`financial_data.backupPe: ${input.backupPe.refused}`);
     push('backupPe', proven ? proven.pe.toFixed(2) : null);
     push('backupPeYear', proven ? String(proven.fiscalYear) : null);
+    push('backupPeCap', proven ? proven.priceCap.toFixed(2) : null);
   }
   for (const column of FINANCIAL_DATA_WITHHELD) {
     const taken = withdraw('financial_data', '', column, stored[column]);

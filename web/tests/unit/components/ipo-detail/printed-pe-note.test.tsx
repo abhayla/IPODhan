@@ -43,8 +43,9 @@ describe('printed and backup P/E (OD-331)', () => {
   });
 
   it('never serves the backup column bare', () => {
-    const served = withReadTimeValuation({ eps: '1', backupPe: '17.65', backupPeYear: 2026 }, { marketCapCr: null, peRatio: null });
+    const served = withReadTimeValuation({ eps: '1', backupPe: '17.65', backupPeYear: 2026, backupPeCap: '180.00' }, { marketCapCr: null, peRatio: null });
     expect(served).not.toHaveProperty('backupPe');
     expect(served).not.toHaveProperty('backupPeYear');
+    expect(served).not.toHaveProperty('backupPeCap');
   });
 });

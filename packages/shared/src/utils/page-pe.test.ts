@@ -6,7 +6,7 @@ const input = (over: Partial<PagePeInputs> = {}): PagePeInputs => ({
   priceCap: 180,
   statements: [],
   printed: [],
-  backup: { pe: '17.65', fiscalYear: 2026 },
+  backup: { pe: '17.65', fiscalYear: 2026, priceCap: '180.00' },
   todayIst: '2026-12-24',
   ...over,
 });
@@ -26,6 +26,14 @@ describe('printedOrBackupPe (OD-331)', () => {
     const doc = { pricingEvent: 'PROSPECTUS', priceCap: '180', peAtCap: '17.65' };
     expect(printedOrBackupPe(input({ printed: [advert, doc] }))?.source).toBe('PROSPECTUS');
     expect(printedOrBackupPe(input({ printed: [{ ...advert, peAtCap: '12' }, doc] }))).toBeNull();
+  });
+
+  it('drops a backup proven at another upper price', () => {
+    expect(printedOrBackupPe(input({ priceCap: 200 }))).toBeNull();
+  });
+
+  it.each(['176.5', '1.77'])('shows nothing where the printed %s is far from the backup', (peAtCap) => {
+    expect(printedOrBackupPe(input({ printed: [{ ...advert, peAtCap }] }))).toBeNull();
   });
 
   it('falls back to Chittorgarh and names its year', () => {

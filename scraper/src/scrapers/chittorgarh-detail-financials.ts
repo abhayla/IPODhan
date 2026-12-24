@@ -459,7 +459,7 @@ const BACKUP_PE_BOUNDS: Bound = { min: 2, max: 1000 };
 const EPS_FIT = 0.02;
 const PE_FIT = 0.01;
 
-export type BackupPeRead = { pe: number; fiscalYear: number } | { refused: string } | { absent: true };
+export type BackupPeRead = { pe: number; fiscalYear: number; priceCap: number } | { refused: string } | { absent: true };
 
 /** Profit after tax of one 31 March year, from every "Period Ended" table that prints it; two answers is none. */
 function yearProfit(html: string, fiscalYear: number): number | null {
@@ -511,7 +511,7 @@ export function readChittorgarhBackupPe(html: string, priceCap: number | null): 
   if (Math.abs(epsFromProfit / eps - 1) > EPS_FIT) return { refused: `EPS ${eps} is not FY${kpi.fiscalYear} profit over the pre-issue shares` };
   if (Math.abs(priceCap / eps / pe - 1) > PE_FIT) return { refused: `P/E ${pe} is not the upper price over EPS ${eps}` };
   if (pe < BACKUP_PE_BOUNDS.min || pe > BACKUP_PE_BOUNDS.max) return { refused: `P/E ${pe} outside [${BACKUP_PE_BOUNDS.min}, ${BACKUP_PE_BOUNDS.max}]` };
-  return { pe, fiscalYear: kpi.fiscalYear };
+  return { pe, fiscalYear: kpi.fiscalYear, priceCap };
 }
 
 // ---------------------------------------------------------------------------------------------

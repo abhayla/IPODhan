@@ -660,6 +660,7 @@ export const financialData = pgTable('financial_data', {
   // only by the checked fill; shown only as the marked backup, never as `pe_ratio`.
   backupPe: numeric('backup_pe', { precision: 10, scale: 2 }),
   backupPeYear: integer('backup_pe_year'),
+  backupPeCap: numeric('backup_pe_cap', { precision: 10, scale: 2 }),
 
   // Enhanced Financial Metrics (Story 11.12)
   ebitdaFy2022: numeric('ebitda_fy2022', { precision: 12, scale: 2 }), // EBITDA for FY2022 in ₹ crores

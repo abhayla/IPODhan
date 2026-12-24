@@ -103,7 +103,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
         { ipoId: IPO_ID, slug: 'd94-fill-test', companyName: readChittorgarhIssuerPageName(alps)!, verifierUrl: 'https://www.chittorgarh.com/ipo/alps-digital-devices-ipo/3362/', priceCap: 118, current: true },
       ],
     });
-    expect(await data()).toMatchObject({ backupPe: '9.28', backupPeYear: 2026, peRatio: null });
+    expect(await data()).toMatchObject({ backupPe: '9.28', backupPeYear: 2026, backupPeCap: '118.00', peRatio: null });
   });
 
   it('writes nothing decided on an older read, and marks the basis flag it set (R-PR2166 W3, W8)', async () => {
