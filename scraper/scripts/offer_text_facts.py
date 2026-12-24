@@ -500,7 +500,7 @@ def _seller_table(lines, page):
 # ---------------------------------------------------------------------------------------------------------------
 # Objects of the issue, read from the ruled table itself: the text stream breaks rows whose label wraps.
 
-_OBJ_HEAD_RX = re.compile(r"utili[sz]ation\s+of\s+(?:the\s+)?net\s+(?:fresh\s+)?(?:offer\s+|issue\s+)?proceeds", re.I)
+_OBJ_HEAD_RX = re.compile(r"utili[sz]ation(?:\s*,\s*proposed\s+schedule\s+of\s+implementation\s+and\s+deployment)?\s+of\s+(?:the\s+)?net\s+(?:fresh\s+)?(?:offer\s+|issue\s+)?proceeds", re.I)
 _OBJ_END_RX = re.compile(r"^(?:total|net\s+(?:fresh\s+)?(?:offer\s+|issue\s+)?proceeds)\b", re.I)
 _OBJ_SUBTOTAL_RX = re.compile(r"^sub[\s-]*total\b", re.I)
 _OBJ_CALCULATION_RX = re.compile(r"\bgross\s+(?:offer\s+|issue\s+)?proceeds\b|\(less\)|\bless:", re.I)

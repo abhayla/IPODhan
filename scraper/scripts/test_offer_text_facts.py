@@ -589,3 +589,10 @@ def test_a_value_halfway_between_two_headings_is_never_given_to_one_of_them():
             ["Plant", "", "4,679.76", "", "990.00", "", "3,689.76", "", ""],
             ["General corporate purposes", "", "[●]", "", "[●]", "", "[●]", "", ""]]
     assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+
+
+def test_a_table_under_utilisation_proposed_schedule_of_net_proceeds_is_found():
+    # Harit Industries RHP, page 129.
+    pages = [(9, "UTILISATION, PROPOSED SCHEDULE OF IMPLEMENTATION AND DEPLOYMENT OF NET\nPROCEEDS\n(₹ in Lakhs)\n")]
+    rows = [["Particulars", "Amount"], ["Repayment of certain loans", "4,878.00"], ["General corporate purposes", "[●]"]]
+    assert o.read_objects_table(pages, lambda i: [rows])["items"][0]["printed_amount"] == 4878.0
