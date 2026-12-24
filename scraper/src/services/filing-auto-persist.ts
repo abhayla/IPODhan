@@ -206,6 +206,7 @@ export const ANCHOR_DOC_TYPE = 'ANCHOR_ALLOCATION_REPORT';
 // `export ... from` alone would NOT work: it re-exports without binding the name in this
 // module's scope, and this file calls isExtractableDocType internally. Caught by the type
 // checker ("Cannot find name 'isExtractableDocType'") and by 74 red tests.
+import { storeType, withRatiosAdverts } from './nse-ratios-advert.js';
 export { AUTO_PERSIST_DOC_TYPES, isExtractableDocType, NOT_EXTRACTABLE_STATUS, resolveAdmissionExtractionStatus };
 
 /**
@@ -926,6 +927,8 @@ export interface AutoPersistIpo {
 export interface CandidateDocument {
   id: string;
   type: string;
+  /** Set when `type` is the type it is read as and the row carries another (nse-ratios-advert.ts). */
+  storedType?: string;
   sha256: string | null;
   extractionStatus: string | null;
   extractedAt: Date | null;
@@ -1234,14 +1237,14 @@ export function selectPendingFilings(
       skipped.push(`${type}: no sha256 on the document row`);
       continue;
     }
-    if (!fileExists(documentPath(ipoId, type, doc.sha256, storeDir))) {
+    if (!fileExists(documentPath(ipoId, doc.storedType ?? type, doc.sha256, storeDir))) {
       skipped.push(`${type}: no stored file for ${doc.sha256.slice(0, 8)}`);
       continue;
     }
     // The read stamps the row of the document's own type, so that row is asked first: a row of
     // another type still pointing at this document would keep it pending after every read.
     const recordedVersion =
-      versionByDocType.get(type) ?? versionByDocumentId.get(doc.id) ?? null;
+      versionByDocType.get(type) ?? versionByDocumentId.get(doc.id) ?? versionByDocType.get(storeType(doc)) ?? null;
     // Item 9 (OD-33, OD-90): a corrigendum is read ONCE per document — its reader records
     // suggestions and keeps no document_fetch_state version, so COMPLETED alone means done.
     const alreadyDone =
@@ -1249,7 +1252,7 @@ export function selectPendingFilings(
       doc.extractedAt &&
       (type === CORRIGENDUM_DOC_TYPE ||
         ((recordedVersion === version || versionAtLeast(recordedVersion, rereadSinceFor(type, version))) &&
-          readCoversSwitches(switchesByDocType.get(type) ?? switchesByDocumentId.get(doc.id), type)));
+          readCoversSwitches(switchesByDocType.get(type) ?? switchesByDocumentId.get(doc.id) ?? switchesByDocType.get(storeType(doc)), type)));
     if (alreadyDone) {
       skipped.push(`${type}: already extracted by ${version}`);
       continue;
@@ -1964,10 +1967,11 @@ export function buildAutoPersistDeps(
       return Number.isFinite(n) ? n : null;
     },
     async loadDocuments(ipoId) {
-      const rows = await documentRepository.findByIPO(ipoId);
+      const rows = withRatiosAdverts(await documentRepository.findByIPO(ipoId));
       return rows.map((r) => ({
         id: (r as { id: string }).id,
         type: (r as { type: string }).type,
+        storedType: (r as { storedType?: string }).storedType,
         sha256: (r as { sha256?: string | null }).sha256 ?? null,
         extractionStatus: (r as { extractionStatus?: string | null }).extractionStatus ?? null,
         extractedAt: (r as { extractedAt?: Date | null }).extractedAt ?? null,
@@ -2387,7 +2391,7 @@ async function runCorrigendumPass(
       result.skipped.push(`${CORRIGENDUM_DOC_TYPE}: no corrigendum reader wired into these deps`);
       continue;
     }
-    const pdfPath = documentPath(ipo.id, doc.type, doc.sha256 as string, deps.storeDir ?? getStoreDir());
+    const pdfPath = documentPath(ipo.id, storeType(doc), doc.sha256 as string, deps.storeDir ?? getStoreDir());
     // #1247 r1 review (MINOR-3): attempted now — a busy box below leaves the
     // row PENDING (never marked), so without this it would be re-read again
     // by a later call this same cycle, up to 3x with the reservation split.
@@ -2732,7 +2736,7 @@ export async function processPendingFilings(
         break;
       }
 
-      const pdfPath = documentPath(ipo.id, doc.type, doc.sha256 as string, deps.storeDir ?? getStoreDir());
+      const pdfPath = documentPath(ipo.id, storeType(doc), doc.sha256 as string, deps.storeDir ?? getStoreDir());
       const previousRetryCount = doc.retryCount ?? 0;
       const revivingAfterManualReview = doc.extractionStatus === 'MANUAL_REVIEW';
       // W-178c round 2: same "pre-attempt status" capture as the filing loop
@@ -2822,7 +2826,7 @@ export async function processPendingFilings(
     }
 
     const docType = doc.type as FilingDocType;
-    const pdfPath = documentPath(ipo.id, docType, doc.sha256 as string, deps.storeDir ?? getStoreDir());
+    const pdfPath = documentPath(ipo.id, storeType(doc), doc.sha256 as string, deps.storeDir ?? getStoreDir());
 
     // Transition 1 (select -> IN_PROGRESS). The attempt is counted HERE, at
     // the stamp — round-4 MINOR-6: a process killed mid-extraction leaves the
@@ -3382,7 +3386,7 @@ export async function processPendingFilings(
         pageRows: pageRowsFromExtraction(doc.id, extraction as never),
       })
       .catch(logStatusWriteFailure(doc.id, 'COMPLETED'));
-    const stateId = stateIdByDocType.get(docType);
+    const stateId = stateIdByDocType.get(docType) ?? stateIdByDocType.get(storeType(doc));
     if (stateId) {
       await deps
         .setFetchStateExtracted({ stateId, extractedAt: now, extractorVersion: version, readSwitches: switchesReadWith(docType) })
