@@ -145,6 +145,14 @@ def parse_pattern_table(table):
 _TEXT_CATEGORY = re.compile(
     r"^[ \t]*\(?(?:(A)\)?[ \t]+promoter|(B)\)?[ \t]+public|(C)\)?[ \t]+non[ \t-]*promoter)(.*)$", re.I | re.M)
 _TEXT_TOTAL = re.compile(r"^[ \t]*total\b(.*)$", re.I | re.M)
+# The parts of class (C), for a print whose own (C) line wraps before its figures.
+_TEXT_SUB_C = re.compile(r"^[ \t]*\(C[12]\)[ \t]+shares\b(.*)$", re.I | re.M)
+
+
+def _nil_row(tokens):
+    """A class that holds nothing is printed as dashes in every column."""
+    return (sum(1 for token in tokens if _ZERO_CELL.match(token)) >= 3
+            and not any(re.search(r"\d", token) for token in tokens))
 
 
 def _count_before(tokens, accepts):
@@ -172,10 +180,18 @@ def parse_pattern_text(text):
         if not whole:
             continue
         total = whole[0]
-        parts = {key: _count_before(tokens, lambda s, p: _agrees(s, p, total)) for key, tokens in rows.items()}
-        if parts["A"] is None or parts["B"] is None:
+        def figure(tokens):
+            return (0.0, 0.0) if _nil_row(tokens) else _count_before(tokens, lambda s, p: _agrees(s, p, total))
+
+        parts = {key: figure(tokens) for key, tokens in rows.items()}
+        if parts["A"] is None or parts["B"] is None or not parts["A"][0]:
             continue
-        other = parts.get("C") or (0.0, 0.0)
+        other = parts.get("C")
+        if "C" not in rows:
+            held = [figure(m.group(1).split()) for m in _TEXT_SUB_C.finditer(text)]
+            held = [part for part in held if part]
+            other = (sum(p[0] for p in held), round(sum(p[1] for p in held), 2))
+        other = other or (0.0, 0.0)
         if parts["A"][0] + parts["B"][0] + other[0] != total:
             continue
         return {"promoter": parts["A"],

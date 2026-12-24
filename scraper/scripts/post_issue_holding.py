@@ -121,6 +121,54 @@ def _pre_row(page_texts, pre_total):
     return row + (index,)
 
 
+# A list of holders that totals part (A), then part (B) under its own promoter group heading.
+_PART_TOTAL_RX = re.compile(
+    r"^[ \t]*(?:sub[\s\-]*)?total[ \t]*\((a|b)\)[ \t*^#]*[ \t]" + _COUNT + r"[ \t]+" + _PCT, re.I | re.M)
+# Part (B)'s heading is a line of its own, so "Non-Promoter Group" or a mention in passing is not one.
+_GROUP_HEADING_RX = re.compile(
+    r"^[ \t]*(?:\(?b\)?[.)]?[ \t]*)?(?:members[ \t]+of[ \t]+(?:the[ \t]+|our[ \t]+)?)?"
+    r"promoters?[\u2019']?[ \t]*group(?:[ \t]*\(b\))?[ \t^*#:]*$", re.I | re.M)
+# The public holders must open right after part (B): anything else may be more of the group.
+_PUBLIC_OPENS_RX = re.compile(
+    r"\s*(?:\(?c\)?[.)]?[ \t]*)?(?:(?:additional[ \t]+)?top[ \t\-]*(?:10|ten)\b|(?:other[ \t]+)?public\b)", re.I)
+# One holder's row: its shares, then its percentage.
+_MEMBER_ROW_RX = re.compile(r"[ \t](\d[\d,]*)[ \t]+(?:\d{1,3}\.\d{1,2}[ \t]*%|negligible)", re.I)
+
+
+def _part_totals(page_texts, pre_total):
+    """``(shares, pct, page)`` from the two part totals of a holder list, each agreeing with the
+    count before the issue, else None. Nothing between them may name other holders."""
+    if not pre_total:
+        return None
+    found = {}
+    for index, text in page_texts:
+        totals = list(_PART_TOTAL_RX.finditer(text or ""))
+        for a, b in zip(totals, totals[1:]):
+            between = text[a.end():b.start()]
+            heading = _GROUP_HEADING_RX.search(between)
+            if (a.group(1).lower(), b.group(1).lower()) != ("a", "b") or _OTHER_HOLDERS_RX.search(between) \
+                    or not heading or re.search(r"non[\s\-]*$", between[:heading.start()], re.I):
+                continue
+            after = text[b.end():]
+            if not _PUBLIC_OPENS_RX.match(after[after.find("\n") + 1:] if "\n" in after else ""):
+                continue
+            parts = [(int(m.group(2).replace(",", "")), float(m.group(3))) for m in (a, b)]
+            shares = parts[0][0] + parts[1][0]
+            # Part (B)'s own rows must add to its total, so a running total is not taken for it.
+            members = sum(int(n.replace(",", "")) for n in _MEMBER_ROW_RX.findall(between[heading.end():]))
+            if members != parts[1][0] or shares > pre_total \
+                    or not all(abs(n * 100.0 / pre_total - p) <= _ROW_TOLERANCE for n, p in parts):
+                continue
+            # Two rounded percentages can add up 0.01 out, so the sum must be what the counts give.
+            pct = round(parts[0][1] + parts[1][1], 2)
+            if pct == round(shares * 100.0 / pre_total, 2):
+                found.setdefault((shares, pct), index)
+    if len(found) != 1:
+        return None
+    (row, index), = found.items()
+    return row + (index,)
+
+
 def _sentence(page_texts, pre_shares, post_total, offer):
     """``(pct, page)`` of the one percentage a sentence gives the promoters and their group after the
     issue, kept only inside what the share counts allow: at most nothing sold, at least all of the
@@ -182,7 +230,7 @@ def decide(doc_type, page_texts, holding, facts):
 
     pre_page = page
     if pre_pct is None:
-        total_row = _pre_row(page_texts, pre_total)
+        total_row = _pre_row(page_texts, pre_total) or _part_totals(page_texts, pre_total)
         if total_row:
             pre_shares, pre_pct, pre_page = total_row
 

@@ -3,6 +3,8 @@
 Every figure and quoted line is copied from the named filing (NSE, BSE and SEBI documents listed
 on ipodhan.com, read 24 Dec 2026).
 """
+import pytest
+
 import post_issue_holding as pih
 
 
@@ -207,3 +209,43 @@ def test_a_promoter_group_sub_heading_inside_part_a_does_not_make_part_b_the_gro
                  "Total (A+B) 95,81,970 100.00 89,01,970 71.20")]
     a = pih.decide("PROSPECTUS", pages, None, facts(pre=9581970, post=12501970))
     assert (a["pre"], a["post"]) == (None, None)
+
+
+# Transline Technologies RHP p117: each part has its own total, and the top ten holders follow.
+TRANSLINE = ("Promoters\nSub Total (A) 60,447,460 67.41% [●] [●] [●] [●]\nMembers of the Promoter Group^^\n"
+             "Ram Kumar Goel 375,000 0.42% [●] [●] [●] [●]\nRikhi Ram Gupta 20,000 0.02% [●] [●] [●] [●]\n"
+             "Arun Gupta HUF 2,658,700 2.96% [●] [●] [●] [●]\nSub Total (B) 3,053,700 3.40% [●] [●] [●] [●]\n"
+             "Additional Top 10 Shareholders (other than our Promoters and members of the Promoter Group)\n"
+             "Sub Total (C) 14,966,464 16.69% [●] [●] [●] [●]")
+
+
+def test_the_two_part_totals_give_the_holding_before_the_issue():
+    a = pih.decide("RHP", [(116, TRANSLINE)], None, facts(pre=89675000))
+    assert (a["pre"], a["pre_page"], a["post"]) == (70.81, 116, None)
+
+
+def test_part_totals_need_the_share_count_and_a_promoter_group_part_b():
+    assert pih.decide("RHP", [(116, TRANSLINE)], None, facts())["pre"] is None
+    public = TRANSLINE.replace("Members of the Promoter Group^^", "Public shareholders")
+    assert pih.decide("RHP", [(116, public)], None, facts(pre=89675000))["pre"] is None
+
+
+# Each table adds up, so only the guard named beside it refuses it. A alone is 40% of 1,00,00,000 shares.
+_A = "Total (A) 40,00,000 40.00%\n"
+_B = "(B) Promoter Group\nY 5,00,000 5.00%\nTotal (B) 5,00,000 5.00%\n"
+_PUBLIC = "Additional Top 10 Shareholders\n"
+
+
+@pytest.mark.parametrize("text", [
+    # A running total printed as part (B), Mahamaya's print style with a group that holds shares.
+    _A + "(B) Promoter Group\nY 5,00,000 5.00%\nTotal (B) 45,00,000 45.00%\n" + _PUBLIC,
+    _A + "(B) Non-\n" + _B[4:] + _PUBLIC,
+    _A + _B + "(C) Other Members of the Promoter Group\nX 20,00,000 20.00%\n" + _PUBLIC,
+    _A + _B,
+])
+def test_part_totals_that_are_not_the_whole_group_are_refused(text):
+    assert pih.decide("RHP", [(25, text)], None, facts(pre=10000000))["pre"] is None
+
+
+def test_part_totals_whose_rows_add_up_are_read():
+    assert pih.decide("RHP", [(25, _A + _B + _PUBLIC)], None, facts(pre=10000000))["pre"] == 45.0
