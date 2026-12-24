@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classifyGaps, formatGaps } from '../lib/document-value-gaps.mjs';
-import { parseList, newOrGrown, report, countBlankButPrinted, dailyLine } from '../ops/document-gaps-new.mjs';
+import { parseList, newOrGrown, report, countBlankButPrinted, dailyLine, countPartYearCopies, partYearLine } from '../ops/document-gaps-new.mjs';
 
 const fail = (o) => ({ slug: 'a-ltd', status: 'OPEN', table_name: 'ipos', field_name: 'face_value', rule_id: 'face_value_equity_enum', extracted_value: '710', cause: 'not an equity face value', ...o });
 
@@ -178,4 +178,32 @@ test('workflow guard: another database is refused before the list runs', () => {
   assert.equal(res.status, 1);
   assert.match(res.stdout, /REFUSED: expected database ipodhan, connected to ipodhan_staging/);
   assert.doesNotMatch(res.stdout, /LISTED/);
+});
+
+const partYear = (over) => countPartYearCopies({
+  rows: [{ id: '1', slug: 'a-ltd' }, { id: '2', slug: 'b-ltd' }, { id: '3', slug: 'old-ltd' }],
+  resolve: async (id) => (id === '3' ? { status: 'not_found' } : { status: 'found', row: { verifierUrl: id } }),
+  getPage: async (slug) => ({ financialData: slug === 'a-ltd' ? { netWorth: '12.00' } : { netWorth: '50.00' } }),
+  readTable: async () => ({ periods: [] }),
+  isCopy: (_table, _column, stored) => stored === '12.00',
+  columns: ['netWorth'],
+  day: 0,
+  ...over,
+});
+
+test('a part-year figure on a listed page is counted, named and fails the daily line (OD-309)', async () => {
+  const found = await partYear({});
+  assert.deepEqual(found.copies, ['a-ltd netWorth 12.00']);
+  assert.equal(partYearLine(found), 'part-year figures on listed pages: 1 (2 of 2 listed IPOs read today)');
+  assert.match(dailyLine({ code: 0, found: 0 }, { ipos: 1 }, null, found), /^FAIL:.*part-year figures on listed pages: 1 /);
+  assert.match(dailyLine({ code: 0, found: 0 }, { ipos: 1 }, null, { ...found, copies: [] }), /^PASS:/);
+});
+
+test('the daily slice rotates, and a part-year count that could not be taken is never zero', async () => {
+  assert.deepEqual((await partYear({ day: 1, perDay: 1 })).copies, []);
+  assert.deepEqual((await partYear({ day: 2, perDay: 1 })).copies.length, 1);
+  const down = await partYear({ resolve: async () => ({ status: 'source_failed', cause: 'list 503' }) });
+  assert.equal(partYearLine(down), 'part-year figures on listed pages: NOT CHECKED (list 503)');
+  const unreadable = await partYear({ readTable: async () => { throw new Error('timeout'); } });
+  assert.match(partYearLine(unreadable), /NOT CHECKED/);
 });
