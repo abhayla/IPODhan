@@ -1,6 +1,7 @@
 /**
- * OD-327: the exchange code or ISIN of a listed IPO that has neither, of any age, proven by the exchange's own list
- * on two facts together: the company's name and the listing date. A name alone still joins nothing (OD-69).
+ * OD-327: the exchange code or ISIN of a just-listed IPO that has neither, proven by the exchange's own list on two
+ * facts together: the company's name and the listing date. A name alone still joins nothing (OD-69). Older listings
+ * are left as they are (D113).
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -15,10 +16,9 @@ import { sqlRows, type IdentityDb } from './identity-db.js';
 
 /** One daily file each; the pool is walked in turn, so a row that never matches cannot take every read. */
 export const DEBUT_FILES_PER_RUN = 10;
-/** A short code shorter than this is too little of a name. */
-const MIN_CODE_LETTERS = 6;
+/** An IPO is tried for this long after it lists, the same window the value fill calls current. */
+export const DEBUT_WINDOW_DAYS = 30;
 
-const compact = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 // Never the looser page-link threshold: two companies listing on one day can share most of a name (Capital and Jana
 // Small Finance Bank score 0.86).
 const sameName = (a: string, b: string): boolean => nameSimilarity(a, b) >= SAME_NAME;
@@ -30,25 +30,20 @@ export function nseListedScrip(row: { name: string; listingDate: string }, nseRo
 }
 
 /**
- * The one equity whose first BSE trading day (previous close 0) is this listing date and whose name is this company.
- * The full name is BSE's scrip master's, else the daily file's. Files before July 2024 print only a short code, so a
- * company the master no longer holds is matched when that code is the start of its name.
+ * The one equity whose first BSE trading day (previous close 0) is this listing date and whose name, as BSE's scrip
+ * master or the daily file prints it, is this company. No candidate or more than one writes nothing.
  */
 export function bseDebutScrip(
   row: { name: string; listingDate: string },
   file: { url: string; rows: readonly DailyRow[] },
   master: Pick<BseScripMaster, 'byIsin'>
 ): KeyScrip | null {
-  const hits = file.rows.filter((r) => {
-    if (r.exchange !== 'BSE' || r.date !== row.listingDate || r.prevClose !== 0 || !r.isin.startsWith('INE')) return false;
-    const full = master.byIsin.get(r.isin)?.name ?? r.name;
-    if (full) return sameName(row.name, full);
-    const code = compact(r.symbol);
-    return code.length >= MIN_CODE_LETTERS && compact(row.name).startsWith(code);
-  });
+  const names = (r: DailyRow) => [master.byIsin.get(r.isin)?.name, r.name].filter((n): n is string => !!n);
+  const hits = file.rows.filter((r) =>
+    r.exchange === 'BSE' && r.date === row.listingDate && r.prevClose === 0 && r.isin.startsWith('INE') && names(r).some((n) => sameName(row.name, n)));
   if (hits.length !== 1) return null;
   const [hit] = hits;
-  return { scripCode: hit.scripCode, name: master.byIsin.get(hit.isin)?.name ?? hit.name ?? hit.symbol, isin: hit.isin, sourceUrl: file.url, od: 'OD-327' };
+  return { scripCode: hit.scripCode, name: names(hit)[0], isin: hit.isin, sourceUrl: file.url, od: 'OD-327' };
 }
 
 interface DebutRow extends KeyRowLite { listingDate: string }
@@ -65,6 +60,7 @@ export async function runListingDebutKeyFill(
       FROM ipos i
      WHERE i.offering_type = 'IPO' AND i.status = 'LISTED' AND i.hidden_at IS NULL AND i.listing_date IS NOT NULL
        AND COALESCE(i.isin, '') = '' AND COALESCE(i.bse_scrip_code, '') = ''
+       AND i.listing_date >= ${today}::date - ${DEBUT_WINDOW_DAYS}::int
      ORDER BY i.listing_date DESC, i.id`))
     .filter((r) => !scraperWriteBlockedRaw(r as never).blocked)
     .map((r): DebutRow => ({
@@ -82,7 +78,7 @@ export async function runListingDebutKeyFill(
       continue;
     }
     await writeExchangeKeys(db, redis, row, scrip, { isin: scrip.isin }, readAt, out);
-    // A dual listing: once it has an ISIN no later fill would look at an old row, so BSE's code is taken now.
+    // A dual listing takes BSE's code in the same run.
     const bse = lists.master.byIsin.get(scrip.isin);
     if (bse?.scripCode) {
       const both = { scripCode: bse.scripCode, name: bse.name, isin: scrip.isin, od: 'OD-327' };

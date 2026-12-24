@@ -3,32 +3,29 @@ import { bseDebutScrip, nseListedScrip, runListingDebutKeyFill } from '../../../
 import { parseDailyFile } from '../../../src/services/listing-day-price.js';
 import { indexBseScrips } from '../../../src/scrapers/bse-scrip-master.js';
 
-// Real lines of BSE's EQ_ISINCODE files of 16 Feb 2022 and 2 Dec 2020 (read 24 Dec 2026).
-const HEADER = 'SC_CODE,SC_NAME,SC_GROUP,SC_TYPE,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,NO_TRADES,NO_OF_SHRS,NET_TURNOV,TDCLOINDI,ISIN_CODE,TRADING_DATE,FILLER2,FILLER3';
-const file = (line: string) => ({ state: 'ok' as const, url: 'https://www.bseindia.com/x.zip', rows: parseDailyFile(`${HEADER}\n${line}`, 'BSE')! });
-const MARUTI = file('543464,MARUTIIPL   ,MT,Q,68.50,71.90,68.50,71.90,71.90,0.00,275,706000,49173000.00,,INE0JSJ01014,16-Feb-22,,');
-const NETPIX = file('543247,NETPIX      ,TS,Q,30.15,30.15,30.00,30.05,30.05,0.00,10,40000,1202800.00,,INE0D5F01013,02-Dec-20,,');
-const master = indexBseScrips([{ scripCode: '543464', name: 'Maruti Interior Products Ltd', isin: 'INE0JSJ01014', group: 'M', status: 'Active' }]);
+// The real Sobo Films line of BSE's daily equity file of 16 Dec 2026 (read 24 Dec 2026).
+const HEADER = 'TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,FininstrmActlXpryDt,StrkPric,OptnTp,FinInstrmNm,OpnPric,HghPric,LwPric,ClsPric,LastPric,PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst,ChngInOpnIntrst,TtlTradgVol,TtlTrfVal,TtlNbOfTxsExctd,SsnId,NewBrdLotQty,Rmks,Rsvd1,Rsvd2,Rsvd3,Rsvd4';
+const LINE = '2026-12-16,2026-12-16,CM,BSE,STK,545064,INE1NXX01015,SOBO,MT,,,,,SOBO Films Holding Limited,79.00,79.00,79.00,79.00,79.00,0.00,,79.00,,,348800,27555200.00,79,F1,1600,,,,,';
+const file = (...lines: string[]) => ({ state: 'ok' as const, url: 'https://www.bseindia.com/x.csv', rows: parseDailyFile([HEADER, ...lines].join('\n'), 'BSE')! });
+const SOBO = file(LINE);
 const none = indexBseScrips([]);
-const maruti = { name: 'MARUTI INTERIOR PRODUCTS LTD', listingDate: '2022-02-16' };
-const netpix = { name: 'NET PIX SHORTS DIGITAL MEDIA LTD', listingDate: '2020-12-02' };
+const sobo = { name: 'Sobo Films Holdings', listingDate: '2026-12-16' };
 
-describe('OD-327: a listed IPO with no code is proven by name and listing date together', () => {
-  it('takes the BSE debut of that day by the full name the scrip master holds', () => {
-    expect(bseDebutScrip(maruti, MARUTI, master)).toMatchObject({ scripCode: '543464', isin: 'INE0JSJ01014' });
+describe('OD-327: a just-listed IPO with no code is proven by name and listing date together', () => {
+  it('takes the BSE debut of that day by name', () => {
+    expect(bseDebutScrip(sobo, SOBO, none)).toMatchObject({ scripCode: '545064', isin: 'INE1NXX01015' });
+    // The scrip master's short spelling does not hide the file's full one.
+    const master = indexBseScrips([{ scripCode: '545064', name: 'SOBO', isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
+    expect(bseDebutScrip(sobo, SOBO, master)).toMatchObject({ scripCode: '545064' });
   });
 
-  it('takes a company the master no longer holds by the short code that starts its name', () => {
-    expect(bseDebutScrip(netpix, NETPIX, none)).toMatchObject({ scripCode: '543247', isin: 'INE0D5F01013' });
-    // "MARUTIIPL" is not the start of the name, so without the full name nothing is taken.
-    expect(bseDebutScrip(maruti, MARUTI, none)).toBeNull();
-  });
-
-  it('takes nothing on another date, another name, or a day that is not the first', () => {
-    expect(bseDebutScrip({ ...netpix, listingDate: '2020-12-03' }, NETPIX, none)).toBeNull();
-    expect(bseDebutScrip({ ...netpix, name: 'Network People Services Ltd' }, NETPIX, none)).toBeNull();
-    const traded = { ...NETPIX, rows: NETPIX.rows.map((r) => ({ ...r, prevClose: 30 })) };
-    expect(bseDebutScrip(netpix, traded, none)).toBeNull();
+  it('refuses a near match, another date, a day that is not the first, and two candidates', () => {
+    expect(bseDebutScrip({ ...sobo, name: 'Soho Films Holdings' }, SOBO, none)).toBeNull();
+    expect(bseDebutScrip({ ...sobo, listingDate: '2026-12-17' }, SOBO, none)).toBeNull();
+    const traded = { ...SOBO, rows: SOBO.rows.map((r) => ({ ...r, prevClose: 81 })) };
+    expect(bseDebutScrip(sobo, traded, none)).toBeNull();
+    const twin = file(LINE, LINE.replace('545064', '545065').replace('INE1NXX01015', 'INE000A01015'));
+    expect(bseDebutScrip(sobo, twin, none)).toBeNull();
   });
 
   it('takes an NSE listing only when its listing date agrees', () => {
@@ -50,7 +47,7 @@ describe('OD-327: a listed IPO with no code is proven by name and listing date t
   });
 
   it('walks the unmatched rows in turn and reports a file it could not read', async () => {
-    const rows = Array.from({ length: 25 }, (_, i) => ({ id: `id${i}`, slug: `s${i}`, name: `Company ${i} Ltd`, listingDate: '2022-02-16' }));
+    const rows = Array.from({ length: 25 }, (_, i) => ({ id: `id${i}`, slug: `s${i}`, name: `Company ${i} Ltd`, listingDate: '2026-12-16' }));
     const db = { execute: async () => ({ rows }) } as never;
     const read = async (day: string) => {
       const asked: string[] = [];
