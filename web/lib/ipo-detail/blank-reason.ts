@@ -4,12 +4,13 @@
  * Pure and client-safe: the evidence is collected in lib/services/blank-reasons-read.ts.
  */
 
-export type BlankReason = 'NOT_ANNOUNCED_YET' | 'NOT_APPLICABLE' | 'NOT_IN_FILING' | 'UNCONFIRMED';
+export type BlankReason = 'NOT_ANNOUNCED_YET' | 'NOT_APPLICABLE' | 'NOT_IN_FILING' | 'FILING_DISAGREES' | 'UNCONFIRMED';
 
 export const BLANK_TEXT: Readonly<Record<BlankReason, string>> = {
   NOT_ANNOUNCED_YET: 'Not announced yet',
   NOT_APPLICABLE: 'Not applicable to this IPO',
   NOT_IN_FILING: 'Not stated in the offer document',
+  FILING_DISAGREES: "The offer document's own figures do not agree",
   UNCONFIRMED: 'Not confirmed yet',
 };
 
@@ -67,7 +68,10 @@ export const BLANK_FIELDS = {
 } as const satisfies Record<string, { label: string; event?: Event }>;
 
 export type BlankFieldKey = keyof typeof BLANK_FIELDS;
-export type BlankReasons = Partial<Record<BlankFieldKey, BlankReason>>;
+export type BlankReasons = Partial<Record<BlankFieldKey, BlankReason>> & {
+  /** The offer document page behind a FILING_DISAGREES reason. */
+  pages?: Partial<Record<BlankFieldKey, number>>;
+};
 
 export interface BlankContext {
   status: string;
@@ -85,6 +89,8 @@ export interface BlankContext {
   statedAbsent: ReadonlySet<string>;
   /** A check refused a value, or a source gave one: the value exists and we are not showing it. */
   unconfirmed: ReadonlySet<string>;
+  /** The current reader found the offer document's figures disagreeing: field -> page. */
+  filingDisagrees?: ReadonlyMap<string, number>;
 }
 
 /** Bidding opens at most this many calendar days after the anchor day (weekend plus holidays). */
@@ -106,6 +112,7 @@ function stillToCome(event: Event, c: BlankContext): boolean {
 function reasonFor(key: BlankFieldKey, c: BlankContext): BlankReason {
   if (c.unconfirmed.has(key)) return 'UNCONFIRMED';
   if (c.valueNotApplicable.has(key)) return 'NOT_APPLICABLE';
+  if (c.filingDisagrees?.has(key)) return 'FILING_DISAGREES';
   const field: { label: string; event?: Event } = BLANK_FIELDS[key];
   if (field.event && stillToCome(field.event, c)) return 'NOT_ANNOUNCED_YET';
   return c.statedAbsent.has(key) ? 'NOT_IN_FILING' : 'UNCONFIRMED';
@@ -116,12 +123,15 @@ export function blankReasons(hasValue: Partial<Record<BlankFieldKey, boolean>>, 
   if (c.status === 'WITHDRAWN' || c.status === 'DELISTED') return {};
   const out: BlankReasons = {};
   for (const [key, has] of Object.entries(hasValue) as [BlankFieldKey, boolean][]) {
-    if (!has && !c.typeNotApplicable.has(key)) out[key] = reasonFor(key, c);
+    if (has || c.typeNotApplicable.has(key)) continue;
+    out[key] = reasonFor(key, c);
+    const page = c.filingDisagrees?.get(key);
+    if (out[key] === 'FILING_DISAGREES' && page) out.pages = { ...out.pages, [key]: page };
   }
   return out;
 }
 
-const ORDER: readonly BlankReason[] = ['NOT_ANNOUNCED_YET', 'NOT_APPLICABLE', 'NOT_IN_FILING', 'UNCONFIRMED'];
+const ORDER: readonly BlankReason[] = ['NOT_ANNOUNCED_YET', 'NOT_APPLICABLE', 'NOT_IN_FILING', 'FILING_DISAGREES', 'UNCONFIRMED'];
 
 export interface BlankGroup {
   reason: BlankReason;
@@ -140,7 +150,12 @@ function labelsFor(keys: readonly BlankFieldKey[], reasons: BlankReasons, reason
     if (wholeContact && CONTACT.includes(k)) return k === CONTACT[0] ? ['Company contact details'] : [];
     // The only way the anchor book is not applicable.
     if (k === 'anchor' && reason === 'NOT_APPLICABLE') return [`${BLANK_FIELDS[k].label} (a fixed-price issue has no anchor round)`];
-    return [BLANK_FIELDS[k].label];
+    // The only way the objects are not applicable.
+    if (k === 'ipos.objectives' && reason === 'NOT_APPLICABLE') {
+      return [`${BLANK_FIELDS[k].label} (the company receives no money from this issue, so there are no objects to fund)`];
+    }
+    const page = reason === 'FILING_DISAGREES' ? reasons.pages?.[k] : undefined;
+    return [page ? `${BLANK_FIELDS[k].label} (page ${page} of the offer document)` : BLANK_FIELDS[k].label];
   });
 }
 

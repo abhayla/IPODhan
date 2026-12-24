@@ -70,6 +70,7 @@ export function blankEvidence(rows: EvidenceRows) {
   const statedAbsent = new Set<string>();
   const valueNotApplicable = new Set<string>();
   const unconfirmed = new Set<string>();
+  const filingDisagrees = new Map<string, number>();
   const usable = rows.documents.filter(
     (d) => FINAL_DOCUMENTS.has(d.type) && d.extractionStatus === 'COMPLETED' && d.isActive !== false
   );
@@ -85,6 +86,11 @@ export function blankEvidence(rows: EvidenceRows) {
     const column = `${f.tableName}.${f.fieldName}`;
     if (seen.has(column)) continue;
     seen.add(column);
+    const differs = column === 'ipos.objectives' ? /: objects_figures_differ_between_pages \(page (\d+)\)$/.exec(f.cause) : null;
+    if (differs && readByCurrentReader(f.documentId)) {
+      filingDisagrees.set('ipos.objectives', Number(differs[1]));
+      continue;
+    }
     if (refusedColumns([f]).size > 0) {
       for (const k of fieldsFor(column)) unconfirmed.add(k);
       continue;
@@ -106,7 +112,7 @@ export function blankEvidence(rows: EvidenceRows) {
   for (const f of rows.failures) {
     if (refusedColumns([f]).size > 0) for (const k of fieldsFor(`${f.tableName}.${f.fieldName}`)) if (unconfirmed.has(k)) refused.add(k);
   }
-  return { statedAbsent, valueNotApplicable, unconfirmed, refused };
+  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees };
 }
 
 /**
@@ -308,6 +314,8 @@ export async function loadBlankReasons(
     plan,
     documents: (ipo.documents ?? []) as unknown as EvidenceRows['documents'],
   });
+  // A stored fresh issue contradicts an "offer for sale only" read.
+  if ((num(d.freshIssue) ?? 0) > 0) evidence.valueNotApplicable.delete('ipos.objectives');
   const sourcedZero = new Set(
     ['freshIssue', 'ofsIssue'].filter(
       (leg) =>
