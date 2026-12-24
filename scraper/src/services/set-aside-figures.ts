@@ -54,17 +54,31 @@ const YEAR_COLUMNS: Partial<Record<SetAsideColumn, string>> = {
 };
 
 /**
- * The `financial_data` columns that held a copy of a cleared cell: the FY2022-FY2024 slots, and net
- * worth and EPS when the cleared year is the latest one stored.
+ * The `financial_data` columns that still hold a copy of a cleared cell: the FY2022-FY2024 slots, and
+ * net worth and EPS when the cleared year is the latest one stored. A column is named only when its
+ * stored number is the set-aside one (`asStored` puts the cell into the column's unit): another
+ * reading's figure for the same year is not this document's to remove.
  */
-export function setAsideFinancialDataColumns(cleared: readonly ClearedCell[], latestStoredFy: number): string[] {
+export function setAsideFinancialDataColumns(
+  cleared: readonly ClearedCell[],
+  latestStoredFy: number,
+  stored: object | null,
+  asStored: (column: string, value: number) => number
+): string[] {
   const columns = new Set<string>();
-  for (const { fiscalYear, column } of cleared) {
+  if (!stored) return [];
+  const cents = (v: number): number => Math.round(v * 100);
+  const blankIfCopy = (target: string, value: string): void => {
+    const held = (stored as Record<string, unknown>)[target];
+    if (held === null || held === undefined) return;
+    if (cents(Number(held)) === cents(asStored(target, Number(value)))) columns.add(target);
+  };
+  for (const { fiscalYear, column, value } of cleared) {
     const stem = YEAR_COLUMNS[column];
-    if (stem && fiscalYear >= 2022 && fiscalYear <= 2024) columns.add(`${stem}${fiscalYear}`);
+    if (stem && fiscalYear >= 2022 && fiscalYear <= 2024) blankIfCopy(`${stem}${fiscalYear}`, value);
     if (fiscalYear !== latestStoredFy) continue;
-    if (column === 'netWorth') columns.add('netWorth');
-    if (column === 'epsBasic') columns.add('eps');
+    if (column === 'netWorth') blankIfCopy('netWorth', value);
+    if (column === 'epsBasic') blankIfCopy('eps', value);
   }
   return [...columns];
 }

@@ -106,8 +106,11 @@
  *
  * Group merge 17 takes '@2026-12-24r': the issuer's own net worth and profit are read, and a return or
  * subsidiary figure stored as one of them is set aside (E-old-net-worth-misreads).
+ *
+ * '@2026-12-24s': a day-count footnote is not read as revenue, a repeated year above a table's own header
+ * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24r';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24s';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -202,6 +205,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 16: offer text facts, net worth and statement bases, promoter group holding, set-aside figures.
   'extract_filing.py@2026-12-24q': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Peer-table guards of the financials reader, which runs on the offer documents only.
+  'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

@@ -6,6 +6,8 @@ import {
   isSubscriptionWriteProtected,
   finalPassDoneKey,
   finalPassSpacingKey,
+  finalPassAttemptsKey,
+  FINAL_SUBSCRIPTION_READER_VERSION,
   FINAL_PASS_MAX_ATTEMPTS,
   type FinalPassDeps,
   type FinalPassCandidate,
@@ -284,6 +286,14 @@ describe('buildFinalSubscriptionPassDeps once-only state', () => {
     redis.store.delete(finalPassSpacingKey('a'));
     expect(await deps.claimAttempt('a')).toBe(2);
     expect(redis.expire).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives an IPO whose attempts an older reader used up fresh attempts under the new reader', async () => {
+    const redis = fakeRedis();
+    redis.counters.set('subscription:final:attempts:a', 6); // reader 1 keyed the count by IPO alone
+    const deps = buildFinalSubscriptionPassDeps(ports(redis));
+    expect(await deps.claimAttempt('a')).toBe(1);
+    expect(finalPassAttemptsKey('a')).toContain(`reader${FINAL_SUBSCRIPTION_READER_VERSION}`);
   });
 
   it('keeps done markers per stage and per IPO', async () => {
