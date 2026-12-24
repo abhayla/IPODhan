@@ -81,4 +81,17 @@ describe.skipIf(!process.env.DATABASE_URL)('manual field correction on real Post
     expect((await runCorrection(db as never, ask('xcf-issue', 'issue_price', '104', '110'), true)).kind).toBe('WRITTEN');
     expect(await q(sql`SELECT issue_price::int AS p FROM listing_performance WHERE ipo_id = ${id}`)).toEqual([{ p: 110 }]);
   });
+
+  it('corrects one year of total income on financial_data as ADMIN with the previous value', async () => {
+    await seed('xcf-fy');
+    const id = (await q(sql`SELECT id FROM ipos WHERE slug = 'xcf-fy'`))[0].id;
+    await q(sql`INSERT INTO financial_data (ipo_id, total_income_fy2023, total_income_fy2024) VALUES (${id}, 9.97, 41.77)`);
+    const c = ask('xcf-fy', 'total_income_fy2023', '9.97', '29.97');
+    expect((await runCorrection(db as never, c, false)).kind).toBe('PLANNED');
+    expect(await runCorrection(db as never, c, true)).toMatchObject({ kind: 'WRITTEN' });
+    expect(await q(sql`SELECT total_income_fy2023 AS a, total_income_fy2024 AS b FROM financial_data WHERE ipo_id = ${id}`))
+      .toEqual([{ a: '29.97', b: '41.77' }]);
+    expect(await trail('xcf-fy')).toEqual([{ field: 'totalIncomeFy2023', source: 'ADMIN', previous: '9.97' }]);
+  });
 });
+

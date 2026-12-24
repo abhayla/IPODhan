@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { classifyGaps, formatGaps } from '../lib/document-value-gaps.mjs';
-import { parseList, newOrGrown, report, countBlankButPrinted, dailyLine, countPartYearCopies, partYearLine, partYearDay, findChittorgarhPage } from '../ops/document-gaps-new.mjs';
+import { classifyGaps, formatGaps, rereadGaps, useScraperSwitches } from '../lib/document-value-gaps.mjs';
+import { parseList, newOrGrown, overdueRereads, report, countBlankButPrinted, dailyLine, countPartYearCopies, partYearLine, partYearDay, findChittorgarhPage } from '../ops/document-gaps-new.mjs';
 
 const fail = (o) => ({ slug: 'a-ltd', status: 'OPEN', table_name: 'ipos', field_name: 'face_value', rule_id: 'face_value_equity_enum', extracted_value: '710', cause: 'not an equity face value', ...o });
 
@@ -232,4 +232,28 @@ test('a read that fails names the IPO and its cause, and a count that could not 
   assert.match(unreadable.unread[0], /^a-ltd: read failed: fetch failed; ECONNRESET/);
   assert.match(partYearLine(unreadable), /NOT CHECKED \(2 of 3 reads failed\)/);
   assert.equal(partYearLine({ problem: 'Chittorgarh 2024 list answered 503' }), 'part-year figures on listed pages: NOT CHECKED (Chittorgarh 2024 list answered 503)');
+});
+
+test('OD-317: a waiting re-read is listed with why, and is overdue once a second daily list still has it', () => {
+  const rows = [
+    { slug: 'a', status: 'OPEN', doc_type: 'RHP', version: 'old' },
+    { slug: 'b', status: 'LISTED', doc_type: 'PROSPECTUS', version: 'old', extraction_error: 'refetch_failed: 2026-12-24T00:00:00.000Z link_failed (HTTP 404)' },
+    { slug: 'c', status: 'OPEN', doc_type: 'RHP', version: 'new' },
+  ];
+  const gaps = rereadGaps(rows, { needsReread: (_t, v) => v === 'old', hasFile: (r) => r.slug === 'a' });
+  assert.deepEqual(gaps.map((g) => `${g.slug}: ${g.detail}`), [
+    'a: waiting, file stored',
+    'b: file purged, refetch_failed: 2026-12-24T00:00:00.000Z link_failed (HTTP 404)',
+  ]);
+  const { entries } = parseList(formatGaps(gaps));
+  assert.equal(entries.length, 2);
+  assert.deepEqual(newOrGrown(entries, []), []);
+  assert.deepEqual(overdueRereads(entries, []), []);
+  assert.deepEqual(overdueRereads(entries, entries).map((e) => e.slug), ['a', 'b']);
+});
+
+test('OD-317: the list reads the switches the scraper reads, not the web app values', () => {
+  const env = { SLOT: 'staging', DATABASE_URL: 'db', ENABLE_DOC_ONLY_WEB: 'true', ENABLE_DOC_A: 'false' };
+  useScraperSwitches(env, { ENABLE_DOC_A: 'true', DATABASE_URL: 'other' });
+  assert.deepEqual(env, { SLOT: 'staging', DEPLOY_SLOT: 'staging', DATABASE_URL: 'db', ENABLE_DOC_A: 'true' });
 });

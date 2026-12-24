@@ -75,4 +75,24 @@ describe('planCorrection', () => {
   it('refuses a change that changes nothing', () => {
     expect(refused(ask('lot_size', '1000', '1000'))).toMatch(/nothing to change/);
   });
+
+  // Striders Impex: an old reader dropped the leading digit of 2,996.59 lakh and the value stayed.
+  const striders: StoredIpo = { ...maruti, totalIncomeFy2023: 9.97, revenueFy2023: null, profitFy2023: null, ebitdaFy2023: null };
+
+  it('corrects one year of a financial figure on financial_data', () => {
+    expect(ask('total_income_fy2023', '9.97', '29.97', {}, striders))
+      .toMatchObject({ ok: true, writes: [{ tableName: 'financial_data', fieldName: 'totalIncomeFy2023', value: 29.97 }] });
+    expect(refused(ask('total_income_fy2023', '9.9', '29.97', {}, striders))).toMatch(/stored value is 9.97/);
+  });
+
+  it('takes a loss for profit and EBITDA only, in crore with at most two decimals', () => {
+    expect(ask('profit_fy2023', 'blank', '-1.25', {}, striders)).toMatchObject({ ok: true, writes: [{ value: -1.25 }] });
+    expect(refused(ask('total_income_fy2023', '9.97', '-29.97', {}, striders))).toMatch(/not a/);
+    expect(refused(ask('total_income_fy2023', '9.97', '2996.593', {}, striders))).toMatch(/not a/);
+  });
+
+  it('refuses revenue or profit above the total income of the same year', () => {
+    expect(refused(ask('revenue_fy2023', 'blank', '29.96', {}, striders))).toMatch(/total income/);
+    expect(refused(ask('total_income_fy2023', '9.97', '1.5', {}, { ...striders, profitFy2023: 2.03 }))).toMatch(/total income/);
+  });
 });

@@ -7,7 +7,7 @@ import { db } from '@ipodhan/shared';
 import { readAdminFieldVersion, writeAdminFieldValue } from '@ipodhan/shared/services/admin-field-write';
 import type { PlanManifest } from '@ipodhan/shared/services/plan-invalidating-rebuild';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
-import { planCorrection, type CorrectionRequest, type CorrectionWrite, type StoredIpo } from './admin-correction-decision.js';
+import { planCorrection, YEAR_FIELDS, type CorrectionRequest, type CorrectionWrite, type StoredIpo } from './admin-correction-decision.js';
 
 export const CORRECTION_TOOL = 'correct-field';
 
@@ -23,12 +23,14 @@ export type CorrectionOutcome =
 
 async function readStored(conn: typeof db, slug: string, lock: boolean): Promise<(StoredIpo & { id: string }) | null> {
   if (lock) await conn.execute(sql`SELECT 1 FROM ipos WHERE slug = ${slug} FOR NO KEY UPDATE`);
+  const years = sql.join(Object.entries(YEAR_FIELDS).map(([column, key]) => sql.raw(`f.${column} AS "${key}"`)), sql`, `);
   const res = await conn.execute(sql`
     SELECT i.id::text AS id, i.price_range_min AS "priceRangeMin", i.price_range_max AS "priceRangeMax",
            l.issue_price AS "issuePrice", i.lot_size AS "lotSize", i.face_value AS "faceValue", i.issue_size AS "issueSize",
            i.open_date::text AS "openDate", i.close_date::text AS "closeDate",
-           i.allotment_date::text AS "allotmentDate", i.listing_date::text AS "listingDate"
-      FROM ipos i LEFT JOIN listing_performance l ON l.ipo_id = i.id WHERE i.slug = ${slug} LIMIT 1`);
+           i.allotment_date::text AS "allotmentDate", i.listing_date::text AS "listingDate", ${years}
+      FROM ipos i LEFT JOIN listing_performance l ON l.ipo_id = i.id
+      LEFT JOIN financial_data f ON f.ipo_id = i.id WHERE i.slug = ${slug} LIMIT 1`);
   const row = (res as unknown as { rows: Array<Record<string, unknown>> }).rows[0];
   if (!row) return null;
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -36,6 +38,7 @@ async function readStored(conn: typeof db, slug: string, lock: boolean): Promise
     ...(row as unknown as StoredIpo & { id: string }),
     priceRangeMin: num(row.priceRangeMin), priceRangeMax: num(row.priceRangeMax), issuePrice: num(row.issuePrice),
     lotSize: num(row.lotSize), faceValue: num(row.faceValue), issueSize: num(row.issueSize),
+    ...Object.fromEntries(Object.values(YEAR_FIELDS).map((key) => [key, num(row[key])])),
   };
 }
 
