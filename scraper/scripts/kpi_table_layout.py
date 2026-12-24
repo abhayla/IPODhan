@@ -23,6 +23,22 @@ _VALUEISH = re.compile(r"^(?:\(?-?\d[\d,]*(?:\.\d+)?\)?%?\)?[*^#]*x?|NA|N\.A\.?|
 _FISCAL = re.compile(r"(?:\b(?:fiscal|FY|financial\s+year)\b[\s.'’-]*)(20\d{2})(?![-\d])|\bFY[\s'’-]*(\d{2})(?![-\d])", re.I)
 
 
+# A heading that says which columns are full years, each ending on March 31.
+_FULL_YEARS = re.compile(
+    r"(?:years?|fiscals?)\s+ended\s+(?:on\s+)?(?:March\s*31|31\s*(?:st\s+)?March)|\bfiscals?\b", re.I)
+
+
+_LABEL_HEAD = re.compile(r"^\s*(?:particulars|metrics?|kpis?|ratios)(?:\s+(?:units?|notes?))?\s*$", re.I)
+
+
+# Any sign of a quarter or half year: a month other than March in full, short ("Sept.") or numbers.
+_PART_YEAR = re.compile(
+    r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|"
+    r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?![a-z])"
+    r"|\b\d{1,2}[./-](?:0?[124-9]|1[0-2])[./-](?:20)?\d{2}\b"
+    r"|\bmonths?\b|\bquarter\b|\bhalf[\s-]*year", re.I)
+
+
 # Words that make the figures after a ratio's name something other than the ratio.
 _NOT_THE_RATIO = re.compile(r"change|increase|decrease|varian|growth|margin|weight", re.I)
 
@@ -245,7 +261,9 @@ def header_columns(rows, row_at, columns, reach, issuer):
             gap = rows[band[0]].top - rows[i].bottom if step < 0 else rows[i].top - rows[band[-1]].bottom
             if gap > height * 1.6 or _is_data(rows[i], edges):
                 break
-            if not dated(rows[i]) and not re.search(r"ended|as\s+(?:at|on|of)", rows[i].text, re.I):
+            # The label column's own heading ("Particulars Units") does not end the column headings.
+            beside = bool(_LABEL_HEAD.match(rows[i].text)) and all(w[1] < edges[0] for w in rows[i].words)
+            if not beside and not dated(rows[i]) and not re.search(r"ended|as\s+(?:at|on|of)", rows[i].text, re.I):
                 break
             band = [i] + band if step < 0 else band + [i]
             i += step
@@ -268,20 +286,80 @@ def header_columns(rows, row_at, columns, reach, issuer):
             under = [n for n, c in enumerate(centres) if x0 <= c <= x1]
             if len(under) < 2:
                 mid = (x0 + x1) / 2
-                under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]]
+                # A heading set left of a narrow cell ("NA") still belongs to the one column it covers.
+                under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]] or under
             for n in under:
                 cells[n].append(text)
     dates = [_cell_date(" ".join(c)) for c in cells]
-    if march:
+    # Beside a June or September column, a year alone is the full year the heading names.
+    if march or _FULL_YEARS.search(whole):
+        bare = {}
         for n, c in enumerate(cells):
             years = set(_YEAR.findall(" ".join(c)))
-            if dates[n] is None and len(years) == 1 and not K._MONTH_MARK.search(" ".join(c)):
-                dates[n] = (int(years.pop()), 3, 31)
+            if dates[n] is None and len(years) == 1 \
+                    and not (K._MONTH_MARK.search(" ".join(c)) or _PART_YEAR.search(" ".join(c))):
+                bare[n] = int(years.pop())
+        anchored = _past_the_latest_quarter(dates, bare)
+        for n, year in bare.items():
+            if n in anchored or _nearer_a_full_year([rows[i] for i in band], centres[n]):
+                dates[n] = (year, 3, 31)
     if any(d is None for d in dates):
         return None
-    falling = all(a > b for a, b in zip(dates, dates[1:]))
-    rising = all(a < b for a, b in zip(dates, dates[1:]))
-    return dates if falling or rising else None
+    return dates if _in_column_order(dates) else None
+
+
+def _past_the_latest_quarter(dates, bare):
+    """Bare-year columns that cannot be quarters: a run starting beside the latest part-year column
+    with that column's own year. A comparative quarter is always an earlier year."""
+    part = [(d[0], n) for n, d in enumerate(dates) if d and d[1] != 3]
+    if not part:
+        return set()
+    year, at = max(part)
+    found = set()
+    for step in (-1, 1):
+        n = at + step
+        if bare.get(n) != year:
+            continue
+        while n in bare:
+            found.add(n)
+            n += step
+    return found
+
+
+def _nearer_a_full_year(band, centre):
+    """A heading over two quarter columns is often narrower than both, so a bare year is a March year
+    end only where a March or Fiscal heading stands nearer to it than any quarter or half-year one.
+    "Fiscal" set over a December or June heading names that year end, not March."""
+    phrases = [p[:3] for row in band for p in _phrases(row)]
+    part = [(a, b) for a, b, text in phrases if _PART_YEAR.search(text)]
+    full = [(a, b) for a, b, text in phrases
+            if re.search(r"\bMarch\b", text, re.I)
+            or (_FULL_YEARS.search(text) and not any(a <= d and c <= b for c, d in part))]
+
+    def gap(spans):
+        return min((max(a - centre, centre - b, 0) for a, b in spans), default=float("inf"))
+
+    return gap(full) < gap(part)
+
+
+def _in_column_order(dates):
+    """Columns run one way in date order, or the part-year columns stand as one group at an end
+    ("June 2025, June 2024, March 2025, March 2024"). The full year beside that group must be the
+    latest one: an earlier year there may be last year's quarter taken for a March year end."""
+    if len(set(dates)) != len(dates):
+        return False
+    part = [d[1] != 3 for d in dates]
+    switches = [n for n in range(1, len(part)) if part[n] != part[n - 1]]
+    if len(switches) > 1:
+        return False
+    if switches:
+        at = switches[0]
+        beside = dates[at] if part[at - 1] else dates[at - 1]
+        if beside != max(d for d, p in zip(dates, part) if not p):
+            return False
+    groups = [[d for d, p in zip(dates, part) if p == flag] for flag in (True, False)]
+    return any(all(sign(a, b) for group in groups for a, b in zip(group, group[1:]))
+               for sign in (lambda a, b: a > b, lambda a, b: a < b))
 
 
 def _label_of(rows, at):
