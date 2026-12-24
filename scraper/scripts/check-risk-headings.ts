@@ -1,7 +1,7 @@
 /**
  * Row E-risk-factor-wrong-text: lists every risk factor that is not a risk heading. READ-ONLY, no database.
  *
- *   npx tsx scripts/check-risk-headings.ts --site https://ipodhan.com
+ *   npx tsx scripts/check-risk-headings.ts --site https://ipodhan.com [--dump <file.json>]
  *   npx tsx scripts/check-risk-headings.ts --headings <file.json>   # { "<name>": ["heading", ...] }
  *
  * The rule is `isRiskHeading`, the one the writer and the page use. Exit 1 when any entry fails it.
@@ -50,6 +50,8 @@ async function main(): Promise<number> {
     return 2;
   }
   const lists = site ? await fromSite(site) : (JSON.parse(fs.readFileSync(file as string, 'utf8')) as Record<string, string[]>);
+  const dump = flag('--dump');
+  if (dump) fs.writeFileSync(dump, JSON.stringify(lists));
   let entries = 0;
   let wrong = 0;
   const wrongPages: string[] = [];

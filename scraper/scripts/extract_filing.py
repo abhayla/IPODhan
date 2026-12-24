@@ -2667,12 +2667,14 @@ _RF_ITEM_RX = re.compile(r"^(\d{1,3})\.\s+(.+)$")
 _RF_BANNER_RX = re.compile(r"^[A-Z0-9][A-Z0-9 ,&'’()/-]*\bRISKS?\b[A-Z0-9 ,&'’()/-]*$")
 
 
-# A numbered table row is not a risk factor: its text opens with another serial number and a date,
-# or carries two amount cells side by side.
-_RF_CELL = r"(?:\(?\d[\d,]*\.\d+\)?|[-–—])"
+# A numbered table row is not a risk factor: its text opens with a figure ("3,500 Anushree Prabhu",
+# "35 September 16, 2026"), or carries two amount cells or two dates side by side.
+_RF_AMOUNT = r"(?:\(?\d[\d,]*\.\d+\)?|\d{1,3}(?:,\d{2,3})+)"
+_RF_DATE = (r"(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}|(?:January|February|March|April|May|June|July|August|September"
+            r"|October|November|December)\s+\d{1,2},\s*\d{4})")
 _RF_TABLE_ROW_RX = re.compile(
-    r"^\d{1,4}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)"
-    r"\s+\d{1,2},|(?:^|\s)" + _RF_CELL + r"\s+" + _RF_CELL + r"(?:\s|$)")
+    r"^[\d,.]+\s|(?:^|\s)(?:" + _RF_AMOUNT + r"\s+(?:" + _RF_AMOUNT + r"|[-–—])|[-–—]\s+[-–—])(?=\s|$)|"
+    + _RF_DATE + r"\s+" + _RF_DATE, re.I)
 
 
 def _rf_real_candidates(cands):
@@ -2741,7 +2743,8 @@ _RF_MAX_NOTES = 5
 # subheading inside the offer summary, and the numbered tables under it are not risk factors.
 _RF_SECTION_HEAD_RX = re.compile(r"^\s*SECTION\s*[-–—:]?\s*[IVXL]+\s*[-–—:]?\s*RISK FACTORS?\s*$", re.I)
 # A full stop after one of these does not end the risk factor's first sentence.
-_RF_ABBREVIATION_RX = re.compile(r"(?:\b(?:Mr|Mrs|Ms|Dr|Shri|Smt|No|i\.e|e\.g|M/s)|\bU\.\s?S|\bU\.\s?K|\bU\.\s?A\.\s?E)\.$")
+_RF_ABBREVIATION_RX = re.compile(
+    r"(?:\b(?:Mr|Mrs|Ms|Dr|Shri|Smt|No|i\.e|e\.g|M/s|viz|Lt|Pte)|\bU\.\s?S|\bU\.\s?K|\bU\.\s?A\.\s?E|\b[A-Z])\.$")
 
 
 def _rf_drop_preamble(lines, start):

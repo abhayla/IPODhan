@@ -129,3 +129,30 @@ describe('isRiskHeading (text that is not a risk heading is blanked)', () => {
     expect(prepared.droppedNotHeading).toHaveLength(1);
   });
 });
+
+describe('isRiskHeading on row shapes read from live pages', () => {
+  it.each([
+    '3,500 Anushree Amol Prabhu',
+    'AOC-4 30-10-2019 30-11-2019 Delayed',
+    'Pipit NC November 1, 2017 December 31, 2027',
+    'Gujarat 490.83 5.27% 204.99 3.49%',
+    'Umesh Sharma 23,84,721 Nil',
+    'Trade payables a.',
+    '(400) Kirit Govindlal Shah 2015 Utpal Shah',
+    'April 29, 2013 500 Heta Kalpesh Shah',
+    'Some events may have material impact quantitatively;',
+    'Secretarial audit report FY 2014-15 to 2019-20 and MR-3',
+  ])('rejects %s', (heading) => {
+    expect(isRiskHeading(heading)).toBe(false);
+  });
+
+  it.each([
+    'We have had negative cash flows in the past and may have them in the future The following table sets out our cash flows derived from the Restated Summary Statements for the periods and years indicated in lakhs Particulars Fiscal Fiscal Net cash from operating activities 12.50 14.20',
+    'Absence of order book.',
+    '82.33% of our disbursements for years ended March 31, 2026 March 31, 2025 are student loans in one country.',
+    'Our Promoters, certain of our Directors, Key Managerial Personnel and Senior Management',
+    'We are subject to stringent testing requirements which could expose us to product liability claims by our customers wh…',
+  ])('accepts %s', (heading) => {
+    expect(isRiskHeading(heading)).toBe(true);
+  });
+});
