@@ -26,6 +26,7 @@ import type {
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
 import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused, type FieldEvidence } from '@ipodhan/shared/write-path';
+import { clearRefusedValuation } from './refused-valuation-clear.js';
 import logger from '../utils/logger.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import type { ScrapedIPO } from '../utils/validators.js';
@@ -1120,6 +1121,24 @@ export class DataConsolidationOrchestrator {
         const gate = await gateStoredChildColumns((this.ipoRepository as unknown as { db: unknown }).db, { door: 'consolidation.child-row', source, ipoId, table: tableName, values: incomingRow });
         incomingRow = withoutRefused(incomingRow, gate.refused);
         refusedByCheck = gate.refused;
+        // A refused valuation figure that is already stored leaves the page too.
+        if (tableName === 'ipo_valuation' && gate.refused.length > 0) {
+          try {
+            await clearRefusedValuation((this.ipoRepository as unknown as { db: never }).db, {
+              ipoId,
+              documentId: (row.lineage as { documentId?: string } | undefined)?.documentId ?? null,
+              docType: docType ?? '',
+              refused: gate.refused.map((column) => ({ column, value: (row.data as Record<string, unknown>)[column] })),
+              written: new Set(),
+            });
+          } catch (error) {
+            const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
+            logger.error(
+              { ipoId, rowKey, errorClass: 'REFUSED_VALUATION_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+              '[DataConsolidation] refused valuation figures could not be cleared; stored values kept'
+            );
+          }
+        }
       }
 
       const consolidation = await this.consolidationService.consolidateIPOData({

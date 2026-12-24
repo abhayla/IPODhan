@@ -31,6 +31,8 @@ type Target = { tableName: string; fieldName: string };
 const at = (tableName: string, fieldName: string): Target => ({ tableName, fieldName });
 const ISSUE_SIZE = at('ipos', 'issueSize');
 const OFS = [at('ipo_details', 'ofsIssue'), ISSUE_SIZE];
+/** `ipo_valuation` columns one reader field fills: refused with it, in every pricing-event row. */
+const valuation = (...columns: string[]) => columns.map((c) => at('ipo_valuation', c));
 /** Reader fields whose column is not (only) in the one-to-one map. */
 const COMBINED_FIELDS: Readonly<Record<string, readonly Target[]>> = {
   qib_pct: [at('ipo_details', 'allocationPct')],
@@ -40,7 +42,20 @@ const COMBINED_FIELDS: Readonly<Record<string, readonly Target[]>> = {
   total_offer_amount_at_cap: [ISSUE_SIZE],
   ofs_amount_at_cap: OFS,
   ofs_amount: OFS,
-  ofs_shares: OFS,
+  ofs_shares: [...OFS, ...valuation('ofsShares')],
+  price_band_floor: valuation('priceFloor'),
+  price_band_cap: valuation('priceCap'),
+  shares_at_floor: valuation('sharesAtFloor', 'freshSharesAtFloor'),
+  shares_at_cap: valuation('sharesAtCap', 'freshSharesAtCap'),
+  total_offer_shares_at_floor: valuation('totalSharesAtFloor'),
+  total_offer_shares_at_cap: valuation('totalSharesAtCap'),
+  market_cap_at_floor: valuation('mcapAtFloor'),
+  market_cap_at_cap: valuation('mcapAtCap'),
+  pe_at_floor: valuation('peAtFloor'),
+  pe_at_cap: valuation('peAtCap'),
+  weighted_average_ronw: valuation('ronwWeighted3y'),
+  floor_multiple_of_face: valuation('faceValueMultipleFloor'),
+  cap_multiple_of_face: valuation('faceValueMultipleCap'),
   issue_price_type: [at('ipo_details', 'issueType')],
   book_building_regulation: [at('ipo_details', 'issueType')],
   company_website: [at('ipos', 'companyWebsite')],
