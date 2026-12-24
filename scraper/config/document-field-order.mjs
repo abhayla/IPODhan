@@ -21,7 +21,15 @@ export const PRICE_DEPENDENT_ORDER = Object.freeze({ PRICE_BAND_AD: 4, CORRIGEND
 /** Higher number decides. The §2.5 PRECEDENCE table (document-precedence.json) restricted to offer documents. */
 export const FINAL_POST_ISSUE_ORDER = Object.freeze(Object.fromEntries(OFFER_DOCUMENT_TYPES.map((t) => [t, PRECEDENCE[t]])));
 
-const TABLES = Object.freeze({ PRICE: PRICE_DEPENDENT_ORDER, POST_ISSUE: FINAL_POST_ISSUE_ORDER, LISTING: LISTING_SENTENCE_ORDER });
+/** OD-338, face value: the figure a final filing prints ranks above the advertisement's. */
+export const FINAL_FILING_ORDER = Object.freeze({ PROSPECTUS: 5, CORRIGENDUM: 4, RHP: 3, PRICE_BAND_AD: 2, DRHP: 1 });
+
+const TABLES = Object.freeze({
+  PRICE: PRICE_DEPENDENT_ORDER,
+  POST_ISSUE: FINAL_POST_ISSUE_ORDER,
+  LISTING: LISTING_SENTENCE_ORDER,
+  FINAL_FILING: FINAL_FILING_ORDER,
+});
 
 function day(v) {
   if (v == null || v === '') return null;
@@ -52,7 +60,7 @@ function inTable(table, stored, incoming) {
 }
 
 /**
- * stored / incoming: { docType, documentId?, filingDate? }. order: 'PRICE' | 'POST_ISSUE' | 'LISTING'. Returns { outranks: true | false | null, reason }: true writes the incoming value, false
+ * stored / incoming: { docType, documentId?, filingDate? }. order: 'PRICE' | 'POST_ISSUE' | 'LISTING' | 'FINAL_FILING'. Returns { outranks: true | false | null, reason }: true writes the incoming value, false
  * keeps the stored one, null means the documents cannot be told apart (an unknown type, the same
  * document re-read, equal rank without both filing dates) and the caller keeps its newest-write rule.
  */

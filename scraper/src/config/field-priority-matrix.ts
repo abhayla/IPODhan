@@ -483,6 +483,7 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
   // write scored -1 and the wrong 10 survived.
   faceValue: {
     sources: ['ADMIN', 'DRHP', 'NSE', 'BSE', 'CHITTORGARH', 'MONEYCONTROL'],
+    documentOrder: 'FINAL_FILING',
     normalization: 'number',
     confidenceThreshold: 75,
     description: 'Per-share face value (₹) - typically a small whole number (1/2/5/10)',

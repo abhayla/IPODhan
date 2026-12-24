@@ -52,6 +52,7 @@ import {
   ocrValueKeepsWebsiteOwner,
   WEBSITE_OWNER_SOURCES,
 } from './ocr-value-mark.js';
+import { faceValueFromFinalFiling, filingFaceValueAgainst } from './face-value-final-filing.js';
 import type {
   FinancialStatementsRepository,
   IpoValuationRepository,
@@ -1645,6 +1646,7 @@ export async function persistFilingExtraction(
   const skippedLowerPriority: string[] = [];
   const coverOutrankedByAd = async (tableName: string, column: string): Promise<boolean> => {
     if (!isCoverHeadline) return false;
+    if (faceValueFromFinalFiling(column, options.docType, columnMark(extraction, tableName, column)?.sourceText)) return false;
     try {
       const prior = await deps.fieldSources.findByField(ipoId, tableName, column);
       // No row at all: the column has never been written by a filing — the
@@ -1989,6 +1991,21 @@ export async function persistFilingExtraction(
     }
     // Last, so a CIN that contradicts a text read is still reported as that (OD-164(f)).
     await holdUnprovenOcrInBlanks(tableName, candidate, stored);
+  };
+
+  /** OD-338: an advertisement never replaces the face value a final filing printed. Fails closed. */
+  const dropAdFaceValue = async (tableName: string, candidate: Record<string, unknown>): Promise<void> => {
+    if (options.docType !== 'PRICE_BAND_AD' || !('faceValue' in candidate) || !deps.ocrPrecedence) return;
+    let why: string;
+    try {
+      const filed = filingFaceValueAgainst(candidate.faceValue, await deps.ocrPrecedence.textReceipts(ipoId, tableName, 'faceValue'));
+      if (filed === null) return;
+      why = `the RHP or prospectus prints ${filed}`;
+    } catch {
+      why = 'the filing reads are unreadable';
+    }
+    skippedLowerPriority.push(`${tableName}.faceValue (advertisement value '${String(candidate.faceValue)}'; ${why}, kept the stored value, OD-338)`);
+    delete candidate.faceValue;
   };
 
   const lineage = {
@@ -2528,6 +2545,7 @@ export async function persistFilingExtraction(
     );
   }
   await dropOcrOutranked('ipos', iposCandidate, existing as unknown as Record<string, unknown>);
+  await dropAdFaceValue('ipos', iposCandidate);
   await dropOutranked('ipos', iposCandidate, [
     'issueSize',
     'priceRangeMin',
@@ -3033,6 +3051,7 @@ export async function persistFilingExtraction(
       await dropOcrOutranked('ipo_details', details, storedDetails);
     }
   }
+  await dropAdFaceValue('ipo_details', details);
   await dropOutranked('ipo_details', details, [
     'freshIssue',
     'ofsIssue',
