@@ -48,7 +48,7 @@ jobs:
       - name: Read the production version and switches
         run: |
           set -uo pipefail
-          curl -sf --max-time 30 https://ipodhan.com/api/version | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.sha' > prod-sha.txt || : > prod-sha.txt
+          curl -sf --max-time 30 https://ipodhan.com/api/version | jq -er .data.sha > prod-sha.txt || : > prod-sha.txt
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-preflight.yml/runs?status=success&per_page=30" --jq '[.workflow_runs[]|select(.display_title|endswith("slot=prod"))][0]|"\(.id) \(.created_at)"') || run=""
           echo "${run#* }" > preflight-at.txt
           if [ -n "$run" ] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%% *}/logs" > preflight.zip; then
