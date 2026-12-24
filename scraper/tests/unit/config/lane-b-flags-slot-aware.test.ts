@@ -81,7 +81,7 @@ describe.each(LANE_B_FLAGS)('%s reads its default slot-aware', (flag) => {
   });
 });
 
-describe('ENABLE_CHITTORGARH_VALUE_FILL is on in production after its staging proof (OD-311)', () => {
+describe('ENABLE_CHITTORGARH_VALUE_FILL is on in production after its staging proof (OD-321)', () => {
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV };
   });

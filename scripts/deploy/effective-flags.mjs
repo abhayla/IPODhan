@@ -18,7 +18,7 @@ export function slotAwareFlags(source) {
   return [...source.matchAll(/slotAwareFlagDefault\(\s*'(ENABLE_[A-Z0-9_]+)'\s*\)/g)].map((m) => m[1]);
 }
 
-/** OD-311: slot-aware switches whose unset value is ON in production too. */
+/** OD-321: slot-aware switches whose unset value is ON in production too. */
 export function provenFlags(source) {
   return [...source.matchAll(/provenFlagDefault\(\s*'(ENABLE_[A-Z0-9_]+)'\s*\)/g)].map((m) => m[1]);
 }

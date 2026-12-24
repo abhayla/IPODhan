@@ -5,6 +5,7 @@ import os
 
 import pytest
 
+from other_company_tables import another_company_s_pattern
 from shareholding_tables import extract_shareholding
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "shareholding")
@@ -72,6 +73,27 @@ def test_another_companys_shareholding_pattern_is_not_the_issuers(heading):
     pages = load("vectras-ad")
     result, reason = read({n: dict(p, text=heading + "\n" + p["text"]) for n, p in pages.items()})
     assert result is None and reason
+
+
+@pytest.mark.parametrize("heading", [
+    "SHAREHOLDING PATTERN OF BETA PRIVATE LIMITED",
+    "Shareholding pattern of M/s Beta Private Limited",
+    "Shareholding pattern of M/s. Beta Private Limited",
+    "Beta Private Limited\nShareholding Pattern",
+    "3. M/s Beta Private Limited\nShareholding pattern as on date",
+])
+def test_another_companys_pattern_in_other_print_styles_is_not_the_issuers(heading):
+    assert another_company_s_pattern(heading + "\nPromoter 100 100.00", {("acme foods", "limited")})
+
+
+@pytest.mark.parametrize("text", [
+    "For the shareholding pattern of our Subsidiary, see Our Subsidiaries on page 200.\nShareholding pattern of our Company",
+    "Please refer to the shareholding pattern of Beta Private Limited on page 12.\nShareholding pattern of our Company",
+    "ACME FOODS LIMITED\nShareholding Pattern",
+    "The shares are held in Beta Private Limited\nShareholding pattern of our Company",
+])
+def test_a_cross_reference_or_the_issuers_own_name_does_not_drop_the_page(text):
+    assert not another_company_s_pattern(text, {("acme foods", "limited")})
 
 
 @pytest.mark.parametrize("heading", [
