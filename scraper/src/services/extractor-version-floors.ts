@@ -92,8 +92,12 @@
  * Group merge 11 takes '@2026-12-24n': the advert's one combined track record for all lead managers
  * (E-lm-combined-track-record), and a subsidiary's or group company's table is never read as the issuer's (PR
  * members of this group), which changes the prospectus family too, so all four types are read again.
+ *
+ * Group merge 14 takes '@2026-12-24p' ('24o' is group merge 12's): a cover offer sentence without the words
+ * "face value" gives the face value, and one promoter's row is refused as the promoters' holding when more
+ * than one promoter is named (E-live-wrong-values-1224).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24n';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24p';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -180,6 +184,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 11: the advert's combined lead manager track record (E-lm-combined-track-record) and the
   // refusal of another company's table (prospectus family).
   'extract_filing.py@2026-12-24n': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 14: cover face value (Paptech) and the advert's one-promoter holding refusal.
+  'extract_filing.py@2026-12-24p': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

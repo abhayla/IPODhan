@@ -36,7 +36,7 @@ const WRITERS: Record<string, Listed> = {
     writers: ['upsert > listingPerformance', 'writeDayPrices > listingPerformance', 'writeShareAction > listingPerformance'],
     check: `${R}/listing-performance-repository.ts`,
   },
-  [`${R}/ipo-repository.ts`]: { writers: ['mirrorListingExchangesToDetails > ipoDetails'], none: 'ipo_details.exchanges only, not a new field' },
+  [`${R}/ipo-repository.ts`]: { writers: ['mirrorListingExchangesToDetails > ipoDetails', 'writeDetailsExchanges > ipoDetails'], none: 'ipo_details.exchanges only, not a new field' },
   'scraper/src/repositories/anchor-investor-repository.ts': { writers: ['create > anchorInvestors', 'update > anchorInvestors'], check: `${S}/anchor-persister.ts` },
   'scraper/src/repositories/peer-company-repository.ts': {
     writers: ['batchCreate > peerCompanies', 'create > peerCompanies', 'replaceForIpo > peerCompanies'],

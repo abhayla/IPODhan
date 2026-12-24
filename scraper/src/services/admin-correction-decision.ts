@@ -58,7 +58,14 @@ export function isOfficialEvidence(link: string): boolean {
   }
 }
 
-const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+/** A real calendar day written YYYY-MM-DD: built in UTC, so a day past the month's end does not roll over. */
+function isDate(v: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const built = new Date(Date.UTC(year, month - 1, day));
+  return built.getUTCFullYear() === year && built.getUTCMonth() === month - 1 && built.getUTCDate() === day;
+}
 const toNumber = (v: string) => (/^\d+(\.\d+)?$/.test(v) && Number(v) > 0 ? Number(v) : null);
 const show = (v: number | string | null) => (v === null ? 'blank' : String(v));
 

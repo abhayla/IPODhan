@@ -1,7 +1,7 @@
 /** Row E-ipo-details-exchanges-both: the database half of scripts/repair-details-exchanges.ts. */
-import { sql, eq } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { db } from '@ipodhan/shared';
-import * as schema from '@ipodhan/shared/db/schema';
+import { writeDetailsExchanges } from '@ipodhan/shared/repositories/ipo-repository';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { decideDetailsExchanges, type DetailsExchangesRow } from './details-exchanges-decision.js';
 
@@ -36,8 +36,7 @@ export async function applyDetailsExchangesRepair(database: typeof db, id: strin
     const row = (read as unknown as { rows: DetailsExchangesRow[] }).rows[0];
     const decision = row ? decideDetailsExchanges(row) : null;
     if (decision?.action !== 'SET') return 'UNCHANGED';
-    await tx.update(schema.ipoDetails).set({ exchanges: decision.value, updatedAt: sql`now()` })
-      .where(eq(schema.ipoDetails.ipoId, id));
+    await writeDetailsExchanges(tx as never, id, decision.value);
     // The retired source (a document that claimed two boards for an SME issue) no longer describes the value.
     await tx.execute(sql`
       DELETE FROM field_sources WHERE ipo_id = ${id}::uuid AND table_name = 'ipo_details' AND row_key = '' AND field_name = 'exchanges'`);
