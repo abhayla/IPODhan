@@ -4,7 +4,8 @@ import { computeValuation, type ValuationInputs, type ValuationStatement } from 
 
 const row: ValuationStatement = {
   fiscalYear: 2026, basis: 'RESTATED', periodEnd: '2026-03-31', isConsolidated: true, unit: 'MILLION',
-  epsDiluted: null, pat: '335.11', netWorth: '1800.00', nav: '48.00',
+  // 335.11 / 1800 = 18.62%: the return on net worth printed for the same year.
+  epsDiluted: null, pat: '335.11', netWorth: '1800.00', nav: '48.00', ronw: '18.62',
 };
 // 3,75,00,000 shares before, 4,48,08,340 after; book value 1800 million / 48 = 3,75,00,000 shares.
 const base: ValuationInputs = {
@@ -52,6 +53,31 @@ describe('after-issue EPS and P/E (no diluted EPS stored, as the Chittorgarh fil
   it('a printed after-issue EPS that disagrees blanks ours', () => {
     expect(run({ printedPostEps: 9.9 }).epsAfterIssue).toBeUndefined();
     expect(run({ printedPostEps: 7.5 }).epsAfterIssue).toBe(7.48);
+  });
+});
+
+describe('consolidated profit can include the minority share of subsidiaries', () => {
+  // Lalbaba Engineering FY2026 (RHP): total profit 713.56 million, owners' 593.43 million, printed RoNW 28.07%,
+  // diluted EPS 5.80; 11,84,98,284 shares after the issue. Total profit would read EPS 6.02; owners' is 5.01.
+  const lalbaba = { pat: '713.60', netWorth: '2411.50', nav: '23.67', ronw: '28.07' };
+  const over = { priceCap: 422, priceFloor: 400, sharesPreIssue: 102384540, sharesPostIssue: 118498284, issueSize: null };
+  it('blank when the printed return on net worth does not come from this profit', () => {
+    expect(run(over, lalbaba).epsAfterIssue).toBeUndefined();
+    // Neptune Holidays FY2026: total 1.0063 crore, owners' 0.9706 crore, RoNW 3.35%.
+    expect(run({ priceCap: 72, sharesPreIssue: 12986225, sharesPostIssue: 16691825, issueSize: null }, { unit: 'CRORE', pat: '1.01', netWorth: '28.96', nav: '22.30', ronw: '3.35' }).epsAfterIssue).toBeUndefined();
+  });
+  it('blank when nothing can show the profit is the owners', () => {
+    expect(run({}, { ronw: null }).epsAfterIssue).toBeUndefined();
+  });
+  it('a statement not headed consolidated has no minority share', () => {
+    expect(run({}, { ronw: null, isConsolidated: false }).epsAfterIssue).toBe(7.48);
+    expect(run({}, { ronw: null, isConsolidated: null }).epsAfterIssue).toBe(7.48);
+  });
+  it('a printed diluted EPS also catches it: more shares cannot raise EPS', () => {
+    expect(run(over, { ...lalbaba, epsDiluted: '5.80' }).epsAfterIssue).toBeUndefined();
+  });
+  it('price to book uses the per-share book value and is not affected', () => {
+    expect(run(over, lalbaba).priceToBook).toBe(17.83);
   });
 });
 

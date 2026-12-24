@@ -22,6 +22,7 @@ export interface ValuationStatement {
   /** The unit `pat` and `netWorth` are printed in. */
   unit?: string | null;
   isConsolidated?: boolean | null;
+  ronw?: string | number | null;
 }
 
 export interface PrintedValuation {
@@ -72,7 +73,9 @@ const MAX_PE = 1000;
 const MIN_PE = 2;
 const PRINTED_EPS_TOLERANCE = 0.05;
 // Shares added by the issue can only lower EPS; far below the diluted figure the two do not belong together.
-const EPS_VS_DILUTED = { min: 0.2, max: 1.05 };
+const EPS_VS_DILUTED = { min: 0.2, max: 1.02 };
+// How closely the printed return on net worth must equal profit / net worth to show the profit is the owners'.
+const RONW_FIT = 0.01;
 // Net worth / book value per share must come to the company's share count before the issue.
 const BOOK_SHARES_FIT = { min: 0.8, max: 1.25 };
 const RUPEES_PER_CRORE = 10_000_000;
@@ -117,6 +120,18 @@ function rupeesIn(row: ValuationStatement, value: string | number | null | undef
   return n === null || per === undefined ? null : n * per;
 }
 
+/**
+ * A consolidated profit can include the minority share of subsidiaries, which no shareholder of the
+ * issuer earns. With no diluted EPS to compare, the printed return on net worth must come from it.
+ */
+function isOwnersProfit(row: ValuationStatement, pat: number): boolean {
+  // Pages head a consolidated table as such; a standalone or unheaded one has no minority share.
+  if (row.isConsolidated !== true) return true;
+  const netWorth = rupeesIn(row, row.netWorth);
+  const ronw = num(row.ronw);
+  return netWorth !== null && netWorth > 0 && ronw !== null && ronw > 0 && Math.abs((pat / netWorth) * 100 / ronw - 1) <= RONW_FIT;
+}
+
 /** EPS on the shares after the issue. `shares` has already passed the market cap checks. */
 function epsAfter(row: ValuationStatement, shares: number, cap: number, input: ValuationInputs): number | null {
   const pat = rupeesIn(row, row.pat);
@@ -129,7 +144,7 @@ function epsAfter(row: ValuationStatement, shares: number, cap: number, input: V
   const diluted = num(input.statements.find((s) => s.fiscalYear === row.fiscalYear && s.basis === row.basis)?.epsDiluted);
   if (diluted !== null) {
     if (diluted <= 0 || eps > diluted * EPS_VS_DILUTED.max || eps < diluted * EPS_VS_DILUTED.min) return null;
-  }
+  } else if (!isOwnersProfit(row, pat)) return null;
   return agrees(eps, num(input.printedPostEps), PRINTED_EPS_TOLERANCE) ? eps : null;
 }
 
