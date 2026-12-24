@@ -9,6 +9,8 @@
  * cleared, so two sources are never shown as figures that do not add up.
  */
 import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from '../scrapers/chittorgarh-detail-issue-structure.js';
+import type { CgSeller, CgSellers } from '../scrapers/chittorgarh-detail-sellers.js';
+import { planSellersFill, type StoredSellerRow } from './chittorgarh-sellers-plan.js';
 
 export interface Objective {
   serial?: number;
@@ -32,6 +34,7 @@ export interface StoredStructure {
   reservation: StoredReservationRow[];
   /** What documents printed (`document_field_receipts`); valuation receipts of the row above only. */
   receipts?: ReadonlyArray<{ table: string; field: string; value: string | null }>;
+  sellers?: StoredSellerRow[];
 }
 
 /** What this job wrote last for a column: the stored value is ours only while it still equals it. */
@@ -46,6 +49,8 @@ export interface ColumnPlan {
   reservationSet: CgReservationRow[] | null;
   /** Max allottees onto another source's rows whose share count matches the page. */
   reservationAllottees: Array<{ id: string; category: string; maxAllottees: number }>;
+  /** The whole selling-shareholder list, when it adds up to the offer for sale. */
+  sellerSet: CgSeller[] | null;
   /** Serials of the objective lines whose amount this plan fills. */
   objectiveSerials: number[];
   /** Groups left alone because a stored figure disagrees with the page. */
@@ -112,10 +117,33 @@ function sameLine(a: string, b: string): boolean {
   return short.length >= PREFIX_MATCH_CHARS && (x.startsWith(short) && y.startsWith(short));
 }
 
+const RUPEES_PER_CRORE = 1e7;
+/** Amounts are printed to 0.01 crore; 1% covers that and the site's rounding of the issue. */
+const FRESH_ISSUE_SLACK = 0.01;
+
+/**
+ * The amounts must add up to the fresh issue: either the page's whole table (issue expenses included) or,
+ * once every one of our lines has an amount, our own lines. Neither may exceed it.
+ */
+function addsUpToFreshIssue(page: CgIssueStructure, lines: readonly Objective[], freshCrore: number): boolean {
+  const slack = freshCrore * FRESH_ISSUE_SLACK;
+  const near = (total: number) => Math.abs(total - freshCrore) <= slack;
+  const ours = lines.reduce((n, l) => n + (Number(l.amount) || 0), 0);
+  if (ours > freshCrore + slack) return false;
+  return near(page.objectAmounts.reduce((n, o) => n + o.amountCrore, 0)) || (lines.every((l) => !blank(l.amount)) && near(ours));
+}
+
 /** The page's amount goes onto the document's own line; the page's wording is never stored (copyright). */
-function planObjectives(page: CgIssueStructure, held: StoredStructure, last: LastWritten, plan: ColumnPlan): void {
+function planObjectives(
+  page: CgIssueStructure,
+  held: StoredStructure,
+  freshRupees: unknown,
+  last: LastWritten,
+  plan: ColumnPlan
+): void {
   const stored = held.ipos.objectives;
   if (!stored?.length || page.objectAmounts.length === 0) return;
+  const freshCrore = Number(freshRupees) / RUPEES_PER_CRORE;
   const mine = last('ipos', 'objectivesAmount') as { json?: string; serials: number[] } | undefined;
   const ours = mine && mine.json === JSON.stringify(stored) ? new Set(mine.serials) : new Set<number>();
   const serials: number[] = [];
@@ -136,6 +164,10 @@ function planObjectives(page: CgIssueStructure, held: StoredStructure, last: Las
     return { ...line, amount: matches[0].amountCrore };
   });
   if (!changed) return;
+  if (!(freshCrore > 0) || !addsUpToFreshIssue(page, next, freshCrore)) {
+    plan.disagreements.push(`objects: the amounts do not add up to the fresh issue ${freshCrore > 0 ? freshCrore : 'unknown'}`);
+    return;
+  }
   plan.ipos.objectives = next;
   plan.objectiveSerials = serials;
 }
@@ -165,11 +197,16 @@ function planReservation(page: CgIssueStructure, stored: StoredStructure, last: 
   }
 }
 
-export function planIssueStructureFill(page: CgIssueStructure, stored: StoredStructure, last: LastWritten): ColumnPlan {
+export function planIssueStructureFill(
+  page: CgIssueStructure,
+  stored: StoredStructure,
+  last: LastWritten,
+  sellers: CgSellers = { sellers: [], refused: [] }
+): ColumnPlan {
   const pricingEvent = stored.valuation?.pricingEvent ?? 'PRICE_BAND_AD';
   const plan: ColumnPlan = {
     ipos: {}, ipo_details: {}, ipo_valuation: {}, pricingEvent,
-    reservationSet: null, reservationAllottees: [], objectiveSerials: [], disagreements: [],
+    reservationSet: null, reservationAllottees: [], sellerSet: null, objectiveSerials: [], disagreements: [],
   };
   const figure = (column: string, value: unknown) => ({ column, value, figure: true });
   const text = (column: string, value: unknown) => ({ column, value, figure: false });
@@ -203,7 +240,18 @@ export function planIssueStructureFill(page: CgIssueStructure, stored: StoredStr
   const website = pickCompanyWebsite(page.websites, stored.ipos.companyName);
   const held = stored.ipos.companyWebsite;
   if (website && (blank(held) || (held !== website && isMine(stored, last, 'ipos', 'companyWebsite', held)))) plan.ipos.companyWebsite = website;
-  planObjectives(page, stored, last, plan);
+  planObjectives(page, stored, stored.details?.freshIssue, last, plan);
   planReservation(page, stored, last, plan);
+  const ofs = planSellersFill(
+    sellers,
+    {
+      rows: stored.sellers ?? [],
+      ofsIssueInr: Number(stored.details?.ofsIssue) || null,
+      ofsShares: Number(stored.valuation?.ofsShares) || null,
+    },
+    last('ipo_selling_shareholders', 'rows') as string | undefined
+  );
+  plan.sellerSet = ofs.rows;
+  if (ofs.refused) plan.disagreements.push(ofs.refused);
   return plan;
 }

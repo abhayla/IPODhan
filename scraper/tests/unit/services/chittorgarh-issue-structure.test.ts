@@ -164,7 +164,13 @@ describe('planIssueStructureFill', () => {
     const runwal = readChittorgarhIssueStructure(RUNWAL);
     const own = 'Repayment/ pre-payment, in full or in part, of certain outstanding borrowings availed by the Company';
     const objectives = [{ sno: 1, description: own, amount: null }, { sno: 2, description: 'A line the page does not print', amount: null }];
-    const p = planIssueStructureFill(runwal, { ...empty(), ipos: { ...empty().ipos, objectives } }, nothingMine);
+    const withFresh = (freshIssue: string | null) => ({ ...empty(), ipos: { ...empty().ipos, objectives }, details: { freshIssue } });
+    const p = planIssueStructureFill(runwal, withFresh('5000000000.00'), nothingMine);
+    // The amounts must add up to the fresh issue: unknown or another figure leaves the line blank.
+    expect(planIssueStructureFill(runwal, withFresh(null), nothingMine).ipos.objectives).toBeUndefined();
+    const off = planIssueStructureFill(runwal, withFresh('6000000000.00'), nothingMine);
+    expect(off.ipos.objectives).toBeUndefined();
+    expect(off.disagreements.join()).toMatch(/do not add up to the fresh issue/);
     expect(p.ipos.objectives).toEqual([{ sno: 1, description: own, amount: 100 }, objectives[1]]);
     const stated = [{ sno: 1, description: own, amount: 90 }];
     expect(planIssueStructureFill(runwal, { ...empty(), ipos: { ...empty().ipos, objectives: stated } }, nothingMine).ipos.objectives).toBeUndefined();

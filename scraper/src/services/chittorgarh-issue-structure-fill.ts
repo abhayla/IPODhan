@@ -14,6 +14,9 @@ import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill'
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
+import { readChittorgarhSellers } from '../scrapers/chittorgarh-detail-sellers.js';
+import { sellerFingerprint } from './chittorgarh-sellers-plan.js';
+import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { makePageJudge } from './page-link-gate.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
@@ -70,11 +73,13 @@ export function gatePlan(plan: ColumnPlan, ipoId: string, companyName: string): 
   const values: Record<string, unknown> = { ...plan.ipo_details };
   if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
   if (plan.reservationSet) values.reservation = plan.reservationSet;
+  if (plan.sellerSet) values.sellingShareholders = plan.sellerSet;
   const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: { companyName } });
   for (const field of gate.refused) {
     delete plan.ipo_details[field];
     if (field === 'companyWebsite') delete plan.ipos.companyWebsite;
     if (field === 'reservation') plan.reservationSet = null;
+    if (field === 'sellingShareholders') plan.sellerSet = null;
   }
   return gate.findings.filter((f) => gate.refused.includes(f.field)).map((f) => `${f.field}: ${f.message}`);
 }
@@ -106,8 +111,9 @@ export async function runIssueStructureFillJob(
       }
       const page = readChittorgarhIssueStructure(html);
       const { stored, last } = await deps.loadStored(c.id);
-      const plan = planIssueStructureFill(page, stored, last);
-      for (const reason of [...page.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName)]) s.refused.push({ slug: c.slug, reason });
+      const sellers = readChittorgarhSellers(html);
+      const plan = planIssueStructureFill(page, stored, last, sellers);
+      for (const reason of [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName)]) s.refused.push({ slug: c.slug, reason });
       const wrote = await deps.apply(c, plan);
       if (wrote.length === 0) continue;
       s.filledIds.push(c.id);
@@ -173,6 +179,7 @@ export function makeIssueStructureFillDeps(args: {
         details: details ?? null,
         valuation,
         reservation,
+        sellers: await db.select().from(schema.ipoSellingShareholders).where(eq(schema.ipoSellingShareholders.ipoId, ipoId)),
       };
       const written = new Map<string, unknown>();
       const remember = async (table: string, field: string, rowKey = '') => {
@@ -186,12 +193,13 @@ export function makeIssueStructureFillDeps(args: {
       for (const f of ['sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered', 'employeeSharesOffered', 'retailMaxAllottees', 'marketMakerShares', 'marketMakerName', 'initiationOfRefundsDate', 'creditOfSharesDate']) await remember('ipo_details', f);
       if (valuation) for (const f of ['totalSharesAtCap', 'freshSharesAtCap', 'ofsShares']) await remember('ipo_valuation', f, valuation.pricingEvent);
       await remember('ipo_reservation', 'rows');
+      await remember('ipo_selling_shareholders', 'rows');
       return { stored, last: (table, field) => written.get(`${table}.${field}`) };
     },
 
     async apply(c, plan) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)
-        && !plan.reservationSet && plan.reservationAllottees.length === 0;
+        && !plan.reservationSet && plan.reservationAllottees.length === 0 && !plan.sellerSet;
       if (nothing) return [];
       // One transaction: a value without its source row would look like someone else's and never refresh.
       return db.transaction(async (tx: any) => {
@@ -233,6 +241,21 @@ export function makeIssueStructureFillDeps(args: {
           await tx.update(schema.ipoReservation).set({ maxAllottees: a.maxAllottees, updatedAt: sql`now()` })
             .where(and(eq(schema.ipoReservation.id, a.id), sql`${schema.ipoReservation.maxAllottees} is null`));
           await track('ipo_reservation', 'maxAllottees', a.maxAllottees, a.category);
+        }
+        const sellersHeld = plan.sellerSet
+          ? Object.keys((await args.filterPatchUnderHold(tx, c.id, 'ipo_selling_shareholders', { sellingShareholders: true })).patch).length === 0
+          : false;
+        if (plan.sellerSet && !sellersHeld) {
+          const byName = plan.sellerSet.flatMap((s) => {
+            const normalizedName = rowKeyForName(s.name);
+            return normalizedName ? [{ ...s, ipoId: c.id, normalizedName, amountInr: s.amountInr === null ? null : s.amountInr.toFixed(2) }] : [];
+          });
+          // Two names that fold to one key would drop a seller: take the whole list or none of it.
+          if (byName.length === plan.sellerSet.length && new Set(byName.map((r) => r.normalizedName)).size === byName.length) {
+            await tx.delete(schema.ipoSellingShareholders).where(eq(schema.ipoSellingShareholders.ipoId, c.id));
+            const rows = await tx.insert(schema.ipoSellingShareholders).values(byName).returning();
+            await track('ipo_selling_shareholders', 'rows', sellerFingerprint(rows));
+          }
         }
         return out;
       });
