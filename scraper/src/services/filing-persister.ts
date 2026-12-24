@@ -4977,8 +4977,9 @@ export async function persistFilingExtraction(
   // The page states why its count columns are blank from this record (OD-319). One open row per IPO.
   if (apply && deps.fieldExtractionFailures && (shareFacts.countsPrintedBlank || details.qibSharesOffered !== undefined)) {
     try {
-      const stored = shareFacts.countsPrintedBlank ? await loadStoredDetails() : null;
-      if (stored?.ok && (stored.row?.qibSharesOffered ?? null) === null) {
+      // Recorded even beside a stored count: the Chittorgarh fill (D106) stands on this record, and the page
+      // states the reason only while no count is shown.
+      if (shareFacts.countsPrintedBlank) {
         await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'qibSharesOffered', '', EMPTY_SECTION_RULE_ID);
         await deps.fieldExtractionFailures.recordFailure({
           ipoId,
@@ -4992,7 +4993,7 @@ export async function persistFilingExtraction(
           extractedValue: null,
           cause: `${options.docType} rsv_qib: ${COUNTS_PRINTED_BLANK_REASON}`,
         });
-      } else if (!stored || stored.ok) {
+      } else {
         await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'qibSharesOffered', '', EMPTY_SECTION_RULE_ID);
       }
     } catch (error) {

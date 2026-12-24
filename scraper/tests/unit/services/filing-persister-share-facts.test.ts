@@ -165,9 +165,9 @@ describe('filing-persister: category counts the filing prints as dots', () => {
     expect(countFailures(failures)).toEqual([]);
   });
 
-  it('records nothing when a count is already stored', async () => {
+  it('keeps the record beside a count stored from another source, which stands on it', async () => {
     const { failures } = await run({ fields: DOTS, stored: { qibSharesOffered: 1000 } });
-    expect(countFailures(failures)).toEqual([]);
+    expect(countFailures(failures)).toHaveLength(1);
   });
 
   it('records nothing when the filing was only not read', async () => {

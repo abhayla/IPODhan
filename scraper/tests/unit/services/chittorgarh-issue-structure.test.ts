@@ -243,3 +243,33 @@ describe('share counts on another offer size than our document (apar-advertisers
     expect(planIssueStructureFill(kwick, { ...empty(), reservation: rows }, own).reservationSet).toEqual([]);
   });
 });
+
+// D106: the plan lets a category count through without the filing's printed number only on the dots checks.
+describe('share counts a filing prints as dots (D106)', () => {
+  const runwal = readChittorgarhIssueStructure(RUNWAL);
+  const net = 16398962 - 120274;
+  const dots = {
+    printedBlank: true, finalProspectus: false, uncheckedCorrigendum: false,
+    percentages: { qib: 50, nii: 15, retail: 35 }, exchangeOffered: 16398962 - 4883605,
+  };
+  const fill = (over: Partial<typeof dots>) =>
+    planIssueStructureFill(runwal, empty(), nothingMine, undefined, [], { ...dots, ...over }).ipo_details;
+
+  it('writes the page counts when the checks hold', () => {
+    expect(Math.abs((8139343 / net) * 100 - 50)).toBeLessThan(0.1);
+    expect(fill({})).toMatchObject({ qibSharesOffered: 8139343, niiSharesOffered: 2441804, retailSharesOffered: 5697541 });
+  });
+
+  it('writes none of them when one check fails, and says which', () => {
+    expect(fill({ exchangeOffered: 1 })).not.toHaveProperty('qibSharesOffered');
+    const plan = planIssueStructureFill(runwal, empty(), nothingMine, undefined, [], { ...dots, exchangeOffered: 1 });
+    expect(plan.disagreements.join()).toMatch(/filing leaves blank: the total 16398962/);
+  });
+
+  it('takes back its own count once a prospectus is on file', () => {
+    const stored = { ...empty(), details: { qibSharesOffered: 8139343 } };
+    const mine: LastWritten = (t, f) => (f === 'qibSharesOffered' ? '8139343' : undefined);
+    const plan = planIssueStructureFill(runwal, stored, mine, undefined, [], { ...dots, finalProspectus: true });
+    expect(plan.ipo_details.qibSharesOffered).toBeNull();
+  });
+});
