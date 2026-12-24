@@ -14,11 +14,6 @@ def test_a_figure_printed_once_is_listed_with_its_row_period_and_page():
             "page": 0, "row": "Return on Capital Employed (%) 48.37% 56.09%"} in got
 
 
-def test_a_figure_two_places_print_is_not_listed():
-    row = HEAD + "Return on Capital Employed (%) 48.37% 56.09%"
-    assert not U.records(pages(row, row))
-
-
 def test_two_places_that_differ_are_not_listed():
     assert not U.records(pages(HEAD + "Return on Capital Employed (%) 48.37% 56.09%",
                                HEAD + "Return on Capital Employed (%) 40.00% 50.00%"))
@@ -78,3 +73,31 @@ def test_a_short_row_never_takes_the_heading_of_a_table_above():
     text = ("Particulars Fiscal 2026 Fiscal 2025 Fiscal 2024\nRevenue 1.00 2.00 3.00\n"
             "Particulars September 30, 2026 Fiscal 2026 Fiscal 2025 Fiscal 2024\n" + SHORT)
     assert not roe(text)
+
+
+ABOVE = ("Particulars Fiscal 2025 Fiscal 2024 Fiscal 2023\nRevenue 1.00 2.00 3.00\nEBITDA 1.00 2.00 3.00\n"
+         "PAT 1.00 2.00 3.00\nNet worth 1.00 2.00 3.00\nBorrowings 1.00 2.00 3.00\nKey performance indicators\n")
+ROW = "Revenue 4.00 1.00 2.00 3.00\nReturn on Equity (%) 11.11% 22.22% 33.33%"
+
+
+def test_a_part_period_heading_between_keeps_a_table_above_from_dating_the_row():
+    for head in ("Particulars September 30, March 31, March 31, March 31,\n2025 2025 2024 2023",
+                 "Particulars H1 FY26 FY25 FY24 FY23",
+                 "Particulars H1 Fiscal 2026 Fiscal 2025 Fiscal 2024 Fiscal 2023",
+                 "Particulars Six months ended Fiscal Fiscal Fiscal\nSeptember 30, 2025 2025 2024 2023",
+                 "Particulars 30th\nSeptember, Fiscal 2025 Fiscal 2024 Fiscal 2023\n2025"):
+        assert not roe(ABOVE + head + "\n" + ROW), head
+
+
+def test_an_abbreviated_part_month_is_not_read_as_march():
+    for month in ("Sept 30, 2025", "Dec 31, 2025"):
+        text = ("Particulars %s March 31, 2025 March 31, 2024 March 31, 2023\n" % month) \
+            + "Return on Equity (%) 11.11% 22.22% 33.33%"
+        assert not roe(text), month
+
+
+def test_a_figure_the_filing_prints_twice_still_confirms():
+    # The RHP and the prospectus print the same row: the gate must not lose the reading.
+    row = HEAD + "Return on Capital Employed (%) 48.37% 56.09%"
+    got = U.records(pages(row, row))
+    assert [r["value"] for r in got if r["field"] == "roce" and r["period_end"] == "2026-03-31"] == [48.37]

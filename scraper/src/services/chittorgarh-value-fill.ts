@@ -144,7 +144,8 @@ export async function runChittorgarhValueFill(
           kpi: readChittorgarhKpiPeriods(html),
           ...stored,
           filingPages,
-          filingReadings: deps.loadFilingReadings?.(filingPages),
+          // An older IPO is only re-proven, which uses no readings.
+          filingReadings: c.backlog ? undefined : deps.loadFilingReadings?.(filingPages),
           reproveOnly: c.backlog,
         });
         if ((await deps.write(c, plan, stored)) === false) {
@@ -161,7 +162,13 @@ export async function runChittorgarhValueFill(
       // An older IPO is settled by one read: what it leaves stays unsourced, so it must not come round again soon.
       await deps.markRead(c.ipoId, c.backlog ? VALUE_FILL_MEMO_SECONDS : VALUE_FILL_REREAD_SECONDS);
     } catch (err) {
-      if (err instanceof ChittorgarhPageNotAsked || err instanceof FilingReadingsBusyError) {
+      // A busy box stays busy: end the cycle rather than fetch and wait for every IPO behind this one.
+      if (err instanceof FilingReadingsBusyError) {
+        s.read--;
+        s.deferred += due.length - due.findIndex((d) => d.c === c);
+        break;
+      }
+      if (err instanceof ChittorgarhPageNotAsked) {
         s.read--;
         left[budget]++;
         s.deferred++;

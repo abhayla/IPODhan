@@ -1,6 +1,7 @@
-"""Figures the filing prints once, for a second check elsewhere (the Chittorgarh filing gate).
+"""Figures the filing prints, for a second check elsewhere (the Chittorgarh filing gate).
 
-They are unconfirmed: the period-figure reader refuses them, and nothing may store or show one on its own.
+Those printed once are unconfirmed: the period-figure reader refuses them, and nothing may store or show one on
+its own. Those it proves are listed too.
 
     python3 kpi_unconfirmed.py < pages.json    # {"pages": [{"i": 0, "text": "...", "words": [...]}]}
 
@@ -22,7 +23,7 @@ UNITS = {"roe": "percent", "ronw": "percent", "roce": "percent", "nav": "rupees"
 
 
 def records(pages):
-    """[{field, period_end, basis, value, unit, page, row}], one per figure printed in one place only."""
+    """[{field, period_end, basis, value, unit, page, row}], one per figure the filing gives without dispute."""
     texts = [(p["i"], p["text"]) for p in pages]
     own = without_other_companies(texts)
     emptied = {i for (i, a), (_, b) in zip(texts, own) if a != b}
@@ -34,8 +35,13 @@ def records(pages):
     reads = kpi_confirm.apply(reads, pages)
     differ = {(f, p) for f, p, _b, why in refused if why == "printed_values_differ"}
     consolidated = {(r[0], r[1]) for r in reads if r[3] == "consolidated"}
+    # A figure the reader proves (two places, say the RHP and the prospectus) confirms as well as one place does.
+    proven = [{"field": field, "period_end": r["periodEnd"],
+               "basis": None if r["isConsolidated"] is None else "consolidated" if r["isConsolidated"] else "standalone",
+               "value": r[field], "unit": UNITS[field], "page": r["cells"][field]["page"],
+               "row": r["cells"][field]["quote"]} for r in rows for field in r["cells"] if field in UNITS]
     negative = {r[1] for r in reads if r[0] == "nav" and r[2] <= 0}  # returns on negative worth mean nothing
-    out = []
+    out = list(proven)
     for field, period, basis, why in refused:
         end = "%04d-%02d-%02d" % period
         # Differing places in either set of accounts, or a standalone figure beside a consolidated one.

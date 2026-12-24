@@ -263,10 +263,12 @@ def _zip_years(lines, i, row_at):
     return dates
 
 
-_OTHER_MONTHS = r"(?:January|February|April|May|June|July|August|September|October|November|December)"
+# Any month but March; "May" only with its day, as it is also a verb.
+_OTHER_MONTHS = (r"(?:January|February|April|June|July|August|September|October|November|December"
+                 r"|Jan|Feb|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec|May(?=\s+\d{1,2}\b))")
 _PART_COLUMN = re.compile(
     r"\b(?:three|six|nine)[\s-]*months?\b|\bhalf[\s-]*year|\bquarter\b|\bstub\b|\b(?:H[12]|Q[1-4]|9M|6M|3M)\b"
-    r"|\b%s\s+\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+%s\b" % (_OTHER_MONTHS, _OTHER_MONTHS), re.I)
+    r"|\b%s\b" % _OTHER_MONTHS, re.I)
 _LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
 
 
@@ -345,9 +347,9 @@ def _header_columns(lines, row_at, count, reach, issuer):
         if len(dates) == count + 1 and any(d[1] != 3 for d in dates):
             return None
         if len(dates) == count:
-            # Only fiscal years under a heading that also names a part period: the row is a cell short
-            # (wrapped onto the next line) and every figure would move one column left.
-            if all(d[1] == 3 for d in dates) and _PART_COLUMN.search(" ".join(lines[max(top, i - 2):min(row_at, i + 4)])):
+            # Only fiscal years, with a part period named at the heading or between it and the row: the row is a
+            # cell short (wrapped), or these years head a table above, and every figure would move a column.
+            if all(d[1] == 3 for d in dates) and _PART_COLUMN.search(" ".join(lines[max(top, i - 2):row_at])):
                 return None
             if _names_a_company(lines[max(0, i - 6):i + 1], issuer):
                 return None
