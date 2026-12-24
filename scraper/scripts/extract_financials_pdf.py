@@ -1151,11 +1151,8 @@ def _gives_pe(eps, price, pe):
 
 
 def prove_diluted_eps_by_pe(page_texts, annual_years, price_cap=None):
-    """({latest year: diluted EPS}, page) when the filing's own printed P/E proves one of the Basis
-    for Issue Price table's figures; ({}, None) otherwise.
-
-    The P/E is worked out on the share count the company stands behind, so a figure from before a
-    bonus or split cannot give it, however the table words its columns."""
+    """({latest year: diluted EPS}, page) when the Basis for Issue Price section prints one EPS figure
+    for that year and the filing's own P/E on the issue price gives it back; ({}, None) otherwise."""
     if not annual_years:
         return {}, None
     latest = max(int(y) for y in annual_years)
@@ -1177,16 +1174,24 @@ def prove_diluted_eps_by_pe(page_texts, annual_years, price_cap=None):
         pairs = proofs[0]
         if price_cap and abs(pairs[-1][0] - price_cap) > 0.005:
             return {}, None
-        matches = set()
+        section = " ".join(lines)
+        if _PRO_FORMA.search(section) or (_PRE_ISSUE_OF_SHARES.search(section)
+                                          and not _POST_ISSUE_OF_SHARES.search(section)):
+            return {}, None
+        figures = set()
         for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
             for ln in lines[start + 1:start + 16]:
                 row = _PROVABLE_YEAR_ROW.match(ln)
                 if row and (2000 + int(row.group(2)) if row.group(2) else int(row.group(1))) == latest:
-                    matches.update(v for v in (_signed(t) for t in _DECIMAL.findall(ln[row.start(3):]))
-                                   if all(_gives_pe(v, price, pe) for price, pe in pairs))
+                    figures.update(_signed(t) for t in _DECIMAL.findall(ln[row.start(3):]))
                 elif _EPS_TABLE_END.search(ln):
                     break
-        return ({latest: matches.pop()}, index) if len(matches) == 1 else ({}, None)
+        # The P/E says which figure the filer divided by, not that it is the diluted, consolidated,
+        # post-bonus one. So every latest-year EPS figure the section prints must be that one.
+        eps = figures.pop() if len(figures) == 1 else None
+        if eps is None or not all(_gives_pe(eps, price, pe) for price, pe in pairs):
+            return {}, None
+        return {latest: eps}, index
     return {}, None
 
 

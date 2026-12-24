@@ -71,14 +71,9 @@ def test_a_figure_from_before_a_bonus_does_not_give_the_printed_pe():
     assert prove_diluted_eps_by_pe(pre, YEARS) == ({}, None)
 
 
-def test_the_adjusted_column_is_picked_over_the_book_column():
-    both = made_up(OWN, eps_rows="March 31, 2026 80.00 8.00\nMarch 31, 2025 60.00 6.00\n")
+def test_the_same_figure_in_both_columns_is_read():
+    both = made_up(OWN, eps_rows="March 31, 2026 8.00 8.00\nMarch 31, 2025 6.00 60.00\n")
     assert prove_diluted_eps_by_pe(both, YEARS)[0] == {2026: 8.0}
-
-
-def test_two_figures_that_both_give_the_pe_are_not_chosen_between():
-    close = made_up(OWN, eps_rows="March 31, 2026 8.00 8.001\nMarch 31, 2025 6.00 6.00\n")
-    assert prove_diluted_eps_by_pe(close, YEARS) == ({}, None)
 
 
 def test_a_pe_without_a_named_price_is_not_proof():
@@ -95,3 +90,22 @@ def test_a_floor_and_cap_pe_must_both_agree():
     bad = good.replace("9.00 10.00", "9.50 10.00")
     assert prove_diluted_eps_by_pe(made_up(good, price=band), YEARS)[0] == {2026: 8.0}
     assert prove_diluted_eps_by_pe(made_up(bad, price=band), YEARS) == ({}, None)
+
+
+# Shapes the review found: the P/E says which figure the filer divided by, not that it is the diluted,
+# consolidated, post-bonus one. So any other latest-year EPS figure in the section means blank.
+@pytest.mark.parametrize("eps_rows", [
+    # Basic beside a different diluted.
+    "March 31, 2026 8.00 7.50 3\nMarch 31, 2025 6.00 5.50 2\n",
+    "Financial Year ending March 31, 2026 8.00 7.50 3\nFinancial Year ending March 31, 2025 6.00 5.50 2\n",
+    # Standalone, then a consolidated table.
+    "March 31, 2026 8.00\nMarch 31, 2025 6.00\nConsolidated EPS\nMarch 31, 2026 9.00\nMarch 31, 2025 7.00\n",
+])
+def test_two_different_latest_year_figures_mean_blank(eps_rows):
+    assert prove_diluted_eps_by_pe(made_up(OWN, eps_rows=eps_rows), YEARS) == ({}, None)
+
+
+@pytest.mark.parametrize("heading", ["Pro forma EPS", "Pre bonus EPS"])
+def test_a_pro_forma_or_pre_bonus_only_section_is_refused(heading):
+    shown = made_up(OWN, eps_rows=heading + "\nMarch 31, 2026 8.00\nMarch 31, 2025 6.00\n")
+    assert prove_diluted_eps_by_pe(shown, YEARS) == ({}, None)
