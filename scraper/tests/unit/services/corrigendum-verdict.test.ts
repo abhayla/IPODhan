@@ -129,6 +129,8 @@ describe('readSplit (the reservation limits a notice changes)', () => {
 describe('readSplit holds any layout that may restate a limit (review B1)', () => {
   const OLD = 'QIB Portion: Not more than 1.03% of the Net Issue';
   it.each([
+    ['glued words', 'QIB Portion: Notmorethan 1.03% of the Net Issue QIB Portion: Notmorethan 50% of the Net Issue shall be readas'],
+    ['bare percentages', 'QIB Portion 40% of the Net Issue shall be read as 50% of the Net Issue'],
     ['old and new columns', 'Existing Revised QIB Portion Not more than 1.03% of the Net Issue Not more than 50% of the Net Issue'],
     ['one label, read as', `${OLD} shall be read as Not more than 50% of the Net Issue`],
     ['the new sentence alone', 'It should be read as: not more than 50% of the Net Issue for QIBs'],

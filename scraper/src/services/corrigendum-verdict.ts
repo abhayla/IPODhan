@@ -82,8 +82,14 @@ const CATEGORY_WORD = /QIB|Qualified\s*Institutional|Institutional|Individual|Re
  */
 function maybeRestated(text: string): boolean {
   const flat = text.replace(/\s+/g, ' ');
-  const limits = [...flat.matchAll(new RegExp(`Not (more|less) than ${PCT}`, 'gi'))];
+  const limits = [...flat.matchAll(new RegExp(String.raw`Not\s*(more|less)\s*than\s*${PCT}`, 'gi'))];
   const cues = [...flat.matchAll(RESTATES)].map((m) => m.index);
+  // Bare percentages: "QIB Portion 40% shall be read as 50%".
+  const bare = new RegExp(
+    String.raw`(?:QIB|Institutional|Individual|Retail)[^%]{0,60}?${PCT}[^%]{0,40}?(?:read\s*as|instead\s*of)[^%]{0,40}?${PCT}`,
+    'i'
+  ).exec(flat);
+  if (bare && Number(bare[1]) !== Number(bare[2])) return true;
   return limits.some((m, i) => {
     if (cues.some((c) => Math.abs(c - m.index) <= 200)) return true;
     const next = limits[i + 1];
@@ -303,7 +309,10 @@ export function combineVerdicts(oldestFirst: readonly NoticeVerdict[]): NoticeVe
       // An earlier proven figure is superseded even when the later notice's own cannot be read.
       for (const key of TOPIC_VALUES[t] ?? []) delete out.values[key];
     }
+    const replaced = { ...out.values.supersededPct, ...v.values.supersededPct };
+    const anyReplaced = out.values.supersededPct ?? v.values.supersededPct;
     Object.assign(out.values, v.values);
+    if (anyReplaced) out.values.supersededPct = replaced;
     if (v.namesPostShares) out.namesPostShares = true;
   }
   return out;

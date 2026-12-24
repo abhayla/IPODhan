@@ -186,5 +186,9 @@ describe('nothing is blanked without a proven conflict', () => {
 
   it('an unreadable notice blanks nothing', () => {
     expect(planCorrections(readNotice(['unreadable scan']), stored, 'hold')).toEqual([]);
+    // Review B2: a stored reservation split must survive too.
+    const withSplit = structuredClone(stored);
+    withSplit.details!.allocationPct = { qib: 50, nii: 15, retail: 35 };
+    for (const mode of ['hold', 'apply'] as const) expect(planCorrections(readNotice(['unreadable scan']), withSplit, mode)).toEqual([]);
   });
 });

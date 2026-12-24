@@ -210,7 +210,8 @@ export function planCorrections(
     const replaced = Object.entries(values.supersededPct ?? {});
     const conflicts = next
       ? old !== next
-      : replaced.length === 0 || replaced.some(([key, pct]) => limits?.[key] === pct);
+      : // An unread notice has no list at all and proves nothing against a stored set.
+        (values.supersededPct !== undefined && replaced.length === 0) || replaced.some(([key, pct]) => limits?.[key] === pct);
     if (old === null ? values.allocationPct !== undefined || values.supersededPct !== undefined : conflicts) {
       const value = mode === 'apply' ? next : null;
       changes.push({
