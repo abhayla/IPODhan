@@ -649,6 +649,7 @@ jobs:
             scripts/tests/generate-rule-index.test.mjs \
             scripts/tests/audit-alert-channel.test.mjs \
             scripts/tests/reference-diff.test.mjs \
+            scripts/tests/release-values.test.mjs \
             scripts/tests/scheduled-staleness.test.mjs \
             scripts/tests/next-doable-rows.test.mjs \
             scripts/tests/red-team-arith.test.mjs \
@@ -1475,6 +1476,8 @@ jobs:
         run: >-
           npx vitest run -c vitest.integration.config.ts
           tests/integration/bse-document-scraper.integration.test.ts
+          tests/integration/filing-objectives-write.integration.test.ts
+          tests/integration/group22-reader-fields-save.integration.test.ts
           tests/integration/bse-scraper.integration.test.ts
           tests/integration/ipo-alerts-fallback.integration.test.ts
           tests/integration/document-fetch-state-repository.integration.test.ts

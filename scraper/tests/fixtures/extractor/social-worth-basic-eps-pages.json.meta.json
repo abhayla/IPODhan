@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1796704805689.pdf",
+  "sourceUrlFrom": "staging.ipodhan.com /api/ipos/<slug>/documents (public read, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "social-worth-technologies-ltd",
+  "company": "Social Worth Technologies",
+  "note": "E-eps-borrowings-revenue-read fixture. [pageIndex, text] pairs from pdfplumber page.extract_text() of the public RHP: the Basis for Issue Price EPS table pages and other pages printing the same EPS row."
+}

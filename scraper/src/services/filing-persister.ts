@@ -434,6 +434,8 @@ export interface FilingPersisterDeps {
     tableReceipts?(ipoId: string, tableName: string): Promise<TableReceipt[]>;
     /** A completed RHP or prospectus is on file for this IPO. */
     finalDocumentRead?(ipoId: string): Promise<boolean>;
+    /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
+    corrigendumOnFile?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -589,29 +591,6 @@ export function coverLeadManagers(extraction: FilingExtraction): string[] | null
   // exist for an IPO whose ipos.lead_managers stayed NULL (dhanwel-hybrid-seeds-ltd).
   if (names.some((n) => sanitizeLeadManagers([n]) === null)) return null;
   return sanitizeLeadManagers(names);
-}
-
-/**
- * Item 40 (row 27): the objects-of-the-offer table as `ipos.objectives` ({sno, description, amount in
- * crore}), only from a passing VALUE whose every row is well formed. A row whose amount is an unpriced
- * [bullet] keeps `amount: null` (not priced yet); any malformed row drops the whole list, never a
- * partial one (a half-read table would publish a wrong total).
- */
-export function docObjectives(extraction: FilingExtraction): schema.IPOObjective[] | null {
-  const v = trusted(extraction, mappedField('ipos', 'objectives'));
-  if (!Array.isArray(v) || v.length === 0) return null;
-  const out: schema.IPOObjective[] = [];
-  for (const row of v) {
-    const r = row as { serial?: unknown; label?: unknown; amount_cr?: unknown } | null;
-    if (!r || typeof r.label !== 'string' || r.label.trim() === '') return null;
-    if (typeof r.serial !== 'number' || !Number.isInteger(r.serial)) return null;
-    let amount: number | null;
-    if (r.amount_cr === null) amount = null;
-    else if (typeof r.amount_cr === 'number' && Number.isFinite(r.amount_cr)) amount = r.amount_cr;
-    else return null;
-    out.push({ sno: r.serial, description: r.label.trim(), amount });
-  }
-  return out;
 }
 
 /** Item 39: the cover reader's registrar name, only as a passing VALUE. */
@@ -1737,6 +1716,8 @@ export async function persistFilingExtraction(
             const stored = (await loadStoredDetails()).row?.[col];
             if (typeof stored === 'string' && typeof candidate[col] === 'string' && issuerValuesDisagree(col as never, stored, candidate[col] as string)) {
               logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page value');
+            } else if (typeof candidate[col] === 'number' && stored != null && Number(stored) !== candidate[col]) {
+              logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page number');
             }
           } catch { /* detection only; never blocks the write */ }
           continue;
@@ -2410,11 +2391,12 @@ export async function persistFilingExtraction(
   if (docRegistrar && documentMayWriteField('ipos', 'registrar', options.docType)) {
     iposCandidate.registrar = docRegistrar;
   }
-  // Item 40 / row 27: the objects table is this document's answer for `ipos.objectives` (receipt below,
-  // OD-96 family checked here too). A pure offer for sale (STATED_NOT_PRINTED) and every miss emit no
-  // value, so nothing is claimed and a stored value stays here; the re-read clear decides a stated none.
-  const docObjs = textFacts.objectives ?? docObjectives(extraction);
-  if (docObjs && documentMayWriteField('ipos', 'objectives', options.docType)) {
+  // OD-325: `ipos.objectives` comes only from the ruled-table reader (the checks are in filing-text-facts).
+  // The text-read `objects_of_offer` table splits wrapped rows and takes page numbers for amounts, so it
+  // is no longer saved. A draft's table is not saved either: objects change before the final document, and
+  // a draft list on a page could not be taken back safely.
+  const docObjs = textFacts.objectives;
+  if (docObjs && isFinalDocumentType(options.docType) && documentMayWriteField('ipos', 'objectives', options.docType)) {
     iposCandidate.objectives = docObjs;
   }
   // OD-129 (#938): the listing sentence on the cover pages decides the exchanges.
@@ -2967,7 +2949,7 @@ export async function persistFilingExtraction(
       closeDate, allotmentDate, listingDate,
     }).filter(([, v]) => v !== null && v !== undefined)
   );
-  const shareFacts = shareFactsFromExtraction({
+  const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
     context: {
@@ -2980,6 +2962,21 @@ export async function persistFilingExtraction(
     switches: deps.shareFactSwitches ?? shareFactSwitches(),
     today: istDayIso(),
   });
+  // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
+  // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
+  const revised =
+    (Object.keys(readShareFacts.details).length > 0 || readShareFacts.reservation.length > 0) &&
+    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  const shareFacts = revised
+    ? {
+        ...readShareFacts,
+        details: {},
+        fillOnly: [],
+        reservation: [],
+        valuation: {},
+        refused: [...readShareFacts.refused, 'a corrigendum is on file, so no share count is taken from this document'],
+      }
+    : readShareFacts;
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
@@ -4937,7 +4934,10 @@ export async function persistFilingExtraction(
       'name', 'holderType', 'sharesOffered', 'amountInr',
     ]);
   }
-  if ((textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
+  // Held like the share counts: a corrigendum can revise who sells and how much.
+  const sellersHeld = (textFacts.sellers.length > 0 || textFacts.clearSellers) && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  if (sellersHeld) skippedFailedCheck.push('text facts: a corrigendum is on file, so no seller list is taken from this document');
+  if (!sellersHeld && (textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
     if (options.docType === 'DRHP' && (await finalDocumentRead())) {
       skippedLowerPriority.push('ipo_selling_shareholders (a final document is on file)');
     } else if (await keptForHigherDocument('ipo_selling_shareholders', textFacts.sellers.map((row) => [row.normalizedName, row] as const))) {
@@ -5052,12 +5052,15 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
   }
-  const preHold = num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue'));
+  // Production takes no holding from a document until the reader that checks it ships (row E-holding-from-filing):
+  // this one keeps a draft's superseded figure and Airpro's post-issue misprint. Remove with that reader.
+  const documentHoldingOn = process.env.DEPLOY_SLOT !== 'prod';
+  const preHold = documentHoldingOn ? num(extraction, mappedField('financial_data', 'promoterHoldingPreIssue')) : null;
   if (preHold !== null) {
     fd.promoterHoldingPreIssue = preHold.toString();
     fdFields += 1;
   }
-  const postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
+  const postHold = documentHoldingOn ? num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue')) : null;
   if (postHold !== null) {
     fd.promoterHoldingPostIssue = postHold.toString();
     fdFields += 1;
