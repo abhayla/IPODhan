@@ -16,6 +16,7 @@ import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
+import { servedIpoDetails } from '@ipodhan/shared/utils/sebi-regulation';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { printableFinancials } from '@/lib/ipo-detail/document-financials';
 import { readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
@@ -225,7 +226,7 @@ export async function GET(
         ),
       }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
-      ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
+      ipoDetails: servedIpoDetails(ipoWithRelations.segment, ipoWithRelations.ipoDetails), // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
       listingPerformance: servedListingDay(ipoWithRelations.listingPerformance ?? null),

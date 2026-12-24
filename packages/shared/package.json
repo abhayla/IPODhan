@@ -54,6 +54,7 @@
     "./utils/anchor-lock-in": "./src/utils/anchor-lock-in.ts",
     "./utils/chittorgarh-fill": "./src/utils/chittorgarh-fill.ts",
     "./utils/final-figures": "./src/utils/final-figures.ts",
+    "./utils/sebi-regulation": "./src/utils/sebi-regulation.ts",
     "./repositories/final-figure-evidence": "./src/repositories/final-figure-evidence.ts",
     "./utils/ist-day": "./src/utils/ist-day.ts",
     "./utils/statement-period": "./src/utils/statement-period.ts",
