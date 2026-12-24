@@ -27,6 +27,7 @@ import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
 import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { clearRefusedValuation } from './refused-valuation-clear.js';
+import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import logger from '../utils/logger.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import type { ScrapedIPO } from '../utils/validators.js';
@@ -1124,13 +1125,16 @@ export class DataConsolidationOrchestrator {
         // A refused valuation figure that is already stored leaves the page too.
         if (tableName === 'ipo_valuation' && gate.refused.length > 0) {
           try {
-            await clearRefusedValuation((this.ipoRepository as unknown as { db: never }).db, {
+            const db = (this.ipoRepository as unknown as { db: never }).db;
+            const outcome = await clearRefusedValuation(db, {
               ipoId,
               documentId: (row.lineage as { documentId?: string } | undefined)?.documentId ?? null,
               docType: docType ?? '',
               refused: gate.refused.map((column) => ({ column, value: (row.data as Record<string, unknown>)[column] })),
               written: new Set(),
             });
+            // The page reads this list through a 30 minute cache (R-PR2166 W4).
+            if (outcome.cleared.length > 0 && this.redis) await new IpoValuationRepository(db, this.redis).invalidate(ipoId);
           } catch (error) {
             const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
             logger.error(

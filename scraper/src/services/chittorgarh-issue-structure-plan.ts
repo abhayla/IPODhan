@@ -6,9 +6,11 @@
  * else (exchange, document, admin, unknown) is kept, and a value a document also printed is no longer this job's.
  * A group whose stored numbers disagree with the page is not written. Share counts that are read together are
  * also not written beside a stored count the page cannot confirm, and this job's own counts of such a group are
- * cleared, so two sources are never shown as figures that do not add up.
+ * cleared, so two sources are never shown as figures that do not add up. A value this job wrote is cleared when the
+ * page stops printing it, and a number a document was refused is never written.
  */
 import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from '../scrapers/chittorgarh-detail-issue-structure.js';
+import { wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
 
 export interface Objective {
   serial?: number;
@@ -32,6 +34,8 @@ export interface StoredStructure {
   reservation: StoredReservationRow[];
   /** What documents printed (`document_field_receipts`); valuation receipts of the row above only. */
   receipts?: ReadonlyArray<{ table: string; field: string; value: string | null }>;
+  /** Figures a document check refused and no later read accepted. */
+  refusals?: readonly RefusedNumber[];
 }
 
 /** What this job wrote last for a column: the stored value is ours only while it still equals it. */
@@ -44,8 +48,8 @@ export interface ColumnPlan {
   pricingEvent: string;
   /** The whole reservation set, when the table is empty or holds exactly what this job wrote. */
   reservationSet: CgReservationRow[] | null;
-  /** Max allottees onto another source's rows whose share count matches the page. */
-  reservationAllottees: Array<{ id: string; category: string; maxAllottees: number }>;
+  /** Max allottees onto another source's rows whose share count matches the page; null takes this job's back. */
+  reservationAllottees: Array<{ id: string; category: string; maxAllottees: number | null }>;
   /** Serials of the objective lines whose amount this plan fills. */
   objectiveSerials: number[];
   /** Groups left alone because a stored figure disagrees with the page. */
@@ -73,28 +77,30 @@ interface Group {
   /** Counts shown side by side that must add up: never beside one the page cannot confirm. */
   addsUp?: boolean;
   /** column -> page value (null = the page prints none). `figure` columns must agree with the page. */
-  columns: Array<{ column: string; value: unknown; figure: boolean }>;
+  columns: Array<{ column: string; value: unknown; figure: boolean; olderColumn?: string }>;
 }
 
 function planGroup(group: Group, stored: StoredStructure, last: LastWritten, plan: ColumnPlan): void {
-  const cells = group.columns.map((c) => {
-    const held = group.row?.[c.column];
-    return { ...c, held, mine: isMine(stored, last, group.table, c.column, held) };
-  });
   const absent = (v: unknown) => v === null || v === undefined;
+  const cells = group.columns.map((c) => {
+    const own = group.row?.[c.column];
+    // An older row carries the figure only under the column's earlier name; the page prefers the newer one.
+    const held = blank(own) && c.olderColumn ? group.row?.[c.olderColumn] : own;
+    const refused = wasRefused(stored.refusals, [group.table], [c.column], c.value);
+    return { ...c, held, refused, value: refused ? null : c.value, mine: isMine(stored, last, group.table, c.column, own) };
+  });
   const clash = cells.find((c) => c.figure && !absent(c.value) && !blank(c.held) && !same(c.held, c.value) && !c.mine);
   const unconfirmed = group.addsUp ? cells.find((c) => absent(c.value) && !blank(c.held) && !c.mine) : undefined;
+  const refused = group.addsUp ? cells.find((c) => c.refused) : undefined;
+  const bad = clash ?? unconfirmed ?? refused;
   const writes: Record<string, unknown> = {};
-  if (clash || unconfirmed) {
-    const bad = (clash ?? unconfirmed)!;
-    plan.disagreements.push(`${group.name}: stored ${bad.column} ${String(bad.held)}, page ${String(bad.value)}`);
-    if (group.addsUp) for (const c of cells) if (c.mine) writes[c.column] = null;
-  } else {
-    for (const c of cells) {
-      if (absent(c.value)) {
-        if (group.addsUp && c.mine) writes[c.column] = null;
-      } else if (blank(c.held) || (!same(c.held, c.value) && c.mine)) writes[c.column] = c.value;
-    }
+  if (bad) plan.disagreements.push(`${group.name}: stored ${bad.column} ${String(bad.held)}, page ${String(bad.value)}`);
+  for (const c of cells) {
+    if (c.mine) {
+      // Ours follows the page: gone when the page stops printing it or the group cannot be shown whole.
+      if (absent(c.value) || (bad && (group.addsUp || !same(c.held, c.value)))) writes[c.column] = null;
+      else if (!same(c.held, c.value)) writes[c.column] = c.value;
+    } else if (!bad && !absent(c.value) && blank(c.held)) writes[c.column] = c.value;
   }
   Object.assign(plan[group.table], writes);
 }
@@ -115,7 +121,7 @@ function sameLine(a: string, b: string): boolean {
 /** The page's amount goes onto the document's own line; the page's wording is never stored (copyright). */
 function planObjectives(page: CgIssueStructure, held: StoredStructure, last: LastWritten, plan: ColumnPlan): void {
   const stored = held.ipos.objectives;
-  if (!stored?.length || page.objectAmounts.length === 0) return;
+  if (!stored?.length) return;
   const mine = last('ipos', 'objectivesAmount') as { json?: string; serials: number[] } | undefined;
   const ours = mine && mine.json === JSON.stringify(stored) ? new Set(mine.serials) : new Set<number>();
   const serials: number[] = [];
@@ -129,7 +135,12 @@ function planObjectives(page: CgIssueStructure, held: StoredStructure, last: Las
     if (!blank(line.amount) && (!ours.has(serial) || printed)) return line;
     const matches = page.objectAmounts.filter((o) => sameLine(o.description, line.description));
     const lookalikes = stored.filter((other) => sameLine(other.description, line.description));
-    if (matches.length !== 1 || lookalikes.length !== 1) return line;
+    if (matches.length !== 1 || lookalikes.length !== 1 || wasRefused(held.refusals, ['ipos'], ['objectives'], matches[0].amountCrore)) {
+      if (blank(line.amount)) return line;
+      // Ours, and the page no longer prints it.
+      changed = true;
+      return { ...line, amount: null };
+    }
     serials.push(serial);
     if (line.amount === matches[0].amountCrore) return line;
     changed = true;
@@ -148,19 +159,25 @@ const CATEGORY_COLUMN: ReadonlyArray<[category: string, column: string]> = [
 ];
 
 function planReservation(page: CgIssueStructure, stored: StoredStructure, last: LastWritten, plan: ColumnPlan): void {
-  if (page.reservation.length === 0) return;
   const rows = stored.reservation;
-  if (rows.length === 0 || last('ipo_reservation', 'rows') === reservationFingerprint(rows)) {
+  const ours = rows.length > 0 && last('ipo_reservation', 'rows') === reservationFingerprint(rows);
+  const refused = CATEGORY_COLUMN.some(([category, column]) =>
+    page.reservation.some((p) => p.category === category && wasRefused(stored.refusals, ['ipo_details'], [column], p.shares))
+  );
+  const printed = refused ? [] : page.reservation;
+  if (rows.length === 0 || ours) {
     const unchanged =
-      rows.length === page.reservation.length &&
-      page.reservation.every((p) => rows.some((r) => r.category === p.category && r.shares === p.shares && r.maxAllottees === p.maxAllottees));
-    if (!unchanged) plan.reservationSet = page.reservation;
+      rows.length === printed.length &&
+      printed.every((p) => rows.some((r) => r.category === p.category && r.shares === p.shares && r.maxAllottees === p.maxAllottees));
+    if (!unchanged) plan.reservationSet = printed;
     return;
   }
-  for (const p of page.reservation) {
-    const row = rows.find((r) => r.category === p.category);
-    if (row && row.maxAllottees === null && p.maxAllottees !== null && row.shares === p.shares) {
-      plan.reservationAllottees.push({ id: row.id, category: p.category, maxAllottees: p.maxAllottees });
+  for (const row of rows) {
+    const p = printed.find((r) => r.category === row.category);
+    const allottees = p && p.shares === row.shares ? p.maxAllottees : null;
+    const mine = row.maxAllottees !== null && same(row.maxAllottees, last('ipo_reservation', `maxAllottees:${row.category}`));
+    if ((row.maxAllottees === null && allottees !== null) || (mine && row.maxAllottees !== allottees)) {
+      plan.reservationAllottees.push({ id: row.id, category: row.category, maxAllottees: allottees });
     }
   }
 }
@@ -177,7 +194,11 @@ export function planIssueStructureFill(page: CgIssueStructure, stored: StoredStr
   const groups: Group[] = [
     {
       name: 'issue size in shares', table: 'ipo_valuation', row: stored.valuation, addsUp: true,
-      columns: [figure('totalSharesAtCap', page.totalShares), figure('freshSharesAtCap', page.freshShares), figure('ofsShares', page.ofsShares)],
+      columns: [
+        figure('totalSharesAtCap', page.totalShares),
+        { ...figure('freshSharesAtCap', page.freshShares), olderColumn: 'sharesAtCap' },
+        figure('ofsShares', page.ofsShares),
+      ],
     },
     {
       name: 'shares before and after', table: 'ipo_details', row: stored.details, addsUp: true,
@@ -202,7 +223,10 @@ export function planIssueStructureFill(page: CgIssueStructure, stored: StoredStr
 
   const website = pickCompanyWebsite(page.websites, stored.ipos.companyName);
   const held = stored.ipos.companyWebsite;
-  if (website && (blank(held) || (held !== website && isMine(stored, last, 'ipos', 'companyWebsite', held)))) plan.ipos.companyWebsite = website;
+  const refusedSite = wasRefused(stored.refusals, ['ipos'], ['companyWebsite'], website);
+  const next = refusedSite ? null : website;
+  if (next && blank(held)) plan.ipos.companyWebsite = next;
+  else if (held !== next && isMine(stored, last, 'ipos', 'companyWebsite', held)) plan.ipos.companyWebsite = next;
   planObjectives(page, stored, last, plan);
   planReservation(page, stored, last, plan);
   return plan;

@@ -6,7 +6,10 @@ import path from 'node:path';
 import { db, FieldSourcesRepository, getRedisClient } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
+import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { runIssueStructureFillJob, makeIssueStructureFillDeps } from '../../src/services/chittorgarh-issue-structure-fill.js';
+import { planIssueStructureFill } from '../../src/services/chittorgarh-issue-structure-plan.js';
+import { readChittorgarhIssueStructure } from '../../src/scrapers/chittorgarh-detail-issue-structure.js';
 
 /**
  * E-cg-fill-structure / D94 against Postgres: the live SQL. A current IPO's blanks are filled with a source row per
@@ -50,7 +53,7 @@ const run = async (only: string) => {
 };
 
 afterAll(async () => {
-  for (const table of [schema.fieldSources, schema.ipoReservation, schema.ipoValuation, schema.ipoDetails]) {
+  for (const table of [schema.fieldSources, schema.fieldExtractionFailures, schema.ipoReservation, schema.ipoValuation, schema.ipoDetails]) {
     await db.delete(table).where(inArray((table as typeof schema.ipoDetails).ipoId, ids));
   }
   await db.delete(schema.ipos).where(inArray(schema.ipos.id, ids));
@@ -61,9 +64,13 @@ describe('issue structure fill, real SQL (D94)', () => {
   it('fills blanks with a mark, keeps a document value, then follows a changed page only where it wrote', async () => {
     const id = await insertIpo({});
     await db.insert(schema.ipoDetails).values({ ipoId: id, dataSource: 'DRHP', creditOfSharesDate: '2026-09-04' } as never);
+    const valuationCache = new IpoValuationRepository(db, redis);
+    expect(await valuationCache.listByIpo(id)).toEqual([]);
 
     const first = await run(id);
     expect(first.failed).toEqual([]);
+    // Cleared after the commit, so the page does not keep the empty list for half an hour (W4).
+    expect(await valuationCache.listByIpo(id)).toHaveLength(1);
     const [details] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
     expect(details.sharesPreIssue).toBe(16874840);
     const [ipoRow] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, id));
@@ -92,6 +99,25 @@ describe('issue structure fill, real SQL (D94)', () => {
     expect(changed.written).toEqual({ 'ipo_details.sharesPreIssue': 1, 'ipo_details.sharesPostIssue': 1, 'ipo_details.initiationOfRefundsDate': 1 });
     const [after] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
     expect([after.sharesPreIssue, after.sharesPostIssue, after.creditOfSharesDate]).toEqual([16000000, null, '2026-09-04']);
+  });
+
+  it('writes nothing decided on an older read, and no number a document was refused (R-PR2166 W1, W3)', async () => {
+    html = PAGE;
+    const id = await insertIpo({});
+    await db.insert(schema.ipoDetails).values({ ipoId: id, dataSource: 'DRHP' } as never);
+    const deps = liveDeps();
+    const [candidate] = (await deps.loadCandidates()).filter((c) => c.id === id);
+    const { stored, last, snapshot } = await deps.loadStored(id);
+    const plan = planIssueStructureFill(readChittorgarhIssueStructure(PAGE), stored, last);
+    await db.update(schema.ipoDetails).set({ sharesPreIssue: 123 }).where(eq(schema.ipoDetails.ipoId, id));
+    expect(await deps.apply(candidate, plan, snapshot)).toBeNull();
+    expect((await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id)))[0].sharesPreIssue).toBe(123);
+
+    await db.execute(sql`insert into field_extraction_failures (ipo_id, table_name, field_name, row_key, rule_id, rank_attempted, extracted_value, cause)
+      values (${id}::uuid, 'ipo_details', 'initiationOfRefundsDate', '', 'DOC_CHECK:date', 'DRHP', '2026-09-02', 'refused')`);
+    const filled = await run(id);
+    expect(filled.failed).toEqual([]);
+    expect((await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id)))[0].initiationOfRefundsDate).toBeNull();
   });
 
   it('reads current and recently closed IPOs only, and writes nothing to a hidden one', async () => {
