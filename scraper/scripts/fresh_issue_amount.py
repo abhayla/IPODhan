@@ -20,15 +20,16 @@ _STATEMENT_RX = re.compile(
 _UNFILLED_RX = re.compile(
     r"fresh\s+issue\b(?:\s*\^?\s*\(\d\))?\*?"
     r"(?:(?!offer\s+for\s+sale|pre[\s-]?ipo|placement|reservation|net\s+(?:offer|issue)|aggregat)[^;]){0,220}?"
-    r"aggregating\s+(?:up\s?to\s+)?(?:₹|Rs\.?|INR)\s?\[", re.I)
+    r"aggregating\s+(?:(?:up\s?)?to\s+)?(?:(?:₹|Rs\.?|INR)\s?)?\[", re.I)
 # A limit the shareholders or board approved is not the size of the issue.
 _APPROVAL_RX = re.compile(r"authori[sz]|resolution|section\s+62|shareholders?\b.{0,60}approv|board.{0,60}approv", re.I)
 _SHARES_RX = re.compile(r"equity\s+shares", re.I)
 # The fresh part may still shrink by a placement made before filing with the RoC.
+_PLACEMENT_RX = re.compile(r"pre[\s-]?ipo\s+placement", re.I)
+# Across sentences and decimals: "If undertaken, the amount raised will be reduced from the Fresh Issue".
 _REDUCIBLE_RX = re.compile(
-    r"pre[\s-]?ipo\s+placement[^.]{0,300}?(?:fresh\s+issue)[^.]{0,120}?reduced|"
-    r"fresh\s+issue[^.]{0,200}?reduced[^.]{0,200}?pre[\s-]?ipo\s+placement|"
-    r"pre[\s-]?ipo\s+placement[^.]{0,300}?reduced\s+from\s+the\s+(?:size\s+of\s+the\s+)?fresh\s+issue", re.I)
+    r"fresh\s+issue.{0,250}?\b(?:will|shall|would|may|has|have|stands?)\s+(?:\w+\s+){0,3}(?:reduced|adjusted|deducted)\b|"
+    r"\b(?:reduc|deduct|adjust)\w*\s+from\s+(?:the\s+)?(?:\w+\s+){0,4}fresh\s+issue", re.I)
 
 
 def read(page_texts):
@@ -39,11 +40,14 @@ def read(page_texts):
         if _UNFILLED_RX.search(flat):
             return {"reason": "fresh_issue_amount_left_unfilled_elsewhere"}
         for match in _STATEMENT_RX.finditer(flat):
-            sentence = flat[max(0, match.start() - 160):match.start()].rsplit(". ", 1)[-1]
-            if not _SHARES_RX.search(match.group(1)) or _APPROVAL_RX.search(sentence + match.group(0)):
+            if not _SHARES_RX.search(match.group(1)):
                 continue
             unit = match.group(3).lower().rstrip("s").replace("lac", "lakh")
             values.add((float(match.group(2).replace(",", "")), unit))
+            sentence = (flat[max(0, match.start() - 160):match.start()].rsplit(". ", 1)[-1] + match.group(0)
+                        + re.split(r"\.\s", flat[match.end():match.end() + 160])[0])
+            if _APPROVAL_RX.search(sentence):
+                continue  # it can contradict another statement, never prove the amount
             pages.append(index)
             in_offer_section = in_offer_section or bool(_PAGE_SECTION_RX.search(text))
     if not values:
@@ -53,7 +57,8 @@ def read(page_texts):
     if len(set(pages)) < 2 or not in_offer_section:
         return {"reason": "fresh_issue_amount_stated_once"}
     everything = " ".join(re.sub(r"\s+", " ", t or "") for _i, t in page_texts)
-    if _REDUCIBLE_RX.search(everything) and pre_ipo_placement.read(page_texts)[0] is not False:
+    if (_PLACEMENT_RX.search(everything) and _REDUCIBLE_RX.search(everything)
+            and pre_ipo_placement.read(page_texts)[0] is not False):
         return {"reason": "fresh_issue_reducible_by_pre_ipo_placement"}
     value, unit = values.pop()
     return {"value": value, "unit": unit, "page": pages[0]}
