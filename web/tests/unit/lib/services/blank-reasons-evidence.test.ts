@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { blankEvidence, fixedPriceByExchange, loadBlankReasons, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
+import { blankEvidence, fixedPriceByExchange, loadBlankReasons, noticeBlanks, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
 import { EXTRACTOR_VERSION } from '../../../../../scraper/src/services/extractor-version-floors';
 
 vi.mock('@/lib/db', () => ({ db: { select: () => { throw new Error('relation is unreadable'); } } }));
@@ -101,5 +101,25 @@ describe('loadBlankReasons', () => {
     );
     expect(reasons['ipos.priceRangeMax']).toBe('UNCONFIRMED');
     expect(new Set(Object.values(reasons))).toEqual(new Set(['UNCONFIRMED']));
+  });
+});
+
+describe('noticeBlanks (OD-332)', () => {
+  const receipt = [{ fieldName: 'allocationPct', dataLineage: { docType: 'CORRIGENDUM' } }];
+  const has = (reservation: boolean) => ({ reservation, 'ipo_details.allocationPct': true }) as Parameters<typeof noticeBlanks>[2];
+
+  it('names the reservation when nothing of it is shown', () => {
+    expect([...noticeBlanks(null, receipt, has(false))]).toEqual(['reservation']);
+  });
+
+  it('names only the limits when the share counts are shown', () => {
+    const shown = has(true);
+    expect([...noticeBlanks(null, receipt, shown)]).toEqual(['ipo_details.allocationPct']);
+    expect(shown['ipo_details.allocationPct']).toBe(false);
+  });
+
+  it('says nothing when the limits are stored or no notice touched them', () => {
+    expect(noticeBlanks({ qib: 50 }, receipt, has(true)).size).toBe(0);
+    expect(noticeBlanks(null, [{ fieldName: 'allocationPct', dataLineage: { docType: 'RHP' } }], has(false)).size).toBe(0);
   });
 });

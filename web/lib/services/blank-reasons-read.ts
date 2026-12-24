@@ -179,6 +179,20 @@ export interface BlankIpo extends ApplicabilityIpo {
 const filled = (v: unknown): boolean =>
   v !== null && v !== undefined && v !== '' && v !== 0 && !(Array.isArray(v) && v.length === 0);
 
+/** Marks what is blank because a correction notice replaced it (OD-332). */
+export function noticeBlanks(
+  allocationPct: unknown,
+  sources: ReadonlyArray<{ fieldName: string; dataLineage?: unknown }>,
+  has: Record<BlankFieldKey, boolean>
+): Set<string> {
+  const limits = sources.find((r) => r.fieldName === 'allocationPct');
+  if (allocationPct || (limits?.dataLineage as { docType?: string } | null)?.docType !== 'CORRIGENDUM') return new Set();
+  // With share counts on the page only the limits are missing; without them the whole reservation is.
+  if (!has.reservation) return new Set(['reservation']);
+  has['ipo_details.allocationPct'] = false;
+  return new Set(['ipo_details.allocationPct']);
+}
+
 /**
  * @param ipo the row with its relations, as the page and the API load it
  * @param served the financial figures actually printed, after every publishing gate
@@ -333,12 +347,7 @@ export async function loadBlankReasons(
   ) {
     evidence.valueNotApplicable.add('anchor');
   }
-  const changedByNotice = new Set<string>();
-  const limits = detailSources.find((r) => r.fieldName === 'allocationPct');
-  if (!d.allocationPct && (limits?.dataLineage as { docType?: string } | null)?.docType === 'CORRIGENDUM') {
-    if (has.reservation) has['ipo_details.allocationPct'] = false;
-    changedByNotice.add(has.reservation ? 'ipo_details.allocationPct' : 'reservation');
-  }
+  const changedByNotice = noticeBlanks(d.allocationPct, detailSources, has);
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);
   const offerTermsFiled = (ipo.documents ?? []).some((doc) => OFFER_TERMS.has(String((doc as Row).type)));
