@@ -34,6 +34,7 @@ import { listingClaimOutranked, type ListingDocumentRef } from '../../config/lis
 import { compareDocumentsForField } from '../../config/document-field-order.mjs';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { PageTextCarrier } from './document-page-text.js';
+import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { isFixedPriceIssue, normalizeReceiptValue, type RuleDocumentRef } from '../../config/plan-supersession-rule.mjs';
 import {
   columnMark,
@@ -1850,7 +1851,11 @@ export async function persistFilingExtraction(
       if (storedNormalized === null || storedNormalized === incomingNormalized) continue;
       let ownerSource: string | null;
       try {
-        ownerSource = ((await deps.fieldSources.findByField(ipoId, tableName, col))?.source as string | undefined) ?? null;
+        const owner = await deps.fieldSources.findByField(ipoId, tableName, col);
+        ownerSource = (owner?.source as string | undefined) ?? null;
+        // D94: a blank the Chittorgarh fill filled is not website-owned; the document replaces it.
+        const lineage = owner?.dataLineage as { method?: string; value?: unknown } | null | undefined;
+        if (ownerSource === 'CHITTORGARH' && lineage?.method === CHITTORGARH_FILL_METHOD && normalizeReceiptValue(lineage.value) === storedNormalized) continue;
       } catch (err) {
         logger.warn({ ipoId, tableName, col, err: err instanceof Error ? err.message : String(err) }, 'OD-161(b): owner of the stored value unreadable, OCR value withheld');
         delete candidate[col];

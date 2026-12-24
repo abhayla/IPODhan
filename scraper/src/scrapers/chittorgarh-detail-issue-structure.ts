@@ -167,6 +167,16 @@ export function readChittorgarhIssueStructure(html: string): CgIssueStructure {
     sharesPostIssue = null;
   }
 
+  // Only the price-dependent figures are cross-checked against what else the page states (coverage check 24 Dec).
+  if (sharesPostIssue !== null && sharesPreIssue !== null && (freshShares === null || Math.abs(sharesPostIssue - sharesPreIssue - freshShares) > Math.max(10, freshShares / 100))) {
+    refused.push(`shareholding: after minus before is not the fresh issue ${freshShares}`);
+    sharesPostIssue = null;
+  }
+  const price = Number(recordValue(text, 'issue_price_upper') ?? NaN);
+  const amount = Number(recordValue(text, 'ttl_issue_size_in_amt') ?? NaN);
+  const sizeAgrees = totalShares !== null && price > 0 && amount > 0 && Math.abs(totalShares * price - amount) <= amount / 100;
+  if (totalShares !== null && !sizeAgrees) refused.push(`issue size: ${totalShares} shares at ${price} is not ${amount}`);
+
   let mmShares = positive(recordCount(text, 'shares_offered_market_maker'));
   if (mmShares !== null && totalShares !== null && mmShares >= totalShares) {
     refused.push(`market maker: ${mmShares} shares of an issue of ${totalShares}`);
@@ -174,7 +184,7 @@ export function readChittorgarhIssueStructure(html: string): CgIssueStructure {
   }
 
   return {
-    totalShares,
+    totalShares: sizeAgrees ? totalShares : null,
     freshShares,
     ofsShares,
     sharesPreIssue,

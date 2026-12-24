@@ -196,7 +196,7 @@ export function makeIssueStructureFillDeps(args: {
         const { patch, hold } = await args.filterPatchUnderHold(tx, c.id, 'ipos', { ...plan.ipos });
         if (!hold || hold.hidden) return [];
         if (Object.keys(patch).length > 0) {
-          await tx.update(schema.ipos).set({ ...patch, updatedAt: new Date() }).where(eq(schema.ipos.id, c.id));
+          await new IPORepository(tx, redis as never).update(c.id, patch as never, { honourProtection: { source: 'CHITTORGARH' } });
           // Objectives keep the document's source row: only the amounts are this job's, filed beside it.
           await track('ipos', OBJECTIVE_AMOUNTS, JSON.stringify(patch.objectives), '', { serials: plan.objectiveSerials });
         }

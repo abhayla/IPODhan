@@ -19,6 +19,7 @@ import {
   type FilingPersisterDeps,
 } from '../../../src/services/filing-persister';
 import { ocrValueKeepsWebsiteOwner } from '../../../src/services/ocr-value-mark';
+import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
 
 describe('ocrValueKeepsWebsiteOwner (shared decision)', () => {
   const base = { ownerSource: 'CHITTORGARH', storedNormalized: '2025-12-18', incomingNormalized: '2025-12-19' };
@@ -60,7 +61,7 @@ function asTextRead(e: FilingExtraction): FilingExtraction {
   return { ...e, extraction_status: 'OK', ocr_pages: [], fields };
 }
 
-function makeDeps(owner: string | null) {
+function makeDeps(owner: string | null, lineage?: Record<string, unknown>) {
   const listForAdmin = vi.fn(async () => undefined);
   const deps = {
     ipoRepository: {
@@ -79,7 +80,7 @@ function makeDeps(owner: string | null) {
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
     fieldSources: {
       findByField: vi.fn(async (_i: string, t: string, c: string) =>
-        owner && t === 'ipos' && (c === 'priceRangeMax' || c === 'closeDate') ? { source: owner } : null),
+        owner && t === 'ipos' && (c === 'priceRangeMax' || c === 'closeDate') ? { source: owner, dataLineage: lineage } : null),
       trackFieldUpdate: vi.fn(async () => ({})),
     },
     ipoDetailsWriter: { upsert: vi.fn(async () => undefined) },
@@ -141,5 +142,18 @@ describe('persister: OCR never replaces a website-owned value', () => {
     const summary = await run(ocrEnvelope(), deps);
     expect(written().priceRangeMax).toBeUndefined();
     expect(summary.skipped_lower_priority_source.join('\n')).toContain('ipos.priceRangeMax');
+  });
+
+  it('D94: a value the Chittorgarh blank fill wrote is replaced by the document, OCR or not', async () => {
+    const { deps, listForAdmin } = makeDeps('CHITTORGARH', { method: CHITTORGARH_FILL_METHOD, value: '83' });
+    await run(ocrEnvelope(), deps);
+    expect(written().priceRangeMax).toBe(81);
+    expect(listForAdmin).not.toHaveBeenCalledWith(expect.objectContaining({ fieldName: 'priceRangeMax' }));
+  });
+
+  it('D94: a fill mark whose value no longer matches the stored one is not the fill\'s value', async () => {
+    const { deps } = makeDeps('CHITTORGARH', { method: CHITTORGARH_FILL_METHOD, value: '90' });
+    await run(ocrEnvelope(), deps);
+    expect(written().priceRangeMax).toBeUndefined();
   });
 });

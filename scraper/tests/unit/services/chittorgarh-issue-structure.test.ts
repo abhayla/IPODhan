@@ -46,6 +46,17 @@ describe('readChittorgarhIssueStructure (real pages)', () => {
     expect(r.refused).toHaveLength(3);
   });
 
+  it('leaves out shares after issue unless post minus pre is the fresh issue', () => {
+    const r = readChittorgarhIssueStructure(RUNWAL.replace(/(total_shareholding_post_issue\\?":)147790398/g, '$1167790398'));
+    expect([r.sharesPreIssue, r.sharesPostIssue]).toEqual([131391436, null]);
+  });
+
+  it('leaves out the issue size in shares unless shares times the upper price is the issue size', () => {
+    const r = readChittorgarhIssueStructure(RUNWAL.replace(/(issue_price_upper\\?":)305/g, '$1340'));
+    expect(r.totalShares).toBeNull();
+    expect(r.freshShares).toBe(16398962);
+  });
+
   it('refuses a date whose printed weekday is not that date, and reads nothing from a page without a record', () => {
     expect(readChittorgarhIssueStructure(RUNWAL.replace(/Thursday, October 1, 2026/g, 'Friday, October 1, 2026')).refundDate).toBeNull();
     const none = readChittorgarhIssueStructure('<html><body>Total Issue Size 100 shares</body></html>');
