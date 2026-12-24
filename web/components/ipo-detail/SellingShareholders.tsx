@@ -41,7 +41,7 @@ export function SellingShareholders({
             <tr>
               <th>Seller</th>
               <th>Type</th>
-              <th className="n">Offered (up to)</th>
+              <th className="n">{fromChittorgarh ? 'Offered' : 'Offered (up to)'}</th>
             </tr>
           </thead>
           <tbody>
@@ -58,6 +58,12 @@ export function SellingShareholders({
       <p className="mt-2 text-xs text-muted-foreground">
         {fromChittorgarh ? 'Names and figures from Chittorgarh.' : 'From the offer document.'}
       </p>
+      {/* A seller offering a rupee amount has no fixed count: the site's figure is amount over the upper price. */}
+      {fromChittorgarh && (
+        <p className="text-xs text-muted-foreground">
+          Where a seller offers a fixed rupee amount, the share count is worked out at the upper price.
+        </p>
+      )}
     </section>
   );
 }
