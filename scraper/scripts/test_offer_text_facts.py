@@ -507,3 +507,162 @@ def test_stated_total_is_found_when_words_come_between_the_offer_and_the_count()
 def test_a_table_header_beside_a_count_states_no_total():
     header = "OFFER FOR SALE TYPE FRESH ISSUE SIZE TOTAL ISSUE SIZE ELIGIBILITY SIZE Up to 28,64,000* Equity Shares"
     assert o.read_stated_offer_for_sale([(0, header)])["shares"] is None
+
+
+def test_the_proceeds_column_is_read_when_the_table_also_prints_the_total_need_and_accruals():
+    # Conceptia Technologies RHP p86: each object wraps into a second ruled row.
+    rows = [["Sr.\nNo.", "Particulars", "Amount\nRequired", "From IPO\nProceeds", "Internal\nAccruals", "% of Net\nProceeds"],
+            ["1.", "Funding working capital requirements of our", "Upto", "Upto", "Upto", "[●]"],
+            ["", "company", "4679.76", "990.00", "3689.76", ""],
+            ["2.", "Repayment/prepayment of all or certain of our", "Upto", "Upto", "-", "[●]"],
+            ["", "borrowings availed of by our Company", "650.00", "650.00", "", ""],
+            ["3.", "General Corporate Purposes#", "[●]", "[●]", "[●]", "[●]"]]
+    got = _objects(rows, "(₹ in Lakhs)")
+    assert [(i["label"], i["printed_amount"]) for i in got["items"]] == [
+        ("Funding working capital requirements of our company", 990.0),
+        ("Repayment/prepayment of all or certain of our borrowings availed of by our Company", 650.0),
+        ("General Corporate Purposes", None)]
+    rows[2][3] = "980.00"  # total need no longer equals proceeds plus accruals: refused, not guessed
+    assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+
+
+def test_a_schedule_that_repeats_the_total_estimated_and_funded_amounts_is_read():
+    # Anjali Labtech RHP p135.
+    rows = [["Particulars", "Total estimated amount", "Amount funded from Net Proceeds", "Fiscal 2027", "Fiscal 2028"],
+            ["Funding capital expenditure for machines", "5,149.69", "5,149.69", "2,961.07", "2,188.62"],
+            ["General corporate purposes", "[●]", "[●]", "[●]", "[●]"]]
+    assert [i["printed_amount"] for i in _objects(rows, "(₹ in million)")["items"]] == [5149.69, None]
+
+
+def test_amounts_in_thousands_are_read():
+    # Neptune Holidays RHP p128.
+    rows = [["Particulars", "Amount"], ["Repayment of borrowings", "65,628.00"], ["General Corporate Purpose#", "[●]"]]
+    got = _objects(rows, "(₹ in Thousands)")
+    assert got["items"][0]["amount_cr"] == 6.5628
+
+
+_PRINTED_TWICE = [
+    (9, "Utilisation of Net Proceeds\n(in ₹ lakhs)\nParticulars Amount\nRepayment of certain borrowings 7,000.00\n"
+        "General corporate purposes [●]\nTotal [●]\n"),
+    (10, "(in ₹ lakhs)\nParticulars Amount to be funded Fiscal 2027\nRepayment of certain borrowings 7,000.00 7,000.00\n"
+         "General corporate purposes [●] [●]\n"),
+]
+
+
+def test_a_table_without_row_lines_is_read_when_a_second_printing_agrees(monkeypatch):
+    # Shriram Food Industry RHP p117: only the header row is ruled.
+    text = {"state": "TABLE", "page": 9, "items": [
+        {"serial": 1, "label": "Repayment of certain borrowings", "printed_amount": 7000.0, "printed_unit": "lakhs",
+         "amount_cr": 70.0, "check": "priced", "quote": "x"},
+        {"serial": 2, "label": "General corporate purposes", "printed_amount": None, "printed_unit": "lakhs",
+         "amount_cr": None, "check": "not_priced_yet", "quote": "y"}]}
+    monkeypatch.setattr(o.objects_of_offer, "read_objects_of_offer", lambda pages: text)
+    got = o.read_objects_table(_PRINTED_TWICE, lambda i: [])
+    assert [i["printed_amount"] for i in got["items"]] == [7000.0, None] and got["page"] == 9
+    # Printed once only, a second printing with another row, or a label that swallowed a header: refused.
+    assert o.read_objects_table(_PRINTED_TWICE[:1], lambda i: [])["items"] == []
+    other = [_PRINTED_TWICE[0], (10, _PRINTED_TWICE[1][1].replace("General", "Working capital 500.00\nGeneral"))]
+    assert o.read_objects_table(other, lambda i: [])["items"] == []
+    text["items"][0]["label"] = "Repayment of borrowings availed by"
+    assert o.read_objects_table(_PRINTED_TWICE, lambda i: [])["items"] == []
+
+
+def test_the_issue_column_is_read_by_its_header_not_its_position():
+    rows = [["Sr.\nNo.", "Particulars", "Amount\nRequired", "Internal\nAccruals", "From IPO\nProceeds"],
+            ["1.", "Working capital", "4,679.76", "3,689.76", "990.00"],
+            ["2.", "General Corporate Purposes", "[●]", "[●]", "[●]"]]
+    assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 990.0
+    rows[1][2:] = ["990.00", "990.00", "-"]  # nothing is paid from the issue: refused
+    assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+
+
+def test_a_schedule_that_could_mean_two_amounts_is_refused():
+    rows = [["Particulars", "Total estimated amount", "From Net Proceeds", "Fiscal 2027"],
+            ["Plant", "1,000.00", "500.00", "500.00"], ["General corporate purposes", "[●]", "[●]", "[●]"]]
+    assert _objects(rows, "(₹ in million)")["items"] == []
+
+
+def test_the_text_fallback_refuses_a_cut_first_label_and_one_printing_counted_twice(monkeypatch):
+    item = lambda n, label, amount: {"serial": n, "label": label, "printed_amount": amount, "printed_unit": "lakhs",
+                                     "amount_cr": None if amount is None else amount / 100,
+                                     "check": "not_priced_yet" if amount is None else "priced", "quote": "q"}
+    text = {"state": "TABLE", "page": 9, "items": [item(1, "Company towards purchase of plant", 500.0),
+                                                     item(2, "General corporate purposes", None)]}
+    monkeypatch.setattr(o.objects_of_offer, "read_objects_of_offer", lambda pages: text)
+    table = ("Particulars Amount\nFunding capital expenditure requirements of our\nCompany towards purchase of plant 500.00\n"
+             "General corporate purposes [●]\n")
+    assert o.read_objects_table([(9, table), (10, table)], lambda i: [])["items"] == []
+    text["items"][0] = item(1, "Purchase of plant", 500.0)
+    once = [(9, "Particulars Amount\nPurchase of plant 500.00\nGeneral corporate purposes [●]\n"
+                "General corporate purposes [●] shall not exceed 25%\n")]
+    assert o.read_objects_table(once, lambda i: [])["items"] == []
+
+
+def test_two_different_amounts_on_a_row_are_never_told_apart_by_position():
+    gcp = ["General corporate purposes", "[●]", "[●]"]
+    rows = [["Particulars", "Amount Required", "From IPO Proceeds"], ["Working capital", "4,679.76", "990.00"], gcp]
+    assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+    rows[1][2] = "4,679.76"  # the two columns agree (Jayesh Logistics p95)
+    assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 4679.76
+    funded = [["Particulars", "Total estimated amount", "Term loan", "From Net Proceeds to be deployed"],
+              ["Plant", "1,000.00", "400.00", "600.00"], ["General corporate purposes", "[●]", "[●]", "[●]"]]
+    assert _objects(funded, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0
+
+
+def test_an_issue_column_beside_a_total_column_is_always_read_by_heading():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]"]
+    rows = [["Particulars", "Amount Required", "From IPO Proceeds", "% of Net Proceeds"],
+            ["Plant", "120.00", "90.00", "75.00%"], gcp]
+    assert _objects(rows, "(₹ in crore)")["items"] == []  # 90 of 120 with no other source printed
+    rows = [["Particulars", "Amount Required", "From IPO Proceeds to be deployed", "Own funds"],
+            ["Plant", "1,000.00", "600.00", "400.00"], gcp]
+    assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0
+
+
+def test_the_issue_column_is_read_whatever_the_other_columns_are_called():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]"]
+    for first, other, paid in [("Estimated Fund Requirement", "Term Loan", "Amount to be deployed from Net Proceeds"),
+                               ("Amount", "Bank borrowings", "To be deployed out of Net Proceeds"),
+                               ("Fund Requirement", "Own funds", "To be funded from the Net Proceeds")]:
+        rows = [["Particulars", first, paid, other], ["Plant", "1,000.00", "600.00", "400.00"], gcp]
+        assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0, first
+        rows[1][3] = "100.00"  # nothing proves which figure is which
+        assert _objects(rows, "(₹ in Lakhs)")["items"] == []
+
+
+def test_a_total_column_heading_may_name_the_object_or_purpose():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]"]
+    for total, paid in [("Total amount required for the Object", "Amount to be deployed from Net Proceeds"),
+                        ("Estimated amount for the purpose", "To be deployed from the Net Issue Proceeds"),
+                        ("Total Cost", "To be deployed from the proceeds of the Issue")]:
+        rows = [["Particulars", total, paid, "Term loan"], ["Plant", "1,000.00", "600.00", "400.00"], gcp]
+        assert _objects(rows, "(₹ in Lakhs)")["items"][0]["printed_amount"] == 600.0, total
+
+
+def test_a_text_table_with_an_unnumbered_line_after_a_priced_row_is_refused():
+    # A vertically centred serial and amount: the second object's first line reads as the first one's tail.
+    page = ("Utilisation of Net Proceeds\n(₹ in lakhs)\nSr. No. Particulars Amount\n"
+            "1. Funding working capital requirements of our Company 1,314.73\n"
+            "Funding capital expenditure requirements of our Company towards\n"
+            "2. Purchase of Plant and Machinery for the existing manufacturing 1,786.42\n"
+            "facility at Pune\n3. General Corporate Purposes [●]\n")
+    assert o._confirmed_text_table([(1, page), (2, page)]) is None
+
+
+def test_a_word_left_broken_is_refused_and_the_quote_is_joined_with_the_label():
+    gcp = ["General corporate purposes", "[●]"]
+    head = ["Particulars", "Amount"]
+    got = _objects([head, ["F unding of a plant at Unit B of the campus", "100.00"], gcp])
+    assert got["items"] == []  # "funding" is printed nowhere whole, so the word cannot be joined
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in million)\nThe funding plan\n")]
+    got = o.read_objects_table(pages, lambda i: [[head, ["F unding of a plant at Unit B of the campus", "100.00"], gcp]])
+    assert got["items"][0]["label"] == "Funding of a plant at Unit B of the campus"
+    assert got["items"][0]["quote"].startswith("Funding")
+
+
+def test_a_value_halfway_between_two_headings_is_never_given_to_one_of_them():
+    # Shaded header cells: headings in columns 1, 3, 5, 7 and the values in 0, 2, 4, 6.
+    rows = [["", "Particulars", "", "Amount Required", "", "From IPO Proceeds", "", "Internal Accruals", ""],
+            ["Plant", "", "4,679.76", "", "990.00", "", "3,689.76", "", ""],
+            ["General corporate purposes", "", "[●]", "", "[●]", "", "[●]", "", ""]]
+    assert _objects(rows, "(₹ in Lakhs)")["items"] == []
