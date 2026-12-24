@@ -240,7 +240,7 @@ def test_a_bare_year_under_a_six_month_heading_is_not_called_a_full_year():
              row(40, "Particulars", ("September 30,", "period ended", "March 31,", "March 31,"), at),
              row(52, "", ("2026", "2025", "2026", "2025"), at),
              row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%", "8.29%"), at))
-    assert reads_of(p) == {}
+    assert reads_of(p) == {(2026, 9, 30): 9.54, (2025, 9, 30): 7.11, (2026, 3, 31): 13.23, (2025, 3, 31): 8.29}
 
 
 def test_a_heading_set_left_of_a_narrow_first_cell_still_dates_it():
@@ -334,3 +334,57 @@ def test_an_earlier_full_year_beside_the_latest_quarter_is_refused_whatever_the_
                      row(52, "Particulars", ("2025", "2024", "2025"), at),
                      row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), at))
             assert (2024, 3, 31) not in reads_of(p), (full, at)
+
+
+def test_a_serial_number_stub_does_not_cut_the_heading():
+    p = page(0, row(20, "Restated statement of assets and liabilities"),
+             words("As at March", 345, 40) + words("As at March", 416, 40) + words("As at March", 490, 40),
+             words("Particulars", 150, 54) + words("31, 2026", 345, 54) + words("31, 2025", 416, 54),
+             words("No.", 54, 68), words("2024", 490, 82),
+             row(104, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (345, 416, 490)))
+    assert reads_of(p) == {(2026, 3, 31): 9.54, (2025, 3, 31): 7.11, (2024, 3, 31): 13.23}
+
+
+def test_bare_years_under_as_at_march_beside_a_june_column_are_balance_dates():
+    p = page(0, row(20, "Key performance indicators"),
+             words("As at June 30", 279, 40) + words("As at March 31", 435, 40),
+             row(52, "Particulars", ("2025", "2025", "2024", "2023"), (298, 381, 456, 532)),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%", "13.23%"), (298, 381, 456, 532)))
+    assert reads_of(p) == {(2025, 6, 30): 1.0, (2025, 3, 31): 9.54, (2024, 3, 31): 7.11, (2023, 3, 31): 13.23}
+
+
+def test_a_former_name_line_is_not_another_company():
+    p = page(0, row(20, "Restated statement of assets and liabilities"),
+             row(30, "(Formerly known as Alps Distributors Private Limited)"),
+             row(40, "Particulars", ("March 31,", "March 31,", "March 31,")), row(52, "", ("2026", "2025", "2024")),
+             row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%")))
+    assert reads_of(p)[(2026, 3, 31)] == 9.54
+
+
+def test_the_comparative_quarter_takes_the_month_written_once():
+    p = page(0, row(20, "Key performance indicators"),
+             words("Quarter ended", 248, 40) + words("Fiscal", 419, 40),
+             words("June 30,", 250, 52),
+             row(64, "Particulars", ("2025", "2024", "2025", "2024", "2023"), (236, 298, 360, 422, 483)),
+             row(80, "Return on Capital Employed (%)", ("1.00%", "2.00%", "9.54%", "7.11%", "13.23%"),
+                 (236, 298, 360, 422, 483)))
+    assert reads_of(p) == {(2025, 6, 30): 1.0, (2024, 6, 30): 2.0, (2025, 3, 31): 9.54,
+                           (2024, 3, 31): 7.11, (2023, 3, 31): 13.23}
+
+
+def test_a_year_left_of_a_narrow_first_column_still_dates_it():
+    p = page(0, row(20, "Key performance indicators"),
+             words("ended September 30,", 240, 40) + words("March 31,", 372, 40) + words("March 31,", 452, 40),
+             words("2026", 245, 52) + words("2026", 375, 52) + words("2025", 455, 52),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), (290, 380, 460)))
+    assert reads_of(p)[(2026, 9, 30)] == 1.0
+
+
+def test_a_six_months_line_continues_the_heading():
+    p = page(0, row(20, "Key performance indicators"),
+             words("For the Fiscal ended", 387, 40),
+             words("six months", 312, 51),
+             words("period ended", 307, 62), words("2026", 387, 68) + words("2025", 443, 68) + words("2024", 499, 68),
+             words("September 30,", 312, 74), words("2026", 320, 85),
+             row(100, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%", "13.23%"), (331, 387, 443, 499)))
+    assert reads_of(p).get((2026, 3, 31)) == 9.54

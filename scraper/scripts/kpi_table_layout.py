@@ -25,10 +25,20 @@ _FISCAL = re.compile(r"(?:\b(?:fiscal|FY|financial\s+year)\b[\s.'’-]*)(20\d{2}
 
 # A heading that says which columns are full years, each ending on March 31.
 _FULL_YEARS = re.compile(
-    r"(?:years?|fiscals?)\s+ended\s+(?:on\s+)?(?:March\s*31|31\s*(?:st\s+)?March)|\bfiscals?\b", re.I)
+    r"(?:years?|fiscals?)\s+ended\s+(?:on\s+)?(?:March\s*31|31\s*(?:st\s+)?March)|\bfiscals?\b"
+    r"|\bas\s+(?:at|on|of)\s+(?:31(?:st)?\s*)?March\b", re.I)
 
 
-_LABEL_HEAD = re.compile(r"^\s*(?:particulars|metrics?|kpis?|ratios)(?:\s+(?:units?|notes?))?\s*$", re.I)
+_LABEL_HEAD = re.compile(r"^\s*(?:(?:particulars|metrics?|kpis?|ratios)(?:\s+(?:units?|notes?))?"
+                         r"|(?:s[rl]?\.?\s*)?no\.?|s[rl]\.?)\s*$", re.I)
+
+
+# The issuer's own earlier name is not another company.
+_FORMER_NAME = re.compile(r"\s*\(?\s*formerly\s+known\s+as\b", re.I)
+
+
+# "Three months period ended 2024": the comparative quarter, its month written once over both.
+_COMPARED_PERIOD = re.compile(r"\b(?:months?|period|quarter)\s+ended\b", re.I)
 
 
 # Any sign of a quarter or half year: a month other than March in full, short ("Sept.") or numbers.
@@ -263,14 +273,16 @@ def header_columns(rows, row_at, columns, reach, issuer):
                 break
             # The label column's own heading ("Particulars Units") does not end the column headings.
             beside = bool(_LABEL_HEAD.match(rows[i].text)) and all(w[1] < edges[0] for w in rows[i].words)
-            if not beside and not dated(rows[i]) and not re.search(r"ended|as\s+(?:at|on|of)", rows[i].text, re.I):
+            if not beside and not dated(rows[i]) \
+                    and not re.search(r"ended|as\s+(?:at|on|of)|\b(?:three|six|nine)\s+months\b", rows[i].text, re.I):
                 break
             band = [i] + band if step < 0 else band + [i]
             i += step
     for i in range(band[0], row_at):
         if K._other_company(rows[i].text, issuer) and not financial_ratios.period_tokens(rows[i].text):
             return None
-    if K._names_a_company([r.text for r in rows[max(0, band[0] - 6):band[-1] + 1]], issuer):
+    over = [r.text for r in rows[max(0, band[0] - 6):band[-1] + 1] if not _FORMER_NAME.match(r.text)]
+    if K._names_a_company(over, issuer):
         return None
     cells = [[] for _ in centres]
     # "For the financial year ended March 31," over bare years: every column is a March year end.
@@ -288,9 +300,13 @@ def header_columns(rows, row_at, columns, reach, issuer):
                 mid = (x0 + x1) / 2
                 # A heading set left of a narrow cell ("NA") still belongs to the one column it covers.
                 under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]] or under
+            # A year set left of the first figure still overlaps its column.
+            if not under and x0 < edges[0] <= x1 and _YEAR.fullmatch(text.strip(" *^#")):
+                under = [0]
             for n in under:
                 cells[n].append(text)
     dates = [_cell_date(" ".join(c)) for c in cells]
+    _date_the_comparative(dates, cells)
     # Beside a June or September column, a year alone is the full year the heading names.
     if march or _FULL_YEARS.search(whole):
         bare = {}
@@ -306,6 +322,21 @@ def header_columns(rows, row_at, columns, reach, issuer):
     if any(d is None for d in dates):
         return None
     return dates if _in_column_order(dates) else None
+
+
+def _date_the_comparative(dates, cells):
+    """A year-before part-year column takes the one month the other part-year columns name."""
+    part = [d for d in dates if d and d[1] != 3]
+    ends = {d[1:] for d in part}
+    if len(ends) != 1:
+        return
+    before = max(d[0] for d in part) - 1
+    for n, c in enumerate(cells):
+        text = " ".join(c)
+        if dates[n] is None and _COMPARED_PERIOD.search(text) and not K._MONTH_MARK.search(text) \
+                and _YEAR.findall(text) == [str(before)]:
+            dates[n] = (before, *ends.pop())
+            return
 
 
 def _past_the_latest_quarter(dates, bare):
