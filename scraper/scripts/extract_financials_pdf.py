@@ -983,6 +983,17 @@ def _basis_eps(page_texts):
     return {}, None
 
 
+_BEFORE_SHARE_CHANGE = re.compile(r"\b(?:pre|before|prior\s+to)\b[^.\d]{0,30}?(?:bonus|split|sub[\s-]*division)", re.I)
+_FOOTNOTE = re.compile(r"^\s*(?:[*#^\u2020]|note\b)|\.\s*$", re.I)
+
+
+def _post_bonus_heading(lines):
+    """True when one of these lines is a heading that says post-bonus or post-split. A footnote or a
+    sentence that only mentions the bonus is not one."""
+    return (any(_POST_ISSUE_OF_SHARES.search(ln) and not _FOOTNOTE.search(ln) for ln in lines)
+            and not _EPS_TABLE_END.search(" ".join(lines)))
+
+
 def _wrapped_figures(lines, at, label):
     """True when line `at` is figures only and belongs to an EPS label that wrapped above it
     (Govindah, A J Packaging): no other figures or ratio title stand between the two."""
@@ -992,7 +1003,7 @@ def _wrapped_figures(lines, at, label):
         if _DECIMAL.search(lines[above]) or _EPS_TABLE_END.search(lines[above]):
             return False
         if label.search(lines[above]):
-            return True
+            return not _BEFORE_SHARE_CHANGE.search(" ".join(lines[above:at]))
     return False
 
 
@@ -1118,8 +1129,7 @@ def _basis_eps_columns(page_texts):
                 continue
             # After a pre-bonus table, only one headed post-bonus itself is the adjusted table.
             if pre_end is not None and half is None:
-                own = " ".join(lines[max(pre_end + 1, first - 6):first])
-                if not _POST_ISSUE_OF_SHARES.search(own) or _EPS_TABLE_END.search(own):
+                if not _post_bonus_heading(lines[max(pre_end + 1, first - 6):first]):
                     pre_bonus.add(first)
                     pre_end = max(pre_end, table_end)
                     continue

@@ -124,3 +124,21 @@ def test_pre_bonus_figures_under_a_wrapped_label_do_not_replace_the_statement_ep
     table = "Earnings per Share\nPeriod Basic and Diluted EPS\n" + rows(reversed(PRE))
     proof = "Basic and Diluted Earnings per share before the\nbonus\n66.40 57.08 18.91"
     assert prove_eps(made_up(table, proof), POST, 3) == {}
+
+
+@pytest.mark.parametrize("label", [
+    "Basic and Diluted Earnings per share before the\nbonus",
+    "Basic and Diluted Earnings per share (pre\nbonus)",
+])
+def test_a_wrapped_pre_bonus_label_proves_nothing(label):
+    table = "Earnings per Share\nPeriod Basic and Diluted EPS\n" + rows(reversed(PRE))
+    assert prove_diluted_eps(made_up(table, label + "\n66.40 57.08 18.91"), YEARS) == ({}, None)
+
+
+def test_a_footnote_is_not_a_post_bonus_heading():
+    table = ("Earnings per Share (Pre Bonus)\nStandalone\nPeriod Basic and Diluted EPS\n"
+             + rows(["18.00", "56.00", "65.00"])
+             + "* Post bonus issue, the number of shares has increased.\nConsolidated\n"
+             + "Period Basic and Diluted EPS\n" + rows(reversed(PRE)))
+    proof = "Basic and Diluted EPS 66.40 57.08 18.91"
+    assert prove_diluted_eps(made_up(table, proof), YEARS) == ({}, None)
