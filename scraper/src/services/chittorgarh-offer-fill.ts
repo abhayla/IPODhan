@@ -115,6 +115,29 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
   return s;
 }
 
+/** Uncached, on the connection given: the decision and the check inside the write read the same way. */
+async function readOffer(dbx: any, ipoId: string): Promise<StoredOffer & { snapshot: string }> {
+  const rows = async (query: ReturnType<typeof sql>) => (await dbx.execute(query)).rows as Array<Record<string, unknown>>;
+  const [row] = await rows(sql`
+    select i.price_range_max as price, d.employee_discount as discount
+      from ${schema.ipos} i left join ipo_details d on d.ipo_id = i.id where i.id = ${ipoId}::uuid`);
+  const held = await dbx.select().from(schema.promoters).where(sql`${schema.promoters.ipoId} = ${ipoId}`);
+  const marks: StoredOffer['marks'] = {};
+  for (const [field, table] of [['employeeDiscount', 'ipo_details'], ['promoters', 'promoters']] as const) {
+    const [prior] = await rows(sql`
+      select source::text as source, data_lineage->>'method' as method, data_lineage->>'value' as value from field_sources
+       where ipo_id = ${ipoId}::uuid and table_name = ${table} and field_name = ${field} and row_key = ''`);
+    if (prior?.source === 'CHITTORGARH' && prior.method === CHITTORGARH_FILL_METHOD) marks[field] = String(prior.value);
+  }
+  const offer: StoredOffer = {
+    employeeDiscount: (row?.discount as string | null) ?? null,
+    priceUpper: row?.price == null ? null : Number(row.price),
+    promoters: (held as Array<{ name: string }>).map((p) => p.name),
+    marks,
+  };
+  return { ...offer, snapshot: storedFingerprint({ offer, held }) };
+}
+
 export function makeChittorgarhOfferFillDeps(args: {
   db: NodePgDatabase<typeof schema>;
   redis: Redis;
@@ -133,29 +156,6 @@ export function makeChittorgarhOfferFillDeps(args: {
       dataLineage: { method: CHITTORGARH_FILL_METHOD, value: String(value), url: c.verifierUrl, fetchedAt: fetchedAt.toISOString(), ...extra },
       updatedBy: 'CHITTORGARH_OFFER_FILL',
     } as never);
-
-  /** Uncached, on the connection given: the decision and the check inside the write read the same way. */
-  async function readOffer(dbx: any, ipoId: string): Promise<StoredOffer & { snapshot: string }> {
-    const rows = async (query: ReturnType<typeof sql>) => (await dbx.execute(query)).rows as Array<Record<string, unknown>>;
-    const [row] = await rows(sql`
-      select i.price_range_max as price, d.employee_discount as discount
-        from ${schema.ipos} i left join ipo_details d on d.ipo_id = i.id where i.id = ${ipoId}::uuid`);
-    const held = await dbx.select().from(schema.promoters).where(sql`${schema.promoters.ipoId} = ${ipoId}`);
-    const marks: StoredOffer['marks'] = {};
-    for (const [field, table] of [['employeeDiscount', 'ipo_details'], ['promoters', 'promoters']] as const) {
-      const [prior] = await rows(sql`
-        select source::text as source, data_lineage->>'method' as method, data_lineage->>'value' as value from field_sources
-         where ipo_id = ${ipoId}::uuid and table_name = ${table} and field_name = ${field} and row_key = ''`);
-      if (prior?.source === 'CHITTORGARH' && prior.method === CHITTORGARH_FILL_METHOD) marks[field] = String(prior.value);
-    }
-    const offer: StoredOffer = {
-      employeeDiscount: (row?.discount as string | null) ?? null,
-      priceUpper: row?.price == null ? null : Number(row.price),
-      promoters: (held as Array<{ name: string }>).map((p) => p.name),
-      marks,
-    };
-    return { ...offer, snapshot: storedFingerprint({ offer, held }) };
-  }
 
   return {
     async loadCandidates() {
