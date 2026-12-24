@@ -644,7 +644,10 @@ async function fetchBSESmeSubscription(ipoNo: number, companyName: string): Prom
     if (reading && !isNothingRead(reading)) return reading;
     // The cloud cannot reach BSE, so the wake log is the only place this table's real shape can be seen.
     if (!reading && rows.length > 0) {
-      logger.warn({ ipoNo, table, rawRows: rows.slice(0, 30) }, 'BSE SME demand table has rows but no readable total');
+      // One line per row: the log reader cuts a printed line at 1500 characters, and Total is near the end.
+      rows.slice(0, 40).forEach((rawRow, i) => {
+        logger.warn({ ipoNo, table, row: i + 1, of: rows.length, rawRow }, 'BSE SME demand table has rows but no readable total');
+      });
     }
   }
   return null;

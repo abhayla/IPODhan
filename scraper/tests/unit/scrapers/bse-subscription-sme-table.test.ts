@@ -109,21 +109,21 @@ describe('fetchBSESubscription: the SME demand table', () => {
     expect(sub?.totalSubscription).toBe(64.59);
   });
 
-  it('logs the rows as BSE sent them when a table has rows but no readable total', async () => {
+  it('logs every row on its own short line when a table has rows but no readable total', async () => {
     const warn = vi.spyOn(logger, 'warn');
+    const rows = Array.from({ length: 23 }, (_, i) => row(String(i + 1), 'Qualified Institutional Buyers (QIBs) sub category', '12345678', '12345678', '1.0000'));
+    rows.push(row('', 'Total', '1000', '530', ''));
     stubBse({
       Pubissues_GetBkbldgCatdem_ng: ZERO,
       Pubissues_BSEDemSchd_GrShoe_ng: { table: [{ is_green_shoe: 'S' }] },
-      Pubissues_GetBkbldgCatdem_PAR_bbnew_ng: { table1: [{ SRNo: '', col2: 'Total', col3: '1000', col4: '530', col5: '', col8: '900' }] },
+      Pubissues_GetBkbldgCatdem_PAR_bbnew_ng: { table1: rows },
       Pubissues_GetBkbldgCatdem_PAR_ng: { table1: [] },
     });
     await fetchBSESubscription(8167, 'Maharaja Polyfab', {} as never);
     const calls = warn.mock.calls.filter(([, msg]) => msg === 'BSE SME demand table has rows but no readable total');
-    expect(calls).toHaveLength(1);
-    expect(calls[0][0]).toMatchObject({
-      ipoNo: 8167,
-      table: 'Pubissues_GetBkbldgCatdem_PAR_bbnew_ng',
-      rawRows: [{ SRNo: '', col2: 'Total', col3: '1000', col4: '530', col5: '', col8: '900' }],
-    });
+    expect(calls).toHaveLength(24);
+    // The log reader prints at most 1500 characters of a line, level/time/pid/hostname included.
+    for (const [fields, msg] of calls) expect(JSON.stringify({ ...(fields as object), msg }).length).toBeLessThan(1350);
+    expect(calls[23][0]).toMatchObject({ ipoNo: 8167, table: 'Pubissues_GetBkbldgCatdem_PAR_bbnew_ng', row: 24, of: 24, rawRow: rows[23] });
   });
 });
