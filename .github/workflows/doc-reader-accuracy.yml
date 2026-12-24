@@ -2,6 +2,8 @@ name: Document reader accuracy
 
 # D32 (write path W11): re-reads every real document in scraper/tests/doc-readers/manifest.json with the CURRENT
 # document reader and fails when any field scores worse than scraper/tests/doc-readers/baseline.json.
+# Row E-table-accuracy-ci: the same run scores the shareholding and peer tables cell by cell (score_tables.py) and
+# fails on any wrong cell or a read rate under table-baseline.json (scraper/scripts/table-gate.mjs), on the same cached documents.
 # Read-only: it downloads public exchange/SEBI PDFs and writes nothing anywhere. A reader change that lowers a field
 # is blocked; a change that raises one must refresh baseline.json in the same PR (node run-doc-readers.mjs --update-baseline).
 # Slow (about 1 min per document), so the documents are split over parallel jobs, and it runs only when a reader or the
@@ -15,6 +17,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scraper/scripts/*.py'
+      - 'scraper/scripts/table-gate.mjs'
       - 'scraper/tests/doc-readers/**'
       - '.github/workflows/doc-reader-accuracy.yml'
   push:
@@ -158,4 +161,94 @@ jobs:
         with:
           name: doc-reader-report
           path: ${{ runner.temp }}/doc-reader-report.json
+          if-no-files-found: ignore
+
+  tables:
+    name: Read tables (${{ matrix.shard }}/2)
+    needs: documents
+    if: github.event_name != 'push' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            scraper/scripts/requirements.txt
+            scraper/scripts/requirements-constraints.txt
+
+      - name: Install the reader's dependencies (same pins as the VPS)
+        run: python -m pip install -r scraper/scripts/requirements.txt -c scraper/scripts/requirements-constraints.txt
+
+      - name: Restore the cached documents
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          restore-keys: |
+            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}-partial-
+            doc-testset-v2-
+
+      # A document the cache does not hold is downloaded here; one that cannot be had fails the gate as "not downloaded".
+      - name: Download the documents not yet cached
+        run: node scraper/tests/doc-readers/run-doc-readers.mjs --fetch-only
+
+      - name: Read the tables of this share of the documents
+        working-directory: scraper/tests/doc-readers
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/tables"
+          node ../../scripts/table-gate.mjs --list --shard ${{ matrix.shard }}/2 | xargs -r -P 4 -I{} python score_tables.py --out "$RUNNER_TEMP/tables" {}
+
+      - name: Upload this share's table reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doc-table-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/tables/*.json
+          if-no-files-found: ignore
+          overwrite: true
+
+  table-accuracy:
+    name: Table accuracy vs baseline
+    needs: [documents, tables]
+    # Runs even when a share failed: the gate then names the documents that were not scored and fails.
+    if: ${{ !cancelled() && github.event_name != 'push' && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: doc-table-shard-*
+          path: ${{ runner.temp }}/table-shards
+
+      - name: Fail on a wrong cell or a lower read rate
+        run: |
+          mkdir -p "$RUNNER_TEMP/table-shards"
+          node scraper/scripts/table-gate.mjs --check "$RUNNER_TEMP/table-shards" --out "$RUNNER_TEMP/doc-table-report.json"
+
+      - name: Upload the table report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doc-table-report
+          path: ${{ runner.temp }}/doc-table-report.json
           if-no-files-found: ignore

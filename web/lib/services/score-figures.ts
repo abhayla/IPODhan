@@ -4,10 +4,9 @@
  * and a figure the page would not show does not score.
  */
 import { computeValuation } from '@ipodhan/shared/utils/valuation';
-import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
+import { sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
-import { UNIT_DIVISOR, statedReturns, withDocumentRatios, withoutAdminFinal } from '@/lib/ipo-detail/document-financials';
+import { UNIT_DIVISOR, printableFinancials } from '@/lib/ipo-detail/document-financials';
 import { printedValuation } from './printed-valuation';
 import type { IPODataBundle } from './ipo-scoring-realtime';
 
@@ -66,11 +65,6 @@ export function scoreFigures(data: IPODataBundle, now: Date): ScoreFigures {
     if (noStatementFigure || charted.every((v) => v !== null)) [revenuePrior, revenueLatest, profitLatest] = charted;
   }
 
-  // Same order as the page: a return with no proven full year behind it neither prints nor scores.
-  const shown = hideUnprovenPeriodFigures(
-    withDocumentRatios(sanitizeFinancialRatios(financial, { priceCap, statements }), statements),
-    statements
-  );
   const { peRatio } = computeValuation({
     priceCap,
     issueSize: ipo.issueSize,
@@ -80,9 +74,8 @@ export function scoreFigures(data: IPODataBundle, now: Date): ScoreFigures {
     todayIst,
   });
 
-  // As on the tiles: the return the offer document states wins, unless an admin saved one (E-roe-tile-blank).
-  const stated = withoutAdminFinal(statedReturns(statements), financial);
-  const roe = shown ? num(stated?.roe ?? shown.roe) : null;
+  // The tile's own resolution, so the score and the page cannot print different returns.
+  const roe = num(printableFinancials(financial, statements, priceCap)?.roe);
 
   return { revenuePrior, revenueLatest, profitLatest, roe, peRatio };
 }

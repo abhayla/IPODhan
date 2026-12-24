@@ -16,7 +16,7 @@ import { sanitizeText, retryWithExponentialBackoff } from '../utils/scraper-util
 import type { ChittorgarhIPO } from '../utils/validators.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { report82ListingDate } from '../utils/report82-listing-date.js';
+import { report82ListingDate, isPlaceholderIsoDate } from '../utils/report82-listing-date.js';
 
 /** OD-85: the CG_PAGE_ID key from the row's page URL, or none when the URL carries no numeric id. */
 export function chittorgarhSourceKeys(
@@ -188,12 +188,7 @@ export function parseChittorgarhDate(displayDate: string, isoDate?: string): str
   }
 }
 
-/** True when the display cell is blank and the ISO field carries a non-midnight time (a clock-made placeholder). */
-export function isPlaceholderIsoDate(displayDate: string | undefined, isoDate: string | undefined): boolean {
-  if (!isoDate || (displayDate ?? '').trim() !== '') return false;
-  const time = /T(\d{2}:\d{2}:\d{2})/.exec(isoDate);
-  return !!time && time[1] !== '00:00:00';
-}
+export { isPlaceholderIsoDate };
 
 /**
  * One place for every reader of report 82 (list scrape, fills, timetable catch-up, link plan): a placeholder open or

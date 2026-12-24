@@ -552,3 +552,9 @@ test('a KPI check that judged nothing fails', () => {
   assert.equal(kpiCoverageShortfall({ total: 403, judged: 400 }), null);
   assert.equal(kpiCoverageShortfall({ total: 0, judged: 0 }), null);
 });
+
+test('the listing date is the shown one, not the hidden ~ListingDate (F-253, Hannah Joseph)', () => {
+  const rows = JSON.parse(readFileSync(new URL('../../scraper/tests/fixtures/chittorgarh-report82-listing-date-rows.json', import.meta.url), 'utf8'));
+  const hannah = parseReport82Row(rows.find((r) => r['~URLRewrite_Folder_Name'] === 'hannah-joseph-ipo'));
+  assert.equal(hannah.listingDate, '2026-02-02');
+});

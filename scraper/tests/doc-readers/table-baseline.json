@@ -1,0 +1,17 @@
+{
+  "updatedAt": "2026-12-23",
+  "tables": {
+    "shareholding": {
+      "correct": 145,
+      "missed": 16,
+      "wrong": 0,
+      "cells": 161
+    },
+    "peers": {
+      "correct": 555,
+      "missed": 14,
+      "wrong": 0,
+      "cells": 569
+    }
+  }
+}

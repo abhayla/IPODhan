@@ -15,6 +15,7 @@
     "./repositories/listing-performance-repository": "./src/repositories/listing-performance-repository.ts",
     "./repositories/field-source-overrides-repository": "./src/repositories/field-source-overrides-repository.ts",
     "./repositories/return-proofs": "./src/repositories/return-proofs.ts",
+    "./repositories/unmerge-document-values": "./src/repositories/unmerge-document-values.ts",
     "./repositories/shareholding-repository": "./src/repositories/shareholding-repository.ts",
     "./cache": "./src/cache/index.ts",
     "./cache/cache-keys": "./src/cache/cache-keys.ts",

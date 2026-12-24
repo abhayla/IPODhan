@@ -3717,7 +3717,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       }
       // after the plan rebuild above, which may re-plant the survivor's rows
       out.released = await releaseSurvivorDocumentPointers(tx as never, keepId, dropId, asBeforeMerge);
-      await blankReturnedDocumentValues(tx as never, keepId, documentValues, opts.planManifest);
+      await blankReturnedDocumentValues(tx as never, keepId, documentValues, opts.planManifest, dropId);
       // 8. no redirect may sit on a link that now serves its own row: the merge's, and a later rename's
       await tx
         .delete(ipoSlugRedirects)

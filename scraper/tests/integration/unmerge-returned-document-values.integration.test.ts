@@ -30,7 +30,9 @@ async function cleanup() {
 const one = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await pool.query(sql, params)).rows[0] as T;
 const docId = async (sha: string) => (await one<{ id: string }>(`SELECT id::text AS id FROM documents WHERE sha256 = $1 AND url LIKE '%#t9905%'`, [sha])).id;
 
-async function mergeThenReadDocuments(): Promise<{ mergeId: string; other: string; own: string }> {
+async function mergeThenReadDocuments(
+  { anchorReports = false }: { anchorReports?: boolean } = {}
+): Promise<{ mergeId: string; other: string; own: string }> {
   await cleanup();
   await pool.query(
     `INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date, close_date, listing_date, cin, symbol, issue_size, lot_size, price_range_min, price_range_max, face_value, registrar, created_at)
@@ -44,6 +46,13 @@ async function mergeThenReadDocuments(): Promise<{ mergeId: string; other: strin
        ($2, 'RHP', 'own RHP', 'https://www.sebi.gov.in/sebi_data/own.pdf#t9905', $4, 'SEBI', 'COMPLETED')`,
     [...IDS, OTHER_SHA, OWN_SHA]
   );
+  if (anchorReports) {
+    await pool.query(
+      `INSERT INTO documents (ipo_id, type, title, url, sha256, exchange, extraction_status) VALUES
+         ($1, 'ANCHOR_ALLOCATION_REPORT', 'other anchor', 'https://nsearchives.nseindia.com/content/ipo/other-anchor.zip#t9905', $2, 'NSE', 'COMPLETED')`,
+      [OTHER, 'c'.repeat(64)]
+    );
+  }
   const rows = (
     await pool.query(
       `SELECT id, slug, cin, isin, status, segment, offering_type AS "offeringType", open_date::text AS "openDate", close_date::text AS "closeDate",
@@ -167,5 +176,136 @@ describe.skipIf(!DATABASE_URL)('unmerge takes back what the survivor read from t
     }
     await repo().unmergeDuplicate(mergeId, { apply: true, unmergedBy: 'docvalues.test' });
     expect(await one(`SELECT revenue::text AS revenue, pat::text AS pat FROM financial_statements WHERE ipo_id = $1`, [KEEP])).toEqual({ revenue: null, pat: '7.00' });
+  });
+});
+
+/**
+ * Row E-unmerge-missed-tables (review of PR 2160, W1): selling shareholders, the reservation split, the lead managers'
+ * track record, the shareholding table and the anchor book are also read from documents. None of the other IPO's may
+ * stay; the survivor's own and a person's stay.
+ */
+describe.skipIf(!DATABASE_URL)('unmerge takes back the row sets read from the other document', () => {
+  const receipts = async (documentId: string, table: string, rowKey: string, cells: Record<string, string | number>) => {
+    for (const [field, value] of Object.entries(cells)) {
+      await pool.query(
+        `INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value) VALUES ($1, $2, $3, $4, $5)`,
+        [documentId, table, rowKey, field, String(value)]
+      );
+    }
+  };
+  const seller = (name: string, shares: number) =>
+    pool.query(`INSERT INTO ipo_selling_shareholders (ipo_id, name, normalized_name, shares_offered) VALUES ($1, $2, $3, $4)`, [KEEP, name, name.toLowerCase(), shares]);
+  const reservation = async (cells: Record<string, number>) => {
+    for (const [category, shares] of Object.entries(cells)) {
+      await pool.query(`INSERT INTO ipo_reservation (ipo_id, category, shares) VALUES ($1, $2, $3)`, [KEEP, category, shares]);
+    }
+  };
+  // A real document's ipo_details receipts hold text cells too; no cast may reach one.
+  const offered = (documentId: string, qib: number, nii: number, retail: number) =>
+    receipts(documentId, 'ipo_details', '', { registrarName: 'KFin Technologies', qibSharesOffered: qib, niiSharesOffered: nii, retailSharesOffered: retail });
+  const brlm = async (name: string, asOf: string, issues: number, sourceIpo = KEEP) =>
+    pool.query(`INSERT INTO brlm_track_record (brlm_name, as_of_date, issues_3y, closed_below_issue_price, source_ipo_id) VALUES ($1, $2, $3, 1, $4)`, [name, asOf, issues, sourceIpo]);
+  const brlmReceipts = (documentId: string, name: string, asOf: string, issues: number) =>
+    receipts(documentId, 'brlm_track_record', `${name.toLowerCase()}:${asOf}`, { brlmName: name, asOfDate: asOf, issues3y: issues, closedBelowIssuePrice: 1 });
+  const unmerge = (mergeId: string) => repo().unmergeDuplicate(mergeId, { apply: true, unmergedBy: 'docvalues.test' });
+  const column = async (sql: string) => (await pool.query(sql, [KEEP])).rows.map((r) => r.v);
+
+  it('removes the other IPO\'s selling shareholders and reads the own document again', async () => {
+    const { mergeId, other, own } = await mergeThenReadDocuments();
+    await seller('Other Fund', 500);
+    await seller('Shared Name', 900);
+    await receipts(other, 'ipo_selling_shareholders', 'other fund', { name: 'Other Fund', sharesOffered: 500 });
+    await receipts(other, 'ipo_selling_shareholders', 'shared name', { name: 'Shared Name', sharesOffered: 900 });
+    await receipts(own, 'ipo_selling_shareholders', 'shared name', { name: 'Shared Name', sharesOffered: 100 });
+    const dry = await repo().unmergeDuplicate(mergeId, { apply: false });
+    expect(names(dry.documentValues.blanked)).toContain('ipo_selling_shareholders.rows');
+    const r = await unmerge(mergeId);
+    expect(await column(`SELECT name AS v FROM ipo_selling_shareholders WHERE ipo_id = $1`)).toEqual([]);
+    expect(r.documentValues.rereadDocumentIds).toContain(own);
+  });
+
+  it('keeps selling shareholders the own document prints', async () => {
+    const { mergeId, own } = await mergeThenReadDocuments();
+    await seller('Own Holder', 700);
+    await receipts(own, 'ipo_selling_shareholders', 'own holder', { name: 'Own Holder', sharesOffered: 700 });
+    await unmerge(mergeId);
+    expect(await column(`SELECT name AS v FROM ipo_selling_shareholders WHERE ipo_id = $1`)).toEqual(['Own Holder']);
+  });
+
+  it('removes the other IPO\'s reservation split, keeps the own one', async () => {
+    let m = await mergeThenReadDocuments();
+    await reservation({ QIB: 500, NII: 150, RETAIL: 350, MARKET_MAKER: 20 });
+    await offered(m.other, 500, 150, 350);
+    await offered(m.own, 800, 240, 560);
+    await unmerge(m.mergeId);
+    expect(await column(`SELECT category AS v FROM ipo_reservation WHERE ipo_id = $1`)).toEqual([]);
+
+    m = await mergeThenReadDocuments();
+    await reservation({ QIB: 800, NII: 240, RETAIL: 560 });
+    await offered(m.other, 500, 150, 350);
+    await offered(m.own, 800, 240, 560);
+    await unmerge(m.mergeId);
+    expect(await column(`SELECT category AS v FROM ipo_reservation WHERE ipo_id = $1 ORDER BY 1`)).toEqual(['NII', 'QIB', 'RETAIL']);
+  });
+
+  it('gives the lead manager track record read from the other document back to that IPO, keeps the own rows', async () => {
+    const { mergeId, other, own } = await mergeThenReadDocuments();
+    await brlm('Other Capital', '2026-08-25', 12);
+    await brlm('Own Advisors', '2026-08-26', 7);
+    await brlmReceipts(other, 'Other Capital', '2026-08-25', 12);
+    await brlmReceipts(own, 'Own Advisors', '2026-08-26', 7);
+    await unmerge(mergeId);
+    expect(await column(`SELECT brlm_name AS v FROM brlm_track_record WHERE source_ipo_id = $1`)).toEqual(['Own Advisors']);
+    expect((await one<{ s: string }>(`SELECT source_ipo_id::text AS s FROM brlm_track_record WHERE brlm_name = 'Other Capital'`)).s).toBe(OTHER);
+  });
+
+  it('removes the shareholding table recorded against the other document', async () => {
+    const { mergeId, other } = await mergeThenReadDocuments();
+    await pool.query(`INSERT INTO ipo_shareholding (ipo_id, holder_class, pct_pre) VALUES ($1, 'PROMOTER', 70)`, [KEEP]);
+    await pool.query(
+      `INSERT INTO field_sources (ipo_id, table_name, field_name, source, data_lineage) VALUES ($1, 'ipo_shareholding', 'rows', 'DRHP', $2)`,
+      [KEEP, JSON.stringify({ documentId: other })]
+    );
+    await unmerge(mergeId);
+    expect(await column(`SELECT holder_class AS v FROM ipo_shareholding WHERE ipo_id = $1`)).toEqual([]);
+  });
+
+  it('removes the anchor book when only the returned IPO has an anchor report', async () => {
+    const { mergeId } = await mergeThenReadDocuments({ anchorReports: true });
+    await pool.query(
+      `INSERT INTO anchor_investors (ipo_id, bid_date, total_shares_offered, total_amount_raised, anchor_investors_count) VALUES ($1, '2026-08-31', 100, 1000, 3)`,
+      [KEEP]
+    );
+    await unmerge(mergeId);
+    expect(await column(`SELECT total_shares_offered AS v FROM anchor_investors WHERE ipo_id = $1`)).toEqual([]);
+  });
+
+  it('keeps the anchor book when only the survivor has an anchor report', async () => {
+    const { mergeId } = await mergeThenReadDocuments();
+    await pool.query(
+      `INSERT INTO documents (ipo_id, type, title, url, sha256, exchange, extraction_status) VALUES
+         ($1, 'ANCHOR_ALLOCATION_REPORT', 'own anchor', 'https://www.sebi.gov.in/sebi_data/own-anchor.pdf#t9905', $2, 'SEBI', 'COMPLETED')`,
+      [KEEP, 'd'.repeat(64)]
+    );
+    await pool.query(
+      `INSERT INTO anchor_investors (ipo_id, bid_date, total_shares_offered, total_amount_raised, anchor_investors_count) VALUES ($1, '2026-08-31', 100, 1000, 3)`,
+      [KEEP]
+    );
+    const r = await unmerge(mergeId);
+    expect(await column(`SELECT total_shares_offered AS v FROM anchor_investors WHERE ipo_id = $1`)).toEqual(['100']);
+    expect(names(r.documentValues.sourceUnknown)).not.toContain('anchor_investors.rows');
+  });
+
+  it('leaves a row set a person holds', async () => {
+    const { mergeId, other } = await mergeThenReadDocuments();
+    await seller('Typed Holder', 5);
+    await receipts(other, 'ipo_selling_shareholders', 'typed holder', { name: 'Typed Holder', sharesOffered: 5 });
+    await pool.query(
+      `INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected) VALUES ($1, 'ipo_selling_shareholders', 'name', true)`,
+      [KEEP]
+    );
+    const r = await unmerge(mergeId);
+    expect(await column(`SELECT name AS v FROM ipo_selling_shareholders WHERE ipo_id = $1`)).toEqual(['Typed Holder']);
+    expect(names(r.documentValues.setByHand)).toContain('ipo_selling_shareholders.rows');
   });
 });

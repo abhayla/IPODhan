@@ -60,6 +60,22 @@ export function listingDateStated(row) {
   return stripTags(cell) !== '' && !/<span[^>]*>\s*T\s*<\/span>/i.test(cell);
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * The listing date the list SHOWS; the hidden `~ListingDate` disagrees on some rows (F-253).
+ * Plain-Node twin of scraper/src/utils/report82-listing-date.ts, held equal by report82-listing-date-parity.test.ts.
+ */
+export function report82ListingDate(row) {
+  const shown = /^\s*(\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(String(row['Listing Date'] ?? ''));
+  const month = shown ? MONTHS.indexOf(shown[2].toLowerCase()) + 1 : 0;
+  if (shown && month > 0) return `${shown[3]}-${String(month).padStart(2, '0')}-${shown[1].padStart(2, '0')}`;
+  const hidden = String(row['~ListingDate'] ?? '');
+  const time = /T(\d{2}:\d{2}:\d{2})/.exec(hidden);
+  if (String(row['Listing Date'] ?? '').trim() === '' && time && time[1] !== '00:00:00') return null;
+  return isoDate(hidden);
+}
+
 /** OD-235: an ISIN in its one shape, else null (a malformed value never identifies an issue). */
 export function normalizeIsin(raw) {
   const v = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
@@ -86,8 +102,8 @@ export function parseReport82Row(row) {
     openDate: statedIsoDate(row['Opening Date'], row['~Issue_Open_Date']),
     closeDate: statedIsoDate(row['Closing Date'], row['~IssueCloseDate']),
     // `~ListingDate` is filled with a tentative date while the displayed cell is blank
-    // or carries the "T" badge; only a displayed, unbadged date is a stated one.
-    listingDate: listingDateStated(row) ? isoDate(row['~ListingDate']) : null,
+    // or carries the "T" badge; only a displayed, unbadged date is a stated one, and it is the one read.
+    listingDate: listingDateStated(row) ? report82ListingDate(row) : null,
     compareName: stripTags(row['~compare_name'] ?? ''),
     isin: normalizeIsin(row['~isin']),
     priceMin,
