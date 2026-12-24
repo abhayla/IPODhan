@@ -39,6 +39,11 @@ export const FINAL_PASS_WINDOW_DAYS = 2;
 export const FINAL_PASS_REASK_DAYS = 30;
 /** Attempts per IPO across the whole window; a failed attempt is retried by a later wake, never in a loop. */
 export const FINAL_PASS_MAX_ATTEMPTS = 6;
+/**
+ * Bump when a subscription reader this pass calls changes what it can read. The attempt count is kept per
+ * reader version, so an IPO an older reader failed on is asked again at once (2: OD-310, BSE bids only).
+ */
+export const FINAL_SUBSCRIPTION_READER_VERSION = 2;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
 export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
 export type FinalPassStage = 'close-day' | 'final' | 'shares';
@@ -290,7 +295,7 @@ export function finalPassSpacingKey(ipoId: string): string {
 }
 
 export function finalPassAttemptsKey(ipoId: string): string {
-  return `subscription:final:attempts:${ipoId}`;
+  return `subscription:final:attempts:reader${FINAL_SUBSCRIPTION_READER_VERSION}:${ipoId}`;
 }
 
 export interface FinalPassProductionPorts {

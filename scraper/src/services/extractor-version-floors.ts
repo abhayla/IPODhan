@@ -107,8 +107,10 @@
  * Group merge 17 takes '@2026-12-24r': the issuer's own net worth and profit are read, and a return or
  * subsidiary figure stored as one of them is set aside (E-old-net-worth-misreads).
  *
- * '@2026-12-24s': basic EPS is read from the Basis for Issue Price table when the statement page gives
- * no EPS row (E-eps-borrowings-revenue-read), and the risk factor reader changes. Offer documents only.
+ * '@2026-12-24s': a day-count footnote is not read as revenue, a repeated year above a table's own header
+ * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
+ * The same '@2026-12-24s' also reads basic EPS from the Basis for Issue Price table when the statement page
+ * gives no EPS row (E-eps-borrowings-revenue-read). Offer documents only.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24s';
 
@@ -205,7 +207,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Group merge 16: offer text facts, net worth and statement bases, promoter group holding, set-aside figures.
   'extract_filing.py@2026-12-24q': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   'extract_filing.py@2026-12-24r': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
-  // Basic EPS from the Basis for Issue Price table, and risk factors: the prospectus family only.
+  // Peer-table guards, and basic EPS from the Basis for Issue Price table: offer documents only.
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
