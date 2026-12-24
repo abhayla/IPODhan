@@ -524,3 +524,10 @@ def test_a_rejoined_heading_is_trusted_only_where_every_column_names_its_month()
                  words(head, 220, 40) + words("March 31, 2 025", 350, 40) + words("March 31, 2024", 480, 40),
                  row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), (250, 380, 500)))
         assert reads_of(p).get((2026, 3, 31)) is None, head
+
+
+def test_a_half_year_fiscal_heading_is_not_the_full_year():
+    p = page(0, row(20, "Key performance indicators"),
+             words("H1 FY 2027", 220, 40) + words("March 31, 2026", 350, 40) + words("March 31, 2025", 480, 40),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), (250, 380, 500)))
+    assert reads_of(p).get((2027, 3, 31)) is None

@@ -46,7 +46,7 @@ _PART_YEAR = re.compile(
     r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|"
     r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?![a-z])"
     r"|\b\d{1,2}[./-](?:0?[124-9]|1[0-2])[./-](?:20)?\d{2}\b"
-    r"|\bmonths?\b|\bquarter\b|\bhalf[\s-]*year", re.I)
+    r"|\bmonths?\b|\bquarter\b|\bhalf[\s-]*year|\b(?:H[12]|Q[1-4]|9M|6M|3M)\b", re.I)
 
 
 # Words that make the figures after a ratio's name something other than the ratio.
@@ -261,6 +261,8 @@ def _zones(columns):
 
 
 def _cell_date(text):
+    if re.search(r"\b(?:H[12]|Q[1-4]|9M|6M|3M)\b", text):  # "H1 FY27" is a half year, not FY27
+        return None
     dates = {d for d, _l in financial_ratios.period_tokens(text)}
     for full, short in _FISCAL.findall(text):
         dates.add((int(full) if full else 2000 + int(short), 3, 31))

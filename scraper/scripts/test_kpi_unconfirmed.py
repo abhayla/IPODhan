@@ -57,3 +57,24 @@ def test_a_short_row_under_a_six_month_heading_is_not_shifted_into_the_fiscal_ye
             "period ended\nSeptember 30,\n2026\nPAT Margin % 6.73 4.62 4.66 5.30\n"
             "Return on Equity % 24.33% 21.05% 33.87%\n27.42")
     assert not [r for r in U.records(pages(text)) if r["field"] == "roe"]
+
+
+def roe(text):
+    return [r["value"] for r in U.records(pages("Key performance indicators\n" + text)) if r["field"] == "roe"]
+
+
+SHORT = "Return on Equity (%) 24.33% 27.42% 33.87%\n21.05"
+
+
+def test_a_short_row_is_refused_however_the_part_period_is_written():
+    for heading in ("Particulars Period ended Fiscal 2026 Fiscal 2025 Fiscal 2024\nSeptember 30, 2026",
+                    "Particulars As at\nFiscal 2026 Fiscal 2025 Fiscal 2024\nSeptember 30, 2026",
+                    "Particulars Period ended Fiscal 2026 Fiscal 2025 Fiscal 2024\nJuly 31, 2026",
+                    "Particulars H1 2027 Fiscal 2026 Fiscal 2025 Fiscal 2024"):
+        assert not roe(heading + "\n" + SHORT), heading
+
+
+def test_a_short_row_never_takes_the_heading_of_a_table_above():
+    text = ("Particulars Fiscal 2026 Fiscal 2025 Fiscal 2024\nRevenue 1.00 2.00 3.00\n"
+            "Particulars September 30, 2026 Fiscal 2026 Fiscal 2025 Fiscal 2024\n" + SHORT)
+    assert not roe(text)

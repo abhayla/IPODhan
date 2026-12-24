@@ -263,9 +263,10 @@ def _zip_years(lines, i, row_at):
     return dates
 
 
+_OTHER_MONTHS = r"(?:January|February|April|May|June|July|August|September|October|November|December)"
 _PART_COLUMN = re.compile(
-    r"\b(?:three|six|nine)[\s-]*months?\b|\bhalf[\s-]*year|\bquarter\b|\bstub\b"
-    r"|\bperiod\s+ended\s+(?:on\s+)?(?:June|September|December)", re.I)
+    r"\b(?:three|six|nine)[\s-]*months?\b|\bhalf[\s-]*year|\bquarter\b|\bstub\b|\b(?:H[12]|Q[1-4]|9M|6M|3M)\b"
+    r"|\b%s\s+\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+%s\b" % (_OTHER_MONTHS, _OTHER_MONTHS), re.I)
 _LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
 
 
@@ -340,6 +341,9 @@ def _header_columns(lines, row_at, count, reach, issuer):
                           if not financial_ratios.period_tokens(x)))}
             if len(stubs) == 1:
                 dates = sorted(stubs) + dates if dates and dates[0] > dates[-1] else dates
+        # One cell fewer than a heading that has a part-year column: stop, a table higher up is not its heading.
+        if len(dates) == count + 1 and any(d[1] != 3 for d in dates):
+            return None
         if len(dates) == count:
             # Only fiscal years under a heading that also names a part period: the row is a cell short
             # (wrapped onto the next line) and every figure would move one column left.
