@@ -7,6 +7,17 @@
 # them and stay apart (Social Worth prints "64" and "321,914,..." one point apart).
 _SAME_LINE = 2.0
 _TOUCHING = 0.5
+_SAME_BASELINE = 0.5
+
+
+def _same_printing(a, b):
+    """Same font, same size, same baseline."""
+    return (a.get("fontname") == b.get("fontname") and abs(a["size"] - b["size"]) < 0.1
+            and abs(a["top"] - b["top"]) < _SAME_BASELINE)
+
+
+def _one_word(left, right):
+    return right["x0"] - left["x1"] <= _TOUCHING and _same_printing(left, right)
 
 
 def _padding_spaces(chars):
@@ -21,9 +32,14 @@ def _padding_spaces(chars):
         row = int(c["top"] // _SAME_LINE)
         line = [g for r in (row - 1, row, row + 1) for g in lines.get(r, ())
                 if abs(g["top"] - c["top"]) < _SAME_LINE]
-        before = [g["x1"] for g in line if g["x0"] <= c["x0"]]
-        after = [g["x0"] for g in line if g["x0"] > c["x0"]]
-        if before and after and min(after) - max(before) <= _TOUCHING:
+        before = [g for g in line if g["x0"] <= c["x0"]]
+        after = [g for g in line if g["x0"] > c["x0"]]
+        if not before or not after:
+            continue
+        left = max(before, key=lambda g: g["x1"])
+        right = min(after, key=lambda g: g["x0"])
+        around = [g for g in line if g["x1"] > left["x0"] and g["x0"] < right["x1"]]
+        if _one_word(left, right) and all(_same_printing(left, g) for g in around):
             padding.add((c["x0"], c["top"]))
     return padding
 

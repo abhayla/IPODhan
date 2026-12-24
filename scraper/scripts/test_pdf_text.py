@@ -6,8 +6,8 @@ The character boxes are those pdfplumber returns for that filing (page 378).
 from pdf_text import _padding_spaces
 
 
-def char(text, x0, x1, top=100.0):
-    return {"text": text, "x0": x0, "x1": x1, "top": top}
+def char(text, x0, x1, top=100.0, font="Calibri"):
+    return {"text": text, "x0": x0, "x1": x1, "top": top, "fontname": font, "size": 8.0}
 
 
 def figure(text, x0, width=3.7):
@@ -37,4 +37,16 @@ def test_two_columns_one_point_apart_stay_apart():
 
 def test_a_glyph_on_another_line_does_not_count():
     chars = figure("1", 334.1) + figure("0", 337.9) + [char(" ", 334.8, 336.6, top=112.0)]
+    assert _padding_spaces(chars) == set()
+
+
+def test_a_space_where_one_text_is_printed_over_another_stays():
+    # Studds page 165: a chart label "5,85,072" (Calibri, top 119.2) lies over the axis label
+    # "6,00,000" (Tahoma, top 120.1). Touching glyphs of two printings are not one figure.
+    def at(text, x0, x1, top, font):
+        return char(text, x0, x1, top=top, font=font)
+
+    chars = [at("7", 475.6, 479.4, 119.2, "Calibri"), at("2", 479.4, 483.3, 119.2, "Calibri"),
+             at("6", 481.1, 485.4, 120.1, "Tahoma"), at(" ", 483.3, 485.0, 119.2, "Calibri"),
+             at(",", 485.4, 487.8, 120.1, "Tahoma"), at("0", 487.8, 492.2, 120.1, "Tahoma")]
     assert _padding_spaces(chars) == set()
