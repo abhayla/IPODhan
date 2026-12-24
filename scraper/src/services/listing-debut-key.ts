@@ -4,12 +4,12 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { DEFAULT_IDENTITY_RULES, nameSimilarity } from '@ipodhan/shared/write-path';
+import { nameSimilarity } from '@ipodhan/shared/write-path';
 import { scraperWriteBlockedRaw, scraperWriteBlockSqlColumns } from '@ipodhan/shared/services/scraper-write-block';
 import type { BseScripMaster } from '../scrapers/bse-scrip-master.js';
 import type { NseMasterRow } from '../scrapers/nse-equity-master.js';
 import { fetchDailyFile } from '../scrapers/exchange-daily-file.js';
-import type { DailyRow } from './listing-day-price.js';
+import { SAME_NAME, type DailyRow } from './listing-day-price.js';
 import { writeExchangeKeys, nseListUrl, type KeyFillResult, type KeyRowLite, type KeyScrip } from './identity-daily.js';
 import { sqlRows, type IdentityDb } from './identity-db.js';
 
@@ -19,7 +19,9 @@ export const DEBUT_FILES_PER_RUN = 10;
 const MIN_CODE_LETTERS = 6;
 
 const compact = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
-const sameName = (a: string, b: string): boolean => nameSimilarity(a, b) >= DEFAULT_IDENTITY_RULES['link.name_min'];
+// Never the looser page-link threshold: two companies listing on one day can share most of a name (Capital and Jana
+// Small Finance Bank score 0.86).
+const sameName = (a: string, b: string): boolean => nameSimilarity(a, b) >= SAME_NAME;
 
 /** NSE's equity lists state each security's listing date. */
 export function nseListedScrip(row: { name: string; listingDate: string }, nseRows: readonly NseMasterRow[]): KeyScrip | null {
@@ -75,14 +77,28 @@ export async function runListingDebutKeyFill(
   const onBse: DebutRow[] = [];
   for (const row of rows) {
     const scrip = nseListedScrip(row, lists.nseRows);
-    if (scrip) await writeExchangeKeys(db, redis, row, scrip, { isin: scrip.isin }, readAt, out);
-    else onBse.push(row);
+    if (!scrip) {
+      onBse.push(row);
+      continue;
+    }
+    await writeExchangeKeys(db, redis, row, scrip, { isin: scrip.isin }, readAt, out);
+    // A dual listing: once it has an ISIN no later fill would look at an old row, so BSE's code is taken now.
+    const bse = lists.master.byIsin.get(scrip.isin);
+    if (bse?.scripCode) {
+      const both = { scripCode: bse.scripCode, name: bse.name, isin: scrip.isin, od: 'OD-327' };
+      await writeExchangeKeys(db, redis, row, both, { bseScripCode: bse.scripCode }, readAt, out);
+    }
   }
   const start = onBse.length ? (Math.floor(Date.parse(today) / 86_400_000) * DEBUT_FILES_PER_RUN) % onBse.length : 0;
-  for (const row of [...onBse.slice(start), ...onBse.slice(0, start)].slice(0, DEBUT_FILES_PER_RUN)) {
+  const turn = [...onBse.slice(start), ...onBse.slice(0, start)].slice(0, DEBUT_FILES_PER_RUN);
+  let unread = 0;
+  let lastReason = '';
+  for (const row of turn) {
     const file = await fetchFile('BSE', row.listingDate);
     if (file.state === 'failed') {
-      out.sourceError = file.reason;
+      unread++;
+      lastReason = file.reason;
+      out.failed.push(`${row.slug}: ${file.reason}`);
       continue;
     }
     const scrip = file.state === 'ok' ? bseDebutScrip(row, file, lists.master) : null;
@@ -92,5 +108,7 @@ export async function runListingDebutKeyFill(
     }
     await writeExchangeKeys(db, redis, row, scrip, { bseScripCode: scrip.scripCode, isin: scrip.isin }, readAt, out);
   }
+  // Only an outage holds the day open: one date whose file always fails must not repeat the whole day every wake.
+  if (turn.length > 0 && unread === turn.length) out.sourceError = lastReason;
   return out;
 }

@@ -38,6 +38,17 @@ describe('listing debut key fill', () => {
     expect((await fill()).filled).toEqual([]);
   });
 
+  it('gives a dual-listed NSE match its BSE code in the same run', async () => {
+    const id = await add('dbut-dual', 'Dbut Dual Listed Ltd', '2021-12-31');
+    const master = indexBseScrips([{ scripCode: '999001', name: 'Dbut Dual Listed Ltd', isin: 'INE000D01999', group: 'B', status: 'Active' }]);
+    const nseRows = [{ symbol: 'DBUTDUAL', name: 'Dbut Dual Listed Limited', listingIso: '2021-12-31', isin: 'INE000D01999', board: 'MAIN' as const }];
+    await runListingDebutKeyFill(db, null, { master, nseRows }, '2026-12-24', day);
+    expect(rows(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${id}`))).toEqual([{ isin: 'INE000D01999', code: '999001' }]);
+    expect(rows(await db.execute(sql`
+      SELECT field_name AS field, source::text AS source FROM field_sources WHERE ipo_id = ${id} ORDER BY field_name`)))
+      .toEqual([{ field: 'bseScripCode', source: 'BSE' }, { field: 'isin', source: 'NSE' }]);
+  });
+
   it('never gives one code to a second row', async () => {
     await add('dbut-holder', 'Dbut Holder Ltd', '2019-01-01');
     await db.execute(sql`UPDATE ipos SET bse_scrip_code = '543247' WHERE slug = 'dbut-holder'`);

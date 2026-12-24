@@ -38,6 +38,17 @@ describe('OD-327: a listed IPO with no code is proven by name and listing date t
     expect(nseListedScrip({ ...row, listingDate: '2021-12-30' }, nse)).toBeNull();
   });
 
+  it('never takes a bank for another that shares most of its name, in either direction', () => {
+    const line = (name: string, isin: string) => ({ symbol: 'X', name, listingIso: '2024-02-14', isin, board: 'MAIN' as const });
+    const capital = line('Capital Small Finance Bank Limited', 'INE646H01017');
+    const jana = line('Jana Small Finance Bank Limited', 'INE953L01027');
+    const row = (name: string) => ({ name, listingDate: '2024-02-14' });
+    expect(nseListedScrip(row(capital.name), [jana])).toBeNull();
+    expect(nseListedScrip(row(jana.name), [capital])).toBeNull();
+    expect(nseListedScrip(row(capital.name), [capital, jana])).toMatchObject({ isin: 'INE646H01017' });
+    expect(nseListedScrip(row(jana.name), [capital, jana])).toMatchObject({ isin: 'INE953L01027' });
+  });
+
   it('walks the unmatched rows in turn and reports a file it could not read', async () => {
     const rows = Array.from({ length: 25 }, (_, i) => ({ id: `id${i}`, slug: `s${i}`, name: `Company ${i} Ltd`, listingDate: '2022-02-16' }));
     const db = { execute: async () => ({ rows }) } as never;
