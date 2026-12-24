@@ -56,3 +56,14 @@ def test_the_prospectus_reader_emits_diluted_eps_without_the_part_year():
     field = emit.fields.get("eps_diluted_by_fy")
     assert field is not None
     assert field["value"] == {"2026": 27.03, "2025": 5.73, "2024": -1.38}
+
+
+@pytest.mark.parametrize("name", [
+    # Standalone 10.45 above consolidated 10.49, the figure its P/E uses.
+    "ic-electricals",
+    # Three years standalone (FY2026 3.78) above one year consolidated (5.80).
+    "carver",
+])
+def test_a_standalone_table_with_a_consolidated_one_below_it_is_refused(name):
+    assert _basis_diluted_eps(pages(name)) == ({}, None)
+    assert prove_diluted_eps(pages(name), [2026, 2025, 2024]) == ({}, None)

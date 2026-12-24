@@ -930,11 +930,33 @@ _TWO_EPS_COLUMNS = re.compile(
 _ONE_EPS_COLUMN = re.compile(r"\bbasic(?:\s+earnings)?\s*(?:and|&|/)\s*diluted\b", re.I)
 _DILUTED_SUBTABLE = re.compile(r"^\W*diluted\s+(?:eps|earnings)[^:=]*$", re.I)
 _PRO_FORMA = re.compile(r"pro[\s-]*forma", re.I)
+_STANDALONE = re.compile(r"stand[\s-]*alone", re.I)
+_CONSOLIDATED = re.compile(r"consolidated", re.I)
+_CONSOLIDATED_HEADING = re.compile(
+    r"^\W*(?:(?:as\s+per|as\s+derived\s+from|derived\s+from|based\s+on|on)\b.{0,60})?(?:restated\s+)?consolidated\b", re.I)
+
+
+def _standalone_beside_consolidated(lines, first):
+    """True when the table starting at `first` is headed standalone and a consolidated EPS table
+    follows it: the company's figure is then the other one, and which basis the page shows is not
+    proven by this table."""
+    above = []
+    for ln in reversed(lines[max(0, first - 8):first]):
+        if _EPS_YEAR_ROW.match(ln):
+            break
+        above.append(ln)
+    heading = " ".join(above)
+    if not _STANDALONE.search(heading) or _CONSOLIDATED.search(heading):
+        return False
+    return any(_CONSOLIDATED_HEADING.search(lines[at])
+               and any(_EPS_YEAR_ROW.match(ln) for ln in lines[at + 1:at + 7])
+               for at in range(first + 1, min(first + 24, len(lines))))
 
 
 def _basis_diluted_eps(page_texts):
     """({year: diluted EPS}, page) from the first EPS table of the Basis for Issue Price section.
-    A pro forma table, a pre-bonus table and any shape not recognised give ({}, None)."""
+    A pro forma table, a pre-bonus table, a standalone table with a consolidated one below it and
+    any shape not recognised give ({}, None)."""
     texts = dict(page_texts)
     for index, text in page_texts:
         if not _BASIS_HEADING.search(text or ""):
@@ -956,6 +978,8 @@ def _basis_diluted_eps(page_texts):
             header = " ".join(lines[start:first])
             half = _bonus_columns(lines[max(0, first - 6):first])
             if _PRO_FORMA.search(header) or (half is None and _PRE_ISSUE_OF_SHARES.search(header)):
+                return {}, None
+            if _standalone_beside_consolidated(lines, first):
                 return {}, None
             if half:
                 if any(len(c) % 2 for c in rows.values()):
