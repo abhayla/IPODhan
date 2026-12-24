@@ -139,7 +139,7 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
 
 describe('SubscriptionDashboard: which shares-on-offer count the total uses (E-final-sub-base-difference)', () => {
   const MAINBOARD = /They count the shares on offer at the lowest price of the band\. Sites that use the final price can show a higher number\./;
-  const SME = /Sites that leave them out show a higher number\./;
+  const SME = /Sites that leave them out can show a higher number\./;
   const reading = (scope: string | null) =>
     ({ ...subscriptions[0], timestamp: '2025-08-14T13:05:00.000Z', scope }) as unknown as SubscriptionDataRaw;
   const show = (props: Partial<Parameters<typeof SubscriptionDashboard>[0]>, scope: string | null = 'CONSOLIDATED') =>
@@ -163,6 +163,7 @@ describe('SubscriptionDashboard: which shares-on-offer count the total uses (E-f
 
   it.each([
     ['one price', { priceBand: { min: 110, max: 110 } }, 'CONSOLIDATED'],
+    ['a figure that matches Chittorgarh as printed', { finality: { state: 'confirmed', agreedWithChittorgarh: 'SAME' } as const }, 'CONSOLIDATED'],
     ['no band', { priceBand: null }, 'CONSOLIDATED'],
     ['a Chittorgarh figure', { finality: { state: 'chittorgarh', asOn: null } as const }, 'CONSOLIDATED'],
     ['a reading with no exchange label', {}, null],
