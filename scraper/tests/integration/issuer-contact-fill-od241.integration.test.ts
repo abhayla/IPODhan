@@ -135,3 +135,26 @@ describe('issuer contact fill, real SQL (OD-241)', () => {
     expect(await judge(alone, pageUrl(701), PAGE)).toBe(true);
   });
 });
+
+describe('issuer page fill: sector, real SQL', () => {
+  it('writes a blank sector with its provenance row, keeps a stored one, and finds nothing to do on the next load', async () => {
+    listPages = [];
+    const blank = await insertIpo(`Sectorfill ${RUN} Ltd`, { verifierUrl: pageUrl(800) });
+    const kept = await insertIpo(`Sectorkept ${RUN} Ltd`, { verifierUrl: pageUrl(801), sector: 'Stored Sector' });
+    const named: Record<string, string> = { [pageUrl(800)]: `Sectorfill ${RUN}`, [pageUrl(801)]: `Sectorkept ${RUN}` };
+    const d = { ...deps(), fetchHtml: async (u: string) => PAGE.replaceAll('Infrax Renewable', named[u]) };
+    const mine = (await d.loadCandidates()).filter((c) => c.id === blank || c.id === kept);
+    expect(mine.find((c) => c.id === blank)?.sectorBlank).toBe(true);
+    expect(mine.find((c) => c.id === kept)?.sectorBlank).toBe(false);
+    const s = await runIssuerContactFillJob({ ...d, loadCandidates: async () => mine });
+    expect({ failed: s.failed, linkRefused: s.linkRefused, mismatch: s.identityMismatch }).toEqual({ failed: [], linkRefused: [], mismatch: [] });
+    expect(s.sectorIds).toEqual([blank]);
+    const [a] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, blank));
+    expect(a.sector).toBeTruthy();
+    const [b] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, kept));
+    expect(b.sector).toBe('Stored Sector');
+    const prov = await db.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, blank));
+    expect(prov.find((p) => p.fieldName === 'sector')?.source).toBe('CHITTORGARH');
+    expect((await d.loadCandidates()).filter((c) => c.id === blank)).toEqual([]);
+  });
+});

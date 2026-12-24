@@ -23,6 +23,8 @@ import { makePageJudge } from './page-link-gate.js';
 import { loadRefusedNumbers } from './chittorgarh-document-refusals.js';
 import { lockStoredRows, storedFingerprint } from './chittorgarh-fill-guard.js';
 import { invalidateIPOCaches } from './cache-invalidator.js';
+import { readChittorgarhAnchor } from '../scrapers/chittorgarh-detail-anchor.js';
+import { planAnchorFill, anchorFingerprint, type AnchorContext, type AnchorFill } from './chittorgarh-anchor-plan.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import {
   planIssueStructureFill,
@@ -55,12 +57,12 @@ export interface StructureFillDeps {
   now?: () => number;
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
-  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; snapshot?: string }>;
+  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; anchor: AnchorContext; snapshot?: string }>;
   /**
    * Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written, or
    * null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written.
    */
-  apply(candidate: StructureCandidate, plan: ColumnPlan, snapshot?: string): Promise<string[] | null>;
+  apply(candidate: StructureCandidate, plan: ColumnPlan & { anchor: AnchorFill | null }, snapshot?: string): Promise<string[] | null>;
   logger: { info(o: unknown, m: string): void; warn(o: unknown, m: string): void };
 }
 
@@ -118,10 +120,12 @@ export async function runIssueStructureFillJob(
         continue;
       }
       const page = readChittorgarhIssueStructure(html);
-      const { stored, last, snapshot } = await deps.loadStored(c.id);
+      const { stored, last, anchor, snapshot } = await deps.loadStored(c.id);
       const sellers = readChittorgarhSellers(html);
-      const plan = planIssueStructureFill(page, stored, last, sellers);
-      for (const reason of [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName)]) s.refused.push({ slug: c.slug, reason });
+      const anchorPlan = planAnchorFill(readChittorgarhAnchor(html), anchor);
+      const plan = { ...planIssueStructureFill(page, stored, last, sellers), anchor: anchorPlan.write };
+      const reasons = [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
+      for (const reason of reasons) s.refused.push({ slug: c.slug, reason });
       const wrote = await deps.apply(c, plan, snapshot);
       if (wrote === null) {
         // Another writer got there first: due again on the next cycle.
@@ -183,9 +187,18 @@ async function readStored(dbx: any, ipoId: string) {
   await remember('ipo_reservation', 'rows');
   for (const row of reservation) await remember('ipo_reservation', 'maxAllottees', row.category);
   await remember('ipo_selling_shareholders', 'rows');
+  await remember('anchor_investors', 'row');
+  const [anchorRow] = await dbx.select().from(schema.anchorInvestors).where(eq(schema.anchorInvestors.ipoId, ipoId));
+  const anchor: AnchorContext = {
+    stored: anchorRow ?? null,
+    lastWritten: written.get('anchor_investors.row') as string | undefined,
+    priceMin: ipo.priceRangeMin,
+    priceMax: ipo.priceRangeMax,
+    openDate: ipo.openDate,
+  };
   stored.refusals = await loadRefusedNumbers(dbx, ipoId);
   const last: LastWritten = (table, field) => written.get(`${table}.${field}`);
-  return { stored, last, snapshot: storedFingerprint({ stored, written }) };
+  return { stored, anchor, last, snapshot: storedFingerprint({ stored, written, anchor }) };
 }
 
 /** Live wiring. The decisions are in the plan module. */
@@ -224,11 +237,11 @@ export function makeIssueStructureFillDeps(args: {
 
     async apply(c, plan, snapshot) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)
-        && !plan.reservationSet && plan.reservationAllottees.length === 0 && !plan.sellerSet;
+        && !plan.reservationSet && plan.reservationAllottees.length === 0 && !plan.sellerSet && !plan.anchor;
       if (nothing) return [];
       // One transaction: a value without its source row would look like someone else's and never refresh.
       const wrote: string[] | null = await db.transaction(async (tx: any) => {
-        await lockStoredRows(tx, c.id, ['ipo_details', 'ipo_valuation', 'ipo_reservation', 'ipo_selling_shareholders']);
+        await lockStoredRows(tx, c.id, ['ipo_details', 'ipo_valuation', 'ipo_reservation', 'ipo_selling_shareholders', 'anchor_investors']);
         if (snapshot !== undefined && (await readStored(tx, c.id)).snapshot !== snapshot) return null;
         const out: string[] = [];
         const fetchedAt = (await readDatabaseNow(tx)).toISOString();
@@ -282,6 +295,16 @@ export function makeIssueStructureFillDeps(args: {
             await tx.delete(schema.ipoSellingShareholders).where(eq(schema.ipoSellingShareholders.ipoId, c.id));
             const rows = await tx.insert(schema.ipoSellingShareholders).values(byName).returning();
             await track('ipo_selling_shareholders', 'rows', sellerFingerprint(rows));
+          }
+        }
+        // The row is one unit: an admin hold on any of its figures leaves it all alone.
+        if (plan.anchor) {
+          const open = (await args.filterPatchUnderHold(tx, c.id, 'anchor_investors', { ...plan.anchor })).patch;
+          if (Object.keys(open).length === Object.keys(plan.anchor).length) {
+            const [row] = await tx.select({ id: schema.anchorInvestors.id }).from(schema.anchorInvestors).where(eq(schema.anchorInvestors.ipoId, c.id));
+            if (row) await tx.update(schema.anchorInvestors).set({ ...plan.anchor, updatedAt: sql`now()` as unknown as Date }).where(eq(schema.anchorInvestors.id, row.id));
+            else await tx.insert(schema.anchorInvestors).values({ ipoId: c.id, ...plan.anchor });
+            await track('anchor_investors', 'row', anchorFingerprint(plan.anchor));
           }
         }
         return out;

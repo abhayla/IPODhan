@@ -244,7 +244,7 @@ describe('AnchorInvestorsSection - Empty State', () => {
     expect(screen.getByText('Anchor Data Not Available Yet')).toBeInTheDocument();
   });
 
-  it('should show empty state when anchorInvestorsCount is null', () => {
+  it('shows a second-source row (no investor count) without a count tile and names its source', () => {
     render(
       <AnchorInvestorsSection
         bidDate="2025-01-15"
@@ -253,11 +253,13 @@ describe('AnchorInvestorsSection - Empty State', () => {
         anchorInvestorsCount={null}
         lockIn50PercentDate="2025-02-14"
         lockInRemainingDate="2025-04-15"
-        investorList={mockInvestorList}
+        investorList={null}
       />
     );
 
-    expect(screen.getByText('Anchor Data Not Available Yet')).toBeInTheDocument();
+    expect(screen.queryByText('Total Investors')).not.toBeInTheDocument();
+    expect(screen.getByText('Source: Chittorgarh IPO page')).toBeInTheDocument();
+    expect(screen.queryByText(/published by stock exchanges/)).not.toBeInTheDocument();
   });
 
   it('should display correct empty state message text', () => {

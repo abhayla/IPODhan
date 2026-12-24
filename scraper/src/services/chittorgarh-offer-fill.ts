@@ -217,6 +217,7 @@ export function makeChittorgarhOfferFillDeps(args: {
       if (!basis) return false;
       await fieldSources.trackFieldUpdate({
         ipoId: c.ipoId, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'CHITTORGARH', confidence: 100,
+        // app-clock-ok: lineage note of when the page was read, never ordered against a database time
         dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: latest.id, agreedWith: 'CHITTORGARH', basis, url: c.verifierUrl, asOn: reading.timestamp, fetchedAt: fetchedAt.toISOString() },
         updatedBy: 'CHITTORGARH_OFFER_FILL',
       } as never);

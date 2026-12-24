@@ -90,6 +90,19 @@ function formatNumber(value: number): string {
 }
 
 /**
+ * The two statutory splits are limits, not the shares on offer: Paptech prints 50/15/35 as limits
+ * and offers 10/45/45. ICDR Reg 6(1): QIB at most 50, the others at least. Reg 6(2): QIB at least
+ * 75, the others at most. Any other set is shown as stored.
+ */
+function allocationBound(allocationPct: Record<string, number>, key: string): string {
+  const { qib, nii, retail } = allocationPct;
+  const capped = qib === 50 && nii === 15 && retail === 35;
+  const floored = qib === 75 && nii === 15 && retail === 10;
+  if ((!capped && !floored) || !['qib', 'nii', 'retail'].includes(key)) return '';
+  return (key === 'qib') === capped ? 'Up to ' : 'At least ';
+}
+
+/**
  * Calculate percentage of total
  */
 function calculatePercentage(shares: number, total: number): string {
@@ -195,7 +208,7 @@ export function CategoryReservationSection({
                 <thead>
                   <tr className="border-b bg-muted/50">
                     <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Category</th>
-                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Allocation %</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Share of net offer</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -205,7 +218,7 @@ export function CategoryReservationSection({
                         {key.toLowerCase() === 'retail' ? wording.individual : ALLOCATION_LABELS[key.toLowerCase()] ?? key.toUpperCase()}
                       </td>
                       <td className="px-1.5 py-[7px] text-right font-semibold text-primary">
-                        {Number(value).toFixed(2)}%
+                        {`${allocationBound(allocationPct ?? {}, key)}${Number(value).toFixed(2)}%`}
                       </td>
                     </tr>
                   ))}
