@@ -19,8 +19,7 @@
  */
 
 import { readTimeValuationFor } from '@/lib/services/read-time-valuation';
-import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
-import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
+import { printableFinancials } from '@/lib/ipo-detail/document-financials';
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
@@ -111,11 +110,16 @@ async function fetchIPOComparisonData(
   ]);
   // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
   const evidence = await figureEvidenceOf(ipo);
-  const statements = gateStatements(ipo, await statementsOf(ipo.id, evidence.adminHeld), evidence);
-  const financialData = hideUnprovenPeriodFigures(sanitizeFinancialRatios(
+  const statements = gateStatements(
+      ipo,
+      hideNotApplicableRows(ipo, 'financial_statements', await statementsOf(ipo.id, evidence.adminHeld)),
+      evidence
+    );
+  const financialData = printableFinancials(
     gateFinancialData(ipo, hideNotApplicableRows(ipo, 'financial_data', rawFinancialData), evidence),
-    { priceCap: ipo.priceRangeMax, statements }
-  ), statements);
+    statements,
+    ipo.priceRangeMax
+  );
   const ipoFinancialsData = hideNotApplicableRows(ipo, 'ipo_financials', rawIpoFinancials);
 
   // Parse a numeric/string DB value to a finite number, else null (empty string

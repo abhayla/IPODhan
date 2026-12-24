@@ -16,8 +16,6 @@
  */
 
 import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
-import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
-import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -103,7 +101,7 @@ import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-f
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
 import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
-import { documentFinancialTablesOn, hasStatementFigure, statedReturns, withDocumentRatios, withoutAdminFinal } from '@/lib/ipo-detail/document-financials';
+import { documentFinancialTablesOn, hasStatementFigure, printableFinancials, statedReturns, withoutAdminFinal } from '@/lib/ipo-detail/document-financials';
 import { BrlmTrackRecordRepository } from '@ipodhan/shared/repositories/brlm-track-record-repository';
 import { SEARCH_CONFIG, SLUG_FALLBACK_MIN_SIMILARITY } from '@/lib/config/search';
 import { FieldProvenanceLine, LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
@@ -445,34 +443,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   });
   // A stored figure that fails the shared check is never printed.
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
-  const checkedFinancialData = withReadTimeValuation(
-    hideUnprovenPeriodFigures(
-      withDocumentRatios(
-        sanitizeFinancialRatios(gateFinancialData(ipo, storedFinancialData, evidence), {
-          priceCap: ipo.priceRangeMax,
-          statements: financialStatementRows,
-        }),
-        financialStatementRows
-      ),
-      financialStatementRows
-    ),
+  // The KPI block also names where a stated return came from.
+  const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
+  const financialData = withReadTimeValuation(
+    printableFinancials(gateFinancialData(ipo, storedFinancialData, evidence), financialStatementRows, ipo.priceRangeMax),
     readTime
   );
-  // E-roe-tile-blank: a return the offer document states reaches the tiles whatever the switch says.
-  const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
-  const financialData =
-    checkedFinancialData && stated
-      ? {
-          ...checkedFinancialData,
-          roe: stated.roe?.toString() ?? checkedFinancialData.roe,
-          ronw: stated.ronw?.toString() ?? checkedFinancialData.ronw,
-          periodYears: {
-            ...checkedFinancialData.periodYears,
-            ...(stated.roe === null ? {} : { roe: stated.fiscalYear }),
-            ...(stated.ronw === null ? {} : { ronw: stated.fiscalYear }),
-          },
-        }
-      : checkedFinancialData;
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
