@@ -2,11 +2,11 @@
  * Document reading PR 3a: the share counts of an offer document's "The Issue" table and the cover's
  * employee discount (scripts/issue_share_facts.py), judged by the new-field gate. Pure.
  *
- * Each group writes only while its switch is on (all off by default), after live IPOs are
- * hand-checked. A value read off a scanned page is never used: one misread digit in a share count
+ * Each group writes only while its switch is on (`switchOn`, OD-302). A value read off a scanned page is never used: one misread digit in a share count
  * is a wrong figure on the page.
  */
 import { gateNewFields, type FieldCell, type NewFieldContext } from '@ipodhan/shared/write-path';
+import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import type { ExtractedField } from './filing-persister';
 
 export const SHARE_FACT_SWITCHES = {
@@ -20,7 +20,7 @@ export type ShareFactSwitches = Record<keyof typeof SHARE_FACT_SWITCHES, boolean
 
 export const shareFactSwitches = (env: NodeJS.ProcessEnv = process.env): ShareFactSwitches =>
   Object.fromEntries(
-    Object.entries(SHARE_FACT_SWITCHES).map(([key, name]) => [key, env[name] === 'true'])
+    Object.entries(SHARE_FACT_SWITCHES).map(([key, name]) => [key, switchOn(name, env)])
   ) as ShareFactSwitches;
 
 export interface ReservationRow {

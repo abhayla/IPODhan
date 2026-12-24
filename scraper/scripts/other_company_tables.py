@@ -139,6 +139,21 @@ def _introduces_other(sentence, names, own):
     return False
 
 
+_PATTERN_OF = re.compile(r"\bshare\s*holding\s+pattern\s+(?:[a-z]+\s+){0,3}?of\s+", re.I)
+_ROLE_FIRST = re.compile(r"(?:(?:our|the|its)\s+)?(?:(?:wholly[- ]owned|material|indian|foreign)\s+)?(?:%s)" % _ROLE.pattern, re.I)
+
+
+def another_company_s_pattern(text, own):
+    """True when the page heads its shareholding pattern as a subsidiary's or another named company's."""
+    flat = " ".join((text or "").split())
+    for found in _PATTERN_OF.finditer(flat):
+        tail = flat[found.end():found.end() + 90]
+        name = _NAME.match(tail)
+        if _ROLE_FIRST.match(tail) or (name and own and not _is_own(_key(name.group(1)), _suffix_kind(name.group(2)), own)):
+            return True
+    return False
+
+
 def _numbers(line):
     return len(_NUMBER.findall(line))
 

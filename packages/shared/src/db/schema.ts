@@ -977,6 +977,8 @@ export const documentFetchState = pgTable(
     blockedSinceAt: timestamp('blocked_since_at'),
     extractedAt: timestamp('extracted_at'),
     extractorVersion: varchar('extractor_version', { length: 50 }),
+    /** OD-302: the field switches on at that read, comma separated; NULL = none recorded. */
+    readSwitches: text('read_switches'),
 
     /**
      * The date printed ON the document. Supersession is decided by this, never by

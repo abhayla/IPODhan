@@ -15,6 +15,8 @@ does not reconcile yields nothing. A blank is better than a wrong holding.
 
 import re
 
+from other_company_tables import another_company_s_pattern, issuer_names
+
 PROMOTER_CLASS = "Promoter and promoter group"
 PUBLIC_CLASS = "Public and others"
 
@@ -333,11 +335,19 @@ def _as_rows(pattern, pre_post, matched=None):
     return [_row(PROMOTER_CLASS, pre, post), _row(PUBLIC_CLASS, public_pre, public_post)]
 
 
+def promoter_group_percentages(rows):
+    """``(before, after)`` of the promoter and promoter group class; None where not read."""
+    row = next((r for r in rows if r.get("holderClass") == PROMOTER_CLASS), {})
+    return row.get("pctPre"), row.get("pctPost")
+
+
 def extract_shareholding(page_texts, tables_for_page):
     """Return ``(result, reason)``: result ``{"rows", "page"}`` or None with why.
 
     `page_texts` is the extractor's ``(index, text)`` list; `tables_for_page(i)` gives that
     page's tables. Only pages whose text names such a table pay for table extraction."""
+    own = issuer_names(page_texts)
+    page_texts = [(i, t) for i, t in page_texts if not another_company_s_pattern(t, own)]
     pattern = pattern_page = pre_post = pre_post_page = matched = matched_page = None
     unreconciled = bad_pattern = False
     indexes = {i for i, _t in page_texts}

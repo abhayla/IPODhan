@@ -2,16 +2,17 @@
  * Document reading PR 3b: the company's own words in an offer document (scripts/offer_text_facts.py):
  * About, strengths, objects of the issue and the selling shareholders, judged by the new-field gate. Pure.
  *
- * Each writes only while its switch is on (all off by default), after live IPOs are hand-checked.
+ * Each writes only while its switch is on (`switchOn`, OD-302).
  */
 import { gateNewFields, type FieldCell, type NewFieldContext } from '@ipodhan/shared/write-path';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import type { ExtractedField } from './filing-persister';
 
 export const TEXT_FACT_SWITCHES = {
   about: 'ENABLE_DOC_ABOUT',
   strengths: 'ENABLE_DOC_STRENGTHS',
-  /** On: the objects table is saved only when every row quotes its printed amount and passes the checks. */
+  /** On: the ruled-table reading, every row quoting its printed amount, is preferred when it passes the checks. */
   objectsQuoted: 'ENABLE_DOC_OBJECTS_QUOTED',
   sellingShareholders: 'ENABLE_DOC_SELLING_SHAREHOLDERS',
 } as const;
@@ -19,7 +20,7 @@ export type TextFactSwitches = Record<keyof typeof TEXT_FACT_SWITCHES, boolean>;
 
 export const textFactSwitches = (env: NodeJS.ProcessEnv = process.env): TextFactSwitches =>
   Object.fromEntries(
-    Object.entries(TEXT_FACT_SWITCHES).map(([key, name]) => [key, env[name] === 'true'])
+    Object.entries(TEXT_FACT_SWITCHES).map(([key, name]) => [key, switchOn(name, env)])
   ) as TextFactSwitches;
 
 export interface SellingShareholderRow {
@@ -36,8 +37,6 @@ export interface TextFacts {
   sellers: SellingShareholderRow[];
   /** A final document states there is no offer for sale: an older list is now wrong. */
   clearSellers: boolean;
-  /** True when the objects switch is on: the text-read table must not be saved in its place. */
-  dropObjectives: boolean;
   /** Objects read from the ruled table, when the objects switch is on and every check passed. */
   objectives: Array<{ sno: number; description: string; amount: number | null }> | null;
   refused: string[];
@@ -54,7 +53,7 @@ export interface TextFactsInput {
 type Item = Record<string, unknown>;
 
 export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
-  const out: TextFacts = { about: null, strengths: null, sellers: [], clearSellers: false, dropObjectives: false, objectives: null, refused: [] };
+  const out: TextFacts = { about: null, strengths: null, sellers: [], clearSellers: false, objectives: null, refused: [] };
   // The readers run on offer documents only; the advertisement keeps its own readers.
   if (input.docType === 'PRICE_BAND_AD') return out;
 
@@ -111,16 +110,13 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
       read?.value === null &&
       read.check?.detail === 'no_offer_for_sale';
   };
-  // Switch on: only the ruled-table reading may be saved; with none, the stored list is kept.
-  out.dropObjectives = input.switches.objectsQuoted;
+  // A refused ruled table leaves `objectives` null and the persister saves the text-read table (OD-302).
   const objects = input.switches.objectsQuoted ? items('objects_table') : null;
   if (objects && input.context.freshIssueInr == null) {
     // The total cannot be checked against the fresh issue, so the switch's promise is not met.
-    out.dropObjectives = true;
     out.refused.push('objectives: the fresh issue amount is not read, the total cannot be checked');
   } else if (objects?.some((r) => r.check === 'no_amount_printed' || !/^[A-Z]/.test(String(r.label)))) {
     // A row whose amount was not read: the table is not whole, so none of it is shown.
-    out.dropObjectives = true;
     out.refused.push('objectives: a row is broken (no amount from its own line, or a cut label)');
   } else if (objects) {
     const page = input.fields.objects_table?.page;

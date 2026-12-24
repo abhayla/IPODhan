@@ -662,8 +662,9 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     expect(fd.profitFy2024).toBe('24.35');
     // EPS is per-share and must NOT be unit-scaled.
     expect(fd.eps).toBe('12.78');
-    expect(fd.promoterHoldingPreIssue).toBe('48.79');
-    expect(fd.promoterHoldingPostIssue).toBe('35.45');
+    // The advert's promoter row is not promoter plus promoter group, so it is not the page's holding.
+    expect(fd.promoterHoldingPreIssue).toBeUndefined();
+    expect(fd.promoterHoldingPostIssue).toBeUndefined();
     // FY2025/FY2026 have no columns — reported, not silently dropped.
     expect(summary.skipped_no_column.some((x) => x.includes('financial_data FY2026'))).toBe(true);
   });

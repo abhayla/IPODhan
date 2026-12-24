@@ -1,13 +1,14 @@
 /**
  * E-lm-combined-track-record (D88): the advert's one track record figure for ALL of an IPO's lead
- * managers together (scripts/lm_combined_record.py). Pure. Off until its switch is on.
+ * managers together (scripts/lm_combined_record.py). Pure. Off unless its switch is on (`switchOn`, OD-302).
  */
 import { gateNewFields } from '@ipodhan/shared/write-path';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import type { ExtractedField } from './filing-persister';
 
 export const COMBINED_RECORD_SWITCH = 'ENABLE_DOC_LM_COMBINED_RECORD';
-export const combinedRecordSwitch = (env: NodeJS.ProcessEnv = process.env): boolean => env[COMBINED_RECORD_SWITCH] === 'true';
+export const combinedRecordSwitch = (env: NodeJS.ProcessEnv = process.env): boolean => switchOn(COMBINED_RECORD_SWITCH, env);
 
 export interface CombinedRecord {
   issues: number;

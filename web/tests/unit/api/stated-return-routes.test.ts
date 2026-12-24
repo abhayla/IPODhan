@@ -24,7 +24,7 @@ const h = vi.hoisted(() => {
     status: 'OPEN', segment: 'MAINBOARD', listingExchanges: ['NSE'], offeringType: 'IPO', priceRangeMax: 127, priceRangeMin: 120,
   };
   const financial = {
-    id: 'f1', ipoId: ipo.id, roe: '4.45', eps: '5.00', profitFy2024: '90.06', totalIncomeFy2024: '227.86',
+    id: 'f1', ipoId: ipo.id, roe: '4.45', eps: '5.00', promoterHoldingPreIssue: '28.79', profitFy2024: '90.06', totalIncomeFy2024: '227.86',
     revenueFy2024: '220.00',
   };
   const statement = {
@@ -56,6 +56,15 @@ vi.mock('@ipodhan/shared/repositories/financial-statements-repository', () => ({
   })),
 }));
 
+vi.mock('@/lib/repositories/field-sources-repository', () => ({
+  FieldSourcesRepository: vi.fn().mockImplementation(() => ({
+    findByTable: vi.fn(async () => [{
+      fieldName: 'promoterHoldingPreIssue', source: 'DRHP',
+      dataLineage: { holdingCheck: { verdict: 'DIFFERS', value: '28.79', tries: 1 } },
+    }]),
+  })),
+}));
+
 const context = { params: Promise.resolve({ slug: h.ipo.slug }) } as never;
 
 describe('the served ROE is the one the offer document states', () => {
@@ -78,5 +87,15 @@ describe('the served ROE is the one the offer document states', () => {
     }));
     const body = await res.json();
     expect(body.comparisons[0].financials).toMatchObject({ roe: 5.35, periodYears: { roe: 2025 } });
+  });
+
+  it('neither IPO route serves a promoter holding its own comparison refused (OD-308)', async () => {
+    for (const [path, mod] of [
+      ['/financials', await import('@/app/api/ipos/[slug]/financials/route')],
+      ['', await import('@/app/api/ipos/[slug]/route')],
+    ] as const) {
+      const body = await (await mod.GET(new NextRequest(`http://localhost/api/ipos/${h.ipo.slug}${path}`), context)).json();
+      expect((body.data ?? body.financialData).promoterHoldingPreIssue).toBeNull();
+    }
   });
 });

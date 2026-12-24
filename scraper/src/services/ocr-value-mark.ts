@@ -165,8 +165,8 @@ export const COLUMN_EXTRACTOR_FIELDS: Readonly<Record<string, Readonly<Record<st
     inventoryTurnover: ['inventory_turnover'],
     peRatio: ['pe_at_cap'],
     marketCap: ['market_cap_at_cap'],
-    promoterHoldingPreIssue: ['promoter_holding_pre_pct'],
-    promoterHoldingPostIssue: ['promoter_holding_post_pct_at_cap'],
+    promoterHoldingPreIssue: ['promoter_group_holding_pre_pct'],
+    promoterHoldingPostIssue: ['promoter_group_holding_post_pct'],
   },
 };
 
