@@ -59,7 +59,7 @@ const CELLS = new RegExp(
 const DATE = String.raw`(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s*\d{4})`;
 const TWO_DATES = new RegExp(String.raw`${DATE}\s+${DATE}`, 'i');
 /** "3,500 Anushree Prabhu", "35 September 16, 2026": a real heading that opens with a figure prints "%" on it. */
-const OPENS_WITH_NUMBER = /^\(?[\d,.]+\)?\s/;
+const OPENS_WITH_NUMBER = /^\(?[\d,.]+\)?\s+(?=[A-Z(₹])/;
 const DATE_THEN_NUMBER = new RegExp(String.raw`${DATE}\s+\(?\d[\d,]*\)?(?:\s|$)`, 'i');
 /** The chapter's opening notes on materiality are numbered like risk factors and are not ones. */
 const MATERIALITY_NOTE =

@@ -2673,7 +2673,7 @@ _RF_AMOUNT = r"(?:\(?\d[\d,]*\.\d+\)?|\d{1,3}(?:,\d{2,3})+)"
 _RF_DATE = (r"(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}|(?:January|February|March|April|May|June|July|August|September"
             r"|October|November|December)\s+\d{1,2},\s*\d{4})")
 _RF_TABLE_ROW_RX = re.compile(
-    r"^[\d,.]+\s|(?:^|\s)(?:" + _RF_AMOUNT + r"\s+(?:" + _RF_AMOUNT + r"|[-–—])|[-–—]\s+[-–—])(?=\s|$)|"
+    r"^[\d,.]+\s+(?=(?-i:[A-Z(]))|(?:^|\s)(?:" + _RF_AMOUNT + r"\s+(?:" + _RF_AMOUNT + r"|[-–—])|[-–—]\s+[-–—])(?=\s|$)|"
     + _RF_DATE + r"\s+" + _RF_DATE, re.I)
 
 
