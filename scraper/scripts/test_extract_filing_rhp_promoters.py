@@ -17,6 +17,7 @@ import os
 
 import pytest
 
+import extract_filing
 from extract_filing import run
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "extractor")
@@ -194,3 +195,62 @@ def test_a_following_heading_is_not_glued_to_the_last_name():
     from extract_filing import read_cover_promoters
     cover = "OUR PROMOTERS: A KUMAR AND C GUPTA\n   GENERAL RISKS\n"
     assert read_cover_promoters([(0, cover)])[0] == ["A Kumar", "C Gupta"]
+
+
+# The covers below are copied from the filings of current IPOs (row E-promoter-names-left).
+def read(cover):
+    return extract_filing.read_cover_promoters([(0, cover)])[0]
+
+
+def test_an_upper_case_list_under_a_bare_heading_is_read():
+    cover = ("PROMOTERS OF OUR COMPANY\n"
+             "MR. SANJEEV KUMAR WATRANA, MR. RAJEEV KUMAR WATRANA AND MRS. NEHA WATRANA\n"
+             "DETAILS OF THE ISSUE")
+    assert read(cover) == ["Mr. Sanjeev Kumar Watrana", "Mr. Rajeev Kumar Watrana", "Mrs. Neha Watrana"]
+
+
+def test_a_numbered_list_under_a_bare_heading_is_read():
+    cover = ("NAMES OF THE PROMOTERS OF THE COMPANY\n(I) RAJ KUMAR AGRAWAL AND (II) MEGHA AGRAWAL\n"
+             "DETAILS OF OFFER TO PUBLIC")
+    assert read(cover) == ["Raj Kumar Agrawal", "Megha Agrawal"]
+    mixed = ("PROMOTERS OF THE COMPANY\n(i) Ravindra Ganesh Nene; (ii) Rohan Ravindra Nene;\n"
+             "(iii) Yogesh Ganesh Deshmukh; (iv) Prasanna Vinayak Date; and (v) Madhura Rohan Nene\n"
+             "DETAILS OF OFFER TO PUBLIC")
+    assert read(mixed) == ["Ravindra Ganesh Nene", "Rohan Ravindra Nene", "Yogesh Ganesh Deshmukh",
+                           "Prasanna Vinayak Date", "Madhura Rohan Nene"]
+
+
+def test_a_bare_heading_over_a_table_or_prose_gives_nothing():
+    assert read("PROMOTERS OF OUR COMPANY\nName Shares held\nDETAILS OF THE ISSUE") == []
+    assert read("PROMOTERS OF OUR COMPANY\nRAM KUMAR AND SITA DEVI\nSOMETHING ELSE") == []
+
+
+def test_the_state_as_promoter_is_one_name_as_the_cover_prints_it():
+    state = "President of India, acting through the Ministry of Coal, Government of India"
+    cover = ("OUR PROMOTERS: PRESIDENT OF INDIA, ACTING THROUGH THE MINISTRY OF COAL, GOVERNMENT OF INDIA\n"
+             "AND COAL INDIA LIMITED\nDETAILS OF THE OFFER")
+    assert read(cover) == [state, "Coal India Limited"]
+    ocr = ("OUR PROMOTERS: PRESIDENT OF INDIA, ACTING THROUGH THE MINISTRY OF COAL. GOVERNMENT OF INDIAAND "
+           "COAL INDIA LIMITED")
+    assert read(ocr) == [state, "Coal India Limited"]
+
+
+def test_a_state_promoter_in_an_unread_wording_is_not_shown_in_pieces():
+    assert read("OUR PROMOTERS: THE GOVERNOR OF GUJARAT, ACTING THROUGH THE ENERGY DEPARTMENT AND GSPL LIMITED") == []
+
+
+def test_a_comma_read_as_a_full_stop_at_a_line_end_does_not_cut_the_list():
+    cover = ("PROMOTERS OF OUR COMPANY: HARDIK SAVLA, PRITESH SHAH, RUSHABH SAVLA.\n"
+             "KIRTIKUMAR GALA AND PRITESH SHAH HUF\nThe ISSUE")
+    assert read(cover) == ["Hardik Savla", "Pritesh Shah", "Rushabh Savla", "Kirtikumar Gala", "Pritesh Shah Huf"]
+
+
+def test_an_and_glued_before_an_honorific_is_split():
+    cover = "OUR PROMOTERS: MR. NARENDRA CHORDIA, MR. GAURAV CHORDIAAND MS. KIRTI"
+    assert read(cover) == ["Mr. Narendra Chordia", "Mr. Gaurav Chordia", "Ms. Kirti"]
+
+
+def test_a_promoter_with_brackets_in_its_name_is_not_dropped():
+    cover = "OUR PROMOTERS: RITESH AGARWAL, RA HOSPITALITY HOLDINGS (CAYMAN) AND SVF INDIA HOLDINGS (CAYMAN) LIMITED"
+    assert read(cover) == ["Ritesh Agarwal", "Ra Hospitality Holdings (Cayman)",
+                           "Svf India Holdings (Cayman) Limited"]
