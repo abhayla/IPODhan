@@ -86,6 +86,22 @@ def test_another_companys_pattern_in_other_print_styles_is_not_the_issuers(headi
     assert another_company_s_pattern(heading + "\nPromoter 100 100.00", {("acme foods", "limited")})
 
 
+@pytest.mark.parametrize("heading", [
+    "Acme Speciality\nFoods Limited\nShareholding Pattern",
+    "Acme Speciality Foods\nPrivate Limited\nShareholding Pattern",
+    "Acme\nSpeciality\nFoods Limited\nShareholding Pattern",
+])
+def test_the_issuers_own_name_wrapped_over_lines_does_not_drop_the_page(heading):
+    own = {("acme speciality foods", "private limited" if "Private" in heading else "limited")}
+    assert not another_company_s_pattern(heading + "\nPromoter 100 100.00", own)
+
+
+def test_another_company_ending_like_the_issuer_is_still_another():
+    own = {("acme foods", "limited")}
+    assert another_company_s_pattern("Our Subsidiary\nBeta Foods Limited\nShareholding Pattern", own)
+    assert another_company_s_pattern("as on date\nFoods Limited\nShareholding Pattern", own)
+
+
 @pytest.mark.parametrize("text", [
     "For the shareholding pattern of our Subsidiary, see Our Subsidiaries on page 200.\nShareholding pattern of our Company",
     "Please refer to the shareholding pattern of Beta Private Limited on page 12.\nShareholding pattern of our Company",
