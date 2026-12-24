@@ -28,7 +28,7 @@ afterEach(async () => {
   await fsp.rm(storeDir, { recursive: true, force: true });
 });
 
-async function fetchLink(url: string, response: Partial<HttpResponse>, cover: string) {
+async function fetchLink(url: string, response: Partial<HttpResponse>, cover: string | null) {
   const rows: Array<{ url: string; sha256?: string | null }> = [];
   const runner = new DocumentDiscoveryRunner({
     fetcher: async () => ({ status: 200, contentType: 'application/pdf', body: PDF, url, ...response }),
@@ -41,7 +41,8 @@ async function fetchLink(url: string, response: Partial<HttpResponse>, cover: st
     } as never,
     counter: new NetworkCounter(),
     storeDir,
-    extractCoverText: async () => ({ usable: true, text: cover }),
+    extractCoverText: async () => (cover === null ? { usable: false, reason: 'no_text_layer' } : { usable: true, text: cover }) as never,
+    ocrCoverText: async () => null,
   });
   const { attempts } = await runner.fetchLinkedDocument(IPO, {
     url,
@@ -62,6 +63,12 @@ describe('fetchLinkedDocument', () => {
     expect(rows[0].sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(await fsp.readdir(storeDir, { recursive: true })).not.toHaveLength(0);
   }, 60_000);
+
+  it('stores nothing when the cover is a scan and OCR cannot run, so no company check happened', async () => {
+    const { rows, outcome } = await fetchLink(exchange, {}, null);
+    expect(rows).toHaveLength(0);
+    expect(outcome).toBe('unreachable');
+  });
 
   it('calls a 404 a dead link and stores nothing', async () => {
     const { rows, outcome } = await fetchLink(exchange, { status: 404, contentType: 'text/html', body: Buffer.from('x') }, '');

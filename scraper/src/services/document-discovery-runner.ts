@@ -1418,7 +1418,7 @@ export class DocumentDiscoveryRunner {
     link: DiscoveredDocument & { type: DocumentType }
   ): Promise<{ attempts: FetchAttempt[] }> {
     const attempts: FetchAttempt[] = [];
-    await this.tryStoreCandidate(link, ipo, link.type, attempts, new Map());
+    await this.tryStoreCandidate(link, ipo, link.type, attempts, new Map(), false, true);
     return { attempts };
   }
 
@@ -1521,10 +1521,15 @@ export class DocumentDiscoveryRunner {
     docType: DocumentType,
     attempts: FetchAttempt[],
     seenBySha: Map<string, { documentId: string; docType: DocumentType }>,
-    viaVerifier = false
+    viaVerifier = false,
+    requireCompanyCheck = false
   ): Promise<{ documentId: string; bytes: number; storedType: DocumentType } | null> {
     const verdict = await this.fetchAndVerify(candidate, ipo, attempts, docType);
     if (!verdict) return null;
+    if (requireCompanyCheck && !isVerifyFailure(verdict) && verdict.coverCheck !== 'passed') {
+      attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: 'rejected:cover_unchecked', url: candidate.url });
+      return null;
+    }
     if (isVerifyFailure(verdict)) {
       // Another company's CIN is a settled miss on the name-matched rungs, not an outage (E1680b/c).
       const cinOnly = verifyDocumentIdentity({

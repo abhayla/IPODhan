@@ -15,7 +15,7 @@ export const LINKED_DOC_MAX_TRIES = 3;
 
 /** IST minutes of the night window: the 22:00 job, and a stop well before the 00:00 data job. */
 const NIGHT_START_IST = 22 * 60;
-const NIGHT_STOP_IST = 23 * 60 + 30;
+const NIGHT_STOP_IST = 23 * 60 + 15; // a read under way can still run for many minutes
 /** No new IPO after this long, however early the run started. */
 const RUN_BUDGET_MS = 45 * 60 * 1000;
 
@@ -49,6 +49,7 @@ export interface LinkedDocRow {
 export interface LinkedDocIpo {
   ipoId: string;
   closeDate: LinkedDocRow['closeDate'];
+  listingDate: LinkedDocRow['listingDate'];
   docs: LinkedDocRow[];
 }
 
@@ -103,13 +104,16 @@ export function selectLinkedFinalDocs(
       options.version
     );
     if (row.sha256 && gate.blocked) continue;
-    const ipo = byIpo.get(row.ipoId) ?? { ipoId: row.ipoId, closeDate: row.closeDate, docs: [] };
+    const ipo = byIpo.get(row.ipoId) ?? { ipoId: row.ipoId, closeDate: row.closeDate, listingDate: row.listingDate, docs: [] };
     ipo.docs.push(row);
     byIpo.set(row.ipoId, ipo);
   }
   const ipos = [...byIpo.values()];
   for (const ipo of ipos) ipo.docs.sort((a, b) => Number(a.type !== 'PROSPECTUS') - Number(b.type !== 'PROSPECTUS'));
-  return ipos.sort((a, b) => at(b.closeDate) - at(a.closeDate) || a.ipoId.localeCompare(b.ipoId));
+  // Newest listings first: readers look at those pages most.
+  return ipos.sort(
+    (a, b) => at(b.listingDate) - at(a.listingDate) || at(b.closeDate) - at(a.closeDate) || a.ipoId.localeCompare(b.ipoId)
+  );
 }
 
 /**
@@ -134,6 +138,8 @@ export function fetchOutcomeFromAttempts(attempts: Array<Pick<FetchAttempt, 'out
   if (attempts.some((a) => a.outcome === 'store_full')) return 'store_full';
   const last = [...attempts].reverse().find((a) => /^rejected:|^identity_|refus/i.test(a.outcome));
   if (!last) return 'unreachable';
+  // OCR could not run, so nobody checked whose document it is; ask again.
+  if (last.outcome === 'rejected:cover_unchecked') return 'unreachable';
   if (last.outcome === 'rejected:unreadable_cover' || last.outcome === 'rejected:unreadable_pdf') return 'scan';
   if (last.outcome === 'rejected:http_error') {
     return last.http === 404 || last.http === 410 ? 'link_dead' : 'unreachable';
@@ -189,6 +195,10 @@ export async function runLinkedFinalDocBackfill(deps: LinkedFinalDocDeps): Promi
     let downloading = false;
     try {
       for (const doc of ipo.docs) {
+        if (doc !== ipo.docs[0] && deps.now() >= deps.deadlineMs) {
+          summary.stopped = 'deadline';
+          break;
+        }
         current = doc;
         downloading = true;
         const fetched = await deps.fetch(ipo, doc);

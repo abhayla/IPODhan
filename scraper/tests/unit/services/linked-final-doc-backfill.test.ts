@@ -51,11 +51,11 @@ describe('selectLinkedFinalDocs', () => {
     expect(select([row({ url: 'https://www.chittorgarh.com/x.pdf' })])).toHaveLength(0);
   });
 
-  it('orders the latest closed IPO first, and the prospectus before the RHP', () => {
+  it('orders the most recently listed IPO first, and the prospectus before the RHP', () => {
     const out = select([
-      row({ ipoId: 'old', documentId: 'd-old', closeDate: '2025-12-01' }),
-      row({ ipoId: 'new', documentId: 'd-rhp', type: 'RHP', closeDate: '2026-06-01' }),
-      row({ ipoId: 'new', documentId: 'd-pros', closeDate: '2026-06-01' }),
+      row({ ipoId: 'old', documentId: 'd-old', closeDate: '2026-06-10', listingDate: '2026-06-12' }),
+      row({ ipoId: 'new', documentId: 'd-rhp', type: 'RHP', closeDate: '2026-06-01', listingDate: '2026-06-20' }),
+      row({ ipoId: 'new', documentId: 'd-pros', closeDate: '2026-06-01', listingDate: '2026-06-20' }),
     ]);
     expect(out.map((i) => i.ipoId)).toEqual(['new', 'old']);
     expect(out[0].docs.map((d) => d.documentId)).toEqual(['d-pros', 'd-rhp']);
@@ -88,7 +88,7 @@ describe('nightDeadline', () => {
 
   it.each([
     ['22:10', '22:55'],
-    ['23:10', '23:30'],
+    ['23:10', '23:15'],
     ['23:40', '23:40'],
   ])('a run starting at %s IST starts no new IPO after %s', (start, stop) => {
     expect(nightDeadline(at(start))).toBe(at(stop));
@@ -109,6 +109,7 @@ describe('fetchOutcomeFromAttempts', () => {
     [at('rejected:http_error', 0), 'unreachable'],
     [at('rejected:unreadable_cover', 200), 'scan'],
     [at('rejected:unreadable_pdf', 200), 'scan'],
+    [at('rejected:cover_unchecked', 200), 'unreachable'],
     [at('rejected:wrong_company', 200), 'refused'],
     [at('identity_unverified (no CIN)', 200), 'refused'],
     [at('store_full', 200), 'store_full'],
@@ -181,6 +182,18 @@ describe('runLinkedFinalDocBackfill', () => {
     const d = deps(rows, { now: () => (t += 600), deadlineMs: 1000 });
     const summary = await runLinkedFinalDocBackfill(d);
     expect(summary.attempted).toBe(1);
+    expect(summary.stopped).toBe('deadline');
+  });
+
+  it('starts no second document of an IPO past the deadline', async () => {
+    let t = 0;
+    const d = deps([row(), row({ documentId: 'doc-2', type: 'RHP' })], {
+      now: () => (t += 600),
+      deadlineMs: 1000,
+      fetch: vi.fn(async () => ({ stored: false, attempts: [{ source: 'NSE', outcome: 'rejected:http_error', http: 404, ms: 1 }] })),
+    });
+    const summary = await runLinkedFinalDocBackfill(d);
+    expect(d.fetch).toHaveBeenCalledTimes(1);
     expect(summary.stopped).toBe('deadline');
   });
 
