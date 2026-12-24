@@ -44,3 +44,15 @@ def test_only_a_final_document_without_a_cover_amount_is_filled():
         emit = ef.Emitter("t")
         ef._fresh_issue_from_body(PAGES, emit, doc_type, unit)
         assert "fresh_issue_amount" not in emit.fields
+
+
+def test_a_shareholders_limit_is_not_the_fresh_issue():
+    blank = "Fresh Issue of up to 40,00,000 Equity Shares aggregating up to ₹ [●] lakhs"
+    limit = "Our shareholders authorised the Fresh Issue of Equity Shares aggregating up to ₹ 5,000.00 lakhs."
+    assert "value" not in f.read([(1, blank), (2, "THE ISSUE\n" + blank + "\n" + limit), (9, limit)])
+    assert "value" not in f.read([(2, "THE ISSUE\n" + limit), (9, limit)])
+
+
+def test_an_amount_reduced_from_the_fresh_issue_by_a_placement_is_left_blank():
+    note = "The amount raised pursuant to the Pre-IPO Placement will be reduced from the Fresh Issue."
+    assert f.read(PAGES + [(80, note)])["reason"] == "fresh_issue_reducible_by_pre_ipo_placement"
