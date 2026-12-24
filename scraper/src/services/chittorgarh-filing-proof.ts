@@ -15,9 +15,10 @@ const YEAR = /\b20[12]\d\b|(?<=')[12]\d\b/g;
 const FISCAL = /\b(?:fiscal|fy)\s*(20[12]\d)\b/gi;
 const NUMBER = /^\(?-?\d{1,3}(?:,\d{2,3})*(?:\.\d+)?\)?$|^\(?-?\d+(?:\.\d+)?\)?$|^-$|^–$/;
 const HEADER_REACH = 30;
+const TITLE_REACH = 10;
 
-const CRORE_PER: Record<string, number> = { crore: 1, lakh: 0.01, lac: 0.01, million: 0.1 };
-const UNIT = /(?:₹|rs\.?|inr|amount|`)[^\n]{0,20}?\b(crore|lakh|lac|million)s?\b/gi;
+const CRORE_PER: Record<string, number> = { crore: 1, lakh: 0.01, lac: 0.01, million: 0.1, thousand: 0.0001 };
+const UNIT = /(?:₹|rs\.?|inr|rupees|amount|`)[^\n]{0,20}?\b(crore|lakh|lac|million|thousand)s?\b/gi;
 
 /** "31.03.2026" or "31/03/2026" column heads, as ISO days. */
 const NUMERIC_DATE = /\b(\d{2})[./-](0[1-9]|1[0-2])[./-](20[12]\d|[12]\d)\b/g;
@@ -98,7 +99,53 @@ function figuresOf(rest: string): Array<number | null> {
   return figures;
 }
 
-const PROFIT_ROW = /^\s*(?:[ivx]+\.?\s+|\(?[a-z0-9]{1,3}[).]\s+|\d{1,2}\s+)?(?:restated\s+)?(?:net\s+)?(?:profit\s*(?:\/\s*\(?\s*loss\s*\)?)?|\(loss\)\s*\/\s*profit)\s*(?:\/\s*)?(?:after\s+tax(?:es|ation)?|for\s+the\s+(?:period|year)s?(?:\s*\/\s*(?:period|year)s?)?)(?:\s*\([^)]*\))?(?:\s+for\s+the\s+(?:period|year)(?:\s*\/\s*(?:period|year))?)?(?:\s*\([^)]*\))?(?:\s*₹\s*(?:in\s+)?(?:million|lakhs?|crores?))?\s+/i;
+/**
+ * The text layer splits a number after its leading digits: "3 18.45" for 318.45, "9 ,681.22" for 9,681.22. The second
+ * form has one reading; the first may also be a note number before a figure, so both readings are kept.
+ */
+const SPLIT_LEAD = /(?<![\d.,])(\d{1,2}) (\d{1,2}\.\d{2}|\d{2,3}(?:,\d{2,3})*\.\d+)(?!\d)/g;
+function readingsOf(rest: string): Array<Array<number | null>> {
+  const tidy = rest.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/(\d) (?=,\d{2,3})/g, '$1');
+  const plain = figuresOf(tidy);
+  const joined = tidy.replace(SPLIT_LEAD, '$1$2');
+  return joined === tidy ? [plain] : [plain, figuresOf(joined)];
+}
+
+/** The figures that fill `count` columns: a leading note number is the one extra a table row may carry. */
+function fitting(readings: ReadonlyArray<Array<number | null>>, count: number): Array<Array<number | null>> {
+  return readings.flatMap((f) =>
+    f.length === count ? [f] : f.length === count + 1 && Number.isInteger(f[0]) ? [f.slice(1)] : []);
+}
+
+/** The filing's figure in crore is the page's, to the two decimals the page prints. */
+const sameCrore = (figure: number, unit: number, crore: number): boolean => Math.abs(figure * unit - crore) <= 0.005 + 1e-9;
+
+export interface PeriodFigure {
+  periodEnd: string;
+  crore: number;
+}
+
+/**
+ * A wrapped column head cannot be read back into columns. The row then proves itself: every period the page prints
+ * stands on it, newest first, and the head names every one of those years. The row may carry only the part-year
+ * columns the page leaves out: the year-earlier twin in second place, or both part-years before full years alone.
+ */
+function rowIsSeries(figures: Array<number | null>, unit: number, series: readonly PeriodFigure[], head: string): boolean {
+  const newest = [...series].sort((a, b) => (a.periodEnd < b.periodEnd ? 1 : -1));
+  if (newest.length < 3 || new Set(newest.map((s) => s.crore)).size !== newest.length) return false;
+  if (!newest.every((s) => new RegExp(`(?:\\b|20)${s.periodEnd.slice(2, 4)}\\b`).test(head))) return false;
+  const partYear = !newest[0].periodEnd.slice(5).startsWith('03');
+  const values =
+    figures.length === newest.length ? figures
+    : partYear && figures.length === newest.length + 1 ? [figures[0], ...figures.slice(2)]
+    : !partYear && figures.length === newest.length + 2 ? figures.slice(2)
+    : null;
+  return !!values && values.every((v, i) => v !== null && sameCrore(v, unit, newest[i].crore));
+}
+
+const PROFIT_ROW = /^\s*(?:[ivx]+\.?\s+|\(?[a-z0-9]{1,3}[).]\s+|\d{1,2}\s+)?(?:restated\s+)?(?:net\s+)?(?:profit\s*(?:\/\s*\(?\s*loss\s*\)?)?|\(loss\)\s*\/\s*profit)\s*(?:\/\s*)?(?:after\s+tax(?:es|ation)?|for\s+the\s+(?:period|year)s?(?:\s*\/\s*(?:period|year)s?)?)(?:\s*\((?![\d,]+\.\d)[^)]*\))?(?:\s+for\s+the\s+(?:period|year)(?:\s*\/\s*(?:period|year))?)?(?:\s*\((?![\d,]+\.\d)[^)]*\))?(?:\s*₹\s*(?:in\s+)?(?:million|lakhs?|crores?))?\s+/i;
+/** The unrestated books, which a restatement note sets beside the restated profit. */
+const NOT_RESTATED = /previous\s+(?:indian\s+)?gaap|as\s+per\s+(?:the\s+)?(?:audited|previous)|annuali[sz]ed/i;
 
 /**
  * Only the issuer's restated profit and loss statement proves a profit: a subsidiary's or a peer's table elsewhere
@@ -107,25 +154,36 @@ const PROFIT_ROW = /^\s*(?:[ivx]+\.?\s+|\(?[a-z0-9]{1,3}[).]\s+|\d{1,2}\s+)?(?:r
 const STATEMENT_PAGE = /restated[\s\S]{0,80}?statement\s+of\s+profits?\s+(?:and|&)\s+loss(?:es)?/i;
 
 /** Is `crore` the filing's profit after tax for the period ending `periodEnd`, everywhere the filing tables it? */
-export function profitProven(pages: FilingPages, periodEnd: string, crore: number): boolean {
+export function profitProven(
+  pages: FilingPages,
+  periodEnd: string,
+  crore: number,
+  series: readonly PeriodFigure[] = [],
+): boolean {
+  const inSeries = series.some((s) => s.periodEnd === periodEnd && s.crore === crore);
   let agreed = 0;
   for (const page of pages) {
-    if (!STATEMENT_PAGE.test(page)) continue;
     const lines = page.split('\n');
+    // The title heads the page. Further down it is a note's table: an associate's or a subsidiary's figures.
+    if (!STATEMENT_PAGE.test(lines.slice(0, TITLE_REACH).join('\n'))) continue;
     for (let at = 0; at < lines.length; at++) {
       const label = PROFIT_ROW.exec(lines[at]);
-      if (!label) continue;
-      const figures = figuresOf(lines[at].slice(label[0].length));
-      if (figures.length < 2) continue;
-      const columns = columnsAbove(lines, at);
+      if (!label || NOT_RESTATED.test(lines[at])) continue;
+      const readings = readingsOf(lines[at].slice(label[0].length));
       const unit = unitOf(page);
-      if (!columns || unit === null) continue;
-      // A leading note number is the one extra a table row may carry.
-      const values = figures.length === columns.length + 1 && Number.isInteger(figures[0]) ? figures.slice(1) : figures;
-      const i = columns.indexOf(periodEnd);
-      if (values.length !== columns.length || i < 0 || values[i] === null) continue;
-      // The filing's figure in crore, to the two decimals the page prints.
-      if (Math.abs(Math.round(values[i]! * unit * 100) / 100 - crore) > 0.005) return false;
+      if (unit === null || readings.every((f) => f.length < 2)) continue;
+      const columns = columnsAbove(lines, at);
+      const fits = columns ? fitting(readings, columns.length) : [];
+      const i = columns ? columns.indexOf(periodEnd) : -1;
+      // Two readings that both fill the columns and disagree on this one tell nothing.
+      const value = i >= 0 && fits.length > 0 && fits.every((f) => f[i] === fits[0][i]) ? fits[0][i] : undefined;
+      if (value === undefined) {
+        const head = lines.slice(0, at).join('\n');
+        if (inSeries && readings.some((f) => rowIsSeries(f, unit, series, head) || (f.length > 1 && Number.isInteger(f[0]) && rowIsSeries(f.slice(1), unit, series, head)))) agreed++;
+        continue;
+      }
+      if (value === null) continue;
+      if (!sameCrore(value, unit, crore)) return false;
       agreed++;
     }
   }
@@ -135,7 +193,7 @@ export function profitProven(pages: FilingPages, periodEnd: string, crore: numbe
 const COUNT = '([\\d,]{5,})';
 /** One row per share count: the words that name its row in the offer and capital structure tables. */
 const SHARE_ROWS = {
-  sharesPreIssue: /equity\s+shares\s+(?:of\s+[^\n]{0,60}?\s+)?outstanding\s+(?:prior\s+to|before)\s+the\s+(?:issue|offer)/i,
+  sharesPreIssue: /equity\s+shares\s+(?:of\s+[^\n]{0,60}?\s+)?outstanding\s+(?:prior(?:\s+to)?|before)(?:\s+the)?(?=\s+(?:issue|offer)\b|\s+\d[\d, ]{5,}|\s*$)/i,
   sharesPostIssue: /equity\s+shares\s+(?:of\s+[^\n]{0,60}?\s+)?outstanding\s+after\s+the\s+(?:issue|offer)/i,
   totalSharesAtCap: /^\s*(?:public\s+)?(?:issue|offer)\s+of\s+equity\s+shares/i,
   freshSharesAtCap: /^\s*(?:(?:of\s+which|which\s+includes)\s*:?\s*)?fresh\s+(?:issue|offer)\b/i,
@@ -170,7 +228,7 @@ export function shareCountProven(pages: FilingPages, field: ShareCountField, cou
     for (let at = 0; at < lines.length; at++) {
       if (!label.test(lines[at])) continue;
       // The number sits on the row or wraps to the next line; a "[●]" still to be priced gives none.
-      const row = `${lines[at]} ${lines[at + 1] ?? ''}`;
+      const row = `${lines[at]} ${lines[at + 1] ?? ''}`.replace(/(?<![\d,])(\d{1,2}) (?=,\d{2,3})/g, '$1');
       const from = row.slice(row.search(label));
       const found = new RegExp(`${COUNT}\\s*[\\*\\^#]*\\s*equity\\s+shares`, 'i').exec(from);
       if (!found || from.slice(0, found.index).includes('[●]')) continue;
@@ -195,32 +253,47 @@ const PROMOTER_HEAD =
   /^\s*(?:(?:the\s+)?(?:names?\s+of\s+)?(?:the\s+|our\s+)?promoters?(?:\s+of\s+(?:our|the)\s+company)?)\s*(?::|\bare\b|\bis\b|$)\s*/i;
 /** What ends the list. A list that runs into none of these was not read whole. */
 const PROMOTER_END =
-  /^\s*(?:details\s+of|initial\s+public|public\s+(?:issue|offer)|total\s+(?:issue|offer)|issue\s+of|offer\s+of|offer\s+details|price\s+band|type\b|our\s+company)/i;
+  /^\s*(?:details\s+of|initial\s+public|public\s+(?:issue|offer)|total\s+(?:issue|offer)|issue\s+of|offer\s+of|offer\s+details|price\s+band|type\b|our\s+company|the\s+(?:issue|offer)\b)/i;
 
-/** The names the cover gives as promoters, or null when the cover has none or the list cannot be read whole. */
-function coverPromoters(pages: FilingPages): string[] | null {
+/** A pincode or a place followed by a comma: the other column of a two-column cover, after the last name. */
+const ADDRESS = /\b\d{6}\b|\b(?:mumbai|delhi|pune|kolkata|ahmedabad|chennai|bengaluru|maharashtra|gujarat|india)\b\s*,/i;
+/** The list has reached its last name: "A, B and C". */
+const CLOSED_LIST = /,[^,]*(?:\band\b|&)[^,]*[a-z]\s*$/i;
+
+/** The text the cover gives as its promoter list, or null when it has none or the list cannot be read whole. */
+function coverPromoterList(pages: FilingPages): string | null {
   for (const page of pages.slice(0, 5)) {
     const lines = page.split('\n');
     const at = lines.findIndex((l) => PROMOTER_HEAD.test(l));
     if (at < 0) continue;
     const list = [lines[at].replace(PROMOTER_HEAD, '')];
     let next = at + 1;
-    while (next < lines.length && next <= at + 6 && !PROMOTER_END.test(lines[next])) list.push(lines[next++]);
-    if (next >= lines.length || !PROMOTER_END.test(lines[next])) return null;
-    const names = list
-      .join(' ')
-      .split(/\s*(?:,|&|\band\b|(?=\((?:[ivx]+|\d)\)))\s*/i)
-      .map(personKey)
-      .filter(Boolean);
-    return names.length > 0 ? names : null;
+    while (next < lines.length && next <= at + 6 && !PROMOTER_END.test(lines[next])) {
+      if (ADDRESS.test(lines[next]) && CLOSED_LIST.test(list.join(' '))) return list.join(' ');
+      list.push(lines[next++]);
+    }
+    return next < lines.length && PROMOTER_END.test(lines[next]) ? list.join(' ') : null;
   }
   return null;
 }
 
-/** Every page name is on the filing's cover, spelled the same, and the cover names no one more. */
+/** A name without its spaces, so "Jaswant Singh" and "Jaswantsingh" are one person. */
+const closedUp = (name: string): string => personKey(name.replace(/&/g, ' and ')).replace(/ /g, '');
+
+/** What may stand between the names of a list: "and", list numbers and honorifics. */
+const BETWEEN = /^(?:and|i|ii|iii|iv|v|vi|vii|viii|ix|x|\d|mr|mrs|ms|miss|dr|shri|smt|ms)*$/;
+
+/**
+ * Every page name is on the filing's cover, spelled the same, and the cover names no one more: taking the page's
+ * names out of the cover's list leaves nothing but what joins names. A name may hold "and" or "&" itself.
+ */
 export function promotersProven(pages: FilingPages, names: readonly string[]): boolean {
-  const cover = coverPromoters(pages);
-  if (!cover || names.length === 0) return false;
-  const want = new Set(names.map(personKey));
-  return want.size === new Set(cover).size && cover.every((n) => want.has(n));
+  const list = coverPromoterList(pages);
+  if (list === null || names.length === 0) return false;
+  let rest = list.split(/,/).map(closedUp).join('|');
+  for (const name of [...new Set(names.map(closedUp))].sort((a, b) => b.length - a.length)) {
+    if (!name || !rest.includes(name)) return false;
+    rest = rest.replace(name, '|');
+  }
+  return rest.split('|').every((piece) => BETWEEN.test(piece));
 }

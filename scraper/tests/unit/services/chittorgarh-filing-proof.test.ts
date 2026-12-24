@@ -26,6 +26,53 @@ Particulars For the period ended September 30, For the year ended March 31,
 2026 2025 2026 2025 2024
 Profit for the period/year 3,204.98 1,937.93 4,157.32 3,731.50 3,090.39`;
 
+/** The column head wraps so that no column can be read back (Carlsberg, 24 Dec 2026). */
+const WRAPPED = `SUMMARY OF RESTATED CONSOLIDATED STATEMENT OF PROFIT AND LOSS
+(in ₹ million, except as otherwise stated)
+Particulars For the six For the six For the fiscal For the fiscal For the fiscal
+month period month period ended March ended March ended March
+ended ended 31, 2026 31, 2025 31, 2024
+September 30, September 30,
+2026 2025
+Restated profit for the period/year (VII + VIII = IX) 3,063.87 2,907.58 5,345.07 4,379.43 3,210.25`;
+
+const SERIES = [
+  { periodEnd: '2026-09-30', crore: 306.39 },
+  { periodEnd: '2026-03-31', crore: 534.51 },
+  { periodEnd: '2025-03-31', crore: 437.94 },
+  { periodEnd: '2024-03-31', crore: 321.03 },
+];
+
+describe('profitProven on real layout faults', () => {
+  it('proves a row under a wrapped head only when every period stands on it in order', () => {
+    expect(profitProven([WRAPPED], '2026-03-31', 534.51, SERIES)).toBe(true);
+    expect(profitProven([WRAPPED], '2026-03-31', 534.51)).toBe(false);
+    const swapped = SERIES.map((s, i) => (i === 1 ? { ...s, crore: 437.94 } : i === 2 ? { ...s, crore: 534.51 } : s));
+    expect(profitProven([WRAPPED], '2026-03-31', 437.94, swapped)).toBe(false);
+    expect(profitProven([WRAPPED], '2026-03-31', 534.51, SERIES.slice(0, 2))).toBe(false);
+  });
+
+  it('reads a number the text layer split after its leading digit', () => {
+    const split = INCRED.replace('3,204.98 1,937.93', '3 ,204.98 1 ,937.93').replace('4,157.32', '4 ,157.32');
+    expect(profitProven([split], '2026-03-31', 415.73)).toBe(true);
+    // "3 204.98" is a note number and a figure, or one figure: that column is unproven, the others are not.
+    const either = INCRED.replace('3,204.98', '3 204.98');
+    expect(profitProven([either], '2026-09-30', 320.5)).toBe(false);
+    expect(profitProven([either], '2026-09-30', 20.5)).toBe(false);
+    expect(profitProven([either], '2025-09-30', 193.79)).toBe(true);
+  });
+
+  it('refuses a statement title met far down a page, as in a note on an associate', () => {
+    const note = `Notes to the restated financial information\n${'text\n'.repeat(12)}${POLO}`;
+    expect(profitProven([note], '2026-03-31', 21.67)).toBe(false);
+  });
+
+  it('does not read the unrestated books of a restatement note', () => {
+    const page = `${POLO}\nProfit after tax as per previous GAAP 1.00 2.00 3.00 4.00`;
+    expect(profitProven([page], '2026-03-31', 21.67)).toBe(true);
+  });
+});
+
 describe('profitProven', () => {
   it("takes the row's own year column, in the filing's unit", () => {
     expect(profitProven([POLO], '2026-03-31', 21.67)).toBe(true);
@@ -86,6 +133,23 @@ PORTION I.E., NET OFFER OF 28,49,600 EQUITY SHARES OF FACE VALUE OF ₹10 EACH`;
     expect(shareCountProven([marketMaker], 'marketMakerShares', 150400)).toBe(true);
     expect(shareCountProven([marketMaker], 'marketMakerShares', 2849600)).toBe(false);
     expect(shareCountProven([marketMaker], 'marketMakerShares', 126400)).toBe(false);
+  });
+});
+
+describe('cover layouts', () => {
+  const cover = (list: string) => [`${list}\nDETAILS OF THE ISSUE TO THE PUBLIC`];
+
+  it('keeps a company name that holds "and" whole, and reads a name the page spaces differently', () => {
+    const pages = cover('OUR PROMOTERS: MOHIT GUPTA, MANJU GUPTA AND VANDANA RUBBER AND CHEMICALS PRIVATE\nLIMITED');
+    expect(promotersProven(pages, ['Mohit Gupta', 'Manju Gupta', 'Vandana Rubber & Chemicals Pvt.Ltd.'])).toBe(true);
+    expect(promotersProven(pages, ['Mohit Gupta', 'Vandana Rubber & Chemicals Pvt.Ltd.'])).toBe(false);
+    expect(promotersProven(cover('OUR PROMOTERS: JASWANTSINGH SARNA'), ['Jaswant Singh Sarna'])).toBe(true);
+  });
+
+  it('stops at an address once the list has reached its last name, and only then', () => {
+    const names = ['A Vora', 'B Vora', 'C Vora'];
+    expect(promotersProven(cover('PROMOTERS OF OUR COMPANY: A VORA, B VORA AND C VORA\nGhatkopar East, Mumbai,\nMaharashtra, India, 400075'), names)).toBe(true);
+    expect(promotersProven(cover('PROMOTERS OF OUR COMPANY: A VORA, B VORA,\nGhatkopar East, Mumbai,\nC VORA AND D VORA'), names.slice(0, 2))).toBe(false);
   });
 });
 

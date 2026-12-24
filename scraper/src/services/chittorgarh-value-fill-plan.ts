@@ -252,6 +252,8 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       columns.set(financialStatementsRowKey(fiscalYearOf(p.end), 'RESTATED') ?? '', { end: p.end, values });
     }
   }
+  // Every profit the page prints, which a row with an unreadable column head is checked against as a whole.
+  const series = [...columns.values()].flatMap((c) => (c.values.pat === undefined ? [] : [{ periodEnd: c.end, crore: c.values.pat }]));
   const storedByKey = new Map(input.statements.map((r) => [financialStatementsRowKey(r.fiscalYear, r.basis) ?? '', r]));
   for (const key of new Set([...columns.keys(), ...storedByKey.keys()])) {
     const column = columns.get(key);
@@ -269,7 +271,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     });
     for (const c of STATEMENT_PROVEN_COLUMNS) {
       const crore = column?.values[c];
-      const proven = (end: string, value: number) => profitProven(input.filingPages ?? [], end, value);
+      const proven = (end: string, value: number) => profitProven(input.filingPages ?? [], end, value, series);
       if (fillable && crore !== undefined && proven(column!.end, crore)) {
         const written = cell('financial_statements', key, c, prior?.[c], inUnit(crore, unit));
         if (written) cells.push(written);
