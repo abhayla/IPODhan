@@ -70,7 +70,7 @@ export function withheldRows(detail, rules) {
 
 const isLoss = (r) => r.change === 'blanked' || r.change === 'blanked_at_deploy';
 /** The rows that fail the gate: a wrong value that changes, or a proven value that goes blank. */
-export const holdsBack = (rows) => rows.filter((r) => (isLoss(r) ? r.verdict === 'matches' : r.change !== 'same' && r.verdict === 'wrong' && !r.storedOnly));
+export const holdsBack = (rows) => rows.filter((r) => (isLoss(r) ? r.verdict === 'matches' || r.printed : r.change !== 'same' && r.verdict === 'wrong' && !r.storedOnly));
 
 /** What the page itself prints, so a stored value it hides or relabels is not judged as a shown one. */
 export function pageFlags(html) {
@@ -106,6 +106,12 @@ export function pageCells(html) {
   }
   return out;
 }
+
+/**
+ * Finding a value in a document's text does not prove it (wrong row, wrong year, wrong date line), so it is never
+ * 'matches': it says where to look. `printed` keeps such a value holding the release back if it goes blank.
+ */
+const byHand = ({ source, note }) => ({ verdict: 'not_provable', printed: true, source, note: `printed on ${source} (${note}), check by hand` });
 
 /**
  * A statement figure is proven when one labelled line of the document prints the row's full years together, in page
@@ -148,7 +154,7 @@ export function judgeStatement(key, value, detail, filings, cg) {
       if (hit) { printed = { source: `${doc.type} page ${hit.page}`, note: `${hit.note}, and Chittorgarh agrees on the year` }; break; }
     }
   }
-  if (printed) return { verdict: 'matches', ...printed };
+  if (printed) return byHand(printed);
   return { verdict: 'not_provable', source: null, note: !filings.length ? 'no readable offer document' : 'the years are not printed together on a labelled line' };
 }
 
@@ -525,9 +531,7 @@ export function judge({ key, value, detail, rules = [], filings = [], cg = null,
   }
   if (agrees === false) return { verdict: 'disputed', source: printed?.source ?? 'Chittorgarh', note: `Chittorgarh prints ${other}, we show ${value}${printed ? `; ours is ${printed.note}` : '; ours was not found in the document'}` };
   // A yearly figure found in a labelled row can still be another year or a subsidiary: it needs a second reading.
-  if (printed && spec?.yearly && agrees !== true) return { verdict: 'not_provable', source: printed.source, note: `${printed.note}; which year it belongs to is not confirmed` };
-  if (printed && spec?.needsSecond && agrees !== true) return { verdict: 'not_provable', source: printed.source, note: `${printed.note}; whether it is the figure before or after the issue is not confirmed` };
-  if (printed) return { verdict: 'matches', ...printed };
+  if (printed) return byHand(printed);
   return { verdict: 'not_provable', source: null, note: !spec ? 'no automatic proof for this field' : !filings.length ? 'no readable offer document' : 'not found in the offer document' };
 }
 
@@ -552,6 +556,7 @@ export function summarize(rows) {
     changedValues: changed.length, ...totals,
     provenShare: changed.length ? Number(((totals.matches + totals.wrong) / changed.length).toFixed(3)) : null,
     blanked: blanked.length, correctValuesGoingBlank: blanked.filter((r) => r.verdict === 'matches').length,
+    printedValuesGoingBlank: blanked.filter((r) => r.printed).length, checkByHand: changed.filter((r) => r.printed).length,
     wrongUnchanged: rows.filter((r) => r.change === 'same' && r.verdict === 'wrong' && !r.storedOnly).length,
     wrongStoredNotShown: rows.filter((r) => r.storedOnly).length,
   };
@@ -570,12 +575,14 @@ export function renderReport({ summary, rows, unread, owners = {}, header }) {
   return [
     header, '',
     `Changed or new values: ${summary.changedValues}. Matches the filing, exchange or arithmetic: ${summary.matches}. Wrong: ${summary.wrong}. Disputed: ${summary.disputed}. Not provable: ${summary.not_provable}.`,
-    `Proven either way: ${summary.provenShare === null ? 'none' : `${(summary.provenShare * 100).toFixed(1)}%`}. Values going blank: ${summary.blanked} (${summary.correctValuesGoingBlank} of them proven correct). Wrong values the release leaves unchanged: ${summary.wrongUnchanged}.`,
+    `Proven either way: ${summary.provenShare === null ? 'none' : `${(summary.provenShare * 100).toFixed(1)}%`}. Values going blank: ${summary.blanked} (${summary.correctValuesGoingBlank} of them proven correct, ${summary.printedValuesGoingBlank} printed in the document). Changed values to check by hand: ${summary.checkByHand}. Wrong values the release leaves unchanged: ${summary.wrongUnchanged}.`,
     ...(unread.length ? ['', `Not compared (page unread on one side): ${unread.join(', ')}.`] : []),
     ...table('Wrong', rows.filter((r) => r.verdict === 'wrong' && r.change !== 'same' && !isLoss(r) && !r.storedOnly)),
     ...table('Correct values going blank', rows.filter((r) => isLoss(r) && r.verdict === 'matches')),
     ...table('Disputed: settle by hand before release', rows.filter((r) => r.verdict === 'disputed' && !isLoss(r))),
-    ...table('Other values going blank', rows.filter((r) => isLoss(r) && r.verdict !== 'matches')),
+    ...table('Going blank but printed in the document: check by hand before release', rows.filter((r) => isLoss(r) && r.printed)),
+    ...table('Other values going blank', rows.filter((r) => isLoss(r) && r.verdict !== 'matches' && !r.printed)),
+    ...table('Printed in the document: check by hand', rows.filter((r) => r.printed && !isLoss(r) && r.change !== 'same')),
     ...table('Wrong and unchanged by this release', rows.filter((r) => r.verdict === 'wrong' && r.change === 'same' && !r.storedOnly)),
     ...table('Wrong stored values the page does not show (repair owed, do not hold the release)', rows.filter((r) => r.storedOnly)),
     '', '## Not provable, by field', '', '| Field | Values |', '|---|---|',

@@ -59,7 +59,7 @@ test('wrong values are never proven: another number, another row, a blank', () =
 test('a yearly figure in a labelled row needs a second reading of its year', () => {
   const input = { key: 'financialData.netWorth', value: '137.45', detail: {}, filings: [{ type: 'RHP', lines: oswal }] };
   assert.equal(judge(input).verdict, 'not_provable');
-  assert.equal(judge({ ...input, cg: { figures: { '2026.netWorth': 137.45 } } }).verdict, 'matches');
+  assert.equal(judge({ ...input, cg: { figures: { '2026.netWorth': 137.45 } } }).printed, true);
   assert.equal(judge({ ...input, cg: { figures: { '2026.netWorth': 200 } } }).verdict, 'disputed');
 });
 
@@ -70,7 +70,7 @@ test('a second opinion alone never proves a value', () => {
 test('a face value the document does not print is wrong (Paptech Rs 1 for Rs 10)', () => {
   const lines = filingLines(Array(5).fill('Equity Shares of face value of ₹ 10 each').join('\n'));
   assert.equal(judge({ key: 'ipo.faceValue', value: 1, detail: {}, filings: [{ type: 'RHP', lines }] }).verdict, 'wrong');
-  assert.equal(judge({ key: 'ipo.faceValue', value: 10, detail: {}, filings: [{ type: 'RHP', lines }] }).verdict, 'matches');
+  assert.equal(judge({ key: 'ipo.faceValue', value: 10, detail: {}, filings: [{ type: 'RHP', lines }] }).printed, true);
 });
 
 test('promoter holding that differs from the second site is disputed (Integris 28.79 against 83.50)', () => {
@@ -138,13 +138,13 @@ test('a statement table that disappears from the page is a lost correct value', 
   assert.ok(lost.some((c) => c.key === 'page.statement.Basic EPS.FY2026'));
   const filings = [{ type: 'RHP', lines: filingLines('Earnings per share FY2026 FY2025 FY2024\n(1) Basic 1.53 1.58 1.41') }];
   const eps = judge({ key: 'page.statement.Basic EPS.FY2026', value: '1.53', detail: before, filings });
-  assert.equal(eps.verdict, 'matches');
+  assert.equal(eps.printed, true);
   assert.deepEqual(holdsBack([{ change: 'blanked', ...eps }]).length, 1);
 });
 
 test('a statement figure printed out of its year order, or alone, is not proven', () => {
   const detail = { page: pageCells(oswalPage) };
-  const judged = (text) => judge({ key: 'page.statement.Basic EPS.FY2026', value: '1.53', detail, filings: [{ type: 'RHP', lines: filingLines(text) }] }).verdict;
+  const judged = (text) => judge({ key: 'page.statement.Basic EPS.FY2026', value: '1.53', detail, filings: [{ type: 'RHP', lines: filingLines(text) }] }).printed ? 'printed' : 'not_provable';
   assert.equal(judged('(1) Basic 1.41 1.53 1.58'), 'not_provable');
   assert.equal(judged('(1) Basic 1.53'), 'not_provable');
 });
@@ -157,8 +157,8 @@ test('an unread page hides no value', () => {
 test('a figure printed in lakhs matches our crore figure to its rounding, and a neighbour does not', () => {
   const detail = { page: { 'statement.Revenue from operations.FY2024': '46.12', 'statement.Revenue from operations.FY2025': '51.1', 'statement.Revenue from operations.FY2026': '62.25' } };
   const filings = [{ type: 'RHP', lines: filingLines('Particulars June 30, 2026 Fiscal 2026 Fiscal 2025 Fiscal 2024\nRevenue from Operations(1) 3,594.61 6,224.74 5,109.92 4,612.10') }];
-  const judged = (value) => judge({ key: 'page.statement.Revenue from operations.FY2026', value, detail, filings }).verdict;
-  assert.equal(judged('62.25'), 'matches');
+  const judged = (value) => judge({ key: 'page.statement.Revenue from operations.FY2026', value, detail, filings }).printed ? 'printed' : 'not_provable';
+  assert.equal(judged('62.25'), 'printed');
   assert.equal(findInFiling('financialData.revenueFy2026', '62.30', filings[0].lines), null);
 });
 
@@ -182,8 +182,8 @@ test('a stored value the page hides or relabels is listed apart and holds nothin
 test('a statement row whose years the document header contradicts is not proven', () => {
   const filings = [{ type: 'RHP', lines: filingLines('Earnings per share FY2026 FY2025 FY2024 FY2023\n(1) Basic 1.53 1.58 1.41 1.20') }];
   const page = (a, b, c) => ({ page: { 'statement.Basic EPS.FY2024': a, 'statement.Basic EPS.FY2025': b, 'statement.Basic EPS.FY2026': c } });
-  const judged = (detail, value) => judge({ key: 'page.statement.Basic EPS.FY2026', value, detail, filings }).verdict;
-  assert.equal(judged(page('1.41', '1.58', '1.53'), '1.53'), 'matches');
+  const judged = (detail, value) => judge({ key: 'page.statement.Basic EPS.FY2026', value, detail, filings }).printed ? 'printed' : 'not_provable';
+  assert.equal(judged(page('1.41', '1.58', '1.53'), '1.53'), 'printed');
   assert.equal(judged(page('1.53', '1.58', '1.41'), '1.41'), 'not_provable'); // reversed
   assert.equal(judged(page('1.20', '1.41', '1.58'), '1.58'), 'not_provable'); // one year behind
 });
@@ -223,10 +223,21 @@ test('a date is bound to the one event named just before it, in wrapped and one-
 
 test('the year order comes from the nearest header only, in every form it is printed', () => {
   const page = (a, b, c) => ({ page: { 'statement.Basic EPS.FY2024': a, 'statement.Basic EPS.FY2025': b, 'statement.Basic EPS.FY2026': c } });
-  const judged = (header, detail, value) => judge({ key: 'page.statement.Basic EPS.FY2026', value, detail, filings: [{ type: 'RHP', lines: filingLines(`Earnings for Fiscal 2024, Fiscal 2025 and Fiscal 2026 is given below\n${header}\nBasic 1.53 1.58 1.41`) }] }).verdict;
+  const judged = (header, detail, value) => judge({ key: 'page.statement.Basic EPS.FY2026', value, detail, filings: [{ type: 'RHP', lines: filingLines(`Earnings for Fiscal 2024, Fiscal 2025 and Fiscal 2026 is given below\n${header}\nBasic 1.53 1.58 1.41`) }] }).printed ? 'printed' : 'not_provable';
   for (const header of ['Particulars Fiscal 2026 2025 2024', 'Particulars 31-Mar-26 31-Mar-25 31-Mar-24', 'Particulars FY26 FY25 FY24', 'Particulars\nMarch 31, 2026 2025 2024']) {
-    assert.equal(judged(header, page('1.41', '1.58', '1.53'), '1.53'), 'matches', header);
+    assert.equal(judged(header, page('1.41', '1.58', '1.53'), '1.53'), 'printed', header);
     assert.equal(judged(header, page('1.53', '1.58', '1.41'), '1.41'), 'not_provable', header);
   }
   assert.equal(judged('Particulars', page('1.53', '1.58', '1.41'), '1.41'), 'not_provable');
+});
+
+test('text found in a document never reads as matches, and still holds a blanked value back', () => {
+  const lines = filingLines('Bid/Offer closes on December 10, 2026\nEarnings per share Fiscal 2026 2025 2024\nBasic 1.53 1.58 1.41\nWebsite www.example.co.in');
+  const detail = { ipo: {}, page: { 'statement.Basic EPS.FY2024': '1.41', 'statement.Basic EPS.FY2025': '1.58', 'statement.Basic EPS.FY2026': '1.53' } };
+  for (const [key, value] of [['ipo.closeDate', '2026-12-10'], ['page.statement.Basic EPS.FY2026', '1.53'], ['ipo.companyWebsite', 'https://www.example.co.in']]) {
+    const verdict = judge({ key, value, detail, filings: [{ type: 'RHP', lines }] });
+    assert.equal(verdict.verdict, 'not_provable', key);
+    assert.match(verdict.note, /printed on RHP page 1 .*check by hand/, key);
+    assert.equal(holdsBack([{ key, change: 'blanked', ...verdict }]).length, 1, key);
+  }
 });

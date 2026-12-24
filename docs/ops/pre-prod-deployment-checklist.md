@@ -61,7 +61,8 @@ node $S --out value-release --gate                                              
 - `--withheld file.json` names the candidate's read-time hiding rules, to list production values they will blank.
 - `--owners file.json` names the PR or switch beside each field.
 - Known limits: reads the public API, so a tile hidden only by the page is not seen (compare
-  `scripts/audit-page-completeness.mjs` before and after for that); proof of a printed figure is by its labelled line.
+  `scripts/audit-page-completeness.mjs` before and after for that); a value found in a document's text is never `matches`
+  (it reads `printed on <page>, check by hand`); only arithmetic, the exchange price file and a hand verdict prove one.
 
 ## C. The window
 
