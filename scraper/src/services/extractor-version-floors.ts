@@ -112,8 +112,11 @@
  *
  * E-upcoming-28dec-complete takes '@2026-12-24t': the category split is judged by the spec 1.3 field 50
  * bounds, so a QIB portion under 50 is read instead of leaving the draft's split on the page.
+ *
+ * E-reservation-counts-dots takes '@2026-12-24u': a filing that prints [●] for its category share counts is
+ * recorded as doing so (D106).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24t';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24u';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -212,6 +215,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
   // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  'extract_filing.py@2026-12-24u': ['RHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
