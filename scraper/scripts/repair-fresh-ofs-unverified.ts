@@ -25,6 +25,7 @@ import { sql } from 'drizzle-orm';
 import { decideSplitAgainstIssueSize, type SplitGuardVerdict } from '../src/services/fresh-ofs-issue-size-guard.js';
 import { blankUnverifiedPair } from '../src/services/filing-persist-deps.js';
 import { sharesOfferedReadingsSql } from '../src/services/exchange-shares-offered-reading.js';
+import { openIssueSizeConflictsSql, statedIssueTotalsSql } from '../src/services/issue-size-conflict-readings.js';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { guardCacheInvalidation, openRepairDb } from './lib/repair-tool.js';
@@ -53,7 +54,8 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
               AND f.field_name = 'issueSize' AND f.row_key = '' LIMIT 1) AS "issueSizeSource",
            ${sharesOfferedReadingsSql()} AS "issueSizeWitnesses",
            EXISTS (SELECT 1 FROM data_conflicts c WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.field_name = 'issueSize'
-              AND c.severity = 'CRITICAL' AND c.resolved_at IS NULL) AS "openCritical"
+              AND c.severity = 'CRITICAL' AND c.resolved_at IS NULL) AS "openCritical",
+           ${openIssueSizeConflictsSql()} AS "openConflicts", ${statedIssueTotalsSql()} AS "statedTotals"
       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
      WHERE d.fresh_issue IS NOT NULL AND d.ofs_issue IS NOT NULL
        AND (SELECT count(*) FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipo_details' AND f.row_key = ''
@@ -69,6 +71,8 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
     const verdict = decideSplitAgainstIssueSize({
       issueSize: r.issueSize as string | null, issueSizeSource: r.issueSizeSource as string | null,
       openCriticalIssueSizeConflict: r.openCritical === true,
+      openIssueSizeConflicts: Array.isArray(r.openConflicts) ? (r.openConflicts as never) : null,
+      statedIssueTotals: Array.isArray(r.statedTotals) ? (r.statedTotals as never) : null,
       issueSizeWitnesses: Array.isArray(r.issueSizeWitnesses) ? (r.issueSizeWitnesses as never) : null, fresh: r.fresh as string, ofs: r.ofs as string,
     });
     if (verdict === 'WRITE') continue;

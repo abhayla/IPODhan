@@ -212,6 +212,8 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
         issueSize: cand?.issueSize, issueSizeSource: cand?.issueSizeSource,
         issueSizeWitnesses: Array.isArray(cand?.issueSizeWitnesses) ? (cand?.issueSizeWitnesses as never) : null,
         openCriticalIssueSizeConflict: cand?.openCriticalIssueSizeConflict === true, fresh: values.freshIssue, ofs: values.ofsIssue, wholeIssue,
+        openIssueSizeConflicts: Array.isArray(cand?.openIssueSizeConflicts) ? (cand?.openIssueSizeConflicts as never) : null,
+        statedIssueTotals: Array.isArray(cand?.statedIssueTotals) ? (cand?.statedIssueTotals as never) : null,
       });
       if (guard === 'WRITE') return false;
       s.withheldByIssueSize[guard] = (s.withheldByIssueSize[guard] ?? 0) + 1;

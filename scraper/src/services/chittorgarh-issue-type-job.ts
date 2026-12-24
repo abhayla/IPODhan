@@ -16,6 +16,7 @@
 
 import type { OwnPairToBlank, OwnPairBlanker } from './fresh-ofs-issue-size-guard.js';
 import { sharesOfferedReadingsSql } from './exchange-shares-offered-reading.js';
+import { openIssueSizeConflictsSql, statedIssueTotalsSql } from './issue-size-conflict-readings.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -41,7 +42,8 @@ export interface IssueTypeJobDeps {
     /** OD-180 refresh inputs (fresh/OFS fill only). */
     status?: string | null; storedFresh?: string | null; storedOfs?: string | null; ownFill?: boolean;
     /** OD-237 guard inputs (fresh/OFS fill only). */
-    issueSize?: string | null; issueSizeSource?: string | null; issueSizeWitnesses?: unknown; openCriticalIssueSizeConflict?: boolean }>>;
+    issueSize?: string | null; issueSizeSource?: string | null; issueSizeWitnesses?: unknown; openCriticalIssueSizeConflict?: boolean;
+    openIssueSizeConflicts?: unknown; statedIssueTotals?: unknown }>>;
   /** E1675 (OD-204): the stored-link check over ALL stored rows and the report just read. REQUIRED: the fills fail closed without it. */
   loadUnsafeLinks(records: ReadonlyArray<Record<string, unknown>>): Promise<UnsafeLinkVerdicts>;
   /** OD-261: blank the fresh/OFS fill's own pair (fresh/OFS fill only). */
@@ -260,7 +262,9 @@ export function makeIssueTypeJobDeps(
                    ${sharesOfferedReadingsSql()} as "issueSizeWitnesses",
                    exists (select 1 from ${schema.dataConflicts} c
                      where c.ipo_id = i.id and c.table_name = 'ipos' and c.field_name = 'issueSize'
-                       and c.severity = 'CRITICAL' and c.resolved_at is null) as "openCriticalIssueSizeConflict"
+                       and c.severity = 'CRITICAL' and c.resolved_at is null) as "openCriticalIssueSizeConflict",
+                   ${openIssueSizeConflictsSql()} as "openIssueSizeConflicts",
+                   ${statedIssueTotalsSql()} as "statedIssueTotals"
             from ${schema.ipos} i`
       );
       return res.rows.map((r) => ({
@@ -278,6 +282,8 @@ export function makeIssueTypeJobDeps(
         issueSizeSource: r.issueSizeSource == null ? null : String(r.issueSizeSource),
         issueSizeWitnesses: r.issueSizeWitnesses ?? null,
         openCriticalIssueSizeConflict: r.openCriticalIssueSizeConflict === true,
+        openIssueSizeConflicts: r.openIssueSizeConflicts ?? null,
+        statedIssueTotals: r.statedIssueTotals ?? null,
       }));
     },
     async ensureDetailsRow(ipoId, source) {
