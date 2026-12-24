@@ -149,8 +149,8 @@ export async function loadMarketMakerCandidates(db: any): Promise<MarketMakerCan
       isNull(schema.ipos.hiddenAt),
       or(
         isNull(schema.ipoDetails.marketMakerShares),
-        // Documents are recorded as DRHP whatever their type.
-        sql`exists (select 1 from ${schema.fieldSources} fs where fs.ipo_id = ${schema.ipos.id} and fs.table_name = 'ipo_details' and fs.field_name = 'marketMakerShares' and fs.source = 'DRHP')`
+        // Documents are recorded as DRHP whatever their type. A Chittorgarh fill (D94, last rank) gives way too.
+        sql`exists (select 1 from ${schema.fieldSources} fs where fs.ipo_id = ${schema.ipos.id} and fs.table_name = 'ipo_details' and fs.field_name = 'marketMakerShares' and fs.source in ('DRHP', 'CHITTORGARH'))`
       ),
       ne(schema.ipos.status, 'WITHDRAWN'),
     ));

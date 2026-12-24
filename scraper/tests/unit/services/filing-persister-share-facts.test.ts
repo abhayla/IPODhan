@@ -5,7 +5,8 @@
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../src/services/data-persister.js', () => ({ upsertIPO: vi.fn(async () => 'ipo-id') }));
-vi.mock('../../../src/services/reread-answer-clear.js', () => ({
+vi.mock('../../../src/services/reread-answer-clear.js', async (original) => ({
+  ...(await original<typeof import('../../../src/services/reread-answer-clear.js')>()),
   clearRereadAnswers: vi.fn(async () => ({ cleared: [], held: [], notOlderRead: [], keptHoldBack: [], reopenedPlanRowIds: [] })),
 }));
 vi.mock('../../../src/utils/logger.js', () => ({

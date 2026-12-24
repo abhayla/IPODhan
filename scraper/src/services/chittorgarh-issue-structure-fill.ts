@@ -1,0 +1,235 @@
+/**
+ * E-cg-fill-structure / D94: share structure, reservation, market maker, refund and credit dates and
+ * objective amounts from the IPO's own Chittorgarh page, the last-ranked source. Reads open and
+ * upcoming issues and those closed in the last month; rows are read again daily so a changed page is followed.
+ * Older issues are postponed (owner, 24 Dec 2026).
+ */
+import type { Redis } from 'ioredis';
+import { sql, eq, and } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
+import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
+import { IPORepository } from '@ipodhan/shared';
+import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
+import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
+import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
+import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
+import { makePageJudge } from './page-link-gate.js';
+import type { ReportPage } from './chittorgarh-page-link-plan.js';
+import {
+  planIssueStructureFill,
+  reservationFingerprint,
+  type ColumnPlan,
+  type LastWritten,
+  type StoredStructure,
+} from './chittorgarh-issue-structure-plan.js';
+
+export const STRUCTURE_FILL_BY = 'CHITTORGARH_ISSUE_STRUCTURE_FILL';
+export const STRUCTURE_PAGES_PER_CYCLE = 25;
+/** "Closed in the last month". */
+export const RECENTLY_CLOSED_DAYS = 31;
+const CONFIDENCE = 70;
+const OBJECTIVE_AMOUNTS = 'objectivesAmount';
+const REREAD_AFTER_MS = 20 * 60 * 60 * 1000;
+const TRIED_MEMO_SECONDS = 90 * 24 * 60 * 60;
+
+export interface StructureCandidate {
+  id: string;
+  slug: string;
+  companyName: string;
+  verifierUrl: string;
+}
+
+export interface StructureFillDeps {
+  loadCandidates(): Promise<StructureCandidate[]>;
+  lastTriedAt(ipoId: string): Promise<number | null>;
+  markTried(ipoId: string, at: number): Promise<void>;
+  now?: () => number;
+  fetchHtml(url: string): Promise<string>;
+  pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
+  loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten }>;
+  /** Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written. */
+  apply(candidate: StructureCandidate, plan: ColumnPlan): Promise<string[]>;
+  logger: { info(o: unknown, m: string): void; warn(o: unknown, m: string): void };
+}
+
+export interface StructureFillSummary {
+  candidates: number;
+  read: number;
+  filledIds: string[];
+  written: Record<string, number>;
+  refused: Array<{ slug: string; reason: string }>;
+  identityMismatch: string[];
+  failed: Array<{ slug: string; cause: string }>;
+  systemicFailure: boolean;
+}
+
+/** The new-field write check (D53/D55): a value that fails is left out of the plan. */
+export function gatePlan(plan: ColumnPlan, ipoId: string, companyName: string): string[] {
+  const values: Record<string, unknown> = { ...plan.ipo_details };
+  if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
+  if (plan.reservationSet) values.reservation = plan.reservationSet;
+  const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: { companyName } });
+  for (const field of gate.refused) {
+    delete plan.ipo_details[field];
+    if (field === 'companyWebsite') delete plan.ipos.companyWebsite;
+    if (field === 'reservation') plan.reservationSet = null;
+  }
+  return gate.findings.filter((f) => gate.refused.includes(f.field)).map((f) => `${f.field}: ${f.message}`);
+}
+
+export async function runIssueStructureFillJob(
+  deps: StructureFillDeps,
+  opts: { pagesPerCycle?: number } = {}
+): Promise<StructureFillSummary> {
+  const cap = opts.pagesPerCycle ?? STRUCTURE_PAGES_PER_CYCLE;
+  const now = deps.now ?? Date.now;
+  const s: StructureFillSummary = {
+    candidates: 0, read: 0, filledIds: [], written: {}, refused: [], identityMismatch: [], failed: [], systemicFailure: false,
+  };
+  const all = await deps.loadCandidates();
+  s.candidates = all.length;
+  const due = (await Promise.all(all.map(async (c) => ({ c, last: (await deps.lastTriedAt(c.id)) ?? 0 }))))
+    .filter((r) => now() - r.last >= REREAD_AFTER_MS)
+    .sort((a, b) => a.last - b.last)
+    .slice(0, cap);
+  for (const { c } of due) {
+    s.read++;
+    try {
+      await deps.markTried(c.id, now());
+      const html = await deps.fetchHtml(c.verifierUrl);
+      const pageName = readChittorgarhIssuerPageName(html);
+      if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName) || !(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
+        s.identityMismatch.push(`${c.slug}~${pageName}`);
+        continue;
+      }
+      const page = readChittorgarhIssueStructure(html);
+      const { stored, last } = await deps.loadStored(c.id);
+      const plan = planIssueStructureFill(page, stored, last);
+      for (const reason of [...page.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName)]) s.refused.push({ slug: c.slug, reason });
+      const wrote = await deps.apply(c, plan);
+      if (wrote.length === 0) continue;
+      s.filledIds.push(c.id);
+      for (const key of wrote) s.written[key] = (s.written[key] ?? 0) + 1;
+    } catch (err) {
+      s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
+      deps.logger.warn({ ipoId: c.id, slug: c.slug, source: 'CHITTORGARH', err }, 'issue structure fill: failed');
+    }
+  }
+  s.systemicFailure = s.read >= 3 && s.failed.length * 2 >= s.read;
+  deps.logger.info({ ...s, filledIds: s.filledIds.length }, 'issue structure fill complete');
+  return s;
+}
+
+/** Live wiring. The decisions are in the plan module. */
+export function makeIssueStructureFillDeps(args: {
+  db: any;
+  redis: Redis;
+  filterPatchUnderHold: (tx: any, ipoId: string, table: string, patch: Record<string, unknown>) => Promise<{ patch: Record<string, unknown>; hold: { hidden?: boolean } | null }>;
+  fieldSources: { findByField(ipoId: string, table: string, field: string, rowKey?: string): Promise<{ source: string; dataLineage?: unknown } | null>; withDb(tx: any): { trackFieldUpdate(input: never): Promise<unknown> } };
+  fetchHtml: (url: string) => Promise<string>;
+  listPages?: () => Promise<readonly ReportPage[]>;
+  logger: StructureFillDeps['logger'];
+  today?: () => string;
+}): StructureFillDeps {
+  const { db, redis, fieldSources } = args;
+  const tried = (id: string) => `cg-issue-structure:last-tried:${id}`;
+
+  return {
+    async loadCandidates() {
+      const today = args.today?.() ?? istDayIso(new Date());
+      const res = await db.execute(
+        sql`select id::text as id, slug, company_name as "companyName", verifier_url as "verifierUrl"
+            from ${schema.ipos}
+            where verifier_url like 'https://www.chittorgarh.com/ipo/%'
+              and status::text <> 'WITHDRAWN' and offering_type::text = 'IPO'
+              and (status::text in ('OPEN','UPCOMING') or close_date >= ${today}::date - ${RECENTLY_CLOSED_DAYS}::int)
+            order by open_date desc nulls first`
+      );
+      return res.rows as StructureCandidate[];
+    },
+    async lastTriedAt(id) { return Number(await redis.get(tried(id))) || null; },
+    async markTried(id, at) { await redis.set(tried(id), String(at), 'EX', TRIED_MEMO_SECONDS); },
+    fetchHtml: args.fetchHtml,
+    pageIsOwn: makePageJudge(db, args.listPages),
+
+    async loadStored(ipoId) {
+      const [ipo] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, ipoId));
+      const [details] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, ipoId));
+      const valuations = await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, ipoId));
+      const reservation = await db.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, ipoId));
+      // The row the page reads (web printed-valuation.ts).
+      const valuation = valuations.find((v: any) => v.pricingEvent === 'PROSPECTUS') ?? valuations[0] ?? null;
+      const stored: StoredStructure = {
+        ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
+        details: details ?? null,
+        valuation,
+        reservation,
+      };
+      const written = new Map<string, unknown>();
+      const remember = async (table: string, field: string, rowKey = '') => {
+        const prior = await fieldSources.findByField(ipoId, table, field, rowKey);
+        const lineage = prior?.dataLineage as { method?: string; value?: string; serials?: number[] } | undefined;
+        if (prior?.source !== 'CHITTORGARH' || lineage?.method !== CHITTORGARH_FILL_METHOD) return;
+        written.set(`${table}.${field}`, field === OBJECTIVE_AMOUNTS ? { json: lineage.value, serials: lineage.serials ?? [] } : lineage.value);
+      };
+      await remember('ipos', OBJECTIVE_AMOUNTS);
+      await remember('ipos', 'companyWebsite');
+      for (const f of ['sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered', 'employeeSharesOffered', 'retailMaxAllottees', 'marketMakerShares', 'marketMakerName', 'initiationOfRefundsDate', 'creditOfSharesDate']) await remember('ipo_details', f);
+      if (valuation) for (const f of ['totalSharesAtCap', 'freshSharesAtCap', 'ofsShares']) await remember('ipo_valuation', f, valuation.pricingEvent);
+      await remember('ipo_reservation', 'rows');
+      return { stored, last: (table, field) => written.get(`${table}.${field}`) };
+    },
+
+    async apply(c, plan) {
+      const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)
+        && !plan.reservationSet && plan.reservationAllottees.length === 0;
+      if (nothing) return [];
+      // One transaction: a value without its source row would look like someone else's and never refresh.
+      return db.transaction(async (tx: any) => {
+        const out: string[] = [];
+        const fetchedAt = (await readDatabaseNow(tx)).toISOString();
+        const track = async (tableName: string, fieldName: string, value: unknown, rowKey = '', extra: Record<string, unknown> = {}) => {
+          await fieldSources.withDb(tx).trackFieldUpdate({
+            ipoId: c.id, tableName, rowKey, fieldName, source: 'CHITTORGARH', confidence: CONFIDENCE,
+            dataLineage: { method: CHITTORGARH_FILL_METHOD, url: c.verifierUrl, fetchedAt, value: String(value), ...extra },
+            updatedBy: STRUCTURE_FILL_BY,
+          } as never);
+          out.push(`${tableName}.${fieldName}`);
+        };
+        const { patch, hold } = await args.filterPatchUnderHold(tx, c.id, 'ipos', { ...plan.ipos });
+        if (!hold || hold.hidden) return [];
+        if (Object.keys(patch).length > 0) {
+          await new IPORepository(tx, redis).update(c.id, patch as never, { honourProtection: { source: 'CHITTORGARH' } });
+          // Objectives keep the document's source row: only the amounts are this job's, filed beside it.
+          if (patch.objectives) await track('ipos', OBJECTIVE_AMOUNTS, JSON.stringify(patch.objectives), '', { serials: plan.objectiveSerials });
+          if (patch.companyWebsite) await track('ipos', 'companyWebsite', patch.companyWebsite);
+        }
+        for (const [table, rowKey, values] of [['ipo_details', '', plan.ipo_details], ['ipo_valuation', plan.pricingEvent, plan.ipo_valuation]] as const) {
+          if (Object.keys(values).length === 0) continue;
+          const res = await new IPORepository(tx, redis).writeChildRowFields(table, c.id, rowKey, values, 'CHITTORGARH');
+          if (!res.written) continue;
+          for (const [field, value] of Object.entries(values)) if (!res.dropped.includes(field)) await track(table, field, value, rowKey);
+        }
+        const reservationHeld = plan.reservationSet || plan.reservationAllottees.length > 0
+          ? Object.keys((await args.filterPatchUnderHold(tx, c.id, 'ipo_reservation', { reservation: true })).patch).length === 0
+          : false;
+        if (plan.reservationSet && !reservationHeld) {
+          await tx.delete(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, c.id));
+          const rows = await tx.insert(schema.ipoReservation)
+            .values(plan.reservationSet.map((r) => ({ ipoId: c.id, category: r.category, shares: r.shares, maxAllottees: r.maxAllottees })))
+            .returning();
+          await track('ipo_reservation', 'rows', reservationFingerprint(rows));
+        }
+        for (const a of reservationHeld ? [] : plan.reservationAllottees) {
+          await tx.update(schema.ipoReservation).set({ maxAllottees: a.maxAllottees, updatedAt: sql`now()` })
+            .where(and(eq(schema.ipoReservation.id, a.id), sql`${schema.ipoReservation.maxAllottees} is null`));
+          await track('ipo_reservation', 'maxAllottees', a.maxAllottees, a.category);
+        }
+        return out;
+      });
+    },
+    logger: args.logger,
+  };
+}

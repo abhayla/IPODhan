@@ -36,6 +36,7 @@ async function loadWithEnv(env: Record<string, string | undefined>) {
 
 /** Every flag this run introduced. Adding a flag without adding it here is the defect. */
 const LANE_B_FLAGS = [
+  'ENABLE_CHITTORGARH_VALUE_FILL',   // D94 / OD-296
   'ENABLE_UPCOMING_DISCOVERY_RESERVATION',
   'ENABLE_RESOLVED_ADDRESS_REFUSAL',
 ] as const;
