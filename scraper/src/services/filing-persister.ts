@@ -45,10 +45,12 @@ import {
   INTERMEDIARY_ROLE_FIELDS,
   ACQUISITION_PERIOD_FIELDS,
   ocrValueLoses,
+  ocrValueStaysBlank,
   textValuesAtOrAboveRank,
   type OcrMark,
   type TextReceipt,
   ocrValueKeepsWebsiteOwner,
+  WEBSITE_OWNER_SOURCES,
 } from './ocr-value-mark.js';
 import type {
   FinancialStatementsRepository,
@@ -1835,6 +1837,8 @@ export async function persistFilingExtraction(
     const incoming = { docType: options.docType, documentId: options.documentId ?? null, filingDate };
     return (rowKey: string, col: string) => rankFinancialColumn(receipts, incoming, tableName, rowKey, col);
   };
+  /** OD-307: ipo_details columns that repeat an ipos figure. */
+  const OCR_SIBLING_COLUMNS: Readonly<Record<string, string>> = { faceValue: 'faceValue', lotMultiple: 'lotSize' };
   /** Item 44 / OD-164(f): identifier columns an OCR read never overwrites against a text read. */
   const OCR_IDENTIFIER_COLUMNS: ReadonlySet<string> = new Set(['ipos.cin', 'ipos.isin']);
   /** OD-161(c): the exchange-first timetable dates; a document never writes them, so their kept difference is not listed. */
@@ -1892,13 +1896,61 @@ export async function persistFilingExtraction(
       }
     }
   };
+  const isFixedPriceRow = (details: Record<string, unknown> | null): boolean =>
+    isFixedPriceIssue(
+      (details?.issueType as string | null | undefined) ?? null,
+      existing.priceRangeMin == null ? null : Number(existing.priceRangeMin),
+      existing.priceRangeMax == null ? null : Number(existing.priceRangeMax)
+    );
+  /** OD-307 second source: the same figure the IPO row already holds from a website or exchange. */
+  const exchangeSiblingPrints = async (tableName: string, col: string, incoming: string | null): Promise<boolean> => {
+    const sibling = tableName === 'ipo_details' ? OCR_SIBLING_COLUMNS[col] : undefined;
+    if (!sibling || incoming === null) return false;
+    const held = normalizeReceiptValue((existing as unknown as Record<string, unknown>)[sibling]);
+    if (held === null || Number(held) !== Number(incoming)) return false;
+    try {
+      const owner = await deps.fieldSources.findByField(ipoId, 'ipos', sibling);
+      return WEBSITE_OWNER_SOURCES.has((owner?.source as string | undefined) ?? '');
+    } catch (err) {
+      logger.warn({ ipoId, col, err: err instanceof Error ? err.message : String(err) }, 'OD-307: owner of the ipos value unreadable, OCR value withheld');
+      return false;
+    }
+  };
+  /** OD-307: an empty column stays empty for an OCR or MIXED value no text read proves. Not listed for the admin: nothing is stored to conflict with. */
+  const holdUnprovenOcrInBlanks = async (
+    tableName: string,
+    candidate: Record<string, unknown>,
+    stored: Record<string, unknown> | null
+  ): Promise<void> => {
+    for (const col of Object.keys(candidate)) {
+      const mark = columnMark(extraction, tableName, col);
+      if (mark?.sourceText !== 'OCR' && mark?.sourceText !== 'MIXED') continue;
+      const value = stored?.[col];
+      const storedEmpty = normalizeReceiptValue(value) === null || (Array.isArray(value) && value.length === 0);
+      if (!storedEmpty) continue;
+      const incomingNormalized = normalizeReceiptValue(candidate[col]);
+      let proofs: Awaited<ReturnType<NonNullable<FilingPersisterDeps['ocrPrecedence']>['textReceipts']>> = [];
+      let fixedPrice = false;
+      try {
+        proofs = (await deps.ocrPrecedence?.textReceipts(ipoId, tableName, col)) ?? [];
+        fixedPrice = isFixedPriceRow((await loadStoredDetails()).row);
+      } catch (err) {
+        logger.warn({ ipoId, tableName, col, err: err instanceof Error ? err.message : String(err) }, 'OD-307: text reads unreadable, OCR value withheld');
+      }
+      if (await exchangeSiblingPrints(tableName, col, incomingNormalized)) continue;
+      const family = fieldDocumentFamily(tableName, col, options.docType);
+      if (!ocrValueStaysBlank({ incomingMark: mark, incomingNormalized, textReceipts: proofs, family, fixedPrice })) continue;
+      delete candidate[col];
+      skippedLowerPriority.push(`${tableName}.${col} (${mark.sourceText} value '${incomingNormalized}' not proven by a text page, column kept empty, OD-307)`);
+    }
+  };
   const dropOcrOutranked = async (
     tableName: string,
     candidate: Record<string, unknown>,
     stored: Record<string, unknown> | null
   ): Promise<void> => {
     await keepWebsiteOwnedAgainstOcr(tableName, candidate, stored);
-    if (!deps.ocrPrecedence) return;
+    if (!deps.ocrPrecedence) return holdUnprovenOcrInBlanks(tableName, candidate, stored);
     for (const col of Object.keys(candidate)) {
       const mark = columnMark(extraction, tableName, col);
       if (mark?.sourceText !== 'OCR') continue;
@@ -1936,11 +1988,7 @@ export async function persistFilingExtraction(
           loadOcrDocument(),
           loadStoredDetails(),
         ]);
-        const fixedPrice = isFixedPriceIssue(
-          (details.row?.issueType as string | null | undefined) ?? null,
-          existing.priceRangeMin == null ? null : Number(existing.priceRangeMin),
-          existing.priceRangeMax == null ? null : Number(existing.priceRangeMax)
-        );
+        const fixedPrice = isFixedPriceRow(details.row);
         textValues = textValuesAtOrAboveRank(receipts, ocrDocument, {
           family: fieldDocumentFamily(tableName, col, options.docType),
           fixedPrice,
@@ -1958,6 +2006,8 @@ export async function persistFilingExtraction(
         );
       }
     }
+    // Last, so a CIN that contradicts a text read is still reported as that (OD-164(f)).
+    await holdUnprovenOcrInBlanks(tableName, candidate, stored);
   };
 
   const lineage = {
@@ -2976,9 +3026,10 @@ export async function persistFilingExtraction(
       // Fail closed, as W-147 does: an OCR-only value is withheld when the
       // stored side cannot be read, never written blind over a text value.
       for (const col of Object.keys(details)) {
-        if (columnMark(extraction, 'ipo_details', col)?.sourceText === 'OCR') {
+        const kind = columnMark(extraction, 'ipo_details', col)?.sourceText;
+        if (kind === 'OCR' || kind === 'MIXED') {
           delete details[col];
-          skippedLowerPriority.push(`ipo_details.${col} (OCR-only value; stored row unreadable, kept the stored value, OD-97)`);
+          skippedLowerPriority.push(`ipo_details.${col} (${kind === 'OCR' ? 'OCR-only' : 'MIXED'} value; stored row unreadable, kept the stored value, OD-97)`);
         }
       }
     } else {

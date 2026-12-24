@@ -48,6 +48,20 @@ interface Harness {
   trackFieldUpdate: ReturnType<typeof vi.fn>;
 }
 
+/**
+ * OD-307 keeps an unproven OCR value out of an EMPTY column (filing-persister-ocr-blank-hold.test.ts). These tests
+ * are about a value meeting a stored one, so the row already holds what the advert prints unless a test says otherwise.
+ */
+const STORED_AS_THE_AD = {
+  priceRangeMin: '77.00',
+  priceRangeMax: '81.00',
+  lotSize: 185,
+  faceValue: 2,
+  openDate: '2026-09-09',
+  closeDate: '2026-09-11',
+  cin: 'U40300GJ2015PLC083493',
+};
+
 function makeDeps(opts: {
   stored?: Record<string, unknown>;
   storedDetails?: Record<string, unknown> | null;
@@ -71,6 +85,7 @@ function makeDeps(opts: {
         offeringType: 'IPO',
         status: 'UPCOMING',
         listingExchanges: ['BSE', 'NSE'],
+        ...STORED_AS_THE_AD,
         ...(opts.stored ?? {}),
       })),
     },
@@ -99,7 +114,7 @@ function makeDeps(opts: {
             documentRef: vi.fn(async (id: string) =>
               opts.ocrDocument === null ? null : { id, docType: ownType, filingDate: ownDate, sha256: null }
             ),
-            storedDetails: vi.fn(async () => opts.storedDetails ?? null),
+            storedDetails: vi.fn(async () => ({ lotMultiple: 185, ...(opts.storedDetails ?? {}) })),
           },
         }),
   } as unknown as FilingPersisterDeps;
@@ -352,12 +367,12 @@ describe('Item 44 — an OCR CIN that disagrees with any text CIN is not written
     );
   });
 
-  it('writes an OCR CIN that agrees with the text read, or when no text read exists', async () => {
+  it('writes an OCR CIN that agrees with the text read; with no text read an empty CIN stays empty (OD-307)', async () => {
     await run(withOcrCin(TEXT_CIN), makeDeps({ stored: { cin: null }, textReceipts: { 'ipos.cin': [TEXT_CIN] } }), 'RHP');
     expect(scrapedOf().cin).toBe(TEXT_CIN);
     upsertIPOMock.mockClear();
     await run(withOcrCin(OCR_CIN), makeDeps({ stored: { cin: null }, textReceipts: {} }), 'RHP');
-    expect(scrapedOf().cin).toBe(OCR_CIN);
+    expect(scrapedOf().cin).toBeUndefined();
   });
 });
 
