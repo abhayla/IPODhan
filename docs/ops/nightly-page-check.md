@@ -5,7 +5,7 @@ closed or listed in the last 30 days) and writes the artifact `page-night-prod`:
 `result.json` (for the 07:30 IST routine) and `page-completeness.json` (the baseline for the next night).
 
 - A field is **shown**, **blank with a proven reason**, **blank without one**, or **not measurable**.
-- `newRows` holds only failures the night before did not have, one per field and cause, with a stable id. The 07:30
+- `newRows` holds only blanks and wrong or disputed values the night before did not have, one per field and cause, with a stable id. The 07:30
   routine writes a tracker row for an id that does not exist, unassigned, and updates the count on one that is open.
 - A shown value is not a right value. `scripts/audit-release-values.mjs` compares some against the exchange and the
   filing; only its `matches` are confirmed, `wrong` and `disputed` are listed, and without its result values read

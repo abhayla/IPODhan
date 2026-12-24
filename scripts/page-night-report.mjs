@@ -8,8 +8,9 @@
 // Exit 0 the check ran and covered every page; 2 it did not (missing report, short read). Gaps never fail the run.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { compare, counts, flagLines, mergedPrs, problems, rowsFor } from './lib/page-night.mjs';
+import { compare, counts, flagLines, mergedPrs, problems, rowsFor, valueRows } from './lib/page-night.mjs';
 
 const { values: a } = parseArgs({
   options: Object.fromEntries(['current', 'previous', 'value-outcome', 'prod-sha', 'preflight-log', 'preflight-at', 'values', 'out'].map((k) => [k, { type: 'string' }])),
@@ -46,6 +47,8 @@ const values = a['value-outcome'] === 'failure' ? valueCheck(null) : valueCheck(
 const bad = problems(previous, current);
 if (a['value-outcome'] === 'failure') bad.push('the value comparison did not finish cleanly');
 const diff = current ? compare(previous, current) : null;
+// The night before's result.json sits beside its baseline report.
+const before = a.previous ? json(join(dirname(a.previous), 'result.json')) : null;
 const result = {
   generatedAt: new Date().toISOString(),
   ok: bad.length === 0,
@@ -54,7 +57,7 @@ const result = {
   comparedWith: previous?.summary?.date ?? null,
   counts: current ? counts(current) : null,
   changes: diff,
-  newRows: diff ? rowsFor(diff.newFailures) : [],
+  newRows: diff ? [...rowsFor(diff.newFailures), ...valueRows(before?.values, values)] : [],
   values,
   notLive: notLive(a['prod-sha']),
   switches,

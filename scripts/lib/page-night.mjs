@@ -83,6 +83,23 @@ export function rowsFor(newFailures) {
   return [...rows.values()].map((r) => ({ ...r, count: r.ipos.length, title: `${r.field}: ${r.cause} (${r.ipos.length} IPOs)` }));
 }
 
+/**
+ * Values the comparison flags tonight that it did not flag the night before, one row per field and verdict.
+ * previous === null or not checked: nothing to compare with, so nothing is new.
+ */
+export function valueRows(previous, current) {
+  if (previous?.state !== 'checked' || current?.state !== 'checked') return [];
+  const id = (f) => `${f.slug}|${f.key}|${f.verdict}`;
+  const seen = new Set(previous.flagged.map(id));
+  const rows = new Map();
+  for (const f of current.flagged.filter((x) => !seen.has(id(x)))) {
+    const rowId = `E-npc-value-${f.key.replace(/[^A-Za-z0-9]+/g, '-')}-${f.verdict}`;
+    if (!rows.has(rowId)) rows.set(rowId, { id: rowId, field: f.key, cause: `shown value judged ${f.verdict} (${f.source})`, ipos: [] });
+    rows.get(rowId).ipos.push(f.slug);
+  }
+  return [...rows.values()].map((r) => ({ ...r, count: r.ipos.length, title: `${r.field}: ${r.cause} (${r.ipos.length} IPOs)` }));
+}
+
 /** Reasons this night cannot be trusted. An empty list is the only pass. */
 export function problems(previous, current) {
   if (!current) return ['the check produced no report'];

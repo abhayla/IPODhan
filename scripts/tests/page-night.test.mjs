@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { pageText, readSitePage, classify, FIELDS } from '../lib/page-completeness.mjs';
-import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot } from '../lib/page-night.mjs';
+import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot, valueRows } from '../lib/page-night.mjs';
 
 const html = fs.readFileSync(new URL('./fixtures/page-completeness/site-atomberg.html', import.meta.url), 'utf8');
 const TILE = '<dt>Lot size</dt><dd>118 shares</dd>';
@@ -55,4 +55,12 @@ test('a missing or short run is a failure', () => {
 test('not-live readings: PR numbers from git subjects, switches from the pre-flight log', () => {
   assert.deepEqual(mergedPrs(['Merge pull request #2210 from a/b', 'fix: x (#2198)', 'docs: see #3']), [2198, 2210]);
   assert.deepEqual(flagLines('2026 FLAG_DIFFERS ENABLE_X staging=on prod=off\n echo "FLAG_DIFFERS"\nok'), ['FLAG_DIFFERS ENABLE_X staging=on prod=off']);
+});
+
+test('a value newly judged wrong gets a row; one flagged the night before does not', () => {
+  const flag = (slug) => ({ slug, key: 'ipo.faceValue', verdict: 'wrong', source: 'RHP page 1' });
+  const before = { state: 'checked', flagged: [flag('a')] };
+  const after = { state: 'checked', flagged: [flag('a'), flag('b')] };
+  assert.deepEqual(valueRows(before, after).map((r) => [r.id, r.ipos]), [['E-npc-value-ipo-faceValue-wrong', ['b']]]);
+  assert.deepEqual(valueRows({ state: 'not checked' }, after), []);
 });
