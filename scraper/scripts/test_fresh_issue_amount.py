@@ -66,4 +66,5 @@ def test_wider_wordings_of_a_limit_and_of_a_reduction_leave_it_blank():
     for note in ("We may consider a Pre-IPO Placement of up to ₹ 400.00 million. If undertaken, the amount raised will be reduced from the Fresh Issue.",
                  "The amount will be deducted from the Fresh Issue.",
                  "It will be reduced from the amount of the Fresh Issue."):
-        assert f.read(PAGES + [(80, note)])["reason"] == "fresh_issue_reducible_by_pre_ipo_placement", note
+        pages = PAGES + [(70, "Our Company may consider a Pre-IPO Placement."), (80, note)]
+        assert f.read(pages)["reason"] == "fresh_issue_reducible_by_pre_ipo_placement", note
