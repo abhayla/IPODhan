@@ -302,6 +302,8 @@ export const ScrapedSubscriptionSchema = z.object({
   marketMakerShares: z.number().int().positive().optional(),
   // The source sent no time of its own, so `timestamp` is when we fetched it.
   fetchTimed: z.boolean().optional(),
+  // The exchange printed the bids but no total; the total is ours (bids over the issue's shares).
+  computedFromBids: z.boolean().optional(),
   timestamp: z.string().refine(
     (date) => !isNaN(Date.parse(date)),
     'Timestamp must be a valid ISO 8601 date string'
