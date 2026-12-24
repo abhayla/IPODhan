@@ -4,6 +4,7 @@
  */
 import type { CgOfferFacts } from '../scrapers/chittorgarh-detail-offer.js';
 import type { ScrapedSubscription } from '../utils/validators.js';
+import { compareNameLists } from './promoter-list-rule.js';
 
 export interface StoredOffer {
   employeeDiscount: string | number | null;
@@ -16,6 +17,8 @@ export interface StoredOffer {
 export interface OfferPlan {
   employeeDiscount?: number;
   promoters?: string[];
+  /** Stored names the page's list does not contain: reported, never replaced. */
+  promotersDiffer?: true;
 }
 
 export const joinNames = (names: readonly string[]): string => [...names].sort().join('; ');
@@ -31,7 +34,10 @@ export function planOfferFill(page: CgOfferFacts, stored: StoredOffer): OfferPla
   }
   if (page.promoters.length > 0) {
     const held = joinNames(stored.promoters);
-    if (stored.promoters.length === 0 || (held === marks.promoters && held !== joinNames(page.promoters))) plan.promoters = page.promoters;
+    const mine = held === marks.promoters && held !== joinNames(page.promoters);
+    const verdict = stored.promoters.length === 0 ? 'completes' : compareNameLists(stored.promoters, page.promoters);
+    if (verdict === 'completes' || mine) plan.promoters = page.promoters;
+    else if (verdict === 'differs') plan.promotersDiffer = true;
   }
   return plan;
 }

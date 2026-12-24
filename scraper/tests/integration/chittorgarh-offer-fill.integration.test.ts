@@ -4,6 +4,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
 import * as schema from '../../../packages/shared/src/db/schema';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from '../../src/services/chittorgarh-offer-fill.js';
+import { filterPatchUnderHold } from '../../../packages/shared/src/services/field-hold';
+import { sweepIntermediaryWebsites } from '../../src/services/company-website-sweep.js';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
@@ -79,5 +81,16 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     await db.insert(schema.subscriptions).values({ ipoId: IPO_ID, timestamp: new Date('2026-12-10T12:00:00Z'), totalSubscription: '1.06', scope: 'NSE_ONLY' } as never);
     await run();
     expect(await subs()).toHaveLength(1);
+  });
+
+  it('blanks a lead manager website and keeps the company one (OD-300)', async () => {
+    const read = async () => (await db.select().from(schema.ipos).where(eq(schema.ipos.id, IPO_ID)))[0].companyWebsite;
+    const sweep = () => sweepIntermediaryWebsites({ db: db as never, redis: noRedis, filterPatchUnderHold: filterPatchUnderHold as never, logger: silent });
+    await db.update(schema.ipos).set({ companyWebsite: 'https://www.narnolia.com', leadManagers: ['Narnolia Financial Services Limited'] }).where(eq(schema.ipos.id, IPO_ID));
+    expect((await sweep()).failed).toEqual([]);
+    expect(await read()).toBeNull();
+    await db.update(schema.ipos).set({ companyWebsite: 'https://www.offerfill.in' }).where(eq(schema.ipos.id, IPO_ID));
+    await sweep();
+    expect(await read()).toBe('https://www.offerfill.in');
   });
 });

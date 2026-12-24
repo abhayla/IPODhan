@@ -148,6 +148,7 @@ import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
 import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from './services/chittorgarh-value-fill.js';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from './services/chittorgarh-offer-fill.js';
+import { sweepIntermediaryWebsites } from './services/company-website-sweep.js';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
 import { evaluateFreshness } from './services/freshness-monitor.js';
@@ -1480,6 +1481,10 @@ async function runDueStepCycle(
 
   // D94: offer facts the fills above leave blank, and a closed issue's bid book when no exchange gave one.
   if (FEATURE_FLAGS.ENABLE_CHITTORGARH_VALUE_FILL) {
+    await runCycleStep('aggregator:INTERMEDIARY_WEBSITE_SWEEP', async () => {
+      const { failed } = await sweepIntermediaryWebsites({ db, redis, filterPatchUnderHold: filterPatchUnderHold as never, logger });
+      return failed.length > 0 ? { success: false, errors: failed } : { success: true };
+    });
     await runCycleStep('aggregator:CHITTORGARH_OFFER_FILL', async () => {
       const summary = await runChittorgarhOfferFill(
         makeChittorgarhOfferFillDeps({ db, redis, fetchHtml: fetchChittorgarhDetailHtml, logger })

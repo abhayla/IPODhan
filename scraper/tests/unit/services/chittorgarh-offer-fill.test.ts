@@ -79,7 +79,7 @@ describe('planOfferFill', () => {
   const blank: StoredOffer = { employeeDiscount: null, promoters: [], priceUpper: 240, marks: {} };
   it('fills blanks only', () => {
     expect(planOfferFill(facts, blank)).toEqual({ employeeDiscount: 22, promoters: facts.promoters });
-    expect(planOfferFill(facts, { ...blank, employeeDiscount: '20.00', promoters: ['A B'] })).toEqual({});
+    expect(planOfferFill(facts, { ...blank, employeeDiscount: '20.00', promoters: ['A B'] })).toEqual({ promotersDiffer: true });
   });
   it('follows the page for a value it wrote itself, and not after someone else changed it', () => {
     const marks = { employeeDiscount: '20', promoters: 'Old Name' };
