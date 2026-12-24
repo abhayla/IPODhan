@@ -523,8 +523,9 @@ def down_table_reads(rows, issuer):
             continue
         values = split_row(row)[1]
         year = _BARE_YEAR_LABEL.match(label)
-        if year and _under_march_heading(rows, n) and not any(
-                _PART_YEAR.search(t) or K._MONTH_MARK.search(t) for t in _lines_under(rows, n)):
+        wrapped = " ".join(_lines_under(rows, n)) if year else ""
+        if year and _under_march_heading(rows, n) \
+                and not (_PART_YEAR.search(wrapped) or K._MONTH_MARK.search(wrapped)):
             date = (int(year.group(1)), 3, 31)
         elif _PERIOD_LABEL.match(label):
             date = _cell_date(label)
@@ -595,7 +596,9 @@ def position_rows(pages):
             for key, m, money in found:
                 # The rest of a wrapped label, below the figures, may say the NAV is the one before the bonus issue.
                 if (key == "nav" and (K._PRE_BONUS.search(line)
-                                      or any(K._PRE_BONUS.search(t) for t in _lines_under(patched, n)))) or (
+                                      # Joined: the phrase itself can break over two lines, at a hyphen too.
+                                      or K._PRE_BONUS.search(
+                                          re.sub(r"-\s+", "-", " ".join(_lines_under(patched, n)))))) or (
                         money and (unit not in K.UNIT_CRORE or K._narrowed(line[m.end():]))):
                     continue
                 # Money printed outside the issuer's own statements, like a statutory ratio row, may

@@ -439,7 +439,10 @@ def test_a_wrapped_pre_bonus_label_is_not_the_nav():
     for name, below in (("Net Asset Value per Equity", ("share of Rs. 10", "(pre-bonus)")),
                         ("Net Asset Value per Equity", ("share (pre-bonus) of Rs. 10",)),
                         ("Net Asset Value (NAV) per", ("Equity Share of Rs. 10", "each", "(pre-bonus)")),
-                        ("NAV (in Rs.)", ("Pre-bonus",))):
+                        ("NAV (in Rs.)", ("Pre-bonus",)),
+                        ("Net Asset Value (NAV) per", ("Equity Share of Rs. 10", "each (before", "bonus issue)")),
+                        ("Net Asset Value (NAV) per", ("Equity Share (pre-", "bonus)")),
+                        ("Net Asset Value (NAV) per", ("Equity Share each (prior to", "bonus issue)"))):
         rows = [row(70, name, ("39.77", "34.60", "30.10"))]
         rows += [row(81 + 11 * n, text) for n, text in enumerate(below)]
         assert not [r for r in L.position_rows([kpi_page(0, *rows)]) if r[0] == "nav"], below
