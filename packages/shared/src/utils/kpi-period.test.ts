@@ -48,3 +48,17 @@ describe('hideUnprovenPeriodFigures', () => {
     expect(provenYear('roe', 35.45, null, [{ fiscalYear: 2025, roe: '35.45' }])).toBe(2025);
   });
 });
+
+describe('figures whose year is named but never blanked', () => {
+  it('keeps an unstamped value and names no year for it', () => {
+    const out = hideUnprovenPeriodFigures({ currentRatio: '1.23', inventoryTurnover: '0.67', netWorth: '21.06' });
+    expect(out).toMatchObject({ currentRatio: '1.23', inventoryTurnover: '0.67', netWorth: '21.06', periodYears: {} });
+  });
+
+  it('names the year of a stamp that matches, and drops it once the value changes', () => {
+    const kpiPeriods = { currentRatio: { fy: 2026, v: 1.45 }, netWorth: { fy: 2026, v: 20 } };
+    const out = hideUnprovenPeriodFigures({ currentRatio: '1.45', netWorth: '21.06', kpiPeriods });
+    expect(out).toMatchObject({ currentRatio: '1.45', netWorth: '21.06' });
+    expect(out?.periodYears).toEqual({ currentRatio: 2026 });
+  });
+});
