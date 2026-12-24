@@ -2699,11 +2699,16 @@ export async function createSubscriptionSnapshot(
   let normalizedPersistedTotal = persistedTotal !== null && !isNaN(persistedTotal) ? persistedTotal : null;
 
   // A Chittorgarh fill is a stand-in until an exchange answers: it is never a floor for an exchange's figure.
-  const replacesChittorgarhFill =
+  // Only an unlabelled row can be a fill. The source mark names one snapshot and moves on with each exchange
+  // reading, so after the first one the fill is known by having no scope beside an exchange's rows.
+  if (
     lastPersisted != null &&
-    !!resolveSubscriptionScope(scrapedSubscription, options) &&
-    (await isChittorgarhFill(options.fieldSources, ipoId, lastPersisted.id));
-  if (replacesChittorgarhFill) normalizedPersistedTotal = null;
+    (lastPersisted.scope ?? null) === null &&
+    resolveSubscriptionScope(scrapedSubscription, options) &&
+    ((await subscriptionRepository.hasExchangeReading(ipoId)) || (await isChittorgarhFill(options.fieldSources, ipoId, lastPersisted.id)))
+  ) {
+    normalizedPersistedTotal = null;
+  }
 
   const allowed = shouldPersistSubscriptionSnapshot(
     ipoId,
@@ -2762,12 +2767,11 @@ export async function createSubscriptionSnapshot(
 
   // The page shows the newest row of any scope. The source's own "as on" time is kept on the provenance row.
   let { timestamp } = resolvedTimestamp;
-  if (options.mustBeShown || options.replacesEarlyReading || replacesChittorgarhFill) {
+  if (options.mustBeShown || options.replacesEarlyReading) {
     const shown = await subscriptionRepository.findShown(ipoId);
     // A Date from the database, or its ISO string (with zone) from the cache.
     const shownAt = shown ? new Date(shown.timestamp).valueOf() : -Infinity;
-    const mustLead = options.mustBeShown || options.replacesEarlyReading || shown?.id === lastPersisted?.id;
-    if (mustLead && shownAt >= timestamp.getTime()) timestamp = new Date(shownAt + 1000);
+    if (shownAt >= timestamp.getTime()) timestamp = new Date(shownAt + 1000);
   }
 
   // D56/D59/D62: the snapshot's categories pass the subscription check; a bad snapshot is one bad reading.

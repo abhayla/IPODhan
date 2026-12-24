@@ -6,7 +6,8 @@ import * as schema from '../../../packages/shared/src/db/schema';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from '../../src/services/chittorgarh-offer-fill.js';
 import { filterPatchUnderHold } from '../../../packages/shared/src/services/field-hold';
 import { sweepIntermediaryWebsites } from '../../src/services/company-website-sweep.js';
-import { createSubscriptionSnapshot } from '../../src/services/data-persister.js';
+import { markReading } from '../../src/services/final-subscription-marks.js';
+import { createSubscriptionSnapshot, SUBSCRIPTION_COMPUTED_METHOD } from '../../src/services/data-persister.js';
 import { SubscriptionRepository } from '../../../packages/shared/src/repositories/subscription-repository';
 import { FieldSourcesRepository } from '../../../packages/shared/src/repositories/field-sources-repository';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
@@ -144,8 +145,10 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     ipoCompanyName: NAME, totalSubscription, totalSharesBid: Math.round(totalSubscription * 1000), sharesOffered: 1000,
     timestamp: '2026-12-10T11:30:00.000Z',
   });
+  const marks = () => new FieldSourcesRepository(db as never, noRedis);
+  // As the final pass writes: the reading it stores is the one the page shows.
   const exchange = (source: 'NSE' | 'BSE', total: number) =>
-    createSubscriptionSnapshot(new SubscriptionRepository(db as never, noRedis), IPO_ID, exchangeReading(total) as never, { source, fieldSources: new FieldSourcesRepository(db as never, noRedis) });
+    createSubscriptionSnapshot(new SubscriptionRepository(db as never, noRedis), IPO_ID, exchangeReading(total) as never, { source, mustBeShown: true, fieldSources: marks() });
 
   it.each([
     ['BSE SME', 'BSE', 'SME', ['BSE']],
@@ -158,6 +161,16 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     expect((await repo.findShown(IPO_ID))?.totalSubscription).toBe('1.06');
     expect(await exchange(source, 0.9)).not.toBeNull();
     expect((await repo.findShown(IPO_ID))?.totalSubscription).toBe('0.90');
+  });
+
+  it.each(['read mark', 'computed total'] as const)('the fill is still no floor after the %s moves to the exchange reading (R-PR2206-1 B1)', async (mark) => {
+    await db.update(schema.ipos).set({ listingExchanges: ['BSE'] } as never).where(eq(schema.ipos.id, IPO_ID));
+    await run();
+    const first = (await exchange('BSE', 0.9))!;
+    if (mark === 'read mark') await markReading(marks(), IPO_ID, 'BSE', first, '2026-12-10T11:30:00.000Z');
+    else await marks().trackFieldUpdate({ ipoId: IPO_ID, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'BSE', confidence: 100, dataLineage: { method: SUBSCRIPTION_COMPUTED_METHOD, snapshotId: first }, updatedBy: 'TEST' } as never);
+    expect(await exchange('BSE', 0.95)).not.toBeNull();
+    expect((await new SubscriptionRepository(db as never, noRedis).findShown(IPO_ID))?.totalSubscription).toBe('0.95');
   });
 
   it('still refuses a lower reading over an exchange figure', async () => {
