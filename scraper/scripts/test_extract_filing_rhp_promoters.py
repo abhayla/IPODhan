@@ -254,3 +254,38 @@ def test_a_promoter_with_brackets_in_its_name_is_not_dropped():
     cover = "OUR PROMOTERS: RITESH AGARWAL, RA HOSPITALITY HOLDINGS (CAYMAN) AND SVF INDIA HOLDINGS (CAYMAN) LIMITED"
     assert read(cover) == ["Ritesh Agarwal", "Ra Hospitality Holdings (Cayman)",
                            "Svf India Holdings (Cayman) Limited"]
+
+
+PAPTECH = ("PROMOTERS OF OUR COMPANY: HARDIK SAVLA, PRITESH SHAH, RUSHABH SAVLA.\n"
+           "KIRTIKUMAR GALA AND PRITESH SHAH HUF\nThe ISSUE")
+
+
+def advert_names(text):
+    emit = extract_filing.Emitter("advert.pdf")
+    extract_filing.extract_price_band_ad([(0, text)], emit, segment="SME")
+    return emit.fields["promoter_names"].get("value")
+
+
+def test_the_advert_reads_the_rest_of_an_unfinished_list():
+    assert advert_names(PAPTECH) == ["Hardik Savla", "Pritesh Shah", "Rushabh Savla", "Kirtikumar Gala",
+                                     "Pritesh Shah Huf"]
+    wrapped = "OUR PROMOTERS: RAM KUMAR, SITA DEVI AND\nGITA DEVI\nINITIAL PUBLIC ISSUE"
+    assert advert_names(wrapped) == ["Ram Kumar", "Sita Devi", "Gita Devi"]
+
+
+def test_the_advert_takes_no_other_copy_into_a_finished_list():
+    text = "OUR PROMOTERS: RAM KUMAR AND SITA DEVI\nASSET MANAGEMENT COMPANY\n"
+    assert advert_names(text) == ["Ram Kumar", "Sita Devi"]
+
+
+@pytest.mark.parametrize("following", ["TERMS AND CONDITIONS", "DETAILS OF THE ISSUE AND LISTING",
+                                       "RISK FACTORS AND BASIS FOR ISSUE PRICE"])
+def test_a_list_ending_in_a_full_stop_does_not_take_the_next_heading(following):
+    cover = "OUR PROMOTERS: RAM KUMAR, SITA DEVI.\n" + following
+    assert read(cover) == ["Ram Kumar", "Sita Devi"]
+    assert advert_names(cover) == ["Ram Kumar", "Sita Devi"]
+
+
+@pytest.mark.parametrize("body", ["OUR COMPANY DOES NOT HAVE AN IDENTIFIABLE PROMOTER", "RAM KUMAR\nSITA DEVI"])
+def test_a_bare_heading_over_anything_but_a_separated_list_gives_nothing(body):
+    assert read("PROMOTERS OF OUR COMPANY\n" + body + "\nDETAILS OF THE ISSUE") == []

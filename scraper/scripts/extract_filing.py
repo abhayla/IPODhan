@@ -1381,7 +1381,7 @@ _PROMOTER_BLOCK_END = re.compile(
 def _promoter_list_wraps(statement, following):
     line = following.strip()
     if line and _stop_for_comma(statement, line):
-        return bool(_PROMOTER_WRAP_LINE.match(line))
+        return True
     if not line or statement.rstrip().endswith(".") and not _CORPORATE_SUFFIX_RX.search(statement.rstrip()):
         return False
     return bool(_PROMOTER_WRAP_LINE.match(line)) and not _PROMOTER_BLOCK_END.match(line)
@@ -1390,9 +1390,35 @@ def _promoter_list_wraps(statement, following):
 def _stop_for_comma(statement, following):
     """OCR reads the comma at a line end as a full stop ("... RUSHABH SAVLA." / "KIRTIKUMAR GALA AND ...").
     A comma list that has not reached its closing "AND" is unfinished."""
-    head = statement.rstrip()
-    return (head.endswith(".") and "," in head and not _CORPORATE_SUFFIX_RX.search(head)
-            and not re.search(r"\bAND\b", head, re.I) and bool(re.search(r"\bAND\b", following, re.I)))
+    head, line = statement.rstrip(), following.strip()
+    if not (head.endswith(".") and "," in head and not _CORPORATE_SUFFIX_RX.search(head)
+            and not re.search(r"\bAND\b", head, re.I) and re.search(r"\bAND\b", line, re.I)):
+        return False
+    if not _PROMOTER_WRAP_LINE.match(line) or _PROMOTER_BLOCK_END.match(line) or _NOT_A_NAME_RX.search(line):
+        return False
+    # The rest of a list is names; a heading ("TERMS AND CONDITIONS") has one-word parts.
+    return all(len(part.split()) > 1 for part in re.split(r",|\bAND\b", line, flags=re.I))
+
+
+_NOT_A_NAME_RX = re.compile(
+    r"\b(?:NOT|DOES|IDENTIFIABLE|PROMOTERS?|ISSUE|OFFER|SHARES?|DETAILS|OUR|TERMS|FACTORS?|PRICE|BOOK)\b", re.I)
+
+
+def _advert_statement(lines, i):
+    """The statement on line `i` of an advert with the rest of an UNFINISHED list joined to it.
+
+    Tighter than the cover's wrap rule: an advert's next line is often other copy, so a line is taken
+    only when the list itself says more is coming."""
+    statement, j = promoter_statement_tail(lines[i]), i
+    while j + 1 < len(lines):
+        following = lines[j + 1].strip()
+        if _stop_for_comma(statement, following):
+            statement = statement.rstrip()[:-1] + ","
+        elif not (_PROMOTER_LIST_CONTINUES.search(statement) or re.match(r"(?:LIMITED|LTD|AND)\b", following, re.I)):
+            break
+        j += 1
+        statement = statement.rstrip() + " " + following
+    return statement
 
 
 # The State as promoter is one name with commas inside it, printed as the cover prints it.
@@ -1431,7 +1457,10 @@ def _read_headed_list(lines, i, evidence):
     statement = " ".join(following[:end])
     if _ENUMERATOR_RX.match(statement):
         statement = _ENUMERATOR_RX.sub(",", statement).replace(";", ",")
-    elif statement != statement.upper():
+    elif statement != statement.upper() or not all(
+            _PROMOTER_LIST_CONTINUES.search(ln) for ln in following[:end - 1]):
+        return []  # one name per line has no separators to split on
+    if _NOT_A_NAME_RX.search(statement):
         return []
     names = _split_promoter_statement(statement, evidence) or []
     parts = [p for p in re.split(r",|\bAND\b", statement, flags=re.I) if p.strip(" .")]
@@ -2324,7 +2353,9 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     prom, prom_names = None, []
     pn = next((i for i, ln in enumerate(lines) if promoter_statement_tail(ln) is not None), -1)
     if pn >= 0:
-        prom_names = _split_promoter_statement(promoter_statement_tail(lines[pn]), promoter_evidence(page_texts))
+        statement = _advert_statement(lines, pn)
+        prom_names = (None if _PROMOTER_LIST_CONTINUES.search(statement)
+                      else _split_promoter_statement(statement, promoter_evidence(page_texts)))
         prom = prom_names[0] if prom_names else None
     if prom_names is None:
         emit.null("promoter_name", PROMOTERS_AND_JOIN_UNCLEAR, page_for(pn))
