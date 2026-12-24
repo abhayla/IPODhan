@@ -1,0 +1,33 @@
+name: Daily gap check (read-only)
+
+# Row E-daily-merge-and-gap-check. One PASS or FAIL line: new or grown document gaps, and values blank on
+# ipodhan.com although Chittorgarh prints one (D94). Reads public pages and the nightly gap list's log; writes
+# nothing and gates nothing. merge-health.mjs is NOT run here: it needs about 800 GitHub API calls and this
+# token has 1,000 an hour, shared with the review gates. The 07:30 check runs it.
+on:
+  schedule:
+    - cron: '45 0 * * *' # 06:15 IST, after the 05:10 IST gap list and before the 07:30 check
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  gaps:
+    name: Gap check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: cd packages/shared && npx tsc
+      - name: Count the gaps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOG_LEVEL: silent
+        run: npx --no-install tsx scripts/ops/document-gaps-new.mjs --chittorgarh
