@@ -76,6 +76,11 @@ describe('consolidated profit can include the minority share of subsidiaries', (
   it('a printed diluted EPS also catches it: more shares cannot raise EPS', () => {
     expect(run(over, { ...lalbaba, epsDiluted: '5.80' }).epsAfterIssue).toBeUndefined();
   });
+  it('blank when the issue dilutes so far that total profit still reads below the diluted EPS (R-group14 B1)', () => {
+    for (const sharesPostIssue of [125000000, 136000000]) {
+      expect(run({ ...over, sharesPostIssue }, { ...lalbaba, epsDiluted: '5.80' }).epsAfterIssue).toBeUndefined();
+    }
+  });
   it('price to book uses the per-share book value and is not affected', () => {
     expect(run(over, lalbaba).priceToBook).toBe(17.83);
   });

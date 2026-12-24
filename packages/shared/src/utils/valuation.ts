@@ -144,9 +144,9 @@ function epsAfter(row: ValuationStatement, shares: number, cap: number, input: V
   if (pe < MIN_PE || pe > MAX_PE) return null;
   // The stored figure, not the checked one: a refused diluted EPS is a contradiction, not an absent one.
   const diluted = num(input.statements.find((s) => s.fiscalYear === row.fiscalYear && s.basis === row.basis)?.epsDiluted);
-  if (diluted !== null) {
-    if (diluted <= 0 || eps > diluted * EPS_VS_DILUTED.max || eps < diluted * EPS_VS_DILUTED.min) return null;
-  } else if (!isOwnersProfit(row, pat)) return null;
+  if (diluted !== null && (diluted <= 0 || eps > diluted * EPS_VS_DILUTED.max || eps < diluted * EPS_VS_DILUTED.min)) return null;
+  // Also with a diluted EPS stored: a large issue pulls a total profit's EPS under it (R-group14 B1).
+  if (!isOwnersProfit(row, pat)) return null;
   return agrees(eps, num(input.printedPostEps), PRINTED_EPS_TOLERANCE) ? eps : null;
 }
 
