@@ -2477,18 +2477,18 @@ const PRIMARY_SOURCE_DISCOVERY_INTERVAL_MINUTES = 24 * 60;
 export const DOCUMENT_CYCLE_LAST_RUN_KEY = 'due-step:last-document-cycle';
 
 
-/** OD-314: a wake between data slots reads current IPOs' re-opened final documents, nothing else. */
+/** OD-315: a wake between data slots reads current IPOs' re-opened final documents, nothing else. */
 async function runDrainBetweenSlots(slot: string): Promise<StepResult> {
   const notDue = `data job not due: slot ${slot} already finished`;
   if (!FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST) return { status: 'skipped', reason: notDue };
   try {
     const drain = await runCurrentRereadDrain();
     if (drain.outcome !== 'read') return { status: 'skipped', reason: `${notDue}; re-read drain: ${drain.outcome}` };
-    logger.info(drain, 'Current re-read drain (OD-314) complete');
+    logger.info(drain, 'Current re-read drain (OD-315) complete');
     return { status: 'ok', reason: `re-read drain: ipos=${drain.ipos} reads=${drain.spawned}` };
   } catch (error) {
     const cause = error instanceof Error ? error.message : String(error);
-    logger.error({ cause }, 'Current re-read drain (OD-314) failed (non-fatal)');
+    logger.error({ cause }, 'Current re-read drain (OD-315) failed (non-fatal)');
     return { status: 'failed', reason: cause };
   }
 }
