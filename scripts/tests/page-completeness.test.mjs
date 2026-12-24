@@ -98,3 +98,39 @@ test('a reservation table that prints NA for every class has no maximum allottee
 test('the nightly run of this check is watched for staleness', () => {
   assert.ok(WATCHED.some((w) => w.file === 'page-completeness.yml' && w.maxAgeHours === 26));
 });
+
+// Review of PR 2186 (W1, W3, W4): the page's own wording, an unread site, and next year's column.
+test('a single-type issue is proven by the sale type the page itself shows', () => {
+  assert.equal(readSitePage('Sale type\nFresh capital only\n').saleType.text, 'Fresh capital only');
+  assert.match(notApplicable('offerForSale', ctx({ saleType: 'Fresh capital only' })), /fresh/);
+  assert.match(notApplicable('freshIssue', ctx({ saleType: 'Offer for sale only' })), /offer for sale/);
+});
+
+test('a reason is not accepted when a comparison page could not be read', () => {
+  assert.equal(classify({ ours: { value: false }, na: null, cg: false, ipw: false, apiReason: 'NOT_IN_FILING', unread: true }), 'fail_no_proof');
+});
+
+test('the latest financial year follows the date, not a typed year', () => {
+  const t = 'Metric | FY2026 | FY2027 |\nTotal income (₹ Cr) | 1 | Not available |\n';
+  assert.equal(readSitePage(t, '2026-12-24').totalIncomeLatest.value, true);
+  assert.equal(readSitePage(t, '2027-08-01').totalIncomeLatest.value, false);
+});
+
+// Coordinator, 24 Dec: "Lead Managers Not available yet" was counted as a value. Every field, every placeholder.
+test('placeholder wording is never a value, in any field', () => {
+  const words = ['Not available yet', 'Not available', 'Date awaited', 'Awaited', 'To be declared', 'To be announced', 'Coming soon', 'N/A', '—', '-'];
+  const shapes = [
+    (w) => `Lead Managers${w}`, (w) => `Lead Managers\n${w}`, (w) => `Lead Managers appointed\n${w}`,
+    (w) => `## Registrar to the issue\n${w}`, (w) => `Market maker\n${w}`, (w) => `\nPromoters\n${w}`,
+    (w) => `## About the company\n${w}`, (w) => `## Competitive strengths\n${w}`, (w) => `## Objects of the issue\n${w}`,
+    (w) => `## Selling shareholders\n${w}`, (w) => `## Individual Investor Allocations\n${w}`, (w) => `## Recently listed\n${w}`,
+    (w) => `Sale type\n${w}`, (w) => `Lot size\n${w}`, (w) => `Market cap\n${w}`,
+  ];
+  for (const w of words) {
+    for (const shape of shapes) {
+      const got = readSitePage(shape(w));
+      const hit = Object.entries(got).filter(([, v]) => v.value).map(([k]) => k);
+      assert.deepEqual(hit, [], `${JSON.stringify(shape(w))} counted as ${hit}`);
+    }
+  }
+});

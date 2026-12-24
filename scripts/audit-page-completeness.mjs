@@ -85,7 +85,7 @@ async function other(url, site) {
   if (!url) return { state: 'no page', has: {} };
   const r = await get(url);
   if (!r.body) return { state: r.status === 404 ? 'no page' : 'unread', has: {} };
-  return { state: 'read', has: readOtherSite(pageText(r.body), site) };
+  return { state: 'read', has: readOtherSite(pageText(r.body), site, today) };
 }
 
 const ipos = await currentIpos();
@@ -98,19 +98,20 @@ for (const ipo of mapped) {
   const api = await getJson(`${args.base}/api/ipos/${ipo.slug}`);
   const detail = api.data ?? api;
   const reasons = detail.blankReasons ?? detail.ipo?.blankReasons ?? detail.metadata?.blankReasons ?? {};
-  const ours = readSitePage(pageText(page.body));
+  const ours = readSitePage(pageText(page.body), today);
   const cg = await other(ipo.verifierUrl, 'cg');
   const ipw = await other(`https://ipowatch.in/${ipo.slug.replace(/-ltd$|-limited$/, '')}-ipo-details/`, 'ipowatch');
   const ctx = {
     today, segment: ipo.segment, status: ipo.status, openDate: day(ipo.openDate), listingDate: day(ipo.listingDate),
-    saleType: detail.ipoDetails?.saleType ?? detail.ipo?.saleType ?? null,
+    saleType: ours.saleType.text,
   };
   const fields = {};
   for (const f of FIELDS) {
     const na = notApplicable(f.key, ctx);
     const reason = f.reasonKey ? (reasons[f.reasonKey] ?? reasons[f.reasonKey.replace(/_(\w)/g, (_, c) => c.toUpperCase())] ?? null) : null;
     const apiReason = typeof reason === 'string' ? reason : reason?.reason ?? null;
-    const row = { class: classify({ ours: ours[f.key], na, cg: cg.has[f.key], ipw: ipw.has[f.key], apiReason }) };
+    const unread = cg.state === 'unread' || ipw.state === 'unread';
+    const row = { class: classify({ ours: ours[f.key], na, cg: cg.has[f.key], ipw: ipw.has[f.key], apiReason, unread }) };
     if (row.class !== 'value') Object.assign(row, { words: ours[f.key].words, reason: na ?? apiReason, cg: !!cg.has[f.key], ipowatch: !!ipw.has[f.key] });
     fields[f.key] = row;
   }
