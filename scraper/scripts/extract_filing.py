@@ -2659,8 +2659,8 @@ def extract_objects_of_offer(page_texts):
     return ans["items"], ans["page"]
 
 
-_RF_HEAD_RX = re.compile(r"^\s*(?:SECTION\s+[IVXL]+\s*[-–—:]?\s*)?RISK FACTORS\s*$", re.I)
-_SECTION_RX = re.compile(r"^\s*SECTION\s+[IVXL]+\b", re.I)
+_RF_HEAD_RX = re.compile(r"^\s*(?:(?:SECTION\s*[-–—:]?\s*[IVXL]+\s*[-–—:]?\s*)RISK FACTORS?|RISK FACTORS)\s*$", re.I)
+_SECTION_RX = re.compile(r"^\s*SECTION\s*[-–—:]?\s*[IVXL]+\b", re.I)
 _RF_ITEM_RX = re.compile(r"^(\d{1,3})\.\s+(.+)$")
 # A risk-factor category banner ("INTERNAL RISKS", "RISKS RELATING TO OUR
 # BUSINESS") sits between two risk factors; it is neither's body.
@@ -2725,6 +2725,24 @@ def _rf_split_heading(joined, limit):
     return heading.strip(), joined[len(heading):].strip()
 
 
+# The banner that opens the factors themselves. Some chapters print numbered "materiality" notes before it.
+_RF_INTERNAL_RX = re.compile(r"^\s*INTERNAL\s+(?:RISKS?\s+FACTORS?|RISKS)\s*:?\s*$", re.I)
+_RF_MAX_NOTES = 5
+
+
+def _rf_drop_preamble(lines, start):
+    """Drop what precedes the first "INTERNAL RISK FACTORS" banner when the numbering restarts
+    at 1 after it and only a short note list came before: otherwise the notes are stored as risk
+    factors 1..3 and the real 1..3 are swallowed."""
+    if start is None:
+        return lines
+    numbers = lambda part: [int(m.group(1)) for m in map(_RF_ITEM_RX.match, part) if m]
+    before, after = numbers(lines[:start]), numbers(lines[start:])
+    if before and max(before) <= _RF_MAX_NOTES and after[:1] == [1]:
+        return lines[start:]
+    return lines
+
+
 def extract_risk_factors(page_texts, limit=480):
     """E8: the numbered risk factors of the RISK FACTORS chapter, each with its
     heading AND its body (spec fields 146/147/159: `heading`, `body`).
@@ -2740,7 +2758,7 @@ def extract_risk_factors(page_texts, limit=480):
     reprinted factor (same number again) is never a second row, while two
     genuine factors that share a first sentence (different numbers) are both
     kept with their own bodies. The heading text is never a dedupe key."""
-    lines, first_page, in_section = [], None, False
+    lines, first_page, in_section, internal_at = [], None, False, None
     for idx, text in page_texts:
         raw = [ln.strip() for ln in (text or "").split("\n")]
         headings = [ln for ln in raw if "...." not in ln]
@@ -2753,9 +2771,12 @@ def extract_risk_factors(page_texts, limit=480):
         elif any(_SECTION_RX.match(ln) and not _RF_HEAD_RX.match(ln) for ln in headings):
             break
         for ln in raw:
-            if not ln or re.match(r"^\d{1,4}$", ln) or _RF_HEAD_RX.match(ln) or _RF_BANNER_RX.match(ln):
+            if internal_at is None and _RF_INTERNAL_RX.match(ln):
+                internal_at = len(lines)
+            if not ln or re.match(r"^\d{1,4}$", ln) or _RF_INTERNAL_RX.match(ln) or _RF_HEAD_RX.match(ln) or _RF_BANNER_RX.match(ln):
                 continue
             lines.append(ln)
+    lines = _rf_drop_preamble(lines, internal_at)
     cands = []
     for pos, ln in enumerate(lines):
         m = _RF_ITEM_RX.match(ln)
