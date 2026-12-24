@@ -11,7 +11,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../src/services/data-persister.js', () => ({ upsertIPO: vi.fn(async () => 'ipo-id') }));
+vi.mock('../../../src/services/data-persister.js', () => ({
+  upsertIPO: vi.fn(async () => 'ipo-id'),
+  recordDocumentSourceHints: vi.fn(async () => undefined),
+}));
 vi.mock('../../../src/utils/logger.js', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 /** No real check refuses a statement row the main loop builds today, so one year is refused by hand. */
 const refuseMainRowOf = vi.hoisted(() => ({ fiscalYear: null as number | null }));
@@ -213,5 +216,22 @@ describe('the same refusal on a final document does not leave the draft on the p
     expect(row?.ruleId).toBe('WRITE_GATE:NEW_FIELD_CHECK');
     expect(String(row?.cause)).toMatch(/^RHP: /);
     expect(r.receipts.some((f) => f.tableName === 'ipo_details' && f.fieldName === 'companyEmail')).toBe(false);
+  });
+});
+
+describe('group 11: a refused value leaves no quote behind that the walk could hand to a later write', () => {
+  it('the accepted detail keeps its quote and page; the refused one has no receipt at all', async () => {
+    const extraction = {
+      ...(doc({ company_email: 'investors@oswalcables', company_phone: '022-23456789' }) as object),
+      page_texts: [[132, 'E-mail: investors@oswalcables\nTelephone: 022-23456789']],
+    };
+    const r = await persist(extraction);
+    const detail = (name: string) => r.receipts.filter((f) => f.tableName === 'ipo_details' && f.fieldName === name);
+    expect(detail('companyPhone')[0]?.quote).toContain('022-23456789');
+    expect(detail('companyEmail')).toEqual([]);
+
+    delete process.env[NEW_FIELD_ENFORCE_FLAG];
+    const off = await persist(extraction);
+    expect(off.receipts.find((f) => f.fieldName === 'companyEmail')?.quote).toContain('investors@oswalcables');
   });
 });
