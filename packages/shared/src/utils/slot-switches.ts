@@ -27,6 +27,9 @@ export const PRODUCTION_PROVEN_SWITCHES = [
   'ENABLE_IPO_MAX_APPLICANTS',
   'ENABLE_IPO_SHARE_COUNTS',
   'ENABLE_IPO_SELLING_SHAREHOLDERS',
+  // OD-322: the two offer-document readers; a draft writes neither.
+  'ENABLE_DOC_SHARE_COUNTS',
+  'ENABLE_DOC_SELLING_SHAREHOLDERS',
 ] as const satisfies readonly (typeof SLOT_DECIDED_SWITCHES)[number][];
 
 export type SwitchEnv = Readonly<Record<string, string | undefined>>;
