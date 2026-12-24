@@ -646,6 +646,7 @@ jobs:
             scripts/tests/generate-rule-index.test.mjs \
             scripts/tests/audit-alert-channel.test.mjs \
             scripts/tests/reference-diff.test.mjs \
+            scripts/tests/release-values.test.mjs \
             scripts/tests/scheduled-staleness.test.mjs \
             scripts/tests/next-doable-rows.test.mjs \
             scripts/tests/red-team-arith.test.mjs \
