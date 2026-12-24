@@ -41,6 +41,8 @@ export const PRODUCTION_PROVEN_SWITCHES = [
   // OD-319: measured against the filings.
   'ENABLE_DOC_RESERVATION',
   'ENABLE_DOC_ABOUT',
+  // OD-335: borrowings, ratios and balance sheet tables read from the offer document.
+  'ENABLE_DOCUMENT_FINANCIAL_TABLES',
 ] as const satisfies readonly (typeof SLOT_DECIDED_SWITCHES)[number][];
 
 export type SwitchEnv = Readonly<Record<string, string | undefined>>;
