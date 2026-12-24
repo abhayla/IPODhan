@@ -78,15 +78,26 @@ describe('planOfferFill', () => {
   const facts = readChittorgarhOfferFacts(page());
   const blank: StoredOffer = { employeeDiscount: null, promoters: [], priceUpper: 240, marks: {} };
   it('fills blanks only', () => {
-    expect(planOfferFill(facts, blank)).toEqual({ employeeDiscount: 22, promoters: facts.promoters });
-    expect(planOfferFill(facts, { ...blank, employeeDiscount: '20.00', promoters: ['A B'] })).toEqual({ promotersDiffer: true });
+    // D103: promoter names are not filled from the page.
+    expect(planOfferFill(facts, blank)).toEqual({ employeeDiscount: 22 });
+    expect(planOfferFill(facts, { ...blank, employeeDiscount: '20.00', promoters: ['A B'] })).toEqual({});
   });
   it('follows the page for a value it wrote itself, and not after someone else changed it', () => {
     const marks = { employeeDiscount: '20', promoters: 'Old Name' };
-    expect(planOfferFill(facts, { ...blank, employeeDiscount: '20.00', promoters: ['Old Name'], marks })).toMatchObject({ employeeDiscount: 22, promoters: facts.promoters });
+    expect(planOfferFill(facts, { ...blank, employeeDiscount: '20.00', promoters: ['Old Name'], marks })).toEqual({ employeeDiscount: 22, promoters: [] });
     expect(planOfferFill(facts, { ...blank, employeeDiscount: '18.00', promoters: ['Filed Name'], marks })).not.toHaveProperty('employeeDiscount');
   });
   it('refuses a discount that is not small against the price', () => {
     expect(planOfferFill(facts, { ...blank, priceUpper: 40 })).not.toHaveProperty('employeeDiscount');
+  });
+});
+
+describe('promoter names the fill wrote earlier (D103)', () => {
+  const facts = readChittorgarhOfferFacts(page());
+  const own: StoredOffer = { employeeDiscount: null, promoters: ['Asha Mehta'], priceUpper: 240, marks: { promoters: 'Asha Mehta' } };
+  it('takes back its own list, and no list a document has added to', () => {
+    expect(planOfferFill(facts, own).promoters).toEqual([]);
+    expect(planOfferFill(facts, { ...own, promotersDocumented: true })).not.toHaveProperty('promoters');
+    expect(planOfferFill(facts, { ...own, marks: {} })).not.toHaveProperty('promoters');
   });
 });

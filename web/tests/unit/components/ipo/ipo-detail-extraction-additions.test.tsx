@@ -79,7 +79,7 @@ describe('CategoryReservationSection — allocation split and designated exchang
       />
     );
 
-    expect(screen.getByText('Allocation as offered')).toBeInTheDocument();
+    expect(screen.getByText('Reservation limits')).toBeInTheDocument();
     expect(screen.getByText('Qualified Institutional Buyers (QIB)')).toBeInTheDocument();
     expect(screen.getByText('Up to 50.00%')).toBeInTheDocument();
     expect(screen.getByText('At least 15.00%')).toBeInTheDocument();

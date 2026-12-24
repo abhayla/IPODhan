@@ -242,6 +242,22 @@ describe('selectPendingFilings — what still needs extracting', () => {
     expect(skipped[0]).toContain('already extracted');
   });
 
+  // OD-320 review B1: an RHP re-typed to PROSPECTUS keeps its old state row pointing at the document.
+  it.each(['own row first', 'other row first'])(
+    'a read stamped on the own-type row is done, whatever row also points at the document (%s)',
+    (order) => {
+      const own = { docType: 'PROSPECTUS', documentId: null, extractedAt: new Date(), extractorVersion: EXTRACTOR_VERSION };
+      const other = { docType: 'RHP', documentId: 'doc-1', extractedAt: new Date(), extractorVersion: 'old-version' };
+      const { pending } = selectPendingFilings(
+        'ipo-1',
+        [doc({ type: 'PROSPECTUS', extractionStatus: 'COMPLETED', extractedAt: new Date() })],
+        order === 'own row first' ? [own, other] : [other, own],
+        { fileExists: exists, version: EXTRACTOR_VERSION }
+      );
+      expect(pending).toHaveLength(0);
+    }
+  );
+
   it('RE-extracts the same document after an extractor version bump', () => {
     const { pending } = selectPendingFilings(
       'ipo-1',
