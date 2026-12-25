@@ -7,7 +7,7 @@ import type { FilingUnit } from './filing-persister.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
 import type { FinancialColumnRank } from './financial-document-rank.js';
 
-export const PERIOD_MONEY_COLUMNS = ['totalAssets', 'totalLiabilities', 'totalBorrowing', 'reserves'] as const;
+export const PERIOD_MONEY_COLUMNS = ['totalAssets', 'totalLiabilities', 'totalBorrowing', 'reserves', 'opCashFlow'] as const;
 const MONEY = PERIOD_MONEY_COLUMNS;
 const RATIOS = ['roe', 'ronw', 'roce', 'debtToEquity', 'nav'] as const;
 export const PERIOD_FIGURE_COLUMNS = ['periodEnd', 'isConsolidated', ...MONEY, ...RATIOS] as const;

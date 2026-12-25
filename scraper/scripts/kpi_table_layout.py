@@ -661,7 +661,7 @@ def position_rows(pages):
                 if dates is None:
                     continue
                 for period, value in zip(dates, values):
-                    if value is not None:
+                    if value is not None and not (key == "opCashFlow" and K._unsigned_outflow(m.group(0), values)):
                         value = value * K.UNIT_CRORE[unit] if money else value
                         yield key, period, value, basis, page["i"], ("pos", n), plain[n], money, statutory
         if own_statement and unit in K.UNIT_CRORE:
