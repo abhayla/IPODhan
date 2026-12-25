@@ -40,6 +40,11 @@ describe('blank-cause registry', () => {
     for (const k of BLANK_CAUSE_FIELDS.keys()) expect(k.length, k).toBeLessThanOrEqual(60);
   });
 
+  it('has 18 fields the page does not show (round 1 list as corrected on 26 December)', () => {
+    expect([...BLANK_CAUSE_FIELDS.values()].filter((f) => f.notShown)).toHaveLength(18);
+    for (const k of ['fresh_shares', 'ofs_shares', 'val.eps.post', 'val.pe.post']) expect(get(k).notShown, k).toBeUndefined();
+  });
+
   it('a field the page has no place for is NOT_SHOWN_BY_US whatever the documents say', () => {
     const field = BLANK_CAUSE_FIELDS.get('doc:credit rating')!;
     expect(pickBlankCause(field, ev()).cause).toBe('NOT_SHOWN_BY_US');
