@@ -144,10 +144,10 @@ export function SubscriptionDashboard({
                 <p className="mt-1.5 text-xs text-muted-foreground">
                   {fromChittorgarh
                     ? isSme
-                      ? "As Chittorgarh counts it: the total leaves out the market maker's reserved shares."
-                      : 'Totals as Chittorgarh counts them.'
+                      ? "Not from the exchange: the total leaves out the market maker's reserved shares."
+                      : 'These totals are not from the exchange.'
                     : isSme && agreedOnSameShares
-                      ? "Agrees with Chittorgarh's final total, which leaves out the market maker's reserved shares."
+                      ? "Agrees with a second published final total, which leaves out the market maker's reserved shares."
                       : isSme
                       ? "As the exchange counts it: the total includes the market maker's reserved shares. Sites that leave them out can show a higher number."
                       : countedAtBandFloor
@@ -169,7 +169,7 @@ export function SubscriptionDashboard({
               </p>
               {fromChittorgarh && finality.state === 'chittorgarh' && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Source: Chittorgarh, final figures{finality.asOn ? ` as on ${formatInIst(new Date(finality.asOn), 'dd MMM yyyy, h:mm a')} IST` : ''}.
+                  Final figures{finality.asOn ? ` as on ${formatInIst(new Date(finality.asOn), 'dd MMM yyyy, h:mm a')} IST` : ''}.
                 </p>
               )}
             </div>

@@ -128,10 +128,11 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
     expect(screen.getByText(/leaves out the market maker/)).toBeInTheDocument();
   });
 
-  it("names Chittorgarh and its date, and does not claim the exchange's count", () => {
+  it("dates a second-site figure without naming the site or claiming the exchange's count", () => {
     render(<SubscriptionDashboard {...listed} isSme finality={{ state: 'chittorgarh', asOn: '2025-08-14T12:24:00.000Z' }} />);
 
-    expect(screen.getByText(/Source: Chittorgarh/)).toHaveTextContent('14 Aug 2025, 5:54 PM IST');
+    expect(screen.getByText(/^Final figures/)).toHaveTextContent('14 Aug 2025, 5:54 PM IST');
+    expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
     expect(screen.getByText(/leaves out the market maker/)).toBeInTheDocument();
     expect(screen.queryByText(/As the exchange counts/)).not.toBeInTheDocument();
   });
