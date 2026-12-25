@@ -40,6 +40,8 @@ _NUMBER = re.compile(r"\(?-?\d[\d,]*(?:\.\d+)?\)?%?")
 _DATE_WORDS = re.compile(
     r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}\b"
     r"|\b(?:19|20)\d{2}\b(?![.,]\d)")
+# A table's column header: it opens with "Particulars", or holds nothing but its dates. No lead-in runs into it.
+_HEADER_WORDS = re.compile(r"\b(?:fiscals?|financial|year|period|ended|as|at|on|fy|and)\b|[^A-Za-z]", re.I)
 _MAX_GAP = 100
 _TABLE_STARTS_WITHIN = 14
 _TABLE_REACH = 45
@@ -205,6 +207,13 @@ def _numbers(line):
     return len(_NUMBER.findall(line))
 
 
+def _column_header(line):
+    if line.lstrip().lower().startswith("particulars"):
+        return True
+    dates = _DATE_WORDS.findall(line)
+    return len(dates) >= 2 and not _HEADER_WORDS.sub("", _DATE_WORDS.sub(" ", line))
+
+
 def _figures(line):
     """How many numbers on the line are not dates."""
     return _numbers(_DATE_WORDS.sub(" ", line))
@@ -236,7 +245,7 @@ def other_company_spans(flat, names, own):
         sentence = line
         last = at
         while (last + 1 < len(flat) and last - at < 2 and not re.search(r"[:.]\s*$", sentence)
-               and _figures(flat[last + 1]) < 2):
+               and _figures(flat[last + 1]) < 2 and not _column_header(flat[last + 1])):
             last += 1
             sentence += " " + flat[last]
         if at and not re.search(r"[:.]\s*$", flat[at - 1]) and _numbers(flat[at - 1]) < 2:

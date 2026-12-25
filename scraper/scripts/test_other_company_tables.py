@@ -64,6 +64,17 @@ def test_a_lead_in_wrapped_over_its_years_still_introduces_another_company(page,
     assert any(line.startswith(figure) for line in gone)
 
 
+@pytest.mark.parametrize("header", [
+    "Particulars 2026 2025 2024",
+    "Fiscal 2026 2025 2024",
+    "March 31, 2026 March 31, 2025",
+])
+def test_a_column_header_of_dates_is_not_joined_into_the_lead_in(header):
+    # Review R-PR2282-1 W1: the header would carry "associates" from the first row into an own table's lead-in.
+    text = "\n".join(["Summary.", "Financials", header, "Share of associates - - -", "Net worth 390.13 219.69 75.68"])
+    assert emptied([(0, text)], 0) == []
+
+
 def test_the_sentence_that_marks_a_page_as_not_own_stays():
     # "We did not audit ... subsidiaries" is what stops the page's totals being read.
     t = sorted(pages("shreyas-rhp").items())
