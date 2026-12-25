@@ -30,7 +30,7 @@ import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { registrars } from '@ipodhan/shared/db/schema';
-import { classifyByTitle, fileNameFromUrl } from './document-classifier.js';
+import { classifyByTitle, fileNameFromUrl, isAbridgedSummaryName } from './document-classifier.js';
 import type { DocumentType } from './document-types.js';
 import { loadDownloadAllowlist } from '../config/download-allowlist-loader.js';
 
@@ -611,11 +611,10 @@ export function parseCompanyHostLinks(html: string, pageUrl: string): CompanyHos
     // rule the SEBI rung (sebi-source.ts) and the zip-member reader apply. Typed by its words it
     // reads as PROSPECTUS and would close the type on a summary (measured 2026-10-02: Himalayan
     // Solar's company page links Abridged-Prospectus_Himalayan_19092026.pdf).
-    // A zip named "<filing> and Abridged" (BSE SME site: `..._DP_and_Abridged_<stamp>.zip`) is a
-    // bundle that holds the filing itself; the zip-member reader drops the abridged member.
     const fileName = fileNameFromUrl(url);
-    const isBundle = /\.zip(\?|#|$)/i.test(url) && /[_ -](and|&)[_ -]+abridged/i.test(fileName);
-    if (/abridged/i.test(text) || (/abridged/i.test(fileName) && !isBundle)) return;
+    // Only a zip bundle may keep "abridged" in its name; the zip-member reader then drops the summary.
+    const isZip = /\.zip(\?|#|$)/i.test(url);
+    if (/abridged/i.test(text) || isAbridgedSummaryName(fileName) || (!isZip && /abridged/i.test(fileName))) return;
     // Anchor text first — it is what a human reads; the file name is the fallback.
     const docType = classifyByTitle(text) ?? classifyByTitle(fileName);
     if (!docType) return;
