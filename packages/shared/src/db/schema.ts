@@ -1549,6 +1549,8 @@ export const ipoDetails = pgTable(
     creditDateIsActual: boolean('credit_date_is_actual'),
     sharesPreIssue: bigint('shares_pre_issue', { mode: 'number' }),
     sharesPostIssue: bigint('shares_post_issue', { mode: 'number' }),
+    // The "Net Offer" row the offer document prints (OD-351).
+    netOfferShares: bigint('net_offer_shares', { mode: 'number' }),
     marketMakerName: varchar('market_maker_name', { length: 255 }),
     marketMakerShares: bigint('market_maker_shares', { mode: 'number' }),
     competitiveStrengths: jsonb('competitive_strengths').$type<string[]>(),

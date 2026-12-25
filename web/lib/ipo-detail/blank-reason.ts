@@ -73,6 +73,8 @@ export type BlankReasons = Partial<Record<BlankFieldKey, BlankReason>> & {
   pages?: Partial<Record<BlankFieldKey, number>>;
   /** The anchor block is not applicable because the offer document says so, not because of a fixed price. */
   noAnchorStated?: boolean;
+  /** Promoter holding before the issue is shown; only the one after it is blank. */
+  onlyAfterIssue?: boolean;
 };
 
 export interface BlankContext {
@@ -153,6 +155,7 @@ function labelsFor(keys: readonly BlankFieldKey[], reasons: BlankReasons, reason
   return mine.flatMap((k) => {
     if (reasons.financials === reason && k.startsWith('financial_data.')) return [];
     if (wholeContact && CONTACT.includes(k)) return k === CONTACT[0] ? ['Company contact details'] : [];
+    if (k === 'promoterHolding' && reasons.onlyAfterIssue) return ['Promoter holding after the issue'];
     if (k === 'anchor' && reason === 'NOT_APPLICABLE') {
       const why = reasons.noAnchorStated ? 'the offer document says this offer has no anchor portion' : 'a fixed-price issue has no anchor round';
       return [`${BLANK_FIELDS[k].label} (${why})`];

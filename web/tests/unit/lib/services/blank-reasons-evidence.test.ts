@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankEvidence, fixedPriceStated, loadBlankReasons, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
+import { groupBlankReasons } from '@/lib/ipo-detail/blank-reason';
 import { EXTRACTOR_VERSION } from '../../../../../scraper/src/services/extractor-version-floors';
 
 vi.mock('@/lib/db', () => ({ db: { select: () => { throw new Error('relation is unreadable'); } } }));
@@ -127,5 +128,57 @@ describe('blankEvidence: objects of the issue', () => {
     const e = evidence({ failures: [row('EXTRACTION_FAILED', 'RHP objects_table: objects_figures_differ_between_pages (page 24)')], reads: [] });
     expect(e.filingDisagrees.size).toBe(0);
     expect([...e.unconfirmed]).toEqual(['ipos.objectives']);
+  });
+});
+
+describe('the note never names what the page shows (E-c38-untrue-page-statements)', () => {
+  const ipo = {
+    id: 'i', status: 'UPCOMING', segment: 'MAINBOARD', offeringType: 'IPO', openDate: '2026-12-28', priceRangeMax: 57,
+    listingExchanges: ['NSE'], documents: [], ipoDetails: {},
+  };
+  const year = { epsBasic: '3.85', epsDiluted: '3.85', ronw: '20.02', roce: '15.11', debtToEquity: '0.92' };
+  const load = (over: Record<string, unknown> = {}) =>
+    loadBlankReasons(ipo as unknown as Parameters<typeof loadBlankReasons>[0], {
+      financialData: null, statements: [year], ...over,
+    } as Parameters<typeof loadBlankReasons>[1]);
+
+  beforeEach(() => { vi.stubEnv('ENABLE_DOCUMENT_FINANCIAL_TABLES', 'true'); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('drops ratios the yearly tables print, and price to book the valuation card prints', async () => {
+    const reasons = await load({ priceToBook: 2.7 });
+    for (const key of ['financial_data.eps', 'financial_data.roe', 'financial_data.roce', 'financial_data.debtToEquity', 'financial_data.priceToBook']) {
+      expect(reasons).not.toHaveProperty([key]);
+    }
+  });
+
+  it('keeps a ratio no table prints', async () => {
+    const reasons = await load({ statements: [{ ...year, roce: null }] });
+    expect(reasons['financial_data.roce']).toBe('UNCONFIRMED');
+    expect(reasons['financial_data.priceToBook']).toBe('UNCONFIRMED');
+  });
+
+  it('keeps ROCE and debt to equity in the note where the document tables are switched off', async () => {
+    vi.stubEnv('ENABLE_DOCUMENT_FINANCIAL_TABLES', 'false');
+    const reasons = await load();
+    expect(reasons).toHaveProperty(['financial_data.roce']);
+    expect(reasons).toHaveProperty(['financial_data.debtToEquity']);
+  });
+
+  it('drops return on equity where the table works it out from profit and net worth', async () => {
+    const worked = { fiscalYear: 2026, periodEnd: '2026-03-31', unit: 'CRORE', pat: '7.04', netWorth: '16.37', revenue: '50', ronw: null, roe: null };
+    const reasons = await load({ statements: [worked] });
+    expect(reasons).not.toHaveProperty(['financial_data.roe']);
+  });
+
+  it('drops return on equity where the key figures tile prints the stored RoNW', async () => {
+    const reasons = await load({ statements: [], financialData: { ronw: '18.40' } });
+    expect(reasons).not.toHaveProperty(['financial_data.roe']);
+  });
+
+  it('says only the holding after the issue is missing when the one before is shown', async () => {
+    const reasons = await load({ financialData: { promoterHoldingPreIssue: '100.00', promoterHoldingPostIssue: null } });
+    expect(reasons.onlyAfterIssue).toBe(true);
+    expect(groupBlankReasons(reasons, new Set()).flatMap((g) => g.labels)).toContain('Promoter holding after the issue');
   });
 });

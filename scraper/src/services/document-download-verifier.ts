@@ -354,7 +354,12 @@ export function selectZipMemberForType(
   // corrigenda. The size rule can pick a regional-language page, which no reader takes.
   if (wantedType === 'RATIOS_BASIS_ISSUE_PRICE') {
     const adverts = full.filter((m) => !/corrigendum|addendum/i.test(baseName(m.name)));
-    const english = adverts.filter((m) => /financial[\s_-]*express/i.test(baseName(m.name)));
+    // Known English dailies by file name; a paper's Hindi edition carries a Devanagari name.
+    const paper = (rx: RegExp) => adverts.filter((m) => rx.test(baseName(m.name)) && !/hindi|marathi|gujarati/i.test(baseName(m.name)));
+    const financialExpress = paper(/financial[\s_-]*express/i);
+    const english = financialExpress.length > 0
+      ? financialExpress
+      : paper(/business[\s_-]*(standard|line)|economic[\s_-]*times|free[\s_-]*press[\s_-]*journal/i);
     const pool = english.length > 0 ? english : adverts;
     if (pool.length > 0) return pool.reduce((a, b) => (b.content.length > a.content.length ? b : a));
   }

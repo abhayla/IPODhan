@@ -14,10 +14,14 @@ import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { db } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { switchOn } from '@ipodhan/shared/utils/slot-switches';
+import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
+import { restatedStatementTable } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
+import { printedValuation } from './printed-valuation';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { notApplicableFieldKeys, type ApplicabilityIpo } from '@/lib/ipo-field-applicability';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
-import { statedReturns } from '@/lib/ipo-detail/document-financials';
+import { documentFinancialTablesOn, statedReturns } from '@/lib/ipo-detail/document-financials';
+import { computedUpiCutoff } from '@/lib/ipo-detail/derived-fields';
 import { refusedColumns } from '@/lib/ipo-detail/blank-label';
 import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
 import staged from '../../../scraper/src/config/stated-absence-reasons.json';
@@ -217,7 +221,13 @@ const filled = (v: unknown): boolean =>
  */
 export async function loadBlankReasons(
   ipo: BlankIpo,
-  served: { financialData: object | null | undefined; statements: ReadonlyArray<unknown>; listingNotConfirmed?: boolean }
+  served: {
+    financialData: object | null | undefined;
+    statements: ReadonlyArray<unknown>;
+    listingNotConfirmed?: boolean;
+    /** The figure the valuation card computes at read time; it is in no stored row. */
+    priceToBook?: unknown;
+  }
 ): Promise<BlankReasons> {
   const redis = getRedisClient();
   let evidenceUnread = false;
@@ -268,6 +278,10 @@ export async function loadBlankReasons(
     ),
   ]);
 
+  // The valuation card prints the offer document's three-year weighted RoNW.
+  const valuationRows = await new IpoValuationRepository(db, redis).listByIpo(ipo.id).catch(() => []);
+  const weightedRonw = printedValuation(valuationRows)?.ronwWeighted3y;
+
   const row = ipo as unknown as Row;
   const d = (ipo.ipoDetails ?? {}) as Row;
   const f = (served.financialData ?? {}) as Row;
@@ -276,6 +290,15 @@ export async function loadBlankReasons(
   const registrar = row.registrar ?? (row.registrarRelation as Row | null)?.name;
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   const price = row.priceRangeMax ?? row.priceRangeMin;
+  // The yearly tables print these from the statement rows, so a blank stored column is not a blank page.
+  const printed = (...columns: string[]) =>
+    (served.statements as ReadonlyArray<Row>).some((r) => columns.some((c) => filled(r[c])));
+  // ROCE and debt to equity appear only in the document tables, which a frozen page does not render.
+  const tablesShown = documentFinancialTablesOn() && ipo.status !== 'WITHDRAWN' && ipo.status !== 'DELISTED';
+
+  const showsRonwRow = restatedStatementTable(served.statements as Parameters<typeof restatedStatementTable>[0]).rows.some(
+    (r) => /RoNW|Return on net worth/.test(r.label)
+  );
 
   const has: Record<BlankFieldKey, boolean> = {
     'ipos.priceRangeMax': filled(price),
@@ -290,7 +313,15 @@ export async function loadBlankReasons(
     'ipo_details.initiationOfRefundsDate': filled(d.initiationOfRefundsDate),
     'ipo_details.creditOfSharesDate': filled(d.creditOfSharesDate),
     'ipos.listingDate': filled(row.listingDate),
-    'ipo_details.upiCutoffTime': filled(d.upiCutoffTime),
+    // The page states SEBI's cut-off when none is stored.
+    'ipo_details.upiCutoffTime':
+      filled(d.upiCutoffTime) ||
+      computedUpiCutoff({
+        offeringType: (row.offeringType as string | null) ?? null,
+        openDate: row.openDate ? String(row.openDate) : null,
+        closeDate: row.closeDate ? String(row.closeDate) : null,
+        stored: null,
+      }) !== null,
     'ipos.listingExchanges': filled(row.listingExchanges),
     'ipos.isin': filled(row.isin),
     'ipo_details.issueType': filled(d.issueType),
@@ -316,12 +347,14 @@ export async function loadBlankReasons(
       statements as unknown as Parameters<typeof hasFinancialsContent>[1],
       num(row.priceRangeMax)
     ),
-    'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps),
+    'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps) || printed('epsBasic', 'epsDiluted'),
     'financial_data.peRatio': filled(f.peRatio),
-    'financial_data.roe': filled(stated?.roe ?? f.roe),
-    'financial_data.roce': filled(f.roce),
-    'financial_data.debtToEquity': filled(f.debtToEquity),
-    'financial_data.priceToBook': filled(f.priceToBook),
+    // The page calls all of these a return on equity or net worth, the yearly table's worked-out one included.
+    'financial_data.roe':
+      [stated?.roe ?? f.roe, stated?.ronw ?? f.ronw, weightedRonw].some(filled) || printed('roe', 'ronw') || showsRonwRow,
+    'financial_data.roce': filled(f.roce) || (tablesShown && printed('roce')),
+    'financial_data.debtToEquity': filled(f.debtToEquity) || (tablesShown && printed('debtToEquity')),
+    'financial_data.priceToBook': filled(served.priceToBook ?? f.priceToBook),
     'ipos.objectives': filled(row.objectives),
     promoterHolding: filled(f.promoterHoldingPreIssue) && filled(f.promoterHoldingPostIssue),
     promoters: promoters.length > 0,
@@ -375,7 +408,7 @@ export async function loadBlankReasons(
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);
   const offerTermsFiled = (ipo.documents ?? []).some((doc) => OFFER_TERMS.has(String((doc as Row).type)));
-  return blankReasons(has, {
+  const reasons = blankReasons(has, {
     status: ipo.status,
     openDate: day(row.openDate),
     listingDate: day(row.listingDate),
@@ -384,4 +417,6 @@ export async function loadBlankReasons(
     typeNotApplicable: typeNotApplicableFields(ipo),
     ...evidence,
   });
+  if (reasons.promoterHolding && filled(f.promoterHoldingPreIssue)) reasons.onlyAfterIssue = true;
+  return reasons;
 }
