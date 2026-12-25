@@ -54,8 +54,10 @@ class AdvertFreshAtCap(unittest.TestCase):
 
     def test_a_misread_share_cell_does_not_let_the_offer_sentence_in(self):
         sentence = "FRESH ISSUE OF UP TO 2,12,00,000 EQUITY SHARES AGGREGATING UP TO R 11,019.00 MILLION"
-        row = "Fresh Issue 2,12,00,000 11,019.00 2,72,00,000 12,079.00"
-        self.assertIsNone(read(row, extra=(OFS, TOTAL, sentence)).get("value"))
+        for floor_shares, cap_shares in (("2,12,00,000", "2,72,00,000"), ("2,72,00,000", "2,12,00,000"),
+                                         ("2,12,00,000", "2,02,00,000"), ("2,12,00,000", "12,00,000")):
+            row = "Fresh Issue %s 11,019.00 %s 12,079.00" % (floor_shares, cap_shares)
+            self.assertIsNone(read(row, extra=(OFS, TOTAL, sentence)).get("value"), row)
 
     def test_a_fixed_amount_issue_with_one_misread_amount_is_not_read_as_a_moving_one(self):
         row = "Fresh Issue 3,60,36,036 40,000.00 3,30,57,851 40,100.00"

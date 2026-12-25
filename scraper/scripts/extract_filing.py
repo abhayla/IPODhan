@@ -2077,11 +2077,11 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             judge(amt_floor is not None and amt_cap is not None, amt_cap == amt_floor,
                   "%s at both prices" % amt_floor if amt_floor == amt_cap
                   else "%s vs %s" % (amt_floor, amt_cap)),
-            # A table row that does not show one amount lets the offer sentence in only where the row shows
-            # a fixed amount (fewer shares at the cap, one cell agreeing): a misread cell may hide a moving band.
+            # Over a row that does not show one amount, the offer sentence is used only when BOTH share cells
+            # prove it at their own price (a fixed amount). A misread cell could otherwise hide a moving band.
             prose_fresh_amt if fi < 0 or amt_floor == amt_cap or (
-                None not in (shares_floor, shares_cap, prose_fresh_amt) and shares_floor > shares_cap
-                and (_agrees_within(amt_floor, prose_fresh_amt) or _agrees_within(amt_cap, prose_fresh_amt)))
+                check_shares_amount(shares_floor, floor, in_mn(prose_fresh_amt))[0]
+                and check_shares_amount(shares_cap, cap, in_mn(prose_fresh_amt))[0])
             else None, page_for(pf_idx))
 
     # An offer-table AMOUNT is only ever published when the shares x price
