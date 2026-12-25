@@ -108,7 +108,8 @@ const STATEMENT_MEASURES: Array<[Measure, 'revenue' | 'pat' | 'ebitda' | 'totalI
 function refusedFigures(statements: FinancialStatementView[], priceCap?: number | null): Set<string> {
   // Only a full year speaks for a year: a part-year row of the same year vouches for nothing.
   const fullYears = statements.filter((r) => isFullYearRow(r));
-  const { rows } = sanitizeStatementRows(fullYears, { priceCap });
+  // The check judges a year against the others, so part-year rows count towards that scale.
+  const { rows } = sanitizeStatementRows(fullYears, { priceCap, scaleRows: statements.filter((r) => !isFullYearRow(r)) });
   const kept = new Set<string>();
   for (const row of rows) {
     for (const [measure, key] of STATEMENT_MEASURES) {
