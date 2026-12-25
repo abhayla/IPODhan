@@ -2868,7 +2868,10 @@ export async function persistFilingExtraction(
   const qib = num(extraction, 'qib_pct');
   const nii = num(extraction, 'nii_pct');
   const retail = num(extraction, 'retail_pct');
-  if (qib !== null || nii !== null || retail !== null) {
+  const splitRead = qib !== null || nii !== null || retail !== null;
+  if (splitRead && (await draftAfterFinal())) {
+    skippedLowerPriority.push('ipo_details.allocationPct (a final document is on file)');
+  } else if (splitRead) {
     mark('allocationPct', { qib, nii, retail });
   }
 
@@ -5468,6 +5471,8 @@ export async function persistFilingExtraction(
       await clearDraftValuesFinalRefused(deps.rereadAnswerDb, {
         ipoId,
         documentId: options.documentId ?? null,
+        extractorVersion: options.extractorVersion ?? null,
+        refusedNow: refusedKeys(documentRefusals(extraction, refusals).filter((r) => r.ruleId !== 'DOC_CHECK:ocr_confidence_floor')),
         written: new Set([
           ...iposFields.map((f) => `ipos.${f}`),
           ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`),
