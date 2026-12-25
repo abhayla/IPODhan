@@ -16,7 +16,9 @@ RATIO_LABELS = {
     "roe": r"(?:return\s+on\s+(?:average\s+)?equity(?!\s*share)|roe\b(?!\s*/))",
     "ronw": r"(?:return\s+on\s+(?:average\s+)?net\s*worth|ronw\b(?!\s*/))",
     "roce": r"(?:return\s+on\s+(?:average\s+)?capital\s+employ(?:ed|ment)|roce\b)",
-    "debtToEquity": r"(?:(?:total\s+|gross\s+)?debt\s*(?:[-/]|to)\s*(?:total\s+)?equity)",
+    # "Debt/equity", "Debt-to-equity", "Debt equity ratio"; "Net debt to equity" is another measure.
+    "debtToEquity": (r"(?:(?:total\s+|gross\s+)?debt(?:\s*[-/]\s*|\s*-?\s*\bto\b\s*-?\s*|\s+)"
+                     r"(?:total\s+)?equity(?!\s*share))"),
     "nav": r"(?:net\s+asset\s+value(?:\s*\(\s*nav\s*\))?\s*(?:\(nav\)\s*)?per\s+(?:equity\s+)?share|nav\s+per\s+(?:equity\s+)?share)",
 }
 MONEY_LABELS = {
@@ -134,6 +136,7 @@ def _values(rest, money):
     rest = _WORDY_GROUP.sub(" ", _BRACKETED.sub(" ", _normalize_numbers(rest)))
     rest = re.sub(r"\(\s*\)|\(\s*[A-Za-z][A-Za-z -]*(?=\s+-?\d)", " ", rest)
     rest = _SHARE_BASIS.sub(" ", rest)
+    rest = re.sub(r"(?<=[A-Za-z])\(\d{1,2}\)", " ", rest)  # "ratio(2)": a footnote mark glued to the label
     rest = _FORMULA_REF.sub(" ", rest)
     rest = re.sub(r"(\d|\.\d+\))\s+%", r"\1%", re.sub(r"^\d{1,2}(?=\s)", " ", rest.strip()))
     tokens = rest.replace("( ", "(").replace(" )", ")").split()
@@ -657,6 +660,67 @@ def _confirmed_totals(page_texts, issuer, sums):
                     yield "totalBorrowing", period, value, named, page, n, line.strip(), True, False
 
 
+# "2 Debt-to-equity ratio Total debt Total equity Times 1,933.50 2,941.87 0.66": the statutory note
+# prints both legs of the ratio beside it.
+_NOTE_RATIO = re.compile(
+    _MARKER + RATIO_LABELS["debtToEquity"]
+    + r"[^\d]*?\s(\d[\d,]*(?:\.\d+)?)\s+(\d[\d,]*(?:\.\d+)?)\s+(\d+\.\d+)(?=\s|$)", re.I)
+_TOTAL_EQUITY = re.compile(_MARKER + r"total\s+equity\b(?!\s*(?:and\b|&|\+))", re.I)
+
+
+def _sheet_equity(page_texts, issuer):
+    """(period, total equity in crore) off the issuer's own balance sheet pages."""
+    for _page, text in page_texts:
+        if not text or not _OWN_STATEMENT.search(text) or _NOT_OWN_STATEMENT.search(text) or _subsidiary_page(text):
+            continue
+        unit = _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        lines = text.split("\n")
+        for n, line in enumerate(lines):
+            m = _TOTAL_EQUITY.match(line)
+            if not m or _narrowed(line[m.end():].replace("(A)", "")):
+                continue
+            values = _borrowing_values(line[m.end():])
+            columns = values and _columns(lines, n, len(values), issuer)
+            for period, value in zip(columns or (), values or ()):
+                if value is not None:
+                    yield period, value * UNIT_CRORE[unit]
+
+
+def _note_ratios(page_texts):
+    """{(period, basis): cell}: a debt to equity the statutory note prints, taken only when its own two legs
+    are the balance sheet's borrowings (long plus short term) and total equity for one date, and divide to it."""
+    issuer = _issuer_key(page_texts)
+    notes = []
+    for page, text in page_texts:
+        unit = text and _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        for line in text.split("\n"):
+            m = _NOTE_RATIO.match(_SPLIT_FIGURE.sub(r"\1", line))
+            if m:
+                debt, equity, ratio = (float(x.replace(",", "")) for x in m.groups())
+                if equity and abs(debt / equity - ratio) <= 0.005 + 1e-9:
+                    notes.append((debt * UNIT_CRORE[unit], equity * UNIT_CRORE[unit], ratio, page, line.strip()))
+    if not notes:
+        return {}
+    sums = list(_borrowing_sums(page_texts, issuer))
+    equities = list(_sheet_equity(page_texts, issuer))
+    consolidated = any(s[3] == "consolidated" for s in sums)
+    found = {}
+    for debt, equity, ratio, page, quote in notes:
+        proofs = {(s[1], s[3]): s[4] for s in sums
+                  if s[1] is not None and abs(s[2] - debt) <= _EXACT and not (consolidated and s[3] == "standalone")
+                  and any(p == s[1] and abs(v - equity) <= _EXACT for p, v in equities)}
+        if len({period for period, _basis in proofs}) != 1:
+            continue
+        for (period, basis), sheet_page in proofs.items():
+            found.setdefault((period, basis), []).append(
+                {"value": ratio, "page": page, "quote": quote, "secondPage": sheet_page})
+    return {k: c[0] for k, c in found.items() if len({x["value"] for x in c}) == 1}
+
+
 def _borrowing_figures(reads):
     """{(period, basis): cell} and refusals for total borrowings.
 
@@ -836,6 +900,15 @@ def read_period_figures(page_texts, reads=None):
                 "value": round(first[0], 2), "page": first[2], "quote": first[4],
                 "secondPage": next((r[2] for r in group if r[2] != first[2]), first[2]),
             }
+    for (period, basis), cell in _note_ratios(page_texts).items():
+        # Another row printing a different figure for the year keeps it blank: neither is picked.
+        if any(not _same(cell["value"], r[0], False) for r in seen.get(("debtToEquity", period), ())
+               if not r[6] and r[1] in (basis, None)):
+            continue
+        sets = [b for p, b in figures if p == period and b is not None]
+        target = basis if basis is not None or not sets else sets[0]
+        figures.setdefault((period, target), {}).setdefault("debtToEquity", cell)
+        refused = [r for r in refused if r[:2] != ("debtToEquity", period)]
     totals, unproven = _borrowing_figures(borrowings)
     for period_basis, cell in totals.items():
         figures.setdefault(period_basis, {})["totalBorrowing"] = cell
