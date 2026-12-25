@@ -106,6 +106,7 @@ import {
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { shareholdingIssues, type ShareholdingRow } from './shareholding-persist.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { syndicateMemberNames } from '@ipodhan/shared/utils/syndicate-member-name';
 import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
@@ -4733,20 +4734,33 @@ export async function persistFilingExtraction(
   // SYNDICATE and SUB_SYNDICATE, so every named member is filed under its own
   // role.
   const syndicate = list<{ name?: string; role?: string }>(extraction, 'syndicate_members');
+  const seenMembers = new Set<string>();
   for (const member of syndicate) {
     if ((member.role !== 'SYNDICATE' && member.role !== 'SUB_SYNDICATE') || !member.name) {
       continue;
     }
-    intermediaries.push({
-      ipoId,
-      role: member.role,
-      name: member.name,
-      sebiRegNo: null,
-      contactPerson: null,
-      phone: null,
-      email: null,
-      grievanceEmail: null,
-    });
+    // The advert's broker list shares its lines with the signature block; only firm names are stored.
+    const names = syndicateMemberNames(member.name);
+    if (names.length === 0) {
+      logger.warn(
+        { ipoId, table: 'ipo_intermediaries', role: member.role, name: member.name },
+        'skipping ipo_intermediaries row: name has no identity (syndicate member entry is not a firm name)'
+      );
+    }
+    for (const name of names) {
+      if (seenMembers.has(`${member.role}|${name.toLowerCase()}`)) continue;
+      seenMembers.add(`${member.role}|${name.toLowerCase()}`);
+      intermediaries.push({
+        ipoId,
+        role: member.role,
+        name,
+        sebiRegNo: null,
+        contactPerson: null,
+        phone: null,
+        email: null,
+        grievanceEmail: null,
+      });
+    }
   }
   // W-88 E6: the advertisement's sponsor / escrow-collection / public-issue
   // account banks. `intermediary_role` carries all three; the REFUND bank the

@@ -11,6 +11,7 @@
  * @note Lead managers data comes from ipoDetails.leadManagers (text array)
  */
 
+import { syndicateMemberNames } from '@ipodhan/shared/utils/syndicate-member-name';
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Building2, Users } from 'lucide-react';
@@ -80,6 +81,18 @@ const ROLE_ORDER = [
   'PUBLIC_ISSUE_BANK',
 ];
 
+/** Syndicate entries read from an advert can carry signature or body text; show the firm names only. */
+function shownMembers(role: string, members: IntermediaryView[]): IntermediaryView[] {
+  if (role !== 'SYNDICATE' && role !== 'SUB_SYNDICATE') return members;
+  const byName = new Map<string, IntermediaryView>();
+  for (const member of members) {
+    for (const name of syndicateMemberNames(member.name)) {
+      byName.set(name.toLowerCase(), { ...member, name });
+    }
+  }
+  return [...byName.values()];
+}
+
 export function LeadManagerSection({
   leadManagers,
   intermediaries = [],
@@ -103,7 +116,7 @@ export function LeadManagerSection({
 
   const otherRoles = ROLE_ORDER.map((role) => ({
     role,
-    members: intermediaries.filter((i) => i.role === role),
+    members: shownMembers(role, intermediaries.filter((i) => i.role === role)),
   })).filter((g) => g.members.length > 0);
 
   // Don't render if there is nothing at all to show
