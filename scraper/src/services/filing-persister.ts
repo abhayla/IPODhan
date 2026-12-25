@@ -74,7 +74,7 @@ import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
-import { periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
+import { averageNetWorthFor, periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
 import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import {
@@ -3701,7 +3701,7 @@ export async function persistFilingExtraction(
           const printedByDraft = draftFigure(statementReceipts, rowKey, column, toRowUnit);
           if (printedByDraft !== null) draftPrinted.add(column);
           const draft = printedByDraft ?? stored;
-          figures.push({ rowKey, column, incoming, draft });
+          figures.push({ rowKey, column, incoming, draft, scale: convertUnit(1, rowUnit, 'CRORE') });
           if (draft === null && prior && prior[column] === null &&
               heldOnEarlierRead(statementReceipts, options.documentId, rowKey, column, round2(incoming))) {
             heldBefore.push({ cell: statementCell(rowKey, column), column });
@@ -3726,14 +3726,22 @@ export async function persistFilingExtraction(
           const stored = rank.storedDocument?.docType === 'DRHP' ? numOrNullNum(prior?.[column]) : null;
           const printedByDraft = draftFigure(statementReceipts, rowKey, column, toRowUnit);
           if (printedByDraft !== null) draftPrinted.add(column);
-          figures.push({ rowKey, column, incoming, draft: printedByDraft ?? stored });
+          figures.push({ rowKey, column, incoming, draft: printedByDraft ?? stored, scale: convertUnit(1, rowUnit, 'CRORE') });
           if (printedByDraft === null && stored === null && prior && prior[column] === null &&
               heldOnEarlierRead(statementReceipts, options.documentId, rowKey, column, round2(incoming))) {
             heldBefore.push({ cell: statementCell(rowKey, column), column });
           }
         }
       }
-      for (const cell of grosslyMisreadCells(figures)) heldCells.add(cell);
+      const averages = new Map<string, number>();
+      for (const [fy, crore] of averageNetWorthFor(withholdAll ? null : trusted(extraction, 'average_net_worth'), basis)) {
+        const rowKey = financialStatementsRowKey(fy, basis);
+        if (rowKey === null) continue;
+        const prior = existingStatements.find((r) => r.fiscalYear === fy && r.basis === basis);
+        const rowUnit = (prior ? asStatementUnit(prior.unit as StatementUnit) : null) ?? unitEnum ?? 'CRORE';
+        averages.set(rowKey, convertUnit(crore, 'CRORE', rowUnit));
+      }
+      for (const cell of grosslyMisreadCells(figures, averages)) heldCells.add(cell);
       // Where a draft record judges the column, this read is judged afresh; a stored figure is no draft record.
       for (const h of heldBefore) if (!draftPrinted.has(h.column)) heldCells.add(h.cell);
       for (const cell of heldCells) {

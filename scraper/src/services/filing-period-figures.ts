@@ -53,6 +53,18 @@ export function periodFiguresFor(value: unknown, basis: 'RESTATED' | 'STANDALONE
   return [...byYear.values()].sort((a, b) => a.fiscalYear - b.fiscalYear);
 }
 
+/** The printed average net worth per fiscal year, in crore. Proof for OD-357 only: never stored. */
+export function averageNetWorthFor(value: unknown, basis: 'RESTATED' | 'STANDALONE'): Map<number, number> {
+  const out = new Map<number, number>();
+  if (!Array.isArray(value)) return out;
+  for (const raw of value as Record<string, unknown>[]) {
+    if (!raw || !Number.isInteger(raw.fiscalYear) || typeof raw.value !== 'number' || !(raw.value > 0)) continue;
+    if (basis === 'STANDALONE' && raw.isConsolidated === true) continue;
+    out.set(raw.fiscalYear as number, raw.value);
+  }
+  return out;
+}
+
 export interface PeriodFigureContext {
   ipoId: string;
   docType: string;
