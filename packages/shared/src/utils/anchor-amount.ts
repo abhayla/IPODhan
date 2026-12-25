@@ -4,6 +4,10 @@
  * ten times too low) and rows that agree with their own total do not show it.
  */
 
+/**
+ * The write door (`bidPriceOutsideBand` in the scraper) has the exact price it derived from the rows, so it
+ * allows one paisa. A reader of the stored row has only a rounded crore total, so it needs this room.
+ */
 /** Room for a price rounded by the source, the same share a parsed row is allowed. */
 const PRICE_TOLERANCE = 0.005;
 /** The stored amount is rounded to two decimals of a crore. */

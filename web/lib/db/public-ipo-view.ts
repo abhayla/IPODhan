@@ -25,18 +25,23 @@ const plausibleDetails = (details: Record<string, any>) =>
     ? { ...details, promoterSharesHeld: null }
     : details;
 
-/** A misread amount is not published: the total goes, and so does each investor's, which was read the same way. */
-const provenAnchor = (anchor: Record<string, any>, bandMin: number | null, bandMax: number | null) =>
-  anchorAmountContradictsBand({ amountCrore: anchor.totalAmountRaised, shares: anchor.totalSharesOffered, bandMin, bandMax })
-    ? {
-        ...anchor,
-        totalAmountRaised: null,
-        amountWithheld: true,
-        investorList: Array.isArray(anchor.investorList)
-          ? anchor.investorList.map((investor: object) => ({ ...investor, amount: null }))
-          : anchor.investorList,
-      }
-    : anchor;
+/**
+ * A misread amount is not published. A bad total takes the investors' amounts with it (read the same way), and
+ * a bad investor amount is caught even once the total has been corrected on its own.
+ */
+function provenAnchor(anchor: Record<string, any>, bandMin: number | null, bandMax: number | null) {
+  const contradicts = (amountCrore: unknown, shares: unknown) =>
+    anchorAmountContradictsBand({ amountCrore: amountCrore as number, shares: shares as number, bandMin, bandMax });
+  const list: any[] = Array.isArray(anchor.investorList) ? anchor.investorList : [];
+  const total = contradicts(anchor.totalAmountRaised, anchor.totalSharesOffered);
+  if (!total && !list.some((investor) => contradicts(investor?.amount, investor?.shares))) return anchor;
+  return {
+    ...anchor,
+    ...(total && { totalAmountRaised: null, amountWithheld: true }),
+    rowAmountsWithheld: true,
+    investorList: list.length ? list.map((investor) => ({ ...investor, amount: null })) : anchor.investorList,
+  };
+}
 
 export function toPublicIpo<T extends object>(row: T): T {
   const out = { ...row } as Record<string, any>;

@@ -102,17 +102,24 @@ describe('anchor amount against shares and price band', () => {
     expect(out.anchorInvestor.investorList[0].shares).toBe(1930082);
   });
 
+  it('still withholds investor amounts when only the total was corrected', async () => {
+    const out = await read({ ...fibe, anchorInvestor: { ...fibe.anchorInvestor, totalAmountRaised: '424.32' } });
+    expect(out.anchorInvestor.totalAmountRaised).toBe('424.32');
+    expect(out.anchorInvestor.amountWithheld).toBeUndefined();
+    expect(out.anchorInvestor.investorList[0].amount).toBeNull();
+  });
+
   it('keeps the right amount, an amount inside the band after rounding, and one with no band to judge it', async () => {
-    const ok = (over: Record<string, unknown>, amount: string) =>
-      read({ ...fibe, ...over, anchorInvestor: { ...fibe.anchorInvestor, totalAmountRaised: amount } });
     for (const [over, amount] of [
       [{}, '424.32'],
       [{}, '402.98'], // at the floor price
       [{ priceRangeMin: null, priceRangeMax: null }, '42.43'],
     ] as const) {
-      const out = await ok(over, amount);
+      const investorList = [{ name: 'BLACKROCK GLOBAL FUNDS', type: 'FII', shares: 1930082, amount: 34.5484678, percentOfIssue: 8.14 }];
+      const out = await read({ ...fibe, ...over, anchorInvestor: { ...fibe.anchorInvestor, totalAmountRaised: amount, investorList } });
       expect(out.anchorInvestor.totalAmountRaised).toBe(amount);
       expect(out.anchorInvestor.amountWithheld).toBeUndefined();
+      expect(out.anchorInvestor.investorList[0].amount).toBe(34.5484678);
     }
   });
 });
