@@ -607,7 +607,11 @@ export function formatGrowthPercentage(value: number | null): string {
 }
 
 /** The rows the restated-statements table prints; none means the table is not drawn. */
-export function restatedStatementTable(stored: FinancialStatementView[], priceCap?: number | null) {
+export function restatedStatementTable(
+  stored: FinancialStatementView[],
+  priceCap?: number | null,
+  fromDocument = false
+) {
   // A stored figure that is impossible or contradicts its neighbours is never printed.
   const { rows: statements } = sanitizeStatementRows(stored, { priceCap });
 
@@ -635,7 +639,11 @@ export function restatedStatementTable(stored: FinancialStatementView[], priceCa
   // (closing net worth, exceptional items in) and says so.
   const stated = years.map((y) => (isFullYearRow(y) ? toNumber(y.ronw ?? null) : null));
   const returnOnNetWorth = stated.some((v) => v !== null)
-    ? { label: 'RoNW (%), as stated in the offer document', suffix: '%', values: stated }
+    ? {
+        label: fromDocument ? 'RoNW (%), as stated in the offer document' : 'Return on net worth (%), as reported',
+        suffix: '%',
+        values: stated,
+      }
     : {
         label: 'Return on net worth (%), worked out: profit after tax ÷ year-end net worth',
         suffix: '%',

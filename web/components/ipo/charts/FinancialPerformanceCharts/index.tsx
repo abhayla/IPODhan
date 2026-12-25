@@ -22,6 +22,8 @@ import { ProfitabilityChart } from './ProfitabilityChart';
 import { EBITDAChart } from './EBITDAChart';
 import { FinancialRatiosGrid } from './FinancialRatiosGrid';
 import { ipoEmptyStateMessage } from '@/lib/utils/ipo-empty-state-copy';
+import { figureSourceNote } from '@/lib/ipo-detail/figure-source-note';
+import type { FigureSource } from '@ipodhan/shared/utils/final-figures';
 
 /**
  * FinancialPerformanceCharts - Comprehensive financial visualization suite
@@ -54,6 +56,7 @@ export default function FinancialPerformanceCharts({
   industryBenchmarks,
   peerData,
   statements = [],
+  statementSource = 'UNCONFIRMED',
   priceCap,
   defaultExpanded = false,
   showAdvanced = false,
@@ -71,7 +74,7 @@ export default function FinancialPerformanceCharts({
   if (!hasCharts) {
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
-        <RestatedStatementsTable statements={statements} priceCap={priceCap} />
+        <RestatedStatementsTable statements={statements} priceCap={priceCap} source={statementSource} />
       </section>
     );
   }
@@ -268,7 +271,7 @@ export default function FinancialPerformanceCharts({
           </div>
         </div>
       )}
-      <RestatedStatementsTable statements={statements} priceCap={priceCap} />
+      <RestatedStatementsTable statements={statements} priceCap={priceCap} source={statementSource} />
     </section>
   );
 }
@@ -287,11 +290,13 @@ FinancialPerformanceCharts.displayName = 'FinancialPerformanceCharts';
 function RestatedStatementsTable({
   statements: stored,
   priceCap,
+  source,
 }: {
   statements: FinancialStatementView[];
   priceCap?: number | null;
+  source: FigureSource;
 }): React.ReactElement | null {
-  const { years, rows } = restatedStatementTable(stored, priceCap);
+  const { years, rows } = restatedStatementTable(stored, priceCap, source === 'DOCUMENT');
   if (rows.length === 0) return null;
 
   const fmt = (n: number | null, suffix = ''): string =>
@@ -302,7 +307,7 @@ function RestatedStatementsTable({
   return (
     <div className="ds-card">
       <h3 className="ds-card-title !mb-1">
-        Financial statements from the offer document
+        {source === 'DOCUMENT' ? 'Financial statements from the offer document' : 'Financial statements'}
       </h3>
       <p className="mb-2.5 text-xs text-muted-foreground">
         {bases === 'RESTATED'
@@ -310,7 +315,7 @@ function RestatedStatementsTable({
           : bases === 'STANDALONE'
             ? 'Standalone'
             : bases}{' '}
-        basis, as filed
+        {source === 'DOCUMENT' ? 'basis, as filed' : `basis. ${figureSourceNote(source)}`}
       </p>
 
       <div className="mt-4 overflow-x-auto">

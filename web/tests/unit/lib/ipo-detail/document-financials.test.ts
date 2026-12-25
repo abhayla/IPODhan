@@ -106,7 +106,7 @@ describe('returns the offer document states (E-roe-tile-blank)', () => {
 
 describe('return on net worth in the restated statements', () => {
   const year = (over: Record<string, unknown>) => row({ revenue: '10', pat: '2', netWorth: '20', ...over });
-  const returns = (rows: never[]) => restatedStatementTable(rows).rows.filter((r) => /net worth \(%\)|RoNW/.test(r.label));
+  const returns = (rows: never[]) => restatedStatementTable(rows, null, true).rows.filter((r) => /net worth \(%\)|RoNW/.test(r.label));
 
   it('prints the stated figure, not the worked-out one', () => {
     const [only, ...more] = returns([year({ ronw: '17.30' })]);

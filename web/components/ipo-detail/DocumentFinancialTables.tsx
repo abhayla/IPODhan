@@ -1,14 +1,22 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { documentFinancialColumns, type DocumentMetricKey } from '@/lib/ipo-detail/document-financials';
+import { figureSourceNote } from '@/lib/ipo-detail/figure-source-note';
+import type { FigureSource } from '@ipodhan/shared/utils/final-figures';
 
 const TABLES: { title: string; group: 'ratio' | 'money' }[] = [
   { title: 'Ratios', group: 'ratio' },
   { title: 'Balance sheet', group: 'money' },
 ];
 
-/** Stored statement figures (the offer document, plus the second-site fill). A value it does not give stays blank; nothing renders without one. */
-export function DocumentFinancialTables({ rows }: { rows: readonly FinancialStatementRow[] }) {
+/** Stored statement figures (offer document or second-site fill). A value it does not give stays blank; nothing renders without one. */
+export function DocumentFinancialTables({
+  rows,
+  source = 'UNCONFIRMED',
+}: {
+  rows: readonly FinancialStatementRow[];
+  source?: FigureSource;
+}) {
   const { columns, metrics } = documentFinancialColumns(rows);
   if (metrics.length === 0) return null;
   const bases = Array.from(new Set(columns.map((c) => c.basis)));
@@ -19,7 +27,7 @@ export function DocumentFinancialTables({ rows }: { rows: readonly FinancialStat
       <CardHeader>
         <CardTitle>Ratios and balance sheet</CardTitle>
         <p className="text-sm text-muted-foreground mt-1">
-          {oneBasis ? `${oneBasis} basis. ` : ''}From the offer document; some total assets and reserves come from a secondary IPO data source. A dash means we could not confirm a value.
+          {oneBasis ? `${oneBasis} basis. ` : ''}{figureSourceNote(source)} A dash means we could not confirm a value.
         </p>
       </CardHeader>
       <CardContent className="space-y-6">

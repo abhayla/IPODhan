@@ -112,7 +112,7 @@ import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulat
 import { individualCategory, retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
-import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
+import { gateFinancialData, gateStatements, statementFigureSource } from '@ipodhan/shared/utils/final-figures';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
 import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
@@ -1102,6 +1102,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   companyName={ipo.companyName}
                   status={ipo.status}
                   statements={financialStatementRows}
+                  statementSource={statementFigureSource(financialStatementRows, evidence, [
+                    'revenue', 'totalIncome', 'ebitda', 'pat', 'netWorth', 'epsBasic', 'opCashFlow', 'dscr', 'rentExpense', 'ronw',
+                  ])}
                   priceCap={ipo.priceRangeMax}
                 />
                 </section>
@@ -1148,7 +1151,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {!isFrozen && <ShareholdingSection rows={shareholdingRows} />}
 
-            {!isFrozen && documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} />}
+            {!isFrozen && documentFinancialTablesOn() && <DocumentFinancialTables
+              rows={financialStatementRows}
+              source={statementFigureSource(financialStatementRows, evidence, ['roe', 'ronw', 'roce', 'debtToEquity', 'nav', 'totalAssets', 'totalLiabilities', 'totalBorrowing', 'reserves'])}
+            />}
 
             {/* 13 and 14. Valuation beside the shareholding */}
             {(valuation || showPromoter) && !isFrozen && (

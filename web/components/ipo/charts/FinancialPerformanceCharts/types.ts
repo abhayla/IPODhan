@@ -190,6 +190,8 @@ export interface FinancialPerformanceChartsProps {
    * table beneath the charts; the charts keep using `financialData`.
    */
   statements?: FinancialStatementView[];
+  /** Whether those figures are tied to a document; without it the page makes no such claim. */
+  statementSource?: import('@ipodhan/shared/utils/final-figures').FigureSource;
   /** Upper end of the price band: a per-share figure above it is not printed. */
   priceCap?: number | null;
   /** Financial data from database (primary source) */

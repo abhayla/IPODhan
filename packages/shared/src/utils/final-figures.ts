@@ -112,6 +112,39 @@ function originOf(evidence: FigureEvidence, tableName: string, rowKey: string, c
 
 const present = (v: unknown): boolean => v !== null && v !== undefined && v !== '';
 
+/** Who a table's figures came from: all from a document, none, or both. */
+export type FigureSource = 'DOCUMENT' | 'MIXED' | 'UNCONFIRMED';
+
+/**
+ * A page may say "from the offer document" only when a document receipt holds the very number shown.
+ * A second-site fill, an admin value, or a number no record ties to a document does not count.
+ */
+export function statementFigureSource(
+  rows: readonly { fiscalYear: number; basis: string }[],
+  evidence: FigureEvidence,
+  columns: readonly (typeof STATEMENT_FIGURE_COLUMNS)[number][] = STATEMENT_FIGURE_COLUMNS
+): FigureSource {
+  let tied = 0;
+  let untied = 0;
+  for (const row of rows) {
+    for (const column of columns) {
+      const value = (row as unknown as Record<string, unknown>)[column];
+      if (!present(value)) continue;
+      const printed = evidence.receipts.some(
+        (r) =>
+          r.tableName === 'financial_statements' &&
+          r.rowKey === `${row.fiscalYear}:${row.basis}` &&
+          r.fieldName === column &&
+          sameNumber(r.value, value)
+      );
+      if (printed) tied += 1;
+      else untied += 1;
+    }
+  }
+  if (tied === 0) return 'UNCONFIRMED';
+  return untied === 0 ? 'DOCUMENT' : 'MIXED';
+}
+
 export function gateStatements<T extends { fiscalYear: number; basis: string }>(
   ipo: GatedIpo,
   rows: readonly T[],
