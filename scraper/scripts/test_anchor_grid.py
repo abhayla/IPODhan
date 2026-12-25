@@ -339,3 +339,20 @@ def test_a_scanned_letter_on_a_shaded_header_gives_every_investor():
         "Gagandeep Credit Capital Private Limited",
     ]
     assert rows[8][2] == "1,23,11,365"
+
+
+def crop_with_a_letter_at_the_edge():
+    """A printed line whose first letter, a thin "I", touches the crop's left side."""
+    from PIL import Image, ImageDraw
+
+    crop = Image.new("L", (300, 90), 255)
+    draw = ImageDraw.Draw(crop)
+    draw.rectangle([0, 30, 3, 60], fill=0)
+    for x in range(10, 280, 30):
+        draw.rectangle([x, 30, x + 18, 60], fill=0)
+    return crop
+
+
+def test_a_thin_letter_at_the_crop_edge_is_never_erased():
+    (line,) = anchor_grid.text_lines(crop_with_a_letter_at_the_edge())
+    assert line.getpixel((1, line.height // 2)) == 0

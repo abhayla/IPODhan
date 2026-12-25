@@ -46,9 +46,10 @@ COLUMN_SHIFT_PT = 8
 PALE_RULE_COVER = 0.25
 # Ink over this share of a crop's height (width) is a ruled line, not a letter.
 RULE_COVER = 0.9
-# A leftover of the cell border is at most this many pixels thick and touches
-# the crop's edge.
+# A leftover of the cell border is at most this many pixels thick, touches a
+# side of the crop, and reaches this share of a line's height past that line.
 SLIVER_PX = 6
+LINE_OVERSHOOT = 0.4
 # How alike the line reads and the whole-cell read of one name must be.
 MIN_LIKENESS = 0.85
 # Fewer dark pixels than this and a cell holds no character.
@@ -359,23 +360,49 @@ def printed_words(line):
             for a, b in zip(starts, ends)]
 
 
+def _spans(ink):
+    """(top, bottom) pixel rows of each run of inked rows taller than a speck."""
+    spans, start = [], None
+    for y, inked in enumerate(list(ink.any(axis=1)) + [False]):
+        if inked and start is None:
+            start = y
+        elif not inked and start is not None:
+            if y - start > MIN_LINE_PX:
+                spans.append((start, y))
+            start = None
+    return spans
+
+
 def _edge_slivers(ink):
-    """Mask of the thin ink pieces lying along the crop's edges.
+    """Mask of the leftovers of a cell border along the crop's sides.
 
     A column rule that is not quite upright is left in the crop as a sliver
     slanting across several pixel columns, none of them full enough to count
-    as a rule, yet together inking every row.
+    as a rule, yet together inking every row. A thin piece at a side that
+    stays within one printed line is left alone: it may be a letter ("I").
     """
     import cv2
     import numpy as np
 
     count, labels, stats, _c = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
-    height, width = ink.shape
-    sliver = np.zeros(count, dtype=bool)
+    width = ink.shape[1]
+    thin = np.zeros(count, dtype=bool)
     for i in range(1, count):
-        x, y, w, h = stats[i][:4]
-        sliver[i] = ((w <= SLIVER_PX and (x == 0 or x + w == width))
-                     or (h <= SLIVER_PX and (y == 0 or y + h == height)))
+        x, _y, w, _h = stats[i][:4]
+        thin[i] = w <= SLIVER_PX and (x == 0 or x + w == width)
+    lines = _spans(ink & ~thin[labels])
+    sliver = np.zeros(count, dtype=bool)
+    for i in np.flatnonzero(thin):
+        top, height = stats[i][1], stats[i][3]
+        sliver[i] = not any(
+            top >= a - LINE_OVERSHOOT * (b - a) and top + height <= b + LINE_OVERSHOOT * (b - a)
+            for a, b in lines)
+    # Along the top and bottom only a flat piece goes: no letter is this low.
+    height = ink.shape[0]
+    for i in range(1, count):
+        _x, y, _w, h = stats[i][:4]
+        if h <= SLIVER_PX and (y == 0 or y + h == height):
+            sliver[i] = True
     return sliver[labels]
 
 
@@ -397,15 +424,7 @@ def _unruled(crop):
 def line_spans(crop):
     """(top, bottom) pixel rows of each printed line of the crop."""
     _gray, ink = _unruled(crop)
-    spans, start = [], None
-    for y, inked in enumerate(list(ink.any(axis=1)) + [False]):
-        if inked and start is None:
-            start = y
-        elif not inked and start is not None:
-            if y - start > MIN_LINE_PX:
-                spans.append((start, y))
-            start = None
-    return spans
+    return _spans(ink)
 
 
 def text_lines(crop):
