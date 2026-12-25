@@ -2060,6 +2060,16 @@ export function buildAutoPersistDeps(
             .where(eq(documentsTable.id, documentId))
             .returning({ ipoId: documentsTable.ipoId });
       const ipoId = rows[0]?.ipoId;
+      if (ipoId) {
+        try {
+          await documentRepository.invalidateForIpo(ipoId);
+        } catch (cacheError) {
+          logger.warn(
+            { documentId, ipoId, error: cacheError instanceof Error ? cacheError.message : String(cacheError) },
+            'Could not invalidate documents cache after a status write (non-fatal)'
+          );
+        }
+      }
       // OD-358: after the commit, so a failure here can never undo a completed read.
       if (ipoId && status === 'COMPLETED' && fieldAnswers) {
         try {
@@ -2073,16 +2083,6 @@ export function buildAutoPersistDeps(
           logger.error(
             { event: 'field-answers-write-failed', documentId, ipoId, error: (error as Error).message, cause: cause?.message, code: cause?.code },
             'Could not keep the reader answers for this document'
-          );
-        }
-      }
-      if (ipoId) {
-        try {
-          await documentRepository.invalidateForIpo(ipoId);
-        } catch (cacheError) {
-          logger.warn(
-            { documentId, ipoId, error: cacheError instanceof Error ? cacheError.message : String(cacheError) },
-            'Could not invalidate documents cache after a status write (non-fatal)'
           );
         }
       }
