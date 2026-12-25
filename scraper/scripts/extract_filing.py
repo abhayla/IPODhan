@@ -3587,6 +3587,23 @@ def _market_lot(page_texts):
     return (lot, page) if lot in multiples else (None, None)
 
 
+def _fixed_price_mixed_legs(blob, shares, price_type, floor, cap, doc_unit, mixed):
+    """Both rupee legs of a fixed price fresh + offer for sale cover, in the document's unit, or None."""
+    if not (mixed and shares and price_type == "FIXED_PRICE" and cap and floor == cap):
+        return None
+    split, _why = cover_share_split.read_split(blob, shares, False)
+    if split is None or not split["fresh"] or not split["ofs"]:
+        return None
+    read = cover_share_split.read_fixed_price_amounts(blob, split, cap)
+    if read is None:
+        return None
+    amounts, unit = read
+    converted = {leg: _convert_amount(value, _canon_unit(unit), doc_unit) for leg, value in amounts.items()}
+    if None in converted.values():
+        return None
+    return dict(converted, fresh_shares=split["fresh"], ofs_shares=split["ofs"])
+
+
 def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=None,
                                doc_type=None):
     """The SEBI ICDR cover-page offering headline, emitted under the SAME field
@@ -3713,10 +3730,9 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     emit.put("lot_size", lot, lot_page, "cover_lot_within_bounds", check_cover_lot(lot))
 
     # ---- fresh vs OFS legs --------------------------------------------------
-    # Only a cover that states the offer is ENTIRELY fresh gets its legs split
-    # here. A mixed fresh+OFS cover prints the two legs in a table this reader
-    # does not parse; guessing the split would understate or overstate a leg, so
-    # both are nulled with the reason instead.
+    # Legs are written when the cover states the offer is ENTIRELY fresh, or when a fixed
+    # price cover prints both legs' amounts and each is its share count x that price
+    # (_fixed_price_mixed_legs). Any other mixed cover is nulled with the reason, never guessed.
     stated_nil = bool(COVER_NO_OFS_RX.search(blob)) or bool(COVER_OFS_NIL_RX.search(blob))
     entirely_fresh = stated_nil and not COVER_OFS_PRESENT_RX.search(blob)
     # "Not applicable" beside "Offer for Sale" can be the FRESH cell of an offer-for-sale-only
@@ -3745,6 +3761,9 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     uncheckable = arithmetic_ok is None
     nil_ofs = (True, "the cover states the entire issue is a fresh issue")
 
+    legs = _fixed_price_mixed_legs(blob, shares, price_type, floor, cap, doc_unit,
+                                   mixed=not (ofs_only or entirely_fresh))
+
     if ofs_only:
         nil_fresh = (True, "the cover states the offer is an offer for sale only")
         emit.put("issue_structure", "OFS_ONLY", cover_page, "offer_type_named_on_cover", nil_fresh)
@@ -3758,15 +3777,27 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
                 emit.put(name, doc_amount, cover_page, "cover_shares_x_price_equals_aggregate",
                          _combine(arith_check,
                                   check_cover_issue_size(amount, amount_unit, segment)))
+    elif legs is not None:
+        proof = (True, "fixed price %s x fresh %d and offer for sale %d shares = the printed amounts"
+                 % (cap, legs["fresh_shares"], legs["ofs_shares"]))
+        for name, leg in (("fresh_issue_amount", "fresh"), ("ofs_amount", "ofs"),
+                          ("ofs_amount_at_cap", "ofs"), ("total_offer_amount_at_cap", "total")):
+            emit.put(name, legs[leg], cover_page, "cover_leg_shares_x_price_equals_amount", proof)
+        emit.put("ofs_shares", float(legs["ofs_shares"]), cover_page,
+                 "cover_leg_shares_x_price_equals_amount", proof)
+        emit.put("issue_structure", "FRESH_AND_OFS", cover_page,
+                 "cover_leg_shares_x_price_equals_amount", proof)
     elif not entirely_fresh:
         for name in _HEADLINE_MONEY_FIELDS + ("ofs_shares",):
             emit.null(name, "cover does not state the offer is entirely a fresh issue",
                       cover_page)
         emit.null("issue_structure", "fresh/OFS split not readable from the cover", cover_page)
     elif doc_amount is None:
-        if uncheckable and amount is not None:
+        if arithmetic_ok is False:
+            reason = "aggregate withheld: %s" % arithmetic_detail
+        elif uncheckable and amount is not None:
             reason = "aggregate withheld: identity uncheckable (no price/shares)"
-        elif doc_unit is None or amount_unit is None:
+        elif amount is not None and (doc_unit is None or amount_unit is None):
             reason = "unit_unknown"
         else:
             reason = "no aggregate amount printed on the cover (price not yet determined)"
@@ -3798,6 +3829,9 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     fresh_check = share_check if entirely_fresh else (
         (True, "offer for sale only") if ofs_only else
         (False, "cover does not state the offer is entirely a fresh issue"))
+    if legs is not None:
+        fresh_shares = float(legs["fresh_shares"])
+        fresh_check = check_cover_share_count(fresh_shares)
     emit.put("shares_at_floor", fresh_shares, cover_page, "cover_share_count_plausible",
              fresh_check)
     emit.put("shares_at_cap", fresh_shares, cover_page, "cover_share_count_plausible",
