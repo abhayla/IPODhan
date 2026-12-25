@@ -34,6 +34,8 @@ interface PromoterHoldingSectionProps {
   /** True only where the documents prove the figure is promoter plus promoter group (OD-308). */
   preIssueProven?: boolean;
   postIssueProven?: boolean;
+  /** Before listing, the holding after the issue is what the offer expects, not yet a fact. */
+  postIssueExpected?: boolean;
   /** Named promoters with shares held and cost per share. */
   promoters?: PromoterRowView[];
   /** 1Y / 18M / 3Y acquisition windows with their cost and cap multiple. */
@@ -75,6 +77,7 @@ export function PromoterHoldingSection({
   promoterHoldingPostIssue,
   preIssueProven = false,
   postIssueProven = false,
+  postIssueExpected = false,
   promoters = [],
   acquisitionRanges = [],
   preIpoPlacement = null,
@@ -148,7 +151,7 @@ export function PromoterHoldingSection({
             {/* Post-Issue Holding */}
             <div className="space-y-2 p-4 rounded-lg bg-muted/50">
               <p className="text-sm font-medium text-muted-foreground">
-                {postIssueProven ? 'Promoter and Promoter Group' : 'Promoter Holding'}, Post Issue
+                {postIssueProven ? 'Promoter and Promoter Group' : 'Promoter Holding'}, Post Issue{postIssueExpected ? ' (expected)' : ''}
               </p>
               {promoterHoldingPostIssue !== null ? (
                 <p className="text-2xl font-bold text-foreground">

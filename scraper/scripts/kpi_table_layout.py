@@ -18,9 +18,35 @@ import kpi_table as K
 _YEAR = re.compile(r"(?<![\d,.])20\d{2}(?![\d,]|\.\d)")
 _DATEISH = re.compile(
     r"(?<![\d,.])20\d{2}(?![\d,]|\.\d)|\b(?:January|February|March|April|May|June|July|August|September|October|"
-    r"November|December)\b|\b(?:fiscal|FY)\b", re.I)
+    r"November|December)\b|\b(?:fiscal|FY)\b|^2 ?0 ?[23] ?[0-9]$", re.I)  # last: a spaced year alone
 _VALUEISH = re.compile(r"^(?:\(?-?\d[\d,]*(?:\.\d+)?\)?%?\)?[*^#]*x?|NA|N\.A\.?|Nil|-|–|—|%)$", re.I)
 _FISCAL = re.compile(r"(?:\b(?:fiscal|FY|financial\s+year)\b[\s.'’-]*)(20\d{2})(?![-\d])|\bFY[\s'’-]*(\d{2})(?![-\d])", re.I)
+
+
+# A heading that says which columns are full years, each ending on March 31.
+_FULL_YEARS = re.compile(
+    r"(?:years?|fiscals?)\s+ended\s+(?:on\s+)?(?:March\s*31|31\s*(?:st\s+)?March)|\bfiscals?\b"
+    r"|\bas\s+(?:at|on|of)\s+(?:31(?:st)?\s*)?March\b", re.I)
+
+
+# The heading words of the label, serial and note columns, however many share a line.
+_LABEL_HEAD = re.compile(r"^\s*(?:(?:particulars|metrics?|kpis?|ratios?|units?|notes?|annexure|s[rl]\.?|no\.?)\s*)+$", re.I)
+
+
+# The issuer's own earlier name is not another company.
+_FORMER_NAME = re.compile(r"\s*\(?\s*formerly\s+known\s+as\b", re.I)
+
+
+# "Three months period ended 2024": the comparative quarter, its month written once over both.
+_COMPARED_PERIOD = re.compile(r"\b(?:months?|period|quarter)\s+ended\b|\bmonths?\s+period\b", re.I)
+
+
+# Any sign of a quarter or half year: a month other than March in full, short ("Sept.") or numbers.
+_PART_YEAR = re.compile(
+    r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|"
+    r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?![a-z])"
+    r"|\b\d{1,2}[./-](?:0?[124-9]|1[0-2])[./-](?:20)?\d{2}\b"
+    r"|\bmonths?\b|\bquarter\b|\bhalf[\s-]*year|\b(?:H[12]|Q[1-4]|9M|6M|3M)\b", re.I)
 
 
 # Words that make the figures after a ratio's name something other than the ratio.
@@ -37,6 +63,13 @@ _PERIOD_LABEL = re.compile(
     r"November|December)\b|\d{1,2}(?:st|nd|rd|th)?\s+(?:March|June|September|December)\b|20\d{2}-\d{2}\b)", re.I)
 
 
+# A down table's row that is a year alone, dated by a heading that says each year ends on March 31.
+_BARE_YEAR_LABEL = re.compile(r"^\s*(20\d{2})[*^#]*\s*$")
+_MARCH_TABLE = re.compile(
+    r"(?:year\s+ended\s+(?:on\s+)?(?:March\s*31|31\s*(?:st\s+)?March)|^\s*fiscal(?:\s*/\s*period\s+ended)?\b)"
+    r"(?=.*\b(?:weight|ro|return|nav|net\s+asset))", re.I)
+
+
 # "31st March, '26": a two-digit year behind an apostrophe.
 _SHORT_YEAR = re.compile(r"(?<![A-Za-z0-9])['’‘](1[89]|2\d|3[0-5])(?![\dA-Za-z])")
 
@@ -51,11 +84,26 @@ _LABEL_NOISE = re.compile(
     r"|(?<=[a-z][a-z])\d(?:\s*&\s*\d)?(?=[\s(%]|$)", re.I)
 
 
+# Label forms that name a measure the label list already knows: a quoted abbreviation, a note
+# reference, a leading item letter, a cell whose "share" wrapped below the figures.
+_LABEL_FORMS = [(re.compile(p, re.I), r) for p, r in (
+    (r"\(\s*[“”\"'‘’]\s*NAV\s*[“”\"'‘’]\s*\)", "(NAV)"),
+    (r"^\s*NAV\s*\(\s*(?:in\s+)?(?:₹|rs\.?|inr)\s*\)", "NAV per share"),
+    (r"(net\s+asset\s+value(?:\s*\(nav\))?\s+per)(?:\s+equity)?(?=\s+\(?-?\d[\d,]*\.\d+\)?(?:\s+\(?-?\d|\s*$))",
+     r"\1 share"),
+    (r"\bnet-worth\b", "Net worth"),
+    (r"^\s*(?:total\s+|[a-z]\s+)(?=(?:other\s+equity|reserves)\b)", ""),
+    (r"\b(other\s+equity|surplus)\s+(?:(?-i:[IVXL]{2,5})|\d{1,2}(?-i:[A-Z]))(?=\s+\(?\d)", r"\1"),
+)]
+
+
 def tidy_label(line):
     """A row with the noise in its label taken out; the figures are untouched."""
     line = re.sub(r"^\s*\(\s*[ivx]{1,4}(?=\s)|^\s*[A-Z]\s+(?=(?:Net|Return|Total|Debt|Reserves)\b)", "", line)
     line = re.sub(r"\bassets\s+value\b", "Asset Value", line, flags=re.I)
     line = _NAV_ALIAS.sub("NAV per share", line)
+    for form, plain in _LABEL_FORMS:
+        line = form.sub(plain, line)
     line = _LABEL_NOISE.sub(" ", line)
     # A one-letter formula reference between the label and its first figure: "Reserves & Surplus A 3,140.84".
     return re.sub(r"(?<=[a-z)])\s+[A-Z](?=\s+\(?-?\d)", "", " ".join(line.split()))
@@ -148,6 +196,29 @@ def value_columns(values, money):
     return None if start is None else [(w[0], w[1]) for w in cells[start:]]
 
 
+# Some PDFs space the letters of a heading apart: "Marc h 3 1 , 2 026".
+_SPACED_MONTH = re.compile(r"\b(?:%s)\b" % "|".join(" ?".join(m) for m in (
+    "January", "February", "March", "April", "June", "July", "August", "September", "October",
+    "November", "December")), re.I)
+
+
+_WHOLE_MONTH = re.compile(_SPACED_MONTH.pattern.replace(" ?", ""), re.I)
+
+
+def _mend(text):
+    mended = _SPACED_MONTH.sub(lambda m: m.group(0).replace(" ", ""), text)
+    # Digits are rejoined only beside a whole month: a year rejoined beside a split "Ja n" or
+    # "m onths" would read as a bare year, and so as a March year end.
+    if not _WHOLE_MONTH.search(mended):
+        return mended
+    mended = re.sub(r"(?<=[a-z] )([123]) ([0-9])(?=\s*,)", r"\1\2", mended)
+    return re.sub(r"\b2 ?0 ?([23]) ?([0-9])\b", r"20\1\2", mended)
+
+
+# A day or a lone letter beside a year is a month or period word the PDF split ("De c 31,", "m onths").
+_UNREAD_DATE = re.compile(r"(?<![\w,.])(?:[12]?\d|3[01])(?:st|nd|rd|th)?\s*,|(?<![\w(])[A-Za-z](?![\w)])|\d ?/ ?\d")
+
+
 def _phrases(row):
     """Words closer than a space and a half are one header phrase."""
     out = []
@@ -159,6 +230,8 @@ def _phrases(row):
             out[-1][3].append(word)
         else:
             out.append([x0, x1, text, [word]])
+    for phrase in out:
+        phrase[2] = _mend(phrase[2])
     return out
 
 
@@ -188,6 +261,8 @@ def _zones(columns):
 
 
 def _cell_date(text):
+    if re.search(r"\b(?:H[12]|Q[1-4]|9M|6M|3M)\b", text):  # "H1 FY27" is a half year, not FY27
+        return None
     dates = {d for d, _l in financial_ratios.period_tokens(text)}
     for full, short in _FISCAL.findall(text):
         dates.add((int(full) if full else 2000 + int(short), 3, 31))
@@ -223,6 +298,12 @@ def _is_data(row, edges):
     return len(figures) >= 2
 
 
+def _year_over_first(phrase, edges):
+    x0, x1, text = phrase[:3]
+    return x0 < edges[0] <= x1 and bool(_YEAR.fullmatch(text.strip(" *^#"))
+                                         or (len(text) < 30 and K._MONTH_MARK.search(text) and _YEAR.search(text)))
+
+
 def header_columns(rows, row_at, columns, reach, issuer):
     """One period per value column, from the header cells above it, or None."""
     centres, edges = _zones(columns)
@@ -231,7 +312,8 @@ def header_columns(rows, row_at, columns, reach, issuer):
     height = max(1.0, rows[row_at].bottom - rows[row_at].top)
 
     def dated(row):
-        return any(edges[0] <= (p[0] + p[1]) / 2 <= edges[-1] and _DATEISH.search(p[2]) for p in _phrases(row))
+        return any(edges[0] <= (p[0] + p[1]) / 2 <= edges[-1] and _DATEISH.search(p[2])
+                   or _year_over_first(p, edges) for p in _phrases(row))
 
     low = max(0, row_at - reach)
     anchor = next((i for i in range(row_at - 1, low - 1, -1)
@@ -245,14 +327,21 @@ def header_columns(rows, row_at, columns, reach, issuer):
             gap = rows[band[0]].top - rows[i].bottom if step < 0 else rows[i].top - rows[band[-1]].bottom
             if gap > height * 1.6 or _is_data(rows[i], edges):
                 break
-            if not dated(rows[i]) and not re.search(r"ended|as\s+(?:at|on|of)", rows[i].text, re.I):
+            # The label column's own heading ("Particulars Units") does not end the column headings.
+            beside = bool(_LABEL_HEAD.match(rows[i].text)) and all(w[1] < edges[0] for w in rows[i].words)
+            if not beside and not dated(rows[i]) \
+                    and not re.search(r"ended|as\s+(?:at|on|of)|\b(?:three|six|nine)\s+months\b", rows[i].text, re.I):
                 break
             band = [i] + band if step < 0 else band + [i]
             i += step
     for i in range(band[0], row_at):
         if K._other_company(rows[i].text, issuer) and not financial_ratios.period_tokens(rows[i].text):
             return None
-    if K._names_a_company([r.text for r in rows[max(0, band[0] - 6):band[-1] + 1]], issuer):
+    first = max(0, band[0] - 6)
+    over = [rows[i].text for i in range(first, band[-1] + 1)
+            if not (issuer and _FORMER_NAME.match(rows[i].text)
+                    and any(issuer in K._name_key(r.text) for r in rows[max(0, i - 2):i]))]
+    if K._names_a_company(over, issuer):
         return None
     cells = [[] for _ in centres]
     # "For the financial year ended March 31," over bare years: every column is a March year end.
@@ -268,20 +357,105 @@ def header_columns(rows, row_at, columns, reach, issuer):
             under = [n for n, c in enumerate(centres) if x0 <= c <= x1]
             if len(under) < 2:
                 mid = (x0 + x1) / 2
-                under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]]
+                # A heading set left of a narrow cell ("NA") still belongs to the one column it covers.
+                under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]] or under
+            # A year set left of the first figure still overlaps its column.
+            if not under and _year_over_first((x0, x1, text), edges):
+                under = [0]
             for n in under:
                 cells[n].append(text)
-    dates = [_cell_date(" ".join(c)) for c in cells]
-    if march:
+    dates = [_cell_date(_mend(" ".join(c))) for c in cells]  # a month can break over two lines
+    _date_the_comparative(dates, cells)
+    # Beside a June or September column, a year alone is the full year the heading names.
+    if march or _FULL_YEARS.search(whole):
+        bare = {}
         for n, c in enumerate(cells):
             years = set(_YEAR.findall(" ".join(c)))
-            if dates[n] is None and len(years) == 1 and not K._MONTH_MARK.search(" ".join(c)):
-                dates[n] = (int(years.pop()), 3, 31)
+            if dates[n] is None and len(years) == 1 \
+                    and not (K._MONTH_MARK.search(" ".join(c)) or _PART_YEAR.search(" ".join(c))
+                             or _UNREAD_DATE.search(" ".join(c))):
+                bare[n] = int(years.pop())
+        anchored = _past_the_latest_quarter(dates, bare)
+        for n, year in bare.items():
+            if n in anchored or _nearer_a_full_year([rows[i] for i in band], centres[n]):
+                dates[n] = (year, 3, 31)
+    # A table whose heading had to be rejoined is trusted only where every column names its month:
+    # otherwise "9M FY 2026", read as a fiscal year, would pass once its neighbours became readable.
+    texts = [rows[i].text for i in band] + [" ".join(c) for c in cells]
+    if any(_mend(t) != t for t in texts) and not all(K._MONTH_MARK.search(_mend(" ".join(c))) for c in cells):
+        return None
     if any(d is None for d in dates):
         return None
-    falling = all(a > b for a, b in zip(dates, dates[1:]))
-    rising = all(a < b for a, b in zip(dates, dates[1:]))
-    return dates if falling or rising else None
+    return dates if _in_column_order(dates) else None
+
+
+def _date_the_comparative(dates, cells):
+    """A year-before part-year column takes the one month the other part-year columns name."""
+    part = [d for d in dates if d and d[1] != 3]
+    ends = {d[1:] for d in part}
+    if len(ends) != 1:
+        return
+    before = max(d[0] for d in part) - 1
+    for n, c in enumerate(cells):
+        text = " ".join(c)
+        if dates[n] is None and _COMPARED_PERIOD.search(text) and not K._MONTH_MARK.search(text) \
+                and _YEAR.findall(text) == [str(before)]:
+            dates[n] = (before, *ends.pop())
+            return
+
+
+def _past_the_latest_quarter(dates, bare):
+    """Bare-year columns that cannot be quarters: a run starting beside the latest part-year column
+    with that column's own year. A comparative quarter is always an earlier year."""
+    part = [(d[0], n) for n, d in enumerate(dates) if d and d[1] != 3]
+    if not part:
+        return set()
+    year, at = max(part)
+    found = set()
+    for step in (-1, 1):
+        n = at + step
+        if bare.get(n) != year:
+            continue
+        while n in bare:
+            found.add(n)
+            n += step
+    return found
+
+
+def _nearer_a_full_year(band, centre):
+    """A heading over two quarter columns is often narrower than both, so a bare year is a March year
+    end only where a March or Fiscal heading stands nearer to it than any quarter or half-year one.
+    "Fiscal" set over a December or June heading names that year end, not March."""
+    phrases = [p[:3] for row in band for p in _phrases(row)]
+    part = [(a, b) for a, b, text in phrases if _PART_YEAR.search(text)]
+    full = [(a, b) for a, b, text in phrases
+            if re.search(r"\bMarch\b", text, re.I)
+            or (_FULL_YEARS.search(text) and not any(a <= d and c <= b for c, d in part))]
+
+    def gap(spans):
+        return min((max(a - centre, centre - b, 0) for a, b in spans), default=float("inf"))
+
+    return gap(full) < gap(part)
+
+
+def _in_column_order(dates):
+    """Columns run one way in date order, or the part-year columns stand as one group at an end
+    ("June 2025, June 2024, March 2025, March 2024"). The full year beside that group must be the
+    latest one: an earlier year there may be last year's quarter taken for a March year end."""
+    if len(set(dates)) != len(dates):
+        return False
+    part = [d[1] != 3 for d in dates]
+    switches = [n for n in range(1, len(part)) if part[n] != part[n - 1]]
+    if len(switches) > 1:
+        return False
+    if switches:
+        at = switches[0]
+        beside = dates[at] if part[at - 1] else dates[at - 1]
+        if beside != max(d for d, p in zip(dates, part) if not p):
+            return False
+    groups = [[d for d, p in zip(dates, part) if p == flag] for flag in (True, False)]
+    return any(all(sign(a, b) for group in groups for a, b in zip(group, group[1:]))
+               for sign in (lambda a, b: a > b, lambda a, b: a < b))
 
 
 def _label_of(rows, at):
@@ -350,16 +524,47 @@ def drop_notes(rows, at, reach):
     return rows[at]
 
 
+def _under_march_heading(rows, at):
+    """Only year rows stand between this one and the March heading. Any other line there may be the
+    first half of this label ("Period ended September 30," / "2026*")."""
+    for i in range(at - 1, max(-1, at - 5), -1):
+        if _MARCH_TABLE.search(rows[i].text):
+            return True
+        label = _label_of(rows, i)
+        if not (label and _BARE_YEAR_LABEL.match(label)):
+            return False
+    return False
+
+
+def _lines_under(rows, at):
+    """The lines below a row up to the next row with figures in its value columns: where its label
+    may wrap to. A number inside the label ("Rs. 10") does not end it."""
+    values = split_row(rows[at])[1]
+    edge = values[0][0] - 8 if values else float("inf")
+    for row in rows[at + 1:]:
+        if any(w[0] >= edge for w in split_row(row)[1]):
+            return
+        yield row.text
+
+
 def down_table_reads(rows, issuer):
     """(metric, period, value, row number) from tables whose rows are periods: the measure is the
     heading above the figure's own column, else the nearest heading of the table."""
     periods = {}
     for n, row in enumerate(rows):
         label = _label_of(rows, n)
-        if label is None or not _PERIOD_LABEL.match(label):
+        if label is None:
             continue
-        date = _cell_date(label)
         values = split_row(row)[1]
+        year = _BARE_YEAR_LABEL.match(label)
+        wrapped = " ".join(_lines_under(rows, n)) if year else ""
+        if year and _under_march_heading(rows, n) \
+                and not (_PART_YEAR.search(wrapped) or K._MONTH_MARK.search(wrapped)):
+            date = (int(year.group(1)), 3, 31)
+        elif _PERIOD_LABEL.match(label):
+            date = _cell_date(label)
+        else:
+            continue
         if date and values and K._RATIO_VALUE.match(values[0][4]) and len(values) <= 2:
             periods[n] = (date, values)
     for n, (date, values) in periods.items():
@@ -393,8 +598,9 @@ def position_rows(pages):
     tails = K.page_tails([(p["i"], p["text"]) for p in pages])
     for page in pages:
         text = page["text"]
-        if not text or not re.search(r"20\d{2}", text):
+        if not text or not re.search(r"20\d{2}", text) or K._UNRESTATED_SOURCE.search(text):
             continue
+        after_bonus = bool(K._NAV_AFTER_BONUS.search(text))
         rows = build_rows(page["words"])
         lines = _figure_lines(rows)
         plain = [r.text for r in rows]
@@ -421,9 +627,17 @@ def position_rows(pages):
             else:
                 patched = rows
             line = tidy_label(K._normalize_numbers(line))
-            found = [(key, m, money) for key, rx, money in K._LABELS for m in [rx.match(line)] if m]
+            found = [(key, m, money) for key, rx, money in K._LABELS for m in [rx.match(line)] if m
+                     and not (key == "totalBorrowing" and K._subsidiary_page(text))]
             for key, m, money in found:
-                if (key == "nav" and K._PRE_BONUS.search(line)) or (
+                if key == "nav" and after_bonus and not K._SAYS_BONUS.search(
+                        line + " " + " ".join(_lines_under(patched, n))):
+                    continue
+                # The rest of a wrapped label, below the figures, may say the NAV is the one before the bonus issue.
+                if (key == "nav" and (K._PRE_BONUS.search(line)
+                                      # Joined: the phrase itself can break over two lines, at a hyphen too.
+                                      or K._PRE_BONUS.search(
+                                          re.sub(r"-\s+", "-", " ".join(_lines_under(patched, n)))))) or (
                         money and (unit not in K.UNIT_CRORE or K._narrowed(line[m.end():]))):
                     continue
                 # Money printed outside the issuer's own statements, like a statutory ratio row, may
@@ -470,6 +684,8 @@ def period_rows(pages, text_reader=True):
     reads = list(position_rows(pages))
     if text_reader:
         reads += list(K._rows([(p["i"], p["text"]) for p in pages]))
+    import kpi_confirm  # it builds on this module's row reader
+    reads = kpi_confirm.apply(reads, pages)
     page_texts = [(p["i"], p["text"]) for p in pages]
     rows, refused = K.period_rows(page_texts, reads=reads)
     if not text_reader:

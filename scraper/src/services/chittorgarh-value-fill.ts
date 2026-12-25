@@ -13,8 +13,8 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
 import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import {
+  readChittorgarhBackupPe,
   readChittorgarhFinancialData,
   readChittorgarhFinancialPeriods,
   readChittorgarhKpiPeriods,
@@ -35,6 +35,10 @@ import {
   type StoredProvenance,
 } from './chittorgarh-value-fill-plan.js';
 import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
+import { loadFilingPages } from './chittorgarh-filing-pages.js';
+import { FilingReadingsBusyError, loadFilingReadings, type FilingReading } from './chittorgarh-filing-readings.js';
+import type { FilingPages } from './chittorgarh-filing-proof.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const VALUE_FILL_PAGES_PER_CYCLE = 25;
 /** OD-309: pages a cycle for older IPOs holding unproven figures, so the window IPOs cannot starve them. */
@@ -55,10 +59,14 @@ export interface ValueFillCandidate {
   slug: string;
   companyName: string;
   verifierUrl: string;
+  /** The upper price, or the fixed one. */
+  priceCap?: number | null;
   /** Open or upcoming. */
   current: boolean;
   /** Outside the fill window: only its older unproven `financial_data` copies are corrected. */
   backlog?: boolean;
+  /** No statement figure from a final document, so the page's financial table may be empty. */
+  noTable?: boolean;
 }
 
 export type ValueFillStored = Pick<
@@ -75,6 +83,10 @@ export interface ValueFillDeps {
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadStored(ipoId: string): Promise<ValueFillStored>;
+  /** D104: the IPO's own RHP or prospectus text. */
+  loadFilingPages(ipoId: string): Promise<FilingPages>;
+  /** What the filing prints once; absent, no ratio is filled. */
+  loadFilingReadings?(pages: FilingPages): FilingReading[];
   /** False when the stored rows are no longer the ones the plan was decided on: nothing is written. */
   write(c: ValueFillCandidate, plan: FillPlan, decidedOn: ValueFillStored): Promise<boolean | void>;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
@@ -102,10 +114,14 @@ export async function runChittorgarhValueFill(
   s.candidates = all.length;
   const now = (deps.now ?? Date.now)();
   const reads = await Promise.all(all.map(async (c) => ({ c, last: await deps.lastRead(c.ipoId) })));
-  // Open and upcoming first; then never read before re-reads, oldest first. Ties keep the database's order.
+  // A table that may be empty goes first, once: after its first read it queues like the rest, so one the page
+  // cannot fill does not take a slot every cycle. Then open and upcoming; then never read before re-reads, oldest
+  // first. Ties keep the database's order.
+  const first = (r: { c: ValueFillCandidate; last: ValueFillRead | null }) => Number(!r.last && !!r.c.noTable && !r.c.backlog);
   const due = reads
-    .filter(({ last }) => !last || last.dueAt <= now)
-    .sort((a, b) => Number(b.c.current) - Number(a.c.current) || (a.last?.readAt ?? -1) - (b.last?.readAt ?? -1));
+    // A backlog read is remembered far longer than a window read; once the IPO is in the window that mark is void.
+    .filter(({ c, last }) => !last || last.dueAt <= now || (!c.backlog && last.dueAt - last.readAt > VALUE_FILL_REREAD_SECONDS * 1000))
+    .sort((a, b) => first(b) - first(a) || Number(b.c.current) - Number(a.c.current) || (a.last?.readAt ?? -1) - (b.last?.readAt ?? -1));
   const left = { window: pagesPerCycle, backlog: VALUE_FILL_BACKLOG_PAGES_PER_CYCLE };
   for (const { c } of due) {
     const budget = c.backlog ? 'backlog' : 'window';
@@ -118,17 +134,22 @@ export async function runChittorgarhValueFill(
     try {
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+      const own = isSameCompanyPageName(name, c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       if (!own) {
         s.notOwnPage.push(c.slug);
       } else {
         const stored = await deps.loadStored(c.ipoId);
+        const filingPages = await deps.loadFilingPages(c.ipoId);
         const plan = planChittorgarhFill({
           table: readChittorgarhFinancialPeriods(html),
           reads: readChittorgarhFinancialData(html),
           kpi: readChittorgarhKpiPeriods(html),
+          backupPe: readChittorgarhBackupPe(html, c.priceCap == null ? null : Number(c.priceCap)),
           ...stored,
+          filingPages,
+          // An older IPO is only re-proven, which uses no readings.
+          filingReadings: c.backlog ? undefined : deps.loadFilingReadings?.(filingPages),
           reproveOnly: c.backlog,
         });
         if ((await deps.write(c, plan, stored)) === false) {
@@ -145,6 +166,12 @@ export async function runChittorgarhValueFill(
       // An older IPO is settled by one read: what it leaves stays unsourced, so it must not come round again soon.
       await deps.markRead(c.ipoId, c.backlog ? VALUE_FILL_MEMO_SECONDS : VALUE_FILL_REREAD_SECONDS);
     } catch (err) {
+      // A busy box stays busy: end the cycle rather than fetch and wait for every IPO behind this one.
+      if (err instanceof FilingReadingsBusyError) {
+        s.read--;
+        s.deferred += due.length - due.findIndex((d) => d.c === c);
+        break;
+      }
       if (err instanceof ChittorgarhPageNotAsked) {
         s.read--;
         left[budget]++;
@@ -247,8 +274,11 @@ export function makeChittorgarhValueFillDeps(args: {
     async loadCandidates() {
       const inWindow = sql`(status::text in ('OPEN','UPCOMING') or close_date >= (now() at time zone 'Asia/Kolkata')::date - 30)`;
       return (await rowsOf(db, sql`
-        select id::text as "ipoId", slug, company_name as "companyName", verifier_url as "verifierUrl",
-               status::text in ('OPEN','UPCOMING') as current, (${inWindow}) is not true as backlog
+        select id::text as "ipoId", slug, company_name as "companyName", verifier_url as "verifierUrl", price_range_max as "priceCap",
+               status::text in ('OPEN','UPCOMING') as current, (${inWindow}) is not true as backlog,
+               not exists (select 1 from document_field_receipts r join documents d on d.id = r.document_id
+                            where d.ipo_id = ${schema.ipos.id} and r.table_name = 'financial_statements'
+                              and r.value is not null and d.is_active is not false and d.type::text <> 'DRHP') as "noTable"
           from ${schema.ipos}
          where verifier_url like 'https://www.chittorgarh.com/ipo/%' and hidden_at is null
            and (${inWindow} or ${holdsUnprovenFigure()})
@@ -271,6 +301,8 @@ export function makeChittorgarhValueFillDeps(args: {
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db as never),
     loadStored: (ipoId) => readStored(db, ipoId),
+    loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
+    loadFilingReadings: (pages) => loadFilingReadings(pages),
     async write(c, plan, decidedOn) {
       if (cellsOf(plan).length === 0 && Object.keys(plan.kpiStamps).length === 0) return true;
       const wrote = await db.transaction(async (tx: any) => {

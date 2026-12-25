@@ -1,0 +1,10 @@
+{
+  "class_id": "a figure a website computes itself is stored as if the offer document stated it",
+  "feature": "financial_data.promoter_holding_post_issue and any field a third-party page derives rather than copies from a filing",
+  "symptom": "the page shows a plausible percentage that no filing prints. Chittorgarh's post-issue promoter holding matched the filings on 2 of 13 checked, and a filing can itself print a percentage that contradicts its own share counts.",
+  "first_seen": "2026-12-24 -- IPODhan. Staging showed Airpro 69.81 where the prospectus prints 68.12 and its share counts give 67.37.",
+  "fix_prs": "#2192",
+  "detection_check": "scraper/scripts/post_issue_holding.py refuses a printed percentage that disagrees with its printed share counts (tests in scraper/scripts/test_post_issue_holding.py); the field manifest ranks documents only, held by scripts/ci/check-field-manifest-current.mjs",
+  "status": "guarded",
+  "spec_ref": []
+}

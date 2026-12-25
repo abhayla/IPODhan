@@ -1,5 +1,5 @@
 /**
- * OD-321 floor check: the nightly read of linked final documents has no other alarm, so a stopped cron, a lock
+ * OD-344 floor check: the nightly read of linked final documents has no other alarm, so a stopped cron, a lock
  * that is never free or a switched-off reader would leave the pages blank with no error anywhere.
  * Stalled = documents are queued and no night has taken one for three nights.
  */
@@ -44,6 +44,6 @@ export async function checkLinkedFinalDocStall(deps: {
     type: 'linked-final-doc-stall',
     dedupeKey: `linked-final-doc-stall:${deps.now.toISOString().slice(0, 10)}`,
   });
-  logger.error({ queued, hoursSinceProgress: Math.round((deps.now.getTime() - last) / 3_600_000) }, 'Linked final documents (OD-321): stalled');
+  logger.error({ queued, hoursSinceProgress: Math.round((deps.now.getTime() - last) / 3_600_000) }, 'Linked final documents (OD-344): stalled');
   return 'stalled';
 }

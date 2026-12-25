@@ -36,6 +36,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from json_safe import strip_nul_bytes  # noqa: E402
 from other_company_tables import without_other_companies  # noqa: E402
+from pdf_text import without_padding_spaces  # noqa: E402
 
 # A money token: optional sign/paren, digit run with thousands commas, optional
 # decimals. Unlike the old 2-decimals-only form, this also matches whole-number
@@ -391,7 +392,7 @@ def extract(pdf_path, issue_size_rupees=None, segment="MAINBOARD"):
         # W-137: release each page's pdfplumber cache as we go rather than
         # holding the whole document's char/object cache alive at once.
         for i, p in enumerate(pdf.pages):
-            page_texts.append((i, p.extract_text() or ""))
+            page_texts.append((i, without_padding_spaces(p).extract_text() or ""))
             p.close()
     out = extract_from_texts(page_texts, issue_size_rupees=issue_size_rupees,
                              segment=segment)
@@ -416,7 +417,9 @@ _HAS_LETTER = re.compile(r"[A-Za-z]")
 # A KPI table may carry a "Units" column between the label and the figures ("EBITDA(7) in ₹ million
 # 793.68"). Refusing that row left the company's own table unread.
 _UNIT_CELL = re.compile(
-    r"^\s*(?:in\s+)?(?:₹|`|\bRs\b\.?|\bINR\b\.?)\s*(?:in\s+)?(million|mn|lakh|lac|crore|cr)s?\b\.?", re.I)
+    # "in million" with no currency mark: extract_filing blanks the rupee glyph before this reader sees the row.
+    r"^\s*(?:(?:in\s+)?(?:₹|`|\bRs\b\.?|\bINR\b\.?)\s*(?:in\s+)?|in\s+)(million|mn|lakh|lac|crore|cr)s?\b\.?",
+    re.I)
 _CELL_UNITS = {"million": "millions", "mn": "millions", "lakh": "lakhs", "lac": "lakhs",
                "crore": "crores", "cr": "crores"}
 
@@ -536,7 +539,15 @@ def _parse_pnl_page(text):
     if stacked is None:
         stacked = _part_date_then_years(window)
     if stacked is None:
+        stacked = _interim_beside_march(window)
+        if stacked is not None and _ANOTHER_COMPANYS_SUMMARY.search(text):
+            return None
+    if stacked is None:
         stacked = _stacked_header_columns(window)
+    # Ordinal day headings ("30th September") are newly paired: the same refusal applies.
+    if (stacked is not None and any(re.search(r"\b(?:30th|31st)\b", ln) for ln in window)
+            and _ANOTHER_COMPANYS_SUMMARY.search(text)):
+        return None
     if stacked == "UNRESOLVED":
         # Item 46 round 2 (OD-165, fail closed): a stacked header whose period
         # line and year line do not pair column for column is not guessed at.
@@ -583,7 +594,7 @@ def _parse_pnl_page(text):
 # (a June / September / December stub) is an interim column, read and dropped.
 _MONTHS = (r"January|February|March|April|May|June|July|August|September|October|"
            r"November|December")
-_PERIOD_END = re.compile(r"(?:\b(%s)\s+(\d{1,2}),?|\b(\d{1,2})\s+(%s)\b)" % (_MONTHS, _MONTHS), re.I)
+_PERIOD_END = re.compile(r"(?:\b(%s)\s+(\d{1,2}),?|\b(\d{1,2})(?:st|nd|rd|th)?\s+(%s)\b)" % (_MONTHS, _MONTHS), re.I)
 _YEARS_ONLY_LINE = re.compile(r"^\s*(?:20\d{2}\s*){2,}$")
 _INLINE_YEAR = re.compile(r"\s*,?\s*(20\d{2})")
 # A sentence naming fiscal years is not a column header (Sobo Films p179 read "March 31, 2026,
@@ -630,6 +641,73 @@ def _part_date_then_years(window):
         if years != sorted(set(years), reverse=True):
             return "UNRESOLVED"
         return [None] + years
+    return None
+
+
+_MARCH_DATE = re.compile(r"\bMarch\s+31,?\s*(20\d{2})", re.I)
+_STUB_ENDS_LINE = re.compile(r"^\s*(?:(?:June|September|December)\s+(?:30|31),?\s*)+$", re.I)
+_STUB_WORD_LINE = re.compile(r"^\s*(?:June|September|December)\s*$", re.I)
+_STUB_YEAR_LINE = re.compile(r"^\s*(?:30|31),\s*(20\d{2})[\^*#]*\s*$")
+
+
+def _descending(years):
+    return len(years) >= 2 and all(a - b == 1 for a, b in zip(years, years[1:]))
+
+
+_COLUMN_WORD = re.compile(
+    r"(?P<part>(?:for\s+the\s+)?\bsix\b|\bas\s+of\s+and\s+for\b)|(?P<year>\bfor\s+the\b|\byears?\b|\bfiscals?\b)", re.I)
+
+
+# A note's summary of a joint venture or subsidiary, not the issuer's statement.
+_ANOTHER_COMPANYS_SUMMARY = re.compile(
+    r"(?m)^\s*(?:\([a-z]{1,4}\)\s*)?summari[sz]ed\b|summari[sz]es\s+the\s+financial\s+information\s+of|"
+    r"financial\s+information\s+of\s+(?:the\s+)?(?:joint\s+venture|associate|subsidiar)|"
+    r"joint\s+venture\s+company|interest\s+in\s+(?:a\s+|the\s+)?(?:joint\s+venture|associate)", re.I)
+
+
+def _interim_beside_march(window):
+    """Two wrapped headings where the part periods stand left of the March years: column_fy, or None.
+
+    "... period ended March 31, 2026 March 31, 2025 March 31, 2024 / September 30, September 30, /
+    2026 2025" (Social Worth) and "For the Fiscal ... six months / 2026 2025 2024 / September /
+    30, 2026*" (Sillverton). Every count and year order must agree, else None.
+    """
+    head = " ".join(window)
+    # The part periods are read as the left-hand columns only when the line that names the columns
+    # names one first. A line carrying a year is a title or a date row, not that line.
+    named = next((m for m in (_COLUMN_WORD.search(ln) for ln in window if not re.search(r"20\d{2}", ln)) if m), None)
+    if not named or not named.group("part"):
+        return None
+    for i in range(len(window) - 2):
+        march = [int(y) for y in _MARCH_DATE.findall(window[i])]
+        if not march and i:
+            # "... ended March ended March / ended ended 31, 2026 31, 2025" (Social Worth).
+            days = [int(y) for y in re.findall(r"\b31\s*,\s*(20\d{2})", window[i])]
+            if len(days) == len(re.findall(r"\bMarch\b", window[i - 1])):
+                march = days
+        if _descending(march) and _STUB_ENDS_LINE.match(window[i + 1]) and _YEARS_ONLY_LINE.match(window[i + 2]):
+            stubs = [int(y) for y in re.findall(r"20\d{2}", window[i + 2])]
+            ends = len(_PERIOD_END.findall(window[i + 1]))
+            if len(stubs) == ends and stubs[0] >= march[0] and stubs == sorted(set(stubs), reverse=True):
+                return [None] * ends + march
+        # "ended ended March 31, March 31, March 31, / September 30, September 30, 2026 2025 2024 /
+        # 2026 2025": the March years stand after the part-period ends, their own years on the line below.
+        bare = len(re.findall(r"\bMarch\s+31,(?!\s*20\d{2})", window[i], re.I))
+        ends = list(_PERIOD_END.finditer(window[i + 1]))
+        first_year = re.search(r"20\d{2}", window[i + 1])
+        if (bare >= 2 and ends and _YEARS_ONLY_LINE.match(window[i + 2])
+                and first_year and ends[-1].end() <= first_year.start()):
+            march = [int(y) for y in re.findall(r"20\d{2}", window[i + 1])]
+            stubs = [int(y) for y in re.findall(r"20\d{2}", window[i + 2])]
+            if (len(march) == bare and _descending(march) and len(stubs) == len(ends)
+                    and stubs[0] >= march[0] and stubs == sorted(set(stubs), reverse=True)):
+                return [None] * len(ends) + march
+        years = [int(y) for y in re.findall(r"20\d{2}", window[i])]
+        if (_YEARS_ONLY_LINE.match(window[i]) and _descending(years) and _STUB_WORD_LINE.match(window[i + 1])
+                and re.search(r"\bFiscals?\b", head, re.I)):
+            stub = _STUB_YEAR_LINE.match(window[i + 2])
+            if stub and int(stub.group(1)) == years[0]:
+                return [None] + years
     return None
 
 
@@ -1049,10 +1127,10 @@ def _standalone_beside_consolidated(lines, first):
                for at in range(first + 1, min(first + 24, len(lines))))
 
 
-def _basis_diluted_eps(page_texts):
-    """({year: diluted EPS}, page) from the first EPS table of the Basis for Issue Price section.
-    A pro forma table, a pre-bonus table, a standalone table with a consolidated one below it and
-    any shape not recognised give ({}, None)."""
+def _basis_eps_columns(page_texts):
+    """({year: basic}, {year: diluted}, page) from the first EPS table of the Basis for Issue Price
+    section. A pro forma table, a pre-bonus table, a standalone table with a consolidated one below
+    it and any shape not recognised give ({}, {}, None)."""
     texts = dict(page_texts)
     for index, text in page_texts:
         if not _BASIS_HEADING.search(text or ""):
@@ -1074,40 +1152,91 @@ def _basis_diluted_eps(page_texts):
             header = " ".join(lines[start:first])
             half = _bonus_columns(lines[max(0, first - 6):first])
             if _PRO_FORMA.search(header) or (half is None and _PRE_ISSUE_OF_SHARES.search(header)):
-                return {}, None
+                return {}, {}, None
             if _standalone_beside_consolidated(lines, first):
-                return {}, None
+                return {}, {}, None
             if half:
                 if any(len(c) % 2 for c in rows.values()):
-                    return {}, None
+                    return {}, {}, None
                 rows = {y: c[len(c) // 2:] if half == "second" else c[:len(c) // 2]
                         for y, c in rows.items()}
             cells = list(rows.values())
             if _TWO_EPS_COLUMNS.search(header) and all(len(c) == 2 for c in cells):
                 if all((b < 0) == (d < 0) and abs(d) <= abs(b) + _EPS_TOLERANCE for b, d in cells):
-                    return {y: c[1] for y, c in rows.items()}, index
+                    return ({y: c[0] for y, c in rows.items()},
+                            {y: c[1] for y, c in rows.items()}, index)
             elif (_ONE_EPS_COLUMN.search(header) and all(len(c) == 1 for c in cells)
                   and not any(_DILUTED_SUBTABLE.match(ln) for ln in lines[last + 1:last + 8])):
-                return {y: c[0] for y, c in rows.items()}, index
-            return {}, None
-    return {}, None
+                one = {y: c[0] for y, c in rows.items()}
+                return one, dict(one), index
+            return {}, {}, None
+    return {}, {}, None
 
 
-def prove_diluted_eps(page_texts, annual_years):
-    """({year: diluted EPS}, page) from the Basis for Issue Price table when another EPS row of the
-    document prints the same figures side by side; ({}, None) otherwise. Full years only."""
-    table, page = _basis_diluted_eps(page_texts)
+def _basis_diluted_eps(page_texts):
+    """({year: diluted EPS}, page) from that table, or ({}, None)."""
+    _basic, diluted, page = _basis_eps_columns(page_texts)
+    return diluted, page
+
+
+def _proven_years(page_texts, table, page, annual_years):
+    """The table's figures for the statement years, when another EPS row of the document prints them
+    side by side; {} otherwise. Full years only."""
     if not table:
-        return {}, None
+        return {}
     years = sorted((int(y) for y in annual_years or table), reverse=True)
     # With no statement header to name the years, only a whole three-year table is taken.
     if (not annual_years and len(years) != 3) or any(y not in table for y in years):
-        return {}, None
+        return {}
     values = [table[y] for y in years]
     skip = {page, page + 1, page + 2, page + 3}
     if _row_elsewhere(page_texts, values, skip) or _row_elsewhere(page_texts, values[::-1], skip):
-        return {y: table[y] for y in years}, page
-    return {}, None
+        return {y: table[y] for y in years}
+    return {}
+
+
+def prove_diluted_eps(page_texts, annual_years):
+    """({year: diluted EPS}, page) from the Basis for Issue Price table, proven by a second row."""
+    table, page = _basis_diluted_eps(page_texts)
+    proven = _proven_years(page_texts, table, page, annual_years)
+    return (proven, page) if proven else ({}, None)
+
+
+_STATEMENT_PAGE = re.compile(r"(?:statement|information)\s+of\s+profit\s*(?:and|&)\s*loss", re.I)
+
+
+def _statement_contradicts(page_texts, values, skip):
+    """True when the profit and loss statement's basic EPS rows print other figures and none of them
+    prints these: the filing's own statement disagrees, so neither is shown. A pre-bonus row above
+    the adjusted one that agrees is not a disagreement."""
+    n, differs = len(values), False
+    for index, text in page_texts:
+        if index in skip or not _STATEMENT_PAGE.search(text or ""):
+            continue
+        for ln in (text or "").split("\n"):
+            if not re.search(r"\bbasic\b", ln, re.I):
+                continue
+            row = [_signed(t) for t in _DECIMAL.findall(ln)]
+            if len(row) < n:
+                continue
+            if any(all(abs(a - b) <= _EPS_TOLERANCE for a, b in zip(row[at:], wanted))
+                   for wanted in (values, values[::-1]) for at in range(len(row) - n + 1)):
+                return False
+            differs = True
+    return differs
+
+
+def prove_basis_basic_eps(page_texts, annual_years):
+    """({year: basic EPS}, page) for a document whose profit and loss reader found no EPS row: the
+    Basis for Issue Price table, proven by a second row and not contradicted by a statement."""
+    table, _diluted, page = _basis_eps_columns(page_texts)
+    proven = _proven_years(page_texts, table, page, annual_years)
+    if not proven:
+        return {}, None
+    values = [proven[y] for y in sorted(proven, reverse=True)]
+    if _statement_contradicts(page_texts, values, {page, page + 1, page + 2, page + 3}):
+        return {}, None
+    return proven, page
 
 
 def _too_small_for_profit(net_worth, profit):
@@ -1240,6 +1369,24 @@ def _weighted_shares(lines, share_count, align):
     return {}
 
 
+_TOTAL_REVENUE = re.compile(r"^\s*(?:[IVX]+\s+)?total\s+revenue\b(?!\s+from)", re.I)
+_OTHER_INCOME = re.compile(r"^\s*(?:[IVX]+\s+|\(?[a-z]\)\s*)?other\s+income\b", re.I)
+
+
+def _total_revenue_row(lines, align, revenue):
+    """A statement under accounting standards prints total income as "Total revenue". It is taken only
+    when the row above is other income and revenue plus other income adds up to it in every year."""
+    rows = [_rejoin_split_initial(x) for x in lines if x.strip()]
+    for above, line in zip(rows, rows[1:]):
+        if not (_TOTAL_REVENUE.match(line) and _OTHER_INCOME.match(above)):
+            continue
+        total, other = align(line), align(above)
+        if total and other and all(
+                y in other and y in revenue and abs(revenue[y] + other[y] - v) <= 0.02 for y, v in total.items()):
+            return total, line.strip()
+    return None
+
+
 def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     align = _align_factory(column_fy, annual_years)
 
@@ -1272,6 +1419,10 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
                     metrics[key] = mapped
                     quotes[key] = raw_ln.strip()
                 break
+    if "totalIncome" not in metrics and "revenue" in metrics:
+        row = _total_revenue_row(lines, align, metrics["revenue"])
+        if row:
+            metrics["totalIncome"], quotes["totalIncome"] = row
     if not metrics:
         return None
     weighted_shares = _weighted_shares(lines, share_count, align)
@@ -1402,6 +1553,10 @@ def check_yoy_ratio_within_bounds(metrics, segment="MAINBOARD"):
         for newer, older in zip(years, years[1:]):
             a, b = series[newer], series[older]
             if a == 0 or b == 0:
+                continue
+            # A net worth that turns from negative to positive has no meaningful multiple.
+            # A bare bracketed footnote mark, "(1)", reads as a small negative whole number: still checked.
+            if key == "netWorth" and b < 0 < a and abs(b) >= 0.5 and not (b == int(b) and b > -100):
                 continue
             ratio = abs(a) / abs(b)
             if lo <= ratio <= hi:

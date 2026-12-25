@@ -694,6 +694,13 @@
       "when": 1798086018600,
       "tag": "20261224042018_lumpy_micromax",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798135237971,
+      "tag": "20261224180037_equal_zarek",
+      "breakpoints": true
     }
   ]
 }

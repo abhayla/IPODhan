@@ -1,4 +1,4 @@
-// implements: OD-321 — which linked final documents the night job picks, on real Postgres.
+// implements: OD-344 — which linked final documents the night job picks, on real Postgres.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { inArray, sql } from 'drizzle-orm';
@@ -13,7 +13,7 @@ const pool = createUtcPool({ ...resolveTestPoolTarget(), max: 2 });
 const id = (n: number) => `00000000-0000-4000-8000-00000d32100${n}`;
 const IDS = [1, 2, 3, 4].map(id);
 
-describe.skipIf(!DATABASE_URL)('OD-321 queue on real Postgres', () => {
+describe.skipIf(!DATABASE_URL)('OD-344 queue on real Postgres', () => {
   let db: ReturnType<typeof drizzle<typeof schema>>;
   const clear = () => db.delete(schema.ipos).where(inArray(schema.ipos.id, IDS));
   const ipo = (n: number, status: string, listedDaysAgo: number) =>

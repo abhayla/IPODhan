@@ -1,4 +1,4 @@
-/** OD-321: the live wiring of `linked-final-doc-backfill`, run by the 22:00 IST closed-job wake. */
+/** OD-344: the live wiring of `linked-final-doc-backfill`, run by the 22:00 IST closed-job wake. */
 import { sql } from 'drizzle-orm';
 import { db, getRedisClient } from '@ipodhan/shared';
 import { DocumentRepository, DocumentFetchStateRepository } from '@ipodhan/shared';
@@ -114,7 +114,7 @@ export function buildLinkedFinalDocDeps(startedAt: number): LinkedFinalDocDeps {
         } catch (error) {
           logger.warn(
             { cause: error instanceof Error ? error.message : String(error) },
-            'Linked final documents (OD-321): lock release failed (non-fatal)'
+            'Linked final documents (OD-344): lock release failed (non-fatal)'
           );
         }
       };
@@ -161,7 +161,7 @@ export function buildLinkedFinalDocDeps(startedAt: number): LinkedFinalDocDeps {
     log: (doc, outcome, detail) =>
       logger.info(
         { ipoId: doc.ipoId, slug: doc.slug, documentId: doc.documentId, type: doc.type, outcome, detail },
-        'Linked final documents (OD-321): outcome'
+        'Linked final documents (OD-344): outcome'
       ),
   };
 }
@@ -183,12 +183,12 @@ export async function runLinkedFinalDocWake(): Promise<LinkedFinalDocSummary | n
       await markCatchUpCadenceRan(redis, CADENCE_KEY, CADENCE_TTL_MINUTES, now);
     }
     if (summary.attempted > 0) await recordLinkedDocProgress(redis, now);
-    logger.info(summary, 'Linked final documents (OD-321): run complete');
+    logger.info(summary, 'Linked final documents (OD-344): run complete');
     return summary;
   } catch (error) {
     logger.error(
       { cause: error instanceof Error ? error.message : String(error) },
-      'Linked final documents (OD-321): run failed (non-fatal)'
+      'Linked final documents (OD-344): run failed (non-fatal)'
     );
     return null;
   } finally {

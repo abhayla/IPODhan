@@ -1,4 +1,4 @@
-// implements: OD-321 — one linked document goes through the runner's own verify, bind and store path.
+// implements: OD-344 — one linked document goes through the runner's own verify, bind and store path.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';

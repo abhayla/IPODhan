@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
 import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSection';
-import { sebiRegistrarContact, SEBI_RTA_LIST_URL } from '@/lib/registrars/sebi-registrar-contacts';
+import { registrarContactToShow, sebiRegistrarContact, SEBI_RTA_LIST_URL } from '@/lib/registrars/sebi-registrar-contacts';
 
 const blank = {
   companyAddress: null, companyPhone: null, companyEmail: null, companyCity: null, companyState: null,
@@ -63,5 +63,63 @@ describe('company website on the IPO page', () => {
   it('shows no website row for a value that is not a company site', () => {
     const { container } = render(<CompanyContactSection contactData={{ ...blank, website: 'https://www.chittorgarh.com/x' }} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("the offer document's registrar contact", () => {
+  const row = {
+    role: 'REGISTRAR', name: 'MUFG Intime India Private Limited',
+    phone: '+91 81081 14949', email: 'krishnabuildspace@in.mpms.mufg.com',
+  };
+  const name = 'MUFG Intime India Private Limited';
+  const company = 'Krishna Buildspace Limited';
+
+  it("wins over SEBI's general number and is labelled as the document's", () => {
+    render(
+      <LeadManagerSection leadManagers={null} registrarName={name}
+        registrarContact={registrarContactToShow(name, [row], company)} />
+    );
+    expect(screen.getByRole('link', { name: '+91 81081 14949' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'krishnabuildspace@in.mpms.mufg.com' })).toBeInTheDocument();
+    expect(screen.getByText('Phone and Email from the offer document')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /SEBI list/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the SEBI list as the backup when the filing printed nothing', () => {
+    expect(registrarContactToShow(name, [{ ...row, phone: null, email: null }], company)).toMatchObject({
+      phone: sebiRegistrarContact(name)!.phone, phoneFromDocument: false,
+    });
+  });
+
+  it('never shows a person\'s address from a filing, and ignores another registrar\'s row', () => {
+    expect(registrarContactToShow(name, [{ ...row, email: 'shanti.gopalkrishnan@in.mpms.mufg.com' }], company))
+      .toMatchObject({ emailFromDocument: false, phone: row.phone });
+    expect(registrarContactToShow('Bigshare Services Private Limited', [row], company))
+      .toMatchObject({ phoneFromDocument: false, emailFromDocument: false });
+  });
+
+  it('shows an issue mailbox', () => {
+    expect(registrarContactToShow(name, [{ ...row, email: 'sagardefence.ipo@in.mpms.mufg.com' }], 'Sagar Defence'))
+      .toMatchObject({ email: 'sagardefence.ipo@in.mpms.mufg.com', emailFromDocument: true });
+  });
+
+  it.each([
+    ['+914067162222/18003094001', 'tel:+914067162222'],
+    ['080-23460815/816/817/818', 'tel:08023460815'],
+  ])('links only the first number of %s and prints the line as filed', (phone, href) => {
+    render(<LeadManagerSection leadManagers={null} registrarName={name}
+      registrarContact={registrarContactToShow(name, [{ ...row, phone }], company)} />);
+    expect(screen.getByRole('link', { name: phone })).toHaveAttribute('href', href);
+  });
+
+  it('refuses a mailbox that only shares a first word, and an old-name row', () => {
+    expect(registrarContactToShow(name, [{ ...row, email: 'ganesh@in.mpms.mufg.com' }], 'Ganesh Infra Limited'))
+      .toMatchObject({ emailFromDocument: false });
+    expect(registrarContactToShow(name, [{ ...row, name: 'Link Intime India Private Limited' }], company))
+      .toMatchObject({ phoneFromDocument: false, emailFromDocument: false });
+  });
+
+  it.each(['einward.ris@kfintech.com', 'newissue@purvashare.com'])('shows the desk %s', (email) => {
+    expect(registrarContactToShow(name, [{ ...row, email }], company)).toMatchObject({ email, emailFromDocument: true });
   });
 });

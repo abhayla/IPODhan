@@ -57,6 +57,8 @@ _NO_PEERS_STATEMENT = re.compile(
     re.I,
 )
 
+_METRIC_NAME = re.compile(r"₹|\(%\)|\b(?:margin|ebitda|measures|total income|revenue)\b", re.I)
+
 # How far a peer table may run past its heading's page. A-One Steels' RHP prints
 # the heading at the foot of p220 and the whole table on p221 (#545).
 _FOLLOW_PAGES = 2
@@ -168,7 +170,12 @@ def _looks_like_the_peer_table(table, issuer_name=None):
         parsed = parse_peer_table(table, issuer_name)
     except Exception:
         return None
-    return parsed if parsed["peers"] else None
+    return parsed if _is_company_list(parsed["peers"]) else None
+
+
+def _is_company_list(peers):
+    """False for no rows, or a metric label read as a company (Ecofuel's KPI table)."""
+    return bool(peers) and not any(_METRIC_NAME.search(p["name"]) for p in peers)
 
 
 # Item 46 (OD-165): a footnote reference glued to a cell - "BSE Limited(1)",
@@ -182,12 +189,20 @@ _FOOTNOTE_REF = re.compile(r"(?<=[\w%.)])\(\d{1,2}\)$")
 _SPACED_FOOTNOTE_REF = re.compile(r"(?<=[A-Za-z.)])\s+\(\d{1,2}\)$")
 
 
+# Marks after a name ("Ltd**", "Limited#") and the two line-wrap splits of a narrow name column.
+_NAME_MARKS = re.compile(r"(?<=[\w.)])\s*[*#^@$]+$")
+_SPLIT_PLURAL = re.compile(r"\b([A-Za-z]{4,}) s\b")
+_SPLIT_HYPHEN = re.compile(r"(?<=\w)- (?=\w)")
+
+
 def drop_footnote_refs(record):
-    """`record` with each string cell's trailing glued footnote reference removed."""
+    """`record` with each string cell's trailing glued footnote reference removed, and the name cleaned."""
     out = {}
     for key, value in record.items():
         if isinstance(value, str):
             value = _SPACED_FOOTNOTE_REF.sub("", _FOOTNOTE_REF.sub("", value.strip()))
+        if key == "name" and value:
+            value = _SPLIT_HYPHEN.sub("-", _SPLIT_PLURAL.sub(r"\1s", _NAME_MARKS.sub("", value)))
         out[key] = value
     return out
 
@@ -334,7 +349,7 @@ def _read_section(page, by_index, tables_for_page, issuer_name):
         None,
     ) if any_table else None
     parsed = parse_peer_text_rows(body, issuer_name, header)
-    if parsed["peers"]:
+    if _is_company_list(parsed["peers"]):
         return (
             {"page": page, "issuer": parsed["issuer"] and drop_footnote_refs(parsed["issuer"]),
              "peers": [drop_footnote_refs(peer) for peer in parsed["peers"]], "columns": {}},

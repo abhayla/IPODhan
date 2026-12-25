@@ -9,7 +9,14 @@ A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lin
 
 import re
 
+import objects_of_offer
+
 _LINE_TOLERANCE = 3
+# Words are split where the font changes, even inside one word. Words of one font that pdfplumber split
+# had a printed space between them, however narrow.
+_SAME_WORD_GAP = 1.0
+# A footnote at the foot of a page is set smaller than the paragraph it interrupts.
+_FOOTNOTE_SIZE_GAP = 0.7
 
 
 # A footnote marker: digits set smaller than their line and raised above it.
@@ -52,7 +59,10 @@ def lines_from_words(words):
     lines = []
     for w in sorted(words, key=lambda w: (w["top"], w["x0"])):
         cell = {"text": w["text"], "x0": w["x0"], "x1": w["x1"],
-                "bold": bool(re.search(r"bold|black|heavy|[-,]B(?:d)?(?:$|[-,])", w.get("fontname", ""), re.I))}
+                "bold": bool(re.search(r"bold|black|heavy|[-,]B(?:d)?(?:$|[-,])", w.get("fontname", ""), re.I)),
+                "italic": bool(re.search(r"italic|oblique", w.get("fontname", ""), re.I)),
+                "font": w.get("fontname", ""),
+                "size": max((c.get("size", 0) for c in w.get("chars") or ()), default=0)}
         if lines and abs(w["top"] - lines[-1]["top"]) <= _LINE_TOLERANCE:
             lines[-1]["words"].append(cell)
             lines[-1]["bottom"] = max(lines[-1]["bottom"], w["bottom"])
@@ -60,7 +70,28 @@ def lines_from_words(words):
             lines.append({"words": [cell], "top": w["top"], "bottom": w["bottom"]})
     for line in lines:
         line["words"].sort(key=lambda c: c["x0"])
+        line["words"] = _whole_words(line["words"])
     return lines
+
+
+def _whole_words(words):
+    out = []
+    for w in words:
+        if out and w["font"] != out[-1]["font"] and 0 <= w["x0"] - out[-1]["x1"] < _SAME_WORD_GAP:
+            last = out[-1]
+            out[-1] = dict(last, text=last["text"] + w["text"], x1=w["x1"], font=w["font"], bold=last["bold"] and w["bold"],
+                           italic=last["italic"] and w["italic"], size=max(last["size"], w["size"]))
+        else:
+            out.append(w)
+    return out
+
+
+def _size(line):
+    return max((w.get("size", 0) for w in line["words"]), default=0)
+
+
+def _is_italic(line):
+    return bool(line["words"]) and all(w.get("italic") for w in line["words"])
 
 
 def _text(line):
@@ -73,7 +104,7 @@ def _is_bold(line):
 
 
 def _is_page_number(text):
-    return bool(re.fullmatch(r"[\divxl]{1,4}", text, re.I))
+    return bool(re.fullmatch(r"[\divxl]{1,4}|page\s*\|?\s*\d{1,4}|\d{1,4}\s*\|\s*page", text, re.I))
 
 
 def _join(parts):
@@ -85,7 +116,7 @@ def _first_sentence(text):
     for m in re.finditer(r"[.!?](?=\s+[A-Z(\"'“]|$)", text):
         before = text[: m.start()]
         last = before.split()[-1] if before.split() else ""
-        if re.fullmatch(r"(?:Pvt|Ltd|Co|No|Mr|Mrs|Ms|Dr|Rs|St|Inc|Corp|viz|etc|approx|[A-Z])", last, re.I):
+        if re.fullmatch(r"(?:i\.e|e\.g|Pvt|Ltd|Co|No|Mr|Mrs|Ms|Dr|Rs|St|Inc|Corp|viz|etc|approx|[A-Z])", last, re.I):
             continue
         return text[: m.end()]
     return None
@@ -139,14 +170,24 @@ def _about_at(page_texts, pos, lines_for_page, head_rx):
         if pos + 1 < len(page_texts):
             nxt = lines_for_page(page_texts[pos + 1][0])
             body, page_of = body + nxt, page_of + [page_texts[pos + 1][0]] * len(nxt)
-        value = _paragraphs(body, page_of, index)
+        value = without_closing_reference(_paragraphs(body, page_of, index) or "")
         if value:
             return {"value": value, "page": index, "quote": value}
     return None
 
 
+# A closing "For further details, see ... page 216" points into the printed document, not at anything on a web page.
+# A whole sentence only: it follows a finished one, so a "see" in the middle of a sentence is never cut off it.
+_CLOSING_REFERENCE_RX = re.compile(r"(?<=[.!?])\s+(?:For (?:further |more |additional )?(?:details|information)\b[^.]*\.|"
+                                   r"(?:Also,? [Ss]ee|Please [Ss]ee|See)\s[^.]*\bon page\s+\d+\.)[\"”']?\s*$")
+
+
+def without_closing_reference(text):
+    return _CLOSING_REFERENCE_RX.sub("", text)
+
+
 def _paragraphs(lines, page_of, first_page):
-    kept, previous, previous_page = [], None, first_page
+    kept, previous, previous_page, body_size = [], None, first_page, 0
     for line, page in zip(lines, page_of):
         t = _text(line)
         if not t or _is_page_number(t):
@@ -155,6 +196,8 @@ def _paragraphs(lines, page_of, first_page):
         if _is_bold(line) or re.match(r"^\(?[a-z0-9]{1,2}[.)]\s+[A-Z]|^summary\s+of\b", t, re.I):
             if kept:
                 break
+            continue
+        if body_size and _size(line) and body_size - _size(line) >= _FOOTNOTE_SIZE_GAP:
             continue
         gap = previous is not None and page == previous_page and (
             line["top"] - previous["bottom"] > 0.6 * (previous["bottom"] - previous["top"]))
@@ -166,6 +209,7 @@ def _paragraphs(lines, page_of, first_page):
                 break
         kept.append(t)
         previous, previous_page = line, page
+        body_size = body_size or _size(line)
         if len(_join(kept)) > _ABOUT_MAX:
             break
     # A pointer to another chapter is not about the company.
@@ -188,7 +232,9 @@ _STRENGTH_END_RX = re.compile(
     r"services|history|products\s+and\s+services)\s*:?$|^\W*description\s+of\s+our\b", re.I)
 _BULLET_RX = re.compile(r"^(?:[•▪●❖➢✓\-–◦\uf0b7\uf0a7\uf0d8\uf0fc]|o(?=\s)|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s*")
 # A bold line that heads a table or a note is not a strength.
-_TABLE_LINE_RX = re.compile(r"(?:million|lakhs?|crores?)\)\s+(?:million|lakhs?|crores?)\)|%\s+of\s+%\s+of|"
+# The column heads of a chart or table ("H1 H1 FY24 FY25 FY26").
+_PERIOD_ROW_RX = re.compile(r"(?:\b(?:H|Q|FY)\d{1,2}\b\s+){3,}", re.I)
+_TABLE_LINE_RX = re.compile(r"(?:\b(?:H|Q|FY)\d{1,2}\b\s+){3,}|(?:million|lakhs?|crores?)\)\s+(?:million|lakhs?|crores?)\)|%\s+of\s+%\s+of|"
                             r"particulars|^total\b|\brevenue\b.*\bamount\b|\bamount\b.*%|^notes?\b|bifurcation|"
                             r"sub-products|product\s+category|\bmonths\s+period\b|"
                             r"\b(\w{4,})\b\s+(?:\S+\s+)?\1\b\s+(?:\S+\s+)?\1\b|rating\s+agency|\bspecifications\b|\bended\b|\bname\s+of\b|"
@@ -224,18 +270,27 @@ def _is_strength_head(line):
 
 def _strength_items(page_texts, pos, lines_for_page):
     items, heading, body = [], [], []
+    italic = []  # for each body line: whether it is set all in italics
     mixed = []  # headings that are not strengths: the whole list is then not the company's
     started, heading_page, bulleted, margin = False, None, None, None
+    listed = False  # the open heading carries the list's own number or bullet
+    number_left = None  # where the list's numbers start
 
     def close():
-        sentence = _first_sentence(_join(body))
+        # An italic line with no full stop between the heading and upright prose is a sub-heading.
+        first = 1 if (len(body) > 1 and italic[0] and not italic[1] and not re.search(r"[.!?,;]$", body[0])
+                      and body[1][:1].isupper()) else 0
+        sentence = _first_sentence(_join(body[first:]))
         title = _join(heading).rstrip(":")
         if _PROCESS_HEAD_RX.match(title):
             mixed.append(title)
         # Prose must follow a heading (a table head has none). A sentence too long to quote, or full of
         # figures, leaves the heading on its own: the strength is never dropped from the list.
-        if len(title.split()) < 3 or not title[0].isupper() or not sentence or not (
-                sentence[0].isupper() or _BULLET_RX.match(sentence)):
+        prose = bool(sentence) and (sentence[0].isupper() or bool(_BULLET_RX.match(sentence)))
+        # A list cut short is a wrong list: when an item of it cannot be quoted, none of it is.
+        if (len(title.split()) < 3 and not listed) or not title[:1].isupper() or not prose:
+            if heading and (listed or (prose and len(title.split()) < 3)):
+                mixed.append(title)
             return
         title = title if re.search(r"[.!?]$", title) else title + "."
         value = "%s %s" % (title, sentence)
@@ -244,7 +299,9 @@ def _strength_items(page_texts, pos, lines_for_page):
             value = title
         if len(value) > _STRENGTH_MAX or len(re.findall(r"\d[\d,.]*", sentence)) > 8:
             value = title
-        if len(value) <= _STRENGTH_MAX and "[●]" not in value and all(x["text"] != value for x in items):
+        if len(value) > _STRENGTH_MAX or "[●]" in value:
+            mixed.append(title)
+        elif all(x["text"] != value for x in items):
             items.append({"text": value, "quote": value, "page": heading_page})
 
     for index, _t in page_texts[pos: pos + _STRENGTH_PAGES]:
@@ -274,27 +331,38 @@ def _strength_items(page_texts, pos, lines_for_page):
                                                              and not _FIGURE_RX.search(stripped))):
                 close()
                 return items if 2 <= len(items) <= 15 and not mixed else []
-            if bold and (_TABLE_LINE_RX.search(stripped) or (off_margin and _FIGURE_RX.search(stripped)
-                                                             and not (heading and not body))):
+            if bold and _TABLE_LINE_RX.search(stripped):
+                if heading and not body and _PERIOD_ROW_RX.search(stripped):
+                    heading = []  # it was the chart's title, not a strength
+                continue
+            if bold and off_margin and _FIGURE_RX.search(stripped) and not (heading and not body):
                 continue
             wraps = bold and heading and not body
             # Headings of one list start at one margin; a bold table head is indented or centred.
             if bold and not wraps and margin is not None and off_margin:
+                # An unnumbered heading set where the list's numbers are is an item the print did not
+                # number: the list cannot be read whole.
+                if body and not numbered and number_left is not None and abs(left - number_left) <= _MARGIN_SLACK \
+                        and stripped[:1].isupper() and not _TABLE_LINE_RX.search(stripped):
+                    mixed.append(stripped)
                 continue
             if bold and bulleted and not marker and not wraps:
                 bold = False  # a sub-heading inside a numbered strength
             if bold:
                 if body:
                     close()
-                    heading, body = [], []
+                    heading, body, italic = [], [], []
                 if not heading:
                     heading_page = index
                     margin = left if margin is None else margin
                     if bulleted is None:
                         bulleted = bool(marker)
+                        number_left = line["words"][0]["x0"] if numbered else None
+                    listed = bool(marker)
                 heading.append(stripped)
             elif heading:
                 body.append(t)
+                italic.append(_is_italic(line))
     return []  # the end of the section was not found, so the list may be cut short
 
 
@@ -303,7 +371,7 @@ def _strength_items(page_texts, pos, lines_for_page):
 _OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:(?:promoter|investor|corporate)\s+)?(?:selling\s+shareholders?,?\s+(?:and\s+)?)?(?:offer|issue)\s+for\s+sale|"
                           r"details\s+of\s+(?:the\s+)?ofs\b", re.I)
 _OFS_NONE_RX = re.compile(r"not\s+applicable|[-–—:]\s*(?:n\.?\s*a\.?|nil)\b|entire\s+(?:issue|offer)\s+(?:constitutes|is\s+a)\s+fresh", re.I)
-_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
+_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d?\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
 _COUNT_RX = re.compile(r"^(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+|\d+|\[\s*[●•]\s*\])[\^*#]*\s*(?:equity\s+)?shares", re.I)
 _AMOUNT_RX = re.compile(r"(?:aggregating|amounting)\s+(?:up\s*)?(?:to\s+)?(?:up\s+to\s+)?(?:₹|rs\.?|inr)?\s*"
                         r"(\d[\d,]*(?:\.\d+)?)[\^*#]*\s*(million|lakhs?|lacs?|crores?)", re.I)
@@ -338,7 +406,8 @@ def read_selling_shareholders(page_texts, lines_for_page):
             if not _OFS_HEAD_RX.search(t):
                 continue
             following = _join([t] + [_text(x) for x in lines[n + 1: n + 3]])
-            if _OFS_NONE_RX.search(following[:260]):
+            # A share count beside the heading means a row "... - Nil" (a cost), not an empty offer for sale.
+            if _OFS_NONE_RX.search(following[:260]) and not re.search(r"\d[\d,]{3,}\s+equity\s+shares", following[:260], re.I):
                 return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": index}
             if re.search(r"\btop\s+(?:ten|\d+)\b", following[:260], re.I):
                 return {"state": "UNREADABLE", "items": [], "reason": "cover_lists_only_top_sellers", "page": index}
@@ -354,6 +423,45 @@ def read_selling_shareholders(page_texts, lines_for_page):
     if _fresh_issue_only(page_texts):
         return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": page_texts[0][0]}
     return {"state": "NOT_FOUND", "items": [], "reason": "offer_for_sale_table_not_found", "page": None}
+
+
+# The count is taken whatever follows it (a footnote mark, "fully paid-up"), so the whole is never skipped
+# and one seller's figure taken for it.
+# Only the words a total's own sentence uses may sit between: a table header also reads "Offer for Sale ... Up to N".
+_STATED_SHARES_RX = re.compile(r"offer\s+for\s+sale(?:\s*\([^)]{0,30}\))?(?:\s+by\s+(?:the\s+)?(?:[a-z-]+\s+){0,3}?shareholders?)?"
+                               r"\s+(?:of|aggregating)\s+(?:up\s*to\s+)?(\d[\d,]{3,})(?![\d,]|\.\d)"
+                               r"(?!\s*[\^*#]*\s*(?:million|lakhs?|lacs|crores?))", re.I)
+_STATED_AMOUNT_RX = re.compile(r"offer\s+for\s+sale\b[^.]{0,160}?aggregating\s+(?:up\s*to\s+|to\s+)?(?:₹|rs\.?|`)\s*"
+                               r"(\d[\d,]*(?:\.\d+)?)\s*[\^*#]*\s*(?:\(\d\)\s*)?(million|lakhs?|crores?)", re.I)
+# A total printed as dots leaves only the sellers' own figures, none of which is the whole.
+_STATED_BLANK_RX = {
+    "shares": re.compile(r"offer\s+for\s+sale[^₹\d.]{0,40}?(?:\[\s*[●•.*]?\s*\]|[●•])[^₹\d.]{0,25}?equity\s+shares", re.I),
+    "amount_rupees": re.compile(r"offer\s+for\s+sale\b[^.]{0,160}?aggregating\s+(?:up\s*to\s+|to\s+)?(?:₹|rs\.?|`)\s*\[", re.I),
+}
+_RUPEES_PER = {"million": 10 ** 6, "lakh": 10 ** 5, "lakhs": 10 ** 5, "crore": 10 ** 7, "crores": 10 ** 7}
+_COVER_PAGES = 3
+
+
+def read_stated_offer_for_sale(page_texts):
+    """The whole offer for sale as a sentence states it, in shares and in rupees.
+
+    Every seller has a smaller sentence of the same shape, so only the largest figure is the total,
+    and only when the cover prints it: otherwise one seller's own figure could pass for the whole."""
+    found = {"shares": {}, "amount_rupees": {}}
+    for index, text in page_texts:
+        flat = " ".join(text.split())
+        for m in _STATED_SHARES_RX.finditer(flat):
+            found["shares"].setdefault(int(m.group(1).replace(",", "")), index)
+        for m in _STATED_AMOUNT_RX.finditer(flat):
+            rupees = round(float(m.group(1).replace(",", "")) * _RUPEES_PER[m.group(2).lower()])
+            found["amount_rupees"].setdefault(rupees, index)
+    cover = {index for index, _ in page_texts[:_COVER_PAGES]}
+    out = {}
+    for key, values in found.items():
+        top = max(values, default=None)
+        blank = any(_STATED_BLANK_RX[key].search(" ".join((t or "").split())) for _, t in page_texts[:_COVER_PAGES])
+        out[key] = {"value": top, "page": values[top]} if top is not None and values[top] in cover and not blank else None
+    return out
 
 
 def _continues_overleaf(page_texts, index, lines_for_page):
@@ -451,10 +559,141 @@ _OBJ_CALCULATION_RX = re.compile(r"\bgross\s+(?:offer\s+|issue\s+)?proceeds\b|\(
 _OBJ_COST_RX = re.compile(r"\bcost\b|internal\s+accrual|already|deployed\s+(?:as|till|up\s?to)", re.I)
 _OBJ_SCHEDULE_RX = re.compile(r"fiscal|\bFY\b|financial\s+year|deploy", re.I)
 _OBJ_AMOUNT_RX = re.compile(r"^(?:up\s?to\s+)?(?:₹\s*)?(\d[\d,]*(?:\.\d+)?|\[\s*[●•]?\s*\])\s*(?:\(\d\)|[*^#@$])*$", re.I)
-_OBJ_UNIT_RX = re.compile(r"(?:₹|\bRs\.?|\bINR|\bin)\s*(million|lakhs?|lacs?|crores?)\b", re.I)
+_OBJ_UNIT_RX = re.compile(r"(?:₹|\bRs\.?|\bINR|\bin)\s*(million|lakhs?|lacs?|crores?|thousands?)\b", re.I)
 _OBJ_LETTERED_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})\)\s")
 _OBJ_MARKER_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})[.)]$")
-_OBJ_FACTOR = {"million": 0.1, "lakh": 0.01, "lakhs": 0.01, "lac": 0.01, "lacs": 0.01, "crore": 1.0, "crores": 1.0}
+_OBJ_FACTOR = {"million": 0.1, "lakh": 0.01, "lakhs": 0.01, "lac": 0.01, "lacs": 0.01, "crore": 1.0, "crores": 1.0, "thousand": 0.0001, "thousands": 0.0001}
+# A table that prints the total need, the part paid from the issue and the part paid from accruals.
+_OBJ_PROCEEDS_COLUMN_RX = re.compile(r"(?:from|out\s+of)\s+(?:the\s+)?(?:(?:ipo|net|issue|offer|fresh)\s+(?:(?:issue|offer|fund)\s+)?proceeds"
+                                      r"|proceeds\s+of\s+the\s+(?:fresh\s+)?(?:issue|offer))", re.I)
+_OBJ_SERIAL_RX = re.compile(r"\d{1,2}[.)]?")
+
+
+def _without_share_column(row, names):
+    """The row with the figures under a "% of" heading blanked: a share of the total is not an amount."""
+    shares = {p for p, name in names if re.search(r"percentage|%\s*(?:of\b|$)", name, re.I)
+              and not re.search(r"amount|from\s+(?:the\s+)?(?:ipo|net|issue|offer)\s+proceeds", name, re.I)}
+    if not shares:
+        return row
+    return ["" if c and _OBJ_AMOUNT_RX.match(c) and min((abs(k - p), p) for p, _n in names)[1] in shares else c
+            for k, c in enumerate(row)]
+
+
+def _join_wrapped_rows(cells):
+    """One row per object, where a ruled row carries the rest of the numbered row above it."""
+    out = []
+    for row in cells:
+        filled = [c for c in row if c]
+        previous = out[-1] if out else []
+        numbered = next((c for c in previous if c), "")
+        if (filled and not row[0] and _OBJ_SERIAL_RX.fullmatch(numbered) and not _OBJ_SERIAL_RX.fullmatch(filled[0])
+                and not any(_OBJ_AMOUNT_RX.match(c) and re.search(r"\d", c) for c in previous[1:])):
+            out[-1] = [" ".join(x for x in pair if x) for pair in zip(previous, row)]
+        else:
+            out.append(row)
+    return out
+
+
+def _has_amount_column_before_proceeds(names):
+    for position, name in names:
+        if _OBJ_PROCEEDS_COLUMN_RX.search(name):
+            return any(p < position and (re.search(r"amount|required|total|estimated|cost|fund", n, re.I)
+                       or not re.search(r"particular|object|purpose|^s\b|^sr\b|serial|\bno\b|%|percent", n, re.I))
+                       for p, n in names)
+    return False
+
+
+def _paid_from_issue(row, names):
+    """The amount under the "From ... Proceeds" heading. When the row prints other sources too, one column must
+    be that amount plus the rest. Each cell belongs to the nearest heading; ruled tables often shift a value."""
+    under = {}
+    for k, cell in enumerate(row):
+        match = _OBJ_AMOUNT_RX.match(cell) if cell else None
+        if match and not match.group(1).startswith("["):
+            near = sorted((abs(k - p), p) for p, _name in names)
+            if len(near) > 1 and near[0][0] == near[1][0]:
+                return None  # halfway between two headings: whose figure it is cannot be told
+            position = near[0][1]
+            under.setdefault(position, []).append(float(match.group(1).replace(",", "")))
+    proceeds = [p for p, name in names if _OBJ_PROCEEDS_COLUMN_RX.search(name)]
+    if len(proceeds) != 1 or len(under.get(proceeds[0], [])) != 1:
+        return None
+    paid = under[proceeds[0]][0]
+    # Year columns split what the issue pays; they are not another source.
+    years = {p for p, name in names if p not in proceeds
+             and re.search(r"fiscal|\bFY\b|financial\s+year|deploy", name, re.I)}
+    others = [v for p, values in under.items() if p != proceeds[0] and p not in years for v in values]
+    if all(v == paid for v in others):
+        return paid
+    total = max(others)
+    if not any(total in values for p, values in under.items() if p < proceeds[0]):
+        return None  # the total stands before the issue's share
+    return paid if abs(paid + sum(others) - total - total) <= 0.011 else None
+
+
+_TEXT_HEADER_RX = re.compile(r"particulars|amount|proceeds|objects?\b|₹|lakhs?|million|crores?|thousands?|^s\.?\s?r?\.?\s?no|^no\.?$|[):]\s*$", re.I)
+_TEXT_LABEL_RX = re.compile(r"particulars|\bs\.?\s?no\b|estimated\s+amount|\bamount\b|\bfiscal\b|\[", re.I)
+_TEXT_DANGLING_RX = re.compile(r"(?:\b(?:of|by|and|or|the|in|to|for|our|a)|,)$", re.I)
+_TEXT_MONEY_RX = re.compile(r"(?<![\w./-])(?:\d{1,3}(?:,\d{2,3})*\.\d{2}|\d{1,3}(?:,\d{2,3})+)(?![\d%,.]\d)(?!%)")
+
+
+def _starts_under_a_header(label, text):
+    """The first row's label must follow the column headings, or its own first line was left behind."""
+    lines = [ln.strip() for ln in (text or "").split("\n") if ln.strip()]
+    head = " ".join(label.split()[:2]).lower()
+    at = [k for k, ln in enumerate(lines) if head in ln.lower()]
+    return bool(at) and all(k > 0 and _TEXT_HEADER_RX.search(lines[k - 1]) for k in at[:1])
+
+
+def _collapsed(values):
+    """Without immediate repeats: a schedule prints an amount again under its year."""
+    return [v for k, v in enumerate(values) if k == 0 or v != values[k - 1]]
+
+
+def _has_orphan_line(block):
+    """One capitalised line between two priced numbered rows may be the first line of the second object,
+    printed above its centred serial: which label it belongs to is unknown."""
+    lines = [line.strip() for line in block.split("\n") if line.strip()]
+
+    def row(line):
+        return bool(re.match(r"\d{1,2}[.)]?\s", line) and (_TEXT_MONEY_RX.search(line) or "[" in line))
+
+    return any(row(a) and row(c) and re.match(r"[A-Z]", b) and not row(b) and not _TEXT_MONEY_RX.search(b)
+               for a, b, c in zip(lines, lines[1:], lines[2:]))
+
+
+def _confirmed_text_table(page_texts):
+    """A table whose rows carry no ruling lines, read from the running text and kept only when a second
+    printing of it in the same document states the same amounts and no other (OD-337)."""
+    read = objects_of_offer.read_objects_of_offer(page_texts)
+    if read["state"] != "TABLE":
+        return None
+    items = read["items"]
+    if any(i["check"] not in ("priced", "not_priced_yet") or len(i["label"]) > 220 or not i["label"][:1].isupper()
+           or _TEXT_LABEL_RX.search(i["label"]) or _TEXT_DANGLING_RX.search(i["label"].strip()) for i in items):
+        return None
+    if not _starts_under_a_header(items[0]["label"], dict(page_texts).get(read["page"])):
+        return None
+    amounts = _collapsed([round(i["printed_amount"], 2) for i in items if i["printed_amount"] is not None])
+    if not amounts or not any(re.search(r"general\s+corporate", i["label"], re.I) for i in items):
+        return None
+    printings = set()
+    for index, text in page_texts:
+        for end in re.finditer(r"general\s+corporate\s+purposes?[^\n]{0,40}\[", text or "", re.I):
+            starts = [m.start() for m in re.finditer(r"(?im)^.*\b(?:particulars|objects?)\b.*$", text[:end.start()])]
+            if not starts:
+                continue
+            block = text[starts[-1]:end.start()]
+            found = _collapsed([round(float(n.replace(",", "")), 2) for n in _TEXT_MONEY_RX.findall(block)])
+            if found == amounts and _has_orphan_line(block):
+                return None
+            if found == amounts:
+                printings.add((index, starts[-1]))
+            elif set(found) & set(amounts):
+                return None  # another printing of this table states something else
+    if len(printings) < 2:
+        return None
+    return {"items": items, "page": read["page"], "reason": None}
 
 
 def _objects_rows(table, unit):
@@ -462,7 +701,15 @@ def _objects_rows(table, unit):
     cells = [[re.sub(r"\s+", " ", c or "").strip() for c in row] for row in table]
     first = next((k for k, row in enumerate(cells) if any(_OBJ_AMOUNT_RX.match(c) for c in row[1:] if c)), len(cells))
     header = " ".join(c for row in cells[:first] for c in row)
-    if _OBJ_COST_RX.search(header):
+    columns = " ".join(cells[0]) if cells else ""
+    names = [(k, c) for k, c in enumerate(cells[0]) if c] if cells else []
+    cells = cells[:1] + [_without_share_column(row, names) for row in cells[1:]]
+    # When another amount column stands before "From / Out of Net Proceeds", the first figure on a row is not
+    # what the issue pays: read that column by its heading.
+    split = _has_amount_column_before_proceeds(names)
+    if split:
+        cells = _join_wrapped_rows(cells)
+    elif _OBJ_COST_RX.search(header):
         return None
     schedule = bool(_OBJ_SCHEDULE_RX.search(header))
     # The proceeds calculation (gross, less expenses, net) is told by its row labels; a "% of Gross Proceeds"
@@ -504,11 +751,24 @@ def _objects_rows(table, unit):
                 continue  # a description under an object already priced
             heading_open = bool(items) or not re.search(r"particular|amount", " ".join(filled), re.I)
             continue
-        if schedule and not amounts[0].startswith("["):
-            years = [float(a.replace(",", "")) for a in amounts[1:] if not a.startswith("[")]
-            if not years or abs(sum(years) - float(amounts[0].replace(",", ""))) > 0.011:
+        numbers = [float(a.replace(",", "")) for a in amounts if not a.startswith("[")]
+        printed = None if amounts[0].startswith("[") else numbers[0]
+        if split and printed is not None:
+            printed = _paid_from_issue(row, names)
+            if printed is None:
                 return None
-        printed = None if amounts[0].startswith("[") else float(amounts[0].replace(",", ""))
+        elif schedule and printed is not None:
+            years = numbers[1:]
+            if not years:
+                return None
+            whole = abs(sum(years) - printed) <= 0.011
+            # A total estimated column before the net proceeds column: the years add up to the second.
+            second = len(years) >= 2 and years[0] <= printed and abs(sum(years[1:]) - years[0]) <= 0.011
+            if whole == second:
+                return None  # neither adds up, or both do and the column cannot be told
+            printed = printed if whole else years[0]
+        elif printed is not None and len(set(numbers)) > 1:
+            return None  # two different amounts and nothing proves which one the issue pays
         items.append({"serial": len(items) + 1, "label": label, "printed_amount": printed, "printed_unit": unit,
                       "amount_cr": None if printed is None else round(printed * _OBJ_FACTOR[unit], 4),
                       "check": "not_priced_yet" if printed is None else "priced", "quote": " ".join(filled)})
@@ -525,6 +785,78 @@ def _objects_rows(table, unit):
         if sum(priced) > total * 1.01 or (all_priced and sum(priced) < total * 0.99):
             return None
     return items
+
+
+def objects_amounts_conflict(ruled, running):
+    """True when the same object carries a slightly different amount in the running-text table: the document
+    contradicts itself (Jayesh Logistics, 71.37 and 71.50). A wild difference is the text reader's misread."""
+    by_serial = {i["serial"]: i.get("amount_cr") for i in running}
+    for item in ruled:
+        mine, other = item.get("amount_cr"), by_serial.get(item["serial"])
+        if mine and other and 0 < abs(mine - other) < 0.05 * mine:
+            return True
+    return False
+
+
+_OBJ_FILLER = frozenset("to fund funding the of for towards up our company expenditure requirement requirements and a".split())
+
+
+def _object_words(label):
+    return set(re.findall(r"[a-z]+", label.lower())) - _OBJ_FILLER
+
+
+def conflict_is_provable(ruled, running, ruled_page, running_page):
+    """True only when the difference can be told to a reader as the filing's own: two pages, the same list in the
+    same unit, every other object equal, and the differing one the same object by its words. A shifted or split
+    text read, or one side rounded to whole units, proves nothing."""
+    # A heading page next to the table's page can be the same table; a row with a second figure may be a
+    # total-cost or schedule column.
+    if abs(ruled_page - running_page) <= 1 or len(ruled) != len(running):
+        return False
+    differing = 0
+    for mine, other in zip(ruled, running):
+        a, b = mine.get("printed_amount"), other.get("printed_amount")
+        if mine.get("printed_unit") != other.get("printed_unit") or (a is None) != (b is None):
+            return False
+        if a != b and (round(a, 1) == b or round(b, 1) == a):
+            return False
+        if a is not None and any(len(re.findall(r"\d[\d,]*\.\d+", row.get("quote", ""))) != 1 for row in (mine, other)):
+            return False
+        if a == b:
+            continue
+        words, theirs = _object_words(mine["label"]), _object_words(other["label"])
+        if float(a).is_integer() or float(b).is_integer() or not words or len(words & theirs) < 0.6 * len(words | theirs):
+            return False
+        differing += 1
+    return differing > 0
+
+
+def _join_split_initials(items, page_texts):
+    """Some documents print "F unding"; join only when the whole word is printed elsewhere in the document."""
+    words = {w for _i, t in page_texts for w in re.findall(r"[a-z]{3,}", (t or "").lower())}
+
+    def join(match):
+        whole = match.group(1) + match.group(2)
+        return whole if whole.lower() in words else match.group(0)
+
+    for item in items:
+        label = re.sub(r"(?<=\w)- (?!(?:and|or)\s)(?=\w)", "-", re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["label"]))
+        item["label"] = label.rstrip(" ;,")
+        if item.get("quote"):
+            item["quote"] = re.sub(r"\b([A-Z]) ([a-z]{2,})\b", join, item["quote"])
+    return items
+
+
+# A capital standing alone before a fragment ("F unding") that the document never prints whole. "Unit B of"
+# and "Block C at" are names, and "A new plant" starts a sentence.
+_BROKEN_WORD_RX = re.compile(r"^(?!A new\b)[A-Z] [a-z]{2,}|\b[B-HJ-Z] (?!(?:of|at|in|on|to|by|is|and|or|for|from|with|the|"
+                             r"unit|block|phase|wing|facility|plant)\b)[a-z]{2,}")
+
+
+def _whole_words_only(result):
+    if any(_BROKEN_WORD_RX.search(i["label"]) for i in result["items"]):
+        return {"items": [], "page": result["page"], "reason": "objects_text_has_broken_words"}
+    return result
 
 
 def read_objects_table(page_texts, tables_for_page):
@@ -547,8 +879,18 @@ def read_objects_table(page_texts, tables_for_page):
         if found:
             break
     if not found:
-        return {"items": [], "page": None, "reason": "objects_table_not_found"}
+        fallback = _confirmed_text_table(page_texts)
+        if not fallback:
+            return {"items": [], "page": None, "reason": "objects_table_not_found"}
+        fallback["items"] = _join_split_initials(fallback["items"], page_texts)
+        return _whole_words_only(fallback)
     amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
     if len(amounts) > 1:
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
-    return {"items": found[0][1], "page": found[0][0], "reason": None}
+    running = objects_of_offer.read_objects_of_offer(page_texts)
+    if running["state"] == "TABLE" and objects_amounts_conflict(found[0][1], running["items"]):
+        provable = conflict_is_provable(found[0][1], running["items"], found[0][0], running["page"])
+        return {"items": [], "page": found[0][0],
+                "reason": "objects_figures_differ_between_pages" if provable else "objects_tables_disagree"}
+    return _whole_words_only({"items": _join_split_initials(found[0][1], page_texts), "page": found[0][0],
+                              "reason": None})

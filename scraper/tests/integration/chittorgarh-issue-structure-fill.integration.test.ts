@@ -6,7 +6,6 @@ import path from 'node:path';
 import { db, FieldSourcesRepository, getRedisClient } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
-import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { runIssueStructureFillJob, makeIssueStructureFillDeps } from '../../src/services/chittorgarh-issue-structure-fill.js';
 import { planIssueStructureFill } from '../../src/services/chittorgarh-issue-structure-plan.js';
 import { readChittorgarhIssueStructure } from '../../src/scrapers/chittorgarh-detail-issue-structure.js';
@@ -64,41 +63,30 @@ describe('issue structure fill, real SQL (D94)', () => {
   it('fills blanks with a mark, keeps a document value, then follows a changed page only where it wrote', async () => {
     const id = await insertIpo({});
     await db.insert(schema.ipoDetails).values({ ipoId: id, dataSource: 'DRHP', creditOfSharesDate: '2026-09-04' } as never);
-    const valuationCache = new IpoValuationRepository(db, redis);
-    expect(await valuationCache.listByIpo(id)).toEqual([]);
-
     const first = await run(id);
     expect(first.failed).toEqual([]);
-    // Cleared after the commit, so the page does not keep the empty list for half an hour (W4).
-    expect(await valuationCache.listByIpo(id)).toHaveLength(1);
     const [details] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
-    expect(details.sharesPreIssue).toBe(16874840);
+    // D103: no share count is written, the reservation rows included.
+    expect([details.sharesPreIssue, details.sharesPostIssue, details.marketMakerShares, details.retailSharesOffered]).toEqual([null, null, null, null]);
+    expect(await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, id))).toEqual([]);
+    expect(await db.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, id))).toEqual([]);
     const [ipoRow] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, id));
     expect(ipoRow.companyWebsite).toMatch(/^https:\/\/[^ ]*kwick/i);
     expect(details.marketMakerName).toBe('R.K.Stock Holding Pvt.Ltd.');
     expect(details.initiationOfRefundsDate).toBe('2026-09-02');
     expect(details.creditOfSharesDate).toBe('2026-09-04');
-    const [valuation] = await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, id));
-    expect([valuation.totalSharesAtCap, valuation.ofsShares]).toEqual([5641600, 1080000]);
-    expect(await db.select().from(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, id))).toHaveLength(8);
-    // A document prints the total this job wrote (R-PR2166 B1): the receipt is read and the value is the document's.
-    const [doc] = await db.insert(schema.documents).values({ ipoId: id, type: 'PRICE_BAND_AD', title: 'ad', url: `https://example.test/${id}.pdf`, sequenceNumber: 1 } as never).returning();
-    await db.execute(sql`insert into document_field_receipts (document_id, table_name, row_key, field_name, value, quote, page)
-      values (${doc.id}::uuid, 'ipo_valuation', 'PRICE_BAND_AD', 'totalSharesAtCap', '5641600', 'q', 1)`);
-    expect((await liveDeps().loadStored(id)).stored.receipts).toContainEqual({ table: 'ipo_valuation', field: 'totalSharesAtCap', value: '5641600', docType: 'PRICE_BAND_AD' });
-    const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.fieldName, 'sharesPreIssue')));
+    const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.fieldName, 'initiationOfRefundsDate')));
     expect(mark.source).toBe('CHITTORGARH');
-    expect(mark.dataLineage).toMatchObject({ method: 'CHITTORGARH_VALUE_FILL', value: '16874840', url: expect.stringContaining('chittorgarh.com') });
+    expect(mark.dataLineage).toMatchObject({ method: 'CHITTORGARH_VALUE_FILL', value: '2026-09-02', url: expect.stringContaining('chittorgarh.com') });
 
     const again = await run(id);
     expect(again.written).toEqual({});
 
-    html = PAGE.replace(/(total_shareholding_pre_issue\\?":)16874840/g, '$116000000').replace(/Wednesday, September 2, 2026/g, 'Thursday, September 3, 2026');
+    html = PAGE.replace(/Wednesday, September 2, 2026/g, 'Thursday, September 3, 2026');
     const changed = await run(id);
-    // The changed page no longer adds up to the fresh issue, so it gives no after-issue count: ours is cleared.
-    expect(changed.written).toEqual({ 'ipo_details.sharesPreIssue': 1, 'ipo_details.sharesPostIssue': 1, 'ipo_details.initiationOfRefundsDate': 1 });
+    expect(changed.written).toEqual({ 'ipo_details.initiationOfRefundsDate': 1 });
     const [after] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id));
-    expect([after.sharesPreIssue, after.sharesPostIssue, after.creditOfSharesDate]).toEqual([16000000, null, '2026-09-04']);
+    expect([after.initiationOfRefundsDate, after.creditOfSharesDate]).toEqual(['2026-09-03', '2026-09-04']);
   });
 
   it('fills the selling shareholders only when they add up, keeps a document list, and marks its own', async () => {
@@ -116,9 +104,9 @@ describe('issue structure fill, real SQL (D94)', () => {
     expect((await run(id)).written['ipo_selling_shareholders.rows']).toBe(1);
     const rows = await sellersOf(id);
     expect(rows.map((r) => [r.name, r.sharesOffered, r.amountInr, r.holderType]).sort()).toEqual([
-      ['Sejal Shammer Shah', 648000, '58300000.00', 'PROMOTER'],
-      ['Shammer Saralal Shah', 216000, '19400000.00', 'PROMOTER'],
-      ['Tulsidas Hinduja Ashok Kumar', 216000, '19400000.00', 'PROMOTER'],
+      ['Sejal Shammer Shah', null, '58300000.00', 'PROMOTER'],
+      ['Shammer Saralal Shah', null, '19400000.00', 'PROMOTER'],
+      ['Tulsidas Hinduja Ashok Kumar', null, '19400000.00', 'PROMOTER'],
     ]);
     const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.tableName, 'ipo_selling_shareholders')));
     expect([mark.source, (mark.dataLineage as { value: string }).value]).toEqual(['CHITTORGARH', rows.map((r) => r.id).sort().join(',')]);

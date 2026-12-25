@@ -27,20 +27,28 @@ interface Setup {
   stored?: Record<string, unknown> | null;
   /** field_sources receipt per ipo_details column. */
   receipts?: Record<string, { source: string; docType?: string }>;
+  corrigendum?: boolean;
+  extra?: Record<string, unknown>;
+  sellers?: boolean;
+  fields?: Record<string, unknown>;
+  segment?: 'SME' | 'MAINBOARD';
 }
 
-async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }: Setup) {
+async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false, fields, segment = 'SME' }: Setup) {
+  const failures = { recordFailure: vi.fn(async (_row: Record<string, unknown>) => undefined), markResolved: vi.fn(async () => 0), findUnresolvedForIPO: vi.fn(async () => []) };
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
+  const replaceSellers = vi.fn(async () => undefined);
+  const valuationUpsert = vi.fn(async (row: unknown) => row);
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
-        id: IPO_ID, companyName: 'Paptech Corp Limited', slug: 'paptech-corp-ltd', segment: 'SME', offeringType: 'IPO',
+        id: IPO_ID, companyName: 'Paptech Corp Limited', slug: 'paptech-corp-ltd', segment, offeringType: 'IPO',
         status: 'OPEN', priceRangeMin: 100, priceRangeMax: 100, lotSize: 1200, issueSize: 399600000,
       })),
     },
     financialStatements: { upsert: vi.fn(), listByIpo: vi.fn(async () => []) },
-    ipoValuation: { upsert: vi.fn(async (row: unknown) => row) },
+    ipoValuation: { upsert: valuationUpsert },
     promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },
     intermediaries: { replaceForIpo: vi.fn(async () => []) },
     brlmTrackRecord: { upsert: vi.fn() },
@@ -54,8 +62,11 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }:
       trackFieldUpdate: vi.fn(async () => ({})),
     },
     ipoDetailsWriter: { upsert: details },
-    ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false) },
+    ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => corrigendum) },
     reservation: { replaceForIpo: reservation },
+    sellingShareholders: { replaceForIpo: replaceSellers },
+    textFactSwitches: { about: false, strengths: false, sellingShareholders: sellers, objectsQuoted: false },
+    fieldExtractionFailures: failures,
     shareFactSwitches: on ? allOn : shareFactSwitches({}),
   } as unknown as FilingPersisterDeps;
 
@@ -63,17 +74,26 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {} }:
     IPO_ID,
     {
       doc_type: docType, source_doc: 'paptech.pdf', pages: 4, extraction_status: 'OK', unit: 'lakhs', fiscal_years: [],
-      fields: (cells as any)[DOC],
+      fields: fields ?? { ...(cells as any)[DOC], ...extra },
     } as never,
     { docType, apply: true, documentId: 'newer' },
     deps
   );
-  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation };
+  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, failures, valuationUpsert };
 }
 
 describe('filing-persister: share facts', () => {
   it('saves nothing from them while the switches are off', async () => {
     const { written, reservation } = await run({ on: false });
+    for (const col of ['marketMakerShares', 'sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered']) {
+      expect(written).not.toHaveProperty(col);
+    }
+    expect(reservation).not.toHaveBeenCalled();
+  });
+
+  // Apar Advertisers: a corrigendum revised the issue from 24,99,200 to 25,07,200 shares after the RHP.
+  it('saves no share count from a filing while a corrigendum is on file for the IPO', async () => {
+    const { written, reservation } = await run({ corrigendum: true });
     for (const col of ['marketMakerShares', 'sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered']) {
       expect(written).not.toHaveProperty(col);
     }
@@ -125,5 +145,109 @@ describe('filing-persister: share facts', () => {
   it('replaces the reservation rows from a document that is allowed to', async () => {
     const { reservation } = await run({});
     expect(reservation).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves no seller list while a corrigendum is on file', async () => {
+    const value = [{ name: 'A Seller', holderType: 'PROMOTER', sharesOffered: 1000, amountInr: null, quote: 'A Seller 1,000', page: 0 }];
+    const extra = {
+      selling_shareholders: { value, page: 0, check: { passed: true, name: 'offer_for_sale_table_read' } },
+      offer_shares_ofs: { value: 1000, page: 1, check: { passed: true, name: 'issue_table_arithmetic' } },
+    };
+    expect((await run({ sellers: true, extra })).replaceSellers).toHaveBeenCalledTimes(1);
+    expect((await run({ sellers: true, extra, corrigendum: true })).replaceSellers).not.toHaveBeenCalled();
+  });
+
+  it('completes no share count from the filing while a corrigendum is on file', async () => {
+    const extra = { ofs_stated_shares: { value: 1000, page: 1, check: { passed: true, name: 'offer_for_sale_sentence_read' } } };
+    expect(JSON.stringify((await run({ extra })).valuationUpsert.mock.calls)).toContain('ofsShares');
+    expect(JSON.stringify((await run({ extra, corrigendum: true })).valuationUpsert.mock.calls)).not.toContain('ofsShares');
+  });
+
+  it('saves no offer count from a filing whose only share facts are those counts while a corrigendum is on file', async () => {
+    const extra = {
+      reservation: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      shares_pre_issue: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      shares_post_issue: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      market_maker_shares: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      employee_discount: { value: null, page: 0, check: { passed: false, name: 'not_read' } },
+      issue_size_shares: { value: { total: 3996000, fresh: 3996000, offer_for_sale: null }, page: 1, check: { passed: true, name: 'issue_table_arithmetic' } },
+    };
+    expect(JSON.stringify((await run({ extra })).valuationUpsert.mock.calls)).toContain('totalSharesAtCap');
+    expect(JSON.stringify((await run({ extra, corrigendum: true })).valuationUpsert.mock.calls)).not.toContain('3996000');
+  });
+});
+
+// What extract_filing.py emits for Lalbaba's RHP: every category row prints [●] in place of its count.
+const blankCell = { value: null, page: 88, check: { name: 'not_extractable', passed: true, detail: 'category_counts_printed_blank' } };
+const DOTS = { rsv_qib: blankCell, rsv_nii: blankCell, rsv_retail: blankCell };
+const countFailures = (failures: { recordFailure: { mock: { calls: unknown[][] } } }) =>
+  failures.recordFailure.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((r) => r.fieldName === 'qibSharesOffered');
+
+describe('filing-persister: category counts the filing prints as dots', () => {
+  it('records the printed blank as a stated absence on the count column', async () => {
+    const { failures } = await run({ fields: DOTS });
+    expect(countFailures(failures)).toEqual([
+      expect.objectContaining({ tableName: 'ipo_details', ruleId: 'NOT_PRINTED', cause: 'RHP rsv_qib: category_counts_printed_blank' }),
+    ]);
+  });
+
+  it('closes an earlier open row before recording again, so one row stays open', async () => {
+    const { failures } = await run({ fields: DOTS });
+    expect(failures.markResolved.mock.invocationCallOrder[0]).toBeLessThan(failures.recordFailure.mock.invocationCallOrder[0]);
+  });
+
+  it('records nothing while the reservation switch is off', async () => {
+    const { failures } = await run({ on: false, fields: DOTS });
+    expect(countFailures(failures)).toEqual([]);
+  });
+
+  it('keeps the record beside a count stored from another source, which stands on it', async () => {
+    const { failures } = await run({ fields: DOTS, stored: { qibSharesOffered: 1000 } });
+    expect(countFailures(failures)).toHaveLength(1);
+  });
+
+  it('records nothing when the filing was only not read', async () => {
+    const miss = { value: null, check: { name: 'not_extractable', passed: false, detail: 'rsv_not_found' } };
+    const { failures } = await run({ fields: { rsv_qib: miss, rsv_nii: miss } });
+    expect(countFailures(failures)).toEqual([]);
+  });
+
+  it('closes the record when a later document prints the counts', async () => {
+    const { failures, reservation } = await run({ docType: 'PROSPECTUS' });
+    expect(reservation).toHaveBeenCalled();
+    expect(failures.markResolved).toHaveBeenCalledWith(IPO_ID, 'ipo_details', 'qibSharesOffered', '', 'NOT_PRINTED');
+  });
+});
+
+describe('filing-persister: market maker name', () => {
+  // market_maker_name as scripts/market_maker_name.py emits it for the Paptech RHP.
+  const named = {
+    market_maker_name: {
+      value: 'Aryaman Capital Markets Limited', page: 10, source_text: 'TEXT', check: { passed: true },
+      quote: 'Aryaman Capital Markets Limited will act as the Market Maker',
+    },
+  };
+
+  it('saves the name an SME offer document appoints, whatever the share count switch says', async () => {
+    const { written } = await run({ on: false, extra: named });
+    expect(written.marketMakerName).toBe('Aryaman Capital Markets Limited');
+  });
+
+  it('saves no name on a mainboard issue', async () => {
+    const { written } = await run({ segment: 'MAINBOARD', extra: named });
+    expect(written).not.toHaveProperty('marketMakerName');
+  });
+
+  it('saves no name read off a scanned page', async () => {
+    const { written } = await run({ extra: { market_maker_name: { ...named.market_maker_name, source_text: 'OCR' } } });
+    expect(written).not.toHaveProperty('marketMakerName');
+  });
+
+  it('replaces a Chittorgarh name and keeps an exchange one', async () => {
+    const stored = { marketMakerName: 'Some Other Broking Limited' };
+    const overCg = await run({ extra: named, stored, receipts: { marketMakerName: { source: 'CHITTORGARH' } } });
+    expect(overCg.written.marketMakerName).toBe('Aryaman Capital Markets Limited');
+    const overNse = await run({ extra: named, stored, receipts: { marketMakerName: { source: 'NSE' } } });
+    expect(overNse.written).not.toHaveProperty('marketMakerName');
   });
 });

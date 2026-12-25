@@ -18,6 +18,11 @@ export function slotAwareFlags(source) {
   return [...source.matchAll(/slotAwareFlagDefault\(\s*'(ENABLE_[A-Z0-9_]+)'\s*\)/g)].map((m) => m[1]);
 }
 
+/** OD-321: slot-aware switches whose unset value is ON in production too. */
+export function provenFlags(source) {
+  return [...source.matchAll(/provenFlagDefault\(\s*'(ENABLE_[A-Z0-9_]+)'\s*\)/g)].map((m) => m[1]);
+}
+
 export function allFlagNames(source, ...envTexts) {
   const names = new Set(source.match(/ENABLE_[A-Z0-9_]+/g) ?? []);
   for (const t of envTexts) for (const k of Object.keys(parseEnv(t))) if (k.startsWith('ENABLE_')) names.add(k);
@@ -43,9 +48,10 @@ export function parseEnv(text) {
  * that is on; a flag with no line is off. This script reads the scraper env file only: a value set another
  * way (pm2 ecosystem, process env) is not seen.
  */
-export function effective(flag, env, slot, slotAware) {
+export function effective(flag, env, slot, slotAware, proven = new Set()) {
   const raw = env[flag];
-  if (slotAware.has(flag)) {
+  if (proven.has(flag) && raw === undefined) return 'on';
+  if (slotAware.has(flag) || proven.has(flag)) {
     if (raw === undefined) return slot === 'staging' ? 'on' : 'off';
     return TRUTHY.has(raw.trim().toLowerCase()) ? 'on' : 'off';
   }
@@ -54,13 +60,14 @@ export function effective(flag, env, slot, slotAware) {
 
 export function compareSlots(source, stagingEnvText, prodEnvText) {
   const slotAware = new Set(slotAwareFlags(source));
+  const proven = new Set(provenFlags(source));
   const s = parseEnv(stagingEnvText);
   const p = parseEnv(prodEnvText);
   return allFlagNames(source, stagingEnvText, prodEnvText)
     .map((flag) => ({
       flag,
-      staging: effective(flag, s, 'staging', slotAware),
-      prod: effective(flag, p, 'prod', slotAware),
+      staging: effective(flag, s, 'staging', slotAware, proven),
+      prod: effective(flag, p, 'prod', slotAware, proven),
       slotAware: slotAware.has(flag),
     }))
     .filter((r) => r.staging !== r.prod);

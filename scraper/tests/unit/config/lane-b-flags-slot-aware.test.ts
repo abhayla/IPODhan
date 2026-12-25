@@ -36,7 +36,6 @@ async function loadWithEnv(env: Record<string, string | undefined>) {
 
 /** Every flag this run introduced. Adding a flag without adding it here is the defect. */
 const LANE_B_FLAGS = [
-  'ENABLE_CHITTORGARH_VALUE_FILL',   // D94 / OD-296
   'ENABLE_UPCOMING_DISCOVERY_RESERVATION',
   'ENABLE_RESOLVED_ADDRESS_REFUSAL',
 ] as const;
@@ -79,6 +78,27 @@ describe.each(LANE_B_FLAGS)('%s reads its default slot-aware', (flag) => {
 
     const on = await loadWithEnv({ DEPLOY_SLOT: 'prod', [flag]: 'true' });
     expect(on.FEATURE_FLAGS[flag as keyof typeof on.FEATURE_FLAGS]).toBe(true);
+  });
+});
+
+describe('ENABLE_CHITTORGARH_VALUE_FILL is on in production after its staging proof (OD-321)', () => {
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  const read = async (slot: string | undefined, value?: string) =>
+    (await loadWithEnv({ DEPLOY_SLOT: slot, ENABLE_CHITTORGARH_VALUE_FILL: value })).FEATURE_FLAGS.ENABLE_CHITTORGARH_VALUE_FILL;
+
+  it('is on with the flag unset in staging and production, and off with no known slot', async () => {
+    expect(await read('staging')).toBe(true);
+    expect(await read('prod')).toBe(true);
+    expect(await read(undefined)).toBe(false);
+    expect(await read('qa')).toBe(false);
+  });
+
+  it('is switched off by a server value, and an empty one fails closed', async () => {
+    expect(await read('prod', 'false')).toBe(false);
+    expect(await read('prod', '')).toBe(false);
   });
 });
 

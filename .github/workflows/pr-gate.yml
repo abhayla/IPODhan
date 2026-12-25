@@ -646,6 +646,7 @@ jobs:
             scripts/tests/generate-rule-index.test.mjs \
             scripts/tests/audit-alert-channel.test.mjs \
             scripts/tests/reference-diff.test.mjs \
+            scripts/tests/release-values.test.mjs \
             scripts/tests/scheduled-staleness.test.mjs \
             scripts/tests/next-doable-rows.test.mjs \
             scripts/tests/red-team-arith.test.mjs \
@@ -1472,10 +1473,13 @@ jobs:
         run: >-
           npx vitest run -c vitest.integration.config.ts
           tests/integration/bse-document-scraper.integration.test.ts
+          tests/integration/filing-objectives-write.integration.test.ts
+          tests/integration/group22-reader-fields-save.integration.test.ts
           tests/integration/bse-scraper.integration.test.ts
           tests/integration/ipo-alerts-fallback.integration.test.ts
           tests/integration/document-fetch-state-repository.integration.test.ts
           tests/integration/document-never-settled.integration.test.ts
+          tests/integration/document-late-exchange-key.integration.test.ts
           tests/integration/linked-final-doc-backfill.integration.test.ts
           tests/integration/w45-pair-readmit-od155.integration.test.ts
           tests/integration/child-table-normalized-name.integration.test.ts
@@ -1636,7 +1640,7 @@ jobs:
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
-          tests/integration/chittorgarh-offer-fill.integration.test.ts
+          tests/integration/chittorgarh-offer-fill.integration.test.ts tests/integration/chittorgarh-sme-category-fill.integration.test.ts
           tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
           tests/integration/promoter-holding-check.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts

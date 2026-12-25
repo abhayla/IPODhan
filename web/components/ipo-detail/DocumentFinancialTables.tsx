@@ -7,7 +7,7 @@ const TABLES: { title: string; group: 'ratio' | 'money' }[] = [
   { title: 'Balance sheet', group: 'money' },
 ];
 
-/** Figures the offer document prints twice. A value it does not give stays blank; nothing renders without one. */
+/** Stored statement figures (the offer document, plus the second-site fill). A value it does not give stays blank; nothing renders without one. */
 export function DocumentFinancialTables({ rows }: { rows: readonly FinancialStatementRow[] }) {
   const { columns, metrics } = documentFinancialColumns(rows);
   if (metrics.length === 0) return null;
@@ -17,9 +17,9 @@ export function DocumentFinancialTables({ rows }: { rows: readonly FinancialStat
   return (
     <Card className="min-w-0" data-testid="document-financial-tables">
       <CardHeader>
-        <CardTitle>Figures from the offer document</CardTitle>
+        <CardTitle>Ratios and balance sheet</CardTitle>
         <p className="text-sm text-muted-foreground mt-1">
-          {oneBasis ? `${oneBasis} basis. ` : ''}A dash means the document does not give a value we could confirm.
+          {oneBasis ? `${oneBasis} basis. ` : ''}From the offer document; some total assets and reserves come from a secondary IPO data source. A dash means we could not confirm a value.
         </p>
       </CardHeader>
       <CardContent className="space-y-6">

@@ -37,10 +37,18 @@ interface CategoryReservationSectionProps {
   allocationPct?: Record<string, number> | null;
   /** Exchange designated for the basis of allotment (`ipo_details`). */
   designatedExchange?: string | null;
+  /** The reader recorded that the offer document prints [●] where the category share counts go. */
+  countsBlankInFiling?: boolean;
   /** SME only: the portion the categories below do not include. */
   marketMakerShares?: number | null;
   /** Which application rule this issue follows (board and issue date). */
   category?: IndividualCategory;
+  /** Worked out from the two NII parts; null when they are not proven. */
+  niiMaxAllottees?: { small: number; big: number } | null;
+  /** Say so on the NII row when no figure can be worked out. */
+  niiAllotteesUnconfirmed?: boolean;
+  /** The individual figure was worked out by us, not read from a source. */
+  retailWorkedOut?: boolean;
 }
 
 /** Human labels for the keys the price-band ad uses. */
@@ -79,6 +87,8 @@ interface Category {
   name: string;
   sharesOffered: number;
   maxAllottees?: number;
+  /** What the allottees cell says when it is not one number. */
+  allotteesText?: string[];
   description: string;
 }
 
@@ -90,14 +100,14 @@ function formatNumber(value: number): string {
 }
 
 /**
- * The two statutory splits are limits, not the shares on offer: Paptech prints 50/15/35 as limits
- * and offers 10/45/45. ICDR Reg 6(1): QIB at most 50, the others at least. Reg 6(2): QIB at least
- * 75, the others at most. Any other set is shown as stored.
+ * SEBI bounds (spec 1.3 field 50): under Reg 6(1) the QIB figure is a ceiling (at most 50) and the others
+ * floors; under Reg 6(2) QIB is the floor (at least 75) and the others ceilings. A set inside neither is
+ * shown as stored.
  */
 function allocationBound(allocationPct: Record<string, number>, key: string): string {
   const { qib, nii, retail } = allocationPct;
-  const capped = qib === 50 && nii === 15 && retail === 35;
-  const floored = qib === 75 && nii === 15 && retail === 10;
+  const capped = qib <= 50 && nii >= 15 && retail >= 35;
+  const floored = qib >= 75 && nii <= 15 && retail <= 10;
   if ((!capped && !floored) || !['qib', 'nii', 'retail'].includes(key)) return '';
   return (key === 'qib') === capped ? 'Up to ' : 'At least ';
 }
@@ -114,8 +124,12 @@ export function CategoryReservationSection({
   reservationData,
   allocationPct = null,
   designatedExchange = null,
+  countsBlankInFiling = false,
   marketMakerShares = null,
   category: applicationCategory = 'retail',
+  niiMaxAllottees = null,
+  niiAllotteesUnconfirmed = false,
+  retailWorkedOut = false,
 }: CategoryReservationSectionProps) {
   const wording = CATEGORY_WORDING[applicationCategory];
   const allocationEntries = allocationPct
@@ -141,6 +155,7 @@ export function CategoryReservationSection({
     categories.push({
       name: 'Qualified Institutional Buyers (QIB)',
       sharesOffered: reservationData.qibSharesOffered,
+      allotteesText: ['No fixed number'],
       description: 'Institutional investors like mutual funds, insurance companies, banks',
     });
   }
@@ -149,6 +164,11 @@ export function CategoryReservationSection({
     categories.push({
       name: 'Non-Institutional Investors (NII)',
       sharesOffered: reservationData.niiSharesOffered,
+      allotteesText: niiMaxAllottees
+        ? [`sNII ${formatNumber(niiMaxAllottees.small)}*`, `bNII ${formatNumber(niiMaxAllottees.big)}*`]
+        : niiAllotteesUnconfirmed
+          ? ['Not confirmed yet']
+          : undefined,
       description: wording.niiNote,
     });
   }
@@ -158,6 +178,10 @@ export function CategoryReservationSection({
       name: wording.individual,
       sharesOffered: reservationData.retailSharesOffered,
       maxAllottees: reservationData.retailMaxAllottees ?? undefined,
+      allotteesText:
+        retailWorkedOut && reservationData.retailMaxAllottees
+          ? [`${formatNumber(reservationData.retailMaxAllottees)}*`]
+          : undefined,
       description: wording.individualNote,
     });
   }
@@ -177,6 +201,14 @@ export function CategoryReservationSection({
       description: 'Strategic investors allotted shares before IPO opening',
     });
   }
+
+  // The printed percentages are limits, not the split on offer (Dasra prints 50/15/35 and reserves 1% for
+  // QIB). With all three counts the table below is the split, so the limits are not shown beside it.
+  const hasCategorySplit = [
+    reservationData?.qibSharesOffered,
+    reservationData?.niiSharesOffered,
+    reservationData?.retailSharesOffered,
+  ].every((v) => typeof v === 'number');
 
   // Don't render if there is neither a category table nor a published split
   if (categories.length === 0 && allocationEntries.length === 0 && !designatedExchange) {
@@ -199,16 +231,18 @@ export function CategoryReservationSection({
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
-          {/* Allocation split as published in the price-band advertisement.
-              Shown even when the per-category share counts are not out yet. */}
-          {allocationEntries.length > 0 && (
+          {/* The limits as published in the offer document, until the per-category share counts are known. */}
+          {allocationEntries.length > 0 && !hasCategorySplit && (
             <div className="overflow-x-auto">
-              <p className="text-sm font-semibold mb-3">Allocation as offered</p>
+              <p className="text-sm font-semibold mb-1">Reservation limits</p>
+              <p className="text-sm text-muted-foreground mb-3">
+                The limits stated for the offer, not the number of shares reserved for each category.
+              </p>
               <table className="w-full text-[13px]">
                 <thead>
                   <tr className="border-b bg-muted/50">
                     <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Category</th>
-                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Share of net offer</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Limit, share of net offer</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -225,6 +259,15 @@ export function CategoryReservationSection({
                 </tbody>
               </table>
             </div>
+          )}
+
+          {allocationEntries.length > 0 && categories.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              {countsBlankInFiling
+                ? 'The offer document leaves the share counts for institutional and non-institutional investors blank, to be filled in after the issue price is fixed.'
+                : 'Share counts for each category are not available yet.'}{' '}
+              The split above is the percentage of the net offer printed in the offer document or price band advertisement.
+            </p>
           )}
 
           {designatedExchange && (
@@ -254,7 +297,7 @@ export function CategoryReservationSection({
               <thead>
                 <tr className="border-b bg-muted/50">
                   <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Category</th>
-                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Reservation %</th>
+                  <th className="hidden sm:table-cell px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Reservation %</th>
                   <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Shares Offered</th>
                   <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Max Allottees</th>
                 </tr>
@@ -268,14 +311,18 @@ export function CategoryReservationSection({
                         <p className="text-xs text-muted-foreground mt-1">{category.description}</p>
                       </div>
                     </td>
-                    <td className="px-1.5 py-[7px] text-right font-semibold text-primary">
+                    <td className="hidden sm:table-cell px-1.5 py-[7px] text-right font-semibold text-primary">
                       {calculatePercentage(category.sharesOffered, totalSharesOffered)}
                     </td>
                     <td className="px-1.5 py-[7px] text-right font-medium">
                       {formatNumber(category.sharesOffered)}
                     </td>
                     <td className="px-1.5 py-[7px] text-right text-muted-foreground">
-                      {category.maxAllottees ? formatNumber(category.maxAllottees) : 'N/A'}
+                      {category.allotteesText
+                        ? category.allotteesText.map((line) => (
+                            <span key={line} className="block whitespace-nowrap">{line}</span>
+                          ))
+                        : category.maxAllottees ? formatNumber(category.maxAllottees) : 'N/A'}
                     </td>
                   </tr>
                 ))}
@@ -283,13 +330,21 @@ export function CategoryReservationSection({
                 {/* Total Row */}
                 <tr className="border-t-2 bg-muted/30 font-bold">
                   <td className="px-1.5 py-[7px]">Total</td>
-                  <td className="px-1.5 py-[7px] text-right text-primary">100.00%</td>
+                  <td className="hidden sm:table-cell px-1.5 py-[7px] text-right text-primary">100.00%</td>
                   <td className="px-1.5 py-[7px] text-right">{formatNumber(totalSharesOffered)}</td>
                   <td className="px-1.5 py-[7px]"></td>
                 </tr>
               </tbody>
             </table>
           </div>
+          )}
+
+          {categories.some((c) => c.allotteesText?.some((line) => line.endsWith('*'))) && (
+            <p className="text-xs text-muted-foreground">
+              * Worked out by us: shares reserved divided by the smallest application, rounded down. The offer
+              document gives this rule and prints no number.
+              {niiMaxAllottees ? ' sNII and bNII are the smaller and larger parts of the non-institutional portion.' : ''}
+            </p>
           )}
 
           {categories.length > 0 && marketMakerShares ? (
