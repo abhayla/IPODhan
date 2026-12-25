@@ -70,6 +70,23 @@ function broken(previous: Traded, row: Traded): boolean {
   return Math.abs(Number(row.prevClose) / previous.close - 1) > BREAK_PREV_CLOSE;
 }
 
+/**
+ * A quote that must not be set beside the issue price yet: it, or a day in the stored closes, moved further than a
+ * price band allows within the last week. The exchange files print the unadjusted previous close on a split's ex-date,
+ * so nothing but the size of the move tells an unrecorded split from a real one. Held for one week, never on listing day.
+ */
+export function offIssueScale(rows: DailyClose[], price: number, on: { listingDate: string | null; today: string }): boolean {
+  if (!on.listingDate || on.today <= on.listingDate) return false;
+  const recent = (date: string): boolean => dayNumber(on.today) - dayNumber(date) <= DAILY_CLOSE_MAX_AGE_DAYS;
+  const traded = rows
+    .filter((r) => r.date >= on.listingDate! && Number(r.close) > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (traded.length === 0) return false;
+  const last = traded[traded.length - 1];
+  if (recent(last.date) && jumped(Number(last.close), price)) return true;
+  return traded.some((r, i) => i > 0 && recent(r.date) && jumped(Number(traded[i - 1].close), Number(r.close)));
+}
+
 export function priceSinceListing(
   rows: DailyClose[],
   ipo: { listingDate: string | null; issuePrice: number | null; today: string; shareAction?: ShareActionSinceListing | null }
@@ -88,7 +105,8 @@ export function priceSinceListing(
   const fromListing = first.date === ipo.listingDate &&
     (first.exchange === 'BSE' ? first.prevClose === 0 : issue !== null && first.prevClose === issue);
   const hasBreak = traded.some((row, i) => i > 0 && broken(traded[i - 1], row));
-  const action = ipo.shareAction && shareActionInForce(ipo.shareAction.exDate, last.date) ? ipo.shareAction : null;
+  // From the ex-date itself (OD-282), even while the last close read is still on the old basis.
+  const action = ipo.shareAction && shareActionInForce(ipo.shareAction.exDate, ipo.today) ? ipo.shareAction : null;
   const rebased = hasBreak || action !== null;
   const unbroken = fromListing && !rebased;
 

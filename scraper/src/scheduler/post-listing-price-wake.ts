@@ -136,6 +136,7 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
         });
         return result.outcome;
       },
+      readDailyCloses: (ipoId) => listingPerformance.findDailyCloses(ipoId),
       writeQuotes: async (c, quotes) => {
         const toQuote = (q?: { price: number; asOf: Date }) => (q ? { price: q.price, asOf: q.asOf } : undefined);
         const { written } = await listingPerformance.writeCurrentQuotes({ ipoId: c.id, now, nse: toQuote(quotes.nse), bse: toQuote(quotes.bse) });

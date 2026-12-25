@@ -28,6 +28,7 @@
  *   asked first, so an SME trading in ST costs 1 call after its first success, not 2-4. The wake
  *   paces the calls and the run line counts them.
  */
+import { offIssueScale, type DailyClose } from '@ipodhan/shared/utils/price-since-listing';
 import { and, asc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -89,6 +90,8 @@ export interface PriceCandidate {
   /** #983: consecutive delisting reports so far, and the reads that make them up. */
   delistingStrikes?: number;
   delistingStrikeReads?: Array<{ at: string; exchange: string; detail: string }> | null;
+  /** The stored end-of-day closes, for the off-scale check. */
+  dailyCloses?: DailyClose[];
 }
 
 /**
@@ -149,6 +152,7 @@ export interface PriceJobDeps {
   readBse: (scripCode: string) => Promise<QuoteOutcome>;
   /** ISIN -> BSE scrip code, from BSE's active-scrip list. Called at most once per run, only when needed. */
   loadBseScrips: () => Promise<Map<string, string>>;
+  readDailyCloses?: (ipoId: string) => Promise<DailyClose[]>;
   writePrice: (c: PriceCandidate, q: Extract<QuoteOutcome, { kind: 'price' }>) => Promise<PriceWriteOutcome>;
   writeState: (c: PriceCandidate, patch: PriceStatePatch) => Promise<void>;
   /** OD-246: the per-exchange quotes for `listing_performance`; best-effort, never the candidate's outcome. */
@@ -189,7 +193,7 @@ type Verdict = 'price' | 'no-symbol' | 'refused' | 'unknown';
  * null stored ISIN is never compared (F-160: 121 of 129 in-window IPOs have none) but is
  * still logged so the gap is visible.
  */
-function guardPriceRead(
+export function guardPriceRead(
   c: PriceCandidate,
   q: Extract<QuoteOutcome, { kind: 'price' }>,
   now: Date,
@@ -208,6 +212,9 @@ function guardPriceRead(
         reason: `as-of ${q.asOfText} (${q.asOf.toISOString()}, IST date ${asOfIstDate}) is before the listing date ${c.listingDate} — can't belong to this listing`,
       };
     }
+  }
+  if (offIssueScale(c.dailyCloses ?? [], q.price, { listingDate: c.listingDate, today: istDayIso(now) })) {
+    return { ok: false, reason: `price ${q.price} is a move no price band allows from the stored closes: share basis unknown` };
   }
   if (q.isin) {
     if (c.isin) {
@@ -307,6 +314,7 @@ export async function runPostListingPriceJob(deps: PriceJobDeps): Promise<PriceJ
       }
     };
     try {
+      c.dailyCloses = (await deps.readDailyCloses?.(c.id)) ?? [];
       // NSE first (§1 rank 1), the cached working series asked first.
       let nseVerdict: Verdict = 'unknown';
       let nseDetail = 'no NSE symbol stored, NSE not asked';
