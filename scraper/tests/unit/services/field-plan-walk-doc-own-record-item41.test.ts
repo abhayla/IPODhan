@@ -327,3 +327,17 @@ describe('OD-161 listing evidence', () => {
     expect(e).toMatchObject({ documentType: 'RHP', rule: 'OD-161', origin: 'OD161_DOCUMENT_REPLACED_WEBSITE_VALUE', storedSource: 'NSE' });
   });
 });
+
+describe('OD-341: the field walk ranks a final filing above the advertisement for face value', () => {
+  const docs = [...DOCS, { id: PBA_ID, type: 'PRICE_BAND_AD', extractionStatus: 'COMPLETED', isActive: true, sha256: 'f'.repeat(64), filingDate: '2026-09-05' }];
+
+  for (const [table, stored] of [['ipos', { faceValue: 10 }], ['ipo_details', { faceValue: '10' }]] as const) {
+    it(`${table}: a text-read advertisement that disagrees never replaces the value the RHP prints`, async () => {
+      const d = deps({ owner: 'BSE', docs, stored, receipts: [[RHP_ID, `${table}||faceValue`, '10'], [PBA_ID, `${table}||faceValue`, '1']] });
+      d.ipoDetailsReader = { findByIpoId: vi.fn().mockResolvedValue({ issueType: 'BOOK_BUILDING', faceValue: '10' }) } as any;
+      const a: any = await buildDocFetcher(d)(IPO_ID, table, '', 'face_value', RANKS);
+      expect(a).toMatchObject({ outcome: 'SUPPLIED', value: null, documentType: 'RHP', credited: 'DOCUMENT_VALUE_STORED' });
+      expect(a.adminListing).toBeUndefined();
+    });
+  }
+});

@@ -10,7 +10,7 @@
 // OD-154 (owner, 2026-10-01, PR #1418): a document field is price-dependent when the field manifest ranks
 // PRICE_BAND_AD for it; EVERY other document field follows the final post-issue order. There is no third,
 // undecided order.
-import { PRECEDENCE } from './plan-supersession-rule.mjs';
+import { PRECEDENCE, FINAL_FILING_ORDER } from './plan-supersession-rule.mjs';
 import { LISTING_SENTENCE_ORDER } from './listing-sentence-precedence.mjs';
 
 const OFFER_DOCUMENT_TYPES = Object.freeze(['PROSPECTUS', 'CORRIGENDUM', 'PRICE_BAND_AD', 'RHP', 'DRHP']);
@@ -21,8 +21,7 @@ export const PRICE_DEPENDENT_ORDER = Object.freeze({ PRICE_BAND_AD: 4, CORRIGEND
 /** Higher number decides. The §2.5 PRECEDENCE table (document-precedence.json) restricted to offer documents. */
 export const FINAL_POST_ISSUE_ORDER = Object.freeze(Object.fromEntries(OFFER_DOCUMENT_TYPES.map((t) => [t, PRECEDENCE[t]])));
 
-/** OD-338, face value: the figure a final filing prints ranks above the advertisement's. */
-export const FINAL_FILING_ORDER = Object.freeze({ PROSPECTUS: 5, CORRIGENDUM: 4, RHP: 3, PRICE_BAND_AD: 2, DRHP: 1 });
+export { FINAL_FILING_ORDER };
 
 const TABLES = Object.freeze({
   PRICE: PRICE_DEPENDENT_ORDER,

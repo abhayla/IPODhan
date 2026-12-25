@@ -1,5 +1,5 @@
 /**
- * OD-338: the face value printed in a final filing (RHP or prospectus) ranks above the price band advertisement.
+ * OD-341: the face value printed in a final filing (RHP or prospectus) ranks above the price band advertisement.
  * Real case: Paptech. The scanned advertisement read Rs 1; the RHP prints Rs 10 in its text layer; the page showed 1.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -16,6 +16,7 @@ import {
   type FilingPersisterDeps,
 } from '../../../src/services/filing-persister';
 import { documentOrderForField, incomingDocumentOutranksStored } from '../../../src/config/field-priority-matrix';
+import { decidePlanRowSupersession } from '../../../config/plan-supersession-rule.mjs';
 
 const IPO_ID = 'a2a0f3c6-0f2e-4b9a-9f0c-1d2e3f4a5b6c';
 
@@ -90,7 +91,7 @@ async function run(e: FilingExtraction, docType: 'RHP' | 'PRICE_BAND_AD', deps: 
 
 const writtenIpos = () => (upsertIPOMock.mock.calls as unknown as Array<unknown[]>).map((c) => JSON.stringify(c));
 
-describe('filing-persister: face value from the final filing (OD-338)', () => {
+describe('filing-persister: face value from the final filing (OD-341)', () => {
   beforeEach(() => upsertIPOMock.mockClear());
 
   for (const [label, priorDocType] of [
@@ -142,5 +143,22 @@ describe('filing-persister: face value from the final filing (OD-338)', () => {
     expect(incomingDocumentOutranksStored('RHP', 'PRICE_BAND_AD', 'faceValue')).toBe(false);
     expect(incomingDocumentOutranksStored('DRHP', 'PRICE_BAND_AD', 'faceValue')).toBe(true);
     expect(incomingDocumentOutranksStored('RHP', 'PROSPECTUS', 'faceValue', 'ipo_details')).toBe(true);
+  });
+});
+
+describe('OD-341: plan supersession and the walk share the order', () => {
+  const doc = (id: string, docType: string) => ({ id, docType, filingDate: '2026-09-01' });
+  const opts = { family: ['PRICE_BAND_AD', 'RHP', 'PROSPECTUS', 'DRHP'], fixedPrice: false };
+
+  for (const column of ['face_value', 'faceValue']) {
+    it(`${column}: an advertisement never reopens a filing's row; a filing reopens the advertisement's`, () => {
+      expect(decidePlanRowSupersession(doc('r', 'RHP'), doc('a', 'PRICE_BAND_AD'), { ...opts, column }).supersede).toBe(false);
+      expect(decidePlanRowSupersession(doc('a', 'PRICE_BAND_AD'), doc('r', 'RHP'), { ...opts, column }).supersede).toBe(true);
+      expect(decidePlanRowSupersession(doc('p', 'PROSPECTUS'), { ...doc('a', 'PRICE_BAND_AD'), filingDate: '2026-09-09' }, { ...opts, column, fixedPrice: true }).supersede).toBe(false);
+    });
+  }
+
+  it('every other field keeps the old order', () => {
+    expect(decidePlanRowSupersession(doc('r', 'RHP'), doc('a', 'PRICE_BAND_AD'), { ...opts, column: 'lot_size' }).supersede).toBe(true);
   });
 });

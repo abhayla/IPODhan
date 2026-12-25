@@ -1,5 +1,5 @@
 /**
- * OD-338: the face value printed in a final filing (RHP or prospectus) ranks above the price band
+ * OD-341: the face value printed in a final filing (RHP or prospectus) ranks above the price band
  * advertisement's. An advertisement is often a scan; the filing prints the figure in its text layer.
  */
 const FINAL_FILING_TYPES: ReadonlySet<string> = new Set(['RHP', 'PROSPECTUS']);

@@ -1993,7 +1993,7 @@ export async function persistFilingExtraction(
     await holdUnprovenOcrInBlanks(tableName, candidate, stored);
   };
 
-  /** OD-338: an advertisement never replaces the face value a final filing printed. Fails closed. */
+  /** OD-341: an advertisement never replaces the face value a final filing printed. Fails closed. */
   const dropAdFaceValue = async (tableName: string, candidate: Record<string, unknown>): Promise<void> => {
     if (options.docType !== 'PRICE_BAND_AD' || !('faceValue' in candidate) || !deps.ocrPrecedence) return;
     let why: string;
@@ -2004,7 +2004,7 @@ export async function persistFilingExtraction(
     } catch {
       why = 'the filing reads are unreadable';
     }
-    skippedLowerPriority.push(`${tableName}.faceValue (advertisement value '${String(candidate.faceValue)}'; ${why}, kept the stored value, OD-338)`);
+    skippedLowerPriority.push(`${tableName}.faceValue (advertisement value '${String(candidate.faceValue)}'; ${why}, kept the stored value, OD-341)`);
     delete candidate.faceValue;
   };
 
