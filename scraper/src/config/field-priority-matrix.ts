@@ -4,6 +4,7 @@
  * Used by data consolidation service to resolve conflicts intelligently
  */
 
+import { isContactColumn } from '../../config/plan-supersession-rule.mjs';
 import { FINANCIAL_FIELD_BOUNDS } from '../scrapers/chittorgarh-detail-fields.js';
 import { isFlipped } from './switchover.js';
 import { fieldNameToColumn } from './field-name-case.js';
@@ -769,6 +770,7 @@ export function documentOrderForField(fieldName: string | undefined, tableName =
   if (!fieldName) return 'PRICE';
   const own = getFieldRules(fieldName).documentOrder;
   if (own) return own;
+  if (isContactColumn(fieldName)) return 'FINAL_FILING'; // OD-363
   try {
     const entry = loadFieldManifest().fields[`${tableName}.${fieldNameToColumn(fieldName)}`];
     return entry?.documentType === 'PRICE_BAND_AD' ? 'PRICE' : 'POST_ISSUE';

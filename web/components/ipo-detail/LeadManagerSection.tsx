@@ -212,7 +212,13 @@ export function LeadManagerSection({
               {((registrarContact.phone && !registrarContact.phoneFromDocument) ||
                 (registrarContact.email && !registrarContact.emailFromDocument)) && (
                 <p className="text-xs text-muted-foreground">
-                  As on {SEBI_RTA_LIST_AS_ON}, from the{' '}
+                  {[
+                    registrarContact.phone && !registrarContact.phoneFromDocument && 'Phone',
+                    registrarContact.email && !registrarContact.emailFromDocument && 'Email',
+                  ]
+                    .filter(Boolean)
+                    .join(' and ')}
+                  : the registrar&apos;s general contact, not one for this IPO. As on {SEBI_RTA_LIST_AS_ON}, from the{' '}
                   <a href={SEBI_RTA_LIST_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
                     SEBI list of registrars
                   </a>

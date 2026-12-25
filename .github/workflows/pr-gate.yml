@@ -1493,6 +1493,7 @@ jobs:
           tests/integration/repair-ipos-lineage-document-id.integration.test.ts
           tests/integration/peer-company-replace-atomicity.integration.test.ts
           tests/integration/admin-owned-lists.integration.test.ts
+          tests/integration/registrar-contact-keep.integration.test.ts
           tests/integration/admin-list-followups-1294.integration.test.ts
           tests/integration/admin-list-merge-refusal-1294.integration.test.ts
           tests/integration/admin-suggestion-followups-1294-1300.integration.test.ts

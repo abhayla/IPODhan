@@ -65,7 +65,10 @@ SEBI_INM = re.compile(r"\bINM\s?\d{9}\b")
 SEBI_INR = re.compile(r"\bINR\s?\d{9}\b")
 EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 WEBSITE = re.compile(r"\b((?:https?://)?(?:www\.)[a-z0-9\-]+(?:\.[a-z0-9\-]+)+(?:/[^\s;,]*)?)", re.I)
-PHONE_LABEL = re.compile(r"(?:Tel(?:ephone)?\.?(?:\s*No\.?)?|Mobile\s*No\.?|Phone)\s*[:.]?\s*([+0-9][0-9 ()+\-–/]{7,30}\d)", re.I)
+PHONE_LABEL = re.compile(r"(?:Tel(?:ephone)?\.?(?:\s*(?:No\.?|Number))?|Mobile\s*No\.?|Phone)\s*[:.]?\s*([+0-9][0-9 ()+\-–/]{7,30}\d)", re.I)
+
+# "Contact No." is read only when the block prints no telephone label: beside one it is another line.
+CONTACT_NO_LABEL = re.compile(r"Contact\s*No\.?\s*[:.]?\s*([+0-9][0-9 ()+\-–/]{7,30}\d)", re.I)
 
 BRLM_HEADING = re.compile(r"^\s*(?:BOOK\s+RUNNING\s+)?LEAD\s+MANAGERS?\b(?!.*REGISTRAR)", re.I)
 # A heading, not a sentence that happens to start with the same words: Oswal Cables DRHP p.1 begins a line
@@ -81,7 +84,8 @@ REGISTRAR_COVER_HEADING = re.compile(r"^\s*(?:REGISTRAR\s+TO\s+THE\s+(?:OFFER|IS
 COVER_SECTION_END = re.compile(r"^\s*(?:BID\s*/\s*(?:OFFER|ISSUE)|ANCHOR|ISSUE\s+PROGRAMME|OFFER\s+PROGRAMME|BID/\s*OFFER)", re.I)
 TWO_COLUMN_HEADING = re.compile(r"LEAD\s+MANAGER.*REGISTRAR", re.I)
 
-GI_REGISTRAR_HEADING = re.compile(r"^\s*Registrar\s+to\s+the\s+(?:Offer|Issue)\s*$")
+# Title case or all capitals (Watrana RHP p.69), never the lower case of a wrapped sentence.
+GI_REGISTRAR_HEADING = re.compile(r"^\s*(?:Registrar\s+to\s+the\s+(?:Offer|Issue)|REGISTRAR\s+TO\s+THE\s+(?:OFFER|ISSUE))\s*$")
 GI_BLOCK_END = re.compile(r"^\s*(?:Statutory|Legal|Banker|Syndicate|Self|Sponsor|Escrow|Public\s+Offer|Refund|"
                           r"Monitoring|Designated|Market\s+Maker|Underwrit|Changes\s+in|Credit\s+Rating|Experts?|"
                           r"Peer\s+Review|Inter|Filing|Book\s+Running|Collecting|Registrar\s+and\s+Share)\b", re.I)
@@ -266,6 +270,15 @@ def _agree(cands, canon):
     return cands[0][0], cands[0][1], None
 
 
+def _canon_registrar(name):
+    """One registrar with or without "India": A J Packaging's cover prints "MUFG Intime Private Limited"."""
+    return re.sub(r"\bindia ", "", _canon_firm(name))
+
+
+# A registrar cell's former name, wrapped over lines (Shreyas RHP p.1), is not a second firm.
+FORMER_NAME = re.compile(r"^[ \t]*\(\s*(?:formerly|earlier)\b[^()]*\)[ \t]*$", re.I | re.M)
+
+
 # --------------------------------------------------------------------------- #
 # readers, one per SEBI-mandated place
 # --------------------------------------------------------------------------- #
@@ -303,7 +316,7 @@ def _cover_tables(page_texts):
                     unresolved=unresolved or len(names) > 1)
         rnames, fragment = [], False
         runresolved = False
-        for line in _join_wrapped_names(lines[r + 1:end]):
+        for line in _join_wrapped_names(FORMER_NAME.sub("", "\n".join(lines[r + 1:end])).split("\n")):
             n, two = _firm_line(line)
             runresolved |= two
             # "SERVICES LIMITED" alone is the second half of a wrapped name, not a registrar.
@@ -567,7 +580,7 @@ def read_cover_block(page_texts, emit):
     if gi_reg:
         cands.append((gi_reg["name"], gi_reg["page"]))
     cover_name = cover_reg["name"] if not cover_reg["unresolved"] else None
-    full, _p, _w = _agree(cands, _canon_firm)
+    full, _p, _w = _agree(cands, _canon_registrar)
     if cover_name and full is not None and _is_fragment_of(cover_name, full):
         cover_name = None  # F-243: the cover cell's tail agrees with the full name; not a veto
     elif cover_name and cover_reg["fragment"]:
@@ -578,17 +591,18 @@ def read_cover_block(page_texts, emit):
             cands.append((cover_reg["name"], cover_reg["page"]))  # still disagrees (B4(c))
     if cover_name:
         cands.insert(0, (cover_name, cover_reg["page"]))
-    rname, rpage, why = _agree(cands, _canon_firm)
+    rname, rpage, why = _agree(cands, _canon_registrar)
     if rname is None:
         emit.null("registrar_name", "registrar_sources_disagree" if why == "sources_disagree"
                   else "registrar_block_unresolved" if cover_reg["unresolved"] else "registrar_not_found")
     else:
+        rname, rpage = next((c for c in cands if "india" in c[0].lower()), (rname, rpage))
         emit.put("registrar_name", rname, rpage, "registrar_name_is_a_company", check_firm_names([rname]))
         _record_pages(emit, "registrar_name", cands)
 
     # Contact lines: from the block whose name agreed (GI first, then the cover).
     contact_src = None
-    if rname and gi_reg and _canon_firm(gi_reg["name"]) == _canon_firm(rname):
+    if rname and gi_reg and _canon_registrar(gi_reg["name"]) == _canon_registrar(rname):
         contact_src = (gi_reg["lines"], gi_reg["page"])
     elif rname and cover_reg["name"] and not cover_reg["unresolved"]:
         contact_src = (cover_reg["lines"], cover_reg["page"])
@@ -614,6 +628,7 @@ def _registrar_contacts(emit, src):
     email, w = _one([e.rstrip(".") for e in emails])
     _emit_checked(emit, "registrar_email", email, page, w, "email_form", check_email)
     phones = [normalise_phone(m.group(1)) for line in lines for m in PHONE_LABEL.finditer(line)]
+    phones = phones or [normalise_phone(m.group(1)) for line in lines for m in CONTACT_NO_LABEL.finditer(line)]
     phone, w = _one(phones)
     _emit_checked(emit, "registrar_phone", phone, page, w, "indian_phone_form", check_indian_phone)
     sites = [m.group(1).rstrip(".") for line in lines if re.search(r"Website", line, re.I)

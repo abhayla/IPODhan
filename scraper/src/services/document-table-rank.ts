@@ -4,6 +4,7 @@
  * `incomingDocumentOutranksStored` gives; the financial tables rank in financial-document-rank.ts.
  */
 import { normalizeReceiptValue } from '../../config/plan-supersession-rule.mjs';
+import { isContactColumn } from '../../config/plan-supersession-rule.mjs';
 import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import type { TableReceipt } from './financial-document-rank.js';
@@ -38,10 +39,10 @@ export function columnsHeldByHigherDocument(
   tableName: string,
   rowKey: string,
   values: Readonly<Record<string, unknown>>
-): Array<{ column: string; docType: string }> {
+): Array<{ column: string; docType: string; value: unknown }> {
   return outranking(receipts, incoming, tableName)
     .filter((r) => r.rowKey === rowKey && r.fieldName in values && normalizeReceiptValue(values[r.fieldName]) !== r.value)
-    .map((r) => ({ column: r.fieldName, docType: r.document.docType ?? 'unknown' }));
+    .map((r) => ({ column: r.fieldName, docType: r.document.docType ?? 'unknown', value: r.value }));
 }
 
 export interface TableRankOptions {
@@ -83,7 +84,8 @@ export function higherDocumentWouldLose(
   const completes = (d: FieldDocumentRef) =>
     options.advertListMayBeCut === true && incoming.docType === 'RHP' && d.docType === 'PRICE_BAND_AD' && stale.has(d.documentId);
   const printedGroups = new Map(
-    held.filter((r) => !completes(r.document)).map((r) => [group(r.rowKey), r.document.docType])
+    // OD-363: a printed contact value is not a printed list; it is held on its own row.
+    held.filter((r) => !completes(r.document) && !isContactColumn(r.fieldName)).map((r) => [group(r.rowKey), r.document.docType])
   );
   for (const key of rows.keys()) {
     if (!printedKeys.has(key) && printedGroups.has(group(key))) return `a ${printedGroups.get(group(key))} printed the list without this row`;

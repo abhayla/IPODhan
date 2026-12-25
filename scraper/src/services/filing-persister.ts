@@ -25,6 +25,7 @@
 import { isNotCompanyWebsite } from './company-website-rule.js';
 import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
+import { sameRegistrarFirm } from '@ipodhan/shared/utils/registrar-matcher';
 import type { PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, gateStoredNewFields, gateStoredChildColumns, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence, type NewFieldContext } from '@ipodhan/shared/write-path';
@@ -71,9 +72,10 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
-import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
+import { documentOrderForField, incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
 import { periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
+import { isContactColumn } from '../../config/plan-supersession-rule.mjs';
 import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import {
@@ -305,6 +307,13 @@ const ISSUER_DETAIL_COLUMNS = [
  * document never replaces a higher-ranked one's value.
  */
 const COMPLIANCE_CONTACT_COLUMNS = ['complianceOfficer', 'complianceOfficerPhone', 'complianceOfficerEmail'] as const;
+const REGISTRAR_CONTACT_FIELDS: Readonly<Record<string, string>> = {
+  contactPerson: 'registrar_contact_person',
+  phone: 'registrar_phone',
+  email: 'registrar_email',
+  sebiRegNo: 'registrar_sebi_reg',
+};
+const INTERMEDIARY_CONTACT_COLUMNS = ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail'] as const;
 const DOCUMENT_ORDERED_DETAIL_COLUMNS: readonly string[] = [...ISSUER_DETAIL_COLUMNS, ...COMPLIANCE_CONTACT_COLUMNS];
 const ISSUER_DETAIL_MAX_LENGTH: Readonly<Record<string, number>> = {
   companyCity: 100,
@@ -1284,6 +1293,17 @@ export async function persistFilingExtraction(
       if (value !== null && value !== undefined) refusedRows.push({ tableName: 'financial_statements', rowKey, fieldName });
     }
   };
+  /** OD-363: a saved contact value records the page of the extractor field it was read from. */
+  const contactPage = (tableName: string, fieldName: string, rowKey: string): number | null => {
+    const registrarRow = tableName === 'ipo_intermediaries' && rowKey.startsWith('REGISTRAR:');
+    const source = registrarRow
+      ? REGISTRAR_CONTACT_FIELDS[fieldName]
+      : tableName === 'ipo_details' && (COMPLIANCE_CONTACT_COLUMNS as readonly string[]).includes(fieldName)
+        ? mappedField('ipo_details', fieldName)
+        : undefined;
+    const index = source ? extraction.fields[source]?.page : null;
+    return index === null || index === undefined ? null : index + 1; // the extractor counts pages from 0
+  };
   // OD-97 (§2.2.1): every receipt carries its mark, computed from the pages of the extractor
   // fields the value came from (`sources` when the row decides them, else the column map); the
   // document-wide mark covers a value no mapped field produced (F-241 round 2, #1515).
@@ -1303,7 +1323,7 @@ export async function persistFilingExtraction(
       : undefined;
     return {
       quote: proof?.quote ?? null,
-      page: proof?.page ?? null,
+      page: proof?.page ?? contactPage(tableName, fieldName, rowKey),
       derivedFrom: proof?.derivedFrom ? { inputs: proof.derivedFrom, scale: proof.scale } : null,
       tableName,
       rowKey,
@@ -1404,13 +1424,19 @@ export async function persistFilingExtraction(
     }
   };
 
+  /** This read's registrar row key: a higher document's receipts under another spelling of the firm are its own (OD-363). */
+  let registrarRowKey: string | null = null;
+  const underThisRegistrar = (r: TableReceipt): TableReceipt =>
+    registrarRowKey && r.rowKey.startsWith('REGISTRAR:') && sameRegistrarFirm(r.rowKey.slice(10), registrarRowKey.slice(10))
+      ? { ...r, rowKey: registrarRowKey }
+      : r;
   /** The receipts to rank this write against; null when they cannot be read, so the stored values stay. */
   const rankingInputs = async (tableName: string) => {
     if (!deps.ocrPrecedence?.tableReceipts) return { receipts: [] as TableReceipt[], incoming: { docType: options.docType } };
     const receipts = await tableReceipts(tableName);
     if (receipts === undefined) return null;
     const incoming = { docType: options.docType, documentId: options.documentId ?? null, filingDate: (await loadOcrDocument()).filingDate ?? null };
-    return { receipts, incoming };
+    return { receipts: tableName === 'ipo_intermediaries' ? receipts.map(underThisRegistrar) : receipts, incoming };
   };
   /** True when replacing this table would lose what a higher-ranked document printed (OD-30, OD-154). */
   const keptForHigherDocument = async (
@@ -1782,7 +1808,7 @@ export async function persistFilingExtraction(
         const verdict = compareDocumentsForField(
           { docType: lin.docType, documentId: lin.documentId ?? undefined, filingDate: storedDate },
           { docType: options.docType, documentId: options.documentId ?? undefined, filingDate: incomingDate },
-          'POST_ISSUE'
+          isContactColumn(col) ? documentOrderForField(col, 'ipo_details') : 'POST_ISSUE' // OD-363
         );
         if (verdict.outranks !== true) keep(verdict.reason);
       } catch {
@@ -4657,7 +4683,7 @@ export async function persistFilingExtraction(
   if (registrarName) {
     // Item 39: the contact lines belong to the registrar the document named; they are filed
     // only when the column holds that name, never on a stored name from another source.
-    const own = docRegistrarName !== null && docRegistrarName.trim() === String(registrarName).trim();
+    const own = sameRegistrarFirm(docRegistrarName, String(registrarName));
     intermediaries.push({
       ipoId,
       role: 'REGISTRAR',
@@ -4738,8 +4764,7 @@ export async function persistFilingExtraction(
   // A BRLM / REGISTRAR row is built from the value the column HOLDS (item 39), which can be another
   // source's; this document's record names it only when the document's own read IS that value
   // (OD-91: "the fields it produced").
-  const registrarReadIsHeld =
-    docRegistrarName !== null && !!registrarName && docRegistrarName.trim() === String(registrarName).trim();
+  const registrarReadIsHeld = !!registrarName && sameRegistrarFirm(docRegistrarName, String(registrarName));
   for (const { row, key } of intermediariesWithKeys) {
     if (row.role === 'BRLM' && !docBrlmsHeld) continue;
     if (row.role === 'REGISTRAR' && !registrarReadIsHeld) continue;
@@ -4753,12 +4778,33 @@ export async function persistFilingExtraction(
       'grievanceEmail',
     ], INTERMEDIARY_ROLE_FIELDS[row.role as string] ?? []);
   }
+  /** The contact columns this row prints. */
+  const contactOf = (row: object): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(row).filter(([column, v]) => isContactColumn(column) && v !== null && v !== undefined)
+    );
+  // OD-363: the contact values a higher document printed stand on their own rows, whatever this one prints.
+  const registrarOwn = intermediariesWithKeys.find(({ row }) => row.role === 'REGISTRAR');
+  registrarRowKey = registrarOwn ? `REGISTRAR:${registrarOwn.key as string}` : null;
+  const heldContacts = new Map<string, Record<string, unknown>>();
+  const ranked = intermediariesWithKeys.length > 0 ? await rankingInputs('ipo_intermediaries') : null;
+  for (const { row, key } of intermediariesWithKeys) {
+    if (!ranked || (row.role !== 'REGISTRAR' && row.role !== 'BRLM')) continue;
+    const rowKey = `${row.role}:${key as string}`;
+    const printed = Object.fromEntries(
+      INTERMEDIARY_CONTACT_COLUMNS.map((column) => [column, (row as Record<string, unknown>)[column] ?? null])
+    );
+    const higher = columnsHeldByHigherDocument(ranked.receipts, ranked.incoming, 'ipo_intermediaries', rowKey, printed);
+    if (higher.length > 0) heldContacts.set(rowKey, Object.fromEntries(higher.map((h) => [h.column, h.value])));
+  }
   // BRLM and registrar rows follow the `ipos` columns (item 39); every other role is this document's list.
   if (
     intermediariesWithKeys.length > 0 &&
     !(await keptForHigherDocument(
       'ipo_intermediaries',
-      intermediariesWithKeys.map(({ row, key }) => [`${row.role}:${key as string}`, row] as const),
+      intermediariesWithKeys.map(
+        ({ row, key }) => [`${row.role}:${key as string}`, { ...row, ...heldContacts.get(`${row.role}:${key as string}`) }] as const
+      ),
       {
         groupOf: (rowKey) => rowKey.slice(0, rowKey.indexOf(':')),
         followsColumn: (rowKey) => rowKey.startsWith('BRLM:') || rowKey.startsWith('REGISTRAR:'),
@@ -4775,6 +4821,11 @@ export async function persistFilingExtraction(
             normalizedName: key as string,
           })
         );
+        // Held columns are left out of consolidation, so this document files no provenance for them.
+        const heldFor = (i: number) => heldContacts.get(`${intermediariesWithKey[i].role}:${intermediariesWithKeys[i].key as string}`);
+        for (const [i, row] of intermediariesWithKey.entries()) {
+          for (const column of Object.keys(heldFor(i) ?? {})) delete (row as Record<string, unknown>)[column];
+        }
         // Item 1 slice s7a. Row key = `role:rowKeyForName(name)`, matching
         // `unique_ipo_intermediaries_ipo_id_role_normalized_name`. Role alone
         // collides — a mainboard issue carries several BRLMs under one role —
@@ -4789,10 +4840,39 @@ export async function persistFilingExtraction(
           ['name', 'role', 'sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail'],
           ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail']
         );
+        // The stored row's own text goes back, never the receipt's: a receipt drops a number's leading zero.
+        for (const [i, row] of intermediariesWithKey.entries()) {
+          const columns = Object.keys(heldFor(i) ?? {});
+          if (columns.length === 0) continue;
+          const stored = (await deps.intermediaries.listByIpoAndRole(ipoId, row.role)).find((s) =>
+            row.role === 'REGISTRAR' ? sameRegistrarFirm(s.name, row.name) : s.normalizedName === row.normalizedName
+          ) as unknown as Record<string, unknown> | undefined;
+          for (const column of columns) (row as Record<string, unknown>)[column] = stored?.[column] ?? null;
+        }
         await deps.intermediaries.replaceForIpo(ipoId, intermediariesWithKey);
         await trackField('ipo_intermediaries', 'rows');
       }
       bump(written, 'ipo_intermediaries', intermediariesWithKeys.length);
+    }
+  } else if (intermediariesWithKeys.length > 0 && apply && registrarReadIsHeld) {
+    // The list stays as the higher document printed it; this document's registrar contact still lands,
+    // column by column: only a higher document's own value holds a column (OD-30).
+    const own = intermediariesWithKeys.find(({ row }) => row.role === 'REGISTRAR');
+    if (own && (own.row.phone || own.row.email)) {
+      const contact = await filterFields('ipo_intermediaries', contactOf(own.row));
+      await dropHeldColumns('ipo_intermediaries', `REGISTRAR:${own.key as string}`, contact);
+      if (Object.keys(contact).length > 0) {
+        const row: Record<string, unknown> = { role: own.row.role, name: own.row.name, normalizedName: own.key as string, ...contact };
+        // Per-row provenance, as the whole-list write files it: the unmerge and the blank-cause record read it.
+        await consolidateChildRows(
+          'ipo_intermediaries',
+          [{ rowKey: `REGISTRAR:${own.key as string}`, row }],
+          ['name', 'role', ...Object.keys(contact)],
+          Object.keys(contact)
+        );
+        await deps.intermediaries.fillRegistrarContact(ipoId, row as unknown as IpoIntermediaryInsert);
+        await trackField('ipo_intermediaries', 'rows');
+      }
     }
   }
 
