@@ -213,7 +213,7 @@ export function guardPriceRead(
       };
     }
   }
-  if (offIssueScale(c.dailyCloses ?? [], q.price)) {
+  if (offIssueScale(c.dailyCloses ?? [], q.price, { listingDate: c.listingDate, today: istDayIso(now) })) {
     return { ok: false, reason: `price ${q.price} is a move no price band allows from the stored closes: share basis unknown` };
   }
   if (q.isin) {

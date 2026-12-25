@@ -22,13 +22,22 @@ const now = new Date('2026-08-26T07:00:00Z');
 describe('a quote on a share basis the issue price is not on', () => {
   it('is taken while it follows the stored closes', () => {
     expect(guardPriceRead(candidate([aug21]), quote(1042.2, '2026-08-24'), now).ok).toBe(true);
-    expect(offIssueScale([], 104.3)).toBe(false);
+    expect(offIssueScale([], 104.3, { listingDate: '2026-07-01', today: '2026-08-25' })).toBe(false);
   });
   it('is refused on the ex-date when no split is recorded yet', () => {
     expect(guardPriceRead(candidate([aug21, aug24]), quote(104.3, '2026-08-25'), now).ok).toBe(false);
   });
   it('stays refused on later days, once the fall is inside the stored closes', () => {
     expect(guardPriceRead(candidate([aug24, aug25]), quote(109.45, '2026-08-26'), now).ok).toBe(false);
+  });
+  it('is held for one week only, so a real move does not hide the price for long', () => {
+    const later = new Date('2026-09-02T07:00:00Z');
+    expect(guardPriceRead(candidate([aug24, aug25]), quote(109.45, '2026-09-02'), later).ok).toBe(true);
+    // Daily files stalled for more than a week: the last close is too old to judge a quote by.
+    expect(guardPriceRead(candidate([aug24]), quote(109.45, '2026-09-02'), later).ok).toBe(true);
+  });
+  it('is never held on listing day', () => {
+    expect(offIssueScale([row('2026-07-01', 690, 722, 623.3, 667.35, 0)], 900, { listingDate: '2026-07-01', today: '2026-07-01' })).toBe(false);
   });
 });
 
