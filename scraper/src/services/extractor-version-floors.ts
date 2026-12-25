@@ -140,8 +140,13 @@
  * shareholders, promoter holding, printed-blank category counts, the Chittorgarh filing gate, risk factor
  * location, the SME market maker name and split digits on pages read by word position. Price band adverts are
  * read again for the lines the advert reader missed.
+ *
+ * The 26 December release (row C38, D117) takes '@2026-12-26a' once for all its merge groups: strengths and
+ * About headings and inline lists, wrapped part-year P&L columns, diluted EPS proven by the printed P/E,
+ * fresh issue from Definitions and The Offer, objects and listed peers, and the promoter lists on covers
+ * and price band adverts.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24v';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-26a';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -245,6 +250,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // Price band adverts too: the advert reader's missed lines (E-advert-reader-missed-lines) and the SME
   // market maker name.
   'extract_filing.py@2026-12-24v': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // 26 December release (row C38): strengths, About, P&L columns, EPS, fresh issue, objects, peers and the
+  // promoter lists of covers and price band adverts.
+  'extract_filing.py@2026-12-26a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
