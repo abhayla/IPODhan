@@ -8,6 +8,7 @@
 import { lockAndReadRowHolds, applyRowHolds, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { lockAndReadListOwnership, recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { logger } from '../utils/logger';
+import { isMetricLabelName } from '../services/peer-metric-name';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { retireChildRowSources, type RetiredSourceRef } from '@ipodhan/shared/repositories/field-sources-retirement';
@@ -60,6 +61,15 @@ export interface PeerReplaceOptions {
   documentType?: string;
   /** OD-157: which set replaced a deleted row, written as the retired source records' reason. */
   replacedBy?: string;
+}
+
+function withoutMetricLabels(rows: PeerCompanyInsert[]): PeerCompanyInsert[] {
+  const kept = rows.filter((row) => !isMetricLabelName(row.companyName));
+  if (kept.length < rows.length) {
+    const refused = rows.filter((row) => isMetricLabelName(row.companyName)).map((row) => row.companyName);
+    logger.warn({ ipoId: rows[0].ipoId, refused }, 'peer rows refused: a metric label is not a company');
+  }
+  return kept;
 }
 
 /** OD-156 / OD-154: the document order for peer list membership. Lower = older. */
@@ -161,7 +171,8 @@ export class PeerCompanyRepository {
   /**
    * Batch insert peer companies
    */
-  async batchCreate(data: PeerCompanyInsert[]): Promise<PeerCompany[]> {
+  async batchCreate(incoming: PeerCompanyInsert[]): Promise<PeerCompany[]> {
+    const data = withoutMetricLabels(incoming);
     if (data.length === 0) return [];
 
     const results = await this.db
@@ -201,6 +212,21 @@ export class PeerCompanyRepository {
    * because the unit test that asserted the old wipe-on-empty behaviour
    * had to be updated to match.
    */
+  /** Removes the named rows and retires their source records; a held row or an admin-owned list is left. */
+  async removeRows(ipoId: string, rowKeys: string[], replacedBy: string): Promise<number> {
+    const retired: RetiredSourceRef[] = [];
+    const removed = await this.db.transaction(async (tx) => {
+      const t = tx as unknown as NodePgDatabase<typeof schema> & HoldExecutor;
+      const holds = await lockAndReadRowHolds(t, ipoId, 'peer_companies');
+      if (holds.hidden || (await lockAndReadListOwnership(t, ipoId, 'peer_companies')).owned) return 0;
+      const keys = rowKeys.filter((key) => !holds.rows.has(key));
+      retired.push(...(await this.deleteAndRetire(tx, ipoId, keys, replacedBy)));
+      return keys.length;
+    });
+    await this.dropCaches(ipoId, retired);
+    return removed;
+  }
+
   /**
    * Removes document peers of `documentType` or older when the newer read cannot stand behind them: the
    * final document's table could not be read (default, DRHP rows only), or the table is incomplete.
@@ -228,10 +254,11 @@ export class PeerCompanyRepository {
     rows: PeerCompanyInsert[],
     options: PeerReplaceOptions = {}
   ): Promise<PeerCompany[]> {
-    if (rows.length === 0) return [];
+    const named = withoutMetricLabels(rows);
+    if (named.length === 0) return [];
 
     const byRowKey = new Map<string, PeerCompanyInsert>();
-    for (const row of rows) {
+    for (const row of named) {
       byRowKey.set(row.normalizedName, row);
     }
     const deduped = [...byRowKey.values()];
