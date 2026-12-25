@@ -77,6 +77,8 @@ def _with_parents(table):
     for row in table:
         label, tokens = _split_row(row)
         if not label:
+            if rows and any(_AMOUNT_RX.match((c or "").strip()) for c in row):
+                return None, None  # an amount with no object: the list is not whole
             continue
         if _TOTAL_RX.match(label) and (rows or parent):
             total = tokens
@@ -91,6 +93,8 @@ def _with_parents(table):
             if _MARKER_RX.match(first):
                 parent = {"label": label, "parts": []}
                 rows.append(parent)
+            elif rows:
+                return None, None  # a named row with no readable amount must not be dropped
             continue
         parent = None
         rows.append({"label": label, "parts": [tokens]})
@@ -149,6 +153,8 @@ def _read_table(table, unit, net_values, printed_elsewhere):
     has_gcp = any(_GCP_RX.search(i["label"]) for i in items)
     if not priced:
         return None
+    if has_gcp and not _GCP_RX.search(items[-1]["label"]):
+        return None  # the filings print general corporate purposes last: rows after it belong to another table
     if unpriced:
         if not (len(unpriced) == 1 and _GCP_RX.search(unpriced[0]["label"])):
             return None
@@ -167,13 +173,17 @@ def _read_table(table, unit, net_values, printed_elsewhere):
 
 def _continued(tables_for_page, page, table):
     """A table with no total row that carries on as the first matching table of the next page."""
-    if _raw_rows(table)[1] is not None:
-        return table
+    own_rows, own_total = _raw_rows(table)
+    if own_total is not None or any(_GCP_RX.search(label) for label, _t, _q in own_rows):
+        return table  # already closed
     for later in tables_for_page(page + 1):
         header = " ".join(c or "" for row in later[:8] for c in row)
         rows, total = _raw_rows(later)
         if _HEADER_RX.search(header) and rows and total is not None and len(later[0]) >= 2:
-            return table + later
+            # the next page repeats the column headings: join from its first object row
+            start = next(k for k, row in enumerate(later)
+                         if _split_row(row)[1] or _MARKER_RX.match((row[0] or "").strip()))
+            return table + later[start:]
     return table
 
 

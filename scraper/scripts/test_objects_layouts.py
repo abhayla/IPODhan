@@ -112,3 +112,40 @@ def test_a_pure_offer_for_sale_is_proven(name):
 def test_a_fresh_issue_printed_anywhere_else_still_blocks_the_pure_offer_answer():
     pages = load("carlsberg-india")[0] + [(600, "The Fresh Issue will be used as described above.")]
     assert oo.read_objects_of_offer(pages)["reason"] == oo.FRESH_ISSUE_ELSEWHERE_REASON
+
+
+def aj_edited(edit):
+    pages, tables = load("a-j-packaging-ltd")
+    tables = copy.deepcopy(tables)
+    edit(tables)
+    return read(pages, tables)
+
+
+def test_a_table_after_the_general_corporate_purposes_row_is_not_joined_on():
+    def add_loans(tables):
+        for table in tables[93]:
+            table[:] = [row for row in table if not any((c or "").strip().lower().startswith("total") for c in row)]
+        tables[94] = [[["Particulars", "Amount"], ["Term loan of DBS Bank", "160.00"],
+                       ["Machinery loan", "900.00"], ["Total", "1,060.00"]]]
+
+    assert amounts(aj_edited(add_loans)) in ([700.0, 2930.0, None], [])
+
+
+def test_a_row_with_no_readable_amount_is_never_dropped_from_a_list():
+    def blank_one(tables):
+        for table in tables[93]:
+            for row in table:
+                if "2930.00" in row:  # neither a serial number nor an amount can be read
+                    row[:] = [None if (c or "").strip() in ("2", "2930.00") else c for c in row]
+
+    assert aj_edited(blank_one)["items"] == []
+
+
+def test_an_amount_with_no_object_blanks_the_list():
+    def blank_label(tables):
+        for table in tables[93]:
+            for row in table:
+                if "2930.00" in row:
+                    row[:] = [c if c == "2930.00" else None for c in row]
+
+    assert aj_edited(blank_label)["items"] == []
