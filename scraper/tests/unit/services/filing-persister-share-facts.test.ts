@@ -251,3 +251,22 @@ describe('filing-persister: market maker name', () => {
     expect(overNse.written).not.toHaveProperty('marketMakerName');
   });
 });
+
+const noAnchor = { value: null, page: 36, check: { name: 'not_extractable', passed: true, detail: 'offer_has_no_anchor_portion' } };
+const anchorRecords = (failures: { recordFailure: { mock: { calls: unknown[][] } } }) =>
+  failures.recordFailure.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((r) => r.fieldName === 'anchorSharesOffered');
+
+describe('filing-persister: an offer that states it has no anchor portion', () => {
+  it('records the statement on the anchor column, whatever the share switches say', async () => {
+    const { failures } = await run({ on: false, fields: { anchor_portion: noAnchor } });
+    expect(anchorRecords(failures)).toEqual([
+      expect.objectContaining({ tableName: 'ipo_details', ruleId: 'NOT_PRINTED', cause: 'RHP anchor_portion: offer_has_no_anchor_portion' }),
+    ]);
+  });
+
+  it('closes the record when a later read of a final document no longer states it', async () => {
+    const { failures } = await run({ fields: {} });
+    expect(anchorRecords(failures)).toEqual([]);
+    expect(failures.markResolved).toHaveBeenCalledWith(expect.anything(), 'ipo_details', 'anchorSharesOffered', '', 'NOT_PRINTED');
+  });
+});

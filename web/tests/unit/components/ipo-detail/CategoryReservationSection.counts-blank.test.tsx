@@ -18,3 +18,16 @@ describe('CategoryReservationSection: why the share counts are blank', () => {
     expect(screen.queryByText(/share counts for institutional/i)).toBeNull();
   });
 });
+
+describe('CategoryReservationSection: maximum allottees and the anchor sentence', () => {
+  it('gives the same reason for the maximum allottees', () => {
+    render(<CategoryReservationSection reservationData={empty} allocationPct={pct} countsBlankInFiling />);
+    expect(screen.getByText(/maximum allottees are worked out from those counts/i)).toBeTruthy();
+  });
+
+  it('drops the anchor sentence when the offer has no anchor portion', () => {
+    render(<CategoryReservationSection reservationData={empty} allocationPct={pct} noAnchorPortion />);
+    expect(screen.getByText(/this offer has no anchor investor portion/i)).toBeTruthy();
+    expect(screen.queryByText(/includes anchor investor allocation/i)).toBeNull();
+  });
+});
