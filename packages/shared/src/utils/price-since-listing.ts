@@ -70,6 +70,16 @@ function broken(previous: Traded, row: Traded): boolean {
   return Math.abs(Number(row.prevClose) / previous.close - 1) > BREAK_PREV_CLOSE;
 }
 
+/**
+ * A quote that must not be set beside the issue price: it, or an earlier day in the stored closes, moved further than a
+ * price band allows. With no recorded split or bonus to explain it, the share basis is unknown.
+ */
+export function offIssueScale(rows: DailyClose[], price: number): boolean {
+  const closes = [...rows].sort((a, b) => a.date.localeCompare(b.date)).map((r) => Number(r.close)).filter((c) => c > 0);
+  if (closes.length === 0) return false;
+  return [...closes, price].some((c, i, all) => i > 0 && jumped(all[i - 1], c));
+}
+
 export function priceSinceListing(
   rows: DailyClose[],
   ipo: { listingDate: string | null; issuePrice: number | null; today: string; shareAction?: ShareActionSinceListing | null }
@@ -88,7 +98,8 @@ export function priceSinceListing(
   const fromListing = first.date === ipo.listingDate &&
     (first.exchange === 'BSE' ? first.prevClose === 0 : issue !== null && first.prevClose === issue);
   const hasBreak = traded.some((row, i) => i > 0 && broken(traded[i - 1], row));
-  const action = ipo.shareAction && shareActionInForce(ipo.shareAction.exDate, last.date) ? ipo.shareAction : null;
+  // From the ex-date itself (OD-282), even while the last close read is still on the old basis.
+  const action = ipo.shareAction && shareActionInForce(ipo.shareAction.exDate, ipo.today) ? ipo.shareAction : null;
   const rebased = hasBreak || action !== null;
   const unbroken = fromListing && !rebased;
 
