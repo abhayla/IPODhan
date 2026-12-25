@@ -2077,12 +2077,11 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             judge(amt_floor is not None and amt_cap is not None, amt_cap == amt_floor,
                   "%s at both prices" % amt_floor if amt_floor == amt_cap
                   else "%s vs %s" % (amt_floor, amt_cap)),
-            # Over a row that does not show one amount, the offer sentence is used only when BOTH share cells
-            # prove it at their own price (a fixed amount). A misread cell could otherwise hide a moving band.
-            prose_fresh_amt if fi < 0 or amt_floor == amt_cap or (
-                check_shares_amount(shares_floor, floor, in_mn(prose_fresh_amt))[0]
-                and check_shares_amount(shares_cap, cap, in_mn(prose_fresh_amt))[0])
-            else None, page_for(pf_idx))
+            # Two amounts in the ratio of the two prices are a moving band (whatever the share cells read), and the
+            # offer sentence names no price. A garbled row of a fixed amount has no such ratio and keeps it.
+            None if (amt_floor and amt_cap and floor and cap and cap > floor
+                     and abs(amt_cap / amt_floor - cap / floor) <= 0.005 * cap / floor) else prose_fresh_amt,
+            page_for(pf_idx))
 
     # An offer-table AMOUNT is only ever published when the shares x price
     # arithmetic of its own row holds. A scanned copy loses a leading digit

@@ -59,6 +59,12 @@ class AdvertFreshAtCap(unittest.TestCase):
             row = "Fresh Issue %s 11,019.00 %s 12,079.00" % (floor_shares, cap_shares)
             self.assertIsNone(read(row, extra=(OFS, TOTAL, sentence)).get("value"), row)
 
+    def test_a_garbled_row_of_a_fixed_amount_keeps_the_offer_sentence(self):
+        # Hotel Polo Towers, 22 Dec 2026: OCR splits the share counts of the table row.
+        sentence = "FRESH ISSUE OF UP TO EQUITY SHARES AGGREGATING UP TO R 2,500.00 MILLION"
+        row = "Fresh Issue 9.803,921 2,500.00 9.328.358 2,500.00"
+        self.assertEqual(read(row, floor="255", cap="268", extra=(sentence,)).get("value"), 2500.0)
+
     def test_a_fixed_amount_issue_with_one_misread_amount_is_not_read_as_a_moving_one(self):
         row = "Fresh Issue 3,60,36,036 40,000.00 3,30,57,851 40,100.00"
         self.assertIsNone(read(row, floor="111", cap="121", extra=()).get("value"))
