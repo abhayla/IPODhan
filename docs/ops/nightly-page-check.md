@@ -3,6 +3,7 @@
 Workflow `page-completeness.yml`, 00:30 IST, read-only, no tokens. It reads every current IPO page (open, upcoming,
 closed or listed in the last 30 days) and writes the artifact `page-night-prod`: `result.md` (for people),
 `result.json` (for the 07:30 IST routine) and `page-completeness.json` (the baseline for the next night).
+The routine reads the `RESULT_JSON` line in the job log, because a cloud session cannot download artifacts.
 
 - A field is **shown**, **blank with a proven reason**, **blank without one**, or **not measurable**.
 - `newRows` holds only blanks and wrong or disputed values the night before did not have, one per field and cause, with a stable id. The 07:30

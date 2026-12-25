@@ -77,6 +77,8 @@ jobs:
             --out tonight || code=$?
           echo "PAGES_OK=$([ '${{ steps.count.outcome }}' = success ] && jq -r .pagesOk tonight/result.json)" >> "$GITHUB_ENV"
           [ -f tonight/result.md ] && head -c 900000 tonight/result.md >> "$GITHUB_STEP_SUMMARY"
+          # The morning routine reads this line: a cloud session can read job logs but cannot download artifacts.
+          [ -f tonight/result.json ] && echo "RESULT_JSON $(jq -c '{generatedAt,ok,problems,newRows,total:.counts.total}' tonight/result.json)"
           if [ "${{ steps.count.outcome }}" != "success" ]; then echo "::error::the page count did not finish cleanly"; code=2; fi
           exit "$code"
       - name: Keep the result for tomorrow
