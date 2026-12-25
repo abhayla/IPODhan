@@ -92,6 +92,8 @@ function provenByOwnReturn(
   const openingKey = (rowKey: string) => rowKey.replace(/^\d+/, (y) => String(Number(y) - 1));
   const tied = new Set<string>();
   const proven = new Set<string>();
+  /** Rows the draft printed no return for: the proof there also needs a second tied year of the column. */
+  const needSecondYear: string[][] = [];
   for (const rowKey of new Set(figures.map((f) => f.rowKey))) {
     const [pat, netWorth, ronw] = (['pat', 'netWorth', 'ronw'] as const).map((c) => byCell.get(statementCell(rowKey, c)));
     if (!pat || !netWorth || !ronw) continue;
@@ -100,6 +102,8 @@ function provenByOwnReturn(
       v === null || v === undefined ? undefined : (v * (prior?.scale ?? 1)) / (netWorth.scale ?? 1);
     const average = averages.get(rowKey);
     if (!returnTies(pat.incoming, ronw.incoming, netWorth.incoming, inThisRowsUnit(prior?.incoming), average)) continue;
+    // With no draft return to catch a profit and a return both misread, a return of 100% or more proves nothing.
+    if (ronw.draft === null && Math.abs(ronw.incoming) >= 100) continue;
     const cells = [statementCell(rowKey, 'pat'), statementCell(rowKey, 'netWorth')];
     for (const cell of cells) tied.add(cell);
     // A return far from the draft's leaves the draft as judge. So does a draft with no return, unless the
@@ -119,8 +123,15 @@ function provenByOwnReturn(
         !returnTies(pat.draft, ronw.draft, netWorth.draft, draftOpening, undefined) &&
         !(average !== undefined && returnTies(pat.draft, ronw.draft, netWorth.draft, undefined, average));
     }
-    if (draftCannotJudge) for (const cell of cells) proven.add(cell);
+    if (!draftCannotJudge) continue;
+    if (ronw.draft === null) needSecondYear.push(cells);
+    else for (const cell of cells) proven.add(cell);
   }
+  const tiedYears = (cell: string) => {
+    const basisAndColumn = cell.slice(cell.indexOf(':'));
+    return [...tied].filter((c) => c.endsWith(basisAndColumn)).length;
+  };
+  for (const cells of needSecondYear) for (const cell of cells) if (tiedYears(cell) >= 2) proven.add(cell);
   return { tied, proven };
 }
 

@@ -357,6 +357,15 @@ describe('a draft profit that was misread, beside a final document that proves i
   });
 
   it.each([
+    ['ties in only one year', final({ pat: [2450.52, 9000, 9000] })],
+    ['prints returns of 100% or more', final({ pat: average.map((v) => v * 1.2), ronw: [120, 120, 120] })],
+  ])('takes no proof past a draft with no return when the final document %s', async (_name, x) => {
+    const s = deps();
+    await persist(s.deps, x, 'RHP');
+    expect(pats(s)).toEqual([null, null, null]);
+  });
+
+  it.each([
     ['prints no return on net worth', final({ ronw: null }), draft()],
     ['has no printed average, so the first year does not tie', final({ avg: null }), draft()],
     ['prints an average that does not tie, though closing net worth would', final({ avg: [30000, 25612.75, 29375.55], ronw: [10.52, 11.52, 11.25] }), draft()],
