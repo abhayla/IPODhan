@@ -534,7 +534,7 @@ def _tesseract_lines(image):
     return lines
 
 
-def ocr_image_lines(image, backend=DEFAULT_BACKEND):
+def ocr_image_lines(image, backend=DEFAULT_BACKEND, repair=False):
     """OCR one image and return the boxes, not only the text (W-89).
 
     `ocr_image` throws the geometry away, which is fine for a field regex but
@@ -550,7 +550,7 @@ def ocr_image_lines(image, backend=DEFAULT_BACKEND):
     Boxes are in image pixels, y down from the top edge — the coordinate frame
     of the rendered page, which `ocr_pdf_page_boxes` converts to PDF points.
     """
-    return _tesseract_lines(image) if backend == "tesseract" else _rapidocr_lines(image)
+    return _tesseract_lines(image) if backend == "tesseract" else _rapidocr_lines(image, repair)
 
 
 def _ocr_image_rapidocr(image, advert=False):
@@ -741,7 +741,7 @@ def read_page_with_fallback(pdf_path, idx, image_ref, scale, read, dpi=DEFAULT_D
 
 
 def ocr_pdf_page_boxes(pdf_path, pages=None, dpi=DEFAULT_DPI, backend=DEFAULT_BACKEND,
-                       max_edge=MAX_EDGE_PX):
+                       max_edge=MAX_EDGE_PX, repair=False):
     """OCR pages and return their word boxes in PDF POINTS (W-89).
 
     Returns `[{"page": i, "confidence": c, "lines": [...]}]` with every box
@@ -753,7 +753,7 @@ def ocr_pdf_page_boxes(pdf_path, pages=None, dpi=DEFAULT_DPI, backend=DEFAULT_BA
     for idx, image, scale in render_pages_scaled(pdf_path, pages, dpi, max_edge):
         ref, image = [image], None
         lines, scale, _edge = read_page_with_fallback(
-            pdf_path, idx, ref, scale, lambda im: ocr_image_lines(im, backend), dpi)
+            pdf_path, idx, ref, scale, lambda im: ocr_image_lines(im, backend, repair), dpi)
         for line in lines:
             line["box"] = [[p[0] / scale, p[1] / scale] for p in line["box"]]
             for word in line["words"]:

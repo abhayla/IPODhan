@@ -1372,7 +1372,7 @@ def extract(path, ocr=True):
             anchor_cell_reader.set_up_memory()
             anchor_cell_reader.calm_engine(ocr_pages._rapidocr_engine())
             retry_pages = []
-            for page in ocr_pages.ocr_pdf_page_boxes(path, scanned, dpi=OCR_DPI):
+            for page in ocr_pages.ocr_pdf_page_boxes(path, scanned, dpi=OCR_DPI, repair=True):
                 idx = page["page"]
                 if pages[idx] is not None:
                     pages[idx] = apply_ocr_names(pages[idx], page["lines"])
@@ -1399,7 +1399,7 @@ def extract(path, ocr=True):
             # that fixes one row and breaks another is not an improvement.
             if retry_pages:
                 for page in ocr_pages.ocr_pdf_page_boxes(
-                    path, retry_pages, dpi=RETRY_OCR_DPI
+                    path, retry_pages, dpi=RETRY_OCR_DPI, repair=True
                 ):
                     idx = page["page"]
                     retried = ocr_full_page_rows(page["lines"])
