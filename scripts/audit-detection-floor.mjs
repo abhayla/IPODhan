@@ -978,7 +978,7 @@ async function checkD_faceValueContradictsPage() {
 // OD-339: a correction notice that nobody has settled after a day, so none is forgotten.
 async function checkD_correctionNoticeUnsettled() {
   const rows = await q(
-    `SELECT i.id, i.company_name, i.slug, count(c.id)::int AS "items"
+    `SELECT i.id, i.company_name, i.slug, count(c.id)::int AS "items", left(d.id::text, 8) AS "notice"
        FROM ipos i
        JOIN documents d ON d.ipo_id = i.id AND d.type::text = 'CORRIGENDUM' AND d.is_active IS NOT FALSE
         AND d.created_at < (now() AT TIME ZONE 'UTC') - interval '1 day'
@@ -990,7 +990,7 @@ async function checkD_correctionNoticeUnsettled() {
   const offenders = [];
   for (const r of rows) {
     const v = r.items === 0 ? 'no review item was opened' : 'review items are still open';
-    offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
+    offenders.push(`"${r.company_name}" (${r.slug}) notice ${r.notice} — ${v}`);
     notify('d_correction_notice_unsettled', 'P2', r.id, `Correction notice not settled: ${r.company_name}`, v);
   }
   record('d_correction_notice_unsettled', 'every correction notice on file is settled within a day (OD-339)', offenders.length === 0 ? 'PASS' : 'FAIL',

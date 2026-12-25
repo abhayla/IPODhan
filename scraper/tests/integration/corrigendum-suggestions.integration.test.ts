@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql, inArray, eq, and } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';
+import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import {
   recordCorrigendumSuggestions,
   acceptCorrigendumSuggestion,
@@ -210,6 +211,13 @@ describe.skipIf(!DATABASE_URL)('item 9 (OD-90) — corrigendum suggestions in th
     expect((await value()).totalSharesAtCap).toBe(2507200);
     const held = await db.select().from(schema.fieldProtectionMetadata).where(eq(schema.fieldProtectionMetadata.ipoId, IPO_E));
     expect(held.some((h) => h.fieldName === 'totalSharesAtCap' && h.isProtected)).toBe(true);
+
+    // The older document is saved again with no filter in front (a stale cache): the accepted value stays.
+    await new IpoValuationRepository(db as never, noRedis).upsert({
+      ipoId: IPO_E, pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 2499200, priceCap: '75',
+    } as never);
+    expect((await value()).totalSharesAtCap).toBe(2507200);
+    expect((await value()).priceCap).toBe('75.00');
   });
 
   it('OD-339: a notice whose figures we have no row for still opens one item', async () => {
