@@ -25,6 +25,7 @@
 import { isNotCompanyWebsite } from './company-website-rule.js';
 import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
+import { sameRegistrarFirm } from '@ipodhan/shared/utils/registrar-matcher';
 import type { PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, gateStoredNewFields, gateStoredChildColumns, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence, type NewFieldContext } from '@ipodhan/shared/write-path';
@@ -4657,7 +4658,7 @@ export async function persistFilingExtraction(
   if (registrarName) {
     // Item 39: the contact lines belong to the registrar the document named; they are filed
     // only when the column holds that name, never on a stored name from another source.
-    const own = docRegistrarName !== null && docRegistrarName.trim() === String(registrarName).trim();
+    const own = sameRegistrarFirm(docRegistrarName, String(registrarName));
     intermediaries.push({
       ipoId,
       role: 'REGISTRAR',
@@ -4738,8 +4739,7 @@ export async function persistFilingExtraction(
   // A BRLM / REGISTRAR row is built from the value the column HOLDS (item 39), which can be another
   // source's; this document's record names it only when the document's own read IS that value
   // (OD-91: "the fields it produced").
-  const registrarReadIsHeld =
-    docRegistrarName !== null && !!registrarName && docRegistrarName.trim() === String(registrarName).trim();
+  const registrarReadIsHeld = !!registrarName && sameRegistrarFirm(docRegistrarName, String(registrarName));
   for (const { row, key } of intermediariesWithKeys) {
     if (row.role === 'BRLM' && !docBrlmsHeld) continue;
     if (row.role === 'REGISTRAR' && !registrarReadIsHeld) continue;
@@ -4793,6 +4793,12 @@ export async function persistFilingExtraction(
         await trackField('ipo_intermediaries', 'rows');
       }
       bump(written, 'ipo_intermediaries', intermediariesWithKeys.length);
+    }
+  } else if (intermediariesWithKeys.length > 0 && apply && registrarReadIsHeld) {
+    // The list stays as the higher document printed it; this document's registrar contact still fills its blanks.
+    const own = intermediariesWithKeys.find(({ row }) => row.role === 'REGISTRAR');
+    if (own && (own.row.phone || own.row.email)) {
+      await deps.intermediaries.fillRegistrarContact(ipoId, { ...own.row, normalizedName: own.key as string });
     }
   }
 

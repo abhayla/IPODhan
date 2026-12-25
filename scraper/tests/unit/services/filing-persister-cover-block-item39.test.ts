@@ -63,6 +63,7 @@ const RKFAL_FIELDS = {
 
 function makeDeps(stored: { leadManagers?: string[]; registrar?: string } = {}) {
   const replaceForIpo = vi.fn(async () => []);
+  const fillRegistrarContact = vi.fn(async () => undefined);
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
@@ -79,7 +80,7 @@ function makeDeps(stored: { leadManagers?: string[]; registrar?: string } = {}) 
     financialStatements: { upsert: vi.fn(async (r: unknown) => r), listByIpo: vi.fn(async () => []) },
     ipoValuation: { upsert: vi.fn(async (r: unknown) => r) },
     promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },
-    intermediaries: { replaceForIpo },
+    intermediaries: { replaceForIpo, fillRegistrarContact },
     brlmTrackRecord: { upsert: vi.fn(async (r: unknown) => r) },
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
@@ -97,7 +98,7 @@ function makeDeps(stored: { leadManagers?: string[]; registrar?: string } = {}) 
       ),
     },
   } as unknown as FilingPersisterDeps;
-  return { deps, replaceForIpo };
+  return { deps, replaceForIpo, fillRegistrarContact };
 }
 
 function intermediaryRows(replaceForIpo: ReturnType<typeof vi.fn>): Array<Record<string, unknown>> {
@@ -395,5 +396,22 @@ describe('filing-persister — item 39 cover block', () => {
     expect(listForAdmin).toHaveBeenCalledTimes(1);
     expect((listForAdmin.mock.calls[0] as unknown[])[1]).toBe('tx-1');
     expect(listForAdmin.mock.calls[0][0]).toMatchObject({ source: 'DRHP' });
+  });
+});
+
+describe('filing-persister — the registrar contact of the IPO own document (E-registrar-contact-own-document)', () => {
+  beforeEach(() => upsertIPOMock.mockClear());
+
+  it.each([
+    ['MUFG Intime India Private Limited', 'MUFG Intime India Pvt. Ltd.'],
+    ['MUFG Intime Private Limited', 'MUFG Intime India Private Limited'],
+    ['KFIN TECHNOLOGIES LIMITED', 'KFin Technologies Ltd'],
+  ])('files the contact when the document writes the firm as %s and the column holds %s', async (printed, held) => {
+    const h = makeDeps({ registrar: held });
+    // A price band advert may not write the column (OD-96), so the held spelling stands.
+    const fields = { ...RKFAL_FIELDS, registrar_name: value(printed, 0) };
+    await persistFilingExtraction(IPO_ID, extraction('PRICE_BAND_AD', fields), { docType: 'PRICE_BAND_AD', apply: true }, h.deps);
+    const registrar = intermediaryRows(h.replaceForIpo).find((r) => r.role === 'REGISTRAR');
+    expect(registrar).toMatchObject({ phone: '+91 44 2846 0390', email: 'investor@cameoindia.com' });
   });
 });

@@ -16,6 +16,7 @@ describe('registrar contacts on the IPO page', () => {
     expect(screen.getByRole('link', { name: '+91 11 4512 1795' })).toHaveAttribute('href', 'tel:+911145121795');
     expect(screen.getByRole('link', { name: 'compliance@maashitla.com' })).toHaveAttribute('href', expect.stringContaining('mailto:'));
     expect(screen.getByRole('link', { name: /SEBI list of registrars/ })).toHaveAttribute('href', SEBI_RTA_LIST_URL);
+    expect(screen.getByText(/Phone and Email: the registrar's general contact, not one for this IPO\./)).toBeInTheDocument();
   });
 
   it('never shows a named officer\'s address, and keeps the phone', () => {

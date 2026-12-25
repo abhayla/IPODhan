@@ -18,6 +18,7 @@ import { ipoIntermediaries } from '../db/schema';
 import type * as schema from '../db/schema';
 import { CacheTTL } from '../cache/cache-keys';
 import { DatabaseError } from '../errors/repository-errors';
+import { sameRegistrarFirm, withRegistrarContact } from '../utils/registrar-matcher';
 import { lockAndReadListOwnership, recordListSuggestion } from '../services/admin-list-hold';
 
 export type IntermediaryRole =
@@ -52,6 +53,8 @@ export type IpoIntermediaryInsert = Omit<IpoIntermediaryRow, 'id' | 'createdAt' 
 export function getIntermediariesKey(ipoId: string): string {
   return `ipo-intermediaries:ipo:${ipoId}`;
 }
+
+const registrarOf = (ipoId: string) => and(eq(ipoIntermediaries.ipoId, ipoId), eq(ipoIntermediaries.role, 'REGISTRAR'));
 
 export class IpoIntermediariesRepository extends BaseRepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
@@ -114,9 +117,13 @@ export class IpoIntermediariesRepository extends BaseRepository {
           await recordListSuggestion(tx as never, { ipoId, list: 'ipo_intermediaries', source, stored, incoming: rows as never });
           return stored;
         }
+        // The registrar's contact one document printed stays when a later read prints none (a price band
+        // advert after the RHP); a contact this write does carry replaces it.
+        const [held] = await tx.select().from(ipoIntermediaries).where(registrarOf(ipoId));
+        const next = rows.map((row) => withRegistrarContact(row, held as unknown as IpoIntermediaryRow | undefined));
         await tx.delete(ipoIntermediaries).where(eq(ipoIntermediaries.ipoId, ipoId));
-        if (rows.length === 0) return [];
-        return tx.insert(ipoIntermediaries).values(rows as never[]).returning();
+        if (next.length === 0) return [];
+        return tx.insert(ipoIntermediaries).values(next as never[]).returning();
       });
 
       await this.deleteCache(getIntermediariesKey(ipoId));
@@ -127,6 +134,34 @@ export class IpoIntermediariesRepository extends BaseRepository {
         undefined,
         error
       );
+    }
+  }
+
+  /**
+   * For a list write that was refused whole (a higher document printed the list differently): fills only the
+   * blank contact columns of the same firm's REGISTRAR row, or adds that row when none is stored.
+   */
+  async fillRegistrarContact(ipoId: string, registrar: IpoIntermediaryInsert): Promise<void> {
+    try {
+      const wrote = await this.db.transaction(async (tx) => {
+        const { owned } = await lockAndReadListOwnership(tx as never, ipoId, 'ipo_intermediaries');
+        if (owned) return false;
+        const [held] = (await tx.select().from(ipoIntermediaries).where(registrarOf(ipoId))) as unknown as IpoIntermediaryRow[];
+        if (!held) {
+          await tx.insert(ipoIntermediaries).values(registrar as never);
+          return true;
+        }
+        if (!sameRegistrarFirm(held.name, registrar.name)) return false;
+        const { sebiRegNo, contactPerson, phone, email, grievanceEmail } = withRegistrarContact(held, registrar);
+        await tx
+          .update(ipoIntermediaries)
+          .set({ sebiRegNo, contactPerson, phone, email, grievanceEmail, updatedAt: new Date() })
+          .where(eq(ipoIntermediaries.id, held.id));
+        return true;
+      });
+      if (wrote) await this.deleteCache(getIntermediariesKey(ipoId));
+    } catch (error) {
+      throw new DatabaseError(`Failed to fill the registrar contact for IPO: ${ipoId}`, undefined, error);
     }
   }
 }
