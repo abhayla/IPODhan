@@ -446,8 +446,6 @@ export interface FilingPersisterDeps {
     finalDocumentRead?(ipoId: string): Promise<boolean>;
     /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
     corrigendumOnFile?(ipoId: string): Promise<boolean>;
-    /** Any correction notice is on file, whatever it touches: it holds the promoter holding (OD-316). */
-    noticeOnFile?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -2408,20 +2406,8 @@ export async function persistFilingExtraction(
   // field_protection_metadata (the orchestrators filter before calling it), so a
   // hand-corrected ipos.issue_size was overwritten by the next filing run.
   const iposCandidate: Record<string, unknown> = {};
-  // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
-  // reads the revision back into these fields, so no share count is taken from a filing while one is on file,
-  // nor an offer amount: that is a share count times the price, and the apply step can only recognise a
-  // superseded amount while the superseded count is stored. The count after the offer and the market
-  // capitalisation are held for the same reason.
-  const revised = (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false;
-  if (revised) {
-    for (const [table, column] of [['ipo_details', 'freshIssue'], ['ipo_details', 'sharesPostIssue'], ['financial_data', 'marketCap']] as const) {
-      heldBack.set(mappedField(table, column), 'persister hold-back: a corrigendum is on file');
-    }
-    skippedFailedCheck.push('offer amounts: a corrigendum is on file, so no offer amount is taken from this document');
-  }
-  if (issueSizeRupees !== null && !withholdDerivedTotal && !revised) iposCandidate.issueSize = issueSizeRupees;
-  else if (offerTotalMn !== null && !revised) {
+  if (issueSizeRupees !== null && !withholdDerivedTotal) iposCandidate.issueSize = issueSizeRupees;
+  else if (offerTotalMn !== null) {
     refusals.push({ tableName: 'ipos', fieldName: 'issueSize', ruleId: 'DOC_HOLD:ISSUE_SIZE', value: offerTotalMn, cause: 'the offer total was withheld (unit or fresh and offer for sale check)' });
   }
   if (floor !== null) iposCandidate.priceRangeMin = floor;
@@ -3078,9 +3064,7 @@ export async function persistFilingExtraction(
     existing.priceRangeMax != null &&
     Number(existing.priceRangeMin) < Number(existing.priceRangeMax);
   const holdingHeldByCorrigendum = async () =>
-    !closingProspectus &&
-    (((await deps.ocrPrecedence?.noticeOnFile?.(ipoId)) ?? false) ||
-      ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false));
+    !closingProspectus && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
   const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
@@ -3094,8 +3078,12 @@ export async function persistFilingExtraction(
     switches: deps.shareFactSwitches ?? shareFactSwitches(),
     today: istDayIso(),
   });
-  const hasShareFacts = [readShareFacts.details, readShareFacts.reservation, readShareFacts.valuation].some((part) => Object.keys(part).length > 0);
-  const shareFacts = revised && hasShareFacts
+  // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
+  // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
+  const revised =
+    [readShareFacts.details, readShareFacts.reservation, readShareFacts.valuation].some((part) => Object.keys(part).length > 0) &&
+    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  const shareFacts = revised
     ? {
         ...readShareFacts,
         details: {},
@@ -3109,12 +3097,6 @@ export async function persistFilingExtraction(
   const marketMakerName = marketMakerNameFromExtraction(extraction.fields ?? {}, options.docType, existing.segment ?? null);
   if (marketMakerName) details.marketMakerName = marketMakerName;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
-  // Both legs together (F-51). The count after the offer comes from the advert too, outside the share facts.
-  if (revised) {
-    delete details.freshIssue;
-    delete details.ofsIssue;
-    delete details.sharesPostIssue;
-  }
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
@@ -4116,11 +4098,6 @@ export async function persistFilingExtraction(
   if (options.docType === 'DRHP' && (await drhpOutranked('ipo_valuation', 'PROSPECTUS'))) {
     for (const col of ['sharesAtFloor', 'sharesAtCap', 'freshSharesAtFloor', 'freshSharesAtCap', 'ofsShares', 'totalSharesAtCap'])
       delete valuation[col];
-  }
-  // A correction on file: none of the document's share counts, nor the market capitalisation worked from
-  // them, is written. An omitted column keeps what is stored.
-  if (revised) {
-    for (const col of Object.keys(valuation)) if (/shares|^mcap/i.test(col)) delete valuation[col];
   }
   dropFinalRefused('ipo_valuation', valuation);
   if (Object.keys(valuation).length > 0) {
@@ -5288,7 +5265,7 @@ export async function persistFilingExtraction(
     fd.peRatio = peCap.toString();
     fdFields += 1;
   }
-  if (mcapCapMn !== null && !revised) {
+  if (mcapCapMn !== null) {
     // F7 UNIT CONTRACT: CRORE here, rupees in ipo_valuation.mcap_at_cap.
     const mc = withUnit('financial_data.marketCap', (u) => round2(toCrore(mcapCapMn, u)));
     if (mc !== null) {
