@@ -5195,8 +5195,14 @@ export async function persistFilingExtraction(
   // "Not confirmed yet". A later final-document read without the statement closes the record.
   if (apply && deps.fieldExtractionFailures && isFinalDocumentType(options.docType)) {
     try {
-      await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'anchorSharesOffered', '', EMPTY_SECTION_RULE_ID);
-      if (extraction.fields?.anchor_portion?.check?.detail === NO_ANCHOR_REASON) {
+      // The page ignores an RHP record once a Prospectus is read, so an RHP re-read must not
+      // close or replace the Prospectus's record.
+      const prospectusRecord = options.docType !== 'PROSPECTUS' &&
+        ((await deps.fieldExtractionFailures.findUnresolvedForIPO?.(ipoId)) ?? []).some(
+          (f) => f.fieldName === 'anchorSharesOffered' && f.cause.startsWith('PROSPECTUS ')
+        );
+      if (!prospectusRecord) await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'anchorSharesOffered', '', EMPTY_SECTION_RULE_ID);
+      if (!prospectusRecord && extraction.fields?.anchor_portion?.check?.detail === NO_ANCHOR_REASON) {
         await deps.fieldExtractionFailures.recordFailure({
           ipoId,
           tableName: 'ipo_details',
