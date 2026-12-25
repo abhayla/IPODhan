@@ -71,6 +71,8 @@ export interface ReadTimeValuation {
 const MCAP_TOLERANCE = 0.005;
 const PE_TOLERANCE = 0.01;
 const MAX_PE = 1000;
+// A diluted EPS is printed to two decimals: under ₹1 that rounding alone moves the P/E by half a percent or more.
+const MIN_EPS_FOR_PE = 1;
 // Below this an after-issue P/E means the profit was read in the wrong unit, not a cheap issue.
 const MIN_PE = 2;
 const PRINTED_EPS_TOLERANCE = 0.05;
@@ -184,7 +186,7 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
 
   const eps = num(latest.epsDiluted);
   const pat = num(latest.pat);
-  if (eps !== null && eps > 0 && !(pat !== null && pat <= 0)) {
+  if (eps !== null && eps >= MIN_EPS_FOR_PE && !(pat !== null && pat <= 0)) {
     const pe = cap / eps;
     if (pe <= MAX_PE && agrees(pe, num(printed?.peAtCap), PE_TOLERANCE)) {
       out.peRatio = round2(pe);
@@ -197,7 +199,7 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   const after = marketCapCr !== null && shares !== null ? epsAfter(latest, shares, cap, input) : null;
   if (after !== null) {
     out.epsAfterIssue = round2(after);
-    out.peAfterIssue = round2(cap / after);
+    if (after >= MIN_EPS_FOR_PE) out.peAfterIssue = round2(cap / after);
     out.earningsYear = latest.fiscalYear;
     out.earningsBasis = basisOf(latest);
   }
