@@ -126,10 +126,9 @@ const latestFullYear = (rows: readonly FinancialStatementRow[]): FinancialStatem
     .sort((a, b) => b.fiscalYear - a.fiscalYear)[0];
 
 /**
- * With the switch on, the page's ratios come from the document (latest full year) or stay blank:
- * the third-party refresh values in `financial_data` are no longer printed. Two things are never removed:
- * a value an admin saved (OD-102), and anything on an IPO whose document gave no full-year row, where
- * there is nothing to replace them with.
+ * With the switch on, the document's latest full-year ratio replaces the stored one. Where the document
+ * gives none, the stored figure stays (a right value shown today must not go blank);
+ * `hideUnprovenPeriodFigures` still blanks one without a proven year. An admin's saved value always wins (OD-102).
  */
 export function withDocumentRatios<T extends object | null | undefined>(
   financialData: T,
@@ -140,14 +139,12 @@ export function withDocumentRatios<T extends object | null | undefined>(
   if (!latest) return financialData;
   const stored = financialData as Partial<Record<AdminField | 'kpiPeriods', unknown>>;
   const pick = (field: AdminField, fromDocument: unknown) =>
-    adminHolds(stored, field) ? stored[field] : (fromDocument ?? null);
+    adminHolds(stored, field) ? stored[field] : (fromDocument ?? stored[field] ?? null);
   return {
     ...financialData,
     roe: pick('roe', latest.roe),
     ronw: pick('ronw', latest.ronw),
     debtToEquity: pick('debtToEquity', latest.debtToEquity),
-    preIpoEps: pick('preIpoEps', null),
-    postIpoEps: pick('postIpoEps', null),
   };
 }
 

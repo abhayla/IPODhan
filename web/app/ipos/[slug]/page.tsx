@@ -1148,7 +1148,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {!isFrozen && <ShareholdingSection rows={shareholdingRows} />}
 
-            {documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} />}
+            {!isFrozen && documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} />}
 
             {/* 13 and 14. Valuation beside the shareholding */}
             {(valuation || showPromoter) && !isFrozen && (
