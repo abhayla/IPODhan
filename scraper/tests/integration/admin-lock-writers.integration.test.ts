@@ -3,20 +3,17 @@
  * leave a value an admin locked. Run against a disposable database (docs/ops/prod-ops-recipes.md §7).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq, sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { DocumentRepository, ListingPerformanceRepository } from '@ipodhan/shared/repositories';
-
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const IPO = '00000000-0000-4000-8000-0000000010c1';
 const DOC = '00000000-0000-4000-8000-0000000010c2';
 const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [] } as never;
 
-let pool: Pool | null = null;
-let db: ReturnType<typeof drizzle<typeof schema>>;
+let db: any;
 
 const doc = async () => (await db.select().from(schema.documents).where(eq(schema.documents.id, DOC)))[0];
 const listing = async () => (await db.select().from(schema.listingPerformance).where(eq(schema.listingPerformance.ipoId, IPO)))[0];
@@ -32,8 +29,7 @@ async function cleanup() {
 
 beforeAll(async () => {
   if (!DATABASE_URL) return;
-  pool = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
-  db = drizzle(pool, { schema });
+  db = await getTestDb();
   await cleanup();
   await db.execute(sql`INSERT INTO ipos (id, company_name, slug, category, status, open_date, close_date)
     VALUES (${IPO}::uuid, 'Lock Writers Test Ltd', 'lock-writers-test', 'SME', 'LISTED', '2026-08-26', '2026-08-28')`);
@@ -42,9 +38,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (!pool) return;
+  if (!DATABASE_URL) return;
   await cleanup();
-  await pool.end();
+  await cleanupTestDb();
 });
 
 describe.skipIf(!DATABASE_URL)('admin-locked values survive the document and share-action writers', () => {
