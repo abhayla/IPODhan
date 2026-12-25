@@ -82,6 +82,32 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
   return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, failures, valuationUpsert };
 }
 
+// OD-241 (airpro, encube, svatantra, incred on staging, 25 Dec 2026): an emptied Chittorgarh fill leaves a
+// source record with no docType; the cover-headline and draft rankings must not read it as a stronger document.
+describe('filing-persister: a Chittorgarh source record never blocks a document value', () => {
+  const COVER = { headline_source: { value: 'PROSPECTUS_COVER', check: { passed: true } } };
+
+  it('saves the shares after the issue from a final prospectus over an emptied Chittorgarh fill', async () => {
+    const { written } = await run({
+      docType: 'PROSPECTUS',
+      stored: { sharesPostIssue: null },
+      receipts: { sharesPostIssue: { source: 'CHITTORGARH' } },
+      extra: COVER,
+    });
+    expect(written.sharesPostIssue).toEqual(expect.any(Number));
+  });
+
+  it('still keeps a value whose source record names no document', async () => {
+    const { written } = await run({
+      docType: 'PROSPECTUS',
+      stored: { sharesPostIssue: 1 },
+      receipts: { sharesPostIssue: { source: 'DRHP' } },
+      extra: COVER,
+    });
+    expect(written).not.toHaveProperty('sharesPostIssue');
+  });
+});
+
 describe('filing-persister: share facts', () => {
   it('saves nothing from them while the switches are off', async () => {
     const { written, reservation } = await run({ on: false });
