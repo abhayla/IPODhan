@@ -80,8 +80,26 @@ export interface ScorePage {
 
 export interface LinkScore { score: number; name: number }
 
+const upper = (s: string | null | undefined) => (s ?? '').trim().toUpperCase();
+
+/** A split or consolidation reissues the equity ISIN: same issuer (INE + 4) and type 01, new serial and check digit. */
+const reissued = (a: string, b: string) => a.length === 12 && b.length === 12 && a.slice(7, 9) === '01' && a.slice(0, 9) === b.slice(0, 9);
+
+/** "AceVector (Snapdeal)" without the bracket. Null when there is none at the end of the name. */
+const withoutTradeName = (name: string) => {
+  const bare = name.replace(/\([^()]*\)(?=\s*(?:ltd\.?|limited)?\s*$)/i, ' ');
+  return bare === name ? null : bare;
+};
+
 export function scoreLink(row: ScoreSubject, page: ScorePage, r: IdentityRules): LinkScore {
-  const name = Math.max(nameSimilarity(row.name, page.name), page.altName ? nameSimilarity(row.name, page.altName) : 0);
+  const ours = upper(row.isin), theirs = upper(page.isin);
+  const sameIsin = !!ours && ours === theirs;
+  const changedIsin = !sameIsin && reissued(ours, theirs);
+  const listingSame = daysBetweenIso(row.listingDate, page.listingDate) === 0;
+  const printed = [page.name, page.altName].filter((n): n is string => !!n);
+  // OD-362: a bracketed trade name is read past only when another key also agrees, never on the name alone.
+  if (sameIsin || changedIsin || listingSame) printed.push(...printed.map(withoutTradeName).filter((n): n is string => !!n));
+  const name = Math.max(0, ...printed.map((n) => nameSimilarity(row.name, n)));
   let score = name >= 0.97 ? r['link.name_097'] : name >= 0.9 ? r['link.name_090'] : name >= 0.8 ? r['link.name_080'] : name >= r['link.name_min'] ? r['link.name_070'] : r['link.name_below'];
   const open = daysBetweenIso(row.openDate, page.openDate);
   const close = daysBetweenIso(row.closeDate, page.closeDate);
@@ -90,12 +108,12 @@ export function scoreLink(row: ScoreSubject, page: ScorePage, r: IdentityRules):
     if (!rescued) score += open === 0 ? r['link.open_same'] : Math.abs(open) === 1 ? r['link.open_one_day'] : Math.abs(open) > 3 ? r['link.open_far'] : r['link.open_near'];
   }
   if (close !== null) score += close === 0 ? r['link.close_same'] : Math.abs(close) === 1 ? r['link.close_one_day'] : r['link.close_differs'];
-  if (row.isin && page.isin) score += row.isin.toUpperCase() === page.isin.toUpperCase() ? r['link.isin_same'] : r['link.isin_differs'];
+  if (ours && theirs && !changedIsin) score += sameIsin ? r['link.isin_same'] : r['link.isin_differs'];
   if (row.segment && page.segment && row.segment.toUpperCase() !== page.segment.toUpperCase()) score += r['link.segment_differs'];
   if (row.issueSize && page.issueSize) {
     score += Math.abs(row.issueSize - page.issueSize) / page.issueSize < r['link.size_tolerance'] ? r['link.size_within'] : r['link.size_outside'];
   }
-  if (daysBetweenIso(row.listingDate, page.listingDate) === 0) score += r['link.listing_same'];
+  if (listingSame) score += r['link.listing_same'];
   return { score, name };
 }
 
