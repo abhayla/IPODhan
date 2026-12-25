@@ -88,7 +88,7 @@ export function buildIpoFaq(ipo: IpoFaqInput, now: Date = new Date()): IpoFaqIte
     const minLots =
       ipo.retailMinLots && ipo.retailMinLots > 1
         ? ipo.category === 'sme_individual'
-          ? ` An individual investor applies for exactly ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares). A bid for more lots ${largerBidNote(ipo.fixedPrice ?? false)}.`
+          ? ` An individual investor applies for exactly ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares). A bid for more lots ${ipo.fixedPrice ? largerBidNote(true) : 'is counted as non-institutional'}.`
           : ` The minimum retail application is ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares).`
         : '';
     items.push({ question: `What is the lot size of the ${name} IPO?`, answer: base + minInvestment + minLots });
