@@ -38,7 +38,7 @@ function asRows(res) {
 /** The same call the scraper makes (one rule module): does `cand` supersede `chosen` for this field? */
 export function supersedesForField(tableName, fieldName, chosen, cand, fixedPrice) {
   const family = familyForField(manifestDocumentType(tableName, fieldName), chosen.docType);
-  return decidePlanRowSupersession(chosen, cand, { family, fixedPrice }).supersede;
+  return decidePlanRowSupersession(chosen, cand, { family, fixedPrice, column: fieldName }).supersede;
 }
 
 /**

@@ -22,6 +22,10 @@ interface AnchorInvestorsSectionProps {
   bidDate: string | null;
   totalSharesOffered: number | null;
   totalAmountRaised: number | null; // in ₹ Crores
+  /** The stored amount contradicts shares x price band, so no amount is shown. */
+  amountWithheld?: boolean;
+  /** An investor's amount does, or the total does: no per-investor amount is shown. */
+  rowAmountsWithheld?: boolean;
   anchorInvestorsCount: number | null;
   /** The figures are still the ones the second-site fill wrote. */
   fromSecondSite?: boolean;
@@ -99,6 +103,8 @@ export function AnchorInvestorsSection({
   bidDate,
   totalSharesOffered,
   totalAmountRaised,
+  amountWithheld = false,
+  rowAmountsWithheld = false,
   anchorInvestorsCount,
   lockIn50PercentDate,
   lockInRemainingDate,
@@ -113,7 +119,7 @@ export function AnchorInvestorsSection({
   if (
     !bidDate ||
     totalSharesOffered === null ||
-    totalAmountRaised === null
+    (totalAmountRaised === null && !amountWithheld)
   ) {
     return <AnchorDataEmptyState />;
   }
@@ -166,9 +172,15 @@ export function AnchorInvestorsSection({
                   Anchor Portion
                 </p>
               </div>
-              <p className="text-lg font-bold text-foreground">
-                ₹{formatAmount(totalAmountRaised)} Cr
-              </p>
+              {totalAmountRaised === null ? (
+                <p className="text-sm text-foreground">
+                  Not confirmed yet: the figure we read does not match the shares and the price band.
+                </p>
+              ) : (
+                <p className="text-lg font-bold text-foreground">
+                  ₹{formatAmount(totalAmountRaised)} Cr
+                </p>
+              )}
             </div>
 
             {/* Total Investors */}
@@ -243,6 +255,11 @@ export function AnchorInvestorsSection({
                   This list is incomplete: it shows {investorList.length} of the {anchorInvestorsCount} anchor investors. The totals above are for all of them.
                 </p>
               )}
+              {rowAmountsWithheld && (
+                <p className="mb-2 text-sm text-muted-foreground">
+                  Amounts per investor are not shown: the figures we read do not match their shares and the price band.
+                </p>
+              )}
               <div className="border rounded-lg overflow-hidden">
                 <div className="overflow-x-auto">
                   <Table>
@@ -253,9 +270,11 @@ export function AnchorInvestorsSection({
                         <TableHead className="text-right min-w-[120px]">
                           Shares Allocated
                         </TableHead>
-                        <TableHead className="text-right min-w-[120px]">
-                          Amount (₹ Cr)
-                        </TableHead>
+                        {!rowAmountsWithheld && (
+                          <TableHead className="text-right min-w-[120px]">
+                            Amount (₹ Cr)
+                          </TableHead>
+                        )}
                         <TableHead className="text-right min-w-[100px]">
                           % of Issue
                         </TableHead>
@@ -275,9 +294,11 @@ export function AnchorInvestorsSection({
                           <TableCell className="text-right font-mono">
                             {formatNumber(investor.shares)}
                           </TableCell>
-                          <TableCell className="text-right font-mono">
-                            ₹{formatAmount(investor.amount)}
-                          </TableCell>
+                          {!rowAmountsWithheld && (
+                            <TableCell className="text-right font-mono">
+                              ₹{formatAmount(investor.amount)}
+                            </TableCell>
+                          )}
                           <TableCell className="text-right font-mono">
                             {investor.percentOfIssue.toFixed(2)}%
                           </TableCell>

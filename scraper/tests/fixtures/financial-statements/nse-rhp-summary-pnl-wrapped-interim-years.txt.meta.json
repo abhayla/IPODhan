@@ -1,0 +1,6 @@
+{
+  "company": "Atomberg Technologies Limited",
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_ATOMBERG.zip",
+  "capturedAt": "2026-12-25",
+  "notes": "RHP PDF (sha256 44cac0e37ba89e0c748e8bb20d9a768542d670cb401a8301a891b630a5c6117f), 0-based page 93 by pdfplumber extract_text() after without_padding_spaces; the PDF is not committed."
+}

@@ -14,9 +14,10 @@ vi.mock('@ipodhan/shared/services/field-hold', () => ({
 }));
 
 import {
-  clearRereadAnswers, compareExtractorVersions, decideRereadAnswer, findAmbiguousOcrFields, isOlderReadOfSameDocument,
+  clearRereadAnswers, objectsListAnswer, compareExtractorVersions, decideRereadAnswer, findAmbiguousOcrFields, isOlderReadOfSameDocument,
   REREAD_CLEARABLE_FIELDS, NOT_PRINTED_REASON, DOCUMENT_HAS_AMBIGUOUS_OCR, type RereadEnvelopeField, type RereadExecutor,
 } from '../../../src/services/reread-answer-clear.js';
+import { lockAndReadFieldHolds } from '@ipodhan/shared/services/field-hold';
 
 describe('decideRereadAnswer: one row of the table per state', () => {
   it('REFUSED clears with the refusal as reason and carries refused_value (may be a list)', () => {
@@ -205,3 +206,61 @@ describe('clearRereadAnswers: a document with an ambiguous OCR value clears noth
     expect(r.keptAmbiguousOcr.map((k) => k.field).sort()).toEqual(['financial_data.peRatio', 'ipos.lotSize']);
   });
 });
+
+describe('objects list on a re-read (E-objects-ofs-stale-list)', () => {
+  const OLDER = 'extract_filing.py@2026-09-26';
+  const NEWER = 'extract_filing.py@2026-10-02';
+  const miss = (detail: string) => ({ value: null, state: 'MISSED', check: { name: 'not_extractable', passed: true, detail } });
+  // As the extractor emits them: the statement is on objects_of_offer (emit.null), the table is a plain miss.
+  const pureOfs = { objects_table: miss('objects_table_not_found'), objects_of_offer: miss('no_fresh_issue_pure_offer_for_sale') };
+  const run = async (
+    fields: Record<string, unknown>,
+    o: { refusedRows?: boolean; lineage?: Record<string, unknown>; docType?: string; held?: boolean } = {}
+  ) => {
+    const tx: RereadExecutor = {
+      execute: async () => ({
+        rows: [{
+          source: 'DRHP', data_lineage: o.lineage ?? { documentId: 'd1', docType: 'RHP', extractorVersion: OLDER },
+          ipo_id: 'i1', id: 'i1',
+        }],
+      }),
+      transaction: async (fn) => fn(tx),
+    };
+    if (o.held) {
+      vi.mocked(lockAndReadFieldHolds).mockResolvedValueOnce(
+        new Map([['i1', { hidden: false, writeBlocked: false, protectedFields: new Set(['objectives']) }]])
+      );
+    }
+    const withAnswer = { ...fields, objects_table: objectsListAnswer(fields as never, o.refusedRows ?? false) };
+    return clearRereadAnswers(tx, { ipoId: 'i1', docType: o.docType ?? 'RHP', documentId: o.docType ? 'd2' : 'd1', sourceSha: o.docType ? 's2' : 's1', extractorVersion: NEWER, fields: withAnswer as never });
+  };
+  const cleared = (r: { cleared: Array<{ field: string }> }) => r.cleared.map((c) => c.field);
+
+  it('removes the list of a pure offer for sale', async () => {
+    expect(cleared(await run(pureOfs))).toContain('ipos.objectives');
+  });
+  it('keeps the list on a fresh amount of 0 alone, and when a fresh amount contradicts the statement', async () => {
+    const zero = { objects_table: miss('objects_table_not_found'), fresh_issue_amount: { value: 0, state: 'VALUE' } };
+    expect(cleared(await run(zero))).toEqual([]);
+    expect(cleared(await run({ ...pureOfs, fresh_issue_amount: { value: 500, state: 'VALUE' } }))).toEqual([]);
+  });
+  it('removes a refused list, from the extractor or the save step', async () => {
+    expect(cleared(await run({ objects_table: miss('objects_tables_disagree') }))).toContain('ipos.objectives');
+    const rows = { objects_table: { value: [{ label: 'x' }], state: 'VALUE' } };
+    expect(cleared(await run(rows, { refusedRows: true }))).toContain('ipos.objectives');
+    expect(cleared(await run(rows))).toEqual([]);
+  });
+  it('keeps the list when the read failed or found no table', async () => {
+    expect(cleared(await run({ objects_table: miss('objects_table_not_found') }))).toEqual([]);
+    expect(cleared(await run({}))).toEqual([]);
+  });
+  it('keeps a list an admin holds', async () => {
+    const r = await run(pureOfs, { held: true });
+    expect(cleared(r)).not.toContain('ipos.objectives');
+    expect(r.held).toContain('ipos.objectives');
+  });
+  it('a later prospectus removes a list the RHP stored', async () => {
+    expect(cleared(await run(pureOfs, { docType: 'PROSPECTUS' }))).toContain('ipos.objectives');
+  });
+});
+

@@ -1005,7 +1005,7 @@ export const NON_REOPENING_TYPES: readonly string[] = SHARED_NON_REOPENING_TYPES
 export function decidePlanRowSupersession(
   chosen: PlanDocumentRef,
   incoming: PlanDocumentRef,
-  opts: { family: readonly string[]; fixedPrice: boolean }
+  opts: { family: readonly string[]; fixedPrice: boolean; column?: string }
 ): PlanRowSupersession {
   // One rule for the scraper and the PULL-FROZEN audit: scraper/config/plan-supersession-rule.mjs.
   return sharedPlanRowRule(chosen, incoming, opts) as PlanRowSupersession;
@@ -1021,7 +1021,7 @@ export function decidePlanRowSupersession(
  */
 export function bestPlanDocument<T extends PlanDocumentRef>(
   candidatesInFamilyOrder: readonly T[],
-  opts: { family: readonly string[]; fixedPrice: boolean }
+  opts: { family: readonly string[]; fixedPrice: boolean; column?: string }
 ): T | undefined {
   let best: T | undefined;
   for (const c of candidatesInFamilyOrder) {
@@ -1048,7 +1048,7 @@ export interface PlanRowSupersessorResult<T extends PlanDocumentRef> {
 export function findPlanRowSupersessor<T extends PlanDocumentRef>(
   chosen: PlanDocumentRef,
   candidates: readonly T[],
-  opts: { family: readonly string[]; fixedPrice: boolean }
+  opts: { family: readonly string[]; fixedPrice: boolean; column?: string }
 ): PlanRowSupersessorResult<T> {
   const supersessors: T[] = [];
   const unordered: T[] = [];
