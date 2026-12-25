@@ -1809,6 +1809,11 @@ def not_an_english_advert(page_texts):
     return None
 
 
+def _broken_amounts(line):
+    """OCR cut a figure apart ("(28, 1 57.45)"): the pieces are not the columns' values."""
+    return bool(re.search(r"\d,\s+\d", line)) or line.count("(") != line.count(")")
+
+
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     all_lines = [(i, _STOP_FOR_COMMA_RX.sub(",", _normalize_numbers(ln)))
                  for i, t in page_texts for ln in (t or "").split("\n")]
@@ -2186,7 +2191,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     # whole ad (it is a single/few-page cover document) for an "in <unit>" line.
     unit, unit_page = _find_unit(page_texts)
 
-    def series_row(rx, count, start=0):
+    def series_row(rx, count, start=0, whole=False):
         """First line matching `rx` that actually CARRIES the year columns.
 
         The old version took the first textual match and gave up when it had too
@@ -2199,7 +2204,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         idx = _find(lines, rx, start)
         while idx >= 0:
             vals = money_values(lines[idx])
-            if len(vals) >= count and _row_holds_amounts(lines[idx]):
+            if len(vals) >= count and _row_holds_amounts(lines[idx]) and not (whole and _broken_amounts(lines[idx])):
                 tail = vals[-count:]
                 return {str(fiscal_years[n]): tail[n] for n in range(count)}, page_for(idx)
             idx = _find(lines, rx, idx + 1)
@@ -2251,7 +2256,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     # activities" across lines, so the sentence that CARRIES the figures reads
     # "activities for Fiscal 2026, ... were `(147.30) million, ...".
     ocf_rx = re.compile(r"operating activities|activities for Fiscal\s+20\d{2}", re.I)
-    ocf, ocf_page = series_row(ocf_rx, ncols)
+    ocf, ocf_page = series_row(ocf_rx, ncols, whole=True)
     if ocf is None or not check_fy_series(ocf, fiscal_years)[0]:
         ocf, ocf_page = prose_series(ocf_rx, ncols)
 

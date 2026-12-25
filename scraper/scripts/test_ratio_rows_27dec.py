@@ -139,3 +139,11 @@ def test_the_cash_flow_never_decides_which_basis_the_other_figures_use():
     reads += [("opCashFlow", (2024, 3, 31), 0.29, "consolidated", p, 1, "c", True, False) for p in (3, 4)]
     rows, _ = K.period_rows([(p, "") for p in (1, 2, 3, 4)], reads=reads)
     assert rows[0]["isConsolidated"] is False and rows[0]["ronw"] == 26.23 and "opCashFlow" not in rows[0]
+
+
+def test_an_advert_cash_flow_row_with_a_figure_cut_apart_is_not_amounts():
+    """InCred price band advert, the line whose pieces were stored as 28.1 and 5.75 crore."""
+    row = ("Net cash (used in) generated from operating activities R in million) 9,371 1 8) (8,323.98) "
+           "(26,874.42) (28, 1 57.45)")
+    assert X._broken_amounts(row)
+    assert not X._broken_amounts("Net cash from operating activities (19,371.18) (8,323.98) (26,874.42) (28,157.45)")
