@@ -2232,6 +2232,22 @@ describe('filing-persister — W-73 risk factors / acquisition ranges / filing d
     expect(summary.written.promoter_acquisition_ranges).toBe(3);
   });
 
+  it('(4a) does not write a filing date an admin holds on that one document', async () => {
+    const s = makeDeps();
+    const w = withW73Writers(s);
+    s.deps.protectionFilter = vi.fn(async (_id, table: string, data: Record<string, unknown>) => ({
+      filtered: table === 'documents:doc-9' ? {} : data,
+    }));
+    const summary = await persistFilingExtraction(
+      IPO_ID,
+      w73Extraction('RHP'),
+      { docType: 'RHP', apply: true, documentId: 'doc-9' },
+      s.deps
+    );
+    expect(w.setFilingDate).not.toHaveBeenCalled();
+    expect(summary.written.documents).toBeUndefined();
+  });
+
   it('(4) sets filing_date on the RHP documents row, from either document', async () => {
     const fromRhp = makeDeps();
     const wRhp = withW73Writers(fromRhp);
