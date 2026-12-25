@@ -102,6 +102,12 @@ describe('OD-351 one SEBI list read per data slot', () => {
     expect(d.logger.warn).toHaveBeenCalled();
   });
 
+  it('drops an IPO that no longer lacks a prospectus from the remembered answer', async () => {
+    const d = deps({ status: 200, body: PAGE });
+    await iposNamedBySebiFinalList(INTEGRIS, d);
+    expect((await iposNamedBySebiFinalList([ipo('Held Limited')], d)).size).toBe(0);
+  });
+
   it('asks SEBI nothing when no IPO lacks a prospectus', async () => {
     const d = deps({ status: 200, body: PAGE });
     await iposNamedBySebiFinalList([], d);

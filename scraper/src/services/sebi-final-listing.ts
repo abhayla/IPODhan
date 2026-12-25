@@ -76,7 +76,11 @@ export async function iposNamedBySebiFinalList(ipos: MissingFinal[], deps: SebiF
   const key = `scraper:sebi-final-list:${nextDataJobSlotBoundary(deps.now ?? new Date()).toISOString()}`;
   try {
     const held = await deps.redis.get(key);
-    if (held !== null) return new Set(JSON.parse(held) as string[]);
+    // An IPO that got its prospectus earlier in the slot is no longer in `ipos`, so it is not named again.
+    if (held !== null) {
+      const still = new Set(ipos.map((i) => i.id));
+      return new Set((JSON.parse(held) as string[]).filter((id) => still.has(id)));
+    }
   } catch (err) {
     deps.logger.warn({ err }, 'OD-351: SEBI final list memo not read');
   }
