@@ -109,3 +109,31 @@ describe('advert block (OD-251, replay only)', () => {
     expect(advertCinMatches(mine, mine.slice(0, 19) + '99')).toBe(false);
   });
 });
+
+describe('a changed ISIN and a bracketed trade name (OD-362)', () => {
+  const window = { openDate: '2026-06-23', closeDate: '2026-06-25', issueSize: 5_850_000_000 };
+  const waterways = { name: 'Waterways Leisure Tourism Ltd.', isin: 'INE0LZF01013', ...window };
+  const page = { name: 'Waterways Leisure Tourism', isin: 'INE0LZF01039', ...window };
+
+  it('does not count a reissued equity ISIN of the same issuer against the page', () => {
+    expect(judgeStoredLink(waterways, page, null, true, rules)).toMatchObject({ safe: true, verdict: 'PASS' });
+  });
+  it('still counts another issuer, or another security type, against it', () => {
+    const same = scoreLink(waterways, { ...page, isin: waterways.isin }, rules).score;
+    for (const isin of ['INE0LZX01039', 'INE0LZF07013']) {
+      expect(scoreLink(waterways, { ...page, isin }, rules).score).toBe(same - R['link.isin_same'] + R['link.isin_differs']);
+    }
+  });
+
+  const ace = { name: 'AceVector Limited', openDate: '2026-09-25', closeDate: '2026-09-29', isin: 'INE580P01029' };
+  const snapdeal = { name: 'Acevector (Snapdeal)', openDate: '2026-09-25', closeDate: '2026-09-29', isin: 'INE580P01029' };
+
+  it('reads past a bracketed trade name when the ISIN or the listing date also agrees', () => {
+    expect(judgeStoredLink(ace, snapdeal, null, true, rules)).toMatchObject({ safe: true, verdict: 'PASS' });
+    const dated = { ...ace, isin: null, listingDate: '2026-10-06' };
+    expect(scoreLink(dated, { ...snapdeal, isin: null, listingDate: '2026-10-06' }, rules).name).toBe(1);
+  });
+  it('never reads past it on the name alone', () => {
+    expect(judgeStoredLink({ ...ace, isin: null }, snapdeal, null, true, rules)).toMatchObject({ safe: false, verdict: 'FAIL' });
+  });
+});
