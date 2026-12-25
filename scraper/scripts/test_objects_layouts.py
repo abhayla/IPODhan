@@ -149,3 +149,27 @@ def test_an_amount_with_no_object_blanks_the_list():
                     row[:] = [c if c == "2930.00" else None for c in row]
 
     assert aj_edited(blank_label)["items"] == []
+
+
+def a_j_first_row(change):
+    def edit(tables):
+        for table in tables[93]:
+            for k, row in enumerate(table):
+                if "700.00" in row:
+                    table[k:k + 1] = change(row)
+                    return
+
+    return aj_edited(edit)
+
+
+@pytest.mark.parametrize("change", [
+    # serial number and amount both unreadable
+    lambda row: [[None if c in ("1", "700.00") else c for c in row]],
+    # amount unreadable and no serial column
+    lambda row: [["Up to 700.00" if c == "700.00" else ("" if c == "1" else c) for c in row]],
+    # label on one row, serial and amount on the next
+    lambda row: [[None if c in ("1", "700.00") else c for c in row],
+                 ["1" if c == "1" else ("700.00" if c == "700.00" else None) for c in row]],
+])
+def test_a_lost_first_object_never_leaves_a_partial_unpriced_list(change):
+    assert a_j_first_row(change)["items"] == []

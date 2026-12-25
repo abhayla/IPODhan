@@ -84,6 +84,8 @@ def _with_parents(table):
             total = tokens
             break
         first = next((c.strip() for c in row if c and c.strip()), "")
+        serial = re.match(r"(\d{1,2}|[A-Ha-h])[.)]?(?=\s|$)", first)
+        serial = serial.group(1).lower() if serial else ""
         if _SUB_ROW_RX.match(label) and parent is not None:
             if not tokens:
                 return None, None
@@ -91,18 +93,18 @@ def _with_parents(table):
             continue
         if not tokens:
             if _MARKER_RX.match(first):
-                parent = {"label": label, "parts": []}
+                parent = {"label": label, "parts": [], "serial": serial}
                 rows.append(parent)
             elif rows:
                 return None, None  # a named row with no readable amount must not be dropped
             continue
         parent = None
-        rows.append({"label": label, "parts": [tokens]})
+        rows.append({"label": label, "parts": [tokens], "serial": serial})
     out = []
     for r in rows:
         if not r["parts"]:
             return None, None
-        out.append((r["label"], r["parts"], r["label"]))
+        out.append((r["label"], r["parts"], r["serial"]))
     return out, total
 
 
@@ -133,7 +135,8 @@ def _read_table(table, unit, net_values, printed_elsewhere):
         return None
     priced_all = not any(t.startswith("[") for _l, parts, _q in rows for tokens in parts for t in tokens)
     items = []
-    for label, parts, quote in rows:
+    for label, parts, _serial in rows:
+        label_read = label
         values = [_value(tokens, priced_all) for tokens in parts]
         if any(v is False for v in values) or (len(values) > 1 and any(v is None for v in values)):
             return None
@@ -147,7 +150,7 @@ def _read_table(table, unit, net_values, printed_elsewhere):
             return None
         items.append({"serial": len(items) + 1, "label": label, "printed_amount": amount, "printed_unit": unit,
                       "amount_cr": None if amount is None else round(amount * _FACTOR[unit], 4),
-                      "check": "not_priced_yet" if amount is None else "priced", "quote": quote})
+                      "check": "not_priced_yet" if amount is None else "priced", "quote": label_read})
     priced = [i for i in items if i["printed_amount"] is not None]
     unpriced = [i for i in items if i["printed_amount"] is None]
     has_gcp = any(_GCP_RX.search(i["label"]) for i in items)
@@ -157,6 +160,10 @@ def _read_table(table, unit, net_values, printed_elsewhere):
         return None  # the filings print general corporate purposes last: rows after it belong to another table
     if unpriced:
         if not (len(unpriced) == 1 and _GCP_RX.search(unpriced[0]["label"])):
+            return None
+        # no total is checked here, so the printed serials must show that no object was lost, the first included
+        serials = [serial for _l, _p, serial in rows]
+        if serials not in ([str(n) for n in range(1, len(rows) + 1)], list("abcdefgh"[:len(rows)])):
             return None
         if not all(printed_elsewhere(i["printed_amount"]) for i in priced):
             return None
