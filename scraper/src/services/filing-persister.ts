@@ -4928,7 +4928,6 @@ export async function persistFilingExtraction(
         '[FilingPersister] could not record why the objects list is blank'
       );
     }
-    }
   }
   // A successful read saying the filing lists none replaces the rows that document type (or an older one)
   // wrote, as a shorter list does; a failed or partial read removes nothing. Admin holds stay.
