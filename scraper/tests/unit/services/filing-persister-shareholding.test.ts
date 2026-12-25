@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { persistFilingExtraction } from '../../../src/services/filing-persister.js';
 import type { FilingPersisterDeps } from '../../../src/services/filing-persister.js';
+import { hasCountingNotice, hasUncheckedCorrigendum } from '../../../src/services/unchecked-corrigendum.js';
 import { documentPeerMayBeRemoved } from '../../../src/repositories/peer-company-repository.js';
 
 const IPO_ID = '99999999-8888-7777-6666-555555555555';
@@ -46,6 +47,32 @@ describe('shareholding write', () => {
   it('writes nothing when a percentage column does not add to 100', async () => {
     const { deps, replaceForIpo } = makeDeps();
     await persist(deps, [{ ...ROWS[0], pctPost: 45.32 }, ROWS[1]]);
+    expect(replaceForIpo).not.toHaveBeenCalled();
+  });
+});
+
+describe('a correction notice that touches only the promoter holding (OD-316)', () => {
+  const documents = [
+    { id: 'rhp', type: 'RHP', url: 'https://x/RHP.zip', filing_date: '2026-12-11' },
+    {
+      id: 'notice', type: 'CORRIGENDUM', url: 'https://x/notice.pdf', filing_date: '2026-12-16',
+      pages: [
+        'Corrigendum: the promoter shareholding after the issue should be read as 71.20% instead of 73.71%. The number of Equity Shares offered remains unchanged.',
+      ],
+    },
+  ];
+  const db = { execute: vi.fn(async () => ({ rows: documents })) };
+
+  it('lifts the share-figure hold but still takes no holding from the older filing', async () => {
+    expect(await hasUncheckedCorrigendum(db, IPO_ID)).toBe(false);
+    const { deps, replaceForIpo } = makeDeps();
+    Object.assign(deps, {
+      ocrPrecedence: {
+        corrigendumOnFile: (id: string) => hasUncheckedCorrigendum(db, id),
+        noticeOnFile: (id: string) => hasCountingNotice(db, id),
+      },
+    });
+    await persistFilingExtraction(IPO_ID, extraction(ROWS), { apply: true, docType: 'RHP' } as never, deps);
     expect(replaceForIpo).not.toHaveBeenCalled();
   });
 });

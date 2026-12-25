@@ -90,6 +90,17 @@ describe('OD-340 stale advert promoter list', () => {
     expect((await marked(advert())).markReceiptsStale).toHaveBeenCalledWith('ocr-doc', 'promoters');
   });
 
+  // R-2262-B1: Paptech's band prints as "95/- TO 00/-", so the band check refuses it on a finished read.
+  it.each([
+    ['its band was refused', advert((e) => (e.fields.price_band_floor = { value: null, state: 'REFUSED', refused_value: 95 }))],
+    ['its promoter statement was found', advert((e) => {
+      delete e.fields.price_band_floor;
+      e.fields.promoter_names = { ...field(null), page: 0 };
+    })],
+  ])('marks a finished read when %s', async (_name, e) => {
+    expect((await marked(e)).markReceiptsStale).toHaveBeenCalledWith('ocr-doc', 'promoters');
+  });
+
   it.each([
     ['a partial read', advert((e) => (e.unread_pages = [{ page: 2, reason: 'timeout' }]))],
     ['an empty-text read', advert((e) => delete e.fields.price_band_floor)],

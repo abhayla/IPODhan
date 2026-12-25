@@ -444,6 +444,8 @@ export interface FilingPersisterDeps {
     finalDocumentRead?(ipoId: string): Promise<boolean>;
     /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
     corrigendumOnFile?(ipoId: string): Promise<boolean>;
+    /** Any correction notice is on file, whatever it touches: it holds the promoter holding (OD-316). */
+    noticeOnFile?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -3076,7 +3078,9 @@ export async function persistFilingExtraction(
     existing.priceRangeMax != null &&
     Number(existing.priceRangeMin) < Number(existing.priceRangeMax);
   const holdingHeldByCorrigendum = async () =>
-    !closingProspectus && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+    !closingProspectus &&
+    (((await deps.ocrPrecedence?.noticeOnFile?.(ipoId)) ?? false) ||
+      ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false));
   const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
@@ -4363,9 +4367,14 @@ export async function persistFilingExtraction(
     if (promoterAction === 'clear-draft' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
       await clearDraftRows('promoters', () => deps.promoters.replacePromoters(ipoId, []));
     }
-    // OD-340: only a read that finished (every page, and its price band read, so the text was there) says so.
+    // OD-340: only a read that finished (every page, and the text was there) says so. The text was there when the
+    // band was read, even if the band check refused it, or when the promoter statement was found on a page.
     const unread = (extraction as unknown as { unread_pages?: unknown[] }).unread_pages?.length ?? 0;
-    if (apply && options.docType === 'PRICE_BAND_AD' && options.documentId && extraction.fields?.promoter_names && unread === 0 && num(extraction, 'price_band_floor') !== null) {
+    const textWasThere =
+      num(extraction, 'price_band_floor') !== null ||
+      extraction.fields?.price_band_floor?.state === 'REFUSED' ||
+      typeof extraction.fields?.promoter_names?.page === 'number';
+    if (apply && options.docType === 'PRICE_BAND_AD' && options.documentId && extraction.fields?.promoter_names && unread === 0 && textWasThere) {
       await deps.ocrPrecedence?.markReceiptsStale?.(options.documentId, 'promoters');
     }
     await recordEmptySection('promoters', ['promoter_names', 'promoter_name']);
