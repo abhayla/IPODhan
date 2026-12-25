@@ -2584,7 +2584,9 @@ export async function persistFilingExtraction(
       storedSource = ((await deps.fieldSources.findByField(ipoId, 'ipos', col))?.source as string | undefined) ?? null;
     } catch (err) {
       logger.warn({ ipoId, col, err: err instanceof Error ? err.message : String(err) }, 'OD-342: owner of the stored date unreadable, stored date kept');
-      storedSource = null;
+      skippedLowerPriority.push(`ipos.${col} (the stored date's owner could not be read, stored date kept, OD-342)`);
+      delete iposCandidate[col];
+      continue;
     }
     if (!documentBidDateRefused({ fieldName: col, docType: options.docType, storedValue: stored, storedSource, incomingValue: iposCandidate[col] })) continue;
     logger.info({ ipoId, col, docType: options.docType, stored, storedSource, printed: iposCandidate[col] }, 'document bid date refused (OD-342)');

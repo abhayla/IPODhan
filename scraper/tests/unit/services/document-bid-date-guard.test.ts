@@ -54,7 +54,7 @@ const Service = (consolidation as unknown as { RealDataConsolidationService: typ
 const IPO_ID = 'b3b1f4d7-1f3f-4c8a-8f1d-2e3f4a5b6c7d';
 
 async function consolidate(args: {
-  field: string; stored: string | null; holder?: string; incoming: string; docType?: string; status?: string;
+  field: string; stored: string | null; holder?: string; incoming: string; docType?: string; status?: string; viaLineage?: boolean;
 }) {
   const fieldSources = {
     findByIPOId: vi.fn().mockResolvedValue(
@@ -69,7 +69,8 @@ async function consolidate(args: {
     tableName: 'ipos',
     incomingData: { [args.field]: args.incoming },
     source: 'DRHP',
-    docType: args.docType ?? 'RHP',
+    // upsertIPO names the document only in its lineage, never as docType (data-persister.ts).
+    ...(args.viaLineage ? { incomingLineage: { method: 'filing', docType: args.docType, documentId: 'doc-1' } } : { docType: args.docType ?? 'RHP' }),
     confidence: 95,
     existingData: { status: args.status ?? 'LISTED', segment: 'SME', [args.field]: args.stored },
     scrapedAt: new Date('2026-12-24T21:03:22Z'),
@@ -100,6 +101,10 @@ describe('consolidator: a document never replaces a bid date another source hold
 
   it('a newer advert with a LATER date keeps the effect it had: it replaces a website date on a closed IPO', async () => {
     expect(await consolidate({ field: 'closeDate', stored: '2026-08-04', holder: 'CHITTORGARH', incoming: '2026-08-07', docType: 'PRICE_BAND_AD', status: 'CLOSED' })).toBe('2026-08-07');
+  });
+
+  it('the same advert written through upsertIPO, which names the document only in the lineage', async () => {
+    expect(await consolidate({ field: 'closeDate', stored: '2026-08-05', holder: 'CHITTORGARH', incoming: '2026-08-07', docType: 'PRICE_BAND_AD', status: 'CLOSED', viaLineage: true })).toBe('2026-08-07');
   });
 
   it('a re-read advert with an EARLIER (original) date is refused', async () => {

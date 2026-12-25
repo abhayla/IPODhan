@@ -2223,7 +2223,7 @@ export class DataConsolidationService {
     if (
       tableName === 'ipos' &&
       incomingSource === 'DRHP' &&
-      documentBidDateRefused({ fieldName, docType: params.incomingDocType, storedValue, storedSource: existingSource, incomingValue })
+      documentBidDateRefused({ fieldName, docType: params.incomingDocRef?.docType ?? params.incomingDocType, storedValue, storedSource: existingSource, incomingValue })
     ) {
       // OD-73: the differing lower-ranked value is listed for the admin. An untracked value has no second source to name.
       const listed = existingSource !== undefined && FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION && !this.currentShadowMode;
