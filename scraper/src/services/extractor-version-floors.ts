@@ -145,8 +145,10 @@
  * About headings and inline lists, wrapped part-year P&L columns, diluted EPS proven by the printed P/E,
  * fresh issue from Definitions and The Offer, objects and listed peers, and the promoter lists on covers
  * and price band adverts.
+ *
+ * '@2026-12-26b' (E-anchor-scanned-reports): scanned anchor reports whose header or names were not read.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-26a';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-26b';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -253,6 +255,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // 26 December release (row C38): strengths, About, P&L columns, EPS, fresh issue, objects, peers and the
   // promoter lists of covers and price band adverts.
   'extract_filing.py@2026-12-26a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Scanned anchor reports: a tilted cell border merged the header lines; names with a narrow word; a
+  // sub-table repeating a generically named fund.
+  'extract_filing.py@2026-12-26b': ['ANCHOR_ALLOCATION_REPORT'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

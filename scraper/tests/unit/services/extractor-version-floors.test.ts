@@ -41,7 +41,7 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
       expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-26a');
     }
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-26a');
-    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-24p');
+    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-26b');
   });
 });
 
