@@ -258,7 +258,8 @@ describe('AnchorInvestorsSection - Empty State', () => {
     );
 
     expect(screen.queryByText('Total Investors')).not.toBeInTheDocument();
-    expect(screen.getByText('Source: Chittorgarh IPO page')).toBeInTheDocument();
+    expect(screen.getByText(/not from the exchange allotment report/)).toBeInTheDocument();
+    expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
     expect(screen.queryByText(/published by stock exchanges/)).not.toBeInTheDocument();
   });
 
@@ -474,7 +475,8 @@ describe('AnchorInvestorsSection - source line', () => {
   });
   it('a count typed by an admin does not move Chittorgarh figures to the exchange report', () => {
     render(<AnchorInvestorsSection {...figures} anchorInvestorsCount={12} fromSecondSite />);
-    expect(screen.getByText('Source: Chittorgarh IPO page')).toBeInTheDocument();
+    expect(screen.getByText(/not from the exchange allotment report/)).toBeInTheDocument();
+    expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
   });
 });
 

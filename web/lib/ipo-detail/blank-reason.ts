@@ -157,6 +157,9 @@ function labelsFor(keys: readonly BlankFieldKey[], reasons: BlankReasons, reason
       const why = reasons.noAnchorStated ? 'the offer document says this offer has no anchor portion' : 'a fixed-price issue has no anchor round';
       return [`${BLANK_FIELDS[k].label} (${why})`];
     }
+    if (k === 'ipo_details.employeeDiscount' && reason === 'NOT_APPLICABLE') {
+      return [`${BLANK_FIELDS[k].label} (no shares are set aside for employees)`];
+    }
     // The only way the objects are not applicable.
     if (k === 'ipos.objectives' && reason === 'NOT_APPLICABLE') {
       return [`${BLANK_FIELDS[k].label} (the company receives no money from this issue, so there are no objects to fund)`];

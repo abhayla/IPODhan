@@ -23,7 +23,7 @@ const offered = (s: SellingShareholderView): string => {
   return '—';
 };
 
-/** Who is selling in the offer for sale, from the offer document or, where that gave none, Chittorgarh. */
+/** Who is selling in the offer for sale, from the offer document or, where that gave none, a second site (never named on the page, OD-258). */
 export function SellingShareholders({
   sellers,
   fromChittorgarh = false,
@@ -56,7 +56,7 @@ export function SellingShareholders({
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        {fromChittorgarh ? 'Names and figures from Chittorgarh.' : 'From the offer document.'}
+        {fromChittorgarh ? 'These names and figures are not from the offer document.' : 'From the offer document.'}
       </p>
       {/* A seller offering a rupee amount has no fixed count: the site's figure is amount over the upper price. */}
       {fromChittorgarh && (
