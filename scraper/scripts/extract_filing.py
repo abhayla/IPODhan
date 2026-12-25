@@ -2066,7 +2066,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         if (amt_cap > amt_floor
                 and check_shares_amount(shares_floor, floor, in_mn(amt_floor))[0]
                 and check_shares_amount(shares_cap, cap, in_mn(amt_cap))[0]
-                and None not in (total_amount_cap, ofs_at_cap) and abs(total_amount_cap - ofs_at_cap - amt_cap) <= 1):
+                and None not in (total_amount_cap, ofs_at_cap) and abs(total_amount_cap - ofs_at_cap - amt_cap) <= 0.02):  # rounding only
             emit.put("fresh_issue_amount", amt_cap, page_for(fi), "fresh_issue_amount_consistent",
                      (True, "%s at the cap price, %s at the floor" % (amt_cap, amt_floor)))
         else:
@@ -2077,7 +2077,12 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             judge(amt_floor is not None and amt_cap is not None, amt_cap == amt_floor,
                   "%s at both prices" % amt_floor if amt_floor == amt_cap
                   else "%s vs %s" % (amt_floor, amt_cap)),
-            prose_fresh_amt, page_for(pf_idx))
+            # A table row that does not show one amount lets the offer sentence in only where the row shows
+            # a fixed amount (fewer shares at the cap, one cell agreeing): a misread cell may hide a moving band.
+            prose_fresh_amt if fi < 0 or amt_floor == amt_cap or (
+                None not in (shares_floor, shares_cap, prose_fresh_amt) and shares_floor > shares_cap
+                and (_agrees_within(amt_floor, prose_fresh_amt) or _agrees_within(amt_cap, prose_fresh_amt)))
+            else None, page_for(pf_idx))
 
     # An offer-table AMOUNT is only ever published when the shares x price
     # arithmetic of its own row holds. A scanned copy loses a leading digit
