@@ -12,6 +12,7 @@ import { db } from '@ipodhan/shared';
 import { sql } from 'drizzle-orm';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { lockAndReadFieldHolds, lockAndReadRowHolds } from '@ipodhan/shared/services/field-hold';
 import { openRepairDb, queryCurrentDatabase, readExpectDbFlag, writeLedgerFile, type ExecuteLike } from './lib/repair-tool';
 import { isOfferPriceStoredAsFloor } from '../src/services/offer-price-as-floor';
 
@@ -30,6 +31,8 @@ export const FLOOR_COLUMNS = [
 
 export type ValuationRow = {
   id: string;
+  ipoId: string;
+  pricingEvent: string;
   slug: string;
   priceFloor: unknown;
   priceCap: unknown;
@@ -68,7 +71,7 @@ async function main(): Promise<void> {
   await openRepairDb(db as ExecuteLike, { apply, allowProd: argv.includes('--allow-prod'), toolName: TOOL });
 
   const res = await db.execute(
-    sql.raw(`select v.id::text as id, i.slug, v.price_floor as "priceFloor", v.price_cap as "priceCap",
+    sql.raw(`select v.id::text as id, v.ipo_id::text as "ipoId", v.pricing_event::text as "pricingEvent", i.slug, v.price_floor as "priceFloor", v.price_cap as "priceCap",
                     i.price_range_min as "bandMin", i.price_range_max as "bandMax", v.${FLOOR_COLUMNS.join(', v.')}
                from ipo_valuation v join ipos i on i.id = v.ipo_id
               where v.price_floor = v.price_cap`)
@@ -94,10 +97,36 @@ async function main(): Promise<void> {
     ),
   });
   if (apply) {
-    await db.transaction(async (tx) => {
-      const set = FLOOR_COLUMNS.map((c) => `${c} = null`).join(', ');
-      for (const r of found) await tx.execute(sql`update ipo_valuation set ${sql.raw(set)}, updated_at = now() where id = ${r.id}::uuid`);
-    });
+    for (const r of found) {
+      await db.transaction(async (tx) => {
+        const hold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], 'ipo_valuation')).get(r.ipoId);
+        const rowHolds = await lockAndReadRowHolds(tx as never, r.ipoId, 'ipo_valuation');
+        if (!hold || hold.hidden || hold.writeBlocked) {
+          console.log(`  ${r.slug}: held by an admin, left as stored`);
+          return;
+        }
+        for (const column of FLOOR_COLUMNS) {
+          const field = column.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+          if (hold.protectedFields.has(field) || rowHolds.rows.get(r.pricingEvent)?.has(field)) continue;
+          await tx.execute(sql`update ipo_valuation set ${sql.identifier(column)} = null, updated_at = now() where id = ${r.id}::uuid`);
+          await tx.execute(sql`
+            delete from document_field_receipts x using documents d
+             where d.id = x.document_id and d.ipo_id = ${r.ipoId}::uuid and x.table_name = 'ipo_valuation'
+               and x.row_key = ${r.pricingEvent} and x.field_name = ${field}`);
+          await tx.execute(sql`
+            with gone as (
+              delete from field_sources
+               where ipo_id = ${r.ipoId}::uuid and table_name = 'ipo_valuation' and row_key = ${r.pricingEvent} and field_name = ${field}
+              returning *)
+            insert into field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
+            select g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g), ${TOOL} from gone g`);
+          await tx.execute(sql`
+            update ipo_field_plan set state = 'PENDING', next_due_at = now(), reason_code = null, cause = ${TOOL}, updated_at = now()
+             where ipo_id = ${r.ipoId}::uuid and table_name = 'ipo_valuation' and row_key = ${r.pricingEvent}
+               and field_name = ${column} and state = 'SUPPLIED'`);
+        }
+      });
+    }
   }
   console.log(apply ? `${TOOL}: APPLIED.` : `${TOOL}: DRY RUN, nothing written.`);
   process.exit(0);

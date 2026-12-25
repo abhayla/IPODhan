@@ -12,7 +12,7 @@ const ECOFUEL = [
 describe('a metric label is never a listed peer', () => {
   it.each(ECOFUEL)('refuses %s', (name) => expect(isMetricLabelName(name)).toBe(true));
 
-  it.each(['Netweb Technologies India Limited', 'Ratnaveer Precision Engineering Ltd', 'Rockwell Industries', 'Marginal Foods Limited'])(
+  it.each(['Netweb Technologies India Limited', 'Ratnaveer Precision Engineering Ltd', 'Rockwell Industries', 'Marginal Foods Limited', 'Networth Stock Broking Limited'])(
     'keeps %s',
     (name) => expect(isMetricLabelName(name)).toBe(false)
   );

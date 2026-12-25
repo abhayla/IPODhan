@@ -1134,9 +1134,32 @@ def test_lost_numerals_and_the_listing_banner_are_not_part_of_the_description():
         "as for field crops, vegetable crops and flowers.")
 
 
+def test_the_price_band_advert_description_is_cleaned_too():
+    import extract_filing as ef
+
+    class Emit:
+        fields = {}
+
+        def put(self, name, value, *a, **k):
+            self.fields[name] = value
+
+        def __getattr__(self, _):
+            return lambda *a, **k: None
+
+    text = ("PRICE BAND ADVERTISEMENT\nOur Company manufactures () crop protection products and () seeds for field "
+            "crops, vegetable crops and\nflowers THE EQUITY SHARES OF THE COMPANY WILL GET LISTED ON THE MAIN BOARDS "
+            "OF BSE AND NSE.\nTHE OFFER IS BEING MADE THROUGH THE BOOK BUILDING PROCESS")
+    emit = Emit()
+    ef.extract_price_band_ad([(0, text)], emit)
+    assert emit.fields["business_description"] == (
+        "Our Company manufactures crop protection products and seeds for field crops, vegetable crops and flowers.")
+
+
 @pytest.mark.parametrize("value", [
     "We are listed on NSE and BSE.",
     "We supply OEMs such as TATA, BHEL, NTPC and ONGC.",
+    "Our three plants are each certified under ISO 9001, ISO 14001, ISO 45001.",
+    "We serve customers such as TATA, BHEL, NTPC, ONGC, SAIL, GAIL.",
 ])
 def test_capitals_in_a_sentence_are_kept(value):
     assert o._without_print_noise(value) == value

@@ -146,6 +146,7 @@ export class PeerCompanyRepository {
    * Create a new peer company
    */
   async create(data: PeerCompanyInsert): Promise<PeerCompany> {
+    if (isMetricLabelName(data.companyName)) throw new Error(`a metric label is not a peer company: ${data.companyName}`);
     const [peerCompany] = await this.db
       .insert(schema.peerCompanies)
       .values(data)

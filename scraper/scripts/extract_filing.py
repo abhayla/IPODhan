@@ -2796,7 +2796,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             if re.match(r"^\s*THE (?:ISSUE|OFFER) IS BEING MADE", ln, re.I):
                 break
             buf.append(ln.strip())
-        desc = " ".join(buf).strip()
+        desc = offer_text_facts._without_print_noise(" ".join(buf).strip())
     spliced = False
     if desc:
         desc, spliced = _cut_column_splice(desc)

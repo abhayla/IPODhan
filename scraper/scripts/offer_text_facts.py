@@ -238,12 +238,13 @@ def _after_disclaimers(lines, page_of):
 
 # An advert read by OCR loses the numeral in "(i)" and runs its listing banner into the last sentence.
 _EMPTY_BRACKETS_RX = re.compile(r"\(\s*\)\s*")
-_CAPITALS_BANNER_RX = re.compile(r"(?<=[a-z.;:])\s+(?:[A-Z0-9][A-Z0-9'’&,()/-]*\s+){5,}[A-Z0-9][A-Z0-9'’&()/-]*\.\s*$")
+# The banner's own words only: a sentence that ends in capitals (ISO 9001, TATA, BHEL) is the company's.
+_LISTING_BANNER_RX = re.compile(r"\s+THE\s+EQUITY\s+SHARES\b[A-Z0-9 ,&'’()/.-]*\bLISTED\b[A-Z0-9 ,&'’()/.-]*\.\s*$")
 
 
 def _without_print_noise(value):
     value = _EMPTY_BRACKETS_RX.sub("", value)
-    cut = _CAPITALS_BANNER_RX.sub("", value)
+    cut = _LISTING_BANNER_RX.sub("", value)
     if cut == value:
         return value
     return cut if cut.endswith(".") else cut.rstrip(";:,") + "."
