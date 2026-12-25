@@ -321,6 +321,9 @@ export function coverNamesCompany(coverText: string, companyName: string): boole
   return words.every((w) => coverHasWord(coverWords, w));
 }
 
+/** A newspaper notice page is small; a prospectus is several times this. */
+const MAX_NOTICE_BYTES = 4 * 1024 * 1024;
+
 /**
  * Choose which PDF inside a multi-member zip is the document we asked for.
  *
@@ -355,6 +358,12 @@ export function selectZipMemberForType(
       // reasoning as step 2.
       return named.reduce((a, b) => (b.content.length > a.content.length ? b : a));
     }
+  }
+  // A correction zip can carry the whole offer document beside the notice (Apar, 24 Dec 2026), so
+  // "biggest" would take the old document: asked for the correction, take the biggest notice-sized one.
+  if (wantedType === 'CORRIGENDUM') {
+    const notices = members.filter((m) => !isGidMemberName(m.name) && m.content.length <= MAX_NOTICE_BYTES);
+    if (notices.length > 0) return notices.reduce((a, b) => (b.content.length > a.content.length ? b : a));
   }
   return members.reduce((a, b) => (b.content.length > a.content.length ? b : a));
 }
@@ -415,11 +424,28 @@ export function classifyZipMemberName(
   return null;
 }
 
+export function isCorrectionZipUrl(url: string): boolean {
+  return /corrigend|addendum/i.test(url);
+}
+
+/**
+ * An unnamed member of a correction zip ("Financial Express.pdf") is the newspaper notice itself.
+ * Named members keep their own type.
+ */
+export function classifyCorrectionMember(
+  name: string,
+  bytes: number
+): { type: DocumentType; typedBy: 'folder' } | null {
+  if (classifyZipMemberName(name) || /\b(rhp|drhp|abridged)\b/i.test(baseName(name))) return null;
+  return bytes <= MAX_NOTICE_BYTES ? { type: 'CORRIGENDUM', typedBy: 'folder' } : null;
+}
+
 /** Report every member other than the chosen one (item 22, F-154). */
 function reportOtherMembers(
   members: ZipPdfMember[],
   chosen: ZipPdfMember,
-  maxBytes: number
+  maxBytes: number,
+  correctionZip: boolean
 ): ZipMemberReport[] {
   return members
     .filter((m) => m !== chosen)
@@ -432,7 +458,9 @@ function reportOtherMembers(
         content: m.content,
       };
       if (isGidMemberName(m.name)) return { ...base, disposition: 'gid' as const };
-      const typed = classifyZipMemberName(m.name);
+      const typed =
+        classifyZipMemberName(m.name) ??
+        (correctionZip ? classifyCorrectionMember(m.name, m.content.length) : null);
       const typing = typed ? { type: typed.type, typedBy: typed.typedBy } : {};
       if (m.content.length < MIN_DOCUMENT_BYTES) return { ...base, ...typing, disposition: 'too_small' as const };
       if (m.content.length > maxBytes) return { ...base, ...typing, disposition: 'too_large' as const };
@@ -511,7 +539,7 @@ export function verifyDownload(
     // A one-member zip is the whole document: part_number stays NULL, which
     // is what the column means (schema.ts, documents.partNumber).
     zipPosition = members.length > 1 ? chosen.position : undefined;
-    otherZipMembers = reportOtherMembers(members, chosen, maxBytes);
+    otherZipMembers = reportOtherMembers(members, chosen, maxBytes, isCorrectionZipUrl(meta.url));
     const memberType = classifyByTitle(baseName(chosen.name));
     // W-90: NSE's own RATIOS_<SYM>.zip archive name is an exchange-controlled
     // signal stronger than an arbitrary member name inside it — a member named

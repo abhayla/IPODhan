@@ -141,6 +141,8 @@ import {
   isCorrigendumReaderBusy,
   type CorrigendumSuggestionRunner,
 } from './corrigendum-reader.js';
+import { applyCorrections } from './corrigendum-apply.js';
+import { loadUnreadNotices } from './unchecked-corrigendum.js';
 import { SIDECAR_TIMEOUT_MS } from '../scrapers/anchor-investors-scraper.js';
 import type { ExtractionStatus, ExtractionStatePatchContext } from './extraction-state-patch.js';
 import { buildExtractionStatePatch, buildExtractionAttemptRow } from './extraction-state-patch.js';
@@ -1680,6 +1682,10 @@ export interface AutoPersistDeps {
    * Item 9 (OD-90): the corrigendum's suggestion step. Optional like the anchor route: absent,
    * a selected corrigendum is reported as skipped, never run through the filing extractor.
    */
+  /** OD-339: notices whose page text is not stored yet. */
+  loadUnreadNotices?: (ipoId: string) => Promise<Array<{ id: string }>>;
+  /** OD-339: replace or blank stored figures a correction notice changed. */
+  applyCorrections?: (ipoId: string) => Promise<unknown[]>;
   runCorrigendumSuggestions?: CorrigendumSuggestionRunner;
   persistFiling: typeof persistFilingExtraction;
   persisterDeps: FilingPersisterDeps;
@@ -1991,6 +1997,8 @@ export function buildAutoPersistDeps(
     // filing door uses — the shape `scripts/persist-filing.ts` already has.
     runAnchorPersist: (args) => runAnchorAutoPersist(args, persisterDeps, redis),
     runCorrigendumSuggestions: buildCorrigendumSuggestionRunner(),
+    loadUnreadNotices: (ipoId: string) => loadUnreadNotices(db, ipoId),
+    applyCorrections: (ipoId: string) => applyCorrections(db, ipoId, redis),
     persistFiling: persistFilingExtraction,
     relaunchClearBeforePersist: (ipoId, doc, extraction) => relaunchClearBeforePersist(db as never, ipoId, doc, extraction, persisterDeps),
     persisterDeps,
@@ -2444,6 +2452,28 @@ export async function processPendingFilings(
   ipo: AutoPersistIpo,
   deps: AutoPersistDeps
 ): Promise<AutoPersistResult> {
+  const result = await persistPendingFilings(ipo, deps);
+  // OD-339: after every pass, so a figure an older filing just wrote back is corrected again.
+  try {
+    const changed = await deps.applyCorrections?.(ipo.id);
+    if (changed?.length) await deps.invalidateCaches(ipo.slug ?? '');
+  } catch (error) {
+    logger.warn(
+      {
+        ipoId: ipo.id,
+        error: error instanceof Error ? error.message : String(error),
+        cause: (error as { cause?: { message?: string; code?: string } }).cause,
+      },
+      'Applying a correction notice to stored figures failed (non-fatal)'
+    );
+  }
+  return result;
+}
+
+async function persistPendingFilings(
+  ipo: AutoPersistIpo,
+  deps: AutoPersistDeps
+): Promise<AutoPersistResult> {
   const version = deps.version ?? EXTRACTOR_VERSION;
   const result: AutoPersistResult = {
     ipoId: ipo.id,
@@ -2564,6 +2594,17 @@ export async function processPendingFilings(
   // documents alike.
   const notAlreadyAttempted = (d: CandidateDocument) => !deps.attemptedDocumentIds?.has(d.id);
   const corrigendumPending = pending.filter((d) => d.type === CORRIGENDUM_DOC_TYPE && notAlreadyAttempted(d));
+  try {
+    for (const notice of (await deps.loadUnreadNotices?.(ipo.id)) ?? []) {
+      const doc = docs.find((d) => d.id === notice.id);
+      if (doc && notAlreadyAttempted(doc) && !corrigendumPending.includes(doc)) corrigendumPending.push(doc);
+    }
+  } catch (error) {
+    logger.warn(
+      { ipoId: ipo.id, error: error instanceof Error ? error.message : String(error) },
+      'Could not list unread correction notices (non-fatal)'
+    );
+  }
   const filingPending = pending.filter(
     (d) => d.type !== ANCHOR_DOC_TYPE && d.type !== CORRIGENDUM_DOC_TYPE && notAlreadyAttempted(d)
   );

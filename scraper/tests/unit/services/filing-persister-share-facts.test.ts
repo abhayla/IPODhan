@@ -13,6 +13,7 @@ vi.mock('../../../src/utils/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+import { upsertIPO } from '../../../src/services/data-persister.js';
 import { persistFilingExtraction, type FilingPersisterDeps } from '../../../src/services/filing-persister';
 import { SHARE_FACT_SWITCHES, shareFactSwitches } from '../../../src/services/filing-share-facts';
 import cells from '../../fixtures/issue-share-facts/cells.json';
@@ -79,7 +80,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
     { docType, apply: true, documentId: 'newer' },
     deps
   );
-  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, failures, valuationUpsert };
+  return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, failures, valuationUpsert, valuation: valuationUpsert };
 }
 
 describe('filing-persister: share facts', () => {
@@ -145,6 +146,33 @@ describe('filing-persister: share facts', () => {
   it('replaces the reservation rows from a document that is allowed to', async () => {
     const { reservation } = await run({});
     expect(reservation).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves no share count or market capitalisation to the valuation row while a corrigendum is on file', async () => {
+    const extra = Object.fromEntries(
+      ['shares_at_floor', 'shares_at_cap', 'total_offer_shares_at_cap', 'market_cap_at_cap'].map((k) => [
+        k, { value: 1000, page: 1, check: { passed: true, name: 'cover_arithmetic' } },
+      ])
+    );
+    const columns = (r: Awaited<ReturnType<typeof run>>) => Object.keys(r.valuation.mock.calls[0]?.[0] ?? {});
+    expect(columns(await run({ extra }))).toContain('totalSharesAtCap');
+    expect(columns(await run({ extra, corrigendum: true })).filter((c) => /shares|^mcap/i.test(c))).toEqual([]);
+  });
+
+  // The amounts are the held share counts times the price, so a filing older than the notice prints them superseded.
+  it('saves no offer amount from a filing while a corrigendum is on file', async () => {
+    const amounts = async (corrigendum: boolean) => {
+      vi.mocked(upsertIPO).mockClear();
+      const field = (value: number) => ({ value, check: { passed: true } });
+      const extra = { fresh_issue_amount: field(3996), ofs_amount: field(0) };
+      const { written } = await run({ corrigendum, extra });
+      const ipo = vi.mocked(upsertIPO).mock.calls.map((c) => JSON.stringify(c)).join();
+      return { fresh: written.freshIssue, ofs: written.ofsIssue, issueSize: ipo.includes('"issueSize"') };
+    };
+    const without = await amounts(false);
+    expect(without.fresh).toBeDefined();
+    expect(without.issueSize).toBe(true);
+    expect(await amounts(true)).toEqual({ fresh: undefined, ofs: undefined, issueSize: false });
   });
 
   it('saves no seller list while a corrigendum is on file', async () => {
