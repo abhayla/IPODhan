@@ -1,0 +1,10 @@
+{
+  "class_id": "a third-party host redirects our reads elsewhere and the client follows without a word",
+  "feature": "every NSE read (nse-api-client, security-type page, discovery ipo-detail, browser fallback)",
+  "symptom": "www.nseindia.com began answering 301 to www.nseindia.in. fetch follows any redirect, so the reads kept succeeding from a host nobody had chosen, and would have followed to any host. An answer of the wrong shape or a list that emptied was recorded as SUCCESS.",
+  "first_seen": "2026-12-26 IST -- IPODhan, row E-nse-host-redirect: found while checking missing IPOs.",
+  "fix_prs": "E-nse-host-redirect PR (scraper/src/scrapers/nse-host-guard.ts; shape check in makeRequest; FAILURE run record; scraper_logs.records_returned).",
+  "detection_check": "scraper/tests/unit/scrapers/nse-redirect-guard-reads.test.ts and nse-run-record.test.ts. At runtime a refused host or a wrong-shape list makes the NSE run FAILURE, which raises the existing scraper alert.",
+  "status": "guarded",
+  "spec_ref": []
+}

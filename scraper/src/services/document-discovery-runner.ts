@@ -36,6 +36,7 @@
  * all.
  */
 
+import { guardedFetch } from '../scrapers/nse-host-guard.js';
 import {
   parseBSEDocuments,
   parseNSEDocuments,
@@ -835,7 +836,8 @@ export const defaultFetcher: HttpFetcher = async (url, init) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), init.timeoutMs);
   try {
-    const res = await fetch(url, {
+    // NSE addresses go through the host guard, which checks every redirect hop.
+    const res = await guardedFetch(url, {
       method: init.method ?? 'GET',
       headers: init.headers,
       body: init.body,
