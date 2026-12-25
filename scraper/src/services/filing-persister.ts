@@ -71,6 +71,7 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
+import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
 import { periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
 import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
@@ -3486,14 +3487,26 @@ export async function persistFilingExtraction(
           return n === null ? null : convertUnit(n, rowUnit, comparisonUnit);
         };
         const rowKey = financialStatementsRowKey(row.fiscalYear as number, row.basis as string) ?? '';
-        const judged = (col: string, v: unknown): unknown => {
+        const judged = (col: (typeof STATEMENT_COLUMNS)[number], v: unknown, read: unknown): unknown => {
           const rank = statementRank(rowKey, col);
-          return restatesDraft && !rank.keepStored && rank.storedDocument?.docType === 'DRHP' ? null : v;
+          if (!restatesDraft || rank.keepStored || !rank.storedDocument) return v;
+          if (rank.storedDocument.docType === 'DRHP') return null;
+          // OD-353: a text-layer figure is not withheld because of one a lower-ranked price band advert stored
+          // (an OCR read). Every other stored document stays compared, so one text misread cannot replace it.
+          if (rank.storedDocument.docType !== 'PRICE_BAND_AD') return v;
+          // The advert outranks an RHP, so it hides one that printed the same column: any such record must agree
+          // with this read, or the stored figure stays compared. A record carries no unit, so an amount only counts
+          // as agreeing when this read is in the stored row's unit.
+          const unitDiffers = col !== 'epsBasic' && rowUnit !== comparisonUnit;
+          if (rank.finalPrinted?.some((p) => unitDiffers || p !== normalizeReceiptValue(read))) return v;
+          const textRead = (columnMark(extraction, 'financial_statements', col) ?? documentMark(extraction))?.sourceText === 'TEXT';
+          const incomingDocument = { docType: options.docType, documentId: options.documentId ?? null };
+          return textRead && incomingDocumentOutranksStored(rank.storedDocument, incomingDocument, col, 'financial_statements') === true ? null : v;
         };
-        put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(judged('revenue', row.revenue)));
-        put(stored, 'pat_by_fy', row.fiscalYear as number, amount(judged('pat', row.pat)));
+        put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(judged('revenue', row.revenue, revenue[String(row.fiscalYear)])));
+        put(stored, 'pat_by_fy', row.fiscalYear as number, amount(judged('pat', row.pat, pat[String(row.fiscalYear)])));
         // EPS is per-share — never unit-converted.
-        put(stored, 'eps_basic_by_fy', row.fiscalYear as number, numOrNullNum(judged('epsBasic', row.epsBasic)));
+        put(stored, 'eps_basic_by_fy', row.fiscalYear as number, numOrNullNum(judged('epsBasic', row.epsBasic, epsBasic[String(row.fiscalYear)])));
       }
       for (const [fy, v] of Object.entries(revenue)) put(incoming, 'revenue_by_fy', fy, v);
       for (const [fy, v] of Object.entries(pat)) put(incoming, 'pat_by_fy', fy, v);
@@ -5195,8 +5208,14 @@ export async function persistFilingExtraction(
   // "Not confirmed yet". A later final-document read without the statement closes the record.
   if (apply && deps.fieldExtractionFailures && isFinalDocumentType(options.docType)) {
     try {
-      await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'anchorSharesOffered', '', EMPTY_SECTION_RULE_ID);
-      if (extraction.fields?.anchor_portion?.check?.detail === NO_ANCHOR_REASON) {
+      // The page ignores an RHP record once a Prospectus is read, so an RHP re-read must not
+      // close or replace the Prospectus's record.
+      const prospectusRecord = options.docType !== 'PROSPECTUS' &&
+        ((await deps.fieldExtractionFailures.findUnresolvedForIPO?.(ipoId)) ?? []).some(
+          (f) => f.fieldName === 'anchorSharesOffered' && f.cause.startsWith('PROSPECTUS ')
+        );
+      if (!prospectusRecord) await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'anchorSharesOffered', '', EMPTY_SECTION_RULE_ID);
+      if (!prospectusRecord && extraction.fields?.anchor_portion?.check?.detail === NO_ANCHOR_REASON) {
         await deps.fieldExtractionFailures.recordFailure({
           ipoId,
           tableName: 'ipo_details',
