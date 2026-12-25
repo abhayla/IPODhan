@@ -4840,7 +4840,15 @@ export async function persistFilingExtraction(
           ['name', 'role', 'sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail'],
           ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail']
         );
-        intermediariesWithKey.forEach((row, i) => Object.assign(row, heldFor(i)));
+        // The stored row's own text goes back, never the receipt's: a receipt drops a number's leading zero.
+        for (const [i, row] of intermediariesWithKey.entries()) {
+          const columns = Object.keys(heldFor(i) ?? {});
+          if (columns.length === 0) continue;
+          const stored = (await deps.intermediaries.listByIpoAndRole(ipoId, row.role)).find((s) =>
+            row.role === 'REGISTRAR' ? sameRegistrarFirm(s.name, row.name) : s.normalizedName === row.normalizedName
+          ) as unknown as Record<string, unknown> | undefined;
+          for (const column of columns) (row as Record<string, unknown>)[column] = stored?.[column] ?? null;
+        }
         await deps.intermediaries.replaceForIpo(ipoId, intermediariesWithKey);
         await trackField('ipo_intermediaries', 'rows');
       }

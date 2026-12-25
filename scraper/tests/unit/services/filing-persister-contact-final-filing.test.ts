@@ -57,7 +57,7 @@ const receipt = (tableName: string, rowKey: string, fieldName: string, value: st
   document: { documentId: 'rhp', docType: 'RHP', filingDate: null },
 });
 
-function makeDeps(receipts: ReturnType<typeof receipt>[]) {
+function makeDeps(receipts: ReturnType<typeof receipt>[], stored: Array<Record<string, unknown>> = []) {
   const detailsUpsert = vi.fn(async () => undefined);
   const replaceForIpo = vi.fn(async () => []);
   const deps = {
@@ -76,7 +76,11 @@ function makeDeps(receipts: ReturnType<typeof receipt>[]) {
     financialStatements: { upsert: vi.fn(async (r: unknown) => r), listByIpo: vi.fn(async () => []) },
     ipoValuation: { upsert: vi.fn(async (r: unknown) => r) },
     promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },
-    intermediaries: { replaceForIpo, fillRegistrarContact: vi.fn(async () => undefined) },
+    intermediaries: {
+      replaceForIpo,
+      fillRegistrarContact: vi.fn(async () => undefined),
+      listByIpoAndRole: vi.fn(async (_id: string, role: string) => stored.filter((r) => r.role === role)),
+    },
     brlmTrackRecord: { upsert: vi.fn(async (r: unknown) => r) },
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
@@ -154,7 +158,7 @@ describe('contact values follow the final filing (OD-363)', () => {
     const h = makeDeps([
       receipt('ipo_intermediaries', 'REGISTRAR:cameo corporate services', 'phone', '+91 44 2846 0390'),
       receipt('ipo_intermediaries', 'REGISTRAR:cameo corporate services', 'email', 'investor@cameoindia.com'),
-    ]);
+    ], [{ role: 'REGISTRAR', name: 'Cameo Corporate Services Limited', normalizedName: 'cameo corporate services', phone: '+91 44 2846 0390', email: 'investor@cameoindia.com' }]);
     const ad = extraction('PRICE_BAND_AD');
     delete ad.fields.registrar_phone;
     delete ad.fields.registrar_email;
@@ -166,7 +170,9 @@ describe('contact values follow the final filing (OD-363)', () => {
   });
 
   it('an advert that prints no lead manager number still writes its banks and keeps the RHP number', async () => {
-    const h = makeDeps([receipt('ipo_intermediaries', 'BRLM:holani consultants', 'sebiRegNo', 'INM000012345')]);
+    const h = makeDeps([receipt('ipo_intermediaries', 'BRLM:holani consultants', 'sebiRegNo', 'INM000012345')], [
+      { role: 'BRLM', name: 'Holani Consultants Private Limited', normalizedName: 'holani consultants', sebiRegNo: 'INM000012345' },
+    ]);
     (h.deps.ipoRepository.findById as ReturnType<typeof vi.fn>).mockResolvedValue({
       id: IPO_ID, companyName: 'Monomark Limited', slug: 'monomark-ltd', segment: 'SME', offeringType: 'IPO',
       status: 'UPCOMING', listingExchanges: ['NSE'], leadManagers: ['Holani Consultants Private Limited'],
@@ -186,7 +192,9 @@ describe('contact values follow the final filing (OD-363)', () => {
     ['with a phone', { registrar_phone: read('+91 44 0000 0000', 1) }],
     ['without a phone', {}],
   ])('an advert that spells the registrar differently, %s, keeps the RHP number', async (_label, registrar) => {
-    const h = makeDeps([receipt('ipo_intermediaries', 'REGISTRAR:big share services', 'phone', '+91 22 6263 8200')]);
+    const h = makeDeps([receipt('ipo_intermediaries', 'REGISTRAR:big share services', 'phone', '+91 22 6263 8200')], [
+      { role: 'REGISTRAR', name: 'Big Share Services Private Limited', normalizedName: 'big share services', phone: '+91 22 6263 8200' },
+    ]);
     (h.deps.ipoRepository.findById as ReturnType<typeof vi.fn>).mockResolvedValue({
       id: IPO_ID, companyName: 'Monomark Limited', slug: 'monomark-ltd', segment: 'SME', offeringType: 'IPO',
       status: 'UPCOMING', listingExchanges: ['NSE'], registrar: 'Bigshare Services Private Limited',
@@ -199,5 +207,29 @@ describe('contact values follow the final filing (OD-363)', () => {
     const rows = (h.replaceForIpo.mock.calls[0]?.[1] ?? []) as Array<Record<string, unknown>>;
     expect(rows.map((r) => r.role)).toContain('SPONSOR_BANK');
     expect(rows.find((r) => r.role === 'REGISTRAR')).toMatchObject({ phone: '+91 22 6263 8200' });
+  });
+
+  it.each([
+    ['prints no phone', 'REGISTRAR', {}],
+    ['prints a different phone', 'REGISTRAR', { registrar_phone: read('022-0000 0000', 1) }],
+    ['lists the lead manager', 'BRLM', {}],
+  ])('an advert that %s keeps the leading zero of the stored %s number', async (_label, role, extra) => {
+    const name = role === 'BRLM' ? 'Holani Consultants Private Limited' : 'Cameo Corporate Services Limited';
+    const key = role === 'BRLM' ? 'holani consultants' : 'cameo corporate services';
+    // The receipt holds a digits-only value as a number string, so its leading zero is gone.
+    const h = makeDeps([receipt('ipo_intermediaries', `${role}:${key}`, 'phone', '2262638200')], [
+      { role, name, normalizedName: key, phone: '02262638200' },
+    ]);
+    (h.deps.ipoRepository.findById as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: IPO_ID, companyName: 'Monomark Limited', slug: 'monomark-ltd', segment: 'SME', offeringType: 'IPO',
+      status: 'UPCOMING', listingExchanges: ['NSE'], registrar: 'Cameo Corporate Services Limited',
+      leadManagers: ['Holani Consultants Private Limited'],
+    });
+    const ad = extraction('PRICE_BAND_AD');
+    delete ad.fields.registrar_phone;
+    Object.assign(ad.fields, extra, { lead_managers: read(['Holani Consultants Private Limited'], 1) });
+    await persistFilingExtraction(IPO_ID, ad, { docType: 'PRICE_BAND_AD', documentId: 'ad', apply: true }, h.deps);
+    const rows = (h.replaceForIpo.mock.calls[0]?.[1] ?? []) as Array<Record<string, unknown>>;
+    expect(rows.find((r) => r.role === role)).toMatchObject({ phone: '02262638200' });
   });
 });
