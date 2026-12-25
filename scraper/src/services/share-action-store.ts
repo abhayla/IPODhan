@@ -38,12 +38,15 @@ export function shareActionDeps(redis: Redis): ShareActionDeps {
     },
     save: async (c, action) => {
       const repository = new ListingPerformanceRepository(db, redis);
+      // Decided before the rework, so a held action never reshapes the day-price figures.
+      if (await repository.isShareActionHeld(c.id)) return false;
       // The end-of-day block may already hold figures worked without this action. Worked first: once the action is
       // stored no later run comes back to it, so a failed rework must leave it unstored.
       await reworkDayPrices(repository, { ...c, shareActionExDate: action?.exDate ?? null, shareActionNote: action?.note ?? null }, istDayIso());
-      await repository.writeShareAction(c.id, action);
+      if (!(await repository.writeShareAction(c.id, action))) return false;
       await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
       await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
+      return true;
     },
     // Without Redis the count stays at one, so a day is never passed unread.
     noteFailedDay: async (day, today) => {
