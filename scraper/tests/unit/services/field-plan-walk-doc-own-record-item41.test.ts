@@ -82,6 +82,17 @@ describe('item 41 DOC answer-state table (OD-161) -- the real fetcher', () => {
     });
   }
 
+  it('OD-340: a STALE promoter receipt leaves the walk answer as it was and does not fail', async () => {
+    const answer = async (mark: string) => {
+      const d = deps({ owner: 'CHITTORGARH', mark, manifestDocType: 'RHP', receipts: [[RHP_ID, 'promoters|hardik savla|name', 'Hardik Savla']] });
+      return { a: await buildDocFetcher(d)(IPO_ID, 'promoters', 'hardik savla', 'name', { ranks: ['DOC', 'CHITTORGARH'] }), d };
+    };
+    const stale = await answer('STALE');
+    expect(stale.a).toEqual((await answer('TEXT')).a);
+    expect((stale.a as { outcome?: string } | null)?.outcome).not.toBe('SUPPLIED');
+    expect(stale.d.receiptMarkReader).not.toHaveBeenCalled();
+  });
+
   it('exchange-first: NSE ranks above DOC, owner CHITTORGARH, different -> kept, nothing listed (OD-161(c))', async () => {
     const a: any = await buildDocFetcher(deps({ owner: 'CHITTORGARH' }))(IPO_ID, 'ipos', '', 'lot_size', { ranks: ['NSE', 'DOC', 'CHITTORGARH'] });
     expect(a).toMatchObject({ outcome: 'CHECK_FAILED', transient: true });
@@ -326,4 +337,18 @@ describe('OD-161 listing evidence', () => {
     const e = docDifferenceEvidence({ outcome: 'REPLACED', documentType: 'RHP', mark: 'TEXT', storedSource: 'NSE' } as never);
     expect(e).toMatchObject({ documentType: 'RHP', rule: 'OD-161', origin: 'OD161_DOCUMENT_REPLACED_WEBSITE_VALUE', storedSource: 'NSE' });
   });
+});
+
+describe('OD-341: the field walk ranks a final filing above the advertisement for face value', () => {
+  const docs = [...DOCS, { id: PBA_ID, type: 'PRICE_BAND_AD', extractionStatus: 'COMPLETED', isActive: true, sha256: 'f'.repeat(64), filingDate: '2026-09-05' }];
+
+  for (const [table, stored] of [['ipos', { faceValue: 10 }], ['ipo_details', { faceValue: '10' }]] as const) {
+    it(`${table}: a text-read advertisement that disagrees never replaces the value the RHP prints`, async () => {
+      const d = deps({ owner: 'BSE', docs, stored, receipts: [[RHP_ID, `${table}||faceValue`, '10'], [PBA_ID, `${table}||faceValue`, '1']] });
+      d.ipoDetailsReader = { findByIpoId: vi.fn().mockResolvedValue({ issueType: 'BOOK_BUILDING', faceValue: '10' }) } as any;
+      const a: any = await buildDocFetcher(d)(IPO_ID, table, '', 'face_value', RANKS);
+      expect(a).toMatchObject({ outcome: 'SUPPLIED', value: null, documentType: 'RHP', credited: 'DOCUMENT_VALUE_STORED' });
+      expect(a.adminListing).toBeUndefined();
+    });
+  }
 });

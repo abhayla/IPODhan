@@ -183,7 +183,7 @@ export function bestReceiptedDocument(
       receipted.push({ ...d, docType: d.type, filingDate: fd });
     }
   }
-  return bestPlanDocument(receipted, { family, fixedPrice });
+  return bestPlanDocument(receipted, { family, fixedPrice, column: key.split('|')[2] });
 }
 
 function hasCompletedDocument(
@@ -870,7 +870,7 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
     if (d.id === best.id || !a.family.includes(d.type) || d.extractionStatus !== 'COMPLETED' || d.isActive === false) continue;
     const other = current.get(d.id)?.get(key);
     if (other === undefined || other === value) continue;
-    if (!decidePlanRowSupersession(asRef(d), asRef(best), { family: a.family, fixedPrice }).supersede) {
+    if (!decidePlanRowSupersession(asRef(d), asRef(best), { family: a.family, fixedPrice, column: a.camelFieldName }).supersede) {
       return {
         outcome: 'CHECK_FAILED',
         reason: `AMBIGUOUS: ${best.type} ${best.id} and ${d.type} ${d.id} print different values for ${a.camelFieldName} and cannot be ordered — not written`,

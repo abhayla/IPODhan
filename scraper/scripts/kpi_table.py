@@ -16,7 +16,9 @@ RATIO_LABELS = {
     "roe": r"(?:return\s+on\s+(?:average\s+)?equity(?!\s*share)|roe\b(?!\s*/))",
     "ronw": r"(?:return\s+on\s+(?:average\s+)?net\s*worth|ronw\b(?!\s*/))",
     "roce": r"(?:return\s+on\s+(?:average\s+)?capital\s+employ(?:ed|ment)|roce\b)",
-    "debtToEquity": r"(?:(?:total\s+|gross\s+)?debt\s*(?:[-/]|to)\s*(?:total\s+)?equity)",
+    # "Debt/equity", "Debt-to-equity", "Debt equity ratio"; "Net debt to equity" is another measure.
+    "debtToEquity": (r"(?:(?:total\s+|gross\s+)?debt(?:\s*[-/]\s*|\s*-?\s*\bto\b\s*-?\s*|\s+)"
+                     r"(?:total\s+)?equity(?!\s*share))"),
     "nav": r"(?:net\s+asset\s+value(?:\s*\(\s*nav\s*\))?\s*(?:\(nav\)\s*)?per\s+(?:equity\s+)?share|nav\s+per\s+(?:equity\s+)?share)",
 }
 MONEY_LABELS = {
@@ -26,6 +28,9 @@ MONEY_LABELS = {
     "totalLiabilities": r"total\s+liabilities\b(?!\s*(?:and|&))",
     "totalBorrowing": r"total\s+(?:borrowings?|debts?)\b(?!\s*(?:/|[-–]|to\s+)\s*(?:total\s+)?(?:equity|share|net))",
     "reserves": r"(?:other\s+equity|reserves?\s+(?:and|&)\s+surplus)\b(?!\s*as\s+per)",
+    # The cash flow statement's closing line for operations, however the two directions are worded.
+    "opCashFlow": (r"net\s+cash\s*(?:(?:in|out)?flows?)?(?:[\s/(),\[\]-]|generated|used|provided|utili[sz]ed|from\b|in\b|by\b|"
+                   r"(?:in|out)flows?)*(?:the\s+)?operating\s+activit(?:y|ies)(?!\s*(?:before|prior))"),
 }
 _LABELS = [(k, re.compile(_MARKER + v, re.I), False) for k, v in RATIO_LABELS.items()]
 _LABELS += [(k, re.compile(_MARKER + v, re.I), True) for k, v in MONEY_LABELS.items()]
@@ -50,6 +55,21 @@ _OWN_STATEMENT = re.compile(
     r"statements?\s+of\s+(?:restated\s+)?(?:consolidated\s+|standalone\s+)?assets\s+and\s+liabilities|balance\s+sheet|"
     r"(?:summary|restated)[^\n]{0,60}(?:financial\s+(?:information|statements?|data)|assets\s+and\s+liabilities)", re.I)
 _NOT_OWN_STATEMENT = re.compile(r"did\s+not\s+audit|Ind\s*AS\s*105|insured\s+assets", re.I)
+
+
+# The cash flow line also sits on the statement of cash flows, which names neither side of the balance sheet.
+_CASH_STATEMENT = re.compile(
+    r"statements?\s+of\s+(?:restated\s+)?(?:consolidated\s+|standalone\s+)?cash\s*flows?|"
+    r"(?:restated|summary)[^\n]{0,60}cash\s*flows?", re.I)
+
+
+def _unsigned_outflow(label, values):
+    """A row labelled only as money used, with no bracket or minus anywhere on it, does not show its direction."""
+    text = label.lower()
+    used = re.search(r"\bused\b|utili[sz]ed|outflow", text)
+    # "from / (used in)" names both directions; "outflow from operating" and "used in from operating" do not.
+    both = re.search(r"generated|provided|\binflow|\bfrom\b(?!\s*operating)", text)
+    return all(v is None or v >= 0 for v in values) and bool(used) and not both
 
 
 # A pro forma table restates the year as if an acquisition had already happened: not the year's figure.
@@ -134,6 +154,7 @@ def _values(rest, money):
     rest = _WORDY_GROUP.sub(" ", _BRACKETED.sub(" ", _normalize_numbers(rest)))
     rest = re.sub(r"\(\s*\)|\(\s*[A-Za-z][A-Za-z -]*(?=\s+-?\d)", " ", rest)
     rest = _SHARE_BASIS.sub(" ", rest)
+    rest = re.sub(r"(?<=[A-Za-z])\(\d{1,2}\)", " ", rest)  # "ratio(2)": a footnote mark glued to the label
     rest = _FORMULA_REF.sub(" ", rest)
     rest = re.sub(r"(\d|\.\d+\))\s+%", r"\1%", re.sub(r"^\d{1,2}(?=\s)", " ", rest.strip()))
     tokens = rest.replace("( ", "(").replace(" )", ")").split()
@@ -167,6 +188,16 @@ def _join_wrapped(lines):
             out.append("")
             i += 2
             continue
+        # "Net Asset Value per 47.45 ..." with "Equity Share" wrapped under it.
+        cut = re.match(r"^(.*\bper)\s+(\(?-?\d[\d,]*\.\d.*)$", line)
+        tail = re.match(r"^\s*((?:equity\s+)?share\b)", nxt, re.I)
+        if cut and tail:
+            joined = "%s %s %s" % (cut.group(1), tail.group(1), cut.group(2))
+            if any(rx.match(joined) for _k, rx, _m in _LABELS):
+                out.append(joined)
+                out.append("")
+                i += 2
+                continue
         out.append(line)
         i += 1
     return out
@@ -657,6 +688,67 @@ def _confirmed_totals(page_texts, issuer, sums):
                     yield "totalBorrowing", period, value, named, page, n, line.strip(), True, False
 
 
+# "2 Debt-to-equity ratio Total debt Total equity Times 1,933.50 2,941.87 0.66": the statutory note
+# prints both legs of the ratio beside it.
+_NOTE_RATIO = re.compile(
+    _MARKER + RATIO_LABELS["debtToEquity"]
+    + r"[^\d]*?\s(\d[\d,]*(?:\.\d+)?)\s+(\d[\d,]*(?:\.\d+)?)\s+(\d+\.\d+)(?=\s|$)", re.I)
+_TOTAL_EQUITY = re.compile(_MARKER + r"total\s+equity\b(?!\s*(?:and\b|&|\+))", re.I)
+
+
+def _sheet_equity(page_texts, issuer):
+    """(period, total equity in crore) off the issuer's own balance sheet pages."""
+    for _page, text in page_texts:
+        if not text or not _OWN_STATEMENT.search(text) or _NOT_OWN_STATEMENT.search(text) or _subsidiary_page(text):
+            continue
+        unit = _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        lines = text.split("\n")
+        for n, line in enumerate(lines):
+            m = _TOTAL_EQUITY.match(line)
+            if not m or _narrowed(line[m.end():].replace("(A)", "")):
+                continue
+            values = _borrowing_values(line[m.end():])
+            columns = values and _columns(lines, n, len(values), issuer)
+            for period, value in zip(columns or (), values or ()):
+                if value is not None:
+                    yield period, value * UNIT_CRORE[unit]
+
+
+def _note_ratios(page_texts):
+    """{(period, basis): cell}: a debt to equity the statutory note prints, taken only when its own two legs
+    are the balance sheet's borrowings (long plus short term) and total equity for one date, and divide to it."""
+    issuer = _issuer_key(page_texts)
+    notes = []
+    for page, text in page_texts:
+        unit = text and _page_unit(text)
+        if unit not in UNIT_CRORE:
+            continue
+        for line in text.split("\n"):
+            m = _NOTE_RATIO.match(_SPLIT_FIGURE.sub(r"\1", line))
+            if m:
+                debt, equity, ratio = (float(x.replace(",", "")) for x in m.groups())
+                if equity and abs(debt / equity - ratio) <= 0.005 + 1e-9:
+                    notes.append((debt * UNIT_CRORE[unit], equity * UNIT_CRORE[unit], ratio, page, line.strip()))
+    if not notes:
+        return {}
+    sums = list(_borrowing_sums(page_texts, issuer))
+    equities = list(_sheet_equity(page_texts, issuer))
+    consolidated = any(s[3] == "consolidated" for s in sums)
+    found = {}
+    for debt, equity, ratio, page, quote in notes:
+        proofs = {(s[1], s[3]): s[4] for s in sums
+                  if s[1] is not None and abs(s[2] - debt) <= _EXACT and not (consolidated and s[3] == "standalone")
+                  and any(p == s[1] and abs(v - equity) <= _EXACT for p, v in equities)}
+        if len({period for period, _basis in proofs}) != 1:
+            continue
+        for (period, basis), sheet_page in proofs.items():
+            found.setdefault((period, basis), []).append(
+                {"value": ratio, "page": page, "quote": quote, "secondPage": sheet_page})
+    return {k: c[0] for k, c in found.items() if len({x["value"] for x in c}) == 1}
+
+
 def _borrowing_figures(reads):
     """{(period, basis): cell} and refusals for total borrowings.
 
@@ -744,6 +836,7 @@ def _rows(page_texts):
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
         own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
+        cash_statement = bool(_CASH_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
         before = tails.get(page - 1, ())
         subsidiary = _subsidiary_page(text)
         for key, period, value, n in _down_rows(lines, issuer):
@@ -763,7 +856,8 @@ def _rows(page_texts):
                 m = rx.match(line)
                 if (not m or (key == "nav" and (_PRE_BONUS.search(line) or (
                         after_bonus and not _says_bonus(lines, n))))
-                        or (money and (not own_statement or _narrowed(line[m.end():])))):
+                        or (money and (not (own_statement or (key == "opCashFlow" and cash_statement))
+                                       or _narrowed(line[m.end():])))):
                     continue
                 if _pro_forma(lines, n, before):
                     continue
@@ -780,7 +874,7 @@ def _rows(page_texts):
                 if columns is None:
                     continue
                 for period, value in zip(columns, values):
-                    if value is None:
+                    if value is None or (key == "opCashFlow" and _unsigned_outflow(m.group(0), values)):
                         continue
                     if money:
                         value = value * UNIT_CRORE[unit]
@@ -836,6 +930,16 @@ def read_period_figures(page_texts, reads=None):
                 "value": round(first[0], 2), "page": first[2], "quote": first[4],
                 "secondPage": next((r[2] for r in group if r[2] != first[2]), first[2]),
             }
+    for (period, basis), cell in _note_ratios(page_texts).items():
+        # Another row printing a different figure for the year keeps it blank: neither is picked.
+        if any(not _same(cell["value"], r[0], False) for r in seen.get(("debtToEquity", period), ())
+               if not r[6] and (basis is None or r[1] in (basis, None))):
+            continue
+        sets = [b for p, b in figures
+                if p == period and b is not None and set(figures[(p, b)]) - {"opCashFlow"}]
+        target = basis if basis is not None or not sets else sets[0]
+        figures.setdefault((period, target), {}).setdefault("debtToEquity", cell)
+        refused = [r for r in refused if r[:2] != ("debtToEquity", period)]
     totals, unproven = _borrowing_figures(borrowings)
     for period_basis, cell in totals.items():
         figures.setdefault(period_basis, {})["totalBorrowing"] = cell
@@ -877,8 +981,16 @@ def period_rows(page_texts, reads=None):
         by_period.setdefault(period, {})[basis] = cells
     # Rows that state no basis belong to the same set as the stated one; consolidated wins.
     for period, sets in by_period.items():
-        basis = next((b for b in ("consolidated", "standalone") if b in sets), None)
-        by_period[period] = (basis, {**sets.get(None, {}), **sets.get(basis, {})})
+        stated = [b for b in ("consolidated", "standalone") if b in sets]
+        # The cash flow never decides which set the other figures come from.
+        decides = [b for b in stated if set(sets[b]) - {"opCashFlow"}]
+        if not decides and not set(sets.get(None, {})) - {"opCashFlow"}:
+            decides = stated
+        basis = decides[0] if decides else None
+        cells = {**sets.get(None, {}), **sets.get(basis, {})}
+        if basis is None and stated and "opCashFlow" in sets[stated[0]]:
+            cells.setdefault("opCashFlow", sets[stated[0]]["opCashFlow"])
+        by_period[period] = (basis, cells)
     by_period = {p: (b, _plausible(_fits_balance_sheet(c))) for p, (b, c) in by_period.items()}
     rows = []
     for period in sorted((p for p in by_period if by_period[p][1]), reverse=True):

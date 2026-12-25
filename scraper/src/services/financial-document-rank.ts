@@ -8,6 +8,7 @@ import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 
 /** One value one of the IPO's active documents printed (`document_field_receipts`). */
 export interface TableReceipt {
+  sourceText?: string | null;
   rowKey: string;
   fieldName: string;
   document: FieldDocumentRef;

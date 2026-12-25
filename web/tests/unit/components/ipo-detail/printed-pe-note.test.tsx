@@ -7,25 +7,25 @@ import { peSourceNote } from '@/lib/ipo-detail/pe-note';
 import { withReadTimeValuation } from '@/lib/services/read-time-valuation';
 
 // OD-331: a P/E we did not calculate always says where it comes from.
-const backup = { peRatio: 17.65, source: 'CHITTORGARH', fiscalYear: 2026 } as const;
+const advert = { peRatio: 17.65, source: 'PRICE_BAND_AD' } as const;
 
-describe('printed and backup P/E (OD-331)', () => {
-  it('names the source: advert, RHP until a prospectus is filed, or Chittorgarh with its basis', () => {
+describe('printed P/E (OD-331)', () => {
+  it('names the source: advert, or RHP until a prospectus is filed', () => {
     expect(peSourceNote({ peRatio: 1, source: 'PRICE_BAND_AD' }, [])).toBe('Printed in the price band advert.');
     expect(peSourceNote({ peRatio: 1, source: 'PROSPECTUS' }, [{ type: 'RHP' }])).toBe('Printed in the RHP.');
     expect(peSourceNote({ peRatio: 1, source: 'PROSPECTUS' }, [{ type: 'PROSPECTUS' }])).toBe('Printed in the prospectus.');
-    expect(peSourceNote(backup, [])).toBe('Backup source: Chittorgarh, last full-year profit over shares before the issue (FY2026).');
+    expect(peSourceNote(advert, [])).toBe('Printed in the price band advert.');
   });
 
   it('prints the note under the P/E tile', () => {
     render(
       <KPIHighlightSection
-        financialData={{ peRatio: 17.65, peNote: peSourceNote(backup, []), periodYears: { peRatio: 2026 } }}
+        financialData={{ peRatio: 17.65, peNote: peSourceNote(advert, []), periodYears: { peRatio: 2026 } }}
         ipoData={{ priceRangeMax: 180 }}
       />
     );
     expect(screen.getByText('Price-to-Earnings (P/E), FY2026')).toBeInTheDocument();
-    expect(screen.getByText(/Chittorgarh, last full-year profit over shares before the issue/)).toBeInTheDocument();
+    expect(screen.getByText('Printed in the price band advert.')).toBeInTheDocument();
   });
 
   it('shows it in the valuation table at the cap with its note, never over a calculated one', () => {

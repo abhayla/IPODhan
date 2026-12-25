@@ -94,4 +94,11 @@ describe('period figures', () => {
     );
     expect(row).toMatchObject({ isConsolidated: false, roe: '9', totalBorrowing: null, reserves: null, totalAssets: null });
   });
+
+  // E-incred-cash-flow-wrong: the statement's figure replaces the one an advert read stored.
+  it('writes a negative operating cash flow over a stored one, in the stored row unit', async () => {
+    const stored = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'MILLION', opCashFlow: '57.50' }];
+    const [row] = await persist(extraction([{ fiscalYear: 2026, periodEnd: '2026-03-31', partYear: false, isConsolidated: true, opCashFlow: -2815.75 }]), stored);
+    expect(row).toMatchObject({ unit: 'MILLION', opCashFlow: '-28157.5' });
+  });
 });
