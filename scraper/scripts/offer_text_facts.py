@@ -9,6 +9,7 @@ A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lin
 
 import re
 
+import objects_layouts
 import objects_of_offer
 
 _LINE_TOLERANCE = 3
@@ -901,6 +902,16 @@ def _confirmed_text_table(page_texts):
     return {"items": items, "page": read["page"], "reason": None}
 
 
+def _lost_object(row, later, started):
+    """True when a row with no readable amount is an object rather than a heading over rows that carry it."""
+    filled = [c for c in row if c]
+    numbered = len(filled) > 1 and bool(_OBJ_MARKER_RX.match(filled[0]) or re.fullmatch(r"\d{1,2}[.)]?", filled[0]))
+    if not started and not numbered:
+        return any(re.search(r"\d[\d,]*\.\d+|\[\s*[●•]", c) for c in filled[1:])
+    below = next(([c for c in r if c] for r in later if any(r)), [])
+    return not any(_OBJ_LETTERED_RX.match(c) for c in below[:2])
+
+
 _OBJ_NUMBERING_RX = re.compile(r"^(?:\([a-hA-H]\)|[a-h][.)]|[A-H]\))\s+(?=[A-Za-z]{2})")
 
 
@@ -953,7 +964,7 @@ def _objects_rows(table, unit):
         return None
     items, heading_open, ended, total, net_end = [], False, False, None, False
     of_which, stem, lettered = False, None, set()
-    for row in cells:
+    for k, row in enumerate(cells):
         filled = [c for c in row if c]
         if filled and re.match(r"of\s+which\b", filled[0], re.I) and items:
             of_which = True  # the rows below only split the object above
@@ -990,6 +1001,8 @@ def _objects_rows(table, unit):
         if not amounts:
             if items and _OBJ_LETTERED_RX.match(label):
                 continue  # a description under an object already priced
+            if _lost_object(row, cells[k + 1:], bool(items)):
+                return None  # a list with a row left out is not the filing's list
             heading_open = bool(items) or not re.search(r"particular|amount", " ".join(filled), re.I)
             stem = label if re.search(r"\b(?:for|towards|of)\s*:?$", label, re.I) else None
             continue
@@ -1141,6 +1154,11 @@ def read_objects_table(page_texts, tables_for_page):
     if not found:
         fallback = _confirmed_text_table(page_texts)
         if not fallback:
+            proven = objects_layouts.read(page_texts, tables_for_page) or objects_layouts.read_numbered_text(
+                page_texts, objects_of_offer.read_objects_of_offer(page_texts))
+            if proven:
+                proven["items"] = _join_split_initials(proven["items"], page_texts)
+                return _whole_words_only({**proven, "reason": None})
             return {"items": [], "page": None, "reason": "objects_table_not_found"}
         if refused_page is not None and _may_be_total_cost(fallback["items"], refused):
             return {"items": [], "page": refused_page, "reason": "objects_issue_column_unreadable"}
