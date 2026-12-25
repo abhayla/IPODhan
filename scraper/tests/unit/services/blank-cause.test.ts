@@ -7,9 +7,9 @@ import { STATED_ABSENCE_REASONS, NOTHING_TO_STATE_REASONS } from '../../../src/c
 import { FIELDS } from '../../../../scripts/lib/page-completeness.mjs';
 
 const REASON = [...STATED_ABSENCE_REASONS].find((r) => !NOTHING_TO_STATE_REASONS.has(r))!;
-const PE = BLANK_CAUSE_FIELDS.get('employeeDiscount')!;
-const RISK = BLANK_CAUSE_FIELDS.get('riskFactors')!;
-const MCAP = BLANK_CAUSE_FIELDS.get('marketCap')!;
+const PE = BLANK_CAUSE_FIELDS.get('emp_disc')!;
+const RISK = BLANK_CAUSE_FIELDS.get('risk_count')!;
+const MCAP = BLANK_CAUSE_FIELDS.get('mcap')!;
 const AFTER = '2026-12-28T00:00:00.000Z';
 const BEFORE = '2026-12-01T00:00:00.000Z';
 
@@ -24,8 +24,19 @@ const rhp = (over: Partial<BlankCauseEvidence['documents'][number]> = {}) => ({
 const ev = (over: Partial<BlankCauseEvidence> = {}): BlankCauseEvidence => ({ documents: [rhp()], ...over });
 
 describe('blank-cause registry', () => {
-  it('covers every page field and only names reader fields the reader emits', () => {
-    for (const f of FIELDS) expect(BLANK_CAUSE_FIELDS.has(f.key), f.key).toBe(true);
+  it('holds the full 153-field list and every counted page field', () => {
+    expect(BLANK_CAUSE_FIELDS.size).toBe(153);
+    const page61 = new Set([...BLANK_CAUSE_FIELDS.values()].map((f) => f.page61));
+    for (const f of FIELDS) expect(page61.has(f.key), f.key).toBe(true);
+    for (const k of BLANK_CAUSE_FIELDS.keys()) expect(k.length, k).toBeLessThanOrEqual(60);
+  });
+
+  it('a field the page has no place for is NOT_SHOWN_BY_US whatever the documents say', () => {
+    const field = BLANK_CAUSE_FIELDS.get('doc:credit rating')!;
+    expect(pickBlankCause(field, ev()).cause).toBe('NOT_SHOWN_BY_US');
+  });
+
+  it('only names reader fields the reader emits, and inputs that exist', () => {
     const dir = join(__dirname, '../../../scripts');
     const py = readdirSync(dir).filter((n) => n.endsWith('.py')).map((n) => readFileSync(join(dir, n), 'utf8')).join('\n');
     for (const f of BLANK_CAUSE_FIELDS.values()) {
@@ -85,7 +96,7 @@ describe('pickBlankCause', () => {
 
   it('exchange and calculated fields name their own failure', () => {
     expect(pickBlankCause(PE, ev({ sourceAsked: true })).cause).toBe('SOURCE_NO_ANSWER');
-    expect(pickBlankCause(MCAP, ev({ blankInputs: ['sharesAfter'] }))).toMatchObject({ cause: 'INPUT_MISSING', proof: { inputs: ['sharesAfter'] } });
+    expect(pickBlankCause(MCAP, ev({ blankInputs: ['shares_post'] }))).toMatchObject({ cause: 'INPUT_MISSING', proof: { inputs: ['shares_post'] } });
     expect(pickBlankCause(MCAP, ev({ blankInputs: [] })).cause).toBe('UNKNOWN');
   });
 });

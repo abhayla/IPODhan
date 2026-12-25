@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { isStatedAbsenceReason, NOTHING_TO_STATE_REASONS } from '../config/stated-absence-reasons.js';
 
 export type BlankCause =
+  | 'NOT_SHOWN_BY_US'
   | 'NOT_APPLICABLE'
   | 'NOT_ANNOUNCED_YET'
   | 'NOT_PRINTED'
@@ -21,6 +22,10 @@ export type BlankCause =
 
 export interface BlankCauseField {
   key: string;
+  /** The matching page field in scripts/lib/page-completeness.mjs, when there is one. */
+  page61?: string;
+  /** The page has no place for this field yet. */
+  notShown?: boolean;
   /** The reader's field names that carry this page field. */
   reader?: string[];
   /** Document types that could carry it. */
@@ -68,6 +73,7 @@ export interface PickedCause {
 const picked = (cause: BlankCause, proof: Record<string, unknown> = {}): PickedCause => ({ cause, proof });
 
 export function pickBlankCause(field: BlankCauseField, e: BlankCauseEvidence): PickedCause {
+  if (field.notShown) return picked('NOT_SHOWN_BY_US');
   if (e.notApplicable) return picked('NOT_APPLICABLE');
   if (e.notAnnounced) return picked('NOT_ANNOUNCED_YET');
 
