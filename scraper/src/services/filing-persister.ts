@@ -129,6 +129,7 @@ import { clearRereadAnswers, decideRereadAnswer, findAmbiguousOcrFields, objects
 import { mappedField } from './filing-clearable-columns.js';
 import { documentIsin } from './filing-isin.js';
 import * as schema from '@ipodhan/shared/db/schema';
+import { eq } from 'drizzle-orm';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { financialStatementsRowKey, ipoDetailsRowKey, ipoValuationRowKey } from './child-row-keys.js';
 import { createChildRowNoter } from './child-row-unresolved-noter.js';
@@ -802,6 +803,27 @@ export interface ReconciliationResult {
 
 function crore(v: number): string {
   return `Rs ${(v / 10_000_000).toFixed(2)}cr`;
+}
+
+/**
+ * The IPO's stored employee discount (0 = none). A read that fails counts as discounted (`UNREAD`): the
+ * computed leg is left unwritten rather than guessed, and the rest of the document still persists.
+ */
+async function storedEmployeeDiscount(db: unknown, ipoId: string): Promise<number | 'UNREAD'> {
+  if (!db) return 0;
+  try {
+    const [row] = await (db as { select: (c: unknown) => any })
+      .select({ discount: schema.ipoDetails.employeeDiscount })
+      .from(schema.ipoDetails)
+      .where(eq(schema.ipoDetails.ipoId, ipoId))
+      .limit(1);
+    const n = Number(row?.discount ?? 0);
+    return Number.isFinite(n) ? n : 0;
+  } catch (error) {
+    const err = error as { message?: string; cause?: { message?: string; code?: string } };
+    logger.warn({ ipoId, error: err.message, cause: err.cause?.message, code: err.cause?.code }, 'employee discount not read; no leg is worked out from share counts');
+    return 'UNREAD';
+  }
 }
 
 /**
@@ -2914,10 +2936,18 @@ export async function persistFilingExtraction(
   // rupee OFS the gate accepted - the directly-extracted figure when there is
   // one, otherwise `ofs_shares x priceCap`, which is why an OFS stated only as
   // a share count now reaches `ipo_details.ofsIssue` at all.
+  // Shares x price ignores an employee discount, so no leg is worked out that way when there is one.
+  const ofsWorkedOut = ofsAtCapMn === null && ofsSharesCount !== null && ofsSharesCount > 0;
+  const coverSplit = freshMn === null && ofsAtCapMn === null && num(extraction, 'cover_fresh_shares') !== null;
+  const employeeDiscount =
+    ofsWorkedOut || coverSplit
+      ? (num(extraction, 'employee_discount') ?? (await storedEmployeeDiscount(checkDb, ipoId)))
+      : 0;
+  const discounted = employeeDiscount === 'UNREAD' || employeeDiscount > 0;
   if (reconciliation.ok && freshMn !== null) {
     mark('freshIssue', withUnit('ipo_details.freshIssue', (u) => round2(toRupees(freshMn, u)).toString()));
   }
-  if (reconciliation.ok && reconciliation.ofsRupeesResolved !== null) {
+  if (reconciliation.ok && reconciliation.ofsRupeesResolved !== null && !(discounted && ofsWorkedOut)) {
     // Unit-gated like its partner: a filing with no usable unit cannot write
     // the fresh leg, and one leg alone is exactly what this gate forbids.
     mark(
@@ -2928,17 +2958,33 @@ export async function persistFilingExtraction(
     );
   }
 
+  if (reconciliation.ok && reconciliation.ofsRupeesResolved !== null && discounted && ofsWorkedOut) {
+    skippedFailedCheck.push(
+      `ipo_details.ofsIssue: not worked out from its share count, the offer has an employee discount (${employeeDiscount})`
+    );
+  }
+
   // D75: a cover with share counts but no rupee legs. Both legs or neither, and only when they add up.
+  let workedOutLegs = false;
   if (freshMn === null && ofsAtCapMn === null) {
     const split = splitFromCoverShares({
       freshShares: num(extraction, 'cover_fresh_shares'),
       ofsShares: num(extraction, 'cover_ofs_shares'),
       price: cap ?? rawCap ?? numOrNullNum(existing.priceRangeMax),
       issueSizeRupees: storedIssueSizeRupees ?? inRupees(statedTotalMn),
+      // Unread: any positive figure withholds a two-leg split.
+      employeeDiscount: employeeDiscount === 'UNREAD' ? 1 : employeeDiscount,
+      printedTotalRupees: inRupees(statedTotalMn),
     });
+    if (split === null && discounted && coverSplit) {
+      skippedFailedCheck.push(
+        `ipo_details.freshIssue + ipo_details.ofsIssue: not worked out from share counts, the offer has an employee discount (${employeeDiscount}) and no amount is printed`
+      );
+    }
     if (split !== null) {
       mark('freshIssue', round2(split.freshRupees).toString());
       mark('ofsIssue', round2(split.ofsRupees).toString());
+      workedOutLegs = true;
     }
   }
 
@@ -3166,6 +3212,14 @@ export async function persistFilingExtraction(
   ]);
   if ('issueType' in details && (await drhpOutranked('ipo_details', 'issueType'))) delete details.issueType;
   await dropIssuerOutranked(details);
+  // A worked-out leg never replaces one a higher-ranked document stated; both legs or neither (F-51).
+  if (workedOutLegs) {
+    await dropIssuerOutranked(details, ['freshIssue', 'ofsIssue']);
+    if (!('freshIssue' in details) || !('ofsIssue' in details)) {
+      delete details.freshIssue;
+      delete details.ofsIssue;
+    }
+  }
   // The share facts follow the same document order. A market maker count or an employee discount an
   // exchange states has no document type on its source record, so it is kept; one with no record at
   // all could be anyone's, so it is kept too.

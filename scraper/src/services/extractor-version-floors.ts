@@ -145,8 +145,11 @@
  * About headings and inline lists, wrapped part-year P&L columns, diluted EPS proven by the printed P/E,
  * fresh issue from Definitions and The Offer, objects and listed peers, and the promoter lists on covers
  * and price band adverts.
+ *
+ * The 27 December release (row C39) takes '@2026-12-27a' for price band adverts: a band that moves the fresh
+ * issue amount publishes the printed cap-price figure (E-fresh-issue-discount-shriram).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-26a';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-27a';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -253,6 +256,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // 26 December release (row C38): strengths, About, P&L columns, EPS, fresh issue, objects, peers and the
   // promoter lists of covers and price band adverts.
   'extract_filing.py@2026-12-26a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // 27 December release (row C39): the cap-price fresh issue amount of a price band advert.
+  'extract_filing.py@2026-12-27a': ['PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
