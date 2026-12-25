@@ -21,6 +21,7 @@
  */
 
 import { isNotCompanyWebsite } from './company-website-rule.js';
+import { SEBI_FINAL_LISTED_DAYS, iposNamedBySebiFinalList, type MissingFinal } from './sebi-final-listing.js';
 import { drainCurrentRereads, redisReadLedger, type CurrentRereadDrainSummary } from './current-reread-drain.js';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,6 +40,8 @@ import { runStoredZipExpansionPass } from './stored-zip-expansion-pass.js';
 import {
   DocumentDiscoveryRunner,
   defaultFetcher,
+  FETCH_TIMEOUT_MS,
+  SEBI_HEADERS,
   DOWNLOAD_TIMEOUT_MS,
   downloadHeadersFor,
   sourceOfDocumentUrl,
@@ -1052,7 +1055,8 @@ async function enrichRotatingCandidates(
     }
 
     const bseNumberHeld = c.bseIpoNo != null;
-    let plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { bseNumberHeld } });
+    const { sebiListsFinal } = c;
+    let plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { bseNumberHeld, sebiListsFinal } });
 
     // Round 2 of #943 (OD-81 event 2): a LISTED row already attempted at
     // LISTED is due again only when a document for the IPO was first seen after
@@ -1061,7 +1065,7 @@ async function enrichRotatingCandidates(
     // open still costs no extra DB round trip (W-124 round 2, MAJOR-1).
     const heldByListedOnce =
       c.stage === 'LISTED' &&
-      plan.skipIpo &&
+      (plan.skipIpo || sebiListsFinal === true) &&
       rows.some((r) => OPEN_STATES.includes(r.state) && r.attemptedAtStage === 'LISTED');
     if (heldByListedOnce) {
       let newestDocumentSeenAt: Date | null = null;
@@ -1080,7 +1084,7 @@ async function enrichRotatingCandidates(
         );
       }
       if (newestDocumentSeenAt) {
-        plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { newestDocumentSeenAt, bseNumberHeld } });
+        plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { newestDocumentSeenAt, bseNumberHeld, sebiListsFinal } });
       }
     }
     c.alreadyComplete = plan.skipIpo;
@@ -1159,7 +1163,11 @@ export const CANDIDATE_IPOS_SQL = `
                  AND ((la->>'source' = 'BSE' AND la->>'outcome' IN ('not_on_board', 'board_unavailable'))
                    OR (la->>'source' = 'CHAIN' AND la->>'outcome' LIKE 'bse_unanswered: %')))
             AND NOT EXISTS (SELECT 1 FROM documents du WHERE du.ipo_id = i.id AND du.type::text IN ('RHP', 'PROSPECTUS')
-                  AND du.is_active IS NOT FALSE AND du.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS bse_unasked
+                  AND du.is_active IS NOT FALSE AND du.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS bse_unasked,
+           -- OD-351: a current listed IPO holding no official prospectus; SEBI's list may name it.
+           (i.status = 'LISTED' AND i.listing_date >= CURRENT_DATE - ${SEBI_FINAL_LISTED_DAYS}
+            AND NOT EXISTS (SELECT 1 FROM documents dp WHERE dp.ipo_id = i.id AND dp.type::text = 'PROSPECTUS'
+                  AND dp.is_active IS NOT FALSE AND dp.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS lacks_final
       FROM ipos i
       LEFT JOIN (
         SELECT ipo_id, MAX(last_attempt_at) AS last_activity
@@ -1240,6 +1248,8 @@ export async function loadFieldWalkRemainder(
 export async function loadCandidateIpos(deps: {
   store: Pick<DocumentFetchStateRepository, 'listForIpo'>;
   documents: Pick<DocumentRepository, 'findByIPO'>;
+  /** OD-351: which of the current listed IPOs without a prospectus SEBI's list names. Absent = none. */
+  sebiNamed?: (missing: MissingFinal[]) => Promise<Set<string>>;
 }): Promise<{
   candidates: DiscoveryIpo[];
   listedCap: number;
@@ -1254,6 +1264,13 @@ export async function loadCandidateIpos(deps: {
     unknown
   >[];
 
+  const sebiNamed =
+    (await deps.sebiNamed?.(
+      rows
+        .filter((r) => r.lacks_final === true)
+        .map((r) => ({ id: String(r.id), companyName: String(r.company_name ?? '') }))
+    )) ?? new Set<string>();
+
   const candidates: DiscoveryIpo[] = rows
     .filter((r) => {
       // A WITHDRAWN issue is outside the live window but must still be visited once, to close its
@@ -1261,6 +1278,7 @@ export async function loadCandidateIpos(deps: {
       // relaunch filing is still to come.
       const status = String(r.status ?? '').toUpperCase();
       if (status === 'WITHDRAWN' || status === 'POSTPONED') return true;
+      if (sebiNamed.has(String(r.id))) return true;
       return isDiscoveryCandidate({
         status: r.status as string | null,
         listingDate: (r.listing_date as Date | null) ?? null,
@@ -1278,6 +1296,7 @@ export async function loadCandidateIpos(deps: {
         String(r.status ?? '').toUpperCase() === 'LISTED' &&
         !isInLiveWindow({ status: r.status as string | null, listingDate: (r.listing_date as Date | null) ?? null }),
       id: String(r.id),
+      sebiListsFinal: sebiNamed.has(String(r.id)),
       companyName: String(r.company_name ?? ''),
       slug: (r.slug as string | null) ?? null,
       symbol: (r.symbol as string | null) ?? null,
@@ -2180,7 +2199,19 @@ export async function runDocumentCycle(
     });
 
     const { candidates: allCandidates, listedCap, listedDeferred, listedComplete, listedEnriched, listedSkippedUnenriched } =
-      await loadCandidateIpos({ store, documents });
+      await loadCandidateIpos({
+        store,
+        documents,
+        sebiNamed: (missing) =>
+          iposNamedBySebiFinalList(missing, {
+            redis,
+            fetchPage: async (url) => {
+              const res = await defaultFetcher(url, { headers: SEBI_HEADERS, timeoutMs: FETCH_TIMEOUT_MS });
+              return { status: res.status, body: res.body.toString('utf8') };
+            },
+            logger,
+          }),
+      });
 
     // Cadence D-13: on a calendar-gated wake (Sunday/Saturday/NSE holiday),
     // CLOSED/LISTED/WITHDRAWN candidates get no network work this cycle —
