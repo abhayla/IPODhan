@@ -180,6 +180,61 @@ def _otsu_threshold(values):
     return best_t
 
 
+# A share count or an amount cut into pieces: every piece is digits and separators only.
+_NUMBER_PIECE = re.compile(r"[\d,.]+")
+# One printed number in Indian or western grouping.
+_ONE_NUMBER = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(?:\.\d+)?")
+# A wider blank run than this fraction of the line height separates two table cells.
+CELL_GAP_RATIO = 0.6
+# A picture covering this much of a page, with text in under this share of its height, is a
+# scanned page carrying a stamp, not a page whose text layer can be read.
+STAMPED_IMAGE_MIN_COVER = 0.5
+STAMPED_TEXT_MAX_HEIGHT_SHARE = 0.25
+_HEIGHT_BANDS = 20
+
+
+def text_layer_is_stamp(page):
+    """True when a pdfplumber page is one picture with only a header or footer stamp of text.
+
+    A newspaper e-paper page carries a few hundred filler characters along its top edge, which
+    pass the character count while the advert itself is only in the picture."""
+    images = getattr(page, "images", None)
+    if not images:
+        return False
+    area = float(page.width) * float(page.height)
+    covered = sum(max(0.0, min(i["x1"], page.width) - max(i["x0"], 0))
+                  * max(0.0, min(i["bottom"], page.height) - max(i["top"], 0))
+                  for i in images)
+    if not area or covered / area < STAMPED_IMAGE_MIN_COVER:
+        return False
+    bands = {int(_HEIGHT_BANDS * min(max(c["top"] / float(page.height), 0.0), 0.999))
+             for c in page.chars if str(c.get("text", "")).strip()}
+    return len(bands) < STAMPED_TEXT_MAX_HEIGHT_SHARE * _HEIGHT_BANDS
+
+
+def _widest_blank_run(crop):
+    """The widest run of inkless columns between the first and last ink of a line crop, in pixels."""
+    import cv2
+    import numpy as np
+
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+    _t, bright = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+    ink = (bright > 0) if np.median(gray) < 128 else (bright == 0)
+    columns = np.nonzero(ink.sum(axis=0) > 0)[0]
+    if columns.size < 2:
+        return 0
+    return int(np.diff(columns).max()) - 1
+
+
+def one_number(text):
+    """`text` as one printed number, or None. A grouping comma read as a full stop is restored."""
+    compact = re.sub(r"\s*([,.])\s*", r"\1", (text or "").strip())
+    compact = re.sub(r"(?<=\d)\.(?=\d{2,3}[,.])", ",", compact)
+    if not any(c in compact for c in ",.") or not _ONE_NUMBER.fullmatch(compact):
+        return None
+    return compact
+
+
 def split_word_spans(crop):
     """Column bounds `[(x_start, x_end), ...]` of the words inside one line crop.
 
@@ -309,18 +364,20 @@ def _reading_order(boxes):
     return "\n".join(out)
 
 
-def ocr_image(image, backend=DEFAULT_BACKEND):
+def ocr_image(image, backend=DEFAULT_BACKEND, advert=False):
     """OCR one page image. Returns (text, confidence).
 
     `image` is a numpy array, a PIL image, or a path to an image file.
     Confidence is the mean of the per-box scores (0.0 when nothing was read).
+    `advert` re-reads a number the word split cut, and a line the angle
+    classifier turned upside down.
     """
     if backend == "tesseract":
         return _ocr_image_tesseract(image)
-    return _ocr_image_rapidocr(image)
+    return _ocr_image_rapidocr(image, advert)
 
 
-def _rapidocr_lines(image):
+def _rapidocr_lines(image, advert=False):
     """Detect lines, split each into words, recognise the words.
 
     This deliberately replaces `RapidOCR.__call__`: its one-crop-per-line
@@ -341,6 +398,7 @@ def _rapidocr_lines(image):
         return []
     boxes = engine.sorted_boxes(boxes)
     crops = engine.get_crop_img_list(img, boxes)
+    printed = list(crops)
     if engine.use_angle_cls:
         crops, _cls, _cls_elapse = engine.text_cls(crops)
 
@@ -354,14 +412,20 @@ def _rapidocr_lines(image):
         return []
 
     rec_res, _rec_elapse = engine.text_recognizer(word_crops)
+    rejoined = _rejoin_numbers(engine, crops, spans, rec_res) if advert else {}
+    upright = _turned_lines(engine, printed, crops, spans, rec_res) if advert else {}
 
     lines = []
-    for box, (start, cols, width) in zip(boxes, spans):
+    for index, (box, (start, cols, width)) in enumerate(zip(boxes, spans)):
         quad = box.tolist()
         xs = [float(p[0]) for p in quad]
         ys = [float(p[1]) for p in quad]
         x0, x1, top, bottom = min(xs), max(xs), min(ys), max(ys)
         parts = [rec_res[start + i] for i in range(len(cols))]
+        if index in upright:
+            parts, cols = upright[index]
+        if index in rejoined:
+            parts, cols = [rejoined[index]], [(cols[0][0], cols[-1][1])]
         words, scores = [], []
         for (a, b), part in zip(cols, parts):
             text = (part[0] or "").strip()
@@ -387,6 +451,47 @@ def _rapidocr_lines(image):
             continue
         lines.append({"box": quad, "text": text, "score": score, "words": words})
     return lines
+
+
+def _rejoin_numbers(engine, crops, spans, rec_res):
+    """{box index: (text, score)} for each cell whose pieces are one number.
+
+    The word split cuts "28,301,886" at its commas, and the padding of neighbouring pieces
+    then reads a digit twice ("28,301 1,886"). Such a cell is read again as one crop."""
+    cut = []
+    for index, (crop, (start, cols, _width)) in enumerate(zip(crops, spans)):
+        pieces = [(rec_res[start + i][0] or "").strip() for i in range(len(cols))]
+        if (len(cols) > 1 and all(_NUMBER_PIECE.fullmatch(p) for p in pieces if p)
+                and _widest_blank_run(crop) <= CELL_GAP_RATIO * crop.shape[0]):
+            cut.append(index)
+    if not cut:
+        return {}
+    whole, _elapse = engine.text_recognizer([crops[i] for i in cut])
+    out = {}
+    for index, result in zip(cut, whole):
+        number = one_number(result[0])
+        if number:
+            out[index] = (number, result[1])
+    return out
+
+
+def _turned_lines(engine, printed, crops, spans, rec_res):
+    """{box index: (parts, spans)} for each line the angle classifier wrongly turned over.
+
+    It flips wide bold headline lines ("BIDS CAN BE MADE FOR A MINIMUM OF ...") with high
+    confidence; upside down they read as noise and are dropped. A line that would be
+    dropped is read again as printed."""
+    out = {}
+    for index, (start, cols, _width) in enumerate(spans):
+        scores = [float(rec_res[start + i][1]) for i in range(len(cols)) if (rec_res[start + i][0] or "").strip()]
+        if printed[index] is crops[index] or (scores and sum(scores) / len(scores) >= engine.text_score):
+            continue
+        if (printed[index] == crops[index]).all():
+            continue
+        again = split_word_spans(printed[index])
+        read, _elapse = engine.text_recognizer([printed[index][:, a:b] for a, b in again])
+        out[index] = (list(read), again)
+    return out
 
 
 def _tesseract_lines(image):
@@ -448,8 +553,8 @@ def ocr_image_lines(image, backend=DEFAULT_BACKEND):
     return _tesseract_lines(image) if backend == "tesseract" else _rapidocr_lines(image)
 
 
-def _ocr_image_rapidocr(image):
-    lines = _rapidocr_lines(image)
+def _ocr_image_rapidocr(image, advert=False):
+    lines = _rapidocr_lines(image, advert)
     if not lines:
         return "", 0.0
     text = _reading_order([(ln["box"], ln["text"], ln["score"]) for ln in lines])

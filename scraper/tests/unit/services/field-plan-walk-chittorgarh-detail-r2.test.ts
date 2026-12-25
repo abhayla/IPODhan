@@ -64,12 +64,22 @@ describe('financial_data from the live detail pages (crore table, stored as prin
     ['debt_to_equity', 3.29, 1.01, 0.13],
     ['pre_ipo_eps', 14.14, 12.61, 12.28],
     ['post_ipo_eps', 12.57, 9.46, 9.6],
-    ['promoter_holding_pre_issue', 95.16, 73.42, 74.32],
-    ['promoter_holding_post_issue', 84.6, 49.4, 53.73],
   ])('financial_data.%s -> Runwal %s / Vishal %s / Dove %s', async (field, runwal, vishal, dove) => {
     expect(await ask('runwal', 'financial_data', field, RUNWAL)).toEqual(supplied(runwal));
     expect(await ask('vishal', 'financial_data', field, VISHAL)).toEqual(supplied(vishal));
     expect(await ask('dove', 'financial_data', field, DOVE)).toEqual(supplied(dove));
+  });
+
+  // OD-308: its figure differed from the filing on 5 of 42, and it prints one where the filing says there is no
+  // identifiable promoter. A before-issue holding the filing does not prove stays blank.
+  it('before-issue promoter holding is never refilled from the page', async () => {
+    for (const [slug, html] of [['runwal', RUNWAL], ['vishal', VISHAL], ['dove', DOVE]] as const) {
+      expect((await ask(slug, 'financial_data', 'promoter_holding_pre_issue', html)).outcome).not.toBe('SUPPLIED');
+    }
+  });
+
+  it('post-issue promoter holding is never taken from the page, which works it out (OD-316)', async () => {
+    expect((await ask('runwal', 'financial_data', 'promoter_holding_post_issue', RUNWAL)).outcome).not.toBe('SUPPLIED');
   });
 
   it('roe: the ROE row when printed (Vishal 33.67, not its RoNW 33.87); RoNW when no ROE row (OD-167, Runwal, cause says so)', async () => {
@@ -161,12 +171,12 @@ describe('fail closed on ambiguous rows and implausible values', () => {
     expect(await ask('runwal', 'financial_data', 'debt_to_equity', html)).toMatchObject({ outcome: 'CHECK_FAILED' });
   });
 
-  it('two promoter rows in the shareholding table -> refused', async () => {
+  // The holding comparison (OD-308) still reads this row, so the reader keeps refusing an ambiguous one.
+  it('two promoter rows in the shareholding table -> refused', () => {
     const html = RUNWAL.replace(/(<td>Public<\/td>)/, '<td>Promoters</td><td>50%</td><td>40%</td></tr><tr>$1');
     expect(html).not.toBe(RUNWAL);
-    expect(await ask('runwal', 'financial_data', 'promoter_holding_pre_issue', html)).toEqual({
-      outcome: 'CHECK_FAILED',
-      reason: 'FAILED_VALIDATION: two promoter rows in the shareholding table',
+    expect(readChittorgarhFinancialData(html).get('promoterHoldingPreIssue')).toEqual({
+      refused: 'two promoter rows in the shareholding table',
     });
   });
 

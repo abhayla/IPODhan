@@ -11,6 +11,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import { ipoDetails } from '../db';
+import { ipoReservation } from '@ipodhan/shared/db/schema';
 import * as schema from '@ipodhan/shared/db/schema';
 import { CacheTTL, getIpoDetailsKey } from '../cache/cache-keys';
 import { DatabaseError } from '../errors/repository-errors';
@@ -55,6 +56,14 @@ export class IpoDetailsRepository
       },
       CacheTTL.IPO_DETAILS
     );
+  }
+
+  /** The category rows behind the reservation table. Uncached: the page itself is cached. */
+  async listReservation(ipoId: string): Promise<Array<{ category: string; shares: number | null }>> {
+    return this.db
+      .select({ category: ipoReservation.category, shares: ipoReservation.shares })
+      .from(ipoReservation)
+      .where(eq(ipoReservation.ipoId, ipoId));
   }
 
   /**

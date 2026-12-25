@@ -18,7 +18,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import { ipoRiskFactors } from '../db/schema';
-import { headingHashForRiskFactor } from '../utils/risk-factor-heading-key';
+import { headingHashForRiskFactor, isRiskHeading } from '../utils/risk-factor-heading-key';
 import type * as schema from '../db/schema';
 import { CacheTTL } from '../cache/cache-keys';
 import { DatabaseError } from '../errors/repository-errors';
@@ -54,6 +54,8 @@ export interface PreparedRiskFactorRows {
   rows: (IpoRiskFactorInsert & { seq: number; headingHash: string })[];
   /** Headings dropped because they carry no content at all. */
   droppedNoHeading: number;
+  /** Table rows and fragments: text that is not a risk factor's heading. */
+  droppedNotHeading: string[];
   /** Headings dropped because an earlier row in this batch has the same key. */
   droppedDuplicateKey: string[];
 }
@@ -70,13 +72,17 @@ export interface PreparedRiskFactorRows {
  * and display order stays stable across re-extractions.
  */
 export function prepareRiskFactorRows(rows: IpoRiskFactorInsert[]): PreparedRiskFactorRows {
-  const prepared: PreparedRiskFactorRows = { rows: [], droppedNoHeading: 0, droppedDuplicateKey: [] };
+  const prepared: PreparedRiskFactorRows = { rows: [], droppedNoHeading: 0, droppedNotHeading: [], droppedDuplicateKey: [] };
   const seen = new Set<string>();
 
   for (const row of rows) {
     const headingHash = headingHashForRiskFactor(row.heading);
     if (headingHash === null) {
       prepared.droppedNoHeading += 1;
+      continue;
+    }
+    if (!isRiskHeading(row.heading)) {
+      prepared.droppedNotHeading.push(row.heading);
       continue;
     }
     if (seen.has(headingHash)) {
@@ -101,7 +107,7 @@ export class IpoRiskFactorsRepository extends BaseRepository {
 
   async listByIpo(ipoId: string): Promise<IpoRiskFactorRow[]> {
     const cacheKey = getRiskFactorsKey(ipoId);
-    return this.getFromCache(
+    const stored = await this.getFromCache(
       cacheKey,
       async () => {
         try {
@@ -121,6 +127,9 @@ export class IpoRiskFactorsRepository extends BaseRepository {
       },
       CacheTTL.FILING_SCHEMA
     );
+    // Rows stored before the reader was fixed lose only their wrong entries, and the kept ones are
+    // numbered again: an older IPO whose filing file is purged is never read again.
+    return stored.filter((row) => isRiskHeading(row.heading)).map((row, i) => ({ ...row, seq: i + 1 }));
   }
 
   /**
@@ -139,6 +148,17 @@ export class IpoRiskFactorsRepository extends BaseRepository {
     // so rows could vanish with no log line at all (Tier A review, 2026-09-10).
     // signal-ownership R1: a count is not a reading - the headings are named,
     // truncated, so the next reader can act on the line instead of re-querying.
+    if (prepared.droppedNotHeading.length > 0) {
+      logger.warn(
+        {
+          ipoId,
+          submitted: rows.length,
+          droppedNotHeading: prepared.droppedNotHeading.length,
+          droppedHeadings: prepared.droppedNotHeading.slice(0, 10).map((h) => h.slice(0, 120)),
+        },
+        'ipo_risk_factors: dropped text that is not a risk heading'
+      );
+    }
     if (prepared.droppedDuplicateKey.length > 0 || prepared.droppedNoHeading > 0) {
       logger.warn(
         {

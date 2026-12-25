@@ -44,6 +44,7 @@ import memory_guard  # noqa: E402
 import box_lock  # noqa: E402 — light, safe to import first (W-178c round 2)
 from json_safe import strip_nul_bytes  # noqa: E402
 from pdf_password_errors import is_pdf_password_error  # noqa: E402
+from pdf_text import without_padding_spaces  # noqa: E402
 
 import pdfplumber  # noqa: E402
 
@@ -1341,7 +1342,7 @@ def extract(path, ocr=True):
         # than holding the whole document's char/object cache alive at once
         # (same shape as extract_filing.py's prospectus OOM).
         for p in pdf.pages:
-            pages_words.append(p.extract_words(y_tolerance=1, x_tolerance=1.5))
+            pages_words.append(without_padding_spaces(p).extract_words(y_tolerance=1, x_tolerance=1.5))
             p.close()
     if ocr and pages_words and not any(pages_words):
         ruled = ruled_table_texts(path, len(pages_words), started)

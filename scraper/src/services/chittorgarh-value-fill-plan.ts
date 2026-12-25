@@ -7,8 +7,10 @@
  */
 import { checkFinancials } from '@ipodhan/shared/write-path';
 import type { FigureReceipt } from '@ipodhan/shared/utils/final-figures';
-import type { DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
+import type { BackupPeRead, DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
+import { profitProven, type FilingPages } from './chittorgarh-filing-proof.js';
+import { readingProves, type FilingReading } from './chittorgarh-filing-readings.js';
 import { AMOUNT_UNIT_FACTORS, wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
 import { isPartYearCopy, PART_YEAR_BALANCE_COLUMNS } from './part-year-copy.js';
 
@@ -20,7 +22,8 @@ const COMPARED_AMOUNTS = [
  * D103 (24 Dec 2026, 38 to 42 filings checked): one line per field, so one is taken out by moving its line to the
  * withheld list, which only clears what the fill itself wrote. Profit, reserves, ROE, RoNW, ROCE and NAV were wrong
  * against filings. Debt to equity too: the KPI row "Debt/Equity" holds Net Debt to Total Equity on some pages (TMC
- * Transformers printed 0.13 for 0.66) under the same label, so it cannot be told apart. Profit needs the figure found in the filing text, which this step does not hold.
+ * Transformers printed 0.13 for 0.66) under the same label, so it cannot be told apart. Profit is filled only when
+ * the filing text shows it (D104).
  * What is filled follows the checked error rates (row E-cg-coverage, 24 Dec 2026): borrowings need the figure to be in
  * the filing, which this step cannot check; pre and post issue EPS and the post-issue promoter holding are computed by
  * the source; its pre-issue holding includes the promoter group, which our column is not defined to. Those stay blank.
@@ -31,12 +34,17 @@ export const STATEMENT_FILL_COLUMNS = [
   'netWorth',
   'totalAssets',
 ] as const;
-const STATEMENT_WITHHELD_COLUMNS = [
+/** Filled only when the IPO's filing prints the same number on that row and year (D104). */
+const STATEMENT_PROVEN_COLUMNS = [
   'pat',
-  'reserves',
 ] as const;
+/** Never filled from this source; a value the fill wrote earlier is taken back. */
 const WITHHELD_RATIO_COLUMNS = [
   'debtToEquity',
+] as const;
+/** Filled only when the filing prints the same figure once for that period (D104, `readingProves`). */
+const READING_PROVEN_COLUMNS = [
+  'reserves',
   'roe',
   'ronw',
   'roce',
@@ -60,13 +68,13 @@ export const REPROVE_COLUMNS: readonly string[] = [...Object.keys(PART_YEAR_BALA
 /** A refused figure is refused wherever the fill would print it, under either table's column name. */
 const REFUSAL_ALIASES: Readonly<Record<string, readonly string[]>> = { reserves: ['reservesAndSurplus'], reservesAndSurplus: ['reserves'] };
 const REFUSAL_TABLES = ['financial_data', 'financial_statements'] as const;
-const RATIOS: ReadonlySet<string> = new Set(WITHHELD_RATIO_COLUMNS);
+const RATIOS: ReadonlySet<string> = new Set([...WITHHELD_RATIO_COLUMNS, 'roe', 'ronw', 'roce', 'nav']);
 /** Statement row keys that are not a figure; every other one says which basis the row is on. */
 const NOT_A_FIGURE: ReadonlySet<string> = new Set(['id', 'ipoId', 'fiscalYear', 'basis', 'unit', 'isConsolidated', 'periodEnd', 'createdAt', 'updatedAt']);
 const BALANCE_PAIR = ['netWorth', 'totalAssets'] as const;
 
 type StatementColumn = (typeof COMPARED_AMOUNTS)[number];
-type RatioColumn = (typeof WITHHELD_RATIO_COLUMNS)[number];
+type RatioColumn = (typeof WITHHELD_RATIO_COLUMNS)[number] | Exclude<(typeof READING_PROVEN_COLUMNS)[number], 'reserves'>;
 type Unit = 'CRORE' | 'LAKH' | 'MILLION';
 type Basis = 'RESTATED' | 'STANDALONE';
 
@@ -105,8 +113,14 @@ export interface FillPlanInput {
    * final-document, exchange or admin value is never among them (OD-306).
    */
   hiddenDrafts?: ReadonlySet<string>;
+  /** D104: the IPO's own RHP or prospectus text. Absent, no profit is filled. */
+  filingPages?: FilingPages;
+  /** D104: what the filing prints once. Absent, no ratio, net asset value or reserves is filled. */
+  filingReadings?: readonly FilingReading[];
   /** OD-309: an IPO outside the fill's window. Only its older copies are corrected; nothing is filled. */
   reproveOnly?: boolean;
+  /** OD-331: the page's proven pre-issue P/E. Left out, the stored one is not touched. */
+  backupPe?: BackupPeRead;
 }
 
 /** `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim. */
@@ -244,6 +258,8 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       columns.set(financialStatementsRowKey(fiscalYearOf(p.end), 'RESTATED') ?? '', { end: p.end, values });
     }
   }
+  // Every profit the page prints, which a row with an unreadable column head is checked against as a whole.
+  const series = [...columns.values()].flatMap((c) => (c.values.pat === undefined ? [] : [{ periodEnd: c.end, crore: c.values.pat }]));
   const storedByKey = new Map(input.statements.map((r) => [financialStatementsRowKey(r.fiscalYear, r.basis) ?? '', r]));
   for (const key of new Set([...columns.keys(), ...storedByKey.keys()])) {
     const column = columns.get(key);
@@ -259,7 +275,34 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit));
       return written ? [written] : [];
     });
-    for (const c of [...STATEMENT_WITHHELD_COLUMNS, ...WITHHELD_RATIO_COLUMNS]) {
+    for (const c of STATEMENT_PROVEN_COLUMNS) {
+      const crore = column?.values[c];
+      const proven = (end: string, value: number) => profitProven(input.filingPages ?? [], end, value, series);
+      if (fillable && crore !== undefined && proven(column!.end, crore)) {
+        const written = cell('financial_statements', key, c, prior?.[c], inUnit(crore, unit));
+        if (written) cells.push(written);
+      } else if (!(prior && present(prior[c]) && proven(endOf(prior), Number(prior[c]) / FROM_CRORE[prior.unit]))) {
+        const taken = withdraw('financial_statements', key, c, prior?.[c]);
+        if (taken) cells.push(taken);
+      }
+    }
+    const year = prior?.fiscalYear ?? (column ? fiscalYearOf(column.end) : null);
+    const ratiosOfYear =
+      usable && column?.end.endsWith('-03-31') && input.kpi?.fiscalYear === year ? input.kpi.yearRatios : null;
+    for (const c of READING_PROVEN_COLUMNS) {
+      // Reserves come with the period's column; the ratios only for the KPI table's year.
+      const page = c === 'reserves' ? column?.values.reserves : ratiosOfYear?.[c];
+      const proven = (end: string, value: number) =>
+        readingProves(input.filingReadings ?? [], c, end, usable?.consolidated ?? prior?.isConsolidated ?? null, value);
+      if (fillable && page !== undefined && proven(column!.end, page)) {
+        const written = cell('financial_statements', key, c, prior?.[c], c === 'reserves' ? inUnit(page, unit) : page.toFixed(2));
+        if (written) cells.push(written);
+      } else if (!(prior && present(prior[c]) && proven(endOf(prior), c === 'reserves' ? Number(prior[c]) / FROM_CRORE[prior.unit] : Number(prior[c])))) {
+        const taken = withdraw('financial_statements', key, c, prior?.[c]);
+        if (taken) cells.push(taken);
+      }
+    }
+    for (const c of WITHHELD_RATIO_COLUMNS) {
       const taken = withdraw('financial_statements', key, c, prior?.[c]);
       if (taken) cells.push(taken);
     }
@@ -346,6 +389,13 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       for (const column of BALANCE_PAIR) push(column, null);
     }
   }
+  if (input.backupPe) {
+    const proven = 'pe' in input.backupPe ? input.backupPe : null;
+    if ('refused' in input.backupPe) plan.skipped.push(`financial_data.backupPe: ${input.backupPe.refused}`);
+    push('backupPe', proven ? proven.pe.toFixed(2) : null);
+    push('backupPeYear', proven ? String(proven.fiscalYear) : null);
+    push('backupPeCap', proven ? proven.priceCap.toFixed(2) : null);
+  }
   for (const column of FINANCIAL_DATA_WITHHELD) {
     const taken = withdraw('financial_data', '', column, stored[column]);
     if (taken) plan.financialData.push(taken);
@@ -372,6 +422,7 @@ function onePerYear(periods: readonly Period[]): Period[] {
     return rivals.length === 0 || (p.end.endsWith('-03-31') && !rivals.some((q) => q.end.endsWith('-03-31')));
   });
 }
+
 
 const unconfirmedYear = (year: number): string => `FY${year} holds document figures whose basis nothing confirms`;
 

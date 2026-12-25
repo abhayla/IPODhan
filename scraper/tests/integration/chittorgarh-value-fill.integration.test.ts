@@ -90,6 +90,22 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect([shown.roce ?? null, shown.nav ?? null]).toEqual([null, null]); // D103: ratios are withheld
   });
 
+  it('stores the proven pre-issue P/E and its year for the page, never as pe_ratio (OD-331)', async () => {
+    const alps = readFileSync(
+      fileURLToPath(new URL('../fixtures/chittorgarh/chittorgarh-alps-digital-devices-detail-2026-12-24.html', import.meta.url)),
+      'utf8'
+    );
+    await db.update(schema.ipos).set({ companyName: readChittorgarhIssuerPageName(alps)! }).where(eq(schema.ipos.id, IPO_ID));
+    await runChittorgarhValueFill({
+      ...makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => alps, logger: silent }),
+      pageIsOwn: async () => true,
+      loadCandidates: async () => [
+        { ipoId: IPO_ID, slug: 'd94-fill-test', companyName: readChittorgarhIssuerPageName(alps)!, verifierUrl: 'https://www.chittorgarh.com/ipo/alps-digital-devices-ipo/3362/', priceCap: 118, current: true },
+      ],
+    });
+    expect(await data()).toMatchObject({ backupPe: '9.28', backupPeYear: 2026, backupPeCap: '118.00', peRatio: null });
+  });
+
   it('writes nothing decided on an older read, and marks the basis flag it set (R-PR2166 W3, W8)', async () => {
     const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
     const candidate = { ipoId: IPO_ID, slug: 'd94-fill-test', companyName: readChittorgarhIssuerPageName(HTML)!, verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/', current: true };
@@ -205,6 +221,26 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect((await data()).profitFy2022).toBe('3.00');
     expect((await data()).reservesAndSurplus).toBeNull();
     expect(await statement(2026)).toBeUndefined();
+  });
+
+  it('fills profit only where the stored RHP text prints the same number for that year (D104)', async () => {
+    await run();
+    expect((await statement(2026)).pat).toBeNull(); // no filing text stored
+    const [doc] = await db.select().from(schema.documents).where(eq(schema.documents.ipoId, IPO_ID));
+    await db.insert(schema.documentPages).values({
+      documentId: doc.id,
+      pageNumber: 1,
+      text: [
+        'RESTATED CONSOLIDATED STATEMENT OF PROFIT AND LOSS',
+        '(₹ in lakhs)',
+        'Particulars 31.03.2026 31.03.2025 31.03.2024',
+        'Profit after tax for the year 2,340.00 1,650.00 1,027.00',
+      ].join('\n'),
+    } as never);
+    await run();
+    expect((await statement(2026)).pat).toBe('23.40');
+    expect((await statement(2024)).pat).toBe('10.27');
+    expect((await statement(2025)).pat).toBeNull(); // the filing prints 16.50, the page 16.54
   });
 
   it('never replaces a figure a document wrote', async () => {

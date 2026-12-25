@@ -35,8 +35,8 @@ const field = (fields: TextFactsInput['fields'], name: string) => fields[name] a
 describe('textFactSwitches', () => {
   it('follows the slot for About, strengths, objects and sellers (OD-302, OD-318)', () => {
     expect(textFactSwitches({ DEPLOY_SLOT: 'staging' })).toEqual(ALL_ON);
-    // OD-318, OD-322: the readers proven for production.
-    expect(textFactSwitches({ DEPLOY_SLOT: 'prod' })).toEqual({ ...ALL_OFF, strengths: true, objectsQuoted: true, sellingShareholders: true });
+    // OD-318, OD-319, OD-322: the readers proven for production.
+    expect(textFactSwitches({ DEPLOY_SLOT: 'prod' })).toEqual({ ...ALL_OFF, about: true, strengths: true, objectsQuoted: true, sellingShareholders: true });
   });
 
   it('is off with no slot and no setting', () => {
@@ -151,6 +151,21 @@ describe('textFactsFromExtraction', () => {
     expect(textFactsFromExtraction(input({ fields, context })).sellers).toEqual([]);
   });
 
+  it('holds the list against the total a cover sentence states when no other count was read', () => {
+    const fields = structuredClone(REAL.fields!);
+    const context = { segment: 'MAINBOARD' };
+    const stated = (value: number) => ({ value, page: 1, check: { name: 'offer_for_sale_sentence_read', passed: true } }) as never;
+    fields.ofs_stated_shares = stated(2_515_000);
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toHaveLength(8);
+    fields.ofs_stated_shares = stated(3_000_000);
+    expect(textFactsFromExtraction(input({ fields, context })).sellers).toEqual([]);
+    const rupees = structuredClone(REAL.fields!);
+    const list = field(rupees, 'selling_shareholders');
+    list.value = list.value.map((r: Record<string, unknown>) => ({ ...r, sharesOffered: null, amountInr: 10_000_000 }));
+    rupees.ofs_stated_amount_rupees = stated(80_000_000);
+    expect(textFactsFromExtraction(input({ fields: rupees, context })).sellers).toHaveLength(8);
+  });
+
   it("never saves a draft's seller list", () => {
     expect(textFactsFromExtraction(input({ docType: 'DRHP' })).sellers).toEqual([]);
   });
@@ -172,6 +187,20 @@ describe('textFactsFromExtraction', () => {
     const fields = structuredClone(REAL.fields!);
     field(fields, 'selling_shareholders').value[0].sharesOffered = 5225000;
     expect(textFactsFromExtraction(input({ fields })).sellers).toEqual([]);
+  });
+
+  // Waiver of 24 Dec 2026 (row E-objects-peers-left), Conceptia's figures: a plain "Particulars | Amount" table
+  // printing the total cost (4,679.76 lakhs, of which the issue pays 990) must not be saved as the issue amount.
+  it('refuses a total-cost list above the fresh issue, leaving objects blank', () => {
+    const fields = structuredClone(REAL.fields!);
+    const row = field(fields, 'objects_table').value[0];
+    field(fields, 'objects_table').value = [
+      { ...row, label: 'Funding working capital requirements of our company', printed_amount: 4679.76, printed_unit: 'lakhs', amount_cr: 46.7976 },
+      { ...row, serial: 2, label: 'General corporate purposes', printed_amount: null, printed_unit: 'lakhs', amount_cr: null, check: 'not_priced_yet' },
+    ];
+    const facts = textFactsFromExtraction(input({ fields, context: { freshIssueInr: 210_700_000 } }));
+    expect(facts.objectives).toBeNull();
+    expect(facts.refused.join(' ')).toContain('objectives');
   });
 
   it('drops the objects table when an amount is not the printed one, or above the fresh issue', () => {

@@ -103,3 +103,22 @@ describe('loadBlankReasons', () => {
     expect(new Set(Object.values(reasons))).toEqual(new Set(['UNCONFIRMED']));
   });
 });
+
+describe('blankEvidence: objects of the issue', () => {
+  const row = (ruleId: string, cause: string) => ({ tableName: 'ipos', fieldName: 'objectives', ruleId, documentId: rhp.id, cause });
+  it('a pure offer for sale makes the objects not applicable', () => {
+    const e = evidence({ failures: [row('NOT_PRINTED', 'RHP objects_of_offer: no_fresh_issue_pure_offer_for_sale')] });
+    expect([...e.valueNotApplicable]).toEqual(['ipos.objectives']);
+    expect([...e.unconfirmed]).toEqual([]);
+  });
+  it('figures that differ in the filing carry the page', () => {
+    const e = evidence({ failures: [row('EXTRACTION_FAILED', 'RHP objects_table: objects_figures_differ_between_pages (page 24)')] });
+    expect([...e.filingDisagrees]).toEqual([['ipos.objectives', 24]]);
+    expect([...e.unconfirmed]).toEqual([]);
+  });
+  it('an older reader proves nothing', () => {
+    const e = evidence({ failures: [row('EXTRACTION_FAILED', 'RHP objects_table: objects_figures_differ_between_pages (page 24)')], reads: [] });
+    expect(e.filingDisagrees.size).toBe(0);
+    expect([...e.unconfirmed]).toEqual(['ipos.objectives']);
+  });
+});
