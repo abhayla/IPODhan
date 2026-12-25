@@ -933,6 +933,19 @@ export const documentPages = pgTable(
 // ==================== TABLE 5b: DOCUMENT_FETCH_STATE (T-403 WP B) ====================
 
 /**
+ * OD-358: the reader's answer for every field at the last completed read of a document. Its own table,
+ * not a `documents` column, because the public API returns `documents` rows whole.
+ */
+export const documentFieldStates = pgTable('document_field_states', {
+  documentId: uuid('document_id')
+    .primaryKey()
+    .references(() => documents.id, { onDelete: 'cascade' }),
+  readerVersion: varchar('reader_version', { length: 50 }).notNull(),
+  answers: jsonb('answers').$type<Record<string, { s: string; r?: string; p?: number }>>().notNull(),
+  readAt: timestamp('read_at').defaultNow().notNull(),
+});
+
+/**
  * One row per (ipo_id, doc_type): what we WANT, what we have, and what happened.
  *
  * Why a new table rather than a column on `documents`: `documents` only has rows

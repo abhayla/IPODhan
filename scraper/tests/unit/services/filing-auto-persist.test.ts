@@ -3169,3 +3169,31 @@ describe('selectPendingFilings — a field switch turned on since the read (OD-3
     }
   });
 });
+
+// OD-358: the reader's per-field answers are saved with a completed read, and only then.
+describe('processPendingFilings keeps the reader answers (OD-358)', () => {
+  const answered = (): FilingExtraction => ({
+    ...extraction(),
+    fields: {
+      borrowings: { value: null, state: 'MISSED', check: { passed: true, detail: 'borrowings_not_in_document' } },
+    } as never,
+  });
+
+  it('passes the answers and the reader version with the COMPLETED write', async () => {
+    process.env.ENABLE_FILING_AUTO_PERSIST = 'true';
+    MOCK_FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST = true;
+    const d = deps({ runExtractor: vi.fn(() => ({ ok: true as const, extraction: answered() })) });
+
+    await processPendingFilings(IPO, d);
+
+    expect(d.setDocumentExtractionState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'COMPLETED',
+        fieldAnswers: {
+          readerVersion: EXTRACTOR_VERSION,
+          answers: { borrowings: { s: 'MISSED', r: 'borrowings_not_in_document' } },
+        },
+      })
+    );
+  });
+});
