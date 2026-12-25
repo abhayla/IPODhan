@@ -3428,8 +3428,9 @@ export async function persistFilingExtraction(
           const rank = statementRank(rowKey, col);
           if (!restatesDraft || rank.keepStored || !rank.storedDocument) return v;
           if (rank.storedDocument.docType === 'DRHP') return null;
-          // E-cross-doc-advert-veto: a figure this document reads from its text layer is not withheld because of
-          // one a lower-ranked document stored (an advert's OCR read). Equal or higher rank is still compared.
+          // OD-345: a text-layer figure is not withheld because of one a lower-ranked price band advert stored
+          // (an OCR read). Every other stored document stays compared, so one text misread cannot replace it.
+          if (rank.storedDocument.docType !== 'PRICE_BAND_AD') return v;
           const textRead = (columnMark(extraction, 'financial_statements', col) ?? documentMark(extraction))?.sourceText === 'TEXT';
           const incomingDocument = { docType: options.docType, documentId: options.documentId ?? null };
           return textRead && incomingDocumentOutranksStored(rank.storedDocument, incomingDocument, col, 'financial_statements') === true ? null : v;

@@ -395,16 +395,12 @@ describe('a stored figure from a lower-ranked document does not withhold the fin
     expect(Number(s.fd.revenueFy2024)).toBeCloseTo(1272.7, 2); // crore
   });
 
-  it('writes them over an earlier figure of a document the prospectus outranks', async () => {
-    const s = stored('RHP');
-    await persist(s.deps, textRead(), 'PROSPECTUS');
-    expect(written(s)).toEqual([127270.1, 187362.1, 254992.6]);
-  });
-
   it.each([
     ['another prospectus', 'PROSPECTUS', 'PROSPECTUS'],
     ['another RHP', 'RHP', 'RHP'],
     ['a corrigendum', 'CORRIGENDUM', 'RHP'],
+    ['an RHP, so one prospectus misread cannot replace it', 'RHP', 'PROSPECTUS'],
+    ['a corrigendum, against a prospectus', 'CORRIGENDUM', 'PROSPECTUS'],
     ['an advert, which outranks an RHP for a post-issue figure', 'PRICE_BAND_AD', 'RHP'],
   ] as const)('is still withheld by %s', async (_name, storedType, incomingType) => {
     const s = stored(storedType);
