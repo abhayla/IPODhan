@@ -45,6 +45,7 @@
     "./write-path": "./src/write-path/index.ts",
     "./logger-flush": "./src/logger-flush.ts",
     "./utils/slug": "./src/utils/slug.ts",
+    "./utils/syndicate-member-name": "./src/utils/syndicate-member-name.ts",
     "./utils/slot-switches": "./src/utils/slot-switches.ts",
     "./utils/promoter-holding-check": "./src/utils/promoter-holding-check.ts",
     "./utils/stated-returns": "./src/utils/stated-returns.ts",
