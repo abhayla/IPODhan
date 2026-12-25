@@ -105,7 +105,7 @@ for (const ipo of mapped) {
   const ours = readSitePage(text, today);
   unknownNoteWording(text).forEach((w) => unknownWording.add(w));
   Object.values(ours).forEach((v) => { if (v.unknown) unknownWording.add(v.words); });
-  Object.values(reasons).forEach((r) => { const code = r?.reason ?? r; if (!REASON_TEXT[code]) unknownWording.add(`reason code ${code}`); });
+  Object.values(reasons).forEach((r) => { const code = r?.reason ?? r; if (typeof code === 'string' && !REASON_TEXT[code]) unknownWording.add(`reason code ${code}`); });
   const cg = await other(ipo.verifierUrl, 'cg');
   const ipw = await other(`https://ipowatch.in/${ipo.slug.replace(/-ltd$|-limited$/, '')}-ipo-details/`, 'ipowatch');
   const ctx = {

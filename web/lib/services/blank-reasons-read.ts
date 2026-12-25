@@ -25,11 +25,15 @@ import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/ex
 
 const STATED_ABSENCE: ReadonlySet<string> = new Set(staged.reasons.map((r) => r.reason));
 
+// scraper/scripts/anchor_portion_statement.py.
+const NO_ANCHOR_REASON = 'offer_has_no_anchor_portion';
+
 /** Stated reasons that mean there is nothing to state, rather than something left out. */
 const NOTHING_TO_STATE: ReadonlySet<string> = new Set([
   'no_fresh_issue_pure_offer_for_sale',
   'not_ascertainable_loss',
   'promoters_issuer_states_no_identifiable_promoter',
+  NO_ANCHOR_REASON,
 ]);
 
 const OFFER_TERMS: ReadonlySet<string> = new Set(['PRICE_BAND_AD', 'RHP', 'PROSPECTUS']);
@@ -43,6 +47,7 @@ const FEEDS: Readonly<Record<string, readonly BlankFieldKey[]>> = {
   'ipos.lotSize': ['ipos.lotSize', 'ipos.minInvestment'],
   'ipos.listingExchange': ['ipos.listingExchanges'],
   'ipo_details.leadManagers': ['ipos.leadManagers'],
+  'ipo_details.anchorSharesOffered': ['anchor'],
   'peer_companies.companyName': ['peers'],
   'promoters.name': ['promoters', 'promoterHolding'],
   'ipo_risk_factors.heading': ['riskFactors'],
@@ -72,6 +77,7 @@ export function blankEvidence(rows: EvidenceRows) {
   const valueNotApplicable = new Set<string>();
   const unconfirmed = new Set<string>();
   const filingDisagrees = new Map<string, number>();
+  let noAnchorStated = false;
   const usable = rows.documents.filter(
     (d) => FINAL_DOCUMENTS.has(d.type) && d.extractionStatus === 'COMPLETED' && d.isActive !== false
   );
@@ -101,6 +107,7 @@ export function blankEvidence(rows: EvidenceRows) {
     if (!STATED_ABSENCE.has(reason) || !readByCurrentReader(f.documentId)) continue;
     const target = NOTHING_TO_STATE.has(reason) ? valueNotApplicable : statedAbsent;
     for (const k of fieldsFor(column)) target.add(k);
+    if (reason === NO_ANCHOR_REASON) noAnchorStated = true;
   }
 
   for (const p of rows.plan) {
@@ -113,7 +120,7 @@ export function blankEvidence(rows: EvidenceRows) {
   for (const f of rows.failures) {
     if (refusedColumns([f]).size > 0) for (const k of fieldsFor(`${f.tableName}.${f.fieldName}`)) if (unconfirmed.has(k)) refused.add(k);
   }
-  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees };
+  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees, noAnchorStated };
 }
 
 /**

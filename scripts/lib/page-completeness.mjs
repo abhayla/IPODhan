@@ -54,6 +54,12 @@ export function pageText(html) {
 }
 
 const value = (v) => ({ value: v, words: null });
+// The reservation block's own sentence: the filing prints no category counts until the price is fixed.
+const BLANK_COUNTS = /offer document leaves the share counts for institutional[^\n]{0,80}blank/i;
+const orBlankInFiling = (read) => (t) => {
+  const got = read(t);
+  return got.value || !BLANK_COUNTS.test(t) ? got : { value: false, words: 'blank in the offer document until the price is fixed', proven: true };
+};
 
 // "Label\nvalue" tile. A blank word under the label is returned as the reason the page gives.
 const tile = (label) => (t) => {
@@ -130,8 +136,8 @@ export const FIELDS = [
   F('about', 'About', 'About the company', followed(/\n## Business Model[ \t]*\n/), yes(/## About /), yes(/## About Company/), 'ipos.companyDescription'),
   F('strengths', 'About', 'Competitive strengths', followed(/## (Company|Competitive) strengths[^\n]*\n(As stated[^\n]*\n)?/i), yes(/Competitive Strengths/i), yes(/## Strengths/), 'ipo_details.competitiveStrengths'),
   F('reservationPct', 'Reservation', 'Reservation by category (%)', has(/## Issue reservation|Share allocation across/i), yes(/## Issue Reservation/), yes(/## Issue Reservation/), 'reservation'),
-  F('reservationShares', 'Reservation', 'Shares reserved per category', has(/Shares Offered \| Max Allottees \|[\s\S]{0,600}?%\s*\|\s*\d[\d,]{2,}|Shares reserved/i), yes(/Investor Category \|/i), yes(/Investor Category \| Shares Offered/i), 'reservation'),
-  F('maxAllottees', 'Reservation', 'Maximum allottees', has(/%\s*\|\s*\d[\d,]*\s*\|\s*\d[\d,]*\s*\||Maximum (retail )?allottees\s*\n\s*\d/i), yes(/Max Allottees[\s\S]{0,900}?%\s*\|\s*\d[\d,]*\s*\|/i), never),
+  F('reservationShares', 'Reservation', 'Shares reserved per category', orBlankInFiling(has(/Shares Offered \| Max Allottees \|[\s\S]{0,600}?%\s*\|\s*\d[\d,]{2,}/i)), yes(/Investor Category \|/i), yes(/Investor Category \| Shares Offered/i), 'reservation'),
+  F('maxAllottees', 'Reservation', 'Maximum allottees', orBlankInFiling(has(/%\s*\|\s*\d[\d,]*\s*\|\s*(sNII\s*)?\d[\d,]*\*?|Maximum (retail )?allottees\s*\n\s*\d/i)), yes(/Max Allottees[\s\S]{0,900}?%\s*\|\s*\d[\d,]*\s*\|/i), never),
   F('lotTable', 'Lot', 'Lot table', has(/Application \| Lots \| Shares/), yes(/Retail \(Min\)/i), yes(/Retail\) \(Min\)/i), 'ipos.lotSize'),
   F('anchorFigures', 'Anchor', 'Anchor date, shares, amount', tile('Anchor Portion'), yes(/Anchor Portion/i), never, 'anchor'),
   F('anchorList', 'Anchor', 'Anchor investor list', followed(/## Individual Investor Allocations[^\n]*\n/), never, yes(/## IPO Anchor Investors/), 'anchor'),
@@ -209,5 +215,7 @@ export function classify({ key, ours, na, cg, ipw, apiReason = null, unread = fa
   if (NOT_MEASURABLE.has(key)) return 'not_measurable';
   if (cg && ipw) return 'fail_two_sites';
   if (cg || ipw) return 'fail_one_site';
+  if (!unread && ANCHOR.has(key) && apiReason === 'NOT_APPLICABLE') return 'not_applicable';
+  if (ours.proven) return 'valid_reason';
   return !unread && PROVEN.has(apiReason) ? 'valid_reason' : 'fail_no_proof';
 }

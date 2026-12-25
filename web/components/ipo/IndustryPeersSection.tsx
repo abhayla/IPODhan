@@ -41,7 +41,7 @@ export function IndustryPeersSection({
     <div className="ds-card">
       <h3 className="ds-card-title">Recently listed in {sector}</h3>
       <p className="mb-2 text-[13px] text-muted-foreground">
-        {count} IPOs in this industry listed in the past 12 months.
+        {count === 1 ? '1 IPO' : `${count} IPOs`} in this industry listed in the past 12 months.
         {listingDayGain && ` Median listing-day gain ${gain(listingDayGain.median)} (${listingDayGain.from} of ${count}).`}
         {medianPe && ` Median P/E at issue price ${figure(medianPe.median)}x (${medianPe.from} of ${count}).`}
         {peRatio !== null && ` ${companyName} ${listed ? 'was' : 'is'} priced at ${figure(peRatio)}x earnings.`}
