@@ -88,24 +88,6 @@ function toCount(raw: string | undefined): number | undefined {
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
-/** What may stand between two cells of one row: punctuation, "Equity Shares" and a percentage. */
-const NEXT_CELL = String.raw`^[^0-9A-Za-z]{0,8}(?:(?:Equity\s*)?Shares[^0-9A-Za-z]{0,8})?(?:\d{1,2}\.\d{1,2}\s*%[^0-9A-Za-z]{0,8})?`;
-
-/** Every count of every row carrying this label, so a second column (old beside new) is seen. */
-function allCounts(text: string, label: string, gap = 12): number[] {
-  const first = new RegExp(`${label}[^0-9]{0,${gap}}?${COUNT}`, 'gi');
-  const next = new RegExp(`${NEXT_CELL}${COUNT}`, 'i');
-  return [...text.matchAll(first)].flatMap((m) => {
-    const cells = [m[1]];
-    let rest = text.slice((m.index ?? 0) + m[0].length);
-    for (let cell = next.exec(rest); cell; cell = next.exec(rest)) {
-      cells.push(cell[1]);
-      rest = rest.slice(cell[0].length);
-    }
-    return cells.map(toCount).filter((n): n is number => n !== undefined);
-  });
-}
-
 interface Reading {
   values: CorrectedValues;
   unread: Set<CountField>;
@@ -117,25 +99,47 @@ function take(r: Reading, field: CountField, value: number | undefined): void {
 }
 
 const MARKET_MAKER = String.raw`Market\s*Maker\s*Reservation\s*Portion`;
-const TOTAL_ROW = String.raw`Total\s*I?ssue(?!\s*(?:Size\s*)?\d*%)`;
 
-/** A one-column corrected table: "Market Maker Reservation Portion 1,26,400 ... Total Issue 25,07,200". */
-function readTable(text: string, r: Reading): void {
-  const marketMaker = [...new Set(allCounts(text, MARKET_MAKER))];
-  const net = allCounts(text, String.raw`Net\s*I?ssue\s*to\s*(?:the\s*)?Public`);
-  const total = [...new Set(allCounts(text, TOTAL_ROW))];
-  if (marketMaker.length === 0 || total.length === 0) return;
-  // One count per row (old beside new is not told apart), and the rows must add up.
-  const found =
-    marketMaker.length === 1 && total.length === 1 && net.includes(total[0] - marketMaker[0])
-      ? { t: total[0], m: marketMaker[0] }
-      : undefined;
-  take(r, 'totalSharesFloor', found?.t);
-  take(r, 'totalSharesCap', found?.t);
-  take(r, 'marketMakerShares', found?.m);
-  // The count after the offer has no exact check inside such a table (a misread digit passes a printed
-  // percentage), so a corrected one is awaited.
-  if (/Post[\s-]*(?:I?ssue|Offer)\s*Number\s*of\s*(?:Equity\s*)?Shares/i.test(text)) r.unread.add('sharesPostIssue');
+/*
+ * A table is read only in a layout seen in a real notice, row by row: label, number and unit together,
+ * then proved by a second figure of the same notice. Any other layout changes nothing and is logged. A
+ * new layout is added from a real notice, with that text as its test.
+ */
+
+/** Apar, Financial Express 16 Dec 2026: the sentence, the column heading, then one count per row. */
+const APAR_CUE = /allocation\s*of\s*Equity\s*Shares\s*shall\s*be\s*read\s*as\s*follows\s*:/gi;
+const APAR_HEADER = /No\.?\s*of\s*Equity\s*Shares\s*Percentage/i;
+const PERCENT = String.raw`(\d{1,2}\.\d{1,2})\s*%\s*f?of`;
+const APAR_ROWS = {
+  marketMaker: { label: MARKET_MAKER, row: `${MARKET_MAKER}\\s*${COUNT}\\s*${PERCENT}\\s*the\\s*Total\\s*issue` },
+  net: { label: String.raw`Net\s*I?ssue\s*to\s*Public`, row: String.raw`Net\s*I?ssue\s*to\s*Public\s*` + `${COUNT}\\s*${PERCENT}\\s*the\\s*post` },
+  total: { label: String.raw`Total\s*I?ssue`, row: String.raw`Total\s*I?ssue\s*` + `${COUNT}(?!\\s*[.,]?\\s*\\d)` },
+};
+
+/** The one match of a row, or null. Every "label then number" in the table must be that whole row. */
+function wholeRow(segment: string, { label, row }: { label: string; row: string }): { count: number; percent: number } | null {
+  const labelled = [...segment.matchAll(new RegExp(`${label}\\s*(?=\\d)`, 'gi'))].length;
+  const rows = [...segment.matchAll(new RegExp(row, 'gi'))];
+  if (rows.length !== 1 || labelled !== 1) return null;
+  const count = toCount(rows[0][1]);
+  return count === undefined ? null : { count, percent: Number(rows[0][2] ?? 0) };
+}
+
+function readCountTable(segment: string, r: Reading): boolean {
+  if (!APAR_HEADER.test(segment)) return false;
+  const marketMaker = wholeRow(segment, APAR_ROWS.marketMaker);
+  const net = wholeRow(segment, APAR_ROWS.net);
+  const total = wholeRow(segment, APAR_ROWS.total);
+  if (!marketMaker || !net || !total) return false;
+  // Second proof: the parts add up, and the printed percentage of the issue ties.
+  if (marketMaker.count + net.count !== total.count) return false;
+  if (Math.abs((marketMaker.count / total.count) * 100 - marketMaker.percent) > 0.006) return false;
+  take(r, 'totalSharesFloor', total.count);
+  take(r, 'totalSharesCap', total.count);
+  take(r, 'marketMakerShares', marketMaker.count);
+  // Named in the table with nothing in it to prove a count, so a corrected one is awaited.
+  if (/Post[\s-]*(?:I?ssue|Offer)\s*Number\s*of\s*(?:Equity\s*)?Shares/i.test(segment)) r.unread.add('sharesPostIssue');
+  return true;
 }
 
 /** "The Market Maker Reservation Portion shall be read as" with no count readable after it (Harit). */
@@ -151,8 +155,13 @@ function amountAfter(segment: string): number | undefined {
   return digits.length > 2 ? Number(digits) / 100 : undefined;
 }
 
-/** The "Fresh issue / Offer for sale at floor and cap" table of a main-board notice. */
-function readFloorCapTable(text: string, floor: number | null, cap: number | null, r: Reading): void {
+/** InCred, Financial Express 9 Dec 2026: "At Floor Price / At Cap Price", a count and an amount for each. */
+const FLOOR_CAP_HEADER = /At\s*Floor\s*Price[\s\S]{0,80}?At\s*Cap\s*Price/i;
+const SHARE_UNIT = /No\.?\s*of\s*Equity\s*Shares/i;
+function readFloorCapTable(text: string, floor: number | null, cap: number | null, r: Reading): boolean {
+  if (!FLOOR_CAP_HEADER.test(text) || !SHARE_UNIT.test(text)) return false;
+  // Words inside a row, or more cells than floor and cap, make it another layout.
+  let otherLayout = false;
   // A row ends where the next one starts, so a cell of the next row can never stand in for a misread one.
   const row = (label: string, ends: string): Array<{ shares: number; after: string }> | null => {
     const occurrences = [...text.matchAll(new RegExp(label, 'gi'))];
@@ -162,7 +171,9 @@ function readFloorCapTable(text: string, floor: number | null, cap: number | nul
       const end = rest.search(new RegExp(ends, 'i'));
       const segment = end < 0 ? rest : rest.slice(0, end);
       const re = /(?<![\d.,])(\d{1,3} ?[ ,.]? ?\d{3} ?[ ,.]? ?\d{3}|\d{7,10})/g;
-      return [...segment.matchAll(re)].map((m) => ({
+      const cells = [...segment.matchAll(re)];
+      if (/[A-Za-z]/.test(segment) || cells.length > 2) otherLayout = true;
+      return cells.map((m) => ({
         shares: toCount(m[1]) as number,
         after: segment.slice((m.index ?? 0) + m[0].length),
       }));
@@ -185,7 +196,7 @@ function readFloorCapTable(text: string, floor: number | null, cap: number | nul
   const sale = row(String.raw`Offer\s*For\s*Sale(?=\s*\d)`, 'Total');
   const total = row(String.raw`Total\s*(?:Offer|Issue)\s*Size(?=\s*\d)`, 'Post');
   const post = row(String.raw`Post[\s-]*(?:Offer|Issue)\s*market\s*capitali[sz]ation(?:\s*of\s*the\s*Company)?(?=\s*\d)`, String.raw`Consider|BID`);
-  if (!fresh || !sale) return;
+  if (!fresh || !sale || otherLayout) return false;
   const freshFloor = proven(fresh, floor);
   const freshCap = proven(fresh, cap);
   const saleFloor = proven(sale, floor);
@@ -221,6 +232,7 @@ function readFloorCapTable(text: string, floor: number | null, cap: number | nul
     take(r, 'totalSharesCap', atCap ? totalCap : undefined);
   }
   if (post) take(r, 'sharesPostIssue', heldAgrees ? postCap : undefined);
+  return true;
 }
 
 function decimal(raw: string): number {
@@ -240,13 +252,7 @@ function readPairs(text: string, v: CorrectedValues): void {
   if (holding) v.promoterHoldingPost = { new: Number(holding[1]), old: Number(holding[2]) };
 }
 
-/** What a correction sentence must be about for the table after it to be the corrected offer table. */
-const TABLE_SUBJECT =
-  /allocation\s*of\s*(?:the\s*)?Equity\s*Shares|Fresh\s*(?:Offer|Issue)|Offer\s*for\s*Sale|Total\s*(?:Offer|Issue)\s*Size|Market\s*Maker\s*Reservation/i;
-const SUBJECT_BEFORE = 220;
-const TABLE_AFTER = 1500;
-
-/** What we hold for the company a notice is about. */
+/** The company a notice is about, with the share counts its older filing printed. */
 export interface NoticeCompany {
   name: string;
   counts: Partial<Record<CountField, number>>;
@@ -257,38 +263,28 @@ const GENERIC_WORDS = new Set(['limited', 'private', 'india', 'indian', 'industr
 /** A corrected count stays close to the one filed; a neighbouring advertisement's does not. */
 const NEAR = 0.1;
 
-/**
- * Is this table plainly this company's? The page names the company, and the table's counts are near the
- * ones we hold. OCR mixes the columns of a newspaper page, so names between the rows prove nothing.
- */
-function isOwnTable(page: string, segment: string, read: Reading, company: NoticeCompany): boolean {
-  const words = company.name.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2);
+function namesCompany(page: string, name: string): boolean {
+  const words = name.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2);
   const distinct = words.filter((w) => !GENERIC_WORDS.has(w));
-  const ours = distinct.length > 0 ? distinct : words;
-  if (!ours.some((w) => squash(page).includes(w))) return false;
-  const near = (n: number, held: number): boolean => Math.abs(n - held) <= held * NEAR;
-  const rows: Array<[string, number | undefined]> = [
-    [MARKET_MAKER, company.counts.marketMakerShares],
-    [TOTAL_ROW, company.counts.totalSharesCap],
-  ];
-  const rowsAgree = rows.every(([label, held]) => {
-    const found = held === undefined ? [] : allCounts(segment, label);
-    return found.length === 0 || found.some((n) => near(n, held!));
-  });
-  return (
-    rowsAgree &&
-    COUNT_FIELDS.every((field) => {
-      const n = read.values[field];
-      const held = company.counts[field];
-      return n === undefined || held === undefined || near(n, held);
-    })
-  );
+  return (distinct.length > 0 ? distinct : words).some((w) => squash(page).includes(w));
 }
 
+/** The page names the company, and every count that can be compared is near the filed one. None: no. */
+function isOwnTable(page: string, read: Reading, company: NoticeCompany): boolean {
+  if (!namesCompany(page, company.name)) return false;
+  const compared = COUNT_FIELDS.flatMap((field) => {
+    const n = read.values[field];
+    const filed = company.counts[field];
+    return n === undefined || filed === undefined ? [] : [Math.abs(n - filed) <= filed * NEAR];
+  });
+  return compared.length > 0 && compared.every(Boolean);
+}
+
+const TABLE_AFTER = 1500;
+
 /**
- * A scanned newspaper page also carries other companies' advertisements and repeats of unchanged tables,
- * so a table is read only where this page's own correction sentence introduces it. Tables introduced
- * twice with different counts are unread.
+ * A scanned newspaper page also carries other companies' advertisements, so a table is read only right
+ * after a correction sentence, in a known layout. Tables read twice with different counts are unread.
  */
 function readTables(
   pages: readonly string[],
@@ -300,23 +296,26 @@ function readTables(
   const readings: Reading[] = [];
   for (const page of pages) {
     const text = page.replace(/\s+/g, ' ');
-    for (const cue of text.matchAll(CUE)) {
-      // "NEW table instead of OLD table": what follows these words is the old one.
-      if (/^instead/i.test(cue[0])) continue;
-      const at = cue.index ?? 0;
-      const end = at + cue[0].length;
-      if (!TABLE_SUBJECT.test(text.slice(Math.max(0, at - SUBJECT_BEFORE), end))) continue;
-      const segment = text.slice(end, end + TABLE_AFTER);
-      const one: Reading = { values: {}, unread: new Set() };
-      readTable(segment, one);
-      readFloorCapTable(segment, price.floor, price.cap, one);
-      const found = Object.keys(one.values).length > 0 || one.unread.size > 0;
-      if (found && company && !isOwnTable(text, segment, one, company)) {
-        unclear = true;
-        continue;
+    const layouts = [
+      { cue: APAR_CUE, read: readCountTable },
+      { cue: CUE, read: (segment: string, one: Reading) => readFloorCapTable(segment, price.floor, price.cap, one) },
+    ];
+    let known = false;
+    for (const layout of layouts) {
+      for (const cue of text.matchAll(layout.cue)) {
+        const end = (cue.index ?? 0) + cue[0].length;
+        const one: Reading = { values: {}, unread: new Set() };
+        if (!layout.read(text.slice(end, end + TABLE_AFTER), one)) continue;
+        known = true;
+        if (company && !isOwnTable(text, one, company)) {
+          unclear = true;
+          continue;
+        }
+        readings.push(one);
       }
-      readings.push(one);
     }
+    // A share table in a layout we do not know is left for a person to check.
+    if (!known && /(?:Market\s*Maker\s*Reservation\s*Portion|Fresh\s*Issue)\s*\d/i.test(text)) unclear = true;
   }
   for (const field of COUNT_FIELDS) {
     const seen = new Set(readings.flatMap((x) => (x.values[field] === undefined ? [] : [x.values[field]!])));
@@ -353,7 +352,9 @@ export function readNotice(
   }
 
   const unclearTable = readTables(pageTexts, price, r, company);
-  readRedefinition(text, r);
+  // Awaiting a cell is a write too: only for a page that names the company and a figure the filing printed.
+  const namesUs = (page: string) => !company || (company.counts.marketMakerShares !== undefined && namesCompany(page, company.name));
+  readRedefinition(pageTexts.filter(namesUs).join(' ').replace(/\s+/g, ' '), r);
   readPairs(text, r.values);
   if (r.values.totalSharesCap !== undefined) topics.add('offer_shares');
   if (r.values.netWorth) topics.add('net_worth');

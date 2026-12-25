@@ -253,7 +253,7 @@ type ReceiptDb = ConstructorParameters<typeof FieldSourcesRepository>[0];
 type ApplyDb = NoticeDb & { transaction<T>(run: (tx: NoticeDb & ReceiptDb) => Promise<T>): Promise<T> };
 type ReceiptCache = ConstructorParameters<typeof FieldSourcesRepository>[1];
 
-/** The share counts held now; a notice's table must be near them to be this company's. */
+/** The share counts the older filing printed; a notice's table must be near them. */
 export function heldCounts(stored: StoredFigures): Partial<Record<CountField, number>> {
   const counts: Partial<Record<CountField, number>> = {};
   for (const [field, table, column] of COUNT_COLUMNS) {
@@ -272,14 +272,6 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
 
   const [price] = await rows(db, sql`SELECT price_range_min, price_range_max, company_name FROM ipos WHERE id = ${ipoId}::uuid`);
   const band = { floor: num(price?.price_range_min), cap: num(price?.price_range_max) };
-  // Read before the verdict: the counts held decide which tables are this company's.
-  const actual = await loadStored(db, ipoId);
-  const company = { name: String(price?.company_name ?? ''), counts: heldCounts(actual) };
-  const verdict = combineVerdicts(
-    read.map((n) => readNotice(n.pages, band, company)),
-    read.map(noticeDate),
-    read.map((n) => n.seen_date?.slice(0, 10) ?? null)
-  );
   const notice = read[read.length - 1];
   const documentId = notice.id;
   const exchange = /bseindia/i.test(notice.url ?? '') ? 'BSE' : 'NSE';
@@ -299,6 +291,7 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
     written.set(at, [...(written.get(at) ?? []), String(r.value2)]);
   }
 
+  const actual = await loadStored(db, ipoId);
   // Plan against the older filing's figures (a blank stands for the one replaced), so that money and
   // other worked-out figures can still be derived, and 'apply' can fill what 'hold' blanked.
   const basis = structuredClone(actual);
@@ -319,10 +312,29 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
         current.set(at, row[column]);
         // A share count is planned from the older filing's figure even once corrected, so that an
         // amount still worked from it is recognised.
-        if (row[column] === null || table === 'ipo_valuation') row[column] = before[before.length - 1];
+        // The first value replaced is what the filing printed.
+        if (row[column] === null || table === 'ipo_valuation') row[column] = before[0];
       }
     }
   }
+
+  // A table must agree with what the older filing printed, never with what the page shows now.
+  // Every corrected cell goes back to the first value replaced: what the filing printed.
+  const older = structuredClone(actual);
+  for (const [table, list] of [['ipo_details', older.details ? [older.details] : []], ['ipo_valuation', older.valuations]] as const) {
+    for (const row of list) {
+      for (const column of Object.keys(row)) {
+        const before = replaced.get(`${table}|${row.id}|${column}`);
+        if (before) row[column] = before[0];
+      }
+    }
+  }
+  const company = { name: String(price?.company_name ?? ''), counts: heldCounts(older) };
+  const verdict = combineVerdicts(
+    read.map((n) => readNotice(n.pages, band, company)),
+    read.map(noticeDate),
+    read.map((n) => n.seen_date?.slice(0, 10) ?? null)
+  );
 
   const planned = planCorrections(verdict, basis, new Set(replaced.keys())).flatMap((c): Change[] => {
     const at = `${c.table}|${c.rowId}|${c.column}`;
@@ -336,7 +348,7 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
   });
 
   if (verdict.unclearTable) {
-    logger.info({ ipoId, documentId }, '[OD-339] a notice table may belong to another company; not taken');
+    logger.info({ ipoId, documentId }, '[OD-339] a notice table is in an unknown layout or may belong to another company; check it');
   }
   if (planned.length === 0) {
     logger.info(

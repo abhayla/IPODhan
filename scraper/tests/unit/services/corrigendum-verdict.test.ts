@@ -84,34 +84,72 @@ describe('readNotice on the real notices', () => {
 });
 
 describe('a table that is not certainly this notice\'s corrected table', () => {
-  const oldRows = 'Market Maker Reservation Portion 1,20,000 Net Issue to Public 23,79,200 Total Issue 24,99,200';
-  const newRows = 'Market Maker Reservation Portion 1,26,400 Net Issue to Public 23,80,800 Total Issue 25,07,200';
-
-  it.each(['', ' Equity Shares'])('takes no count from an old and a new column side by side%s', (unit) => {
-    const v = readNotice([
-      `The allocation of Equity Shares shall be read as follows: Particulars Existing Revised Market Maker Reservation Portion 1,20,000${unit} 1,26,400${unit} Net Issue to Public 23,79,200${unit} 23,80,800${unit} Total Issue 24,99,200${unit} 25,07,200${unit}`,
-    ]);
+  // The one layout seen for a count table (Apar, Financial Express 16 Dec 2026): sentence, heading, rows.
+  const cue = 'The allocation of Equity Shares shall be read as follows: Categories No. of Equity Shares Percentage (%)';
+  const rows = (mm: string, net: string, total: string, pct: string) =>
+    `Market Maker Reservation Portion ${mm} ${pct}% of the Total issue Net Issue to Public ${net} 25.02 % of the post issue capital Total Issue ${total} Cu-off date`;
+  const oldRows = rows('1,20,000', '23,79,200', '24,99,200', '4.80');
+  const newRows = rows('1,26,400', '23,80,800', '25,07,200', '5.04');
+  const nothing = (v: ReturnType<typeof readNotice>) => {
     expect(v.values.totalSharesCap).toBeUndefined();
     expect(v.values.marketMakerShares).toBeUndefined();
-    expect([...v.unread]).toEqual(expect.arrayContaining(['totalSharesCap', 'marketMakerShares']));
+    expect(v.values.freshSharesCap).toBeUndefined();
+    expect([...v.unread]).toEqual([]);
+  };
+
+  it('reads the known layout', () => {
+    const v = readNotice([`as disclosed: ${oldRows} ${cue} ${newRows}`]);
+    expect([v.values.totalSharesCap, v.values.marketMakerShares]).toEqual([2507200, 126400]);
   });
+
+  it.each(['', ' Equity Shares', ' Equity Shares of Rs 10 each', ' 5%', ' Nos.', ' lakhs', ' Upto'])(
+    'changes nothing for an old and a new column side by side%s',
+    (unit) => {
+      const two = (a: string, b: string) => `${a}${unit} ${b}${unit}`;
+      const v = readNotice([
+        `${cue} Existing Revised Market Maker Reservation Portion ${two('1,20,000', '1,26,400')} Net Issue to Public ${two('23,79,200', '23,80,800')} Total Issue ${two('24,99,200', '25,07,200')}`,
+      ]);
+      nothing(v);
+      expect(v.unclearTable).toBe(true);
+    }
+  );
+
+  it.each([
+    ['old beside new, each with its percentage', `${cue} Market Maker Reservation Portion 1,20,000 4.80% of the Total issue 1,26,400 5.04% of the Total issue Total Issue 24,99,200 25,07,200`],
+    ['new table in place of the old one', `${cue} ${newRows} in place of the following: ${oldRows}`],
+    ['rows that do not add up', `${cue} ${rows('1,26,400', '23,80,800', '25,70,200', '4.92')}`],
+    ['a percentage that does not tie', `${cue} ${rows('1,26,400', '23,80,800', '25,07,200', '4.04')}`],
+    ['no column heading', `The allocation of Equity Shares shall be read as follows: ${newRows}`],
+    ['another sentence', `The table shall be read as: ${newRows}`],
+    ['the table after "instead of"', `The allocation of Equity Shares: ${newRows} instead of ${oldRows}`],
+    ['a date-only notice with a repeated table', `The Issue closing date shall be read as December 20, 2026. ${newRows}`],
+  ])('changes nothing: %s', (_name, page) => nothing(readNotice([page])));
 
   it('takes no table of another company printed after our own correction sentence', () => {
     const company = { name: 'Apar Advertisers Limited', counts: { totalSharesCap: 2499200, marketMakerShares: 120000 } };
-    const neighbour = 'Market Maker Reservation Portion 3,12,000 Net Issue to Public 59,28,709 Total Issue 62,40,709';
-    const v = readNotice(
-      [`APAR ADVERTISERS LIMITED The allocation of Equity Shares shall be read as ~~ GOLDEN LIMITED ${neighbour}`],
-      undefined,
-      company
-    );
-    expect(v.values.totalSharesCap).toBeUndefined();
-    expect(v.values.marketMakerShares).toBeUndefined();
-    expect(v.unread.has('totalSharesCap')).toBe(false);
-    expect(v.unclearTable).toBe(true);
-    const unnamed = readNotice([`The allocation of Equity Shares shall be read as follows: ${newRows}`], undefined, company);
-    expect(unnamed.values.totalSharesCap).toBeUndefined();
-    const ours = readNotice([`APAR ADVERTISERS LIMITED allocation of Equity Shares shall be read as follows: ${newRows}`], undefined, company);
+    const neighbour = rows('3,12,000', '59,28,709', '62,40,709', '5.00');
+    nothing(readNotice([`APAR ADVERTISERS LIMITED ${cue} GOLDEN LIMITED ${neighbour}`], undefined, company));
+    nothing(readNotice([`${cue} ${newRows}`], undefined, company));
+    nothing(readNotice([`APAR ADVERTISERS LIMITED ${cue} ${newRows}`], undefined, { ...company, counts: {} }));
+    const ours = readNotice([`APAR ADVERTISERS LIMITED ${cue} ${newRows}`], undefined, company);
     expect(ours.values.totalSharesCap).toBe(2507200);
+  });
+
+  it('awaits the Harit cell only for a page naming the company, with a filed figure to compare', () => {
+    const company = { name: 'Harit Proteins Limited', counts: { marketMakerShares: 292800 } };
+    const read = (c: typeof company | { name: string; counts: Record<string, never> }) =>
+      [...readNotice(pages('harit'), { floor: 114, cap: 120 }, c).unread];
+    expect(read(company)).toEqual(['marketMakerShares']);
+    expect(read({ ...company, name: 'Zyxwvu Limited' })).toEqual([]);
+    expect(read({ ...company, counts: {} })).toEqual([]);
+  });
+
+  it('changes nothing when a floor and cap row carries words or a third count', () => {
+    for (const put of ['57.770,533 Nos. 7.500.00', '57.770,533 7.500.00 57.770,633 7.500.00']) {
+      const changed = pages('incred').map((p) => p.replace('57.770,533 7.500.00', put));
+      expect(changed).not.toEqual(pages('incred'));
+      nothing(readNotice(changed, { floor: 123, cap: 130 }));
+    }
   });
 
   describe('a notice with no date of its own', () => {
@@ -136,42 +174,18 @@ describe('a table that is not certainly this notice\'s corrected table', () => {
     });
   });
 
-  it('does not take the table that follows "instead of" as the corrected one', () => {
-    const v = readNotice([`The allocation of Equity Shares: ${newRows} instead of ${oldRows}`]);
-    expect(v.values.totalSharesCap).toBeUndefined();
-    expect(v.values.marketMakerShares).toBeUndefined();
-  });
-  const cue = 'The allocation of Equity Shares shall be read as follows:';
-
-  it('takes only the table after the correction sentence, not the disclosed one before it', () => {
-    const v = readNotice([`as disclosed: ${oldRows} ${cue} ${newRows}`]);
-    expect([v.values.totalSharesCap, v.values.marketMakerShares]).toEqual([2507200, 126400]);
-  });
-
-  it('old beside new after the sentence is unread', () => {
-    const v = readNotice([`${cue} Existing ${oldRows} Revised ${newRows}`]);
-    expect([v.values.totalSharesCap, v.values.marketMakerShares]).toEqual([undefined, undefined]);
-    expect([...v.unread]).toEqual(expect.arrayContaining(['totalSharesCap', 'marketMakerShares']));
-  });
-
   it('a neighbour\'s advertisement on another page gives nothing', () => {
     const v = readNotice([...pages('harit'), `ANOTHER COMPANY LIMITED ${newRows}`], { floor: 114, cap: 120 });
     expect(v.values).toEqual({});
     expect([...v.unread]).toEqual(['marketMakerShares']);
   });
 
-  it('a date-only notice with a repeated, badly read table blanks nothing', () => {
+  it('a date-only notice with a badly read table blanks nothing', () => {
     const v = readNotice([
       'The Issue closing date shall be read as December 20, 2026. Market Maker Reservation Portion 1,26,400 Total Issue 25,07,2',
     ]);
     expect(v.values).toEqual({});
     expect([...v.unread]).toEqual([]);
-  });
-
-  it('a cell printed twice with two counts that both pass the price check is not taken', () => {
-    const twice = pages('incred').map((p) => p.replace('57.770,533 7.500.00', '57.770,533 7.500.00 57.770,633 7.500.00'));
-    const v = readNotice(twice, { floor: 123, cap: 130 });
-    expect(v.values.freshSharesCap).toBeUndefined();
   });
 
   it.each(['95,17,200', '95,17,700', '95,18,200'])('the one-column post-issue count %s is awaited, never taken', (count) => {

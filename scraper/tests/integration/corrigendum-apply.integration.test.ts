@@ -183,7 +183,7 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
     await db.execute(sql`INSERT INTO documents (id, ipo_id, type, url, title, sha256, filing_date)
       VALUES (${later}::uuid, ${IPO}::uuid, 'CORRIGENDUM', 'https://example.invalid/second_28122026.pdf', 'Second', ${'b'.repeat(64)}, '2026-12-28')`);
     await db.insert(schema.documentPages).values([{ documentId: later, pageNumber: 1, text:
-      'APAR ADVERTISERS LIMITED. The allocation of Equity Shares shall be read as follows: Market Maker Reservation Portion 1,28,000 Net Issue to Public 23,84,000 Total Issue 25,12,000' }]);
+      'APAR ADVERTISERS LIMITED. The allocation of Equity Shares shall be read as follows: Categories No. of Equity Shares Percentage (%) Market Maker Reservation Portion 1,28,000 5.10% of the Total issue Net Issue to Public 23,84,000 25.02 % of the post issue capital Total Issue 25,12,000' }]);
     await applyCorrections(db, IPO, noRedis);
     const stored = await one(sql`SELECT d.market_maker_shares AS mm, v.total_shares_at_cap AS total, v.fresh_shares_at_cap AS fresh
       FROM ipo_details d JOIN ipo_valuation v ON v.ipo_id = d.ipo_id WHERE d.ipo_id = ${IPO}::uuid`);
@@ -200,7 +200,7 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
     await db.execute(sql`INSERT INTO documents (id, ipo_id, type, url, title, sha256, filing_date)
       VALUES (${later}::uuid, ${IPO}::uuid, 'CORRIGENDUM', 'https://example.invalid/third_28122026.pdf', 'Third', ${'c'.repeat(64)}, '2026-12-28')`);
     await db.insert(schema.documentPages).values([{ documentId: later, pageNumber: 1, text:
-      'APAR ADVERTISERS LIMITED. The allocation of Equity Shares shall be read as follows: Market Maker Reservation Portion 1,20,000 Net Issue to Public 23,79,200 Total Issue 24,99,200' }]);
+      'APAR ADVERTISERS LIMITED. The allocation of Equity Shares shall be read as follows: Categories No. of Equity Shares Percentage (%) Market Maker Reservation Portion 1,20,000 4.80% of the Total issue Net Issue to Public 23,79,200 25.02 % of the post issue capital Total Issue 24,99,200' }]);
     await applyCorrections(db, IPO, noRedis);
     const stored = await one(sql`SELECT d.market_maker_shares AS mm, v.total_shares_at_cap AS total, v.fresh_shares_at_cap AS fresh
       FROM ipo_details d JOIN ipo_valuation v ON v.ipo_id = d.ipo_id WHERE d.ipo_id = ${IPO}::uuid`);
