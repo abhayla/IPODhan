@@ -25,6 +25,7 @@ describe('document financial figures', () => {
   });
 
   it('keeps a RoNW and EPS shown today when the latest document year lacks them (Encube 25.21)', () => {
+    ON();
     const result = withDocumentRatios({ ronw: '25.21', preIpoEps: '10.67' }, [
       row({ fiscalYear: 2026, periodEnd: '2026-03-31', revenue: '10' }),
     ]);

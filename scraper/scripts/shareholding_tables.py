@@ -476,6 +476,9 @@ def extract_shareholding(page_texts, tables_for_page):
         # The two tables count on different bases (one fully diluted): the pattern is the
         # holding before the issue, and nothing is said about after it.
         pre_post = None
+    # A pattern that kept only its percentages must not replace a table that also states the counts.
+    if pattern and pattern["promoter"][0] is None and pre_post and pre_post["pre"][0] is not None:
+        pattern, pattern_page = None, None
     page = pattern_page if pattern_page is not None else pre_post_page
     if pre_post and pre_post["post"]:
         post_page, matched = pre_post_page, None
