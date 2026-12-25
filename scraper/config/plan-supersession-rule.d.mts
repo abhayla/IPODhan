@@ -20,3 +20,5 @@ export function decidePlanRowSupersession(
   opts: { family: readonly string[]; fixedPrice: boolean; column?: string }
 ): RuleDecision;
 export function normalizeReceiptValue(v: unknown): string | null;
+
+export declare function isContactColumn(column: string): boolean;

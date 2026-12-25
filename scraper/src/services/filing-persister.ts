@@ -306,6 +306,12 @@ const ISSUER_DETAIL_COLUMNS = [
  * document never replaces a higher-ranked one's value.
  */
 const COMPLIANCE_CONTACT_COLUMNS = ['complianceOfficer', 'complianceOfficerPhone', 'complianceOfficerEmail'] as const;
+const REGISTRAR_CONTACT_FIELDS: Readonly<Record<string, string>> = {
+  contactPerson: 'registrar_contact_person',
+  phone: 'registrar_phone',
+  email: 'registrar_email',
+  sebiRegNo: 'registrar_sebi_reg',
+};
 const DOCUMENT_ORDERED_DETAIL_COLUMNS: readonly string[] = [...ISSUER_DETAIL_COLUMNS, ...COMPLIANCE_CONTACT_COLUMNS];
 const ISSUER_DETAIL_MAX_LENGTH: Readonly<Record<string, number>> = {
   companyCity: 100,
@@ -1285,6 +1291,16 @@ export async function persistFilingExtraction(
       if (value !== null && value !== undefined) refusedRows.push({ tableName: 'financial_statements', rowKey, fieldName });
     }
   };
+  /** OD-363: a saved contact value records the page of the extractor field it was read from. */
+  const contactPage = (tableName: string, fieldName: string, rowKey: string): number | null => {
+    const registrarRow = tableName === 'ipo_intermediaries' && rowKey.startsWith('REGISTRAR:');
+    const source = registrarRow
+      ? REGISTRAR_CONTACT_FIELDS[fieldName]
+      : tableName === 'ipo_details' && (COMPLIANCE_CONTACT_COLUMNS as readonly string[]).includes(fieldName)
+        ? mappedField('ipo_details', fieldName)
+        : undefined;
+    return source ? (extraction.fields[source]?.page ?? null) : null;
+  };
   // OD-97 (§2.2.1): every receipt carries its mark, computed from the pages of the extractor
   // fields the value came from (`sources` when the row decides them, else the column map); the
   // document-wide mark covers a value no mapped field produced (F-241 round 2, #1515).
@@ -1304,7 +1320,7 @@ export async function persistFilingExtraction(
       : undefined;
     return {
       quote: proof?.quote ?? null,
-      page: proof?.page ?? null,
+      page: proof?.page ?? contactPage(tableName, fieldName, rowKey),
       derivedFrom: proof?.derivedFrom ? { inputs: proof.derivedFrom, scale: proof.scale } : null,
       tableName,
       rowKey,
@@ -4810,12 +4826,15 @@ export async function persistFilingExtraction(
       );
       await dropHeldColumns('ipo_intermediaries', `REGISTRAR:${own.key as string}`, contact);
       if (Object.keys(contact).length > 0) {
-        await deps.intermediaries.fillRegistrarContact(ipoId, {
-          role: own.row.role,
-          name: own.row.name,
-          normalizedName: own.key as string,
-          ...contact,
-        } as IpoIntermediaryInsert);
+        const row: Record<string, unknown> = { role: own.row.role, name: own.row.name, normalizedName: own.key as string, ...contact };
+        // Per-row provenance, as the whole-list write files it: the unmerge and the blank-cause record read it.
+        await consolidateChildRows(
+          'ipo_intermediaries',
+          [{ rowKey: `REGISTRAR:${own.key as string}`, row }],
+          ['name', 'role', ...Object.keys(contact)],
+          Object.keys(contact)
+        );
+        await deps.intermediaries.fillRegistrarContact(ipoId, row as unknown as IpoIntermediaryInsert);
         await trackField('ipo_intermediaries', 'rows');
       }
     }

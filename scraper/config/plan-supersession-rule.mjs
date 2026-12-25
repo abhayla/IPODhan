@@ -27,9 +27,23 @@ export function familyForField(manifestDocumentType, chosenDocType) {
 /** OD-341, face value: the figure a final filing prints ranks above the advertisement's. */
 export const FINAL_FILING_ORDER = Object.freeze({ PROSPECTUS: 5, CORRIGENDUM: 4, RHP: 3, PRICE_BAND_AD: 2, DRHP: 1 });
 
+/**
+ * OD-363, contact values (the registrar's and the compliance officer's): what the final filing prints stays; an
+ * advertisement or a draft only fills a blank. Camel and SQL names.
+ */
+const CONTACT_COLUMNS = new Set([
+  'complianceOfficer', 'compliance_officer', 'complianceOfficerPhone', 'compliance_officer_phone',
+  'complianceOfficerEmail', 'compliance_officer_email', 'phone', 'email', 'grievanceEmail', 'grievance_email',
+  'contactPerson', 'contact_person', 'sebiRegNo', 'sebi_reg_no',
+]);
+
+export function isContactColumn(column) {
+  return CONTACT_COLUMNS.has(column);
+}
+
 /** The order a column follows when it is not PRECEDENCE; `column` is the camel or the SQL name. */
 function ownOrder(column) {
-  return column === 'faceValue' || column === 'face_value' ? FINAL_FILING_ORDER : null;
+  return column === 'faceValue' || column === 'face_value' || isContactColumn(column) ? FINAL_FILING_ORDER : null;
 }
 
 function day(v) {
