@@ -3,14 +3,15 @@
  * Lists only, unless --apply is given; the only table it writes is ipo_blank_causes.
  *
  *   node ../scripts/audit-page-completeness.mjs --base https://staging.ipodhan.com --out /tmp/audit
- *   npx tsx scripts/record-blank-causes.ts --report /tmp/audit/page-completeness.json --expect-db <name> [--apply]
+ *   npx tsx scripts/record-blank-causes.ts --report /tmp/audit/page-completeness.json --expect-db <name>
+ *     [--apply --expect-base https://staging.ipodhan.com]
  */
 // repair-tool-exempt: 2026-12-26 writes only its own derived table (ipo_blank_causes); no IPO data is changed
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { readFileSync } from 'node:fs';
 import { configureUtcTimestampParsing } from '@ipodhan/shared';
 import { createUtcPool } from '../../scripts/lib/pg-utc.mjs';
-import { collectBlankCauses, type AuditedField, type BlankCauseRow } from '../src/services/blank-cause-collect.js';
+import { collectBlankCauses, documentEvidence, type AuditedField, type BlankCauseRow } from '../src/services/blank-cause-collect.js';
 import { rereadSinceFor, versionAtLeast } from '../src/services/extractor-version-floors.js';
 
 configureUtcTimestampParsing();
@@ -53,7 +54,18 @@ async function main(): Promise<number> {
   const apply = process.argv.includes('--apply');
   if (!report || !expectDb) { console.log('REFUSED: --report <file> and --expect-db <name> are required'); return 2; }
   if (!process.env.DATABASE_URL) { console.log('REFUSED: DATABASE_URL not set'); return 2; }
-  const audit = JSON.parse(readFileSync(report, 'utf8')) as { results: { slug: string; fields?: Record<string, AuditedField> }[] };
+  const audit = JSON.parse(readFileSync(report, 'utf8')) as {
+    summary?: { base?: string; date?: string };
+    results: { slug: string; fields?: Record<string, AuditedField> }[];
+  };
+  const { base, date } = audit.summary ?? {};
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // IST calendar day, as the audit writes it
+  console.log(`report base=${base ?? 'unknown'} date=${date ?? 'unknown'}`);
+  // An audit of another slot, or an old one, would store false causes and resolve open ones.
+  if (apply && (base !== arg('--expect-base') || date !== today)) {
+    console.log(`REFUSED: --apply needs --expect-base equal to the report's base, and a report dated ${today}`);
+    return 2;
+  }
 
   const pool = createUtcPool({ connectionString: process.env.DATABASE_URL, max: 1 });
   const client = await pool.connect();
@@ -75,7 +87,7 @@ async function main(): Promise<number> {
       if (!ipo) { console.log(`SKIP ${result.slug}: not in this database`); continue; }
       read += 1;
       const docs = (await client.query(
-        `SELECT d.id, d.type::text AS type, s.answers, s.reader_version, s.read_at, f.extractor_version
+        `SELECT d.id, d.type::text AS type, d.extraction_status, d.extracted_at, s.answers, s.reader_version, s.read_at, f.extractor_version
            FROM documents d
            LEFT JOIN document_field_states s ON s.document_id = d.id
            LEFT JOIN LATERAL (SELECT extractor_version FROM document_fetch_state WHERE document_id = d.id
@@ -84,19 +96,31 @@ async function main(): Promise<number> {
         [ipo.id],
       )).rows;
       const failures = (await client.query(
-        'SELECT rule_id, cause FROM field_extraction_failures WHERE ipo_id = $1 AND resolved_at IS NULL ORDER BY occurred_at DESC',
+        'SELECT table_name, field_name, rule_id, cause FROM field_extraction_failures WHERE ipo_id = $1 AND resolved_at IS NULL ORDER BY occurred_at DESC',
         [ipo.id],
       )).rows;
       const rows = collectBlankCauses({
         fields: result.fields,
-        documents: docs.map((d) => ({
-          id: d.id as string,
-          type: d.type as string,
-          readByCurrentReader: versionAtLeast((d.reader_version ?? d.extractor_version) as string | null, rereadSinceFor(d.type as string)),
-          readAt: d.read_at ? (d.read_at as Date).toISOString() : undefined,
-          answers: (d.answers ?? undefined) as Record<string, { s: string; r?: string; p?: number }> | undefined,
+        documents: docs.map((d) =>
+          documentEvidence(
+            {
+              id: d.id as string,
+              type: d.type as string,
+              extractionStatus: d.extraction_status as string | null,
+              extractedAt: d.extracted_at as Date | null,
+              answers: d.answers as Record<string, { s: string; r?: string; p?: number }> | null,
+              readAt: d.read_at as Date | null,
+              readByCurrentReader: versionAtLeast((d.reader_version ?? d.extractor_version) as string | null, rereadSinceFor(d.type as string)),
+            },
+            answersKeptSince,
+          ),
+        ),
+        failures: failures.map((f) => ({
+          tableName: f.table_name as string,
+          fieldName: f.field_name as string,
+          ruleId: f.rule_id as string,
+          cause: f.cause as string,
         })),
-        failures: failures.map((f) => ({ ruleId: f.rule_id as string, cause: f.cause as string })),
         answersKeptSince,
       });
       for (const r of rows) {

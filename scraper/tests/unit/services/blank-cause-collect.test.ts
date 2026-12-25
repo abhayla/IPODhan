@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectBlankCauses, type CollectInput } from '../../../src/services/blank-cause-collect';
+import { collectBlankCauses, documentEvidence, type CollectInput } from '../../../src/services/blank-cause-collect';
 
 const doc = (type: string, answers: Record<string, { s: string }>) => ({
   id: type, type, readByCurrentReader: true, readAt: '2026-12-28T00:00:00.000Z', answers,
@@ -32,12 +32,62 @@ describe('collectBlankCauses', () => {
     expect(rows.lm!.anotherSiteShows).toBe(true);
   });
 
-  it('an open failure naming the reader field is a refusal; a stated absence is not', () => {
-    const fields = { leadManagers: blank };
-    const refused = run({ fields, failures: [{ ruleId: 'r1', cause: 'RHP lead_managers: check_failed: names' }] });
-    expect(refused.lm!.cause).toBe('REFUSED');
-    const stated = run({ fields, failures: [{ ruleId: 'r2', cause: 'RHP lead_managers: not_ascertainable_loss' }] });
-    expect(stated.lm!.cause).toBe('UNKNOWN');
+  const row = (column: string, ruleId: string, cause: string) => {
+    const [tableName, fieldName] = column.split('.') as [string, string];
+    return { tableName, fieldName, ruleId, cause };
+  };
+  const refundRow = row('ipo_details.initiationOfRefundsDate', 'FIELD_RULE:x', 'RHP: the value fails the date, price or lot rules');
+
+  it('a check refusal, written as `<docType>: <reason>` with its column, is a refusal', () => {
+    const rows = run({ fields: { refundDate: blank }, failures: [refundRow] });
+    expect(rows.refund!.cause).toBe('REFUSED');
+  });
+
+  it('a section filed as empty is a reader miss or an absence, never a refusal', () => {
+    const failures = [row('promoters.name', 'EXTRACTION_FAILED', 'RHP promoter_names: promoters_not_in_document')];
+    const rows = run({ fields: { promoterNames: blank }, documents: [doc('RHP', { promoter_names: { s: 'MISSED' } })], failures });
+    expect(rows.promoters!.cause).not.toBe('REFUSED');
+  });
+
+  it('a refusal from a document that cannot carry the field is ignored', () => {
+    const drhp = row('ipo_details.initiationOfRefundsDate', 'FIELD_RULE:x', 'DRHP: the value fails the date rules');
+    expect(run({ fields: { refundDate: blank }, failures: [drhp] }).refund!.cause).not.toBe('REFUSED');
+  });
+
+  it('a refusal beside a read value is UNKNOWN', () => {
+    const documents = [doc('RHP', { refund_date: { s: 'VALUE' } }), doc('PRICE_BAND_AD', { refund_date: { s: 'VALUE' } })];
+    expect(run({ fields: { refundDate: blank }, documents, failures: [refundRow] }).refund!.cause).toBe('UNKNOWN');
+  });
+
+  it('figures that differ between pages are stored as UNKNOWN', () => {
+    const failures = [row('ipos.objectives', 'NOT_PRINTED', 'RHP objects_table: objects_figures_differ_between_pages (page 9)')];
+    const rows = run({ fields: { objects: blank }, documents: [doc('RHP', { objects_of_offer: { s: 'VALUE' } })], failures });
+    expect(rows['obj.*.amount']!.cause).toBe('UNKNOWN');
+  });
+
+  it.each(['NOT_ANNOUNCED_YET', 'NOT_APPLICABLE'])('the page saying %s is not trusted where another site shows a value', (reason) => {
+    const rows = run({ fields: { allotmentDate: { class: 'fail_one_site', reason, cg: true } } });
+    expect(rows.allot!.cause).toBe('UNKNOWN');
+  });
+
+  it('a failed offer-for-sale cell does not make the offer fresh only', () => {
+    const rows = run({
+      fields: { offerForSale: { class: 'fail_one_site', reason: 'NOT_APPLICABLE', cg: true }, sellingShareholders: blank },
+    });
+    expect(rows.seller!.cause).not.toBe('NOT_APPLICABLE');
+  });
+
+  it('a leg the offer does not have is not a missing input', () => {
+    const rows = run({ fields: { saleType: blank, freshIssue: { class: 'not_applicable', reason: 'offer for sale only' } } });
+    expect(rows.sale_type!.cause).toBe('UNKNOWN');
+  });
+
+  it('a completed read with no stored answers is UNKNOWN, not unread', () => {
+    const since = '2026-12-27T00:00:00.000Z';
+    const stored = { id: 'r', type: 'RHP', extractionStatus: 'COMPLETED', extractedAt: new Date('2026-12-28T00:00:00Z'), answers: null, readAt: null, readByCurrentReader: false };
+    expect(run({ fields: { leadManagers: blank }, documents: [documentEvidence(stored, since)] }).lm!.cause).toBe('UNKNOWN');
+    const older = { ...stored, extractedAt: new Date('2026-12-20T00:00:00Z') };
+    expect(run({ fields: { leadManagers: blank }, documents: [documentEvidence(older, since)] }).lm!.cause).toBe('NOT_READ_YET');
   });
 
   it('a read value that the page does not show is read, not published', () => {
