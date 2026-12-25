@@ -83,6 +83,49 @@ describe('readNotice on the real notices', () => {
   });
 });
 
+describe('a table that is not certainly this notice\'s corrected table', () => {
+  const oldRows = 'Market Maker Reservation Portion 1,20,000 Net Issue to Public 23,79,200 Total Issue 24,99,200';
+  const newRows = 'Market Maker Reservation Portion 1,26,400 Net Issue to Public 23,80,800 Total Issue 25,07,200';
+  const cue = 'The allocation of Equity Shares shall be read as follows:';
+
+  it('takes only the table after the correction sentence, not the disclosed one before it', () => {
+    const v = readNotice([`as disclosed: ${oldRows} ${cue} ${newRows}`]);
+    expect([v.values.totalSharesCap, v.values.marketMakerShares]).toEqual([2507200, 126400]);
+  });
+
+  it('old beside new after the sentence is unread', () => {
+    const v = readNotice([`${cue} Existing ${oldRows} Revised ${newRows}`]);
+    expect([v.values.totalSharesCap, v.values.marketMakerShares]).toEqual([undefined, undefined]);
+    expect([...v.unread]).toEqual(expect.arrayContaining(['totalSharesCap', 'marketMakerShares']));
+  });
+
+  it('a neighbour\'s advertisement on another page gives nothing', () => {
+    const v = readNotice([...pages('harit'), `ANOTHER COMPANY LIMITED ${newRows}`], { floor: 114, cap: 120 });
+    expect(v.values).toEqual({});
+    expect([...v.unread]).toEqual(['marketMakerShares']);
+  });
+
+  it('a date-only notice with a repeated, badly read table blanks nothing', () => {
+    const v = readNotice([
+      'The Issue closing date shall be read as December 20, 2026. Market Maker Reservation Portion 1,26,400 Total Issue 25,07,2',
+    ]);
+    expect(v.values).toEqual({});
+    expect([...v.unread]).toEqual([]);
+  });
+
+  it('a cell printed twice with two counts that both pass the price check is not taken', () => {
+    const twice = pages('incred').map((p) => p.replace('57.770,533 7.500.00', '57.770,533 7.500.00 57.770,633 7.500.00'));
+    const v = readNotice(twice, { floor: 123, cap: 130 });
+    expect(v.values.freshSharesCap).toBeUndefined();
+  });
+
+  it.each(['95,17,200', '95,17,700', '95,18,200'])('the one-column post-issue count %s is awaited, never taken', (count) => {
+    const v = readNotice([`${cue} ${newRows} Post Issue Number of Shares ${count} 26.34% of the post issue`]);
+    expect(v.values.sharesPostIssue).toBeUndefined();
+    expect(v.unread.has('sharesPostIssue')).toBe(true);
+  });
+});
+
 describe('combineVerdicts', () => {
   const none = new Set<never>();
   it('the later notice wins field by field', () => {

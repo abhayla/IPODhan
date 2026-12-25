@@ -20,6 +20,8 @@ export interface NoticeRow extends DocumentRef {
   filing_date?: string | null;
   pages?: string[] | null;
   sha256?: string | null;
+  /** The day the document was first stored: the latest a notice with no date of its own can be. */
+  seen_date?: string | null;
   extraction_status?: string | null;
 }
 
@@ -45,11 +47,17 @@ export function isCorrigendum(document: DocumentRef): boolean {
 export function noticeDate(row: NoticeRow): string | null {
   // The column is selected as text, so the date needs no time-zone conversion.
   if (row.filing_date) return String(row.filing_date).slice(0, 10);
-  const m = (row.url ?? '').match(/_(\d{2})(\d{2})(20\d{2})(?=[_.])/);
+  // "..._16122026.zip", "..._171220262003.zip" (date then time), "..._09.12.2026.pdf".
+  const m = (row.url ?? '').match(/_(\d{2})\.?(\d{2})\.?(20\d{2})(?=\d{0,4}[_.#])/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
 }
 
 /** The notices that still say something about the filing we read, oldest first. */
+/** Its own date, else the day it was first stored (the latest it can be). Orders and retires notices. */
+export function effectiveDate(row: NoticeRow): string | null {
+  return noticeDate(row) ?? row.seen_date?.slice(0, 10) ?? null;
+}
+
 export function countingNotices(documents: readonly NoticeRow[]): NoticeRow[] {
   const offerDates = documents
     .filter((d) => (d.type === 'RHP' || d.type === 'PROSPECTUS') && !isCorrigendum(d))
@@ -62,10 +70,10 @@ export function countingNotices(documents: readonly NoticeRow[]): NoticeRow[] {
     if (n.type !== 'CORRIGENDUM' && n.type !== 'ADDENDUM' && n.url && !n.url.includes('#')) {
       if (documents.some((d) => d.url?.startsWith(`${n.url}#member=`) && isCorrigendum(d))) return false;
     }
-    const date = noticeDate(n);
+    const date = effectiveDate(n);
     return !(newestOffer && date && date < newestOffer);
   });
-  return notices.sort((a, b) => (noticeDate(a) ?? '9999').localeCompare(noticeDate(b) ?? '9999'));
+  return notices.sort((a, b) => (effectiveDate(a) ?? '9999').localeCompare(effectiveDate(b) ?? '9999'));
 }
 
 export async function loadCountingNotices(
@@ -74,7 +82,7 @@ export async function loadCountingNotices(
 ): Promise<Array<NoticeRow & { id: string; pages: string[] }>> {
   const result = await db.execute(sql`
     SELECT d.id::text AS id, d.type::text AS type, d.url, d.title, d.filing_date::text AS filing_date,
-           d.sha256, d.extraction_status::text AS extraction_status,
+           d.sha256, d.extraction_status::text AS extraction_status, d.created_at::date::text AS seen_date,
            (SELECT array_agg(p.text ORDER BY p.page_number) FROM document_pages p WHERE p.document_id = d.id) AS pages
       FROM documents d
      WHERE d.ipo_id = ${ipoId}::uuid AND d.is_active IS NOT FALSE`);

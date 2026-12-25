@@ -11,8 +11,9 @@ const harit = readNotice(read('harit').pages, { floor: 114, cap: 120 });
 const incredBand = { floor: 123, cap: 130 };
 const six = (read('incred-six-notices').notices as Array<{ pages: string[] }>).map((n) => readNotice(n.pages, incredBand));
 
-const none: StoredFigures = { ipo: null, details: null, valuations: [], financialData: null, statements: [] };
+const none: StoredFigures = { filed: new Set(), ipo: null, details: null, valuations: [], financialData: null, statements: [] };
 const aparStored: StoredFigures = {
+  filed: new Set(['ipo_details|ofsIssue|']),
   ipo: { id: 'i', key: '', issueSize: '188000000.00', priceRangeMax: 75 },
   details: { id: 'd', key: '', marketMakerShares: '120000', sharesPostIssue: '9509200', freshIssue: '187440000.00', ofsIssue: '0.00' },
   valuations: [
@@ -23,6 +24,7 @@ const aparStored: StoredFigures = {
 };
 const incredStored: StoredFigures = {
   ...none,
+  filed: new Set(['ipo_valuation|ofsShares|v']),
   ipo: { id: 'i', key: '', issueSize: '14940490000.00', priceRangeMax: 130 },
   details: { id: 'd', key: '', sharesPostIssue: '728808943', freshIssue: '7500000000.00', ofsIssue: '7440490000.00' },
   valuations: [
@@ -90,6 +92,7 @@ describe('planCorrections', () => {
       ({ readable: true, topics: new Set(), values, unread: new Set() }) as never;
     const offer = (ofsShares: string | null, ofsIssue: string | null): StoredFigures => ({
       ...none,
+      filed: new Set(['ipo_details|ofsIssue|', 'ipo_valuation|ofsShares|v']),
       details: { id: 'd', key: '', ...(ofsIssue !== null && { ofsIssue }) },
       valuations: [{ id: 'v', key: 'v', totalSharesAtCap: '1000', freshSharesAtCap: '600', ofsShares }],
     });
@@ -125,6 +128,16 @@ describe('planCorrections', () => {
         'ipo_valuation.totalSharesAtCap': 1100,
         'ipo_valuation.freshSharesAtCap': null,
       });
+    });
+
+    it('an offer for sale with no filing receipt, or two that disagree, is no part', () => {
+      const fromSite = { ...offer(null, '0.00'), filed: new Set<string>() };
+      for (const stored of [fromSite, offer('400', '0.00')]) {
+        expect(planned(verdictWith({ totalSharesCap: 1100 }), stored)).toEqual({
+          'ipo_valuation.totalSharesAtCap': 1100,
+          'ipo_valuation.freshSharesAtCap': null,
+        });
+      }
     });
 
     it('a corrected total of an offer with a sale does not say which part moved', () => {

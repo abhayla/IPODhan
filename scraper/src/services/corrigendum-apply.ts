@@ -21,11 +21,13 @@ import { CORRECTION_HELD } from '@ipodhan/shared/utils/conflict-reasons';
 import logger from '../utils/logger.js';
 import { financialStatementsRowKey, ipoValuationRowKey } from './child-row-keys.js';
 import { combineVerdicts, readNotice, type CountField, type NoticeVerdict } from './corrigendum-verdict.js';
-import { loadCountingNotices, noticeDate, type NoticeDb } from './unchecked-corrigendum.js';
+import { effectiveDate, loadCountingNotices, type NoticeDb } from './unchecked-corrigendum.js';
 
 export type StoredRow = { id: string; key: string } & Record<string, unknown>;
 
 export interface StoredFigures {
+  /** `table|column|rowKey` of the offer-for-sale figures whose receipt is a filing. */
+  filed: ReadonlySet<string>;
   ipo: StoredRow | null;
   details: StoredRow | null;
   valuations: StoredRow[];
@@ -132,8 +134,13 @@ export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures): 
   function bringSharesInLine(row: StoredRow): void {
     const read = (field: CountField): number | undefined => (unread.has(field) ? undefined : values[field]);
     const named = (field: CountField): boolean => unread.has(field) || values[field] !== undefined;
-    const noSale = num(stored.details?.ofsIssue) === 0 || num(row.ofsShares) === 0;
-    const sale = unread.has('ofsShares') ? undefined : (values.ofsShares ?? (noSale ? 0 : (num(row.ofsShares) ?? undefined)));
+    // Only a filing's offer for sale is a part to calculate from; two that disagree are unclear.
+    const issue = stored.filed.has('ipo_details|ofsIssue|') ? num(stored.details?.ofsIssue) : null;
+    const shares = stored.filed.has(`ipo_valuation|ofsShares|${row.key}`) ? num(row.ofsShares) : null;
+    const unclear = issue !== null && shares !== null && (issue === 0) !== (shares === 0);
+    const noSale = !unclear && (issue === 0 || shares === 0);
+    const filedSale = unclear ? undefined : noSale ? 0 : (shares ?? undefined);
+    const sale = unread.has('ofsShares') ? undefined : (values.ofsShares ?? filedSale);
     const saleFrom = values.ofsShares !== undefined ? 'correction notice' : 'filing';
 
     for (const at of ['Floor', 'Cap'] as const) {
@@ -171,6 +178,9 @@ export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures): 
         } else if (sale === undefined || storedFresh === null || storedFresh + sale !== total) {
           setFresh(null);
         }
+      } else if (unread.has(freshField)) {
+        // A part was replaced and cannot be read, so the old total cannot stand either.
+        setTotal(null);
       } else if (fresh !== undefined) {
         if (sale !== undefined) {
           newTotal = fresh + sale;
@@ -212,7 +222,13 @@ const camel = (row: Record<string, unknown>): StoredRow =>
 async function loadStored(db: NoticeDb, ipoId: string): Promise<StoredFigures> {
   const id = sql`${ipoId}::uuid`;
   const all = async (query: ReturnType<typeof sql>) => (await rows(db, query)).map(camel);
+  const receipts = await rows(
+    db,
+    sql`SELECT table_name, field_name, coalesce(row_key, '') AS row_key FROM field_sources
+         WHERE ipo_id = ${id} AND field_name IN ('ofsIssue', 'ofsShares') AND source = 'DRHP'`
+  );
   return {
+    filed: new Set(receipts.map((r) => `${r.table_name}|${r.field_name}|${r.row_key}`)),
     ipo: (await all(sql`SELECT id, issue_size, price_range_max, '' AS key FROM ipos WHERE id = ${id}`))[0] ?? null,
     details: (await all(sql`SELECT *, '' AS key FROM ipo_details WHERE ipo_id = ${id}`))[0] ?? null,
     // Row keys are the admin's (child-row-keys.ts), so a row hold matches.
@@ -240,21 +256,24 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
 
   const [price] = await rows(db, sql`SELECT price_range_min, price_range_max FROM ipos WHERE id = ${ipoId}::uuid`);
   const band = { floor: num(price?.price_range_min), cap: num(price?.price_range_max) };
-  const verdict = combineVerdicts(read.map((n) => readNotice(n.pages, band)), read.map(noticeDate));
+  const verdict = combineVerdicts(read.map((n) => readNotice(n.pages, band)), read.map(effectiveDate));
   const notice = read[read.length - 1];
   const documentId = notice.id;
   const exchange = /bseindia/i.test(notice.url ?? '') ? 'BSE' : 'NSE';
 
   // What this step replaced before, under any notice: the figures the older filing printed.
   const replaced = new Map<string, string[]>();
+  // And what it wrote itself, which a later notice may correct again.
+  const written = new Map<string, string[]>();
   for (const r of await rows(
     db,
-    sql`SELECT table_name, evidence->>'rowId' AS row_id, field_name, value1 FROM data_conflicts
+    sql`SELECT table_name, evidence->>'rowId' AS row_id, field_name, value1, value2 FROM data_conflicts
          WHERE ipo_id = ${ipoId}::uuid AND evidence->>'origin' = 'CORRIGENDUM' AND evidence ? 'rowId'
          ORDER BY detected_at`
   )) {
     const at = `${r.table_name}|${r.row_id}|${r.field_name}`;
     replaced.set(at, [...(replaced.get(at) ?? []), String(r.value1)]);
+    written.set(at, [...(written.get(at) ?? []), String(r.value2)]);
   }
 
   // Plan against the older filing's figures (a blank stands for the one replaced), so that money and
@@ -290,7 +309,8 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
     const now = num(current.get(at));
     // Blank: fill it if there is now a value. A figure that is not one we replaced is someone's newer one.
     if (now === null) return c.value === null ? [] : [{ ...c, old: null }];
-    return before.includes(String(now)) ? [{ ...c, old: now }] : [];
+    const ours = before.includes(String(now)) || written.get(at)!.includes(String(now));
+    return ours && c.value !== now ? [{ ...c, old: now }] : [];
   });
 
   if (planned.length === 0) {

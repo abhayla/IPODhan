@@ -105,26 +105,21 @@ const MARKET_MAKER = String.raw`Market\s*Maker\s*Reservation\s*Portion`;
 
 /** A one-column corrected table: "Market Maker Reservation Portion 1,26,400 ... Total Issue 25,07,200". */
 function readTable(text: string, r: Reading): void {
-  const marketMaker = allCounts(text, MARKET_MAKER);
+  const marketMaker = [...new Set(allCounts(text, MARKET_MAKER))];
   const net = allCounts(text, String.raw`Net\s*I?ssue\s*to\s*(?:the\s*)?Public`);
-  const total = allCounts(text, String.raw`Total\s*I?ssue(?!\s*(?:Size\s*)?\d*%)`);
+  const total = [...new Set(allCounts(text, String.raw`Total\s*I?ssue(?!\s*(?:Size\s*)?\d*%)`))];
   if (marketMaker.length === 0 || total.length === 0) return;
-  // The rows must add up, or the reading of one of them is not certain.
-  const adds = total.flatMap((t) => marketMaker.filter((m) => net.includes(t - m)).map((m) => ({ t, m })));
-  const found = adds[0];
+  // One count per row (old beside new is not told apart), and the rows must add up.
+  const found =
+    marketMaker.length === 1 && total.length === 1 && net.includes(total[0] - marketMaker[0])
+      ? { t: total[0], m: marketMaker[0] }
+      : undefined;
   take(r, 'totalSharesFloor', found?.t);
   take(r, 'totalSharesCap', found?.t);
   take(r, 'marketMakerShares', found?.m);
-
-  const post = text.match(/Post[\s-]*(?:I?ssue|Offer)\s*Number\s*of\s*(?:Equity\s*)?Shares[^0-9]{0,6}(\d{1,3}(?: ?[,.] ?(?:\d ?){1,2}\d)*[,.]\d{3})(?!\d)/i);
-  if (post) {
-    // A table rule reads as a "1" ("95, 1 17.200" for 95,17,200): take the count only when a percentage the
-    // notice prints of the post-issue capital agrees with it and the total.
-    const count = toCount(post[1]);
-    const shares = [...text.matchAll(/(\d{1,2})[.:](\d\d)\s*%\s*of\s*the\s*post/gi)].map((m) => Number(`${m[1]}.${m[2]}`));
-    const agrees = count !== undefined && found !== undefined && shares.some((p) => Math.abs((found.t / count) * 100 - p) <= 0.01);
-    take(r, 'sharesPostIssue', agrees ? count : undefined);
-  }
+  // The count after the offer has no exact check inside such a table (a misread digit passes a printed
+  // percentage), so a corrected one is awaited.
+  if (/Post[\s-]*(?:I?ssue|Offer)\s*Number\s*of\s*(?:Equity\s*)?Shares/i.test(text)) r.unread.add('sharesPostIssue');
 }
 
 /** "The Market Maker Reservation Portion shall be read as" with no count readable after it (Harit). */
@@ -144,23 +139,31 @@ function amountAfter(segment: string): number | undefined {
 function readFloorCapTable(text: string, floor: number | null, cap: number | null, r: Reading): void {
   // A row ends where the next one starts, so a cell of the next row can never stand in for a misread one.
   const row = (label: string, ends: string): Array<{ shares: number; after: string }> | null => {
-    const found = text.match(new RegExp(label, 'i'));
-    if (!found) return null;
-    const rest = text.slice((found.index ?? 0) + found[0].length, (found.index ?? 0) + 160);
-    const end = rest.search(new RegExp(ends, 'i'));
-    const segment = end < 0 ? rest : rest.slice(0, end);
-    const re = /(?<![\d.,])(\d{1,3} ?[ ,.]? ?\d{3} ?[ ,.]? ?\d{3}|\d{7,10})/g;
-    return [...segment.matchAll(re)].map((m) => ({
-      shares: toCount(m[1]) as number,
-      after: segment.slice((m.index ?? 0) + m[0].length),
-    }));
+    const occurrences = [...text.matchAll(new RegExp(label, 'gi'))];
+    if (occurrences.length === 0) return null;
+    return occurrences.flatMap((found) => {
+      const rest = text.slice((found.index ?? 0) + found[0].length, (found.index ?? 0) + 160);
+      const end = rest.search(new RegExp(ends, 'i'));
+      const segment = end < 0 ? rest : rest.slice(0, end);
+      const re = /(?<![\d.,])(\d{1,3} ?[ ,.]? ?\d{3} ?[ ,.]? ?\d{3}|\d{7,10})/g;
+      return [...segment.matchAll(re)].map((m) => ({
+        shares: toCount(m[1]) as number,
+        after: segment.slice((m.index ?? 0) + m[0].length),
+      }));
+    });
   };
   // shares x price must give the printed amount in millions; an employee discount moves it by < 0.5%.
-  const proven = (cells: Array<{ shares: number; after: string }> | null, price: number | null) =>
-    cells?.find((c) => {
-      const millions = amountAfter(c.after);
-      return price !== null && millions !== undefined && Math.abs((c.shares * price) / 1e6 - millions) <= millions * 0.005;
-    })?.shares;
+  // Two different counts that both pass (an old and a revised cell) are not told apart: neither is taken.
+  const proven = (cells: Array<{ shares: number; after: string }> | null, price: number | null) => {
+    const passing = new Set(
+      (cells ?? []).flatMap((c) => {
+        const millions = amountAfter(c.after);
+        const ok = price !== null && millions !== undefined && Math.abs((c.shares * price) / 1e6 - millions) <= millions * 0.005;
+        return ok ? [c.shares] : [];
+      })
+    );
+    return passing.size === 1 ? [...passing][0] : undefined;
+  };
 
   const fresh = row(String.raw`Fresh\s*Issue(?=\s*\d)`, String.raw`Offer\s*For\s*Sale|Total`);
   const sale = row(String.raw`Offer\s*For\s*Sale(?=\s*\d)`, 'Total');
@@ -221,6 +224,39 @@ function readPairs(text: string, v: CorrectedValues): void {
   if (holding) v.promoterHoldingPost = { new: Number(holding[1]), old: Number(holding[2]) };
 }
 
+/** What a correction sentence must be about for the table after it to be the corrected offer table. */
+const TABLE_SUBJECT =
+  /allocation\s*of\s*(?:the\s*)?Equity\s*Shares|Fresh\s*(?:Offer|Issue)|Offer\s*for\s*Sale|Total\s*(?:Offer|Issue)\s*Size|Market\s*Maker\s*Reservation/i;
+const SUBJECT_BEFORE = 220;
+const TABLE_AFTER = 1500;
+
+/**
+ * A scanned newspaper page also carries other companies' advertisements and repeats of unchanged tables,
+ * so a table is read only where this page's own correction sentence introduces it. Tables introduced
+ * twice with different counts are unread.
+ */
+function readTables(pages: readonly string[], price: { floor: number | null; cap: number | null }, r: Reading): void {
+  const readings: Reading[] = [];
+  for (const page of pages) {
+    const text = page.replace(/\s+/g, ' ');
+    for (const cue of text.matchAll(CUE)) {
+      const at = cue.index ?? 0;
+      const end = at + cue[0].length;
+      if (!TABLE_SUBJECT.test(text.slice(Math.max(0, at - SUBJECT_BEFORE), end))) continue;
+      const segment = text.slice(end, end + TABLE_AFTER);
+      const one: Reading = { values: {}, unread: new Set() };
+      readTable(segment, one);
+      readFloorCapTable(segment, price.floor, price.cap, one);
+      readings.push(one);
+    }
+  }
+  for (const field of COUNT_FIELDS) {
+    const seen = new Set(readings.flatMap((x) => (x.values[field] === undefined ? [] : [x.values[field]!])));
+    if (seen.size === 1) r.values[field] = [...seen][0];
+    else if (seen.size > 1 || readings.some((x) => x.unread.has(field))) r.unread.add(field);
+  }
+}
+
 export function readNotice(
   pageTexts: readonly string[],
   price: { floor: number | null; cap: number | null } = { floor: null, cap: null }
@@ -246,8 +282,7 @@ export function readNotice(
     return { readable: true, topics, ...r };
   }
 
-  readTable(text, r);
-  readFloorCapTable(text, price.floor, price.cap, r);
+  readTables(pageTexts, price, r);
   readRedefinition(text, r);
   readPairs(text, r.values);
   if (r.values.totalSharesCap !== undefined) topics.add('offer_shares');

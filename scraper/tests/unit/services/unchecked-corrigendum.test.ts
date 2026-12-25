@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
-import { countingNotices, hasUncheckedCorrigendum, isCorrigendum } from '../../../src/services/unchecked-corrigendum';
+import {countingNotices,hasUncheckedCorrigendum,isCorrigendum,noticeDate} from '../../../src/services/unchecked-corrigendum';
 
 // The document rows ipodhan.com serves for Apar Advertisers and for an IPO with no corrigendum (24 Dec 2026).
 const APAR = [
@@ -74,5 +74,21 @@ describe('the offer document inside a correction zip', () => {
   it('is not a notice', () => {
     expect(isCorrigendum({ type: 'RHP', url: `${zip}#member=RHP-AAL.pdf` })).toBe(false);
     expect(isCorrigendum({ type: 'CORRIGENDUM', url: `${zip}#member=Financial%20Express.pdf` })).toBe(true);
+  });
+});
+
+describe('the date of a notice inside a zip', () => {
+  it.each([
+    ['https://x/Corrigendum to RHP-AAL_171220262003.zip#member=Financial%20Express.pdf', '2026-12-17'],
+    ['https://x/RATIOS.zip#member=Ad_FE_Pg2_09.12.2026.pdf', '2026-12-09'],
+  ])('%s', (url, date) => {
+    expect(noticeDate({ type: 'CORRIGENDUM', url })).toBe(date);
+  });
+
+  it('an undated notice stored before a later prospectus no longer counts', () => {
+    const notice = { type: 'CORRIGENDUM', url: 'https://x/RHP.zip#member=Corrigendum.pdf', seen_date: '2026-12-10' };
+    const prospectus = { type: 'PROSPECTUS', url: 'https://x/p.pdf', filing_date: '2026-12-20' };
+    expect(countingNotices([notice, prospectus])).toEqual([]);
+    expect(countingNotices([notice])).toEqual([notice]);
   });
 });
