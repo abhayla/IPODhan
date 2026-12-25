@@ -97,3 +97,45 @@ def test_nav_label_with_equity_share_wrapped_under_the_figures():
 def test_a_figure_after_per_without_the_share_line_is_left_alone():
     lines = ["Net Asset Value per 47.45 42.93", "Unit of measure"]
     assert K._join_wrapped(lines) == lines
+
+
+# E-incred-cash-flow-wrong: the statement of cash flows, figures in brackets, printed on two pages.
+CASH = """%s
+(All amounts in \u20b9 millions, unless otherwise stated)
+Particulars For the year ended March 31, 2026 For the year ended March 31, 2025
+%s (26,874.42) (28,157.45)"""
+
+
+def _cash(label, heading="RESTATED STATEMENT OF CASH FLOWS"):
+    pages = [(1, CASH % ("SUMMARY OF RESTATED FINANCIAL INFORMATION", label)), (2, CASH % (heading, label))]
+    figures, _ = K.read_period_figures(pages)
+    return {period[0]: cells["opCashFlow"]["value"] for (period, _b), cells in figures.items() if "opCashFlow" in cells}
+
+
+@pytest.mark.parametrize("label", [
+    "Net cash used in from operating activities",
+    "Net cash from/ (used in) Operating Activities",
+    "Net Cashflow from operating Activities",
+    "Net cash flow generated from/ (utilised in) operating activities (A)",
+    "NET CASH FLOW / (USED) FROM OPERATING ACTIVITIES (A)",
+])
+def test_the_operating_cash_flow_line_is_read_with_its_brackets(label):
+    assert _cash(label) == {2026: -2687.44, 2025: -2815.75}
+
+
+def test_the_profit_before_working_capital_line_is_not_the_cash_flow():
+    assert _cash("Net cash from operating activities before tax") == {}
+
+
+def test_money_used_printed_without_a_sign_is_left_blank():
+    pages = CASH.replace("(26,874.42) (28,157.45)", "26,874.42 28,157.45") % ("SUMMARY OF RESTATED FINANCIAL INFORMATION",
+                                                                              "Net cash used in operating activities")
+    figures, _ = K.read_period_figures([(1, pages), (2, pages)])
+    assert not any("opCashFlow" in cells for cells in figures.values())
+
+
+def test_the_cash_flow_never_decides_which_basis_the_other_figures_use():
+    reads = [("ronw", (2024, 3, 31), 26.23, "standalone", p, 1, "r", False, False) for p in (1, 2)]
+    reads += [("opCashFlow", (2024, 3, 31), 0.29, "consolidated", p, 1, "c", True, False) for p in (3, 4)]
+    rows, _ = K.period_rows([(p, "") for p in (1, 2, 3, 4)], reads=reads)
+    assert rows[0]["isConsolidated"] is False and rows[0]["ronw"] == 26.23 and "opCashFlow" not in rows[0]

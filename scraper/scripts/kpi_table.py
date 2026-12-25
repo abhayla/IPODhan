@@ -28,6 +28,9 @@ MONEY_LABELS = {
     "totalLiabilities": r"total\s+liabilities\b(?!\s*(?:and|&))",
     "totalBorrowing": r"total\s+(?:borrowings?|debts?)\b(?!\s*(?:/|[-–]|to\s+)\s*(?:total\s+)?(?:equity|share|net))",
     "reserves": r"(?:other\s+equity|reserves?\s+(?:and|&)\s+surplus)\b(?!\s*as\s+per)",
+    # The cash flow statement's closing line for operations, however the two directions are worded.
+    "opCashFlow": (r"net\s+cash\s*(?:(?:in|out)?flows?)?(?:[\s/(),\[\]-]|generated|used|provided|utili[sz]ed|from\b|in\b|by\b|"
+                   r"(?:in|out)flows?)*(?:the\s+)?operating\s+activit(?:y|ies)(?!\s*(?:before|prior))"),
 }
 _LABELS = [(k, re.compile(_MARKER + v, re.I), False) for k, v in RATIO_LABELS.items()]
 _LABELS += [(k, re.compile(_MARKER + v, re.I), True) for k, v in MONEY_LABELS.items()]
@@ -52,6 +55,19 @@ _OWN_STATEMENT = re.compile(
     r"statements?\s+of\s+(?:restated\s+)?(?:consolidated\s+|standalone\s+)?assets\s+and\s+liabilities|balance\s+sheet|"
     r"(?:summary|restated)[^\n]{0,60}(?:financial\s+(?:information|statements?|data)|assets\s+and\s+liabilities)", re.I)
 _NOT_OWN_STATEMENT = re.compile(r"did\s+not\s+audit|Ind\s*AS\s*105|insured\s+assets", re.I)
+
+
+# The cash flow line also sits on the statement of cash flows, which names neither side of the balance sheet.
+_CASH_STATEMENT = re.compile(
+    r"statements?\s+of\s+(?:restated\s+)?(?:consolidated\s+|standalone\s+)?cash\s*flows?|"
+    r"(?:restated|summary)[^\n]{0,60}cash\s*flows?", re.I)
+
+
+def _unsigned_outflow(label, value):
+    """A row labelled only as money used, printing no bracket or minus, does not show its direction."""
+    text = label.lower()
+    used = re.search(r"\bused\b|outflow", text)
+    return value > 0 and bool(used) and not re.search(r"generated|provided|\bfrom\b|\binflow", text)
 
 
 # A pro forma table restates the year as if an acquisition had already happened: not the year's figure.
@@ -818,6 +834,7 @@ def _rows(page_texts):
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
         own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
+        cash_statement = bool(_CASH_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
         before = tails.get(page - 1, ())
         subsidiary = _subsidiary_page(text)
         for key, period, value, n in _down_rows(lines, issuer):
@@ -837,7 +854,8 @@ def _rows(page_texts):
                 m = rx.match(line)
                 if (not m or (key == "nav" and (_PRE_BONUS.search(line) or (
                         after_bonus and not _says_bonus(lines, n))))
-                        or (money and (not own_statement or _narrowed(line[m.end():])))):
+                        or (money and (not (own_statement or (key == "opCashFlow" and cash_statement))
+                                       or _narrowed(line[m.end():])))):
                     continue
                 if _pro_forma(lines, n, before):
                     continue
@@ -854,7 +872,7 @@ def _rows(page_texts):
                 if columns is None:
                     continue
                 for period, value in zip(columns, values):
-                    if value is None:
+                    if value is None or (key == "opCashFlow" and _unsigned_outflow(m.group(0), value)):
                         continue
                     if money:
                         value = value * UNIT_CRORE[unit]
@@ -960,8 +978,16 @@ def period_rows(page_texts, reads=None):
         by_period.setdefault(period, {})[basis] = cells
     # Rows that state no basis belong to the same set as the stated one; consolidated wins.
     for period, sets in by_period.items():
-        basis = next((b for b in ("consolidated", "standalone") if b in sets), None)
-        by_period[period] = (basis, {**sets.get(None, {}), **sets.get(basis, {})})
+        stated = [b for b in ("consolidated", "standalone") if b in sets]
+        # The cash flow never decides which set the other figures come from.
+        decides = [b for b in stated if set(sets[b]) - {"opCashFlow"}]
+        if not decides and not set(sets.get(None, {})) - {"opCashFlow"}:
+            decides = stated
+        basis = decides[0] if decides else None
+        cells = {**sets.get(None, {}), **sets.get(basis, {})}
+        if basis is None and stated and "opCashFlow" in sets[stated[0]]:
+            cells.setdefault("opCashFlow", sets[stated[0]]["opCashFlow"])
+        by_period[period] = (basis, cells)
     by_period = {p: (b, _plausible(_fits_balance_sheet(c))) for p, (b, c) in by_period.items()}
     rows = []
     for period in sorted((p for p in by_period if by_period[p][1]), reverse=True):
