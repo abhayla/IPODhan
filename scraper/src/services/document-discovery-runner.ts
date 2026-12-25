@@ -245,7 +245,7 @@ export function sourceOfDocumentUrl(url: string): DiscoveredDocument['source'] {
   }
   const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
   if (on('sebi.gov.in')) return 'SEBI';
-  if (on('bseindia.com')) return 'BSE';
+  if (on('bseindia.com') || on('bsesme.com')) return 'BSE';
   return 'NSE';
 }
 

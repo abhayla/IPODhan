@@ -147,6 +147,7 @@
  * and price band adverts.
  *
  * '@2026-12-26b' (E-anchor-scanned-reports): scanned anchor reports whose header or names were not read.
+ *
  * The 27 December release (row C39) takes '@2026-12-27a' for price band adverts: a band that moves the fresh
  * issue amount publishes the printed cap-price figure (E-fresh-issue-discount-shriram).
  */
