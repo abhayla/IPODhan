@@ -55,7 +55,7 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
     db = (await getTestDb()) as unknown as typeof db;
     await cleanup();
     await db.insert(schema.ipos).values({
-      id: IPO, companyName: 'OD332 Test Ltd', slug: 'od332-test-ltd', status: 'CLOSED', segment: 'SME',
+      id: IPO, companyName: 'Apar Advertisers Ltd', slug: 'od332-test-ltd', status: 'CLOSED', segment: 'SME',
       offeringType: 'IPO', priceRangeMin: 71, priceRangeMax: 75,
     } as never);
     await seed();
@@ -82,6 +82,7 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
   });
 
   it('leaves a figure an admin holds', async () => {
+    await db.execute(sql`UPDATE documents SET created_at = '2026-12-17' WHERE id = ${DOC}::uuid`);
     await db.insert(schema.documentPages).values(pages.map((text, i) => ({ documentId: DOC, pageNumber: i + 1, text })));
     await db.execute(sql`INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
       VALUES (${IPO}::uuid, 'ipo_details', 'marketMakerShares', true)`);
@@ -182,11 +183,28 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
     await db.execute(sql`INSERT INTO documents (id, ipo_id, type, url, title, sha256, filing_date)
       VALUES (${later}::uuid, ${IPO}::uuid, 'CORRIGENDUM', 'https://example.invalid/second_28122026.pdf', 'Second', ${'b'.repeat(64)}, '2026-12-28')`);
     await db.insert(schema.documentPages).values([{ documentId: later, pageNumber: 1, text:
-      'The allocation of Equity Shares shall be read as follows: Market Maker Reservation Portion 1,28,000 Net Issue to Public 23,84,000 Total Issue 25,12,000' }]);
+      'APAR ADVERTISERS LIMITED. The allocation of Equity Shares shall be read as follows: Market Maker Reservation Portion 1,28,000 Net Issue to Public 23,84,000 Total Issue 25,12,000' }]);
     await applyCorrections(db, IPO, noRedis);
     const stored = await one(sql`SELECT d.market_maker_shares AS mm, v.total_shares_at_cap AS total, v.fresh_shares_at_cap AS fresh
       FROM ipo_details d JOIN ipo_valuation v ON v.ipo_id = d.ipo_id WHERE d.ipo_id = ${IPO}::uuid`);
     expect([Number(stored.mm), Number(stored.total), Number(stored.fresh)]).toEqual([128000, 2512000, 2512000]);
+    expect(await applyCorrections(db, IPO, noRedis)).toEqual([]);
+    await db.execute(sql`DELETE FROM documents WHERE id = ${later}::uuid`);
+    await seed();
+  });
+
+  it('sets the earlier figure again when a later notice restores it', async () => {
+    await seed();
+    await applyCorrections(db, IPO, noRedis);
+    const later = '00000000-0000-4000-9332-000000000004';
+    await db.execute(sql`INSERT INTO documents (id, ipo_id, type, url, title, sha256, filing_date)
+      VALUES (${later}::uuid, ${IPO}::uuid, 'CORRIGENDUM', 'https://example.invalid/third_28122026.pdf', 'Third', ${'c'.repeat(64)}, '2026-12-28')`);
+    await db.insert(schema.documentPages).values([{ documentId: later, pageNumber: 1, text:
+      'APAR ADVERTISERS LIMITED. The allocation of Equity Shares shall be read as follows: Market Maker Reservation Portion 1,20,000 Net Issue to Public 23,79,200 Total Issue 24,99,200' }]);
+    await applyCorrections(db, IPO, noRedis);
+    const stored = await one(sql`SELECT d.market_maker_shares AS mm, v.total_shares_at_cap AS total, v.fresh_shares_at_cap AS fresh
+      FROM ipo_details d JOIN ipo_valuation v ON v.ipo_id = d.ipo_id WHERE d.ipo_id = ${IPO}::uuid`);
+    expect([Number(stored.mm), Number(stored.total), Number(stored.fresh)]).toEqual([120000, 2499200, 2499200]);
     expect(await applyCorrections(db, IPO, noRedis)).toEqual([]);
     await db.execute(sql`DELETE FROM documents WHERE id = ${later}::uuid`);
     await seed();

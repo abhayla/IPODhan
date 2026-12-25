@@ -96,6 +96,46 @@ describe('a table that is not certainly this notice\'s corrected table', () => {
     expect([...v.unread]).toEqual(expect.arrayContaining(['totalSharesCap', 'marketMakerShares']));
   });
 
+  it('takes no table of another company printed after our own correction sentence', () => {
+    const company = { name: 'Apar Advertisers Limited', counts: { totalSharesCap: 2499200, marketMakerShares: 120000 } };
+    const neighbour = 'Market Maker Reservation Portion 3,12,000 Net Issue to Public 59,28,709 Total Issue 62,40,709';
+    const v = readNotice(
+      [`APAR ADVERTISERS LIMITED The allocation of Equity Shares shall be read as ~~ GOLDEN LIMITED ${neighbour}`],
+      undefined,
+      company
+    );
+    expect(v.values.totalSharesCap).toBeUndefined();
+    expect(v.values.marketMakerShares).toBeUndefined();
+    expect(v.unread.has('totalSharesCap')).toBe(false);
+    expect(v.unclearTable).toBe(true);
+    const unnamed = readNotice([`The allocation of Equity Shares shall be read as follows: ${newRows}`], undefined, company);
+    expect(unnamed.values.totalSharesCap).toBeUndefined();
+    const ours = readNotice([`APAR ADVERTISERS LIMITED allocation of Equity Shares shall be read as follows: ${newRows}`], undefined, company);
+    expect(ours.values.totalSharesCap).toBe(2507200);
+  });
+
+  describe('a notice with no date of its own', () => {
+    const notice = (total: number) => ({
+      readable: true, topics: new Set(['offer_shares' as const]), values: { totalSharesCap: total }, unread: new Set<'totalSharesCap'>(),
+    });
+
+    it('is older than a dated one stored after it', () => {
+      const v = combineVerdicts([notice(1), notice(2)], ['2026-12-20', null], [null, '2026-12-18']);
+      expect(v.values.totalSharesCap).toBe(1);
+      expect(v.unread.size).toBe(0);
+    });
+
+    it('leaves a figure awaited when the order is unknown and the two differ', () => {
+      const v = combineVerdicts([notice(1), notice(2)], ['2026-12-17', null], [null, '2026-12-18']);
+      expect(v.values.totalSharesCap).toBeUndefined();
+      expect([...v.unread]).toEqual(['totalSharesCap']);
+    });
+
+    it('keeps a figure the two agree on', () => {
+      expect(combineVerdicts([notice(1), notice(1)], ['2026-12-17', null], [null, '2026-12-18']).values.totalSharesCap).toBe(1);
+    });
+  });
+
   it('does not take the table that follows "instead of" as the corrected one', () => {
     const v = readNotice([`The allocation of Equity Shares: ${newRows} instead of ${oldRows}`]);
     expect(v.values.totalSharesCap).toBeUndefined();

@@ -58,6 +58,8 @@ export interface NoticeVerdict {
   topics: Set<CorrectionTopic>;
   values: CorrectedValues;
   unread: Set<CountField>;
+  /** A table was left alone because it may belong to another company on the same page. */
+  unclearTable?: boolean;
 }
 
 const CUE =
@@ -115,12 +117,13 @@ function take(r: Reading, field: CountField, value: number | undefined): void {
 }
 
 const MARKET_MAKER = String.raw`Market\s*Maker\s*Reservation\s*Portion`;
+const TOTAL_ROW = String.raw`Total\s*I?ssue(?!\s*(?:Size\s*)?\d*%)`;
 
 /** A one-column corrected table: "Market Maker Reservation Portion 1,26,400 ... Total Issue 25,07,200". */
 function readTable(text: string, r: Reading): void {
   const marketMaker = [...new Set(allCounts(text, MARKET_MAKER))];
   const net = allCounts(text, String.raw`Net\s*I?ssue\s*to\s*(?:the\s*)?Public`);
-  const total = [...new Set(allCounts(text, String.raw`Total\s*I?ssue(?!\s*(?:Size\s*)?\d*%)`))];
+  const total = [...new Set(allCounts(text, TOTAL_ROW))];
   if (marketMaker.length === 0 || total.length === 0) return;
   // One count per row (old beside new is not told apart), and the rows must add up.
   const found =
@@ -243,12 +246,57 @@ const TABLE_SUBJECT =
 const SUBJECT_BEFORE = 220;
 const TABLE_AFTER = 1500;
 
+/** What we hold for the company a notice is about. */
+export interface NoticeCompany {
+  name: string;
+  counts: Partial<Record<CountField, number>>;
+}
+
+const squash = (text: string): string => text.toLowerCase().replace(/[^a-z]/g, '');
+const GENERIC_WORDS = new Set(['limited', 'private', 'india', 'indian', 'industries', 'holdings', 'technologies', 'services', 'and', 'the']);
+/** A corrected count stays close to the one filed; a neighbouring advertisement's does not. */
+const NEAR = 0.1;
+
+/**
+ * Is this table plainly this company's? The page names the company, and the table's counts are near the
+ * ones we hold. OCR mixes the columns of a newspaper page, so names between the rows prove nothing.
+ */
+function isOwnTable(page: string, segment: string, read: Reading, company: NoticeCompany): boolean {
+  const words = company.name.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2);
+  const distinct = words.filter((w) => !GENERIC_WORDS.has(w));
+  const ours = distinct.length > 0 ? distinct : words;
+  if (!ours.some((w) => squash(page).includes(w))) return false;
+  const near = (n: number, held: number): boolean => Math.abs(n - held) <= held * NEAR;
+  const rows: Array<[string, number | undefined]> = [
+    [MARKET_MAKER, company.counts.marketMakerShares],
+    [TOTAL_ROW, company.counts.totalSharesCap],
+  ];
+  const rowsAgree = rows.every(([label, held]) => {
+    const found = held === undefined ? [] : allCounts(segment, label);
+    return found.length === 0 || found.some((n) => near(n, held!));
+  });
+  return (
+    rowsAgree &&
+    COUNT_FIELDS.every((field) => {
+      const n = read.values[field];
+      const held = company.counts[field];
+      return n === undefined || held === undefined || near(n, held);
+    })
+  );
+}
+
 /**
  * A scanned newspaper page also carries other companies' advertisements and repeats of unchanged tables,
  * so a table is read only where this page's own correction sentence introduces it. Tables introduced
  * twice with different counts are unread.
  */
-function readTables(pages: readonly string[], price: { floor: number | null; cap: number | null }, r: Reading): void {
+function readTables(
+  pages: readonly string[],
+  price: { floor: number | null; cap: number | null },
+  r: Reading,
+  company?: NoticeCompany
+): boolean {
+  let unclear = false;
   const readings: Reading[] = [];
   for (const page of pages) {
     const text = page.replace(/\s+/g, ' ');
@@ -262,6 +310,11 @@ function readTables(pages: readonly string[], price: { floor: number | null; cap
       const one: Reading = { values: {}, unread: new Set() };
       readTable(segment, one);
       readFloorCapTable(segment, price.floor, price.cap, one);
+      const found = Object.keys(one.values).length > 0 || one.unread.size > 0;
+      if (found && company && !isOwnTable(text, segment, one, company)) {
+        unclear = true;
+        continue;
+      }
       readings.push(one);
     }
   }
@@ -270,11 +323,13 @@ function readTables(pages: readonly string[], price: { floor: number | null; cap
     if (seen.size === 1) r.values[field] = [...seen][0];
     else if (seen.size > 1 || readings.some((x) => x.unread.has(field))) r.unread.add(field);
   }
+  return unclear;
 }
 
 export function readNotice(
   pageTexts: readonly string[],
-  price: { floor: number | null; cap: number | null } = { floor: null, cap: null }
+  price: { floor: number | null; cap: number | null } = { floor: null, cap: null },
+  company?: NoticeCompany
 ): NoticeVerdict {
   const text = pageTexts.join('\n').replace(/\s+/g, ' ');
   const topics = new Set<CorrectionTopic>();
@@ -297,13 +352,13 @@ export function readNotice(
     return { readable: true, topics, ...r };
   }
 
-  readTables(pageTexts, price, r);
+  const unclearTable = readTables(pageTexts, price, r, company);
   readRedefinition(text, r);
   readPairs(text, r.values);
   if (r.values.totalSharesCap !== undefined) topics.add('offer_shares');
   if (r.values.netWorth) topics.add('net_worth');
   if (r.values.promoterHoldingPost) topics.add('holding');
-  return { readable: true, topics, ...r };
+  return { readable: true, topics, ...r, ...(unclearTable && { unclearTable }) };
 }
 
 /** The values a topic owns: a later notice touching it replaces or cancels them. */
@@ -328,19 +383,42 @@ const VALUE_KEYS: ReadonlyArray<keyof CorrectedValues> = [...COUNT_FIELDS, 'netW
  * newspapers, or the pages of one) have no order among themselves, so the order they are read in changes
  * nothing: a clean reading beats a garbled one, and two that disagree leave the figure unread.
  */
+/**
+ * Dated notices apply in date order. A notice with no date of its own never outranks a dated one: it is
+ * older when it was stored before that date, else the order is unknown and a different figure is awaited.
+ */
 export function combineVerdicts(
   oldestFirst: readonly NoticeVerdict[],
-  dates?: ReadonlyArray<string | null>
+  dates?: ReadonlyArray<string | null>,
+  storedOn?: ReadonlyArray<string | null>
 ): NoticeVerdict {
   const out: NoticeVerdict = { readable: true, topics: new Set(), values: {}, unread: new Set() };
-  const groups = new Map<string | number | null, NoticeVerdict[]>();
+  const groups = new Map<string | number, NoticeVerdict[]>();
+  const undated: Array<{ v: NoticeVerdict; storedOn: string | null }> = [];
   oldestFirst.forEach((v, i) => {
+    out.readable = out.readable && v.readable;
+    if (v.unclearTable) out.unclearTable = true;
     const key = dates ? dates[i] : i;
-    groups.set(key, [...(groups.get(key) ?? []), v]);
+    if (key === null) undated.push({ v, storedOn: storedOn?.[i] ?? null });
+    else groups.set(key, [...(groups.get(key) ?? []), v]);
   });
-  for (const group of groups.values()) {
+  const setOn = new Map<keyof CorrectedValues, string | number>();
+  const readingsOf = (group: readonly NoticeVerdict[], key: keyof CorrectedValues) =>
+    new Set(group.flatMap((v) => (v.values[key] === undefined ? [] : [JSON.stringify(v.values[key])])));
+  const names = (group: readonly NoticeVerdict[], key: keyof CorrectedValues) =>
+    group.some((v) => v.unread.has(key as CountField));
+  const set = (key: keyof CorrectedValues, readings: Set<string>) => {
+    if (readings.size === 1) {
+      Object.assign(out.values, { [key]: JSON.parse([...readings][0]) });
+      out.unread.delete(key as CountField);
+    } else {
+      delete out.values[key];
+      out.unread.add(key as CountField);
+    }
+  };
+  const ordered = [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const [date, group] of ordered) {
     for (const v of group) {
-      out.readable = out.readable && v.readable;
       for (const t of v.topics) {
         out.topics.add(t);
         // An earlier figure is superseded even when the later notice's own cannot be read.
@@ -348,15 +426,29 @@ export function combineVerdicts(
       }
     }
     for (const key of VALUE_KEYS) {
-      const readings = new Set(group.flatMap((v) => (v.values[key] === undefined ? [] : [JSON.stringify(v.values[key])])));
-      const named = group.some((v) => v.unread.has(key as CountField));
-      if (readings.size === 1) {
-        Object.assign(out.values, { [key]: JSON.parse([...readings][0]) });
-        out.unread.delete(key as CountField);
-      } else if (readings.size > 1 || named) {
-        delete out.values[key];
-        out.unread.add(key as CountField);
-      }
+      const readings = readingsOf(group, key);
+      if (readings.size === 0 && !names(group, key)) continue;
+      set(key, readings);
+      setOn.set(key, date);
+    }
+  }
+  for (const u of undated) for (const t of u.v.topics) out.topics.add(t);
+  for (const key of VALUE_KEYS) {
+    const since = setOn.get(key);
+    // Stored before the dated notice that set this figure: certainly older, so it has no say.
+    const group = undated
+      .filter((u) => !(typeof since === 'string' && u.storedOn !== null && u.storedOn < since))
+      .map((u) => u.v);
+    const readings = readingsOf(group, key);
+    if (readings.size === 0 && !names(group, key)) continue;
+    if (since === undefined) {
+      set(key, readings);
+      continue;
+    }
+    const dated = out.values[key] === undefined ? undefined : JSON.stringify(out.values[key]);
+    if (dated === undefined || (readings.size > 0 && !(readings.size === 1 && readings.has(dated)))) {
+      delete out.values[key];
+      out.unread.add(key as CountField);
     }
   }
   return out;

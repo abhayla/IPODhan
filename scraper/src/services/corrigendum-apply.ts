@@ -21,7 +21,7 @@ import { CORRECTION_HELD } from '@ipodhan/shared/utils/conflict-reasons';
 import logger from '../utils/logger.js';
 import { financialStatementsRowKey, ipoValuationRowKey } from './child-row-keys.js';
 import { combineVerdicts, readNotice, type CountField, type NoticeVerdict } from './corrigendum-verdict.js';
-import { effectiveDate, loadCountingNotices, type NoticeDb } from './unchecked-corrigendum.js';
+import { loadCountingNotices, noticeDate, type NoticeDb } from './unchecked-corrigendum.js';
 
 export type StoredRow = { id: string; key: string } & Record<string, unknown>;
 
@@ -79,7 +79,12 @@ const COUNT_COLUMNS: ReadonlyArray<[CountField, 'ipo_details' | 'ipo_valuation',
   ['sharesPostIssue', 'ipo_details', 'sharesPostIssue'],
 ];
 
-export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures): Change[] {
+export function planCorrections(
+  verdict: NoticeVerdict,
+  stored: StoredFigures,
+  /** "table|rowId|column" of cells corrected before: a later notice may set the earlier value again. */
+  revisable: ReadonlySet<string> = new Set()
+): Change[] {
   const changes: Change[] = [];
   const { values, unread } = verdict;
 
@@ -97,7 +102,7 @@ export function planCorrections(verdict: NoticeVerdict, stored: StoredFigures): 
     if (old === null) return;
     const at = changes.findIndex((c) => c.table === table && c.rowId === row.id && c.column === column);
     if (at >= 0) changes.splice(at, 1);
-    if (value !== null && same(value, old)) return;
+    if (value !== null && same(value, old) && !revisable.has(`${table}|${row.id}|${column}`)) return;
     changes.push({ table, rowId: row.id, rowKey: row.key, column, old, value, ...(calculated && { calculated }) });
   };
 
@@ -248,15 +253,33 @@ type ReceiptDb = ConstructorParameters<typeof FieldSourcesRepository>[0];
 type ApplyDb = NoticeDb & { transaction<T>(run: (tx: NoticeDb & ReceiptDb) => Promise<T>): Promise<T> };
 type ReceiptCache = ConstructorParameters<typeof FieldSourcesRepository>[1];
 
+/** The share counts held now; a notice's table must be near them to be this company's. */
+export function heldCounts(stored: StoredFigures): Partial<Record<CountField, number>> {
+  const counts: Partial<Record<CountField, number>> = {};
+  for (const [field, table, column] of COUNT_COLUMNS) {
+    const list = table === 'ipo_valuation' ? stored.valuations : [stored.details];
+    const n = list.map((row) => num(row?.[column])).find((v) => v !== null);
+    if (n !== undefined && n !== null) counts[field] ??= n;
+  }
+  return counts;
+}
+
 /** Returns the changes written. Safe to run after every filing pass: a corrected row plans no change. */
 export async function applyCorrections(db: ApplyDb, ipoId: string, cache: ReceiptCache): Promise<Change[]> {
   const notices = await loadCountingNotices(db, ipoId);
   const read = notices.filter((n) => n.pages.length > 0);
   if (read.length === 0) return [];
 
-  const [price] = await rows(db, sql`SELECT price_range_min, price_range_max FROM ipos WHERE id = ${ipoId}::uuid`);
+  const [price] = await rows(db, sql`SELECT price_range_min, price_range_max, company_name FROM ipos WHERE id = ${ipoId}::uuid`);
   const band = { floor: num(price?.price_range_min), cap: num(price?.price_range_max) };
-  const verdict = combineVerdicts(read.map((n) => readNotice(n.pages, band)), read.map(effectiveDate));
+  // Read before the verdict: the counts held decide which tables are this company's.
+  const actual = await loadStored(db, ipoId);
+  const company = { name: String(price?.company_name ?? ''), counts: heldCounts(actual) };
+  const verdict = combineVerdicts(
+    read.map((n) => readNotice(n.pages, band, company)),
+    read.map(noticeDate),
+    read.map((n) => n.seen_date?.slice(0, 10) ?? null)
+  );
   const notice = read[read.length - 1];
   const documentId = notice.id;
   const exchange = /bseindia/i.test(notice.url ?? '') ? 'BSE' : 'NSE';
@@ -278,7 +301,6 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
 
   // Plan against the older filing's figures (a blank stands for the one replaced), so that money and
   // other worked-out figures can still be derived, and 'apply' can fill what 'hold' blanked.
-  const actual = await loadStored(db, ipoId);
   const basis = structuredClone(actual);
   const current = new Map<string, unknown>();
   const byTable: Array<[FigureTable, StoredRow[]]> = [
@@ -302,7 +324,7 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
     }
   }
 
-  const planned = planCorrections(verdict, basis).flatMap((c): Change[] => {
+  const planned = planCorrections(verdict, basis, new Set(replaced.keys())).flatMap((c): Change[] => {
     const at = `${c.table}|${c.rowId}|${c.column}`;
     const before = replaced.get(at);
     if (!before) return [c];
@@ -313,9 +335,12 @@ export async function applyCorrections(db: ApplyDb, ipoId: string, cache: Receip
     return ours && c.value !== now ? [{ ...c, old: now }] : [];
   });
 
+  if (verdict.unclearTable) {
+    logger.info({ ipoId, documentId }, '[OD-339] a notice table may belong to another company; not taken');
+  }
   if (planned.length === 0) {
     logger.info(
-      { ipoId, documentId, topics: [...verdict.topics], values: verdict.values, unread: [...verdict.unread] },
+      { ipoId, documentId, topics: [...verdict.topics], values: verdict.values, unread: [...verdict.unread], unclearTable: verdict.unclearTable },
       '[OD-339] correction notice on file; no stored figure to change'
     );
   }
