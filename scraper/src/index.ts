@@ -2488,9 +2488,12 @@ const PRIMARY_SOURCE_DISCOVERY_INTERVAL_MINUTES = 24 * 60;
 export const DOCUMENT_CYCLE_LAST_RUN_KEY = 'due-step:last-document-cycle';
 
 
-/** OD-320: a wake between data slots reads current IPOs' re-opened final documents, nothing else. */
-async function runDrainBetweenSlots(slot: string): Promise<StepResult> {
-  const notDue = `data job not due: slot ${slot} already finished`;
+/**
+ * OD-320: reads current IPOs' re-opened final documents, nothing else — on a wake between data slots, and
+ * after a cycle whose only leftover is LISTED IPOs beyond its cap (that leftover can last all day, so
+ * waiting for the slot stamp would mean the drain never runs).
+ */
+async function runCurrentRereads(notDue: string): Promise<StepResult> {
   if (!FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST) return { status: 'skipped', reason: notDue };
   try {
     const drain = await runCurrentRereadDrain();
@@ -2568,7 +2571,7 @@ export async function triggerPrimarySourceDiscovery(options: PrimarySourceDiscov
           { slot, lastRun: lastRun?.toISOString() ?? null },
           'Data job not due at this wake — document cycle skipped (OD-19 slots 00:00/08:00/14:00 IST)'
         );
-        return runDrainBetweenSlots(slot);
+        return runCurrentRereads(`data job not due: slot ${slot} already finished`);
       }
     }
     try {
@@ -2602,7 +2605,11 @@ export async function triggerPrimarySourceDiscovery(options: PrimarySourceDiscov
           }
         }
       }
-      return { status: 'ok', reason: formatCycleReason(summary) };
+      // Same wake, so the cycle lock still holds and no second read pass can run beside this one.
+      const onlyListedLeft = redis !== null && !summary.slotComplete && summary.incompletePasses.every((p) => p === 'listed_deferred');
+      if (!onlyListedLeft) return { status: 'ok', reason: formatCycleReason(summary) };
+      const drain = await runCurrentRereads('no re-read drain');
+      return { status: 'ok', reason: `${formatCycleReason(summary)}; ${drain.reason}` };
     } catch (error) {
       logger.error(
         { error: error instanceof Error ? error.message : String(error) },
