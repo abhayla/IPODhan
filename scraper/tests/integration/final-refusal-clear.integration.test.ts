@@ -76,15 +76,26 @@ describe.skipIf(!RUN)('stored draft values of fields the final document was refu
     expect((await clear()).cleared).toEqual([]);
   });
 
-  // OD-327: the draft's split goes only when a final document writes a clear different one (a normal write).
-  it.each(['RHP: check_failed', 'RHP: qib_pct_ambiguous: 1.03 vs 50.0'])('never clears a stored split on "%s"', async (cause) => {
+  // OD-327: a stored split is cleared only when a newer reader refuses what an older read of the same document wrote.
+  const OLD = 'extract_filing.py@2026-12-20a';
+  const NEW = 'extract_filing.py@2026-12-24a';
+  const SPLIT = 'ipo_details.allocationPct';
+  it.each([
+    ['a draft wrote it', 'DRHP', DRHP, OLD, true, false],
+    ['the same read version wrote it', 'RHP', RHP, NEW, true, false],
+    ['this read was empty (no refusal of its own)', 'RHP', RHP, OLD, false, false],
+    ['an older read of the same document wrote it', 'RHP', RHP, OLD, true, true],
+  ])('refused split where %s', async (_name, docType, documentId, version, refusedThisRead, cleared) => {
     await db.execute(sql`UPDATE ipo_details SET allocation_pct = '{"qib":50,"nii":15,"retail":35}'::jsonb WHERE ipo_id = ${IPO}::uuid`);
-    await from('ipo_details', 'allocationPct', 'DRHP', 'DRHP');
+    await db.execute(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, data_lineage, updated_by)
+      VALUES (${IPO}::uuid, 'ipo_details', '', 'allocationPct', 'DRHP', 100, ${JSON.stringify({ docType, documentId, extractorVersion: version })}::jsonb, 'TEST')`);
     await db.execute(sql`INSERT INTO field_extraction_failures (ipo_id, table_name, field_name, row_key, rule_id, rank_attempted, cause)
-      VALUES (${IPO}::uuid, 'ipo_details', 'allocationPct', '', 'DOC_CHECK:allocation', 'DRHP', ${cause})`);
-    const result = await clear();
-    expect(result.cleared).not.toContain('ipo_details.allocationPct');
-    expect(result.kept.map((k) => k.field)).toContain('ipo_details.allocationPct');
-    expect((await q(sql`SELECT allocation_pct FROM ipo_details WHERE ipo_id = ${IPO}::uuid`))[0].allocation_pct).toEqual({ qib: 50, nii: 15, retail: 35 });
+      VALUES (${IPO}::uuid, 'ipo_details', 'allocationPct', '', 'DOC_CHECK:allocation', 'DRHP', 'RHP: check_failed')`);
+    const result = await clearDraftValuesFinalRefused(db, {
+      ipoId: IPO, documentId: RHP, written: new Set(), extractorVersion: NEW, refusedNow: new Set(refusedThisRead ? [SPLIT] : []),
+    });
+    expect(result.cleared.includes(SPLIT)).toBe(cleared);
+    const stored = (await q(sql`SELECT allocation_pct FROM ipo_details WHERE ipo_id = ${IPO}::uuid`))[0].allocation_pct;
+    expect(stored === null).toBe(cleared);
   });
 });

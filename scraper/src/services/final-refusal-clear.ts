@@ -11,7 +11,7 @@ import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/serv
 import { clearIpoColumnsForRereadAnswer } from './data-persister.js';
 import { FILING_CLEARABLE_COLUMNS } from './filing-clearable-columns.js';
 import { refusedByFinalDocument } from './final-document-refusals.js';
-import type { RereadExecutor } from './reread-answer-clear.js';
+import { isOlderReadOfSameDocument, type RereadExecutor } from './reread-answer-clear.js';
 import logger from '../utils/logger.js';
 
 type Table = 'ipos' | 'ipo_details' | 'financial_data';
@@ -60,6 +60,24 @@ export function keepReason(p: Provenance | undefined, stored: unknown, refusingD
   return exchangeConfirms(p.witnesses, stored) ? 'an exchange stated the same value' : null;
 }
 
+interface ClearInput {
+  ipoId: string;
+  documentId: string | null;
+  written: ReadonlySet<string>;
+  extractorVersion?: string | null;
+  /** `table.column` this read itself refused (never a failed check run or an empty read). */
+  refusedNow?: ReadonlySet<string>;
+}
+
+/** OD-327: a newer reader refuses, in this read, the split an older read of this same document wrote: a misread. */
+const newerReadRefusesItsOwn = (p: Provenance | undefined, id: string, input: ClearInput): boolean =>
+  p !== undefined &&
+  input.refusedNow?.has(id) === true &&
+  isOlderReadOfSameDocument(
+    { source: p.source, dataLineage: p.data_lineage },
+    { documentId: input.documentId, sourceSha: null, extractorVersion: input.extractorVersion ?? null }
+  );
+
 export interface FinalRefusalClearResult {
   cleared: string[];
   kept: Array<{ field: string; why: string }>;
@@ -67,7 +85,7 @@ export interface FinalRefusalClearResult {
 
 export async function clearDraftValuesFinalRefused(
   db: RereadExecutor,
-  input: { ipoId: string; documentId: string | null; written: ReadonlySet<string> }
+  input: ClearInput
 ): Promise<FinalRefusalClearResult> {
   const result: FinalRefusalClearResult = { cleared: [], kept: [] };
   await db.transaction(async (tx) => {
@@ -83,12 +101,6 @@ export async function clearDraftValuesFinalRefused(
       const [table, column] = id.split('.') as [Table, string];
       const sqlColumn = oneToOne(id)?.sqlColumn ?? COMBINED_SQL_COLUMNS[id];
       if (!sqlColumn || !TABLES.has(table) || input.written.has(id)) continue;
-      // OD-327: a stored split is replaced only by a clear, different split the final document gives. A
-      // refused or ambiguous read proves nothing against it (Ecofuel's 50/15/35, set by corrigendum).
-      if (id === 'ipo_details.allocationPct') {
-        result.kept.push({ field: id, why: 'a split is replaced only by a clear split, never cleared' });
-        continue;
-      }
       const hold = (await lockAndReadFieldHolds(tx, [input.ipoId], protectionTableName(table, ''))).get(input.ipoId);
       if (!hold) return;
       const key = table === 'ipos' ? sql`id` : sql`ipo_id`;
@@ -106,7 +118,11 @@ export async function clearDraftValuesFinalRefused(
       const why =
         hold.hidden || hold.protectedFields.has(column) || (table === 'ipos' && hold.writeBlocked)
           ? 'held by an admin'
-          : keepReason(prov, row.v, input.documentId);
+          : // OD-327: a refused or ambiguous read proves nothing against a split from another read
+            // (Ecofuel's 50/15/35, set by corrigendum); only a clear split replaces that one.
+            id === 'ipo_details.allocationPct' && !newerReadRefusesItsOwn(prov, id, input)
+            ? 'a split is replaced only by a clear split'
+            : keepReason(prov, row.v, input.documentId);
       if (why) {
         result.kept.push({ field: id, why });
         continue;

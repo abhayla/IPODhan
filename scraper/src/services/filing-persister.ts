@@ -5277,6 +5277,8 @@ export async function persistFilingExtraction(
       await clearDraftValuesFinalRefused(deps.rereadAnswerDb, {
         ipoId,
         documentId: options.documentId ?? null,
+        extractorVersion: options.extractorVersion ?? null,
+        refusedNow: refusedKeys(documentRefusals(extraction, refusals).filter((r) => r.ruleId !== 'DOC_CHECK:ocr_confidence_floor')),
         written: new Set([
           ...iposFields.map((f) => `ipos.${f}`),
           ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`),
