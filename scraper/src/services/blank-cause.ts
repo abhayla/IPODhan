@@ -34,6 +34,8 @@ export interface BlankCauseField {
   parts?: boolean;
   /** Only these document types are answered by the reader; `docs` lists every type that prints the field. */
   answeredBy?: string[];
+  /** Document types that always print the field: only there is a reader's "not found" a reader fault. */
+  mustPrintIn?: string[];
   /** Reader names for rows many documents do not have: their miss proves nothing. */
   optionalReaderNames?: string[];
   /** The reader answers for a whole table or list, so a value there does not prove this cell was read. */
@@ -130,7 +132,7 @@ function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): Picke
 
   if (e.refusal) return picked('REFUSED', { ...e.refusal });
   if (value && !field.composite) return picked('READ_NOT_PUBLISHED', at(value));
-  const refused = answers.find((a) => a.s === 'REFUSED' && !hasValue(a.name));
+  const refused = answers.find((a) => a.s === 'REFUSED' && !hasValue(a.name) && !field.optionalReaderNames?.includes(a.name));
   if (refused) return picked('REFUSED', { ...at(refused), rule: refused.r });
 
   // Only the latest carrying document may state an absence, read and with no other answer of the field failed.
@@ -148,8 +150,14 @@ function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): Picke
   }
   const pending = answering.find(unread);
   if (pending) return picked('NOT_READ_YET', { documentId: pending.id });
+  // MISSED only means "not found", which also happens when a document does not print the field. It is a reader
+  // fault only where the document type always prints it, or where the reader saw it and could not read it.
+  const typeOf = (id: string) => e.documents.find((d) => d.id === id)!.type;
   const missed = answers.find(
-    (a) => ['MISSED', 'LOW_CONFIDENCE_OCR'].includes(a.s) && !hasValue(a.name) && !field.optionalReaderNames?.includes(a.name),
+    (a) =>
+      (a.s === 'LOW_CONFIDENCE_OCR' || (a.s === 'MISSED' && field.mustPrintIn?.includes(typeOf(a.documentId)))) &&
+      !hasValue(a.name) &&
+      !field.optionalReaderNames?.includes(a.name),
   );
   // Only a sure miss is a reader fault: the part must exist and the field must be one documents print.
   const unsure = field.mayBeAbsent || (field.needs !== undefined && e.saleType === undefined);

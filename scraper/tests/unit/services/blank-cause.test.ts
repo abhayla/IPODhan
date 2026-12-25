@@ -96,7 +96,7 @@ describe('pickBlankCause', () => {
   });
 
   it.each([
-    ['MISSED', 'READER_MISSED'],
+    ['MISSED', 'UNKNOWN'],
     ['LOW_CONFIDENCE_OCR', 'READER_MISSED'],
     ['REFUSED', 'REFUSED'],
     ['VALUE', 'READ_NOT_PUBLISHED'],
@@ -137,7 +137,7 @@ describe('registry rows name the right reader', () => {
 
 describe('one read value never hides the blank one', () => {
   it('a missed part is READER_MISSED though another part was read', () => {
-    expect(cause('rsv.*.shares', [rhp({ answers: { rsv_qib: { s: 'VALUE' }, rsv_retail: { s: 'MISSED' } } })])).toBe('READER_MISSED');
+    expect(cause('rsv.*.shares', [rhp({ answers: { rsv_qib: { s: 'VALUE' }, rsv_retail: { s: 'LOW_CONFIDENCE_OCR' } } })])).toBe('READER_MISSED');
   });
 
   it('a value in a whole table does not say the cell was read', () => {
@@ -151,7 +151,7 @@ describe('two documents', () => {
 
   it('an RHP placeholder proves nothing while the prospectus is unread, missed or refused', () => {
     expect(cause('rsv', [rhpDoc(placeholder), doc('PROSPECTUS', undefined, false)])).toBe('NOT_READ_YET');
-    expect(cause('rsv', [rhpDoc(placeholder), doc('PROSPECTUS', { rsv_qib: { s: 'MISSED' } })])).toBe('READER_MISSED');
+    expect(cause('rsv', [rhpDoc(placeholder), doc('PROSPECTUS', { rsv_qib: { s: 'LOW_CONFIDENCE_OCR' } })])).toBe('READER_MISSED');
     expect(cause('rsv', [rhpDoc(placeholder), doc('PROSPECTUS', { rsv_qib: { s: 'REFUSED' } })])).toBe('REFUSED');
   });
 
@@ -176,7 +176,7 @@ describe('an absence needs the latest document to say so about the whole field',
   });
 
   it('one stated name never hides a missed one', () => {
-    const advert = doc('PRICE_BAND_AD', { ...nil, waca_last_3y: { s: 'MISSED' } });
+    const advert = doc('PRICE_BAND_AD', { ...nil, waca_last_3y: { s: 'LOW_CONFIDENCE_OCR' } });
     expect(cause('wacc.*.cost', [advert])).toBe('READER_MISSED');
   });
 
@@ -197,7 +197,7 @@ describe('an absence needs the latest document to say so about the whole field',
     const state = (s: string, r?: string) => doc('PRICE_BAND_AD', { cap_multiple_last_3y: { s, r }, cap_multiple_of_waca_secondary: { s: 'MISSED' } });
     expect(cause('wacc.*.multiple', [state('STATED_NOT_PRINTED', 'not_applicable_no_qualifying_transaction')])).toBe('NOT_PRINTED');
     expect(cause('wacc.*.multiple', [state('VALUE')])).toBe('UNKNOWN');
-    expect(cause('wacc.*.multiple', [state('MISSED')])).toBe('READER_MISSED');
+    expect(cause('wacc.*.multiple', [state('LOW_CONFIDENCE_OCR')])).toBe('READER_MISSED');
   });
 });
 
@@ -210,7 +210,7 @@ describe('a cause the picker is not sure of is UNKNOWN (cases from the 40 real b
 
   it('a miss on a field that needs a part of the offer we do not know about is UNKNOWN', () => {
     expect(cause('obj', missed('objects_of_offer'))).toBe('UNKNOWN');
-    expect(pickBlankCause(get('obj'), ev({ documents: missed('objects_of_offer'), saleType: 'BOTH' })).cause).toBe('READER_MISSED');
+    expect(pickBlankCause(get('obj'), ev({ documents: [rhp({ answers: { objects_of_offer: { s: 'LOW_CONFIDENCE_OCR' } } })], saleType: 'BOTH' })).cause).toBe('READER_MISSED');
   });
 
   it('selling shareholders of a fresh issue are not applicable', () => {
@@ -224,5 +224,22 @@ describe('a cause the picker is not sure of is UNKNOWN (cases from the 40 real b
   it('a refusal by the advert on selling shareholders is seen', () => {
     const documents = [doc('PRICE_BAND_AD', { promoter_selling_shareholders: { s: 'REFUSED' } })];
     expect(cause('seller', documents)).toBe('REFUSED');
+  });
+});
+
+describe('"not found" is a reader fault only where the document always prints the field', () => {
+  const miss = (type: string, name: string) => [doc(type, { [name]: { s: 'MISSED' } })];
+
+  it('lead managers missed on an offer document is a reader fault', () => {
+    expect(cause('lm', miss('RHP', 'lead_managers'))).toBe('READER_MISSED');
+  });
+
+  it('a price band not found on an RHP is not', () => {
+    expect(cause('price_band', miss('RHP', 'price_band_cap'))).toBe('UNKNOWN');
+    expect(cause('price_band', miss('PRICE_BAND_AD', 'price_band_cap'))).toBe('READER_MISSED');
+  });
+
+  it('an advert that prints no return on net worth is not a reader fault (Apar Advertisers)', () => {
+    expect(cause('fin.ronw', miss('PRICE_BAND_AD', 'ronw_by_fy'))).toBe('UNKNOWN');
   });
 });
