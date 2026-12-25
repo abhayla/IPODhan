@@ -38,6 +38,7 @@ const NOT_PAGE_FIELDS: Readonly<Record<string, string>> = {
   identity_observations: 'identity matching bookkeeping, never shown',
   identity_rules: 'identity matching settings, never shown',
   listing_daily_closes: 'raw daily exchange price rows; the figures shown from them are the price_block field',
+  scraper_logs: 'the scraper run record, monitoring only, never shown',
 };
 
 const unowned = (cols: readonly string[]): string[] =>
