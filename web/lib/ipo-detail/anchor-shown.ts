@@ -5,10 +5,10 @@
 export function anchorBlockShown(i: {
   segment: string | null;
   frozen: boolean;
-  anchor: { bidDate?: string | null; totalSharesOffered?: unknown; totalAmountRaised?: unknown; fromSecondSite?: boolean } | null | undefined;
+  anchor: { bidDate?: string | null; totalSharesOffered?: unknown; totalAmountRaised?: unknown; amountWithheld?: boolean; fromSecondSite?: boolean } | null | undefined;
 }): boolean {
   if (i.frozen || !i.anchor) return false;
   if (i.segment !== 'SME') return true;
   const a = i.anchor;
-  return !a.fromSecondSite && Boolean(a.bidDate) && a.totalSharesOffered != null && a.totalAmountRaised != null;
+  return !a.fromSecondSite && Boolean(a.bidDate) && a.totalSharesOffered != null && (a.totalAmountRaised != null || Boolean(a.amountWithheld));
 }
