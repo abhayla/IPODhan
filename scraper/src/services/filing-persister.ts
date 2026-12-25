@@ -2928,7 +2928,14 @@ export async function persistFilingExtraction(
     );
   }
 
+  if (reconciliation.ok && reconciliation.ofsRupeesResolved !== null && discounted && ofsWorkedOut) {
+    skippedFailedCheck.push(
+      `ipo_details.ofsIssue: not worked out from its share count, the offer has an employee discount (${employeeDiscount})`
+    );
+  }
+
   // D75: a cover with share counts but no rupee legs. Both legs or neither, and only when they add up.
+  let workedOutLegs = false;
   if (freshMn === null && ofsAtCapMn === null) {
     const split = splitFromCoverShares({
       freshShares: num(extraction, 'cover_fresh_shares'),
@@ -2937,6 +2944,7 @@ export async function persistFilingExtraction(
       issueSizeRupees: storedIssueSizeRupees ?? inRupees(statedTotalMn),
       // Unread: any positive figure withholds a two-leg split.
       employeeDiscount: employeeDiscount === 'UNREAD' ? 1 : employeeDiscount,
+      printedTotalRupees: inRupees(statedTotalMn),
     });
     if (split === null && discounted && coverSplit) {
       skippedFailedCheck.push(
@@ -2946,6 +2954,7 @@ export async function persistFilingExtraction(
     if (split !== null) {
       mark('freshIssue', round2(split.freshRupees).toString());
       mark('ofsIssue', round2(split.ofsRupees).toString());
+      workedOutLegs = true;
     }
   }
 
@@ -3164,6 +3173,14 @@ export async function persistFilingExtraction(
   ]);
   if ('issueType' in details && (await drhpOutranked('ipo_details', 'issueType'))) delete details.issueType;
   await dropIssuerOutranked(details);
+  // A worked-out leg never replaces one a higher-ranked document stated; both legs or neither (F-51).
+  if (workedOutLegs) {
+    await dropIssuerOutranked(details, ['freshIssue', 'ofsIssue']);
+    if (!('freshIssue' in details) || !('ofsIssue' in details)) {
+      delete details.freshIssue;
+      delete details.ofsIssue;
+    }
+  }
   // The share facts follow the same document order. A market maker count or an employee discount an
   // exchange states has no document type on its source record, so it is kept; one with no record at
   // all could be anyone's, so it is kept too.

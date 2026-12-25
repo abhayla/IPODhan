@@ -5,7 +5,8 @@
  *
  * With an employee discount, shares x price is not the amount of either leg (the 0.5% sum check is too wide
  * to notice: Shriram Food is out by 0.03%), and the cover does not say which leg carries the discount. So
- * only a single-leg issue is written, as the printed issue size; with both legs nothing is computed.
+ * only a single-leg issue is written, as the printed issue size; with both legs nothing is computed. The
+ * size the document prints wins; the stored size stands in only when it is not itself shares x price.
  */
 import { FRESH_OFS_TOLERANCE } from './fresh-ofs-arithmetic.js';
 
@@ -15,6 +16,8 @@ export function splitFromCoverShares(p: {
   price: number | null;
   issueSizeRupees: number | null;
   employeeDiscount?: number | null;
+  /** The total the document itself prints, when it prints one. */
+  printedTotalRupees?: number | null;
 }): { freshRupees: number; ofsRupees: number } | null {
   const { freshShares, ofsShares, price, issueSizeRupees, employeeDiscount } = p;
   if (freshShares === null || ofsShares === null || !price || price <= 0) return null;
@@ -23,7 +26,9 @@ export function splitFromCoverShares(p: {
   const ofsRupees = ofsShares * price;
   if (Math.abs(freshRupees + ofsRupees - issueSizeRupees) / issueSizeRupees > FRESH_OFS_TOLERANCE) return null;
   if (!employeeDiscount || employeeDiscount <= 0) return { freshRupees, ofsRupees };
-  if (ofsShares === 0) return { freshRupees: issueSizeRupees, ofsRupees: 0 };
-  if (freshShares === 0) return { freshRupees: 0, ofsRupees: issueSizeRupees };
-  return null;
+  if (freshShares !== 0 && ofsShares !== 0) return null;
+  const computedSize = Math.abs(issueSizeRupees - (freshRupees + ofsRupees)) < 100000;
+  const whole = p.printedTotalRupees || (computedSize ? null : issueSizeRupees);
+  if (!whole) return null;
+  return ofsShares === 0 ? { freshRupees: whole, ofsRupees: 0 } : { freshRupees: 0, ofsRupees: whole };
 }
