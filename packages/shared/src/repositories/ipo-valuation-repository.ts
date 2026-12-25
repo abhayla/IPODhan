@@ -6,7 +6,7 @@
  * differ, so each event gets its own row rather than overwriting in place.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
@@ -107,7 +107,7 @@ export class IpoValuationRepository extends BaseRepository {
           .values(row as never)
           .onConflictDoUpdate({
             target: [ipoValuation.ipoId, ipoValuation.pricingEvent],
-            set: { ...patch, updatedAt: new Date() } as never,
+            set: { ...patch, updatedAt: sql`now()` } as never,
           })
           .returning();
         return written;
