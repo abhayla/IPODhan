@@ -94,5 +94,35 @@
    "activity": "Upward Revision 1of Bids by QIBs and Non-Institutional Bidders categories",
    "window": "Only between 10.00 a.m. and up to 4.00 p.m. IST"
   }
+ ],
+ "oswalRhpRead": [
+  {
+   "activity": "Submission of electronic applications (online ASBA through 3-in-1 accounts)",
+   "window": "Only between 10.00 a.m. and up to 5.00 p.m. IST"
+  },
+  {
+   "activity": "Submission of electronic applications (Bank ASBA through online channels like internet banking, mobile banking and syndicate UPI ASBA applications where Bid Amount is up to ₹ 0.50 million)",
+   "window": "Only between 10.00 a.m. and up to 4.00 p.m. IST"
+  },
+  {
+   "activity": "Submission of Electronic Applications (Syndicate Non-Retail, Non- Individual Applications)",
+   "window": "Only between 10.00 a.m. and up to 3.00 p.m. IST"
+  },
+  {
+   "activity": "Submission of Physical Applications (Bank ASBA)",
+   "window": "Only between 10.00 a.m. and up to 1.00 p.m. IST"
+  },
+  {
+   "activity": "Submission of physical applications (Syndicate non-retail, non- individual applications where Bid Amount is more than ₹0.50 million)",
+   "window": "Only between 10.00 a.m. and up to 12.00 p.m. IST"
+  },
+  {
+   "activity": "Upward Revision of Bids by QIBs and Non-Institutional Bidders",
+   "window": "Only between 10.00 a.m. and 4.00 p.m. IST"
+  },
+  {
+   "activity": "Upward or downward revision of Bids or cancellation of Bids by RIIs",
+   "window": "Only between 10.00 a.m. and 5.00 p.m. IST"
+  }
  ]
 }

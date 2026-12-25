@@ -83,4 +83,16 @@ describe('filing-persister: a re-read never leaves fewer bid window rows', () =>
     };
     expect(await run(fixture.supreetAdvertRead, unreadable)).toBeUndefined();
   });
+
+  it('replaces a longer garbled list with a clean shorter read that has every stored closing time', async () => {
+    const garbled = [...fixture['oswal-cables'], fixture['oswal-cables'][1]];
+    expect(garbled).toHaveLength(8);
+    expect(await run(fixture.oswalRhpRead, stored(garbled))).toEqual(fixture.oswalRhpRead);
+  });
+
+  it('keeps the stored list when the read lacks one of its closing times', async () => {
+    const noOnePm = fixture.oswalRhpRead.filter((r) => !r.window.includes('1.00 p.m'));
+    const read = [...noOnePm, noOnePm[0]];
+    expect(await run(read, stored(fixture['oswal-cables']))).toBeUndefined();
+  });
 });
