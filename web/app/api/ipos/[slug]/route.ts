@@ -10,6 +10,7 @@
 
 import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { withServedQuotes } from '@ipodhan/shared/utils/current-quote';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
@@ -228,7 +229,7 @@ export async function GET(
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
-      listingPerformance: servedListingDay(ipoWithRelations.listingPerformance ?? null),
+      listingPerformance: withServedQuotes(servedListingDay(ipoWithRelations.listingPerformance ?? null), new Date()),
       peerCompanies: ipoWithRelations.peerCompanies || [],
       peers: [],
       ipoScore: ipoWithRelations.ipoScore ?? null, // Story 4.7
