@@ -18,6 +18,7 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { notApplicableFieldKeys, type ApplicabilityIpo } from '@/lib/ipo-field-applicability';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
 import { statedReturns } from '@/lib/ipo-detail/document-financials';
+import { computedUpiCutoff } from '@/lib/ipo-detail/derived-fields';
 import { refusedColumns } from '@/lib/ipo-detail/blank-label';
 import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
 import staged from '../../../scraper/src/config/stated-absence-reasons.json';
@@ -274,7 +275,15 @@ export async function loadBlankReasons(
     'ipo_details.initiationOfRefundsDate': filled(d.initiationOfRefundsDate),
     'ipo_details.creditOfSharesDate': filled(d.creditOfSharesDate),
     'ipos.listingDate': filled(row.listingDate),
-    'ipo_details.upiCutoffTime': filled(d.upiCutoffTime),
+    // The page states SEBI's cut-off when none is stored.
+    'ipo_details.upiCutoffTime':
+      filled(d.upiCutoffTime) ||
+      computedUpiCutoff({
+        offeringType: (row.offeringType as string | null) ?? null,
+        openDate: row.openDate ? String(row.openDate) : null,
+        closeDate: row.closeDate ? String(row.closeDate) : null,
+        stored: null,
+      }) !== null,
     'ipos.listingExchanges': filled(row.listingExchanges),
     'ipos.isin': filled(row.isin),
     'ipo_details.issueType': filled(d.issueType),
