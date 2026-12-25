@@ -479,9 +479,18 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
     },
     corrigendumOnFile: (ipoId: string) => hasUncheckedCorrigendum(db, ipoId),
     async markReceiptsStale(documentId: string, tableName: string) {
+      // The RHP is read before the advert inside one cycle, so a new mark queues the RHP again. An already
+      // marked list changes nothing, so this cannot loop.
       await db.execute(sql`
-        UPDATE document_field_receipts SET source_text = ${STALE_RECEIPT_MARK}
-         WHERE document_id = ${documentId}::uuid AND table_name = ${tableName}`);
+        WITH marked AS (
+          UPDATE document_field_receipts SET source_text = ${STALE_RECEIPT_MARK}
+           WHERE document_id = ${documentId}::uuid AND table_name = ${tableName}
+             AND source_text IS DISTINCT FROM ${STALE_RECEIPT_MARK}
+          RETURNING 1)
+        UPDATE document_fetch_state SET extractor_version = NULL
+         WHERE doc_type = 'RHP'
+           AND ipo_id = (SELECT ipo_id FROM documents WHERE id = ${documentId}::uuid)
+           AND EXISTS (SELECT 1 FROM marked)`);
     },
     noticeOnFile: (ipoId: string) => hasCountingNotice(db, ipoId),
     async finalDocumentRead(ipoId: string): Promise<boolean> {

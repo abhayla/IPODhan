@@ -115,6 +115,13 @@ const EXTRACT_PY = [
 
 let extractionJson = '';
 
+const EXTRACT_PAPTECH_PY = [
+  'import json, sys',
+  'from extract_filing import run',
+  "pages = [tuple(p) for p in json.load(open(sys.argv[1] + '/../paptech-advert-page-ocr.json', encoding='utf-8'))['page_texts']]",
+  "sys.stdout.write(json.dumps(run(pages, 'PRICE_BAND_AD', 'paptech-advert', 'SME')))",
+].join('\n');
+
 // #1165: the German Green Steel and Power RHP peer table is read by the TABLE
 // path, which returns the figures as the strings the document printed
 // ('18.94', '1,19,694.32'). Same real-extractor rule as above: produced at test time.
@@ -301,6 +308,45 @@ describe.skipIf(!DATABASE_URL || !PYTHON_OK)(
       if (keys.length > 0) await redis.del(...keys);
     }
   });
+
+  // R-2262-B1 (OD-340): the real Paptech advert, whose band the reader refuses, frees the RHP's longer list.
+  it('a finished advert read with no list queues the RHP again, which then stores all five promoters', async () => {
+    const AD_ID = '00000000-0000-4000-8000-0000000545d3';
+    const FIVE = ['Hardik Savla', 'Pritesh Shah', 'Rushabh Savla', 'Kirtikumar Gala', 'Pritesh Shah Huf'];
+    await db.insert(schema.documents).values({
+      id: AD_ID, ipoId: IPO_ID, type: 'PRICE_BAND_AD', title: 'Advert',
+      url: 'https://example.invalid/s545-advert.pdf', isActive: true,
+    } as never);
+    await db.insert(schema.documentFetchState).values({
+      ipoId: IPO_ID, docType: 'RHP', documentId: DOC_ID, state: 'FOUND', extractorVersion: 'read-before-the-mark',
+    } as never);
+    try {
+      // An earlier reader stored three of the five names from the advert.
+      for (const name of FIVE.slice(0, 3)) {
+        const rowKey = rowKeyForName(name) as string;
+        await db.insert(schema.promoters).values({ ipoId: IPO_ID, name, normalizedName: rowKey } as never);
+        await db.insert(schema.documentFieldReceipts).values({
+          documentId: AD_ID, tableName: 'promoters', rowKey, fieldName: 'name', value: name,
+        } as never);
+      }
+      const live = { ...deps, ocrPrecedence: (await import('../../src/services/filing-persist-deps.js')).makeOcrPrecedenceReader() };
+      const state = async () =>
+        (await db.select().from(schema.documentFetchState).where(eq(schema.documentFetchState.ipoId, IPO_ID)))[0]?.extractorVersion;
+
+      const advert = JSON.parse(runRealExtractor(EXTRACT_PAPTECH_PY)) as FilingExtraction;
+      await persistFilingExtraction(IPO_ID, advert, { docType: 'PRICE_BAND_AD', documentId: AD_ID, apply: true }, live);
+      expect(await state()).toBeNull();
+
+      const rhp = loadExtraction();
+      rhp.fields.promoter_names = { ...rhp.fields.promoter_names!, value: FIVE };
+      await persistFilingExtraction(IPO_ID, rhp, { docType: 'RHP', documentId: DOC_ID, apply: true }, live);
+      const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
+      expect(rows.map((r) => r.name).sort()).toEqual([...FIVE].sort());
+    } finally {
+      await db.delete(schema.documentFetchState).where(eq(schema.documentFetchState.ipoId, IPO_ID));
+      await db.delete(schema.documents).where(eq(schema.documents.id, AD_ID));
+    }
+  }, 60000);
 
   // E-shareholding-rhp-overwrite: the ranking reads the real document_field_receipts of the prospectus.
   it('an RHP read after the prospectus leaves the promoters the prospectus printed', async () => {

@@ -4365,9 +4365,14 @@ export async function persistFilingExtraction(
     if (promoterAction === 'clear-draft' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
       await clearDraftRows('promoters', () => deps.promoters.replacePromoters(ipoId, []));
     }
-    // OD-340: only a read that finished (every page, and its price band read, so the text was there) says so.
+    // OD-340: only a read that finished (every page, and the text was there) says so. The text was there when the
+    // band was read, even if the band check refused it, or when the promoter statement was found on a page.
     const unread = (extraction as unknown as { unread_pages?: unknown[] }).unread_pages?.length ?? 0;
-    if (apply && options.docType === 'PRICE_BAND_AD' && options.documentId && extraction.fields?.promoter_names && unread === 0 && num(extraction, 'price_band_floor') !== null) {
+    const textWasThere =
+      num(extraction, 'price_band_floor') !== null ||
+      extraction.fields?.price_band_floor?.state === 'REFUSED' ||
+      typeof extraction.fields?.promoter_names?.page === 'number';
+    if (apply && options.docType === 'PRICE_BAND_AD' && options.documentId && extraction.fields?.promoter_names && unread === 0 && textWasThere) {
       await deps.ocrPrecedence?.markReceiptsStale?.(options.documentId, 'promoters');
     }
     await recordEmptySection('promoters', ['promoter_names', 'promoter_name']);
