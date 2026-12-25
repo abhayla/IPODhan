@@ -10,7 +10,7 @@
  * intermediary list has no natural per-row key stable across filings.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
@@ -119,7 +119,9 @@ export class IpoIntermediariesRepository extends BaseRepository {
         }
         // The registrar's contact one document printed stays when a later read prints none (a price band
         // advert after the RHP); a contact this write does carry replaces it.
-        const [held] = await tx.select().from(ipoIntermediaries).where(registrarOf(ipoId));
+        const [held] = rows.some((r) => r.role === 'REGISTRAR')
+          ? await tx.select().from(ipoIntermediaries).where(registrarOf(ipoId))
+          : [];
         const next = rows.map((row) => withRegistrarContact(row, held as unknown as IpoIntermediaryRow | undefined));
         await tx.delete(ipoIntermediaries).where(eq(ipoIntermediaries.ipoId, ipoId));
         if (next.length === 0) return [];
@@ -155,7 +157,7 @@ export class IpoIntermediariesRepository extends BaseRepository {
         const { sebiRegNo, contactPerson, phone, email, grievanceEmail } = withRegistrarContact(held, registrar);
         await tx
           .update(ipoIntermediaries)
-          .set({ sebiRegNo, contactPerson, phone, email, grievanceEmail, updatedAt: new Date() })
+          .set({ sebiRegNo, contactPerson, phone, email, grievanceEmail, updatedAt: sql`now()` })
           .where(eq(ipoIntermediaries.id, held.id));
         return true;
       });
