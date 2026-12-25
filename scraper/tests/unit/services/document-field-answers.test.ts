@@ -6,7 +6,7 @@ describe('fieldAnswersFromExtraction', () => {
   it('keeps each field with its state, and the reason and page when it gave no value', () => {
     const answers = fieldAnswersFromExtraction({
       fields: {
-        price_band_floor: { value: 100, page: 1, state: 'VALUE', check: { passed: true, detail: 'ok' } },
+        price_band_floor: { value: 100, page: 0, state: 'VALUE', check: { passed: true, detail: 'ok' } },
         borrowings: { value: null, page: null, state: 'MISSED', check: { passed: true, detail: 'borrowings_not_in_document' } },
         nav: { value: null, state: 'REFUSED', refused_page: 88, check: { passed: false, detail: 'check_failed: out of range' } },
         qib: { value: null, page: 3, state: 'STATED_NOT_PRINTED', check: { passed: true, detail: 'category_counts_printed_blank' } },
@@ -17,8 +17,8 @@ describe('fieldAnswersFromExtraction', () => {
     expect(answers).toEqual({
       price_band_floor: { s: 'VALUE', p: 1 },
       borrowings: { s: 'MISSED', r: 'borrowings_not_in_document' },
-      nav: { s: 'REFUSED', r: 'check_failed: out of range', p: 88 },
-      qib: { s: 'STATED_NOT_PRINTED', r: 'category_counts_printed_blank', p: 3 },
+      nav: { s: 'REFUSED', r: 'check_failed: out of range', p: 89 },
+      qib: { s: 'STATED_NOT_PRINTED', r: 'category_counts_printed_blank', p: 4 },
       ocr: { s: 'LOW_CONFIDENCE_OCR' },
     });
   });

@@ -9,7 +9,7 @@ export interface FieldAnswer {
   s: string;
   /** The reader's reason, only where no value was taken. */
   r?: string;
-  /** The page as the reader reports it, the same number document_field_receipts.page holds. */
+  /** The page a reader turns to, as document_field_receipts.page holds it (the extractor counts from zero). */
   p?: number;
 }
 
@@ -36,7 +36,7 @@ export function fieldAnswersFromExtraction(extraction: AnswerCarrier): Record<st
     answers[name] = {
       s: field.state,
       ...(reason ? { r: reason.slice(0, REASON_LIMIT) } : {}),
-      ...(typeof page === 'number' ? { p: page } : {}),
+      ...(typeof page === 'number' ? { p: page + 1 } : {}),
     };
   }
   return Object.keys(answers).length > 0 ? answers : null;
