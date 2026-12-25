@@ -240,7 +240,7 @@ def test_a_bare_year_under_a_six_month_heading_is_not_called_a_full_year():
              row(40, "Particulars", ("September 30,", "period ended", "March 31,", "March 31,"), at),
              row(52, "", ("2026", "2025", "2026", "2025"), at),
              row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%", "8.29%"), at))
-    assert reads_of(p) == {}
+    assert reads_of(p) == {(2026, 9, 30): 9.54, (2025, 9, 30): 7.11, (2026, 3, 31): 13.23, (2025, 3, 31): 8.29}
 
 
 def test_a_heading_set_left_of_a_narrow_first_cell_still_dates_it():
@@ -334,3 +334,200 @@ def test_an_earlier_full_year_beside_the_latest_quarter_is_refused_whatever_the_
                      row(52, "Particulars", ("2025", "2024", "2025"), at),
                      row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), at))
             assert (2024, 3, 31) not in reads_of(p), (full, at)
+
+
+def test_a_serial_number_stub_does_not_cut_the_heading():
+    p = page(0, row(20, "Restated statement of assets and liabilities"),
+             words("As at March", 345, 40) + words("As at March", 416, 40) + words("As at March", 490, 40),
+             words("Particulars", 150, 54) + words("31, 2026", 345, 54) + words("31, 2025", 416, 54),
+             words("No.", 54, 68), words("2024", 490, 82),
+             row(104, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%"), (345, 416, 490)))
+    assert reads_of(p) == {(2026, 3, 31): 9.54, (2025, 3, 31): 7.11, (2024, 3, 31): 13.23}
+
+
+def test_bare_years_under_as_at_march_beside_a_june_column_are_balance_dates():
+    p = page(0, row(20, "Key performance indicators"),
+             words("As at June 30", 279, 40) + words("As at March 31", 435, 40),
+             row(52, "Particulars", ("2025", "2025", "2024", "2023"), (298, 381, 456, 532)),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%", "13.23%"), (298, 381, 456, 532)))
+    assert reads_of(p) == {(2025, 6, 30): 1.0, (2025, 3, 31): 9.54, (2024, 3, 31): 7.11, (2023, 3, 31): 13.23}
+
+
+def test_the_issuers_former_name_line_is_not_another_company():
+    cover = page(0, row(20, "ALPS DIGITAL DEVICES LIMITED"))
+    for name, read in (("ALPS DIGITAL DEVICES LIMITED", 9.54), ("Acme Exports LLP", None)):
+        p = page(1, row(20, "Restated statement of assets and liabilities"), row(30, name),
+                 row(41, "(Formerly known as Alps Distributors Private Limited)"),
+                 row(52, "Particulars", ("March 31,", "March 31,", "March 31,")), row(64, "", ("2026", "2025", "2024")),
+                 row(80, "Return on Capital Employed (%)", ("9.54%", "7.11%", "13.23%")))
+        got = {d: v for _k, d, v, *_ in L.position_rows([cover, p])}
+        assert got.get((2026, 3, 31)) == read, name
+
+
+def test_the_comparative_quarter_takes_the_month_written_once():
+    p = page(0, row(20, "Key performance indicators"),
+             words("Quarter ended", 248, 40) + words("Fiscal", 419, 40),
+             words("June 30,", 250, 52),
+             row(64, "Particulars", ("2025", "2024", "2025", "2024", "2023"), (236, 298, 360, 422, 483)),
+             row(80, "Return on Capital Employed (%)", ("1.00%", "2.00%", "9.54%", "7.11%", "13.23%"),
+                 (236, 298, 360, 422, 483)))
+    assert reads_of(p) == {(2025, 6, 30): 1.0, (2024, 6, 30): 2.0, (2025, 3, 31): 9.54,
+                           (2024, 3, 31): 7.11, (2023, 3, 31): 13.23}
+
+
+def test_a_year_left_of_a_narrow_first_column_still_dates_it():
+    p = page(0, row(20, "Key performance indicators"),
+             words("ended September 30,", 240, 40) + words("March 31,", 372, 40) + words("March 31,", 452, 40),
+             words("2026", 245, 52) + words("2026", 375, 52) + words("2025", 455, 52),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), (290, 380, 460)))
+    assert reads_of(p)[(2026, 9, 30)] == 1.0
+
+
+def test_a_six_months_line_continues_the_heading():
+    p = page(0, row(20, "Key performance indicators"),
+             words("For the Fiscal ended", 387, 40),
+             words("six months", 312, 51),
+             words("period ended", 307, 62), words("2026", 387, 68) + words("2025", 443, 68) + words("2024", 499, 68),
+             words("September 30,", 312, 74), words("2026", 320, 85),
+             row(100, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%", "13.23%"), (331, 387, 443, 499)))
+    assert reads_of(p).get((2026, 3, 31)) == 9.54
+
+
+def _named(line):
+    return [k for k, rx, _m in K._LABELS if rx.match(L.tidy_label(line))]
+
+
+def test_label_forms_filings_use_are_named():
+    for line, key in (("Net Asset Value per Equity 39.77 34.60", "nav"),
+                      ("Net Asset Value (“NAV”) per 7.19 7.73", "nav"),
+                      ("NAV (in ₹)(10) 57.44 46.35", "nav"),
+                      ("Total other equity 6,017.54 1,851.64", "reserves"),
+                      ("d Other Equity 25 2,030.59 1,911.33", "reserves"),
+                      ("Reserves and Surplus XI 5,902.76 4,875.84", "reserves"),
+                      ("Return on Net-worth (%) 7.67% 26.19%", "ronw")):
+        assert key in _named(line), line
+
+
+def test_a_label_that_is_not_the_measure_stays_unnamed():
+    for line in ("Net Asset Value per 10,000.00 shares held by others", "Change in other equity 10.00 20.00",
+                 "Total equity 6,017.54 1,851.64"):
+        assert _named(line) == [], line
+
+
+def test_year_rows_under_a_march_heading_are_full_years():
+    for head in ("Year ended March 31, RONW (%) Weight", "Fiscal/Period Ended RoNW (%) Weight"):
+        p = page(0, row(20, "Return on Net Worth"), row(40, head), row(60, "2026", ("45.81%", "2")),
+                 row(72, "2025", ("41.44%", "1")))
+        assert [(k, d, v) for k, d, v, *_ in L.position_rows([p])] == [
+            ("ronw", (2026, 3, 31), 45.81), ("ronw", (2025, 3, 31), 41.44)], head
+
+
+def test_year_rows_without_a_march_heading_are_not_dated():
+    p = page(0, row(20, "Return on Net Worth"), row(40, "Year RoNW (%) Weight"), row(60, "2026", ("45.81%", "2")))
+    assert list(L.position_rows([p])) == []
+
+
+def test_a_wrapped_part_year_label_is_not_read_as_a_year_row():
+    p = page(0, row(20, "Return on Net Worth"), row(40, "Fiscal/Period Ended RoNW (%) Weight"),
+             row(60, "Period ended September 30,"), row(71, "2026*", ("8.54%", "-")),
+             row(84, "Period ended September 30,"), row(95, "2025*", ("7.12%", "-")),
+             row(110, "2026", ("45.81%", "3")), row(122, "2025", ("41.44%", "2")))
+    assert not [r for r in L.position_rows([p]) if r[2] in (8.54, 7.12) and r[1][1] == 3]
+
+
+def test_a_wrapped_pre_bonus_label_is_not_the_nav():
+    for name, below in (("Net Asset Value per Equity", ("share of Rs. 10", "(pre-bonus)")),
+                        ("Net Asset Value per Equity", ("share (pre-bonus) of Rs. 10",)),
+                        ("Net Asset Value (NAV) per", ("Equity Share of Rs. 10", "each", "(pre-bonus)")),
+                        ("NAV (in Rs.)", ("Pre-bonus",)),
+                        ("Net Asset Value (NAV) per", ("Equity Share of Rs. 10", "each (before", "bonus issue)")),
+                        ("Net Asset Value (NAV) per", ("Equity Share (pre-", "bonus)")),
+                        ("Net Asset Value (NAV) per", ("Equity Share each (prior to", "bonus issue)"))):
+        rows = [row(70, name, ("39.77", "34.60", "30.10"))]
+        rows += [row(81 + 11 * n, text) for n, text in enumerate(below)]
+        assert not [r for r in L.position_rows([kpi_page(0, *rows)]) if r[0] == "nav"], below
+
+
+def test_a_year_row_whose_part_period_wraps_below_is_not_a_full_year():
+    for below in ("(Period ended September 30, 2026)", "(upto September 30)", "September 30"):
+        p = page(0, row(20, "Return on Net Worth"), row(40, "Fiscal/Period Ended RoNW (%) Weight"),
+                 row(60, "2026", ("8.54%", "-")), row(71, below), row(84, "2025", ("41.44%", "2")))
+        assert (2026, 3, 31) not in [r[1] for r in L.position_rows([p])], below
+
+
+def test_the_comparative_half_year_under_a_six_month_period_heading():
+    p = page(0, row(20, "Key performance indicators"),
+             words("For the six months period", 250, 40) + words("For the years ended March 31,", 412, 40),
+             words("ended September 30,", 250, 52),
+             words("2026", 286, 64) + words("2025", 347, 64) + words("2026", 408, 64) + words("2025", 469, 64),
+             row(80, "Return on Capital Employed (%)", ("1.00%", "2.00%", "9.54%", "7.11%"), (290, 351, 412, 473)))
+    assert reads_of(p).get((2025, 9, 30)) == 2.0
+
+
+def test_a_date_set_left_of_the_first_figure_dates_its_column():
+    p = page(0, row(20, "Key performance indicators"),
+             words("June 30, 2025", 221, 40) + words("March 31, 2025", 370, 40),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%"), (282, 390)))
+    assert reads_of(p).get((2025, 6, 30)) == 1.0
+
+
+def test_month_names_printed_with_spaced_letters_still_date_their_columns():
+    at = (250, 380, 500)
+    p = page(0, row(20, "Key performance indicators"),
+             words("Septembe r 30, 2026", 220, 40) + words("Marc h 3 1 , 2 026", 350, 40)
+             + words("Marc h 3 1, 2025", 480, 40),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), at))
+    got = reads_of(p)
+    assert got.get((2026, 9, 30)) == 1.0 and got.get((2026, 3, 31)) == 9.54 and got.get((2025, 3, 31)) == 7.11
+
+
+def test_a_column_number_heading_between_month_and_year_does_not_cut_the_dates():
+    for stub in ("No. No.", "Ratio Note", "Sr. No."):
+        p = page(0, row(20, "Key performance indicators"),
+                 words("June 30,", 255, 40) + words("March 31,", 335, 40) + words("March 31,", 420, 40),
+                 row(52, stub),
+                 words("2026", 262, 64) + words("2026", 345, 64) + words("2025", 430, 64),
+                 row(85, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%")))
+        got = reads_of(p)
+        assert got.get((2026, 6, 30)) == 1.0 and got.get((2025, 3, 31)) == 7.11, stub
+
+
+def test_a_year_is_not_rejoined_beside_a_split_part_year_word():
+    at = (250, 380, 500)
+    for head in ("Ja n 31, 2 026", "De c 31, 2 026", "Nine m onths 2 026", "3 0/0 9/ 2 026"):
+        p = page(0, row(20, "Key performance indicators"),
+                 words(head, 220, 40) + words("March 31, 2025", 350, 40) + words("March 31, 2024", 480, 40),
+                 row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), at))
+        assert reads_of(p).get((2026, 3, 31)) is None, head
+
+
+def test_a_spaced_year_alone_under_its_month_is_joined_only_under_a_whole_month():
+    for month, want in (("March 31,", 9.54), ("De c 31,", None)):
+        p = page(0, row(20, "Key performance indicators"),
+                 words(month, 252, 40) + words("March 31,", 342, 40) + words("March 31,", 432, 40),
+                 words("2 026", 262, 52) + words("2025", 352, 52) + words("2024", 442, 52),
+                 row(70, "Return on Capital Employed (%)", ("9.54%", "7.11%", "6.00%")))
+        assert reads_of(p).get((2026, 3, 31)) == want, month
+
+
+def test_a_part_year_column_with_a_split_word_is_not_a_bare_full_year():
+    for head in ("De c 31, 2026", "Nine m onths 2026", "M ay 31, 2026", "Se pt 30, 2026"):
+        p = page(0, row(20, "Key performance indicators for fiscals"),
+                 words(head, 220, 40) + words("March 31, 2 025", 350, 40) + words("March 31, 2024", 480, 40),
+                 row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), (250, 380, 500)))
+        assert reads_of(p).get((2026, 3, 31)) is None, head
+
+
+def test_a_rejoined_heading_is_trusted_only_where_every_column_names_its_month():
+    for head in ("9M FY 2026", "Nine mon ths 2026", "H1 FY 2026", "Q1 FY 2026", "Stub period 2026", "Fiscal 2026"):
+        p = page(0, row(20, "Key performance indicators for fiscals"),
+                 words(head, 220, 40) + words("March 31, 2 025", 350, 40) + words("March 31, 2024", 480, 40),
+                 row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), (250, 380, 500)))
+        assert reads_of(p).get((2026, 3, 31)) is None, head
+
+
+def test_a_half_year_fiscal_heading_is_not_the_full_year():
+    p = page(0, row(20, "Key performance indicators"),
+             words("H1 FY 2027", 220, 40) + words("March 31, 2026", 350, 40) + words("March 31, 2025", 480, 40),
+             row(70, "Return on Capital Employed (%)", ("1.00%", "9.54%", "7.11%"), (250, 380, 500)))
+    assert reads_of(p).get((2027, 3, 31)) is None

@@ -8,6 +8,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
+import { FieldProvenanceLine, type FieldProvenanceLineProps } from '@/components/ipo-detail/FieldProvenanceLine';
 import { Button } from '@/components/ui/button';
 
 /** One numbered risk factor from the offer document (`ipo_risk_factors`). */
@@ -19,6 +20,8 @@ export interface RiskFactorItem {
 
 interface CompanyOverviewProps {
   companyDescription: string;
+  /** Who the description came from; no line is printed without it. */
+  descriptionSource?: FieldProvenanceLineProps['provenance'];
   /** Names the block "About <company>" when given. */
   companyName?: string;
   riskFactors?: string[];
@@ -40,6 +43,7 @@ const RISK_FACTORS_COLLAPSED = 5;
 export function CompanyOverview({
   companyDescription,
   companyName,
+  descriptionSource = null,
   riskFactors = [],
   riskFactorItems = [],
 }: CompanyOverviewProps) {
@@ -84,6 +88,7 @@ export function CompanyOverview({
                   {isExpanded ? 'Read Less' : 'Read More'}
                 </Button>
               )}
+              <FieldProvenanceLine provenance={descriptionSource} />
             </div>
           </div>
         )}

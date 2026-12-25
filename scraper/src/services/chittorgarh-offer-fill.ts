@@ -27,6 +27,8 @@ import { validateSubscriptionData, type ScrapedSubscription } from '../utils/val
 import { createSubscriptionSnapshot } from './data-persister.js';
 import { makePageJudge } from './page-link-gate.js';
 import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
+import { loadFilingPages } from './chittorgarh-filing-pages.js';
+import type { FilingPages } from './chittorgarh-filing-proof.js';
 import { joinNames, planFinalSubscription, planOfferFill, type OfferPlan, type StoredOffer, type StoredSubscription } from './chittorgarh-offer-plan.js';
 import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
@@ -50,6 +52,8 @@ export interface OfferFillDeps {
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadOffer(ipoId: string): Promise<StoredOffer & { snapshot?: string }>;
+  /** D104: the IPO's own RHP or prospectus text. */
+  loadFilingPages(ipoId: string): Promise<FilingPages>;
   loadSubscription(ipoId: string): Promise<Omit<StoredSubscription, 'closeDate' | 'today'>>;
   /** Null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written. */
   writeOffer(c: OfferCandidate, plan: OfferPlan, fetchedAt: Date, snapshot?: string): Promise<string[] | null>;
@@ -79,7 +83,7 @@ export async function runChittorgarhOfferFill(deps: OfferFillDeps, pagesPerCycle
         s.notOwnPage.push(c.slug);
       } else {
         const stored = await deps.loadOffer(c.ipoId);
-        const plan = planOfferFill(readChittorgarhOfferFacts(html), stored);
+        const plan = planOfferFill(readChittorgarhOfferFacts(html), stored, await deps.loadFilingPages(c.ipoId));
         const wrote = await deps.writeOffer(c, plan, fetchedAt, stored.snapshot);
         if (wrote === null) {
           // Another writer got there first: not marked read, so the next cycle decides again.
@@ -181,6 +185,7 @@ export function makeChittorgarhOfferFillDeps(args: {
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db as never),
     loadOffer: (ipoId) => readOffer(db, ipoId),
+    loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
     async loadSubscription(ipoId) {
       const latest = await subscriptionRepo.findLatest(ipoId, { scope: 'ALL' });
       return {

@@ -63,3 +63,19 @@ describe('calculated fields and sellers source', () => {
     expect(container.textContent).not.toContain('At the upper price');
   });
 });
+
+
+describe('worked-out share counts (D105)', () => {
+  it('marks them as expected at the upper price', () => {
+    const { getByText, getAllByText } = render(
+      <IssueFactsCards
+        segment="MAINBOARD" issueSize={4_750_000_000} issueType={null} faceValue={10} freshIssueSize={4_750_000_000}
+        offerForSaleSize={null} employeeDiscount={null} exchanges={['NSE']} isin={null}
+        expected={{ fresh: 14_843_750, afterIssue: 64_843_750, price: 320 }}
+      />
+    );
+    expect(getByText('about 1.48 crore')).toBeTruthy();
+    expect(getByText('about 6.48 crore')).toBeTruthy();
+    expect(getAllByText('Expected at the upper price of ₹320')).toHaveLength(2);
+  });
+});

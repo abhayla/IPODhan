@@ -154,6 +154,44 @@ describe('planChittorgarhFill', () => {
   });
 });
 
+describe('ratios and reserves the filing prints once (D104)', () => {
+  const reserves = () => {
+    const table = page.table as { periods: Array<{ end: string; values: { reserves?: number } }> };
+    const p = table.periods.find((x) => x.end.endsWith('-03-31') && x.values.reserves !== undefined)!;
+    return { end: p.end, value: p.values.reserves!, fy: Number(p.end.slice(0, 4)) };
+  };
+  const reading = (value: number, basis: 'consolidated' | null = null) => ({ field: 'reserves' as const, period_end: reserves().end, basis, value });
+  const filled = (filingReadings: FillPlanInput['filingReadings']) => value(planChittorgarhFill(input({ filingReadings })), reserves().fy, 'reserves');
+
+  it('fills only the figure the filing prints for that period', () => {
+    expect(filled([reading(reserves().value)])).toBe(reserves().value.toFixed(2));
+    expect(filled(undefined)).toBeUndefined();
+    expect(filled([reading(reserves().value + 0.01)])).toBeUndefined();
+    expect(filled([reading(reserves().value), reading(reserves().value + 1)])).toBeUndefined();
+    expect(filled([{ ...reading(reserves().value), period_end: '2019-03-31' }])).toBeUndefined();
+  });
+
+  // The ratio reader is not wired: the gate gets no readings at all.
+  const GATED = ['reserves', 'roe', 'ronw', 'roce', 'nav'] as const;
+  const held = () => [{
+    fiscalYear: reserves().fy, basis: 'RESTATED' as const, unit: 'CRORE' as const, isConsolidated: false, periodEnd: reserves().end,
+    reserves: '11.11', roe: '12.00', ronw: '13.00', roce: '14.00', nav: '15.00',
+  }];
+  const gatedCells = (over: Partial<FillPlanInput>) =>
+    planChittorgarhFill(input(over)).statements.flatMap((r) => r.cells).filter((c) => (GATED as readonly string[]).includes(c.column));
+
+  it('with no reader, writes none of them and clears nothing another writer stored', () => {
+    expect(gatedCells({})).toEqual([]);
+    expect(gatedCells({ statements: held() })).toEqual([]);
+  });
+
+  it('with no reader, still takes back a value this fill wrote itself, as before this gate (D103)', () => {
+    const provenance = new Map([[provenanceKey('financial_statements', `${reserves().fy}:RESTATED`, 'roe'), cg('12.00')]]);
+    expect(gatedCells({ statements: held(), provenance })).toEqual([{ column: 'roe', value: null }]);
+  });
+
+});
+
 describe('a document record that contradicts the page (E-cg-fill-draft-conflict)', () => {
   const at = (docType: string, value: string) => ({ tableName: 'financial_data', rowKey: '', fieldName: 'netWorth', value, docType });
   const key = provenanceKey('financial_data', '', 'netWorth');
@@ -205,22 +243,41 @@ describe('two columns for one fiscal year', () => {
   });
 });
 
-describe('a debt to equity printed as a percentage', () => {
-  // Ecofuel: the KPI table prints 33.02 where borrowings 27.53 over net worth 83.49 is 0.33.
-  const table = printed([['2026-03-31', { netWorth: 83.49, totalBorrowing: 27.53, totalIncome: 95.81 }]]);
-  const kpiOf = (debtToEquity: number) => ({ ...page.kpi!, fiscalYear: 2026, yearRatios: { debtToEquity }, full: {} }) as never;
-  const reads = (value: number) => new Map([['debtToEquity', { value }]]) as never;
+// TMC Transformers: the KPI row "Debt/Equity" prints 0.13, the filing's Net Debt to Total Equity; its debt to equity
+// is 0.66. The row's label does not tell the two apart, so the fill takes no debt to equity from this source.
+describe('planChittorgarhFill: debt to equity', () => {
+  const table = printed([['2026-03-31', { netWorth: 205.33, totalBorrowing: 117.42, totalIncome: 419.65 }]]);
+  const kpi = { ...page.kpi!, fiscalYear: 2026, yearRatios: { debtToEquity: 0.13 }, full: {} } as never;
+  const reads = new Map([['debtToEquity', { value: 0.13 }]]) as never;
 
-  it('is not written to the year row or to financial_data', () => {
-    const plan = planChittorgarhFill(input({ table, kpi: kpiOf(33.02), reads: reads(33.02) }));
+  it('is not written to the year row or to financial_data, and no year stamp is claimed', () => {
+    const plan = planChittorgarhFill(input({ table, kpi, reads }));
+    expect(value(plan, 2026, 'netWorth')).toBe('205.33');
     expect(value(plan, 2026, 'debtToEquity')).toBeUndefined();
     expect(fdCell(plan, 'debtToEquity')).toBeUndefined();
+    expect(plan.kpiStamps).toEqual({});
   });
 
-  it('is written when it agrees in scale with the printed amounts', () => {
-    const plan = planChittorgarhFill(input({ table, kpi: kpiOf(0.33), reads: reads(0.33) }));
-    expect(value(plan, 2026, 'debtToEquity')).toBe('0.33');
-    expect(fdCell(plan, 'debtToEquity')?.value).toBe('0.33');
+  it('takes back the cells the fill wrote earlier', () => {
+    const provenance = new Map([
+      [provenanceKey('financial_data', '', 'debtToEquity'), cg('0.13')],
+      [provenanceKey('financial_statements', '2026:RESTATED', 'debtToEquity'), cg('0.13')],
+    ]);
+    const plan = planChittorgarhFill(input({
+      table, kpi, reads, provenance, financialData: { debtToEquity: '0.13' },
+      statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', debtToEquity: '0.13' }],
+    }));
+    expect(fdCell(plan, 'debtToEquity')?.value).toBeNull();
+    expect(value(plan, 2026, 'debtToEquity')).toBeNull();
+  });
+
+  it('leaves a value the fill did not write', () => {
+    const plan = planChittorgarhFill(input({
+      table, kpi, reads, financialData: { debtToEquity: '0.66' },
+      statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', debtToEquity: '0.66' }],
+    }));
+    expect(fdCell(plan, 'debtToEquity')).toBeUndefined();
+    expect(value(plan, 2026, 'debtToEquity')).toBeUndefined();
   });
 });
 

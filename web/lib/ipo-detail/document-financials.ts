@@ -103,7 +103,9 @@ export function statedReturns(rows: readonly FinancialStatementRow[]): StatedRet
   return { roe, ronw, fiscalYear: latest.fiscalYear, basis };
 }
 
-const adminHolds = (stored: { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown }, field: 'roe' | 'ronw'): boolean =>
+type AdminField = 'roe' | 'ronw' | 'debtToEquity' | 'preIpoEps' | 'postIpoEps';
+
+const adminHolds = (stored: Partial<Record<AdminField | 'kpiPeriods', unknown>>, field: AdminField): boolean =>
   stored[field] !== null && stored[field] !== undefined &&
   isAdminFinal(field, Number(stored[field]), stored.kpiPeriods as KpiPeriods | null);
 
@@ -124,8 +126,9 @@ const latestFullYear = (rows: readonly FinancialStatementRow[]): FinancialStatem
     .sort((a, b) => b.fiscalYear - a.fiscalYear)[0];
 
 /**
- * With the switch on, the page's ratios come from the document (latest full year) or stay blank:
- * the third-party refresh values in `financial_data` are no longer printed.
+ * With the switch on, the document's latest full-year ratio replaces the stored one. Where the document
+ * gives none, the stored figure stays (a right value shown today must not go blank);
+ * `hideUnprovenPeriodFigures` still blanks one without a proven year. An admin's saved value always wins (OD-102).
  */
 export function withDocumentRatios<T extends object | null | undefined>(
   financialData: T,
@@ -133,15 +136,15 @@ export function withDocumentRatios<T extends object | null | undefined>(
 ): T {
   if (!documentFinancialTablesOn() || !financialData) return financialData;
   const latest = latestFullYear(rows);
-  const stored = financialData as { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown };
-  const computed = (field: 'roe' | 'ronw') => (adminHolds(stored, field) ? stored[field] : (latest?.[field] ?? null));
+  if (!latest) return financialData;
+  const stored = financialData as Partial<Record<AdminField | 'kpiPeriods', unknown>>;
+  const pick = (field: AdminField, fromDocument: unknown) =>
+    adminHolds(stored, field) ? stored[field] : (fromDocument ?? stored[field] ?? null);
   return {
     ...financialData,
-    roe: computed('roe'),
-    ronw: computed('ronw'),
-    debtToEquity: latest?.debtToEquity ?? null,
-    preIpoEps: null,
-    postIpoEps: null,
+    roe: pick('roe', latest.roe),
+    ronw: pick('ronw', latest.ronw),
+    debtToEquity: pick('debtToEquity', latest.debtToEquity),
   };
 }
 

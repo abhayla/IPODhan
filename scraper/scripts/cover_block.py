@@ -72,8 +72,11 @@ BRLM_HEADING = re.compile(r"^\s*(?:BOOK\s+RUNNING\s+)?LEAD\s+MANAGERS?\b(?!.*REG
 # "Book Running Lead Manager, in accordance with ...", which hid the real table on p.2.
 # A sentence can start with the words: "book running lead manager (“BRLM”), on the basis of ..." (Annu
 # Projects PROSPECTUS p.1). The bracketed term is skipped before the comma / lower-case test.
-BRLM_COVER_HEADING = re.compile(r"^\s*(?i:BOOK\s+RUNNING\s+LEAD\s+MANAGERS?)\b"
-                                r"(?!(?:\s*\([^)\n]*\))?(?:[,;.]|\s+(?!to\s+the\s+(?i:offer|issue)\s*(?:$|(?i:registrar)))[a-z]))")
+# Also the headings "DETAILS OF THE BOOK RUNNING LEAD MANAGER" (Transline RHP p.2) and, alone on its
+# line, "LEAD MANAGER TO THE OFFER" (Maharaja Polyfab PROSPECTUS p.1).
+BRLM_COVER_HEADING = re.compile(r"^\s*(?:(?:(?i:DETAILS\s+OF\s+(?:THE\s+)?))?(?i:BOOK\s+RUNNING\s+LEAD\s+MANAGERS?)\b"
+                                r"(?!(?:\s*\([^)\n]*\))?(?:[,;.]|\s+(?!to\s+the\s+(?i:offer|issue)\s*(?:$|(?i:registrar)))[a-z]))"
+                                r"|LEAD\s+MANAGERS?\s+TO\s+THE\s+(?:OFFER|ISSUE)\s*$)")
 REGISTRAR_COVER_HEADING = re.compile(r"^\s*(?:REGISTRAR\s+TO\s+THE\s+(?:OFFER|ISSUE)\b|Name\s+of\s+(?:the\s+)?Registrar\b)", re.I)
 COVER_SECTION_END = re.compile(r"^\s*(?:BID\s*/\s*(?:OFFER|ISSUE)|ANCHOR|ISSUE\s+PROGRAMME|OFFER\s+PROGRAMME|BID/\s*OFFER)", re.I)
 TWO_COLUMN_HEADING = re.compile(r"LEAD\s+MANAGER.*REGISTRAR", re.I)
@@ -300,7 +303,7 @@ def _cover_tables(page_texts):
                     unresolved=unresolved or len(names) > 1)
         rnames, fragment = [], False
         runresolved = False
-        for line in lines[r + 1:end]:
+        for line in _join_wrapped_names(lines[r + 1:end]):
             n, two = _firm_line(line)
             runresolved |= two
             # "SERVICES LIMITED" alone is the second half of a wrapped name, not a registrar.
@@ -317,6 +320,30 @@ def _cover_tables(page_texts):
                    name=rnames[0] if len(rnames) == 1 else None, fragment=fragment)
         return brlm, reg
     return brlm, reg
+
+
+# "Integrated Registry Management Services" / "Private Limited" (Conceptia RHP p.1): a name the cell
+# wrapped, its second line only the company suffix.
+_NAME_HEAD = re.compile(r"^\s*[A-Z][A-Za-z&.' \-]+?(?<!Private)(?<!Limited)\s*$")
+_SUFFIX_ONLY = re.compile(r"^\s*(?:Private\s+Limited|Pvt\.?\s*Ltd\.?|Limited|LLP)\s*$", re.I)
+
+
+# A head line is joined only when it reads as a firm, never a bare person name ("Murali Krishna").
+_FIRM_WORD = re.compile(
+    r"\b(?:Services?|Registry|Registrars?|Technologies|Consultants?|Consultancy|Securities|Management|"
+    r"Intime|Capital|Corporate|Advisors?|Advisory|Financial|Shares?|Solutions|Associates|Computers?|Fintech)\b",
+    re.I,
+)
+
+
+def _join_wrapped_names(lines):
+    out = []
+    for line in lines:
+        if out and _SUFFIX_ONLY.match(line) and _NAME_HEAD.match(out[-1]) and _FIRM_WORD.search(out[-1]):
+            out[-1] = out[-1].rstrip() + " " + line.strip()
+        else:
+            out.append(line)
+    return out
 
 
 def _definition_rows(page_texts):
@@ -414,7 +441,9 @@ def _is_own_second_term(prev, line):
     m = DEF_ROW.match(line)
     if not m or m.group(1).lower().startswith("registrar"):
         return False
-    return (re.match(r"\s*(?:and\b|&|,)", line[m.end():]) is not None
+    # ... or the term is followed by the rest of a split firm name ("“BRLMs” Limited, Kotak ...",
+    # Sagar Defence RHP p.11).
+    return (re.match(r"\s*(?:and\b|&|,|(?:(?:Private|Pvt\.?)\s+)?(?:Limited|Ltd\.?)\b)", line[m.end():]) is not None
             or re.search(r"(?:\band|&|,)\s*$", prev) is not None)
 
 

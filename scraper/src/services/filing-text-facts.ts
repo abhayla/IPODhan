@@ -106,9 +106,13 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   const inShares = sellers?.some((r) => typeof r.sharesOffered === 'number') ?? false;
   const rupees = sellers?.reduce((sum, r) => sum + (typeof r.amountInr === 'number' ? r.amountInr : 0), 0) ?? 0;
   // The cover sentence gives a count only for an all-fresh or all-sale offer; "The Issue" table gives it for a mixed one.
-  const tableOfs = field('offer_shares_ofs')?.value;
-  const ofsShares = input.context.ofsShares ?? (typeof tableOfs === 'number' ? tableOfs : null);
-  const { ofsIssueInr } = input.context;
+  // Failing both, the total a sentence of the filing states.
+  const figure = (name: string): number | null => {
+    const v = field(name)?.value;
+    return typeof v === 'number' ? v : null;
+  };
+  const ofsShares = input.context.ofsShares ?? figure('offer_shares_ofs') ?? figure('ofs_stated_shares');
+  const ofsIssueInr = input.context.ofsIssueInr ?? figure('ofs_stated_amount_rupees');
   if (inShares && sellers!.some((r) => typeof r.sharesOffered !== 'number')) {
     out.refused.push('selling_shareholders: share counts and rupee-only rows are mixed, the total cannot be checked');
   } else if (sellers && (inShares ? ofsShares == null : ofsIssueInr == null)) {

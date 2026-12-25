@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/PROSPECTUS_AIRPRO.zip",
+  "sourceUrlFrom": "staging.ipodhan.com /api/ipos/<slug>/documents (public read, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "airpro-technology-india-ltd",
+  "company": "Airpro Technology India",
+  "note": "E-eps-borrowings-revenue-read fixture. [pageIndex, text] pairs from pdfplumber page.extract_text() of the public offer document: a page printing a total borrowings figure and the page with the two borrowing rows that add to it (or do not)."
+}

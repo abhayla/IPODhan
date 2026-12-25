@@ -10,7 +10,7 @@ import { COMBINED_RECORD_SWITCH } from './filing-lm-combined.js';
 const OFFER_DOCS = ['RHP', 'DRHP', 'PROSPECTUS'];
 const FINAL_DOCS = ['RHP', 'PROSPECTUS'];
 /** A draft writes neither (OD-322), so reading a stored draft again for them is waste. */
-const NOT_FROM_A_DRAFT = new Set<string>([SHARE_FACT_SWITCHES.shareCounts, TEXT_FACT_SWITCHES.sellingShareholders]);
+const NOT_FROM_A_DRAFT = new Set<string>([SHARE_FACT_SWITCHES.shareCounts, SHARE_FACT_SWITCHES.issueSizeShares, TEXT_FACT_SWITCHES.sellingShareholders]);
 
 /** Each reader switch and the document types its reader takes. A new reader switch is added here. */
 const READER_SWITCHES: ReadonlyArray<[name: string, types: readonly string[]]> = [

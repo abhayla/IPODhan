@@ -38,6 +38,8 @@ export interface ShareFacts {
   /** ipo_valuation share counts, used only where the document's other readers gave none. */
   valuation: Record<string, number>;
   refused: string[];
+  /** The category rows print [●] in place of their counts (`rsv_qib` and `rsv_nii` both say so). */
+  countsPrintedBlank: boolean;
 }
 
 const RESERVATION: ReadonlyArray<[field: string, category: string]> = [
@@ -67,8 +69,10 @@ export interface ShareFactsInput {
   today: string;
 }
 
+export const COUNTS_PRINTED_BLANK_REASON = 'category_counts_printed_blank';
+
 export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
-  const out: ShareFacts = { details: {}, fillOnly: [], reservation: [], valuation: {}, refused: [] };
+  const out: ShareFacts = { details: {}, fillOnly: [], reservation: [], valuation: {}, refused: [], countsPrintedBlank: false };
   // The reader runs on offer documents only.
   if (input.docType === 'PRICE_BAND_AD') return out;
 
@@ -78,6 +82,12 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
     if (f.source_text && f.source_text !== 'TEXT') return null;
     return { value: f.value, quote: f.quote, page: f.page };
   };
+
+  // A statement about the offer document itself, so a draft is not taken as one: its dots are expected.
+  out.countsPrintedBlank =
+    input.switches.reservation &&
+    input.docType !== 'DRHP' &&
+    ['rsv_qib', 'rsv_nii'].every((name) => input.fields[name]?.check?.detail === COUNTS_PRINTED_BLANK_REASON);
 
   const total = read('offer_shares_total');
   const fresh = read('offer_shares_fresh');
@@ -97,7 +107,9 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
   scalar('employee_discount', 'employee_discount');
   scalar('shares_pre_issue', 'shares_pre_issue');
   scalar('shares_post_issue', 'shares_post_issue');
-  if (has('QIB') && has('NII') && has('RETAIL')) cells.reservation = { status: 'STATED', items: rows };
+  // A fixed-price issue has no institutional category: its two categories are kept only when there is an
+  // offer total for the gate to add them up to.
+  if (has('NII') && has('RETAIL') && (has('QIB') || total)) cells.reservation = { status: 'STATED', items: rows };
   if (total) {
     // An unprinted part is left out: a null would be read as zero shares.
     const size = { total: total.value, ...(fresh && { fresh: fresh.value }), ...(ofs && { ofs: ofs.value }) };
@@ -151,4 +163,47 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
     if (fresh) out.valuation.freshSharesAtCap = fresh.value;
   }
   return out;
+}
+
+/**
+ * Fills the fresh, offer-for-sale and total share counts of one valuation row from what the filing
+ * itself proves (D105): a stated offer-for-sale sentence, its own "no offer for sale", and
+ * fresh + offer for sale = total. A count already read is never replaced, and nothing comes from a
+ * scanned page. "None" is answered only while nothing states an offer for sale (`offerForSaleRupees`
+ * is the amount the document or the stored record gives).
+ */
+export function completeShareSplit(
+  valuation: Record<string, unknown>,
+  fields: Readonly<Record<string, ExtractedField>>,
+  offerForSaleRupees: number | null = null
+): void {
+  const count = (key: string): number | null => (typeof valuation[key] === 'number' ? (valuation[key] as number) : null);
+  const scanned = (f: ExtractedField | undefined) => Boolean(f?.source_text && f.source_text !== 'TEXT');
+  const printed = (name: string): number | null => {
+    const f = fields[name];
+    return f?.check?.passed && !scanned(f) && typeof f.value === 'number' ? f.value : null;
+  };
+  const total = count('totalSharesAtCap');
+  const statedShares = printed('ofs_stated_shares');
+  const sellers = fields.selling_shareholders as ExtractedField | undefined;
+  const offerForSaleRead =
+    (count('ofsShares') ?? 0) > 0 || statedShares !== null || printed('ofs_stated_amount_rupees') !== null || (offerForSaleRupees ?? 0) > 0;
+  if ((sellers?.check as { detail?: unknown } | undefined)?.detail === 'no_offer_for_sale' && !scanned(sellers) && !offerForSaleRead) {
+    if (count('freshSharesAtCap') === null || count('freshSharesAtCap') === total) {
+      valuation.ofsShares = 0;
+      if (total !== null) valuation.freshSharesAtCap = total;
+    }
+    return;
+  }
+  if (count('ofsShares') === null && statedShares !== null) {
+    const known = (count('freshSharesAtCap') ?? 0) + statedShares;
+    if (total === null || known <= total) valuation.ofsShares = statedShares;
+  }
+  // Nothing is worked out from a count a scanned page gave.
+  if (['total_offer_shares_at_cap', 'shares_at_cap', 'offer_shares_total', 'ofs_shares'].some((n) => scanned(fields[n]))) return;
+  const fresh = count('freshSharesAtCap');
+  const ofs = count('ofsShares');
+  if (total !== null && ofs !== null && fresh === null && ofs <= total) valuation.freshSharesAtCap = total - ofs;
+  if (total !== null && fresh !== null && ofs === null && fresh <= total) valuation.ofsShares = total - fresh;
+  if (total === null && fresh !== null && ofs !== null) valuation.totalSharesAtCap = fresh + ofs;
 }

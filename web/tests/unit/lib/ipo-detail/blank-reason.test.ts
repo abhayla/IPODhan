@@ -132,3 +132,20 @@ describe('review R2184', () => {
     expect(blankReasons({ 'ipos.priceRangeMax': false }, c)['ipos.priceRangeMax']).toBe('UNCONFIRMED');
   });
 });
+
+describe('objects of the issue reasons', () => {
+  const groups = (over: Partial<Parameters<typeof blankReasons>[1]>) =>
+    groupBlankReasons(blankReasons({ 'ipos.objectives': false }, ctx(over)), new Set());
+  it('says the company receives no money in a pure offer for sale', () => {
+    expect(groups({ valueNotApplicable: new Set(['ipos.objectives']) })[0].labels).toEqual([
+      'Objects of the issue (the company receives no money from this issue, so there are no objects to fund)',
+    ]);
+  });
+  it('names the page when the filing figures disagree', () => {
+    const [g] = groups({ filingDisagrees: new Map([['ipos.objectives', 24]]) });
+    expect([g.text, ...g.labels]).toEqual([
+      "The offer document's own figures do not agree",
+      'Objects of the issue (page 24 of the offer document)',
+    ]);
+  });
+});

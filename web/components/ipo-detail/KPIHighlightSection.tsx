@@ -39,6 +39,8 @@ export interface FinancialData {
   /** P/E at the bottom of the price band; absent for a single price. */
   peRatioFloor?: number;
   peBasis?: string;
+  /** OD-331: set when the P/E is a printed or backup figure, not our calculation; says which. */
+  peNote?: string;
   /** Computed at read time from one full year's figures (OD-297); absent when blank. */
   epsAfterIssue?: number;
   peAfterIssue?: number;
@@ -145,6 +147,7 @@ export function KPIHighlightSection({
     periodYears = {},
     peRatioFloor,
     peBasis,
+    peNote,
     epsAfterIssue,
     peAfterIssue,
     earningsYear,
@@ -264,7 +267,12 @@ export function KPIHighlightSection({
               icon={BarChart}
               title={named('Price-to-Earnings (P/E)', periodYears.peRatio, peBasis)}
               value={range(peRatioFloor, num(peRatio)!)}
-              tooltip="Price divided by the diluted earnings per share of the latest full financial year, from the bottom to the top of the price band. Not shown for a loss."
+              note={peNote}
+              tooltip={
+                peNote
+                  ? 'Price-to-earnings at the upper price, as published by the source named below the figure.'
+                  : 'Price divided by the diluted earnings per share of the latest full financial year, from the bottom to the top of the price band. Not shown for a loss.'
+              }
             />
           )}
 
