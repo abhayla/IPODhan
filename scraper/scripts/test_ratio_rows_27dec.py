@@ -3,6 +3,8 @@ import pytest
 
 import extract_filing as X
 import kpi_table as K
+import kpi_table_layout as L
+from test_kpi_table_layout import page, row
 
 END = "2026-03-31"
 
@@ -132,6 +134,21 @@ def test_money_used_printed_without_a_sign_is_left_blank():
                                                                               "Net cash used in operating activities")
     figures, _ = K.read_period_figures([(1, pages), (2, pages)])
     assert not any("opCashFlow" in cells for cells in figures.values())
+
+
+def _cash_page(i, label, cells):
+    return page(i, row(20, "Restated summary of financial information"), row(30, "(\u20b9 in millions)"),
+                row(40, "Particulars", ("March 31,", "March 31,")), row(52, "", ("2026", "2025")),
+                row(70, label, cells))
+
+
+@pytest.mark.parametrize("cells,expected", [
+    (("26,874.42", "28,157.45"), []),  # no sign anywhere: the direction is not shown
+    (("(26,874.42)", "28,157.45"), [-2687.442, 2815.745]),
+])
+def test_the_position_reader_reads_money_used_only_when_the_row_shows_signs(cells, expected):
+    reads = list(L.position_rows([_cash_page(0, "Net cash used in operating activities", cells)]))
+    assert [round(r[2], 3) for r in reads if r[0] == "opCashFlow"] == expected
 
 
 def test_the_cash_flow_never_decides_which_basis_the_other_figures_use():

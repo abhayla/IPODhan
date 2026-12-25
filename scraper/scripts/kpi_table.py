@@ -63,11 +63,11 @@ _CASH_STATEMENT = re.compile(
     r"(?:restated|summary)[^\n]{0,60}cash\s*flows?", re.I)
 
 
-def _unsigned_outflow(label, value):
-    """A row labelled only as money used, printing no bracket or minus, does not show its direction."""
+def _unsigned_outflow(label, values):
+    """A row labelled only as money used, with no bracket or minus anywhere on it, does not show its direction."""
     text = label.lower()
     used = re.search(r"\bused\b|outflow", text)
-    return value > 0 and bool(used) and not re.search(r"generated|provided|\bfrom\b|\binflow", text)
+    return all(v is None or v >= 0 for v in values) and bool(used) and not re.search(r"generated|provided|\bfrom\b|\binflow", text)
 
 
 # A pro forma table restates the year as if an acquisition had already happened: not the year's figure.
@@ -872,7 +872,7 @@ def _rows(page_texts):
                 if columns is None:
                     continue
                 for period, value in zip(columns, values):
-                    if value is None or (key == "opCashFlow" and _unsigned_outflow(m.group(0), value)):
+                    if value is None or (key == "opCashFlow" and _unsigned_outflow(m.group(0), values)):
                         continue
                     if money:
                         value = value * UNIT_CRORE[unit]
@@ -933,7 +933,8 @@ def read_period_figures(page_texts, reads=None):
         if any(not _same(cell["value"], r[0], False) for r in seen.get(("debtToEquity", period), ())
                if not r[6] and (basis is None or r[1] in (basis, None))):
             continue
-        sets = [b for p, b in figures if p == period and b is not None]
+        sets = [b for p, b in figures
+                if p == period and b is not None and set(figures[(p, b)]) - {"opCashFlow"}]
         target = basis if basis is not None or not sets else sets[0]
         figures.setdefault((period, target), {}).setdefault("debtToEquity", cell)
         refused = [r for r in refused if r[:2] != ("debtToEquity", period)]
