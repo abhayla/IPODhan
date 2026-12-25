@@ -36,6 +36,10 @@ _OWN = re.compile(r"\bof\s+(?:our|the)\s+company\b|\brestated\s+(?:consolidated\
 _LEADS = re.compile(r"\b(?:below|following|as\s+under|as\s+follows|set\s+(?:out|forth))\b|:\s*$", re.I)
 _HEADING = 90
 _NUMBER = re.compile(r"\(?-?\d[\d,]*(?:\.\d+)?\)?%?")
+# The fiscal years and period-end days a lead-in names are words of the sentence, never a table's figures.
+_DATE_WORDS = re.compile(
+    r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}\b"
+    r"|\b(?:19|20)\d{2}\b(?![.,]\d)")
 _MAX_GAP = 100
 _TABLE_STARTS_WITHIN = 14
 _TABLE_REACH = 45
@@ -201,6 +205,11 @@ def _numbers(line):
     return len(_NUMBER.findall(line))
 
 
+def _figures(line):
+    """How many numbers on the line are not dates."""
+    return _numbers(_DATE_WORDS.sub(" ", line))
+
+
 def _table_end(lines, start):
     """Index after the table that follows line `start`, or None when no table follows."""
     first = next((i for i in range(start, min(start + _TABLE_STARTS_WITHIN, len(lines)))
@@ -227,7 +236,7 @@ def other_company_spans(flat, names, own):
         sentence = line
         last = at
         while (last + 1 < len(flat) and last - at < 2 and not re.search(r"[:.]\s*$", sentence)
-               and _numbers(flat[last + 1]) < 2):
+               and _figures(flat[last + 1]) < 2):
             last += 1
             sentence += " " + flat[last]
         if at and not re.search(r"[:.]\s*$", flat[at - 1]) and _numbers(flat[at - 1]) < 2:

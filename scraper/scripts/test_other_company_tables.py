@@ -53,6 +53,17 @@ def test_the_issuers_own_pages_are_left_alone(name, page):
     assert emptied(sorted(pages(name).items()), page) == []
 
 
+# Integris: the lead-in wraps and its second line carries the fiscal years, which were counted as a table row,
+# so another company's figures were read as the issuer's (FY25 borrowings 15.85 crore against 17,294.58 million).
+@pytest.mark.parametrize("page,figure", [
+    (356, "Net worth"),      # its lead-in is at the foot of page 355
+    (369, "Total borrowings 137.28 133.96 158.49 29.52"),
+])
+def test_a_lead_in_wrapped_over_its_years_still_introduces_another_company(page, figure):
+    gone = emptied(sorted(pages("integris-rhp").items()), page)
+    assert any(line.startswith(figure) for line in gone)
+
+
 def test_the_sentence_that_marks_a_page_as_not_own_stays():
     # "We did not audit ... subsidiaries" is what stops the page's totals being read.
     t = sorted(pages("shreyas-rhp").items())
