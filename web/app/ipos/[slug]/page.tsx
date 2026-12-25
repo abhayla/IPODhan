@@ -75,6 +75,7 @@ import {
   DemandGraph,
 } from '@/components/ipo/charts';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
+import { isAdminFinal, YEAR_NAMED_FIELDS, type KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
 import { hasMinimumSubscriptionData } from '@/components/ipo/charts/SubscriptionDashboard/utils';
 import { IPOObjectivesSection } from '@/components/ipo-detail/IPOObjectivesSection';
 import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSection';
@@ -398,7 +399,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     }
   };
 
-  // OD-331: a failed read of these two looks like "no diluted EPS stored", so no printed or backup P/E then.
+  // OD-331: a failed read of these two looks like "no diluted EPS stored", so no printed P/E then.
   let peEvidenceFailed = false;
   const loadPeEvidence = async <T,>(fn: () => Promise<T[]>): Promise<T[]> => {
     try {
@@ -480,7 +481,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     statements: financialStatementRows,
     todayIst: istDayIso(new Date()),
   });
-  // OD-331: with no diluted EPS to divide by, a printed P/E, else the marked backup.
+  // OD-331: with no diluted EPS to divide by, a printed P/E only.
   const pagePe = peEvidenceFailed ? null : printedOrBackupPe({
     computedPe: readTime.peRatio,
     priceCap: ipo.priceRangeMax,
@@ -659,7 +660,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasFaq = buildIpoFaq(faqInput).length > 0;
 
   // A section and its tab share one condition, so a tab never opens onto nothing.
-  const showFinancials = hasFinancialsContent(financialData, financialStatementRows, ipo.priceRangeMax);
+  // An admin's saved figure is final (OD-102) and is shown with no year named.
+  const adminFinalFigures = YEAR_NAMED_FIELDS.filter((field) => {
+    const stored = storedFinancialData as (Partial<Record<typeof field, unknown>> & { kpiPeriods?: KpiPeriods | null }) | null | undefined;
+    const value = stored?.[field];
+    return value !== null && value !== undefined && isAdminFinal(field, Number(value), stored?.kpiPeriods);
+  });
+  const showFinancials = hasFinancialsContent(financialData, financialStatementRows, ipo.priceRangeMax, adminFinalFigures, documentFinancialTablesOn());
   const hasSubscriptionContent = showSubscription && hasMinimumSubscriptionData(subscriptions || []);
 
   // Sticky anchor nav (Screener pattern) — only sections that actually render
@@ -1047,6 +1054,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               bidDate={anchorInvestor?.bidDate || null}
               totalSharesOffered={anchorInvestor?.totalSharesOffered ? Number(anchorInvestor.totalSharesOffered) : null}
               totalAmountRaised={anchorInvestor?.totalAmountRaised ? Number(anchorInvestor.totalAmountRaised) : null}
+              amountWithheld={(anchorInvestor as { amountWithheld?: boolean } | null)?.amountWithheld}
+              rowAmountsWithheld={(anchorInvestor as { rowAmountsWithheld?: boolean } | null)?.rowAmountsWithheld}
               anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount ?? null}
               fromSecondSite={(anchorInvestor as { fromSecondSite?: boolean } | null)?.fromSecondSite}
               lockIn50PercentDate={anchorInvestor?.lockIn50PercentDate || null}
@@ -1103,6 +1112,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   status={ipo.status}
                   statements={financialStatementRows}
                   priceCap={ipo.priceRangeMax}
+                  adminFinal={adminFinalFigures}
+                  documentTables={documentFinancialTablesOn()}
                 />
                 </section>
               )}
@@ -1132,7 +1143,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       ronw: financialData?.ronw ? Number(financialData.ronw) : null,
                       roe: financialData?.roe ? Number(financialData.roe) : null,
                       netWorth: financialData?.netWorth ? Number(financialData.netWorth) : null,
-                      periodYears: { ...financialData?.periodYears, peRatio: readTime.peFiscalYear ?? pagePe?.fiscalYear },
+                      periodYears: { ...financialData?.periodYears, peRatio: readTime.peFiscalYear },
                     } : null}
                     ipoData={{
                       priceRangeMax: ipo.priceRangeMax,

@@ -69,7 +69,7 @@ _PATTERNS = [
     (REVENUE_FROM_OPERATIONS, re.compile(r"revenue\s+from\s+operations", re.I)),
     (PROFIT_FOR_YEAR, re.compile(r"profit\s+for\s+the\s+(year|fiscal)", re.I)),
     (FACE_VALUE, re.compile(r"face\s+value", re.I)),
-    (NAME, re.compile(r"name\s+of\s+(the\s+)?compan", re.I)),
+    (NAME, re.compile(r"name\s+of\s+(the\s+)?compan|^companies$", re.I)),
 ]
 
 # A narrow column breaks a header word in two ("Basi c", "Retur n", "valu e").
@@ -101,8 +101,11 @@ def _match_field(text, taken):
 _BASIC_OR_DILUTED = re.compile(r"^\s*\(?\s*(basic|dilut)", re.I)
 
 # "Listed and unlisted Peers" is German Green Steel's RHP p181 (#545).
+# Also "Industry Peers:", "Peer-Group+", "PEER GROUP#", "Listed peers(2)", "Listed peer* (Consolidated basis)".
 _DIVIDER = re.compile(
-    r"^\s*((?:un)?listed\s+(?:and\s+unlisted\s+)?peers?\s*:?|(?:(?:un)?listed\s+)?peer\s+group\s*:?)[\s*#^+@$]*$",
+    r"^\s*(?:(?:un)?listed\s+(?:and\s+unlisted\s+)?(?:industry\s+)?peers?|(?:(?:un)?listed\s+)?(?:industry\s+)?"
+    r"peer[\s-]+(?:group|companies)|industry\s+peers?|peers)"
+    r"(?:\s*\(\d\)|\s*\((?:consolidated|standalone)[^)]*\)|[\s*#^+@$:])*$",
     re.I,
 )
 

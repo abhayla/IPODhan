@@ -10,7 +10,7 @@
 // OD-154 (owner, 2026-10-01, PR #1418): a document field is price-dependent when the field manifest ranks
 // PRICE_BAND_AD for it; EVERY other document field follows the final post-issue order. There is no third,
 // undecided order.
-import { PRECEDENCE } from './plan-supersession-rule.mjs';
+import { PRECEDENCE, FINAL_FILING_ORDER } from './plan-supersession-rule.mjs';
 import { LISTING_SENTENCE_ORDER } from './listing-sentence-precedence.mjs';
 
 const OFFER_DOCUMENT_TYPES = Object.freeze(['PROSPECTUS', 'CORRIGENDUM', 'PRICE_BAND_AD', 'RHP', 'DRHP']);
@@ -21,7 +21,14 @@ export const PRICE_DEPENDENT_ORDER = Object.freeze({ PRICE_BAND_AD: 4, CORRIGEND
 /** Higher number decides. The §2.5 PRECEDENCE table (document-precedence.json) restricted to offer documents. */
 export const FINAL_POST_ISSUE_ORDER = Object.freeze(Object.fromEntries(OFFER_DOCUMENT_TYPES.map((t) => [t, PRECEDENCE[t]])));
 
-const TABLES = Object.freeze({ PRICE: PRICE_DEPENDENT_ORDER, POST_ISSUE: FINAL_POST_ISSUE_ORDER, LISTING: LISTING_SENTENCE_ORDER });
+export { FINAL_FILING_ORDER };
+
+const TABLES = Object.freeze({
+  PRICE: PRICE_DEPENDENT_ORDER,
+  POST_ISSUE: FINAL_POST_ISSUE_ORDER,
+  LISTING: LISTING_SENTENCE_ORDER,
+  FINAL_FILING: FINAL_FILING_ORDER,
+});
 
 function day(v) {
   if (v == null || v === '') return null;
@@ -52,7 +59,7 @@ function inTable(table, stored, incoming) {
 }
 
 /**
- * stored / incoming: { docType, documentId?, filingDate? }. order: 'PRICE' | 'POST_ISSUE' | 'LISTING'. Returns { outranks: true | false | null, reason }: true writes the incoming value, false
+ * stored / incoming: { docType, documentId?, filingDate? }. order: 'PRICE' | 'POST_ISSUE' | 'LISTING' | 'FINAL_FILING'. Returns { outranks: true | false | null, reason }: true writes the incoming value, false
  * keeps the stored one, null means the documents cannot be told apart (an unknown type, the same
  * document re-read, equal rank without both filing dates) and the caller keeps its newest-write rule.
  */

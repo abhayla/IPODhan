@@ -35,6 +35,14 @@ describe('planChittorgarhFill', () => {
     expect(fdCell(plan, 'reservesAndSurplus')).toBeUndefined();
   });
 
+  // The page heads every stored statement row "from the offer document" (C37 review, Utazzo Services).
+  it('writes no statement row for an IPO with no offer document on file, and still fills financial_data', () => {
+    const plan = planChittorgarhFill(input({ noOfferDocument: true }));
+    expect(plan.statements).toEqual([]);
+    expect(fdCell(plan, 'netWorth')?.value).toBe('70.69');
+    expect(plan.skipped.join(' ')).toContain('no offer document');
+  });
+
   it('leaves a document value and fills only the blanks of its row, in the row unit', () => {
     const plan = planChittorgarhFill(
       input({ statements: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'LAKH', isConsolidated: true, pat: '2340.00' }] })

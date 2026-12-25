@@ -107,4 +107,19 @@ describe('peer table refused as incomplete', () => {
   it('keeps a draft row when the table was simply not found', async () => {
     expect(await run('RHP', 'DRHP', 'peer_comparison_table_not_in_document')).toBe(1);
   });
+
+  // Ecofuel: ten KPI labels stored from the RHP stayed after a newer reader read the same RHP as stating none.
+  it('removes the stored document rows when a re-read proves the filing states no listed peers', async () => {
+    expect(await run('RHP', 'RHP', 'peer_comparison_issuer_states_no_listed_peers')).toBe(0);
+    expect(await run('RHP', 'PROSPECTUS', 'peer_comparison_issuer_states_no_listed_peers')).toBe(1);
+  });
+
+  it('removes nothing when the read of the table failed', async () => {
+    const { deps } = makeDeps();
+    const remove = vi.fn(async () => 0);
+    Object.assign(deps, { peerCompanies: { replaceForIpo: vi.fn(), removeDraftDocumentRows: remove } });
+    const failed = { unit: 'MILLION', fields: { peer_companies: { value: null, check: { name: 'x', passed: false, detail: 'peer_comparison_issuer_states_no_listed_peers' } } } };
+    await persistFilingExtraction(IPO_ID, failed as never, { apply: true, docType: 'RHP' } as never, deps);
+    expect(remove).not.toHaveBeenCalled();
+  });
 });

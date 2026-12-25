@@ -52,6 +52,7 @@ import {
   ocrValueKeepsWebsiteOwner,
   WEBSITE_OWNER_SOURCES,
 } from './ocr-value-mark.js';
+import { faceValueFromFinalFiling, filingFaceValueAgainst } from './face-value-final-filing.js';
 import type {
   FinancialStatementsRepository,
   IpoValuationRepository,
@@ -80,8 +81,9 @@ import {
   draftFigure, heldOnEarlierRead, type FinalFigure,
 } from './final-document-figures.js';
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
-import { clearDraftValuesFinalRefused } from './final-refusal-clear.js';
+import { clearDraftValuesFinalRefused, clearOwnRefusedAbout } from './final-refusal-clear.js';
 import { clearStaleHolding, type HoldingColumn } from './holding-stale-clear.js';
+import { regulationFitsSegment } from '@ipodhan/shared/utils/sebi-regulation';
 import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
@@ -121,7 +123,7 @@ import { completeShareSplit, COUNTS_PRINTED_BLANK_REASON, shareFactSwitches, sha
 import { marketMakerNameFromExtraction } from './filing-market-maker-name.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
-import { clearRereadAnswers, decideRereadAnswer, findAmbiguousOcrFields, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
+import { clearRereadAnswers, decideRereadAnswer, findAmbiguousOcrFields, objectsListAnswer, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
 import { mappedField } from './filing-clearable-columns.js';
 import { documentIsin } from './filing-isin.js';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -144,6 +146,8 @@ export interface ExtractedField {
   value: unknown;
   page?: number | null;
   check?: { name?: string; passed?: boolean; detail?: string } | null;
+  /** The reader's answer state (answer_states.py), e.g. 'REFUSED' when a check rejected a value it read. */
+  state?: string | null;
   /** OD-97: set by ocr_pages.annotate_fields on a value read off an OCR'd page. */
   source_text?: string | null;
   ocr_confidence?: number | null;
@@ -436,6 +440,8 @@ export interface FilingPersisterDeps {
     textReceipts(ipoId: string, tableName: string, fieldName: string): Promise<TextReceipt[]>;
     /** Every value the IPO's active documents printed for one table, with its row and document. */
     tableReceipts?(ipoId: string, tableName: string): Promise<TableReceipt[]>;
+    /** OD-340: this document's latest read gives no list for `tableName`; a later complete read clears the mark. */
+    markReceiptsStale?(documentId: string, tableName: string): Promise<void>;
     /** A completed RHP or prospectus is on file for this IPO. */
     finalDocumentRead?(ipoId: string): Promise<boolean>;
     /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
@@ -709,6 +715,8 @@ export const EMPTY_SECTION_RULE_ID = 'NOT_PRINTED';
  * (OD-62 `EXTRACTION_FAILED`: "we held the document but could not read the field").
  */
 export const EMPTY_SECTION_READ_FAILED_RULE_ID = 'EXTRACTION_FAILED';
+
+const PEERS_STATED_NONE = 'peer_comparison_issuer_states_no_listed_peers';
 
 /**
  * #1420 design point 3 (OD-158, F-219): an empty section is NOT_PRINTED only when the extractor's
@@ -1223,6 +1231,23 @@ export async function documentOwnerOtherThan(
   return otherIpoOwningDocument(ipo, str(extraction, mappedField('ipos', 'cin')), (cin) => findByCin(cin) as Promise<ReadonlyArray<GuardIpo>>);
 }
 
+type BidWindowRow = { activity?: string; window?: string };
+
+// Same test as BID_ACTIVITY_START_RX in extract_filing.py: a label that does not start a row is a fragment.
+const BID_ROW_LABEL = /^(?:Submission|Upward|Downward|Modification|Revision)\b/;
+
+function bidClosingTime(row: BidWindowRow): string {
+  const times = [...(row.window ?? '').matchAll(/(\d\s?\d?)\s*[.:]\s*(\d\d)\s*\.?\s*([ap])\s*\.?\s*m/gi)];
+  const last = times.at(-1);
+  return last ? `${last[1].replace(/\s/g, '')}.${last[2]}${last[3].toLowerCase()}` : (row.window ?? '');
+}
+
+/** A read replaces the stored rows when it loses no closing time and has at least as many rows as are readable. */
+function bidWindowsMayReplace(held: BidWindowRow[], read: BidWindowRow[]): boolean {
+  const readTimes = new Set(read.map(bidClosingTime));
+  return read.length >= held.filter((row) => BID_ROW_LABEL.test(row.activity ?? '')).length && held.every((row) => readTimes.has(bidClosingTime(row)));
+}
+
 export async function persistFilingExtraction(
   ipoId: string,
   extraction: FilingExtraction,
@@ -1656,6 +1681,7 @@ export async function persistFilingExtraction(
   const skippedLowerPriority: string[] = [];
   const coverOutrankedByAd = async (tableName: string, column: string): Promise<boolean> => {
     if (!isCoverHeadline) return false;
+    if (faceValueFromFinalFiling(column, options.docType, columnMark(extraction, tableName, column)?.sourceText)) return false;
     try {
       const prior = await deps.fieldSources.findByField(ipoId, tableName, column);
       // No row at all: the column has never been written by a filing — the
@@ -2005,6 +2031,21 @@ export async function persistFilingExtraction(
     }
     // Last, so a CIN that contradicts a text read is still reported as that (OD-164(f)).
     await holdUnprovenOcrInBlanks(tableName, candidate, stored);
+  };
+
+  /** OD-341: an advertisement never replaces the face value a final filing printed. Fails closed. */
+  const dropAdFaceValue = async (tableName: string, candidate: Record<string, unknown>): Promise<void> => {
+    if (options.docType !== 'PRICE_BAND_AD' || !('faceValue' in candidate) || !deps.ocrPrecedence) return;
+    let why: string;
+    try {
+      const filed = filingFaceValueAgainst(candidate.faceValue, await deps.ocrPrecedence.textReceipts(ipoId, tableName, 'faceValue'));
+      if (filed === null) return;
+      why = `the RHP or prospectus prints ${filed}`;
+    } catch {
+      why = 'the filing reads are unreadable';
+    }
+    skippedLowerPriority.push(`${tableName}.faceValue (advertisement value '${String(candidate.faceValue)}'; ${why}, kept the stored value, OD-341)`);
+    delete candidate.faceValue;
   };
 
   const lineage = {
@@ -2548,6 +2589,7 @@ export async function persistFilingExtraction(
     );
   }
   await dropOcrOutranked('ipos', iposCandidate, existing as unknown as Record<string, unknown>);
+  await dropAdFaceValue('ipos', iposCandidate);
   await dropOutranked('ipos', iposCandidate, [
     'issueSize',
     'priceRangeMin',
@@ -2856,7 +2898,10 @@ export async function persistFilingExtraction(
   const qib = num(extraction, 'qib_pct');
   const nii = num(extraction, 'nii_pct');
   const retail = num(extraction, 'retail_pct');
-  if (qib !== null || nii !== null || retail !== null) {
+  const splitRead = qib !== null || nii !== null || retail !== null;
+  if (splitRead && (await draftAfterFinal())) {
+    skippedLowerPriority.push('ipo_details.allocationPct (a final document is on file)');
+  } else if (splitRead) {
     mark('allocationPct', { qib, nii, retail });
   }
 
@@ -2938,7 +2983,15 @@ export async function persistFilingExtraction(
   // form the ad prints it ("Regulation 6(1)"), inside the column's 32 chars.
   if (regulation) {
     const cited = `Regulation ${regulation}`;
-    if (cited.length <= 32) mark('sebiRegulationCited', cited);
+    // OD-346: some SME filings print mainboard cover text ("Regulation 6(1)"). Such a
+    // citation is refused, so a draft's stored copy is cleared by a final filing's read.
+    // The board this same document claims wins over the stored one it is correcting.
+    const board = (iposCandidate.segment as string | undefined) ?? existing.segment;
+    if (!regulationFitsSegment(board, cited)) {
+      const cause = `${cited} cannot apply to a ${board} issue`;
+      refusals.push({ tableName: 'ipo_details', fieldName: 'sebiRegulationCited', ruleId: 'DOC_CHECK:SEBI_REGULATION_SEGMENT', value: cited, cause });
+      skippedFailedCheck.push(`ipo_details.sebiRegulationCited: ${cause}`);
+    } else if (cited.length <= 32) mark('sebiRegulationCited', cited);
   }
 
   // W-88 (B8): the per-investor-class bid submission windows. Written only as a
@@ -2946,7 +2999,14 @@ export async function persistFilingExtraction(
   const windows = list<{ activity?: string; window?: string }>(extraction, 'bid_windows')
     .filter((w) => typeof w.activity === 'string' && typeof w.window === 'string')
     .map((w) => ({ activity: w.activity as string, window: w.window as string }));
-  if (windows.length > 0) mark('bidWindows', windows);
+  // The reader drops a row whose label wrapped or lost its start, so a later read can hold fewer rows than
+  // an older stored list (E-bid-window-labels). An unreadable stored row keeps what is there.
+  if (windows.length > 0) {
+    const stored = await loadStoredDetails();
+    const held = Array.isArray(stored.row?.bidWindows) ? (stored.row.bidWindows as BidWindowRow[]) : [];
+    if (stored.ok && bidWindowsMayReplace(held, windows)) mark('bidWindows', windows);
+    else skippedLowerPriority.push(`ipo_details.bidWindows (read ${windows.length} rows, kept the ${stored.ok ? `${held.length} stored` : 'unreadable stored value'})`);
+  }
 
   // W-88 (D2): the AGGREGATE promoter holding. promoters.shares_held stays null
   // (it is per-promoter and the ad never prints a per-person split).
@@ -3093,6 +3153,7 @@ export async function persistFilingExtraction(
       await dropOcrOutranked('ipo_details', details, storedDetails);
     }
   }
+  await dropAdFaceValue('ipo_details', details);
   await dropOutranked('ipo_details', details, [
     'freshIssue',
     'ofsIssue',
@@ -4245,9 +4306,20 @@ export async function persistFilingExtraction(
     rows.forEach((row, i) =>
       childReceipts('promoters', namesWithKeys[i].key, row as unknown as Record<string, unknown>, ['name', 'waca'])
     );
+    // The share cost only an advert printed is carried onto the RHP's fuller list, never written away.
+    if (options.docType === 'RHP') {
+      const advertWaca = (await tableReceipts('promoters'))?.filter((r) => r.fieldName === 'waca' && r.document.docType === 'PRICE_BAND_AD');
+      rows.forEach((row, i) => {
+        row.waca ??= advertWaca?.find((r) => r.rowKey === namesWithKeys[i].key)?.value ?? null;
+      });
+    }
     if (
       promoterAction === 'write' &&
-      !(await keptForHigherDocument('promoters', rows.map((row, i) => [namesWithKeys[i].key as string, row] as const))) &&
+      !(await keptForHigherDocument(
+        'promoters',
+        rows.map((row, i) => [namesWithKeys[i].key as string, row] as const),
+        { advertListMayBeCut: true }
+      )) &&
       (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null })) &&
       !(await fullerListStands(rows))
     ) {
@@ -4273,6 +4345,16 @@ export async function persistFilingExtraction(
   } else {
     if (promoterAction === 'clear-draft' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
       await clearDraftRows('promoters', () => deps.promoters.replacePromoters(ipoId, []));
+    }
+    // OD-340: only a read that finished (every page, and the text was there) says so. The text was there when the
+    // band was read, even if the band check refused it, or when the promoter statement was found on a page.
+    const unread = (extraction as unknown as { unread_pages?: unknown[] }).unread_pages?.length ?? 0;
+    const textWasThere =
+      num(extraction, 'price_band_floor') !== null ||
+      extraction.fields?.price_band_floor?.state === 'REFUSED' ||
+      typeof extraction.fields?.promoter_names?.page === 'number';
+    if (apply && options.docType === 'PRICE_BAND_AD' && options.documentId && extraction.fields?.promoter_names && unread === 0 && textWasThere) {
+      await deps.ocrPrecedence?.markReceiptsStale?.(options.documentId, 'promoters');
     }
     await recordEmptySection('promoters', ['promoter_names', 'promoter_name']);
   }
@@ -4860,6 +4942,16 @@ export async function persistFilingExtraction(
       );
     }
   }
+  // A successful read saying the filing lists none replaces the rows that document type (or an older one)
+  // wrote, as a shorter list does; a failed or partial read removes nothing. Admin holds stay.
+  const peerCheck = extraction.fields?.peer_companies?.check;
+  if (apply && peerAction !== 'skip-draft' && peers.length === 0 && peerCheck?.passed === true && peerCheck.detail === PEERS_STATED_NONE) {
+    await deps.peerCompanies.removeDraftDocumentRows?.(
+      ipoId,
+      `the ${options.docType} states no listed peers (document ${options.documentId ?? 'unknown'})`,
+      options.docType
+    );
+  }
   if (peers.length === 0) await recordEmptySection('peer_companies', ['peer_companies']);
   if (peers.length > 0) {
     const peerRows = peers
@@ -5367,7 +5459,16 @@ export async function persistFilingExtraction(
         documentId: options.documentId ?? null,
         sourceSha: options.sourceSha ?? null,
         extractorVersion: options.extractorVersion ?? null,
-        fields: (extraction.fields ?? {}) as never,
+        fields: (isFinalDocumentType(options.docType)
+          ? {
+              ...(extraction.fields ?? {}),
+              objects_table: objectsListAnswer(
+                (extraction.fields ?? {}) as never,
+                // Every save-step refusal but the one that only means the total could not be checked.
+                textFacts.refused.some((r) => r.startsWith('objectives:') && !r.includes('fresh issue amount is not read'))
+              ),
+            }
+          : (extraction.fields ?? {})) as never,
         heldBack,
       });
     } catch (error) {
@@ -5444,12 +5545,29 @@ export async function persistFilingExtraction(
       );
     }
   }
+  if (apply && deps.rereadAnswerDb && extraction.fields?.business_description?.check?.detail === 'description_is_risk_text') {
+    try {
+      await clearOwnRefusedAbout(deps.rereadAnswerDb, {
+        ipoId,
+        documentId: options.documentId ?? null,
+        written: new Set([...iposFields.map((f) => `ipos.${f}`), ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`)]),
+      });
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
+      logger.error(
+        { ipoId, documentId: options.documentId ?? null, errorClass: 'REFUSED_ABOUT_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+        '[FilingPersister] refused About text could not be cleared; stored value kept'
+      );
+    }
+  }
   if (apply && isFinalDocumentType(options.docType) && deps.rereadAnswerDb) {
     // Its own transaction: a failure keeps every stored value and leaves the document persisted.
     try {
       await clearDraftValuesFinalRefused(deps.rereadAnswerDb, {
         ipoId,
         documentId: options.documentId ?? null,
+        extractorVersion: options.extractorVersion ?? null,
+        refusedNow: refusedKeys(documentRefusals(extraction, refusals).filter((r) => r.ruleId !== 'DOC_CHECK:ocr_confidence_floor')),
         written: new Set([
           ...iposFields.map((f) => `ipos.${f}`),
           ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`),
