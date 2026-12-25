@@ -12,7 +12,6 @@ describe('syndicateMemberNames: only firm names come through', () => {
 
   it.each([
     'JM Financial Date: November 12 2026 Company Secretary and Compliance Officer',
-    'Sd- Anhant Capital Markets Limited',
     'Anand Rathi On behalf of the Board of Directors Securities Umited',
     'On behalt of the Board of Directors',
     'ANS Pvt For TRAVELSTACK TECH LIMITED',
@@ -30,7 +29,12 @@ describe('syndicateMemberNames: only firm names come through', () => {
   it.each([
     ['Motilal Oswal Financial Services Limited land I the select locations of the Sub-syndicate Members (as given below). SCSBs', ['Motilal Oswal Financial Services Limited']],
     ['GYR Capital Advisors Private Limited Application Forms that do not contain such details are liable to be rejected.', ['GYR Capital Advisors Private Limited']],
-    ['SBICAP Securities Limited Tel +91 22 6943 2521 and Investec Capital Services (India) Private Limited Tel. + 91 2268497400; REFUND BANK: ICICI Bank Limited.', ['SBICAP Securities Limited']],
+    ['SBICAP Securities Limited Tel +91 22 6943 2521 and Investec Capital Services (India) Private Limited Tel. + 91 2268497400; REFUND BANK: ICICI Bank Limited.', ['SBICAP Securities Limited', 'Investec Capital Services (India) Private Limited']],
+    ['InCred [Money Broking Limited (Fomery knownas SouthAsian Stocks Limited. Tel: 022 684461 100 and InCred Markets Limited', ['InCred Money Broking Limited', 'InCred Markets Limited']],
+    ['Choice Capital Limited and HDFC Securities Limited', ['Choice Capital Limited', 'HDFC Securities Limited']],
+    ['Equirus Securities PrivateLimited', ['Equirus Securities Private Limited']],
+    ['lIFL Capital Services Limited', ['IIFL Capital Services Limited']],
+    ['Sd- Anhant Capital Markets Limited', ['Anhant Capital Markets Limited']],
     ['Market-Hub Stock Broking Private Limited (Telephone: 8140934000)', ['Market-Hub Stock Broking Private Limited']],
     ['Almondz Global Securities Limited. Ambit Capital Limited', ['Almondz Global Securities Limited', 'Ambit Capital Limited']],
   ])('keeps the firm and drops the rest: %s', (raw, names) => {
