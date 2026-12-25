@@ -73,31 +73,53 @@ export function compare(previous, current) {
 }
 
 /** One tracker row per field and cause, under a stable id so a known gap gets its count updated, not a twin. */
-export function rowsFor(newFailures) {
+export function rowsFor(newFailures, current) {
+  const failing = [...read(current)].flatMap(([slug, r]) => Object.entries(r.fields).filter(([, c]) => GROUP[c.class] === 'unproven').map(([field, c]) => ({ slug, field, class: c.class })));
   const rows = new Map();
+  const idOf = (f) => `E-npc-${f.field}-${f.class.replace(/^fail_/, '').replace(/_/g, '-')}`;
   for (const f of newFailures) {
-    const id = `E-npc-${f.field}-${f.class.replace(/^fail_/, '').replace(/_/g, '-')}`;
-    if (!rows.has(id)) rows.set(id, { id, field: f.field, cause: CAUSE[f.class], ipos: [] });
-    rows.get(id).ipos.push(f.slug);
+    if (!rows.has(idOf(f))) rows.set(idOf(f), { id: idOf(f), field: f.field, cause: CAUSE[f.class], ipos: [] });
+    rows.get(idOf(f)).ipos.push(f.slug);
   }
-  return [...rows.values()].map((r) => ({ ...r, count: r.ipos.length, title: `${r.field}: ${r.cause} (${r.ipos.length} IPOs)` }));
+  return [...rows.values()].map((r) => finish(r, failing.filter((f) => idOf(f) === r.id).map((f) => f.slug)));
+}
+
+// count and allIpos are everything failing tonight, so a routine may overwrite an open row with them; newIpos is tonight's.
+function finish({ ipos, ...row }, allIpos) {
+  return { ...row, newIpos: ipos, allIpos, count: allIpos.length, title: `${row.field}: ${row.cause} (${allIpos.length} IPOs, ${ipos.length} new)` };
 }
 
 /**
- * Values the comparison flags tonight that it did not flag the night before, one row per field and verdict.
- * previous === null or not checked: nothing to compare with, so nothing is new.
+ * Values flagged tonight and not on the last night the value check ran, one row per field and verdict.
+ * seenFlags === null means it has never run: nothing to compare with, so nothing is new.
  */
-export function valueRows(previous, current) {
-  if (previous?.state !== 'checked' || current?.state !== 'checked') return [];
+export function valueRows(seenFlags, current) {
+  if (!seenFlags || current?.state !== 'checked') return [];
   const id = (f) => `${f.slug}|${f.key}|${f.verdict}`;
-  const seen = new Set(previous.flagged.map(id));
+  const rowId = (f) => `E-npc-value-${f.key.replace(/[^A-Za-z0-9]+/g, '-')}-${f.verdict}`;
+  const seen = new Set(seenFlags.map(id));
   const rows = new Map();
   for (const f of current.flagged.filter((x) => !seen.has(id(x)))) {
-    const rowId = `E-npc-value-${f.key.replace(/[^A-Za-z0-9]+/g, '-')}-${f.verdict}`;
-    if (!rows.has(rowId)) rows.set(rowId, { id: rowId, field: f.key, cause: `shown value judged ${f.verdict} (${f.source})`, ipos: [] });
-    rows.get(rowId).ipos.push(f.slug);
+    if (!rows.has(rowId(f))) rows.set(rowId(f), { id: rowId(f), field: f.key, cause: `shown value judged ${f.verdict} (${f.source})`, ipos: [] });
+    rows.get(rowId(f)).ipos.push(f.slug);
   }
-  return [...rows.values()].map((r) => ({ ...r, count: r.ipos.length, title: `${r.field}: ${r.cause} (${r.ipos.length} IPOs)` }));
+  return [...rows.values()].map((r) => finish(r, current.flagged.filter((f) => rowId(f) === r.id).map((f) => f.slug)));
+}
+
+// Above this share of current IPOs with no readable offer document, the value check did not really run.
+export const MAX_WITHOUT_DOCUMENT = 0.3;
+
+/** release-values.json from scripts/audit-release-values.mjs (row E-release-value-check): its rules, not ours. */
+export function valueCheck(report) {
+  if (!report?.rows) return { state: 'not checked', why: 'no value comparison result; no shown value is confirmed right' };
+  const { ipoWithoutDocument = 0, comparedIpos = 0, secondOpinionPages = 0 } = report.summary ?? {};
+  if (comparedIpos && ipoWithoutDocument > comparedIpos * MAX_WITHOUT_DOCUMENT) {
+    return { state: 'not checked', why: `no readable offer document for ${ipoWithoutDocument} of ${comparedIpos} IPOs` };
+  }
+  const verdicts = {};
+  report.rows.forEach((r) => { verdicts[r.verdict] = (verdicts[r.verdict] ?? 0) + 1; });
+  const flagged = report.rows.filter((r) => r.verdict === 'wrong' || r.verdict === 'disputed').map((r) => ({ slug: r.slug, key: r.key, verdict: r.verdict, source: r.source, shown: r.after, note: r.note }));
+  return { state: 'checked', verdicts, ipoWithoutDocument, secondOpinionPages, unread: report.unread ?? [], flagged };
 }
 
 /** Reasons this night cannot be trusted. An empty list is the only pass. */

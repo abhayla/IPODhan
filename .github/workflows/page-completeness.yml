@@ -44,7 +44,8 @@ jobs:
         run: |
           set -uo pipefail
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=page-night-$SLOT&per_page=1" --jq '.artifacts[0].workflow_run.id // empty') || id=""
-          if [ -n "$id" ]; then gh run download "$id" -n "page-night-$SLOT" -D previous || echo "::warning::the earlier result could not be downloaded"; fi
+          : > baseline-lost.txt
+          if [ -n "$id" ] && ! gh run download "$id" -n "page-night-$SLOT" -D previous; then echo "the earlier result could not be downloaded" > baseline-lost.txt; fi
       - name: Read the production version and switches
         run: |
           set -uo pipefail
@@ -72,8 +73,9 @@ jobs:
         run: |
           code=0
           node scripts/page-night-report.mjs --current tonight --previous previous/page-completeness.json \
-            --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --prod-sha "$(cat prod-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
+            --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --baseline-lost "$(cat baseline-lost.txt)" --prod-sha "$(cat prod-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
             --out tonight || code=$?
+          echo "PAGES_OK=$([ '${{ steps.count.outcome }}' = success ] && jq -r .pagesOk tonight/result.json)" >> "$GITHUB_ENV"
           [ -f tonight/result.md ] && head -c 900000 tonight/result.md >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.count.outcome }}" != "success" ]; then echo "::error::the page count did not finish cleanly"; code=2; fi
           exit "$code"
@@ -81,6 +83,7 @@ jobs:
         if: always() && hashFiles('tonight/page-completeness.json') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: page-night-${{ env.SLOT }}
+          # A short night is kept under another name, so it never becomes the baseline.
+          name: page-night-${{ env.PAGES_OK == 'true' && env.SLOT || format('short-{0}', env.SLOT) }}
           path: tonight/
           retention-days: 30

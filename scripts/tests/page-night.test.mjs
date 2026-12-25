@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { pageText, readSitePage, classify, FIELDS } from '../lib/page-completeness.mjs';
-import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot, valueRows } from '../lib/page-night.mjs';
+import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot, valueRows, valueCheck } from '../lib/page-night.mjs';
 
 const html = fs.readFileSync(new URL('./fixtures/page-completeness/site-atomberg.html', import.meta.url), 'utf8');
 const TILE = '<dt>Lot size</dt><dd>118 shares</dd>';
@@ -19,8 +19,8 @@ function night(pageHtml, detail = {}) {
 test('a value made blank on the page is reported, with a tracker row', () => {
   const diff = compare(night(html), night(blanked));
   assert.deepEqual(diff.becameBlank.map((c) => c.field), ['lotSize']);
-  const rows = rowsFor(diff.newFailures);
-  assert.deepEqual(rows.map((r) => [r.id, r.ipos]), [['E-npc-lotSize-no-proof', ['atomberg']]]);
+  const rows = rowsFor(diff.newFailures, night(blanked));
+  assert.deepEqual(rows.map((r) => [r.id, r.newIpos, r.count]), [['E-npc-lotSize-no-proof', ['atomberg'], 1]]);
 });
 
 test('the reverse is reported as filled, and an unchanged night is quiet', () => {
@@ -57,10 +57,23 @@ test('not-live readings: PR numbers from git subjects, switches from the pre-fli
   assert.deepEqual(flagLines('2026 FLAG_DIFFERS ENABLE_X staging=on prod=off\n echo "FLAG_DIFFERS"\nok'), ['FLAG_DIFFERS ENABLE_X staging=on prod=off']);
 });
 
-test('a value newly judged wrong gets a row; one flagged the night before does not', () => {
-  const flag = (slug) => ({ slug, key: 'ipo.faceValue', verdict: 'wrong', source: 'RHP page 1' });
-  const before = { state: 'checked', flagged: [flag('a')] };
-  const after = { state: 'checked', flagged: [flag('a'), flag('b')] };
-  assert.deepEqual(valueRows(before, after).map((r) => [r.id, r.ipos]), [['E-npc-value-ipo-faceValue-wrong', ['b']]]);
-  assert.deepEqual(valueRows({ state: 'not checked' }, after), []);
+const flag = (slug) => ({ slug, key: 'ipo.faceValue', verdict: 'wrong', source: 'RHP page 1' });
+
+test('a value newly judged wrong gets a row carrying every IPO now flagged', () => {
+  const rows = valueRows([flag('a')], { state: 'checked', flagged: [flag('a'), flag('b')] });
+  assert.deepEqual(rows.map((r) => [r.id, r.newIpos, r.count]), [['E-npc-value-ipo-faceValue-wrong', ['b'], 2]]);
+  assert.deepEqual(valueRows(null, { state: 'checked', flagged: [flag('a')] }), []);
+});
+
+test('a gap on several IPOs keeps its total when one more joins', () => {
+  const three = { results: ['a', 'b', 'c', 'd'].map((slug) => ({ slug, fields: { lotSize: { class: 'fail_no_proof' } } })) };
+  const [row] = rowsFor([{ slug: 'd', field: 'lotSize', class: 'fail_no_proof' }], three);
+  assert.deepEqual([row.count, row.newIpos], [4, ['d']]);
+});
+
+test('a value check that read too few offer documents is not a check', () => {
+  const report = (ipoWithoutDocument) => ({ summary: { comparedIpos: 56, ipoWithoutDocument }, rows: [] });
+  assert.equal(valueCheck(report(9)).state, 'checked');
+  assert.match(valueCheck(report(20)).why, /20 of 56/);
+  assert.equal(valueCheck(null).state, 'not checked');
 });

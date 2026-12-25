@@ -3,17 +3,18 @@
 // before, lists what is built but not live, and writes one result file. Reads only; writes nothing but --out.
 //
 //   node scripts/page-night-report.mjs --current dir [--previous file] [--prod-sha sha] [--preflight-log file]
-//     [--preflight-at ISO] [--values file] [--value-outcome success|failure] --out dir
+//     [--preflight-at ISO] [--values file] [--value-outcome success|failure]
+//     [--baseline-lost reason] --out dir
 //
 // Exit 0 the check ran and covered every page; 2 it did not (missing report, short read). Gaps never fail the run.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { compare, counts, flagLines, mergedPrs, problems, rowsFor, valueRows } from './lib/page-night.mjs';
+import { compare, counts, flagLines, mergedPrs, problems, rowsFor, valueCheck, valueRows } from './lib/page-night.mjs';
 
 const { values: a } = parseArgs({
-  options: Object.fromEntries(['current', 'previous', 'value-outcome', 'prod-sha', 'preflight-log', 'preflight-at', 'values', 'out'].map((k) => [k, { type: 'string' }])),
+  options: Object.fromEntries(['current', 'previous', 'baseline-lost', 'value-outcome', 'prod-sha', 'preflight-log', 'preflight-at', 'values', 'out'].map((k) => [k, { type: 'string' }])),
 });
 const file = (p) => (p && existsSync(p) ? readFileSync(p, 'utf8') : null);
 const json = (p) => { const t = file(p); return t ? JSON.parse(t) : null; };
@@ -28,15 +29,6 @@ function notLive(sha) {
   }
 }
 
-// release-values.json from scripts/audit-release-values.mjs (row E-release-value-check): its rules, not ours.
-function valueCheck(report) {
-  if (!report?.rows) return { state: 'not checked', why: 'no value comparison result; no shown value is confirmed right' };
-  const n = {};
-  report.rows.forEach((r) => { n[r.verdict] = (n[r.verdict] ?? 0) + 1; });
-  const flagged = report.rows.filter((r) => r.verdict === 'wrong' || r.verdict === 'disputed').map((r) => ({ slug: r.slug, key: r.key, verdict: r.verdict, source: r.source, shown: r.after, note: r.note }));
-  return { state: 'checked', verdicts: n, unread: report.unread ?? [], flagged };
-}
-
 const current = json(a.current && `${a.current}/page-completeness.json`);
 const previous = json(a.previous);
 const log = file(a['preflight-log']);
@@ -44,20 +36,26 @@ const switches = log
   ? { state: 'read', asOf: a['preflight-at'] ?? 'unknown', differsFromStaging: flagLines(log) }
   : { state: 'not read', why: 'no production release pre-flight log was available' };
 const values = a['value-outcome'] === 'failure' ? valueCheck(null) : valueCheck(json(a.values));
-const bad = problems(previous, current);
+const pageProblems = problems(previous, current);
+if (a['baseline-lost']) pageProblems.push(a['baseline-lost']);
+const bad = [...pageProblems];
 if (a['value-outcome'] === 'failure') bad.push('the value comparison did not finish cleanly');
+else if (a['value-outcome'] && values.state !== 'checked') bad.push(`values were not checked: ${values.why}`);
 const diff = current ? compare(previous, current) : null;
 // The night before's result.json sits beside its baseline report.
 const before = a.previous ? json(join(dirname(a.previous), 'result.json')) : null;
 const result = {
   generatedAt: new Date().toISOString(),
   ok: bad.length === 0,
+  pagesOk: pageProblems.length === 0, // only such a night may be the next night's baseline
   problems: bad,
   pages: current ? { read: current.summary.pagesRead, expected: current.summary.currentIpos, base: current.summary.base } : null,
   comparedWith: previous?.summary?.date ?? null,
   counts: current ? counts(current) : null,
   changes: diff,
-  newRows: diff ? [...rowsFor(diff.newFailures), ...valueRows(before?.values, values)] : [],
+  newRows: diff ? [...rowsFor(diff.newFailures, current), ...valueRows(before?.seenFlags ?? null, values)] : [],
+  // Carried across a night the value check failed, so a value that went wrong then still gets its row.
+  seenFlags: values.state === 'checked' ? values.flagged : (before?.seenFlags ?? null),
   values,
   notLive: notLive(a['prod-sha']),
   switches,
@@ -74,10 +72,10 @@ const md = [
   '', '## Became blank', ...list(diff?.becameBlank, (c) => `${c.slug}: ${c.field} (${c.class})`),
   '', '## Filled', ...list(diff?.filled, (c) => `${c.slug}: ${c.field}`),
   '', '## Stored values that changed', ...list(diff?.changed, (c) => `${c.slug}: ${c.key} ${c.from.slice(0, 60)} -> ${String(c.to).slice(0, 60)}`),
-  '', '## New failures (tracker rows)', ...list(result.newRows, (r) => `${r.id}: ${r.title}: ${r.ipos.join(', ')}`),
+  '', '## New failures (tracker rows)', ...list(result.newRows, (r) => `${r.id}: ${r.title}: ${r.newIpos.join(', ')}`),
   '', '## Values against exchange and filing',
   ...(values.state === 'checked'
-    ? [`- ${Object.entries(values.verdicts).map(([k, v]) => `${k} ${v}`).join(', ')}. Only "matches" is confirmed.`, ...list(values.flagged, (r) => `${r.slug}: ${r.key} ${r.verdict}, shows ${r.shown} (${r.source}: ${r.note})`)]
+    ? [`- ${Object.entries(values.verdicts).map(([k, v]) => `${k} ${v}`).join(', ')}. Only "matches" is confirmed. No readable offer document for ${values.ipoWithoutDocument} IPOs; ${values.secondOpinionPages} comparison pages read.`, ...list(values.flagged, (r) => `${r.slug}: ${r.key} ${r.verdict}, shows ${r.shown} (${r.source}: ${r.note})`)]
     : [`- NOT CHECKED: ${values.why}`]),
   '', '## Built but not live',
   result.notLive.state === 'read' ? `- Merged to main, not on production (${result.notLive.prodSha}): ${result.notLive.mergedNotOnProd.map((n) => `#${n}`).join(', ') || 'none'}. Release row ${result.notLive.releaseRow}.` : `- NOT READ: ${result.notLive.why}`,

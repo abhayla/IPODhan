@@ -12,6 +12,8 @@ closed or listed in the last 30 days) and writes the artifact `page-night-prod`:
   **not checked** and the run is red.
 - "Built but not live" is PRs on `main` after the production sha, and switch differences from the latest production
   release pre-flight log. Release rows are on the tracker, which the workflow cannot read.
+- A row's `count` and `allIpos` are everything failing tonight; `newIpos` are tonight's. A night that did not read every
+  page is never the next baseline. Above 30% of IPOs without a readable offer document, values read **not checked**.
 - The run is **red** when it did not read every current page or the value comparison did not finish. A missing run, or a `generatedAt` older than 24 hours,
   is a failure too; `scheduled-staleness.yml` also watches the workflow.
 
