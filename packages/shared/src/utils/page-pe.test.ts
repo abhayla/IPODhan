@@ -45,6 +45,14 @@ describe('printedOrBackupPe (OD-331)', () => {
     expect(printedOrBackupPe(input({ priceCap, backup: { pe, fiscalYear: 2026, priceCap } }))).toBeNull();
   });
 
+  it.each([
+    ['proven at another price', { pe: 100, fiscalYear: 2026, priceCap: '171' }],
+    ['for an older year', { pe: 100, fiscalYear: 2025, priceCap: '180' }],
+  ])('ignores a stored Chittorgarh figure %s', (_name, backup) => {
+    const printed = input({ printed: [advert], backup, statements: [year()] });
+    expect(printedOrBackupPe(printed)?.peRatio).toBe(17.65);
+  });
+
   it('skips a figure printed at another price', () => {
     expect(printedOrBackupPe(input({ printed: [{ ...advert, priceCap: '171' }] }))).toBeNull();
   });
