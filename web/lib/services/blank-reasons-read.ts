@@ -145,10 +145,12 @@ export function valueRules(i: {
 const EXCHANGES: ReadonlySet<string> = new Set(['NSE', 'BSE']);
 
 /**
- * A fixed-price issue has no anchor round. Said only when an exchange gave the type and nothing casts
- * doubt on it: no exchange says otherwise and the stored prices are not a band.
+ * A fixed-price issue has no anchor round. Said only when an exchange gave the type, or an offer document did
+ * and the RHP or prospectus is on file, and nothing casts doubt on it: no exchange says otherwise and the
+ * stored prices are not a band.
  */
-export function fixedPriceByExchange(i: {
+export function fixedPriceStated(i: {
+  finalDocumentFiled?: boolean;
   issueType: string | null;
   priceMin: number | null;
   priceMax: number | null;
@@ -159,7 +161,9 @@ export function fixedPriceByExchange(i: {
   const witnesses = (Array.isArray(i.provenance.witnesses) ? i.provenance.witnesses : []) as Array<{ source?: string; value?: unknown } | null>;
   const answers = witnesses.filter((w) => w && EXCHANGES.has(String(w.source)) && w.value !== null && w.value !== undefined);
   if (answers.some((w) => !String(w?.value).includes('FIXED_PRICE'))) return false;
-  return EXCHANGES.has(i.provenance.source) || answers.length > 0;
+  if (EXCHANGES.has(i.provenance.source) || answers.length > 0) return true;
+  // 'DRHP' is the source every offer document writes under (scraperSourceForDocType).
+  return i.provenance.source === 'DRHP' && i.finalDocumentFiled === true;
 }
 
 export function typeNotApplicableFields(ipo: ApplicabilityIpo): Set<string> {
@@ -338,7 +342,8 @@ export async function loadBlankReasons(
     if (!evidence.refused.has(k)) evidence.unconfirmed.delete(k);
   }
   if (
-    fixedPriceByExchange({
+    fixedPriceStated({
+      finalDocumentFiled: (ipo.documents ?? []).some((doc) => FINAL_DOCUMENTS.has(String((doc as Row).type))),
       issueType: (d.issueType as string | null) ?? null,
       priceMin: num(row.priceRangeMin),
       priceMax: num(row.priceRangeMax),

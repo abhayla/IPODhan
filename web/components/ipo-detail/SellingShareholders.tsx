@@ -27,7 +27,9 @@ const offered = (s: SellingShareholderView): string => {
 export function SellingShareholders({
   sellers,
   fromChittorgarh = false,
+  fixedPrice = false,
 }: {
+  fixedPrice?: boolean;
   sellers: readonly SellingShareholderView[];
   fromChittorgarh?: boolean;
 }) {
@@ -61,7 +63,7 @@ export function SellingShareholders({
       {/* A seller offering a rupee amount has no fixed count: the site's figure is amount over the upper price. */}
       {fromChittorgarh && (
         <p className="text-xs text-muted-foreground">
-          Where a seller offers a fixed rupee amount, the share count is worked out at the upper price.
+          Where a seller offers a fixed rupee amount, the share count is worked out at the {fixedPrice ? 'issue' : 'upper'} price.
         </p>
       )}
     </section>

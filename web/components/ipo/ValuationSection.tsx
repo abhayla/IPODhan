@@ -37,7 +37,7 @@ const DOCUMENT_NAMES: Record<string, string> = {
 };
 
 /** Who printed the figures on the card that are not ours. Names a document only where it is known. */
-function sourceCaption(valuation: IssueValuation, floorMcap: boolean, floorPe: boolean): string {
+function sourceCaption(valuation: IssueValuation, floorMcap: boolean, floorPe: boolean, fixedPrice: boolean): string {
   const main = DOCUMENT_NAMES[valuation.pricingEvent];
   const others = new Map<string, string[]>();
   const note = (shown: boolean, from: string | undefined, figure: string) => {
@@ -51,7 +51,7 @@ function sourceCaption(valuation: IssueValuation, floorMcap: boolean, floorPe: b
     const name = DOCUMENT_NAMES[from];
     if (!name) return '';
     const verb = figures.length > 1 ? 'are' : 'is';
-    return `; ${figures.join(' and ')} at the floor price ${verb} from ${name}`;
+    return `; ${figures.join(' and ')}${fixedPrice ? '' : ' at the floor price'} ${verb} from ${name}`;
   }).join('');
   return `As published by the issuer${main ? ` in ${main}` : ''}${exceptions}`;
 }
@@ -90,6 +90,7 @@ export function ValuationSection({
   faceValue,
   peFiscalYear,
   printedPe,
+  fixedPrice = false,
 }: {
   valuation: IssueValuation | null;
   faceValue: number | string | null;
@@ -97,6 +98,8 @@ export function ValuationSection({
   peFiscalYear?: number;
   /** OD-331: the P/E at the cap where we could not calculate one, and where it comes from. */
   printedPe?: { value: number; note: string };
+  /** A fixed-price offer has one price, so one column. */
+  fixedPrice?: boolean;
 }) {
   if (!valuation) return null;
 
@@ -149,7 +152,9 @@ export function ValuationSection({
       floor: fmtNum(num(valuation.faceValueMultipleFloor), 'x'),
       cap: fmtNum(num(valuation.faceValueMultipleCap), 'x'),
     },
-  ].filter((r) => r.floor !== null || r.cap !== null);
+  ]
+    .map((r) => (fixedPrice ? { label: r.label, floor: null, cap: r.cap ?? r.floor } : r))
+    .filter((r) => r.floor !== null || r.cap !== null);
 
   const ronw3y = num(valuation.ronwWeighted3y);
 
@@ -158,10 +163,10 @@ export function ValuationSection({
   return (
     <div className="ds-card" data-testid="valuation-section">
       <h3 className="ds-card-title !mb-1">
-        Valuation at the price band
+        Valuation at the {fixedPrice ? 'issue price' : 'price band'}
       </h3>
       <p className="mb-2.5 text-xs text-muted-foreground">
-        {sourceCaption(valuation, num(valuation.mcapAtFloor) !== null, num(valuation.peAtFloor) !== null)}
+        {sourceCaption(valuation, num(valuation.mcapAtFloor) !== null, num(valuation.peAtFloor) !== null, fixedPrice)}
         {mcapCalculated || peCalculated ? ', except figures marked *' : ''}
         {fv !== null ? ` · face value ₹${fv}` : ''}
       </p>
@@ -172,11 +177,14 @@ export function ValuationSection({
             <thead>
               <tr className="border-b bg-gray-50">
                 <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left"></th>
+                {!fixedPrice && (
+                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
+                    At floor{floor !== null ? ` (₹${floor})` : ''}
+                  </th>
+                )}
                 <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
-                  At floor{floor !== null ? ` (₹${floor})` : ''}
-                </th>
-                <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
-                  At cap{cap !== null ? ` (₹${cap})` : ''}
+                  {fixedPrice ? 'At issue price' : 'At cap'}
+                  {(cap ?? (fixedPrice ? floor : null)) !== null ? ` (₹${cap ?? floor})` : ''}
                 </th>
               </tr>
             </thead>
@@ -184,9 +192,11 @@ export function ValuationSection({
               {rows.map((row) => (
                 <tr key={row.label} className="border-b last:border-0">
                   <td className="px-1.5 py-[7px] text-gray-700">{row.label}</td>
-                  <td className="px-1.5 py-[7px] text-right font-medium text-gray-900">
-                    {row.floor ?? '—'}
-                  </td>
+                  {!fixedPrice && (
+                    <td className="px-1.5 py-[7px] text-right font-medium text-gray-900">
+                      {row.floor ?? '—'}
+                    </td>
+                  )}
                   <td className="px-1.5 py-[7px] text-right font-medium text-gray-900">
                     {row.cap ?? '—'}
                   </td>
@@ -199,7 +209,7 @@ export function ValuationSection({
 
       {(mcapCalculated || peCalculated) && (
         <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
-          <p>* Calculated by us, at ₹{calculatedAt}, the top of the price band.</p>
+          <p>* Calculated by us, at ₹{calculatedAt}, the {fixedPrice ? 'issue price' : 'top of the price band'}.</p>
           {mcapCalculated && <p>Market cap: shares after the issue × ₹{calculatedAt}.</p>}
           {peCalculated && (
             <p>
@@ -211,7 +221,7 @@ export function ValuationSection({
       )}
 
       {printedPe && num(valuation.peAtCap) === null && (
-        <p className="mt-2 text-xs text-muted-foreground">† P/E at the cap. {printedPe.note}</p>
+        <p className="mt-2 text-xs text-muted-foreground">† P/E at the {fixedPrice ? 'issue price' : 'cap'}. {printedPe.note}</p>
       )}
 
       {(ronw3y !== null || valuation.peNotAscertainableReason) && (
