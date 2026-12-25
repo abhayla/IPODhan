@@ -53,6 +53,7 @@
     "./utils/third-party-hosts": "./src/utils/third-party-hosts.ts",
     "./utils/anchor-lock-in": "./src/utils/anchor-lock-in.ts",
     "./utils/anchor-amount": "./src/utils/anchor-amount.ts",
+    "./utils/person-name": "./src/utils/person-name.ts",
     "./utils/chittorgarh-fill": "./src/utils/chittorgarh-fill.ts",
     "./utils/final-figures": "./src/utils/final-figures.ts",
     "./utils/sebi-regulation": "./src/utils/sebi-regulation.ts",

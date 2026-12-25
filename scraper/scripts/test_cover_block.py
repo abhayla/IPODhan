@@ -674,3 +674,35 @@ def test_a_contact_no_line_beside_a_tel_line_does_not_blank_the_telephone():
     got = _registrar(_pages([], ["REGISTRAR TO THE ISSUE", "Maashitla Securities Private Limited",
         "Tel: 011-47581432", "Contact No.: 9876543210", "Email: ipo@maashitla.com", "BANKERS TO THE COMPANY"]))
     assert got["phone"] == "011-47581432"
+
+
+# ---- the compliance officer's name (C39: 14 of 56 current IPOs showed none) --- #
+def officer(*page_lines):
+    emit = Emitter("x")
+    cover_block._issuer_contacts([(i, "\n".join(lines)) for i, lines in enumerate(page_lines)], emit)
+    return emit.fields["compliance_officer"]["value"]
+
+
+def test_a_company_under_the_officer_heading_does_not_disagree_with_the_officer():
+    assert officer(
+        ["Contact Person: Shubhanshi Somani, Company Secretary and Compliance Officer;"],
+        ["Company Secretary & Compliance Officer", "Conceptia Technologies Limited"],
+    ) == "Shubhanshi Somani"
+
+
+@pytest.mark.parametrize("line,name", [
+    ("Company Secretary and Compliance Officer: Akshata Heda", "Akshata Heda"),
+    ("Contact Person: Palak Gupta Company Secretary and Compliance Officer; E-mail: info@x.com", "Palak Gupta"),
+    ("Contact Person Anand Madanlal Dubey, Company Secretary & Compliance Officer", "Anand Madanlal Dubey"),
+    ("Contact Person: Vikram Singh. Company Secretary and Compliance Officer, Company Secretary", "Vikram Singh"),
+])
+def test_the_officer_is_read_from_the_forms_filings_print(line, name):
+    assert officer([line]) == name
+
+
+@pytest.mark.parametrize("line", [
+    "Babu Rapheal Shares n the respective beneficiary account is the Company Secretary and Compliance Officer",
+    "Contact Person of the Company Secretary",
+])
+def test_running_text_is_never_stored_as_the_officer(line):
+    assert officer([line]) is None

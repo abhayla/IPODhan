@@ -72,6 +72,8 @@ function formatAmount(amount: number): string {
   }).format(amount);
 }
 
+const hasType = (investor: IndividualInvestor) => Boolean(investor.type) && investor.type !== 'Unknown';
+
 /**
  * Empty State Component
  */
@@ -125,6 +127,8 @@ export function AnchorInvestorsSection({
   }
 
   const hasInvestorList = investorList && investorList.length > 0;
+  // The exchange letter states a type only for mutual funds; with none known the column is left out.
+  const hasKnownType = Boolean(investorList?.some(hasType));
 
   return (
     <Card>
@@ -266,7 +270,7 @@ export function AnchorInvestorsSection({
                     <TableHeader>
                       <TableRow>
                         <TableHead className="min-w-[200px]">Investor Name</TableHead>
-                        <TableHead className="min-w-[120px]">Type</TableHead>
+                        {hasKnownType && <TableHead className="min-w-[120px]">Type</TableHead>}
                         <TableHead className="text-right min-w-[120px]">
                           Shares Allocated
                         </TableHead>
@@ -276,7 +280,7 @@ export function AnchorInvestorsSection({
                           </TableHead>
                         )}
                         <TableHead className="text-right min-w-[100px]">
-                          % of Issue
+                          % of anchor portion
                         </TableHead>
                       </TableRow>
                     </TableHeader>
@@ -286,11 +290,15 @@ export function AnchorInvestorsSection({
                           <TableCell className="font-medium">
                             {investor.name}
                           </TableCell>
-                          <TableCell>
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-primary/10 text-primary">
-                              {investor.type}
-                            </span>
-                          </TableCell>
+                          {hasKnownType && (
+                            <TableCell>
+                              {hasType(investor) && (
+                                <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-primary/10 text-primary">
+                                  {investor.type}
+                                </span>
+                              )}
+                            </TableCell>
+                          )}
                           <TableCell className="text-right font-mono">
                             {formatNumber(investor.shares)}
                           </TableCell>
