@@ -1,0 +1,89 @@
+name: Page completeness (module 3 pass mark)
+
+# The nightly IPO page check (row E-nightly-page-check). READ-ONLY: GETs on the public site and the comparison sites;
+# no database, no write to the site; only "has a value" is kept from other sites. It counts every field on every
+# current IPO page (D99 to D101), compares with the night before and lists what is merged or switched off and so not
+# live. The run goes red when it could not check every page, never on the gap count.
+# docs/ops/nightly-page-check.md says how the result is read.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose public site is measured'
+        type: choice
+        options: [prod, staging]
+        default: prod
+  schedule:
+    # 19:00 UTC = 00:30 IST. Early on purpose: GitHub has started crons here hours late, and it is read at 07:30 IST.
+    - cron: '0 19 * * *'
+
+concurrency:
+  group: page-completeness
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    name: Nightly IPO page check
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      SLOT: ${{ inputs.slot || 'prod' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # "merged but not on production" reads the history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fetch the night before
+        run: |
+          set -uo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=page-night-$SLOT&per_page=1" --jq '.artifacts[0].workflow_run.id // empty') || id=""
+          : > baseline-lost.txt
+          if [ -n "$id" ] && ! gh run download "$id" -n "page-night-$SLOT" -D previous; then echo "the earlier result could not be downloaded" > baseline-lost.txt; fi
+      - name: Read the production version and switches
+        run: |
+          set -uo pipefail
+          curl -sf --max-time 30 https://ipodhan.com/api/version | jq -er .data.sha > prod-sha.txt || : > prod-sha.txt
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-preflight.yml/runs?status=success&per_page=30" --jq '[.workflow_runs[]|select(.display_title|endswith("slot=prod"))][0]|"\(.id) \(.created_at)"') || run=""
+          echo "${run#* }" > preflight-at.txt
+          if [ -n "$run" ] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%% *}/logs" > preflight.zip; then
+            unzip -p preflight.zip > preflight.log || rm -f preflight.log
+          fi
+      - name: Count every current IPO page
+        id: count
+        continue-on-error: true
+        run: |
+          case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
+          node scripts/audit-page-completeness.mjs --base "$base" --out tonight
+      - name: Check shown values against exchange and filing
+        id: values
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
+          sudo apt-get update -q && sudo apt-get install -yq poppler-utils unzip
+          node scripts/audit-release-values.mjs --staging "$base" --all --out values
+      - name: Compare and write the result
+        run: |
+          code=0
+          node scripts/page-night-report.mjs --current tonight --previous previous/page-completeness.json \
+            --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --baseline-lost "$(cat baseline-lost.txt)" --prod-sha "$(cat prod-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
+            --out tonight || code=$?
+          echo "PAGES_OK=$([ '${{ steps.count.outcome }}' = success ] && jq -r .pagesOk tonight/result.json)" >> "$GITHUB_ENV"
+          [ -f tonight/result.md ] && head -c 900000 tonight/result.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.count.outcome }}" != "success" ]; then echo "::error::the page count did not finish cleanly"; code=2; fi
+          exit "$code"
+      - name: Keep the result for tomorrow
+        if: always() && hashFiles('tonight/page-completeness.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          # A short night is kept under another name, so it never becomes the baseline.
+          name: page-night-${{ env.PAGES_OK == 'true' && env.SLOT || format('short-{0}', env.SLOT) }}
+          path: tonight/
+          retention-days: 30
