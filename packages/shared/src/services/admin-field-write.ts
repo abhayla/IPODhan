@@ -32,6 +32,7 @@ import { readDatabaseNow } from '../db/database-clock';
 import {
   auditLogs,
   documents,
+  ipoValuation,
   fieldProtectionMetadata,
   fieldSources,
   financialData,
@@ -106,6 +107,8 @@ const ROW_TABLES: Record<string, RowTableSpec> = {
     },
   },
   documents: { table: documents as never, keyField: 'id' },
+  // One row per pricing event (child-row-keys.ts); a correction notice's share counts are settled here (OD-339).
+  ipo_valuation: { table: ipoValuation as never, keyField: 'pricingEvent' },
 };
 
 export const ADMIN_ROW_TABLES = Object.keys(ROW_TABLES) as readonly string[];

@@ -94,21 +94,12 @@ export function buildCorrigendumSuggestionRunner(
 ): CorrigendumSuggestionRunner {
   return async ({ ipoId, documentId, pdfPath }) => {
     const pages = await readPages(pdfPath);
-    // The page text is what the correction verdict is computed from (unchecked-corrigendum.ts). A page
-    // with no text is kept too: it was read, and reads as unreadable.
+    // The page text is kept so the admin can read the notice beside our figure (OD-339).
     await storePages(
       documentId,
       pages.length > 0 ? pages : [{ page: 1, text: '', ocr: false }]
     );
     const result = await recordCorrigendumSuggestions(database, { ipoId, documentId, pages });
-    // PR #989 review (MINOR 4): a corrigendum exists because something changed; reading one and
-    // finding no correction is not a success to pass silently — the admin never hears of it.
-    if (result.parsed === 0) {
-      logger.warn(
-        { ipoId, documentId, pageCount: pages.length },
-        'Corrigendum read yielded 0 suggestions — no correction pattern matched; needs a human look'
-      );
-    }
     return result;
   };
 }

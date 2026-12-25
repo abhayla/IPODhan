@@ -44,7 +44,7 @@ export interface IpoValuationRow {
 
 export type IpoValuationUpsert = Omit<IpoValuationRow, 'id' | 'createdAt' | 'updatedAt'>;
 
-function getIpoValuationKey(ipoId: string): string {
+export function getIpoValuationKey(ipoId: string): string {
   return `ipo-valuation:ipo:${ipoId}`;
 }
 

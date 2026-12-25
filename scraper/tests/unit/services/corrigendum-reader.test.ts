@@ -1,7 +1,5 @@
 /**
- * Item 9 (OD-90), PR #989 review MINOR 4: a corrigendum read that yields no suggestion must not
- * pass as a silent success — it is logged at warn with the document id so a human looks at it.
- * MUTATION: drop the `parsed === 0` warn in buildCorrigendumSuggestionRunner -> RED.
+ * OD-339: a correction notice that no rule can read still opens one review item, so a person sees it.
  */
 import { describe, it, expect, vi } from 'vitest';
 
@@ -21,9 +19,16 @@ import {
   CorrigendumReaderBusyError,
 } from '../../../src/services/corrigendum-reader.js';
 
-describe('buildCorrigendumSuggestionRunner — zero suggestions', () => {
-  it('warns with the document id when a corrigendum yields no suggestion, and writes nothing', async () => {
-    const db = new Proxy({}, { get: () => { throw new Error('no DB access expected'); } });
+describe('buildCorrigendumSuggestionRunner — a notice no rule reads', () => {
+  it('still opens one item for a person (OD-339)', async () => {
+    const written: Array<{ fieldName: string }> = [];
+    const db = {
+      insert: () => ({
+        values: (row: { fieldName: string }) => ({
+          onConflictDoNothing: () => ({ returning: async () => (written.push(row), [{ id: 'c1' }]) }),
+        }),
+      }),
+    };
     const storePages = vi.fn(async () => {});
     const run = buildCorrigendumSuggestionRunner(
       async () => [{ page: 1, text: 'Notice to investors. No change of any kind is announced here.', ocr: false }] as never,
@@ -31,10 +36,9 @@ describe('buildCorrigendumSuggestionRunner — zero suggestions', () => {
       storePages
     );
     const result = await run({ ipoId: 'ipo-1', documentId: 'doc-zero-1', pdfPath: 'x.pdf' });
-    expect(result.parsed).toBe(0);
+    expect(result.inserted).toBe(1);
+    expect(written.map((w) => w.fieldName)).toEqual(['unknown']);
     expect(storePages).toHaveBeenCalledWith('doc-zero-1', expect.any(Array));
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toMatchObject({ ipoId: 'ipo-1', documentId: 'doc-zero-1', pageCount: 1 });
   });
 });
 

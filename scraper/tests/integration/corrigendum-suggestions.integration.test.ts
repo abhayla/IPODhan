@@ -35,6 +35,8 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const IPO_A = '00000000-0000-4000-8000-00000000c9a1';
 const IPO_B = '00000000-0000-4000-8000-00000000c9b1';
 const IPO_D = '00000000-0000-4000-8000-00000000c9d1';
+const IPO_E = '00000000-0000-4000-8000-00000000c9e1';
+const DOC_E = '00000000-0000-4000-8000-00000000c9e2';
 const DOC_A = '00000000-0000-4000-8000-00000000c9a2';
 const DOC_B = '00000000-0000-4000-8000-00000000c9b2';
 const DOC_C = '00000000-0000-4000-8000-00000000c9c2';
@@ -50,10 +52,11 @@ let db: ReturnType<typeof drizzle<typeof schema>>;
 const noRedis = { get: async () => null, set: async () => 'OK', del: async () => 0, keys: async () => [] } as never;
 
 async function cleanup() {
-  const ids = [IPO_A, IPO_B, IPO_D];
+  const ids = [IPO_A, IPO_B, IPO_D, IPO_E];
   await db.delete(schema.dataConflicts).where(inArray(schema.dataConflicts.ipoId, ids));
   await db.delete(schema.fieldSources).where(inArray(schema.fieldSources.ipoId, ids));
   await db.delete(schema.fieldProtectionMetadata).where(inArray(schema.fieldProtectionMetadata.ipoId, ids));
+  await db.delete(schema.ipoValuation).where(inArray(schema.ipoValuation.ipoId, ids));
   await db.delete(schema.documents).where(inArray(schema.documents.ipoId, ids));
   await db.delete(schema.ipoDetails).where(inArray(schema.ipoDetails.ipoId, ids));
   await db.delete(schema.ipos).where(inArray(schema.ipos.id, ids));
@@ -182,6 +185,29 @@ describe.skipIf(!DATABASE_URL)('item 9 (OD-90) — corrigendum suggestions in th
     const [closed] = await suggestionsFor(IPO_B);
     expect(closed).toMatchObject({ resolvedSource: 'DRHP', resolutionReason: CORRIGENDUM_DISMISSED });
     expect(closed.resolvedAt).not.toBeNull();
+  });
+
+  it('OD-339: a share figure from a notice writes nothing until accepted, then is held as an ADMIN value', async () => {
+    const value = async () =>
+      (await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, IPO_E)))[0];
+    await seed(IPO_E, DOC_E, 'item9-rays-e');
+    await db.insert(schema.ipoValuation).values({ ipoId: IPO_E, pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 2499200 } as never);
+    const text = 'CORRIGENDUM. The total issue shall be read as up to 25,07,200 Equity Shares instead of up to 24,99,200 Equity Shares.';
+    await recordCorrigendumSuggestions(db as never, {
+      ipoId: IPO_E, documentId: DOC_E,
+      pages: [{ page: 1, ocr: false, text: `${text}\nTotal Issue Size 25,07,200 Equity Shares` }],
+    });
+    const rows = await suggestionsFor(IPO_E);
+    const row = rows.find((r) => r.fieldName === 'totalSharesAtCap')!;
+    expect(row).toMatchObject({ tableName: 'ipo_valuation', rowKey: 'PRICE_BAND_AD', value1: '2499200', value2: '2507200' });
+    expect((await value()).totalSharesAtCap).toBe(2499200);
+
+    const version = (await readAdminFieldVersion(db as never, IPO_E, 'ipo_valuation', 'totalSharesAtCap', { rowKey: 'PRICE_BAND_AD' }))!.version;
+    const out = await acceptCorrigendumSuggestion(db as never, row.id, 'item9-test-admin', undefined, version, 'admin-it');
+    expect(out.ok).toBe(true);
+    expect((await value()).totalSharesAtCap).toBe(2507200);
+    const held = await db.select().from(schema.fieldProtectionMetadata).where(eq(schema.fieldProtectionMetadata.ipoId, IPO_E));
+    expect(held.some((h) => h.fieldName === 'totalSharesAtCap' && h.isProtected)).toBe(true);
   });
 
   // PR #989 review MINOR 5: two concurrent accepts of the SAME suggestion — exactly one writes.
