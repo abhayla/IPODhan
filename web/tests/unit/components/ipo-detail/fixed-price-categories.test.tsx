@@ -41,4 +41,10 @@ describe('fixed-price category tables', () => {
     const { container } = render(<SubscriptionCategoryTable snapshots={[snapshot]} bothExchanges={false} />);
     expect(cells(container)).toContain('NII0.80x25,47,20020,38,400');
   });
+
+  it('an older reading with a QIB figure keeps the NII name in the newest one', () => {
+    const older = { ...snapshot, timestamp: '2026-12-23T13:00:00.000Z', qibSharesBid: 1785600 } as SubscriptionDataRaw;
+    const { container } = render(<SubscriptionCategoryTable snapshots={[older, snapshot]} bothExchanges={false} fixedPrice />);
+    expect(cells(container)).toContain('NII0.80x25,47,20020,38,400');
+  });
 });

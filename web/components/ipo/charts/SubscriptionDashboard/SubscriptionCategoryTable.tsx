@@ -17,7 +17,7 @@ const present = (v: unknown): boolean => v !== null && v !== undefined && v !== 
 const shares = (v: unknown): string => (present(v) ? Number(v).toLocaleString('en-IN') : '–');
 const times = (v: unknown): string => (present(v) ? `${Number(v).toFixed(2)}x` : '–');
 
-const hasQib = (s: SubscriptionDataRaw): boolean =>
+export const hasQib = (s: SubscriptionDataRaw): boolean =>
   Number(s.qibSubscription ?? 0) > 0 || Number(s.qibSharesOffered ?? 0) > 0 || Number(s.qibSharesBid ?? 0) > 0;
 
 /**
@@ -79,7 +79,7 @@ export function SubscriptionCategoryTable({
     if (label === 'Retail') return individualLabel;
     // A fixed-price offer has no anchor round; with no QIB figure its NII row is every other investor.
     if (fixedPrice && label === 'QIB (ex anchor)') return 'QIB';
-    if (fixedPrice && label === 'NII' && !hasQib(snapshot)) return 'Other investors';
+    if (fixedPrice && label === 'NII' && !snapshots.some(hasQib)) return 'Other investors';
     return label;
   };
   const rows = [

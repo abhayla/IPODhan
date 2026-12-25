@@ -25,7 +25,7 @@ import { OverallSubscriptionChart } from './OverallSubscriptionChart';
 import { CategoryBreakdownChart } from './CategoryBreakdownChart';
 import { SubscriptionHeatmap } from './SubscriptionHeatmap';
 import { InvestorCategoryCards } from './InvestorCategoryCards';
-import { SubscriptionCategoryTable } from './SubscriptionCategoryTable';
+import { SubscriptionCategoryTable, hasQib } from './SubscriptionCategoryTable';
 import {
   transformToTimeSeriesData,
   calculateSubscriptionStats,
@@ -86,10 +86,12 @@ export function SubscriptionDashboard({
   const categories = getCategoryBreakdown(latestSubscription, stats).map((c) =>
     c.category === 'Retail' ? { ...c, label: individualLabel } : c
   );
-  const noQib = !subscriptions.some((s) => Number(s.qibSubscription ?? 0) > 0);
-  const otherLabel = fixedPrice && noQib ? 'Other investors' : 'NII';
+  const otherLabel = fixedPrice && !subscriptions.some(hasQib) ? 'Other investors' : 'NII';
   for (const c of categories) if (c.category === 'NII') c.label = otherLabel;
-  const notFromExchange = chittorgarhCategories.map((name) => (name === 'NII' ? otherLabel : name));
+  // A fixed-price table has no bNII or sNII row, so the note must not name one.
+  const notFromExchange = chittorgarhCategories
+    .filter((name) => !(fixedPrice && (name === 'bNII' || name === 'sNII')))
+    .map((name) => (name === 'NII' ? otherLabel : name));
   const heatmapData = transformToHeatmapData(subscriptions);
 
   // Calculate data completeness
