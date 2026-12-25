@@ -162,6 +162,42 @@ describe('contact values follow the final filing (OD-363)', () => {
     await persistFilingExtraction(IPO_ID, ad, { docType: 'PRICE_BAND_AD', documentId: 'ad', apply: true }, h.deps);
     const rows = (h.replaceForIpo.mock.calls[0]?.[1] ?? []) as Array<Record<string, unknown>>;
     expect(rows.map((r) => r.role)).toContain('SPONSOR_BANK');
-    expect(rows.find((r) => r.role === 'REGISTRAR')).toMatchObject({ phone: null });
+    expect(rows.find((r) => r.role === 'REGISTRAR')).toMatchObject({ phone: '+91 44 2846 0390', email: 'investor@cameoindia.com' });
+  });
+
+  it('an advert that prints no lead manager number still writes its banks and keeps the RHP number', async () => {
+    const h = makeDeps([receipt('ipo_intermediaries', 'BRLM:holani consultants', 'sebiRegNo', 'INM000012345')]);
+    (h.deps.ipoRepository.findById as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: IPO_ID, companyName: 'Monomark Limited', slug: 'monomark-ltd', segment: 'SME', offeringType: 'IPO',
+      status: 'UPCOMING', listingExchanges: ['NSE'], leadManagers: ['Holani Consultants Private Limited'],
+    });
+    const ad = extraction('PRICE_BAND_AD');
+    Object.assign(ad.fields, {
+      lead_managers: read(['Holani Consultants Private Limited'], 1),
+      issue_banks: read([{ name: 'HDFC Bank Limited', role: 'SPONSOR_BANK' }], 1),
+    });
+    await persistFilingExtraction(IPO_ID, ad, { docType: 'PRICE_BAND_AD', documentId: 'ad', apply: true }, h.deps);
+    const rows = (h.replaceForIpo.mock.calls[0]?.[1] ?? []) as Array<Record<string, unknown>>;
+    expect(rows.map((r) => r.role)).toContain('SPONSOR_BANK');
+    expect(rows.find((r) => r.role === 'BRLM')).toMatchObject({ sebiRegNo: 'INM000012345' });
+  });
+
+  it.each([
+    ['with a phone', { registrar_phone: read('+91 44 0000 0000', 1) }],
+    ['without a phone', {}],
+  ])('an advert that spells the registrar differently, %s, keeps the RHP number', async (_label, registrar) => {
+    const h = makeDeps([receipt('ipo_intermediaries', 'REGISTRAR:big share services', 'phone', '+91 22 6263 8200')]);
+    (h.deps.ipoRepository.findById as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: IPO_ID, companyName: 'Monomark Limited', slug: 'monomark-ltd', segment: 'SME', offeringType: 'IPO',
+      status: 'UPCOMING', listingExchanges: ['NSE'], registrar: 'Bigshare Services Private Limited',
+    });
+    const ad = extraction('PRICE_BAND_AD');
+    delete ad.fields.registrar_phone;
+    Object.assign(ad.fields, { registrar_name: read('Bigshare Services Private Limited', 0), ...registrar });
+    Object.assign(ad.fields, { issue_banks: read([{ name: 'HDFC Bank Limited', role: 'SPONSOR_BANK' }], 1) });
+    await persistFilingExtraction(IPO_ID, ad, { docType: 'PRICE_BAND_AD', documentId: 'ad', apply: true }, h.deps);
+    const rows = (h.replaceForIpo.mock.calls[0]?.[1] ?? []) as Array<Record<string, unknown>>;
+    expect(rows.map((r) => r.role)).toContain('SPONSOR_BANK');
+    expect(rows.find((r) => r.role === 'REGISTRAR')).toMatchObject({ phone: '+91 22 6263 8200' });
   });
 });
