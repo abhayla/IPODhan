@@ -477,3 +477,23 @@ describe('AnchorInvestorsSection - source line', () => {
     expect(screen.getByText('Source: Chittorgarh IPO page')).toBeInTheDocument();
   });
 });
+
+describe('AnchorInvestorsSection - withheld amount', () => {
+  it('keeps the shares and investors, says why the amount is blank and shows no amount column', () => {
+    render(<AnchorInvestorsSection {...mockAnchorData} totalAmountRaised={null} amountWithheld rowAmountsWithheld />);
+
+    expect(screen.getByText(/does not match the shares and the price band/)).toBeInTheDocument();
+    expect(screen.getByText('10,00,000')).toBeInTheDocument();
+    expect(screen.getByText('HDFC Mutual Fund')).toBeInTheDocument();
+    expect(screen.queryByText(/₹/)).toBeNull();
+    expect(screen.queryByText(/Amount \(/)).toBeNull();
+  });
+
+  it('keeps a right total while hiding investor amounts that are wrong', () => {
+    render(<AnchorInvestorsSection {...mockAnchorData} rowAmountsWithheld />);
+
+    expect(screen.getByText('₹250.00 Cr')).toBeInTheDocument();
+    expect(screen.getByText(/Amounts per investor are not shown/)).toBeInTheDocument();
+    expect(screen.queryByText(/Amount \(/)).toBeNull();
+  });
+});
