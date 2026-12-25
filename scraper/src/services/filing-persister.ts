@@ -4886,13 +4886,14 @@ export async function persistFilingExtraction(
       )
     );
   }
-  // Part 4b: a table this document proves incomplete must not leave an earlier read of it on the page.
+  // A read that finds its own table incomplete removes only the draft's rows, never rows the same or a higher
+  // document stored: the gap is in the read, and a live row may be right (E-incomplete-peers-delete-live).
   const peerDetail = extraction.fields?.peer_companies?.check?.detail ?? '';
-  if (apply && peerAction === 'leave' && peerDetail.startsWith('peer_comparison_table_incomplete')) {
+  if (apply && peerAction === 'leave' && isFinalDocumentType(options.docType) && peerDetail.startsWith('peer_comparison_table_incomplete')) {
     await deps.peerCompanies.removeDraftDocumentRows?.(
       ipoId,
       `the ${options.docType} peer table is incomplete: ${peerDetail} (document ${options.documentId ?? 'unknown'})`,
-      options.docType
+      'DRHP'
     );
   }
   // Objects of the issue: keep the document's own proof of why there is no list, and drop it once a later read has none.
