@@ -32,6 +32,12 @@ export function assertNseUrl(url: string): void {
   if (!isAllowedNseUrl(url)) throw new NseHostRefusedError(url);
 }
 
+/** For readers that serve both exchanges: NSE addresses go through the guard, others are untouched. */
+export function guardedFetch(url: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const target = String(url);
+  return isAllowedNseUrl(target) ? nseFetch(target, init) : fetch(url, init);
+}
+
 /**
  * `fetch` for NSE: follows redirects itself so each hop's host is checked first.
  * A cross-origin hop drops Cookie and Authorization, as native `fetch` does, so

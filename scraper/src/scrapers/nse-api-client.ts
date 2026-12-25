@@ -208,6 +208,9 @@ async function initNSESession(): Promise<void> {
   }
 }
 
+const isEmptyObject = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;
+
 /**
  * The shape each endpoint answers with today. An object where a list belongs (or
  * the reverse) is a failed read, so callers keep the stored values. `{}` for one
@@ -318,6 +321,8 @@ async function makeRequest(
       }
     }
 
+    // NSE answers a bare {} for a list with no rows (seen for category=ofs, 2026-09-07).
+    if ((endpoint === ENDPOINTS.CURRENT_IPOS || endpoint === ENDPOINTS.ALL_IPOS) && isEmptyObject(data)) data = [];
     assertExpectedShape(endpoint, data);
 
     // Log successful API response (AC2)
