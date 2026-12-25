@@ -1,0 +1,139 @@
+import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  runFinalSubscriptionPass,
+  finalPassDoneKey,
+  FINAL_SUBSCRIPTION_READER_VERSION,
+  type FinalPassDeps,
+  type FinalPassCandidate,
+  type StoredReading,
+} from '../../src/scheduler/final-subscription-pass.js';
+import { hasMissingCategoryCounts, readingGainsCounts } from '../../src/services/subscription-count-gaps.js';
+import { isSmeActiveCategory, transformSmeBidDetails } from '../../src/scrapers/nse-subscription-parser.js';
+import type { ScrapedSubscription } from '../../src/utils/validators.js';
+
+const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, '../fixtures/nse', name), 'utf8'));
+
+// Real stored shape (prod, 26 Dec 2026): times per category from before the count columns, totals with counts.
+const OLD_ROW = {
+  qibSubscription: '3.00', niiSubscription: '2.00', retailSubscription: '1.00',
+  qibSharesOffered: null, qibSharesBid: null, sharesOffered: 100, totalSharesBid: 200,
+};
+const FULL: ScrapedSubscription = {
+  ipoCompanyName: 'Ujin Pharma', totalSubscription: 2, sharesOffered: 100, totalSharesBid: 200,
+  qibSubscription: 3, qibSharesOffered: 10, qibSharesBid: 30,
+  niiSubscription: 2, niiSharesOffered: 10, niiSharesBid: 20,
+  retailSubscription: 1, retailSharesOffered: 10, retailSharesBid: 10,
+  coverage: 'CONSOLIDATED', timestamp: '2026-12-21T13:35:00.000Z',
+};
+
+describe('category share counts', () => {
+  it('a category with a multiple and no counts is a gap', () => {
+    expect(hasMissingCategoryCounts(OLD_ROW)).toBe(true);
+    expect(hasMissingCategoryCounts(FULL)).toBe(false);
+    expect(hasMissingCategoryCounts({ sharesOffered: 100, totalSharesBid: 200 })).toBe(false);
+  });
+  it('an answer that adds counts is a gain; one that drops a stored category multiple is not', () => {
+    expect(readingGainsCounts(FULL, OLD_ROW)).toBe(true);
+    expect(readingGainsCounts(FULL, FULL)).toBe(false);
+    const bidsOnly: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, qibSharesBid: 30, timestamp: FULL.timestamp };
+    expect(readingGainsCounts(bidsOnly, OLD_ROW)).toBe(false);
+    // A stored 0.00 is not a figure to protect.
+    expect(readingGainsCounts(bidsOnly, { ...OLD_ROW, qibSubscription: '0.00', niiSubscription: '0.00', retailSubscription: '0.00' })).toBe(true);
+  });
+});
+
+const UJIN: FinalPassCandidate = { id: 'ipo-ujin', companyName: 'Ujin Pharma', symbol: 'UJINPHARMA', closeDate: '2026-12-21' };
+const fiveDaysLater = new Date('2026-12-26T05:00:00Z');
+const storedOld = (over: Partial<StoredReading> = {}): StoredReading => ({
+  id: 'snap-0', total: 2, at: '2026-12-21T13:35:00.000Z', hasShares: false, confirmed: true, counts: OLD_ROW, ...over,
+});
+
+function deps(over: Partial<FinalPassDeps> = {}) {
+  const d: FinalPassDeps = {
+    loadCandidates: vi.fn().mockResolvedValue([UJIN]),
+    isDone: vi.fn().mockResolvedValue(false),
+    claimAttempt: vi.fn().mockResolvedValue(1),
+    markDone: vi.fn().mockResolvedValue(undefined),
+    fetchFinal: vi.fn().mockResolvedValue(FULL),
+    latest: vi.fn().mockResolvedValue(storedOld()),
+    confirm: vi.fn().mockResolvedValue(undefined),
+    persist: vi.fn().mockResolvedValue('snap-1'),
+    isProtected: vi.fn().mockResolvedValue(false),
+    ...over,
+  };
+  return d;
+}
+
+describe('final pass with an equal total and missing category counts', () => {
+  it('writes the reading that carries the counts and keeps an already final figure final', async () => {
+    const d = deps();
+    const r = await runFinalSubscriptionPass(d, fiveDaysLater);
+    expect(d.persist).toHaveBeenCalledWith('ipo-ujin', FULL);
+    expect(d.confirm).toHaveBeenCalledWith(UJIN, 'snap-1');
+    expect(r.items[0].outcome).toBe('WRITTEN');
+  });
+  it('does not rewrite when the answer adds nothing', async () => {
+    const bare: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, coverage: 'CONSOLIDATED', timestamp: FULL.timestamp };
+    const d = deps({ fetchFinal: vi.fn().mockResolvedValue(bare) });
+    const r = await runFinalSubscriptionPass(d, fiveDaysLater);
+    expect(d.persist).not.toHaveBeenCalled();
+    expect(r.items[0].outcome).toBe('ALREADY_FINAL');
+  });
+  it('compares what would be stored, not the raw answer', async () => {
+    const d = deps({ asStored: vi.fn().mockResolvedValue({ ...FULL, qibSharesOffered: undefined, qibSharesBid: undefined, niiSharesOffered: undefined, niiSharesBid: undefined, retailSharesOffered: undefined, retailSharesBid: undefined }) });
+    await runFinalSubscriptionPass(d, fiveDaysLater);
+    expect(d.persist).not.toHaveBeenCalled();
+  });
+  it('a shares mark left by the older reader does not stop the new one', () => {
+    expect(finalPassDoneKey('a', 'shares')).toContain(`reader${FINAL_SUBSCRIPTION_READER_VERSION}`);
+    expect(FINAL_SUBSCRIPTION_READER_VERSION).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('NSE SME category bids (ipo-detail bidDetails)', () => {
+  const green = fixture('ipo-detail-GREENASIA.live-2026-10-03.json');
+  const eventions = fixture('ipo-detail-EVENTIONS.live-2026-10-03.json');
+
+  it('knows the SME category table, which states zero shares offered everywhere', () => {
+    expect(isSmeActiveCategory(green.activeCat)).toBe(true);
+    expect(isSmeActiveCategory(fixture('ipo-active-category-AUGMONT.live-2026-08-22.json'))).toBe(false);
+  });
+  it('reads every category bid, individuals included, and the exchange totals', () => {
+    const r = transformSmeBidDetails(green, 'GREENASIA', 'Green Asia Impex')!;
+    expect(r).toMatchObject({
+      qibSharesBid: 3907200, niiSharesBid: 1774400, bNiiSharesBid: 1427200, sNiiSharesBid: 347200, retailSharesBid: 1241600,
+      totalSharesBid: 6923200, sharesOffered: 7057600, totalSubscription: 0.98, coverage: 'EXCHANGE_ONLY',
+      timestamp: '2026-10-01T13:30:00.000Z',
+    });
+    // NSE publishes no shares offered per category for an SME, so no multiple is claimed.
+    for (const k of ['qibSubscription', 'niiSubscription', 'retailSubscription', 'qibSharesOffered', 'retailSharesOffered'] as const) expect(r[k]).toBeUndefined();
+  });
+  it('the second real payload adds up too', () => {
+    const r = transformSmeBidDetails(eventions, 'EVENTIONS', 'Eventions')!;
+    expect(r).toMatchObject({ retailSharesBid: 1197600, totalSharesBid: 5664000, sharesOffered: 3230400, totalSubscription: 1.75 });
+  });
+  it('refuses a table whose categories do not add up to its total', () => {
+    const broken = { ...green, bidDetails: green.bidDetails.filter((x: { srNo: string }) => x.srNo !== '3') };
+    expect(transformSmeBidDetails(broken, 'GREENASIA', 'x')).toBeNull();
+  });
+});
+
+describe('the NSE client on an SME symbol', () => {
+  it('returns the category bids from ipo-detail when the category table states zero offered', async () => {
+    const green = fixture('ipo-detail-GREENASIA.live-2026-10-03.json');
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      asked.push(url);
+      const body = url.includes('/api/ipo-active-category') ? green.activeCat : url.includes('/api/ipo-detail') ? green : {};
+      return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', 'set-cookie': 'a=b' } });
+    }));
+    const { fetchConsolidatedSubscription } = await import('../../src/scrapers/nse-api-client.js');
+    const r = await fetchConsolidatedSubscription('GREENASIA', 'Green Asia Impex');
+    vi.unstubAllGlobals();
+    expect(r).toMatchObject({ retailSharesBid: 1241600, totalSharesBid: 6923200, coverage: 'EXCHANGE_ONLY' });
+    expect(asked.some((u) => u.includes('ipo-detail?symbol=GREENASIA&series=SME'))).toBe(true);
+  }, 30000);
+});

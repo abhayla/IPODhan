@@ -230,6 +230,61 @@ export function transformActiveCategorySubscription(
   return subscription;
 }
 
+/** NSE's SME category table: every category states "0" shares offered and the Total is 0 of 0. */
+export function isSmeActiveCategory(payload: NSEActiveCategoryPayload | null | undefined): boolean {
+  const rows = (payload?.dataList ?? []).filter((r) => normalizeSrNo(r?.srNo) !== 'sr.no.');
+  const offered = rows.filter((r) => String(r.noOfShareOffered ?? '').trim() !== '');
+  return offered.length > 0 && offered.every((r) => parseNSENumber(r.noOfShareOffered) === 0);
+}
+
+/** The parts of `/api/ipo-detail?series=SME` that carry the bid book. */
+export interface NSESmeDetailPayload {
+  bidDetails?: Array<{ srNo?: string | null; noOfshareBid?: string | null }> | null;
+  demandGraph?: { totalIssueSize?: string | null; TOTAL_BIDS?: string | null; noOfTimesIssueSubscribed?: string | null } | null;
+  activeCat?: NSEActiveCategoryPayload | null;
+}
+
+/** The categories that add up to NSE's Total row; 2.1 and 2.2 sit inside 2. */
+const TOP_LEVEL_SR_NOS = ['1', '2', '3', '4'];
+
+/**
+ * NSE SME bids per category. `ipo-active-category` leaves the individual investors out of an SME
+ * issue (and so of its Total), and states 0 shares offered for every category; `ipo-detail`'s
+ * `bidDetails` carries all the bids and its demand graph the issue's offered shares and multiple.
+ * NSE publishes no offered shares per category, so no category multiple is claimed.
+ * Null unless the categories add up to the Total.
+ */
+export function transformSmeBidDetails(
+  detail: NSESmeDetailPayload | null | undefined,
+  symbol: string,
+  companyName: string
+): ScrapedSubscription | null {
+  const subscription = emptySubscription(symbol, companyName, 'EXCHANGE_ONLY');
+  let total: number | undefined;
+  let topLevel = 0;
+  for (const row of detail?.bidDetails ?? []) {
+    const srNo = normalizeSrNo(row?.srNo);
+    const bid = parseShares(row?.noOfshareBid);
+    if (bid === undefined) continue;
+    if (srNo === '') total = bid;
+    const keys = NSE_CATEGORY_FIELDS[srNo as keyof typeof NSE_CATEGORY_FIELDS];
+    if (!keys) continue;
+    subscription[keys[2]] = bid;
+    if (TOP_LEVEL_SR_NOS.includes(srNo)) topLevel += bid;
+  }
+  const offered = parseShares(detail?.demandGraph?.totalIssueSize);
+  const times = parseMultiple(detail?.demandGraph?.noOfTimesIssueSubscribed);
+  if (!total || total !== topLevel || !offered || !times) return null;
+
+  subscription.totalSharesBid = total;
+  subscription.sharesOffered = offered;
+  subscription.totalSubscription = times;
+  const exchangeTime = parseNseIstTimestamp(String(detail?.activeCat?.updateTime ?? '').replace(/^\s*Updated as on\s+/i, ''));
+  if (exchangeTime) subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
+  else subscription.fetchTimed = true;
+  return subscription;
+}
+
 /**
  * Parse one `/api/ipo-current-issue` row into an EXCHANGE_ONLY snapshot.
  *

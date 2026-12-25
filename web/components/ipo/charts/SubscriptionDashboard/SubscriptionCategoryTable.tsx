@@ -42,7 +42,9 @@ function categoryRows(snapshot: SubscriptionDataRaw) {
     // NII keeps its row with blank times when only the offered count is known (market maker rule).
     (r) =>
       (present(r.times) && (Number(r.times) > 0 || present(r.offered) || present(r.bid))) ||
-      (r.label === 'NII' && present(r.offered))
+      (r.label === 'NII' && present(r.offered)) ||
+      // Bids with no multiple: an NSE SME, where the exchange gives no offered shares by category.
+      (!present(r.times) && present(r.bid))
   );
 }
 
@@ -70,8 +72,10 @@ export function SubscriptionCategoryTable({
   const older = new Date(snapshot.timestamp).getTime() < new Date(newestFirst[0].timestamp).getTime();
   const oneBook = snapshot.scope === 'BSE_ONLY' ? 'BSE' : snapshot.scope === 'NSE_ONLY' ? 'NSE' : null;
   const reserved = isSme ? marketMakerShares(snapshot) : null;
+  const categories = categoryRows(snapshot);
+  const noOffered = isSme && oneBook === 'NSE' && categories.some((r) => present(r.bid) && !present(r.offered));
   const rows = [
-    ...categoryRows(snapshot),
+    ...categories,
     ...(reserved ? [{ label: 'Market maker (reserved)', times: null, offered: reserved, bid: null }] : []),
     { label: 'Total', times: snapshot.totalSubscription, offered: snapshot.sharesOffered, bid: snapshot.totalSharesBid },
   ];
@@ -100,6 +104,9 @@ export function SubscriptionCategoryTable({
           </tbody>
         </table>
       </div>
+      {noOffered && (
+        <p className="mt-1.5 text-xs text-muted-foreground">NSE does not publish shares offered by category for this issue.</p>
+      )}
       {(older || (oneBook && bothExchanges)) && (
         <p className="mt-1.5 text-xs text-muted-foreground">
           {[
