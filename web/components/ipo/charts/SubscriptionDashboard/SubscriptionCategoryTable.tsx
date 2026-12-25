@@ -42,7 +42,7 @@ function categoryRows(snapshot: SubscriptionDataRaw) {
     // NII keeps its row with blank times when only the offered count is known (market maker rule).
     (r) =>
       (present(r.times) && (Number(r.times) > 0 || present(r.offered) || present(r.bid))) ||
-      (r.label === 'NII' && present(r.offered)) ||
+      (r.label === 'NII' && (present(r.offered) || present(snapshot.sNiiSharesBid))) ||
       // Bids with no multiple: an NSE SME, where the exchange gives no offered shares by category.
       (!present(r.times) && present(r.bid))
   );

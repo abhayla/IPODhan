@@ -11,6 +11,7 @@ import {
 } from '../../src/scheduler/final-subscription-pass.js';
 import { hasMissingCategoryCounts, readingGainsCounts } from '../../src/services/subscription-count-gaps.js';
 import { isSmeActiveCategory, transformSmeBidDetails } from '../../src/scrapers/nse-subscription-parser.js';
+import { planSmeCategoryFill } from '../../src/services/chittorgarh-sme-category-fill.js';
 import type { ScrapedSubscription } from '../../src/utils/validators.js';
 
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, '../fixtures/nse', name), 'utf8'));
@@ -41,6 +42,10 @@ describe('category share counts', () => {
     expect(readingGainsCounts(bidsOnly, OLD_ROW)).toBe(false);
     // A stored 0.00 is not a figure to protect.
     expect(readingGainsCounts(bidsOnly, { ...OLD_ROW, qibSubscription: '0.00', niiSubscription: '0.00', retailSubscription: '0.00' })).toBe(true);
+  });
+  it('a bNII or sNII multiple the write rules now blank does not stop the counts (BSE SME)', () => {
+    const answer: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, qibSubscription: 3, qibSharesBid: 30, niiSharesBid: 20, niiSubscription: 2, retailSubscription: 1, retailSharesBid: 10, timestamp: FULL.timestamp };
+    expect(readingGainsCounts(answer, { ...OLD_ROW, bNIISubscription: '2.00', sNIISubscription: '1.00' })).toBe(true);
   });
 });
 
@@ -103,12 +108,42 @@ describe('NSE SME category bids (ipo-detail bidDetails)', () => {
   it('reads every category bid, individuals included, and the exchange totals', () => {
     const r = transformSmeBidDetails(green, 'GREENASIA', 'Green Asia Impex')!;
     expect(r).toMatchObject({
-      qibSharesBid: 3907200, niiSharesBid: 1774400, bNiiSharesBid: 1427200, sNiiSharesBid: 347200, retailSharesBid: 1241600,
+      qibSharesBid: 3907200, sNiiSharesBid: 347200, retailSharesBid: 1241600,
       totalSharesBid: 6923200, sharesOffered: 7057600, totalSubscription: 0.98, coverage: 'EXCHANGE_ONLY',
       timestamp: '2026-10-01T13:30:00.000Z',
     });
     // NSE publishes no shares offered per category for an SME, so no multiple is claimed.
     for (const k of ['qibSubscription', 'niiSubscription', 'retailSubscription', 'qibSharesOffered', 'retailSharesOffered'] as const) expect(r[k]).toBeUndefined();
+  });
+  // NSE's NII rows hold the market maker's own bid, which is not a public bid (OD-277).
+  it('takes the market maker out of NII where its application is visible (Eventions, 1,62,000)', () => {
+    const r = transformSmeBidDetails(eventions, 'EVENTIONS', 'Eventions')!;
+    expect(r).toMatchObject({ niiSharesBid: 63600, bNiiSharesBid: 19200, sNiiSharesBid: 44400, totalSharesBid: 5664000 });
+  });
+  it('leaves NII and bNII blank where the market maker cannot be told apart (Green Asia states 3,55,200, bids show 3,36,000)', () => {
+    const r = transformSmeBidDetails(green, 'GREENASIA', 'Green Asia Impex')!;
+    expect(r.niiSharesBid).toBeUndefined();
+    expect(r.bNiiSharesBid).toBeUndefined();
+  });
+  it('keeps NII where it is smaller than the reserved portion, so the market maker is not in it', () => {
+    const early = {
+      ...green,
+      bidDetails: [{ srNo: '2', noOfshareBid: '1000' }, { srNo: '2.1', noOfshareBid: '1000' }, { srNo: null, noOfshareBid: '1000' }],
+    };
+    expect(transformSmeBidDetails(early, 'GREENASIA', 'x')).toMatchObject({ niiSharesBid: 1000, bNiiSharesBid: 1000 });
+  });
+  it('leaves the after-close fill free to complete NII and bNII', () => {
+    const stored = transformSmeBidDetails(eventions, 'EVENTIONS', 'Eventions')!;
+    const page = {
+      ...stored, totalSubscription: 1.79, timestamp: '2026-10-01T13:00:00.000Z',
+      niiSubscription: 0.5, niiSharesOffered: 127200, bNIISubscription: 0.23, bNiiSharesOffered: 84800,
+    };
+    const blank = { qibSubscription: null, niiSubscription: null, retailSubscription: null, employeeSubscription: null, bNIISubscription: null, sNIISubscription: null };
+    const plan = planSmeCategoryFill({
+      closeDate: '2026-10-01', today: '2026-10-03', page, marketMakerShares: 162000,
+      stored: { ...blank, ...stored, ...blank, totalSubscription: stored.totalSubscription, sharesOffered: stored.sharesOffered!, totalSharesBid: stored.totalSharesBid! },
+    });
+    expect(plan).toMatchObject({ categories: expect.arrayContaining(['niiSubscription', 'bNIISubscription']) });
   });
   it('the second real payload adds up too', () => {
     const r = transformSmeBidDetails(eventions, 'EVENTIONS', 'Eventions')!;

@@ -105,6 +105,12 @@ describe('SubscriptionCategoryTable, category bids without offered shares', () =
     expect(cells('Total')).toEqual(['Total', '0.98x', '70,57,600', '69,23,200']);
     expect(screen.getByText(/NSE does not publish shares offered by category/)).toBeInTheDocument();
   });
+  it('keeps a blank NII row above sNII where the market maker could not be taken out', () => {
+    const { niiSharesBid: _n, bNiiSharesBid: _b, ...noNii } = smeBidsOnly;
+    render(<SubscriptionCategoryTable snapshots={[noNii]} bothExchanges={false} isSme individualLabel="Individual" />);
+    expect(cells('NII')).toEqual(['NII', '–', '–', '–']);
+    expect(screen.queryByRole('row', { name: /^bNII/ })).not.toBeInTheDocument();
+  });
   it('says nothing of the kind where offered shares are there', () => {
     render(<SubscriptionCategoryTable snapshots={[sagar]} bothExchanges={false} isSme />);
     expect(screen.queryByText(/does not publish/)).not.toBeInTheDocument();

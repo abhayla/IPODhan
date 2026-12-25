@@ -7,6 +7,8 @@ import { SUBSCRIPTION_CATEGORY_KEYS } from './subscription-reading-rules.js';
 
 export type SubscriptionCounts = Record<string, unknown>;
 
+const SUB_CATEGORIES = new Set<string>(['bNIISubscription', 'sNIISubscription']);
+
 const absent = (v: unknown): boolean => v === null || v === undefined || v === '';
 
 /** A category that states a multiple but not the shares bid behind it. */
@@ -19,11 +21,12 @@ const COUNT_KEYS = ['sharesOffered', 'totalSharesBid', ...SUBSCRIPTION_CATEGORY_
 
 /**
  * True when storing `reading` over `stored` adds a share count and takes no category multiple off the
- * page. A stored 0.00 is a category never read, so losing it takes nothing away.
+ * page. A stored 0.00 is a category never read, so losing it takes nothing away, and bNII and sNII are
+ * not held: the write rules blank them for a BSE SME (OD-277).
  */
 export function readingGainsCounts(reading: object, stored: object): boolean {
   const next = reading as SubscriptionCounts;
   const last = stored as SubscriptionCounts;
-  if (SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => Number(last[times] ?? 0) > 0 && absent(next[times]))) return false;
+  if (SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !SUB_CATEGORIES.has(times) && Number(last[times] ?? 0) > 0 && absent(next[times]))) return false;
   return COUNT_KEYS.some((key) => !absent(next[key]) && absent(last[key]));
 }
