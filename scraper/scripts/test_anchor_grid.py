@@ -302,6 +302,7 @@ def fixture_image(name):
 
 
 def test_a_leftover_of_a_tilted_cell_border_does_not_merge_the_crop_into_one_line():
+    pytest.importorskip("cv2")
     header = fixture_image("transline-name-header.png")
     spans = anchor_grid.line_spans(header)
     assert len(spans) == 1
@@ -354,5 +355,6 @@ def crop_with_a_letter_at_the_edge():
 
 
 def test_a_thin_letter_at_the_crop_edge_is_never_erased():
+    pytest.importorskip("cv2")
     (line,) = anchor_grid.text_lines(crop_with_a_letter_at_the_edge())
     assert line.getpixel((1, line.height // 2)) == 0
