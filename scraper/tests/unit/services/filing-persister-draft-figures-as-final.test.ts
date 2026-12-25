@@ -312,6 +312,19 @@ describe('a draft profit that was misread, beside a final document that proves i
     expect(s.column('pat')).toEqual({ 2024: '2450.52', 2025: '2951.12', 2026: '3303.95' });
   });
 
+  it('holds a year the draft never printed when its own return does not tie', async () => {
+    const s = deps();
+    await persist(s.deps, final([2450.52, 29511.2, 3303.95]), 'RHP');
+    expect(s.column('pat')).toEqual({ 2024: '2450.52', 2025: null, 2026: '3303.95' });
+  });
+
+  it('takes no proof from a return that is itself far from the draft return', async () => {
+    const rows = [row(2024, '11112.03', '2450.52', { unit: 'MILLION', netWorth: '23295.54', ronw: '12.27' })];
+    const s = makeDeps({ rows, statements: statementReceipts('DRHP', rows), financial: [] });
+    await persist(s.deps, final([24505.2, 29511.2, 33039.5], [122.7, 115.2, 112.5]), 'RHP');
+    expect([2024, 2025, 2026].map((y) => s.table.get(y)?.pat ?? null)).toEqual([null, null, null]);
+  });
+
   it.each([
     ['prints no return on net worth', final(printed, null)],
     ['has a profit ten times its own return', final([24505.2, 29511.2, 33039.5])],

@@ -50,27 +50,6 @@ export function isGrossDifference(reference: number, incoming: number): boolean 
 /** A printed return is on average or year-end net worth; a misread is off by 8 times or more. */
 const RETURN_TIE = 2;
 
-/**
- * Profit and net worth this document proves by itself: one divided by the other is the return on net worth
- * it prints, and one of the two is the draft's figure, so the table's unit is right. A draft that differs
- * on the other one is then the misread. Without all of that the figure is judged by the draft as before.
- */
-function provenByOwnReturn(figures: readonly FinalFigure[]): Set<string> {
-  const byCell = new Map(figures.map((f) => [statementCell(f.rowKey, f.column), f]));
-  const agreesWithDraft = (f: FinalFigure) => f.draft !== null && f.draft !== 0 && !isGrossDifference(f.draft, f.incoming);
-  const proven = new Set<string>();
-  for (const rowKey of new Set(figures.map((f) => f.rowKey))) {
-    const [pat, netWorth, ronw] = (['pat', 'netWorth', 'ronw'] as const).map((c) => byCell.get(statementCell(rowKey, c)));
-    if (!pat || !netWorth || !ronw || netWorth.incoming <= 0) continue;
-    const worked = (pat.incoming / netWorth.incoming) * 100;
-    const ratio = worked / ronw.incoming;
-    if (!(ratio >= 1 / RETURN_TIE && ratio <= RETURN_TIE)) continue;
-    if (!agreesWithDraft(pat) && !agreesWithDraft(netWorth)) continue;
-    proven.add(statementCell(rowKey, 'pat')).add(statementCell(rowKey, 'netWorth'));
-  }
-  return proven;
-}
-
 export const statementCell = (rowKey: string, column: string): string => `${rowKey}|${column}`;
 
 /** Every document on record as printing this cell is a draft; no record at all says nothing. */
@@ -89,23 +68,48 @@ export interface FinalFigure {
 }
 
 /**
+ * Profit and net worth this document proves by itself. `tied`: one divided by the other is the return on net
+ * worth it prints (a return far from the draft's own proves nothing). `proven`: tied, and one of the two is
+ * the draft's figure, so the table's unit is right and a draft that differs on the other one is the misread.
+ */
+function provenByOwnReturn(figures: readonly FinalFigure[]): { tied: Set<string>; proven: Set<string> } {
+  const byCell = new Map(figures.map((f) => [statementCell(f.rowKey, f.column), f]));
+  const agreesWithDraft = (f: FinalFigure) => f.draft !== null && f.draft !== 0 && !isGrossDifference(f.draft, f.incoming);
+  const tied = new Set<string>();
+  const proven = new Set<string>();
+  for (const rowKey of new Set(figures.map((f) => f.rowKey))) {
+    const [pat, netWorth, ronw] = (['pat', 'netWorth', 'ronw'] as const).map((c) => byCell.get(statementCell(rowKey, c)));
+    if (!pat || !netWorth || !ronw || netWorth.incoming <= 0) continue;
+    if (ronw.draft !== null && isGrossDifference(ronw.draft, ronw.incoming)) continue;
+    const ratio = (pat.incoming / netWorth.incoming) * 100 / ronw.incoming;
+    if (!(ratio >= 1 / RETURN_TIE && ratio <= RETURN_TIE)) continue;
+    const cells = [statementCell(rowKey, 'pat'), statementCell(rowKey, 'netWorth')];
+    for (const cell of cells) tied.add(cell);
+    if (agreesWithDraft(pat) || agreesWithDraft(netWorth)) for (const cell of cells) proven.add(cell);
+  }
+  return { tied, proven };
+}
+
+/**
  * Cells of this final document that are misread by a unit or a digit. A figure the document proves by its
- * own printed return is not one, whatever the draft holds. A column that is misread once is not trusted for a year the draft cannot vouch for, and two misread amount columns condemn every
- * such amount: the table's unit was wrong. Basic EPS is not judged: a share split or bonus restates it
+ * own printed return is not one, whatever the draft holds. A column that is misread once is not trusted for a
+ * year the draft cannot vouch for (nor, where the proof overrode the draft, for a year that does not tie by
+ * itself), and two misread amount columns condemn every such amount: the table's unit was wrong. Basic EPS is not judged: a share split or bonus restates it
  * tenfold, and the RHP reader emits it only when a second place in the document agrees (prove_eps).
  */
 export function grosslyMisreadCells(figures: readonly FinalFigure[]): Set<string> {
-  const proven = provenByOwnReturn(figures);
-  const gross = figures.filter(
-    (f) => !PER_SHARE_RESTATED.has(f.column) && !proven.has(statementCell(f.rowKey, f.column)) &&
-      f.draft !== null && isGrossDifference(f.draft, f.incoming)
-  );
+  const { tied, proven } = provenByOwnReturn(figures);
+  const misread = figures.filter((f) => !PER_SHARE_RESTATED.has(f.column) && f.draft !== null && isGrossDifference(f.draft, f.incoming));
+  const gross = misread.filter((f) => !proven.has(statementCell(f.rowKey, f.column)));
   const columns = new Set<string>(gross.map((f) => f.column));
   const wholeTable = [...columns].filter((c) => !SHARE_OR_RATIO.has(c)).length >= 2;
+  // A column where the proof overrode the draft: one proven year does not vouch for the others.
+  const overridden = new Set<string>(misread.filter((f) => proven.has(statementCell(f.rowKey, f.column))).map((f) => f.column));
   const held = new Set(gross.map((f) => statementCell(f.rowKey, f.column)));
   for (const f of figures) {
     if (f.draft !== null) continue;
-    if (columns.has(f.column) || (wholeTable && !SHARE_OR_RATIO.has(f.column))) held.add(statementCell(f.rowKey, f.column));
+    const cell = statementCell(f.rowKey, f.column);
+    if (columns.has(f.column) || (wholeTable && !SHARE_OR_RATIO.has(f.column)) || (overridden.has(f.column) && !tied.has(cell))) held.add(cell);
   }
   return held;
 }
