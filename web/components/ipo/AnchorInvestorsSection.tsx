@@ -218,7 +218,7 @@ export function AnchorInvestorsSection({
                           {lockIn50PercentDate ? formatDate(lockIn50PercentDate) : 'Awaited'}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          (30 days from allotment)
+                          (30 days, counting the allotment day)
                         </p>
                       </div>
                       <div className="space-y-1">
@@ -229,15 +229,15 @@ export function AnchorInvestorsSection({
                           {lockInRemainingDate ? formatDate(lockInRemainingDate) : 'Awaited'}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          (90 days from allotment)
+                          (90 days, counting the allotment day)
                         </p>
                       </div>
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Anchor investors are subject to a lock-in period where 50% of shares
-                    can be sold after 30 days and the remaining 50% after 90 days from
-                    the date of allotment.
+                    is locked for 30 days and the remaining 50% for 90 days, counting
+                    the date of allotment as the first day.
                   </p>
                 </div>
               </div>

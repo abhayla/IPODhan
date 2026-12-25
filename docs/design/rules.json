@@ -3,9 +3,9 @@
   "extraction": "blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md",
   "counts": {
     "live": 226,
-    "retired": 78
+    "retired": 79
   },
-  "next_id": 305,
+  "next_id": 306,
   "rules": [
     {
       "id": "R-299",
@@ -1925,12 +1925,12 @@
       "retired": false
     },
     {
-      "id": "R-135",
-      "hash": "feba26b352d2",
+      "id": "R-305",
+      "hash": "af4c7d643369",
       "section": "7.3 What I am not sure about, plainly",
       "kind": "prose",
-      "text": "7. ~~The timeline fields~~ RESOLVED by the owner, 2026-09-08. They stay on the exchanges as named exception E-1, NSE first and BSE second, and the owner then directed that the rule apply to the full timetable family, not only the five he first named. E-1 was established at twelve fields by testing every date- and schedule-like field among the 194 against one question — does this value change when the bidding window changes? — then reduced to ten closing F-22 (2026-09-08): the two anchor lock-in dates are derived (allotment_date + 30d / + 90d), not independently sourced, so they were never really E-1 members and are now class C (§1.2.1).",
-      "first_seen": "2026-09-09",
+      "text": "7. ~~The timeline fields~~ RESOLVED by the owner, 2026-09-08. They stay on the exchanges as named exception E-1, NSE first and BSE second, and the owner then directed that the rule apply to the full timetable family, not only the five he first named. E-1 was established at twelve fields by testing every date- and schedule-like field among the 194 against one question — does this value change when the bidding window changes? — then reduced to ten closing F-22 (2026-09-08): the two anchor lock-in dates are derived (allotment_date + 29d / + 89d), not independently sourced, so they were never really E-1 members and are now class C (§1.2.1).",
+      "first_seen": "2026-12-25",
       "retired": false
     },
     {
@@ -2040,6 +2040,15 @@
       "text": "And a test that fails when the rule is broken — a static import-graph check in CI, not a convention in a document. Conventions about layering are obeyed until the first deadline; a failing build is obeyed always. It is part of build item 20, beside the traceability check, because both answer the same question: does the code still match what this design says it is?",
       "first_seen": "2026-09-09",
       "retired": false
+    },
+    {
+      "id": "R-135",
+      "hash": "feba26b352d2",
+      "section": "7.3 What I am not sure about, plainly",
+      "kind": "prose",
+      "text": "7. ~~The timeline fields~~ RESOLVED by the owner, 2026-09-08. They stay on the exchanges as named exception E-1, NSE first and BSE second, and the owner then directed that the rule apply to the full timetable family, not only the five he first named. E-1 was established at twelve fields by testing every date- and schedule-like field among the 194 against one question — does this value change when the bidding window changes? — then reduced to ten closing F-22 (2026-09-08): the two anchor lock-in dates are derived (allotment_date + 30d / + 90d), not independently sourced, so they were never really E-1 members and are now class C (§1.2.1).",
+      "first_seen": "2026-09-09",
+      "retired": true
     },
     {
       "id": "R-298",

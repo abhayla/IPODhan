@@ -516,7 +516,7 @@ export default function AnchorInvestorsAdminPage() {
                   </div>
 
                   <p className="text-sm text-muted-foreground">
-                    Lock-in ends 30 days and 90 days after the allotment date. The IPO page works
+                    Lock-in ends on the 30th and 90th day, counting the allotment date as the first. The IPO page works
                     both dates out itself and shows &quot;Awaited&quot; until the allotment date is known.
                   </p>
 

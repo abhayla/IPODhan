@@ -38,8 +38,19 @@ describe('public IPO read', () => {
 
   it('counts anchor lock-in from the allotment date, not the bid date', async () => {
     const ipo = await read();
-    expect(ipo.anchorInvestor.lockIn50PercentDate).toBe('2027-01-15');
-    expect(ipo.anchorInvestor.lockInRemainingDate).toBe('2027-03-16');
+    expect(ipo.anchorInvestor.lockIn50PercentDate).toBe('2027-01-14');
+    expect(ipo.anchorInvestor.lockInRemainingDate).toBe('2027-03-15');
+  });
+
+  // The exchange counts the allotment day as day 1. BSE lock-in annexures of the listing notices
+  // 20250825-56 (Patel Retail) and 20251209-62 (Aequs).
+  it.each([
+    ['2025-08-22', '2025-09-20', '2025-11-19'],
+    ['2025-12-08', '2026-01-06', '2026-03-07'],
+  ])('allotment %s locks in up to %s and %s, as the BSE notice prints', async (allotmentDate, half, rest) => {
+    const ipo = await read({ openDate: allotmentDate, allotmentDate });
+    expect(ipo.anchorInvestor.lockIn50PercentDate).toBe(half);
+    expect(ipo.anchorInvestor.lockInRemainingDate).toBe(rest);
   });
 
   it('leaves both dates blank while the allotment date is unknown', async () => {
