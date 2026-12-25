@@ -991,7 +991,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   allocationPct={allocationPct}
                   category={applicationCategory}
                   niiMaxAllottees={
-                    switchOn('ENABLE_IPO_MAX_APPLICANTS')
+                    switchOn('ENABLE_IPO_MAX_APPLICANTS') && !fixedPrice
                       ? maxNiiApplicants({
                           niiShares: ipoDetails.niiSharesOffered,
                           rows: reservationRows,
@@ -1002,7 +1002,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                         })
                       : null
                   }
-                  niiAllotteesUnconfirmed={switchOn('ENABLE_IPO_MAX_APPLICANTS')}
+                  niiAllotteesUnconfirmed={switchOn('ENABLE_IPO_MAX_APPLICANTS') && !fixedPrice}
                   retailWorkedOut={ipoDetails.retailMaxAllottees == null}
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
@@ -1089,6 +1089,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     individualLabel={applicationCategory === 'sme_individual' ? 'Individual' : 'Retail'}
                     finality={subscriptionMark}
                     chittorgarhCategories={chittorgarhCategories}
+                    fixedPrice={fixedPrice}
                     priceBand={
                       ipo.priceRangeMin && ipo.priceRangeMax
                         ? { min: Number(ipo.priceRangeMin), max: Number(ipo.priceRangeMax) }

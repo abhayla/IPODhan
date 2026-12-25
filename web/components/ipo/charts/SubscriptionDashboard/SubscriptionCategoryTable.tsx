@@ -17,6 +17,9 @@ const present = (v: unknown): boolean => v !== null && v !== undefined && v !== 
 const shares = (v: unknown): string => (present(v) ? Number(v).toLocaleString('en-IN') : '–');
 const times = (v: unknown): string => (present(v) ? `${Number(v).toFixed(2)}x` : '–');
 
+export const hasQib = (s: SubscriptionDataRaw): boolean =>
+  Number(s.qibSubscription ?? 0) > 0 || Number(s.qibSharesOffered ?? 0) > 0 || Number(s.qibSharesBid ?? 0) > 0;
+
 /**
  * SME only: the exchange's total offered includes the market maker's reserved shares, which the NII
  * row leaves out. The difference is shown as its own row, so the rows add up to the total. A reading
@@ -57,11 +60,13 @@ export function SubscriptionCategoryTable({
   bothExchanges,
   isSme = false,
   individualLabel = 'Retail',
+  fixedPrice = false,
 }: {
   snapshots: SubscriptionDataRaw[];
   bothExchanges: boolean;
   isSme?: boolean;
   individualLabel?: string;
+  fixedPrice?: boolean;
 }) {
   const newestFirst = [...snapshots].sort(
     (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
@@ -76,8 +81,16 @@ export function SubscriptionCategoryTable({
   const noOffered = isSme && oneBook === 'NSE' && categories.some((r) => present(r.bid) && !present(r.offered));
   // The bid book was read (sNII is there) but NII was left out: the maker's bid could not be removed.
   const niiWithheld = isSme && oneBook === 'NSE' && !present(snapshot.niiSharesBid) && !present(snapshot.niiSubscription) && present(snapshot.sNiiSharesBid);
+  const labelOf = (label: string): string => {
+    if (label === 'Retail') return individualLabel;
+    // A fixed-price offer has no anchor round; with no QIB figure its NII row is every other investor.
+    if (fixedPrice && label === 'QIB (ex anchor)') return 'QIB';
+    if (fixedPrice && label === 'NII' && !snapshots.some(hasQib)) return 'Other investors';
+    return label;
+  };
   const rows = [
-    ...categories,
+    // bNII and sNII are book-building parts of NII.
+    ...categories.filter((r) => !(fixedPrice && SUB_ROWS.has(r.label))),
     ...(reserved ? [{ label: 'Market maker (reserved)', times: null, offered: reserved, bid: null }] : []),
     { label: 'Total', times: snapshot.totalSubscription, offered: snapshot.sharesOffered, bid: snapshot.totalSharesBid },
   ];
@@ -97,7 +110,7 @@ export function SubscriptionCategoryTable({
           <tbody>
             {rows.map((r) => (
               <tr key={r.label} className={cn('border-b last:border-0', r.label === 'Total' && 'font-bold')}>
-                <td className={cn('py-1.5 pr-2', SUB_ROWS.has(r.label) && 'pl-3 text-muted-foreground')}>{r.label === 'Retail' ? individualLabel : r.label}</td>
+                <td className={cn('py-1.5 pr-2', SUB_ROWS.has(r.label) && 'pl-3 text-muted-foreground')}>{labelOf(r.label)}</td>
                 <td className="py-1.5 pr-2 text-right">{times(r.times)}</td>
                 <td className="py-1.5 pr-2 text-right">{shares(r.offered)}</td>
                 <td className="py-1.5 text-right">{shares(r.bid)}</td>
