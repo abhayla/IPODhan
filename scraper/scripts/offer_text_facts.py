@@ -318,7 +318,86 @@ def read_strengths(page_texts, lines_for_page):
         items = _strength_items(page_texts, pos, lines_for_page)
         if items:
             return {"items": items, "page": items[0]["page"]}
+    for pos, (_index, text) in enumerate(page_texts):
+        heads = [ln.strip() for ln in (text or "").split("\n")]
+        if not any(_is_strength_head(h) or _INLINE_HEAD_RX.match(h) for h in heads):
+            continue
+        items = _inline_items(page_texts, pos, lines_for_page)
+        if items:
+            return {"items": items, "page": items[0]["page"]}
     return {"items": [], "reason": "strengths_not_read", "page": None}
+
+
+def _inline_items(page_texts, pos, lines_for_page):
+    """A list whose items open with a "Title:" (bold, or numbered) and run on in the same line. It is read only when
+    it closes on the next section's heading, with no other bold heading and no number missing."""
+    items, open_item, numbers = [], None, []
+    started, swot_or_ours = False, False
+
+    def close():
+        title, body, page = open_item
+        sentence = _first_sentence(_join(body))
+        if not sentence:
+            return False
+        value = "%s. %s" % (title, sentence)
+        if len(value) > _STRENGTH_MAX or len(re.findall(r"\d[\d,.]*", sentence)) > 8:
+            value = title + "."
+        if "[●]" in value:
+            return False
+        items.append({"text": value, "quote": value, "page": page})
+        return True
+
+    for index, _t in page_texts[pos: pos + _STRENGTH_PAGES]:
+        for line in lines_for_page(index):
+            t = _text(line)
+            if not t or _is_page_number(t) or _FOOTER_RX.search(t):
+                continue
+            whole = _is_bold(line)
+            if not started:
+                # A bare "Strengths:" also heads peer profiles: it needs a SWOT or "our strength" heading above.
+                started = _is_strength_head(t) or bool(swot_or_ours and _INLINE_HEAD_RX.match(t))
+                swot_or_ours = swot_or_ours or bool(whole and re.search(r"\bswot\b|\bour\s+strength", t, re.I))
+                continue
+            lead = []
+            for word in line["words"]:
+                if not word["bold"]:
+                    break
+                lead.append(word["text"])
+            lead = " ".join(lead)
+            plain = None if lead else re.match(r"\d{1,2}[.)]\s*[A-Z][^:.]{4,100}:(?=\s)", t)
+            if plain:
+                lead = plain.group()  # a numbered title the print did not set in bold
+            if lead.endswith(":") and not whole:
+                number = re.match(r"(\d{1,2})[.)]\s*", lead)
+                if open_item and not close():
+                    return []
+                numbers.append(int(number.group(1)) if number else None)
+                title = lead[number.end() if number else 0:].rstrip(" :")
+                if not title[:1].isupper() or not 2 <= len(title.split()) <= 14:
+                    return []
+                open_item = (title, [t[len(lead):].strip()], index)
+                continue
+            if whole:
+                if not (open_item and _INLINE_END_RX.search(t)) or not close():
+                    return []
+                whole_list = all(n is None for n in numbers) or numbers == list(range(1, len(numbers) + 1))
+                return items if whole_list and 2 <= len(items) <= 15 else []
+            if not open_item:
+                if t.endswith(":"):
+                    continue  # the lead-in above the first item
+                return []
+            # A line that opens with bold words or an item number and was not read as an item may be
+            # the next strength in another form: the list cannot be known to be whole.
+            if lead or re.match(r"\d{1,2}[.)](?!\d)", t):
+                return []
+            open_item[1].append(t)
+    return []
+
+
+_INLINE_HEAD_RX = re.compile(r"^strengths\s*:$", re.I)
+_INLINE_END_RX = re.compile(r"^(?:our\s+)?(?:(?:business\s+)?strateg(?:y|ies)|future\s+plans?|weak[a-z]*ness(?:es)?|"
+                            r"opportunities)\W*$", re.I)
+_FOOTER_RX = re.compile(r"\bpage\s+\d+\s+of\s+\d+\s*$", re.I)
 
 
 def _is_strength_head(line):
