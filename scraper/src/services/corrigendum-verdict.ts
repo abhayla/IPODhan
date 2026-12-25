@@ -108,10 +108,13 @@ function amountAfter(segment: string): number | undefined {
 /** The "Fresh issue / Offer for sale at floor and cap" table of a main-board notice. */
 function readFloorCapTable(text: string, floor: number | null, cap: number | null, v: CorrectedValues): void {
   if (!floor || !cap) return;
-  const row = (label: string): Array<{ shares: number; after: string }> => {
-    const at = text.search(new RegExp(label, 'i'));
-    if (at < 0) return [];
-    const segment = text.slice(at, at + 160).replace(new RegExp(label, 'i'), '');
+  // A row ends where the next one starts, so a cell of the next row can never stand in for a misread one.
+  const row = (label: string, ends: string): Array<{ shares: number; after: string }> => {
+    const found = text.match(new RegExp(label, 'i'));
+    if (!found) return [];
+    const rest = text.slice((found.index ?? 0) + found[0].length, (found.index ?? 0) + 160);
+    const end = rest.search(new RegExp(ends, 'i'));
+    const segment = end < 0 ? rest : rest.slice(0, end);
     const re = /(\d{1,3} ?[ ,.]? ?\d{3} ?[ ,.] ?\d{3}|\d{7,10})/g;
     return [...segment.matchAll(re)].map((m) => ({
       shares: toCount(m[1]) as number,
@@ -125,12 +128,22 @@ function readFloorCapTable(text: string, floor: number | null, cap: number | nul
       return millions !== undefined && Math.abs((c.shares * price) / 1e6 - millions) <= millions * 0.005;
     })?.shares;
 
-  const fresh = row(String.raw`Fresh\s*Issue(?=\s*\d)`);
-  const sale = row(String.raw`Offer\s*For\s*Sale(?=\s*\d)`);
+  const fresh = row(String.raw`Fresh\s*Issue(?=\s*\d)`, String.raw`Offer\s*For\s*Sale|Total`);
+  const sale = row(String.raw`Offer\s*For\s*Sale(?=\s*\d)`, 'Total');
+  const total = row(String.raw`Total\s*(?:Offer|Issue)\s*Size(?=\s*\d)`, 'Post');
   const freshFloor = proven(fresh, floor);
   const freshCap = proven(fresh, cap);
-  const ofs = proven(sale, floor) ?? proven(sale, cap);
+  const saleFloor = proven(sale, floor);
+  const saleCap = proven(sale, cap);
+  const ofs = saleFloor ?? saleCap;
   if (freshFloor === undefined || freshCap === undefined || ofs === undefined) return;
+  // The offer for sale is one count, and a total the text kept must be the sum.
+  if (saleFloor !== undefined && saleCap !== undefined && saleFloor !== saleCap) return;
+  const totals: Array<[number | undefined, number]> = [
+    [proven(total, floor), freshFloor + ofs],
+    [proven(total, cap), freshCap + ofs],
+  ];
+  if (totals.some(([printed, sum]) => printed !== undefined && printed !== sum)) return;
   v.freshSharesFloor = freshFloor;
   v.freshSharesCap = freshCap;
   v.ofsShares = ofs;
@@ -206,18 +219,52 @@ const TOPIC_VALUES: Partial<Record<CorrectionTopic, ReadonlyArray<keyof Correcte
   holding: ['promoterHoldingPost'],
 };
 
-/** Several notices on one IPO: oldest first in, so the later one wins field by field. */
-export function combineVerdicts(oldestFirst: readonly NoticeVerdict[]): NoticeVerdict {
+/** Values read together stand or fall together: two readings of one table are never mixed. */
+const VALUE_UNITS: ReadonlyArray<ReadonlyArray<keyof CorrectedValues>> = [
+  ['freshSharesFloor', 'freshSharesCap', 'ofsShares', 'totalSharesFloor', 'totalSharesCap'],
+  ['totalShares', 'marketMakerShares', 'qibShares'],
+  ['netWorth'],
+  ['promoterHoldingPost'],
+];
+
+/** The proven values of notices of one date: a unit is taken only when every reading of it agrees. */
+function agreedValues(sameDate: readonly NoticeVerdict[]): CorrectedValues {
+  const out: CorrectedValues = {};
+  for (const unit of VALUE_UNITS) {
+    const readings = sameDate
+      .filter((v) => unit.some((key) => v.values[key] !== undefined))
+      .map((v) => Object.fromEntries(unit.flatMap((key) => (v.values[key] === undefined ? [] : [[key, v.values[key]]]))));
+    if (new Set(readings.map((r) => JSON.stringify(r))).size === 1) Object.assign(out, readings[0]);
+  }
+  return out;
+}
+
+/**
+ * Several notices on one IPO, oldest first: a later date wins field by field. Notices of one date (several
+ * newspapers, or the pages of one) have no order among themselves, so the order they are read in changes
+ * nothing: a reading that proves its values beats one that proves none, and two that disagree give none.
+ */
+export function combineVerdicts(
+  oldestFirst: readonly NoticeVerdict[],
+  dates?: ReadonlyArray<string | null>
+): NoticeVerdict {
   const out: NoticeVerdict = { readable: true, topics: new Set(), values: {} };
-  for (const v of oldestFirst) {
-    out.readable = out.readable && v.readable;
-    for (const t of v.topics) {
-      out.topics.add(t);
-      // An earlier proven figure is superseded even when the later notice's own cannot be read.
-      for (const key of TOPIC_VALUES[t] ?? []) delete out.values[key];
+  const groups = new Map<string | number | null, NoticeVerdict[]>();
+  oldestFirst.forEach((v, i) => {
+    const key = dates ? dates[i] : i;
+    groups.set(key, [...(groups.get(key) ?? []), v]);
+  });
+  for (const group of groups.values()) {
+    for (const v of group) {
+      out.readable = out.readable && v.readable;
+      for (const t of v.topics) {
+        out.topics.add(t);
+        // An earlier proven figure is superseded even when the later notice's own cannot be read.
+        for (const key of TOPIC_VALUES[t] ?? []) delete out.values[key];
+      }
+      if (v.namesPostShares) out.namesPostShares = true;
     }
-    Object.assign(out.values, v.values);
-    if (v.namesPostShares) out.namesPostShares = true;
+    Object.assign(out.values, agreedValues(group));
   }
   return out;
 }
