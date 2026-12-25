@@ -373,6 +373,14 @@ def test_a_comparative_part_year_before_the_fiscal_years_is_dated():
         (2026, 6, 30), (2025, 6, 30), (2026, 3, 31), (2025, 3, 31), (2024, 3, 31)]
 
 
+def test_a_comparative_part_year_with_the_dates_printed_in_full_is_dated():
+    lines = [COMPARATIVE_STUB_HEADING[0],
+             "Particulars June 30, 2026 June 30, 2025 March 31, 2026 March 31, 2025 March 31, 2024",
+             *COMPARATIVE_STUB_HEADING[3:]]
+    assert k._header_columns(lines, len(lines) - 1, 5, 80, "integris medtech") == [
+        (2026, 6, 30), (2025, 6, 30), (2026, 3, 31), (2025, 3, 31), (2024, 3, 31)]
+
+
 @pytest.mark.parametrize("years", [
     "2026 2024 2026 2025 2024",  # the comparative is not the year before
     "2025 2024 2026 2025 2024",  # the part year does not come after the newest fiscal year
