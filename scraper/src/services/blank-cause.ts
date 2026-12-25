@@ -98,14 +98,14 @@ export function pickBlankCause(field: BlankCauseField, e: BlankCauseEvidence): P
   }
   if (e.notAnnounced) return picked('NOT_ANNOUNCED_YET');
 
-  if (e.filingDisagrees) return picked('FILING_DISAGREES', { ...e.filingDisagrees });
+  // FILING_DISAGREES and SOURCE_NO_ANSWER are stored as UNKNOWN until a real case of each is checked by hand.
+  if (e.filingDisagrees) return picked('UNKNOWN');
   if (field.reader) {
     const fromDocuments = pickFromDocuments(field, e);
     if (fromDocuments) return fromDocuments;
   } else if (e.refusal) {
     return picked('REFUSED', { ...e.refusal });
   }
-  if (field.exchange && e.sourceAsked) return picked('SOURCE_NO_ANSWER');
   if (field.inputs && e.blankInputs?.length) return picked('INPUT_MISSING', { inputs: e.blankInputs });
   return picked('UNKNOWN');
 }
