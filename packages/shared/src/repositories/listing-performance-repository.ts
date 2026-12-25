@@ -132,10 +132,17 @@ export class ListingPerformanceRepository
 
   /** The bonus or split since listing, or null once withdrawn. UPDATE-only: the listing step creates the row. */
   async writeShareAction(ipoId: string, action: { exDate: string; note: string } | null): Promise<void> {
-    await this.db
-      .update(listingPerformance)
-      .set({ shareActionExDate: action?.exDate ?? null, shareActionNote: action?.note ?? null, updatedAt: sql`now()` })
-      .where(eq(listingPerformance.ipoId, ipoId));
+    await this.db.transaction(async (tx) => {
+      const { patch, hold } = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', {
+        shareActionExDate: action?.exDate ?? null,
+        shareActionNote: action?.note ?? null,
+      });
+      if (hold?.hidden || Object.keys(patch).length === 0) return;
+      await tx
+        .update(listingPerformance)
+        .set({ ...(patch as Partial<ListingPerformanceInsert>), updatedAt: sql`now()` })
+        .where(eq(listingPerformance.ipoId, ipoId));
+    });
     await this.deleteCache(getListingPerformanceKey(ipoId));
   }
 
