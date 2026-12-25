@@ -206,3 +206,13 @@ describe('summariseFieldGroup — one line under a block that shows several fiel
     expect(got).toBeNull();
   });
 });
+
+describe('summariseFieldGroup — a block with any draft value is labelled draft', () => {
+  const row = (key: string, chosenDocumentType: string) => ({
+    key, tableName: 'ipos', fieldName: key, chosenSource: 'DOC', chosenDocumentType, confirmedAt: null,
+  });
+  it('keeps DRHP when another field in the block came from a later document', () => {
+    const map = { a: row('a', 'RHP'), b: row('b', 'DRHP') };
+    expect(summariseFieldGroup(map, ['a', 'b'])?.chosenDocumentType).toBe('DRHP');
+  });
+});
