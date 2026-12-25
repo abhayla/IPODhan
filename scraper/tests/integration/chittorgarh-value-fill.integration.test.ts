@@ -68,6 +68,13 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     } as never);
   });
 
+  it('writes no statement row for an IPO with no offer document on file (C37)', async () => {
+    await db.delete(schema.documents).where(eq(schema.documents.ipoId, IPO_ID));
+    await run();
+    expect((await data()).netWorth).toBe('70.69');
+    expect(await db.select().from(schema.financialStatements).where(eq(schema.financialStatements.ipoId, IPO_ID))).toEqual([]);
+  });
+
   it('fills blank figures, marks each with URL and fetch time, and the page gate shows them', async () => {
     const summary = await run();
     expect(summary).toMatchObject({ read: 1, failed: [], cleared: 0 });
