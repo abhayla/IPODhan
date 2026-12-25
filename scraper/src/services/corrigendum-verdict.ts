@@ -86,9 +86,22 @@ function toCount(raw: string | undefined): number | undefined {
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
+/** What may stand between two cells of one row: punctuation, "Equity Shares" and a percentage. */
+const NEXT_CELL = String.raw`^[^0-9A-Za-z]{0,8}(?:(?:Equity\s*)?Shares[^0-9A-Za-z]{0,8})?(?:\d{1,2}\.\d{1,2}\s*%[^0-9A-Za-z]{0,8})?`;
+
+/** Every count of every row carrying this label, so a second column (old beside new) is seen. */
 function allCounts(text: string, label: string, gap = 12): number[] {
-  const re = new RegExp(`${label}[^0-9]{0,${gap}}?${COUNT}`, 'gi');
-  return [...text.matchAll(re)].map((m) => toCount(m[1])).filter((n): n is number => n !== undefined);
+  const first = new RegExp(`${label}[^0-9]{0,${gap}}?${COUNT}`, 'gi');
+  const next = new RegExp(`${NEXT_CELL}${COUNT}`, 'i');
+  return [...text.matchAll(first)].flatMap((m) => {
+    const cells = [m[1]];
+    let rest = text.slice((m.index ?? 0) + m[0].length);
+    for (let cell = next.exec(rest); cell; cell = next.exec(rest)) {
+      cells.push(cell[1]);
+      rest = rest.slice(cell[0].length);
+    }
+    return cells.map(toCount).filter((n): n is number => n !== undefined);
+  });
 }
 
 interface Reading {
@@ -240,6 +253,8 @@ function readTables(pages: readonly string[], price: { floor: number | null; cap
   for (const page of pages) {
     const text = page.replace(/\s+/g, ' ');
     for (const cue of text.matchAll(CUE)) {
+      // "NEW table instead of OLD table": what follows these words is the old one.
+      if (/^instead/i.test(cue[0])) continue;
       const at = cue.index ?? 0;
       const end = at + cue[0].length;
       if (!TABLE_SUBJECT.test(text.slice(Math.max(0, at - SUBJECT_BEFORE), end))) continue;

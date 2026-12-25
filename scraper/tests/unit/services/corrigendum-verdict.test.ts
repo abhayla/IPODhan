@@ -86,6 +86,21 @@ describe('readNotice on the real notices', () => {
 describe('a table that is not certainly this notice\'s corrected table', () => {
   const oldRows = 'Market Maker Reservation Portion 1,20,000 Net Issue to Public 23,79,200 Total Issue 24,99,200';
   const newRows = 'Market Maker Reservation Portion 1,26,400 Net Issue to Public 23,80,800 Total Issue 25,07,200';
+
+  it.each(['', ' Equity Shares'])('takes no count from an old and a new column side by side%s', (unit) => {
+    const v = readNotice([
+      `The allocation of Equity Shares shall be read as follows: Particulars Existing Revised Market Maker Reservation Portion 1,20,000${unit} 1,26,400${unit} Net Issue to Public 23,79,200${unit} 23,80,800${unit} Total Issue 24,99,200${unit} 25,07,200${unit}`,
+    ]);
+    expect(v.values.totalSharesCap).toBeUndefined();
+    expect(v.values.marketMakerShares).toBeUndefined();
+    expect([...v.unread]).toEqual(expect.arrayContaining(['totalSharesCap', 'marketMakerShares']));
+  });
+
+  it('does not take the table that follows "instead of" as the corrected one', () => {
+    const v = readNotice([`The allocation of Equity Shares: ${newRows} instead of ${oldRows}`]);
+    expect(v.values.totalSharesCap).toBeUndefined();
+    expect(v.values.marketMakerShares).toBeUndefined();
+  });
   const cue = 'The allocation of Equity Shares shall be read as follows:';
 
   it('takes only the table after the correction sentence, not the disclosed one before it', () => {
