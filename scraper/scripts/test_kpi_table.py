@@ -1,6 +1,9 @@
 """Document reading 4a: per-period ratios and balance-sheet totals. Page text copied from real documents
 (Kratikal Tech RHP p129/p177, Appl Containers RHP p154/p155, Technocrats RHP p154 peer table)."""
+import pytest
+
 import kpi_table
+import kpi_table as k
 
 KRATIKAL = """Details of KPIs as for the financial years ended March 31, 2026 on consolidated basis:
 Financial KPIs
@@ -352,3 +355,30 @@ Return on Equity (%) 6.10% 4.45%"""
     assert kpi_table.period_rows([(1, heading), (2, table), (3, heading), (4, table)])[0] == []
     restated = "Restated Consolidated Financial Information\n" + table
     assert kpi_table.period_rows([(1, heading), (2, restated), (3, heading), (4, restated)])[0]
+
+
+# Integris Medtech RHP, page 66: the part year and its comparative stand before the three fiscal years,
+# so the column dates run in neither direction.
+COMPARATIVE_STUB_HEADING = [
+    "The table below sets for the details of our total current and non-current borrowings as at the relevant dates:",
+    "Particulars As at June 30, As at June 30, As at March 31, As at March 31, As at March 31,",
+    "2026 2025 2026 2025 2024",
+    "(₹ in million)",
+    "Non-current 4,637.10 4,896.70 4,974.36 4,914.50 4,024.17",
+]
+
+
+def test_a_comparative_part_year_before_the_fiscal_years_is_dated():
+    assert k._header_columns(COMPARATIVE_STUB_HEADING, 4, 5, 80, "integris medtech") == [
+        (2026, 6, 30), (2025, 6, 30), (2026, 3, 31), (2025, 3, 31), (2024, 3, 31)]
+
+
+@pytest.mark.parametrize("years", [
+    "2026 2024 2026 2025 2024",  # the comparative is not the year before
+    "2025 2024 2026 2025 2024",  # the part year does not come after the newest fiscal year
+    "2026 2025 2026 2024 2023",  # a fiscal year is missing
+])
+def test_other_disordered_headings_stay_undated(years):
+    lines = list(COMPARATIVE_STUB_HEADING)
+    lines[2] = years
+    assert k._header_columns(lines, 4, 5, 80, "integris medtech") is None

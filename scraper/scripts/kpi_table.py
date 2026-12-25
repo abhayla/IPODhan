@@ -362,7 +362,12 @@ def _stubs_then_march(lines, i, top):
         return None
     month, day = stubs.pop()
     number = {"june": 6, "september": 9, "december": 12}[month]
-    return [(y, number, day) for y in years[:rises[0]]] + [_march(y) for y in years[rises[0]:]]
+    parts, fiscals = years[:rises[0]], years[rises[0]:]
+    # Each group steps back one year at a time and the part years come after the newest fiscal year.
+    if any(a - b != 1 for group in (parts, fiscals) for a, b in zip(group, group[1:])) \
+            or (parts[0], number, day) <= _march(fiscals[0]):
+        return None
+    return [(y, number, day) for y in parts] + [_march(y) for y in fiscals]
 
 
 def _header_columns(lines, row_at, count, reach, issuer):

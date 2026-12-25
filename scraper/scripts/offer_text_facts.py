@@ -238,6 +238,20 @@ def _after_disclaimers(lines, page_of):
     return [], []
 
 
+# An advert read by OCR loses the numeral in "(i)" and runs its listing banner into the last sentence.
+_EMPTY_BRACKETS_RX = re.compile(r"\(\s*\)\s*")
+# The banner's own words only: a sentence that ends in capitals (ISO 9001, TATA, BHEL) is the company's.
+_LISTING_BANNER_RX = re.compile(r"\s+THE\s+EQUITY\s+SHARES\b[A-Z0-9 ,&'’()/.-]*\bLISTED\b[A-Z0-9 ,&'’()/.-]*\.\s*$")
+
+
+def _without_print_noise(value):
+    value = _EMPTY_BRACKETS_RX.sub("", value)
+    cut = _LISTING_BANNER_RX.sub("", value)
+    if cut == value:
+        return value
+    return cut if cut.endswith(".") else cut.rstrip(";:,") + "."
+
+
 def _paragraphs(lines, page_of, first_page):
     kept, previous, previous_page, body_size = [], None, first_page, 0
     for line, page in zip(lines, page_of):
@@ -265,7 +279,7 @@ def _paragraphs(lines, page_of, first_page):
         if len(_join(kept)) > _ABOUT_MAX:
             break
     # A pointer to another chapter is not about the company.
-    value = re.sub(r"\s*For\s+(?:further\s+)?details,.*$", "", _join(kept))
+    value = _without_print_noise(re.sub(r"\s*For\s+(?:further\s+)?details,.*$", "", _join(kept)))
     if len(value) > _ABOUT_MAX:
         cut = max((m.end() for m in re.finditer(r"[.](?=\s+[A-Z])", value[:_ABOUT_MAX])), default=0)
         value = value[:cut]
