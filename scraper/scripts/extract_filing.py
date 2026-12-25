@@ -1402,9 +1402,112 @@ _PROMOTER_BLOCK_END = re.compile(
 
 def _promoter_list_wraps(statement, following):
     line = following.strip()
+    if line and _stop_for_comma(statement, line):
+        return True
     if not line or statement.rstrip().endswith(".") and not _CORPORATE_SUFFIX_RX.search(statement.rstrip()):
         return False
     return bool(_PROMOTER_WRAP_LINE.match(line)) and not _PROMOTER_BLOCK_END.match(line)
+
+
+def _stop_for_comma(statement, following):
+    """OCR reads the comma at a line end as a full stop ("... RUSHABH SAVLA." / "KIRTIKUMAR GALA AND ...").
+    A comma list that has not reached its closing "AND" is unfinished."""
+    head, line = statement.rstrip(), following.strip()
+    if not (head.endswith(".") and "," in head and not _CORPORATE_SUFFIX_RX.search(head)
+            and not re.search(r"\bAND\b", head, re.I) and re.search(r"\bAND\b", line, re.I)):
+        return False
+    if not _PROMOTER_WRAP_LINE.match(line) or _PROMOTER_BLOCK_END.match(line) or _NOT_A_NAME_RX.search(line):
+        return False
+    # The rest of a list is names; a heading ("TERMS AND CONDITIONS") has one-word parts.
+    return all(len(part.split()) > 1 for part in re.split(r",|\bAND\b", line, flags=re.I))
+
+
+_NOT_A_NAME_RX = re.compile(
+    r"\b(?:NOT|DOES|IDENTIFIABLE|PROMOTERS?|ISSUE|OFFER|SHARES?|DETAILS|OUR|TERMS|FACTORS?|PRICE|BOOK|BID|BASIS|ALLOTMENT|LISTING|DATES|ASBA|UPI|RISK|NONE|PROFESSIONALLY)\b",
+    re.I)
+
+
+def _advert_statement(lines, i):
+    """The whole list stated on line `i` of an advert, or None when where it ends cannot be told.
+
+    Tighter than the cover's wrap rule: an advert's next line is often other copy. A line is joined only
+    when the list itself says more is coming; any other upper-case line that could be the rest of a name
+    makes the reading unclear, so a cut or padded name is never shown."""
+    statement, j = promoter_statement_tail(lines[i]), i
+    while j + 1 < len(lines):
+        following = lines[j + 1].strip()
+        if _stop_for_comma(statement, following):
+            statement = statement.rstrip()[:-1] + ","
+        elif not (_PROMOTER_LIST_CONTINUES.search(statement) or re.match(r"(?:LIMITED|LTD|AND)\b", following, re.I)):
+            break
+        if not _PROMOTER_WRAP_LINE.match(following):
+            break
+        j += 1
+        statement = statement.rstrip() + " " + following
+    if _PROMOTER_LIST_CONTINUES.search(statement):
+        return None
+    following = lines[j + 1].strip() if j + 1 < len(lines) else ""
+    head = statement.rstrip()
+    closed = head.endswith(".") and not _CORPORATE_SUFFIX_RX.search(head)
+    if (not closed and _PROMOTER_WRAP_LINE.match(following) and not _PROMOTER_BLOCK_END.match(following)
+            and not _NOT_A_NAME_RX.search(following)):
+        return None
+    return statement if _advert_list_is_proven(statement) else None
+
+
+def _advert_list_is_proven(statement):
+    """A comma list is whole only when its last part closes it with "AND"; OCR can drop the line that did.
+    A list left open is never shown from an advert: the offer document's cover states it."""
+    tail = _take_state_promoter(_GLUED_AND_HONORIFIC_RX.sub(r"\1 AND", statement))[1].rstrip(" .")
+    if tail.endswith("&"):
+        return False
+    return "," not in tail or bool(re.search(r"\bAND\b", tail.rsplit(",", 1)[1], re.I))
+
+
+# The State as promoter is one name with commas inside it, printed as the cover prints it.
+_STATE_PROMOTER_RX = re.compile(
+    r"^\s*(?P<head>(?:THE\s+)?PRESIDENT\s+OF\s+INDIA)[,.]?\s*(?P<through>ACTING\s+THROUGH\s+(?:THE\s+)?MINISTRY\s+OF\s+[A-Z&, ]+?)"
+    r"[,.]?\s*(?P<gov>GOVERNMENT\s+OF\s+INDIA)(?P<rest>(?:\s*,|\s*AND\b).*|\s*\.?\s*)$", re.I)
+_SMALL_WORDS_RX = re.compile(r"(?<= )(Of|The|And|Acting|Through)\b")
+
+
+def _take_state_promoter(statement):
+    """(the State promoter's name or None, the rest of the list)."""
+    m = _STATE_PROMOTER_RX.match(statement)
+    if not m:
+        return None, statement
+    name = ", ".join(" ".join(m.group(g).split()).strip(" ,") for g in ("head", "through", "gov"))
+    name = _SMALL_WORDS_RX.sub(lambda w: w.group(1).lower(), name.title())
+    return name, re.sub(r"^[\s,.]*(?:AND\b)?", "", m.group("rest"), flags=re.I)
+
+
+# "GAURAV CHORDIAAND MS. KIRTI": an honorific right after the glued word proves the lost space.
+_GLUED_AND_HONORIFIC_RX = re.compile(r"([A-Za-z]{3,})AND(?=\s+(?:MR|MRS|MS|M/S)\.)", re.I)
+
+# Some covers print the lead-in alone and the list under it, closed by the next cover block ("DETAILS OF ...").
+_PROMOTER_HEADING_RX = re.compile(
+    r"^\s*(?:NAMES?\s+OF\s+THE\s+)?(?:THE\s+)?PROMOTERS?\s+OF\s+(?:OUR|THE)\s+(?:COMPANY|ISSUER)\s*$")
+_ENUMERATOR_RX = re.compile(r"(?:\bAND\s+)?\(\s*[IVX]{1,4}\s*\)", re.I)
+_PROMOTER_HEADING_LINES = 5
+
+
+def _read_headed_list(lines, i, evidence):
+    """The names under a bare "PROMOTERS OF ... COMPANY" heading, or [] unless every part is a name."""
+    following = [ln.strip() for ln in lines[i + 1:i + 2 + _PROMOTER_HEADING_LINES]]
+    end = next((n for n, ln in enumerate(following) if ln.startswith("DETAILS OF")), None)
+    if not end:
+        return []
+    statement = " ".join(following[:end])
+    if _ENUMERATOR_RX.match(statement):
+        statement = _ENUMERATOR_RX.sub(",", statement).replace(";", ",")
+    elif statement != statement.upper() or not all(
+            _PROMOTER_LIST_CONTINUES.search(ln) for ln in following[:end - 1]):
+        return []  # one name per line has no separators to split on
+    if _NOT_A_NAME_RX.search(statement):
+        return []
+    names = _split_promoter_statement(statement, evidence) or []
+    parts = [p for p in re.split(r",|\bAND\b", statement, flags=re.I) if p.strip(" .")]
+    return names if len(names) == len(parts) else []
 
 
 # The cover statement sits on the first pages of every SEBI ICDR offer document.
@@ -1500,10 +1603,13 @@ def _split_promoter_statement(raw, document):
     """The names, or None when which "AND" separates two promoters cannot be told."""
     raw = (raw or "").strip()
     raw = re.split(r"\s{2,}|(?<=[a-z])\s+INITIAL PUBLIC", raw)[0]
-    raw = _unglue_and(raw, document)
+    raw = _unglue_and(_GLUED_AND_HONORIFIC_RX.sub(r"\1 AND", raw), document)
+    state, raw = _take_state_promoter(raw)
+    if state is None and re.search(r"\bACTING\s+THROUGH\b", raw, re.I):
+        return None  # a State promoter in a wording not read here is never shown in pieces
     if _RUN_TOGETHER_RX.search(raw):
         return None
-    names = []
+    names = [state] if state else []
     segments = raw.split(",")
     parts = []
     for n, segment in enumerate(segments):
@@ -1531,7 +1637,8 @@ def _split_promoter_statement(raw, document):
             name = name.strip(".")
         # "&" and "/" are kept: a promoter can be a firm ("Jallan & Sons") or
         # carry a joint name ("A/B Holdings"); dropping them lost the row (#545).
-        if 3 <= len(name) <= 60 and re.match(r"^[A-Za-z][A-Za-z .'&/\-]+$", name):
+        if (3 <= len(name) <= 60 and re.match(r"^[A-Za-z][A-Za-z .'&/()\-]+$", name)
+                and name.count("(") == name.count(")")):
             names.append(name)
     return names
 
@@ -1596,11 +1703,13 @@ def read_cover_promoters(page_texts):
                                           or re.match(r"\s*(?:LIMITED|LTD|AND)\b", lines[j + 1], re.I)
                                           or line == line.upper() and _promoter_list_wraps(statement, lines[j + 1])):
                 j += 1
+                if _stop_for_comma(statement, lines[j]):
+                    statement = statement.rstrip()[:-1] + ","
                 statement = statement.rstrip() + " " + lines[j].strip()
             if _PROMOTER_LIST_CONTINUES.search(statement):
                 cut_page = index  # the page ended mid-list
                 continue
-            if _RUN_TOGETHER_RX.search(statement):
+            if _RUN_TOGETHER_RX.search(_take_state_promoter(statement)[1]):
                 cut_page = index  # another copy of the statement may read whole
                 continue
             names = _split_promoter_statement(statement, evidence)
@@ -1609,6 +1718,15 @@ def read_cover_promoters(page_texts):
             # More names first, then more of each name: a copy that wraps inside the last one is cut short.
             if (len(names), sum(map(len, names))) > (len(best), sum(map(len, best))):
                 best, best_page = names, index
+    if not best and cut_page is None:
+        # Only when no statement line was read, so a list read today cannot change.
+        for index, text in page_texts[:_PROMOTER_COVER_PAGES]:
+            lines = (text or "").split("\n")
+            for i, line in enumerate(lines):
+                if _PROMOTER_HEADING_RX.match(line):
+                    names = _read_headed_list(lines, i, evidence)
+                    if len(names) > len(best):
+                        best, best_page = names, index
     return best, best_page if best else cut_page
 
 
@@ -2402,7 +2520,9 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     prom, prom_names = None, []
     pn = next((i for i, ln in enumerate(lines) if promoter_statement_tail(ln) is not None), -1)
     if pn >= 0:
-        prom_names = _split_promoter_statement(promoter_statement_tail(lines[pn]), promoter_evidence(page_texts))
+        statement = _advert_statement(lines, pn)
+        prom_names = (None if statement is None
+                      else _split_promoter_statement(statement, promoter_evidence(page_texts)))
         prom = prom_names[0] if prom_names else None
     list_unclear = prom_names is None or any(_STOP_INSIDE_NAME_RX.search(name) for name in prom_names)
     if list_unclear and (prom_names is None or _STOP_INSIDE_NAME_RX.search(prom)):
