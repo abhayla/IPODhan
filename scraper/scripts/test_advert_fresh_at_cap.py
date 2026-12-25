@@ -7,7 +7,11 @@ import unittest
 import extract_filing as ef
 
 
-def read(row, floor="52", cap="57", extra=()):
+TOTAL = "Total Offer Size 2,64,00,000 13,723.00 2,64,00,000 15,043.00"
+OFS = "Offer for Sale 52,00,000 2,704.00 52,00,000 2,964.00"
+
+
+def read(row, floor="52", cap="57", extra=(OFS, TOTAL)):
     lines = ["PRICE BAND: ₹%s TO ₹%s PER EQUITY SHARE" % (floor, cap),
              "THE FLOOR PRICE IS %s AND THE CAP PRICE IS %s" % (floor, cap),
              "(₹ in lakhs)", row] + list(extra)
@@ -32,6 +36,21 @@ class AdvertFreshAtCap(unittest.TestCase):
 
     def test_publishes_nothing_when_the_floor_column_does_not_match(self):
         self.assertIsNone(read("Fresh Issue 2,12,00,000 1,019.00 2,12,00,000 12,079.00").get("value"))
+
+    def test_publishes_nothing_when_one_digit_of_the_cap_amount_is_misread(self):
+        self.assertIsNone(read(SHRIRAM.replace("12,079", "12,029")).get("value"))
+
+    def test_publishes_nothing_without_the_printed_total(self):
+        self.assertIsNone(read(SHRIRAM, extra=(OFS,)).get("value"))
+
+    def test_the_offer_sentence_never_stands_in_for_an_unproven_cap_column(self):
+        sentence = "FRESH ISSUE OF UP TO 2,12,00,000 EQUITY SHARES AGGREGATING UP TO R 11,019.00 MILLION"
+        row = "Fresh Issue 2,12,00,000 11,019.00 2,12,00,000 1,279.00"
+        self.assertIsNone(read(row, extra=(OFS, TOTAL, sentence)).get("value"))
+
+    def test_a_fixed_amount_issue_with_one_misread_amount_is_not_read_as_a_moving_one(self):
+        row = "Fresh Issue 3,60,36,036 40,000.00 3,30,57,851 40,100.00"
+        self.assertIsNone(read(row, floor="111", cap="121", extra=()).get("value"))
 
     def test_publishes_nothing_without_a_cap_price(self):
         emit = ef.Emitter("PRICE_BAND_AD")
