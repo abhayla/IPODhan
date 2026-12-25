@@ -1,0 +1,114 @@
+"""Objects-of-the-issue layouts read from REAL filings (row E-read-objects-27dec).
+
+Each fixture under scraper/tests/fixtures/objects-layouts/ is the pdfplumber text (and ruled tables) of the
+pages the reader needs, taken from the document at its "url". Amounts were checked against the PDF page image.
+"""
+
+import copy
+import json
+import os
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import objects_of_offer as oo  # noqa: E402
+import offer_text_facts as facts  # noqa: E402
+
+FIX = os.path.join(HERE, "..", "tests", "fixtures", "objects-layouts")
+
+
+def load(name):
+    with open(os.path.join(FIX, name + ".json"), encoding="utf-8") as fh:
+        doc = json.load(fh)
+    return [(int(i), t) for i, t in doc["pages"]], {int(k): v for k, v in doc.get("tables", {}).items()}
+
+
+def read(pages, tables):
+    return facts.read_objects_table(pages, lambda i: tables.get(i, []))
+
+
+def amounts(result):
+    return [i["printed_amount"] for i in result["items"]]
+
+
+@pytest.mark.parametrize("name,page,unit,expected", [
+    # lettered sub-rows summed into their numbered object; the column paid from the net proceeds
+    ("sillverton-industries", 133, "million", [1329.16, 600.0, 373.25]),
+    # one object, no general corporate purposes row, equal to the net proceeds
+    ("incred-holdings-ltd", 153, "million", [7066.55]),
+    # "Fund Raise Objective" heading, table carried over to the next page
+    ("meta-tech-ventures", 81, "lakhs", [950.64, 183.52]),
+    # "Total Estimated Cost" equal to the deployment column
+    ("paptech-corp-ltd", 94, "lakhs", [1600.0, 1550.0, None]),
+    # lower-case lettered rows with a description column
+    ("yogiraj-powertech-ltd", 89, "lakhs", [4028.82, 700.0]),
+    # headed "Objects of the Offer", with no "utilisation of net proceeds" line near it
+    ("a-j-packaging-ltd", 93, "lakhs", [700.0, 2930.0, None]),
+    # headed "Purpose"
+    ("watrana-rentals-ltd", 89, "lakhs", [9812.67, None]),
+    # no ruling lines, column headings repeated on the next page
+    ("swara-baby-products-ltd", 139, "million", [1982.06, 1000.0, 275.0, None]),
+])
+def test_real_layouts_are_read(name, page, unit, expected):
+    got = read(*load(name))
+    assert got["reason"] is None and got["page"] == page
+    assert amounts(got) == expected
+    assert {i["printed_unit"] for i in got["items"]} == {unit}
+
+
+def test_labels_are_the_filings_whole_words():
+    got = read(*load("sillverton-industries"))
+    assert [i["label"] for i in got["items"]][1:] == [
+        "Repayment and/or pre-payment, in part or full, of certain borrowings availed by our Company",
+        "General corporate purposes"]
+    assert got["items"][0]["label"].endswith("Manufacturing Facility and repayment of bridge loan")
+    swara = read(*load("swara-baby-products-ltd"))
+    assert swara["items"][3]["label"] == ("Funding inorganic growth through unidentified acquisitions and other "
+                                          "strategic initiatives and general corporate purposes")
+
+
+def replaced(pages, old, new, only=None):
+    return [(i, t.replace(old, new) if only is None or i in only else t) for i, t in pages]
+
+
+@pytest.mark.parametrize("name,old,new", [
+    ("incred-holdings-ltd", "7,066.55", "7,166.55"),       # net proceeds no longer match the list
+    ("yogiraj-powertech-ltd", "4,728.82", "4,928.82"),
+    ("sillverton-industries", "2,302.41", "2,402.41"),
+])
+def test_a_list_that_does_not_add_up_to_the_net_proceeds_stays_blank(name, old, new):
+    pages, tables = load(name)
+    assert read(replaced(pages, old, new), tables)["items"] == []
+
+
+def test_an_unpriced_list_needs_each_amount_printed_twice():
+    pages, tables = load("a-j-packaging-ltd")
+    pages = [(i, t if i in (93, 94) else t.replace("700.00", "").replace("2930.00", "").replace("2,930.00", ""))
+             for i, t in pages]
+    assert read(pages, tables)["items"] == []
+
+
+def test_a_cost_table_whose_issue_share_differs_stays_blank():
+    pages, tables = load("paptech-corp-ltd")
+    tables = copy.deepcopy(tables)
+    for rows in tables[94]:
+        for row in rows:
+            for k in range(len(row) - 1, -1, -1):
+                if row[k] == "1,600.00":
+                    row[k] = "900.00"
+                    break
+    assert read(pages, tables)["items"] == []
+
+
+@pytest.mark.parametrize("name", ["carlsberg-india", "encube-ethicals-ltd"])
+def test_a_pure_offer_for_sale_is_proven(name):
+    got = oo.read_objects_of_offer(load(name)[0])
+    assert got["state"] == "STATED_NONE" and got["reason"] == oo.NO_FRESH_ISSUE_REASON
+
+
+def test_a_fresh_issue_printed_anywhere_else_still_blocks_the_pure_offer_answer():
+    pages = load("carlsberg-india")[0] + [(600, "The Fresh Issue will be used as described above.")]
+    assert oo.read_objects_of_offer(pages)["reason"] == oo.FRESH_ISSUE_ELSEWHERE_REASON

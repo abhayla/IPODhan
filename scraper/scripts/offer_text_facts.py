@@ -9,6 +9,7 @@ A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lin
 
 import re
 
+import objects_layouts
 import objects_of_offer
 
 _LINE_TOLERANCE = 3
@@ -881,6 +882,11 @@ def read_objects_table(page_texts, tables_for_page):
     if not found:
         fallback = _confirmed_text_table(page_texts)
         if not fallback:
+            proven = objects_layouts.read(page_texts, tables_for_page) or objects_layouts.read_numbered_text(
+                page_texts, objects_of_offer.read_objects_of_offer(page_texts))
+            if proven:
+                proven["items"] = _join_split_initials(proven["items"], page_texts)
+                return _whole_words_only({**proven, "reason": None})
             return {"items": [], "page": None, "reason": "objects_table_not_found"}
         fallback["items"] = _join_split_initials(fallback["items"], page_texts)
         return _whole_words_only(fallback)
