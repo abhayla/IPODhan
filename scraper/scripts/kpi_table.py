@@ -913,7 +913,7 @@ def read_period_figures(page_texts, reads=None):
     for (period, basis), cell in _note_ratios(page_texts).items():
         # Another row printing a different figure for the year keeps it blank: neither is picked.
         if any(not _same(cell["value"], r[0], False) for r in seen.get(("debtToEquity", period), ())
-               if not r[6] and r[1] in (basis, None)):
+               if not r[6] and (basis is None or r[1] in (basis, None))):
             continue
         sets = [b for p, b in figures if p == period and b is not None]
         target = basis if basis is not None or not sets else sets[0]

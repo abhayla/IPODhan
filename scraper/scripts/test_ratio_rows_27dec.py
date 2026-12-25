@@ -76,6 +76,11 @@ def test_a_table_that_prints_another_figure_leaves_the_year_blank():
     assert END not in _cells(SHEET, NOTE, other)
 
 
+def test_a_sheet_naming_no_basis_is_checked_against_every_table():
+    other = "Based on Restated Consolidated Financial Information\n" + _table("Debt Equity Ratio").replace("0.53", "0.28")
+    assert END not in _cells(SHEET, NOTE, other)
+
+
 # InCred price band advert, the row a 14 Dec read stored as revenue (E-incred-revenue-misread).
 def test_an_adverts_contribution_percentages_are_not_amounts():
     row = ("IFSL's contribution to our total revenue from operations (%) 99.65 99.81 99.85 99.91 99.72")
