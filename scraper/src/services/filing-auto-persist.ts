@@ -938,6 +938,8 @@ export interface CandidateDocument {
   updatedAt: Date | null;
   /** Round 4: read by the gate to decode a `MANUAL_REVIEW` block's `EXTRACTOR_VERSION`. */
   extractionError?: string | null;
+  /** false = set aside (foreign-document repair). */
+  isActive?: boolean | null;
 }
 
 export interface AutoPersistResult {
@@ -1231,6 +1233,11 @@ export function selectPendingFilings(
     const type = String(doc.type ?? '').toUpperCase();
     if (!isExtractableDocType(type)) {
       skipped.push(`${type}: not an extractable doc type`);
+      continue;
+    }
+    // The version stamp is per type, so reading a switched-off report would also mark the right one done.
+    if (type === ANCHOR_DOC_TYPE && doc.isActive === false) {
+      skipped.push(`${type}: switched off`);
       continue;
     }
     if (!doc.sha256) {
@@ -1675,8 +1682,6 @@ export interface AutoPersistDeps {
     companyName: string;
     /** The SELECTED row and its already-verified store path (round-2 MAJOR-1). */
     document: { documentId: string; pdfPath: string };
-    /** A version re-read of an already-COMPLETED report. */
-    reread?: boolean;
   }) => Promise<AnchorAutoOutcome>;
   /**
    * Item 9 (OD-90): the corrigendum's suggestion step. Optional like the anchor route: absent,
@@ -1975,6 +1980,7 @@ export function buildAutoPersistDeps(
         type: (r as { type: string }).type,
         storedType: (r as { storedType?: string }).storedType,
         sha256: (r as { sha256?: string | null }).sha256 ?? null,
+        isActive: (r as { isActive?: boolean | null }).isActive ?? null,
         extractionStatus: (r as { extractionStatus?: string | null }).extractionStatus ?? null,
         extractedAt: (r as { extractedAt?: Date | null }).extractedAt ?? null,
         retryCount: (r as { retryCount?: number | null }).retryCount ?? 0,
@@ -2186,7 +2192,6 @@ async function runAnchorDocument(
       // re-select the newest anchor row (a second active row would be stamped
       // COMPLETED without having been extracted) and must not download.
       document: { documentId: doc.id, pdfPath: ctx.pdfPath },
-      reread: ctx.previousStatus === 'COMPLETED',
     });
   } catch (error) {
     outcome = {

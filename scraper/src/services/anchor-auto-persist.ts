@@ -201,8 +201,6 @@ export interface AnchorAutoPersistArgs {
    * deadline-checked extract loop.
    */
   document: PinnedAnchorDocument;
-  /** The document was COMPLETED before this run: a version re-read. */
-  reread?: boolean;
 }
 
 /**
@@ -221,7 +219,7 @@ export async function runAnchorAutoPersist(
   let failure: { kind: AnchorScrapeFailureKind; reason: string } | undefined;
   const summary = await persistAnchorReport(
     args.ipoId,
-    { companyName: args.companyName, apply: true, reread: args.reread },
+    { companyName: args.companyName, apply: true },
     {
       scrapeAnchorReport: async (id, name) => {
         const outcome = await scrapeAnchorInvestorsDetailed(db, id, name, args.document);
