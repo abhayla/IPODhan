@@ -23,6 +23,7 @@ describe('buildCorrigendumSuggestionRunner — a notice no rule reads', () => {
   it('still opens one item for a person (OD-339)', async () => {
     const written: Array<{ fieldName: string }> = [];
     const db = {
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => written.slice(0, 1) }) }) }),
       insert: () => ({
         values: (row: { fieldName: string }) => ({
           onConflictDoNothing: () => ({ returning: async () => (written.push(row), [{ id: 'c1' }]) }),

@@ -37,6 +37,8 @@ const IPO_B = '00000000-0000-4000-8000-00000000c9b1';
 const IPO_D = '00000000-0000-4000-8000-00000000c9d1';
 const IPO_E = '00000000-0000-4000-8000-00000000c9e1';
 const DOC_E = '00000000-0000-4000-8000-00000000c9e2';
+const IPO_F = '00000000-0000-4000-8000-00000000c9f1';
+const DOC_F = '00000000-0000-4000-8000-00000000c9f2';
 const DOC_A = '00000000-0000-4000-8000-00000000c9a2';
 const DOC_B = '00000000-0000-4000-8000-00000000c9b2';
 const DOC_C = '00000000-0000-4000-8000-00000000c9c2';
@@ -52,7 +54,7 @@ let db: ReturnType<typeof drizzle<typeof schema>>;
 const noRedis = { get: async () => null, set: async () => 'OK', del: async () => 0, keys: async () => [] } as never;
 
 async function cleanup() {
-  const ids = [IPO_A, IPO_B, IPO_D, IPO_E];
+  const ids = [IPO_A, IPO_B, IPO_D, IPO_E, IPO_F];
   await db.delete(schema.dataConflicts).where(inArray(schema.dataConflicts.ipoId, ids));
   await db.delete(schema.fieldSources).where(inArray(schema.fieldSources.ipoId, ids));
   await db.delete(schema.fieldProtectionMetadata).where(inArray(schema.fieldProtectionMetadata.ipoId, ids));
@@ -208,6 +210,15 @@ describe.skipIf(!DATABASE_URL)('item 9 (OD-90) — corrigendum suggestions in th
     expect((await value()).totalSharesAtCap).toBe(2507200);
     const held = await db.select().from(schema.fieldProtectionMetadata).where(eq(schema.fieldProtectionMetadata.ipoId, IPO_E));
     expect(held.some((h) => h.fieldName === 'totalSharesAtCap' && h.isProtected)).toBe(true);
+  });
+
+  it('OD-339: a notice whose figures we have no row for still opens one item', async () => {
+    await seed(IPO_F, DOC_F, 'item9-rays-f');
+    await recordCorrigendumSuggestions(db as never, {
+      ipoId: IPO_F, documentId: DOC_F,
+      pages: [{ page: 1, ocr: false, text: 'CORRIGENDUM. The table shall be read as follows:\nTotal Issue Size 25,07,200 Equity Shares' }],
+    });
+    expect(await suggestionsFor(IPO_F)).toHaveLength(1);
   });
 
   // PR #989 review MINOR 5: two concurrent accepts of the SAME suggestion — exactly one writes.

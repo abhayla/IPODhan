@@ -251,17 +251,45 @@ export function isNoticeFigure(row: { evidence?: unknown } | null | undefined): 
   return !!e && e.rule === NOTICE_FIGURE_RULE;
 }
 
-/** Sentences no rule maps are one item per notice, and a notice with nothing readable still gets it. */
-export function noticeItems(parsed: ParsedSuggestion[], pages: CorrigendumPage[], figures: number): ParsedSuggestion[] {
+/** Sentences no rule maps are one item per notice. */
+export function noticeItems(parsed: ParsedSuggestion[]): ParsedSuggestion[] {
   const mapped = parsed.filter((s) => s.fieldName !== UNKNOWN_FIELD);
   const unknown = parsed.filter((s) => s.fieldName === UNKNOWN_FIELD);
-  if (unknown.length === 0 && (mapped.length > 0 || figures > 0)) return mapped;
-  const first = unknown[0] ?? {
-    fieldName: UNKNOWN_FIELD, tableName: 'ipos', proposedValue: null, statedOldValue: null,
-    quote: normalise(pages[0]?.text ?? ''), page: pages[0]?.page ?? 1, ocr: pages[0]?.ocr ?? false, ocrConfidence: null,
-  };
-  const quote = (unknown.length > 0 ? unknown.map((s) => s.quote).join(' | ') : first.quote).slice(0, 2000);
-  return [...mapped, { ...first, quote }];
+  if (unknown.length === 0) return mapped;
+  return [...mapped, { ...unknown[0], quote: unknown.map((s) => s.quote).join(' | ').slice(0, 2000) }];
+}
+
+/** Every notice has at least one item: none opens when we hold no row for its figure, or already show it. */
+async function ensureNoticeItem(
+  db: Db,
+  args: { ipoId: string; documentId: string; pages: CorrigendumPage[] },
+  result: RecordResult
+): Promise<void> {
+  const [existing] = await db.select({ id: dataConflicts.id }).from(dataConflicts).where(eq(dataConflicts.documentId, args.documentId)).limit(1);
+  if (existing) return;
+  const page = args.pages[0];
+  const rows = await db
+    .insert(dataConflicts)
+    .values({
+      ipoId: args.ipoId,
+      tableName: 'ipos',
+      rowKey: '',
+      fieldName: UNKNOWN_FIELD,
+      source1: 'DRHP',
+      value1: null,
+      source2: 'DRHP',
+      value2: null,
+      severity: 'WARNING',
+      documentId: args.documentId,
+      suggestionKey: suggestionKey(args.documentId, UNKNOWN_FIELD, 'whole notice'),
+      evidence: { origin: CORRIGENDUM_ORIGIN, rule: NOTICE_FIGURE_RULE, quote: normalise(page?.text ?? '').slice(0, 2000), page: page?.page ?? 1 },
+    })
+    .onConflictDoNothing({ target: dataConflicts.suggestionKey })
+    .returning({ id: dataConflicts.id });
+  if (rows.length > 0) {
+    result.inserted++;
+    result.ids.push(rows[0].id);
+  }
 }
 
 /** A notice prints lakhs or millions; net worth may be stored in crore. The old figure shows which. */
@@ -339,7 +367,7 @@ export async function recordCorrigendumSuggestions(
   args: { ipoId: string; documentId: string; pages: CorrigendumPage[] }
 ): Promise<RecordResult> {
   const figures = noticeFigures(args.pages);
-  const parsed = noticeItems(parseCorrigendumSuggestions(args.pages), args.pages, figures.length);
+  const parsed = noticeItems(parseCorrigendumSuggestions(args.pages));
   const result: RecordResult = { parsed: parsed.length, inserted: 0, duplicates: 0, ids: [] };
   for (const s of parsed) {
     const target = CORRIGENDUM_FIELD_TARGETS[s.fieldName];
@@ -387,6 +415,7 @@ export async function recordCorrigendumSuggestions(
     }
   }
   await recordNoticeFigures(db, args, figures, result);
+  await ensureNoticeItem(db, args, result);
   return result;
 }
 

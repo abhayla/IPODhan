@@ -29,9 +29,8 @@ describe('noticeFigures (OD-339)', () => {
     expect(rows.every((r) => r.printed === null && r.quote.length > 0)).toBe(true);
   });
 
-  it('opens at least one item for a notice with nothing readable (Harit)', () => {
-    const p = pages('harit');
-    const figures = noticeFigures(p);
-    expect(noticeItems(parseCorrigendumSuggestions(p), p, figures.length).length + figures.length).toBeGreaterThan(0);
+  it('keeps one item for unread sentences and none it cannot quote (Harit)', () => {
+    const unknown = noticeItems(parseCorrigendumSuggestions(pages('harit'))).filter((s) => s.proposedValue === null);
+    expect(unknown.length).toBeLessThanOrEqual(1);
   });
 });
