@@ -289,9 +289,17 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
     }
 
     let value: unknown;
-    if (camelFieldName === 'openDate') value = parseBSEDate(row.Start_Dt);
-    else if (camelFieldName === 'closeDate') value = parseBSEDate(row.End_Dt);
-    else if (camelFieldName === 'faceValue') {
+    if (camelFieldName === 'openDate' || camelFieldName === 'closeDate') {
+      // Both dates or neither: BSE's board can carry a same-day window, which is not a bidding
+      // window (an issue stays open at least three working days).
+      const open = parseBSEDate(row.Start_Dt);
+      const close = parseBSEDate(row.End_Dt);
+      if (!open || !close) return { outcome: 'NOT_AVAILABLE_YET' };
+      if (close <= open) {
+        return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: BSE window ${open} to ${close} is not a bidding window` };
+      }
+      value = camelFieldName === 'openDate' ? open : close;
+    } else if (camelFieldName === 'faceValue') {
       // The shared mapper rounds (Rs 2.50 -> 3); keep the printed decimal value.
       const printed = parseFloat(String(detail.Face_Value || ''));
       value = Number.isFinite(printed) && printed > 0 ? printed : undefined;
