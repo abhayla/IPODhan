@@ -14,6 +14,14 @@ export function priceLabel(fixed: boolean): 'Issue price' | 'Price band' {
   return fixed ? 'Issue price' : 'Price band';
 }
 
+/** What happens to an individual bid above the individual limit. A fixed-price offer has no NII category: its
+ * offer document has two parts, individuals at the minimum application size and everyone else. */
+export function largerBidNote(fixed: boolean): string {
+  return fixed
+    ? 'is counted in the other applicants\u2019 part of the offer, with companies and institutions'
+    : 'is counted as non-institutional (NII)';
+}
+
 export type SaleType = 'Fresh capital only' | 'Offer for sale only' | 'Fresh capital and offer for sale';
 
 /** Sale type is claimed only when the sizes prove it; an unknown split returns null (row hidden). */

@@ -31,3 +31,15 @@ describe('CategoryReservationSection: maximum allottees and the anchor sentence'
     expect(screen.queryByText(/includes anchor investor allocation/i)).toBeNull();
   });
 });
+
+describe('CategoryReservationSection: fixed-price anchor sentence (OD-356)', () => {
+  it('says there is no anchor round only when the anchor block is not applicable', () => {
+    render(<CategoryReservationSection reservationData={empty} allocationPct={pct} fixedPrice anchorNotApplicable />);
+    expect(screen.getByText(/fixed-price offer has no anchor investor round/i)).toBeTruthy();
+  });
+
+  it('says nothing about anchors on a fixed price whose type is not established', () => {
+    render(<CategoryReservationSection reservationData={empty} allocationPct={pct} fixedPrice />);
+    expect(screen.queryByText(/anchor investor/i)).toBeNull();
+  });
+});
