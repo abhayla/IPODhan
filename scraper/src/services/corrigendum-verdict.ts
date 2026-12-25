@@ -144,7 +144,7 @@ function readCountTable(segment: string, r: Reading): boolean {
 
 /** "The Market Maker Reservation Portion shall be read as" with no count readable after it (Harit). */
 function readRedefinition(text: string, r: Reading): void {
-  const re = new RegExp(`${MARKET_MAKER}\\W{0,3}sha[l1i]{2}\\s*(?:now\\s*)?be\\s*read\\s*as`, 'i');
+  const re = new RegExp(`${MARKET_MAKER}\\W{0,3}sha[l1i]{2}\\s*(?:now\\s*)?be\\s*read\\s*as[\\s\\S]{0,40}?reserved\\s*portion\\s*\\w?of\\s*up\\s*to`, 'i');
   if (re.test(text) && r.values.marketMakerShares === undefined) r.unread.add('marketMakerShares');
 }
 
@@ -241,11 +241,23 @@ function decimal(raw: string): number {
   return Number(digits) / 100;
 }
 
+/** One printed figure with its grouping and a two-digit decimal part: "1 .642.29", "1 ,636.55". */
+const FIGURE = String.raw`\d{1,3}(?: ?[ ,.] ?\d{2,3})*? ?\. ?\d\d`;
+/** A figure from a neighbouring column right after it makes the pair unreadable. */
+const NOTHING_GLUED = String.raw`(?!\d)(?!\s*[,.]?\s*\d)(?!\s*and\s*\d)`;
+
 function readPairs(text: string, v: CorrectedValues): void {
   const nw = text.match(
-    /Net\s*Worth[\s\S]{0,80}?31\s*(?:st)?\s*March\s*,?\s*(20\d\d)\s*is\s*(\d[\d ,.]*\.\d\d)\s*shall\s*be\s*read\s*as\s*(\d[\d ,.]*\.\d\d)/i
+    new RegExp(
+      String.raw`Net\s*Worth[\s\S]{0,80}?31\s*(?:st)?\s*March\s*,?\s*(20\d\d)\s*is\s*(${FIGURE})\s*shall\s*be\s*read\s*as\s*(${FIGURE})` +
+        NOTHING_GLUED,
+      'i'
+    )
   );
-  if (nw) v.netWorth = { fiscalYear: Number(nw[1]), old: decimal(nw[2]), new: decimal(nw[3]) };
+  if (nw) {
+    const [old, next] = [decimal(nw[2]), decimal(nw[3])];
+    if (Math.abs(next - old) <= old * NEAR) v.netWorth = { fiscalYear: Number(nw[1]), old, new: next };
+  }
   const holding = text.match(
     /Promoters\s*shall\s*be\s*read\s*as\s*(\d{1,2}\.\d\d)\s*%\s*instead\s*of\s*(\d{1,2}\.\d\d)/i
   );
@@ -317,10 +329,13 @@ function readTables(
     // A share table in a layout we do not know is left for a person to check.
     if (!known && /(?:Market\s*Maker\s*Reservation\s*Portion|Fresh\s*Issue)\s*\d/i.test(text)) unclear = true;
   }
+  // A table never writes a new share count (coordinator, 26 Dec 2026): four reviews each found text that
+  // slipped a wrong number through. A count the table changes is awaited; the filed one, repeated, stands.
   for (const field of COUNT_FIELDS) {
     const seen = new Set(readings.flatMap((x) => (x.values[field] === undefined ? [] : [x.values[field]!])));
-    if (seen.size === 1) r.values[field] = [...seen][0];
-    else if (seen.size > 1 || readings.some((x) => x.unread.has(field))) r.unread.add(field);
+    const named = readings.some((x) => x.unread.has(field));
+    if (seen.size === 1 && !named && seen.has(company?.counts[field] as number)) r.values[field] = [...seen][0];
+    else if (seen.size > 0 || named) r.unread.add(field);
   }
   return unclear;
 }
@@ -408,8 +423,9 @@ export function combineVerdicts(
     new Set(group.flatMap((v) => (v.values[key] === undefined ? [] : [JSON.stringify(v.values[key])])));
   const names = (group: readonly NoticeVerdict[], key: keyof CorrectedValues) =>
     group.some((v) => v.unread.has(key as CountField));
-  const set = (key: keyof CorrectedValues, readings: Set<string>) => {
-    if (readings.size === 1) {
+  // A figure one notice repeats and another changes is awaited.
+  const set = (key: keyof CorrectedValues, readings: Set<string>, changed: boolean) => {
+    if (readings.size === 1 && !changed) {
       Object.assign(out.values, { [key]: JSON.parse([...readings][0]) });
       out.unread.delete(key as CountField);
     } else {
@@ -429,7 +445,7 @@ export function combineVerdicts(
     for (const key of VALUE_KEYS) {
       const readings = readingsOf(group, key);
       if (readings.size === 0 && !names(group, key)) continue;
-      set(key, readings);
+      set(key, readings, names(group, key));
       setOn.set(key, date);
     }
   }
@@ -443,11 +459,11 @@ export function combineVerdicts(
     const readings = readingsOf(group, key);
     if (readings.size === 0 && !names(group, key)) continue;
     if (since === undefined) {
-      set(key, readings);
+      set(key, readings, names(group, key));
       continue;
     }
     const dated = out.values[key] === undefined ? undefined : JSON.stringify(out.values[key]);
-    if (dated === undefined || (readings.size > 0 && !(readings.size === 1 && readings.has(dated)))) {
+    if (dated === undefined || names(group, key) || (readings.size > 0 && !(readings.size === 1 && readings.has(dated)))) {
       delete out.values[key];
       out.unread.add(key as CountField);
     }

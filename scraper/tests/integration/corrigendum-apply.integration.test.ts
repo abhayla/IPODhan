@@ -91,15 +91,15 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
     await db.execute(sql`DELETE FROM field_protection_metadata WHERE ipo_id = ${IPO}::uuid`);
   });
 
-  it('corrects again a count the old filing wrote back', async () => {
+  it('awaits again a count the old filing wrote back', async () => {
     await seed();
     const total = async () =>
-      Number((await one(sql`SELECT total_shares_at_cap AS n FROM ipo_valuation WHERE ipo_id = ${IPO}::uuid`)).n);
+      (await one(sql`SELECT total_shares_at_cap AS n FROM ipo_valuation WHERE ipo_id = ${IPO}::uuid`)).n;
     await applyCorrections(db, IPO, noRedis);
-    expect(await total()).toBe(2507200);
+    expect(await total()).toBeNull();
     await db.execute(sql`UPDATE ipo_valuation SET total_shares_at_cap = 2499200 WHERE ipo_id = ${IPO}::uuid`);
     await applyCorrections(db, IPO, noRedis);
-    expect(await total()).toBe(2507200);
+    expect(await total()).toBeNull();
     const receipt = await one(sql`SELECT source, data_lineage->>'docType' AS doc_type FROM field_sources
       WHERE ipo_id = ${IPO}::uuid AND table_name = 'ipo_valuation' AND field_name = 'totalSharesAtCap'`);
     expect(receipt).toEqual({ source: 'DRHP', doc_type: 'CORRIGENDUM' });
@@ -113,11 +113,10 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
     expect(details.shares_post_issue).toBeNull();
     // The amount worked from the replaced count is awaited too; no new amount is calculated.
     expect(details.fresh_issue).toBeNull();
-    // Rule 5: with no offer for sale the fresh count follows the total, and the receipt says how.
-    const fresh = await one(sql`SELECT v.fresh_shares_at_cap AS n, s.data_lineage->'calculated'->>'formula' AS formula
-      FROM ipo_valuation v JOIN field_sources s ON s.ipo_id = v.ipo_id AND s.field_name = 'freshSharesAtCap'
-     WHERE v.ipo_id = ${IPO}::uuid`);
-    expect([Number(fresh.n), fresh.formula]).toEqual([2507200, 'fresh = total - offer for sale']);
+    // The corrected counts are awaited too, never written from a table.
+    const counts = await one(sql`SELECT total_shares_at_cap AS total, fresh_shares_at_cap AS fresh
+      FROM ipo_valuation WHERE ipo_id = ${IPO}::uuid`);
+    expect([counts.total, counts.fresh]).toEqual([null, null]);
     const open = await one(sql`SELECT count(*) AS n FROM data_conflicts
       WHERE ipo_id = ${IPO}::uuid AND field_name = 'sharesPostIssue' AND resolved_at IS NULL`);
     expect(Number(open.n)).toBe(1);
@@ -176,7 +175,7 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
   });
 
   // Two notices across two passes: the second corrects what the first wrote.
-  it('lets a later notice correct an earlier correction, then has nothing left to do', async () => {
+  it('keeps the figures awaited after a later notice changes them again', async () => {
     await seed();
     await applyCorrections(db, IPO, noRedis);
     const later = '00000000-0000-4000-9332-000000000003';
@@ -187,7 +186,7 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
     await applyCorrections(db, IPO, noRedis);
     const stored = await one(sql`SELECT d.market_maker_shares AS mm, v.total_shares_at_cap AS total, v.fresh_shares_at_cap AS fresh
       FROM ipo_details d JOIN ipo_valuation v ON v.ipo_id = d.ipo_id WHERE d.ipo_id = ${IPO}::uuid`);
-    expect([Number(stored.mm), Number(stored.total), Number(stored.fresh)]).toEqual([128000, 2512000, 2512000]);
+    expect([stored.mm, stored.total, stored.fresh]).toEqual([null, null, null]);
     expect(await applyCorrections(db, IPO, noRedis)).toEqual([]);
     await db.execute(sql`DELETE FROM documents WHERE id = ${later}::uuid`);
     await seed();
@@ -236,16 +235,16 @@ describe.skipIf(!DATABASE_URL)('OD-339: a correction notice reaches the stored r
     await seed();
   });
 
-  it('writes the corrected figures, logs the old ones, and then has nothing left to do', async () => {
+  it('blanks the corrected counts, logs the old ones, and then has nothing left to do', async () => {
     const changed = await applyCorrections(db, IPO, noRedis);
     expect(changed.length).toBeGreaterThan(0);
     const details = await one(sql`SELECT market_maker_shares FROM ipo_details WHERE ipo_id = ${IPO}::uuid`);
-    expect(Number(details.market_maker_shares)).toBe(126400);
+    expect(details.market_maker_shares).toBeNull();
     const fin = await one(sql`SELECT net_worth, promoter_holding_post_issue FROM financial_data WHERE ipo_id = ${IPO}::uuid`);
     // 73.72 held, "instead of 73.71" printed: left alone.
     expect([Number(fin.net_worth), Number(fin.promoter_holding_post_issue)]).toEqual([16.37, 73.72]);
     const log = await one(sql`SELECT value1, value2 FROM data_conflicts WHERE ipo_id = ${IPO}::uuid AND field_name = 'marketMakerShares'`);
-    expect(log).toMatchObject({ value1: '120000', value2: '126400' });
+    expect(log).toMatchObject({ value1: '120000', value2: 'not readable in the notice' });
     expect(await applyCorrections(db, IPO, noRedis)).toEqual([]);
   });
 });

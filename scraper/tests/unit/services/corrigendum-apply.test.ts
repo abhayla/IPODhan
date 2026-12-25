@@ -9,7 +9,12 @@ const read = (name: string) =>
 const apar = readNotice(read('apar').pages, { floor: 71, cap: 75 });
 const harit = readNotice(read('harit').pages, { floor: 114, cap: 120 });
 const incredBand = { floor: 123, cap: 130 };
-const six = (read('incred-six-notices').notices as Array<{ pages: string[] }>).map((n) => readNotice(n.pages, incredBand));
+const six = (read('incred-six-notices').notices as Array<{ pages: string[] }>).map((n) =>
+  readNotice(n.pages, incredBand, {
+    name: 'InCred Holdings',
+    counts: { ofsShares: 57234563, totalSharesCap: 115005097, freshSharesFloor: 61063502, freshSharesCap: 57770534 },
+  })
+);
 
 const none: StoredFigures = { filed: new Set(), ipo: null, details: null, valuations: [], financialData: null, statements: [] };
 const aparStored: StoredFigures = {
@@ -40,15 +45,15 @@ const planned = (...args: Parameters<typeof planCorrections>) =>
   Object.fromEntries(planCorrections(...args).map((c) => [`${c.table}.${c.column}`, c.value]));
 
 describe('planCorrections', () => {
-  it('Apar: applies what the notice names, awaits the garbled post-issue count, works nothing out', () => {
+  it('Apar: applies the old and new pair, shows corrected share counts as awaited', () => {
     expect(planned(apar, aparStored)).toEqual({
-      'ipo_valuation.totalSharesAtCap': 2507200,
-      // Rule 5: the filing says there is no offer for sale, so all of the offer is the fresh issue.
-      'ipo_valuation.freshSharesAtCap': 2507200,
-      'ipo_valuation.sharesAtCap': 2507200,
+      'ipo_valuation.totalSharesAtCap': null,
+      // No offer for sale, so the fresh count changed with the offer.
+      'ipo_valuation.freshSharesAtCap': null,
+      'ipo_valuation.sharesAtCap': null,
       // 18.74 crore was the replaced count times the price, and no filing prints the new amount.
       'ipo_details.freshIssue': null,
-      'ipo_details.marketMakerShares': 126400,
+      'ipo_details.marketMakerShares': null,
       'ipo_details.sharesPostIssue': null,
       'financial_statements.netWorth': 1636.55,
       'financial_data.netWorth': 16.37,
@@ -69,20 +74,20 @@ describe('planCorrections', () => {
     expect(all).toHaveLength(720);
     for (const order of all) {
       const verdict = combineVerdicts(order.map((i) => six[i]), order.map(() => '2026-12-09'));
+      // The counts the table changes are awaited; the unchanged amounts and offer for sale stay.
       expect(planned(verdict, incredStored)).toEqual({
-        // Rule 5: corrected fresh shares plus the offer for sale.
-        'ipo_valuation.totalSharesAtFloor': 118298064,
-        'ipo_valuation.totalSharesAtCap': 115005096,
-        'ipo_valuation.freshSharesAtFloor': 61063501,
-        'ipo_valuation.freshSharesAtCap': 57770533,
-        'ipo_details.sharesPostIssue': 728831535,
+        'ipo_valuation.totalSharesAtFloor': null,
+        'ipo_valuation.totalSharesAtCap': null,
+        'ipo_valuation.freshSharesAtFloor': null,
+        'ipo_valuation.freshSharesAtCap': null,
+        'ipo_details.sharesPostIssue': null,
       });
     }
   });
 
   it('awaits a count two notices of one date read differently', () => {
-    const good = six[1];
-    const other = { ...good, values: { ...good.values, freshSharesCap: 57770633 } };
+    const good = { ...six[1], values: { freshSharesCap: 57770534 }, unread: new Set<never>() };
+    const other = { ...good, values: { freshSharesCap: 57770633 } };
     const verdict = combineVerdicts([good, other], ['2026-12-09', '2026-12-09']);
     expect(planned(verdict, incredStored)['ipo_valuation.freshSharesAtCap']).toBeNull();
   });

@@ -183,6 +183,10 @@ export function planCorrections(
         } else if (sale === undefined || storedFresh === null || storedFresh + sale !== total) {
           setFresh(null);
         }
+      } else if (unread.has(totalField) && !unread.has(freshField) && (noSale || sale === undefined)) {
+        // The offer changed and nothing says the fresh issue did not.
+        newFresh = undefined;
+        setFresh(null);
       } else if (unread.has(freshField)) {
         // A part was replaced and cannot be read, so the old total cannot stand either.
         setTotal(null);
@@ -202,12 +206,18 @@ export function planCorrections(
       const cap = num(row.priceCap) ?? num(stored.ipo?.priceRangeMax);
       const amount = (table: FigureTable, target: StoredRow | null, column: string, was: number | null, now?: number) => {
         const old = num(target?.[column]);
-        if (old !== null && cap && was !== null && now !== undefined && fromSuperseded(old, now * cap, was * cap)) {
+        // With the new count awaited, an amount that is exactly the old count times the price goes with it.
+        const superseded =
+          old !== null && cap && was !== null &&
+          (now !== undefined ? fromSuperseded(old, now * cap, was * cap) : Math.abs(old - was * cap) <= was * cap * ROUNDING);
+        if (superseded) {
           put(table, target, column, null);
         }
       };
-      amount('ipo_details', stored.details, 'freshIssue', storedFresh, newFresh);
-      amount('ipos', stored.ipo, 'issueSize', storedTotal, newTotal);
+      if (newFresh !== undefined || changes.some((c) => c.rowId === row.id && c.column === 'freshSharesAtCap'))
+        amount('ipo_details', stored.details, 'freshIssue', storedFresh, newFresh);
+      if (newTotal !== undefined || changes.some((c) => c.rowId === row.id && c.column === 'totalSharesAtCap'))
+        amount('ipos', stored.ipo, 'issueSize', storedTotal, newTotal);
     }
   }
 }

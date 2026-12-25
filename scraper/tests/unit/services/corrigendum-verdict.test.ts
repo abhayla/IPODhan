@@ -12,27 +12,25 @@ const pages = (name: string): string[] =>
 describe('readNotice on the real notices', () => {
   it('Apar: takes the named figures; the garbled post-issue count is unread', () => {
     const v = readNotice(pages('apar'), { floor: 71, cap: 75 });
+    // The corrected share counts are awaited, never written from a table.
     expect(v.values).toEqual({
-      totalSharesFloor: 2507200,
-      totalSharesCap: 2507200,
-      marketMakerShares: 126400,
       netWorth: { fiscalYear: 2026, old: 1642.29, new: 1636.55 },
       promoterHoldingPost: { old: 73.71, new: 73.65 },
     });
-    expect([...v.unread]).toEqual(['sharesPostIssue']);
+    expect([...v.unread].sort()).toEqual(['marketMakerShares', 'sharesPostIssue', 'totalSharesCap', 'totalSharesFloor']);
     expect([...v.topics]).toEqual(expect.arrayContaining(['offer_shares', 'net_worth', 'holding']));
     expect(v.topics.has('price') || v.topics.has('dates')).toBe(false);
   });
 
   it('InCred: reads the corrected table; the garbled total row is unread, not added up', () => {
     const v = readNotice(pages('incred'), { floor: 123, cap: 130 });
-    expect(v.values).toEqual({
-      freshSharesFloor: 61063501,
-      freshSharesCap: 57770533,
-      ofsShares: 57234563,
-      sharesPostIssue: 728831535,
-    });
-    expect([...v.unread]).toEqual(['totalSharesFloor', 'totalSharesCap']);
+    expect(v.values).toEqual({});
+    expect([...v.unread].sort()).toEqual(
+      ['freshSharesCap', 'freshSharesFloor', 'ofsShares', 'sharesPostIssue', 'totalSharesCap', 'totalSharesFloor']
+    );
+    // A count the filing already prints stands.
+    const filed = readNotice(pages('incred'), { floor: 123, cap: 130 }, { name: 'InCred Holdings', counts: { ofsShares: 57234563 } });
+    expect(filed.values).toEqual({ ofsShares: 57234563 });
   });
 
   it.each([[{ floor: null, cap: null }], [{ floor: 200, cap: 210 }]])('InCred: a price that proves no cell (%o) takes no number', (price) => {
@@ -99,7 +97,8 @@ describe('a table that is not certainly this notice\'s corrected table', () => {
 
   it('reads the known layout', () => {
     const v = readNotice([`as disclosed: ${oldRows} ${cue} ${newRows}`]);
-    expect([v.values.totalSharesCap, v.values.marketMakerShares]).toEqual([2507200, 126400]);
+    expect(v.values.totalSharesCap).toBeUndefined();
+    expect([...v.unread]).toEqual(expect.arrayContaining(['totalSharesCap', 'marketMakerShares']));
   });
 
   it.each(['', ' Equity Shares', ' Equity Shares of Rs 10 each', ' 5%', ' Nos.', ' lakhs', ' Upto'])(
@@ -132,7 +131,7 @@ describe('a table that is not certainly this notice\'s corrected table', () => {
     nothing(readNotice([`${cue} ${newRows}`], undefined, company));
     nothing(readNotice([`APAR ADVERTISERS LIMITED ${cue} ${newRows}`], undefined, { ...company, counts: {} }));
     const ours = readNotice([`APAR ADVERTISERS LIMITED ${cue} ${newRows}`], undefined, company);
-    expect(ours.values.totalSharesCap).toBe(2507200);
+    expect(ours.unread.has('totalSharesCap')).toBe(true);
   });
 
   it('awaits the Harit cell only for a page naming the company, with a filed figure to compare', () => {
@@ -143,6 +142,22 @@ describe('a table that is not certainly this notice\'s corrected table', () => {
     expect(read({ ...company, name: 'Zyxwvu Limited' })).toEqual([]);
     expect(read({ ...company, counts: {} })).toEqual([]);
   });
+
+  it.each([
+    'shall be read as 5.04% of the Issue instead of 5.06%',
+    'shall be read as 1,26,400 Equity Shares',
+  ])('blanks no market maker count for a sentence unlike Harit\'s: %s', (text) => {
+    const company = { name: 'Harit Proteins Limited', counts: { marketMakerShares: 120000 } };
+    nothing(readNotice([`HARIT PROTEINS LIMITED Market Maker Reservation Portion ${text}`], undefined, company));
+  });
+
+  it.each(['1,636.55 1,500.12', '1,636.55, 1,500.12 and 1,400.10', '1,636.55 3 .45', '9,636.55'])(
+    'takes no net worth pair when a figure is glued on or far off: %s',
+    (after) => {
+      const v = readNotice([`Net Worth as at 31 March 2026 is 1,642.29 shall be read as ${after}`]);
+      expect(v.values.netWorth).toBeUndefined();
+    }
+  );
 
   it('changes nothing when a floor and cap row carries words or a third count', () => {
     for (const put of ['57.770,533 Nos. 7.500.00', '57.770,533 7.500.00 57.770,633 7.500.00']) {
