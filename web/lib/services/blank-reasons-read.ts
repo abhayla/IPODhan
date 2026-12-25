@@ -192,7 +192,13 @@ const filled = (v: unknown): boolean =>
  */
 export async function loadBlankReasons(
   ipo: BlankIpo,
-  served: { financialData: object | null | undefined; statements: ReadonlyArray<unknown>; listingNotConfirmed?: boolean }
+  served: {
+    financialData: object | null | undefined;
+    statements: ReadonlyArray<unknown>;
+    listingNotConfirmed?: boolean;
+    /** The figure the valuation card computes at read time; it is in no stored row. */
+    priceToBook?: unknown;
+  }
 ): Promise<BlankReasons> {
   const redis = getRedisClient();
   let evidenceUnread = false;
@@ -251,6 +257,9 @@ export async function loadBlankReasons(
   const registrar = row.registrar ?? (row.registrarRelation as Row | null)?.name;
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   const price = row.priceRangeMax ?? row.priceRangeMin;
+  // The yearly tables print these from the statement rows, so a blank stored column is not a blank page.
+  const printed = (...columns: string[]) =>
+    (served.statements as ReadonlyArray<Row>).some((r) => columns.some((c) => filled(r[c])));
 
   const has: Record<BlankFieldKey, boolean> = {
     'ipos.priceRangeMax': filled(price),
@@ -291,12 +300,12 @@ export async function loadBlankReasons(
       statements as unknown as Parameters<typeof hasFinancialsContent>[1],
       num(row.priceRangeMax)
     ),
-    'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps),
+    'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps) || printed('epsBasic', 'epsDiluted'),
     'financial_data.peRatio': filled(f.peRatio),
-    'financial_data.roe': filled(stated?.roe ?? f.roe),
-    'financial_data.roce': filled(f.roce),
-    'financial_data.debtToEquity': filled(f.debtToEquity),
-    'financial_data.priceToBook': filled(f.priceToBook),
+    'financial_data.roe': filled(stated?.roe ?? f.roe) || printed('roe', 'ronw'),
+    'financial_data.roce': filled(f.roce) || printed('roce'),
+    'financial_data.debtToEquity': filled(f.debtToEquity) || printed('debtToEquity'),
+    'financial_data.priceToBook': filled(served.priceToBook ?? f.priceToBook),
     'ipos.objectives': filled(row.objectives),
     promoterHolding: filled(f.promoterHoldingPreIssue) && filled(f.promoterHoldingPostIssue),
     promoters: promoters.length > 0,
@@ -343,7 +352,7 @@ export async function loadBlankReasons(
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);
   const offerTermsFiled = (ipo.documents ?? []).some((doc) => OFFER_TERMS.has(String((doc as Row).type)));
-  return blankReasons(has, {
+  const reasons = blankReasons(has, {
     status: ipo.status,
     openDate: day(row.openDate),
     listingDate: day(row.listingDate),
@@ -352,4 +361,6 @@ export async function loadBlankReasons(
     typeNotApplicable: typeNotApplicableFields(ipo),
     ...evidence,
   });
+  if (reasons.promoterHolding && filled(f.promoterHoldingPreIssue)) reasons.onlyAfterIssue = true;
+  return reasons;
 }

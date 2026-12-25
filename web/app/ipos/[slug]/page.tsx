@@ -27,7 +27,7 @@ import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
 import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
-import { computedUpiCutoff, derivedFieldsOn, netOfferBlankReasonHolds, netOfferShares } from '@/lib/ipo-detail/derived-fields';
+import { computedUpiCutoff, netOfferShares } from '@/lib/ipo-detail/derived-fields';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
@@ -521,6 +521,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       financialData: pagePe ? { ...financialData, peRatio: String(pagePe.peRatio) } : financialData,
       statements: financialStatementRows,
       listingNotConfirmed,
+      priceToBook: readTime.priceToBook,
     }
   );
   const blank = blankLabels(blankReasons);
@@ -860,12 +861,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       }
                     : null
                 }
-                netOfferBlankInFiling={netOfferBlankReasonHolds({
-                  status: ipo.status,
-                  blankInFiling: countsBlankInFiling(openFailures, documents),
-                  documents,
-                  counts: [ipoDetails?.qibSharesOffered, ipoDetails?.niiSharesOffered, ipoDetails?.retailSharesOffered],
-                })}
                 expected={
                   switchOn('ENABLE_IPO_SHARE_COUNTS') && !valuation?.freshSharesAtCap && !valuation?.sharesAtCap &&
                   // A corrigendum can revise the amounts and counts, so nothing is worked out while one is on file.

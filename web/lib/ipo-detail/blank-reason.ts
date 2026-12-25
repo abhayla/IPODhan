@@ -71,6 +71,8 @@ export type BlankFieldKey = keyof typeof BLANK_FIELDS;
 export type BlankReasons = Partial<Record<BlankFieldKey, BlankReason>> & {
   /** The offer document page behind a FILING_DISAGREES reason. */
   pages?: Partial<Record<BlankFieldKey, number>>;
+  /** Promoter holding before the issue is shown; only the one after it is blank. */
+  onlyAfterIssue?: boolean;
 };
 
 export interface BlankContext {
@@ -149,6 +151,7 @@ function labelsFor(keys: readonly BlankFieldKey[], reasons: BlankReasons, reason
     if (reasons.financials === reason && k.startsWith('financial_data.')) return [];
     if (wholeContact && CONTACT.includes(k)) return k === CONTACT[0] ? ['Company contact details'] : [];
     // The only way the anchor book is not applicable.
+    if (k === 'promoterHolding' && reasons.onlyAfterIssue) return ['Promoter holding after the issue'];
     if (k === 'anchor' && reason === 'NOT_APPLICABLE') return [`${BLANK_FIELDS[k].label} (a fixed-price issue has no anchor round)`];
     // The only way the objects are not applicable.
     if (k === 'ipos.objectives' && reason === 'NOT_APPLICABLE') {

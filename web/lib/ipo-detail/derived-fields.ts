@@ -3,9 +3,6 @@
  * an input is missing or the inputs disagree.
  */
 
-/** Net offer only: on for staging, off for production (D94). The UPI cut-off rule is shown everywhere (OD-315). */
-export const derivedFieldsOn = (env: Record<string, string | undefined> = process.env): boolean => env.DEPLOY_SLOT === 'staging';
-
 export interface NetOfferInput {
   segment: string | null;
   issueShares: number | null;
@@ -37,26 +34,6 @@ export function netOfferShares(i: NetOfferInput): number | null {
   // A fixed-price issue has no institutional category: the sum below then has to close without it.
   const categories = [(qib ?? 0) + nii + retail, (qib ?? 0) + (i.anchor ?? 0) + nii + retail];
   return categories.some((sum) => Math.abs(sum - net) <= SHARE_SLACK) ? net : null;
-}
-
-/**
- * "The document leaves the counts blank" is said only while it is true of what the reader sees: bids not yet
- * closed, a red herring the latest offer document, and no category count shown.
- */
-export function netOfferBlankReasonHolds(i: {
-  status: string;
-  blankInFiling: boolean;
-  documents: ReadonlyArray<{ type: string }> | null | undefined;
-  counts: ReadonlyArray<number | null | undefined>;
-}): boolean {
-  const types = (i.documents ?? []).map((d) => d.type);
-  return (
-    i.blankInFiling &&
-    (i.status === 'OPEN' || i.status === 'UPCOMING') &&
-    types.includes('RHP') &&
-    !types.includes('PROSPECTUS') &&
-    i.counts.every((c) => c === null || c === undefined)
-  );
 }
 
 /** SEBI's T+3 circular (SEBI/HO/CFD/TPD1/CIR/P/2023/140): UPI mandates are accepted up to 5 PM on the close date. */
