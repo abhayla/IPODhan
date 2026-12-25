@@ -27,6 +27,14 @@ class NoAnchorStatementTest(unittest.TestCase):
                      "The Offer has no Anchor Investor Portion unless the Company decides otherwise."):
             self.assertIsNone(read_no_anchor_page(pages(text)), text)
 
+    def test_other_conditional_wordings_are_not_a_statement(self):
+        for text in ("Assuming the Offer does not have an Anchor Investor Portion, the shares move.",
+                     "To the extent there is no Anchor Investor Portion in this Offer, it is added back.",
+                     "If, as per Reg. 32 of the SEBI ICDR Regulations, the Offer has no Anchor Investor Portion, it lapses.",
+                     "If under Rs. 10 lakh the Issue has no anchor portion, it lapses.",
+                     "The Offer does not include an Anchor Investor Portion of less than Rs 200 lakhs."):
+            self.assertIsNone(read_no_anchor_page(pages(text)), text)
+
     def test_boilerplate_and_silence_say_nothing(self):
         for text in ('"Anchor Investor Portion" Up to 60% of the QIB Portion, which may be allocated',
                      "A Bid cannot be submitted for more than 60% of the QIB Category under the Anchor Investor Portion.",
