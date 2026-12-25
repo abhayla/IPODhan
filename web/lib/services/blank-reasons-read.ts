@@ -14,6 +14,9 @@ import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { db } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { switchOn } from '@ipodhan/shared/utils/slot-switches';
+import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
+import { restatedStatementTable } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
+import { printedValuation } from './printed-valuation';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { notApplicableFieldKeys, type ApplicabilityIpo } from '@/lib/ipo-field-applicability';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
@@ -250,6 +253,10 @@ export async function loadBlankReasons(
     ),
   ]);
 
+  // The valuation card prints the offer document's three-year weighted RoNW.
+  const valuationRows = await new IpoValuationRepository(db, redis).listByIpo(ipo.id).catch(() => []);
+  const weightedRonw = printedValuation(valuationRows)?.ronwWeighted3y;
+
   const row = ipo as unknown as Row;
   const d = (ipo.ipoDetails ?? {}) as Row;
   const f = (served.financialData ?? {}) as Row;
@@ -263,6 +270,10 @@ export async function loadBlankReasons(
     (served.statements as ReadonlyArray<Row>).some((r) => columns.some((c) => filled(r[c])));
   // ROCE and debt to equity appear only in the document tables, which a frozen page does not render.
   const tablesShown = documentFinancialTablesOn() && ipo.status !== 'WITHDRAWN' && ipo.status !== 'DELISTED';
+
+  const showsRonwRow = restatedStatementTable(served.statements as Parameters<typeof restatedStatementTable>[0]).rows.some(
+    (r) => /RoNW|Return on net worth/.test(r.label)
+  );
 
   const has: Record<BlankFieldKey, boolean> = {
     'ipos.priceRangeMax': filled(price),
@@ -313,7 +324,9 @@ export async function loadBlankReasons(
     ),
     'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps) || printed('epsBasic', 'epsDiluted'),
     'financial_data.peRatio': filled(f.peRatio),
-    'financial_data.roe': filled(stated?.roe ?? f.roe) || printed('roe', 'ronw'),
+    // The page calls all of these a return on equity or net worth, the yearly table's worked-out one included.
+    'financial_data.roe':
+      [stated?.roe ?? f.roe, stated?.ronw ?? f.ronw, weightedRonw].some(filled) || printed('roe', 'ronw') || showsRonwRow,
     'financial_data.roce': filled(f.roce) || (tablesShown && printed('roce')),
     'financial_data.debtToEquity': filled(f.debtToEquity) || (tablesShown && printed('debtToEquity')),
     'financial_data.priceToBook': filled(served.priceToBook ?? f.priceToBook),

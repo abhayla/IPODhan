@@ -158,6 +158,17 @@ describe('the note never names what the page shows (E-c38-untrue-page-statements
     expect(reasons).toHaveProperty(['financial_data.debtToEquity']);
   });
 
+  it('drops return on equity where the table works it out from profit and net worth', async () => {
+    const worked = { fiscalYear: 2026, periodEnd: '2026-03-31', unit: 'CRORE', pat: '7.04', netWorth: '16.37', revenue: '50', ronw: null, roe: null };
+    const reasons = await load({ statements: [worked] });
+    expect(reasons).not.toHaveProperty(['financial_data.roe']);
+  });
+
+  it('drops return on equity where the key figures tile prints the stored RoNW', async () => {
+    const reasons = await load({ statements: [], financialData: { ronw: '18.40' } });
+    expect(reasons).not.toHaveProperty(['financial_data.roe']);
+  });
+
   it('says only the holding after the issue is missing when the one before is shown', async () => {
     const reasons = await load({ financialData: { promoterHoldingPreIssue: '100.00', promoterHoldingPostIssue: null } });
     expect(reasons.onlyAfterIssue).toBe(true);
