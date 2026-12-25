@@ -525,6 +525,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     }
   );
   const blank = blankLabels(blankReasons);
+  // OD-351: the offer document's own row. A corrigendum can revise it, so it is not shown while one is on file.
+  const printedNetOffer = (documents ?? []).some((d) => d.type === 'CORRIGENDUM' || /corrigend/i.test(d.url ?? ''))
+    ? null
+    : (ipoDetails?.netOfferShares ?? null);
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -880,20 +884,19 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       })
                     : null
                 }
-                netOfferShares={
-                    netOfferShares({
-                        segment: ipo.segment ?? null,
-                        issueShares: toNum(valuation?.totalSharesAtCap ?? null),
-                        issueSizeInr: toNum(ipo.issueSize ?? null),
-                        capPrice: ipo.priceRangeMax,
-                        qib: toNum(ipoDetails?.qibSharesOffered ?? null),
-                        nii: toNum(ipoDetails?.niiSharesOffered ?? null),
-                        retail: toNum(ipoDetails?.retailSharesOffered ?? null),
-                        anchor: toNum(ipoDetails?.anchorSharesOffered ?? null),
-                        employee: toNum(ipoDetails?.employeeSharesOffered ?? null),
-                        marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
-                      })
-                }
+                netOfferShares={printedNetOffer ?? netOfferShares({
+                    segment: ipo.segment ?? null,
+                    issueShares: toNum(valuation?.totalSharesAtCap ?? null),
+                    issueSizeInr: toNum(ipo.issueSize ?? null),
+                    capPrice: ipo.priceRangeMax,
+                    qib: toNum(ipoDetails?.qibSharesOffered ?? null),
+                    nii: toNum(ipoDetails?.niiSharesOffered ?? null),
+                    retail: toNum(ipoDetails?.retailSharesOffered ?? null),
+                    anchor: toNum(ipoDetails?.anchorSharesOffered ?? null),
+                    employee: toNum(ipoDetails?.employeeSharesOffered ?? null),
+                    marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
+                })}
+                netOfferPrinted={printedNetOffer !== null}
                 isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
               />
               <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />

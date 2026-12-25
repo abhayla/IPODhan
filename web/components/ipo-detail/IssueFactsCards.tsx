@@ -21,6 +21,8 @@ interface IssueFactsCardsProps {
   expected?: ExpectedShares | null;
   /** Worked out from the reserved portions; null leaves the row out. */
   netOfferShares?: number | null;
+  /** The figure is the offer document's own "Net Offer" row, not our subtraction. */
+  netOfferPrinted?: boolean;
   /** Shown for a LISTED issue only. */
   isin: string | null;
 }
@@ -100,7 +102,7 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     structure.push({
       label: 'Net offer to public',
       value: `${p.netOfferShares.toLocaleString('en-IN')} shares`,
-      note: 'Calculated by us: issue shares less reserved portions',
+      note: p.netOfferPrinted ? 'Printed in the offer document' : 'Calculated by us: issue shares less reserved portions',
     });
   }
   if (issue.length === 0 && structure.length === 0) return null;
