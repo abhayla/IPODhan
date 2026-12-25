@@ -30,6 +30,10 @@ export interface BlankCauseField {
   reader?: string[];
   /** Document types that could carry it. */
   docs?: string[];
+  /** Every reader name is needed (default: any one is enough). */
+  parts?: boolean;
+  /** The reader answers for a whole table or list, so a value there does not prove this cell was read. */
+  composite?: boolean;
   exchange?: boolean;
   /** Page fields this one is calculated from. */
   inputs?: string[];
@@ -43,8 +47,8 @@ export const BLANK_CAUSE_FIELDS: ReadonlyMap<string, BlankCauseField> = new Map(
   registry.fields.map((f) => [f.key, f])
 );
 
-/** When the reader's answers started to be kept (PR 2278). A read before this has none through no fault. */
-export const ANSWERS_KEPT_SINCE = '2026-12-27T00:00:00.000Z';
+/** A later document supersedes an earlier one: the prospectus fills the RHP's placeholders. */
+const RANK: Readonly<Record<string, number>> = { PROSPECTUS: 3, RHP: 2, PRICE_BAND_AD: 1 };
 
 export interface BlankCauseEvidence {
   notApplicable?: boolean;
@@ -61,6 +65,8 @@ export interface BlankCauseEvidence {
   refusal?: { rule: string };
   sourceAsked?: boolean;
   blankInputs?: string[];
+  /** ISO instant from which this slot keeps reader answers (its first stored answers), supplied by the caller. */
+  answersKeptSince: string;
   /** Another site prints a value: we may not claim the document does not. No number is kept. */
   anotherSiteShows?: boolean;
 }
@@ -77,36 +83,53 @@ export function pickBlankCause(field: BlankCauseField, e: BlankCauseEvidence): P
   if (e.notApplicable) return picked('NOT_APPLICABLE');
   if (e.notAnnounced) return picked('NOT_ANNOUNCED_YET');
 
-  const carrying = field.reader ? e.documents.filter((d) => field.docs?.includes(d.type)) : [];
-  const answers = carrying
-    .filter((d) => d.readByCurrentReader)
-    .flatMap((d) => (field.reader ?? []).flatMap((n) => (d.answers?.[n] ? [{ documentId: d.id, name: n, ...d.answers[n]! }] : [])));
-  const answered = (...states: string[]) => answers.find((a) => states.includes(a.s));
-  const at = (a: { documentId: string; name: string; p?: number }) => ({ documentId: a.documentId, field: a.name, page: a.p });
-
-  const absent = answers.find((a) => a.s === 'STATED_NOT_PRINTED' && isStatedAbsenceReason(a.r));
-  if (absent && !answered('VALUE') && !e.anotherSiteShows) {
-    const cause = NOTHING_TO_STATE_REASONS.has(absent.r!) ? 'NOT_APPLICABLE' : 'NOT_PRINTED';
-    return picked(cause, { ...at(absent), reason: absent.r });
-  }
   if (e.filingDisagrees) return picked('FILING_DISAGREES', { ...e.filingDisagrees });
-
   if (field.reader) {
-    if (carrying.length === 0) return picked('NO_DOCUMENT', { docs: field.docs });
-    const unread = carrying.find(
-      (d) => !d.readByCurrentReader || (!d.answers && (!d.readAt || d.readAt < ANSWERS_KEPT_SINCE))
-    );
-    if (unread) return picked('NOT_READ_YET', { documentId: unread.id });
+    const fromDocuments = pickFromDocuments(field, e);
+    if (fromDocuments) return fromDocuments;
+  } else if (e.refusal) {
+    return picked('REFUSED', { ...e.refusal });
   }
-
-  const missed = answered('MISSED', 'LOW_CONFIDENCE_OCR');
-  if (missed && !answered('VALUE')) return picked('READER_MISSED', at(missed));
-  if (e.refusal) return picked('REFUSED', { ...e.refusal });
-  const refused = answered('REFUSED');
-  if (refused && !answered('VALUE')) return picked('REFUSED', { ...at(refused), rule: refused.r });
-  const value = answered('VALUE');
-  if (value) return picked('READ_NOT_PUBLISHED', at(value));
   if (field.exchange && e.sourceAsked) return picked('SOURCE_NO_ANSWER');
   if (field.inputs && e.blankInputs?.length) return picked('INPUT_MISSING', { inputs: e.blankInputs });
   return picked('UNKNOWN');
+}
+
+/** The cause the stored documents prove, or null when they prove none. */
+function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): PickedCause | null {
+  const names = field.reader ?? [];
+  const carrying = e.documents
+    .filter((d) => field.docs?.includes(d.type))
+    .sort((a, b) => (RANK[b.type] ?? 0) - (RANK[a.type] ?? 0));
+  if (carrying.length === 0) return picked('NO_DOCUMENT', { docs: field.docs });
+
+  const unread = (d: BlankCauseEvidence['documents'][number]) =>
+    !d.readByCurrentReader || (!d.answers && (!d.readAt || Date.parse(d.readAt) < Date.parse(e.answersKeptSince)));
+  const answersOf = (d: BlankCauseEvidence['documents'][number]) =>
+    unread(d) ? [] : names.flatMap((n) => (d.answers?.[n] ? [{ documentId: d.id, name: n, ...d.answers[n]! }] : []));
+  const answers = carrying.flatMap(answersOf);
+  const answered = (...states: string[]) => answers.find((a) => states.includes(a.s));
+  const at = (a: { documentId: string; name: string; p?: number }) => ({ documentId: a.documentId, field: a.name, page: a.p });
+  const hasValue = (n: string) => answers.some((a) => a.name === n && a.s === 'VALUE');
+  const value = (field.parts ? names.every(hasValue) : names.some(hasValue)) ? answered('VALUE') : undefined;
+
+  if (e.refusal) return picked('REFUSED', { ...e.refusal });
+  if (value && !field.composite) return picked('READ_NOT_PUBLISHED', at(value));
+  const refused = answers.find((a) => a.s === 'REFUSED' && !hasValue(a.name));
+  if (refused) return picked('REFUSED', { ...at(refused), rule: refused.r });
+
+  // Only the latest document that answers may state an absence, and not while a later one is unread.
+  const latest = carrying.findIndex((d) => answersOf(d).length > 0);
+  if (latest >= 0 && !carrying.slice(0, latest).some(unread) && !e.anotherSiteShows && !answered('VALUE')) {
+    const absent = answersOf(carrying[latest]!).find((a) => a.s === 'STATED_NOT_PRINTED' && isStatedAbsenceReason(a.r));
+    if (absent) {
+      const cause = NOTHING_TO_STATE_REASONS.has(absent.r!) ? 'NOT_APPLICABLE' : 'NOT_PRINTED';
+      return picked(cause, { ...at(absent), reason: absent.r });
+    }
+  }
+  const pending = carrying.find(unread);
+  if (pending) return picked('NOT_READ_YET', { documentId: pending.id });
+  const missed = answers.find((a) => ['MISSED', 'LOW_CONFIDENCE_OCR'].includes(a.s) && !hasValue(a.name));
+  if (missed) return picked('READER_MISSED', at(missed));
+  return null;
 }

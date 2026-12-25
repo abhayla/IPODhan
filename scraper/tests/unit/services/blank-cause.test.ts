@@ -21,7 +21,16 @@ const rhp = (over: Partial<BlankCauseEvidence['documents'][number]> = {}) => ({
   answers: {} as Record<string, { s: string; r?: string; p?: number }>,
   ...over,
 });
-const ev = (over: Partial<BlankCauseEvidence> = {}): BlankCauseEvidence => ({ documents: [rhp()], ...over });
+const ev = (over: Partial<BlankCauseEvidence> = {}): BlankCauseEvidence => ({
+  documents: [rhp()],
+  answersKeptSince: '2026-12-27T01:30:00.000Z',
+  ...over,
+});
+const get = (k: string) => BLANK_CAUSE_FIELDS.get(k)!;
+type Answers = Record<string, { s: string; r?: string }>;
+const doc = (type: string, answers: Answers | undefined, read = true) =>
+  rhp({ id: type, type, answers, readByCurrentReader: read });
+const cause = (k: string, documents: BlankCauseEvidence['documents']) => pickBlankCause(get(k), ev({ documents })).cause;
 
 describe('blank-cause registry', () => {
   it('holds the full 153-field list and every counted page field', () => {
@@ -38,7 +47,7 @@ describe('blank-cause registry', () => {
 
   it('only names reader fields the reader emits, and inputs that exist', () => {
     const dir = join(__dirname, '../../../scripts');
-    const py = readdirSync(dir).filter((n) => n.endsWith('.py')).map((n) => readFileSync(join(dir, n), 'utf8')).join('\n');
+    const py = readdirSync(dir).filter((n) => n.endsWith('.py') && !n.startsWith('test_')).map((n) => readFileSync(join(dir, n), 'utf8')).join('\n');
     for (const f of BLANK_CAUSE_FIELDS.values()) {
       for (const n of f.reader ?? []) expect(py.includes(`"${n}"`) || py.includes(`'${n}'`), `${f.key}: ${n}`).toBe(true);
       for (const i of f.inputs ?? []) expect(BLANK_CAUSE_FIELDS.has(i), `${f.key} input ${i}`).toBe(true);
@@ -59,8 +68,8 @@ describe('pickBlankCause', () => {
   });
 
   it('a printed "nothing to state" reason is NOT_APPLICABLE', () => {
-    const documents = [rhp({ answers: { risk_factors: { s: 'STATED_NOT_PRINTED', r: 'not_ascertainable_loss' } } })];
-    expect(pickBlankCause(RISK, ev({ documents })).cause).toBe('NOT_APPLICABLE');
+    const documents = [rhp({ answers: { pe_at_cap: { s: 'STATED_NOT_PRINTED', r: 'not_ascertainable_loss' } } })];
+    expect(cause('pe', documents)).toBe('NOT_APPLICABLE');
   });
 
   it('an unreviewed absence reason is not proof', () => {
@@ -98,5 +107,57 @@ describe('pickBlankCause', () => {
     expect(pickBlankCause(PE, ev({ sourceAsked: true })).cause).toBe('SOURCE_NO_ANSWER');
     expect(pickBlankCause(MCAP, ev({ blankInputs: ['shares_post'] }))).toMatchObject({ cause: 'INPUT_MISSING', proof: { inputs: ['shares_post'] } });
     expect(pickBlankCause(MCAP, ev({ blankInputs: [] })).cause).toBe('UNKNOWN');
+  });
+});
+
+describe('registry rows name the right reader', () => {
+  it.each([
+    ['co_phone', ['compliance_officer_phone']],
+    ['co_email', ['compliance_officer_email']],
+    ['co_name', ['compliance_officer']],
+    ['phone', ['company_phone']],
+    ['email', ['company_email']],
+    ['reg_phone', ['registrar_phone']],
+    ['reg_email', ['registrar_email']],
+    ['anchor_date', ['anchor_bid_date']],
+    ['emp_disc', ['employee_discount']],
+    ['syndicate', ['syndicate_members']],
+    ['sponsor', ['issue_banks']],
+    ['pe', ['pe_at_floor', 'pe_at_cap']],
+    ['ind.*.pe', undefined],
+  ])('%s', (key, reader) => {
+    expect(get(key).reader).toEqual(reader);
+  });
+});
+
+describe('one read value never hides the blank one', () => {
+  it('a missed part is READER_MISSED though another part was read', () => {
+    expect(cause('rsv.*.shares', [rhp({ answers: { rsv_qib: { s: 'VALUE' }, rsv_retail: { s: 'MISSED' } } })])).toBe('READER_MISSED');
+  });
+
+  it('a value in a whole table does not say the cell was read', () => {
+    expect(cause('fin.nav.P', [rhp({ answers: { period_figures: { s: 'VALUE' } } })])).toBe('UNKNOWN');
+  });
+});
+
+describe('two documents', () => {
+  const placeholder: Answers = { rsv_qib: { s: 'STATED_NOT_PRINTED', r: 'category_counts_printed_blank' } };
+  const rhpDoc = (a: Answers) => doc('RHP', a);
+
+  it('an RHP placeholder proves nothing while the prospectus is unread, missed or refused', () => {
+    expect(cause('rsv', [rhpDoc(placeholder), doc('PROSPECTUS', undefined, false)])).toBe('NOT_READ_YET');
+    expect(cause('rsv', [rhpDoc(placeholder), doc('PROSPECTUS', { rsv_qib: { s: 'MISSED' } })])).toBe('READER_MISSED');
+    expect(cause('rsv', [rhpDoc(placeholder), doc('PROSPECTUS', { rsv_qib: { s: 'REFUSED' } })])).toBe('REFUSED');
+  });
+
+  it('a refusal in the advert outranks a miss in the RHP', () => {
+    const documents = [rhpDoc({ price_band_cap: { s: 'MISSED' } }), doc('PRICE_BAND_AD', { price_band_cap: { s: 'REFUSED' } })];
+    expect(cause('price_band', documents)).toBe('REFUSED');
+  });
+
+  it('a value in the RHP is not hidden by an unread advert, nor is an open refusal', () => {
+    const documents = [rhpDoc({ face_value: { s: 'VALUE' } }), doc('PRICE_BAND_AD', undefined, false)];
+    expect(cause('face', documents)).toBe('READ_NOT_PUBLISHED');
+    expect(pickBlankCause(get('face'), ev({ documents, refusal: { rule: 'R-1' } })).cause).toBe('REFUSED');
   });
 });
