@@ -83,7 +83,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
 }
 
 // OD-241 (airpro, encube, svatantra, incred on staging, 25 Dec 2026): an emptied Chittorgarh fill leaves a
-// source record with no docType; the cover-headline and draft rankings must not read it as a stronger document.
+// source record with no docType; the cover-headline ranking must not read it as a stronger document.
 describe('filing-persister: a Chittorgarh source record never blocks a document value', () => {
   const COVER = { headline_source: { value: 'PROSPECTUS_COVER', check: { passed: true } } };
 
