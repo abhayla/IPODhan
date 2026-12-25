@@ -2063,7 +2063,7 @@ export function buildAutoPersistDeps(
       // OD-358: after the commit, so a failure here can never undo a completed read.
       if (ipoId && status === 'COMPLETED' && fieldAnswers) {
         try {
-          const record = { ...fieldAnswers, readAt: new Date() };
+          const record = { ...fieldAnswers, readAt: sql`now()` };
           await db
             .insert(documentFieldStatesTable)
             .values({ documentId, ...record })
