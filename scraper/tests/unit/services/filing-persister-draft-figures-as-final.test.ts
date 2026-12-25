@@ -409,6 +409,27 @@ describe('a stored figure from a lower-ranked document does not withhold the fin
     expect(written(s)).toEqual([99.72, 99.91, 99.85]);
   });
 
+  const advertOverRhp = (rhpRows: Row[]) =>
+    makeDeps({
+      rows: PERCENT_ROWS,
+      statements: [...statementReceipts('PRICE_BAND_AD', PERCENT_ROWS), ...statementReceipts('RHP', rhpRows)],
+      financial: [],
+    });
+  const rhpRows = (a: number, b: number, c: number) => [row(2024, String(a), null), row(2025, String(b), null), row(2026, String(c), null)];
+
+  it('writes the prospectus figures when the RHP printed the same ones', async () => {
+    const s = advertOverRhp(rhpRows(127270.1, 187362.1, 254992.6));
+    await persist(s.deps, textRead(), 'PROSPECTUS');
+    expect(written(s)).toEqual([127270.1, 187362.1, 254992.6]);
+  });
+
+  it('is still withheld when an RHP hidden behind the advert printed something else', async () => {
+    const s = advertOverRhp(rhpRows(90000, 120000, 170000));
+    const summary = await persist(s.deps, textRead(), 'PROSPECTUS');
+    expect(summary.skipped_cross_document_disagreement.join()).toContain('whole financial block withheld');
+    expect(written(s)).toEqual([99.72, 99.91, 99.85]);
+  });
+
   it('is still withheld when the prospectus figure is itself an OCR read', async () => {
     const s = stored('PRICE_BAND_AD');
     const summary = await persist(s.deps, textRead([0]), 'PROSPECTUS');
