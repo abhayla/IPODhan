@@ -1714,6 +1714,10 @@ export async function persistFilingExtraction(
       // No row at all: the column has never been written by a filing — the
       // cover is the best evidence there is, so it writes.
       if (!prior) return false;
+      // OD-296: a Chittorgarh fill, kept or emptied, never outranks an offer document (it carries no docType).
+      // A stored band is the exception (R-PR2290 W1): a cover printing one price must not collapse it.
+      const storedBand = column.startsWith('priceRange') && (existing as unknown as Record<string, unknown>)[column] != null;
+      if ((prior.source as string | undefined) === 'CHITTORGARH' && !storedBand) return false;
       const priorDocType = (prior.dataLineage as { docType?: string } | null | undefined)?.docType;
       // W-147 round 2 / MINOR-2: a row that exists but carries NO docType is
       // UNKNOWN provenance, not "not an ad". Round 1 read it as fail-open and
