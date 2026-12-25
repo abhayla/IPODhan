@@ -1,3 +1,4 @@
+import { anchorAmountContradictsBand } from '@ipodhan/shared/utils/anchor-amount';
 import { anchorLockInDates } from '@ipodhan/shared/utils/anchor-lock-in';
 import { INTERNAL_IPO_COLUMNS } from './internal-ipo-columns';
 import { publicDocuments } from './public-documents';
@@ -24,6 +25,19 @@ const plausibleDetails = (details: Record<string, any>) =>
     ? { ...details, promoterSharesHeld: null }
     : details;
 
+/** A misread amount is not published: the total goes, and so does each investor's, which was read the same way. */
+const provenAnchor = (anchor: Record<string, any>, bandMin: number | null, bandMax: number | null) =>
+  anchorAmountContradictsBand({ amountCrore: anchor.totalAmountRaised, shares: anchor.totalSharesOffered, bandMin, bandMax })
+    ? {
+        ...anchor,
+        totalAmountRaised: null,
+        amountWithheld: true,
+        investorList: Array.isArray(anchor.investorList)
+          ? anchor.investorList.map((investor: object) => ({ ...investor, amount: null }))
+          : anchor.investorList,
+      }
+    : anchor;
+
 export function toPublicIpo<T extends object>(row: T): T {
   const out = { ...row } as Record<string, any>;
   for (const column of INTERNAL_IPO_COLUMNS) delete out[column];
@@ -33,7 +47,7 @@ export function toPublicIpo<T extends object>(row: T): T {
   if (out.anchorInvestor) {
     // Computed here and nowhere stored: the stored lock-in columns are not read.
     out.anchorInvestor = {
-      ...out.anchorInvestor,
+      ...provenAnchor(out.anchorInvestor, out.priceRangeMin, out.priceRangeMax),
       ...anchorLockInDates({ allotmentDate: out.allotmentDate, openDate: out.openDate }),
     };
   }

@@ -22,6 +22,8 @@ interface AnchorInvestorsSectionProps {
   bidDate: string | null;
   totalSharesOffered: number | null;
   totalAmountRaised: number | null; // in ₹ Crores
+  /** The stored amount contradicts shares x price band, so no amount is shown. */
+  amountWithheld?: boolean;
   anchorInvestorsCount: number | null;
   /** The figures are still the ones the second-site fill wrote. */
   fromSecondSite?: boolean;
@@ -99,6 +101,7 @@ export function AnchorInvestorsSection({
   bidDate,
   totalSharesOffered,
   totalAmountRaised,
+  amountWithheld = false,
   anchorInvestorsCount,
   lockIn50PercentDate,
   lockInRemainingDate,
@@ -113,7 +116,7 @@ export function AnchorInvestorsSection({
   if (
     !bidDate ||
     totalSharesOffered === null ||
-    totalAmountRaised === null
+    (totalAmountRaised === null && !amountWithheld)
   ) {
     return <AnchorDataEmptyState />;
   }
@@ -166,9 +169,15 @@ export function AnchorInvestorsSection({
                   Anchor Portion
                 </p>
               </div>
-              <p className="text-lg font-bold text-foreground">
-                ₹{formatAmount(totalAmountRaised)} Cr
-              </p>
+              {totalAmountRaised === null ? (
+                <p className="text-sm text-foreground">
+                  Not confirmed yet: the figure we read does not match the shares and the price band.
+                </p>
+              ) : (
+                <p className="text-lg font-bold text-foreground">
+                  ₹{formatAmount(totalAmountRaised)} Cr
+                </p>
+              )}
             </div>
 
             {/* Total Investors */}
@@ -253,9 +262,11 @@ export function AnchorInvestorsSection({
                         <TableHead className="text-right min-w-[120px]">
                           Shares Allocated
                         </TableHead>
-                        <TableHead className="text-right min-w-[120px]">
-                          Amount (₹ Cr)
-                        </TableHead>
+                        {!amountWithheld && (
+                          <TableHead className="text-right min-w-[120px]">
+                            Amount (₹ Cr)
+                          </TableHead>
+                        )}
                         <TableHead className="text-right min-w-[100px]">
                           % of Issue
                         </TableHead>
@@ -275,9 +286,11 @@ export function AnchorInvestorsSection({
                           <TableCell className="text-right font-mono">
                             {formatNumber(investor.shares)}
                           </TableCell>
-                          <TableCell className="text-right font-mono">
-                            ₹{formatAmount(investor.amount)}
-                          </TableCell>
+                          {!amountWithheld && (
+                            <TableCell className="text-right font-mono">
+                              ₹{formatAmount(investor.amount)}
+                            </TableCell>
+                          )}
                           <TableCell className="text-right font-mono">
                             {investor.percentOfIssue.toFixed(2)}%
                           </TableCell>

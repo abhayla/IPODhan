@@ -72,3 +72,47 @@ describe('public IPO read', () => {
     expect(Object.keys(PUBLIC_IPO_COLUMNS)).not.toContain('historicalDataSource');
   });
 });
+
+// Fibe: the letter allots 2,37,04,912 shares for Rs 4,24,31,79,248 (Rs 179); the stored row was read
+// ten times too low and showed Rs 42.43 Cr.
+describe('anchor amount against shares and price band', () => {
+  const fibe = {
+    slug: 'social-worth-technologies-ltd',
+    openDate: '2026-12-10',
+    allotmentDate: '2026-12-15',
+    offeringType: 'IPO',
+    priceRangeMin: 170,
+    priceRangeMax: 179,
+    anchorInvestor: {
+      ...anchor,
+      totalSharesOffered: 23704912,
+      totalAmountRaised: '42.43',
+      investorList: [{ name: 'BLACKROCK GLOBAL FUNDS', type: 'FII', shares: 1930082, amount: 3.45484678, percentOfIssue: 8.14 }],
+    },
+  };
+  const read = async (row: Record<string, unknown>) =>
+    (await repoServing(row).findBySlug(row.slug as string)) as unknown as { anchorInvestor: Record<string, any> };
+
+  it('withholds an amount that shares x price band cannot give, on every row too', async () => {
+    const out = await read(fibe);
+    expect(out.anchorInvestor.totalAmountRaised).toBeNull();
+    expect(out.anchorInvestor.amountWithheld).toBe(true);
+    expect(out.anchorInvestor.investorList[0].amount).toBeNull();
+    expect(out.anchorInvestor.totalSharesOffered).toBe(23704912);
+    expect(out.anchorInvestor.investorList[0].shares).toBe(1930082);
+  });
+
+  it('keeps the right amount, an amount inside the band after rounding, and one with no band to judge it', async () => {
+    const ok = (over: Record<string, unknown>, amount: string) =>
+      read({ ...fibe, ...over, anchorInvestor: { ...fibe.anchorInvestor, totalAmountRaised: amount } });
+    for (const [over, amount] of [
+      [{}, '424.32'],
+      [{}, '402.98'], // at the floor price
+      [{ priceRangeMin: null, priceRangeMax: null }, '42.43'],
+    ] as const) {
+      const out = await ok(over, amount);
+      expect(out.anchorInvestor.totalAmountRaised).toBe(amount);
+      expect(out.anchorInvestor.amountWithheld).toBeUndefined();
+    }
+  });
+});
