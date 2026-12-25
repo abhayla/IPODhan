@@ -112,6 +112,7 @@ import {
 } from './cross-document-agreement.js';
 import { stripSetAside, setAsideFinancialDataColumns } from './set-aside-figures.js';
 import logger from '../utils/logger.js';
+import { documentBidDateRefused } from './document-bid-date-guard.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { fiscalYearEnded, isFullYearRow } from '@ipodhan/shared/utils/statement-period';
 import type { ReservationRepository } from '../repositories/reservation-repository.js';
@@ -2571,6 +2572,24 @@ export async function persistFilingExtraction(
     const receipted = receiptFields.findIndex((r) => r.tableName === table && r.fieldName === col);
     if (receipted !== -1) receiptFields.splice(receipted, 1);
     skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
+  }
+
+  // OD-342: open and close stay claims only where `documentBidDateRefused` allows (allotment and listing are dropped earlier).
+  // After the field rules, which need the printed pair whole to see an upside-down window.
+  for (const col of ['openDate', 'closeDate'] as const) {
+    const stored = toIsoOrUndefined(existing[col]);
+    if (iposCandidate[col] === undefined || !stored) continue;
+    let storedSource: string | null;
+    try {
+      storedSource = ((await deps.fieldSources.findByField(ipoId, 'ipos', col))?.source as string | undefined) ?? null;
+    } catch (err) {
+      logger.warn({ ipoId, col, err: err instanceof Error ? err.message : String(err) }, 'OD-342: owner of the stored date unreadable, stored date kept');
+      storedSource = null;
+    }
+    if (!documentBidDateRefused({ fieldName: col, docType: options.docType, storedValue: stored, storedSource, incomingValue: iposCandidate[col] })) continue;
+    logger.info({ ipoId, col, docType: options.docType, stored, storedSource, printed: iposCandidate[col] }, 'document bid date refused (OD-342)');
+    skippedLowerPriority.push(`ipos.${col} (${options.docType} prints '${String(iposCandidate[col])}', the ${storedSource ?? 'unrecorded'} date '${stored}' is kept, OD-342)`);
+    delete iposCandidate[col];
   }
 
   // The row's own dates are a legitimate fallback (they stop a filing that did

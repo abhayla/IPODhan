@@ -82,6 +82,7 @@ import {
   type StatusEvidence,
 } from '@ipodhan/shared/utils/ipo-status-ladder';
 import { toUtcEpochDay, toUtcEpochMs } from '../utils/date-string-parsing.js';
+import { documentBidDateRefused } from './document-bid-date-guard.js';
 import { validateFieldValue, type ValidationRule } from './field-extraction-validation.js';
 import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { resolveIpoTypeKey } from './field-plan-generator.js';
@@ -732,6 +733,13 @@ export function fallbackDoorMayReplaceStoredValue(params: {
   const { fieldName, holderSource, incomingSource } = params;
   if (fieldName === 'status' && incomingSource !== 'ADMIN' && isBackwardMove(params.storedValue, params.incomingValue)) {
     return { allowed: false, reason: 'BACKWARD_STATUS_NEEDS_EVIDENCE' };
+  }
+  // This door does not know the document type, so it refuses even a later advertisement date; the next consolidated write decides.
+  if (
+    incomingSource === 'DRHP' &&
+    documentBidDateRefused({ fieldName, docType: undefined, storedValue: params.storedValue, storedSource: holderSource, incomingValue: params.incomingValue })
+  ) {
+    return { allowed: false, reason: OUTCOME_CODE.SOURCE_PRIORITY };
   }
   const ipoType = resolveIpoTypeKey({
     id: params.ipoId,
@@ -2209,6 +2217,39 @@ export class DataConsolidationService {
             reason: OUTCOME_CODE.NO_INCOMING_VALUE,
           },
         ],
+      };
+    }
+
+    if (
+      tableName === 'ipos' &&
+      incomingSource === 'DRHP' &&
+      documentBidDateRefused({ fieldName, docType: params.incomingDocType, storedValue, storedSource: existingSource, incomingValue })
+    ) {
+      // OD-73: the differing lower-ranked value is listed for the admin. An untracked value has no second source to name.
+      const listed = existingSource !== undefined && FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION && !this.currentShadowMode;
+      if (listed) {
+        await this.logConflict({
+          ipoId,
+          tableName,
+          rowKey,
+          fieldName,
+          existingValue: storedValue,
+          existingSource,
+          incomingValue,
+          incomingSource,
+          normalizedExisting: normalizedStored,
+          normalizedIncoming,
+          severity: 'WARNING',
+          reason: OUTCOME_CODE.SOURCE_PRIORITY,
+          chosenSource: existingSource,
+        });
+      }
+      return {
+        fieldName,
+        finalValue: storedValue,
+        chosenSource: existingSource ?? incomingSource,
+        hadConflict: listed,
+        rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.SOURCE_PRIORITY }],
       };
     }
 
