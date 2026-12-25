@@ -298,6 +298,13 @@ export const FEATURE_FLAGS = {
   ENABLE_CLOSED_IPO_JOB: process.env.ENABLE_CLOSED_IPO_JOB === 'true',
 
   /**
+   * §GATE OD-344: the 22:00 IST closed-job wake downloads and reads final offer documents that are
+   * linked but were never read, at most 10 IPOs a night. Needs ENABLE_FILING_AUTO_PERSIST.
+   * Default: false
+   */
+  ENABLE_LINKED_DOC_FETCH: process.env.ENABLE_LINKED_DOC_FETCH === 'true',
+
+  /**
    * Item 5 slice s4: generate `ipo_field_plan` rows for each candidate IPO
    * the document cycle already selects, via `generateFieldPlan` +
    * `IpoFieldPlanRepository.upsertGeneratedRows`.
@@ -768,6 +775,7 @@ export function getFeatureStatus(): Record<string, boolean | number | string[]> 
     CHILD_TABLE_CONSOLIDATION: FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION,
     SECOND_SITE_HOLD: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
     FILING_AUTO_PERSIST: FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST,
+    LINKED_DOC_FETCH: FEATURE_FLAGS.ENABLE_LINKED_DOC_FETCH,
     SME_FILING_AUTO_PERSIST: FEATURE_FLAGS.ENABLE_SME_FILING_AUTO_PERSIST,
     // Item 17: logged here so a quiet 22:00 is readable as "flag off" rather
     // than investigated as "the job broke".

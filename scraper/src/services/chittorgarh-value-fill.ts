@@ -71,7 +71,7 @@ export interface ValueFillCandidate {
 
 export type ValueFillStored = Pick<
   FillPlanInput,
-  'statements' | 'financialData' | 'provenance' | 'receipts' | 'finalDocumentFiled' | 'adminHeld' | 'refusals' | 'hiddenDrafts'
+  'statements' | 'financialData' | 'provenance' | 'receipts' | 'finalDocumentFiled' | 'noOfferDocument' | 'adminHeld' | 'refusals' | 'hiddenDrafts'
 >;
 
 export interface ValueFillDeps {
@@ -220,6 +220,7 @@ async function readStored(dbx: NodePgDatabase<typeof schema>, ipoId: string): Pr
     provenance,
     receipts: evidence.receipts,
     finalDocumentFiled: evidence.documentTypes.some((t) => t === 'RHP' || t === 'PROSPECTUS'),
+    noOfferDocument: !evidence.documentTypes.some((t) => t === 'DRHP' || t === 'RHP' || t === 'PROSPECTUS'),
     adminHeld: evidence.adminHeld,
     refusals: await loadRefusedNumbers(dbx, ipoId),
     hiddenDrafts: hiddenDraftCells({

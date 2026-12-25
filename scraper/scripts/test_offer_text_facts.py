@@ -455,6 +455,226 @@ def test_a_short_unnumbered_heading_with_prose_gives_no_list():
                          ("Quality assurance", "We keep standards.")) == []
 
 
+def _page_lines(*rows):
+    """Rows of (x0, text, bold, italic, gap_before) as printed lines, top to bottom."""
+    lines, top = [], 0
+    for x0, text, bold, italic, gap in rows:
+        top += 12 + gap
+        words = [{"text": w, "x0": x0 + 20 * k, "x1": x0 + 20 * k + 16, "bold": bold, "italic": italic}
+                 for k, w in enumerate(text.split())]
+        lines.append({"words": words, "top": top, "bottom": top + 10})
+    return lines
+
+
+def _read_on(reader, *rows, head=None):
+    lines = _page_lines(*rows)
+    text = head if head is not None else "\n".join(o._text(l) for l in lines)
+    return reader([(0, text)], lambda _i: lines)
+
+
+def _B(x0, text, gap=8):
+    return (x0, text, True, False, gap)
+
+
+def _P(x0, text, gap=0):
+    return (x0, text, False, False, gap)
+
+
+def _I(x0, text, gap=0):
+    return (x0, text, False, True, gap)
+
+
+def _two_strengths(heading):
+    got = _read_on(o.read_strengths, _B(72, heading),
+                   _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                   _B(72, "Diversified product portfolio today"), _P(72, "We sell many products."),
+                   _B(72, "OUR BUSINESS STRATEGY"))
+    return [i["text"] for i in got["items"]]
+
+
+def test_the_strengths_heading_may_be_worded_as_the_filings_print_it():
+    # A J Packaging (misspelt), Maharaja Polyfab, Meta Tech / Mother Agri, Sobo Films, Shreyas (split letters).
+    for heading in ("OUR COMPETITVE STRENGTHS", "BUSINESS STRENGTH", "STRENGTHS OF THE COMPANY",
+                    "KEY STRENGTHS OF OUR COMPANY", "OUR COMPETITIVE STRE NGTHS"):
+        assert len(_two_strengths(heading)) == 2, heading
+
+
+def test_a_peer_list_heading_is_still_not_the_companys_strengths():
+    for heading in ("Strengths", "Business Strengths", "Strengths of peers"):
+        assert _two_strengths(heading) == [], heading
+
+
+def test_a_lead_in_sentence_printed_bold_is_not_a_heading():
+    # SSMD Agrotech RHP page 173.
+    got = _read_on(o.read_strengths, _B(36, "OUR STRENGTH"),
+                   _B(37, "We consider our business strengths to be the following:"),
+                   _B(25, "Comprehensive Manufacturing Network Here"), _P(43, "We run three units."),
+                   _P(43, "169 | P age"),
+                   _B(25, "Wide Range of Products Today"), _P(43, "We sell many products."),
+                   _B(36, "OUR STRATERGIES"))
+    assert [i["text"] for i in got["items"]] == ["Comprehensive Manufacturing Network Here. We run three units.",
+                                                 "Wide Range of Products Today. We sell many products."]
+
+
+def test_diagram_labels_above_the_headings_are_not_a_heading():
+    # Alps Digital RHP page 156.
+    got = _read_on(o.read_strengths, _B(54, "OUR STRENGTHS"), _B(279, "Established"), _B(278, "Distribution Network"),
+                   _B(160, "Consistent performance"),
+                   _B(54, "Established Distribution Rights and Network"), _P(54, "We distribute in three states."),
+                   _B(54, "Asset Light business model"), _P(54, "We focus on marketing."),
+                   _B(54, "OUR STRATEGIES"))
+    assert [i["text"] for i in got["items"]] == ["Established Distribution Rights and Network. We distribute in three states.",
+                                                 "Asset Light business model. We focus on marketing."]
+
+
+def test_a_bulleted_person_under_a_lettered_strength_is_not_a_strength():
+    # Sobo Films prospectus page 171.
+    got = _read_on(o.read_strengths, _B(77, "KEY STRENGTHS OF OUR COMPANY"),
+                   _B(72, "A) Strategic Location of Office"), _P(72, "We operate from Mumbai."),
+                   _B(72, "B) Experienced Promoters of Ours"), _B(72, "• Visionary Leadership - Smruti Shinde"),
+                   _P(72, "The founder leads us."),
+                   _B(77, "BUSINESS STRATEGIES OF OUR COMPANY"))
+    assert [i["text"].split(".")[0] for i in got["items"]] == ["Strategic Location of Office",
+                                                              "Experienced Promoters of Ours"]
+    assert "Visionary" not in got["items"][1]["text"]
+
+
+def test_a_future_plan_heading_ends_the_strengths_section():
+    # Game Changers RHP page 164: a strengths diagram, then the future plan in bold capitals.
+    got = _read_on(o.read_strengths, _B(56, "OUR COMPETITIVE STRENGTHS"), _B(56, "OUR FUTURE PLAN"),
+                   _B(56, "Sales expansion through new stores"), _P(56, "We will open stores."),
+                   _B(56, "Augmentation of the supply chain"), _P(56, "We will add suppliers."),
+                   _B(56, "OUR SWOT ANALYSIS"))
+    assert got["items"] == []
+
+
+_ABOUT_ONE = ("We are a manufacturer of technical fabrics with a plant in Gujarat, selling to industrial customers "
+              "across India and overseas markets.")
+
+
+def test_about_is_read_from_a_business_overview_chapter():
+    # Eco Fuel RHP page 135, K K Silk RHP page 123.
+    got = _read_on(o.read_about, _B(255, "BUSINESS OVERVIEW", 0), _B(56, "OVERVIEW"), _P(56, _ABOUT_ONE))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_about_skips_the_reading_disclaimer_under_a_repeated_heading():
+    # Sobo Films prospectus page 166.
+    disclaimer = ("Some of the information in the following section involves risks and uncertainties that you "
+                  "should read in the section titled Risk Factors of this Prospectus.")
+    got = _read_on(o.read_about, _B(245, "BUSINESS OVERVIEW", 0), _I(72, disclaimer), _B(72, "CORPORATE HISTORY"),
+                   _B(72, "BUSINESS OVERVIEW"), _P(72, _ABOUT_ONE))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_about_reads_a_primary_business_heading():
+    # Meta Tech prospectus page 118.
+    got = _read_on(o.read_about, _B(265, "OUR BUSINESS", 0), _B(57, "a. PRIMARY BUSINESS:"), _P(75, _ABOUT_ONE))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_about_reads_a_heading_with_split_letters_and_skips_the_incorporation_paragraph():
+    # Shreyas Fabtech RHP page 153.
+    history = ("The Company was incorporated in 2022 under the name of Shreyas Fabtech Limited, and in 2023 we "
+               "acquired the running business of a proprietorship concern.")
+    got = _read_on(o.read_about, _B(261, "OUR BUSI NESS", 0), _B(56, "OVERVIEW OF OUR BUSI N ESS"),
+                   _P(56, history), _P(56, _ABOUT_ONE, gap=10))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_a_lead_in_to_a_table_is_not_part_of_about():
+    # Hotel Polo Towers RHP page 234.
+    got = _read_on(o.read_about, _B(261, "OUR BUSINESS", 0), _B(72, "OVERVIEW"),
+                   _P(72, _ABOUT_ONE + " Our occupancy is as detailed below:"), _B(337, "Average Occupancy"))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_about_reads_a_business_chapter_that_has_no_overview_sub_heading():
+    # Workmates RHP page 113.
+    disclaimer = ("Some of the information in the following section involves risks and uncertainties that you "
+                  "should read in the section titled Risk Factors.")
+    history = ("Our Company was incorporated on November 14, 2018 as a private limited company under the Companies "
+               "Act, 2013, pursuant to a certificate of incorporation dated November 14, 2018.")
+    got = _read_on(o.read_about, _B(270, "OUR BUSINESS", 0), _I(53, disclaimer), _P(53, history, gap=10),
+                   _P(53, _ABOUT_ONE, gap=10))
+    assert got["value"] == _ABOUT_ONE
+
+
+def test_a_business_chapter_that_opens_with_a_sub_section_gives_no_about():
+    got = _read_on(o.read_about, _B(270, "OUR BUSINESS", 0), _B(53, "OUR PRODUCTS"), _P(53, _ABOUT_ONE))
+    assert got["value"] is None
+
+
+def test_a_lettered_list_keeps_every_letter_though_the_letters_differ_in_width():
+    # SSMD Agrotech RHP page 174: "C." and "D." start their words a little further in than "A.".
+    def line(x0, text, bold, top):
+        words = [{"text": w, "x0": x0 + 30 * k, "x1": x0 + 30 * k + 16, "bold": bold} for k, w in enumerate(text.split())]
+        return {"words": words, "top": top, "bottom": top + 10}
+
+    def head(letter, x0, text, top):
+        row = line(x0, text, True, top)
+        row["words"].insert(0, {"text": letter, "x0": 25, "x1": 35, "bold": True})
+        return row
+
+    lines = [line(36, "OUR STRENGTH", True, 0), head("A.", 52, "Comprehensive Manufacturing Network Here", 20),
+             line(43, "We run three units.", False, 32), head("C.", 49, "Efficient Resource Utilization Here", 50),
+             line(43, "We reuse by-products.", False, 62), line(36, "OUR STRATERGIES", True, 90)]
+    got = o.read_strengths([(0, "OUR STRENGTH")], lambda _i: lines)["items"]
+    assert [i["text"].split(".")[0] for i in got] == ["Comprehensive Manufacturing Network Here",
+                                                     "Efficient Resource Utilization Here"]
+
+
+def test_an_unlettered_bulleted_heading_in_a_lettered_list_gives_no_list():
+    # Sobo Films prospectus page 172.
+    got = _read_on(o.read_strengths, _B(77, "KEY STRENGTHS OF OUR COMPANY"),
+                   _B(72, "A) Strategic Location of Office"), _P(72, "We operate from Mumbai."),
+                   _B(72, "B) Experienced Promoters of Ours"), _P(72, "They lead."),
+                   _B(79, "• Integrated Business Model and Capabilities"), _P(96, "We produce content."),
+                   _B(77, "BUSINESS STRATEGIES OF OUR COMPANY"))
+    assert got["items"] == []
+
+
+def test_a_primary_business_heading_outside_the_business_chapter_is_not_read():
+    got = _read_on(o.read_about, _B(72, "OUR GROUP COMPANIES", 0), _B(72, "a. PRIMARY BUSINESS:"),
+                   _P(72, _ABOUT_ONE))
+    assert got["value"] is None
+
+
+def _list_with_third(third_heading, *after):
+    return _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
+                    _B(72, "1. Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                    _B(72, "2. Diversified product portfolio today"), _P(72, "We sell many products."),
+                    _B(72, third_heading), *after,
+                    _B(72, "OUR BUSINESS STRATEGY"))
+
+
+def test_a_far_chart_title_never_removes_a_numbered_strength():
+    got = _list_with_third("3. Strong growth in sales", _B(250, "Sales over the years"),
+                           _P(72, "Our sales have grown steadily."))
+    assert [i["text"][:25] for i in got["items"]][2] == "Strong growth in sales. O"
+    assert len(got["items"]) == 3
+
+
+def test_a_far_chart_title_in_an_unnumbered_list_leaves_no_short_list():
+    got = _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
+                   _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                   _B(72, "Diversified product portfolio today"), _P(72, "We sell many products."),
+                   _B(72, "Strong growth in sales"), _B(250, "Sales over the years"),
+                   _P(72, "Our sales have grown steadily."), _B(72, "OUR BUSINESS STRATEGY"))
+    assert got["items"] == []
+
+
+def test_a_numbered_strength_ending_in_a_lead_in_stays_in_the_list():
+    got = _list_with_third("3. We hold the following certificates:", _P(72, "Our plant is certified."))
+    assert len(got["items"]) == 3
+
+
+def test_about_is_not_taken_from_another_companys_business_overview_page():
+    got = _read_on(o.read_about, _B(72, "Acme Rival Limited", 0), _B(72, "BUSINESS OVERVIEW"),
+                   _B(56, "OVERVIEW"), _P(56, _ABOUT_ONE))
+    assert got["value"] is None
+
+
 def test_the_footnote_under_the_seller_table_is_not_read_into_the_last_name():
     # Lalbaba prints "(1) As certified by ..." and the text layer drops the digit: "() As certified by".
     path = _FIXTURE.parent / "lalbaba-engineering-ltd-rhp-cover-pages.json"
@@ -689,3 +909,212 @@ def test_a_conflict_is_told_to_readers_only_when_it_can_only_be_the_filing():
     assert not o.conflict_is_provable([_obj("Capex", 1200.2)], [cost], 24, 94)
     assert not o.conflict_is_provable([_obj("Capex", 1200.23)], [_obj("Capex", 1200.2)], 24, 94)
     assert not o.conflict_is_provable(ruled, other, 24, 25)
+
+
+def test_an_unnumbered_strength_ending_in_a_lead_in_is_not_dropped():
+    got = _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
+                   _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                   _B(72, "Diversified product portfolio today"), _P(72, "We sell many products."),
+                   _B(72, "We hold the following certificates:"), _P(72, "Our plant is certified."),
+                   _B(72, "OUR BUSINESS STRATEGY"))
+    assert len(got["items"]) == 3
+
+
+def test_two_chart_labels_after_the_first_strength_are_never_published_as_one():
+    got = _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
+                   _B(72, "Strong growth in sales"), _B(250, "Sales over the years"),
+                   _B(72, "Chart by year here"), _P(72, "Our sales have grown steadily."),
+                   _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
+                   _B(72, "Diversified product portfolio today"), _P(72, "We sell many products."),
+                   _B(72, "OUR BUSINESS STRATEGY"))
+    assert got["items"] == []
+
+
+def _inline(x0, lead, rest):
+    words = [{"text": w, "x0": x0 + 20 * k, "x1": x0 + 20 * k + 16, "bold": True, "italic": False}
+             for k, w in enumerate(lead.split())]
+    n = len(words)
+    words += [{"text": w, "x0": x0 + 20 * (n + k), "x1": x0 + 20 * (n + k) + 16, "bold": False, "italic": False}
+              for k, w in enumerate(rest.split())]
+    return words
+
+
+def _read_words(*rows):
+    lines = []
+    for top, row in enumerate(rows):
+        words = row if isinstance(row, list) else [
+            {"text": w, "x0": 58 + 20 * k, "x1": 74 + 20 * k, "bold": row[1], "italic": False}
+            for k, w in enumerate(row[0].split())]
+        lines.append({"words": words, "top": 20 * top, "bottom": 20 * top + 10})
+    return o.read_strengths([(0, "\n".join(o._text(l) for l in lines))], lambda _i: lines)
+
+
+def test_a_numbered_inline_title_list_under_strengths_is_read():
+    # Yogiraj RHP page 138, Vishwas RHP page 148.
+    got = _read_words(("SWOT ANALYSIS", True), ("STRENGTHS:", True),
+                      _inline(58, "1. Experience in public projects:", "We work for government departments."),
+                      ("This gives us a record.", False),
+                      _inline(58, "2. Wide vendor base:", "We know our suppliers well."),
+                      ("ACME LIMITED Page 137 of 325", False), ("WEAKENESS:", True))
+    assert [i["text"] for i in got["items"]] == [
+        "Experience in public projects. We work for government departments.",
+        "Wide vendor base. We know our suppliers well."]
+
+
+def test_a_numbered_inline_list_with_a_missing_number_gives_nothing():
+    got = _read_words(("SWOT ANALYSIS", True), ("STRENGTHS:", True),
+                      _inline(58, "1. Experience in public projects:", "We work for government departments."),
+                      _inline(58, "3. Wide vendor base:", "We know our suppliers well."),
+                      ("WEAKNESSES:", True))
+    assert got["items"] == []
+
+
+def test_an_unnumbered_inline_title_list_ends_at_the_future_plan():
+    # Game Changers prospectus pages 163-164.
+    got = _read_words(("OUR COMPETITIVE STRENGTHS", True),
+                      _inline(58, "Deemed Manufacturing:", "We have six units making our fabrics."),
+                      _inline(58, "International Tie-ups:", "We work with two global partners."),
+                      ("OUR FUTURE PLAN", True))
+    assert len(got["items"]) == 2
+
+
+def test_an_inline_list_interrupted_by_another_bold_heading_gives_nothing():
+    got = _read_words(("OUR COMPETITIVE STRENGTHS", True),
+                      _inline(58, "Deemed Manufacturing:", "We have six units making our fabrics."),
+                      _inline(58, "International Tie-ups:", "We work with two global partners."),
+                      ("Skilled Management Team", True), ("Our people are experienced.", False),
+                      ("OUR FUTURE PLAN", True))
+    assert got["items"] == []
+
+
+def test_a_numbered_inline_list_with_titles_not_in_bold_is_read():
+    # Vishwas Refoils prospectus pages 148-149.
+    got = _read_words(("Our Strength & Strategy", True), ("Strengths:", True),
+                      ("1. Efficient supply network: The Company has a network.", False),
+                      ("2. Strong regional presence: The Company is known locally.", False),
+                      ("Strategy:", True))
+    assert [i["text"] for i in got["items"]] == ["Efficient supply network. The Company has a network.",
+                                                 "Strong regional presence. The Company is known locally."]
+
+
+def test_a_last_numbered_item_in_another_form_leaves_no_short_list():
+    got = _read_words(("SWOT ANALYSIS", True), ("STRENGTHS:", True),
+                      _inline(58, "1. Experience in public projects:", "We work for government departments."),
+                      _inline(58, "2. Wide vendor base:", "We know our suppliers well."),
+                      ("3. Strong relations with our many", False), ("loyal customers: They buy again.", False),
+                      ("WEAKNESSES:", True))
+    assert got["items"] == []
+
+
+def test_an_unnumbered_item_with_the_colon_outside_the_bold_leaves_no_short_list():
+    got = _read_words(("OUR COMPETITIVE STRENGTHS", True),
+                      _inline(58, "Deemed Manufacturing:", "We have six units making our fabrics."),
+                      _inline(58, "International Tie-ups:", "We work with two global partners."),
+                      _inline(58, "Skilled Team", ": Our people are experienced."),
+                      ("OUR FUTURE PLAN", True))
+    assert got["items"] == []
+
+
+def test_a_bold_title_naming_opportunities_does_not_close_the_list():
+    got = _read_words(("OUR COMPETITIVE STRENGTHS", True),
+                      _inline(58, "Deemed Manufacturing:", "We have six units making our fabrics."),
+                      _inline(58, "International Tie-ups:", "We work with two global partners."),
+                      ("Growing Export Opportunities", True), ("We ship abroad.", False),
+                      ("OUR FUTURE PLAN", True))
+    assert got["items"] == []
+
+
+def test_a_table_under_utilisation_proposed_schedule_of_net_proceeds_is_found():
+    # Harit Industries RHP, page 129.
+    pages = [(9, "UTILISATION, PROPOSED SCHEDULE OF IMPLEMENTATION AND DEPLOYMENT OF NET\nPROCEEDS\n(₹ in Lakhs)\n")]
+    rows = [["Particulars", "Amount"], ["Repayment of certain loans", "4,878.00"], ["General corporate purposes", "[●]"]]
+    assert o.read_objects_table(pages, lambda i: [rows])["items"][0]["printed_amount"] == 4878.0
+
+
+def test_lettered_objects_lose_their_marker_and_breakdowns_of_a_priced_object_are_dropped():
+    gcp = ["General corporate purposes", "[●]"]
+    head = ["Particulars", "Amount"]
+    # Aditya Creative: the lettered rows are the objects, under a heading that carries their first words.
+    got = _objects([head, ["Funding working capital", "3,114.68"],
+                    ["Funding the capital expenditure requirements for", ""],
+                    ["a) the acquisition of machinery", "478.24"], ["b) acquisition of design software", "61.59"], gcp])
+    assert [i["label"] for i in got["items"]][1:3] == [
+        "Funding the capital expenditure requirements for the acquisition of machinery",
+        "Funding the capital expenditure requirements for acquisition of design software"]
+    # Excelsoft: "(A)" is a numbering, not part of the name.
+    got = _objects([head, ["(A) Funding of a building", "617.66"], ["(B) Funding of upgrades", "395.11"], gcp])
+    assert [i["label"] for i in got["items"]][:2] == ["Funding of a building", "Funding of upgrades"]
+    # Integris: a. and b. split the object above them.
+    rows = [head, ["1.", "Repayment of borrowings", "5,098.51"], ["a.", "Our wholly-owned Subsidiaries", "938.74"],
+            ["b.", "Our step-down Subsidiaries", "4,159.77"], gcp]
+    assert [i["printed_amount"] for i in _objects(rows)["items"]] == [5098.51, None]
+    rows[1][1] = "Repayment of borrowings availed by:"
+    assert _objects(rows)["items"][0]["label"] == ("Repayment of borrowings availed by: Our wholly-owned Subsidiaries; "
+                                                   "Our step-down Subsidiaries")
+    rows[3][2] = "4,000.00"  # the parts do not add up: what they are is unknown
+    assert _objects(rows)["items"] == []
+
+
+def test_after_a_refused_issue_column_a_plain_list_needs_each_amount_printed_twice_there():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]"]
+    plain = [["Particulars", "Amount"], ["Plant", "4,679.76"], ["General corporate purposes", "[●]"]]
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in Lakhs)\n")]
+    columns = ["Particulars", "Amount Required", "From IPO Proceeds", "Internal Accruals", "Loan"]
+    # 4,679.76 stands once, as the total cost: it may be what the object costs.
+    cost = [columns, ["Plant", "4,679.76", "990.00", "3,000.00", "1.00"], gcp]
+    got = o.read_objects_table(pages, lambda i: [cost, plain])
+    assert got["items"] == [] and got["reason"] == "objects_issue_column_unreadable"
+    # It stands as the total and again as the issue's part: the plain list states the issue amount.
+    whole = [columns, ["Plant", "4,679.76", "4,679.76", "3,000.00", "1.00"], gcp]
+    assert o.read_objects_table(pages, lambda i: [whole, plain])["items"][0]["printed_amount"] == 4679.76
+
+
+def test_a_schedule_total_within_half_a_percent_of_the_issue_amount_counts_as_the_second_printing():
+    # Airpro Technology RHP, page 90: 497.00 from the issue, 498.73 in the schedule.
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]"]
+    columns = ["Particulars", "Amount Required", "From IPO Proceeds", "Internal Accruals", "FY 2027"]
+    plain = [["Particulars", "Amount"], ["Building", "497.00"], ["General corporate purposes", "[●]"]]
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in Lakhs)\n")]
+    near = [columns, ["Building", "498.73", "497.00", "1.58", "498.73"], gcp]
+    assert o.read_objects_table(pages, lambda i: [near, plain])["items"][0]["printed_amount"] == 497.0
+    far = [columns, ["Building", "501.00", "497.00", "3.00", "501.00"], gcp]  # 0.8%: two different figures
+    assert o.read_objects_table(pages, lambda i: [far, plain])["items"] == []
+
+
+def test_year_columns_that_add_up_to_the_figure_count_as_its_second_printing():
+    # Airpro Technology RHP, page 90, object 4: 1,300.00 = 800.00 + 500.00.
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]", "[●]"]
+    columns = ["Particulars", "Amount Required", "From IPO Proceeds", "Internal Accruals", "FY 2026-27", "FY 2027-28"]
+    plain = [["Particulars", "Amount"], ["Working capital", "1,300.00"], ["General corporate purposes", "[●]"]]
+    pages = [(9, "Utilisation of Net Proceeds\n(₹ in Lakhs)\n")]
+    row = [columns, ["Working capital", "3,471.62", "1,300.00", "2,171.62", "800.00", "500.00"], gcp]
+    assert o.read_objects_table(pages, lambda i: [row, plain])["items"][0]["printed_amount"] == 1300.0
+    plain[1][1] = "3,471.62"  # the total cost is printed once and no years add up to it
+    assert o.read_objects_table(pages, lambda i: [row, plain])["items"] == []
+
+
+def test_both_printings_must_stand_in_the_same_object_row():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]"]
+    columns = ["Particulars", "Amount Required", "From IPO Proceeds", "Internal Accruals", "Loan"]
+    refused = [columns, ["Plant", "4,679.76", "990.00", "3,000.00", "1.00"], gcp,
+               ["Total", "4,679.76", "990.00", "3,000.00", "1.00"]]
+    plain = [["Particulars", "Amount"], ["Plant", "4,679.76"], ["General corporate purposes", "[●]"]]
+    head = "Utilisation of Net Proceeds\n(₹ in Lakhs)\n"
+    # The total row repeats it, and the refused table is scanned from two heading pages.
+    pages = [(9, head), (10, head), (11, head)]
+    assert o.read_objects_table(pages, lambda i: {10: [refused], 11: [plain]}.get(i, []))["items"] == []
+
+
+def test_a_refused_table_without_object_words_and_a_balance_column_do_not_vouch_for_a_total():
+    gcp = ["General corporate purposes", "[●]", "[●]", "[●]", "[●]", "[●]"]
+    head = "Utilisation of Net Proceeds\n(₹ in Lakhs)\n"
+    pages = [(9, head)]
+    plain = [["Particulars", "Amount"], ["Plant", "1,000.00"], ["General corporate purposes", "[●]"]]
+    # "Balance to be incurred" repeats the cost; it is not the issue's share.
+    columns = ["Particulars", "Total estimated cost", "Amount deployed till date", "Balance amount to be incurred",
+               "Amount to be funded from Net Proceeds", "Internal accruals"]
+    balance = [columns, ["Plant", "1,000.00", "-", "1,000.00", "600.00", "300.00"], gcp]
+    assert o.read_objects_table(pages, lambda i: [balance, plain])["items"] == []
+    # A table cut so that its figures have no words beside them still counts as refused.
+    cut = [columns, ["1.", "Setting up plant", "", "", "", ""], ["", "", "1,000.00", "-", "600.00", "300.00"], gcp]
+    assert o.read_objects_table(pages, lambda i: [cut, plain])["items"] == []

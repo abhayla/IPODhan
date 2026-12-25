@@ -30,3 +30,10 @@ describe('anchorBlockShown (OD-315)', () => {
     expect(page).not.toMatch(/derivedFieldsOn\(\)\s*\?\s*computedUpiCutoff/);
   });
 });
+
+describe('anchorBlockShown with a withheld amount', () => {
+  it('keeps the SME block: the round is proven, only its amount is blank', () => {
+    const anchor = { bidDate: '2026-12-09', totalSharesOffered: 1000, totalAmountRaised: null, amountWithheld: true };
+    expect(anchorBlockShown({ segment: 'SME', frozen: false, anchor })).toBe(true);
+  });
+});

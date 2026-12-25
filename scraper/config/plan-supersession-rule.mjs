@@ -24,6 +24,14 @@ export function familyForField(manifestDocumentType, chosenDocType) {
   return manifestDocumentType ? docTypeFamily(manifestDocumentType) : [chosenDocType];
 }
 
+/** OD-341, face value: the figure a final filing prints ranks above the advertisement's. */
+export const FINAL_FILING_ORDER = Object.freeze({ PROSPECTUS: 5, CORRIGENDUM: 4, RHP: 3, PRICE_BAND_AD: 2, DRHP: 1 });
+
+/** The order a column follows when it is not PRECEDENCE; `column` is the camel or the SQL name. */
+function ownOrder(column) {
+  return column === 'faceValue' || column === 'face_value' ? FINAL_FILING_ORDER : null;
+}
+
 function day(v) {
   if (v == null) return null;
   if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -42,15 +50,16 @@ export function isFixedPriceIssue(issueType, floor, cap) {
  * chosen/incoming: { id, docType, filingDate, sha256? }.
  * Returns { supersede: true, reason } | { supersede: false, unordered, reason }.
  */
-export function decidePlanRowSupersession(chosen, incoming, { family, fixedPrice }) {
+export function decidePlanRowSupersession(chosen, incoming, { family, fixedPrice, column }) {
   const no = (reason, unordered = false) => ({ supersede: false, unordered, reason });
   if (incoming.id === chosen.id) return no('same document (OD-65: one read per document)');
   if (NON_REOPENING_TYPES.includes(incoming.docType)) {
     return no(`${incoming.docType} never reopens a plan row (OD-90: admin-reviewed suggestions only)`);
   }
   if (!family.includes(incoming.docType)) return no(`${incoming.docType} cannot carry this field`);
-  const pi = PRECEDENCE[incoming.docType];
-  const pc = PRECEDENCE[chosen.docType];
+  const own = ownOrder(column);
+  const pi = (own ?? PRECEDENCE)[incoming.docType];
+  const pc = (own ?? PRECEDENCE)[chosen.docType];
   if (pi === undefined || pc === undefined) return no(`unknown document type (${chosen.docType} / ${incoming.docType})`);
   const fi = day(incoming.filingDate);
   const fc = day(chosen.filingDate);
@@ -63,7 +72,7 @@ export function decidePlanRowSupersession(chosen, incoming, { family, fixedPrice
       ? { supersede: true, reason: `newer filing of the same type ${incoming.docType} (§2.5.5 Rule 1)` }
       : no(`incoming filing_date ${fi} is not newer than ${fc}`);
   }
-  if (chosen.docType === 'PROSPECTUS' && fixedPrice) {
+  if (!own && chosen.docType === 'PROSPECTUS' && fixedPrice) {
     if (!fi || !fc) return no('fixed-price prospectus baseline vs a document with a missing filing_date — not ordered', true);
     return fi > fc
       ? { supersede: true, reason: `${incoming.docType} filed after a fixed-price prospectus (§2.5.5 Rule 3)` }
