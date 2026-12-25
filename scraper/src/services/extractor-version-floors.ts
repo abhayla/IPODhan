@@ -146,6 +146,7 @@
  * fresh issue from Definitions and The Offer, objects and listed peers, and the promoter lists on covers
  * and price band adverts.
  *
+ * '@2026-12-26b' (E-anchor-scanned-reports): scanned anchor reports whose header or names were not read.
  * The 27 December release (row C39) takes '@2026-12-27a' for price band adverts: a band that moves the fresh
  * issue amount publishes the printed cap-price figure (E-fresh-issue-discount-shriram).
  */
@@ -256,6 +257,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // 26 December release (row C38): strengths, About, P&L columns, EPS, fresh issue, objects, peers and the
   // promoter lists of covers and price band adverts.
   'extract_filing.py@2026-12-26a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Scanned anchor reports: a tilted cell border merged the header lines; names with a narrow word; a
+  // sub-table repeating a generically named fund.
+  'extract_filing.py@2026-12-26b': ['ANCHOR_ALLOCATION_REPORT'],
   // 27 December release (row C39): the cap-price fresh issue amount of a price band advert.
   'extract_filing.py@2026-12-27a': ['PRICE_BAND_AD'],
 };
