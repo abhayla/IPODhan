@@ -251,3 +251,24 @@ describe('filing-persister: market maker name', () => {
     expect(overNse.written).not.toHaveProperty('marketMakerName');
   });
 });
+
+// Eco Fuel: the red herring's "we have allocated 1.03/34.98/63.99" was corrected to 50/15/35 by a corrigendum.
+describe('filing-persister: a split the offer document says it made', () => {
+  const split = (check: string) => ({
+    ...Object.fromEntries(Object.entries({ qib_pct: 1.03, nii_pct: 34.98, retail_pct: 63.99 }).map(([name, value]) =>
+      [name, { value, page: 56, check: { name: check, passed: true } }])),
+  });
+
+  it('is not saved while a corrigendum is on file', async () => {
+    const { written } = await run({ corrigendum: true, fields: split('allocation_split_as_made') });
+    expect(written).not.toHaveProperty('allocationPct');
+  });
+
+  it.each([
+    ['no corrigendum is on file', false, 'allocation_split_as_made'],
+    ['the split is the one the offer states', true, 'allocation_sums_and_qib_floor'],
+  ])('is saved when %s', async (_case, corrigendum, check) => {
+    const { written } = await run({ corrigendum, fields: split(check) });
+    expect(written.allocationPct).toEqual({ qib: 1.03, nii: 34.98, retail: 63.99 });
+  });
+});

@@ -8,6 +8,7 @@ A "line" is {"words": [{"text", "x0", "x1", "bold"}], "top", "bottom"}; see `lin
 """
 
 import re
+from collections import Counter
 
 import objects_of_offer
 
@@ -325,6 +326,12 @@ def read_strengths(page_texts, lines_for_page):
         items = _inline_items(page_texts, pos, lines_for_page)
         if items:
             return {"items": items, "page": items[0]["page"]}
+    for pos, (_index, text) in enumerate(page_texts):
+        if not any(_is_strength_head(ln.strip()) for ln in (text or "").split("\n")):
+            continue
+        items = _summarised_items(page_texts, pos, lines_for_page)
+        if items:
+            return {"items": items, "page": items[0]["page"]}
     return {"items": [], "reason": "strengths_not_read", "page": None}
 
 
@@ -392,6 +399,52 @@ def _inline_items(page_texts, pos, lines_for_page):
                 return []
             open_item[1].append(t)
     return []
+
+
+def _summarised_items(page_texts, pos, lines_for_page):
+    """A list printed twice: its titles alone under the strengths heading, then each as a bulleted title with its
+    text (Monomark). Read only when the two lists agree title for title, which proves that none is missing."""
+    lines = []
+    for index, _t in page_texts[pos: pos + _STRENGTH_PAGES]:
+        lines.extend((index, line) for line in lines_for_page(index)
+                     if _text(line) and not _is_page_number(_text(line)))
+    start = next((n for n, (_i, line) in enumerate(lines) if _is_strength_head(_text(line))), None)
+    if start is None:
+        return []
+    summary = []
+    for _index, line in lines[start + 1:]:
+        if not _is_bold(line) or _BULLET_RX.match(_text(line)):
+            break
+        summary.append(_letters(_text(line)))
+    if not 3 <= len(summary) <= 15:
+        return []
+    items = []
+    for n, (index, line) in enumerate(lines[start + 1 + len(summary):], start + 1 + len(summary)):
+        t = _text(line)
+        marker = _BULLET_RX.match(t)
+        if not (marker and _is_bold(line)):
+            continue
+        title = t[marker.end():].rstrip(" :")
+        if len(items) == len(summary) or _letters(title) != summary[len(items)]:
+            return []
+        body = []
+        for _i, following in lines[n + 1:]:
+            if _is_bold(following):
+                break
+            body.append(_text(following))
+        sentence = _first_sentence(_join(body))
+        value = "%s. %s" % (title, sentence) if sentence else title + "."
+        if len(value) > _STRENGTH_MAX or len(re.findall(r"\d[\d,.]*", sentence or "")) > 8:
+            value = title + "."
+        items.append({"text": value, "quote": value, "page": index})
+        if len(items) == len(summary):
+            return items
+    return []
+
+
+def _letters(text):
+    """A line's words without their spacing: a tightly set summary line loses the spaces between words."""
+    return re.sub(r"\s", "", text).rstrip(":").lower()
 
 
 _INLINE_HEAD_RX = re.compile(r"^strengths\s*:$", re.I)
@@ -541,8 +594,10 @@ def _strength_items(page_texts, pos, lines_for_page):
 _OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:(?:promoter|investor|corporate)\s+)?(?:selling\s+shareholders?,?\s+(?:and\s+)?)?(?:offer|issue)\s+for\s+sale|"
                           r"details\s+of\s+(?:the\s+)?ofs\b", re.I)
 _OFS_NONE_RX = re.compile(r"not\s+applicable|[-–—:]\s*(?:n\.?\s*a\.?|nil)\b|entire\s+(?:issue|offer)\s+(?:constitutes|is\s+a)\s+fresh", re.I)
-_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d?\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
-_COUNT_RX = re.compile(r"^(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+|\d+|\[\s*[●•]\s*\])[\^*#]*\s*(?:equity\s+)?shares", re.I)
+_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d?\)\s*(?:as\b|\w+\s+certified)|as\s+certifi|risks?\s+in\s+relation|general\s+risks?)", re.I)
+# A narrow count column wraps "Equity / Shares", leaving "Equity" as the line's last word before the cost column.
+_COUNT_RX = re.compile(r"^(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+|\d+|\[\s*[●•]\s*\])[\^*#]*\s*"
+                       r"(?:(?:equity\s+)?shares|equity(?=(?:\s+(?:\d[\d.]*|negligible))?\s*$))", re.I)
 _AMOUNT_RX = re.compile(r"(?:aggregating|amounting)\s+(?:up\s*)?(?:to\s+)?(?:up\s+to\s+)?(?:₹|rs\.?|inr)?\s*"
                         r"(\d[\d,]*(?:\.\d+)?)[\^*#]*\s*(million|lakhs?|lacs?|crores?)", re.I)
 _UNIT_INR = {"million": 1e6, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "crore": 1e7, "crores": 1e7}
@@ -551,6 +606,9 @@ _HOLDER_RX = re.compile(r"^((?:promoter\s+group|promoter|investor|corporate|indi
 
 
 _OVERLEAF_LINES = 8
+# A type cell that names no class of holder ("Selling Shareholder" alone, as printed for a family trust or relative).
+_PLAIN_HOLDER_RX = re.compile(r"^selling\s+share\s*holder", re.I)
+_PARTIAL_LIST_RX = re.compile(r"top\s+(?:ten|10)\s+selling|complete\s+list\s+of\s+(?:the\s+)?selling", re.I)
 _NAME_MARK_RX = re.compile(r"\s*[*^#&@$]+$")
 _PUBLIC_TABLE_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:issue|offer)\s+to\s+(?:the\s+)?public", re.I)
 _SELLER_NAMED_RX = re.compile(r"selling\s+share\s*holder|offer\s+for\s+sale\s+(?:of|by)\b|and\s+(?:an\s+)?offer\s+for\s+sale", re.I)
@@ -568,7 +626,16 @@ def _fresh_issue_only(page_texts):
 def read_selling_shareholders(page_texts, lines_for_page):
     """The cover's "Details of the offer for sale" table: every seller, or nothing.
 
-    A cover that lists only the top ten sellers is refused: a partial list reads as the whole."""
+    A cover that lists only the top ten sellers is refused: a partial list reads as the whole. The full list an
+    annexure prints is then read instead, when its own totals prove that no seller is missing."""
+    cover = _cover_sellers(page_texts, lines_for_page)
+    if cover["state"] == "UNREADABLE" and cover["reason"] in ("cover_lists_only_top_sellers",
+                                                           "seller_table_continues_on_next_page"):
+        return _annexure_sellers(page_texts) or cover
+    return cover
+
+
+def _cover_sellers(page_texts, lines_for_page):
     for index, text in page_texts[:3]:
         lines = lines_for_page(index)
         for n, line in enumerate(lines):
@@ -582,13 +649,13 @@ def read_selling_shareholders(page_texts, lines_for_page):
             if re.search(r"\btop\s+(?:ten|\d+)\b", following[:260], re.I):
                 return {"state": "UNREADABLE", "items": [], "reason": "cover_lists_only_top_sellers", "page": index}
             # A column headed "top ten selling shareholders" or a footnote to the full list: partial.
-            if re.search(r"top\s+(?:ten|10)\s+selling|complete\s+list\s+of\s+(?:the\s+)?selling",
-                         _join(_text(x) for x in lines[n + 1:]), re.I):
+            if _PARTIAL_LIST_RX.search(_join(_text(x) for x in lines[n + 1:])):
                 return _unreadable("cover_lists_only_top_sellers", index)
             table = _seller_table(lines[n + 1:], index)
             ended = any(_OFS_END_RX.match(_text(x)) for x in lines[n + 1:])
             if table["state"] == "TABLE" and not ended and _continues_overleaf(page_texts, index, lines_for_page):
-                return _unreadable("seller_table_continues_on_next_page", index)
+                return (_joined_overleaf(page_texts, index, lines[n + 1:], lines, lines_for_page)
+                        or _unreadable("seller_table_continues_on_next_page", index))
             return table
     if _fresh_issue_only(page_texts):
         return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": page_texts[0][0]}
@@ -647,6 +714,94 @@ def _continues_overleaf(page_texts, index, lines_for_page):
     return False
 
 
+def _joined_overleaf(page_texts, index, body, cover_lines, lines_for_page):
+    """The cover's table carried on to the next page. Published only when it closes there on the table's own
+    footnotes and the sellers' shares add to a total the cover pages print."""
+    header = {_text(x) for x in cover_lines}  # the page's running header is printed again overleaf
+    rest = list(lines_for_page(index + 1))
+    while rest and (_text(rest[0]) in header or _is_page_number(_text(rest[0]))):
+        rest.pop(0)
+    if not any(_OFS_END_RX.match(_text(x)) for x in rest):
+        return None
+    if _PARTIAL_LIST_RX.search(_join(_text(x) for x in rest)):
+        return _unreadable("cover_lists_only_top_sellers", index)
+    table = _seller_table(list(body) + rest, index)
+    if table["state"] != "TABLE":
+        return None
+    shares = [row["sharesOffered"] for row in table["items"]]
+    if None in shares:
+        return None
+    # A sentence states the whole offer for sale, or the cover's offer table prints it on its own.
+    cover = " ".join(t or "" for _i, t in page_texts[:_COVER_PAGES + 1])
+    stated = read_stated_offer_for_sale(page_texts)["shares"]
+    printed = (stated and stated["value"] == sum(shares)) or re.search(r"(?<![\d,])%s(?![\d,])" % f"{sum(shares):,}", cover)
+    return table if printed else None
+
+
+_ANNEXURE_HEAD_RX = re.compile(r"^\s*ANNEXURE\s+[A-Z0-9]+\s*[-–—:].{0,120}?SELLING\s+SHARE\s*HOLDERS", re.M)
+_ANNEXURE_KIND_RX = re.compile(r"^(promoter\s+group|promoter|investor|corporate|individual|other)\s+selling\s+share\s*holders$", re.I)
+_ANNEXURE_ROW_RX = re.compile(r"^(\d{1,3})\.\s+(.+?)\s+(?:up\s*to\s+)?(\[\s*[●•]\s*\]|\d{1,3}(?:,\d{2,3})+|\d+)[\^*#]*\s+"
+                              r"Equity\s+Shares.*?aggregating\s+(?:up\s*)?to\s+(?:₹|Rs\.?)\s*(\d[\d,]*(?:\.\d+)?)\s*"
+                              r"(million|lakhs?|crores?)", re.I)
+_ANNEXURE_TOTAL_RX = re.compile(r"^total\b.*?(?:₹|Rs\.?)\s*(\d[\d,]*(?:\.\d+)?)", re.I)
+
+
+def _printed_elsewhere(name, pages):
+    """The spelling the rest of the document prints most for these letters. A justified table cell can break a
+    name ("Nik unj"), so the cell is a name only as the document spells it elsewhere."""
+    letters = re.sub(r"\s", "", name)
+    rx = re.compile(r"(?<![A-Za-z])" + r"\s?".join(map(re.escape, letters)) + r"(?![A-Za-z])")
+    found = Counter(m.group() for flat in pages for m in rx.finditer(flat)).most_common(2)
+    if not found or found[0][1] < 2 or (len(found) > 1 and found[1][1] == found[0][1]):
+        return None
+    return found[0][0]
+
+
+def _annexure_sellers(page_texts):
+    """Every seller from the annexure's table, or None. The serial numbers run without a gap, each category adds
+    to its printed total and all of them to the last total; otherwise a row was missed or misread."""
+    at = next((n for n, (_i, t) in enumerate(page_texts) if _ANNEXURE_HEAD_RX.search(t or "")
+               and any(_ANNEXURE_ROW_RX.match(" ".join(x.split())) for x in t.split("\n"))), None)
+    if at is None:
+        return None
+    rows, kind, category, total, grand = [], None, 0, 0, None
+    for index, text in page_texts[at: at + 6]:
+        for raw in (text or "").split("\n"):
+            line = " ".join(raw.split())
+            heading, row, summed = _ANNEXURE_KIND_RX.match(line), _ANNEXURE_ROW_RX.match(line), _ANNEXURE_TOTAL_RX.match(line)
+            if heading:
+                kind = heading.group(1).upper().replace(" ", "_")
+            elif row:
+                if kind is None or int(row.group(1)) != len(rows) + 1:
+                    return None
+                rupees = round(float(row.group(4).replace(",", "")) * _UNIT_INR[row.group(5).lower()], 2)
+                shares = None if row.group(3).startswith("[") else int(row.group(3).replace(",", ""))
+                rows.append((row.group(2), kind, shares, rupees, row.group(5), line, index))
+                category += rupees
+                total += rupees
+            elif summed and rows:
+                stated = float(summed.group(1).replace(",", "")) * _UNIT_INR[rows[-1][4].lower()]
+                if "=" in line or (not category and abs(stated - total) < 1):
+                    grand = stated
+                    break
+                if abs(stated - category) >= 1:
+                    return None
+                category = 0
+        if grand is not None:
+            break
+    if grand is None or not rows or abs(grand - total) >= 1:
+        return None
+    others = [" ".join((t or "").split()) for n, (_i, t) in enumerate(page_texts) if n != at]
+    items = []
+    for name, holder, shares, rupees, _unit, quote, page in rows:
+        spelled = _printed_elsewhere(_NAME_MARK_RX.sub("", name), others)
+        if spelled is None:
+            return None
+        items.append({"name": spelled, "holderType": holder, "sharesOffered": shares, "amountInr": rupees,
+                      "quote": quote, "page": page})
+    return {"state": "TABLE", "items": items, "page": items[0]["page"]}
+
+
 def _unreadable(reason, page):
     return {"state": "UNREADABLE", "items": [], "reason": reason, "page": page}
 
@@ -701,9 +856,10 @@ def _seller_table(lines, page):
         kind = _join(_column(x, name_hi, type_hi) for x in band)
         rest = _join(_column(x, type_hi, cost_x - 3) for x in band)
         holder = _HOLDER_RX.match(kind)
+        plain = not holder and _PLAIN_HOLDER_RX.match(kind)
         count = _COUNT_RX.match(rest)
         amount = _AMOUNT_RX.search(rest)
-        if not holder or not count or len(name) < 3 or len(name) > 200 or re.search(r"\d[\d,]{3}|\d\.\d|selling|shareholder", name, re.I):
+        if not (holder or plain) or not count or len(name) < 3 or len(name) > 200 or re.search(r"\d[\d,]{3}|\d\.\d|selling|shareholder", name, re.I):
             return _unreadable("seller_row_not_read", page)
         shares = None if count.group(1).startswith("[") else int(count.group(1).replace(",", ""))
         rupees = None
@@ -711,7 +867,7 @@ def _seller_table(lines, page):
             rupees = round(float(amount.group(1).replace(",", "")) * _UNIT_INR[amount.group(2).lower()], 2)
         if shares is None and rupees is None:
             return _unreadable("seller_row_has_no_quantity", page)
-        items.append({"name": name, "holderType": holder.group(1).upper().replace(" ", "_"),
+        items.append({"name": name, "holderType": holder.group(1).upper().replace(" ", "_") if holder else "OTHER",
                       "sharesOffered": shares, "amountInr": rupees,
                       "quote": _join([name, kind, rest]), "page": page})
     return {"state": "TABLE", "items": items, "page": page}

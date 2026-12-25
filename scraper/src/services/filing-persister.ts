@@ -2835,7 +2835,14 @@ export async function persistFilingExtraction(
   const qib = num(extraction, 'qib_pct');
   const nii = num(extraction, 'nii_pct');
   const retail = num(extraction, 'retail_pct');
-  if (qib !== null || nii !== null || retail !== null) {
+  // The split a red herring says it made ("we have allocated") can be revised by a corrigendum (Eco Fuel:
+  // 1.03/34.98/63.99 corrected to 50/15/35), so it is not taken while one is on file.
+  const splitHeld =
+    extraction.fields?.qib_pct?.check?.name === 'allocation_split_as_made' &&
+    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  if (splitHeld) {
+    skippedFailedCheck.push('ipo_details.allocationPct: a corrigendum is on file, so no split is taken from this document');
+  } else if (qib !== null || nii !== null || retail !== null) {
     mark('allocationPct', { qib, nii, retail });
   }
 
