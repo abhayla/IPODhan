@@ -146,6 +146,8 @@ export interface ExtractedField {
   value: unknown;
   page?: number | null;
   check?: { name?: string; passed?: boolean; detail?: string } | null;
+  /** The reader's answer state (answer_states.py), e.g. 'REFUSED' when a check rejected a value it read. */
+  state?: string | null;
   /** OD-97: set by ocr_pages.annotate_fields on a value read off an OCR'd page. */
   source_text?: string | null;
   ocr_confidence?: number | null;
