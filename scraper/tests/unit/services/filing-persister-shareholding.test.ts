@@ -110,8 +110,8 @@ describe('peer table refused as incomplete', () => {
 
   // Ecofuel: ten KPI labels stored from the RHP stayed after a newer reader read the same RHP as stating none.
   it('removes the stored document rows when a re-read proves the filing states no listed peers', async () => {
-    const remove = await run('peer_comparison_issuer_states_no_listed_peers');
-    expect(remove).toHaveBeenCalledWith(IPO_ID, expect.stringContaining('states no listed peers'), 'RHP');
+    expect(await run('RHP', 'RHP', 'peer_comparison_issuer_states_no_listed_peers')).toBe(0);
+    expect(await run('RHP', 'PROSPECTUS', 'peer_comparison_issuer_states_no_listed_peers')).toBe(1);
   });
 
   it('removes nothing when the read of the table failed', async () => {
