@@ -28,6 +28,13 @@ test('an anchor amount ten times too small is wrong (Social Worth 42.43 for 424.
   assert.equal(judge({ key: 'anchorInvestor.totalAmountRaised', value: '42.43', detail: socialWorth, rules: ruleFindings(socialWorth) }).verdict, 'wrong');
 });
 
+test('a withheld anchor amount stays listed as a repair owed, without holding the release', () => {
+  const withheld = { ipo: socialWorth.ipo, anchorInvestor: { totalSharesOffered: 23704912, totalAmountRaised: null, amountWithheld: true, rowAmountsWithheld: true } };
+  const verdict = judge({ key: 'anchorInvestor.amountWithheld', value: true, detail: withheld, rules: ruleFindings(withheld) });
+  assert.equal(verdict.verdict, 'wrong');
+  assert.equal(verdict.storedOnly, true);
+});
+
 test('categories at 0.00x under a positive total are wrong, and a correct total is not', () => {
   assert.deepEqual(keys(harit), ['subscription.qibSubscription', 'subscription.niiSubscription', 'subscription.retailSubscription']);
 });

@@ -214,6 +214,16 @@ def _about_at(page_texts, pos, lines_for_page, head_rx, chapter_opening=False):
     return None
 
 
+# A closing "For further details, see ... page 216" points into the printed document, not at anything on a web page.
+# A whole sentence only: it follows a finished one, so a "see" in the middle of a sentence is never cut off it.
+_CLOSING_REFERENCE_RX = re.compile(r"(?<=[.!?])\s+(?:For (?:further |more |additional )?(?:details|information)\b[^.]*\.|"
+                                   r"(?:Also,? [Ss]ee|Please [Ss]ee|See)\s[^.]*\bon page\s+\d+\.)[\"”']?\s*$")
+
+
+def without_closing_reference(text):
+    return _CLOSING_REFERENCE_RX.sub("", text)
+
+
 def _after_disclaimers(lines, page_of):
     """Past the italic reading notes a chapter opens with. A bold sub-heading before any prose means
     the chapter opens on a part of the business, not on the company."""
@@ -225,16 +235,6 @@ def _after_disclaimers(lines, page_of):
             break
         return lines[n:], page_of[n:]
     return [], []
-
-
-# A closing "For further details, see ... page 216" points into the printed document, not at anything on a web page.
-# A whole sentence only: it follows a finished one, so a "see" in the middle of a sentence is never cut off it.
-_CLOSING_REFERENCE_RX = re.compile(r"(?<=[.!?])\s+(?:For (?:further |more |additional )?(?:details|information)\b[^.]*\.|"
-                                   r"(?:Also,? [Ss]ee|Please [Ss]ee|See)\s[^.]*\bon page\s+\d+\.)[\"”']?\s*$")
-
-
-def without_closing_reference(text):
-    return _CLOSING_REFERENCE_RX.sub("", text)
 
 
 def _paragraphs(lines, page_of, first_page):
@@ -898,7 +898,7 @@ def _seller_table(lines, page):
 # ---------------------------------------------------------------------------------------------------------------
 # Objects of the issue, read from the ruled table itself: the text stream breaks rows whose label wraps.
 
-_OBJ_HEAD_RX = re.compile(r"utili[sz]ation\s+of\s+(?:the\s+)?net\s+(?:fresh\s+)?(?:offer\s+|issue\s+)?proceeds", re.I)
+_OBJ_HEAD_RX = re.compile(r"utili[sz]ation(?:\s*,\s*proposed\s+schedule\s+of\s+implementation\s+and\s+deployment)?\s+of\s+(?:the\s+)?net\s+(?:fresh\s+)?(?:offer\s+|issue\s+)?proceeds", re.I)
 _OBJ_END_RX = re.compile(r"^(?:total|net\s+(?:fresh\s+)?(?:offer\s+|issue\s+)?proceeds)\b", re.I)
 _OBJ_SUBTOTAL_RX = re.compile(r"^sub[\s-]*total\b", re.I)
 _OBJ_CALCULATION_RX = re.compile(r"\bgross\s+(?:offer\s+|issue\s+)?proceeds\b|\(less\)|\bless:", re.I)
@@ -949,6 +949,41 @@ def _has_amount_column_before_proceeds(names):
                        or not re.search(r"particular|object|purpose|^s\b|^sr\b|serial|\bno\b|%|percent", n, re.I))
                        for p, n in names)
     return False
+
+
+class _IssueColumnUnreadable(Exception):
+    """A table with a total and a "From ... Proceeds" column whose figures cannot be told apart."""
+
+
+def _object_row_figures(table):
+    """The figures of each object row (not of a total row). Year columns that split a figure print it once more."""
+    cells = [[re.sub(r"\s+", " ", c or "").strip() for c in row] for row in table]
+    values = [{k: float(m.group(1).replace(",", "")) for k, m in enumerate(map(_OBJ_AMOUNT_RX.match, row))
+               if m and not m.group(1).startswith("[")} for row in cells]
+    first = next((k for k, found in enumerate(values) if found), len(cells))
+    years = {k for row in cells[:first] for k, c in enumerate(row) if re.search(r"fiscal|\bFY\b|\b20\d\d-\d\d\b", c, re.I)}
+    names = [(k, " ".join(c for c in column if c)) for k, column in enumerate(zip(*cells[:first])) if any(column)]
+    rows = []
+    for row, found in zip(cells[first:], values[first:]):
+        words = " ".join(c for c in row if re.search(r"[A-Za-z]{3}", c))
+        if not words or re.match(r"(?:sub[\s-]*)?total\b|net\s+proceeds", words, re.I):
+            continue
+        split = [v for k, v in found.items() if k in years]
+        # "Balance to be incurred" and "deployed till date" repeat the cost, not what the issue pays.
+        figures = [v for k, v in found.items() if not names or not re.search(
+            r"balance|incurred|deployed\s+(?:till|as|up)", min((abs(k - p), p, n) for p, n in names)[2], re.I)]
+        rows.append(figures + ([sum(split)] if len(split) >= 2 else []))
+    return rows
+
+
+def _may_be_total_cost(items, refused):
+    """After a refused issue column, a figure read elsewhere is the issue's only if one object row of a refused
+    table prints it twice: as the total and again as what the issue pays (a schedule may differ by up to 0.5%).
+    Printed once, it may be the cost of the object."""
+    def twice(amount):
+        return any(sum(abs(value - amount) <= amount * 0.005 for value in row) >= 2 for row in refused)
+
+    return any(i["printed_amount"] is not None and not twice(i["printed_amount"]) for i in items)
 
 
 def _paid_from_issue(row, names):
@@ -1044,6 +1079,36 @@ def _confirmed_text_table(page_texts):
     return {"items": items, "page": read["page"], "reason": None}
 
 
+_OBJ_NUMBERING_RX = re.compile(r"^(?:\([a-hA-H]\)|[a-h][.)]|[A-H]\))\s+(?=[A-Za-z]{2})")
+
+
+def _without_breakdowns(items, lettered):
+    """Lettered rows under a priced object split it, and are dropped when they add up to it. When they do not,
+    what they are is unknown (None)."""
+    kept, position = [], 0
+    while position < len(items):
+        parent = items[position]
+        end = position + 1
+        while position not in lettered and end in lettered:
+            end += 1
+        kept.append(parent)
+        parts = items[position + 1:end]
+        if parts and parent["printed_amount"] is not None:
+            amounts = [p["printed_amount"] for p in parts]
+            # A lettered list can also be a list of further objects: only rows that add up are a split.
+            if None in amounts or abs(sum(amounts) - parent["printed_amount"]) > 0.011:
+                return None
+            if parent["label"].endswith(":"):  # "... availed by:" is finished by the rows it introduces
+                names = "; ".join(p["label"].rstrip(" .;") for p in parts)
+                parent = kept[-1] = {**parent, "label": parent["label"] + " " + names}
+        else:
+            kept.extend(parts)
+        position = end
+    for serial, item in enumerate(kept, 1):
+        item["serial"] = serial
+    return kept
+
+
 def _objects_rows(table, unit):
     """Items of one ruled table, or None when it is not a complete objects table."""
     cells = [[re.sub(r"\s+", " ", c or "").strip() for c in row] for row in table]
@@ -1065,7 +1130,7 @@ def _objects_rows(table, unit):
     if any(_OBJ_CALCULATION_RX.search(c) for row in cells[first:] for c in row):
         return None
     items, heading_open, ended, total, net_end = [], False, False, None, False
-    of_which = False
+    of_which, stem, lettered = False, None, set()
     for row in cells:
         filled = [c for c in row if c]
         if filled and re.match(r"of\s+which\b", filled[0], re.I) and items:
@@ -1075,7 +1140,10 @@ def _objects_rows(table, unit):
             continue
         if len(filled) == 1 and _OBJ_AMOUNT_RX.match(filled[0]):
             continue  # a total printed without its label
-        if len(filled) > 1 and re.fullmatch(r"\d{1,2}[.)]?", filled[0]):
+        marker = len(filled) > 2 and bool(re.fullmatch(r"\(?[a-h][.)]", filled[0]))
+        if marker:
+            filled = filled[1:]
+        elif len(filled) > 1 and re.fullmatch(r"\d{1,2}[.)]?", filled[0]):
             if not items and int(filled[0].rstrip(".)")) > 1:
                 return None  # the rest of a table that began on an earlier page
             filled = filled[1:]
@@ -1085,6 +1153,9 @@ def _objects_rows(table, unit):
         if not filled:
             continue
         label = re.sub(r"\s*(?:\(\d\)|[*^#@$])+", "", filled[0]).strip()
+        numbering = _OBJ_NUMBERING_RX.match(label)
+        if numbering:
+            label, marker = label[numbering.end():], True
         amounts = [m.group(1) for m in (_OBJ_AMOUNT_RX.match(c) for c in filled[1:]) if m]
         if _OBJ_SUBTOTAL_RX.match(label) or re.search(r"\b(?:issue|offer)[\s-]+(?:related\s+)?expenses?\b", label, re.I):
             continue
@@ -1098,13 +1169,14 @@ def _objects_rows(table, unit):
             if items and _OBJ_LETTERED_RX.match(label):
                 continue  # a description under an object already priced
             heading_open = bool(items) or not re.search(r"particular|amount", " ".join(filled), re.I)
+            stem = label if re.search(r"\b(?:for|towards|of)\s*:?$", label, re.I) else None
             continue
         numbers = [float(a.replace(",", "")) for a in amounts if not a.startswith("[")]
         printed = None if amounts[0].startswith("[") else numbers[0]
         if split and printed is not None:
             printed = _paid_from_issue(row, names)
             if printed is None:
-                return None
+                raise _IssueColumnUnreadable
         elif schedule and printed is not None:
             years = numbers[1:]
             if not years:
@@ -1117,10 +1189,21 @@ def _objects_rows(table, unit):
             printed = printed if whole else years[0]
         elif printed is not None and len(set(numbers)) > 1:
             return None  # two different amounts and nothing proves which one the issue pays
+        if marker:
+            if stem:  # its own object: the row above is only the first words of its name
+                label = stem.rstrip(" :") + " " + label
+            else:
+                lettered.add(len(items))
+            label = label[:1].upper() + label[1:]
+        else:
+            stem = None
         items.append({"serial": len(items) + 1, "label": label, "printed_amount": printed, "printed_unit": unit,
                       "amount_cr": None if printed is None else round(printed * _OBJ_FACTOR[unit], 4),
                       "check": "not_priced_yet" if printed is None else "priced", "quote": " ".join(filled)})
         heading_open = False
+    items = _without_breakdowns(items, lettered)
+    if items is None:
+        return None
     ends_on_gcp = bool(items) and re.search(r"general\s+corporate", items[-1]["label"], re.I) and not heading_open
     priced = [i["printed_amount"] for i in items if i["printed_amount"] is not None]
     if not priced or not (ended or ends_on_gcp) or any(not i["label"][:1].isalpha() and not i["label"].startswith("(") for i in items):
@@ -1209,7 +1292,7 @@ def _whole_words_only(result):
 
 def read_objects_table(page_texts, tables_for_page):
     """{"items", "page", "reason"}: the objects table, only when every table that qualifies says the same."""
-    found = []
+    found, refused, refused_page, proven = [], [], None, False
     for pos, (index, text) in enumerate(page_texts):
         if not _OBJ_HEAD_RX.search(text or ""):
             continue
@@ -1221,8 +1304,15 @@ def read_objects_table(page_texts, tables_for_page):
                 unit = _OBJ_UNIT_RX.search(header) or _OBJ_UNIT_RX.search(page_text or "")
                 if not unit:
                     continue
-                items = _objects_rows(table, unit.group(1).lower())
+                try:
+                    items = _objects_rows(table, unit.group(1).lower())
+                except _IssueColumnUnreadable:
+                    refused += _object_row_figures(table)
+                    refused_page = page_index
+                    continue
                 if items:
+                    proven = proven or _has_amount_column_before_proceeds(
+                        [(k, re.sub(r"\s+", " ", c)) for k, c in enumerate(table[0]) if c])
                     found.append((page_index, items))
         if found:
             break
@@ -1230,11 +1320,15 @@ def read_objects_table(page_texts, tables_for_page):
         fallback = _confirmed_text_table(page_texts)
         if not fallback:
             return {"items": [], "page": None, "reason": "objects_table_not_found"}
+        if refused_page is not None and _may_be_total_cost(fallback["items"], refused):
+            return {"items": [], "page": refused_page, "reason": "objects_issue_column_unreadable"}
         fallback["items"] = _join_split_initials(fallback["items"], page_texts)
         return _whole_words_only(fallback)
     amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
     if len(amounts) > 1:
         return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
+    if refused_page is not None and not proven and _may_be_total_cost(found[0][1], refused):
+        return {"items": [], "page": refused_page, "reason": "objects_issue_column_unreadable"}
     running = objects_of_offer.read_objects_of_offer(page_texts)
     if running["state"] == "TABLE" and objects_amounts_conflict(found[0][1], running["items"]):
         provable = conflict_is_provable(found[0][1], running["items"], found[0][0], running["page"])

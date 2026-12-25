@@ -191,17 +191,18 @@ describe('DOC fetcher credits the best receipted document only for the value it 
     expect(answer).toMatchObject({ outcome: 'SUPPLIED', documentId: 'rhp' });
   });
 
-  const fvD = receiptKey('ipo_details', '', 'faceValue');
-  const both = R([['pro', [[fvD, '10']]], ['pba', [[fvD, '10']]]]);
+  // lot_multiple: price-dependent (face value left this order under OD-341).
+  const lmD = receiptKey('ipo_details', '', 'lotMultiple');
+  const both = R([['pro', [[lmD, '10']]], ['pba', [[lmD, '10']]]]);
   it('ipo_details field, FIXED_PRICE issue_type: a later-filed PRICE_BAND_AD supersedes the prospectus baseline (Rule 3)', async () => {
     const answer = await buildDocFetcher(
       deps(both, {
         docType: 'PROSPECTUS',
         lineage: { docType: 'PROSPECTUS', documentId: 'pro' },
         ipo: { priceRangeMin: 50, priceRangeMax: 52 },
-        details: { issueType: 'FIXED_PRICE', faceValue: 10 },
+        details: { issueType: 'FIXED_PRICE', lotMultiple: 10 },
       })
-    )('ipo-1', 'ipo_details', '', 'face_value');
+    )('ipo-1', 'ipo_details', '', 'lot_multiple');
     expect(answer).toMatchObject({ outcome: 'SUPPLIED', documentId: 'pba' });
   });
 
@@ -211,9 +212,9 @@ describe('DOC fetcher credits the best receipted document only for the value it 
         docType: 'PROSPECTUS',
         lineage: { docType: 'PROSPECTUS', documentId: 'pro' },
         ipo: { priceRangeMin: 50, priceRangeMax: 50 },
-        details: { issueType: 'BOOK_BUILDING', faceValue: 10 },
+        details: { issueType: 'BOOK_BUILDING', lotMultiple: 10 },
       })
-    )('ipo-1', 'ipo_details', '', 'face_value');
+    )('ipo-1', 'ipo_details', '', 'lot_multiple');
     expect(answer).toMatchObject({ outcome: 'SUPPLIED', documentId: 'pro' });
   });
 });

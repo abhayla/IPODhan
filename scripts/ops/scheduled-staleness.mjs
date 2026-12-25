@@ -14,6 +14,7 @@ export const WATCHED = [
   { file: 'daily-gap-check.yml', maxAgeHours: 26 },
   { file: 'bse-reference-read.yml', maxAgeHours: 26 },
   { file: 'reference-diff-guard.yml', maxAgeHours: 26 },
+  { file: 'page-completeness.yml', maxAgeHours: 26 },
   { file: 'sync-rank-rules-from-prod.yml', maxAgeHours: 26 },
   { file: 'mutation-guard-sweep.yml', maxAgeHours: 192 }, // weekly (Sunday 08:30 IST): 8 days
 ];

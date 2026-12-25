@@ -380,7 +380,10 @@ interface Candidate {
 export function parsePreambleTotalShares(text: string): number | null {
   const m = text.match(/allocation[\s|]+of[\s|]+([0-9][0-9,\s.]{4,}?)\s*,?\s*(?:equity\s+shares|to\s+anchor)/i);
   if (!m) return null;
-  const digits = m[1].replace(/[^0-9]/g, '');
+  // A scan that lost a digit leaves a number no printer writes ("8,40,00"): refuse it, never read 84,000.
+  const printed = m[1].replace(/\s/g, '').replace(/\./g, ',').replace(/,+$/, '');
+  if (!/^(\d+|\d{1,2}(,\d{2})*,\d{3}|\d{1,3}(,\d{3})+)$/.test(printed)) return null;
+  const digits = printed.replace(/,/g, '');
   if (digits.length < 5) return null;
   const value = Number(digits);
   return Number.isFinite(value) && value > 0 ? value : null;

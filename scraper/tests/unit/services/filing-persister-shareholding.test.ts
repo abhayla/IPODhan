@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { persistFilingExtraction } from '../../../src/services/filing-persister.js';
 import type { FilingPersisterDeps } from '../../../src/services/filing-persister.js';
+import { documentPeerMayBeRemoved } from '../../../src/repositories/peer-company-repository.js';
 
 const IPO_ID = '99999999-8888-7777-6666-555555555555';
 
@@ -64,22 +65,61 @@ describe('shareholding clear (admin hold)', () => {
 });
 
 describe('peer table refused as incomplete', () => {
+  /** Harit Industries RHP, pp.147-148 lists three peers; the reader returned none, and production holds this one. */
+  const HARIT_DETAIL = "peer_comparison_table_incomplete: the document's highest P/E 24.75 is above every peer read";
+  const row = (sourceDocumentType: string) => ({ companyName: 'Orbit Exports Limited', dataSource: 'DRHP', sourceDocumentType });
+
   const refused = (detail: string) =>
     ({ unit: 'MILLION', fields: { peer_companies: { value: null, check: { name: 'not_extractable', passed: true, detail } } } }) as never;
-  const run = async (detail: string) => {
+
+  /** The stored rows left after the read, using the repository's own removal rule. */
+  const run = async (docType: string, storedType: string, detail = HARIT_DETAIL) => {
     const { deps } = makeDeps();
-    const remove = vi.fn(async () => 2);
-    Object.assign(deps, { peerCompanies: { replaceForIpo: vi.fn(), removeDraftDocumentRows: remove } });
-    await persistFilingExtraction(IPO_ID, refused(detail), { apply: true, docType: 'RHP' } as never, deps);
-    return remove;
+    let stored = [row(storedType)];
+    const removeDraftDocumentRows = vi.fn(async (_id: string, _why: string, incoming = 'DRHP') => {
+      const before = stored.length;
+      stored = stored.filter((r) => !documentPeerMayBeRemoved(r, incoming));
+      return before - stored.length;
+    });
+    Object.assign(deps, { peerCompanies: { replaceForIpo: vi.fn(), removeDraftDocumentRows } });
+    await persistFilingExtraction(IPO_ID, refused(detail), { apply: true, docType } as never, deps);
+    return stored.length;
   };
 
-  it('removes the rows this document type or an older one stored', async () => {
-    const remove = await run('peer_comparison_table_incomplete: highest P/E 56.3 not among the parsed rows');
-    expect(remove).toHaveBeenCalledWith(IPO_ID, expect.stringContaining('incomplete'), 'RHP');
+  it('keeps the row the same RHP stored (Harit, Orbit Exports)', async () => {
+    expect(await run('RHP', 'RHP')).toBe(1);
   });
 
-  it('keeps stored rows when the table was simply not found', async () => {
-    expect(await run('peer_comparison_table_not_in_document')).not.toHaveBeenCalled();
+  it.each([
+    ['RHP', 'PROSPECTUS'],
+    ['PROSPECTUS', 'RHP'],
+    ['PROSPECTUS', 'PROSPECTUS'],
+    ['DRHP', 'DRHP'],
+    ['DRHP', 'RHP'],
+  ])('a %s read keeps a row stored from the %s', async (docType, storedType) => {
+    expect(await run(docType, storedType)).toBe(1);
+  });
+
+  it.each(['RHP', 'PROSPECTUS'])('a %s read removes a row only the draft stored', async (docType) => {
+    expect(await run(docType, 'DRHP')).toBe(0);
+  });
+
+  it('keeps a draft row when the table was simply not found', async () => {
+    expect(await run('RHP', 'DRHP', 'peer_comparison_table_not_in_document')).toBe(1);
+  });
+
+  // Ecofuel: ten KPI labels stored from the RHP stayed after a newer reader read the same RHP as stating none.
+  it('removes the stored document rows when a re-read proves the filing states no listed peers', async () => {
+    expect(await run('RHP', 'RHP', 'peer_comparison_issuer_states_no_listed_peers')).toBe(0);
+    expect(await run('RHP', 'PROSPECTUS', 'peer_comparison_issuer_states_no_listed_peers')).toBe(1);
+  });
+
+  it('removes nothing when the read of the table failed', async () => {
+    const { deps } = makeDeps();
+    const remove = vi.fn(async () => 0);
+    Object.assign(deps, { peerCompanies: { replaceForIpo: vi.fn(), removeDraftDocumentRows: remove } });
+    const failed = { unit: 'MILLION', fields: { peer_companies: { value: null, check: { name: 'x', passed: false, detail: 'peer_comparison_issuer_states_no_listed_peers' } } } };
+    await persistFilingExtraction(IPO_ID, failed as never, { apply: true, docType: 'RHP' } as never, deps);
+    expect(remove).not.toHaveBeenCalled();
   });
 });
