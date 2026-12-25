@@ -1009,6 +1009,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   countsBlankInFiling={countsBlankInFiling(openFailures, documents)}
                   noAnchorPortion={blankReasons.noAnchorStated === true}
                   fixedPrice={fixedPrice}
+                  anchorNotApplicable={blankReasons.anchor === 'NOT_APPLICABLE'}
                 />
                 {isMainboard && !fixedPrice && <BidLimitsTable />}
               </section>

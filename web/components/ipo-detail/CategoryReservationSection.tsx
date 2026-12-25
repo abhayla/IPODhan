@@ -41,8 +41,10 @@ interface CategoryReservationSectionProps {
   countsBlankInFiling?: boolean;
   /** The offer document says this offer has no anchor investor portion. */
   noAnchorPortion?: boolean;
-  /** A fixed-price offer has no anchor round. */
+  /** A fixed-price offer: the book-built anchor sentence does not apply. */
   fixedPrice?: boolean;
+  /** The anchor block is "not applicable" (OD-356): only then is it said that there is no anchor round. */
+  anchorNotApplicable?: boolean;
   /** SME only: the portion the categories below do not include. */
   marketMakerShares?: number | null;
   /** Which application rule this issue follows (board and issue date). */
@@ -131,6 +133,7 @@ export function CategoryReservationSection({
   countsBlankInFiling = false,
   noAnchorPortion = false,
   fixedPrice = false,
+  anchorNotApplicable = false,
   marketMakerShares = null,
   category: applicationCategory = 'retail',
   niiMaxAllottees = null,
@@ -389,9 +392,11 @@ export function CategoryReservationSection({
               <strong>Note:</strong> Category-wise reservation is as per SEBI guidelines.{' '}
               {noAnchorPortion
                 ? 'The offer document says this offer has no anchor investor portion.'
-                : fixedPrice
-                  ? 'A fixed-price offer has no anchor investor round.'
-                  : 'QIB portion includes anchor investor allocation.'}{' '}
+                : !fixedPrice
+                  ? 'QIB portion includes anchor investor allocation.'
+                  : anchorNotApplicable
+                    ? 'A fixed-price offer has no anchor investor round.'
+                    : ''}{' '}
               Actual allotment may vary based on subscription demand.
             </p>
           </div>
