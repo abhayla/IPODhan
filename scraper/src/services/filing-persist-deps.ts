@@ -14,7 +14,7 @@
  * field-protection filter.
  */
 
-import { hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
+import { hasCountingNotice, hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
 import { shareFactSwitches } from './filing-share-facts.js';
 import { ReservationRepository } from '../repositories/reservation-repository.js';
 import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
@@ -483,6 +483,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
         UPDATE document_field_receipts SET source_text = ${STALE_RECEIPT_MARK}
          WHERE document_id = ${documentId}::uuid AND table_name = ${tableName}`);
     },
+    noticeOnFile: (ipoId: string) => hasCountingNotice(db, ipoId),
     async finalDocumentRead(ipoId: string): Promise<boolean> {
       const res = await db.execute(sql`
         SELECT 1 FROM documents d

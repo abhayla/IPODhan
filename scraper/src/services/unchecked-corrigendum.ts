@@ -117,3 +117,8 @@ export async function loadUnreadNotices(
     )
     .map((n) => ({ id: n.id, type: n.type as string, sha256: String(n.sha256).trim() }));
 }
+
+/** Any counting notice, whatever it touches: OD-316 takes no promoter holding from a document while one is on file. */
+export async function hasCountingNotice(db: NoticeDb, ipoId: string): Promise<boolean> {
+  return (await loadCountingNotices(db, ipoId)).length > 0;
+}
