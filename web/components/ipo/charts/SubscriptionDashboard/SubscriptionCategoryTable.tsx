@@ -110,7 +110,7 @@ export function SubscriptionCategoryTable({
         <p className="mt-1.5 text-xs text-muted-foreground">NSE does not publish shares offered by category for this issue.</p>
       )}
       {niiWithheld && (
-        <p className="mt-1.5 text-xs text-muted-foreground">NII bids are blank: NSE&apos;s figure includes the market maker&apos;s own bid, which we cannot separate.</p>
+        <p className="mt-1.5 text-xs text-muted-foreground">NII bids are blank: NSE&apos;s figure can include the market maker&apos;s own bid, which we cannot tell apart.</p>
       )}
       {(older || (oneBook && bothExchanges)) && (
         <p className="mt-1.5 text-xs text-muted-foreground">
