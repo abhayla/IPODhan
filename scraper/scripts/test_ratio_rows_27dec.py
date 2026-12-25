@@ -164,3 +164,19 @@ def test_an_advert_cash_flow_row_with_a_figure_cut_apart_is_not_amounts():
            "(26,874.42) (28, 1 57.45)")
     assert X._broken_amounts(row)
     assert not X._broken_amounts("Net cash from operating activities (19,371.18) (8,323.98) (26,874.42) (28,157.45)")
+
+
+@pytest.mark.parametrize("label,unsigned", [
+    ("Net cash used in operating activities", True),
+    ("Net cash utilised in operating activities", True),
+    ("Net cash utilized in operating activities", True),
+    ("Net cash outflow from operating activities", True),
+    ("Net cash used in from operating activities", True),
+    ("Net cash flow/(used) from/in operating activities", False),
+    ("Net cash flows from (used in) operating activities", False),
+    ("Net cash generated from/ (utilised in) operating activities", False),
+    ("Net cash from operating activities", False),
+])
+def test_which_labels_do_not_show_the_direction(label, unsigned):
+    assert K._unsigned_outflow(label, [26874.42, 28157.45]) is unsigned
+    assert K._unsigned_outflow(label, [-26874.42, 28157.45]) is False

@@ -66,8 +66,10 @@ _CASH_STATEMENT = re.compile(
 def _unsigned_outflow(label, values):
     """A row labelled only as money used, with no bracket or minus anywhere on it, does not show its direction."""
     text = label.lower()
-    used = re.search(r"\bused\b|outflow", text)
-    return all(v is None or v >= 0 for v in values) and bool(used) and not re.search(r"generated|provided|\bfrom\b|\binflow", text)
+    used = re.search(r"\bused\b|utili[sz]ed|outflow", text)
+    # "from / (used in)" names both directions; "outflow from operating" and "used in from operating" do not.
+    both = re.search(r"generated|provided|\binflow|\bfrom\b(?!\s*operating)", text)
+    return all(v is None or v >= 0 for v in values) and bool(used) and not both
 
 
 # A pro forma table restates the year as if an acquisition had already happened: not the year's figure.
