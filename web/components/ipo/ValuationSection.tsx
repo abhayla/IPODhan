@@ -89,11 +89,14 @@ export function ValuationSection({
   valuation,
   faceValue,
   peFiscalYear,
+  printedPe,
 }: {
   valuation: IssueValuation | null;
   faceValue: number | string | null;
   /** The full fiscal year whose earnings the computed P/E uses. */
   peFiscalYear?: number;
+  /** OD-331: the P/E at the cap where we could not calculate one, and where it comes from. */
+  printedPe?: { value: number; note: string };
 }) {
   if (!valuation) return null;
 
@@ -137,7 +140,9 @@ export function ValuationSection({
     {
       label: peFiscalYear ? `P/E ratio, FY${peFiscalYear}` : 'P/E ratio',
       floor: fmtNum(num(valuation.peAtFloor), 'x'),
-      cap: mark(fmtNum(num(valuation.peAtCap), 'x'), peCalculated),
+      cap: num(valuation.peAtCap) === null && printedPe
+        ? `${fmtNum(printedPe.value, 'x')}†`
+        : mark(fmtNum(num(valuation.peAtCap), 'x'), peCalculated),
     },
     {
       label: 'Price as a multiple of face value',
@@ -203,6 +208,10 @@ export function ValuationSection({
             </p>
           )}
         </div>
+      )}
+
+      {printedPe && num(valuation.peAtCap) === null && (
+        <p className="mt-2 text-xs text-muted-foreground">† P/E at the cap. {printedPe.note}</p>
       )}
 
       {(ronw3y !== null || valuation.peNotAscertainableReason) && (

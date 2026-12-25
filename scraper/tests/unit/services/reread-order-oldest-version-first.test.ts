@@ -84,3 +84,45 @@ describe('OD-330: the filing read at the oldest version goes first', () => {
     expect(visits.filter((v) => !v.finalsOnly).map((v) => v.ipo.id)).toEqual(['open-now', 'listed-1', 'older']);
   });
 });
+
+describe('closed and not yet listed issues are read with upcoming and open ones', () => {
+  // NOW is 24 Dec 2026.
+  const at = (id: string, status: string, open: string, close: string, listing: string | null): RereadIpoRow => ({
+    ...ipo(id, status, open, close), listingDate: listing,
+  });
+  const nine = [
+    at('upcoming-1', 'UPCOMING', '2026-12-28', '2026-12-30', '2027-01-04'),
+    at('upcoming-no-dates', 'UPCOMING', '2026-12-29', '2026-12-31', null),
+    at('open-1', 'OPEN', '2026-12-23', '2026-12-28', '2027-01-01'),
+    at('open-closes-today', 'OPEN', '2026-12-22', '2026-12-24', '2026-12-30'),
+    at('closed-1', 'CLOSED', '2026-12-18', '2026-12-22', '2026-12-30'),
+    at('closed-no-listing-date', 'CLOSED', '2026-12-17', '2026-12-21', null),
+    at('closed-lists-today', 'CLOSED', '2026-12-15', '2026-12-18', '2026-12-24'),
+    at('open-status-stale', 'OPEN', '2026-12-18', '2026-12-22', '2026-12-29'),
+    at('upcoming-status-stale', 'UPCOMING', '2026-12-18', '2026-12-22', '2026-12-29'),
+  ];
+  const listedRows = [
+    at('listed-yesterday', 'LISTED', '2026-12-15', '2026-12-18', '2026-12-23'),
+    at('listed-today', 'LISTED', '2026-12-16', '2026-12-19', '2026-12-24'),
+    at('closed-listing-past', 'CLOSED', '2026-12-10', '2026-12-12', '2026-12-17'),
+  ];
+  // The listed ones were read longest ago, so only the group can put the nine ahead.
+  const read = new Map<string, string | null>([
+    ...nine.map((r) => [`${r.id}/RHP`, version('0001b')] as const),
+    ...listedRows.map((r) => [`${r.id}/RHP`, version('0001a')] as const),
+  ]);
+
+  it('all nine states come before every listed one, on both kinds of visit', () => {
+    const visits = queue([...listedRows, ...nine], read);
+    for (const finalsOnly of [true, false]) {
+      const order = visits.filter((v) => v.finalsOnly === finalsOnly).map((v) => v.ipo.id);
+      expect(order).toHaveLength(12);
+      expect(order.slice(0, 9).sort()).toEqual(nine.map((r) => r.id).sort());
+    }
+  });
+
+  it('upcoming and open still go ahead of those awaiting listing', () => {
+    const order = finals(queue([...nine].reverse(), read));
+    expect(order.slice(0, 4).sort()).toEqual(['open-1', 'open-closes-today', 'upcoming-1', 'upcoming-no-dates']);
+  });
+});

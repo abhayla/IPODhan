@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_HARITIND.zip",
+  "sourceUrlFrom": "staging.ipodhan.com /api/ipos/<slug>/documents (public read, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "harit-industries",
+  "company": "Harit Industries",
+  "note": "E-eps-borrowings-revenue-read fixture. [pageIndex, text] pairs from pdfplumber page.extract_text() of the public offer document: a page printing a total borrowings figure and the page with the two borrowing rows that add to it (or do not)."
+}

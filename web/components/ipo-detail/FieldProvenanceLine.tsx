@@ -13,7 +13,7 @@
  */
 
 import type { FieldProvenance } from '@/lib/repositories/ipo-field-plan-repository';
-import { ADMIN_TYPED_SOURCE } from '@/lib/repositories/ipo-field-plan-repository';
+import { ADMIN_TYPED_SOURCE } from '@/lib/ipo-detail/admin-typed-source';
 
 export interface FieldProvenanceLineProps {
   /** null, or a row with no source, renders nothing — see the file header. */

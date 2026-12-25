@@ -29,7 +29,7 @@ const CONTACTS: Array<RegistrarContact & { names: string[] }> = [
 
 const ROLE_WORDS = new Set([
   'ipo', 'ipos', 'investor', 'investors', 'relation', 'relations', 'grievance', 'grievances', 'compliance', 'corp',
-  'rta', 'registrar', 'registry', 'ir', 'info', 'contact', 'support', 'helpdesk', 'care', 'service', 'services',
+  'einward', 'ris', 'newissue', 'rta', 'registrar', 'registry', 'ir', 'info', 'contact', 'support', 'helpdesk', 'care', 'service', 'services',
 ]);
 
 /** A role mailbox (ipo@, investor@): every word of the local part names a desk, so no word can be a person's name. */
@@ -62,6 +62,55 @@ export function sebiRegistrarContact(name: string | null | undefined): Registrar
   const hit = key ? CONTACTS.find((c) => c.names.some((n) => key.startsWith(n))) : undefined;
   if (!hit) return null;
   return { regNo: hit.regNo, phone: hit.phone, email: hit.email && isRoleMailbox(hit.email) ? hit.email : null };
+}
+
+/** The registrar contact to show: each line says whether the offer document or SEBI's list gave it. */
+export interface ShownRegistrarContact extends Pick<RegistrarContact, 'phone' | 'email'> {
+  phoneFromDocument: boolean;
+  emailFromDocument: boolean;
+}
+
+/** A filing's e-mail is shown only when it is a desk or an issue mailbox, never a named officer's. */
+function isIssueMailbox(email: string, companyName: string | null | undefined): boolean {
+  if (isRoleMailbox(email)) return true;
+  const tokens = email.split('@')[0].toLowerCase().split(/[._-]+/);
+  if (tokens.some((t) => t === 'ipo' || t === 'smeipo')) return true;
+  // The company's own issue mailbox: at least its first two words, with or without "ipo".
+  const words = (companyName ?? '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const local = tokens.join('').replace(/(sme)?ipo$/, '');
+  return words.length > 1 && words.slice(1).some((_, i) => words.slice(0, i + 2).join('') === local);
+}
+
+/**
+ * The offer document's own contact for this issue's registrar (its `ipo_intermediaries` row) wins,
+ * line by line; SEBI's general list is the backup. A row naming another registrar is ignored.
+ */
+export function registrarContactToShow(
+  registrarName: string | null | undefined,
+  intermediaries: ReadonlyArray<{ role: string; name: string; phone?: string | null; email?: string | null }>,
+  companyName: string | null | undefined
+): ShownRegistrarContact | null {
+  const key = nameKey(registrarName && currentRegistrarName(registrarName));
+  // A row under a registrar's OLD name carries that filing's old contact, so SEBI's current one stands.
+  const row = key
+    ? intermediaries.find((i) => i.role === 'REGISTRAR' && currentRegistrarName(i.name) === i.name && nameKey(i.name) === key)
+    : undefined;
+  const docPhone = row?.phone?.trim() || null;
+  const docEmail = row?.email?.trim() || null;
+  const email = docEmail && isIssueMailbox(docEmail, companyName) ? docEmail : null;
+  const sebi = sebiRegistrarContact(registrarName);
+  const shown = {
+    phone: docPhone ?? sebi?.phone ?? null,
+    email: email ?? sebi?.email ?? null,
+    phoneFromDocument: docPhone !== null,
+    emailFromDocument: email !== null,
+  };
+  return shown.phone || shown.email ? shown : null;
+}
+
+/** `tel:` for the FIRST number of a printed phone line ("080-23460815/816/817", "040 1 / 1800 309"). */
+export function firstPhoneHref(printed: string): string {
+  return `tel:${printed.split(/[/,;]|\band\b/i)[0].replace(/[^\d+]/g, '')}`;
 }
 
 /** Sites that are never the company's own, whatever a source stored in `ipos.company_website`. */

@@ -20,7 +20,9 @@ const columns = new Map<string, Set<string>>(
 const claimed = new Set(NEW_FIELDS.flatMap((f) => Object.entries(f.storage).flatMap(([t, cols]) => cols.map((c) => `${t}.${c}`))));
 // kpi_periods records which fiscal year a shown figure was proven for, and read_switches which field switches a
 // document was read with (OD-302); neither is a page field of its own.
-const BOOKKEEPING = new Set(['id', 'ipo_id', 'source_row_id', 'created_at', 'updated_at', 'kpi_periods', 'read_switches']);
+// backup_pe, backup_pe_year and backup_pe_cap (OD-331) are the checked Chittorgarh fill's own columns: one writer, no ranking among
+// sources, and the calculated or printed P/E always wins when the page is read.
+const BOOKKEEPING = new Set(['id', 'ipo_id', 'source_row_id', 'created_at', 'updated_at', 'kpi_periods', 'read_switches', 'backup_pe', 'backup_pe_year', 'backup_pe_cap']);
 
 // Stored rows of the spec table: 1-15 from section 1, 21-26 from the mockup v2 top-up. 16-20 are computed.
 const STORED_SPEC_ROWS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21, 22, 23, 24, 25, 26];

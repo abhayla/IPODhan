@@ -123,3 +123,22 @@ describe('InfoSection — no placeholder text', () => {
     expect(container.textContent).not.toContain('TBD');
   });
 });
+
+describe('InfoSection — market maker', () => {
+  const details = { marketMakerName: 'Aryaman Capital Markets Limited' } as never;
+
+  it('shows the market maker of an SME issue', () => {
+    render(<InfoSection ipo={buildListedIPO({ segment: 'SME' })} ipoDetails={details} />);
+    expect(screen.getByText('Market Maker').parentElement).toHaveTextContent('Aryaman Capital Markets Limited');
+  });
+
+  it('shows no row on a mainboard issue', () => {
+    render(<InfoSection ipo={buildListedIPO({ segment: 'MAINBOARD' })} ipoDetails={details} />);
+    expect(screen.queryByText('Market Maker')).not.toBeInTheDocument();
+  });
+
+  it('shows no row while the name is not known', () => {
+    render(<InfoSection ipo={buildListedIPO({ segment: 'SME' })} ipoDetails={null} />);
+    expect(screen.queryByText('Market Maker')).not.toBeInTheDocument();
+  });
+});

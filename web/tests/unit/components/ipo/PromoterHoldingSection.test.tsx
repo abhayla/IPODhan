@@ -55,6 +55,13 @@ describe('PromoterHoldingSection', () => {
     });
   });
 
+  describe('Holding after the issue before listing', () => {
+    it('is labelled expected until the IPO lists', () => {
+      render(<PromoterHoldingSection promoterHoldingPreIssue={92.72} promoterHoldingPostIssue={66.07} postIssueProven postIssueExpected />);
+      expect(screen.getByText('Promoter and Promoter Group, Post Issue (expected)')).toBeInTheDocument();
+    });
+  });
+
   describe('Promoter group label (E-promoter-group-label-unproven)', () => {
     it('names the promoter group only over a figure the documents prove', () => {
       render(
