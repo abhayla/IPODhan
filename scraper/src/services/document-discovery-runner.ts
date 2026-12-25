@@ -1410,6 +1410,20 @@ export class DocumentDiscoveryRunner {
     return null;
   }
 
+  /**
+   * OD-344: download one link already on a `documents` row, through the same verification, identity
+   * binding and storage as a discovered link. The cover-page company check applies to every host;
+   * the caller's source decides the binding (a company-hosted copy needs a CIN or date match).
+   */
+  async fetchLinkedDocument(
+    ipo: DiscoveryIpo,
+    link: DiscoveredDocument & { type: DocumentType }
+  ): Promise<{ attempts: FetchAttempt[] }> {
+    const attempts: FetchAttempt[] = [];
+    await this.tryStoreCandidate(link, ipo, link.type, attempts, new Map(), false, true);
+    return { attempts };
+  }
+
   /** Download + verify one discovered link. */
   private async fetchAndVerify(
     doc: DiscoveredDocument,
@@ -1509,10 +1523,15 @@ export class DocumentDiscoveryRunner {
     docType: DocumentType,
     attempts: FetchAttempt[],
     seenBySha: Map<string, { documentId: string; docType: DocumentType }>,
-    viaVerifier = false
+    viaVerifier = false,
+    requireCompanyCheck = false
   ): Promise<{ documentId: string; bytes: number; storedType: DocumentType } | null> {
     const verdict = await this.fetchAndVerify(candidate, ipo, attempts, docType);
     if (!verdict) return null;
+    if (requireCompanyCheck && !isVerifyFailure(verdict) && verdict.coverCheck !== 'passed') {
+      attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: 'rejected:cover_unchecked', url: candidate.url });
+      return null;
+    }
     if (isVerifyFailure(verdict)) {
       // Another company's CIN is a settled miss on the name-matched rungs, not an outage (E1680b/c).
       const cinOnly = verifyDocumentIdentity({
