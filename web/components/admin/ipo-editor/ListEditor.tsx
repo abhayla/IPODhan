@@ -37,7 +37,7 @@ export const LIST_COLUMNS: Record<ListName, { title: string; columns: ColumnSpec
       { name: 'type', label: 'Type' },
       { name: 'shares', label: 'Shares', numeric: true },
       { name: 'amount', label: 'Amount', numeric: true },
-      { name: 'percentOfIssue', label: '% of issue', numeric: true },
+      { name: 'percentOfIssue', label: '% of anchor portion', numeric: true },
     ],
   },
   ipo_intermediaries: { title: 'Intermediaries', columns: [{ name: 'role', label: 'Role' }, { name: 'name', label: 'Name' }] },

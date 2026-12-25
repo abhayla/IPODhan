@@ -660,10 +660,10 @@ export default function AnchorInvestorsAdminPage() {
                                 )}
                               </div>
 
-                              {/* % of Issue */}
+                              {/* % of anchor portion */}
                               <div>
                                 <Label htmlFor={`investor-${index}-percent`} className="text-xs">
-                                  % of Issue
+                                  % of anchor portion
                                 </Label>
                                 <Input
                                   id={`investor-${index}-percent`}

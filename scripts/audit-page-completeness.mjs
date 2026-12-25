@@ -8,6 +8,7 @@
 // --gate  exit 1 when any field fails. Exit 2 when the run itself cannot be trusted.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { anchorListProblems } from './lib/anchor-list-check.mjs';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
 import { snapshot } from './lib/page-night.mjs';
 import { CLASSES, FIELDS, PASS, REASON_TEXT, classify, notApplicable, pageText, readOtherSite, readSitePage, unknownNoteWording } from './lib/page-completeness.mjs';
@@ -121,7 +122,7 @@ for (const ipo of mapped) {
     if (row.class !== 'value') Object.assign(row, { words: ours[f.key].words, reason: na ?? apiReason, cg: !!cg.has[f.key], ipowatch: !!ipw.has[f.key] });
     fields[f.key] = row;
   }
-  results.push({ slug: ipo.slug, status: ipo.status, segment: ipo.segment, chittorgarh: cg.state, ipowatch: ipw.state, fields, snapshot: snapshot(detail) });
+  results.push({ slug: ipo.slug, status: ipo.status, segment: ipo.segment, chittorgarh: cg.state, ipowatch: ipw.state, fields, anchorList: anchorListProblems(page.body), snapshot: snapshot(detail) });
   await sleep(200);
 }
 

@@ -127,7 +127,7 @@ describe('AnchorInvestorsSection - Investor List Table', () => {
     expect(screen.getByText('Type')).toBeInTheDocument();
     expect(screen.getByText('Shares Allocated')).toBeInTheDocument();
     expect(screen.getByText(/Amount \(₹ Cr\)/)).toBeInTheDocument();
-    expect(screen.getByText('% of Issue')).toBeInTheDocument();
+    expect(screen.getByText('% of anchor portion')).toBeInTheDocument();
   });
 
   it('should display all investor names', () => {
@@ -495,5 +495,40 @@ describe('AnchorInvestorsSection - withheld amount', () => {
     expect(screen.getByText('₹250.00 Cr')).toBeInTheDocument();
     expect(screen.getByText(/Amounts per investor are not shown/)).toBeInTheDocument();
     expect(screen.queryByText(/Amount \(/)).toBeNull();
+  });
+});
+
+describe('AnchorInvestorsSection investor type and percentage heading', () => {
+  const props = {
+    bidDate: '2026-12-22',
+    totalSharesOffered: 736000,
+    totalAmountRaised: 5.96,
+    anchorInvestorsCount: 1,
+    lockIn50PercentDate: null,
+    lockInRemainingDate: null,
+  };
+  const row = { name: 'SB Opportunities Fund II', shares: 236800, amount: 1.92, percentOfIssue: 32.17 };
+
+  it('heads the percentage as a share of the anchor portion', () => {
+    render(<AnchorInvestorsSection {...props} investorList={[{ ...row, type: 'Unknown' }]} />);
+    expect(screen.getByText('% of anchor portion')).toBeInTheDocument();
+    expect(screen.queryByText('% of Issue')).not.toBeInTheDocument();
+  });
+
+  it('leaves the type column out when no investor has a known type', () => {
+    render(<AnchorInvestorsSection {...props} investorList={[{ ...row, type: 'Unknown' }]} />);
+    expect(screen.queryByText('Type')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
+  });
+
+  it('keeps the column for known types and leaves unknown cells empty', () => {
+    render(
+      <AnchorInvestorsSection
+        {...props}
+        investorList={[{ ...row, type: 'Unknown' }, { ...row, name: 'Some Mutual Fund', type: 'Mutual Fund' }]}
+      />
+    );
+    expect(screen.getByText('Type')).toBeInTheDocument();
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   });
 });

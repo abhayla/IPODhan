@@ -119,7 +119,10 @@ GENERIC_ONLY_NAME = re.compile(
 
 DEF_TERM_WRAP_TAIL = re.compile(r"^[^“”]{0,40}”\s*")
 
-CO_PROSE = re.compile(r"Contact\s+person\s*:\s*((?:(?:Mr|Ms|Mrs|Smt|Shri|Dr)\.?\s+)?[A-Z][A-Za-z.'\- ]{2,60}?)\s*[,(]\s*(?:the\s+)?Company\s+Secretary", re.I)
+# The colon and the comma before "Company Secretary" are both optional in real filings; without them
+# only Capitalised words are taken as the name.
+CO_PROSE = re.compile(r"Contact\s+person\s*:?\s*((?-i:(?:(?:Mr|Ms|Mrs|Smt|Shri|Dr|CS)\.?\s+)?[A-Z][A-Za-z.'\-]*(?:\s+[A-Z][A-Za-z.'\-]*){0,4}?))"
+                      r"(?:\s*[,(]\s*|\s+)(?:the\s+)?Company\s+Secretary", re.I)
 CO_IS_THE = re.compile(r"((?:(?:Mr|Ms|Mrs|Smt|Shri|Dr)\.?\s+)?[A-Z][A-Za-z.'\-]+(?:\s+[A-Z][A-Za-z.'\-]+){1,4})\s+is\s+(?:the|our)\s+Company\s+Secretary\s+(?:and|&)\s+Compliance\s+Officer")
 CO_HEADING = re.compile(r"^\s*Company\s+Secretary\s+(?:and|&)\s+Compliance\s+Officer\b(.*)$", re.I)
 PERSON_LINE = re.compile(r"^\s*((?:(?:Mr|Ms|Mrs|Smt|Shri|Dr)\.?\s+)?[A-Z][A-Za-z.'\-]+(?:\s+[A-Z][A-Za-z.'\-]+){1,4})\s*$")
@@ -149,7 +152,8 @@ def check_email(email):
 
 
 def normalise_phone(raw):
-    return " ".join(raw.replace("–", "-").split()).strip(" -/")
+    phone = " ".join(raw.replace("–", "-").split()).strip(" -/")
+    return re.sub(r"^\+\s*(?=0)", "", phone)  # "+01482" is a mistyped trunk code; no country code starts with 0
 
 
 def check_indian_phone(phone):
@@ -213,6 +217,17 @@ def _canon_firm(name):
     n = re.sub(r"\bpvt\.?\b", "private", n)
     n = re.sub(r"\bltd\.?$", "limited", n)
     return n
+
+
+NOT_A_PERSON = re.compile(r"\b(?:company|secretary|compliance|officer|shares?|account|beneficiary|respective|"
+                          r"limited|ltd|llp|e-?mail|telephone|registrar|website)\b", re.I)
+DESIGNATION_TAIL = re.compile(r"[\s.,;(-]+(?:company\s+secretary|compliance\s+officer)\b.*$", re.I)
+
+
+def _person_name(raw):
+    """The candidate with any trailing designation cut off, or None when it is not a person's name."""
+    name = DESIGNATION_TAIL.sub("", raw).strip().rstrip(" .,;")
+    return name if name and not NOT_A_PERSON.search(name) else None
 
 
 def _canon_person(name):
@@ -684,7 +699,7 @@ def _issuer_contacts(page_texts, emit):
                 continue
             h = CO_HEADING.match(line)
             if h:
-                tail = h.group(1).strip()
+                tail = h.group(1).strip().lstrip(":-– ")
                 pm = PERSON_LINE.match(tail) if tail else None
                 if pm is None and not tail and k + 1 < len(lines):
                     pm = PERSON_LINE.match(lines[k + 1])
@@ -692,6 +707,8 @@ def _issuer_contacts(page_texts, emit):
                     persons.append((pm.group(1).strip(), idx))
     site, spage, why = _agree(sites, lambda s: re.sub(r"^https?://", "", s.lower()).rstrip("/"))
     _emit_or_null(emit, "company_website", site, spage, why, "website_has_host", check_website, sites)
+    # A signature block or an addressed letter prints the company under the same heading: not a person.
+    persons = [(n, p) for n, p in ((_person_name(raw), p) for raw, p in persons) if n]
     co, cpage, why = _agree(persons, _canon_person)
     if co is not None:
         co = HONORIFIC.sub("", co).strip()
