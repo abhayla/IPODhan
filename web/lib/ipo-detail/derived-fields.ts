@@ -51,7 +51,7 @@ export function computedUpiCutoff(i: {
 }
 
 /**
- * OD-351: the offer document's own "Net Offer" row, or null when it may not be shown: a corrigendum
+ * OD-364: the offer document's own "Net Offer" row, or null when it may not be shown: a corrigendum
  * can revise it, and a figure above the offer less the reservations we hold is from an older offer size.
  */
 export function shownPrintedNetOffer(i: {

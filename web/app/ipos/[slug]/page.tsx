@@ -536,7 +536,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // The prospectus supersedes the price-band ad when both were extracted.
   const valuation = printedValuation(valuationRows);
 
-  // OD-351: the offer document's own row.
+  // OD-364: the offer document's own row.
   const printedNetOffer = shownPrintedNetOffer({
     stored: ipoDetails?.netOfferShares,
     documents,

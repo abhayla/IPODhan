@@ -64,7 +64,7 @@ describe('computedUpiCutoff', () => {
   });
 });
 
-describe('shownPrintedNetOffer (OD-351)', () => {
+describe('shownPrintedNetOffer (OD-364)', () => {
   const base = { stored: 26_300_000, documents: [{ type: 'RHP' }], issueShares: 26_400_000, employee: 100_000, marketMaker: null };
 
   it('shows the printed row', () => {
