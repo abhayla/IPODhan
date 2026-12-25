@@ -58,15 +58,15 @@ describe.skipIf(!DATABASE_URL)('the registrar contact an offer document printed'
     expect((await stored())[0]).toMatchObject({ phone: null, email: null });
   });
 
-  it('fillRegistrarContact fills only blanks of the same firm and leaves every other row', async () => {
+  it('fillRegistrarContact writes the values given, keeps the rest and leaves every other row', async () => {
     await repo().replaceForIpo(IPO, [
-      row({ email: 'kept@in.mpms.mufg.com' }),
+      row({ phone: '+91 22 0000 0000', grievanceEmail: 'kept@in.mpms.mufg.com' }),
       row({ role: 'SPONSOR_BANK', name: 'HDFC Bank Limited', normalizedName: 'hdfc bank' }),
     ]);
     await repo().fillRegistrarContact(IPO, printed);
     const rows = await stored();
     expect(rows).toHaveLength(2);
-    expect(rows.find((r) => r.role === 'REGISTRAR')).toMatchObject({ phone: printed.phone, email: 'kept@in.mpms.mufg.com' });
+    expect(rows.find((r) => r.role === 'REGISTRAR')).toMatchObject({ phone: printed.phone, grievanceEmail: 'kept@in.mpms.mufg.com' });
   });
 
   it('fillRegistrarContact adds the row when none is stored, and never a second registrar', async () => {

@@ -65,7 +65,10 @@ SEBI_INM = re.compile(r"\bINM\s?\d{9}\b")
 SEBI_INR = re.compile(r"\bINR\s?\d{9}\b")
 EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 WEBSITE = re.compile(r"\b((?:https?://)?(?:www\.)[a-z0-9\-]+(?:\.[a-z0-9\-]+)+(?:/[^\s;,]*)?)", re.I)
-PHONE_LABEL = re.compile(r"(?:Tel(?:ephone)?\.?(?:\s*(?:No\.?|Number))?|(?:Mobile|Contact)\s*No\.?|Phone)\s*[:.]?\s*([+0-9][0-9 ()+\-–/]{7,30}\d)", re.I)
+PHONE_LABEL = re.compile(r"(?:Tel(?:ephone)?\.?(?:\s*(?:No\.?|Number))?|Mobile\s*No\.?|Phone)\s*[:.]?\s*([+0-9][0-9 ()+\-–/]{7,30}\d)", re.I)
+
+# "Contact No." is read only when the block prints no telephone label: beside one it is another line.
+CONTACT_NO_LABEL = re.compile(r"Contact\s*No\.?\s*[:.]?\s*([+0-9][0-9 ()+\-–/]{7,30}\d)", re.I)
 
 BRLM_HEADING = re.compile(r"^\s*(?:BOOK\s+RUNNING\s+)?LEAD\s+MANAGERS?\b(?!.*REGISTRAR)", re.I)
 # A heading, not a sentence that happens to start with the same words: Oswal Cables DRHP p.1 begins a line
@@ -625,6 +628,7 @@ def _registrar_contacts(emit, src):
     email, w = _one([e.rstrip(".") for e in emails])
     _emit_checked(emit, "registrar_email", email, page, w, "email_form", check_email)
     phones = [normalise_phone(m.group(1)) for line in lines for m in PHONE_LABEL.finditer(line)]
+    phones = phones or [normalise_phone(m.group(1)) for line in lines for m in CONTACT_NO_LABEL.finditer(line)]
     phone, w = _one(phones)
     _emit_checked(emit, "registrar_phone", phone, page, w, "indian_phone_form", check_indian_phone)
     sites = [m.group(1).rstrip(".") for line in lines if re.search(r"Website", line, re.I)

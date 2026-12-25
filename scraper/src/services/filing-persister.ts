@@ -4795,10 +4795,29 @@ export async function persistFilingExtraction(
       bump(written, 'ipo_intermediaries', intermediariesWithKeys.length);
     }
   } else if (intermediariesWithKeys.length > 0 && apply && registrarReadIsHeld) {
-    // The list stays as the higher document printed it; this document's registrar contact still fills its blanks.
+    // The list stays as the higher document printed it; this document's registrar contact still lands,
+    // column by column: only a higher document's own value holds a column (OD-30).
     const own = intermediariesWithKeys.find(({ row }) => row.role === 'REGISTRAR');
     if (own && (own.row.phone || own.row.email)) {
-      await deps.intermediaries.fillRegistrarContact(ipoId, { ...own.row, normalizedName: own.key as string });
+      const read = own.row as unknown as Record<string, unknown>;
+      const contact = await filterFields(
+        'ipo_intermediaries',
+        Object.fromEntries(
+          ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail']
+            .filter((column) => read[column] !== null && read[column] !== undefined)
+            .map((column) => [column, read[column]])
+        )
+      );
+      await dropHeldColumns('ipo_intermediaries', `REGISTRAR:${own.key as string}`, contact);
+      if (Object.keys(contact).length > 0) {
+        await deps.intermediaries.fillRegistrarContact(ipoId, {
+          role: own.row.role,
+          name: own.row.name,
+          normalizedName: own.key as string,
+          ...contact,
+        } as IpoIntermediaryInsert);
+        await trackField('ipo_intermediaries', 'rows');
+      }
     }
   }
 

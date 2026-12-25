@@ -154,7 +154,7 @@ export class IpoIntermediariesRepository extends BaseRepository {
           return true;
         }
         if (!sameRegistrarFirm(held.name, registrar.name)) return false;
-        const { sebiRegNo, contactPerson, phone, email, grievanceEmail } = withRegistrarContact(held, registrar);
+        const { sebiRegNo, contactPerson, phone, email, grievanceEmail } = withRegistrarContact(registrar as IpoIntermediaryRow, held);
         await tx
           .update(ipoIntermediaries)
           .set({ sebiRegNo, contactPerson, phone, email, grievanceEmail, updatedAt: sql`now()` })

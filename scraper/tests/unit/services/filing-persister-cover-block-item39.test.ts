@@ -414,4 +414,42 @@ describe('filing-persister — the registrar contact of the IPO own document (E-
     const registrar = intermediaryRows(h.replaceForIpo).find((r) => r.role === 'REGISTRAR');
     expect(registrar).toMatchObject({ phone: '+91 44 2846 0390', email: 'investor@cameoindia.com' });
   });
+
+  const receipt = (docType: string, documentId: string, rowKey: string, fieldName: string, v: string) => ({
+    rowKey,
+    fieldName,
+    value: v,
+    document: { documentId, docType, filingDate: null },
+  });
+  const KEY = 'REGISTRAR:cameo corporate services';
+  // The advert printed a list this document does not, so the list is kept and only the contact is filled.
+  const advertList = receipt('PRICE_BAND_AD', 'ad', 'SPONSOR_BANK:other bank', 'name', 'other bank');
+
+  async function filled(docType: string, documentId: string, receipts: unknown[]) {
+    const h = makeDeps({ registrar: 'Cameo Corporate Services Limited' });
+    (h.deps as unknown as { ocrPrecedence: unknown }).ocrPrecedence = {
+      tableReceipts: vi.fn(async () => receipts),
+      documentRef: vi.fn(async () => ({ docType, filingDate: null })),
+    };
+    await persistFilingExtraction(IPO_ID, extraction(docType, RKFAL_FIELDS), { docType, documentId, apply: true }, h.deps);
+    expect(h.replaceForIpo).not.toHaveBeenCalled();
+    return h.fillRegistrarContact;
+  }
+  const contactWritten = (fill: ReturnType<typeof vi.fn>) => (fill.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+
+  it('lets the RHP replace a contact only a DRHP printed, though an advert keeps the list', async () => {
+    const fill = await filled('RHP', 'rhp', [advertList, receipt('DRHP', 'drhp', KEY, 'phone', '+91 44 0000 0000')]);
+    expect(contactWritten(fill)).toMatchObject({ phone: '+91 44 2846 0390', email: 'investor@cameoindia.com' });
+  });
+
+  it('does not let a DRHP write over what the RHP printed', async () => {
+    const fill = await filled('DRHP', 'drhp', [advertList, receipt('RHP', 'rhp', KEY, 'phone', '+91 44 0000 0000')]);
+    expect(contactWritten(fill)).not.toHaveProperty('phone');
+    expect(contactWritten(fill)).toMatchObject({ email: 'investor@cameoindia.com' });
+  });
+
+  it('lets a re-read of the same RHP correct its own number', async () => {
+    const fill = await filled('RHP', 'rhp', [advertList, receipt('RHP', 'rhp', KEY, 'phone', '+91 44 0000 0000')]);
+    expect(contactWritten(fill)).toMatchObject({ phone: '+91 44 2846 0390' });
+  });
 });

@@ -668,3 +668,9 @@ def test_a_banker_note_never_cuts_a_second_name_without_a_company_suffix():
     row = ("\u201cBook Running Lead Manager\u201d The book running lead managers namely, Alpha Capital Limited, "
            "SEBI registered merchant banker, and Beta Capital Merchant Bankers.")
     assert _definitions(row) is None
+
+
+def test_a_contact_no_line_beside_a_tel_line_does_not_blank_the_telephone():
+    got = _registrar(_pages([], ["REGISTRAR TO THE ISSUE", "Maashitla Securities Private Limited",
+        "Tel: 011-47581432", "Contact No.: 9876543210", "Email: ipo@maashitla.com", "BANKERS TO THE COMPANY"]))
+    assert got["phone"] == "011-47581432"
