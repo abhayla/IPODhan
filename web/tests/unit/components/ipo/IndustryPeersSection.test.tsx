@@ -106,4 +106,14 @@ describe('IndustryPeersSection', () => {
     expect(container.textContent).not.toContain('Median');
     expect(container.textContent).not.toContain('Harit is priced');
   });
+
+  it('says which price the listing-day gain uses and why a current gain can be blank', () => {
+    const { container } = render(
+      <IndustryPeersSection sector="Textiles" companyName="Acme" peRatio={null} listed={false}
+        peers={[{ id: '1', slug: 'a', companyName: 'A', issueSize: null, issuePrice: 100, listingDate: '2026-09-01', peRatio: null, listingDayGain: 5, currentGain: null }]} />
+    );
+    expect(container.textContent).toContain("Listing day is the gain at that day's opening price");
+    expect(container.textContent).toContain('keep for 90 days after listing');
+  });
 });
+

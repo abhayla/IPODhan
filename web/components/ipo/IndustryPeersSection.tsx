@@ -78,7 +78,8 @@ export function IndustryPeersSection({
       </div>
       <p className="mt-2 text-[11px] text-muted-foreground">
         {shown.length < count && `Showing ${shown.length} of ${count}. `}
-        P/E is at the issue price. Past performance of other IPOs does not predict how this one will list.
+        P/E is at the issue price. Listing day is the gain at that day&apos;s opening price; other sites may use the
+        closing price. Now vs issue needs a current exchange price, which we keep for 90 days after listing. Past performance of other IPOs does not predict how this one will list.
       </p>
     </div>
   );
