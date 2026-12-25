@@ -13,14 +13,14 @@ import { CORRECTION_HELD } from '@ipodhan/shared/utils/conflict-reasons';
 import logger from '../utils/logger.js';
 import { financialStatementsRowKey, ipoValuationRowKey } from './child-row-keys.js';
 import { combineVerdicts, readNotice, type NoticeVerdict } from './corrigendum-verdict.js';
-import { loadCountingNotices, type NoticeDb } from './unchecked-corrigendum.js';
+import { loadCountingNotices, noticeDate, type NoticeDb } from './unchecked-corrigendum.js';
 
 /**
  * The one switch (OD-339). 'apply': write the corrected value. 'hold': blank the old value and queue
- * it for admin review, as OD-90 did. Stays 'hold' until the owner has seen the change.
+ * it for admin review, as OD-90 did. 'apply' since 25 Dec 2026 (design log D109).
  */
 export type CorrectionMode = 'apply' | 'hold';
-export const CORRECTION_APPLY_MODE: CorrectionMode = 'hold';
+export const CORRECTION_APPLY_MODE: CorrectionMode = 'apply';
 
 export type StoredRow = { id: string; key: string } & Record<string, unknown>;
 
@@ -194,12 +194,6 @@ export function planCorrections(
   money('ipo_details', stored.details, 'freshIssue', oldFresh, freshCap);
   money('ipos', stored.ipo, 'issueSize', storedTotal(first) ?? (total !== undefined ? oldFresh : null), totalCap);
 
-  // A reservation row is changed only on a proven figure: they also come from the exchange, which
-  // publishes the corrected ones.
-  for (const row of stored.reservation) {
-    if (String(row.key).toUpperCase() === 'QIB') put('ipo_reservation', row, 'shares', values.qibShares);
-  }
-
   const nw = values.netWorth;
   if (nw) {
     const corrected = (row: StoredRow | null): number | undefined => {
@@ -272,7 +266,7 @@ export async function applyCorrections(
 
   const [price] = await rows(db, sql`SELECT price_range_min, price_range_max FROM ipos WHERE id = ${ipoId}::uuid`);
   const band = { floor: num(price?.price_range_min), cap: num(price?.price_range_max) };
-  const verdict = combineVerdicts(read.map((n) => readNotice(n.pages, band)));
+  const verdict = combineVerdicts(read.map((n) => readNotice(n.pages, band)), read.map(noticeDate));
   const notice = read[read.length - 1];
   const documentId = notice.id;
   const exchange = /bseindia/i.test(notice.url ?? '') ? 'BSE' : 'NSE';

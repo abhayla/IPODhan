@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { planCorrections, type StoredFigures } from '../../../src/services/corrigendum-apply';
-import { readNotice } from '../../../src/services/corrigendum-verdict';
+import { combineVerdicts, readNotice } from '../../../src/services/corrigendum-verdict';
 
 const verdict = readNotice(
   JSON.parse(fs.readFileSync(new URL('../../fixtures/corrigendum/apar.json', import.meta.url), 'utf8')).pages,
@@ -173,6 +173,57 @@ describe('nothing is blanked without a proven conflict', () => {
       freshSharesAtCap: 57770533,
       sharesPostIssue: 728831535,
     });
+  });
+
+  const six: Array<{ name: string; pages: string[] }> = JSON.parse(
+    fs.readFileSync(new URL('../../fixtures/corrigendum/incred-six-notices.json', import.meta.url), 'utf8')
+  ).notices;
+  const readings = six.map((n) => readNotice(n.pages, { floor: 123, cap: 130 }));
+  const orders = (items: number[]): number[][] =>
+    items.length < 2 ? [items] : items.flatMap((x) => orders(items.filter((y) => y !== x)).map((o) => [x, ...o]));
+  const proposedIn = (order: number[], mode: 'apply' | 'hold') =>
+    planCorrections(
+      combineVerdicts(order.map((i) => readings[i]), order.map(() => '2026-12-09')),
+      live,
+      mode
+    ).map((c) => [c.column, c.value, c.proposed]);
+
+  // Two of the six pages garble the floor fresh count; the offer-for-sale cell beside it must not stand in.
+  it.each(['jansatta-page2', 'navshakti-page2'])('takes no table from %s, where the floor cell is garbled', (name) => {
+    expect(readings[six.findIndex((n) => n.name === name)].values).toEqual({});
+  });
+
+  it.each(['apply', 'hold'] as const)('%s: the same InCred plan in every order of its six notices', (mode) => {
+    const expected: Array<[string, number]> = [
+      ['totalSharesAtFloor', 118298064],
+      ['totalSharesAtCap', 115005096],
+      ['freshSharesAtFloor', 61063501],
+      ['freshSharesAtCap', 57770533],
+      ['sharesPostIssue', 728831535],
+    ];
+    const all = orders([0, 1, 2, 3, 4, 5]);
+    expect(all).toHaveLength(720);
+    for (const order of all) {
+      const plan = proposedIn(order, mode);
+      expect(Object.fromEntries(plan.map(([column, , proposed]) => [column, proposed]))).toEqual(Object.fromEntries(expected));
+      expect(plan.every(([, value, proposed]) => value === (mode === 'apply' ? proposed : null))).toBe(true);
+    }
+  });
+
+  it('applies and blanks nothing when two readings of one date prove different counts', () => {
+    const good = readings.find((r) => r.values.freshSharesCap !== undefined)!;
+    const other = { ...good, values: { ...good.values, freshSharesFloor: 61063601 } };
+    for (const mode of ['apply', 'hold'] as const) {
+      expect(planCorrections(combineVerdicts([good, other], [null, null]), live, mode)).toEqual([]);
+    }
+  });
+
+  it('leaves the stored reservation: a QIB count in a notice is not proven by arithmetic', () => {
+    const held = structuredClone(stored);
+    held.reservation = [{ id: 'q', key: 'QIB', shares: '1184000' }];
+    for (const mode of ['apply', 'hold'] as const) {
+      expect(planCorrections(verdict, held, mode).map((c) => c.table)).not.toContain('ipo_reservation');
+    }
   });
 
   it('Apar with no details keeps the post-issue, market capitalisation and fresh amount that agree', () => {

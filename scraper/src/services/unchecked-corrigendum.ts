@@ -42,7 +42,7 @@ export function isCorrigendum(document: DocumentRef): boolean {
 }
 
 /** The filing date, else the date an exchange put in the file name ("Addendum_APPL_23012026_..."). */
-function noticeDate(row: NoticeRow): string | null {
+export function noticeDate(row: NoticeRow): string | null {
   // The column is selected as text, so the date needs no time-zone conversion.
   if (row.filing_date) return String(row.filing_date).slice(0, 10);
   const m = (row.url ?? '').match(/_(\d{2})(\d{2})(20\d{2})(?=[_.])/);
