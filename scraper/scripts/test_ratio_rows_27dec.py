@@ -81,3 +81,14 @@ def test_an_adverts_contribution_percentages_are_not_amounts():
     row = ("IFSL's contribution to our total revenue from operations (%) 99.65 99.81 99.85 99.91 99.72")
     assert not X._row_holds_amounts(row)
     assert X._row_holds_amounts("Total revenue from operations (in million) 25,499.26 18,736.21 12,727.01")
+
+
+def test_nav_label_with_equity_share_wrapped_under_the_figures():
+    """Harit p32."""
+    lines = ["7. Net Asset Value per 47.45 42.93 27.98 19.29", "Equity Share (in \u20b9)**"]
+    assert K._join_wrapped(lines) == ["7. Net Asset Value per Equity Share 47.45 42.93 27.98 19.29", ""]
+
+
+def test_a_figure_after_per_without_the_share_line_is_left_alone():
+    lines = ["Net Asset Value per 47.45 42.93", "Unit of measure"]
+    assert K._join_wrapped(lines) == lines

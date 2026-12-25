@@ -170,6 +170,16 @@ def _join_wrapped(lines):
             out.append("")
             i += 2
             continue
+        # "Net Asset Value per 47.45 ..." with "Equity Share" wrapped under it.
+        cut = re.match(r"^(.*\bper)\s+(\(?-?\d[\d,]*\.\d.*)$", line)
+        tail = re.match(r"^\s*((?:equity\s+)?share\b)", nxt, re.I)
+        if cut and tail:
+            joined = "%s %s %s" % (cut.group(1), tail.group(1), cut.group(2))
+            if any(rx.match(joined) for _k, rx, _m in _LABELS):
+                out.append(joined)
+                out.append("")
+                i += 2
+                continue
         out.append(line)
         i += 1
     return out
