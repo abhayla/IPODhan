@@ -35,7 +35,7 @@ export function IpoDetailsTiles(p: IpoDetailsTilesProps) {
       note: minInvestment && p.minRetailLots && hi ? `${p.minRetailLots} ${p.minRetailLots === 1 ? 'lot' : 'lots'} at ${rupees(hi)}` : null,
     },
     { label: 'Issue size', value: sizeText && sizeText !== 'N/A' ? sizeText : null, note: null, empty: p.blank.issueSize },
-    { label: 'Market cap', value: cap && cap !== 'N/A' ? cap : null, note: cap && cap !== 'N/A' ? 'at upper price' : null, empty: p.blank.marketCap },
+    { label: 'Market cap', value: cap && cap !== 'N/A' ? cap : null, note: cap && cap !== 'N/A' ? (fixed ? 'at issue price' : 'at upper price') : null, empty: p.blank.marketCap },
   ];
   return (
     <section id="details" className="ds-card scroll-mt-28" aria-labelledby="details-h" data-testid="ipo-details-tiles">

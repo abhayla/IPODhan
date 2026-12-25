@@ -5,6 +5,7 @@
  * every fact its answer states is present. No advice wording, no GMP.
  */
 
+import { largerBidNote } from '@/lib/ipo-detail/issue-facts';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 
@@ -21,6 +22,7 @@ export interface IpoFaqInput {
   /** Lots in the smallest retail application; null/1 adds no sentence. */
   retailMinLots?: number | null;
   category?: IndividualCategory;
+  fixedPrice?: boolean;
   registrarName: string | null;
   upiCutoffTime: string | null;
 }
@@ -71,21 +73,22 @@ export function buildIpoFaq(ipo: IpoFaqInput, now: Date = new Date()): IpoFaqIte
       ipo.priceRangeMin === ipo.priceRangeMax
         ? `${inr(ipo.priceRangeMax)} per share`
         : `${inr(ipo.priceRangeMin)} to ${inr(ipo.priceRangeMax)} per share`;
+    const term = ipo.fixedPrice ? 'issue price' : 'price band';
     items.push({
-      question: `What is the price band of the ${name} IPO?`,
-      answer: `The price band of the ${name} IPO is ${band}.`,
+      question: `What is the ${term} of the ${name} IPO?`,
+      answer: `The ${term} of the ${name} IPO is ${band}.`,
     });
   }
 
   if (ipo.lotSize) {
     const base = `One lot of the ${name} IPO is ${ipo.lotSize.toLocaleString('en-IN')} shares.`;
     const minInvestment = ipo.priceRangeMax
-      ? ` At the upper end of the price band one lot costs ${inr(ipo.lotSize * ipo.priceRangeMax)}.`
+      ? ` At the ${ipo.fixedPrice ? 'issue price' : 'upper end of the price band'} one lot costs ${inr(ipo.lotSize * ipo.priceRangeMax)}.`
       : '';
     const minLots =
       ipo.retailMinLots && ipo.retailMinLots > 1
         ? ipo.category === 'sme_individual'
-          ? ` An individual investor applies for exactly ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares). A bid for more lots is counted as non-institutional.`
+          ? ` An individual investor applies for exactly ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares). A bid for more lots ${largerBidNote(ipo.fixedPrice ?? false)}.`
           : ` The minimum retail application is ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares).`
         : '';
     items.push({ question: `What is the lot size of the ${name} IPO?`, answer: base + minInvestment + minLots });
