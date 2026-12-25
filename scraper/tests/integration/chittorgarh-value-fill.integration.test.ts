@@ -214,6 +214,17 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect((await data()).netWorth).toBe('71.00');
   });
 
+  it('marks a stored return a filing receipt carries, so the year fill never replaces it (OD-334)', async () => {
+    await db.update(schema.ipos).set({ verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' }).where(eq(schema.ipos.id, IPO_ID));
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, roe: '12.67', ronw: '11.91' } as never);
+    const [doc] = await db.insert(schema.documents).values({ ipoId: IPO_ID, type: 'RHP', title: 'RHP', url: 'https://example.test/rhp.pdf' } as never).returning();
+    await db.insert(schema.documentFieldReceipts).values({ documentId: doc.id, tableName: 'financial_data', rowKey: '', fieldName: 'roe', value: '12.67' } as never);
+    const deps = makeKpiPeriodFillDeps({ db: db as never, redis: noRedis, filterPatchUnderHold: (async (_t: unknown, _i: string, _n: string, patch: object) => ({ patch, hold: null })) as never, fetchHtml: async () => '', logger: silent });
+    const c = (await deps.loadCandidates()).find((x) => x.ipoId === IPO_ID)!;
+    expect(c.stored.roe).toMatchObject({ value: 12.67, filed: true });
+    expect(c.stored.ronw).toMatchObject({ value: 11.91, filed: false });
+  });
+
   it('loads unsourced debt to equity and the statement rows for the year proof, and hides nothing it can prove (OD-304)', async () => {
     await db.update(schema.ipos).set({ verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' }).where(eq(schema.ipos.id, IPO_ID));
     await db.insert(schema.financialData).values({ ipoId: IPO_ID, debtToEquity: '0.18' } as never);
@@ -222,7 +233,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     } as never);
     const deps = makeKpiPeriodFillDeps({ db: db as never, redis: noRedis, filterPatchUnderHold: (async (_t: unknown, _i: string, _n: string, patch: object) => ({ patch, hold: null })) as never, fetchHtml: async () => '', logger: silent });
     const c = (await deps.loadCandidates()).find((x) => x.ipoId === IPO_ID)!;
-    expect(c.stored.debtToEquity).toEqual({ value: 0.18, source: null });
+    expect(c.stored.debtToEquity).toMatchObject({ value: 0.18, source: null });
     expect(c.statements).toEqual([expect.objectContaining({ fiscalYear: 2025, periodEnd: '2025-03-31', debtToEquity: 0.55 })]);
     await deps.save(c, { stamps: { debtToEquity: { fy: 2025, v: 0.55 } }, replace: { debtToEquity: 0.55 } }, Date.parse('2026-12-24T00:00:00Z'));
     expect((await data()).debtToEquity).toBe('0.55');
