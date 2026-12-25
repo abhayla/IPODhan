@@ -34,6 +34,10 @@ export interface BlankCauseField {
   parts?: boolean;
   /** The reader answers for a whole table or list, so a value there does not prove this cell was read. */
   composite?: boolean;
+  /** The field exists only when the offer has this part. */
+  needs?: 'fresh' | 'ofs';
+  /** Many documents do not print it, so a reader miss proves nothing. */
+  mayBeAbsent?: boolean;
   exchange?: boolean;
   /** Page fields this one is calculated from. */
   inputs?: string[];
@@ -53,6 +57,8 @@ const RANK: Readonly<Record<string, number>> = { PROSPECTUS: 3, RHP: 2, PRICE_BA
 export interface BlankCauseEvidence {
   notApplicable?: boolean;
   notAnnounced?: boolean;
+  /** What the offer is made of, when known. */
+  saleType?: 'FRESH_ONLY' | 'OFS_ONLY' | 'BOTH';
   filingDisagrees?: { documentId: string; page?: number };
   documents: ReadonlyArray<{
     id: string;
@@ -81,6 +87,9 @@ const picked = (cause: BlankCause, proof: Record<string, unknown> = {}): PickedC
 export function pickBlankCause(field: BlankCauseField, e: BlankCauseEvidence): PickedCause {
   if (field.notShown) return picked('NOT_SHOWN_BY_US');
   if (e.notApplicable) return picked('NOT_APPLICABLE');
+  if ((field.needs === 'fresh' && e.saleType === 'OFS_ONLY') || (field.needs === 'ofs' && e.saleType === 'FRESH_ONLY')) {
+    return picked('NOT_APPLICABLE', { saleType: e.saleType });
+  }
   if (e.notAnnounced) return picked('NOT_ANNOUNCED_YET');
 
   if (e.filingDisagrees) return picked('FILING_DISAGREES', { ...e.filingDisagrees });
@@ -132,6 +141,8 @@ function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): Picke
   const pending = carrying.find(unread);
   if (pending) return picked('NOT_READ_YET', { documentId: pending.id });
   const missed = answers.find((a) => ['MISSED', 'LOW_CONFIDENCE_OCR'].includes(a.s) && !hasValue(a.name));
-  if (missed) return picked('READER_MISSED', at(missed));
+  // Only a sure miss is a reader fault: the part must exist and the field must be one documents print.
+  const unsure = field.mayBeAbsent || (field.needs !== undefined && e.saleType === undefined);
+  if (missed && !unsure) return picked('READER_MISSED', at(missed));
   return null;
 }

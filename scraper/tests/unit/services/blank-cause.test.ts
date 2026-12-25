@@ -182,3 +182,29 @@ describe('an absence needs the latest document to say so about the whole field',
     }
   );
 });
+
+describe('a cause the picker is not sure of is UNKNOWN (cases from the 40 real blanks)', () => {
+  const missed = (name: string) => [rhp({ answers: { [name]: { s: 'MISSED' } } })];
+
+  it('objects of an offer for sale do not exist, though the reader says it missed them', () => {
+    expect(pickBlankCause(get('obj'), ev({ documents: missed('objects_of_offer'), saleType: 'OFS_ONLY' })).cause).toBe('NOT_APPLICABLE');
+  });
+
+  it('a miss on a field that needs a part of the offer we do not know about is UNKNOWN', () => {
+    expect(cause('obj', missed('objects_of_offer'))).toBe('UNKNOWN');
+    expect(pickBlankCause(get('obj'), ev({ documents: missed('objects_of_offer'), saleType: 'BOTH' })).cause).toBe('READER_MISSED');
+  });
+
+  it('selling shareholders of a fresh issue are not applicable', () => {
+    expect(pickBlankCause(get('seller'), ev({ documents: missed('selling_shareholders'), saleType: 'FRESH_ONLY' })).cause).toBe('NOT_APPLICABLE');
+  });
+
+  it('an ISIN the RHP does not print is not a reader miss', () => {
+    expect(cause('isin', missed('isin'))).toBe('UNKNOWN');
+  });
+
+  it('a refusal by the advert on selling shareholders is seen', () => {
+    const documents = [doc('PRICE_BAND_AD', { promoter_selling_shareholders: { s: 'REFUSED' } })];
+    expect(cause('seller', documents)).toBe('REFUSED');
+  });
+});
