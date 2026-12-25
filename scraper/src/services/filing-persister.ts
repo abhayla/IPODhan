@@ -3432,8 +3432,10 @@ export async function persistFilingExtraction(
           // (an OCR read). Every other stored document stays compared, so one text misread cannot replace it.
           if (rank.storedDocument.docType !== 'PRICE_BAND_AD') return v;
           // The advert outranks an RHP, so it hides one that printed the same column: any such record must agree
-          // with this read, or the stored figure stays compared.
-          if (rank.finalPrinted?.some((p) => p !== normalizeReceiptValue(read))) return v;
+          // with this read, or the stored figure stays compared. A record carries no unit, so an amount only counts
+          // as agreeing when this read is in the stored row's unit.
+          const unitDiffers = col !== 'epsBasic' && rowUnit !== comparisonUnit;
+          if (rank.finalPrinted?.some((p) => unitDiffers || p !== normalizeReceiptValue(read))) return v;
           const textRead = (columnMark(extraction, 'financial_statements', col) ?? documentMark(extraction))?.sourceText === 'TEXT';
           const incomingDocument = { docType: options.docType, documentId: options.documentId ?? null };
           return textRead && incomingDocumentOutranksStored(rank.storedDocument, incomingDocument, col, 'financial_statements') === true ? null : v;

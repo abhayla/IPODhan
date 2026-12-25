@@ -430,6 +430,14 @@ describe('a stored figure from a lower-ranked document does not withhold the fin
     expect(written(s)).toEqual([99.72, 99.91, 99.85]);
   });
 
+  it('is still withheld when the same digits are read in another unit than the stored row', async () => {
+    const s = advertOverRhp(rhpRows(127270.1, 187362.1, 254992.6));
+    for (const r of s.table.values()) r.unit = 'CRORE';
+    const summary = await persist(s.deps, textRead(), 'PROSPECTUS');
+    expect(summary.skipped_cross_document_disagreement.join()).toContain('whole financial block withheld');
+    expect(written(s)).toEqual([99.72, 99.91, 99.85]);
+  });
+
   it('is still withheld when the prospectus figure is itself an OCR read', async () => {
     const s = stored('PRICE_BAND_AD');
     const summary = await persist(s.deps, textRead([0]), 'PROSPECTUS');
