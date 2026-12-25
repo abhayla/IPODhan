@@ -25,7 +25,7 @@ import { OverallSubscriptionChart } from './OverallSubscriptionChart';
 import { CategoryBreakdownChart } from './CategoryBreakdownChart';
 import { SubscriptionHeatmap } from './SubscriptionHeatmap';
 import { InvestorCategoryCards } from './InvestorCategoryCards';
-import { SubscriptionCategoryTable } from './SubscriptionCategoryTable';
+import { SubscriptionCategoryTable, hasQib } from './SubscriptionCategoryTable';
 import {
   transformToTimeSeriesData,
   calculateSubscriptionStats,
@@ -63,6 +63,7 @@ export function SubscriptionDashboard({
   finality = { state: 'unconfirmed' },
   priceBand = null,
   chittorgarhCategories = [],
+  fixedPrice = false,
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -85,6 +86,12 @@ export function SubscriptionDashboard({
   const categories = getCategoryBreakdown(latestSubscription, stats).map((c) =>
     c.category === 'Retail' ? { ...c, label: individualLabel } : c
   );
+  const otherLabel = fixedPrice && !subscriptions.some(hasQib) ? 'Other investors' : 'NII';
+  for (const c of categories) if (c.category === 'NII') c.label = otherLabel;
+  // A fixed-price table has no bNII or sNII row, so the note must not name one.
+  const notFromExchange = chittorgarhCategories
+    .filter((name) => !(fixedPrice && (name === 'bNII' || name === 'sNII')))
+    .map((name) => (name === 'NII' ? otherLabel : name));
   const heatmapData = transformToHeatmapData(subscriptions);
 
   // Calculate data completeness
@@ -180,13 +187,13 @@ export function SubscriptionDashboard({
           </button>
         </div>
 
-        <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} isSme={isSme} individualLabel={individualLabel} />
+        <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} isSme={isSme} individualLabel={individualLabel} fixedPrice={fixedPrice} />
 
-        {chittorgarhCategories.length > 0 && (
+        {notFromExchange.length > 0 && (
           <p className="mt-2 text-xs text-muted-foreground">
-            {chittorgarhCategories.length === 1
-              ? `The ${chittorgarhCategories[0]} figure is not from the exchange.`
-              : `${chittorgarhCategories.slice(0, -1).join(', ')} and ${chittorgarhCategories.at(-1)} figures are not from the exchange.`}
+            {notFromExchange.length === 1
+              ? `The ${notFromExchange[0]} figure is not from the exchange.`
+              : `${notFromExchange.slice(0, -1).join(', ')} and ${notFromExchange.at(-1)} figures are not from the exchange.`}
           </p>
         )}
 
@@ -234,6 +241,7 @@ export function SubscriptionDashboard({
               >
                 <OverallSubscriptionChart
                   individualLabel={individualLabel}
+                  otherLabel={otherLabel}
                   data={timeSeriesData}
                   stats={stats}
                   closeDate={closeDate}

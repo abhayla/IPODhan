@@ -87,7 +87,7 @@ export function LotDetailsSection({
         ...retailRows,
         // sNII/bNII are book-building parts: a fixed-price offer has only "more than the minimum application".
         ...(fixedPrice
-          ? [{ label: 'Other applicants (min)', t: tiers.sNii.min }]
+          ? [{ label: 'Other investors (min)', t: tiers.sNii.min }]
           : [
               { label: 'S-HNI (min)', t: tiers.sNii.min },
               { label: 'S-HNI (max)', t: tiers.sNii.max },

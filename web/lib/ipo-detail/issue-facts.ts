@@ -18,7 +18,7 @@ export function priceLabel(fixed: boolean): 'Issue price' | 'Price band' {
  * offer document has two parts, individuals at the minimum application size and everyone else. */
 export function largerBidNote(fixed: boolean): string {
   return fixed
-    ? 'is counted in the other applicants\u2019 part of the offer, with companies and institutions'
+    ? 'is counted in the other investors\u2019 part of the offer, with companies and institutions'
     : 'is counted as non-institutional (NII)';
 }
 
