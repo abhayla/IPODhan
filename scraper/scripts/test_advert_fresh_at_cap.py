@@ -1,0 +1,47 @@
+"""The fresh issue amount of a price band advert whose band moves it (E-fresh-issue-discount-shriram).
+
+The offer table prints the amount once at the floor price and once at the cap price. The cap-price
+figure is the one published, only as printed and only where both columns prove themselves."""
+import unittest
+
+import extract_filing as ef
+
+
+def read(row, floor="52", cap="57", extra=()):
+    lines = ["PRICE BAND: ₹%s TO ₹%s PER EQUITY SHARE" % (floor, cap),
+             "THE FLOOR PRICE IS %s AND THE CAP PRICE IS %s" % (floor, cap),
+             "(₹ in lakhs)", row] + list(extra)
+    emit = ef.Emitter("PRICE_BAND_AD")
+    ef.extract_price_band_ad([(1, "\n".join(lines))], emit)
+    return emit.fields.get("fresh_issue_amount") or {}
+
+
+# Shriram Food Industry: the advert of 22 Dec 2026, a Rs 5 employee discount.
+SHRIRAM = "Fresh Issue 2,12,00,000 11,019.00 2,12,00,000 12,079.00"
+
+
+class AdvertFreshAtCap(unittest.TestCase):
+    def test_publishes_the_printed_cap_price_amount(self):
+        self.assertEqual(read(SHRIRAM).get("value"), 12079.0)
+
+    def test_reads_the_row_when_ocr_drops_the_capital_i(self):
+        self.assertEqual(read(SHRIRAM.replace("Issue", "ssue")).get("value"), 12079.0)
+
+    def test_publishes_nothing_when_the_cap_column_does_not_match_the_cap_price(self):
+        self.assertIsNone(read("Fresh Issue 2,12,00,000 11,019.00 2,12,00,000 1,279.00").get("value"))
+
+    def test_publishes_nothing_when_the_floor_column_does_not_match(self):
+        self.assertIsNone(read("Fresh Issue 2,12,00,000 1,019.00 2,12,00,000 12,079.00").get("value"))
+
+    def test_publishes_nothing_without_a_cap_price(self):
+        emit = ef.Emitter("PRICE_BAND_AD")
+        ef.extract_price_band_ad([(1, "(₹ in lakhs)\n" + SHRIRAM)], emit)
+        self.assertIsNone((emit.fields.get("fresh_issue_amount") or {}).get("value"))
+
+    def test_an_amount_fixed_at_both_prices_is_unchanged(self):
+        row = "Fresh Issue 3,60,36,036 40,000.00 3,30,57,851 40,000.00"
+        self.assertEqual(read(row).get("value"), 40000.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

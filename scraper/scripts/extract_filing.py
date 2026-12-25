@@ -2021,7 +2021,8 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
 
     # ---- A7/A8: the fresh-issue / market-cap table -------------------------
     shares_floor = amt_floor = shares_cap = amt_cap = None
-    fi = _find_row(lines, re.compile(r"^\s*Fresh Issue(?:\s+Size)?\s+[\d,]", re.I), 4)
+    # The arithmetic below proves the row, so an OCR that drops the capital I ("Fresh ssue") is accepted.
+    fi = _find_row(lines, re.compile(r"^\s*Fresh\s+[Il1|]?ssue(?:\s+Size)?\s+[\d,]", re.I), 4)
     if fi >= 0:
         vals = money_values(lines[fi])
         if len(vals) >= 4:
@@ -2056,10 +2057,16 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     prose_fresh_amt = _rupee_sign_read_as_seven(prose_fresh_amt, amt_floor, amt_cap)
     prose_ofs_shares, po_idx = _prose_ofs_shares_line(lines)
 
+    # A band that moves the amount prints it once per price. The cap-price figure is published as printed,
+    # never computed, and only when both columns match their own price (an employee discount stays in 0.5%).
+    at_cap = (amt_floor is not None and amt_cap is not None and amt_cap > amt_floor
+              and check_shares_amount(shares_floor, floor, in_mn(amt_floor))[0]
+              and check_shares_amount(shares_cap, cap, in_mn(amt_cap))[0])
     _put_table_or_prose(
-        emit, "fresh_issue_amount", amt_floor, page_for(fi), "fresh_issue_amount_consistent",
-        judge(amt_floor is not None and amt_cap is not None, amt_cap == amt_floor,
-              "%s at both prices" % amt_floor if amt_floor == amt_cap
+        emit, "fresh_issue_amount", amt_cap if at_cap else amt_floor, page_for(fi), "fresh_issue_amount_consistent",
+        judge(amt_floor is not None and amt_cap is not None, at_cap or amt_cap == amt_floor,
+              "%s at the cap price, %s at the floor" % (amt_cap, amt_floor) if at_cap
+              else "%s at both prices" % amt_floor if amt_floor == amt_cap
               else "%s vs %s" % (amt_floor, amt_cap)),
         prose_fresh_amt, page_for(pf_idx))
 
