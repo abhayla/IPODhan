@@ -173,3 +173,42 @@ def a_j_first_row(change):
 ])
 def test_a_lost_first_object_never_leaves_a_partial_unpriced_list(change):
     assert a_j_first_row(change)["items"] == []
+
+
+def test_an_equal_number_about_something_else_does_not_prove_an_unpriced_amount():
+    pages, tables = load("a-j-packaging-ltd")
+    pages = [(i, t if i in (93, 94) else t.replace("700.00", "").replace("2930.00", "").replace("2,930.00", ""))
+             for i, t in pages]
+    pages.append((200, "Rent of the registered office\nPaid for the year 700.00\nSecurity deposit 2930.00"))
+    assert read(pages, tables)["items"] == []
+
+
+RULED_HEADER = ["Sr. No.", "Particulars", "Amount"]
+RULED_END = [["", "Total", "[●]"]]
+
+
+def ruled_rows(*rows):
+    return facts._objects_rows([RULED_HEADER, *rows, *RULED_END], "lakhs")
+
+
+GCP_ROW = ["3", "General corporate purposes", "[●]"]
+
+
+@pytest.mark.parametrize("rows", [
+    # a named, numbered object with no readable amount, first or in the middle
+    (["1", "Repayment of loans", ""], ["2", "Working capital", "2930.00"], GCP_ROW),
+    (["1", "Repayment of loans", "700.00"], ["2", "Working capital", ""], GCP_ROW),
+    (["1", "Repayment of loans", "700.00"], ["2", "Working capital", "2930.00 approx"], GCP_ROW),
+    # the same with no serial numbers
+    (["", "Repayment of loans", "700.00"], ["", "Working capital", ""], ["", "General corporate purposes", "[●]"]),
+    (["", "Repayment of loans", "700.00 approx"], ["", "Working capital", "2930.00"],
+     ["", "General corporate purposes", "[●]"]),
+])
+def test_the_ruled_reader_never_drops_a_row_with_no_readable_amount(rows):
+    assert ruled_rows(*rows) is None
+
+
+def test_the_ruled_reader_keeps_a_parent_whose_parts_are_priced():
+    got = ruled_rows(["1", "Capital expenditure", ""], ["", "a) Plant and machinery", "700.00"],
+                     ["2", "Working capital", "2930.00"], GCP_ROW)
+    assert [i["printed_amount"] for i in got] == [700.0, 2930.0, None]

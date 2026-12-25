@@ -26,6 +26,31 @@ _NET_RX = re.compile(
     r"(\d[\d,]*\.\d+)\s*$")
 _NUMBER_RX = re.compile(r"(?<![\d.,])\d[\d,]*(?:\.\d+)?(?![\d,])")
 _MAX_LABEL = 320
+_GENERIC_WORDS = frozenset(
+    "fund funding towards company expenditure requirement requirements purpose purposes general corporate amount "
+    "proceeds issue offer certain full part from with that this year fiscal total lakhs million crore meet availed".split())
+
+
+def _object_words(text):
+    return set(re.findall(r"[a-z]{4,}", text.lower())) - _GENERIC_WORDS
+
+
+def _printed_for_object(page_texts, skip_pages, amount, label):
+    """True when another page prints this amount beside words of this object: an equal number about something
+    else proves nothing."""
+    words = _object_words(label)
+    need = min(2, len(words))
+    if not need:
+        return False
+    for index, text in page_texts:
+        if index in skip_pages:
+            continue
+        lines = (text or "").split("\n")
+        for k, line in enumerate(lines):
+            if any(_same(_number(n), amount) for n in _NUMBER_RX.findall(line)):
+                if len(words & _object_words(" ".join(lines[max(0, k - 2):k + 3]))) >= need:
+                    return True
+    return False
 
 
 def _number(token):
@@ -165,7 +190,7 @@ def _read_table(table, unit, net_values, printed_elsewhere):
         serials = [serial for _l, _p, serial in rows]
         if serials not in ([str(n) for n in range(1, len(rows) + 1)], list("abcdefgh"[:len(rows)])):
             return None
-        if not all(printed_elsewhere(i["printed_amount"]) for i in priced):
+        if not all(printed_elsewhere(i["printed_amount"], i["label"]) for i in priced):
             return None
         return items
     whole = sum(i["printed_amount"] for i in priced)
@@ -217,9 +242,8 @@ def read(page_texts, tables_for_page):
             if not unit:
                 continue
 
-            def printed_elsewhere(amount, page=index):
-                return any(_same(_number(n), amount) for i, t in page_texts if i != page
-                           for n in _NUMBER_RX.findall(t or ""))
+            def printed_elsewhere(amount, label, page=index):
+                return _printed_for_object(page_texts, (page,), amount, label)
 
             items = _read_table(_continued(tables, index, table), unit.group(1).lower(), net_values,
                                 printed_elsewhere)
@@ -252,9 +276,10 @@ def read_numbered_text(page_texts, table):
         label = i["label"]
         if len(label) > _MAX_LABEL or not label[0].isupper() or re.search(r"particulars|\[|\bamount\b", label, re.I):
             return None
+    first_page = dict(page_texts).get(page) or ""
     for i in priced:
-        amount = i["printed_amount"]
-        if not any(_same(_number(n), amount) for idx, t in page_texts if idx not in (page, page + 1)
-                   for n in _NUMBER_RX.findall(t or "")):
+        # a row read from the table's second page must not prove itself
+        skip = (page,) if i["quote"][:30] in first_page else (page, page + 1)
+        if not _printed_for_object(page_texts, skip, i["printed_amount"], i["label"]):
             return None
     return {"items": items, "page": page}

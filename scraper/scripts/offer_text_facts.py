@@ -697,6 +697,16 @@ def _confirmed_text_table(page_texts):
     return {"items": items, "page": read["page"], "reason": None}
 
 
+def _lost_object(row, later, started):
+    """True when a row with no readable amount is an object rather than a heading over rows that carry it."""
+    filled = [c for c in row if c]
+    numbered = len(filled) > 1 and bool(_OBJ_MARKER_RX.match(filled[0]) or re.fullmatch(r"\d{1,2}[.)]?", filled[0]))
+    if not started and not numbered:
+        return any(re.search(r"\d[\d,]*\.\d+|\[\s*[●•]", c) for c in filled[1:])
+    below = next(([c for c in r if c] for r in later if any(r)), [])
+    return not any(_OBJ_LETTERED_RX.match(c) for c in below[:2])
+
+
 def _objects_rows(table, unit):
     """Items of one ruled table, or None when it is not a complete objects table."""
     cells = [[re.sub(r"\s+", " ", c or "").strip() for c in row] for row in table]
@@ -719,7 +729,7 @@ def _objects_rows(table, unit):
         return None
     items, heading_open, ended, total, net_end = [], False, False, None, False
     of_which = False
-    for row in cells:
+    for k, row in enumerate(cells):
         filled = [c for c in row if c]
         if filled and re.match(r"of\s+which\b", filled[0], re.I) and items:
             of_which = True  # the rows below only split the object above
@@ -750,6 +760,8 @@ def _objects_rows(table, unit):
         if not amounts:
             if items and _OBJ_LETTERED_RX.match(label):
                 continue  # a description under an object already priced
+            if _lost_object(row, cells[k + 1:], bool(items)):
+                return None  # a list with a row left out is not the filing's list
             heading_open = bool(items) or not re.search(r"particular|amount", " ".join(filled), re.I)
             continue
         numbers = [float(a.replace(",", "")) for a in amounts if not a.startswith("[")]
