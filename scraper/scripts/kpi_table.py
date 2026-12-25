@@ -47,6 +47,17 @@ _FOOTNOTE = re.compile(
 _BRACKETED = re.compile(r"\[[^\]]*[A-Za-z][^\]]*\]")
 
 _STATUTORY_ROW = re.compile(r"trade\s+payables?\s+turnover|debt\s+service\s+coverage", re.I)
+# A key financial indicators or indebtedness table may list the coverage ratio too. The statutory note is the one
+# that also lists turnover ratios, or shows each ratio's numerator and denominator.
+_TURNOVER = re.compile(r"(?:payables?|receivables?|inventory|capital)\s+turnover", re.I)
+_NOTE_WORDING = re.compile(r"\bnumerator\b|\bdenominator\b|\bschedule\s+III\b", re.I)
+
+
+def statutory_row(window, page_text):
+    """True when the rows around this one are the Schedule III ratio note."""
+    if not _STATUTORY_ROW.search(window):
+        return False
+    return bool(_TURNOVER.search(window) or _NOTE_WORDING.search(page_text))
 # A return is kept only when it is printed as a percentage; a debt to equity printed as one is not.
 _RETURNS = ("roe", "ronw", "roce")
 _AS_MULTIPLE = re.compile(r"\btimes\b|\(x\)", re.I)
@@ -123,7 +134,9 @@ _MONTH_LAST = {1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10
 _MONTH_MARK = re.compile(
     r"(?:\b(?P<d2>[0-2]?\d|3[01])(?:st|nd|rd|th)?\s+)?"
     r"\b(?P<month>January|February|March|May(?=\s*\d)|June|July|August|September|October|November|December)\b"
-    r"[\^*#]*(?:\s*(?P<d>3[01]|28|29)(?!\d))?(?:\s*,?\s*(?P<y>20\d{2}))?", re.I)
+    # "30th September 31st March": a day written before the next month is that month's, never this one's.
+    r"[\^*#]*(?:\s*(?P<d>3[01]|28|29)(?!\d|(?:st|nd|rd|th)\s+(?:January|February|March|April|May|June|July|"
+    r"August|September|October|November|December)\b))?(?:\s*,?\s*(?P<y>20\d{2}))?", re.I)
 # "30-06-2026 31-03-2026": month-end dates written with dashes.
 _DASHED = re.compile(r"\b(30|31)-(0[369]|12|0?3)-(20\d{2})\b")
 
@@ -157,6 +170,7 @@ def _values(rest, money):
     rest = _SHARE_BASIS.sub(" ", rest)
     rest = re.sub(r"(?<=[A-Za-z])\(\d{1,2}\)", " ", rest)  # "ratio(2)": a footnote mark glued to the label
     rest = _FORMULA_REF.sub(" ", rest)
+    rest = re.sub(r"(?<!\S)=(?!\S)", " ", rest)  # "(C) = (A+B)" leaves its equals sign behind
     rest = re.sub(r"(\d|\.\d+\))\s+%", r"\1%", re.sub(r"^\d{1,2}(?=\s)", " ", rest.strip()))
     tokens = rest.replace("( ", "(").replace(" )", ")").split()
     pattern = _MONEY_VALUE if money else _RATIO_VALUE
@@ -304,6 +318,9 @@ _PART_COLUMN = re.compile(
 _LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
 
 
+_DATED_STUB_LINE = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*(20\d{2})\s*[*^#]*\s*$", re.I)
+
+
 def _lone_stub(lines, low, high):
     """"December 31," alone on a line with its bare year a line or two below: a wrapped part-year heading."""
     found = []
@@ -327,6 +344,27 @@ def _fiscal_years(lines, i, top):
     return [_march(int(y)) for y in re.findall(r"20\d{2}", lines[i])]
 
 
+_STUB_DATE = re.compile(r"\b(June|September|December)\s+(30|31)\b", re.I)
+
+
+def _stubs_then_march(lines, i, top):
+    """"2026 2025 2026 2025 2024" under "September 30 ... March 31": two part periods, then the fiscal years."""
+    if not _YEARS_LINE.match(lines[i]):
+        return None
+    years = [int(y) for y in re.findall(r"20\d{2}", lines[i])]
+    rises = [n for n in range(1, len(years)) if years[n] >= years[n - 1]]
+    if len(rises) != 1 or rises[0] < 2 or len(years) - rises[0] < 2:
+        return None
+    near = " ".join(lines[max(top, i - 4):i])
+    stubs = {(m.lower(), int(d)) for m, d in _STUB_DATE.findall(near)}
+    march = re.search(r"\bMarch\s+31\b", near, re.I)
+    if len(stubs) != 1 or not march or _STUB_DATE.search(near).start() > march.start():
+        return None
+    month, day = stubs.pop()
+    number = {"june": 6, "september": 9, "december": 12}[month]
+    return [(y, number, day) for y in years[:rises[0]]] + [_march(y) for y in years[rises[0]:]]
+
+
 def _header_columns(lines, row_at, count, reach, issuer):
     """The `count` period-end dates above `lines[row_at]`, in column order, or None."""
     top = max(0, row_at - reach)
@@ -347,6 +385,13 @@ def _header_columns(lines, row_at, count, reach, issuer):
         if zipped and len(zipped) == 1 and len(own) == count - 1 and own == sorted(own, reverse=True) \
                 and zipped[0] > own[0]:
             dates = zipped + own
+        # "... Three months ended Fiscal 2026 Fiscal 2025 Fiscal 2024" over "June 30, 2026" alone on its line.
+        under = _DATED_STUB_LINE.match(lines[i + 1]) if i + 1 < row_at else None
+        if under and _PART_COLUMN.search(line) and len(dates) == count - 1 and all(d[1] == 3 for d in dates) \
+                and dates == sorted(dates, reverse=True):
+            stub = (int(under.group(3)), _MONTH_NUMBER[under.group(1)[:3].lower()], int(under.group(2)))
+            if stub > dates[0]:
+                return [stub] + dates
         lone = _lone_stub(lines, max(0, i - 3), min(row_at, i + 5))
         if lone and len(dates) == count - 1 and all(d[1] == 3 for d in dates) \
                 and dates == sorted(dates, reverse=True) and lone > dates[0]:
@@ -354,6 +399,10 @@ def _header_columns(lines, row_at, count, reach, issuer):
         fiscal = _fiscal_years(lines, i, top)
         if fiscal and len(fiscal) == count:
             dates = fiscal
+        grouped = _stubs_then_march(lines, i, top)
+        if grouped:
+            # The columns are not in date order (each group is), so no later check applies.
+            return grouped if len(grouped) == count else None
         # "March 31," over "June 30, 2026 March 31, 2025 ..." over "2026": columns run in date order,
         # so the wrapped March year has one place.
         if len(dates) == count - 1 and i + 1 < row_at and 0 < i and re.match(r"^\s*20\d{2}\s*$", lines[i + 1]) \
@@ -362,7 +411,7 @@ def _header_columns(lines, row_at, count, reach, issuer):
             if wrapped not in dates and dates == sorted(dates, reverse=True):
                 dates = sorted(dates + [wrapped], reverse=True)
         # "June 30, 2026 2026 2025 2024" under "year ended March 31": a stub, then bare fiscal years.
-        if len(dates) == 1 and dates[0][1] != 3 and re.search(r"March\s*31|31\s*(?:st\s+)?March", near, re.I):
+        if len(dates) == 1 and dates[0][1] != 3 and re.search(r"March\s*31|31\s*(?:st\s+)?March|\bFiscals?\b", near, re.I):
             tail = line[_STUB.search(line).end():] if _STUB.search(line) else ""
             if _YEARS_LINE.match(tail or "x"):
                 dates = dates + [_march(int(y)) for y in re.findall(r"20\d{2}", tail)]
@@ -864,7 +913,7 @@ def _rows(page_texts):
                     continue
                 # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.
-                statutory = not money and bool(_STATUTORY_ROW.search(" ".join(lines[max(0, n - 10):n + 11])))
+                statutory = not money and statutory_row(" ".join(lines[max(0, n - 10):n + 11]), text)
                 if not money and _wrong_unit(key, line):
                     continue
                 rest = line[m.end():].lstrip("”\"'’)")
