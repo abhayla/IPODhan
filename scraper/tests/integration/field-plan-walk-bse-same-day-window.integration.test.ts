@@ -5,8 +5,8 @@
 // Real walk, real DataConsolidationOrchestrator, real BSE fetcher, ipodhan_test; only the BSE HTTP calls are mocked.
 // SKIPS when DATABASE_URL is not set.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import * as schema from '../../../packages/shared/src/db/schema';
@@ -34,7 +34,6 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const IPO_ID = '00000000-0000-4000-8000-000000000b5e';
 
 describe.skipIf(!DATABASE_URL)('walk: a BSE same-day window moves neither date', () => {
-  let pool: Pool;
   let redis: Redis;
   let db: ReturnType<typeof drizzle>;
   let run: () => Promise<unknown>;
@@ -48,11 +47,8 @@ describe.skipIf(!DATABASE_URL)('walk: a BSE same-day window moves neither date',
   };
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 4, options: '-c timezone=UTC' });
-    const current = (await pool.query('select current_database()')).rows[0].current_database;
-    if (current !== 'ipodhan_test') throw new Error(`Refusing to run against '${current}'`);
-    db = drizzle(pool, { schema });
-    redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379/15');
+    db = (await getTestDb()) as ReturnType<typeof drizzle>;
+    redis = new Redis(process.env.REDIS_URL as string);
 
     const { DataConsolidationOrchestrator } = await import('../../src/services/data-consolidation-orchestrator.js');
     const { walkFieldPlanForIPO } = await import('../../src/services/field-plan-walk.js');
@@ -116,7 +112,7 @@ describe.skipIf(!DATABASE_URL)('walk: a BSE same-day window moves neither date',
 
   afterAll(async () => {
     await clean();
-    await pool.end();
+    await cleanupTestDb();
     await redis.quit();
   });
 

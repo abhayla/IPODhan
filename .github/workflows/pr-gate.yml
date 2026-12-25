@@ -1511,6 +1511,7 @@ jobs:
           tests/integration/field-plan-walk-reclaim-starvation.integration.test.ts
           tests/integration/field-plan-generation-wiring.integration.test.ts
           tests/integration/field-plan-walk-real-writer.integration.test.ts
+          tests/integration/field-plan-walk-bse-same-day-window.integration.test.ts
           tests/integration/walk-child-row-column-1419.integration.test.ts
           tests/integration/walk-financial-data-writer-f233.integration.test.ts
           tests/integration/issue-size-stale-snapshot.integration.test.ts
