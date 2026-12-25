@@ -14,6 +14,7 @@ import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
 import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
 import {
+  readChittorgarhBackupPe,
   readChittorgarhFinancialData,
   readChittorgarhFinancialPeriods,
   readChittorgarhKpiPeriods,
@@ -58,6 +59,8 @@ export interface ValueFillCandidate {
   slug: string;
   companyName: string;
   verifierUrl: string;
+  /** The upper price, or the fixed one. */
+  priceCap?: number | null;
   /** Open or upcoming. */
   current: boolean;
   /** Outside the fill window: only its older unproven `financial_data` copies are corrected. */
@@ -142,6 +145,7 @@ export async function runChittorgarhValueFill(
           table: readChittorgarhFinancialPeriods(html),
           reads: readChittorgarhFinancialData(html),
           kpi: readChittorgarhKpiPeriods(html),
+          backupPe: readChittorgarhBackupPe(html, c.priceCap == null ? null : Number(c.priceCap)),
           ...stored,
           filingPages,
           // An older IPO is only re-proven, which uses no readings.
@@ -270,7 +274,7 @@ export function makeChittorgarhValueFillDeps(args: {
     async loadCandidates() {
       const inWindow = sql`(status::text in ('OPEN','UPCOMING') or close_date >= (now() at time zone 'Asia/Kolkata')::date - 30)`;
       return (await rowsOf(db, sql`
-        select id::text as "ipoId", slug, company_name as "companyName", verifier_url as "verifierUrl",
+        select id::text as "ipoId", slug, company_name as "companyName", verifier_url as "verifierUrl", price_range_max as "priceCap",
                status::text in ('OPEN','UPCOMING') as current, (${inWindow}) is not true as backlog,
                not exists (select 1 from document_field_receipts r join documents d on d.id = r.document_id
                             where d.ipo_id = ${schema.ipos.id} and r.table_name = 'financial_statements'

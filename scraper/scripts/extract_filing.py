@@ -865,6 +865,18 @@ def _prose_ofs_shares_line(lines):
     return None, -1
 
 
+def _rupee_sign_read_as_seven(prose_value, floor_cell, cap_cell):
+    """The offer sentence's amount when OCR read the rupee sign as a leading 7 ("78,000.00" for
+    "Rs 8,000.00"). Only when the two table cells disagree and the larger one is what follows that 7:
+    a lone cell is not enough, a scan also drops leading digits from the table."""
+    if None in (prose_value, floor_cell, cap_cell) or floor_cell == cap_cell:
+        return prose_value
+    larger = max(floor_cell, cap_cell)
+    if "%.2f" % prose_value == "7" + "%.2f" % larger:
+        return larger
+    return prose_value
+
+
 def _agrees_within(a, b, tol=0.005):
     if a is None or b is None or a == 0:
         return False
@@ -1774,6 +1786,29 @@ def _million_factor(page_texts):
 _UNIT_MILLIONS = {"million": 1.0, "lakh": 0.1, "lac": 0.1, "crore": 10.0}
 
 
+# The advert prints the issuer's number with its own name, at the top of the first page; further down
+# are the banks', the registrar's and, on a newspaper page, other companies'. OCR may split the digits.
+_ADVERT_CIN_RX = re.compile(r"\b([UL]\d{5}[A-Z]{2}\d{4}\s?[A-Z]{3}\d{6})\b")
+_ADVERT_HEAD_LINES = 40
+
+
+def not_an_english_advert(page_texts):
+    """Why this file is not an English price band advertisement, or None. NSE's zip can hold a
+    newspaper page in another language or a corrigendum; their numbers read like the advert's."""
+    text = "\n".join(t or "" for _i, t in page_texts)
+    if sum("\u0900" <= c < "\u0d80" for c in text) > 0.05 * len(text):
+        return "indian_language_page"
+    # Only a file that IS a corrigendum: its title is at the head and it prints no bid lot. A genuine
+    # advert carries a notice about one further down.
+    head = [ln.strip() for ln in text.split("\n") if ln.strip()][:15]
+    if (any(re.match(r"\W*CORRIGENDUM\b", ln) for ln in head)
+            and not re.search(r"BIDS\s*CAN\s*BE\s*MADE", text, re.I)):
+        return "corrigendum"
+    if len(text) > 3000 and not re.search(r"PRICE\s*BAND|EQUITY\s*SHARE", text, re.I):
+        return "no_english_advert_text"
+    return None
+
+
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     all_lines = [(i, _STOP_FOR_COMMA_RX.sub(",", _normalize_numbers(ln)))
                  for i, t in page_texts for ln in (t or "").split("\n")]
@@ -1898,6 +1933,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     emit.put("shares_at_cap", shares_cap, page_for(fi), "shares_x_price_equals_amount",
              check_shares_amount(shares_cap, cap, in_mn(amt_cap)))
     prose_fresh_amt, pf_idx = _prose_fresh_issue_amount_line(lines)
+    prose_fresh_amt = _rupee_sign_read_as_seven(prose_fresh_amt, amt_floor, amt_cap)
     prose_ofs_shares, po_idx = _prose_ofs_shares_line(lines)
 
     _put_table_or_prose(
@@ -2004,7 +2040,9 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
 
     ronw = None
     if ri >= 0 and not pro_forma(ri):
-        m = re.search(r"IS\s*(\(?)\s*([\d.]+)\s*%?\s*\)?", lines[ri], re.I)
+        # OCR splits the last decimal off ("46.1 7 %"): rejoined only where the percent sign closes it.
+        m = re.search(r"IS\s*(\(?)\s*(\d+(?:\.\d+)?)\s*%?\s*\)?",
+                      re.sub(r"(\d\.\d)\s(\d)(?=\s*\)?\s*%)", r"\1\2", lines[ri]), re.I)
         if m:
             ronw = -float(m.group(2)) if m.group(1) else float(m.group(2))
     emit.put("weighted_average_ronw", ronw, page_for(ri), "ronw_within_plausible_range",
@@ -2612,9 +2650,9 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                  (len(co_email) <= 255 and co_email.count("@") == 1, co_email))
 
     cin = None
-    cidx = _find(lines, CIN_RX)
+    cidx = _find(lines[:_ADVERT_HEAD_LINES], _ADVERT_CIN_RX)
     if cidx >= 0:
-        cin = CIN_RX.search(lines[cidx]).group(1)
+        cin = re.sub(r"\s", "", _ADVERT_CIN_RX.search(lines[cidx]).group(1))
     emit.put("cin", cin, page_for(cidx), "cin_matches_mca_pattern", check_cin(cin))
 
     # ---- F1 / F3 -----------------------------------------------------------
@@ -4146,9 +4184,15 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
                 "extraction_status": STATUS_NEEDS_OCR, "unit": None, "fiscal_years": [],
                 "fields": {}}
 
+    # Every reader below reads these pages, so a file that is not an English advert is emptied for all.
+    # The envelope keeps the pages' own text either way (the purge counts a document with none as unread).
     if doc_type == "PRICE_BAND_AD":
-        meta = extract_price_band_ad(page_texts, emit, segment)
-        read_advert_cover_fields(page_texts, emit)
+        refused = not_an_english_advert(page_texts)
+        read = [(i, "") for i, _t in page_texts] if refused else page_texts
+        meta = extract_price_band_ad(read, emit, segment)
+        read_advert_cover_fields(read, emit)
+        if refused:
+            sys.stderr.write("price band advert not read: %s\n" % refused)
     else:
         meta = extract_rhp(page_texts, emit, issue_size_rupees=issue_size_rupees,
                            segment=segment, doc_type=doc_type,

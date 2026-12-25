@@ -52,6 +52,8 @@ export function staleHoldingReason(input: {
 }): string | null {
   const { column, docType, documentId, writtenNow, preWritten, stored } = input;
   if (writtenNow || stored?.source === 'ADMIN') return null;
+  // OD-308: no website holding is kept once an offer document is read and gives none.
+  if (stored?.source === 'CHITTORGARH') return 'the offer document does not give it; a website figure is not kept';
   const lineage = (stored?.data_lineage ?? {}) as { method?: unknown; docType?: unknown; documentId?: unknown };
   const from = lineage.method === 'FILING_EXTRACTION' && typeof lineage.docType === 'string' ? lineage.docType : null;
   const fromAdvert = from === 'PRICE_BAND_AD';

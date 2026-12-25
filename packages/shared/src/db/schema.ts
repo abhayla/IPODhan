@@ -656,6 +656,11 @@ export const financialData = pgTable('financial_data', {
   // E-kpi-part-year-return: the full fiscal year each period figure was proven for, with the proven value
   // (`utils/kpi-period.ts`). A figure with no matching stamp is not shown.
   kpiPeriods: jsonb('kpi_periods'),
+  // OD-331: Chittorgarh's P/E on the shares before the issue, and the full year of the profit it divides. Written
+  // only by the checked fill; shown only as the marked backup, never as `pe_ratio`.
+  backupPe: numeric('backup_pe', { precision: 10, scale: 2 }),
+  backupPeYear: integer('backup_pe_year'),
+  backupPeCap: numeric('backup_pe_cap', { precision: 10, scale: 2 }),
 
   // Enhanced Financial Metrics (Story 11.12)
   ebitdaFy2022: numeric('ebitda_fy2022', { precision: 12, scale: 2 }), // EBITDA for FY2022 in ₹ crores

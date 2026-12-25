@@ -10,6 +10,7 @@ import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repo
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
 import { SellingShareholderRepository } from '@/lib/repositories/selling-shareholder-repository';
+import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { db } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { switchOn } from '@ipodhan/shared/utils/slot-switches';
@@ -70,6 +71,7 @@ export function blankEvidence(rows: EvidenceRows) {
   const statedAbsent = new Set<string>();
   const valueNotApplicable = new Set<string>();
   const unconfirmed = new Set<string>();
+  const filingDisagrees = new Map<string, number>();
   const usable = rows.documents.filter(
     (d) => FINAL_DOCUMENTS.has(d.type) && d.extractionStatus === 'COMPLETED' && d.isActive !== false
   );
@@ -85,6 +87,11 @@ export function blankEvidence(rows: EvidenceRows) {
     const column = `${f.tableName}.${f.fieldName}`;
     if (seen.has(column)) continue;
     seen.add(column);
+    const differs = column === 'ipos.objectives' ? /: objects_figures_differ_between_pages \(page (\d+)\)$/.exec(f.cause) : null;
+    if (differs && readByCurrentReader(f.documentId)) {
+      filingDisagrees.set('ipos.objectives', Number(differs[1]));
+      continue;
+    }
     if (refusedColumns([f]).size > 0) {
       for (const k of fieldsFor(column)) unconfirmed.add(k);
       continue;
@@ -106,7 +113,7 @@ export function blankEvidence(rows: EvidenceRows) {
   for (const f of rows.failures) {
     if (refusedColumns([f]).size > 0) for (const k of fieldsFor(`${f.tableName}.${f.fieldName}`)) if (unconfirmed.has(k)) refused.add(k);
   }
-  return { statedAbsent, valueNotApplicable, unconfirmed, refused };
+  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees };
 }
 
 /**
@@ -225,7 +232,7 @@ export async function loadBlankReasons(
     or<unknown[]>('promoters', () => new PromotersRepository(db, redis).listPromotersByIpo(ipo.id), unknown),
     or<unknown[]>('risk factors', () => new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id), unknown),
     or<unknown[]>('intermediaries', () => new IpoIntermediariesRepository(db, redis).listByIpo(ipo.id), unknown),
-    or<unknown[]>('selling shareholders', () => new SellingShareholderRepository(db, redis).listByIpo(ipo.id).then((s) => [...s.rows]), unknown),
+    or<unknown[]>('selling shareholders', () => new SellingShareholderRepository(db, redis).listByIpo(ipo.id).then((s) => [...sellersShown(ipo.segment, s).rows]), unknown),
     or<Array<{ fieldName: string; source: string; witnesses: unknown }>>(
       'field sources',
       async () =>
@@ -278,7 +285,7 @@ export async function loadBlankReasons(
     anchor: Boolean(ipo.anchorInvestor),
     subscription: filled(ipo.subscriptions),
     listingPrice: !served.listingNotConfirmed && filled((ipo.listingPerformance as Row | null | undefined)?.listingPrice),
-    sellingShareholders: switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && ipo.segment !== 'SME' && sellers.length > 0,
+    sellingShareholders: switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && sellers.length > 0,
     financials: hasFinancialsContent(
       served.financialData as Parameters<typeof hasFinancialsContent>[0],
       statements as unknown as Parameters<typeof hasFinancialsContent>[1],
@@ -308,6 +315,8 @@ export async function loadBlankReasons(
     plan,
     documents: (ipo.documents ?? []) as unknown as EvidenceRows['documents'],
   });
+  // A stored fresh issue contradicts an "offer for sale only" read.
+  if ((num(d.freshIssue) ?? 0) > 0) evidence.valueNotApplicable.delete('ipos.objectives');
   const sourcedZero = new Set(
     ['freshIssue', 'ofsIssue'].filter(
       (leg) =>

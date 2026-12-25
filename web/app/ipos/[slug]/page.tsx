@@ -25,6 +25,7 @@ import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
 import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
+import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
 import { computedUpiCutoff, derivedFieldsOn, netOfferBlankReasonHolds, netOfferShares } from '@/lib/ipo-detail/derived-fields';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
@@ -37,7 +38,8 @@ import { isFixedPriceIssue, priceLabel, saleType, shareSplitForSale } from '@/li
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { ValuationSection } from '@/components/ipo/ValuationSection';
-import { computeValuation } from '@ipodhan/shared/utils/valuation';
+import { computeValuation, printedOrBackupPe } from '@ipodhan/shared/utils/valuation';
+import { peSourceNote } from '@/lib/ipo-detail/pe-note';
 import { printedValuation, shownValuation, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
@@ -251,7 +253,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 // appear sooner than this; this is the floor for when that call does not run.
 export const revalidate = 300;
 
-const NO_SELLERS: SellingShareholderList = { rows: [], fromChittorgarh: false };
+const NO_SELLERS: SellingShareholderList = { rows: [], fromChittorgarh: false, hasChittorgarhRows: false };
 
 export default async function IPODetailPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
@@ -397,6 +399,17 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     }
   };
 
+  // OD-331: a failed read of these two looks like "no diluted EPS stored", so no printed or backup P/E then.
+  let peEvidenceFailed = false;
+  const loadPeEvidence = async <T,>(fn: () => Promise<T[]>): Promise<T[]> => {
+    try {
+      return await fn();
+    } catch {
+      peEvidenceFailed = true;
+      return [];
+    }
+  };
+
   // A41: everything below depends only on the IPO row, so it is awaited together, not one after another.
   const [
     admin,
@@ -421,12 +434,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     ipo.status === 'LISTED' && ipo.sector ? getSectorAverage(ipo.sector) : Promise.resolve(null),
     // §9.2 item 18 / §1.11: every child table the page reads directly hides the fields the IPO's
     // type makes not applicable, like the detail payload does (one helper, ipo-field-applicability).
-    safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_valuation', await new IpoValuationRepository(db, redis).listByIpo(ipo.id)), []),
+    loadPeEvidence(async () => hideNotApplicableRows(ipo, 'ipo_valuation', await new IpoValuationRepository(db, redis).listByIpo(ipo.id))),
     safeLoad(async () => hideNotApplicableRows(ipo, 'promoters', await new PromotersRepository(db, redis).listPromotersByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'promoter_acquisition_ranges', await new PromotersRepository(db, redis).listAcquisitionRangesByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_intermediaries', await new IpoIntermediariesRepository(db, redis).listByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_risk_factors', await new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id)), []),
-    safeLoad(async () => hideNotApplicableRows(ipo, 'financial_statements', await new FinancialStatementsRepository(db, redis).listByIpo(ipo.id)), []),
+    loadPeEvidence(async () => hideNotApplicableRows(ipo, 'financial_statements', await new FinancialStatementsRepository(db, redis).listByIpo(ipo.id))),
     safeLoad(async () => hideNotApplicableRows(ipo, 'brlm_track_record', await new BrlmTrackRecordRepository(db, redis).listBySourceIpo(ipo.id)), []),
     isShareholdingBlockEnabled() ? safeLoad(() => new ShareholdingRepository(db, redis).listByIpo(ipo.id), []) : Promise.resolve([]),
     // Empty on any failure: an SME page then shows its minimum application blank, never 1 lot.
@@ -435,9 +448,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // still shows the number. The provenance line is a caveat on the facts, not
     // a gate on them (safeLoad, same as every other block above).
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
-    // Mainboard only, and only while its switch is on (hand-checked on live IPOs first).
-    switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS') && ipo.segment !== 'SME'
-      ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), NO_SELLERS)
+    // Only while its switch is on; which list an SME page may show is sellersShown's rule (OD-336).
+    switchOn('ENABLE_IPO_SELLING_SHAREHOLDERS')
+      ? safeLoad(async () => sellersShown(ipo.segment, await new SellingShareholderRepository(db, redis).listByIpo(ipo.id)), NO_SELLERS)
       : Promise.resolve(NO_SELLERS),
     // Empty on any failure: an unproven ROE or RoNW stays blank.
     safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
@@ -468,6 +481,20 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     statements: financialStatementRows,
     todayIst: istDayIso(new Date()),
   });
+  // OD-331: with no diluted EPS to divide by, a printed P/E, else the marked backup.
+  const pagePe = peEvidenceFailed ? null : printedOrBackupPe({
+    computedPe: readTime.peRatio,
+    priceCap: ipo.priceRangeMax,
+    statements: storedStatementRows,
+    printed: valuationRows,
+    backup: {
+      pe: storedFinancialData?.backupPe,
+      fiscalYear: storedFinancialData?.backupPeYear,
+      priceCap: storedFinancialData?.backupPeCap,
+    },
+    todayIst: istDayIso(new Date()),
+  });
+  const peNote = pagePe ? peSourceNote(pagePe, documents) : undefined;
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
   // The KPI block also names where a stated return came from.
   const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
@@ -490,7 +517,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // OD-312: why each blank on this page is blank, from stored evidence only.
   const blankReasons = await loadBlankReasons(
     { ...ipo, ipoDetails, documents, subscriptions, listingPerformance, anchorInvestor, peerCompanies },
-    { financialData, statements: financialStatementRows, listingNotConfirmed }
+    {
+      financialData: pagePe ? { ...financialData, peRatio: String(pagePe.peRatio) } : financialData,
+      statements: financialStatementRows,
+      listingNotConfirmed,
+    }
   );
   const blank = blankLabels(blankReasons);
 
@@ -1090,7 +1121,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <SellingShareholders sellers={sellers.rows} fromChittorgarh={sellers.fromChittorgarh} />
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
-            {(hasObjectives || hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
+            {(hasObjectives || hasKpis || pagePe || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {hasObjectives && (
                   <IPOObjectivesSection
@@ -1098,18 +1129,19 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     totalIssueSize={ipo.issueSize ? Number(ipo.issueSize) : undefined}
                   />
                 )}
-                {(hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
+                {(hasKpis || pagePe || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
                   <KPIHighlightSection
-                    financialData={financialData || readTime.marketCapCr !== null || readTime.peRatio !== null || readTime.priceToBook !== undefined ? {
+                    financialData={financialData || pagePe || readTime.marketCapCr !== null || readTime.peRatio !== null || readTime.priceToBook !== undefined ? {
                       ...readTime,
                       marketCap: readTime.marketCapCr,
-                      peRatio: readTime.peRatio,
+                      peRatio: readTime.peRatio ?? pagePe?.peRatio ?? null,
+                      peNote,
                       preIpoEps: financialData?.preIpoEps ? Number(financialData.preIpoEps) : null,
                       postIpoEps: financialData?.postIpoEps ? Number(financialData.postIpoEps) : null,
                       ronw: financialData?.ronw ? Number(financialData.ronw) : null,
                       roe: financialData?.roe ? Number(financialData.roe) : null,
                       netWorth: financialData?.netWorth ? Number(financialData.netWorth) : null,
-                      periodYears: { ...financialData?.periodYears, peRatio: readTime.peFiscalYear },
+                      periodYears: { ...financialData?.periodYears, peRatio: readTime.peFiscalYear ?? pagePe?.fiscalYear },
                     } : null}
                     ipoData={{
                       priceRangeMax: ipo.priceRangeMax,
@@ -1125,7 +1157,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {!isFrozen && <ShareholdingSection rows={shareholdingRows} />}
 
-            {documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} />}
+            {!isFrozen && documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} />}
 
             {/* 13 and 14. Valuation beside the shareholding */}
             {(valuation || showPromoter) && !isFrozen && (
@@ -1141,6 +1173,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       )
                     )}
                     peFiscalYear={readTime.peFiscalYear}
+                    printedPe={pagePe && peNote ? { value: pagePe.peRatio, note: peNote } : undefined}
                     faceValue={ipo.faceValue ?? null}
                   />
                 )}

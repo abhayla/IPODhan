@@ -90,6 +90,22 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect([shown.roce ?? null, shown.nav ?? null]).toEqual([null, null]); // D103: ratios are withheld
   });
 
+  it('stores the proven pre-issue P/E and its year for the page, never as pe_ratio (OD-331)', async () => {
+    const alps = readFileSync(
+      fileURLToPath(new URL('../fixtures/chittorgarh/chittorgarh-alps-digital-devices-detail-2026-12-24.html', import.meta.url)),
+      'utf8'
+    );
+    await db.update(schema.ipos).set({ companyName: readChittorgarhIssuerPageName(alps)! }).where(eq(schema.ipos.id, IPO_ID));
+    await runChittorgarhValueFill({
+      ...makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => alps, logger: silent }),
+      pageIsOwn: async () => true,
+      loadCandidates: async () => [
+        { ipoId: IPO_ID, slug: 'd94-fill-test', companyName: readChittorgarhIssuerPageName(alps)!, verifierUrl: 'https://www.chittorgarh.com/ipo/alps-digital-devices-ipo/3362/', priceCap: 118, current: true },
+      ],
+    });
+    expect(await data()).toMatchObject({ backupPe: '9.28', backupPeYear: 2026, backupPeCap: '118.00', peRatio: null });
+  });
+
   it('writes nothing decided on an older read, and marks the basis flag it set (R-PR2166 W3, W8)', async () => {
     const live = makeChittorgarhValueFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
     const candidate = { ipoId: IPO_ID, slug: 'd94-fill-test', companyName: readChittorgarhIssuerPageName(HTML)!, verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/', current: true };
@@ -234,6 +250,17 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect((await data()).netWorth).toBe('71.00');
   });
 
+  it('marks a stored return a filing receipt carries, so the year fill never replaces it (OD-334)', async () => {
+    await db.update(schema.ipos).set({ verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' }).where(eq(schema.ipos.id, IPO_ID));
+    await db.insert(schema.financialData).values({ ipoId: IPO_ID, roe: '12.67', ronw: '11.91' } as never);
+    const [doc] = await db.insert(schema.documents).values({ ipoId: IPO_ID, type: 'RHP', title: 'RHP', url: 'https://example.test/rhp.pdf' } as never).returning();
+    await db.insert(schema.documentFieldReceipts).values({ documentId: doc.id, tableName: 'financial_data', rowKey: '', fieldName: 'roe', value: '12.67' } as never);
+    const deps = makeKpiPeriodFillDeps({ db: db as never, redis: noRedis, filterPatchUnderHold: (async (_t: unknown, _i: string, _n: string, patch: object) => ({ patch, hold: null })) as never, fetchHtml: async () => '', logger: silent });
+    const c = (await deps.loadCandidates()).find((x) => x.ipoId === IPO_ID)!;
+    expect(c.stored.roe).toMatchObject({ value: 12.67, filed: true });
+    expect(c.stored.ronw).toMatchObject({ value: 11.91, filed: false });
+  });
+
   it('loads unsourced debt to equity and the statement rows for the year proof, and hides nothing it can prove (OD-304)', async () => {
     await db.update(schema.ipos).set({ verifierUrl: 'https://www.chittorgarh.com/ipo/dove-soft-ipo/1/' }).where(eq(schema.ipos.id, IPO_ID));
     await db.insert(schema.financialData).values({ ipoId: IPO_ID, debtToEquity: '0.18' } as never);
@@ -242,7 +269,7 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     } as never);
     const deps = makeKpiPeriodFillDeps({ db: db as never, redis: noRedis, filterPatchUnderHold: (async (_t: unknown, _i: string, _n: string, patch: object) => ({ patch, hold: null })) as never, fetchHtml: async () => '', logger: silent });
     const c = (await deps.loadCandidates()).find((x) => x.ipoId === IPO_ID)!;
-    expect(c.stored.debtToEquity).toEqual({ value: 0.18, source: null });
+    expect(c.stored.debtToEquity).toMatchObject({ value: 0.18, source: null });
     expect(c.statements).toEqual([expect.objectContaining({ fiscalYear: 2025, periodEnd: '2025-03-31', debtToEquity: 0.55 })]);
     await deps.save(c, { stamps: { debtToEquity: { fy: 2025, v: 0.55 } }, replace: { debtToEquity: 0.55 } }, Date.parse('2026-12-24T00:00:00Z'));
     expect((await data()).debtToEquity).toBe('0.55');

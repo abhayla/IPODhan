@@ -336,8 +336,14 @@ def _stranded_periods(lines):
     """A header whose day+month and year sit on different lines ('March 31,' x3
     over '2026' and '2025 2024'; '31-Mar-' x3 over '25 24 22'). Pairs the
     stranded day+months with the bare years that FOLLOW them, in order."""
-    stranded, years = [], []
+    stranded, years, whole = [], [], []
     for line in lines:
+        dated = period_tokens(line)
+        if len(dated) == 1 and line.strip() == dated[0][1] and len(re.findall(r"\d+", line)) >= 2:
+            # Only one printed inside the wrapped heading: after its day-months, before its years.
+            if stranded and not years:
+                whole.append(dated[0])
+            continue
         hits = []
         for rx in _STRANDED_RXS:
             for m in rx.finditer(line):
@@ -359,8 +365,13 @@ def _stranded_periods(lines):
         years.extend(int(y) for y in _BARE_YEAR.findall(_MONTH_YEAR.sub(" ", line)))
     if not stranded or len(years) < len(stranded):
         return []
-    return [((years[i], month, day), "%d-%02d-%02d" % (years[i], month, day))
-            for i, (month, day) in enumerate(stranded)]
+    found = [((years[i], month, day), "%d-%02d-%02d" % (years[i], month, day))
+             for i, (month, day) in enumerate(stranded)]
+    # It leads newest-first columns, the only order in which it keeps them in time order.
+    # One wrapped year end alone shows no order, so it takes at least two.
+    if len(whole) == 1 and len(found) >= 2 and whole[0][0] > found[0][0]:
+        found = whole + found
+    return found
 
 
 def _monotonic(dates):
@@ -410,28 +421,38 @@ def _is_same_ratio_row(line, key):
 
 # "31-03-26", "31.03.26": quarter and year ends with a two-digit year.
 _SHORT_DATE = re.compile(r"(?<![\d.,/-])(30|31)([-./])(03|06|09|12)\2(2\d)(?![\d./-])")
-# The only words a column heading prints between two of its dates. Anything else between them makes
-# the line a sentence ("... 30 September 2026 are not comparable with ... 31st March 2026").
+# Every word a column heading prints, its dates aside. One other word anywhere on a line naming
+# dates makes it a sentence ("Between Fiscal 2025 and Fiscal 2026, EBITDA increased ...").
 _HEADING_WORDS = frozenset(
-    "a amount and as at audited consolidated december ended ending financial fiscal for fy half june "
-    "march month months nine of on period periods quarter restated rs september six standalone the "
-    "three to unaudited year years".split())
+    "a amount and as at audited change consolidated crore crores december denominator ended ending "
+    "financial fiscal for fy half in june lakh lakhs march million month months nine no numerator of "
+    "on particular particulars period periods quarter ratio ratios reason reasons remarks restated "
+    "rs s september six sn sr standalone the three times to unaudited variance variation year "
+    "years "
+    # "... are as follows:", "% (In case of variance for more than 25%)", "(whereas exceed 25%)"
+    "are by case exceed follows more than whereas".split())
 
 
 def _heading_tokens(line):
-    """(dates, is_sentence): the period headings in `line`, none when it is a sentence naming dates."""
+    """(dates, is_sentence): the period headings in `line`; `is_sentence` when another word is on it."""
     line = _SHORT_DATE.sub(r"\1\2\3\g<2>20\4", line)
     toks = period_tokens(line)
-    end = None
+    if not toks:
+        return [], False
+    rest = line
     for _date, label in toks:
-        start = line.index(label, end or 0)
-        if end is not None:
-            gap = line[end:start]
-            if re.search(r"\d", gap) or any(w.lower() not in _HEADING_WORDS
-                                            for w in re.findall(r"[A-Za-z]+", gap)):
-                return [], True
-        end = start + len(label)
-    return toks, False
+        rest = rest.replace(label, " ", 1)
+    return toks, any(w.lower() not in _HEADING_WORDS for w in re.findall(r"[A-Za-z]+", rest))
+
+
+def _without_captions(line, toks, count):
+    """The dated columns, when the only other headings on the line are month-year captions of the
+    change columns printed after them, each set opened by "in" ("... March 31, 2024 in Jun'26* in Mar'26")."""
+    dated = [t for t in toks if len(re.findall(r"\d+", t[1])) >= 2]
+    if len(dated) == count < len(toks) and toks[:count] == dated and re.search(
+            r"\bin\s+" + re.escape(toks[count][1]), line):
+        return dated
+    return toks
 
 
 def read_row_headings(lines, row_at, count, key):
@@ -447,10 +468,15 @@ def read_row_headings(lines, row_at, count, key):
     for i in range(row_at - 1, top - 1, -1):
         toks, sentence = _heading_tokens(lines[i])
         if sentence:
-            # Never past it: a heading further up belongs to another table.
-            top = i + 1
-            break
+            # A sentence with as many dates as the row has values could pass for its heading, so
+            # nothing further up is trusted either: it belongs to another table.
+            if len(toks) == count:
+                top = i + 1
+                any_tokens = True
+                break
+            continue
         any_tokens = any_tokens or bool(toks)
+        toks = _without_captions(lines[i], toks, count)
         if len(toks) == count and _monotonic([d for d, _l in toks]):
             return toks, i, None
     stranded = _stranded_periods(lines[top:row_at])

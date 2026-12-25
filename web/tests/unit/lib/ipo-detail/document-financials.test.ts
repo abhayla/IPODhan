@@ -14,14 +14,22 @@ describe('document financial figures', () => {
     expect(withDocumentRatios(data, [row({ roe: '18.5' })])).toBe(data);
   });
 
-  it('takes ratios from the latest full year only and blanks what the document does not print', () => {
+  it('takes ratios from the latest full year and keeps the stored figure where the document prints none', () => {
     ON();
     const result = withDocumentRatios({ roe: '99', ronw: '98', debtToEquity: '1', preIpoEps: '5', postIpoEps: '4', marketCap: '10' }, [
       row({ fiscalYear: 2025, periodEnd: '2025-03-31', roe: '11' }),
       row({ roe: '18.50' }),
       row({ fiscalYear: 2027, periodEnd: '2026-06-30', roe: '4' }),
     ]);
-    expect(result).toEqual({ roe: '18.50', ronw: null, debtToEquity: null, preIpoEps: null, postIpoEps: null, marketCap: '10' });
+    expect(result).toEqual({ roe: '18.50', ronw: '98', debtToEquity: '1', preIpoEps: '5', postIpoEps: '4', marketCap: '10' });
+  });
+
+  it('keeps a RoNW and EPS shown today when the latest document year lacks them (Encube 25.21)', () => {
+    ON();
+    const result = withDocumentRatios({ ronw: '25.21', preIpoEps: '10.67' }, [
+      row({ fiscalYear: 2026, periodEnd: '2026-03-31', revenue: '10' }),
+    ]);
+    expect(result).toMatchObject({ ronw: '25.21', preIpoEps: '10.67' });
   });
 
   it('leaves every stored ratio alone when the document gave no full-year row', () => {

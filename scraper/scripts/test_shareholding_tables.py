@@ -193,3 +193,13 @@ def test_a_public_row_that_only_lost_its_figures_is_not_nil():
     text = ("(A) Promoters 8 70,00,000 - - 70,00,000 70.00\n(B) Public 12 - - -\n"
             "Total 20 1,00,00,000 - - 1,00,00,000 100.00")
     assert parse_pattern_text(text) is None
+
+
+def test_a_text_pattern_without_counts_does_not_replace_a_table_that_states_them():
+    # Lumino prospectus: the pattern's total is printed nowhere else, the pre and post table states the counts.
+    pages = [(0, UJIN), (1, "Pre-issue and post-issue shareholding of our Promoters and Promoter Group")]
+    table = [["Shareholder", "Pre-Issue", "Pre-Issue", "Post-Issue", "Post-Issue"],
+             ["Total (A)", "5,00,00,000", "77.27", "5,00,00,000", "55.00"], ["Promoter Group", "", "", "", ""],
+             ["Total (B)", "41,75,000", "6.45", "41,75,000", "4.59"]]
+    result, _reason = extract_shareholding(pages, lambda i: [table] if i == 1 else [])
+    assert result["rows"][0]["sharesPre"] == 54175000
