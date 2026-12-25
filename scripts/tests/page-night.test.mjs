@@ -77,3 +77,8 @@ test('a value check that read too few offer documents is not a check', () => {
   assert.match(valueCheck(report(20)).why, /20 of 56/);
   assert.equal(valueCheck(null).state, 'not checked');
 });
+
+test('the job log carries the result, since the morning routine cannot download the artifact', () => {
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/page-completeness.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /echo "RESULT_JSON \$\(jq -c '\{generatedAt,ok,problems,newRows,total:\.counts\.total\}' tonight\/result\.json\)"/);
+});
