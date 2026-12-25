@@ -2,9 +2,6 @@
  * A final offer document (RHP, prospectus) refused a value: a draft's value already stored in that
  * column goes too, so the page does not keep showing it (spec §1 document type order, OD-30, OD-281).
  *
- * The same for a split the final document was read for and gave no value (`unread`): only a value the
- * draft itself wrote goes, never one the final document wrote on an earlier read (OD-327).
- *
  * Cleared only when the column's own record says the value came from the draft, or from the refused
  * document itself. Kept, and logged, when an admin or an exchange holds or confirms it, when another
  * document supplied it, or when no record says where it came from.
@@ -70,7 +67,7 @@ export interface FinalRefusalClearResult {
 
 export async function clearDraftValuesFinalRefused(
   db: RereadExecutor,
-  input: { ipoId: string; documentId: string | null; written: ReadonlySet<string>; unread?: ReadonlySet<string> }
+  input: { ipoId: string; documentId: string | null; written: ReadonlySet<string> }
 ): Promise<FinalRefusalClearResult> {
   const result: FinalRefusalClearResult = { cleared: [], kept: [] };
   await db.transaction(async (tx) => {
@@ -82,10 +79,16 @@ export async function clearDraftValuesFinalRefused(
     const refused = refusedByFinalDocument(
       open.map((r) => ({ tableName: r.table_name, fieldName: r.field_name, ruleId: r.rule_id, cause: r.cause }))
     );
-    for (const id of [...new Set([...refused, ...(input.unread ?? [])])].sort()) {
+    for (const id of [...refused].sort()) {
       const [table, column] = id.split('.') as [Table, string];
       const sqlColumn = oneToOne(id)?.sqlColumn ?? COMBINED_SQL_COLUMNS[id];
       if (!sqlColumn || !TABLES.has(table) || input.written.has(id)) continue;
+      // OD-327: a stored split is replaced only by a clear, different split the final document gives. A
+      // refused or ambiguous read proves nothing against it (Ecofuel's 50/15/35, set by corrigendum).
+      if (id === 'ipo_details.allocationPct') {
+        result.kept.push({ field: id, why: 'a split is replaced only by a clear split, never cleared' });
+        continue;
+      }
       const hold = (await lockAndReadFieldHolds(tx, [input.ipoId], protectionTableName(table, ''))).get(input.ipoId);
       if (!hold) return;
       const key = table === 'ipos' ? sql`id` : sql`ipo_id`;
@@ -103,7 +106,7 @@ export async function clearDraftValuesFinalRefused(
       const why =
         hold.hidden || hold.protectedFields.has(column) || (table === 'ipos' && hold.writeBlocked)
           ? 'held by an admin'
-          : keepReason(prov, row.v, refused.has(id) ? input.documentId : null);
+          : keepReason(prov, row.v, input.documentId);
       if (why) {
         result.kept.push({ field: id, why });
         continue;
@@ -115,9 +118,7 @@ export async function clearDraftValuesFinalRefused(
           UPDATE ${sql.identifier(table)} SET ${sql.identifier(sqlColumn)} = NULL${table === 'financial_data' ? sql`` : sql`, updated_at = now()`}
            WHERE ${key} = ${input.ipoId}::uuid`);
       }
-      const cause = refused.has(id)
-        ? 'the final document was refused this value; the value a draft or an earlier read stored is cleared'
-        : 'the final document was read and gave no value; the value the draft stored is cleared';
+      const cause = 'the final document was refused this value; the value a draft or an earlier read stored is cleared';
       await tx.execute(sql`
         WITH gone AS (
           DELETE FROM field_sources

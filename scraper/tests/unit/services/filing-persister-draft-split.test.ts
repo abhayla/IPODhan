@@ -1,9 +1,10 @@
-// E-draft-split-outlives-final: once a final offer document has been read, a draft's reservation split is never shown.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// OD-327 (E-draft-split-outlives-final): a draft's reservation split never replaces what a final document gave,
+// and a final read replaces it only with a split it could read. Real cases: Shriram Food (draft 50/15/35, RHP
+// 1/29/70) and Ecofuel (RHP ambiguous, 50/15/35 set by corrigendum: it must stay).
+import { describe, it, expect, vi } from 'vitest';
 
-const { clearMock } = vi.hoisted(() => ({ clearMock: vi.fn(async () => ({ cleared: [], kept: [] })) }));
 vi.mock('../../../src/services/data-persister.js', () => ({ upsertIPO: vi.fn(async () => 'ipo-id') }));
-vi.mock('../../../src/services/final-refusal-clear.js', () => ({ clearDraftValuesFinalRefused: clearMock }));
+vi.mock('../../../src/services/final-refusal-clear.js', () => ({ clearDraftValuesFinalRefused: vi.fn(async () => ({ cleared: [], kept: [] })) }));
 vi.mock('../../../src/utils/logger.js', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 import { persistFilingExtraction, type FilingExtraction, type FilingPersisterDeps } from '../../../src/services/filing-persister';
@@ -47,33 +48,25 @@ const persist = async (docType: Doc, fields: Record<string, unknown>, finalRead 
   const s = makeDeps(finalRead);
   const x = { doc_type: docType, source_doc: 'x.pdf', pages: 3, extraction_status: 'OK', unit: 'millions', fiscal_years: [], fields };
   await persistFilingExtraction(IPO_ID, x as unknown as FilingExtraction, { docType, documentId: `${docType}-1`, apply: true }, s.deps);
-  const writtenSplits = s.detailsUpsert.mock.calls
+  return s.detailsUpsert.mock.calls
     .map((c) => ((c as unknown[])[1] as Record<string, unknown>).allocationPct)
     .filter((v) => v !== undefined);
-  const unreadArg = (clearMock.mock.calls.at(-1) as unknown as [unknown, { unread?: ReadonlySet<string> }] | undefined)?.[1].unread;
-  return { writtenSplits, unreadSent: [...(unreadArg ?? [])] };
 };
-
-beforeEach(() => clearMock.mockClear());
 
 describe('the reservation split of a draft and the final document', () => {
   it('a draft read after the final document writes no split', async () => {
-    expect((await persist('DRHP', split(50, 15, 35), true)).writtenSplits).toEqual([]);
+    expect(await persist('DRHP', split(50, 15, 35), true)).toEqual([]);
   });
 
   it('a draft writes its split while no final document has been read', async () => {
-    expect((await persist('DRHP', split(50, 15, 35))).writtenSplits).toEqual([{ qib: 50, nii: 15, retail: 35 }]);
+    expect(await persist('DRHP', split(50, 15, 35))).toEqual([{ qib: 50, nii: 15, retail: 35 }]);
   });
 
-  it.each(['RHP', 'PROSPECTUS'] as const)('a read %s whose split could not be read reports it unread', async (docType) => {
-    expect((await persist(docType, unread)).unreadSent).toEqual(['ipo_details.allocationPct']);
+  it.each(['RHP', 'PROSPECTUS'] as const)('a %s whose split could not be read writes nothing over the stored one', async (docType) => {
+    expect(await persist(docType, unread)).toEqual([]);
   });
 
-  it('a final document that prints a split writes it and reports nothing unread', async () => {
-    expect(await persist('RHP', split(1, 29, 70))).toEqual({ writtenSplits: [{ qib: 1, nii: 29, retail: 70 }], unreadSent: [] });
-  });
-
-  it('a final document the reader never asked for a split reports nothing unread', async () => {
-    expect((await persist('RHP', {})).unreadSent).toEqual([]);
+  it.each(['RHP', 'PROSPECTUS'] as const)('a %s that prints a split writes it (Shriram)', async (docType) => {
+    expect(await persist(docType, split(1, 29, 70))).toEqual([{ qib: 1, nii: 29, retail: 70 }]);
   });
 });

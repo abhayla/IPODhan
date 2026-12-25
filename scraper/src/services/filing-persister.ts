@@ -2822,8 +2822,6 @@ export async function persistFilingExtraction(
   } else if (splitRead) {
     mark('allocationPct', { qib, nii, retail });
   }
-  // The reader looked for the split in this document and took none (E-draft-split-outlives-final).
-  const splitUnread = !splitRead && ['qib_pct', 'nii_pct', 'retail_pct'].some((f) => f in (extraction.fields ?? {}));
 
   // fresh + ofs must SUM to ipos.issue_size (both in rupees) - GitHub #8.
   // ipo_details.fresh_issue / ofs_issue are in RUPEES (they must sum to
@@ -5279,7 +5277,6 @@ export async function persistFilingExtraction(
       await clearDraftValuesFinalRefused(deps.rereadAnswerDb, {
         ipoId,
         documentId: options.documentId ?? null,
-        unread: new Set(splitUnread ? ['ipo_details.allocationPct'] : []),
         written: new Set([
           ...iposFields.map((f) => `ipos.${f}`),
           ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`),
