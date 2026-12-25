@@ -25,6 +25,7 @@
 import { isNotCompanyWebsite } from './company-website-rule.js';
 import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
+import { protectionTableName } from '@ipodhan/shared/services/field-hold';
 import type { PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, gateStoredNewFields, gateStoredChildColumns, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence, type NewFieldContext } from '@ipodhan/shared/write-path';
@@ -4590,7 +4591,11 @@ export async function persistFilingExtraction(
     skippedNoColumn.push(`rhp_filing_date (${options.docType} cover date with no document id; not written)`);
   } else if (rhpFilingDate !== undefined) {
     receiptFields.push(receipt('documents', 'filingDate', rhpFilingDate));
-    const documentsWritable = await filterFields('documents', { filingDate: rhpFilingDate });
+    // An admin hold on one document is stored under `documents:<id>`.
+    const unlocked = await filterFields('documents', { filingDate: rhpFilingDate });
+    const documentsWritable = ownDocumentId
+      ? await filterFields(protectionTableName('documents', ownDocumentId), unlocked)
+      : unlocked;
     if ('filingDate' in documentsWritable) {
       if (!deps.documentFilingDateWriter) {
         skippedNoColumn.push(

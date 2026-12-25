@@ -25,11 +25,6 @@
     "reason": "Row bookkeeping updated_at on document_fetch_state; no reader orders it against another DB-stamped time (grep lt/gt on updatedAt, 2026-09-29)."
   },
   {
-    "key": "packages/shared/src/repositories/document-repository.ts :: .set({ filingDate, updatedAt: new Date() })",
-    "count": 1,
-    "reason": "documents.updated_at bookkeeping; item 9 orders by documents.created_at (DB default now()), never updated_at."
-  },
-  {
     "key": "packages/shared/src/repositories/document-repository.ts :: updatedAt: new Date(),",
     "count": 2,
     "reason": "documents.updated_at bookkeeping; item 9 orders by documents.created_at (DB default now()), never updated_at."
