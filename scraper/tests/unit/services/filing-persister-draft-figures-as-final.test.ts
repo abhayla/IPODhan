@@ -374,3 +374,49 @@ describe('balance-sheet figures the final document prints on the same year rows'
     expect([...s.table.keys()]).toEqual([]);
   });
 });
+
+/**
+ * InCred (staging, 2026-12-14): an OCR read of the price band advert stored the "contribution to revenue (%)"
+ * row as revenue. Every later read of the prospectus was then withheld whole for disagreeing with it.
+ */
+describe('a stored figure from a lower-ranked document does not withhold the final document', () => {
+  const PERCENT_ROWS = [row(2024, '99.72', null), row(2025, '99.91', null), row(2026, '99.85', null)];
+  const RIGHT = { '2024': 127270.1, '2025': 187362.1, '2026': 254992.6 };
+  const textRead = (ocrPages: number[] = []) =>
+    ({ unit: 'LAKH', fiscal_years: [2026, 2025, 2024], ocr_pages: ocrPages, fields: { revenue_by_fy: f(RIGHT) } }) as never;
+  const stored = (docType: string) => makeDeps({ rows: PERCENT_ROWS, statements: statementReceipts(docType, PERCENT_ROWS), financial: [] });
+  const written = (s: ReturnType<typeof makeDeps>) => Object.values(s.column('revenue')).map(Number);
+
+  it('writes the prospectus figures over an advert OCR read', async () => {
+    const s = stored('PRICE_BAND_AD');
+    const summary = await persist(s.deps, textRead(), 'PROSPECTUS');
+    expect(summary.skipped_cross_document_disagreement).toEqual([]);
+    expect(written(s)).toEqual([127270.1, 187362.1, 254992.6]);
+    expect(Number(s.fd.revenueFy2024)).toBeCloseTo(1272.7, 2); // crore
+  });
+
+  it('writes them over an earlier figure of a document the prospectus outranks', async () => {
+    const s = stored('RHP');
+    await persist(s.deps, textRead(), 'PROSPECTUS');
+    expect(written(s)).toEqual([127270.1, 187362.1, 254992.6]);
+  });
+
+  it.each([
+    ['another prospectus', 'PROSPECTUS', 'PROSPECTUS'],
+    ['another RHP', 'RHP', 'RHP'],
+    ['a corrigendum', 'CORRIGENDUM', 'RHP'],
+    ['an advert, which outranks an RHP for a post-issue figure', 'PRICE_BAND_AD', 'RHP'],
+  ] as const)('is still withheld by %s', async (_name, storedType, incomingType) => {
+    const s = stored(storedType);
+    const summary = await persist(s.deps, textRead(), incomingType);
+    expect(summary.skipped_cross_document_disagreement.join()).toContain('whole financial block withheld');
+    expect(written(s)).toEqual([99.72, 99.91, 99.85]);
+  });
+
+  it('is still withheld when the prospectus figure is itself an OCR read', async () => {
+    const s = stored('PRICE_BAND_AD');
+    const summary = await persist(s.deps, textRead([0]), 'PROSPECTUS');
+    expect(summary.skipped_cross_document_disagreement.join()).toContain('whole financial block withheld');
+    expect(written(s)).toEqual([99.72, 99.91, 99.85]);
+  });
+});

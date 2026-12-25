@@ -70,6 +70,7 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
+import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
 import { periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
 import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
@@ -3423,9 +3424,15 @@ export async function persistFilingExtraction(
           return n === null ? null : convertUnit(n, rowUnit, comparisonUnit);
         };
         const rowKey = financialStatementsRowKey(row.fiscalYear as number, row.basis as string) ?? '';
-        const judged = (col: string, v: unknown): unknown => {
+        const judged = (col: (typeof STATEMENT_COLUMNS)[number], v: unknown): unknown => {
           const rank = statementRank(rowKey, col);
-          return restatesDraft && !rank.keepStored && rank.storedDocument?.docType === 'DRHP' ? null : v;
+          if (!restatesDraft || rank.keepStored || !rank.storedDocument) return v;
+          if (rank.storedDocument.docType === 'DRHP') return null;
+          // E-cross-doc-advert-veto: a figure this document reads from its text layer is not withheld because of
+          // one a lower-ranked document stored (an advert's OCR read). Equal or higher rank is still compared.
+          const textRead = (columnMark(extraction, 'financial_statements', col) ?? documentMark(extraction))?.sourceText === 'TEXT';
+          const incomingDocument = { docType: options.docType, documentId: options.documentId ?? null };
+          return textRead && incomingDocumentOutranksStored(rank.storedDocument, incomingDocument, col, 'financial_statements') === true ? null : v;
         };
         put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(judged('revenue', row.revenue)));
         put(stored, 'pat_by_fy', row.fiscalYear as number, amount(judged('pat', row.pat)));
