@@ -47,8 +47,10 @@ export function isGrossDifference(reference: number, incoming: number): boolean 
   return a > 0 && b > 0 && Math.max(a / b, b / a) >= GROSS_RATIO;
 }
 
-/** A printed return is on average or year-end net worth; a misread is off by 8 times or more. */
-const RETURN_TIE = 2;
+/** Percentage points by which a printed return may differ from the one worked out (OD-357). */
+const RETURN_TOLERANCE = 0.1;
+/** A draft figure within this share of the final one is the same figure, rounded. */
+const DRAFT_MATCH = 0.005;
 
 export const statementCell = (rowKey: string, column: string): string => `${rowKey}|${column}`;
 
@@ -65,27 +67,59 @@ export interface FinalFigure {
   incoming: number;
   /** The draft's figure in the same unit, or null when the draft printed none. */
   draft: number | null;
+  /** Crore per one of the row's unit, where rows of one IPO are stored in different units. */
+  scale?: number;
 }
 
 /**
- * Profit and net worth this document proves by itself. `tied`: one divided by the other is the return on net
- * worth it prints (a return far from the draft's own proves nothing). `proven`: tied, and one of the two is
- * the draft's figure, so the table's unit is right and a draft that differs on the other one is the misread.
+ * OD-357: does profit over the net worth this document divides by give the return it prints? The printed
+ * average net worth is the only denominator where there is one; otherwise closing, or opening and closing.
  */
-function provenByOwnReturn(figures: readonly FinalFigure[]): { tied: Set<string>; proven: Set<string> } {
+function returnTies(pat: number, ronw: number, netWorth: number, opening: number | undefined, average: number | undefined): boolean {
+  const denominators = average !== undefined ? [average] : [netWorth, ...(opening !== undefined ? [(opening + netWorth) / 2] : [])];
+  return netWorth > 0 && denominators.some((d) => d > 0 && Math.abs((pat / d) * 100 - ronw) <= RETURN_TOLERANCE + 1e-9);
+}
+
+const matchesDraft = (f: FinalFigure): boolean =>
+  f.draft !== null && f.draft !== 0 && Math.abs(f.incoming - f.draft) <= Math.abs(f.draft) * DRAFT_MATCH;
+
+/** `tied`: profit and net worth whose own return ties. `proven`: tied, and the draft cannot be the judge. */
+function provenByOwnReturn(
+  figures: readonly FinalFigure[],
+  averages: ReadonlyMap<string, number>
+): { tied: Set<string>; proven: Set<string> } {
   const byCell = new Map(figures.map((f) => [statementCell(f.rowKey, f.column), f]));
-  const agreesWithDraft = (f: FinalFigure) => f.draft !== null && f.draft !== 0 && !isGrossDifference(f.draft, f.incoming);
+  const openingKey = (rowKey: string) => rowKey.replace(/^\d+/, (y) => String(Number(y) - 1));
   const tied = new Set<string>();
   const proven = new Set<string>();
   for (const rowKey of new Set(figures.map((f) => f.rowKey))) {
     const [pat, netWorth, ronw] = (['pat', 'netWorth', 'ronw'] as const).map((c) => byCell.get(statementCell(rowKey, c)));
-    if (!pat || !netWorth || !ronw || netWorth.incoming <= 0) continue;
-    if (ronw.draft !== null && isGrossDifference(ronw.draft, ronw.incoming)) continue;
-    const ratio = (pat.incoming / netWorth.incoming) * 100 / ronw.incoming;
-    if (!(ratio >= 1 / RETURN_TIE && ratio <= RETURN_TIE)) continue;
+    if (!pat || !netWorth || !ronw) continue;
+    const prior = byCell.get(statementCell(openingKey(rowKey), 'netWorth'));
+    const inThisRowsUnit = (v: number | null | undefined) =>
+      v === null || v === undefined ? undefined : (v * (prior?.scale ?? 1)) / (netWorth.scale ?? 1);
+    const average = averages.get(rowKey);
+    if (!returnTies(pat.incoming, ronw.incoming, netWorth.incoming, inThisRowsUnit(prior?.incoming), average)) continue;
     const cells = [statementCell(rowKey, 'pat'), statementCell(rowKey, 'netWorth')];
     for (const cell of cells) tied.add(cell);
-    if (agreesWithDraft(pat) || agreesWithDraft(netWorth)) for (const cell of cells) proven.add(cell);
+    // A return far from the draft's leaves the draft as judge. So does a draft with no return, unless the
+    // draft's own profit or this document's printed average vouches as well.
+    if (ronw.draft !== null && isGrossDifference(ronw.draft, ronw.incoming)) continue;
+    if (ronw.draft === null && !matchesDraft(pat) && average === undefined) continue;
+    let draftCannotJudge = matchesDraft(pat) || matchesDraft(netWorth);
+    if (!draftCannotJudge && pat.draft !== null && netWorth.draft !== null && ronw.draft !== null) {
+      // Both off by one factor is the final table's unit, not a misread draft.
+      const oneUnit =
+        isGrossDifference(pat.draft, pat.incoming) &&
+        isGrossDifference(netWorth.draft, netWorth.incoming) &&
+        !isGrossDifference(pat.incoming / pat.draft, netWorth.incoming / netWorth.draft);
+      const draftOpening = inThisRowsUnit(prior?.draft);
+      draftCannotJudge =
+        !oneUnit &&
+        !returnTies(pat.draft, ronw.draft, netWorth.draft, draftOpening, undefined) &&
+        !(average !== undefined && returnTies(pat.draft, ronw.draft, netWorth.draft, undefined, average));
+    }
+    if (draftCannotJudge) for (const cell of cells) proven.add(cell);
   }
   return { tied, proven };
 }
@@ -97,8 +131,11 @@ function provenByOwnReturn(figures: readonly FinalFigure[]): { tied: Set<string>
  * itself), and two misread amount columns condemn every such amount: the table's unit was wrong. Basic EPS is not judged: a share split or bonus restates it
  * tenfold, and the RHP reader emits it only when a second place in the document agrees (prove_eps).
  */
-export function grosslyMisreadCells(figures: readonly FinalFigure[]): Set<string> {
-  const { tied, proven } = provenByOwnReturn(figures);
+export function grosslyMisreadCells(
+  figures: readonly FinalFigure[],
+  averageNetWorth: ReadonlyMap<string, number> = new Map()
+): Set<string> {
+  const { tied, proven } = provenByOwnReturn(figures, averageNetWorth);
   const misread = figures.filter((f) => !PER_SHARE_RESTATED.has(f.column) && f.draft !== null && isGrossDifference(f.draft, f.incoming));
   const gross = misread.filter((f) => !proven.has(statementCell(f.rowKey, f.column)));
   const columns = new Set<string>(gross.map((f) => f.column));
@@ -107,9 +144,13 @@ export function grosslyMisreadCells(figures: readonly FinalFigure[]): Set<string
   const overridden = new Set<string>(misread.filter((f) => proven.has(statementCell(f.rowKey, f.column))).map((f) => f.column));
   const held = new Set(gross.map((f) => statementCell(f.rowKey, f.column)));
   for (const f of figures) {
-    if (f.draft !== null) continue;
     const cell = statementCell(f.rowKey, f.column);
-    if (columns.has(f.column) || (wholeTable && !SHARE_OR_RATIO.has(f.column)) || (overridden.has(f.column) && !tied.has(cell))) held.add(cell);
+    if (overridden.has(f.column)) {
+      // Each other year of a column the proof took over stands only on its own return.
+      if (!tied.has(cell) || (f.draft === null && wholeTable)) held.add(cell);
+    } else if (f.draft === null && (columns.has(f.column) || (wholeTable && !SHARE_OR_RATIO.has(f.column)))) {
+      held.add(cell);
+    }
   }
   return held;
 }

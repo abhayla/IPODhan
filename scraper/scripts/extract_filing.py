@@ -4213,6 +4213,9 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
              "period_figures_printed_twice", (True, "%d period(s)" % len(figures)))
+    averages = kpi_table.average_net_worth(own_texts, own_words)
+    emit.put("average_net_worth", averages or None, averages[0]["page"] if averages else None,
+             "average_net_worth_row_read", (True, "%d year(s)" % len(averages)))
     latest_period = (max(fiscal_years), 3, 31) if len(fiscal_years) >= 2 else None
     pnl_page = pnl.get("pnlPage")
     stored_basis = financial_ratios.statement_basis(

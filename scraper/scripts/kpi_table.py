@@ -973,6 +973,41 @@ def _fits_balance_sheet(cells):
     return cells
 
 
+# Proof only (OD-357): the average the document divides its return by. Never shown, never stored as net worth.
+_AVERAGE_NET_WORTH = re.compile(_MARKER + r"average\s+(?:restated\s+)?net\s*-?\s*worth\b", re.I)
+_AVERAGE_EQUITY = re.compile(_MARKER + r"average\s+(?:restated\s+)?(?:total\s+)?equity\b(?!\s*share)", re.I)
+_RETURN_ON_NET_WORTH = re.compile(RATIO_LABELS["ronw"], re.I)
+
+
+def average_net_worth(page_texts, words_by_page):
+    """Printed average net worth per full fiscal year, in crore. Consolidated wins; two values that
+    differ for one year drop that year."""
+    import kpi_table_layout as layout  # it imports this module
+
+    def labels_for(text):
+        if not text or not re.search(r"average", text, re.I) or _UNRESTATED_SOURCE.search(text) \
+                or _subsidiary_page(text) or detect_unit_detail(text)[0] not in UNIT_CRORE:
+            return None
+        return [_AVERAGE_NET_WORTH] + ([_AVERAGE_EQUITY] if _RETURN_ON_NET_WORTH.search(text) else [])
+
+    texts = dict(page_texts)
+    reads = [(year, value * UNIT_CRORE[detect_unit_detail(texts[page])[0]],
+              financial_ratios.statement_basis(texts[page]), page, quote)
+             for year, value, page, quote in layout.average_reads(
+                 page_texts, words_by_page, labels_for, _issuer_key(page_texts))]
+    if any(r[2] == "consolidated" for r in reads):
+        reads = [r for r in reads if r[2] != "standalone"]
+    out = []
+    for year in sorted({r[0] for r in reads}, reverse=True):
+        here = [r for r in reads if r[0] == year]
+        if all(_same(here[0][1], r[1], True) for r in here):
+            basis = next((r[2] for r in here if r[2]), None)
+            out.append({"fiscalYear": year, "value": round(here[0][1], 4),
+                        "isConsolidated": None if basis is None else basis == "consolidated",
+                        "page": here[0][3], "quote": here[0][4]})
+    return out
+
+
 def period_rows(page_texts, reads=None):
     """The stored shape: one row per period, newest first. Consolidated wins over standalone."""
     figures, refused = read_period_figures(page_texts, reads)
