@@ -104,6 +104,8 @@ export interface FillPlanInput {
   provenance: ReadonlyMap<string, StoredProvenance>;
   receipts: readonly FigureReceipt[];
   finalDocumentFiled: boolean;
+  /** No DRHP, RHP or prospectus is held. The page heads statement rows "from the offer document", so none is written. */
+  noOfferDocument?: boolean;
   /** `table.column` or `financial_statements.*` an admin holds. */
   adminHeld: ReadonlySet<string>;
   /** Figures a document check refused and no later read accepted. */
@@ -404,6 +406,10 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     plan.statements = [];
     plan.kpiStamps = {};
     plan.financialData = plan.financialData.filter((c) => older.has(c.column));
+  }
+  if (input.noOfferDocument && plan.statements.length > 0) {
+    plan.statements = [];
+    plan.skipped.push('statement rows left blank: no offer document on file');
   }
   return plan;
 }

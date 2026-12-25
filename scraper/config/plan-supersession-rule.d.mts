@@ -8,6 +8,7 @@ export type RuleDecision =
   | { supersede: true; reason: string }
   | { supersede: false; unordered: boolean; reason: string };
 export const PRECEDENCE: Readonly<Record<string, number>>;
+export const FINAL_FILING_ORDER: Readonly<Record<string, number>>;
 export const NON_REOPENING_TYPES: readonly string[];
 export const DOC_TYPE_FAMILIES: Readonly<Record<string, readonly string[]>>;
 export function docTypeFamily(documentType: string): readonly string[];
@@ -16,6 +17,6 @@ export function isFixedPriceIssue(issueType: string | null | undefined, floor: n
 export function decidePlanRowSupersession(
   chosen: RuleDocumentRef,
   incoming: RuleDocumentRef,
-  opts: { family: readonly string[]; fixedPrice: boolean }
+  opts: { family: readonly string[]; fixedPrice: boolean; column?: string }
 ): RuleDecision;
 export function normalizeReceiptValue(v: unknown): string | null;

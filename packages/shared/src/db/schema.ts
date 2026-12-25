@@ -657,7 +657,7 @@ export const financialData = pgTable('financial_data', {
   // (`utils/kpi-period.ts`). A figure with no matching stamp is not shown.
   kpiPeriods: jsonb('kpi_periods'),
   // OD-331: Chittorgarh's P/E on the shares before the issue, and the full year of the profit it divides. Written
-  // only by the checked fill; shown only as the marked backup, never as `pe_ratio`.
+  // only by the checked fill; never shown (it can differ from the printed P/E), only used to refuse a misread one.
   backupPe: numeric('backup_pe', { precision: 10, scale: 2 }),
   backupPeYear: integer('backup_pe_year'),
   backupPeCap: numeric('backup_pe_cap', { precision: 10, scale: 2 }),

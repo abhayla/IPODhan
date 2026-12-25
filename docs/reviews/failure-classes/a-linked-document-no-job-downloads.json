@@ -1,0 +1,10 @@
+{
+  "class_id": "a document is linked but no job ever downloads it",
+  "feature": "documents rows created with a link and no file, on an IPO outside the discovery live window",
+  "symptom": "the public page lists the prospectus and shows blank fields the prospectus prints. Discovery downloads live-window IPOs only, the never-settled backlog skips any IPO that already has a documents row, and the extraction-only pass reads stored files only, so a link-only row on an older IPO stays PENDING for ever with nothing recorded",
+  "first_seen": "2026-12-24, production: 76 listed IPOs, 78 RHP or PROSPECTUS rows never read, 68 with no file hash, 68 of the links recorded on 2026-06-16",
+  "fix_prs": "OD-344: the 22:00 IST wake downloads and reads them, 10 IPOs a night, behind ENABLE_LINKED_DOC_FETCH",
+  "detection_check": "each night logs 'Linked final documents (OD-344): run complete' with the queue size and outcome counts; every failed link carries its cause on documents.extraction_error (linked_fetch:...). The data-quality watchdog (checkLinkedFinalDocStall) pages P2 when documents are queued and no night has taken one for 72 hours",
+  "status": "guarded",
+  "spec_ref": ["§6", "§2.1"]
+}

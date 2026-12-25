@@ -194,6 +194,9 @@ export function ruleFindings(detail) {
     const expect = (shares * price) / 1e7;
     if (off(amount, expect, 0.05)) flag(['anchorInvestor.totalAmountRaised'], `${shares} shares x ${price} = ${expect.toFixed(2)} crore, shown ${amount}`);
   }
+  if (anchor.amountWithheld || anchor.rowAmountsWithheld) {
+    flag(['anchorInvestor.amountWithheld', 'anchorInvestor.rowAmountsWithheld'], `stored anchor amount does not fit ${shares} shares x the price band: hidden on the page, repair owed`, true);
+  }
   const lot = num(ipo.lotSize);
   if (num(d.minInvestment) && lot && price && num(d.minInvestment) % (lot * price) !== 0) {
     flag(['ipoDetails.minInvestment'], `not a multiple of lot ${lot} x price ${price}`);

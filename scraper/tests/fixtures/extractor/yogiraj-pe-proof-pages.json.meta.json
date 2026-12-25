@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/PROSPECTUS_YOGIRAJ.zip",
+  "sourceUrlFrom": "staging.ipodhan.com /api/ipos/<slug>/documents (public read, 2026-12-24)",
+  "capturedAt": "2026-12-24",
+  "ipoId": "yogiraj-powertech-ltd",
+  "company": "yogiraj",
+  "note": "E-pe-blank-52 fixture. [pageIndex, text] pairs from pdfplumber page.extract_text(): the Basis for Issue Price pages from the EPS table to the P/E table."
+}

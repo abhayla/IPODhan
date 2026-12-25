@@ -39,7 +39,7 @@ export interface FinancialData {
   /** P/E at the bottom of the price band; absent for a single price. */
   peRatioFloor?: number;
   peBasis?: string;
-  /** OD-331: set when the P/E is a printed or backup figure, not our calculation; says which. */
+  /** OD-331: set when the P/E is a printed figure, not our calculation; says where it is printed. */
   peNote?: string;
   /** Computed at read time from one full year's figures (OD-297); absent when blank. */
   epsAfterIssue?: number;

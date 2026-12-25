@@ -50,6 +50,17 @@ describe('after-issue EPS and P/E (no diluted EPS stored, as the Chittorgarh fil
     expect(v.epsAfterIssue).toBeUndefined();
     expect(v.peAfterIssue).toBeUndefined();
   });
+  // Profit 33.511m over 4,48,08,340 shares is an after-issue EPS of 0.75 at these figures.
+  const small = { pat: '33.511', netWorth: '180.00', nav: '4.80' };
+  it('calculates no after-issue P/E where the stored diluted EPS is under ₹1', () => {
+    const v = run({}, { ...small, epsDiluted: '0.99' });
+    expect(v.epsAfterIssue).toBe(0.75);
+    expect(v.peAfterIssue).toBeUndefined();
+  });
+  it('keeps it where the diluted EPS is ₹1 or more, or none is stored', () => {
+    expect(run({}, { ...small, epsDiluted: '1.00' }).peAfterIssue).toBeDefined();
+    expect(run({}, small).peAfterIssue).toBeDefined();
+  });
   it('a printed after-issue EPS that disagrees blanks ours', () => {
     expect(run({ printedPostEps: 9.9 }).epsAfterIssue).toBeUndefined();
     expect(run({ printedPostEps: 7.5 }).epsAfterIssue).toBe(7.48);
