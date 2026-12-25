@@ -100,8 +100,8 @@ describe('AnchorInvestorsSection - Lock-in Dates', () => {
   it('should display lock-in period explanation text', () => {
     render(<AnchorInvestorsSection {...mockAnchorData} />);
 
-    expect(screen.getByText(/30 days from allotment/)).toBeInTheDocument();
-    expect(screen.getByText(/90 days from allotment/)).toBeInTheDocument();
+    expect(screen.getByText(/30 days, counting the allotment day/)).toBeInTheDocument();
+    expect(screen.getByText(/90 days, counting the allotment day/)).toBeInTheDocument();
   });
 
   it('should display lock-in period details section title', () => {

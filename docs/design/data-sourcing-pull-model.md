@@ -862,7 +862,7 @@ fields."* The full family, established by walking every date- and schedule-like 
 fields known at the time and testing each against one question — **does this value change when the
 bidding window changes?** Two of the twelve originally named here were removed 2026-09-08 closing
 F-22: `anchor_investors.lock_in_50_percent_date` and `lock_in_remaining_date` are not independently
-sourced at all — they are **derived** (`allotment_date + 30 / + 90 days`) and move automatically
+sourced at all — they are **derived** (`allotment_date + 29 / + 89 days`, OD-360) and move automatically
 whenever field 4 moves, so E-1 membership was never the right frame for them. See the note below the
 table.
 
@@ -882,8 +882,8 @@ table.
 
 **Removed from E-1, F-22 (2026-09-08):** `anchor_investors.lock_in_50_percent_date` and
 `lock_in_remaining_date` (contract § not applicable — these have no exchange or document filing of
-their own). They are class **C**, computed as `allotment_date + 30 days` and `allotment_date + 90
-days` per the SEBI circular — **that regulation reading is UNVERIFIED against the circular text**
+their own). They are class **C**, computed as `allotment_date + 29 days` and `allotment_date + 89
+days` (OD-360) — **that regulation reading is UNVERIFIED against the circular text**
 and should be confirmed before this design is built from. Separately: **the live scraper does not
 compute them this way today.** `scraper/src/scrapers/anchor-investors-scraper.ts:302` derives both
 dates from the anchor **bid** date instead of the allotment date, which lands roughly a week early —
@@ -1069,7 +1069,7 @@ event wins on read.
 | 132 | `anchor_investors.total_shares_offered` | 2 | D | DOC | — | — | count keep | — | `= Σ investor_list.shares ±0` | internal |
 | 133 | `anchor_investors.total_amount_raised` | 2 | D | DOC | — | — | crore (keep) | — | `= Σ investor_list.amount ±0.5%`; `= shares × cap ±0.5%` | internal |
 | 134 | `anchor_investors.anchor_investors_count` | 2 | D | DOC | — | — | keep | — | `= len(investor_list)` | internal |
-| 135–136 | `anchor_investors.lock_in_*_date` | 2 each | **C** | — | — | — | keep | — | `= allotment_date + 30d / + 90d` (SEBI circular, **UNVERIFIED** against the circular text) | derived, not sourced — **reclassed out of E-1, F-22 (2026-09-08)**; the live scraper computes both from `bid_date` instead of `allotment_date` (`anchor-investors-scraper.ts:302`), ~1 week early — a production bug, tracked separately |
+| 135–136 | `anchor_investors.lock_in_*_date` | 2 each | **C** | — | — | — | keep | — | `= allotment_date + 29d / + 89d` (OD-360) | derived, not sourced — **reclassed out of E-1, F-22 (2026-09-08)**; the live scraper computes both from `bid_date` instead of `allotment_date` (`anchor-investors-scraper.ts:302`), ~1 week early — a production bug, tracked separately |
 | 137 | `anchor_investors.investor_list` | 2 | D | DOC | — | — | amounts **→ Cr** | — | Σ `percent_of_issue` ≤ 100 | internal |
 
 **F-185 (2026-09-26):** 0 of 4 real RHP/DRHP documents (A-One Steels RHP and DRHP, German Green RHP,
@@ -3978,8 +3978,8 @@ Everything from 5 onward is one design and should not be half-built.
    the **full timetable family**, not only the five he first named. E-1 was established at
    **twelve fields** by testing every date- and schedule-like field among the 194 against one
    question — does this value change when the bidding window changes? — then reduced to **ten**
-   closing F-22 (2026-09-08): the two anchor lock-in dates are **derived** (`allotment_date + 30d /
-   + 90d`), not independently sourced, so they were never really E-1 members and are now class C
+   closing F-22 (2026-09-08): the two anchor lock-in dates are **derived** (`allotment_date + 29d /
+   + 89d`), not independently sourced, so they were never really E-1 members and are now class C
    (§1.2.1).
 
    The three I had missed at the time were all in `anchor_investors` — the anchor bidding date and
@@ -5045,8 +5045,8 @@ number means, cut the total to 114 — and made every one of them auditable.
 | 179 | `anchor_investors.total_amount_raised` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
 | 180 | `anchor_investors.anchor_investors_count` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
 | 181 | `anchor_investors.investor_list` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
-| 182 | `anchor_investors.lock_in_50_percent_date` | C | — | — | — | — · — · — | — · — · — | — | computed: EFFECTIVE 2022-04-01 ONWARD: allotment_date + 29 days (OD-360) (SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early |
-| 183 | `anchor_investors.lock_in_remaining_date` | C | — | — | — | — · — · — | — · — · — | — | computed: EFFECTIVE 2022-04-01 ONWARD: allotment_date + 89 days (OD-360) (SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early |
+| 182 | `anchor_investors.lock_in_50_percent_date` | C | — | — | — | — · — · — | — · — · — | — | computed: EFFECTIVE 2022-04-01 ONWARD: allotment_date + 29 days (OD-360; SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early |
+| 183 | `anchor_investors.lock_in_remaining_date` | C | — | — | — | — · — · — | — · — · — | — | computed: EFFECTIVE 2022-04-01 ONWARD: allotment_date + 89 days (OD-360; SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early |
 | 184 | `documents.type` | I | — | — | — | — · — · — | — · — · — | — |  |
 | 185 | `documents.title` | I | — | — | — | — · — · — | — · — · — | — |  |
 | 186 | `documents.url` | I | — | — | — | — · — · — | — · — · — | — |  |
