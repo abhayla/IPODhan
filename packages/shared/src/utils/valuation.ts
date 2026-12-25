@@ -199,7 +199,9 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   const after = marketCapCr !== null && shares !== null ? epsAfter(latest, shares, cap, input) : null;
   if (after !== null) {
     out.epsAfterIssue = round2(after);
-    if (after >= MIN_EPS_FOR_PE) out.peAfterIssue = round2(cap / after);
+    // Keyed on the stored diluted EPS, as the P/E above; with none stored the profit-based figure stands.
+    const diluted = num(input.statements.find((s) => s.fiscalYear === latest.fiscalYear && s.basis === latest.basis)?.epsDiluted);
+    if (diluted === null || diluted >= MIN_EPS_FOR_PE) out.peAfterIssue = round2(cap / after);
     out.earningsYear = latest.fiscalYear;
     out.earningsBasis = basisOf(latest);
   }
