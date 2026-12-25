@@ -1227,6 +1227,23 @@ export async function documentOwnerOtherThan(
   return otherIpoOwningDocument(ipo, str(extraction, mappedField('ipos', 'cin')), (cin) => findByCin(cin) as Promise<ReadonlyArray<GuardIpo>>);
 }
 
+type BidWindowRow = { activity?: string; window?: string };
+
+// Same test as BID_ACTIVITY_START_RX in extract_filing.py: a label that does not start a row is a fragment.
+const BID_ROW_LABEL = /^(?:Submission|Upward|Downward|Modification|Revision)\b/;
+
+function bidClosingTime(row: BidWindowRow): string {
+  const times = [...(row.window ?? '').matchAll(/(\d\s?\d?)\s*[.:]\s*(\d\d)\s*\.?\s*([ap])\s*\.?\s*m/gi)];
+  const last = times.at(-1);
+  return last ? `${last[1].replace(/\s/g, '')}.${last[2]}${last[3].toLowerCase()}` : (row.window ?? '');
+}
+
+/** A read replaces the stored rows when it loses no closing time and has at least as many rows as are readable. */
+function bidWindowsMayReplace(held: BidWindowRow[], read: BidWindowRow[]): boolean {
+  const readTimes = new Set(read.map(bidClosingTime));
+  return read.length >= held.filter((row) => BID_ROW_LABEL.test(row.activity ?? '')).length && held.every((row) => readTimes.has(bidClosingTime(row)));
+}
+
 export async function persistFilingExtraction(
   ipoId: string,
   extraction: FilingExtraction,
@@ -2990,7 +3007,14 @@ export async function persistFilingExtraction(
   const windows = list<{ activity?: string; window?: string }>(extraction, 'bid_windows')
     .filter((w) => typeof w.activity === 'string' && typeof w.window === 'string')
     .map((w) => ({ activity: w.activity as string, window: w.window as string }));
-  if (windows.length > 0) mark('bidWindows', windows);
+  // The reader drops a row whose label wrapped or lost its start, so a later read can hold fewer rows than
+  // an older stored list (E-bid-window-labels). An unreadable stored row keeps what is there.
+  if (windows.length > 0) {
+    const stored = await loadStoredDetails();
+    const held = Array.isArray(stored.row?.bidWindows) ? (stored.row.bidWindows as BidWindowRow[]) : [];
+    if (stored.ok && bidWindowsMayReplace(held, windows)) mark('bidWindows', windows);
+    else skippedLowerPriority.push(`ipo_details.bidWindows (read ${windows.length} rows, kept the ${stored.ok ? `${held.length} stored` : 'unreadable stored value'})`);
+  }
 
   // W-88 (D2): the AGGREGATE promoter holding. promoters.shares_held stays null
   // (it is per-promoter and the ad never prints a per-person split).
