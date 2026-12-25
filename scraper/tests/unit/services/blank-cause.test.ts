@@ -109,7 +109,8 @@ describe('pickBlankCause', () => {
   });
 
   it('exchange and calculated fields name their own failure', () => {
-    expect(pickBlankCause(PE, ev({ sourceAsked: true })).cause).toBe('SOURCE_NO_ANSWER');
+    // Not claimed until a real case is checked by hand.
+    expect(pickBlankCause(PE, ev({ sourceAsked: true })).cause).not.toBe('SOURCE_NO_ANSWER');
     expect(pickBlankCause(MCAP, ev({ blankInputs: ['shares_post'] }))).toMatchObject({ cause: 'INPUT_MISSING', proof: { inputs: ['shares_post'] } });
     expect(pickBlankCause(MCAP, ev({ blankInputs: [] })).cause).toBe('UNKNOWN');
   });
@@ -241,5 +242,11 @@ describe('"not found" is a reader fault only where the document always prints th
 
   it('an advert that prints no return on net worth is not a reader fault (Apar Advertisers)', () => {
     expect(cause('fin.ronw', miss('PRICE_BAND_AD', 'ronw_by_fy'))).toBe('UNKNOWN');
+  });
+});
+
+describe('causes with no hand-checked real case yet', () => {
+  it('a filing that disagrees is stored as UNKNOWN', () => {
+    expect(pickBlankCause(RISK, ev({ filingDisagrees: { documentId: 'd', page: 3 } })).cause).toBe('UNKNOWN');
   });
 });
