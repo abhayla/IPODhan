@@ -133,6 +133,7 @@ import { scaleToRupees } from '../utils/rupee-amount.js';
 import { sanitizeLeadManagers } from '../utils/validators.js';
 import { parsePrintedNumber } from './printed-number.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
+import { isObjectsBlankRow, objectsBlankReason } from './objects-blank-reason.js';
 import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
 import { splitFromCoverShares } from './cover-share-split.js';
 
@@ -4802,6 +4803,40 @@ export async function persistFilingExtraction(
       `the ${options.docType} peer table is incomplete: ${peerDetail} (document ${options.documentId ?? 'unknown'})`,
       options.docType
     );
+  }
+  // Objects of the issue: keep the document's own proof of why there is no list, and drop it once a later read has none.
+  const objectsFields = extraction.fields as Record<string, unknown> | undefined;
+  const failures = deps.fieldExtractionFailures;
+  if (apply && failures?.findUnresolvedForIPO && isFinalDocumentType(options.docType) && (objectsFields?.objects_table ?? objectsFields?.objects_of_offer)) {
+    const why = textFacts.objectives ? null : objectsBlankReason(objectsFields, options.docType);
+    try {
+      const open = (await failures.findUnresolvedForIPO(ipoId)).filter((o) => o.tableName === 'ipos' && o.fieldName === 'objectives');
+      const ours = open.filter((o) => isObjectsBlankRow(o.cause));
+      const documentId = options.documentId ?? null;
+      const current = ours.length === 1 && why !== null && ours[0].cause === why.cause && ours[0].documentId === documentId;
+      // Only this feature's rows are ever closed here: a refusal of the same field stays open.
+      if (!current && ours.length > 0 && ours.length === open.length) await failures.markResolved(ipoId, 'ipos', 'objectives', '');
+      if (why && !current) {
+        await failures.recordFailure({
+          ipoId,
+          tableName: 'ipos',
+          fieldName: 'objectives',
+          rowKey: '',
+          documentId,
+          documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
+          ruleId: why.ruleId,
+          rankAttempted: source,
+          extractedValue: null,
+          cause: why.cause,
+        });
+      }
+    } catch (error) {
+      const inner = (error as { cause?: { message?: string; code?: string } } | undefined)?.cause;
+      logger.error(
+        { event: 'objects-blank-reason-write-failed', ipoId, causeMessage: inner?.message ?? (error as Error)?.message, causeCode: inner?.code },
+        '[FilingPersister] could not record why the objects list is blank'
+      );
+    }
   }
   if (peers.length === 0) await recordEmptySection('peer_companies', ['peer_companies']);
   if (peers.length > 0) {
