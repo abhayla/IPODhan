@@ -56,3 +56,7 @@ describe('syndicateMemberNames: only firm names come through', () => {
     expect(syndicateMemberNames(name)).toEqual([name]);
   });
 });
+
+it('keeps a firm whose "Limited" OCR joined to the word before it', () => {
+  expect(syndicateMemberNames('JM Financial ServicesLimited')).toEqual(['JM Financial Services Limited']);
+});

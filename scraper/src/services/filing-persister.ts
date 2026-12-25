@@ -4689,7 +4689,7 @@ export async function persistFilingExtraction(
     if (names.length === 0) {
       logger.warn(
         { ipoId, table: 'ipo_intermediaries', role: member.role, name: member.name },
-        'skipping ipo_intermediaries row: syndicate member entry is not a firm name'
+        'skipping ipo_intermediaries row: name has no identity (syndicate member entry is not a firm name)'
       );
     }
     for (const name of names) {

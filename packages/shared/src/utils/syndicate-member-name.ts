@@ -23,7 +23,7 @@ export function syndicateMemberNames(raw: string): string[] {
     .replace(/\bTel(?:ephone)?\b\.?\s*:?\s*\+?[\d\s-]{5,}(?:and\b)?/gi, ';')
     .replace(/\((?:[^();]*\b(?:formerly|fomery|knownas|known as)\b[^();]*|[\s;]*)(?:\)|(?=;)|$)/gi, ' ')
     .replace(/\bSd\s*\/?-/g, ' ')
-    .replace(/PrivateLimited\b/g, 'Private Limited')
+    .replace(/(?<=[a-z]{2})(?=Limited\b)/g, ' ') // "ServicesLimited", "PrivateLimited"
     .replace(/\bl(?=IFL\b)/g, 'I') // OCR reads the capital I of IIFL as l
     .replace(/[[\]]/g, '')
     .replace(/\s+/g, ' ');
