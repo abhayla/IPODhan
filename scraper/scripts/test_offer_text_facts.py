@@ -3,6 +3,8 @@ import copy
 import json
 import pathlib
 
+import pytest
+
 import offer_text_facts as o
 
 _FIXTURE = pathlib.Path(__file__).parents[1] / "tests/fixtures/extractor/appl-containers-ltd-rhp-offer-text-pages.json"
@@ -1118,3 +1120,23 @@ def test_a_refused_table_without_object_words_and_a_balance_column_do_not_vouch_
     # A table cut so that its figures have no words beside them still counts as refused.
     cut = [columns, ["1.", "Setting up plant", "", "", "", ""], ["", "", "1,000.00", "-", "600.00", "300.00"], gcp]
     assert o.read_objects_table(pages, lambda i: [cut, plain])["items"] == []
+
+
+# Crystal Crop Protection, stored from its price band advert (OCR).
+CRYSTAL = ("Our diversified portfolio includes () products for crop protection such as herbicides; and () seeds such "
+           "as for field crops, vegetable crops and flowers THE EQUITY SHARES OF THE COMPANY WILL GET LISTED ON THE "
+           "MAIN BOARDS OF BSE AND NSE.")
+
+
+def test_lost_numerals_and_the_listing_banner_are_not_part_of_the_description():
+    assert o._without_print_noise(CRYSTAL) == (
+        "Our diversified portfolio includes products for crop protection such as herbicides; and seeds such "
+        "as for field crops, vegetable crops and flowers.")
+
+
+@pytest.mark.parametrize("value", [
+    "We are listed on NSE and BSE.",
+    "We supply OEMs such as TATA, BHEL, NTPC and ONGC.",
+])
+def test_capitals_in_a_sentence_are_kept(value):
+    assert o._without_print_noise(value) == value
