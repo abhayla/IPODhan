@@ -12,6 +12,14 @@ import re
 import objects_of_offer
 
 _LINE_TOLERANCE = 3
+
+
+def _spaced(word):
+    """A heading word whose letters the print spaced apart still reads ("STRE NGTHS", "BUSI N ESS")."""
+    return r"\s?".join(word)
+
+
+_BUSINESS = _spaced("business")
 # Words are split where the font changes, even inside one word. Words of one font that pdfplumber split
 # had a printed space between them, however narrow.
 _SAME_WORD_GAP = 1.0
@@ -104,7 +112,7 @@ def _is_bold(line):
 
 
 def _is_page_number(text):
-    return bool(re.fullmatch(r"[\divxl]{1,4}|page\s*\|?\s*\d{1,4}|\d{1,4}\s*\|\s*page", text, re.I))
+    return bool(re.fullmatch(r"[\divxl]{1,4}|p\s?age\s*\|?\s*\d{1,4}|\d{1,4}\s*\|\s*p\s?age", text, re.I))
 
 
 def _join(parts):
@@ -129,10 +137,19 @@ _ABOUT_HEAD_RX = re.compile(
     r"summary\s+of\s+(?:the\s+|our\s+)?(?:primary\s+)?business(?:\s+of\s+(?:our|the)\s+company)?|"
     r"(?:summary\s+of\s+)?primary\s+business\s+of\s+(?:our|the)\s+company"
     r")\s*:?\s*$", re.I)
-_CHAPTER_RX = re.compile(r"^(?:section\s+[ivx]+\W+)?our\s+business(?:\s+overview)?$", re.I)
-_OVERVIEW_RX = re.compile(r"^\W*(?:business\s+|company\s+)?overview\W*$", re.I)
+# Inside the business chapter only: elsewhere a bare "Primary Business" may head a group company.
+_PRIMARY_RX = re.compile(r"^\W*(?:\(?[a-z0-9]{1,2}[.)]\s*)?(?:our\s+)?primary\s+" + _BUSINESS
+                         + r"(?:\s+of\s+(?:our|the)\s+company)?\s*:?\s*$", re.I)
+_CHAPTER_RX = re.compile(r"^(?:section\s+[ivx]+\W+)?our\s+" + _BUSINESS + r"(?:\s+overview)?$", re.I)
+# Some documents title that chapter "Business Overview".
+_OVERVIEW_CHAPTER_RX = re.compile(r"^" + _BUSINESS + r"\s+overview\s*:?$", re.I)
+_OVERVIEW_RX = re.compile(r"^\W*(?:(?:" + _BUSINESS + r"|company)\s+)?overview(?:\s+of\s+our\s+" + _BUSINESS + r")?\W*$",
+                          re.I)
+# How to read the chapter is not about the company.
+_DISCLAIMER_RX = re.compile(r"^(?:some\s+of\s+the\s+information|the\s+following\s+(?:information|discussion)|"
+                            r"this\s+(?:section|chapter)\b|unless\b|to\s+obtain\s+a\s+complete|you\s+should)", re.I)
 # A paragraph on when the company was registered does not say what it does: the next one is taken.
-_HISTORY_RX = re.compile(r"^(?:(?:subsequently|thereafter|initially),?\s+)?our\s+company\s+was\s+(?:originally\s+)?"
+_HISTORY_RX = re.compile(r"^(?:(?:subsequently|thereafter|initially),?\s+)?(?:our|the)\s+company\s+was\s+(?:originally\s+)?"
                          r"(?:incorporated|formed|converted)\b", re.I)
 # A holding company's first paragraph names only its own licence: the next one says where the business is.
 _HOLDING_RX = re.compile(r"^our\s+company\s+(?:generates|conducts)\b", re.I)
@@ -141,25 +158,43 @@ _ABOUT_MIN, _ABOUT_MAX = 120, 1500
 
 def read_about(page_texts, lines_for_page):
     """The first paragraph(s) under "Summary of the primary business", or, where the document has no
-    such summary, under "Overview" at the start of its "Our Business" chapter."""
+    such summary, under "Overview" (or "Primary Business") at the start of its "Our Business" chapter,
+    or directly under the chapter's own heading."""
     summary = next((p for p, (_i, t) in enumerate(page_texts[:80])
                     if any(_ABOUT_HEAD_RX.match(ln.strip()) for ln in (t or "").split("\n"))), None)
     if summary is not None:
         answer = _about_at(page_texts, summary, lines_for_page, _ABOUT_HEAD_RX)
         if answer:
             return answer
-    chapter = next((p for p, (_i, t) in enumerate(page_texts)
-                    if any(_CHAPTER_RX.match(ln.strip()) for ln in (t or "").split("\n")[:14])), None)
-    if chapter is not None:
-        for pos in range(chapter, min(chapter + 4, len(page_texts))):
-            if any(_OVERVIEW_RX.match(ln.strip()) for ln in (page_texts[pos][1] or "").split("\n")):
-                answer = _about_at(page_texts, pos, lines_for_page, _OVERVIEW_RX)
-                if answer:
-                    return answer
+    for chapter_rx in (_CHAPTER_RX, _OVERVIEW_CHAPTER_RX):
+        # "Business Overview" also heads a peer's profile, under the peer's name: it opens the company's
+        # own chapter only as the page's first heading.
+        chapter = next((p for p, (_i, t) in enumerate(page_texts)
+                        if any(chapter_rx.match(ln) for ln in
+                               _page_heads(t)[:1 if chapter_rx is _OVERVIEW_CHAPTER_RX else 14])), None)
+        if chapter is None:
+            continue
+        sub_heading = False
+        for head_rx in (_OVERVIEW_RX, _PRIMARY_RX):
+            for pos in range(chapter, min(chapter + 4, len(page_texts))):
+                if any(head_rx.match(ln.strip()) for ln in (page_texts[pos][1] or "").split("\n")):
+                    sub_heading = True
+                    answer = _about_at(page_texts, pos, lines_for_page, head_rx)
+                    if answer:
+                        return answer
+        # With no sub-heading, the chapter itself opens on the company.
+        if not sub_heading:
+            answer = _about_at(page_texts, chapter, lines_for_page, chapter_rx, chapter_opening=True)
+            if answer:
+                return answer
     return {"value": None, "reason": "business_summary_not_read", "page": None}
 
 
-def _about_at(page_texts, pos, lines_for_page, head_rx):
+def _page_heads(text):
+    return [t for t in (ln.strip() for ln in (text or "").split("\n")) if t and not _is_page_number(t)]
+
+
+def _about_at(page_texts, pos, lines_for_page, head_rx, chapter_opening=False):
     index = page_texts[pos][0]
     lines = lines_for_page(index)
     for n, line in enumerate(lines):
@@ -170,8 +205,10 @@ def _about_at(page_texts, pos, lines_for_page, head_rx):
         if pos + 1 < len(page_texts):
             nxt = lines_for_page(page_texts[pos + 1][0])
             body, page_of = body + nxt, page_of + [page_texts[pos + 1][0]] * len(nxt)
+        if chapter_opening:
+            body, page_of = _after_disclaimers(body, page_of)
         value = without_closing_reference(_paragraphs(body, page_of, index) or "")
-        if value:
+        if value and not _DISCLAIMER_RX.match(value):
             return {"value": value, "page": index, "quote": value}
     return None
 
@@ -184,6 +221,19 @@ _CLOSING_REFERENCE_RX = re.compile(r"(?<=[.!?])\s+(?:For (?:further |more |addit
 
 def without_closing_reference(text):
     return _CLOSING_REFERENCE_RX.sub("", text)
+
+
+def _after_disclaimers(lines, page_of):
+    """Past the italic reading notes a chapter opens with. A bold sub-heading before any prose means
+    the chapter opens on a part of the business, not on the company."""
+    for n, line in enumerate(lines):
+        t = _text(line)
+        if not t or _is_page_number(t) or _is_italic(line):
+            continue
+        if _is_bold(line):
+            break
+        return lines[n:], page_of[n:]
+    return [], []
 
 
 def _paragraphs(lines, page_of, first_page):
@@ -217,6 +267,9 @@ def _paragraphs(lines, page_of, first_page):
     if len(value) > _ABOUT_MAX:
         cut = max((m.end() for m in re.finditer(r"[.](?=\s+[A-Z])", value[:_ABOUT_MAX])), default=0)
         value = value[:cut]
+    elif value.endswith(":"):
+        # A last sentence that leads in to a table is left out.
+        value = value[:max((m.end() for m in re.finditer(r"[.](?=\s+[A-Z])", value)), default=0)]
     if _HISTORY_RX.match(value) or len(value) < _ABOUT_MIN or not value.endswith((".", ")")) or "[●]" in value:
         return None
     return value
@@ -224,13 +277,20 @@ def _paragraphs(lines, page_of, first_page):
 
 # --------------------------------------------------------------------------- strengths
 
+# The filings also misspell "competitive" ("COMPETITVE").
 _STRENGTH_HEAD_RX = re.compile(
-    r"^\W*(?:our\s+|key\s+|our\s+key\s+)?(?:competitive\s+)?strengths?\s*:?\s*$", re.I)
+    r"^\W*(?:our\s+|key\s+|our\s+key\s+|business\s+)?(?:" + _spaced("compet") + r"\s?(?:[a-z]\s?){2,7}\s+)?"
+    + _spaced("strength") + r"\s?s?(?:\s+of\s+(?:our|the)\s+company)?\s*:?\s*$", re.I)
 _STRENGTH_END_RX = re.compile(
-    r"^\W*(?:our\s+)?(?:(?:key|business|growth)\s+)*strateg(?:y|ies)\b|"
+    r"^\W*(?:our\s+)?(?:(?:key|business|growth)\s+)*strat(?:e|er)g(?:y|ies)\b|"
     r"^\W*(?:our\s+)?(?:business\s+(?:operations|model|verticals|process|overview)|operations|products?|"
-    r"services|history|products\s+and\s+services)\s*:?$|^\W*description\s+of\s+our\b", re.I)
-_BULLET_RX = re.compile(r"^(?:[•▪●❖➢✓\-–◦\uf0b7\uf0a7\uf0d8\uf0fc]|o(?=\s)|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s*")
+    r"services|history|products\s+and\s+services|future\s+plans?)\s*:?$|^\W*description\s+of\s+our\b", re.I)
+_BULLET_RX = re.compile(r"^(?:[•▪●❖➢✓\-–◦\uf0a0\uf0b7\uf0a7\uf0d8\uf0fc]|o(?=\s)|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]|"
+                        r"[A-H][.)](?=\s|$))\s*")
+# "We consider our strengths to be the following:" introduces the list; it is not an item of it.
+_LEAD_IN_RX = re.compile(r"\bfollowing\b[^.]*:$", re.I)
+# Wrapped lines of one heading start near each other; a diagram's labels are scattered.
+_WRAP_REACH = 60
 # A bold line that heads a table or a note is not a strength.
 # The column heads of a chart or table ("H1 H1 FY24 FY25 FY26").
 _PERIOD_ROW_RX = re.compile(r"(?:\b(?:H|Q|FY)\d{1,2}\b\s+){3,}", re.I)
@@ -265,7 +325,7 @@ def _is_strength_head(line):
     # A bare "Strengths" in mixed case also heads the lists of peers; only "our", "competitive" or
     # an all-capitals heading opens the company's own section.
     return bool(_STRENGTH_HEAD_RX.match(line)) and (
-        line.isupper() or bool(re.search(r"\b(?:our|competitive)\b", line, re.I)))
+        line.isupper() or bool(re.search(r"\b(?:our|compet[a-z]*)\b", line, re.I)))
 
 
 def _strength_items(page_texts, pos, lines_for_page):
@@ -273,17 +333,23 @@ def _strength_items(page_texts, pos, lines_for_page):
     italic = []  # for each body line: whether it is set all in italics
     mixed = []  # headings that are not strengths: the whole list is then not the company's
     started, heading_page, bulleted, margin = False, None, None, None
+    list_symbol = False  # the list's items open with a bullet, not a number or letter
     listed = False  # the open heading carries the list's own number or bullet
     number_left = None  # where the list's numbers start
+    dropped = []  # where the headings dropped as labels started
+    returned = False  # the open heading stands where a dropped line stood
+    heading_left = 0  # where the open heading's first line starts
 
     def close():
+        nonlocal returned
         # An italic line with no full stop between the heading and upright prose is a sub-heading.
         first = 1 if (len(body) > 1 and italic[0] and not italic[1] and not re.search(r"[.!?,;]$", body[0])
                       and body[1][:1].isupper()) else 0
         sentence = _first_sentence(_join(body[first:]))
         title = _join(heading).rstrip(":")
-        if _PROCESS_HEAD_RX.match(title):
+        if _PROCESS_HEAD_RX.match(title) or (returned and body):
             mixed.append(title)
+        returned = False
         # Prose must follow a heading (a table head has none). A sentence too long to quote, or full of
         # figures, leaves the heading on its own: the strength is never dropped from the list.
         prose = bool(sentence) and (sentence[0].isupper() or bool(_BULLET_RX.match(sentence)))
@@ -319,11 +385,16 @@ def _strength_items(page_texts, pos, lines_for_page):
             # Where the words start, not the number before them: "5." and "10." are set at different places.
             left = (words or line["words"])[0]["x0"]
             numbered = bool(marker and re.search(r"\d", marker.group()))
-            # Numbers are right-aligned ("5." against "10."), so a numbered list is held by its numbers.
-            off_margin = margin is None or (abs(left - margin) > _MARGIN_SLACK and not (bulleted and numbered))
+            ordered = numbered or bool(marker and re.search(r"[A-Za-z][.)]", marker.group()))
+            symbol = bool(marker) and not re.search(r"[A-Za-z0-9]", marker.group())
+            # Numbers are right-aligned ("5." against "10.") and letters differ in width, so a numbered or
+            # lettered list is held by its numbers or letters.
+            off_margin = margin is None or (abs(left - margin) > _MARGIN_SLACK and not (bulleted and ordered))
             # The next section's heading ends the list, whether or not the print set it in bold.
             if (items or heading) and stripped.isupper() and _STRENGTH_END_RX.search(stripped):
                 bold = True
+            if bold and not marker and not items and not heading and _LEAD_IN_RX.search(stripped):
+                continue
             # A wrapped heading line starts in small letters ("... efficiencies in our / operations"): not a new section.
             if bold and ((stripped[:1].isupper() and _STRENGTH_END_RX.search(stripped)) or (stripped.isupper() and len(stripped) < 60
                                                              and len(re.findall(r"[A-Z]{2,}", stripped)) >= 2
@@ -338,6 +409,24 @@ def _strength_items(page_texts, pos, lines_for_page):
             if bold and off_margin and _FIGURE_RX.search(stripped) and not (heading and not body):
                 continue
             wraps = bold and heading and not body
+            if wraps and not marker and abs(left - heading_left) > _WRAP_REACH:
+                if listed:
+                    continue  # the held heading is a numbered item: the far line is a chart's label
+                if items:
+                    mixed.append(_join(heading))  # which of the two is the strength cannot be told
+                # Not the same heading: what was held is a chart's or diagram's label.
+                dropped.append(heading_left)
+                # A line back where a dropped one stood may be a second label: if prose follows it, the
+                # dropped line may have been the strength.
+                returned = not items and any(abs(left - x) <= _MARGIN_SLACK for x in dropped)
+                heading, wraps = [], False
+                if not items:
+                    margin, bulleted, number_left = None, None, None
+                off_margin = margin is None or abs(left - margin) > _MARGIN_SLACK
+            # A bulleted heading inside a lettered or numbered list may be an item the print did not
+            # letter: the list cannot be known to be whole. A named person under a strength is not one.
+            if bold and bulleted and symbol and not list_symbol and not re.search(r"\s[-–]\s", stripped):
+                mixed.append(stripped)
             # Headings of one list start at one margin; a bold table head is indented or centred.
             if bold and not wraps and margin is not None and off_margin:
                 # An unnumbered heading set where the list's numbers are is an item the print did not
@@ -346,8 +435,8 @@ def _strength_items(page_texts, pos, lines_for_page):
                         and stripped[:1].isupper() and not _TABLE_LINE_RX.search(stripped):
                     mixed.append(stripped)
                 continue
-            if bold and bulleted and not marker and not wraps:
-                bold = False  # a sub-heading inside a numbered strength
+            if bold and bulleted and ((symbol and not list_symbol) or (not marker and not wraps)):
+                bold = False  # a sub-heading or a bulleted line inside a numbered or lettered strength
             if bold:
                 if body:
                     close()
@@ -358,7 +447,9 @@ def _strength_items(page_texts, pos, lines_for_page):
                     if bulleted is None:
                         bulleted = bool(marker)
                         number_left = line["words"][0]["x0"] if numbered else None
+                        list_symbol = symbol
                     listed = bool(marker)
+                    heading_left = left
                 heading.append(stripped)
             elif heading:
                 body.append(t)
