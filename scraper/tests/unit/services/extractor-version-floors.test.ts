@@ -38,10 +38,10 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
 
   it('keeps today\'s floors exactly (the C37 readers re-open the prospectus family, not adverts or anchor letters)', () => {
     for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-26a');
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-27a');
     }
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-27a');
-    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-26b');
+    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-27a');
   });
 });
 
