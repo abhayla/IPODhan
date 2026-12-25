@@ -82,6 +82,7 @@ import {
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
 import { clearDraftValuesFinalRefused } from './final-refusal-clear.js';
 import { clearStaleHolding, type HoldingColumn } from './holding-stale-clear.js';
+import { regulationFitsSegment } from '@ipodhan/shared/utils/sebi-regulation';
 import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
@@ -2953,7 +2954,15 @@ export async function persistFilingExtraction(
   // form the ad prints it ("Regulation 6(1)"), inside the column's 32 chars.
   if (regulation) {
     const cited = `Regulation ${regulation}`;
-    if (cited.length <= 32) mark('sebiRegulationCited', cited);
+    // OD-346: some SME filings print mainboard cover text ("Regulation 6(1)"). Such a
+    // citation is refused, so a draft's stored copy is cleared by a final filing's read.
+    // The board this same document claims wins over the stored one it is correcting.
+    const board = (iposCandidate.segment as string | undefined) ?? existing.segment;
+    if (!regulationFitsSegment(board, cited)) {
+      const cause = `${cited} cannot apply to a ${board} issue`;
+      refusals.push({ tableName: 'ipo_details', fieldName: 'sebiRegulationCited', ruleId: 'DOC_CHECK:SEBI_REGULATION_SEGMENT', value: cited, cause });
+      skippedFailedCheck.push(`ipo_details.sebiRegulationCited: ${cause}`);
+    } else if (cited.length <= 32) mark('sebiRegulationCited', cited);
   }
 
   // W-88 (B8): the per-investor-class bid submission windows. Written only as a

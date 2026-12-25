@@ -76,7 +76,7 @@ describe.skipIf(!RUN)('stored draft values of fields the final document was refu
     expect((await clear()).cleared).toEqual([]);
   });
 
-  // OD-327: a stored split is cleared only when a newer reader refuses what an older read of the same document wrote.
+  // OD-345: a stored split is cleared only when a newer reader refuses what an older read of the same document wrote.
   const OLD = 'extract_filing.py@2026-12-20a';
   const NEW = 'extract_filing.py@2026-12-24a';
   const SPLIT = 'ipo_details.allocationPct';

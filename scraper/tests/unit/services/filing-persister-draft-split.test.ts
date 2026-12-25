@@ -1,4 +1,4 @@
-// OD-327 (E-draft-split-outlives-final): a draft's reservation split never replaces what a final document gave,
+// OD-345 (E-draft-split-outlives-final): a draft's reservation split never replaces what a final document gave,
 // and a final read replaces it only with a split it could read. Real cases: Shriram Food (draft 50/15/35, RHP
 // 1/29/70) and Ecofuel (RHP ambiguous, 50/15/35 set by corrigendum: it must stay).
 import { describe, it, expect, vi } from 'vitest';

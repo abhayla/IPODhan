@@ -69,7 +69,7 @@ interface ClearInput {
   refusedNow?: ReadonlySet<string>;
 }
 
-/** OD-327: a newer reader refuses, in this read, the split an older read of this same document wrote: a misread. */
+/** OD-345: a newer reader refuses, in this read, the split an older read of this same document wrote: a misread. */
 const newerReadRefusesItsOwn = (p: Provenance | undefined, id: string, input: ClearInput): boolean =>
   p !== undefined &&
   input.refusedNow?.has(id) === true &&
@@ -118,7 +118,7 @@ export async function clearDraftValuesFinalRefused(
       const why =
         hold.hidden || hold.protectedFields.has(column) || (table === 'ipos' && hold.writeBlocked)
           ? 'held by an admin'
-          : // OD-327: a refused or ambiguous read proves nothing against a split from another read
+          : // OD-345: a refused or ambiguous read proves nothing against a split from another read
             // (Ecofuel's 50/15/35, set by corrigendum); only a clear split replaces that one.
             id === 'ipo_details.allocationPct' && !newerReadRefusesItsOwn(prov, id, input)
             ? 'a split is replaced only by a clear split'

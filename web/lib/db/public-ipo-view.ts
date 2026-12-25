@@ -1,4 +1,5 @@
 import { anchorLockInDates } from '@ipodhan/shared/utils/anchor-lock-in';
+import { servedIpoDetails } from '@ipodhan/shared/utils/sebi-regulation';
 import { INTERNAL_IPO_COLUMNS } from './internal-ipo-columns';
 import { publicDocuments } from './public-documents';
 
@@ -24,10 +25,16 @@ const plausibleDetails = (details: Record<string, any>) =>
     ? { ...details, promoterSharesHeld: null }
     : details;
 
+/** The `ipo_details` row as a reader may see it, for every read that serves one. */
+export function toPublicIpoDetails<T extends object>(segment: string | null | undefined, details: T): T {
+  const shaped = plausibleDetails(withoutDataSource(details) as Record<string, any>);
+  return servedIpoDetails(segment, shaped) as unknown as T;
+}
+
 export function toPublicIpo<T extends object>(row: T): T {
   const out = { ...row } as Record<string, any>;
   for (const column of INTERNAL_IPO_COLUMNS) delete out[column];
-  if (out.ipoDetails) out.ipoDetails = plausibleDetails(withoutDataSource(out.ipoDetails));
+  if (out.ipoDetails) out.ipoDetails = toPublicIpoDetails(out.segment, out.ipoDetails);
   if (Array.isArray(out.peerCompanies)) out.peerCompanies = out.peerCompanies.map(withoutDataSource);
   if (Array.isArray(out.documents)) out.documents = publicDocuments(out.documents);
   if (out.anchorInvestor) {
