@@ -9,10 +9,10 @@ import { buildIpoFaq } from '@/lib/seo/ipo-faq';
 const lot = { lotSize: 1600, priceRangeMin: 84, priceRangeMax: 84, faceValue: 10, minRetailLots: 2, category: 'sme_individual' as const };
 
 describe('fixed-price offer wording', () => {
-  it('shows the individual row and one row for other applicants, with no S-HNI or B-HNI', () => {
+  it('shows the individual row and one row for other investors, with no S-HNI or B-HNI', () => {
     const { container } = render(<LotDetailsSection {...lot} fixedPrice />);
     const rows = [...container.querySelectorAll('tbody tr')].map((r) => r.textContent);
-    expect(rows).toEqual(['Individual investor23,200₹2,68,800', 'Other applicants (min)34,800₹4,03,200']);
+    expect(rows).toEqual(['Individual investor23,200₹2,68,800', 'Other investors (min)34,800₹4,03,200']);
     expect(container.textContent).toContain('at issue price');
     expect(container.textContent).not.toMatch(/HNI|upper band|NII/);
   });
