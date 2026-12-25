@@ -351,6 +351,15 @@ export function selectZipMemberForType(
   if (members.length === 0) return null;
   if (members.length === 1) return members[0];
 
+  // An NSE ratios zip holds the price band advert once per newspaper language, often beside
+  // corrigenda. The size rule can pick a regional-language page, which no reader takes.
+  if (wantedType === 'RATIOS_BASIS_ISSUE_PRICE') {
+    const adverts = members.filter((m) => !/corrigendum|addendum/i.test(baseName(m.name)));
+    const english = adverts.filter((m) => /financial[\s_-]*express/i.test(baseName(m.name)));
+    const pool = english.length > 0 ? english : adverts;
+    if (pool.length > 0) return pool.reduce((a, b) => (b.content.length > a.content.length ? b : a));
+  }
+
   if (wantedType) {
     const named = members.filter((m) => classifyByTitle(baseName(m.name)) === wantedType);
     if (named.length > 0) {
