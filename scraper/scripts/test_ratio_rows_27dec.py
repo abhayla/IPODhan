@@ -1,6 +1,7 @@
 """E-read-ratio-rows-27dec: debt to equity rows the reader missed. Rows copied from the named filings."""
 import pytest
 
+import extract_filing as X
 import kpi_table as K
 
 END = "2026-03-31"
@@ -73,3 +74,10 @@ def test_without_a_balance_sheet_the_note_never_decides():
 def test_a_table_that_prints_another_figure_leaves_the_year_blank():
     other = _table("Debt Equity Ratio").replace("0.53", "0.28")
     assert END not in _cells(SHEET, NOTE, other)
+
+
+# InCred price band advert, the row a 14 Dec read stored as revenue (E-incred-revenue-misread).
+def test_an_adverts_contribution_percentages_are_not_amounts():
+    row = ("IFSL's contribution to our total revenue from operations (%) 99.65 99.81 99.85 99.91 99.72")
+    assert not X._row_holds_amounts(row)
+    assert X._row_holds_amounts("Total revenue from operations (in million) 25,499.26 18,736.21 12,727.01")
