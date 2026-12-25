@@ -32,6 +32,10 @@ export interface BlankCauseField {
   docs?: string[];
   /** Every reader name is needed (default: any one is enough). */
   parts?: boolean;
+  /** Only these document types are answered by the reader; `docs` lists every type that prints the field. */
+  answeredBy?: string[];
+  /** Reader names for rows many documents do not have: their miss proves nothing. */
+  optionalReaderNames?: string[];
   /** The reader answers for a whole table or list, so a value there does not prove this cell was read. */
   composite?: boolean;
   /** The field exists only when the offer has this part. */
@@ -111,12 +115,14 @@ function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): Picke
     .filter((d) => field.docs?.includes(d.type))
     .sort((a, b) => (RANK[b.type] ?? 0) - (RANK[a.type] ?? 0));
   if (carrying.length === 0) return picked('NO_DOCUMENT', { docs: field.docs });
+  // Some fields are printed in the offer document but only the advert's reader answers them.
+  const answering = carrying.filter((d) => !field.answeredBy || field.answeredBy.includes(d.type));
 
   const unread = (d: BlankCauseEvidence['documents'][number]) =>
     !d.readByCurrentReader || (!d.answers && (!d.readAt || Date.parse(d.readAt) < Date.parse(e.answersKeptSince)));
   const answersOf = (d: BlankCauseEvidence['documents'][number]) =>
     unread(d) ? [] : names.flatMap((n) => (d.answers?.[n] ? [{ documentId: d.id, name: n, ...d.answers[n]! }] : []));
-  const answers = carrying.flatMap(answersOf);
+  const answers = answering.flatMap(answersOf);
   const answered = (...states: string[]) => answers.find((a) => states.includes(a.s));
   const at = (a: { documentId: string; name: string; p?: number }) => ({ documentId: a.documentId, field: a.name, page: a.p });
   const hasValue = (n: string) => answers.some((a) => a.name === n && a.s === 'VALUE');
@@ -128,9 +134,11 @@ function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): Picke
   if (refused) return picked('REFUSED', { ...at(refused), rule: refused.r });
 
   // Only the latest carrying document may state an absence, read and with no other answer of the field failed.
-  const latest = carrying[0]!;
-  const latestAnswers = answersOf(latest);
-  const failed = latestAnswers.some((x) => ['MISSED', 'LOW_CONFIDENCE_OCR', 'REFUSED'].includes(x.s));
+  const latest = answering[0];
+  const latestAnswers = latest ? answersOf(latest) : [];
+  const failed = latestAnswers.some(
+    (x) => ['MISSED', 'LOW_CONFIDENCE_OCR', 'REFUSED'].includes(x.s) && !field.optionalReaderNames?.includes(x.name),
+  );
   if (!failed && !e.anotherSiteShows && !answered('VALUE')) {
     const absent = latestAnswers.find((x) => x.s === 'STATED_NOT_PRINTED' && isStatedAbsenceReason(x.r));
     if (absent) {
@@ -138,9 +146,11 @@ function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): Picke
       return picked(cause, { ...at(absent), reason: absent.r });
     }
   }
-  const pending = carrying.find(unread);
+  const pending = answering.find(unread);
   if (pending) return picked('NOT_READ_YET', { documentId: pending.id });
-  const missed = answers.find((a) => ['MISSED', 'LOW_CONFIDENCE_OCR'].includes(a.s) && !hasValue(a.name));
+  const missed = answers.find(
+    (a) => ['MISSED', 'LOW_CONFIDENCE_OCR'].includes(a.s) && !hasValue(a.name) && !field.optionalReaderNames?.includes(a.name),
+  );
   // Only a sure miss is a reader fault: the part must exist and the field must be one documents print.
   const unsure = field.mayBeAbsent || (field.needs !== undefined && e.saleType === undefined);
   if (missed && !unsure) return picked('READER_MISSED', at(missed));

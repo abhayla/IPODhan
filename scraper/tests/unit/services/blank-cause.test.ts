@@ -73,7 +73,7 @@ describe('pickBlankCause', () => {
   });
 
   it('a printed "nothing to state" reason is NOT_APPLICABLE', () => {
-    const documents = [rhp({ answers: { pe_at_cap: { s: 'STATED_NOT_PRINTED', r: 'not_ascertainable_loss' } } })];
+    const documents = [doc('PRICE_BAND_AD', { pe_at_cap: { s: 'STATED_NOT_PRINTED', r: 'not_ascertainable_loss' } })];
     expect(cause('pe', documents)).toBe('NOT_APPLICABLE');
   });
 
@@ -180,12 +180,25 @@ describe('an absence needs the latest document to say so about the whole field',
     expect(cause('wacc.*.cost', [advert])).toBe('READER_MISSED');
   });
 
-  it.each(['issue_banks', 'sponsor', 'syndicate', 'subsyndicate', 'prom.*.held', 'prom.*.cost', 'fin.ronw', 'kpi_ronw'])(
-    '%s is read from the price band advert',
-    (key) => {
-      expect(get(key).docs).toEqual(['PRICE_BAND_AD']);
-    }
-  );
+  const advertOnly = [...BLANK_CAUSE_FIELDS.values()].filter((f) => f.answeredBy).map((f) => f.key);
+
+  it('covers the rows only the advert reader answers', () => {
+    expect(advertOnly).toHaveLength(13);
+    for (const k of ['issue_banks', 'sponsor', 'syndicate', 'prom.*.cost', 'fin.ronw', 'kpi_ronw', 'wacc.*.multiple', 'pe']) expect(advertOnly).toContain(k);
+  });
+
+  it.each(advertOnly)('%s: an RHP read and no advert is UNKNOWN, nothing held is NO_DOCUMENT', (key) => {
+    expect(cause(key, [rhp({ answers: {} })])).toBe('UNKNOWN');
+    expect(cause(key, [doc('RHP', undefined, false)])).toBe('UNKNOWN');
+    expect(cause(key, [])).toBe('NO_DOCUMENT');
+  });
+
+  it('a missed secondary-transaction row is not a reader fault', () => {
+    const state = (s: string, r?: string) => doc('PRICE_BAND_AD', { cap_multiple_last_3y: { s, r }, cap_multiple_of_waca_secondary: { s: 'MISSED' } });
+    expect(cause('wacc.*.multiple', [state('STATED_NOT_PRINTED', 'not_applicable_no_qualifying_transaction')])).toBe('NOT_PRINTED');
+    expect(cause('wacc.*.multiple', [state('VALUE')])).toBe('UNKNOWN');
+    expect(cause('wacc.*.multiple', [state('MISSED')])).toBe('READER_MISSED');
+  });
 });
 
 describe('a cause the picker is not sure of is UNKNOWN (cases from the 40 real blanks)', () => {
