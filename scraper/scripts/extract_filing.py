@@ -42,6 +42,7 @@ from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 import offer_timetable  # noqa: E402 — pure-python, stdlib only
+import part_period_pnl  # noqa: E402 — pure-python (part-period revenue and profit, OD-348)
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
 
@@ -4012,6 +4013,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     figures, _refused = (kpi_table_layout.figures(own_texts, own_words) if words_by_page
                          else kpi_table.period_rows(own_texts))
     figures = [f for f in figures if f["cells"]]
+    figures = part_period_pnl.merge(figures, part_period_pnl.read(own_texts, pnl))
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
              "period_figures_printed_twice", (True, "%d period(s)" % len(figures)))

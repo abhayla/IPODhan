@@ -1438,6 +1438,8 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
         "score": len(metrics),
         "weightedShares": weighted_shares,
         "isKpiTable": is_kpi_table,
+        # Leading part-period columns the header names (part_period_pnl.py reads them).
+        "partColumns": column_fy.index(annual_years[0]) if annual_years and annual_years[0] in column_fy else 0,
     }
 
 

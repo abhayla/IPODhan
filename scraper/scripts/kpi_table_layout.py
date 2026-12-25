@@ -642,7 +642,7 @@ def position_rows(pages):
                     continue
                 # Money printed outside the issuer's own statements, like a statutory ratio row, may
                 # confirm an equal figure but never decides one.
-                statutory = (not money and bool(K._STATUTORY_ROW.search(" ".join(plain[max(0, n - 10):n + 11])))) \
+                statutory = (not money and K.statutory_row(" ".join(plain[max(0, n - 10):n + 11]), text)) \
                     or (money and not (own_statement and stated_unit))
                 if not money and K._wrong_unit(key, line):
                     continue
