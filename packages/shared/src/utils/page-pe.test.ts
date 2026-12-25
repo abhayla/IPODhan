@@ -28,25 +28,33 @@ describe('printedOrBackupPe (OD-331)', () => {
     expect(printedOrBackupPe(input({ printed: [{ ...advert, peAtCap: '12' }, doc] }))).toBeNull();
   });
 
-  it('drops a backup proven at another upper price', () => {
-    expect(printedOrBackupPe(input({ priceCap: 200 }))).toBeNull();
-  });
-
   it.each(['176.5', '1.77'])('shows nothing where the printed %s is far from the backup', (peAtCap) => {
     expect(printedOrBackupPe(input({ printed: [{ ...advert, peAtCap }] }))).toBeNull();
   });
 
   it('takes a prospectus row only with its price', () => {
     const doc = { pricingEvent: 'PROSPECTUS', priceCap: null, peAtCap: '20' };
-    expect(printedOrBackupPe(input({ printed: [doc] }))?.source).toBe('CHITTORGARH');
+    expect(printedOrBackupPe(input({ printed: [doc] }))).toBeNull();
   });
 
-  it('falls back to Chittorgarh and names its year', () => {
-    expect(printedOrBackupPe(input())).toEqual({ peRatio: 17.65, source: 'CHITTORGARH', fiscalYear: 2026 });
+  // Chittorgarh divides the year's profit by today's share count; the filing prints another figure.
+  it.each([
+    ['Vishwas, printed 11.39', 90, '11.90'],
+    ['Foodlink, printed 34.85', 191, '34.29'],
+  ])('never shows the Chittorgarh figure (%s)', (_name, priceCap, pe) => {
+    expect(printedOrBackupPe(input({ priceCap, backup: { pe, fiscalYear: 2026, priceCap } }))).toBeNull();
+  });
+
+  it.each([
+    ['proven at another price', { pe: 100, fiscalYear: 2026, priceCap: '171' }],
+    ['for an older year', { pe: 100, fiscalYear: 2025, priceCap: '180' }],
+  ])('ignores a stored Chittorgarh figure %s', (_name, backup) => {
+    const printed = input({ printed: [advert], backup, statements: [year()] });
+    expect(printedOrBackupPe(printed)?.peRatio).toBe(17.65);
   });
 
   it('skips a figure printed at another price', () => {
-    expect(printedOrBackupPe(input({ printed: [{ ...advert, priceCap: '171' }] }))?.source).toBe('CHITTORGARH');
+    expect(printedOrBackupPe(input({ printed: [{ ...advert, priceCap: '171' }] }))).toBeNull();
   });
 
   it.each([
@@ -54,9 +62,9 @@ describe('printedOrBackupPe (OD-331)', () => {
     ['a loss per share', { statements: [year({ epsBasic: '-1.2' })] }],
     ['a diluted EPS that the calculation refused', { statements: [year({ epsDiluted: '10.2' })] }],
     ['a document that says P/E is not ascertainable', { printed: [{ pricingEvent: 'PROSPECTUS', peNotAscertainableReason: 'loss' }] }],
-    ['a newer full year than the backup divides', { statements: [year({ fiscalYear: 2026 })], backup: { pe: 9, fiscalYear: 2025 } }],
     ['no price', { priceCap: null }],
   ])('shows nothing for %s', (_name, over) => {
-    expect(printedOrBackupPe(input(over as Partial<PagePeInputs>))).toBeNull();
+    const { printed = [], ...rest } = over as Partial<PagePeInputs>;
+    expect(printedOrBackupPe(input({ printed: [advert, ...printed], ...rest }))).toBeNull();
   });
 });

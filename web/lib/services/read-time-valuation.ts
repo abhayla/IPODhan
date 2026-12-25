@@ -51,7 +51,7 @@ export function withReadTimeValuation<T extends object>(
 ): (T & { marketCap: string | null; peRatio: string | null }) | null {
   if (!financialData) return null;
   const years = (financialData as { periodYears?: Record<string, number | undefined> }).periodYears;
-  // The backup P/E is only ever shown with its source named (OD-331), so no served row carries it bare.
+  // The Chittorgarh P/E is never shown (OD-331), so no served row carries it.
   const { backupPe: _pe, backupPeYear: _year, backupPeCap: _cap, ...served } = financialData as T & Record<string, unknown>;
   return {
     ...(served as T),
