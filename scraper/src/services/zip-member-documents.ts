@@ -138,7 +138,8 @@ export async function storeZipMemberDocuments(
       outcomes.push({ ...base, action: 'skipped', reason: m.type ? `${m.disposition}:${m.type}` : m.disposition });
       continue;
     }
-    if (m.type === input.mainType) {
+    // Two correction notices are two different documents (a later one wins); the sha check below drops copies.
+    if (m.type === input.mainType && m.type !== 'CORRIGENDUM') {
       outcomes.push({ ...base, action: 'skipped', reason: `same_type_as_main:${m.type}` });
       continue;
     }

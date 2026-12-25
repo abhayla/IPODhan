@@ -1526,6 +1526,7 @@ jobs:
           tests/integration/normalizer-sql-agreement.integration.test.ts
           tests/integration/derived-key-recompute-guard.integration.test.ts
           tests/integration/alternative-sources.integration.test.ts
+          tests/integration/corrigendum-apply.integration.test.ts
           tests/integration/corrigendum-suggestions.integration.test.ts
           tests/integration/merge-unmerge-roundtrip.integration.test.ts
           tests/integration/document-field-receipts.integration.test.ts

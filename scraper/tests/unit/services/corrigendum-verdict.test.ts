@@ -1,0 +1,109 @@
+/**
+ * The five notices of current IPOs plus Harit, as the production text recognition reads them
+ * (RapidOCR / text layer, captured 24 Dec 2026 from the BSE and NSE correction zips).
+ */
+import fs from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { combineVerdicts, OFFER_TOPICS, readNotice } from '../../../src/services/corrigendum-verdict';
+
+const pages = (name: string): string[] =>
+  JSON.parse(fs.readFileSync(new URL(`../../fixtures/corrigendum/${name}.json`, import.meta.url), 'utf8')).pages;
+
+describe('readNotice on the real notices', () => {
+  it('Apar: takes the named figures; the garbled post-issue count is unread', () => {
+    const v = readNotice(pages('apar'), { floor: 71, cap: 75 });
+    expect(v.values).toEqual({
+      totalSharesFloor: 2507200,
+      totalSharesCap: 2507200,
+      marketMakerShares: 126400,
+      netWorth: { fiscalYear: 2026, old: 1642.29, new: 1636.55 },
+      promoterHoldingPost: { old: 73.71, new: 73.65 },
+    });
+    expect([...v.unread]).toEqual(['sharesPostIssue']);
+    expect([...v.topics]).toEqual(expect.arrayContaining(['offer_shares', 'net_worth', 'holding']));
+    expect(v.topics.has('price') || v.topics.has('dates')).toBe(false);
+  });
+
+  it('InCred: reads the corrected table; the garbled total row is unread, not added up', () => {
+    const v = readNotice(pages('incred'), { floor: 123, cap: 130 });
+    expect(v.values).toEqual({
+      freshSharesFloor: 61063501,
+      freshSharesCap: 57770533,
+      ofsShares: 57234563,
+      sharesPostIssue: 728831535,
+    });
+    expect([...v.unread]).toEqual(['totalSharesFloor', 'totalSharesCap']);
+  });
+
+  it.each([[{ floor: null, cap: null }], [{ floor: 200, cap: 210 }]])('InCred: a price that proves no cell (%o) takes no number', (price) => {
+    const v = readNotice(pages('incred'), price);
+    expect(v.values).toEqual({});
+    expect(v.topics.has('offer_shares')).toBe(true);
+  });
+
+  it('a one-digit misread in a cell is not taken', () => {
+    const misread = pages('incred').map((p) => p.replace('57.770,533', '57.770,633'));
+    const v = readNotice(misread, { floor: 123, cap: 130 });
+    expect(v.values.freshSharesCap).toBeUndefined();
+    expect(v.unread.has('freshSharesCap')).toBe(true);
+  });
+
+  it('Eco Fuel: share counts unchanged, so nothing is touched', () => {
+    const v = readNotice(pages('ecofuel'), { floor: 102, cap: 108 });
+    expect(v.readable).toBe(true);
+    expect([...v.topics]).toEqual([]);
+  });
+
+  it.each(['fibe', 'fibe-b'])('Fibe (%s): only the bid rules', (name) => {
+    expect([...readNotice(pages(name), { floor: 170, cap: 179 }).topics]).toEqual(['bid_rules']);
+  });
+
+  it('Shree Siddhivinayak: the category table only, no share figure of the offer', () => {
+    const v = readNotice(pages('shree'), { floor: 130, cap: 142 });
+    expect(v.topics.has('offer_shares')).toBe(false);
+    expect(v.values).toEqual({});
+  });
+
+  it('Harit: only the market maker portion', () => {
+    const v = readNotice(pages('harit'), { floor: 114, cap: 120 });
+    expect([...v.topics]).toEqual(['market_maker']);
+    expect(v.values).toEqual({});
+  });
+
+  it('a page that cannot be read holds the offer figures, not the company accounts', () => {
+    const v = readNotice(['~~ 12 l1 ||']);
+    expect(v.readable).toBe(false);
+    expect([...v.topics].sort()).toEqual([...OFFER_TOPICS].sort());
+    expect(v.topics.has('net_worth')).toBe(false);
+  });
+
+  it('a table that does not add up gives no number', () => {
+    const v = readNotice(['The table shall be read as: Market Maker Reservation Portion 1,26,400 Net Issue to Public 23,80,800 Total Issue 25,70,200']);
+    expect(v.values.totalSharesCap).toBeUndefined();
+  });
+});
+
+describe('combineVerdicts', () => {
+  const none = new Set<never>();
+  it('the later notice wins field by field', () => {
+    const first = { readable: true, topics: new Set(['market_maker'] as const), values: { marketMakerShares: 1, ofsShares: 9 }, unread: none };
+    const later = { readable: true, topics: new Set(['holding'] as const), values: { marketMakerShares: 2 }, unread: none };
+    const out = combineVerdicts([first, later]);
+    expect(out.values).toEqual({ marketMakerShares: 2, ofsShares: 9 });
+    expect([...out.topics]).toEqual(['market_maker', 'holding']);
+  });
+});
+
+describe('a later notice that cannot prove a figure', () => {
+  it('cancels the earlier value instead of leaving it standing', () => {
+    const later = readNotice(['~~ 12 l1 ||']);
+    const out = combineVerdicts([readNotice(pages('apar'), { floor: 71, cap: 75 }), later]);
+    expect(out.values.totalSharesCap).toBeUndefined();
+    expect(out.values.marketMakerShares).toBeUndefined();
+    expect(out.values.netWorth?.new).toBe(1636.55);
+  });
+
+  it('"should be read in conjunction with" is not a correction', () => {
+    expect(readNotice(['This should be read in conjunction with the Red Herring Prospectus.']).readable).toBe(false);
+  });
+});

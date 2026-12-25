@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, recordCorrigendumSuggestions, type CorrigendumPage, type RecordResult } from '@ipodhan/shared';
+import { documentPages } from '@ipodhan/shared/db/schema';
 import logger from '../utils/logger.js';
 import { EXTRACTOR_BUSY_EXIT_CODE, withLowPriority } from '../utils/low-priority-spawn.js';
 import { pythonBin } from '../utils/python-bin.js';
@@ -78,13 +79,27 @@ export type CorrigendumSuggestionRunner = (args: {
   pdfPath: string;
 }) => Promise<RecordResult>;
 
+async function storeNoticePages(documentId: string, pages: CorrigendumPage[]): Promise<void> {
+  await db
+    .insert(documentPages)
+    .values(pages.map((p) => ({ documentId, pageNumber: p.page, text: p.text })))
+    .onConflictDoNothing();
+}
+
 /** Read one stored corrigendum and record its suggestions. Idempotent per document. */
 export function buildCorrigendumSuggestionRunner(
   readPages: CorrigendumPageReader = defaultCorrigendumPageReader,
-  database: Parameters<typeof recordCorrigendumSuggestions>[0] = db as never
+  database: Parameters<typeof recordCorrigendumSuggestions>[0] = db as never,
+  storePages: (documentId: string, pages: CorrigendumPage[]) => Promise<void> = storeNoticePages
 ): CorrigendumSuggestionRunner {
   return async ({ ipoId, documentId, pdfPath }) => {
     const pages = await readPages(pdfPath);
+    // The page text is what the correction verdict is computed from (unchecked-corrigendum.ts). A page
+    // with no text is kept too: it was read, and reads as unreadable.
+    await storePages(
+      documentId,
+      pages.length > 0 ? pages : [{ page: 1, text: '', ocr: false }]
+    );
     const result = await recordCorrigendumSuggestions(database, { ipoId, documentId, pages });
     // PR #989 review (MINOR 4): a corrigendum exists because something changed; reading one and
     // finding no correction is not a success to pass silently — the admin never hears of it.
