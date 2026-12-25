@@ -166,6 +166,20 @@ export function fixedPriceStated(i: {
   return i.provenance.source === 'DRHP' && i.finalDocumentFiled === true;
 }
 
+/**
+ * No shares are set aside for employees, so there is no discount. Proven only by a category reading
+ * whose QIB, NII and retail shares add up to everything offered: an employee quota would be short.
+ */
+export function noEmployeePortionByExchange(subscriptions: ReadonlyArray<unknown>): boolean {
+  const readings = subscriptions.map((reading) => (reading ?? {}) as Record<string, unknown>);
+  // One reading with an employee figure is doubt enough, whatever the others add up to.
+  if (readings.some((r) => Number(r.employeeSharesOffered) > 0 || r.employeeSubscription != null)) return false;
+  return readings.some((r) => {
+    const [qib, nii, retail, total] = [r.qibSharesOffered, r.niiSharesOffered, r.retailSharesOffered, r.sharesOffered].map(Number);
+    return qib > 0 && nii > 0 && retail > 0 && qib + nii + retail === total;
+  });
+}
+
 export function typeNotApplicableFields(ipo: ApplicabilityIpo): Set<string> {
   const out = new Set<string>(
     notApplicableFieldKeys(ipo).flatMap((k) => {
@@ -351,6 +365,12 @@ export async function loadBlankReasons(
     })
   ) {
     evidence.valueNotApplicable.add('anchor');
+  }
+  if (
+    !filled(num(d.employeeSharesOffered)) && !filled(num(d.maxEmployeeSubscription)) &&
+    noEmployeePortionByExchange(ipo.subscriptions ?? [])
+  ) {
+    evidence.valueNotApplicable.add('ipo_details.employeeDiscount');
   }
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);

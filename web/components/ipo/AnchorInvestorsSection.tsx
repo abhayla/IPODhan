@@ -343,10 +343,10 @@ export function AnchorInvestorsSection({
               <strong>Note:</strong>{' '}
               {fromExchangeReport
                 ? "Anchor investor data is sourced from the company's anchor allotment details published by stock exchanges."
-                : 'Anchor investor data is from the IPO page on Chittorgarh.'}{' '}
+                : 'These anchor figures are not from the exchange allotment report.'}{' '}
               Anchor allocation helps assess institutional confidence in the IPO.
             </p>
-            <p>Source: {fromExchangeReport ? 'exchange anchor allocation report' : 'Chittorgarh IPO page'}</p>
+            {fromExchangeReport && <p>Source: exchange anchor allocation report</p>}
           </div>
         </div>
       </CardContent>
