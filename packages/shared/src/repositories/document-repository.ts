@@ -471,6 +471,7 @@ export class DocumentRepository
 
       const updated = await this.db.transaction(async (tx) => {
         const holds = await lockAndReadRowHolds(tx as never, ipoId, 'documents');
+        if (holds.hidden) return [];
         const held = [...holds.rows].filter(([, fields]) => fields.has('filingDate')).map(([id]) => id);
         return tx
           .update(documents)

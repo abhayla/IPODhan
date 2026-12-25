@@ -65,9 +65,18 @@ describe.skipIf(!DATABASE_URL)('admin-locked values survive the document and sha
     expect(await doc()).toMatchObject({ isActive: false, partNumber: 3 });
   });
 
-  it('a locked share action note survives; the unlocked date is written', async () => {
+  it('a lock on either half of the share action keeps both halves', async () => {
     await lock('listing_performance', 'shareActionNote');
-    await new ListingPerformanceRepository(db as never, noRedis).writeShareAction(IPO, { exDate: '2026-09-15', note: 'bonus 1:1' });
-    expect(await listing()).toMatchObject({ shareActionNote: 'admin note', shareActionExDate: '2026-09-15' });
+    const repo = new ListingPerformanceRepository(db as never, noRedis);
+    expect(await repo.isShareActionHeld(IPO)).toBe(true);
+    expect(await repo.writeShareAction(IPO, { exDate: '2026-09-15', note: 'bonus 1:1' })).toBe(false);
+    expect(await listing()).toMatchObject({ shareActionNote: 'admin note', shareActionExDate: null });
+  });
+
+  it('a hidden IPO keeps its filing date', async () => {
+    await db.execute(sql`UPDATE ipos SET hidden_at = now() WHERE id = ${IPO}::uuid`);
+    const repo = new DocumentRepository(db as never, noRedis);
+    expect(await repo.setFilingDateForRhp(IPO, '2026-08-09')).toBe(0);
+    expect((await doc()).filingDate).toBe('2026-08-02');
   });
 });

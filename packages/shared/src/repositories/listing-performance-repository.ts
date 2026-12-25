@@ -130,20 +130,35 @@ export class ListingPerformanceRepository
     await this.deleteCache(getListingPerformanceKey(ipoId));
   }
 
-  /** The bonus or split since listing, or null once withdrawn. UPDATE-only: the listing step creates the row. */
-  async writeShareAction(ipoId: string, action: { exDate: string; note: string } | null): Promise<void> {
-    await this.db.transaction(async (tx) => {
-      const { patch, hold } = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', {
-        shareActionExDate: action?.exDate ?? null,
-        shareActionNote: action?.note ?? null,
-      });
-      if (hold?.hidden || Object.keys(patch).length === 0) return;
+  /** True when an admin holds either half of the share action (or the IPO is hidden). */
+  async isShareActionHeld(ipoId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => this.shareActionHeldIn(tx, ipoId));
+  }
+
+  /** The date and the note describe one bonus or split, so a hold on either keeps both. */
+  private async shareActionHeldIn(tx: unknown, ipoId: string): Promise<boolean> {
+    const { dropped } = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', {
+      shareActionExDate: null,
+      shareActionNote: null,
+    });
+    return dropped.length > 0;
+  }
+
+  /**
+   * The bonus or split since listing, or null once withdrawn. UPDATE-only: the listing step creates the row.
+   * False when an admin hold kept the stored pair.
+   */
+  async writeShareAction(ipoId: string, action: { exDate: string; note: string } | null): Promise<boolean> {
+    const written = await this.db.transaction(async (tx) => {
+      if (await this.shareActionHeldIn(tx, ipoId)) return false;
       await tx
         .update(listingPerformance)
-        .set({ ...(patch as Partial<ListingPerformanceInsert>), updatedAt: sql`now()` })
+        .set({ shareActionExDate: action?.exDate ?? null, shareActionNote: action?.note ?? null, updatedAt: sql`now()` })
         .where(eq(listingPerformance.ipoId, ipoId));
+      return true;
     });
-    await this.deleteCache(getListingPerformanceKey(ipoId));
+    if (written) await this.deleteCache(getListingPerformanceKey(ipoId));
+    return written;
   }
 
   /**
