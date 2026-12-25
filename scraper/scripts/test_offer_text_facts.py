@@ -1075,10 +1075,12 @@ def test_an_annexure_name_printed_nowhere_else_publishes_no_seller():
 
 
 # Monomark RHP p193-197: the titles alone, then each title again as a bulleted "Title:" with its text.
-def _summarised(summary, bulleted):
+def _summarised(summary, bulleted, after=("OUR STRATEGIES",), between=()):
     rows = [_line("OUR COMPETITIVE STRENGTHS")] + [_line(t, x0=100 + 10 * n) for n, t in enumerate(summary)]
+    rows += [_line(t, bold=False) for t in between]
     for title in bulleted:
         rows += [_line("• %s:" % title, x0=63), _line("We have built this over many years.", x0=77, bold=False)]
+    rows += [_line(t, x0=63) for t in after]
     return o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: rows)["items"]
 
 
@@ -1098,11 +1100,29 @@ def test_two_printings_that_disagree_publish_no_strength(bulleted):
                        bulleted) == []
 
 
+def test_a_lettered_table_row_under_the_last_strength_does_not_hide_the_list():
+    titles = ["Experienced Promoters", "Diversified Sector Presence", "In-House Fabrication Facility"]
+    after = ("A. HINDUSTAN ZINC LIMITED", "OUR BUSINESS STRATEGIES")  # Monomark's order book table
+    assert len(_summarised(titles, titles, after=after)) == 3
+
+
+@pytest.mark.parametrize("layout", [
+    {"after": ("• Order Book:", "OUR STRATEGIES")},  # a fourth strength the summary left out
+    {"after": ()},  # the list is never seen to close
+    {"between": ("Strong Order Book",)},  # the summary stops on something that is not the first bulleted title
+])
+def test_a_summary_that_may_be_short_publishes_no_strength(layout):
+    titles = ["Experienced Promoters", "Diversified Sector Presence", "In-House Fabrication Facility"]
+    assert _summarised(titles, titles, **layout) == []
+
+
 def test_a_seller_of_no_stated_class_is_not_counted_as_outside_the_promoter_group():
     # Airpro prospectus: "Deepak Jain HUF | Selling Shareholder" names no class of holder.
     sellers = [{"holderType": "PROMOTER", "sharesOffered": 260000, "quote": "Deepak Jain Promoter Selling Shareholder"},
-               {"holderType": "OTHER", "sharesOffered": 80000, "quote": "Deepak Jain HUF Selling Shareholder"}]
+               {"holderType": "OTHER", "sharesOffered": 80000, "classStated": False,
+                "quote": "Jain Brothers HUF Selling Shareholder"}]
     offer = {"total": 340000, "fresh": 0, "ofs": 340000}
     assert post_issue_holding._sold_by_promoters(sellers, offer) is None
     assert post_issue_holding._sold_by_promoters(
-        [sellers[0], {**sellers[1], "quote": "A Trust Other Selling Shareholder"}], offer) == 260000
+        [sellers[0], {"holderType": "OTHER", "sharesOffered": 80000, "quote": "A Trust Other Selling Shareholder"}],
+        offer) == 260000

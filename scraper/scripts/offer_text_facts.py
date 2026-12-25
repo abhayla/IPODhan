@@ -401,6 +401,25 @@ def _inline_items(page_texts, pos, lines_for_page):
     return []
 
 
+def _marker_kind(text):
+    marker = _BULLET_RX.match(text)
+    return re.sub(r"\d+|[a-z]+", "#", marker.group().strip()) if marker else None
+
+
+def _list_closes(lines, kind):
+    """True when the next section's heading comes before any further title bulleted the same way. A table row
+    lettered "A." under the last strength is not one."""
+    for _index, line in lines:
+        if not _is_bold(line):
+            continue
+        t = _text(line)
+        if _INLINE_END_RX.search(t):
+            return True
+        if _marker_kind(t) == kind:
+            return False
+    return False
+
+
 def _summarised_items(page_texts, pos, lines_for_page):
     """A list printed twice: its titles alone under the strengths heading, then each as a bulleted title with its
     text (Monomark). Read only when the two lists agree title for title, which proves that none is missing."""
@@ -416,10 +435,12 @@ def _summarised_items(page_texts, pos, lines_for_page):
         if not _is_bold(line) or _BULLET_RX.match(_text(line)):
             break
         summary.append(_letters(_text(line)))
-    if not 3 <= len(summary) <= 15:
+    first = start + 1 + len(summary)
+    # The titles must run straight into the first bulleted title, or the summary may have lost one.
+    if not 3 <= len(summary) <= 15 or first >= len(lines) or not _BULLET_RX.match(_text(lines[first][1])):
         return []
     items = []
-    for n, (index, line) in enumerate(lines[start + 1 + len(summary):], start + 1 + len(summary)):
+    for n, (index, line) in enumerate(lines[first:], first):
         t = _text(line)
         marker = _BULLET_RX.match(t)
         if not (marker and _is_bold(line)):
@@ -438,7 +459,7 @@ def _summarised_items(page_texts, pos, lines_for_page):
             value = title + "."
         items.append({"text": value, "quote": value, "page": index})
         if len(items) == len(summary):
-            return items
+            return items if _list_closes(lines[n + 1:], _marker_kind(t)) else []
     return []
 
 
@@ -869,7 +890,8 @@ def _seller_table(lines, page):
             return _unreadable("seller_row_has_no_quantity", page)
         items.append({"name": name, "holderType": holder.group(1).upper().replace(" ", "_") if holder else "OTHER",
                       "sharesOffered": shares, "amountInr": rupees,
-                      "quote": _join([name, kind, rest]), "page": page})
+                      "quote": _join([name, kind, rest]), "page": page,
+                      **({"classStated": False} if plain else {})})
     return {"state": "TABLE", "items": items, "page": page}
 
 
