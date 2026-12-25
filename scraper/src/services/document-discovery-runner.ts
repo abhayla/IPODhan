@@ -148,7 +148,7 @@ const BSE_HEADERS = {
 };
 
 /** SEBI serves plain HTML; it wants a browser UA but no exchange Referer. */
-const SEBI_HEADERS = {
+export const SEBI_HEADERS = {
   'User-Agent': BROWSER_UA,
   Accept: 'text/html,application/xhtml+xml',
 };
@@ -687,6 +687,8 @@ export interface DiscoveryIpo {
    * trusting a plan that predates the demotion. Only ever set for LISTED candidates.
    */
   precomputedPlan?: CyclePlan;
+  /** OD-351: SEBI's final-prospectus list names this IPO this data slot. */
+  sebiListsFinal?: boolean;
 }
 
 export interface RunnerDeps {
@@ -2485,7 +2487,12 @@ export class DocumentDiscoveryRunner {
         stage: ipo.stage,
         rows: existingRows,
         issue: ipo.issue,
-        options: { ...this.deps.cycleOptions, now, bseNumberHeld: ipo.bseIpoNo != null },
+        options: {
+          ...this.deps.cycleOptions,
+          now,
+          bseNumberHeld: ipo.bseIpoNo != null,
+          sebiListsFinal: ipo.sebiListsFinal,
+        },
       });
 
     const result: IpoRunResult = {
