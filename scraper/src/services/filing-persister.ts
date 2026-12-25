@@ -2946,7 +2946,14 @@ export async function persistFilingExtraction(
   const windows = list<{ activity?: string; window?: string }>(extraction, 'bid_windows')
     .filter((w) => typeof w.activity === 'string' && typeof w.window === 'string')
     .map((w) => ({ activity: w.activity as string, window: w.window as string }));
-  if (windows.length > 0) mark('bidWindows', windows);
+  // A scan of a newspaper advert often gives only some rows, so a shorter list never replaces a longer
+  // stored one (E-bid-window-labels). An unreadable stored row keeps what is there.
+  if (windows.length > 0) {
+    const stored = await loadStoredDetails();
+    const held = Array.isArray(stored.row?.bidWindows) ? stored.row.bidWindows.length : 0;
+    if (stored.ok && windows.length >= held) mark('bidWindows', windows);
+    else skippedLowerPriority.push(`ipo_details.bidWindows (read ${windows.length} rows, kept the ${stored.ok ? `${held} stored` : 'unreadable stored value'})`);
+  }
 
   // W-88 (D2): the AGGREGATE promoter holding. promoters.shares_held stays null
   // (it is per-promoter and the ad never prints a per-person split).
