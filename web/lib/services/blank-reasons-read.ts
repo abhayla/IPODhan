@@ -27,11 +27,7 @@ import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/ex
 const STATED_ABSENCE: ReadonlySet<string> = new Set(staged.reasons.map((r) => r.reason));
 
 /** Stated reasons that mean there is nothing to state, rather than something left out. */
-const NOTHING_TO_STATE: ReadonlySet<string> = new Set([
-  'no_fresh_issue_pure_offer_for_sale',
-  'not_ascertainable_loss',
-  'promoters_issuer_states_no_identifiable_promoter',
-]);
+const NOTHING_TO_STATE: ReadonlySet<string> = new Set(staged.reasons.flatMap((r) => ('nothingToState' in r ? [r.reason] : [])));
 
 const OFFER_TERMS: ReadonlySet<string> = new Set(['PRICE_BAND_AD', 'RHP', 'PROSPECTUS']);
 

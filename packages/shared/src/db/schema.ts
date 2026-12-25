@@ -945,6 +945,28 @@ export const documentFieldStates = pgTable('document_field_states', {
   readAt: timestamp('read_at').defaultNow().notNull(),
 });
 
+// OD-358: why one page field of one IPO is blank. Internal fault codes; never served by a public route.
+export const ipoBlankCauses = pgTable(
+  'ipo_blank_causes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    fieldKey: varchar('field_key', { length: 60 }).notNull(),
+    cause: varchar('cause', { length: 30 }).notNull(),
+    proof: jsonb('proof').notNull(),
+    anotherSiteShows: boolean('another_site_shows').notNull().default(false),
+    firstSeenAt: timestamp('first_seen_at').notNull().defaultNow(),
+    lastCheckedAt: timestamp('last_checked_at').notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at'),
+  },
+  (table) => ({
+    ipoFieldUnique: uniqueIndex('ipo_blank_causes_ipo_field_idx').on(table.ipoId, table.fieldKey),
+    causeSeenIdx: index('ipo_blank_causes_cause_seen_idx').on(table.cause, table.firstSeenAt),
+  })
+);
+
 /**
  * One row per (ipo_id, doc_type): what we WANT, what we have, and what happened.
  *
