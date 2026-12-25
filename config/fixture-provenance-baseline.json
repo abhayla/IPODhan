@@ -133,6 +133,7 @@
     "scraper/tests/fixtures/corrigendum/fibe-b.json",
     "scraper/tests/fixtures/corrigendum/fibe.json",
     "scraper/tests/fixtures/corrigendum/harit.json",
+    "scraper/tests/fixtures/corrigendum/incred-six-notices.json",
     "scraper/tests/fixtures/corrigendum/incred.json",
     "scraper/tests/fixtures/corrigendum/rays-of-belief-intimation.pages.json",
     "scraper/tests/fixtures/corrigendum/shree-first.json",
