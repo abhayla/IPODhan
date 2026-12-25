@@ -1695,6 +1695,11 @@ export interface RereadSelection {
   unknownFileCauses: string[];
   /** Current IPOs' final filings that need a re-read but have no file (OD-317). */
   purgedCurrent?: PurgedFinal[];
+  /**
+   * Current IPOs whose stored anchor report was read before the anchor reader last changed. Kept apart from
+   * `candidates`: the anchor report has its own reader and spawn budget, and takes no filing re-read place.
+   */
+  anchors?: RereadCandidate[];
 }
 
 /**
@@ -1706,6 +1711,7 @@ export interface RereadSelection {
  * directory could not be READ (any error but "not there") is neither: it is counted in
  * `unknownFile` with its cause and judged again next cycle.
  */
+const ANCHOR_REREAD_TYPE = 'ANCHOR_ALLOCATION_REPORT';
 const FILING_REREAD_TYPES: ReadonlySet<string> = new Set(EXTRACTABLE_DOC_TYPES.map((t) => String(t).toUpperCase()));
 
 /** Stored statuses an issue can have before it lists (a stale UPCOMING or OPEN is past its close). */
@@ -1727,7 +1733,7 @@ export function selectRereadCandidates(
   const retentionDays = options.retentionDays ?? getRetentionDays();
   const maxRetentionDays = options.maxRetentionDays ?? getMaxRetentionDays();
   const now = options.now ?? new Date();
-  const out: RereadSelection = { candidates: [], skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [], purgedCurrent: [] };
+  const out: RereadSelection = { candidates: [], skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [], purgedCurrent: [], anchors: [] };
   const day = (v: Date | string | null | undefined): Date | null => {
     const d = v ? new Date(v) : null;
     return d && Number.isFinite(d.getTime()) ? d : null;
@@ -1749,9 +1755,19 @@ export function selectRereadCandidates(
     const listingDay = day(ipo.listingDate);
     const awaitingListing =
       justClosed && AWAITING_LISTING_STATUSES.has(status) && (!listingDay || istDayIso(listingDay) >= istDayIso(now));
+    let anchorPending = false;
     for (const d of documentsByIpoId.get(ipo.id) ?? []) {
       const type = d.type.toUpperCase();
-      // The filing re-read path's own types (anchors and corrigenda have their own readers, not re-opened here).
+      // A report with no fetch-state row could not record its new version and would be read every cycle.
+      if (
+        type === ANCHOR_REREAD_TYPE && (upcomingOrOpen || justClosed) && d.extractionStatus === 'COMPLETED' &&
+        !d.purgedUnread && d.sha256 && d.stampable !== false && d.isActive !== false &&
+        needsReread(type, d.recordedVersion, d.recordedSwitches) &&
+        fileState(ipo.id, storeType(d), storeDir, d.sha256).kind === 'present'
+      ) {
+        anchorPending = true;
+      }
+      // The filing re-read path's own types (anchors are collected above; corrigenda are read once).
       if (d.extractionStatus !== 'COMPLETED' || d.purgedUnread || !FILING_REREAD_TYPES.has(type) || !d.sha256) continue;
       if (!needsReread(type, d.recordedVersion, d.recordedSwitches)) continue;
       const state = fileState(ipo.id, storeType(d), storeDir, d.sha256);
@@ -1774,14 +1790,16 @@ export function selectRereadCandidates(
       if (age < oldestReadVersion) oldestReadVersion = age;
       if (FINAL_FILING_TYPES.has(type) && age < oldestFinalReadVersion) oldestFinalReadVersion = age;
     }
-    if (!pending) continue;
+    if (!pending && !anchorPending) continue;
     // Every IPO here has a re-read pending, so the purge holds it to the hard cap (OD-279).
     const purgeDueAt = ipo.purgeInputs
       ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: true }, { retentionDays, maxRetentionDays, now })
       : null;
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
     const { closeDate: _c, openDate: _o, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
-    out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
+    const candidate = { ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion }; // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
+    if (pending) out.candidates.push(candidate);
+    if (anchorPending) out.anchors!.push(candidate);
   }
   return out;
 }
@@ -2838,6 +2856,7 @@ export async function runDocumentCycle(
         let rereadById = new Map<string, RereadCandidate>();
         let outOfWindowRereads: ExtractionOnlyCandidate[] = [];
         let rereadOrder: ExtractionOnlyCandidate[] = extractionCandidates;
+        let anchorRereads: ExtractionOnlyCandidate[] = [];
         try {
           const selection = await loadRereadCandidatesRestoring();
           const { candidates: rereadCandidates, skippedNoFile, unknownFile } = selection;
@@ -2845,6 +2864,8 @@ export async function runDocumentCycle(
           const plan = planRereadPasses(extractionCandidates, rereadCandidates);
           outOfWindowRereads = plan.outOfWindow;
           rereadOrder = plan.order;
+          const anchors = selection.anchors ?? [];
+          anchorRereads = orderForRereads(anchors, new Map(anchors.map((c) => [c.id, c])));
           // A re-read reaches only these IPOs; their anchors are not this pass's business.
           for (const c of outOfWindowRereads) anchorsHandledIpoIds.add(c.id);
           if (rereadCandidates.length > 0 || skippedNoFile > 0 || unknownFile > 0) {
@@ -2923,6 +2944,17 @@ export async function runDocumentCycle(
         }
         spawnBudget.phase = undefined;
         spawnBudget.finalsOnly = false;
+        // Stored anchor reports read by an older anchor reader, last so every other document goes first.
+        // They draw only on the anchor budget: the filing budget is closed for these calls.
+        for (const ipo of anchorRereads) {
+          if (boxBusyThisCycle || anchorSpawnBudget.remaining <= 0) break;
+          anchorsHandledIpoIds.delete(ipo.id);
+          const filingBudgetLeft = spawnBudget.remaining;
+          spawnBudget.remaining = 0;
+          const outcome = await callOnce(ipo);
+          spawnBudget.remaining = filingBudgetLeft;
+          if (!outcome.ok && outcome.reason === 'budget') break;
+        }
         if (rereadIpos.length > 0 || rereadsSpawned > 0) {
           logger.info(
             { rereadIpos: rereadIpos.length, rereadsSpawned, spawnBudgetRemaining: spawnBudget.remaining },
@@ -3576,7 +3608,7 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
   // If the query fails, the error stops this purge: deleting cannot be undone, the next wake retries.
   const rereadPending = new Set(
     FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST && rows.length > 0
-      ? (await loadRereadCandidates()).candidates.map((c) => c.id)
+      ? await loadRereadCandidates().then((s) => [...s.candidates, ...(s.anchors ?? [])].map((c) => c.id))
       : []
   );
   const held: string[] = [];

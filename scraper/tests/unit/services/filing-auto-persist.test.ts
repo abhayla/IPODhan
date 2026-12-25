@@ -1929,7 +1929,7 @@ describe('W-142 — anchor allocation reports are selected by the automatic door
 
     expect(d.runExtractor).not.toHaveBeenCalled();
     expect(d.runAnchorPersist).toHaveBeenCalledWith(
-      expect.objectContaining({ ipoId: 'ipo-1', companyName: IPO.companyName })
+      expect.objectContaining({ ipoId: 'ipo-1', companyName: IPO.companyName, reread: false })
     );
     expect(d.persistFiling).not.toHaveBeenCalled();
     expect(r.persisted).toBe(1);

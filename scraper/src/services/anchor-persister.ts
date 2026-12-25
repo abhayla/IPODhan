@@ -55,6 +55,8 @@ export interface AnchorPersistOptions {
   companyName: string;
   /** false (default) runs every gate and reports the plan without writing. */
   apply?: boolean;
+  /** true when this document was already read once: stored investor names are then kept. */
+  reread?: boolean;
 }
 
 export interface AnchorPersisterDeps {
@@ -520,6 +522,30 @@ export async function persistAnchorReport(
     .map((r) => r.name)
     .filter((n) => isLowConfidenceName(n));
 
+  // A re-read is for the figures. The same scan reads names differently from run to run, sometimes cut
+  // short, so a stored name stays on the row that still holds the same shares. An undated letter reads an
+  // earlier printed date (advert, RHP) as its own, so a later stored bid date stays too.
+  let rowsToWrite = publishableRows;
+  let bidDate = data.bidDate;
+  if (options.reread) {
+    const stored = await (deps.anchorInvestorRepository as {
+      findByIPOId(id: string): Promise<{
+        bidDate?: string | Date | null;
+        investorList?: AnchorInvestorData['investorList'] | null;
+      } | null>;
+    }).findByIPOId(ipoId);
+    const storedRows = stored?.investorList ?? [];
+    if (storedRows.length === publishableRows.length) {
+      rowsToWrite = publishableRows.map((row, i) =>
+        storedRows[i].shares === row.shares && storedRows[i].name?.trim()
+          ? { ...row, name: storedRows[i].name, type: storedRows[i].type }
+          : row
+      );
+    }
+    const storedDate = stored?.bidDate ? new Date(stored.bidDate) : null;
+    if (storedDate && bidDate && storedDate.getTime() > bidDate.getTime()) bidDate = storedDate;
+  }
+
   // W-81 name-quality gate. A blank name counts as a failed name, not as a free
   // pass: both come from the same broken read of the scan.
   const unreadableNames = lowConfidenceNames.length + skippedBlankNames;
@@ -550,7 +576,7 @@ export async function persistAnchorReport(
   };
 
   // D56: the investor list passes the anchor check (row shape, percentages within 100).
-  const newFieldGate = gateNewFieldWrite({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId, values: { anchorInvestors: publishableRows } });
+  const newFieldGate = gateNewFieldWrite({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId, values: { anchorInvestors: rowsToWrite } });
   if (newFieldGate.refused.length > 0) {
     const reason = `anchor write refused: ${newFieldGate.findings.map((f) => f.message).join('; ')}`;
     return { ...empty, checks, notCheckable, lowConfidenceNames, skippedBlankNames, refusedReason: reason, refusedKind: 'field_check' };
@@ -566,13 +592,13 @@ export async function persistAnchorReport(
    * whole) and the s7c consolidation call (which files provenance per column).
    */
   const anchorRowPayload: Record<string, unknown> = {
-    bidDate: data.bidDate,
+    bidDate,
     totalSharesOffered: data.totalSharesOffered,
     totalAmountRaised: data.totalAmountRaised,
     anchorInvestorsCount: data.anchorInvestorsCount,
     lockIn50PercentDate: data.lockIn50PercentDate,
     lockInRemainingDate: data.lockInRemainingDate,
-    investorList: publishableRows,
+    investorList: rowsToWrite,
   };
 
   if (deps.protectionFilter) {
@@ -662,7 +688,7 @@ export async function persistAnchorReport(
   if (apply) {
     const write = deps.persist ?? createAnchorInvestors;
     await write(deps.anchorInvestorRepository, ipoId, {
-      bidDate: data.bidDate,
+      bidDate,
       totalSharesOffered: data.totalSharesOffered,
       totalAmountRaised: data.totalAmountRaised,
       anchorInvestorsCount: data.anchorInvestorsCount,
@@ -672,7 +698,7 @@ export async function persistAnchorReport(
       // a plausible-looking name the document does not contain. Blank names are
       // excluded above (they are not a name at all); garbled-but-present names
       // are written as-is and only flagged via `lowConfidenceNames`.
-      investorList: publishableRows,
+      investorList: rowsToWrite,
     });
   }
 

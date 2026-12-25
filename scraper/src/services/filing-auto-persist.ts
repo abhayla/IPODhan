@@ -1675,6 +1675,8 @@ export interface AutoPersistDeps {
     companyName: string;
     /** The SELECTED row and its already-verified store path (round-2 MAJOR-1). */
     document: { documentId: string; pdfPath: string };
+    /** A version re-read of an already-COMPLETED report. */
+    reread?: boolean;
   }) => Promise<AnchorAutoOutcome>;
   /**
    * Item 9 (OD-90): the corrigendum's suggestion step. Optional like the anchor route: absent,
@@ -2184,6 +2186,7 @@ async function runAnchorDocument(
       // re-select the newest anchor row (a second active row would be stamped
       // COMPLETED without having been extracted) and must not download.
       document: { documentId: doc.id, pdfPath: ctx.pdfPath },
+      reread: ctx.previousStatus === 'COMPLETED',
     });
   } catch (error) {
     outcome = {
