@@ -167,13 +167,12 @@ export function fixedPriceByExchange(i: {
  * whose QIB, NII and retail shares add up to everything offered: an employee quota would be short.
  */
 export function noEmployeePortionByExchange(subscriptions: ReadonlyArray<unknown>): boolean {
-  return subscriptions.some((reading) => {
-    const r = (reading ?? {}) as Record<string, unknown>;
+  const readings = subscriptions.map((reading) => (reading ?? {}) as Record<string, unknown>);
+  // One reading with an employee figure is doubt enough, whatever the others add up to.
+  if (readings.some((r) => Number(r.employeeSharesOffered) > 0 || r.employeeSubscription != null)) return false;
+  return readings.some((r) => {
     const [qib, nii, retail, total] = [r.qibSharesOffered, r.niiSharesOffered, r.retailSharesOffered, r.sharesOffered].map(Number);
-    return (
-      !Number(r.employeeSharesOffered) && r.employeeSubscription == null &&
-      qib > 0 && nii > 0 && retail > 0 && qib + nii + retail === total
-    );
+    return qib > 0 && nii > 0 && retail > 0 && qib + nii + retail === total;
   });
 }
 

@@ -20,6 +20,7 @@ describe('noEmployeePortionByExchange', () => {
       [reading({ sharesOffered: 1010 })],
       [reading({ retailSharesOffered: null, sharesOffered: 650 })],
       [reading({ sharesOffered: null })],
+      [reading(), reading({ employeeSharesOffered: 10, sharesOffered: 1010 })],
     ]) {
       expect(noEmployeePortionByExchange(rows)).toBe(false);
     }
