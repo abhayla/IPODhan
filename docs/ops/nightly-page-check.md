@@ -29,13 +29,21 @@ checks it where a source allows:
 ```
 node scripts/audit-page-completeness.mjs --out tonight --save /tmp/pages
 python3 scripts/page_score.py --pages /tmp/pages --checker tonight/page-completeness.json --out tonight \
-  [--values tonight/values/release-values.json] [--filings <folder of slug.txt.gz>]
+  [--values tonight/values/release-values.json] [--api tonight/values/staging.json] \
+  [--filings <folder of slug.txt.gz>] [--anchors <folder of slug.anchor.txt>] [--bhav /tmp/bhav]
 ```
 
-- Columns: right (offer document, exchange file or arithmetic), right (matches Chittorgarh), wrong, differs, not
-  compared, blank with a proven reason, blank without one, not shown (Chittorgarh prints it, we have no cell).
+- Columns: right by document, exchange daily file, arithmetic or Chittorgarh; wrong; differs; "our reading only"
+  (agrees with our own API, or arithmetic on unproven inputs, so it proves nothing); not compared, blank with a proven reason, blank without one, not shown (Chittorgarh prints it, we have no cell).
 - A value is never **wrong** only because Chittorgarh differs; that is **differs**. A number merely printed somewhere
   in the offer document is **not compared**.
 - The field list is `scripts/data/page-fields.csv`. A cell type that is not listed is named in the report, never dropped.
 - "Not shown" includes every row of a table we lack (a long list of selling shareholders weighs heavily).
 - `--save` keeps Chittorgarh page text: use a folder outside `--out`, so a workflow never uploads it.
+
+Proofs (`scripts/lib/page_proofs.py`) apply only to values Chittorgarh does not settle. A document proves a value only
+by its printed row and column (or label), with the page number; `page-proofs.json` records each one. A number that
+merely appears in a document proves nothing. Exchange proofs need `--bhav` and cover price, day change, day range,
+volume, since-listing range and listing day. Subscription figures are not proven (no reachable exchange file).
+The nightly workflow runs this after the 61-field count and adds the tables to the run summary. It has no anchor
+lists, so anchor share counts are not proven at night.

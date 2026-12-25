@@ -208,7 +208,7 @@ test('promoter holding under "Promoter and Promoter Group, Pre Issue" is read', 
 });
 
 test('the full page score (Python: cells, verdicts, field list) passes its own tests', () => {
-  const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/tests', '-p', 'page_score_test.py'], {
+  const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/tests', '-p', 'page_*_test.py'], {
     cwd: new URL('../..', import.meta.url), encoding: 'utf8',
   });
   assert.equal(run.status, 0, `${run.error?.message ?? ''}\n${run.stderr}`);

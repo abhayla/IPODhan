@@ -60,7 +60,7 @@ jobs:
         continue-on-error: true
         run: |
           case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
-          node scripts/audit-page-completeness.mjs --base "$base" --out tonight
+          node scripts/audit-page-completeness.mjs --base "$base" --out tonight --save pages
       - name: Check shown values against exchange and filing
         id: values
         continue-on-error: true
@@ -81,6 +81,15 @@ jobs:
           [ -f tonight/result.json ] && echo "RESULT_JSON $(jq -c '{generatedAt,ok,problems,newRows,total:.counts.total}' tonight/result.json)"
           if [ "${{ steps.count.outcome }}" != "success" ]; then echo "::error::the page count did not finish cleanly"; code=2; fi
           exit "$code"
+      - name: Score every printed value (tables, price change, volume)
+        if: always() && steps.count.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          python3 scripts/page_score.py --pages pages --checker tonight/page-completeness.json --out tonight \
+            --values values/release-values.json --api values/staging.json --filings /tmp/release-value-docs --bhav bhav
+          [ -f tonight/page-score.md ] && sed -n '1,/^## Each IPO/p' tonight/page-score.md >> "$GITHUB_STEP_SUMMARY"
+          [ -f tonight/page-score.json ] && echo "SCORE_JSON $(jq -c .totals tonight/page-score.json)"
       - name: Keep the result for tomorrow
         if: always() && hashFiles('tonight/page-completeness.json') != ''
         uses: actions/upload-artifact@v4
