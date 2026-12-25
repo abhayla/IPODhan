@@ -1271,6 +1271,91 @@ def prove_basis_basic_eps(page_texts, annual_years):
     return proven, page
 
 
+# The issue's own P/E on one year, a row of the Basis for Issue Price P/E table. A line that starts
+# with a company name, "Industry" or "Weighted Average" is someone else's figure and never matches.
+_OWN_PE_ROW = re.compile(
+    r"^\W*P\s*/\s*E\s+ratio\s+based\s+on\s+(?:the\s+)?(?:basic\s*(?:&|and)\s*)?diluted\s+EPS\s*,?\s*"
+    r"(?:as\s+restated\s*,?\s*)?(?:for\s+FY\s*(?P<fy>20\d\d)(?:\s*-\s*(?P<short>\d\d))?"
+    r"|as\s+on\s+March\s*31\s*,?\s*(?P<asof>20\d\d))\s+(?P<pe>\d+\.\d\d(?:\s+\d+\.\d\d)?)\s*$", re.I)
+_CURRENCY = r"(?:rs\.?|inr|\u20b9|`)?\s*"
+_ONE_PRICE = re.compile(r"issue\s+price\s*(?:of\s*)?" + _CURRENCY + r"(\d+(?:\.\d+)?)\s*(?:/\s*-)?\s*per", re.I)
+_FLOOR_AND_CAP = re.compile(
+    r"price\s+of\s+" + _CURRENCY + r"(\d+(?:\.\d+)?)\s+of\s+" + _CURRENCY + r"(\d+(?:\.\d+)?)", re.I)
+
+
+# Any year row of a Basis for Issue Price table, as widely as filings label one ("Financial Year
+# ending March 31, 2026"). Wider than _EPS_YEAR_ROW on purpose: a figure found here is used only when
+# the printed P/E proves it.
+_PROVABLE_YEAR_ROW = re.compile(
+    r"^\s*(?:\d{1,2}[.)]?\s+)?(?:(?:for\s+the\s+)?(?:(?:financial\s+|fiscal\s+)?year|period)"
+    r"(?:\s+end(?:ed|ing))?(?:\s+on)?\s*,?\s*)?"
+    r"(?:(?:march\s*31|31(?:st)?\s*march)\s*,?\s*|fiscal\s*|FY\s*)?"
+    r"(20\d\d)(?:\s*-\s*(\d\d))?(?:\s*\([A-Za-z ]+\))?[*^#\s)]*\s(\(\s*-?[\d,]*\.\d+\s*\)|-?[\d,]*\.\d+)", re.I)
+
+
+def _printed_pe(lines, at, printed):
+    """[(price, P/E)] for the figures on the P/E row, with the price or price band from the heading
+    just above it; [] when that heading names no price."""
+    heading = " ".join(lines[max(0, at - 12):at])
+    band = _FLOOR_AND_CAP.search(heading)
+    if band and re.search(r"\bfloor\b", heading, re.I) and re.search(r"\bcap\b", heading, re.I):
+        floor, cap = float(band.group(1)), float(band.group(2))
+        return [(floor, printed[0]), (cap, printed[1])] if len(printed) == 2 and floor < cap else []
+    one = _ONE_PRICE.search(heading)
+    # Two figures under one price are two share counts; they must agree.
+    return [(float(one.group(1)), printed[0])] if one and len(set(printed)) == 1 else []
+
+
+def _gives_pe(eps, price, pe):
+    """True when price / EPS prints as this P/E, allowing for both being rounded to two places."""
+    return eps > 0.005 and price / (eps + 0.005) - 0.005 <= pe <= price / (eps - 0.005) + 0.005
+
+
+def prove_diluted_eps_by_pe(page_texts, annual_years, price_cap=None):
+    """({latest year: diluted EPS}, page) when the Basis for Issue Price section prints one EPS figure
+    for that year and the filing's own P/E on the issue price gives it back; ({}, None) otherwise."""
+    if not annual_years:
+        return {}, None
+    latest = max(int(y) for y in annual_years)
+    texts = dict(page_texts)
+    for index, text in page_texts:
+        if not _BASIS_HEADING.search(text or ""):
+            continue
+        lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
+        proofs = []
+        for at, ln in enumerate(lines):
+            row = _OWN_PE_ROW.match(ln)
+            if not row:
+                continue
+            year = 2000 + int(row.group("short")) if row.group("short") else int(row.group("fy") or row.group("asof"))
+            if year == latest:
+                proofs.append(_printed_pe(lines, at, [float(v) for v in row.group("pe").split()]))
+        if len(proofs) != 1 or not proofs[0]:
+            continue
+        pairs = proofs[0]
+        if price_cap and abs(pairs[-1][0] - price_cap) > 0.005:
+            return {}, None
+        section = " ".join(lines)
+        if _PRO_FORMA.search(section) or (_PRE_ISSUE_OF_SHARES.search(section)
+                                          and not _POST_ISSUE_OF_SHARES.search(section)):
+            return {}, None
+        figures = set()
+        for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
+            for ln in lines[start + 1:start + 16]:
+                row = _PROVABLE_YEAR_ROW.match(ln)
+                if row and (2000 + int(row.group(2)) if row.group(2) else int(row.group(1))) == latest:
+                    figures.update(_signed(t) for t in _DECIMAL.findall(ln[row.start(3):]))
+                elif _EPS_TABLE_END.search(ln):
+                    break
+        # The P/E says which figure the filer divided by, not that it is the diluted, consolidated,
+        # post-bonus one. So every latest-year EPS figure the section prints must be that one.
+        eps = figures.pop() if len(figures) == 1 else None
+        if eps is None or not all(_gives_pe(eps, price, pe) for price, pe in pairs):
+            return {}, None
+        return {latest: eps}, index
+    return {}, None
+
+
 def _too_small_for_profit(net_worth, profit):
     """A net worth under half of a year's profit is another entity's or another table's figure
     (LCC Projects p221 "Net worth 11.53" beside a profit of 2,864)."""
