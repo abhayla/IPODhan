@@ -264,11 +264,6 @@ export async function applyExchangeOverride(db: Db, input: ExchangeOverrideInput
       } as const;
     }
 
-    await tx
-      .update(table as never)
-      .set({ [fieldName]: exchangeValue, updatedAt: now } as never)
-      .where(rowWhere);
-
     const overrideLineage = {
       method: 'EXCHANGE_OVERRIDE',
       rule: 'OD-106',
@@ -320,6 +315,11 @@ export async function applyExchangeOverride(db: Db, input: ExchangeOverrideInput
         updatedAt: now,
       })
       .where(eq(fieldProtectionMetadata.id, hold.id));
+    // Written after the release, so the database guard sees an unlocked value.
+    await tx
+      .update(table as never)
+      .set({ [fieldName]: exchangeValue, updatedAt: now } as never)
+      .where(rowWhere);
     await clearHeldReadStamps(tx as never, ipoId, { tableName, fieldName, rowKey });
 
     const [audit] = await tx

@@ -37,6 +37,8 @@ const NOT_PAGE_FIELDS: Readonly<Record<string, string>> = {
   identity_link_verdicts: 'identity matching bookkeeping, never shown',
   identity_observations: 'identity matching bookkeeping, never shown',
   identity_rules: 'identity matching settings, never shown',
+  lock_guard_settings: 'the admin-lock guard switch (OD-354), never shown',
+  locked_write_attempts: 'the admin-lock guard log (OD-354), never shown',
   listing_daily_closes: 'raw daily exchange price rows; the figures shown from them are the price_block field',
 };
 

@@ -360,11 +360,11 @@ export async function clearAdminValuesOnRelaunch(
       | { v: string | null }
       | undefined;
     const oldValue = before?.v ?? null;
+    await tx.execute(sql`
+      DELETE FROM field_protection_metadata WHERE ipo_id = ${ipoId}::uuid AND table_name = ${h.table_name} AND field_name = ${h.field_name}`);
     if (!column.notNull) {
       await tx.execute(sql`UPDATE ${tbl} SET ${col} = NULL WHERE ${whereCol} = ${ipoId}::uuid`);
     }
-    await tx.execute(sql`
-      DELETE FROM field_protection_metadata WHERE ipo_id = ${ipoId}::uuid AND table_name = ${h.table_name} AND field_name = ${h.field_name}`);
     await tx.execute(sql`DELETE FROM field_sources WHERE id = ${h.fs_id}::uuid`);
     await tx.execute(sql`
       UPDATE ipo_field_plan

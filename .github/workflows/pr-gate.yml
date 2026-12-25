@@ -1528,6 +1528,7 @@ jobs:
           tests/integration/alternative-sources.integration.test.ts
           tests/integration/corrigendum-suggestions.integration.test.ts
           tests/integration/admin-lock-writers.integration.test.ts
+          tests/integration/admin-lock-guard.integration.test.ts
           tests/integration/merge-unmerge-roundtrip.integration.test.ts
           tests/integration/document-field-receipts.integration.test.ts
           tests/integration/relaunch-clears-admin.integration.test.ts

@@ -22,6 +22,7 @@
  * still detected; the provenance timestamp changes on every scraper write that records provenance.
  * Neither depends on the value, and no migration is needed.
  */
+import { markAdminTransaction } from './admin-txn-mark';
 import { gateStoredNewFields } from '../write-path/new-field-context-db';
 import { isHiddenIpo, IPO_HIDDEN_ADMIN_REASON } from './scraper-write-block';
 import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm';
@@ -733,6 +734,7 @@ export async function writeAdminFieldValue(
   try {
     return await db.transaction(async (txRaw) => {
       const tx = txRaw as unknown as Db;
+      await markAdminTransaction(tx as never);
       const locked = await tx.execute(sql`SELECT slug, hidden_at FROM ipos WHERE id = ${ipoId}::uuid FOR NO KEY UPDATE`);
       const lockedRow = locked.rows[0] as { slug?: string; hidden_at?: Date | string | null } | undefined;
       const slug = lockedRow?.slug;

@@ -19,3 +19,15 @@ Prove it on a disposable local database: `bash scripts/db/write-lock/proof-local
 `render.ts rollback`: re-grants the app role its write privileges and drops the gate role. Safe to run twice.
 
 Limits: if `ipodhan_app` owns a guarded table it can GRANT itself back, so the lock stops mistakes, not deliberate writes. `SET LOCAL ROLE` lasts to the end of the transaction, so switch only around the guarded statements. Apply runs a post-check and aborts if the app role can still write.
+
+## Admin-lock guard (OD-354)
+
+A second, separate protection. The W12 lock above decides WHO may write a table; this decides which locked VALUES may not change. Trigger `admin_lock_guard` on the nine admin-editable tables, installed by the Drizzle migration, so it needs no paste.
+
+- Mode is one row in `lock_guard_settings`. It starts as `log`: each attempt is recorded and the write goes through.
+- Read the attempts: `SELECT created_at, table_name, field_name, old_value, new_value, program, statement FROM locked_write_attempts ORDER BY id DESC LIMIT 50;`
+- Enforce (keeps the stored value, the rest of the save still happens): `UPDATE lock_guard_settings SET mode = 'enforce', updated_at = now();` On production this is Abhay's decision (D50). Roll back with `mode = 'log'`.
+- The admin save calls `markAdminTransaction(tx)`. A new admin write path must call it too.
+- Under W12 it still works: the function is SECURITY DEFINER.
+- Not covered: a writer that deletes and re-inserts a row. Those keep their in-code hold checks.
+- In `enforce` the writer is not told: its provenance rows may say it wrote a value the row kept. Read the log before switching.
