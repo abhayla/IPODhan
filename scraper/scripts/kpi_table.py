@@ -386,8 +386,20 @@ def _header_columns(lines, row_at, count, reach, issuer):
                 return None
             descending = all(a > b for a, b in zip(dates, dates[1:]))
             ascending = all(a < b for a, b in zip(dates, dates[1:]))
-            return dates if descending or ascending else None
+            return dates if descending or ascending or _stubs_then_march_years(dates) else None
     return None
+
+
+def _stubs_then_march_years(dates):
+    """Columns in the order "June 2026, June 2025, March 2026, March 2025, March 2024": the part year
+    and its comparative, then the fiscal years, each group newest first."""
+    stubs = [d for d in dates if d[1] != 3]
+    years = dates[len(stubs):]
+    if len(stubs) != 2 or len(years) < 2 or dates[:2] != stubs:
+        return False
+    (first, second), newest = stubs, years[0]
+    return (first[1:] == second[1:] and first[0] - second[0] == 1 and first > newest
+            and all(a[0] - b[0] == 1 for a, b in zip(years, years[1:])))
 
 
 # "Basis for Issue Price" lists RoNW and NAV with the years down the side and, often, a weight.
