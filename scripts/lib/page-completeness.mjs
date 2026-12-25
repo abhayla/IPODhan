@@ -148,7 +148,7 @@ export const FIELDS = [
   F('borrowings', 'Financials', 'Borrowings, latest full year', ownYear('(Total )?borrowing'), theirYear('Total Borrowing'), theirYear('Total Borrowing'), 'financials'),
   F('epsBasic', 'Financials', 'EPS', (t) => value(/(^|\n)\s*(Basic )?EPS[^\n]*\|\s*-?[\d.]+/i.test(t)), yes(/EPS \(₹\) \|\s*-?\d/i), yes(/Earning Per Share \(EPS\) \|\s*₹?-?\d/i), 'financial_data.eps'),
   F('roe', 'KPIs', 'Return on equity or net worth', (t) => value(/(^|\n)\s*(ROE|RoNW|Return on (equity|net worth))[^\n]*(\||\n)\s*-?\d[\d.]*%/i.test(t)), yes(/(ROE|RoNW) \|\s*-?\d/i), yes(/(ROE|RoNW)\)? \|\s*-?\d/i), 'financial_data.roe'),
-  F('nav', 'KPIs', 'Net asset value per share', has(/Net asset value per share[^\n|]*\|\s*-?\d|(^|\n)\s*(Net asset value|NAV)\b[^\n|]{0,60}\n\s*₹?\s*\d/i), yes(/NAV \|\s*\d/), yes(/Net Asset Value \(NAV\) \|\s*₹?\d/i)),
+  F('nav', 'KPIs', 'Net asset value per share', has(/Net asset value per share[^\n]*?\|\s*-?\d|(^|\n)\s*(Net asset value|NAV)\b[^\n|]{0,60}\n\s*₹?\s*\d/i), yes(/NAV \|\s*\d/), yes(/Net Asset Value \(NAV\) \|\s*₹?\d/i)),
   F('priceToBook', 'KPIs', 'Price to book', has(/(^|\n)\s*Price[- ]to[- ]Book( Value)?(,[^\n]*)?\s*\n\s*-?\d/i), yes(/P\/B \(x\) \|[^\n]*\d/i), never, 'financial_data.priceToBook'),
   F('pe', 'KPIs', 'P/E', has(/P\/E[^\n]{0,40}(\n|\|)\s*-?\d/i), yes(/P\/E \(x\) \|\s*-?\d/i), yes(/P\/E Ratio \|\s*-?\d/i), 'financial_data.peRatio'),
   F('objects', 'Objects', 'Objects of the issue', (t) => (/\nS\.No \| Description \| Amount/.test(t) ? value(true) : followed(/## Objects of the (issue|offer)[^\n]*\n/i)(t)), yes(/## IPO Objects of the Issue/i), yes(/## Objects of the Issue/i), 'ipos.objectives'),

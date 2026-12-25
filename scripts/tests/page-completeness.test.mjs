@@ -213,3 +213,8 @@ test('the full page score (Python: cells, verdicts, field list) passes its own t
   });
   assert.equal(run.status, 0, `${run.error?.message ?? ''}\n${run.stderr}`);
 });
+
+test('net asset value in a later year column is shown', () => {
+  const page = pageText('<table><tr><th>Net asset value per share (₹)</th><td>—</td><td>—</td><td>37.31</td></tr></table>');
+  assert.equal(readSitePage(page).nav.value, true);
+});
