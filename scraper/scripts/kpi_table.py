@@ -5,6 +5,7 @@ period (decision_eps, row E-DOC-pr1), and no row prints a different one. Anythin
 a wrong figure on the page is worse than a missing one. EBITDA, ratios and totals are never computed.
 """
 import re
+import sys
 
 import financial_ratios
 from extract_financials_pdf import _normalize_numbers, detect_unit_detail
@@ -980,6 +981,18 @@ _RETURN_ON_NET_WORTH = re.compile(RATIO_LABELS["ronw"], re.I)
 
 
 def average_net_worth(page_texts, words_by_page):
+    """The proof rows, or none: a failure here is logged with its cause and costs only this proof.
+    Running out of memory still stops the run."""
+    try:
+        return _average_net_worth(page_texts, words_by_page)
+    except MemoryError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - no other figure of the document may be lost to it
+        sys.stderr.write("average net worth reader failed (%s: %s)\n" % (type(exc).__name__, exc))
+        return []
+
+
+def _average_net_worth(page_texts, words_by_page):
     """Printed average net worth per full fiscal year, in crore. Consolidated wins; two values that
     differ for one year drop that year."""
     import kpi_table_layout as layout  # it imports this module

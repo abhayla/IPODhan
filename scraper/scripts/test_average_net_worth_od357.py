@@ -1,5 +1,6 @@
 """OD-357: the printed average net worth, read as proof for a return on net worth. Rows of Veritas RHP page 293."""
 import kpi_table as K
+import kpi_table_layout as L
 from test_kpi_table_layout import page, row
 
 AT = (250, 340, 430, 520, 610)
@@ -30,3 +31,12 @@ def test_full_years_are_read_in_crore_and_part_years_are_not():
 def test_closing_net_worth_and_average_share_capital_are_not_the_average():
     assert _read("Net Worth(7)") == []
     assert _read("Average Equity Share Capital") == []
+
+
+def test_a_failing_reader_costs_only_its_own_proof(monkeypatch, capsys):
+    def boom(*_args):
+        raise ValueError("forced")
+
+    monkeypatch.setattr(L, "average_reads", boom)
+    assert _read("Average Net Worth(8)") == []
+    assert "ValueError: forced" in capsys.readouterr().err

@@ -51,6 +51,8 @@ export function isGrossDifference(reference: number, incoming: number): boolean 
 const RETURN_TOLERANCE = 0.1;
 /** A draft figure within this share of the final one is the same figure, rounded. */
 const DRAFT_MATCH = 0.005;
+/** Beside a printed return smaller than this (percent), the tolerance is too wide to prove anything. */
+const RETURN_PROOF_FLOOR = 1;
 
 export const statementCell = (rowKey: string, column: string): string => `${rowKey}|${column}`;
 
@@ -96,7 +98,7 @@ function provenByOwnReturn(
   const needSecondYear: string[][] = [];
   for (const rowKey of new Set(figures.map((f) => f.rowKey))) {
     const [pat, netWorth, ronw] = (['pat', 'netWorth', 'ronw'] as const).map((c) => byCell.get(statementCell(rowKey, c)));
-    if (!pat || !netWorth || !ronw) continue;
+    if (!pat || !netWorth || !ronw || Math.abs(ronw.incoming) < RETURN_PROOF_FLOOR) continue;
     const prior = byCell.get(statementCell(openingKey(rowKey), 'netWorth'));
     const inThisRowsUnit = (v: number | null | undefined) =>
       v === null || v === undefined ? undefined : (v * (prior?.scale ?? 1)) / (netWorth.scale ?? 1);

@@ -359,6 +359,7 @@ describe('a draft profit that was misread, beside a final document that proves i
   it.each([
     ['ties in only one year', final({ pat: [2450.52, 9000, 9000] })],
     ['prints returns of 100% or more', final({ pat: average.map((v) => v * 1.2), ronw: [120, 120, 120] })],
+    ['prints returns under 1%, which a much smaller profit would also tie', final({ pat: [39.95, 51.23, 58.75], ronw: [0.2, 0.2, 0.2] })],
   ])('takes no proof past a draft with no return when the final document %s', async (_name, x) => {
     const s = deps();
     await persist(s.deps, x, 'RHP');
