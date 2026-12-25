@@ -115,7 +115,7 @@ export const FIELDS = [
   F('freshIssue', 'Size', 'Fresh issue', tile('Fresh issue'), yes(/Fresh Issue[^\n]{0,40}[\d,]{4,} shares/i), yes(/Fresh Issue\s*\|\s*Approx/i), 'ipo_details.freshIssue'),
   F('offerForSale', 'Size', 'Offer for sale', tile('Offer for sale'), yes(/Offer for Sale\s*\|?\s*[\d,]{4,} shares/i), yes(/Offer for Sale\s*\|\s*Approx/i), 'ipo_details.ofsIssue'),
   F('netOffer', 'Size', 'Net offer to public', has(/Net offer[^\n]*\n?\s*[\d,]{4,}/i), yes(/net offer (to the public )?is [\d,]{4,}/i)),
-  F('marketMakerName', 'Size', 'Market maker', followed(/Market maker[^\n]*\n/), yes(/Market Maker[^\n]{0,30}\n?\s*[A-Z][a-z]+/), never, 'ipo_details.marketMakerName'),
+  F('marketMakerName', 'Size', 'Market maker', followed(/(?:^|\n)[ \t]*Market [Mm]aker(?:[ \t]*\n|(?=[A-Z]))/), yes(/Market Maker[^\n]{0,30}\n?\s*[A-Z][a-z]+/), never, 'ipo_details.marketMakerName'),
   F('sharesBefore', 'Size', 'Shares before the issue', has(/Shares? (outstanding )?before (the )?(issue|offer)/i), yes(/Share Holding Pre Issue\s*\|?\s*[\d,]{4,}/i), never, 'ipo_details.sharesPreIssue'),
   F('sharesAfter', 'Size', 'Shares after the issue', has(/Shares? (outstanding )?after (the )?(issue|offer)\s*\n?\s*\|?\s*[\d,]{4,}/i), yes(/Share Holding Post Issue\s*\|?\s*[\d,]{4,}/i), never, 'ipo_details.sharesPostIssue'),
   F('openDate', 'Timetable', 'Open date', event('Opens'), yes(/IPO Opens/i), yes(/IPO Opens|IPO Open/i), 'ipos.openDate'),
@@ -130,8 +130,8 @@ export const FIELDS = [
   F('about', 'About', 'About the company', followed(/\n## Business Model[ \t]*\n/), yes(/## About /), yes(/## About Company/), 'ipos.companyDescription'),
   F('strengths', 'About', 'Competitive strengths', followed(/## (Company|Competitive) strengths[^\n]*\n(As stated[^\n]*\n)?/i), yes(/Competitive Strengths/i), yes(/## Strengths/), 'ipo_details.competitiveStrengths'),
   F('reservationPct', 'Reservation', 'Reservation by category (%)', has(/## Issue reservation|Share allocation across/i), yes(/## Issue Reservation/), yes(/## Issue Reservation/), 'reservation'),
-  F('reservationShares', 'Reservation', 'Shares reserved per category', has(/Shares Offered \| Max Allottees \|[\s\S]{0,600}?%\s*\|\s*\d[\d,]{2,}|Shares reserved/i), yes(/Investor Category \|/i), yes(/Investor Category \| Shares Offered/i), 'reservation'),
-  F('maxAllottees', 'Reservation', 'Maximum allottees', has(/%\s*\|\s*\d[\d,]*\s*\|\s*\d[\d,]*\s*\||Maximum (retail )?allottees\s*\n\s*\d/i), yes(/Max Allottees[\s\S]{0,900}?%\s*\|\s*\d[\d,]*\s*\|/i), never),
+  F('reservationShares', 'Reservation', 'Shares reserved per category', has(/Shares Offered \| Max Allottees \|[\s\S]{0,600}?%\s*\|\s*\d[\d,]{2,}/i), yes(/Investor Category \|/i), yes(/Investor Category \| Shares Offered/i), 'reservation'),
+  F('maxAllottees', 'Reservation', 'Maximum allottees', has(/%\s*\|\s*\d[\d,]*\s*\|\s*(?:sNII )?\d[\d,]*\*?(?:bNII \d[\d,]*\*?)?\s*\||Maximum (retail )?allottees\s*\n\s*\d/i), yes(/Max Allottees[\s\S]{0,900}?%\s*\|\s*\d[\d,]*\s*\|/i), never),
   F('lotTable', 'Lot', 'Lot table', has(/Application \| Lots \| Shares/), yes(/Retail \(Min\)/i), yes(/Retail\) \(Min\)/i), 'ipos.lotSize'),
   F('anchorFigures', 'Anchor', 'Anchor date, shares, amount', tile('Anchor Portion'), yes(/Anchor Portion/i), never, 'anchor'),
   F('anchorList', 'Anchor', 'Anchor investor list', followed(/## Individual Investor Allocations[^\n]*\n/), never, yes(/## IPO Anchor Investors/), 'anchor'),
@@ -152,8 +152,8 @@ export const FIELDS = [
   F('priceToBook', 'KPIs', 'Price to book', has(/(^|\n)\s*Price[- ]to[- ]Book( Value)?(,[^\n]*)?\s*\n\s*-?\d/i), yes(/P\/B \(x\) \|[^\n]*\d/i), never, 'financial_data.priceToBook'),
   F('pe', 'KPIs', 'P/E', has(/P\/E[^\n]{0,40}(\n|\|)\s*-?\d/i), yes(/P\/E \(x\) \|\s*-?\d/i), yes(/P\/E Ratio \|\s*-?\d/i), 'financial_data.peRatio'),
   F('objects', 'Objects', 'Objects of the issue', (t) => (/\nS\.No \| Description \| Amount/.test(t) ? value(true) : followed(/## Objects of the (issue|offer)[^\n]*\n/i)(t)), yes(/## IPO Objects of the Issue/i), yes(/## Objects of the Issue/i), 'ipos.objectives'),
-  F('holdingBefore', 'Shareholding', 'Promoter holding before the issue', has(/(Promoter Holding,? Pre[- ]Issue|Pre-issue|Pre-Offer|Before the issue)[^\n]{0,60}\n?[^\n]{0,20}\d+\.\d+%/i), yes(/Promoter and Promoter Group \|\s*\d/i), yes(/Promoter and Promoter Group \|\s*\d/i), 'promoterHolding'),
-  F('holdingAfter', 'Shareholding', 'Promoter holding after the issue', has(/(Promoter Holding,? Post[- ]Issue|Post-issue|Post-Offer|After the issue)[^\n]{0,60}\n?[^\n]{0,20}\d+\.\d+%/i), yes(/Promoter and Promoter Group \|\s*[\d.]+%\s*\|\s*\d/i), yes(/Promoter and Promoter Group \|\s*[\d.]+%\s*\|\s*\d/i), 'promoterHolding'),
+  F('holdingBefore', 'Shareholding', 'Promoter holding before the issue', has(/(Promoter(?: Holding| and Promoter Group)?,? Pre[- ]Issue|Pre-issue|Pre-Offer|Before the issue)[^\n]{0,60}\n?[^\n]{0,20}\d+\.\d+%/i), yes(/Promoter and Promoter Group \|\s*\d/i), yes(/Promoter and Promoter Group \|\s*\d/i), 'promoterHolding'),
+  F('holdingAfter', 'Shareholding', 'Promoter holding after the issue', has(/(Promoter(?: Holding| and Promoter Group)?,? Post[- ]Issue|Post-issue|Post-Offer|After the issue)[^\n]{0,60}\n?[^\n]{0,20}\d+\.\d+%/i), yes(/Promoter and Promoter Group \|\s*[\d.]+%\s*\|\s*\d/i), yes(/Promoter and Promoter Group \|\s*[\d.]+%\s*\|\s*\d/i), 'promoterHolding'),
   F('promoterNames', 'Shareholding', 'Promoter names', followed(/\nPromoters[ \t]*\n(Total shares held[^\n]*\n)?/), yes(/Company Promoters:/i), yes(/is the company's promoter/i), 'promoters'),
   F('peers', 'Peers', 'Recently listed in the same industry', followed(/## Recently listed[^\n]*\n/i), yes(/Recently Listed/i), never, 'peers'),
   F('registrar', 'Contacts', 'Registrar name', followed(/## Registrar (to the issue|contact)[ \t]*\n/), yes(/## IPO Registrar/), yes(/(^|\n)Registrar\s*\n/), 'ipos.registrar'),
@@ -198,8 +198,8 @@ export function notApplicable(key, { today, segment, status, openDate, listingDa
 }
 
 const PROVEN = new Set(['NOT_ANNOUNCED_YET', 'NOT_APPLICABLE', 'NOT_IN_FILING']);
-// No page, live or rendered with every switch on, has ever printed these: neither a pass nor a fail.
-export const NOT_MEASURABLE = new Set(['marketMakerName']);
+// A field no page is able to print would be neither a pass nor a fail. None today.
+export const NOT_MEASURABLE = new Set();
 export const PASS = new Set(['value', 'not_applicable', 'valid_reason']);
 export const CLASSES = ['value', 'not_applicable', 'valid_reason', 'not_measurable', 'fail_two_sites', 'fail_one_site', 'fail_no_proof'];
 

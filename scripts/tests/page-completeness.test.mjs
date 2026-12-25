@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { pageText, readSitePage, readOtherSite, notApplicable, classify, parseSharedList, unknownNoteWording, REASON_TEXT, FIELDS, NOT_MEASURABLE, PASS } from '../lib/page-completeness.mjs';
 import { WATCHED } from '../ops/scheduled-staleness.mjs';
 
@@ -176,17 +177,39 @@ test('the reason wording and keys come from the list the page uses', () => {
 test('every measured field is read as shown on at least one real or rendered page', () => {
   const pages = [atomberg, utazzo, fx('site-2184-full-main.html'), fx('site-2184-full-sme.html')].map((p) => readSitePage(p));
   const neverRead = FIELDS.map((f) => f.key).filter((k) => !pages.some((r) => r[k].value));
-  assert.deepEqual(neverRead, [...NOT_MEASURABLE]);
-});
-
-test('a field no page prints is neither a pass nor a fail', () => {
-  const blank = { value: false, words: null };
-  assert.equal(classify({ key: 'marketMakerName', ours: blank, na: null, cg: true, ipw: true }), 'not_measurable');
-  assert.equal(classify({ key: 'lotSize', ours: blank, na: null, cg: true, ipw: true }), 'fail_two_sites');
-  assert.ok(!PASS.has('not_measurable'));
+  assert.deepEqual(neverRead, ['marketMakerName'], 'covered by the saved page text tests below');
 });
 
 test('blank blocks are not read as shown by the wider patterns', () => {
   const r = readSitePage('## Business Model\nNot confirmed yet\n## Company strengths\nNot confirmed yet\nObjects of the Issue\nIPO objectives not available\nCategory | Reservation % | Shares Offered | Max Allottees |\nRetail | 100% | N/A | N/A |\nPrice to book\nNot confirmed yet\n');
   for (const key of ['about', 'strengths', 'objects', 'reservationShares', 'maxAllottees', 'priceToBook']) assert.equal(r[key].value, false, key);
+});
+
+// Row E-page-score-fix: four miscounts found on the live pages of 25 Dec 2026, each on saved page text.
+const saved = (f) => readSitePage(fs.readFileSync(new URL(`./fixtures/page-completeness/${f}`, import.meta.url), 'utf8'), '2026-12-26');
+
+test('the note "not the number of shares reserved" is not a count of shares reserved', () => {
+  assert.equal(saved('text-limits-note.txt').reservationShares.value, false);
+  const counts = saved('text-reservation-counts.txt');
+  assert.equal(counts.reservationShares.value, true);
+  assert.equal(counts.maxAllottees.value, true, 'maximum allottees printed under multi-line category cells');
+});
+
+test('a market maker is read from its own line, never from the subscription row', () => {
+  assert.equal(saved('text-market-maker-subscription.txt').marketMakerName.value, false);
+  assert.equal(saved('text-market-maker.txt').marketMakerName.value, true);
+  assert.deepEqual([...NOT_MEASURABLE], []);
+});
+
+test('promoter holding under "Promoter and Promoter Group, Pre Issue" is read', () => {
+  const got = saved('text-promoter-holding.txt');
+  assert.equal(got.holdingBefore.value, true);
+  assert.equal(got.holdingAfter.value, true);
+});
+
+test('the full page score (Python: cells, verdicts, field list) passes its own tests', () => {
+  const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/tests', '-p', 'page_score_test.py'], {
+    cwd: new URL('../..', import.meta.url), encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, `${run.error?.message ?? ''}\n${run.stderr}`);
 });
