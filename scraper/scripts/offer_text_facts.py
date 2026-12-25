@@ -664,7 +664,7 @@ def _has_orphan_line(block):
 
 def _confirmed_text_table(page_texts):
     """A table whose rows carry no ruling lines, read from the running text and kept only when a second
-    printing of it in the same document states the same amounts and no other (OD-334)."""
+    printing of it in the same document states the same amounts and no other (OD-337)."""
     read = objects_of_offer.read_objects_of_offer(page_texts)
     if read["state"] != "TABLE":
         return None
