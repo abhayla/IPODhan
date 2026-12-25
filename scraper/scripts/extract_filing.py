@@ -1818,7 +1818,15 @@ def _advert_face_value_misread(face, floor, whole, split_face):
             return None
         if times > 0 and abs(floor / face - times) > 0.02 * times:
             return "face_value_contradicts_floor_multiple"
+        if times > 0:
+            return None
+    # With no multiple to check against: "Rs 10" read as 710 (the glyph as a leading 7).
+    if face in _GLYPH_SEVEN_FACE_VALUES:
+        return "face_value_rupee_sign_read_as_seven"
     return None
+
+
+_GLYPH_SEVEN_FACE_VALUES = frozenset(float("7%d" % v) for v in (1, 2, 4, 5, 10, 100))
 
 
 def _put_market_cap(emit, lines, mi, page, doc_unit, floor, cap, fresh_floor, fresh_cap):
