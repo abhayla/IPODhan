@@ -510,7 +510,7 @@ def _parse_pnl_page(text):
     # total income) and would otherwise outscore and displace the KPI table
     # entirely, rather than merely filling its gaps.
     is_kpi_table = bool(re.search(r"key\s+performance\s+indicators", text, re.I))
-    if not (is_kpi_table or re.search(r"(statement|information)\s+of\s+profit\s*(?:and|&)\s*loss", text, re.I)):
+    if not (is_kpi_table or re.search(r"(statement|information|summary)\s+of\s+profit\s*(?:and|&)\s*loss", text, re.I)):
         return None
 
     lines = text.split("\n")
@@ -542,6 +542,8 @@ def _parse_pnl_page(text):
         stacked = _interim_beside_march(window)
         if stacked is not None and _ANOTHER_COMPANYS_SUMMARY.search(text):
             return None
+    if stacked is None:
+        stacked = _mixed_wrapped_columns(window)
     if stacked is None:
         stacked = _stacked_header_columns(window)
     # Ordinal day headings ("30th September") are newly paired: the same refusal applies.
@@ -708,6 +710,36 @@ def _interim_beside_march(window):
             stub = _STUB_YEAR_LINE.match(window[i + 2])
             if stub and int(stub.group(1)) == years[0]:
                 return [None] + years
+    return None
+
+
+# "September 30, September 30, March 31, 2026 March 31, 2025" over "2026 2025": only the dates that did not
+# fit their year on the line have it wrapped below, so neither line alone is a column header.
+_NAMED_DATE = re.compile(
+    r"\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+"
+    r"(\d{1,2}),?(?:\s*(20\d{2})\b)?", re.I)
+
+
+def _mixed_wrapped_columns(window):
+    """column_fy for a header where some dates carry their year and the rest wrap to the next line;
+    None when the window has no such header, "UNRESOLVED" when the two do not pair."""
+    for i in range(len(window) - 2, -1, -1):
+        dates = list(_NAMED_DATE.finditer(window[i]))
+        bare = sum(1 for m in dates if not m.group(3))
+        below = _WRAPPED_YEARS.match(window[i + 1])
+        if not below or not 0 < bare < len(dates) or re.search(r"[A-Za-z0-9]", _NAMED_DATE.sub(" ", window[i])):
+            continue
+        wrapped = below.group(1).split()
+        if len(wrapped) != bare:
+            return "UNRESOLVED"
+        column_fy = []
+        for m in dates:
+            year = int(m.group(3) or wrapped.pop(0))
+            column_fy.append(year if (m.group(1).lower(), int(m.group(2))) == ("march", 31) else None)
+        years = [y for y in column_fy if y is not None]
+        if len(years) < 2 or years != sorted(set(years), reverse=True):
+            return "UNRESOLVED"
+        return column_fy
     return None
 
 

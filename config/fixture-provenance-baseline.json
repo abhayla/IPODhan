@@ -247,6 +247,7 @@
     "scraper/tests/fixtures/field-plan-walk/axiom-rhp-doc-fetcher-staging.json",
     "scraper/tests/fixtures/financial-ratios/vishal-nirmiti-rhp-current-ratio-prose-only.txt",
     "scraper/tests/fixtures/financial-ratios/water-infra-ratios-analysis.txt",
+    "scraper/tests/fixtures/financial-statements/nse-rhp-summary-pnl-wrapped-interim-years.txt",
     "scraper/tests/fixtures/financial-statements/sobo-prospectus-kpi-part-period-header.txt",
     "scraper/tests/fixtures/historical/ather-cg-detail.html",
     "scraper/tests/fixtures/historical/ather-cg-report118.json",
