@@ -275,6 +275,55 @@ describe('a later, better read', () => {
   });
 });
 
+/**
+ * Veritas Finance (staging, 2026-12-25): the draft was once read with profit 4 where it prints 2,450.52, so the
+ * RHP's correct profit looked 600 times wrong and the whole profit row was held. Figures: RHP page 314, Rs million.
+ */
+describe('a draft profit that was misread, beside a final document that proves its own', () => {
+  const netWorth = [23295.54, 27831.75, 31276.62];
+  const draftRows = [row(2024, '11112.03', '4', { unit: 'MILLION', netWorth: '23295.54' })];
+  const final = (pat: number[], ronw: number[] | null = [12.27, 11.52, 11.25], nw = netWorth) =>
+    extraction(
+      {
+        revenue_by_fy: f({ '2024': 11112.03, '2025': 15506.79, '2026': 18442.11 }),
+        pat_by_fy: f({ '2024': pat[0], '2025': pat[1], '2026': pat[2] }),
+        net_worth_by_fy: f({ '2024': nw[0], '2025': nw[1], '2026': nw[2] }),
+        period_figures: f(
+          (ronw ?? []).map((v, i) => ({ fiscalYear: 2024 + i, periodEnd: `${2024 + i}-03-31`, partYear: false, ronw: v }))
+        ),
+      },
+      'MILLION'
+    );
+  const deps = () => makeDeps({ rows: draftRows, statements: statementReceipts('DRHP', draftRows), financial: [] });
+  const printed = [2450.52, 2951.12, 3303.95];
+
+  it('writes the profit of every year', async () => {
+    const s = deps();
+    await persist(s.deps, final(printed), 'RHP');
+    expect(s.column('pat')).toEqual({ 2024: '2450.52', 2025: '2951.12', 2026: '3303.95' });
+    expect(s.fd.profitFy2024).toBe('245.05');
+  });
+
+  it('writes it on a later read of a row an earlier read left blank (the stored staging state)', async () => {
+    const rows = [row(2024, '11112.03', null, { unit: 'MILLION', netWorth: '23295.54' }), row(2025, '15506.79', null, { unit: 'MILLION' })];
+    const own = printed.map((v, i) => receipt('RHP', `${2024 + i}:RESTATED`, 'pat', String(v), 'RHP-9'));
+    const s = makeDeps({ rows, statements: [...statementReceipts('DRHP', draftRows), ...own], financial: [] });
+    await persist(s.deps, final(printed), 'RHP');
+    expect(s.column('pat')).toEqual({ 2024: '2450.52', 2025: '2951.12', 2026: '3303.95' });
+  });
+
+  it.each([
+    ['prints no return on net worth', final(printed, null)],
+    ['has a profit ten times its own return', final([24505.2, 29511.2, 33039.5])],
+    ['has profit and net worth both ten times the draft', final([24505.2, 29511.2, 33039.5], undefined, netWorth.map((v) => v * 10))],
+  ])('holds the profit when the final document %s', async (_name, x) => {
+    const s = deps();
+    const summary = await persist(s.deps, x, 'RHP');
+    expect(s.table.get(2025)?.pat ?? null).toBeNull();
+    expect(summary.skipped_failed_check.join()).toContain('financial_statements FY2024/RESTATED pat');
+  });
+});
+
 describe('a second read of a misread document', () => {
   const misread = extraction({ revenue_by_fy: series(1259661, 666048.8, 1359447.9), pat_by_fy: series(3391.31, 1447.87, 4276.11) });
   const own = [2023, 2024, 2025].flatMap((y, i) => [
