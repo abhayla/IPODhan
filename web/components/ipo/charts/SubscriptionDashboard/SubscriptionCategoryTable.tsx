@@ -74,6 +74,8 @@ export function SubscriptionCategoryTable({
   const reserved = isSme ? marketMakerShares(snapshot) : null;
   const categories = categoryRows(snapshot);
   const noOffered = isSme && oneBook === 'NSE' && categories.some((r) => present(r.bid) && !present(r.offered));
+  // The bid book was read (sNII is there) but NII was left out: the maker's bid could not be removed.
+  const niiWithheld = isSme && oneBook === 'NSE' && !present(snapshot.niiSharesBid) && !present(snapshot.niiSubscription) && present(snapshot.sNiiSharesBid);
   const rows = [
     ...categories,
     ...(reserved ? [{ label: 'Market maker (reserved)', times: null, offered: reserved, bid: null }] : []),
@@ -106,6 +108,9 @@ export function SubscriptionCategoryTable({
       </div>
       {noOffered && (
         <p className="mt-1.5 text-xs text-muted-foreground">NSE does not publish shares offered by category for this issue.</p>
+      )}
+      {niiWithheld && (
+        <p className="mt-1.5 text-xs text-muted-foreground">NII bids are blank: NSE&apos;s figure includes the market maker&apos;s own bid, which we cannot separate.</p>
       )}
       {(older || (oneBook && bothExchanges)) && (
         <p className="mt-1.5 text-xs text-muted-foreground">

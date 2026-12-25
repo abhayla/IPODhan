@@ -110,6 +110,7 @@ describe('SubscriptionCategoryTable, category bids without offered shares', () =
     render(<SubscriptionCategoryTable snapshots={[noNii]} bothExchanges={false} isSme individualLabel="Individual" />);
     expect(cells('NII')).toEqual(['NII', '–', '–', '–']);
     expect(screen.queryByRole('row', { name: /^bNII/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/market maker's own bid, which we cannot separate/)).toBeInTheDocument();
   });
   it('says nothing of the kind where offered shares are there', () => {
     render(<SubscriptionCategoryTable snapshots={[sagar]} bothExchanges={false} isSme />);

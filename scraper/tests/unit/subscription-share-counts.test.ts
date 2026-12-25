@@ -125,12 +125,26 @@ describe('NSE SME category bids (ipo-detail bidDetails)', () => {
     expect(r.niiSharesBid).toBeUndefined();
     expect(r.bNiiSharesBid).toBeUndefined();
   });
-  it('keeps NII where it is smaller than the reserved portion, so the market maker is not in it', () => {
+  it('leaves NII blank below the reserved portion too: the maker can bid less than it (one corporate, 3,36,000)', () => {
     const early = {
       ...green,
-      bidDetails: [{ srNo: '2', noOfshareBid: '1000' }, { srNo: '2.1', noOfshareBid: '1000' }, { srNo: null, noOfshareBid: '1000' }],
+      bidDetails: [
+        { srNo: '2', noOfshareBid: '336000', noofapplication: '1' },
+        { srNo: '2.1', noOfshareBid: '336000', noofapplication: '1' },
+        { srNo: '2.1(a)', noOfshareBid: '336000', noofapplication: '1' },
+        { srNo: null, noOfshareBid: '336000' },
+      ],
     };
-    expect(transformSmeBidDetails(early, 'GREENASIA', 'x')).toMatchObject({ niiSharesBid: 1000, bNiiSharesBid: 1000 });
+    const r = transformSmeBidDetails(early, 'GREENASIA', 'x')!;
+    expect(r.niiSharesBid).toBeUndefined();
+    expect(r.bNiiSharesBid).toBeUndefined();
+  });
+  it('keeps a NII of zero, which holds no market maker bid', () => {
+    const none = {
+      ...green,
+      bidDetails: [{ srNo: '2', noOfshareBid: '0' }, { srNo: '3', noOfshareBid: '2000' }, { srNo: null, noOfshareBid: '2000' }],
+    };
+    expect(transformSmeBidDetails(none, 'GREENASIA', 'x')).toMatchObject({ niiSharesBid: 0, retailSharesBid: 2000 });
   });
   it('leaves the after-close fill free to complete NII and bNII', () => {
     const stored = transformSmeBidDetails(eventions, 'EVENTIONS', 'Eventions')!;

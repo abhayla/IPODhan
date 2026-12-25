@@ -260,12 +260,13 @@ function marketMakerPortion(detail: NSESmeDetailPayload): number | undefined {
 /**
  * NSE's NII rows hold the market maker's own bid, which is not a public bid (OD-277). It comes out of
  * NII and bNII only where its application is there to see: one application for exactly the reserved
- * shares. NII bids below that portion cannot hold it. Otherwise both stay blank.
+ * shares. Otherwise both stay blank, also below that portion: a maker can bid less than it (Green
+ * Asia bid 3,36,000 of 3,55,200). Only a NII of zero surely holds no maker bid.
  */
 function removeMarketMakerBid(reading: ScrapedSubscription, detail: NSESmeDetailPayload): void {
   const reserved = marketMakerPortion(detail);
   const bid = reading.niiSharesBid;
-  if (bid === undefined || (reserved && bid < reserved)) return;
+  if (!bid) return;
   const own = (detail.bidDetails ?? []).find(
     (row) => normalizeSrNo(row?.srNo).startsWith('2.1(') && parseShares(row?.noOfshareBid) === reserved && parseShares(row?.noofapplication) === 1
   );
