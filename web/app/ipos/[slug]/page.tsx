@@ -88,11 +88,12 @@ import { FieldExtractionFailuresRepository } from '@/lib/repositories/field-extr
 import { countsBlankInFiling } from '@/lib/ipo-detail/counts-blank';
 import { readAboutSource } from '@/lib/ipo-detail/about-source';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { shareActionInForce } from '@ipodhan/shared/utils/share-action';
 import { logger } from '@/lib/logger';
 import { computeListingNotConfirmed } from '@/lib/services/listing-not-confirmed';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
-import { PriceSinceListingSection } from '@/components/ipo-detail/PriceSinceListingSection';
+import { PriceSinceListingSection, ShareActionNotice } from '@/components/ipo-detail/PriceSinceListingSection';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { priceSinceListing, type PriceSinceListing } from '@ipodhan/shared/utils/price-since-listing';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
@@ -365,13 +366,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const issuePriceForHistory = listingPerformance?.issuePrice ??
     (ipo.priceRangeMin === ipo.priceRangeMax ? ipo.priceRangeMax ?? null : null);
   let priceAfterListing: PriceSinceListing | null = null;
+  const shareAction = listingPerformance?.shareActionExDate && shareActionInForce(listingPerformance.shareActionExDate, istDayIso())
+    ? { exDate: listingPerformance.shareActionExDate, note: listingPerformance.shareActionNote ?? 'Bonus or share split' }
+    : null;
   // The bonus/split record lives on the listing row: without one, nothing says the prices are comparable.
   if (ipo.status === 'LISTED' && !listingNotConfirmed && listingPerformance) {
     try {
       const closes = await new ListingPerformanceRepository(db, getRedisClient()).findDailyCloses(ipo.id);
-      const shareAction = listingPerformance.shareActionExDate
-        ? { exDate: listingPerformance.shareActionExDate, note: listingPerformance.shareActionNote ?? 'Bonus or share split' }
-        : null;
       priceAfterListing = priceSinceListing(closes, { listingDate: ipo.listingDate, issuePrice: issuePriceForHistory, today: istDayIso(), shareAction });
     } catch (error) {
       logger.warn({ slug: ipo.slug, err: error instanceof Error ? error.message : String(error) }, '[ipo-page] price-after-listing read failed');
@@ -814,6 +815,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {/* 3b. Share price after listing (listed only) */}
             {priceAfterListing && <PriceSinceListingSection price={priceAfterListing} />}
+            {!priceAfterListing && shareAction && ipo.status === 'LISTED' && !listingNotConfirmed && (
+              <ShareActionNotice action={shareAction} />
+            )}
 
             {ipo.status === 'LISTED' &&
              listingPerformance &&
