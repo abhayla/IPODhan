@@ -74,8 +74,13 @@ def parse_peer_table(table, issuer_name=None):
     rows = []  # (record, group) - group None above every divider
     group = None
     any_divider = False
+    issuer_labelled = False
 
     for row in table[header_rows:]:
+        if any_divider and _ISSUER_DIVIDER.match(" ".join(" ".join(c or "" for c in row).split())):
+            group = None  # "Issuer Company" printed under the peers: its row follows
+            issuer_labelled = True
+            continue
         if is_divider_row(row):
             # Everything after this line is a comparator. Before it, the issuer.
             group = group_of(divider_listed_status(row))
@@ -104,10 +109,11 @@ def parse_peer_table(table, issuer_name=None):
         rows.append((record, group))
 
     issuer, peers = split_issuer_and_peers(rows, any_divider, issuer_name)
-    return {"issuer": issuer, "peers": peers, "columns": columns}
+    return {"issuer": issuer, "peers": peers, "columns": columns, "issuer_labelled": issuer_labelled}
 
 
 _NAME_TAIL_MAX = 40
+_ISSUER_DIVIDER = re.compile(r"^(?:the\s+)?issuer(?:\s+company)?\s*[*#:]*$", re.I)
 # An "Average of Listed Peers" or "Industry P/E" row is arithmetic, not a company.
 _SUMMARY_ROW = re.compile(r"^(?:peer\s+|industry\s+)?(average|median|mean|industry|highest|lowest)\b", re.I)
 # A wrapped name's last line ends in the company's legal form. Requiring that

@@ -70,6 +70,8 @@ import { reserveDailyAttempt, clearAttemptGap } from './scheduler/daily-attempt-
 import { runListingExistenceJob } from './scheduler/jobs/listing-existence-job.js';
 import { runClosedListedWitnessJob } from './scheduler/jobs/closed-listed-witness-job.js';
 import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
+import { runLinkedFinalDocWake, linkedFinalDocStallDeps } from './services/linked-final-doc-wake.js';
+import { checkLinkedFinalDocStall } from './services/linked-final-doc-stall-monitor.js';
 import {
   isDiscoveryDue,
   isBiddingHoursIST,
@@ -1833,6 +1835,7 @@ export async function main() {
     // steps or post-steps (the closedIpoJob post-step below is gone, item 2).
     if (job === 'closed') {
       const closedExitCode = await runClosedIpoWake();
+      await runLinkedFinalDocWake(); // OD-344, after scraper:cycle is released
       await finishRun();
       process.exit(closedExitCode);
       return;
@@ -2728,6 +2731,14 @@ async function triggerDataQualityWatchdog(): Promise<StepResult> {
     const reason = error instanceof Error ? error.message : String(error);
     logger.error({ error: reason }, 'Price-job stall check failed (non-fatal)');
     failures.push(`price-job-stall: ${reason}`);
+  }
+
+  try {
+    await checkLinkedFinalDocStall(linkedFinalDocStallDeps(new Date()));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    logger.error({ error: reason }, 'Linked final document stall check failed (non-fatal)');
+    failures.push(`linked-final-doc-stall: ${reason}`);
   }
 
   try {

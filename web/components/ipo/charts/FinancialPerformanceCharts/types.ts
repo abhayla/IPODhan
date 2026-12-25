@@ -11,7 +11,7 @@
  */
 export interface FinancialDataFromDB {
   /** The full fiscal year behind each period figure shown (`hideUnprovenPeriodFigures`). */
-  periodYears?: Partial<Record<'roe' | 'ronw' | 'eps' | 'peRatio', number>>;
+  periodYears?: Partial<Record<'roe' | 'ronw' | 'eps' | 'peRatio' | 'debtToEquity' | 'netWorth' | 'currentRatio' | 'inventoryTurnover', number>>;
   id: string;
   ipoId: string;
 
@@ -201,11 +201,11 @@ export interface FinancialPerformanceChartsProps {
   /** IPO lifecycle status (UPCOMING/OPEN/CLOSED/LISTED) — drives status-aware empty-state copy */
   status?: string;
 
-  /** Industry benchmark data (optional) */
-  industryBenchmarks?: IndustryBenchmarks;
+  /** Columns whose stored value an admin saved (OD-102): final, shown with no year. */
+  adminFinal?: readonly string[];
 
-  /** Peer comparison data (optional) */
-  peerData?: PeerData[];
+  /** Whether the document figure tables are on the page (they print total assets). */
+  documentTables?: boolean;
 
   /** Initial expanded state (default: false) */
   defaultExpanded?: boolean;
@@ -269,32 +269,10 @@ export interface EBITDAChartProps {
  * Component Props: FinancialRatiosGrid
  */
 export interface FinancialRatiosGridProps {
-  /** Financial data from database */
-  financialData: FinancialDataFromDB;
-
-  /** Industry benchmarks for comparison (optional) */
-  industryBenchmarks?: IndustryBenchmarks;
-
-  /** Show comparison with industry (default: false) */
-  showComparison?: boolean;
+  /** The cards to draw (`prepareFinancialRatios`, `prepareStoredAmounts`). */
+  ratios: FinancialRatioItem[];
 }
 
-/**
- * Data completeness result
- */
-export interface DataCompletenessResult {
-  /** Percentage of available data (0-100) */
-  percentage: number;
-
-  /** Number of fields with data */
-  filledFields: number;
-
-  /** Total number of fields checked */
-  totalFields: number;
-
-  /** Fields that are missing */
-  missingFields: string[];
-}
 
 /**
  * Growth trend result
