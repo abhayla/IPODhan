@@ -1005,6 +1005,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
                   countsBlankInFiling={countsBlankInFiling(openFailures, documents)}
+                  noAnchorPortion={blankReasons.noAnchorStated === true}
                 />
                 {isMainboard && <BidLimitsTable />}
               </section>

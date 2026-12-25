@@ -44,6 +44,7 @@ import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 import offer_timetable  # noqa: E402 — pure-python, stdlib only
 import fresh_issue_amount  # noqa: E402 — pure-python, stdlib only
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
+from anchor_portion_statement import NO_ANCHOR_REASON, read_no_anchor_page  # noqa: E402 — stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
 
 # W-178c round 2: how long this process waits to acquire the box lock before
@@ -4017,6 +4018,9 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
             emit.refuse("pre_ipo_placement", "conflict", placed_page, "pre_ipo_placement_stated", why)
         else:
             emit.null("pre_ipo_placement", why)
+        no_anchor_page = read_no_anchor_page(page_texts)
+        if no_anchor_page is not None:
+            emit.null("anchor_portion", NO_ANCHOR_REASON, no_anchor_page)
 
     # #545. The promoters, from the cover statement every offer document prints.
     # Only the price band ad read it before, so an IPO filed as RHP/DRHP alone
