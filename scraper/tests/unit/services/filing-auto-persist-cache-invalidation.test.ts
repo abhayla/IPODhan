@@ -126,6 +126,13 @@ describe('the reader answers are saved with a completed read (OD-358)', () => {
     expect(insertMock).not.toHaveBeenCalled();
   });
 
+  it('still upserts them when the cache invalidation fails', async () => {
+    invalidateForIpoMock.mockRejectedValueOnce(new Error('redis down'));
+    upsertMock.mockClear();
+    await buildAutoPersistDeps({} as never).setDocumentExtractionState({ documentId: 'doc-1', status: 'COMPLETED', fieldAnswers });
+    expect(upsertMock).toHaveBeenCalled();
+  });
+
   it('never fails the read when the answers cannot be written', async () => {
     upsertMock.mockRejectedValueOnce(new Error('relation does not exist'));
     await expect(
