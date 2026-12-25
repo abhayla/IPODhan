@@ -3,7 +3,7 @@
  * input is missing or the parts do not agree; off outside staging.
  */
 import { describe, it, expect } from 'vitest';
-import { computedUpiCutoff, netOfferShares, type NetOfferInput } from '@/lib/ipo-detail/derived-fields';
+import { computedUpiCutoff, netOfferShares, shownPrintedNetOffer, type NetOfferInput } from '@/lib/ipo-detail/derived-fields';
 
 // Runwal Enterprises as its page prints it: 1,63,98,962 shares, 1,20,274 reserved for employees.
 const RUNWAL: NetOfferInput = {
@@ -61,5 +61,24 @@ describe('computedUpiCutoff', () => {
     expect(computedUpiCutoff({ ...ipo, closeDate: null })).toBeNull();
     expect(computedUpiCutoff({ ...ipo, openDate: '2027-01-02' })).toBeNull();
     expect(computedUpiCutoff({ ...ipo, offeringType: 'RIGHTS' })).toBeNull();
+  });
+});
+
+describe('shownPrintedNetOffer (OD-351)', () => {
+  const base = { stored: 26_300_000, documents: [{ type: 'RHP' }], issueShares: 26_400_000, employee: 100_000, marketMaker: null };
+
+  it('shows the printed row', () => {
+    expect(shownPrintedNetOffer(base)).toBe(26_300_000);
+    expect(shownPrintedNetOffer({ ...base, issueShares: null })).toBe(26_300_000);
+  });
+
+  it('withholds it while a corrigendum is on file', () => {
+    expect(shownPrintedNetOffer({ ...base, documents: [{ type: 'CORRIGENDUM' }] })).toBeNull();
+    expect(shownPrintedNetOffer({ ...base, documents: [{ type: 'RHP', url: 'https://x/corrigendum.pdf' }] })).toBeNull();
+  });
+
+  it('withholds a figure above the offer less the reservations held', () => {
+    expect(shownPrintedNetOffer({ ...base, issueShares: 20_000_000 })).toBeNull();
+    expect(shownPrintedNetOffer({ ...base, issueShares: 26_300_000 })).toBeNull();
   });
 });

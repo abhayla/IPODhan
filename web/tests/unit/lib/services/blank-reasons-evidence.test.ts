@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankEvidence, fixedPriceByExchange, loadBlankReasons, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
 import { groupBlankReasons } from '@/lib/ipo-detail/blank-reason';
 import { EXTRACTOR_VERSION } from '../../../../../scraper/src/services/extractor-version-floors';
@@ -135,6 +135,9 @@ describe('the note never names what the page shows (E-c38-untrue-page-statements
       financialData: null, statements: [year], ...over,
     } as Parameters<typeof loadBlankReasons>[1]);
 
+  beforeEach(() => { vi.stubEnv('ENABLE_DOCUMENT_FINANCIAL_TABLES', 'true'); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it('drops ratios the yearly tables print, and price to book the valuation card prints', async () => {
     const reasons = await load({ priceToBook: 2.7 });
     for (const key of ['financial_data.eps', 'financial_data.roe', 'financial_data.roce', 'financial_data.debtToEquity', 'financial_data.priceToBook']) {
@@ -146,6 +149,13 @@ describe('the note never names what the page shows (E-c38-untrue-page-statements
     const reasons = await load({ statements: [{ ...year, roce: null }] });
     expect(reasons['financial_data.roce']).toBe('UNCONFIRMED');
     expect(reasons['financial_data.priceToBook']).toBe('UNCONFIRMED');
+  });
+
+  it('keeps ROCE and debt to equity in the note where the document tables are switched off', async () => {
+    vi.stubEnv('ENABLE_DOCUMENT_FINANCIAL_TABLES', 'false');
+    const reasons = await load();
+    expect(reasons).toHaveProperty(['financial_data.roce']);
+    expect(reasons).toHaveProperty(['financial_data.debtToEquity']);
   });
 
   it('says only the holding after the issue is missing when the one before is shown', async () => {

@@ -49,3 +49,20 @@ export function computedUpiCutoff(i: {
   if (i.openDate && i.openDate > i.closeDate) return null;
   return UPI_RULE_TEXT;
 }
+
+/**
+ * OD-351: the offer document's own "Net Offer" row, or null when it may not be shown: a corrigendum
+ * can revise it, and a figure above the offer less the reservations we hold is from an older offer size.
+ */
+export function shownPrintedNetOffer(i: {
+  stored: number | null | undefined;
+  documents: ReadonlyArray<{ type: string; url?: string | null }> | null | undefined;
+  issueShares?: number | null;
+  marketMaker?: number | null;
+  employee?: number | null;
+}): number | null {
+  if (i.stored === null || i.stored === undefined) return null;
+  if ((i.documents ?? []).some((d) => d.type === 'CORRIGENDUM' || /corrigend/i.test(d.url ?? ''))) return null;
+  if (i.issueShares && i.stored > i.issueShares - (i.marketMaker ?? 0) - (i.employee ?? 0)) return null;
+  return i.stored;
+}

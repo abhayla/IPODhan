@@ -17,7 +17,7 @@ import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { notApplicableFieldKeys, type ApplicabilityIpo } from '@/lib/ipo-field-applicability';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
-import { statedReturns } from '@/lib/ipo-detail/document-financials';
+import { documentFinancialTablesOn, statedReturns } from '@/lib/ipo-detail/document-financials';
 import { computedUpiCutoff } from '@/lib/ipo-detail/derived-fields';
 import { refusedColumns } from '@/lib/ipo-detail/blank-label';
 import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
@@ -261,6 +261,8 @@ export async function loadBlankReasons(
   // The yearly tables print these from the statement rows, so a blank stored column is not a blank page.
   const printed = (...columns: string[]) =>
     (served.statements as ReadonlyArray<Row>).some((r) => columns.some((c) => filled(r[c])));
+  // ROCE and debt to equity appear only in the document tables, which a frozen page does not render.
+  const tablesShown = documentFinancialTablesOn() && ipo.status !== 'WITHDRAWN' && ipo.status !== 'DELISTED';
 
   const has: Record<BlankFieldKey, boolean> = {
     'ipos.priceRangeMax': filled(price),
@@ -312,8 +314,8 @@ export async function loadBlankReasons(
     'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps) || printed('epsBasic', 'epsDiluted'),
     'financial_data.peRatio': filled(f.peRatio),
     'financial_data.roe': filled(stated?.roe ?? f.roe) || printed('roe', 'ronw'),
-    'financial_data.roce': filled(f.roce) || printed('roce'),
-    'financial_data.debtToEquity': filled(f.debtToEquity) || printed('debtToEquity'),
+    'financial_data.roce': filled(f.roce) || (tablesShown && printed('roce')),
+    'financial_data.debtToEquity': filled(f.debtToEquity) || (tablesShown && printed('debtToEquity')),
     'financial_data.priceToBook': filled(served.priceToBook ?? f.priceToBook),
     'ipos.objectives': filled(row.objectives),
     promoterHolding: filled(f.promoterHoldingPreIssue) && filled(f.promoterHoldingPostIssue),

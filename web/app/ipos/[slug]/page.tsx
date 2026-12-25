@@ -27,7 +27,7 @@ import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
 import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
-import { computedUpiCutoff, netOfferShares } from '@/lib/ipo-detail/derived-fields';
+import { computedUpiCutoff, netOfferShares, shownPrintedNetOffer } from '@/lib/ipo-detail/derived-fields';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
@@ -525,10 +525,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     }
   );
   const blank = blankLabels(blankReasons);
-  // OD-351: the offer document's own row. A corrigendum can revise it, so it is not shown while one is on file.
-  const printedNetOffer = (documents ?? []).some((d) => d.type === 'CORRIGENDUM' || /corrigend/i.test(d.url ?? ''))
-    ? null
-    : (ipoDetails?.netOfferShares ?? null);
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -539,6 +535,15 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
   // The prospectus supersedes the price-band ad when both were extracted.
   const valuation = printedValuation(valuationRows);
+
+  // OD-351: the offer document's own row.
+  const printedNetOffer = shownPrintedNetOffer({
+    stored: ipoDetails?.netOfferShares,
+    documents,
+    issueShares: toNum(valuation?.totalSharesAtCap ?? null),
+    marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
+    employee: toNum(ipoDetails?.employeeSharesOffered ?? null),
+  });
 
   // RHP filing date — the date the prospectus was filed, not when we fetched it.
   const rhpFilingDate =

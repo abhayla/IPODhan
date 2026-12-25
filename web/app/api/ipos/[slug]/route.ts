@@ -8,6 +8,7 @@
  * @returns {IPODetailResponse} Comprehensive IPO data with relationships
  */
 
+import { shownPrintedNetOffer } from '@/lib/ipo-detail/derived-fields';
 import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
@@ -227,7 +228,16 @@ export async function GET(
         ),
       }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
-      ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
+      // The printed net offer is withheld here exactly as on the page.
+      ipoDetails: ipoWithRelations.ipoDetails
+        ? {
+            ...ipoWithRelations.ipoDetails,
+            netOfferShares: shownPrintedNetOffer({
+              stored: ipoWithRelations.ipoDetails.netOfferShares,
+              documents: ipoWithRelations.documents,
+            }),
+          }
+        : null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
       listingPerformance: servedListingDay(ipoWithRelations.listingPerformance ?? null),
