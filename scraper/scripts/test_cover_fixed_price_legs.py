@@ -62,3 +62,13 @@ def test_a_draft_cover_with_no_amounts_says_the_price_is_not_determined():
     field = emit.fields["fresh_issue_amount"]
     assert field.get("value") is None
     assert "unit_unknown" not in str(field)
+
+
+def test_a_total_that_is_not_shares_x_price_is_reported_as_refused_not_as_unprinted():
+    fresh_only = META.split(", COMPRISING")[0].replace("1,617.62", "1,161.76") \
+        + ". THE ENTIRE ISSUE IS A FRESH ISSUE. OFFER FOR SALE: NIL"
+    emit = E.Emitter("x")
+    E.extract_offering_headline([(0, fresh_only)], emit, "SME", "lakhs", doc_type="PROSPECTUS")
+    field = emit.fields["fresh_issue_amount"]
+    assert field.get("value") is None
+    assert "aggregate withheld" in str(field) and "no aggregate amount printed" not in str(field)

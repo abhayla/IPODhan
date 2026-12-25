@@ -3638,7 +3638,9 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
                       cover_page)
         emit.null("issue_structure", "fresh/OFS split not readable from the cover", cover_page)
     elif doc_amount is None:
-        if uncheckable and amount is not None:
+        if arithmetic_ok is False:
+            reason = "aggregate withheld: %s" % arithmetic_detail
+        elif uncheckable and amount is not None:
             reason = "aggregate withheld: identity uncheckable (no price/shares)"
         elif amount is not None and (doc_unit is None or amount_unit is None):
             reason = "unit_unknown"
