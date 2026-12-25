@@ -1,6 +1,7 @@
 """python3 scripts/tests/page_proofs_test.py"""
 import datetime as dt, os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib'))
+import page_compare as C
 import page_proofs as P
 
 def cells(**kv):
@@ -54,6 +55,15 @@ class Exchange(unittest.TestCase):
         rows = P.bhav_rows('NSE', self.CSV)
         out = P.exchange_proofs(c, when, {'NSE': 'ABC'}, lambda ex, d: rows if ex == 'NSE' and d == dt.date(2026, 12, 24) else {}, None)
         self.assertEqual({k: v[0] for k, v in out.items()}, {'day_change': 'matches', 'volume': 'matches'})
+
+class Shown(unittest.TestCase):
+    def test_tiles_and_table_rows_are_not_counted_as_missing(self):
+        page = ('x\nEPS after the issue, FY2026, restated consolidated\n₹6.25\n## Valuation\n'
+                ' | At floor (₹93) | At cap (₹98) | \nFresh issue shares | 51,96,000 | 51,96,000 | \n')
+        other = 'Fresh Issue\n51,96,000 shares\n'
+        cells_, absent = C.compare('x', page, other, {})
+        self.assertIn('val.eps.post', cells_)
+        self.assertNotIn('fresh_shares', absent)
 
 if __name__ == '__main__':
     unittest.main()

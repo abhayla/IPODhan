@@ -172,4 +172,7 @@ def compare(slug, page, cgtxt, meta):
         if m and int(m.group(1)) != int(c['ind_count']):
             cells['ind_count'] = ('differs', m.group(1), c['ind_count'])
     absent = {k: v for k, v in c.items() if k not in o and k not in cells and not E.blank(v) and not k.startswith(('objname', 'ind_count'))}
+    # the valuation table prints these share counts as rows: shown, not missing
+    for key, row in (('fresh_shares', 'val.freshissueshar.cap'), ('ofs_shares', 'val.offerforsalesh.cap')):
+        if row in cells: absent.pop(key, None)
     return cells, absent
