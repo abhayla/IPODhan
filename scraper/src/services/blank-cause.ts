@@ -118,10 +118,12 @@ function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): Picke
   const refused = answers.find((a) => a.s === 'REFUSED' && !hasValue(a.name));
   if (refused) return picked('REFUSED', { ...at(refused), rule: refused.r });
 
-  // Only the latest document that answers may state an absence, and not while a later one is unread.
-  const latest = carrying.findIndex((d) => answersOf(d).length > 0);
-  if (latest >= 0 && !carrying.slice(0, latest).some(unread) && !e.anotherSiteShows && !answered('VALUE')) {
-    const absent = answersOf(carrying[latest]!).find((a) => a.s === 'STATED_NOT_PRINTED' && isStatedAbsenceReason(a.r));
+  // Only the latest carrying document may state an absence, read and with no other answer of the field failed.
+  const latest = carrying[0]!;
+  const latestAnswers = answersOf(latest);
+  const failed = latestAnswers.some((x) => ['MISSED', 'LOW_CONFIDENCE_OCR', 'REFUSED'].includes(x.s));
+  if (!failed && !e.anotherSiteShows && !answered('VALUE')) {
+    const absent = latestAnswers.find((x) => x.s === 'STATED_NOT_PRINTED' && isStatedAbsenceReason(x.r));
     if (absent) {
       const cause = NOTHING_TO_STATE_REASONS.has(absent.r!) ? 'NOT_APPLICABLE' : 'NOT_PRINTED';
       return picked(cause, { ...at(absent), reason: absent.r });

@@ -161,3 +161,24 @@ describe('two documents', () => {
     expect(pickBlankCause(get('face'), ev({ documents, refusal: { rule: 'R-1' } })).cause).toBe('REFUSED');
   });
 });
+
+describe('an absence needs the latest document to say so about the whole field', () => {
+  const nil: Answers = { waca_last_1y: { s: 'STATED_NOT_PRINTED', r: 'not_ascertainable_loss' } };
+
+  it('a prospectus read with no answer for the field blocks the RHP placeholder', () => {
+    const rhpDoc = doc('RHP', { rsv_qib: { s: 'STATED_NOT_PRINTED', r: 'category_counts_printed_blank' } });
+    expect(cause('rsv', [rhpDoc, doc('PROSPECTUS', {})])).toBe('UNKNOWN');
+  });
+
+  it('one stated name never hides a missed one', () => {
+    const advert = doc('PRICE_BAND_AD', { ...nil, waca_last_3y: { s: 'MISSED' } });
+    expect(cause('wacc.*.cost', [advert])).toBe('READER_MISSED');
+  });
+
+  it.each(['issue_banks', 'sponsor', 'syndicate', 'subsyndicate', 'prom.*.held', 'prom.*.cost', 'fin.ronw', 'kpi_ronw'])(
+    '%s is read from the price band advert',
+    (key) => {
+      expect(get(key).docs).toEqual(['PRICE_BAND_AD']);
+    }
+  );
+});
