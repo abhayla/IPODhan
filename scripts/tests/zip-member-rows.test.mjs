@@ -239,7 +239,8 @@ test('parity: the verifier rules this module mirrors are still the ones in the r
     'export const MIN_DOCUMENT_BYTES = 50 * 1024;',
     'const DEFAULT_MAX_DOCUMENT_MB = 100;',
     "return /(^|[^a-z0-9])gid([^a-z0-9]|$)/.test(base) || base.includes('general information document');",
-    "if (/abridged/i.test(baseName(name))) return null;",
+    "if (isAbridgedSummaryName(baseName(name))) return null;",
+    "const full = members.filter((m) => !isAbridgedSummaryName(baseName(m.name)));",
     "  'CORRIGENDUM',\n  'ADDENDUM',\n  'PRICE_BAND_AD',\n]);",
     "if (isGidMemberName(m.name)) return { ...base, disposition: 'gid' as const };",
     "if (m.content.length < MIN_DOCUMENT_BYTES) return { ...base, ...typing, disposition: 'too_small' as const };",
@@ -248,6 +249,8 @@ test('parity: the verifier rules this module mirrors are still the ones in the r
   ]) {
     assert.ok(v.includes(needle), `document-download-verifier.ts no longer contains: ${needle}`);
   }
+  const cls = readFileSync(join(ROOT, 'scraper', 'src', 'services', 'document-classifier.ts'), 'utf8');
+  assert.ok(cls.includes('(?<![a-z])(dp|drhp|rhp|fp|prospectus)[_ -]*(and|&)[_ -]*abridged'), 'isAbridgedSummaryName rule moved');
   assert.ok(zm.includes("reason: `same_type_as_main:${m.type}`"), 'zip-member-documents.ts same_type_as_main rule moved');
   assert.ok(zm.includes('const MEMBER_FRAGMENT = \'#member=\';'), 'zip-member-documents.ts member url shape moved');
 });
