@@ -1260,6 +1260,7 @@ export const scraperLogs = pgTable(
     source: text('source').notNull(), // 'NSE' | 'BSE' | 'API_FALLBACK'
     status: text('status').notNull(), // 'SUCCESS' | 'FAILURE' | 'PARTIAL'
     recordsProcessed: integer('records_processed').default(0),
+    recordsReturned: integer('records_returned'), // rows the source sent back; NULL when the read threw
     recordsFailed: integer('records_failed').default(0),
     durationMs: integer('duration_ms').notNull(),
     errorMessage: text('error_message'),

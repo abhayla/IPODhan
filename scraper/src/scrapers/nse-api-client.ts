@@ -20,6 +20,7 @@
 
 import { nseIssueKeyValue } from '@ipodhan/shared/repositories';
 import logger from '../utils/logger.js';
+import { nseFetch } from './nse-host-guard.js';
 import { canonicalNseSeries } from '../utils/nse-series.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { scrapeSecurityTypeFromWebsite, batchScrapeSecurityTypes } from './nse-security-type-scraper.js';
@@ -76,6 +77,8 @@ export interface NSEAPIResult {
   subscriptions: ScrapedSubscription[];
   source: 'api' | 'fallback';
   timestamp: string;
+  /** Main list reads that failed; the run is recorded as FAILURE. */
+  readFailures?: string[];
 }
 
 /**
@@ -122,7 +125,7 @@ async function initNSESession(): Promise<void> {
 
     // Step 1: Visit NSE homepage to get initial cookies
     logger.debug('Step 1: Visiting NSE homepage');
-    const homepageResponse = await fetch(BASE_URL, {
+    const homepageResponse = await nseFetch(BASE_URL, {
       method: 'GET',
       headers: {
         'User-Agent': DEFAULT_HEADERS['User-Agent'],
@@ -147,7 +150,7 @@ async function initNSESession(): Promise<void> {
     // Step 3: Visit market-data page to get additional cookies
     logger.debug('Step 2: Visiting market-data page');
     const marketDataUrl = `${BASE_URL}/market-data/all-upcoming-issues-ipo`;
-    const marketDataResponse = await fetch(marketDataUrl, {
+    const marketDataResponse = await nseFetch(marketDataUrl, {
       method: 'GET',
       headers: {
         'User-Agent': DEFAULT_HEADERS['User-Agent'],
@@ -206,6 +209,20 @@ async function initNSESession(): Promise<void> {
 }
 
 /**
+ * The shape each endpoint answers with today. An object where a list belongs (or
+ * the reverse) is a failed read, so callers keep the stored values. `{}` for one
+ * IPO's detail stays legal: it means NSE does not carry that IPO.
+ */
+function assertExpectedShape(endpoint: string, data: unknown): void {
+  const isObject = typeof data === 'object' && data !== null && !Array.isArray(data);
+  const list = endpoint === ENDPOINTS.CURRENT_IPOS || endpoint === ENDPOINTS.ALL_IPOS;
+  const detail = endpoint === ENDPOINTS.IPO_DETAIL || endpoint === ENDPOINTS.ACTIVE_CATEGORY;
+  if ((list && !Array.isArray(data)) || (detail && !isObject)) {
+    throw new Error(`NSE API answered ${endpoint} with an unexpected shape (${Array.isArray(data) ? 'list' : data === null ? 'null' : typeof data})`);
+  }
+}
+
+/**
  * Make API request with proper headers, cookie management, and retry logic
  * Enhanced for Story 11.3 - handles 401/403 authentication errors with automatic cookie refresh
  */
@@ -236,7 +253,7 @@ async function makeRequest(
       ...(nseSessionCookies.length > 0 && { 'Cookie': nseSessionCookies.join('; ') })
     };
 
-    const response = await fetch(url.toString(), {
+    const response = await nseFetch(url.toString(), {
       method: 'GET',
       headers
     });
@@ -300,6 +317,8 @@ async function makeRequest(
         throw new Error('NSE API returned non-JSON response');
       }
     }
+
+    assertExpectedShape(endpoint, data);
 
     // Log successful API response (AC2)
     logger.info({
@@ -1370,7 +1389,9 @@ export async function scrapeNSEAPI(): Promise<NSEAPIResult> {
         }
       }
     } catch (error) {
-      logger.warn('Failed to fetch current IPO subscriptions');
+      const message = error instanceof Error ? error.message : String(error);
+      allIPOs.readFailures = [`current-issue list: ${message}`];
+      logger.warn({ error: message }, 'Failed to fetch current IPO subscriptions');
     }
 
     // PHASE 2 ENHANCEMENT: Web scraping for segment detection
@@ -1438,6 +1459,7 @@ export async function scrapeNSEAPI(): Promise<NSEAPIResult> {
     return {
       ipos: [],
       subscriptions: [],
+      readFailures: [`issue list: ${error instanceof Error ? error.message : String(error)}`],
       source: 'api',
       timestamp: new Date().toISOString()
     };
@@ -1724,7 +1746,7 @@ export async function fetchNseSymbolQuoteRaw(
   url.searchParams.set('series', series);
   url.searchParams.set('symbol', symbol);
   const once = async () => {
-    const response = await fetch(url.toString(), {
+    const response = await nseFetch(url.toString(), {
       method: 'GET',
       headers: {
         ...DEFAULT_HEADERS,
