@@ -133,6 +133,14 @@ describe('each chart needs two points of its own', () => {
     expect(topLine.every((r) => r.totalIncome === null)).toBe(true);
   });
 
+  it('keeps a refused full year off when only a part-year row shows the usual income ratio', () => {
+    const rows = transformFinancialDataWithMargins(data({ revenueFy2024: '18.50' }), [
+      statement(2024, { totalIncome: '9000' }),
+      statement(2025, { periodEnd: '2024-09-30' }),
+    ]);
+    expect(rows.find((r) => r.year === 'FY2024')?.revenue ?? null).toBeNull();
+  });
+
   it('plots one basis only', () => {
     const rows = transformFinancialDataWithMargins(null, [
       statement(2025),
