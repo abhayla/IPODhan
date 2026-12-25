@@ -126,9 +126,42 @@ describe('contact values follow the final filing (OD-363)', () => {
     const h = makeDeps([]);
     const summary = await persistFilingExtraction(IPO_ID, extraction('RHP'), { docType: 'RHP', documentId: 'rhp', apply: true }, h.deps);
     const page = (t: string, f: string) => summary.receipt_fields?.find((r) => r.tableName === t && r.fieldName === f)?.page;
-    expect(page('ipo_intermediaries', 'phone')).toBe(66);
-    expect(page('ipo_intermediaries', 'email')).toBe(66);
-    expect(page('ipo_details', 'complianceOfficer')).toBe(2);
-    expect(page('ipo_details', 'complianceOfficerPhone')).toBe(2);
+    expect(page('ipo_intermediaries', 'phone')).toBe(67);
+    expect(page('ipo_intermediaries', 'email')).toBe(67);
+    expect(page('ipo_details', 'complianceOfficer')).toBe(3);
+    expect(page('ipo_details', 'complianceOfficerPhone')).toBe(3);
+  });
+
+  it.each(['complianceOfficer', 'complianceOfficerPhone', 'complianceOfficerEmail'])(
+    'the RHP replaces the %s an earlier advert stored',
+    async (column) => {
+      const h = makeDeps([]);
+      (h.deps.fieldSources.findByField as ReturnType<typeof vi.fn>).mockImplementation(async () => ({
+        source: 'DRHP',
+        dataLineage: { docType: 'PRICE_BAND_AD', documentId: 'ad' },
+      }));
+      const rhp = extraction('RHP');
+      rhp.fields.compliance_officer_email = read('cs@monomark.co.in', 2);
+      await persistFilingExtraction(IPO_ID, rhp, { docType: 'RHP', documentId: 'rhp', apply: true }, h.deps);
+      expect(written(h.detailsUpsert)).toHaveProperty(column);
+    }
+  );
+
+  it.each([
+    ['prints no registrar contact', {}],
+    ['prints a different number', { registrar_phone: read('+91 44 0000 0000', 1) }],
+  ])('an advert that %s still writes its other rows and leaves the RHP contact', async (_label, registrar) => {
+    const h = makeDeps([
+      receipt('ipo_intermediaries', 'REGISTRAR:cameo corporate services', 'phone', '+91 44 2846 0390'),
+      receipt('ipo_intermediaries', 'REGISTRAR:cameo corporate services', 'email', 'investor@cameoindia.com'),
+    ]);
+    const ad = extraction('PRICE_BAND_AD');
+    delete ad.fields.registrar_phone;
+    delete ad.fields.registrar_email;
+    Object.assign(ad.fields, registrar, { issue_banks: read([{ name: 'HDFC Bank Limited', role: 'SPONSOR_BANK' }], 1) });
+    await persistFilingExtraction(IPO_ID, ad, { docType: 'PRICE_BAND_AD', documentId: 'ad', apply: true }, h.deps);
+    const rows = (h.replaceForIpo.mock.calls[0]?.[1] ?? []) as Array<Record<string, unknown>>;
+    expect(rows.map((r) => r.role)).toContain('SPONSOR_BANK');
+    expect(rows.find((r) => r.role === 'REGISTRAR')).toMatchObject({ phone: null });
   });
 });

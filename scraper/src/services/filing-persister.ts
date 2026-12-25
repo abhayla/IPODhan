@@ -72,9 +72,10 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
-import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
+import { documentOrderForField, incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
 import { periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
+import { isContactColumn } from '../../config/plan-supersession-rule.mjs';
 import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import {
@@ -1299,7 +1300,8 @@ export async function persistFilingExtraction(
       : tableName === 'ipo_details' && (COMPLIANCE_CONTACT_COLUMNS as readonly string[]).includes(fieldName)
         ? mappedField('ipo_details', fieldName)
         : undefined;
-    return source ? (extraction.fields[source]?.page ?? null) : null;
+    const index = source ? extraction.fields[source]?.page : null;
+    return index === null || index === undefined ? null : index + 1; // the extractor counts pages from 0
   };
   // OD-97 (§2.2.1): every receipt carries its mark, computed from the pages of the extractor
   // fields the value came from (`sources` when the row decides them, else the column map); the
@@ -1799,7 +1801,7 @@ export async function persistFilingExtraction(
         const verdict = compareDocumentsForField(
           { docType: lin.docType, documentId: lin.documentId ?? undefined, filingDate: storedDate },
           { docType: options.docType, documentId: options.documentId ?? undefined, filingDate: incomingDate },
-          'POST_ISSUE'
+          isContactColumn(col) ? documentOrderForField(col, 'ipo_details') : 'POST_ISSUE' // OD-363
         );
         if (verdict.outranks !== true) keep(verdict.reason);
       } catch {
@@ -4769,6 +4771,11 @@ export async function persistFilingExtraction(
       'grievanceEmail',
     ], INTERMEDIARY_ROLE_FIELDS[row.role as string] ?? []);
   }
+  /** The contact columns this row prints. */
+  const contactOf = (row: object): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(row).filter(([column, v]) => isContactColumn(column) && v !== null && v !== undefined)
+    );
   // BRLM and registrar rows follow the `ipos` columns (item 39); every other role is this document's list.
   if (
     intermediariesWithKeys.length > 0 &&
@@ -4778,6 +4785,8 @@ export async function persistFilingExtraction(
       {
         groupOf: (rowKey) => rowKey.slice(0, rowKey.indexOf(':')),
         followsColumn: (rowKey) => rowKey.startsWith('BRLM:') || rowKey.startsWith('REGISTRAR:'),
+        // OD-363: a registrar contact a higher document printed is held on its own row, never the whole list.
+        keeps: (rowKey, field) => rowKey.startsWith('REGISTRAR:') && isContactColumn(field),
       }
     ))
   ) {
@@ -4791,6 +4800,16 @@ export async function persistFilingExtraction(
             normalizedName: key as string,
           })
         );
+        // OD-363: a held contact is sent empty, so the repository carries the stored registrar value.
+        for (const [i, row] of intermediariesWithKey.entries()) {
+          if (row.role !== 'REGISTRAR') continue;
+          const contact = contactOf(row);
+          const printed = Object.keys(contact);
+          await dropHeldColumns('ipo_intermediaries', `REGISTRAR:${intermediariesWithKeys[i].key as string}`, contact);
+          for (const column of printed) {
+            if (!(column in contact)) (row as Record<string, unknown>)[column] = null;
+          }
+        }
         // Item 1 slice s7a. Row key = `role:rowKeyForName(name)`, matching
         // `unique_ipo_intermediaries_ipo_id_role_normalized_name`. Role alone
         // collides — a mainboard issue carries several BRLMs under one role —
@@ -4815,15 +4834,7 @@ export async function persistFilingExtraction(
     // column by column: only a higher document's own value holds a column (OD-30).
     const own = intermediariesWithKeys.find(({ row }) => row.role === 'REGISTRAR');
     if (own && (own.row.phone || own.row.email)) {
-      const read = own.row as unknown as Record<string, unknown>;
-      const contact = await filterFields(
-        'ipo_intermediaries',
-        Object.fromEntries(
-          ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail']
-            .filter((column) => read[column] !== null && read[column] !== undefined)
-            .map((column) => [column, read[column]])
-        )
-      );
+      const contact = await filterFields('ipo_intermediaries', contactOf(own.row));
       await dropHeldColumns('ipo_intermediaries', `REGISTRAR:${own.key as string}`, contact);
       if (Object.keys(contact).length > 0) {
         const row: Record<string, unknown> = { role: own.row.role, name: own.row.name, normalizedName: own.key as string, ...contact };

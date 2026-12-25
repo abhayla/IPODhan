@@ -49,6 +49,8 @@ export interface TableRankOptions {
   nullKeeps?: boolean;
   /** A row built from a column another rule owns: its absence loses nothing. */
   followsColumn?: (rowKey: string) => boolean;
+  /** The write itself keeps this column of this row (OD-363), so it cannot lose the higher document's value. */
+  keeps?: (rowKey: string, fieldName: string) => boolean;
   /** Rows are added or dropped per group; a group no higher document printed is open. */
   groupOf?: (rowKey: string) => string;
   /**
@@ -69,6 +71,7 @@ export function higherDocumentWouldLose(
   const held = outranking(receipts, incoming, tableName);
   const printedKeys = new Set(held.map((r) => r.rowKey));
   for (const r of held) {
+    if (options.keeps?.(r.rowKey, r.fieldName)) continue;
     const row = rows.get(r.rowKey);
     if (!row) {
       if (options.followsColumn?.(r.rowKey)) continue;
