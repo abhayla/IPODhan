@@ -226,6 +226,14 @@ describe('selectPendingFilings — what still needs extracting', () => {
   ];
   const exists = () => true;
 
+  it('never reads a switched-off anchor report (another company\'s, set aside by the repair)', () => {
+    const off = doc({ id: 'off', type: 'ANCHOR_ALLOCATION_REPORT', isActive: false });
+    const on = doc({ id: 'on', type: 'ANCHOR_ALLOCATION_REPORT' });
+    const { pending, skipped } = selectPendingFilings('ipo-1', [off, on], [], { fileExists: exists });
+    expect(pending.map((d) => d.id)).toEqual(['on']);
+    expect(skipped[0]).toContain('switched off');
+  });
+
   it('picks up a stored, never-extracted document', () => {
     const { pending } = selectPendingFilings('ipo-1', [doc()], states, { fileExists: exists });
     expect(pending.map((d) => d.type)).toEqual(['RHP']);
