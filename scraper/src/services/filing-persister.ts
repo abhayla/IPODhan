@@ -440,6 +440,8 @@ export interface FilingPersisterDeps {
     finalDocumentRead?(ipoId: string): Promise<boolean>;
     /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
     corrigendumOnFile?(ipoId: string): Promise<boolean>;
+    /** Any correction notice is on file, whatever it touches: it holds the promoter holding (OD-316). */
+    noticeOnFile?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -3042,7 +3044,9 @@ export async function persistFilingExtraction(
     existing.priceRangeMax != null &&
     Number(existing.priceRangeMin) < Number(existing.priceRangeMax);
   const holdingHeldByCorrigendum = async () =>
-    !closingProspectus && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+    !closingProspectus &&
+    (((await deps.ocrPrecedence?.noticeOnFile?.(ipoId)) ?? false) ||
+      ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false));
   const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
