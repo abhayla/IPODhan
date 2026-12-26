@@ -50,10 +50,11 @@ For every session record whose `last_activity` is after the switch-on, and whose
 
 ## How usage is measured
 
-Exactly, from the transcript's usage lines, when the hook can read it (`transcript_readable` in
-`tokens/guard/<session>.json` says whether). Otherwise estimated: 215k per model call and 100k per subagent call,
-re-anchored on the sweep's record. Measured on 6 threads in the token ledger: 189k to 242k per call, 46k to 138k per
-subagent call, so an estimated stop can land some millions early or late.
+Project cloud threads keep no transcript file the hook can read (checked 26 Dec: `transcript_readable` false in every
+cloud thread, and no transcript on disk), so usage is estimated: `per_call` per tool batch and `sub_per_call` per
+subagent batch, re-anchored on the sweep's record when there is one. Measured in the token ledger: main-thread calls
+in long sessions averaged 226k to 296k, a 12-call thread 155k, subagent calls 46k to 138k. An estimated stop can land
+some millions early or late. A sweep that records running sessions narrows this without any new upload.
 
 ## Limits
 
