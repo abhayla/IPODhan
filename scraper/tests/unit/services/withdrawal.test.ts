@@ -65,6 +65,15 @@ describe('OD-388 the daily withdrawal read', () => {
   ])('writes nothing when %s', async (_why, c, deps) => {
     expect((await run(row(c), deps)).writes).toEqual([]);
   });
+  // Global Ocean Logistics India is really listed (BSE 544665) but its row holds no ISIN, scrip code or symbol.
+  const globalOcean = row({ slug: 'global-ocean-logistics-india', company_name: 'Global Ocean Logistics India', symbol: null });
+  const onBse = async () => [...(bse() as unknown as object[]), { scripCode: '544665', isin: '', name: 'Global Ocean Logistics India Ltd' }] as never;
+  it('leaves a listed issue with no identifier alone when the BSE list holds its name, even under a withdrawn flag', async () => {
+    expect((await run(globalOcean, { fetchBse: onBse })).writes).toEqual([]);
+  });
+  it('leaves that issue alone when its page does not say withdrawn and no list matches the name', async () => {
+    expect((await run(globalOcean, { fetchHtml: async () => page('conceptia-technologies-not-withdrawn') })).writes).toEqual([]);
+  });
   it('lifts its own withdrawal when an exchange record appears', async () => {
     const found = { fetchNse: async () => nse([{ symbol: 'TWINKLE', name: 'Twinkle Papers Ltd' }]) };
     const { writes } = await run(row({ status: 'WITHDRAWN', status_method: AUTO_WITHDRAWAL_METHOD }), found);
