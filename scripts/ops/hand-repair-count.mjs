@@ -94,7 +94,7 @@ export function format(scopes, problems) {
   for (const p of problems) lines.push(`HAND_REPAIRS_UNMEASURED ${p}`);
   // The answer counts every IPO and every prod apply run: a run can write without leaving an audit row.
   lines.push(`HAND_REPAIRS_ANSWER days_without_a_hand_repair=${show(scopes.all.streakWithRuns)}`);
-  lines.push(`HAND_REPAIRS_NEW_IPOS_ONLY days_without_a_change_on_a_new_ipo=${show(scopes.new30.streakChanged)} (older IPOs excluded, not the answer)`);
+  lines.push(`HAND_REPAIRS_NEW_IPOS_ONLY days_without_a_repair_on_a_new_ipo=${show(scopes.new30.streakWithRuns)} (older IPOs excluded, not the answer)`);
   return lines;
 }
 

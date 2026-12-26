@@ -66,7 +66,7 @@ test('repair workflows are every repair-* file plus the named correction tools',
 
 test('an unreadable trace is UNMEASURED, never a zero streak', () => {
   const lines = format(summarise([], open, '2026-12-26'), ['trace=actions cause=GitHub 403']);
-  assert.ok(lines.includes('HAND_REPAIRS_NEW_IPOS_ONLY days_without_a_change_on_a_new_ipo=UNMEASURED (older IPOs excluded, not the answer)'));
+  assert.ok(lines.includes('HAND_REPAIRS_NEW_IPOS_ONLY days_without_a_repair_on_a_new_ipo=UNMEASURED (older IPOs excluded, not the answer)'));
   assert.ok(lines.includes('HAND_REPAIRS_ANSWER days_without_a_hand_repair=UNMEASURED'));
 });
 
@@ -120,4 +120,9 @@ test('every admin action counts unless it is known to write no IPO data', () => 
   assert.match(WRITES_SQL, /NOT \(action_type = ANY\(\$2\)\)/);
   assert.match(WRITES_SQL, new RegExp(`LEFT JOIN ipos[\\s\\S]*`));
   assert.match(WRITES_SQL, new RegExp(`COALESCE\\(i\\.slug, '${UNKNOWN_IPO}'\\)`));
+});
+
+test('a new IPO named only by an apply run is not called clean on the new-IPO line either', () => {
+  const lines = format(summarise([{ day: '2026-12-26', slug: 'new-co', trace: 'run' }], open, '2026-12-26'), []);
+  assert.ok(lines.includes('HAND_REPAIRS_NEW_IPOS_ONLY days_without_a_repair_on_a_new_ipo=0 (older IPOs excluded, not the answer)'));
 });
