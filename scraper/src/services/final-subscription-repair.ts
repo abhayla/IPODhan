@@ -86,13 +86,13 @@ export interface CgCrossCheck {
 
 /**
  * The report total against the page's total row. The page counts the anchor portion in both shares offered and
- * shares bid and the report counts it in neither, so with an anchor it is also taken out of both.
+ * shares bid and the report counts it in neither, so with an anchor only the figure with it taken out of both is compared.
  */
 export function crossCheckChittorgarhTotal(reportTotal: number, page: CgPageTotal | null): CgCrossCheck {
   if (!page) return { ok: false, why: 'total cannot be checked: the IPO page prints no total row' };
   const withoutAnchor = page.anchor > 0 && page.offered > page.anchor ? (page.bid - page.anchor) / (page.offered - page.anchor) : null;
-  const agrees = [page.times, withoutAnchor].some((f) => f !== null && Math.abs(f - reportTotal) <= reportTotal * AGREE_WITHIN + 1e-9);
-  if (agrees) return { ok: true };
+  // The printed multiple counts the anchor, so near 1x it can match the report by chance.
+  if (Math.abs((withoutAnchor ?? page.times) - reportTotal) <= reportTotal * AGREE_WITHIN + 1e-9) return { ok: true };
   const net = withoutAnchor === null ? '' : ` (${withoutAnchor.toFixed(2)} without the anchor)`;
   return { ok: false, why: `two figures disagree: report ${reportTotal}, IPO page ${page.times}${net}` };
 }
