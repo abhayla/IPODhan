@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 // CRITICAL: Load environment variables FIRST before any imports that use them
+import { alertHeldStatusContradictions } from './services/held-status-alert.js';
 import dotenv from 'dotenv';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, join } from 'path';
@@ -2232,6 +2233,7 @@ async function triggerStatusUpdate(): Promise<StepResult> {
     }
     const body = await res.json() as { data?: unknown };
     logger.info({ result: body.data }, 'IPO status transitions applied');
+    await alertHeldStatusContradictions(body.data);
     return { status: 'ok' };
   } catch (error) {
     logger.error(

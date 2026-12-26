@@ -9,10 +9,11 @@
  * @module web/lib/services/status-updater-service
  */
 
-import { scraperWriteBlockColumns, scraperWriteBlocked } from '@ipodhan/shared/services/scraper-write-block';
+import { isHiddenIpo, scraperWriteBlockColumns, scraperWriteBlocked } from '@ipodhan/shared/services/scraper-write-block';
 import { getDb } from '@/lib/db';
 import { ipos, fieldSources } from '@/lib/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { getIPOBySlugKey, getIPOByIdKey } from '@/lib/cache/cache-keys';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';
@@ -155,12 +156,34 @@ export function statusFlipLineage(from: string, to: string): Record<string, unkn
   return { lastFlip: { by: 'status-updater', from, to } };
 }
 
+/** A status an admin holds, or a locked IPO, that the dates no longer support. It is kept; the owner is told. */
+export interface HeldStatusContradiction {
+  id: string;
+  slug: string;
+  companyName: string;
+  held: string;
+  byDates: string;
+}
+
+/** IPOs whose status an admin holds (released in the admin editor). */
+export type HeldStatusLoader = () => Promise<Set<string>>;
+
+function dbHeldStatusLoader(db: Awaited<ReturnType<typeof getDb>>): HeldStatusLoader {
+  return async () => {
+    const res = await db.execute(sql`
+      SELECT ipo_id::text AS "ipoId" FROM field_protection_metadata
+       WHERE table_name = 'ipos' AND field_name = 'status' AND is_protected = true`);
+    const rows = (res as unknown as { rows?: Array<{ ipoId: string }> }).rows ?? (res as unknown as Array<{ ipoId: string }>);
+    return new Set(rows.map((r) => r.ipoId));
+  };
+}
+
 /** Rows the refresh UPDATE changed. A flip over an ADMIN row, or an old row with no status row, changes 0. */
 export type StatusFlipWriter = (
   db: Awaited<ReturnType<typeof getDb>>,
   row: { id: string; status: string },
   target: string
-) => Promise<{ provenanceRowsRefreshed: number }>;
+) => Promise<{ provenanceRowsRefreshed: number; held?: boolean }>;
 
 /**
  * One transaction per flip: the ipos write as before, then the status provenance row's time and previous
@@ -170,6 +193,9 @@ export type StatusFlipWriter = (
  */
 export const dbStatusFlipWriter: StatusFlipWriter = async (db, row, target) => {
   return db.transaction(async (tx) => {
+    // Read again under the row lock, so a hold saved since the pass began is never overwritten.
+    const { dropped } = await filterPatchUnderHold(tx as never, row.id, 'ipos', { status: target });
+    if (dropped.length > 0) return { provenanceRowsRefreshed: 0, held: true };
     await tx.update(ipos).set({ status: target as never, updatedAt: sql`now()` }).where(eq(ipos.id, row.id));
     const lineage = JSON.stringify(statusFlipLineage(row.status, target));
     const res = await tx.execute(sql`
@@ -209,6 +235,8 @@ export interface StatusUpdateResult {
    * could ever have found it.
    */
   pagesRevalidated: number;
+  /** Held statuses the dates no longer support; nothing was written for these. */
+  heldContradictions: HeldStatusContradiction[];
   updatedIPOs: {
     id: string;
     companyName: string;
@@ -294,7 +322,7 @@ async function resolveTargetStatus(
 }
 
 export async function updateIPOStatuses(
-  deps?: { revalidatePath?: (path: string) => void; now?: Date; loadEvidence?: StatusEvidenceLoader; loadListingEvidence?: ListingEvidenceLoader; writeFlip?: StatusFlipWriter }
+  deps?: { revalidatePath?: (path: string) => void; now?: Date; loadEvidence?: StatusEvidenceLoader; loadListingEvidence?: ListingEvidenceLoader; writeFlip?: StatusFlipWriter; loadHeld?: HeldStatusLoader }
 ): Promise<StatusUpdateResult> {
   console.log('[Status Updater] Starting status update...');
 
@@ -320,6 +348,10 @@ export async function updateIPOStatuses(
       ...scraperWriteBlockColumns(ipos),
     })
     .from(ipos);
+  const held = await (deps?.loadHeld ?? dbHeldStatusLoader(db))();
+  const heldContradictions: HeldStatusContradiction[] = [];
+  const contradiction = (r: (typeof rows)[number], byDates: string) =>
+    heldContradictions.push({ id: r.id, slug: r.slug, companyName: r.companyName, held: r.status, byDates });
 
   const updatedIPOs: StatusUpdateResult['updatedIPOs'] = [];
   const changedSlugs: { slug: string; id: string }[] = [];
@@ -330,11 +362,16 @@ export async function updateIPOStatuses(
   let failedFlips = 0;
 
   for (const r of rows) {
-    if (scraperWriteBlocked(r)) continue; // respect manual lock and a hidden row (§9.2 item 23)
+    if (isHiddenIpo(r)) continue; // a hidden row (§9.2 item 23)
     if (isTerminalStatus(r.status)) continue; // W-41: never downgrade WITHDRAWN/POSTPONED
     const target = await resolveTargetStatus(r, today, loadListingEvidence);
     if (r.status === 'LISTED' && r.listingDate && r.listingDate <= today) continue; // a lost witness never walks a LISTED row back
     if (!target || target === r.status) continue;
+    // A manual lock or an admin-held status is kept; the dates no longer supporting it is reported.
+    if (scraperWriteBlocked(r) || held.has(r.id)) {
+      contradiction(r, target);
+      continue;
+    }
 
     // #1256: spec row 8 — never regress without a newer exchange window (OD-83) or an ADMIN row.
     if (isBackwardMove(r.status, target)) {
@@ -375,6 +412,10 @@ export async function updateIPOStatuses(
 
     try {
       const wrote = await (deps?.writeFlip ?? dbStatusFlipWriter)(db, { id: r.id, status: r.status }, target);
+      if (wrote.held) {
+        contradiction(r, target);
+        continue;
+      }
       if (wrote.provenanceRowsRefreshed > 0) statusProvenanceRefreshed++;
       else statusProvenanceMissing++;
     } catch (error) {
@@ -436,6 +477,7 @@ export async function updateIPOStatuses(
     total: updatedIPOs.length,
     refusedBackward,
     pagesRevalidated,
+    heldContradictions,
     updatedIPOs,
   };
 
@@ -447,7 +489,7 @@ export async function updateIPOStatuses(
  * Count IPOs whose stored status differs from their computed target status
  * (i.e. how many updateIPOStatuses would change), for monitoring. Read-only.
  */
-export async function getOutdatedStatusCount(now: Date = new Date(), deps?: { loadListingEvidence?: ListingEvidenceLoader }): Promise<{
+export async function getOutdatedStatusCount(now: Date = new Date(), deps?: { loadListingEvidence?: ListingEvidenceLoader; loadHeld?: HeldStatusLoader }): Promise<{
   upcomingToOpen: number;
   openToClosed: number;
   closedToListed: number;
@@ -459,6 +501,7 @@ export async function getOutdatedStatusCount(now: Date = new Date(), deps?: { lo
   const today = istDateIso(now);
 
   const loadListingEvidence = deps?.loadListingEvidence ?? dbListingEvidenceLoader(db);
+  const held = await (deps?.loadHeld ?? dbHeldStatusLoader(db))();
   const rows = await db
     .select({
       id: ipos.id,
@@ -476,7 +519,7 @@ export async function getOutdatedStatusCount(now: Date = new Date(), deps?: { lo
   let total = 0;
 
   for (const r of rows) {
-    if (scraperWriteBlocked(r)) continue;
+    if (scraperWriteBlocked(r) || held.has(r.id)) continue;
     if (isTerminalStatus(r.status)) continue; // W-41: terminal rows are not "outdated"
     const target = await resolveTargetStatus(r, today, loadListingEvidence);
     if (r.status === 'LISTED' && r.listingDate && r.listingDate <= today) continue; // a lost witness never walks a LISTED row back
