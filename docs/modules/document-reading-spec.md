@@ -1,5 +1,7 @@
 # Document reading (module 3, M-DOC): the full spec
 
+> **Status: in discussion with Abhay. Not final** (26 Dec 2026, 10:56 IST). Parts marked [Proposed] or [Open] may change. A rule written here is not built unless the entry says so.
+
 Every field on the IPO page that comes from the offer documents, and every field module 3 is responsible for proving, for each IPO type. Short brief with code anchors: `docs/modules/document-reading.md`. Decisions with the owner's words: tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f). Spec rows: `docs/design/data-sourcing-pull-model.md` §0.0.1. This file is the one home for the module's behaviour; change it in the same PR as the code (rule `design-ssot.md`).
 
 **Checked on 26 Dec 2026, about 11:00 IST:** code on `main` 2f77f146; production runs 72394a3239 (reader version 2026-12-24v; `main` is at 2026-12-26a). Blank counts are cells with no proven reason on the 56 current IPO pages (32 mainboard, 13 NSE SME, 11 BSE SME), measured 26 Dec 08:00 IST on production. Merged-but-not-live fixes are named per field. Where a fact was not traced in code it says so.
@@ -42,11 +44,14 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 
 **His direction [Abhay, 26 Dec 10:52 IST, cmsg_01CYghrDrn4xJyM1i1BJNyBpVNVsVNgAMR75YiA1tJjmqd]:** "if we don't agree with the value showed by Chittorgarh, we can create our own values ... if Chittorgarh can show a value, that means it can calculate the value. Then why we can't calculate the value?" So where we cannot take CG's figure, we work it out ourselves.
 
-**How, [Proposed by the coordinator, waiting for his yes]:**
-1. Printed figures (profit, reserves, net worth, borrowings and similar) are read, never calculated. If CG shows one and we do not, that is a reading fault with a tracker row.
-2. Ratios: the filing's printed ratio wins. Otherwise calculate from the filing's own figures and label it "Calculated by IPODhan from the offer document". Each formula is first proven on filings that print the ratio.
-3. For these fields CG is only an alarm, never the value.
-4. A page our reader cannot read, IPO opening within 24 hours: two independent Claude checks must agree and totals must add up. Net asset value is never taken this way.
+**Five rules [Abhay asked to add them, 26 Dec 10:56 IST, cmsg_01CYghrDrn4xJyM1i1BJNyBpNEPPaHhubC6BAjBJhrLu8h; the wording is the coordinator's; the discussion is not final; none is built]:**
+1. **Printed figures** (profit, reserves, net worth, borrowings and similar) are only read, never calculated. If CG shows one and we do not, it is our reading fault and gets fixed.
+2. **Ratios:** the filing's printed ratio wins. If the filing prints none, we calculate it from the filing's own figures: net asset value = net worth / number of shares; return on equity = profit / net worth; debt to equity = borrowings / net worth.
+3. **Label:** a calculated figure says "Calculated by IPODhan from the offer document", because companies define these ratios in slightly different ways.
+4. **Proof first:** before a formula goes live, it is run on filings that print the ratio and the answers must match.
+5. **CG's role for these fields** is only an alarm. If its figure differs from ours, we check the filing page. We never copy its number.
+
+**Not one of the five, still [Proposed]:** a page our reader cannot read (such as a poor scan), for an IPO opening within 24 hours: two separate Claude checks read the page; the figure is saved, with its page number, only if both agree and the totals add up. No paid API. Net asset value is never taken this way. In the 24 Dec test a single Claude check got 8 of 87 figures wrong, all net asset value before a bonus or split (D92). If accepted, this replaces CG as the 24-hour safety net for these fields. CG still fills simpler fields, such as dates and lot size, where it has matched well.
 
 **Rules for every calculated figure [Proposed]:** all inputs from the latest full fiscal year's one statement row (same period, same basis; consolidated wins), money converted by that row's unit, the year and basis named beside the figure (OD-285). A missing or refused input → blank with the input's reason. Net worth zero or negative → ROE, RoNW, debt to equity and price to book are not shown ("Not applicable to this IPO"); a negative net asset value shows with its sign. A loss → negative ROE and EPS show, P/E does not. The result differs from CG by more than the printed rounding → listed for a check, ours stays.
 
@@ -77,7 +82,7 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 | Anchor lock-in end dates | 30 and 90 days after allotment | - | Shown on the anchor block; rule open on E-anchor-lockin-date |
 | `subscriptionTimes` | shares bid / shares offered | - | Exchange figure used as printed |
 
-**Everything else is printed and only read** (from the document, or the exchange for bids and prices): `priceBand`, `lotSize`, `issueSizeShares` (never rupees / price, D56), `faceValue`, `issueType`, `employeeDiscount`, `isin`, `freshIssue`, `offerForSale`, `marketMakerName`, `sharesBefore`, `sharesAfter`, the dates (never derived, D60), `upiCutoff`, `listingPrice`, `lastPrice`, `about`, `strengths`, `reservationPct`, `reservationShares`, `anchorFigures`, `anchorList`, `sellingShareholders`, `subscriptionShares`, `revenueLatest`, `totalIncomeLatest`, `patLatest`, `netWorthLatest`, `assetsLatest`, `borrowings`, `objects`, `holdingBefore`, `promoterNames`, `registrar`, `registrarContact`, `leadManagers`, `companyAddress`, `companyWebsite`, `riskFactors`.
+**Everything else is printed and only read** (from the document, or the exchange for bids and prices): `priceBand`, `lotSize`, `issueSizeShares` (never rupees / price, D56), `faceValue`, `issueType`, `employeeDiscount`, `isin`, `freshIssue`, `offerForSale`, `marketMakerName`, `sharesBefore`, `sharesAfter` (calculated only when the filing prints dots), `epsBasic`, the dates (never derived, D60), `upiCutoff`, `listingPrice`, `lastPrice`, `about`, `strengths`, `reservationPct`, `reservationShares`, `anchorFigures`, `anchorList`, `sellingShareholders`, `subscriptionShares`, `revenueLatest`, `totalIncomeLatest`, `patLatest`, `netWorthLatest`, `assetsLatest`, `borrowings`, `objects`, `holdingBefore`, `promoterNames`, `registrar`, `registrarContact`, `leadManagers`, `companyAddress`, `companyWebsite`, `riskFactors`.
 
 **Other values CG shows that we could calculate:** public holding (100 - promoter and group), price to book after the issue (needs net worth after the issue, which the filing does not give: leave out unless proven), P/E and EPS before the issue (same as the latest-year figures: no new field), issue shares by category (percentage x net offer, only when the filing states the count rule; never from exchange bid books).
 
@@ -89,6 +94,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `priceBand` Price band or issue price
 - **Means:** The offer price range, or one price for a fixed-price issue.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > NSE > BSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Advert cover (A1/A2), else RHP/prospectus cover (`extract_price_band_ad`, `extract_offering_headline`). A DRHP has no band by law. First known: the price band advert, about 2 working days before bidding.
 - **Backup:** Exchange; CG for SME.
@@ -101,6 +107,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `lotSize` Lot size
 - **Means:** Shares in one application lot.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > BSE > NSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Advert (A3) or RHP cover. First known: price band advert.
 - **Backup:** Exchange; CG for SME.
@@ -113,6 +120,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `minInvestment` Minimum investment
 - **Means:** Smallest rupee amount a retail investor can apply for.
+- **Printed or calculated:** Calculable: lot size x upper price. Either missing → blank. Built (page).
 - **Order:** Worked out: lot size x price (no document reader reads it)
 - **Read from; first known:** Computed for the page. Known when lot and price are known.
 - **Backup:** None needed.
@@ -125,6 +133,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `issueSize` Issue size (rupees)
 - **Means:** Total money of the offer at the upper price (fresh plus offer for sale).
+- **Printed or calculated:** Printed amount wins. Else fresh issue + offer for sale at the upper price. No price yet → blank. Code: `filing-persister.ts:2200-2224`.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Advert cover and 'The Offer' table (`total_offer_amount_at_cap`), else RHP/prospectus. First known: RHP (amount), exact at the band.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value. BSE/NSE derived size is refused (41 to 76% low, anchor left out).
@@ -137,6 +146,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `issueSizeShares` Issue size in shares
 - **Means:** Total shares offered, anchor included.
+- **Printed or calculated:** Printed only; never rupees / price (D56).
 - **Order:** Doc > (CG fill)
 - **Read from; first known:** Share-facts reader (`issue_share_facts.py`) on RHP/prospectus. First known: final share count after pricing; an RHP with dots has none.
 - **Backup:** CG fill; D56: never computed from rupees ÷ price.
@@ -149,6 +159,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `marketCap` Market cap
 - **Means:** Shares after the issue x upper price, computed when the page is read (OD-284).
+- **Printed or calculated:** Calculable: shares after the issue x upper price. Either input missing → blank. Code: `valuation.ts:170-177`.
 - **Order:** Worked out; inputs from Doc
 - **Read from; first known:** Shares after the issue from RHP/prospectus or the advert's post-issue row; price from the band. Advert's printed cap is a cross-check.
 - **Backup:** None for market cap (CG no longer supplies it). Shares after the issue may come from CG under OD-327/OD-108 style proof.
@@ -164,6 +175,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `faceValue` Face value
 - **Means:** Par value of one share.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > BSE > NSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Advert or cover (also DRHP). First known: DRHP.
 - **Backup:** Exchange; CG for SME.
@@ -176,6 +188,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `saleType` Sale type
 - **Means:** Fresh issue, offer for sale, or both.
+- **Printed or calculated:** Calculable from fresh issue and offer for sale against issue size. Code: `web/lib/ipo-detail/issue-facts.ts:20-27`.
 - **Order:** Worked out from fresh issue, offer for sale and issue size
 - **Read from; first known:** Computed for the page (`issue-facts.ts`).
 - **Backup:** None.
@@ -188,6 +201,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `issueType` Issue type
 - **Means:** Book-built or fixed price.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > NSE > CG · NSE SME Doc > NSE > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover wording, else the SEBI regulation cited. First known: DRHP/RHP.
 - **Backup:** Exchange/CG for SME.
@@ -200,6 +214,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `employeeDiscount` Employee discount
 - **Means:** Rupee discount per share for the employee reservation.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > NSE · NSE SME Doc > NSE · BSE SME Doc
 - **Read from; first known:** `issue_share_facts.py` (first pages of the RHP). RHPs rarely print the figure; the advert does.
 - **Backup:** Exchange; CG.
@@ -212,6 +227,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `isin` ISIN
 - **Means:** The company's equity ISIN.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main NSE > BSE > Doc · NSE SME NSE > Doc > CG · BSE SME BSE > Doc > CG
 - **Read from; first known:** Any offer document naming the company's own equity ISIN (`company_isin.py`); exchange list later.
 - **Backup:** CG for SME.
@@ -227,6 +243,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `freshIssue` Fresh issue
 - **Means:** Money raised by new shares.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover split, definitions and 'The Offer' (`fresh_issue_amount.py`). First known: DRHP (amount), final at RHP.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
@@ -239,6 +256,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `offerForSale` Offer for sale
 - **Means:** Money of existing shares sold by holders.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover and 'The Offer' (shares; amount at the cap). Final at RHP/prospectus.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
@@ -251,6 +269,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `netOffer` Net offer to public
 - **Means:** Shares offered to the public after market maker and employee portions.
+- **Printed or calculated:** Calculable: issue shares - reserved portions. A missing portion → blank. Code: `web/components/ipo-detail/IssueFactsCards.tsx:105`.
 - **Order:** Worked out: issue shares less reserved portions, labelled "Calculated by us"
 - **Read from; first known:** Computed on the page; the reader has no field for it.
 - **Backup:** None.
@@ -263,6 +282,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `marketMakerName` Market maker
 - **Means:** The SME market maker.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** ipo_details.market_maker_name
 - **Read from; first known:** RHP/prospectus SME reader (`market_maker_name.py`); advert.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
@@ -275,6 +295,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `sharesBefore` Shares before the issue
 - **Means:** Equity shares outstanding before the offer.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Doc (CG with filing proof)
 - **Read from; first known:** Capital structure table (`issue_share_facts.py`), RHP/prospectus. First known: DRHP (but a draft writes none).
 - **Backup:** CG only if the same count stands in the filing text and no prospectus is on file (OD-327, D103, D104).
@@ -287,6 +308,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `sharesAfter` Shares after the issue
 - **Means:** Equity shares after the offer.
+- **Printed or calculated:** Printed count wins. Only when the filing prints dots: shares before + fresh amount / upper price, labelled "expected at that price" (D105). Partly built.
 - **Order:** Doc (CG with filing proof)
 - **Read from; first known:** Same table; also the price band advert's post-issue row (OSwal: advert page 1).
 - **Backup:** As above (D105: a worked-out count at the cap may show, labelled).
@@ -302,6 +324,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `openDate` Open date
 - **Means:** First day of bidding.
+- **Printed or calculated:** Printed, never derived.
 - **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange first; advert/RHP timetable as fallback. First known: advert.
 - **Backup:** CG.
@@ -314,6 +337,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `closeDate` Close date
 - **Means:** Last day of bidding.
+- **Printed or calculated:** Printed, never derived.
 - **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange first; advert/RHP timetable. First known: advert.
 - **Backup:** CG.
@@ -326,6 +350,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `allotmentDate` Allotment date
 - **Means:** Basis of allotment date.
+- **Printed or calculated:** Printed, never derived.
 - **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange; RHP/prospectus timetable (at least 3 of 4 rows agree, weekday must match). First known: advert.
 - **Backup:** CG.
@@ -338,6 +363,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `listingDate` Listing date
 - **Means:** First trading day.
+- **Printed or calculated:** Printed, never derived.
 - **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange; RHP/prospectus/advert timetable as tentative. First known: advert.
 - **Backup:** CG.
@@ -350,6 +376,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `refundDate` Refund date
 - **Means:** Day refunds start.
+- **Printed or calculated:** Printed, never derived (D60).
 - **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** RHP/prospectus timetable or advert. Exchange first (D63). First known: advert.
 - **Backup:** CG (actual, replaces tentative; D60).
@@ -362,6 +389,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `creditDate` Shares credited date
 - **Means:** Day shares reach demat accounts.
+- **Printed or calculated:** Printed, never derived (D60).
 - **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** RHP/prospectus timetable or advert. Exchange first (D63). First known: advert.
 - **Backup:** CG (actual, replaces tentative; D60).
@@ -374,6 +402,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `upiCutoff` UPI cut-off time
 - **Means:** Latest time to approve the UPI mandate on the close day.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > NSE · NSE SME Doc > NSE · BSE SME Doc
 - **Read from; first known:** Advert or RHP wording; consensus of readings.
 - **Backup:** NSE (not CG).
@@ -389,6 +418,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `listingPrice` Listing price
 - **Means:** The exchange open price on listing day (OD-274).
+- **Printed or calculated:** Read from the exchange, never calculated.
 - **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange daily price file. Not from documents.
 - **Backup:** CG (per manifest).
@@ -401,6 +431,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `lastPrice` Last price and range
 - **Means:** Latest traded price.
+- **Printed or calculated:** Read from the exchange, never calculated.
 - **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange quote. Not from documents.
 - **Backup:** CG (per manifest).
@@ -416,6 +447,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `about` About the company
 - **Means:** Short description, word for word from the RHP (D61), labelled as the company's words.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP 'Our business'/About section. First known: DRHP.
 - **Backup:** None. CG is never used (copyright, D94).
@@ -428,6 +460,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `strengths` Competitive strengths
 - **Means:** Each strength heading with its first sentence, word for word, with quote and page (D61).
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Doc only (not in the manifest; stored in `ipo_details.competitive_strengths`)
 - **Read from; first known:** RHP strengths list. First known: DRHP.
 - **Backup:** None. CG is never used (copyright, D94).
@@ -443,6 +476,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `reservationPct` Reservation by category (%)
 - **Means:** Percentage of the net offer for QIB, NII, retail, employee, anchor.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP or advert reservation statement.
 - **Backup:** CG (table must add to the total).
@@ -455,6 +489,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `reservationShares` Shares reserved per category
 - **Means:** Share counts per category.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Doc (CG fill)
 - **Read from; first known:** RHP, prospectus or advert reservation table.
 - **Backup:** CG only when the filing prints dots, the counts add up to a total we hold and fit the printed percentage (D106).
@@ -467,6 +502,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `maxAllottees` Maximum allottees
 - **Means:** Most applicants who can get an allotment per category.
+- **Printed or calculated:** Calculable: category shares / minimum application. Code: `web/lib/utils/max-applicants.ts:16, 48`.
 - **Order:** Worked out: category shares / minimum application (OD-329), never stored; CG table only if one matching row
 - **Read from; first known:** Computed on the page.
 - **Backup:** None.
@@ -482,6 +518,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `lotTable` Lot table
 - **Means:** Minimum and maximum lots, shares and amount per applicant class.
+- **Printed or calculated:** Calculable: lots x lot size x price. Either missing → blank. Built (page).
 - **Order:** Worked out from lot size and price
 - **Read from; first known:** Computed on the page.
 - **Backup:** None.
@@ -497,6 +534,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `anchorFigures` Anchor date, shares, amount
 - **Means:** Anchor bid date, shares and rupee amount.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Exchange anchor allocation letter, filed the day before bidding (text, else OCR with table-ruled reading).
 - **Backup:** CG (totals only; page labels the source).
@@ -509,6 +547,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `anchorList` Anchor investor list
 - **Means:** Each anchor investor with shares and amount.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Exchange anchor allocation letter, filed the day before bidding (text, else OCR with table-ruled reading).
 - **Backup:** CG (totals only; page labels the source).
@@ -524,6 +563,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `sellingShareholders` Selling shareholders
 - **Means:** Who sells in the offer for sale, how many shares and how much money.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Doc (CG fill)
 - **Read from; first known:** Cover 'Details of the offer for sale' table and notes; only when it lists every seller.
 - **Backup:** CG only if sellers add up to the offer for sale (amount within 0.5%, shares within 10).
@@ -539,6 +579,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `subscriptionTimes` Subscription (times)
 - **Means:** Times each category is covered.
+- **Printed or calculated:** Exchange figure used as printed (shares bid / shares offered is what it means).
 - **Order:** Own exchange > other exchange (mainboard) > CG (D59); not from offer documents
 - **Read from; first known:** Exchange bid book while open; final table freezes it. Not document work.
 - **Backup:** CG only when no exchange reading ever existed; for closed SME issues it fills blank categories.
@@ -551,6 +592,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `subscriptionShares` Shares offered and bid
 - **Means:** Shares offered and bid per category.
+- **Printed or calculated:** Read from the exchange, never calculated.
 - **Order:** Own exchange > other exchange (mainboard) > CG (D59); not from offer documents
 - **Read from; first known:** Exchange bid book while open; final table freezes it. Not document work.
 - **Backup:** CG only when no exchange reading ever existed; for closed SME issues it fills blank categories.
@@ -566,6 +608,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `revenueLatest` Revenue from operations, latest full year
 - **Means:** Revenue line of the restated profit and loss.
+- **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** No CG (document only).
@@ -578,6 +621,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `totalIncomeLatest` Total income, latest full year
 - **Means:** Revenue plus other income.
+- **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
@@ -590,6 +634,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `ebitdaLatest` EBITDA, latest full year
 - **Means:** Only as printed by the document; never computed.
+- **Printed or calculated:** Printed only for now. Possible later: profit before tax + finance costs + depreciation - other income [Proposed, C10]. Code: none.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
@@ -602,6 +647,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `patLatest` Profit after tax, latest full year
 - **Means:** Profit for the year.
+- **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG only if the filing text prints the same number (D104).
@@ -614,6 +660,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `netWorthLatest` Net worth, latest full year
 - **Means:** Net worth at year end.
+- **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
@@ -626,6 +673,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `assetsLatest` Total assets, latest full year
 - **Means:** Balance sheet total.
+- **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
@@ -638,6 +686,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `reservesLatest` Reserves, latest full year
 - **Means:** Reserves and surplus / other equity.
+- **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG only if the filing prints the same figure once (D103). CG derives reserves and was wrong on 8 of 146 (24 Dec).
@@ -650,6 +699,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `borrowings` Borrowings, latest full year
 - **Means:** Long-term plus short-term borrowings off the balance sheet (OD-333).
+- **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Balance sheet or capitalisation statement, RHP/prospectus.
 - **Backup:** None. CG is never used (the CG fill never writes it).
@@ -662,6 +712,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `epsBasic` EPS (basic)
 - **Means:** Earnings per share, basic, from the restated statements. Diluted EPS drives P/E.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Restated EPS row (three cells with weight). RHP/advert.
 - **Backup:** None. CG is never used (CG's EPS is its own, not the statement's).
@@ -677,6 +728,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `roe` Return on equity / net worth
 - **Means:** ROE or RoNW as printed.
+- **Printed or calculated:** Printed ratio wins. Else profit after tax / net worth x 100, same year and basis. Net worth zero or negative → not applicable; a loss → negative value. Share count: none. Code: `web/lib/utils/kpi-calculations.ts:108-116` exists, no page calls it.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** KPI table in the RHP/prospectus.
 - **Backup:** CG only if the filing prints the same figure once (D103).
@@ -689,6 +741,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `nav` Net asset value per share
 - **Means:** NAV per share at year end.
+- **Printed or calculated:** Printed ratio wins (rule 2). Else net worth / equity shares at that year end, same year and basis, restated for any later bonus or split, never the after-issue count. Negative net worth → shown with its sign. Missing input → blank with the input's reason. Code: none.
 - **Order:** Doc (CG with filing proof)
 - **Read from; first known:** KPI table / capital structure.
 - **Backup:** CG only if the filing prints the same figure once (D103).
@@ -701,6 +754,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `priceToBook` Price to book
 - **Means:** Price / NAV per share, computed at read time (OD-297).
+- **Printed or calculated:** Calculable: upper price / net asset value per share. Share count: the one behind the net asset value. No NAV, or NAV zero or negative → not shown. Code: `valuation.ts:155-163, 208-213` (printed NAV only).
 - **Order:** Worked out from NAV and price
 - **Read from; first known:** Computed.
 - **Backup:** None.
@@ -713,6 +767,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `pe` P/E
 - **Means:** Upper price / latest full-year diluted EPS, computed at read time.
+- **Printed or calculated:** Calculable: upper price / diluted EPS of the latest full year (same basis as the statements), on the filing's weighted diluted count. Loss or missing EPS → not shown. Code: `valuation.ts:187-197`; after-issue version `valuation.ts:140-153` uses shares after the issue.
 - **Order:** Worked out; else the printed P/E (OD-331)
 - **Read from; first known:** Computed; backup is the P/E the advert or RHP prints at the upper price, on diluted EPS.
 - **Backup:** CG P/E is never shown (PR 2268).
@@ -725,6 +780,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `debtToEquity` Debt to equity (page tile; not in the page check list)
 - **Means:** Borrowings / equity, as printed.
+- **Printed or calculated:** Printed ratio wins. Else total borrowings / net worth, same year and basis, not net debt (OD-332). Net worth zero or negative → not applicable. Share count: none. Code: none.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** KPI table or statutory note; a note ratio only when its two legs equal the balance sheet figures to 0.005 (OD-350).
 - **Backup:** None: CG's row mixes net debt (OD-332).
@@ -737,6 +793,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `roce` Return on capital employed (page tile; not in the page check list)
 - **Means:** ROCE as printed.
+- **Printed or calculated:** Printed ratio wins. Else EBIT / (net worth + borrowings), same year and basis. [Proposed; not in the five rules] EBIT is not read today. Code: none.
 - **Order:** Doc (CG with filing proof)
 - **Read from; first known:** KPI table. No column in `financial_data`; kept in statement ratios.
 - **Backup:** CG only if the filing prints the same figure once.
@@ -752,6 +809,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `objects` Objects of the issue
 - **Means:** What the fresh money will be used for, with amounts.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP 'Objects of the Offer' chapter and ruled table (`objects_of_offer.py`, quoted table reader).
 - **Backup:** CG list when the document gives nothing (no amounts invented).
@@ -767,6 +825,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `holdingBefore` Promoter holding before the issue
 - **Means:** Promoter plus promoter group, before the offer (OD-308).
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP shareholding table and sentences. First known: DRHP (before); after-issue only when priced.
 - **Backup:** None. CG is never used for new values (an existing stored figure may be kept only if CG agrees within 0.5 points, OD-308).
@@ -779,6 +838,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `holdingAfter` Promoter holding after the issue
 - **Means:** Promoter plus promoter group, after the offer (OD-316).
+- **Printed or calculated:** Calculable: (promoter group shares - shares they sell) / shares after the issue, prospectus only (OD-316). Built.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Printed figure first; a prospectus may be worked out from group shares less shares sold; the price band advert prints floor and cap figures. First known: DRHP (before); after-issue only when priced.
 - **Backup:** None. CG is never used for new values (an existing stored figure may be kept only if CG agrees within 0.5 points, OD-308).
@@ -791,6 +851,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `promoterNames` Promoter names
 - **Means:** The named promoters.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** RHP cover list or advert list.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
@@ -806,6 +867,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `peers` Recently listed in the same industry
 - **Means:** Our own list of recently listed IPOs in the same industry.
+- **Printed or calculated:** Built from our own list of IPOs in the same industry, not from the document.
 - **Order:** Worked out from our IPO list
 - **Read from; first known:** Computed, not read from the document.
 - **Backup:** Not applicable.
@@ -821,6 +883,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `registrar` Registrar name
 - **Means:** Registrar to the offer.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > NSE > BSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Cover registrar block / definitions.
 - **Backup:** Exchange, CG.
@@ -833,6 +896,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `registrarContact` Registrar phone or email
 - **Means:** Registrar phone, email, website.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > Registrar > CG · NSE SME Doc > Registrar > CG · BSE SME Doc > Registrar > CG
 - **Read from; first known:** Issuer's own cover block only.
 - **Backup:** SEBI registrar list, CG.
@@ -845,6 +909,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `leadManagers` Lead managers
 - **Means:** Book running lead managers.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > NSE > BSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Cover and definitions; a final document may complete a list but not swap a firm.
 - **Backup:** Exchange, CG.
@@ -857,6 +922,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `companyAddress` Company address
 - **Means:** Registered office address.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover 'Registered Office' (`issuer_address.py`).
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
@@ -869,6 +935,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `companyWebsite` Company website
 - **Means:** The company's own website.
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover or CG page.
 - **Backup:** CG.
@@ -884,6 +951,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `riskFactors` Risk factors
 - **Means:** Numbered risk factors (headings).
+- **Printed or calculated:** Printed: read only, never calculated.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP 'Risk Factors' chapter, numbered sequence only.
 - **Backup:** None. CG is never used.
@@ -897,6 +965,8 @@ Per field: meaning, source order, document and first known time, backup and limi
 ## 5. Five approved new fields [Abhay D129]
 
 Built only after the blanks above are fixed (row E-five-new-page-fields). None is built. No CG value is used.
+
+Printed or calculated: EBITDA margin and profit margin are the printed figure first, else EBITDA or profit / revenue x 100 for the same year and basis (revenue zero or an input missing → blank; a loss → negative). Amount per selling shareholder is printed, else shares offered x upper price (no price → blank). Employee bid limit and contingent liabilities are printed, read only. No code calculates any of the five.
 
 | Field | Source and document | Checks | Blank means | By type |
 |---|---|---|---|---|
@@ -940,13 +1010,14 @@ Edge cases, tests and source order for these are to be written in this file befo
 
 **Coordinator:** D52 document-only fields (replaced by D94 where it conflicts); D56, D57, D58, D59, D62 new-field checks, storage, forward only, subscription order, tolerances; D88 combined lead manager record; D91, D92 second reader test (failed, dropped); D102, D119 anchor and selling shareholders on SME pages; D103 to D108 CG limits and share-count proof; D109 then D128 correction notices; D112, D117 value check and reader version per release; OD-293 to OD-353 as listed in the spec table.
 
-**Decided by him on 26 Dec:** work values out ourselves rather than depend on CG (§3A). This replaces the earlier open question "blank or CG's figure". It also overtakes the part of D130 point 5 that would show CG's figure within 24 hours of opening; D130 as a whole still waits for his yes.
+**Abhay, 26 Dec:** work values out ourselves rather than depend on CG (10:52 IST), and add the five rules of §3A to this spec (10:56 IST). He says the module 3 discussion is not final. This overtakes the part of D130 point 5 that would show CG's figure for these fields within 24 hours of opening; D130 as a whole still waits for his yes.
 
 **[Open] with Abhay:**
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | Yes to the four points in §3A (printed figures read; ratios printed else calculated and labelled; CG only an alarm for them; two Claude checks for an unreadable page within 24 hours of opening)? | Yes. Add: net asset value and return on equity go live only after the formula matches the printed value on at least 20 filings, including ones with a bonus or split. |
+| Q1 | For a page our reader cannot read, 24 hours before opening: use two Claude checks (§3A)? | Yes, never for net asset value, with each use logged. |
+| Q2 | How many filings must a formula match before it goes live (rule 4)? | At least 20 that print the ratio, including ones with a bonus or split. |
 
 ## 8. Contradictions found
 
@@ -961,9 +1032,9 @@ Edge cases, tests and source order for these are to be written in this file befo
 | C7 | Debt to equity bounds are 0 to 50 in `field-priority-matrix.ts` and 0 to 1000 in the CG reader. | One bound, in one place. |
 | C8 | Manifest ranks documents first for registrar phone; the page shows the SEBI list number where the document prints another. | Document number wins for that IPO; fix the write step. |
 | C9 | The mockup shows the anchor block and selling shareholders on mainboard only; D101 needs them on SME. | SME shows them when proven (D102, D119). He can reverse it. |
-| C10 | The approved plan and `kpi_table.py:5` say EBITDA, ratios and totals are never computed; §3A calculates ratios. | Ratios: calculate and label. Totals: still never. EBITDA: printed only for now; calculate later, labelled, only if CG shows it, the filing does not print it, and the formula matches filings that print both (definitions differ on other income). |
-| C11 | D94 makes CG a value source for every figure; §3A point 3 makes it only an alarm for calculable ratios, and `OD-296` code still fills ROE, RoCE, NAV when the filing prints the same figure. | For ratios, CG becomes the alarm once our calculation is live; D94 stays for printed figures until reading covers them. |
-| C12 | §3A point 4 uses Claude checks; D92 records the second-reader test failed (8 wrong of 87, all pre-bonus NAV) and was dropped. | Allow it only for non-NAV figures with two agreeing checks and totals, as proposed; log each use. |
+| C10 | The approved plan and `kpi_table.py:5` say EBITDA, ratios and totals are never computed; §3A rule 2 calculates ratios. | Ratios: calculate and label. Totals: still never. EBITDA: printed only for now; calculate later, labelled, only if CG shows it, the filing does not print it, and the formula matches filings that print both (definitions differ on other income). |
+| C11 | D94 makes CG a value source for every figure; §3A rule 5 says CG's number is never copied for the financial figures and ratios; `OD-296` code still fills ROE, RoCE and NAV from CG. | Rule 5 is the later word for these fields. Switch CG's fill off for a field once our reading or calculation is live for it; D94 stays for the simpler fields. |
+| C12 | The proposed two-check step uses Claude; D92 records the second-reader test failed (8 wrong of 87, all pre-bonus NAV) and was dropped. | Allow it only for non-NAV figures with two agreeing checks and totals, as proposed; log each use. |
 
 ## 9. What is left, by kind
 
@@ -971,6 +1042,6 @@ Edge cases, tests and source order for these are to be written in this file befo
 |---|---|
 | Waiting only for a release or re-read | about, strengths, objects, reservation %, fresh issue, offer for sale, market maker, employee discount note, revenue to profit after tax (part) |
 | Build needed, no discussion | post-offer holding from the advert; post-issue shares and market cap from the advert; category counts; borrowings wrapped labels; anchor retry and scanned reports; statement, KPI and text-section cells the reader misses; read-but-not-shown; failed-document retry; fixed-price lot rows; repeated address text; double P/E; registrar phone |
-| Depends on Q1 (calculation) | NAV, return on equity, debt to equity, price to book (through NAV), EBITDA where not printed |
+| Calculation to build, once the discussion closes (§3A rules 2 to 4) | NAV, return on equity, debt to equity, price to book (through NAV), EBITDA where not printed |
 | Reading fault, not a calculation | profit, reserves, net worth, borrowings, total assets |
 | Nothing open | price band, lot, minimum investment, face value, issue type, open, close and listing dates, UPI cut-off, registrar name, lead managers |
