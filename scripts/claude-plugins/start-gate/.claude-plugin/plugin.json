@@ -1,0 +1,6 @@
+{
+  "name": "start-gate",
+  "version": "0.1.0",
+  "description": "Refuses starting or widening project work that does not name its approach rule and tracker row. Does nothing in a project without start-gate/gate.json.",
+  "author": { "name": "Passive Income Financial Solutions" }
+}

@@ -53,7 +53,7 @@ Every module 2 decision is listed above by its D number. The daily check should 
 
 ## 5. Faults found on real pages since 23 December 2026 (D164)
 
-Each line is a rule with its proof: the expected result holds for every IPO. State read 26 Dec 2026, 15:00 IST, against production `72394a3239`, release C38 `2f77f1463b` and release C39 (PR 2334). A test under "PR n" exists only on that branch. Review-only cases say so. A PR that fixes a data fault adds or updates its line here.
+Each line is a rule with its proof: the expected result holds for every IPO. State read 26 Dec 2026, 15:00 IST, against production `72394a3239` and release C39 (PR 2334); release C38 went live later on 26 Dec (`bb49d69791`), and its states read "live". A test under "PR n" exists only on that branch. Review-only cases say so. A PR that fixes a data fault adds or updates its line here.
 
 | Case | What went wrong | Cause | Expected for every IPO | Test that proves it | State | Row |
 |---|---|---|---|---|---|---|
