@@ -20,3 +20,22 @@ The routine reads the `RESULT_JSON` line in the job log, because a cloud session
 
 Manual run: Actions, "Page completeness", or locally:
 `node scripts/audit-page-completeness.mjs --out tonight && node scripts/page-night-report.mjs --current tonight --out tonight`
+
+## Full page score (row E-page-score-fix)
+
+The 61 fields above say shown or blank. The full score counts every printed value once, table cells one by one, and
+checks it where a source allows:
+
+```
+node scripts/audit-page-completeness.mjs --out tonight --save /tmp/pages
+python3 scripts/page_score.py --pages /tmp/pages --checker tonight/page-completeness.json --out tonight \
+  [--values tonight/values/release-values.json] [--filings <folder of slug.txt.gz>]
+```
+
+- Columns: right (offer document, exchange file or arithmetic), right (matches Chittorgarh), wrong, differs, not
+  compared, blank with a proven reason, blank without one, not shown (Chittorgarh prints it, we have no cell).
+- A value is never **wrong** only because Chittorgarh differs; that is **differs**. A number merely printed somewhere
+  in the offer document is **not compared**.
+- The field list is `scripts/data/page-fields.csv`. A cell type that is not listed is named in the report, never dropped.
+- "Not shown" includes every row of a table we lack (a long list of selling shareholders weighs heavily).
+- `--save` keeps Chittorgarh page text: use a folder outside `--out`, so a workflow never uploads it.
