@@ -446,7 +446,7 @@ export const E_STEP_FIELDS: Record<string, string[]> = {
   E2: ['qib_pct', 'nii_pct', 'retail_pct'],
   E3: ['financial_basis', 'fiscal_years', 'ronw_by_fy', 'weighted_average_ronw', 'eps_weighted_average'],
   E4: [
-    'concentration_kpis', 'pe_at_cap', 'pe_at_floor', 'market_cap_at_cap', 'market_cap_at_floor',
+    'concentration_kpis', 'promoter_group_holding_post_pct_at_floor', 'promoter_group_holding_post_pct_at_cap', 'pe_at_cap', 'pe_at_floor', 'market_cap_at_cap', 'market_cap_at_floor',
     'industry_peer_pe_average', 'cap_multiple_of_face', 'floor_multiple_of_face',
     'cap_multiple_last_3y', 'waca_last_1y', 'waca_last_3y', 'waca_secondary_transactions',
     'cap_multiple_of_waca_secondary', 'floor_multiple_of_waca_secondary', 'promoter_waca',

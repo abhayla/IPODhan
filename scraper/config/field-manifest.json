@@ -4006,6 +4006,70 @@
       "unit": "keep",
       "comparisonFamily": "RATIO"
     },
+    "ipo_valuation.holding_post_pct_at_floor": {
+      "class": "D",
+      "documentType": "PRICE_BAND_AD",
+      "rank": {
+        "MAINBOARD": [
+          "DOC"
+        ],
+        "SME_BSE": [
+          "DOC"
+        ],
+        "SME_NSE": [
+          "DOC"
+        ]
+      },
+      "capability": {
+        "DOC": {
+          "capable": true,
+          "reason": "only the price band advert prints the holding at the floor price"
+        }
+      },
+      "na": [
+        "RIGHTS",
+        "OFS",
+        "NCD",
+        "INVITS",
+        "REITS",
+        "TENDER",
+        "BUYBACK"
+      ],
+      "unit": "keep",
+      "comparisonFamily": "RATIO"
+    },
+    "ipo_valuation.holding_post_pct_at_cap": {
+      "class": "D",
+      "documentType": "PRICE_BAND_AD",
+      "rank": {
+        "MAINBOARD": [
+          "DOC"
+        ],
+        "SME_BSE": [
+          "DOC"
+        ],
+        "SME_NSE": [
+          "DOC"
+        ]
+      },
+      "capability": {
+        "DOC": {
+          "capable": true,
+          "reason": "only the price band advert prints the holding at the cap price"
+        }
+      },
+      "na": [
+        "RIGHTS",
+        "OFS",
+        "NCD",
+        "INVITS",
+        "REITS",
+        "TENDER",
+        "BUYBACK"
+      ],
+      "unit": "keep",
+      "comparisonFamily": "RATIO"
+    },
     "ipo_valuation.mcap_at_floor": {
       "class": "D",
       "documentType": "PRICE_BAND_AD",

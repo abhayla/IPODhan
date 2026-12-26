@@ -190,6 +190,11 @@ def _values(rest, money):
     return out if len(out) >= 2 else None
 
 
+# A label whose bracket opens beside the figures and closes under them: "Total Borrowings (as 8,277.54 ..." / "per balance sheet)".
+_OPEN_LABEL = re.compile(r"^(.*?\([^()\d]*?)\s+(\(?-?\d[\d,]*\.\d.*)$")
+_CLOSING_TAIL = re.compile(r"^\s*([^()\d]*\))\s*$")
+
+
 def _join_wrapped(lines):
     """A label whose figures sit on the next line is one row ("Return on Capital Employed" / "48.55% ...")."""
     out = []
@@ -207,6 +212,15 @@ def _join_wrapped(lines):
         cut = re.match(r"^(.*\bper)\s+(\(?-?\d[\d,]*\.\d.*)$", line)
         tail = re.match(r"^\s*((?:equity\s+)?share\b)", nxt, re.I)
         if cut and tail:
+            joined = "%s %s %s" % (cut.group(1), tail.group(1), cut.group(2))
+            if any(rx.match(joined) for _k, rx, _m in _LABELS):
+                out.append(joined)
+                out.append("")
+                i += 2
+                continue
+        cut = _OPEN_LABEL.match(line)
+        tail = cut and _CLOSING_TAIL.match(nxt)
+        if tail:
             joined = "%s %s %s" % (cut.group(1), tail.group(1), cut.group(2))
             if any(rx.match(joined) for _k, rx, _m in _LABELS):
                 out.append(joined)
@@ -477,9 +491,13 @@ _BRACKETS = re.compile(r"(?:[\s*^#]*[(\[][^)\]]*[)\]])+")
 _BRACKET_UNITS = re.compile(r"₹|\b(?:rs|inr|in|amount|lakhs?|lacs?|crores?|millions?|[ivx]+)\b", re.I)
 
 
+# "(as per balance sheet)" names the source of the whole total, not a part of it.
+_BRACKET_SOURCE = re.compile(r"\bas\s+per\s+(?:the\s+)?(?:restated\s+)?balance\s+sheet\b", re.I)
+
+
 def _narrowed(rest):
     found = _BRACKETS.match(rest)
-    return bool(found) and bool(re.search(r"[A-Za-z]{2,}", _BRACKET_UNITS.sub("", found.group(0))))
+    return bool(found) and bool(re.search(r"[A-Za-z]{2,}", _BRACKET_UNITS.sub("", _BRACKET_SOURCE.sub("", found.group(0)))))
 
 
 
@@ -722,6 +740,10 @@ _LABEL_TAIL = re.compile(
     r"(?:lakhs?|lacs|millions?|crores?)(?![a-z])\s*\)?)?", re.I)
 
 
+# Rows this near the top of a page can belong to a table headed on the page before.
+_CARRIED_ROWS = 12
+
+
 def _confirmed_totals(page_texts, issuer, sums):
     """A total borrowings row on a page that is no statement (a KPI or indebtedness table) counts only
     when the balance sheet's two borrowing rows add up to it exactly."""
@@ -741,6 +763,10 @@ def _confirmed_totals(page_texts, issuer, sums):
                 continue
             values = _values(_SPLIT_FIGURE.sub(r"\1", _LABEL_TAIL.sub("", line[m.end():].lstrip("”\"'’)"))), True)
             columns = values and _columns(lines, n, len(values), issuer)
+            if values and not columns and n < _CARRIED_ROWS:
+                # The table runs over from the page before, which holds its heading. Only a figure the
+                # balance sheet adds up to for the same date is kept below, so a wrong heading files nothing.
+                columns = _columns(list(before) + lines, len(before) + n, len(values), issuer)
             if not columns:
                 continue
             basis = _basis_at(lines, n)

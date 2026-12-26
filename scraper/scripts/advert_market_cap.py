@@ -5,8 +5,9 @@ is kept only when shares x that band price equals the printed amount in the unit
 so a figure OCR garbled is left blank rather than repaired by guess."""
 import re
 
-LABEL_RX = re.compile(r"Post[- ]?(?:[Il1]ssue|Offer)\s+mark\w{2}\s+capitali[sz]ation", re.I)
-_UNIT_RX = re.compile(r"\bin\s+(?:[^\sA-Za-z0-9]+\s*)?(million|lakh|crore)", re.I)
+LABEL_RX = re.compile(r"Post[- ]?(?:[Il1]ssue|Offer)\s+mark\w{2}\s+capitali[sz]ati?on", re.I)
+# OCR joins the rupee mark to "in" ("Rin Million") and drops one "l" of "Million".
+_UNIT_RX = re.compile(r"\br?in\s+(?:[^\sA-Za-z0-9]+\s*)?(mil{1,2}ion|lakh|crore)", re.I)
 _TABLE_HEAD_RX = re.compile(r"Floor\s+Price\s+of|Cap\s+Price\s+of|At\s+(?:the\s+)?(?:Floor|Cap)\s+Price", re.I)
 _RUPEES_PER = {"million": 1_000_000.0, "lakh": 100_000.0, "crore": 10_000_000.0}
 _NUMBER_RX = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -33,7 +34,8 @@ def table_unit(lines, row_index):
     for i in range(row_index, max(row_index - 16, -1), -1):
         if _TABLE_HEAD_RX.search(lines[i]):
             start = i
-    units = {u.lower() for i in range(start, row_index) for u in _UNIT_RX.findall(lines[i])}
+    units = {"million" if u.lower() == "milion" else u.lower()
+             for i in range(start, row_index) for u in _UNIT_RX.findall(lines[i])}
     return units.pop() if len(units) == 1 else None
 
 

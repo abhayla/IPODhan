@@ -84,6 +84,8 @@ export const ARRAY_FAMILY_DECISIONS = {
 
 // ---- (c) integer columns absent from the amount-columns probe (11 fields) ----
 export const NUMERIC_FAMILY_DECISIONS = {
+  'ipo_valuation.holding_post_pct_at_floor': { family: 'RATIO', reason: 'a percentage of the capital after the issue' },
+  'ipo_valuation.holding_post_pct_at_cap': { family: 'RATIO', reason: 'a percentage of the capital after the issue' },
   'ipos.lot_size': { family: 'MONEY', reason: 'a share count (lot size) — same tolerant-numeric treatment as the probe\'s SHARE_COUNT class' },
   'ipos.price_range_min': { family: 'MONEY', reason: 'a rupee price-band bound' },
   'ipos.price_range_max': { family: 'MONEY', reason: 'a rupee price-band bound' },

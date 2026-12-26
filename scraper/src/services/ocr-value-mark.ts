@@ -129,6 +129,8 @@ export const COLUMN_EXTRACTOR_FIELDS: Readonly<Record<string, Readonly<Record<st
     mcapAtCap: ['market_cap_at_cap'],
     peAtFloor: ['pe_at_floor'],
     peAtCap: ['pe_at_cap'],
+    holdingPostPctAtFloor: ['promoter_group_holding_post_pct_at_floor'],
+    holdingPostPctAtCap: ['promoter_group_holding_post_pct_at_cap'],
     ronwWeighted3y: ['weighted_average_ronw'],
     faceValueMultipleFloor: ['floor_multiple_of_face'],
     faceValueMultipleCap: ['cap_multiple_of_face'],

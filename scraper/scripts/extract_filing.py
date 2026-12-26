@@ -1936,6 +1936,24 @@ def _broken_amounts(line):
     return bool(re.search(r"\d,\s+\d", line)) or line.count("(") != line.count(")")
 
 
+def _emit_advert_table_holding(emit, table, floor, cap):
+    """The advert table's own totals: the promoters' (A) for the single-class fields, and promoters plus
+    group for the page's holding, the same basis the offer document's table gives. The figure after the
+    issue is kept at each end of the price band; it is one figure only when the offer has one price."""
+    page, a = table["page"], table["promoters"]
+    check = "advert_total_is_count_over_capital"
+    emit.put("promoter_shares_held", a[0][0], page, check, (True, "total (A) %d" % a[0][0]))
+    emit.put("promoter_holding_pre_pct", a[0][1], page, check, (True, "%s" % a[0][1]))
+    emit.put("promoter_holding_post_pct_at_cap", a[2][1], page, check, (True, "%s" % a[2][1]))
+    for name, column in (("promoter_group_holding_pre_pct", 0), ("promoter_group_holding_post_pct_at_floor", 1),
+                         ("promoter_group_holding_post_pct_at_cap", 2)):
+        value = post_issue_holding.advert_group_pct(table, column)
+        emit.put(name, value, page, check, (True, "%s + %s" % (a[column][1], table["group"][column][1])))
+    if floor is not None and floor == cap:
+        value = post_issue_holding.advert_group_pct(table, 2)
+        emit.put("promoter_group_holding_post_pct", value, page, check, (True, "one price: %s" % value))
+
+
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     all_lines = [(i, _STOP_FOR_COMMA_RX.sub(",", _normalize_numbers(ln)))
                  for i, t in page_texts for ln in (t or "").split("\n")]
@@ -2601,33 +2619,41 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                 shares_held, pre_pct = vals[1], vals[2]
                 post_pct_cap = vals[6]
             sh_page = page_for(si)
-    # A scan splits "28,61,460" into "28 1 .6 1 .460" (Travelstack showed "28 shares held"): then every
-    # column of the row is shifted, so none of them is kept.
-    split_count = shares_held if shares_held is not None and shares_held < MIN_PROMOTER_SHARES else None
-    # The row read is the first promoter's alone. With more than one named it is not the promoters'
-    # holding (InCred showed 0.75% for Bhupinder Singh while B Singh Holdings held 15.77%).
-    one_of_several = len(prom_names or []) > 1 and shares_held is not None
-    if one_of_several:
-        for field, value in (("promoter_shares_held", shares_held), ("promoter_holding_pre_pct", pre_pct),
-                             ("promoter_holding_post_pct_at_cap", post_pct_cap)):
-            emit.refuse(field, value, sh_page, "one_row_is_not_the_promoters_holding",
-                        "more_than_one_promoter_named")
-    if split_count is not None:
-        shares_held = pre_pct = post_pct_cap = None
-        emit.refuse("promoter_shares_held", split_count, sh_page, "promoter_shares_plausible",
-                    "promoter_shares_below_%d" % MIN_PROMOTER_SHARES)
-    elif not one_of_several:
-        emit.put("promoter_shares_held", shares_held, sh_page, "promoter_shares_positive",
-                 judge(shares_held is not None, shares_held is not None and shares_held > 0,
-                       "%s" % shares_held))
-    sold_by_prom = next((r["shares_offered"] for r in pss
-                         if prom and r["name"].lower() == prom.lower()), 0.0)
-    dil = check_holding_dilution(pre_pct, post_pct_cap, shares_held, shares_cap,
-                                 sold_shares=sold_by_prom)
-    if not one_of_several:
-        emit.put("promoter_holding_pre_pct", pre_pct, sh_page, "fresh_issue_dilutes_promoter", dil)
-        emit.put("promoter_holding_post_pct_at_cap", post_pct_cap, sh_page,
-                 "fresh_issue_dilutes_promoter", dil)
+    table = post_issue_holding.advert_table(page_texts)
+    if table is not None:
+        _emit_advert_table_holding(emit, table, floor, cap)
+    else:
+        # A scan splits "28,61,460" into "28 1 .6 1 .460" (Travelstack showed "28 shares held"): then every
+        # column of the row is shifted, so none of them is kept.
+        split_count = shares_held if shares_held is not None and shares_held < MIN_PROMOTER_SHARES else None
+        # The row read is the first promoter's alone. It is the promoters' holding only when the table's own
+        # total of the promoters says the same three figures (Oswal showed one promoter's 26.42 for 52.83).
+        unreason = None
+        if shares_held is not None and len(prom_names or []) > 1:
+            unreason = "more_than_one_promoter_named"
+        elif shares_held is not None and not post_issue_holding.advert_total_matches(
+                page_texts, shares_held, pre_pct, post_pct_cap):
+            unreason = "no_promoter_total_row_says_the_same"
+        if unreason is not None:
+            for field, value in (("promoter_shares_held", shares_held), ("promoter_holding_pre_pct", pre_pct),
+                                 ("promoter_holding_post_pct_at_cap", post_pct_cap)):
+                emit.refuse(field, value, sh_page, "one_row_is_not_the_promoters_holding", unreason)
+        if split_count is not None:
+            shares_held = pre_pct = post_pct_cap = None
+            emit.refuse("promoter_shares_held", split_count, sh_page, "promoter_shares_plausible",
+                        "promoter_shares_below_%d" % MIN_PROMOTER_SHARES)
+        elif unreason is None:
+            emit.put("promoter_shares_held", shares_held, sh_page, "promoter_shares_positive",
+                     judge(shares_held is not None, shares_held is not None and shares_held > 0,
+                           "%s" % shares_held))
+        sold_by_prom = next((r["shares_offered"] for r in pss
+                             if prom and r["name"].lower() == prom.lower()), 0.0)
+        dil = check_holding_dilution(pre_pct, post_pct_cap, shares_held, shares_cap,
+                                     sold_shares=sold_by_prom)
+        if unreason is None:
+            emit.put("promoter_holding_pre_pct", pre_pct, sh_page, "fresh_issue_dilutes_promoter", dil)
+            emit.put("promoter_holding_post_pct_at_cap", post_pct_cap, sh_page,
+                     "fresh_issue_dilutes_promoter", dil)
 
     waca = None
     wi = -1

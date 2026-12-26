@@ -263,3 +263,83 @@ def decide(doc_type, page_texts, holding, facts):
     if not 0 < worked <= pre_pct + _PCT_TOLERANCE or post_total < pre_total:
         return answer("MISSED", detail=INPUTS_NOT_PROVEN)
     return answer("VALUE", worked, "worked out: (%d - %d) / %d" % (pre_shares, sold, post_total))
+
+
+# ---- the price band advert's table (SEBI's "aggregate pre and post Offer shareholding") ------------
+# Six cells a row: shares and percentage before the issue, after it at the lower end of the price band,
+# and after it at the upper end. OCR writes "," as "." inside a count and drops some separators.
+_AD_COUNT = r"(\d[\d,. ]*\d)"
+_AD_PCT = r"(\d{1,3}\.\d{1,2})\s*%?"
+_AD_TOTAL_RX = re.compile(
+    r"^[ \t]*(?:sub[\s\-]*)?total[ \t]*\(?[ \t]*(a|b|a(?:[ \t]*\+[ \t]*[b-f])+)[ \t]*\)[ \t*^#]*"
+    + (r"[ \t]+" + _AD_COUNT + r"[ \t]+" + _AD_PCT) * 3 + r"[ \t*^#]*$", re.I | re.M)
+_AD_LOWER_RX = re.compile(r"lower[\s]+end|floor[\s]+price", re.I)
+_AD_UPPER_RX = re.compile(r"upper[\s]+end|cap[\s]+price", re.I)
+_AD_PCT_ROUNDING = 0.02
+
+
+def _ad_count(text):
+    digits = re.sub(r"\D", "", text)
+    return int(digits) if digits else 0
+
+
+def _ad_row(match):
+    cells = match.groups()[1:]
+    return [(_ad_count(cells[i]), float(cells[i + 1])) for i in (0, 2, 4)]
+
+
+def _ad_proven(rows, bases):
+    """Every column's printed percentage is its count over that column's own base."""
+    return all(abs(n * 100.0 / base - pct) <= _AD_PCT_ROUNDING for row in rows for (n, pct), base in zip(row, bases))
+
+
+def advert_table(page_texts):
+    """``{"promoters": [(shares, pct) x3], "group": [...] , "page"}`` off the one page of a price band
+    advert that prints the promoters' total (A) and their group's total (B) before the issue, at the
+    lower end and at the upper end, else None. Each percentage must be its count over the capital the
+    table's grand total row gives for that column."""
+    found = []
+    for index, text in page_texts:
+        text = text or ""
+        lower, upper = _AD_LOWER_RX.search(text), _AD_UPPER_RX.search(text)
+        if not lower or not upper:
+            continue
+        totals = {}
+        for m in _AD_TOTAL_RX.finditer(text):
+            totals.setdefault(re.sub(r"[ \t]", "", m.group(1).lower()), []).append(m)
+        grand = [k for k in totals if k.startswith("a+b+")]
+        if len(grand) != 1 or any(len(totals.get(k, ())) != 1 for k in ("a", "b", grand[0])):
+            continue
+        a, b, total = (totals[k][0] for k in ("a", "b", grand[0]))
+        heading = _GROUP_HEADING_RX.search(text, a.end(), b.start())
+        if not a.start() < b.start() < total.start() or not heading:
+            continue
+        rows = [_ad_row(a), _ad_row(b)]
+        whole = _ad_row(total)
+        if any(not 0 < pct <= 100 or not n for n, pct in whole) or whole[0][1] != 100.0:
+            continue
+        bases = [n * 100.0 / pct for n, pct in whole]
+        # The lower price sells more fresh shares, so the capital at the floor is never the smaller one.
+        if bases[1] < bases[2] * 0.999 or not _ad_proven(rows, bases):
+            continue
+        found.append({"promoters": rows[0], "group": rows[1], "page": index})
+    if not found or any(f["promoters"] != found[0]["promoters"] or f["group"] != found[0]["group"] for f in found):
+        return None
+    return found[0]
+
+
+def advert_group_pct(table, column):
+    """Promoters plus promoter group, as printed: 0 before the issue, 1 at the floor, 2 at the cap."""
+    return round(table["promoters"][column][1] + table["group"][column][1], 2)
+
+
+def advert_total_matches(page_texts, shares, pre_pct, post_pct_cap):
+    """True when a "Total (A)" row of the table states the same shares and percentages as one holder's row."""
+    for _index, text in page_texts:
+        for m in _AD_TOTAL_RX.finditer(text or ""):
+            if m.group(1).lower() != "a":
+                continue
+            row = _ad_row(m)
+            if (row[0][0], row[0][1], row[2][1]) == (shares, pre_pct, post_pct_cap):
+                return True
+    return False
