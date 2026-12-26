@@ -771,6 +771,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 - **Checks:** Must be a percentage; out-of-range values nulled.
 - **Edge cases:** Two places print different figures → blank with 'the offer document's own figures do not agree'.
 - **Blank means:** Filing disagrees / not printed / our failure.
+- **Part-year columns (row E-hrs-halfyear-filed-as-full-year):** a column headed with a part period is never stored as a fiscal year, whether or not that year has since ended. "HY 2025-26", "1H FY26", "H1FY26" and "9MFY26" are left out of their table and the full-year columns still read; a part-year heading that cannot be tied to one column refuses the table. Test: `scraper/scripts/test_part_year_columns.py` (HRS Aluglaze RHP page 131: FY2025 is 34.24, 15.97, 1.92).
 - **By type:** Same on all three.
 - **State:** Live (financial tables on). Blank without proof: Main 7/32, NSE SME 3/13, BSE SME 5/11.
 - **Left:** 77 ratio and reserve blanks in 40 filings on 24 Dec: 19 printed once and not proven, 17 headings not read, 14 disagree, 13 not printed.
