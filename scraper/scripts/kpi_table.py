@@ -315,6 +315,33 @@ _OTHER_MONTHS = (r"(?:January|February|April|June|July|August|September|October|
 _PART_COLUMN = re.compile(
     r"\b(?:three|six|nine)[\s-]*months?\b|\bhalf[\s-]*year|\bquarter\b|\bstub\b|\b(?:H[12]|Q[1-4]|9M|6M|3M)\b"
     r"|\b%s\b" % _OTHER_MONTHS, re.I)
+# Part-year marks `_PART_COLUMN` does not name: "HY 2025-26", "1H FY26", "H1FY26", "9MFY26". Read one column at a time.
+_UNNAMED_PART = re.compile(
+    r"(?<![A-Za-z0-9])(?:HY|1H|2H)(?![A-Za-z])|(?<![A-Za-z0-9])(?:H[12]|9M|6M|3M)(?=FY)")
+# What may stand between such a mark and the year it belongs to.
+_MARK_TO_YEAR = re.compile(r"[\s'\u2019-]*(?:FY|F\.Y\.|Fiscal)?[\s'\u2019-]*", re.I)
+# A column of a part year: it holds no full year's figure.
+PART_PERIOD = False
+
+
+def _part_year_columns(line, count):
+    """`count` column dates with PART_PERIOD where a part-year mark stands before a bare year, or None."""
+    tokens = financial_ratios.period_tokens(line)
+    if len(tokens) != count:
+        return None
+    out, at = [], 0
+    for date, label in tokens:
+        start = line.find(label, at)
+        if start < 0:
+            return None
+        lead = line[at:start]
+        marked = any(_MARK_TO_YEAR.fullmatch(lead[m.end():]) for m in _UNNAMED_PART.finditer(lead)) \
+            or bool(_UNNAMED_PART.match(label))
+        out.append(PART_PERIOD if marked and date[1] == 3 and not _MONTH_MARK.search(label) else date)
+        at = start + len(label)
+    return out
+
+
 _LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
 
 
@@ -379,6 +406,16 @@ def _header_columns(lines, row_at, count, reach, issuer):
         if _other_company(line, issuer) and not financial_ratios.period_tokens(line):
             return None
         near = " ".join(lines[max(top, i - 4):min(row_at, i + 5)])
+        marked = _part_year_columns(line, count) if _UNNAMED_PART.search(line) else None
+        if marked and PART_PERIOD in marked:
+            full = [d for d in marked if d is not PART_PERIOD]
+            others = lines[max(top, i - 2):i] + lines[i + 1:row_at]
+            if not full or any(d[1] != 3 for d in full) or _UNNAMED_PART.search(" ".join(others)) \
+                    or _PART_COLUMN.search(" ".join(lines[max(top, i - 2):row_at])) \
+                    or _names_a_company(lines[max(0, i - 6):i + 1], issuer) \
+                    or not (all(a > b for a, b in zip(full, full[1:])) or all(a < b for a, b in zip(full, full[1:]))):
+                return None
+            return marked
         dates = [d for d, _l in financial_ratios.period_tokens(line)]
         if not dates:
             dates = [(int(y), int(m), int(d)) for d, m, y in _DASHED.findall(line)]
@@ -436,6 +473,8 @@ def _header_columns(lines, row_at, count, reach, issuer):
             # Only fiscal years, with a part period named at the heading or between it and the row: the row is a
             # cell short (wrapped), or these years head a table above, and every figure would move a column.
             if all(d[1] == 3 for d in dates) and _PART_COLUMN.search(" ".join(lines[max(top, i - 2):row_at])):
+                return None
+            if all(d[1] == 3 for d in dates) and _UNNAMED_PART.search(" ".join(lines[max(top, i - 2):row_at])):
                 return None
             if _names_a_company(lines[max(0, i - 6):i + 1], issuer):
                 return None
@@ -669,7 +708,7 @@ def _borrowing_sums(page_texts, issuer):
         basis = _basis_at(lines, n)
         for period, x, y in zip(columns, a, b):
             # A table that deducts the borrowings prints them in brackets; it is no balance sheet column.
-            if (x is not None or y is not None) and min(x or 0, y or 0) >= 0:
+            if period is not PART_PERIOD and (x is not None or y is not None) and min(x or 0, y or 0) >= 0:
                 value = ((x or 0) + (y or 0)) * UNIT_CRORE[unit]
                 yield "totalBorrowing", period, value, basis, page, n, first + " + " + second, True, True
 
@@ -889,6 +928,10 @@ def _says_bonus(lines, n):
 
 def _rows(page_texts):
     """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
+    return (row for row in _all_rows(page_texts) if row[1] is not PART_PERIOD)
+
+
+def _all_rows(page_texts):
     issuer = _issuer_key(page_texts)
     tails = page_tails(page_texts)
     sums = list(_borrowing_sums(page_texts, issuer))

@@ -187,7 +187,7 @@ def average_reads(page_texts, words_by_page, labels_for, issuer):
                 continue
             dates = header_columns(rows, n, columns, K._STATEMENT_LINES, issuer, _FINANCIAL_YEARS)
             for period, value in zip(dates or (), values):
-                if value is not None and value > 0 and period[1] == 3:
+                if period is not K.PART_PERIOD and value is not None and value > 0 and period[1] == 3:
                     yield period[0], value, i, row.text
 
 
@@ -288,8 +288,14 @@ def _zones(columns):
     return centres, edges
 
 
+# "Half year ended 2025-26" with no month anywhere in its cell is a part year, not a March year end.
+_PART_WORDS = re.compile(r"\bhalf[\s-]*year|\b(?:three|six|nine)[\s-]*months?\b|\bquarter\b", re.I)
+
+
 def _cell_date(text):
     if re.search(r"\b(?:H[12]|Q[1-4]|9M|6M|3M)\b", text):  # "H1 FY27" is a half year, not FY27
+        return None
+    if _PART_WORDS.search(text) and not K._MONTH_MARK.search(text):
         return None
     dates = {d for d, _l in financial_ratios.period_tokens(text)}
     for full, short in _FISCAL.findall(text):
@@ -393,13 +399,18 @@ def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS)
             for n in under:
                 cells[n].append(text)
     dates = [_cell_date(_mend(" ".join(c))) for c in cells]  # a month can break over two lines
+    # "HY 2025-26" is left out of its table: its column holds no full year, and the others still read.
+    part_marked = {n for n, c in enumerate(cells)
+                   if K._UNNAMED_PART.search(" ".join(c)) and not K._MONTH_MARK.search(" ".join(c))}
+    for n in part_marked:
+        dates[n] = None
     _date_the_comparative(dates, cells)
     # Beside a June or September column, a year alone is the full year the heading names.
     if march or full_years.search(whole):
         bare = {}
         for n, c in enumerate(cells):
             years = set(_YEAR.findall(" ".join(c)))
-            if dates[n] is None and len(years) == 1 \
+            if dates[n] is None and n not in part_marked and len(years) == 1 \
                     and not (K._MONTH_MARK.search(" ".join(c)) or _PART_YEAR.search(" ".join(c))
                              or _UNREAD_DATE.search(" ".join(c))):
                 bare[n] = int(years.pop())
@@ -412,9 +423,12 @@ def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS)
     texts = [rows[i].text for i in band] + [" ".join(c) for c in cells]
     if any(_mend(t) != t for t in texts) and not all(K._MONTH_MARK.search(_mend(" ".join(c))) for c in cells):
         return None
-    if any(d is None for d in dates):
+    if any(d is None for n, d in enumerate(dates) if n not in part_marked):
         return None
-    return dates if _in_column_order(dates) else None
+    full = [d for n, d in enumerate(dates) if n not in part_marked]
+    if not full or not _in_column_order(full):
+        return None
+    return [K.PART_PERIOD if n in part_marked else d for n, d in enumerate(dates)]
 
 
 def _date_the_comparative(dates, cells):
@@ -689,7 +703,7 @@ def position_rows(pages):
                 if dates is None:
                     continue
                 for period, value in zip(dates, values):
-                    if value is not None and not (key == "opCashFlow" and K._unsigned_outflow(m.group(0), values)):
+                    if period is not K.PART_PERIOD and value is not None and not (key == "opCashFlow" and K._unsigned_outflow(m.group(0), values)):
                         value = value * K.UNIT_CRORE[unit] if money else value
                         yield key, period, value, basis, page["i"], ("pos", n), plain[n], money, statutory
         if own_statement and unit in K.UNIT_CRORE:
@@ -701,7 +715,7 @@ def position_rows(pages):
                     continue
                 dates = header_columns(rows, n, columns[-len(values):], K._STATEMENT_LINES, issuer)
                 for period, value in zip(dates or (), values):
-                    if value is not None:
+                    if period is not K.PART_PERIOD and value is not None:
                         yield ("totalAssets", period, value * K.UNIT_CRORE[unit], basis, page["i"], ("pos", n),
                                plain[n], True, not stated_unit)
 
