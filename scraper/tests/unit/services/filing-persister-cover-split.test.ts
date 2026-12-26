@@ -41,7 +41,8 @@ async function details(
   row: { issueSize: string | null; priceRangeMax: number | null },
   storedDiscount: string | null = null,
   prior: unknown = null,
-  track: () => Promise<unknown> = vi.fn(async () => ({}))
+  track: () => Promise<unknown> = vi.fn(async () => ({})),
+  receipts: string[] = []
 ): Promise<Record<string, unknown>> {
   const upsert = vi.fn(async () => undefined);
   const chain = { from: () => chain, where: () => chain, limit: async () => [{ discount: storedDiscount }] };
@@ -63,7 +64,8 @@ async function details(
     fieldSources: { findByField: vi.fn(async () => prior), trackFieldUpdate: track },
     ipoDetailsWriter: { upsert },
   } as unknown as FilingPersisterDeps;
-  await persistFilingExtraction('i', ex, { docType: 'RHP', apply: true }, deps);
+  const summary = await persistFilingExtraction('i', ex, { docType: 'RHP', apply: true }, deps);
+  receipts.push(...(summary.receipt_fields ?? []).filter((f) => f.tableName === 'ipo_details').map((f) => f.fieldName));
   return (upsert.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
 }
 
@@ -178,6 +180,13 @@ describe('filing-persister — an employee portion whose discount is not known y
       .filter(([c]) => c.fieldName === 'freshIssue' || c.fieldName === 'ofsIssue')
       .map(([c]) => c.dataLineage.workedOut);
     expect(marks).toEqual([true, true]);
+  });
+
+  it('records no document receipt for an amount it worked out, so nothing can write it back', async () => {
+    const receipts: string[] = [];
+    await details(extraction(21200000, 5200000), row, null, null, undefined, receipts);
+    expect(receipts).not.toContain('freshIssue');
+    expect(receipts).not.toContain('ofsIssue');
   });
 
   it('computes both once the discount is stored as none', async () => {

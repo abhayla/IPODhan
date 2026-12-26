@@ -2125,11 +2125,9 @@ export async function persistFilingExtraction(
     if (!apply) return;
     let previousValue: string | null = null;
     let previousSource: ScraperSourceLiteral | null = null;
-    let wasWorkedOut = false;
     try {
       const prior = await deps.fieldSources.findByField(ipoId, tableName, fieldName);
       if (prior) {
-        wasWorkedOut = (prior.dataLineage as { workedOut?: boolean } | null | undefined)?.workedOut === true;
         previousValue = prior.previousValue ?? null;
         previousSource = (prior.source as ScraperSourceLiteral) ?? null;
       }
@@ -2151,8 +2149,8 @@ export async function persistFilingExtraction(
       dataLineage: {
         ...lineage,
         ...(ocrMark ? { ocr: ocrMark } : {}),
-        // Lineage is merged, so an old mark is overwritten with false when the amount is now a printed one.
-        ...(tableName === 'ipo_details' && (workedOutColumns.has(fieldName) || wasWorkedOut)
+        // Always stated on these two, true or false: lineage is merged, so an old mark must be overwritten.
+        ...(tableName === 'ipo_details' && (fieldName === 'freshIssue' || fieldName === 'ofsIssue')
           ? { workedOut: workedOutColumns.has(fieldName) }
           : {}),
         // The page shows a promoter holding only when its basis is known (web/lib/ipo-detail/promoter-holding-basis).
@@ -3205,7 +3203,10 @@ export async function persistFilingExtraction(
   const marketMakerName = marketMakerNameFromExtraction(extraction.fields ?? {}, options.docType, existing.segment ?? null);
   if (marketMakerName) details.marketMakerName = marketMakerName;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
-  for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
+  // A worked-out amount is not something the document printed: a receipt would let the field walk write it back.
+  for (const [col, v] of Object.entries(details)) {
+    if (!workedOutColumns.has(col)) receiptFields.push(receipt('ipo_details', col, v));
+  }
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
   // listing-venue set — `basisOfAllotmentDate`, `initiationOfRefundsDate`,

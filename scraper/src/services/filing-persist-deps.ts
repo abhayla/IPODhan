@@ -150,6 +150,12 @@ export async function blankWorkedOutSplit(database: TxDb, input: DiscountedSplit
       ).rows as unknown as Array<{ source: string | null }>;
       // A zero partner carries no mark of its own; an admin's is still kept.
       if (source?.source === 'ADMIN') continue;
+      // A receipt recorded before this rule would let the field walk supply the blanked amount again.
+      await tx.execute(sql`
+        DELETE FROM document_field_receipts r USING documents d, ipo_details i
+         WHERE r.document_id = d.id AND d.ipo_id = ${input.ipoId}::uuid AND i.ipo_id = d.ipo_id
+           AND r.table_name = 'ipo_details' AND r.field_name = ${column}
+           AND r.value ~ '^[0-9]+([.][0-9]+)?$' AND r.value::numeric = i.${sql.identifier(sqlColumn)}`);
       await (tx as unknown as typeof db)
         .update(schema.ipoDetails)
         .set({ [column]: null, updatedAt: sql`now()` })

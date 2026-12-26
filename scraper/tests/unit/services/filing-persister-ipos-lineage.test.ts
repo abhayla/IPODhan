@@ -121,6 +121,10 @@ describe('#993: the ipos provenance write carries the filing lineage', () => {
     const iposLineage = (upsertIPOMock.mock.calls[0] as unknown[])[5];
     const childLineages = trackFieldUpdate.mock.calls.map((c) => (c as unknown as [{ dataLineage: unknown }])[0].dataLineage);
     expect(childLineages.length).toBeGreaterThan(0);
-    for (const l of childLineages) expect(l).toEqual(iposLineage);
+    // `workedOut` is a per-amount fact beside the document lineage (ipo_details fresh / offer for sale).
+    for (const l of childLineages) {
+      const { workedOut: _workedOut, ...doc } = l as { workedOut?: boolean };
+      expect(doc).toEqual(iposLineage);
+    }
   });
 });

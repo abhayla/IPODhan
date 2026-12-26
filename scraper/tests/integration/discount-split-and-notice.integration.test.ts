@@ -61,6 +61,17 @@ describe.skipIf(!RUN)('discounted split and notice families (ipodhan_test)', () 
     expect(await q(sql`SELECT count(*)::int AS n FROM field_sources_retired WHERE ipo_id = ${IPO}::uuid`)).toEqual([{ n: 2 }]);
   });
 
+  it('drops the receipt of a blanked amount, so the field walk cannot supply it again', async () => {
+    await db.execute(sql`INSERT INTO documents (id, ipo_id, type, title, url, extraction_status, sequence_number, sha256)
+      VALUES (${NOTICE}::uuid, ${IPO}::uuid, 'RHP', 'zzq065', 'https://example.test/zzq065-rhp.pdf', 'COMPLETED', 2, ${'e'.repeat(64)})`);
+    await db.execute(sql`INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value)
+      VALUES (${NOTICE}::uuid, 'ipo_details', '', 'freshIssue', '1208400000'), (${NOTICE}::uuid, 'ipo_details', '', 'ofsIssue', '111')`);
+    await source('freshIssue', 'DRHP', true);
+    await source('ofsIssue', 'DRHP', true);
+    await clear({ documentDiscount: 5 });
+    expect(await q(sql`SELECT field_name FROM document_field_receipts WHERE document_id = ${NOTICE}::uuid`)).toEqual([{ field_name: 'ofsIssue' }]);
+  });
+
   it('keeps an amount this read wrote, an admin amount and another source\'s', async () => {
     await source('freshIssue', 'DRHP', true);
     await source('ofsIssue', 'ADMIN', true);
