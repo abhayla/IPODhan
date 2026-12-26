@@ -28,6 +28,7 @@ interface Opts {
   stored?: Record<string, unknown>;
   corrigendum?: boolean;
   noCorrigendumReader?: boolean;
+  storedShares?: number;
 }
 
 async function run(e: Envelope, opts: Opts = {}) {
@@ -57,7 +58,11 @@ async function run(e: Envelope, opts: Opts = {}) {
     brlmTrackRecord: { upsert: vi.fn(async (r: unknown) => r) },
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
-    fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn(async () => ({})) },
+    // A count a document wrote is owned by that document, so OD-161(b) and OD-224 leave it to this rule.
+    fieldSources: {
+      findByField: vi.fn(async () => (opts.storedShares === undefined ? null : { source: 'DRHP' })),
+      trackFieldUpdate: vi.fn(async () => ({})),
+    },
     ipoDetailsWriter: { upsert: detailsUpsert },
     ocrPrecedence: {
       textReceipts: vi.fn(async (_id: string, _table: string, field: string) =>
@@ -68,7 +73,7 @@ async function run(e: Envelope, opts: Opts = {}) {
       ),
       ...(opts.noCorrigendumReader ? {} : { corrigendumOnFile: vi.fn(async () => opts.corrigendum ?? false) }),
       documentRef: vi.fn(async (id: string) => ({ id, docType: 'PRICE_BAND_AD', filingDate: '2026-12-22', sha256: null })),
-      storedDetails: vi.fn(async () => null),
+      storedDetails: vi.fn(async () => (opts.storedShares === undefined ? null : { sharesPostIssue: opts.storedShares })),
     },
   } as unknown as FilingPersisterDeps;
   const summary = await persistFilingExtraction(IPO_ID, e, { docType: 'PRICE_BAND_AD', documentId: 'ad', apply: true }, deps);
@@ -134,4 +139,15 @@ describe('E-ocr-share-sum-proof — OCR-read shares after the issue proven by te
     expect(await released(envelope(), { stored: { priceRangeMax: 108 } })).toBeUndefined();
     expect(await released(envelope(), { stored: { priceRangeMax: null } })).toBeUndefined();
   });
+
+  it('never replaces a stored count with a different OCR count the arithmetic does not prove', async () => {
+    const e = withField('post_offer_shares_at_cap', 217381886);
+    e.fields.market_cap_at_cap.value = 23042.48;
+    expect(await released(e, { storedShares: 217301886 })).toBeUndefined();
+  });
+
+  it('corrects a stored count when the OCR count is the proven one', async () => {
+    expect(await released(envelope(), { storedShares: 217381886 })).toBe(217301886);
+  });
+
 });

@@ -2006,8 +2006,16 @@ export async function persistFilingExtraction(
       if (mark?.sourceText !== 'OCR' && mark?.sourceText !== 'MIXED') continue;
       const value = stored?.[col];
       const storedEmpty = normalizeReceiptValue(value) === null || (Array.isArray(value) && value.length === 0);
-      if (!storedEmpty) continue;
       const incomingNormalized = normalizeReceiptValue(candidate[col]);
+      // OD-383: a released count is not overwritten by the next OCR read unless that one is proven too.
+      if (!storedEmpty && tableName === 'ipo_details' && col === 'sharesPostIssue') {
+        if (normalizeReceiptValue(value) !== incomingNormalized && !(await sharesPostIssueProven(incomingNormalized))) {
+          delete candidate[col];
+          skippedLowerPriority.push(`${tableName}.${col} (${mark.sourceText} value '${incomingNormalized}' not proven, kept the stored value, OD-383)`);
+        }
+        continue;
+      }
+      if (!storedEmpty) continue;
       let proofs: Awaited<ReturnType<NonNullable<FilingPersisterDeps['ocrPrecedence']>['textReceipts']>> = [];
       let fixedPrice = false;
       try {
