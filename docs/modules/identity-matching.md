@@ -1,5 +1,5 @@
 # Identity and matching (M-ID)
-Brief for threads. Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P2. Read this first, then open only the ranges you need.
+Brief for threads. The module spec (rules, status, pending items) is [identity-spec.md](identity-spec.md). Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P2. Read this first, then open only the ranges you need.
 
 ## Purpose
 Decides which stored IPO a claim belongs to (CIN, symbol, name plus dates), merges twins and links Chittorgarh pages. Anything undecided counts as DIFFERENT.
