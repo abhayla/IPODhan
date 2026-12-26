@@ -2795,6 +2795,10 @@ export const ipoValuation = pgTable(
     mcapAtCap: numeric('mcap_at_cap', { precision: 18, scale: 2 }),
     peAtFloor: numeric('pe_at_floor', { precision: 18, scale: 2 }),
     peAtCap: numeric('pe_at_cap', { precision: 18, scale: 2 }),
+    // Promoters plus promoter group after the issue at each end of the price band (advert table). One figure
+    // exists only once the price is fixed; that one is financial_data.promoter_holding_post_issue.
+    holdingPostPctAtFloor: numeric('holding_post_pct_at_floor', { precision: 5, scale: 2 }),
+    holdingPostPctAtCap: numeric('holding_post_pct_at_cap', { precision: 5, scale: 2 }),
     peNotAscertainableReason: text('pe_not_ascertainable_reason'),
     ronwWeighted3y: numeric('ronw_weighted_3y', { precision: 18, scale: 2 }),
     faceValueMultipleFloor: numeric('face_value_multiple_floor', { precision: 18, scale: 2 }),

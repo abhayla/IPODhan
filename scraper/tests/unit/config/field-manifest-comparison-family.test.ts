@@ -47,10 +47,10 @@ function loadManifest(): { fields: Record<string, any> } {
 }
 
 describe('field-manifest comparisonFamily (S3b step 1, issue #775)', () => {
-  it('every one of the 174 manifest fields carries a comparisonFamily', () => {
+  it('every one of the 176 manifest fields carries a comparisonFamily', () => {
     const manifest = loadManifest();
     const keys = Object.keys(manifest.fields);
-    expect(keys.length).toBe(174); // OD-100 (#1022): 14 job-owned fields (gmp, subscriptions, demand graph), OD-244: the 2 listing_performance quote columns, no manifest row
+    expect(keys.length).toBe(176); // OD-100 (#1022): 14 job-owned fields (gmp, subscriptions, demand graph), OD-244: the 2 listing_performance quote columns, no manifest row
 
     const missing = keys.filter((k) => !manifest.fields[k].comparisonFamily);
     expect(missing).toEqual([]);

@@ -20,7 +20,7 @@ describe('field-name-case (item 3 S1b, C2)', () => {
     // OD-100 (#1022, review round 2 MAJOR-1): gmp_records, subscriptions and ipo_demand_graph
     // (whole tables) plus the 3 listing_performance quote columns are job-owned and no longer
     // carry a manifest row (190 -> 176, 14 fields).
-    expect(Object.keys(manifest.fields).length).toBe(174); // OD-244: the 2 listing_performance quote columns are job-owned too
+    expect(Object.keys(manifest.fields).length).toBe(176); // OD-244: the 2 listing_performance quote columns are job-owned too
   });
 
   it('every field-manifest.json key round-trips column -> camelCase -> column', () => {

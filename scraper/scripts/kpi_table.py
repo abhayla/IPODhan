@@ -722,6 +722,10 @@ _LABEL_TAIL = re.compile(
     r"(?:lakhs?|lacs|millions?|crores?)(?![a-z])\s*\)?)?", re.I)
 
 
+# Rows this near the top of a page can belong to a table headed on the page before.
+_CARRIED_ROWS = 12
+
+
 def _confirmed_totals(page_texts, issuer, sums):
     """A total borrowings row on a page that is no statement (a KPI or indebtedness table) counts only
     when the balance sheet's two borrowing rows add up to it exactly."""
@@ -741,6 +745,11 @@ def _confirmed_totals(page_texts, issuer, sums):
                 continue
             values = _values(_SPLIT_FIGURE.sub(r"\1", _LABEL_TAIL.sub("", line[m.end():].lstrip("”\"'’)"))), True)
             columns = values and _columns(lines, n, len(values), issuer)
+            carried = bool(values) and not columns and n < _CARRIED_ROWS
+            if carried:
+                # The table runs over from the page before, which holds its heading. Only a figure the
+                # balance sheet adds up to for the same date is kept below, so a wrong heading files nothing.
+                columns = _columns(list(before) + lines, len(before) + n, len(values), issuer)
             if not columns:
                 continue
             basis = _basis_at(lines, n)
@@ -748,7 +757,9 @@ def _confirmed_totals(page_texts, issuer, sums):
                 if value is None:
                     continue
                 value = value * UNIT_CRORE[unit]
-                bases = {s[3] for s in sums if s[1] in (period, None) and abs(s[2] - value) <= _EXACT}
+                # A carried heading needs the sheet to name the same date: an undated sheet cannot check it.
+                dates = (period,) if carried else (period, None)
+                bases = {s[3] for s in sums if s[1] in dates and abs(s[2] - value) <= _EXACT}
                 if bases:
                     # A row naming no set of accounts takes the set of the sheet that adds up to it.
                     named = basis or (next(iter(bases)) if len(bases) == 1 else None)

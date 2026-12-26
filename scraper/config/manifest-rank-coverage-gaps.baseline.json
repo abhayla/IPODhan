@@ -107,6 +107,8 @@
     "ipo_risk_factors.seq DOC NO_COLUMN_READ",
     "ipo_valuation.fresh_shares_at_cap DOC NO_COLUMN_READ",
     "ipo_valuation.fresh_shares_at_floor DOC NO_COLUMN_READ",
+    "ipo_valuation.holding_post_pct_at_cap DOC NO_COLUMN_READ",
+    "ipo_valuation.holding_post_pct_at_floor DOC NO_COLUMN_READ",
     "ipo_valuation.mcap_at_cap CHITTORGARH NO_MAPPING",
     "ipo_valuation.mcap_at_cap DOC NO_COLUMN_READ",
     "ipo_valuation.mcap_at_floor DOC NO_COLUMN_READ",

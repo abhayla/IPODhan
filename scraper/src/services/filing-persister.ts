@@ -1884,8 +1884,8 @@ export async function persistFilingExtraction(
       return (): FinancialColumnRank => ({ keepStored: true });
     }
     const incoming = { docType: options.docType, documentId: options.documentId ?? null, filingDate };
-    // A price band advert no longer supplies the holding (its table gives one promoter's row, not the
-    // group), so what an older reader filed from one must not outrank the offer document's group figure.
+    // A price band advert's holding never outranks the offer document's: an older reader filed one
+    // promoter's row from it, and the group figure it gives now is the same table the filing prints.
     const offerDocumentReceipts = receipts.filter(
       (r) => !(r.fieldName?.startsWith('promoterHolding') && r.document?.docType === 'PRICE_BAND_AD')
     );
@@ -3073,15 +3073,16 @@ export async function persistFilingExtraction(
   // W-88 (D2): the AGGREGATE promoter holding. promoters.shares_held stays null
   // (it is per-promoter and the ad never prints a per-person split).
   const promoterShares = num(extraction, mappedField('ipo_details', 'promoterSharesHeld'));
-  // An advert's count may be one promoter's row, so once an offer document has given the holding the
-  // line follows that filing (holding-stale-clear.ts) and an advert read after it does not rewrite it.
-  const holdingFromOfferDocument = async (): Promise<boolean> => {
+  /** For a price band advert: whether one of `docTypes` gave the stored holding before the issue. */
+  const holdingFromOfferDocument = async (docTypes: readonly string[]): Promise<boolean> => {
     if (options.docType !== 'PRICE_BAND_AD') return false;
     const owner = await deps.fieldSources.findByField(ipoId, 'financial_data', 'promoterHoldingPreIssue');
     const docType = (owner?.dataLineage as { docType?: string } | null | undefined)?.docType;
-    return docType === 'DRHP' || docType === 'RHP' || docType === 'PROSPECTUS';
+    return docType !== undefined && docTypes.includes(docType);
   };
-  if (promoterShares !== null && Number.isFinite(promoterShares) && promoterShares >= 0 && !(await holdingFromOfferDocument())) {
+  // Once an offer document has given the holding, the line follows that filing (holding-stale-clear.ts)
+  // and an advert read after it does not rewrite it.
+  if (promoterShares !== null && Number.isFinite(promoterShares) && promoterShares >= 0 && !(await holdingFromOfferDocument(['DRHP', 'RHP', 'PROSPECTUS']))) {
     mark('promoterSharesHeld', Math.round(promoterShares));
   }
 
@@ -4167,6 +4168,10 @@ export async function persistFilingExtraction(
   }
   vset('peAtFloor', num(extraction, 'pe_at_floor'));
   vset('peAtCap', num(extraction, 'pe_at_cap'));
+  if (!(await holdingHeldByCorrigendum())) {
+    vset('holdingPostPctAtFloor', num(extraction, 'promoter_group_holding_post_pct_at_floor'));
+    vset('holdingPostPctAtCap', num(extraction, 'promoter_group_holding_post_pct_at_cap'));
+  }
   vset('ronwWeighted3y', num(extraction, 'weighted_average_ronw'));
   vset('faceValueMultipleFloor', num(extraction, 'floor_multiple_of_face'));
   vset('faceValueMultipleCap', num(extraction, 'cap_multiple_of_face'));
@@ -4312,6 +4317,8 @@ export async function persistFilingExtraction(
         ...num_('mcapAtCap'),
         ...num_('peAtFloor'),
         ...num_('peAtCap'),
+        ...num_('holdingPostPctAtFloor'),
+        ...num_('holdingPostPctAtCap'),
         peNotAscertainableReason: null,
         ...num_('ronwWeighted3y'),
         ...num_('faceValueMultipleFloor'),
@@ -5452,6 +5459,11 @@ export async function persistFilingExtraction(
   let postHold = num(extraction, mappedField('financial_data', 'promoterHoldingPostIssue'));
   if ((preHold !== null || postHold !== null) && (await holdingHeldByCorrigendum())) {
     skippedFailedCheck.push('financial_data.promoterHolding (a corrigendum is on file, so no holding is taken from this document)');
+    preHold = postHold = null;
+  }
+  // An advert read after an offer document never replaces that filing's holding or leaves it half replaced.
+  if ((preHold !== null || postHold !== null) && (await holdingFromOfferDocument(['RHP', 'PROSPECTUS']))) {
+    skippedLowerPriority.push('financial_data.promoterHolding (the offer document gave it)');
     preHold = postHold = null;
   }
   if (preHold !== null) {

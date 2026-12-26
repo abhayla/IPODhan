@@ -71,21 +71,14 @@ export function checkCrossDocumentAgreement(
   const seriesA = a ?? {};
   const seriesB = b ?? {};
 
-  // A unit is REQUIRED once either side supplies one: comparing a converted
-  // series against an unconvertible one is exactly the silent mistake this
-  // guards. Both absent means the caller is comparing pre-normalised numbers.
+  // A unit is REQUIRED to compare an AMOUNT once either side supplies one:
+  // comparing a converted series against an unconvertible one is exactly the
+  // silent mistake this guards. Nothing else needs it, so a pair with no amount
+  // in common is not refused: an advert that prints no amounts prints no unit.
+  // Both absent means the caller is comparing pre-normalised numbers.
   const unitsSupplied = unitA !== undefined || unitB !== undefined;
-  if (unitsSupplied && (!unitA || !unitB)) {
-    const which = !unitA ? labelA : labelB;
-    return {
-      agree: false,
-      detail: `cannot compare: ${which} states no unit this code can parse`,
-      disagreeingMetrics: [],
-      disagreements: [],
-      comparedCount: 0,
-      skipped_cross_document_unit_unknown: `${which} has no parseable unit`,
-    };
-  }
+  const unitless = unitsSupplied && (!unitA || !unitB);
+  const unconverted = new Set<string>();
   const disagreements: AgreementDisagreement[] = [];
   let compared = 0;
 
@@ -98,6 +91,10 @@ export function checkCrossDocumentAgreement(
       const rawA = Number(sa[year]);
       const rawB = Number(sb[year]);
       if (!Number.isFinite(rawA) || !Number.isFinite(rawB)) continue;
+      if (unitless && !PER_SHARE_METRICS.has(metric)) {
+        unconverted.add(metric);
+        continue;
+      }
       // Amounts are brought onto document A's unit; per-share figures and
       // ratios are compared as printed.
       const convertible = unitA && unitB && !PER_SHARE_METRICS.has(metric);
@@ -118,6 +115,29 @@ export function checkCrossDocumentAgreement(
     }
   }
 
+  // The offer document's unit is unknown: its own amounts cannot be read, so
+  // the pair stays refused.
+  if (unconverted.size > 0 && !unitB) {
+    return {
+      agree: false,
+      detail: `cannot compare: ${labelB} states no unit this code can parse`,
+      disagreeingMetrics: [],
+      disagreements: [],
+      comparedCount: 0,
+      skipped_cross_document_unit_unknown: `${labelB} has no parseable unit`,
+    };
+  }
+  // Only document A (the advert) lacks one: its amounts stay unread and the
+  // uncompared series is withheld from both; the rest of both documents stands.
+  if (unconverted.size > 0) {
+    return {
+      agree: false,
+      detail: `cannot compare ${[...unconverted].join(', ')}: ${labelA} has no parseable unit`,
+      disagreeingMetrics: [...new Set([...unconverted, ...disagreements.map((d) => d.metric)])].sort(),
+      disagreements,
+      comparedCount: compared,
+    };
+  }
   if (compared === 0) {
     return {
       agree: true,

@@ -51,6 +51,8 @@ const COMBINED_FIELDS: Readonly<Record<string, readonly Target[]>> = {
   total_offer_shares_at_cap: valuation('totalSharesAtCap'),
   market_cap_at_floor: valuation('mcapAtFloor'),
   market_cap_at_cap: valuation('mcapAtCap'),
+  promoter_group_holding_post_pct_at_floor: valuation('holdingPostPctAtFloor'),
+  promoter_group_holding_post_pct_at_cap: valuation('holdingPostPctAtCap'),
   pe_at_floor: valuation('peAtFloor'),
   pe_at_cap: valuation('peAtCap'),
   weighted_average_ronw: valuation('ronwWeighted3y'),

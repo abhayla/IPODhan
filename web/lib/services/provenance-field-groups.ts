@@ -49,6 +49,10 @@ export const PROVENANCE_FIELD_GROUPS: Readonly<Record<ProvenanceBlock, readonly 
  * the five key-facts provenance blocks above.
  */
 export const NOT_IN_ANY_BLOCK: Readonly<Record<string, string>> = {
+  'ipo_valuation.holding_post_pct_at_floor':
+    'stored at both ends of the band; no block shows a range yet, so the page leaves post-issue holding blank until the price is fixed',
+  'ipo_valuation.holding_post_pct_at_cap':
+    'stored at both ends of the band; no block shows a range yet, so the page leaves post-issue holding blank until the price is fixed',
   'ipos.symbol':
     'core identity/lookup field (name, symbol, sector, registrar, ISIN, CIN, website, listing exchanges, objectives, offering type, segment, status) rendered in the page header, breadcrumbs, InfoSection or IPOObjectivesSection — not a key-facts provenance block',
   'ipos.company_name':

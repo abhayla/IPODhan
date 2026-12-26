@@ -189,6 +189,8 @@ add('ipo_valuation','price_floor','D',['DOC','NSE','BSE'],{doc:'A1',na:VAL_NA,no
 add('ipo_valuation','price_cap','D',['DOC','NSE','BSE'],{doc:'A1',na:VAL_NA,note:'same number as ipos.price_range_max'});
 add('ipo_valuation','mcap_at_cap','D',['DOC','CG'],{doc:'A8',na:VAL_NA,note:'CG prints a single market cap, which is the at-cap figure'});
 add('ipo_valuation','pe_at_cap','D',['DOC','CG'],{doc:'A9',na:VAL_NA,note:'CG prints a single post-issue P/E, which is the at-cap figure (same logic as mcap_at_cap)'});
+add('ipo_valuation','holding_post_pct_at_floor','D',['DOC','—','—'],{doc:'A8',only:'only the price band advert prints the holding at the floor price',na:VAL_NA});
+add('ipo_valuation','holding_post_pct_at_cap','D',['DOC','—','—'],{doc:'A8',only:'only the price band advert prints the holding at the cap price',na:VAL_NA});
 add('ipo_valuation','mcap_at_floor','D',['DOC','—','—'],{doc:'A8',only:'CG prints only ONE market cap (the at-cap one); no website prints the value at the floor price',na:VAL_NA});
 add('ipo_valuation','pe_at_floor','D',['DOC','—','—'],{doc:'A9',only:'CG prints only ONE P/E (post-issue, at cap); no website prints the value at the floor price',na:VAL_NA});
 add('ipo_valuation','ronw_weighted_3y','D',['DOC','—','—'],{doc:'A10',only:'CG prints a single-year RoNW; the 3-year WEIGHTED average is a different metric and appears only in the advertisement',na:VAL_NA});
