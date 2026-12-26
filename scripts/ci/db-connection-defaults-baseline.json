@@ -1449,6 +1449,13 @@
     "reason": "Read-only field trace reading (E-persister-lm-child-not-stored): runs from a sparse checkout with no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. DATABASE_URL comes from the slot env file, the database name is checked against EXPECT_DB, BEGIN READ ONLY, UTC session."
   },
   {
+    "file": "scripts/ops/hand-repair-count.mjs",
+    "variable": "new",
+    "text": "new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' })",
+    "kind": "construction",
+    "reason": "Read-only hand-repair count (E-modules-1-2-open-items): the nightly job has no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. DATABASE_URL comes from the slot env file, the database name is checked against EXPECT_DB, BEGIN READ ONLY, UTC session, and days are cut in SQL so no naive timestamp is parsed in JS."
+  },
+  {
     "file": "scripts/ops/document-gaps-new.mjs",
     "variable": "non-literal module",
     "text": "import(FETCHER)",
