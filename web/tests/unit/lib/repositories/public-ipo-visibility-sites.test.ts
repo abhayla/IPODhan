@@ -44,6 +44,7 @@ const NOT_A_READER_SURFACE: Record<string, string> = {
   'web/lib/services/ipo-scoring-realtime.ts': 'reads one row by id after the caller resolved a visible slug',
   'web/lib/services/conflict-resolution.ts': 'admin conflict tooling',
   'web/lib/services/status-updater-service.ts': 'status job (writes lifecycle status, not a reader surface)',
+  'packages/shared/src/services/field-hold.ts': 'write-path lock reads (reads hidden_at itself to drop writes), not a reader surface',
   'web/lib/services/metrics-service.ts': 'operational metrics counts, not a reader list',
   'web/lib/services/audit-log-service.ts': 'admin audit log',
   'web/lib/scripts/calculate-ratings.ts': 'batch script, not a reader surface',

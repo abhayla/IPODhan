@@ -31,7 +31,10 @@ const updatedRows: { id: string; set: Record<string, unknown> }[] = [];
 
 vi.mock('drizzle-orm', () => ({
   eq: (_col: unknown, value: unknown) => ({ __eq: value }),
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ __sql: strings.join('?'), values }),
+  sql: Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => ({ __sql: strings.join('?'), values }), {
+    join: (parts: unknown[]) => parts,
+    raw: (text: string) => text,
+  }),
 }));
 
 vi.mock('@/lib/db', () => {
