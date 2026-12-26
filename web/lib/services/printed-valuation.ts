@@ -18,8 +18,9 @@ const differs = (a: unknown, b: unknown): boolean => held(a) && held(b) && Numbe
 const fresh = (row: Columns, at: string): unknown => row[`freshSharesAt${at}`] ?? row[`sharesAt${at}`];
 
 /**
- * The share counts are one set: the advert's are added to the prospectus's only where no count the two
- * both print differs and fresh plus offer for sale is the total. Otherwise the advert's stay out.
+ * The share counts are one set. The advert's are used only where no count both documents print differs
+ * and fresh plus offer for sale is the total wherever all three are known. Where the prospectus prints a
+ * fresh or total count itself, that sum must be provable at every price that shows one.
  */
 function advertShareCounts(main: Columns, advert: Columns): Columns {
   const legs = COUNT_POINTS.flatMap((at) => [
@@ -29,32 +30,33 @@ function advertShareCounts(main: Columns, advert: Columns): Columns {
 
   if (legs.some((l) => differs(l.ours, l.theirs))) return {};
   const borrowed = Object.fromEntries(legs.filter((l) => !held(l.ours) && held(l.theirs)).map((l) => [l.column, l.theirs]));
+  const merged = Object.fromEntries(legs.map((l) => [l.column, held(l.ours) ? l.ours : l.theirs]));
+  const points = COUNT_POINTS.map((at) => [merged[`freshSharesAt${at}`], merged.ofsShares, merged[`totalSharesAt${at}`]]);
+  const complete = points.filter((set) => set.every(held));
+  if (complete.some(([f, o, t]) => Number(f) + Number(o) !== Number(t))) return {};
   if (!legs.some((l) => held(l.ours))) return borrowed;
 
-  const merged = Object.fromEntries(legs.map((l) => [l.column, held(l.ours) ? l.ours : l.theirs]));
-  const sums = COUNT_POINTS.map((at) => [merged[`freshSharesAt${at}`], merged.ofsShares, merged[`totalSharesAt${at}`]])
-    .filter((set) => set.every(held))
-    .map(([f, o, t]) => Number(f) + Number(o) === Number(t));
-  const agreed = legs.some((l) => held(l.ours) && held(l.theirs));
-  return sums.every(Boolean) && (agreed || sums.length > 0) ? borrowed : {};
+  if (legs.some((l) => l.column !== 'ofsShares' && held(l.ours))) {
+    return points.every((set) => set.every(held) || !(held(set[0]) || held(set[2]))) ? borrowed : {};
+  }
+  return held(advert.ofsShares) || complete.length > 0 ? borrowed : {};
 }
 
 type Band = { priceFloor?: unknown; priceCap?: unknown };
 
 /** The columns a prospectus row leaves blank and the advert row can fill. */
 function advertFill(main: Columns, advert: Columns, band: Band): Columns {
-  const fill: Columns = advertShareCounts(main, advert);
+  const fill: Columns = {};
   const take = (column: string) => {
     if (!held(main[column]) && held(advert[column])) fill[column] = advert[column];
   };
   take('ronwWeighted3y');
-  // An advert for another price band states nothing about the prospectus's price.
+  // An advert for another price band states nothing about this price, nor how many shares it sells.
   if (differs(main.priceFloor ?? band.priceFloor, advert.priceFloor) || differs(main.priceCap ?? band.priceCap, advert.priceCap)) {
-    for (const column of Object.keys(fill)) if (column !== 'ofsShares' && column !== 'ronwWeighted3y') delete fill[column];
     return fill;
   }
   PRICE_DEPENDENT.forEach(take);
-  return fill;
+  return { ...fill, ...advertShareCounts(main, advert) };
 }
 
 /**

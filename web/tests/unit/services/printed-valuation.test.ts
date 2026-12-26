@@ -97,6 +97,22 @@ describe('printedValuation: a prospectus row does not hide what only the advert 
     expect(printedValuation([advert, rhp], { priceFloor: 450, priceCap: 473 })!.priceCap).toBe('473');
   });
 
+  it('takes not even the offer for sale count from an advert for another price band', () => {
+    const final = { ...blank, pricingEvent: 'PROSPECTUS', priceCap: '460' };
+    expect(printedValuation([advert, final])!.ofsShares).toBeNull();
+  });
+
+  it('does not put one document\'s count at the cap beside the other\'s at the floor unproven', () => {
+    const capOnly = { ...rhp, freshSharesAtCap: 12684989 };
+    const noTotals = { ...advert, totalSharesAtFloor: null, totalSharesAtCap: null };
+    expect(printedValuation([noTotals, capOnly])!.freshSharesAtFloor).toBeNull();
+  });
+
+  it('takes no advert count that does not add up, even beside a prospectus row with none', () => {
+    const out = printedValuation([{ ...advert, totalSharesAtCap: 99 }, { ...blank, pricingEvent: 'PROSPECTUS' }])!;
+    expect(out).toMatchObject({ freshSharesAtCap: null, totalSharesAtCap: null, ofsShares: null });
+  });
+
   it('is the advert row itself when there is no prospectus row', () => {
     const out = printedValuation([advert])!;
     expect(out).toMatchObject({ pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 23522255 });
