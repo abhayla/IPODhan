@@ -50,10 +50,10 @@ const HELD_WHEN_UNREAD: ReadonlySet<NoticeFamily> = new Set(NOTICE_FAMILIES.filt
  */
 const FAMILY_WORDS: Readonly<Record<NoticeFamily, RegExp>> = {
   shareCounts:
-    /\d{5,}equityshares|marketmaker|reservation|portion|netissue|netoffer|totalissue|totaloffer|freshissue|freshoffer|offerforsale|issuesize|offersize|qib|qualifiedinstitutional|noninstitutional|individual|retail|postissue|postoffer|numberofequityshares|aggregatingupto/,
+    /\d{5,}(equity)?shares|marketmaker|reservation|portion|netissue|netoffer|totalissue|totaloffer|freshissue|freshoffer|offerforsale|issuesize|offersize|qib|qualifiedinstitutional|noninstitutional|nii|individual|retail|postissue|postoffer|numberofequityshares|aggregatingupto/,
   preIssueShares: /preissue|preoffer|paidup|outstanding/,
-  discount: /discount/,
-  split: /qib|qualifiedinstitutional|noninstitutional|individual|retail|allocation|reservation/,
+  discount: /discount|eligibleemployee/,
+  split: /qib|qualifiedinstitutional|noninstitutional|nii|individual|retail|allocation|reservation/,
   holding: /promoter|shareholding/,
   sellers: /sellingshareholder|offerforsale/,
 };

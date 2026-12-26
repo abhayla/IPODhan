@@ -144,7 +144,7 @@ import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { isObjectsBlankRow, objectsBlankReason } from './objects-blank-reason.js';
 import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
 import { splitFromCoverShares } from './cover-share-split.js';
-import { clearDiscountedSplit, sharesTimesPriceUnproven } from './discount-split-clear.js';
+import { sharesTimesPriceUnproven, type DiscountedSplitRead, type SplitLeg } from './discount-split-clear.js';
 
 // ---------------------------------------------------------------- extraction
 
@@ -216,6 +216,7 @@ export interface PersistFilingOptions {
 
 /** The one ipo_details write this module needs, narrowed so tests can mock it. */
 export interface IpoDetailsWriter {
+  blankWorkedOutSplit?(read: DiscountedSplitRead): Promise<SplitLeg[]>;
   /**
    * `afterWriteInTx` runs INSIDE the write transaction, after the row is written, with the
    * columns actually written (the hold re-read may drop some); skipped for a hidden IPO.
@@ -2118,13 +2119,17 @@ export async function persistFilingExtraction(
     sourceDoc: extraction.source_doc ?? null,
   };
 
+  // ipo_details amounts this read worked out as shares x price, not read as printed amounts.
+  const workedOutColumns = new Set<string>();
   const trackField = async (tableName: string, fieldName: string): Promise<void> => {
     if (!apply) return;
     let previousValue: string | null = null;
     let previousSource: ScraperSourceLiteral | null = null;
+    let wasWorkedOut = false;
     try {
       const prior = await deps.fieldSources.findByField(ipoId, tableName, fieldName);
       if (prior) {
+        wasWorkedOut = (prior.dataLineage as { workedOut?: boolean } | null | undefined)?.workedOut === true;
         previousValue = prior.previousValue ?? null;
         previousSource = (prior.source as ScraperSourceLiteral) ?? null;
       }
@@ -2146,6 +2151,10 @@ export async function persistFilingExtraction(
       dataLineage: {
         ...lineage,
         ...(ocrMark ? { ocr: ocrMark } : {}),
+        // Lineage is merged, so an old mark is overwritten with false when the amount is now a printed one.
+        ...(tableName === 'ipo_details' && (workedOutColumns.has(fieldName) || wasWorkedOut)
+          ? { workedOut: workedOutColumns.has(fieldName) }
+          : {}),
         // The page shows a promoter holding only when its basis is known (web/lib/ipo-detail/promoter-holding-basis).
         ...(tableName === 'financial_data' && fieldName.startsWith('promoterHolding') ? { basis: 'PROMOTER_AND_GROUP' } : {}),
       },
@@ -3004,6 +3013,7 @@ export async function persistFilingExtraction(
       employeeDiscount = discount ?? (discounted ? 'not yet announced' : 0);
     }
   }
+  if (ofsWorkedOut && !discounted) workedOutColumns.add('ofsIssue');
   if (reconciliation.ok && freshMn !== null) {
     mark('freshIssue', withUnit('ipo_details.freshIssue', (u) => round2(toRupees(freshMn, u)).toString()));
   }
@@ -3045,6 +3055,7 @@ export async function persistFilingExtraction(
       mark('freshIssue', round2(split.freshRupees).toString());
       mark('ofsIssue', round2(split.ofsRupees).toString());
       workedOutLegs = true;
+      if (!discounted) workedOutColumns.add('freshIssue').add('ofsIssue');
     }
   }
 
@@ -5739,16 +5750,12 @@ export async function persistFilingExtraction(
       );
     }
   }
-  if (apply && deps.rereadAnswerDb && !(await draftAfterFinal())) {
+  if (apply && deps.ipoDetailsWriter.blankWorkedOutSplit && !(await draftAfterFinal())) {
     try {
-      await clearDiscountedSplit(deps.rereadAnswerDb, {
+      await deps.ipoDetailsWriter.blankWorkedOutSplit({
         ipoId,
         documentDiscount,
         documentEmployeePortion,
-        documentCounts: {
-          freshIssue: num(extraction, 'cover_fresh_shares'),
-          ofsIssue: num(extraction, 'cover_ofs_shares') ?? ofsSharesCount,
-        },
         written: new Set(Object.keys(detailsWritable)),
       });
     } catch (error) {

@@ -40,7 +40,8 @@ async function details(
   ex: FilingExtraction,
   row: { issueSize: string | null; priceRangeMax: number | null },
   storedDiscount: string | null = null,
-  prior: unknown = null
+  prior: unknown = null,
+  track: () => Promise<unknown> = vi.fn(async () => ({}))
 ): Promise<Record<string, unknown>> {
   const upsert = vi.fn(async () => undefined);
   const chain = { from: () => chain, where: () => chain, limit: async () => [{ discount: storedDiscount }] };
@@ -59,7 +60,7 @@ async function details(
     brlmTrackRecord: { upsert: vi.fn(async (r: unknown) => r) },
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
-    fieldSources: { findByField: vi.fn(async () => prior), trackFieldUpdate: vi.fn(async () => ({})) },
+    fieldSources: { findByField: vi.fn(async () => prior), trackFieldUpdate: track },
     ipoDetailsWriter: { upsert },
   } as unknown as FilingPersisterDeps;
   await persistFilingExtraction('i', ex, { docType: 'RHP', apply: true }, deps);
@@ -168,6 +169,15 @@ describe('filing-persister — an employee portion whose discount is not known y
     const d = await details(extraction(21200000, 5200000, { rsv_employee: 100000 }), row);
     expect(d).not.toHaveProperty('freshIssue');
     expect(d).not.toHaveProperty('ofsIssue');
+  });
+
+  it('records that the amounts it worked out were worked out', async () => {
+    const track = vi.fn(async () => ({}));
+    await details(extraction(21200000, 5200000), row, null, null, track);
+    const marks = (track.mock.calls as unknown as Array<[{ fieldName: string; dataLineage: { workedOut?: boolean } }]>)
+      .filter(([c]) => c.fieldName === 'freshIssue' || c.fieldName === 'ofsIssue')
+      .map(([c]) => c.dataLineage.workedOut);
+    expect(marks).toEqual([true, true]);
   });
 
   it('computes both once the discount is stored as none', async () => {

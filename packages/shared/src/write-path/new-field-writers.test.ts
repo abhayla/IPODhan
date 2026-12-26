@@ -68,7 +68,7 @@ const WRITERS: Record<string, Listed> = {
     check: `${S}/data-persister.ts`,
   },
   // makeIpoDetailsWriter is called by the persister (checked there) or writes no new field (fresh/OFS, issue type).
-  [`${S}/filing-persist-deps.ts`]: { writers: ['blankUnverifiedPair > ipoDetails', 'makeIpoDetailsWriter > ipoDetails'], check: `${S}/filing-persister.ts` },
+  [`${S}/filing-persist-deps.ts`]: { writers: ['blankUnverifiedPair > ipoDetails', 'blankWorkedOutSplit > ipoDetails', 'makeIpoDetailsWriter > ipoDetails'], check: `${S}/filing-persister.ts` },
   [`${S}/filing-persister.ts`]: { writers: ['persistFilingExtraction > replaceForIpo', 'persistFilingExtraction > upsert'], check: `${S}/filing-persister.ts` },
   [`${S}/market-maker-fill.ts`]: { writers: ['makeMarketMakerFillDeps > writeChildRowFields'], check: `${S}/market-maker-fill.ts` },
   // Web copies and one-off code.

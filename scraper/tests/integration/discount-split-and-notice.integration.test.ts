@@ -2,13 +2,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
-import { clearDiscountedSplit } from '../../src/services/discount-split-clear.js';
+import { blankWorkedOutSplit } from '../../src/services/filing-persist-deps.js';
 import { heldByCorrigendum } from '../../src/services/unchecked-corrigendum.js';
 
 const RUN = Boolean(process.env.DATABASE_URL || process.env.TEST_DB_NAME);
 const IPO = '00000000-0000-4000-8000-000000065001';
 const NOTICE = '00000000-0000-4000-8000-000000065101';
-const NO_COUNTS = { freshIssue: null, ofsIssue: null };
 
 describe.skipIf(!RUN)('discounted split and notice families (ipodhan_test)', () => {
   let db: any;
@@ -20,8 +19,12 @@ describe.skipIf(!RUN)('discounted split and notice families (ipodhan_test)', () 
     await db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
   };
   const legs = async () => (await q(sql`SELECT fresh_issue, ofs_issue FROM ipo_details WHERE ipo_id = ${IPO}::uuid`))[0];
-  const clear = (over: Partial<Parameters<typeof clearDiscountedSplit>[1]> = {}) =>
-    clearDiscountedSplit(db, { ipoId: IPO, documentDiscount: null, documentEmployeePortion: false, documentCounts: NO_COUNTS, written: new Set(), ...over });
+  const clear = (over: Partial<Parameters<typeof blankWorkedOutSplit>[1]> = {}) =>
+    blankWorkedOutSplit(db, { ipoId: IPO, documentDiscount: null, documentEmployeePortion: false, written: new Set(), ...over });
+
+  const source = (field: string, by: string, workedOut: boolean) =>
+    db.execute(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, data_lineage)
+      VALUES (${IPO}::uuid, 'ipo_details', '', ${field}, ${by}, ${JSON.stringify({ workedOut })}::jsonb)`);
 
   beforeAll(async () => {
     db = await getTestDb();
@@ -36,26 +39,31 @@ describe.skipIf(!RUN)('discounted split and notice families (ipodhan_test)', () 
     await db.execute(sql`INSERT INTO ipos (id, company_name, slug, segment, offering_type, status, price_range_max)
       VALUES (${IPO}::uuid, 'Zzq065 Testco Limited', 'zzq065-testco', 'SME', 'IPO', 'UPCOMING', 57)`);
     await db.execute(sql`INSERT INTO ipo_details (ipo_id, fresh_issue, ofs_issue, data_source) VALUES (${IPO}::uuid, 1208400000, 296400000, 'DRHP')`);
-    await db.execute(sql`INSERT INTO ipo_valuation (ipo_id, pricing_event, fresh_shares_at_cap, ofs_shares)
-      VALUES (${IPO}::uuid, 'PROSPECTUS', 21200000, 5200000)`);
   });
 
   it('keeps both amounts while there is no employee portion and no discount', async () => {
+    await source('freshIssue', 'DRHP', true);
     expect(await clear()).toEqual([]);
+  });
+
+  it('keeps printed amounts that equal shares x price (advert first, red herring re-read)', async () => {
+    await source('freshIssue', 'DRHP', false);
+    await source('ofsIssue', 'DRHP', false);
+    expect(await clear({ documentEmployeePortion: true })).toEqual([]);
     expect(Number((await legs()).fresh_issue)).toBe(1208400000);
   });
 
-  it('blanks both once a later document announces a discount, and retires their source records', async () => {
-    await db.execute(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source)
-      VALUES (${IPO}::uuid, 'ipo_details', '', 'freshIssue', 'DRHP')`);
+  it('blanks worked-out amounts once a discount is announced, and retires their source records', async () => {
+    await source('freshIssue', 'DRHP', true);
+    await source('ofsIssue', 'DRHP', true);
     expect(await clear({ documentDiscount: 5 })).toEqual(['freshIssue', 'ofsIssue']);
     expect(await legs()).toEqual({ fresh_issue: null, ofs_issue: null });
-    expect(await q(sql`SELECT field_name FROM field_sources_retired WHERE ipo_id = ${IPO}::uuid`)).toEqual([{ field_name: 'freshIssue' }]);
+    expect(await q(sql`SELECT count(*)::int AS n FROM field_sources_retired WHERE ipo_id = ${IPO}::uuid`)).toEqual([{ n: 2 }]);
   });
 
-  it('keeps an amount this read wrote and an admin amount', async () => {
-    await db.execute(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source)
-      VALUES (${IPO}::uuid, 'ipo_details', '', 'ofsIssue', 'ADMIN')`);
+  it('keeps an amount this read wrote, an admin amount and another source\'s', async () => {
+    await source('freshIssue', 'DRHP', true);
+    await source('ofsIssue', 'ADMIN', true);
     expect(await clear({ documentDiscount: 5, written: new Set(['freshIssue']) })).toEqual([]);
   });
 

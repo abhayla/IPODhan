@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sharesTimesPriceUnproven, workedOutLegs } from '../../../src/services/discount-split-clear';
+import { sharesTimesPriceUnproven, legsToBlank } from '../../../src/services/discount-split-clear';
 
 describe('sharesTimesPriceUnproven', () => {
   it.each([
@@ -12,22 +12,22 @@ describe('sharesTimesPriceUnproven', () => {
   });
 });
 
-describe('workedOutLegs (Shriram numbers, cap 57)', () => {
-  const counts = { freshIssue: [21200000], ofsIssue: [5200000] };
+describe('legsToBlank', () => {
+  const marked = (...legs: Array<'freshIssue' | 'ofsIssue'>) => new Set(legs);
 
-  it('names both legs stored as shares x price', () => {
-    expect(workedOutLegs({ freshIssue: 1208400000, ofsIssue: 296400000 }, counts, 57)).toEqual(['freshIssue', 'ofsIssue']);
+  it('names both legs recorded as worked out', () => {
+    expect(legsToBlank({ freshIssue: 1208400000, ofsIssue: 296400000 }, marked('freshIssue', 'ofsIssue'))).toEqual(['freshIssue', 'ofsIssue']);
   });
 
-  it('keeps printed amounts', () => {
-    expect(workedOutLegs({ freshIssue: 1207900000, ofsIssue: null }, counts, 57)).toEqual([]);
+  it('keeps printed amounts, even ones equal to shares x price', () => {
+    expect(legsToBlank({ freshIssue: 1208400000, ofsIssue: 296400000 }, marked())).toEqual([]);
   });
 
   it('takes the zero partner of a worked-out leg with it', () => {
-    expect(workedOutLegs({ freshIssue: 1208400000, ofsIssue: 0 }, counts, 57)).toEqual(['freshIssue', 'ofsIssue']);
+    expect(legsToBlank({ freshIssue: 1208400000, ofsIssue: 0 }, marked('freshIssue'))).toEqual(['freshIssue', 'ofsIssue']);
   });
 
   it('keeps a printed fresh amount beside a worked-out offer for sale', () => {
-    expect(workedOutLegs({ freshIssue: 1207900000, ofsIssue: 296400000 }, counts, 57)).toEqual(['ofsIssue']);
+    expect(legsToBlank({ freshIssue: 1207900000, ofsIssue: 296400000 }, marked('ofsIssue'))).toEqual(['ofsIssue']);
   });
 });
