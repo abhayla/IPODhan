@@ -74,6 +74,8 @@ class AttemptedIds extends Set<string> {
 
 export interface CurrentRereadDrainDeps {
   loadCandidates: () => Promise<RereadSelection>;
+  /** Current IPOs with an NSE ratios advert never read. A failure here never stops the re-reads. */
+  loadAdverts?: () => Promise<RereadCandidate[]>;
   visits: (current: RereadCandidate[]) => Array<{ ipo: ExtractionOnlyCandidate; finalsOnly: boolean }>;
   /** Null when another process holds the extraction lock. */
   acquireLock: () => Promise<(() => Promise<void>) | null>;
@@ -88,6 +90,14 @@ export interface CurrentRereadDrainSummary {
   spawned: number;
   ipos: number;
   durationMs: number;
+  /** Why the advert query failed on this wake; the re-reads still ran. */
+  advertError?: string;
+}
+
+function causeOf(error: unknown): string {
+  const e = error as Error & { cause?: { message?: string; code?: string } };
+  const cause = e?.cause;
+  return cause ? `${e.message} (${cause.code}: ${cause.message})` : String(e?.message ?? e);
 }
 
 /** A new advert waits for every re-read of an IPO open for bidding, and for nothing else. */
@@ -118,7 +128,14 @@ export async function drainCurrentRereads(deps: CurrentRereadDrainDeps): Promise
   const imminent = new Set(current.filter((c) => c.purgeImminent).map((c) => c.id));
   // Final documents only; a current IPO's drafts stay with the cycle.
   const rereads = deps.visits(current).filter((v) => v.finalsOnly || imminent.has(v.ipo.id));
-  const visits = withAdverts(rereads, current, selection.adverts ?? []);
+  let adverts: RereadCandidate[] = [];
+  try {
+    adverts = (await deps.loadAdverts?.()) ?? [];
+  } catch (error) {
+    summary.advertError = causeOf(error);
+    logger.error({ cause: summary.advertError }, 'Current re-read drain (OD-320): unread advert query failed, re-reads continue');
+  }
+  const visits = withAdverts(rereads, current, adverts);
   if (visits.length === 0) return summary;
 
   const release = await deps.acquireLock();

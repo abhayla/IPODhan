@@ -45,7 +45,8 @@ function harness(rereads: RereadCandidate[], adverts: RereadCandidate[], spawnsP
   const read: string[] = [];
   const ledger = new Set<string>();
   const deps: CurrentRereadDrainDeps = {
-    loadCandidates: async () => ({ candidates: rereads, adverts, skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [] }),
+    loadCandidates: async () => ({ candidates: rereads, skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [] }),
+    loadAdverts: async () => adverts,
     visits: (current) => {
       const byId = new Map(current.map((c) => [c.id, c]));
       return rereadVisits(orderForRereads(current, byId), byId);
@@ -94,6 +95,27 @@ describe('the drain reads a never-read NSE ratios advert', () => {
     const h = harness([], [upcoming('later'), open('bidding')]);
     await drainCurrentRereads(h.deps);
     expect(h.read).toEqual(['bidding:ratios-advert', 'later:ratios-advert']);
+  });
+});
+
+describe('a failing advert query', () => {
+  const failing = async (): Promise<RereadCandidate[]> => {
+    throw new Error('Failed query', { cause: Object.assign(new Error('column d.extracted_at does not exist'), { code: '42703' }) });
+  };
+
+  it('does not stop the document re-reads, and names its cause', async () => {
+    const h = harness([open('open-a')], []);
+    h.deps.loadAdverts = failing;
+    const out = await drainCurrentRereads(h.deps);
+    expect(h.read).toEqual(['open-a:rereads']);
+    expect(out).toMatchObject({ outcome: 'read', advertError: 'Failed query (42703: column d.extracted_at does not exist)' });
+  });
+
+  it('is still reported when there is nothing to re-read', async () => {
+    const h = harness([], []);
+    h.deps.loadAdverts = failing;
+    const out = await drainCurrentRereads(h.deps);
+    expect(out).toMatchObject({ outcome: 'nothing_pending', advertError: expect.stringContaining('42703') });
   });
 });
 

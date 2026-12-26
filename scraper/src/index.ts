@@ -2505,6 +2505,10 @@ async function runCurrentRereads(notDue: string): Promise<StepResult> {
   if (!FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST) return { status: 'skipped', reason: notDue };
   try {
     const drain = await runCurrentRereadDrain();
+    if (drain.advertError) {
+      const did = drain.outcome === 'read' ? `ipos=${drain.ipos} reads=${drain.spawned}` : drain.outcome;
+      return { status: 'failed', reason: `advert query failed: ${drain.advertError}; re-read drain: ${did}` };
+    }
     if (drain.outcome !== 'read') return { status: 'skipped', reason: `${notDue}; re-read drain: ${drain.outcome}` };
     logger.info(drain, 'Current re-read drain (OD-320) complete');
     return { status: 'ok', reason: `re-read drain: ipos=${drain.ipos} reads=${drain.spawned}` };
@@ -2617,7 +2621,7 @@ export async function triggerPrimarySourceDiscovery(options: PrimarySourceDiscov
       const onlyListedLeft = redis !== null && !summary.slotComplete && summary.incompletePasses.every((p) => p === 'listed_deferred');
       if (!onlyListedLeft) return { status: 'ok', reason: formatCycleReason(summary) };
       const drain = await runCurrentRereads('no re-read drain');
-      return { status: 'ok', reason: `${formatCycleReason(summary)}; ${drain.reason}` };
+      return { status: drain.status === 'failed' ? 'failed' : 'ok', reason: `${formatCycleReason(summary)}; ${drain.reason}` };
     } catch (error) {
       logger.error(
         { error: error instanceof Error ? error.message : String(error) },

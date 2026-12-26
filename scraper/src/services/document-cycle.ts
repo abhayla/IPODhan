@@ -1719,8 +1719,6 @@ export interface RereadSelection {
    * `candidates`: the anchor report has its own reader and spawn budget, and takes no filing re-read place.
    */
   anchors?: RereadCandidate[];
-  /** Current IPOs with an NSE ratios advert never read; only the between-slot drain fills and reads this. */
-  adverts?: RereadCandidate[];
 }
 
 /**
@@ -3800,10 +3798,8 @@ async function loadRereadCandidatesRestoring(): Promise<RereadSelection> {
 export async function runCurrentRereadDrain(): Promise<CurrentRereadDrainSummary> {
   const lock = new DistributedLock(getRedisClient());
   return drainCurrentRereads({
-    loadCandidates: async () => ({
-      ...(await loadRereadCandidatesRestoring()),
-      adverts: await loadUnreadAdvertCandidates(),
-    }),
+    loadCandidates: loadRereadCandidatesRestoring,
+    loadAdverts: loadUnreadAdvertCandidates,
     visits: (current) => {
       const byId = new Map(current.map((c) => [c.id, c]));
       return rereadVisits(orderForRereads(current, byId), byId);
