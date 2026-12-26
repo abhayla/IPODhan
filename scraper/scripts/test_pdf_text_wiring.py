@@ -14,7 +14,7 @@ class Page:
 
     width, height, images, edges = 595.0, 842.0, [], []
 
-    def find_tables(self, _settings):
+    def find_tables(self, _settings=None):
         return []
 
     def filter(self, _keep):
