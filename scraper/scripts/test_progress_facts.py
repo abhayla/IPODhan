@@ -34,3 +34,11 @@ def test_tokens_used_counts_only_the_growth_inside_the_window():
 def test_session_with_no_earlier_reading_is_marked_undercounted():
     rec = {"total_tokens": 900, "last_activity": "2026-12-26T00:00:00Z"}
     assert facts.used_between(rec, at(25), at(27)) == (0, True)
+
+
+def test_review_time_reads_the_hand_written_ist_shapes_and_skips_dates_without_a_time():
+    want = dt.datetime(2026, 12, 14, 13, 56, tzinfo=facts.IST)
+    assert facts.review_time("14 Dec 2026 13:56 IST") == want
+    assert facts.review_time("14 Dec 2026, 13:56 IST") == want
+    assert facts.review_time("2026-12-14 13:56 IST") == want
+    assert facts.review_time("2026-12-14") is None

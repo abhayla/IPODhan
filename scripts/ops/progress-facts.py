@@ -5,7 +5,10 @@ Read only. Each model step of a scheduled check re-reads everything loaded befor
 gathered here instead of one tool call at a time. A section that cannot be read prints
 "NOT MEASURED" and the exit code is 2: a check must never turn a missing fact into a PASS.
 
-  python3 -I progress-facts.py approach|delivery|tokens [--records DIR]
+  python3 -I progress-facts.py approach|delivery|tokens [--records DIR] [--reviews FILE ...]
+
+--reviews takes the files a db_query of the tracker's "reviews" collection saved (as_file), one JSON
+document per line: a script cannot read the tracker itself.
 """
 import argparse, datetime as dt, glob, json, os, re, statistics, subprocess, sys, tempfile
 
@@ -154,7 +157,69 @@ def deploys():
     return sorted(out, key=lambda d: d[2])
 
 
-def waits(prs):
+def review_time(text):
+    """A review record's "date" field, written by hand in a few IST shapes; None when it has no time."""
+    m = re.match(r"(\d{4}-\d{2}-\d{2}|\d{1,2} [A-Z][a-z]{2} \d{4}),? (\d{2}:\d{2})", text or "")
+    if not m:
+        return None
+    shape = "%Y-%m-%d %H:%M" if "-" in m.group(1) else "%d %b %Y %H:%M"
+    return dt.datetime.strptime(f"{m.group(1)} {m.group(2)}", shape).replace(tzinfo=IST)
+
+
+def pass_times(paths):
+    found = {}
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                rec = json.loads(line)["data"]
+                number, at = str(rec.get("pr", "")).lstrip("#"), review_time(rec.get("date"))
+                if number.isdigit() and at and rec.get("stage") != "D" and rec.get("verdict") == "PASS":
+                    found.setdefault(int(number), []).append(at)
+    if not found:
+        raise RuntimeError("no usable PASS record in " + ", ".join(paths))
+    return found
+
+
+def reader_change(number):
+    files = [f["filename"] for f in api(f"pulls/{number}/files?per_page=100")]
+    return any(re.search(r"scraper/scripts/(extract_filing|read_)[^/]*\.py$|extractor-version-floors\.ts$", f) for f in files)
+
+
+def pass_waits(shipped, paths):
+    """shipped: (pr, first staging deploy time, production deploy time) for the last 3 releases."""
+    passes = pass_times(paths)
+    rows, no_record = [], []
+    for p, staged, live in shipped:
+        merged = when(p["merged_at"])
+        before = [t for t in passes.get(p["number"], []) if t <= merged + dt.timedelta(minutes=10)]
+        if not before:
+            no_record.append(p["number"])
+        start = max(before) if before else merged
+        steps = {"PASS to merge": merged - start, "merge to staging": (staged or live) - merged,
+                 "staging to production": live - (staged or live)}
+        rows.append(((live - start).total_seconds() / 3600, p, {k: v.total_seconds() / 3600 for k, v in steps.items()}))
+    rows.sort(key=lambda r: -r[0])
+    late = [r for r in rows if r[0] > 4]
+    by_step = {}
+    for total, p, steps in late:
+        by_step.setdefault(max(steps, key=steps.get), []).append(p["number"])
+    print(f"REVIEW PASS TO PRODUCTION over {len(rows)} PRs: longest {rows[0][0]:.1f} h, median "
+          f"{statistics.median(r[0] for r in rows):.1f} h, over 4 h: {len(late)}")
+    print(f"{len(no_record)} of them have no PASS record and are timed from merge (a lower bound): {no_record[:40]}")
+    for step, numbers in sorted(by_step.items(), key=lambda x: -len(x[1])):
+        print(f"late mainly in {step}: {len(numbers)} PRs {numbers[:50]}")
+    print("worst 8:")
+    for total, p, steps in rows[:8]:
+        print(f"  #{p['number']} {total:.1f} h (" + ", ".join(f"{k} {v:.1f}" for k, v in steps.items()) + f") {p['title'][:60]}")
+    readers = [r for r in rows if reader_change(r[1]["number"])]
+    print(f"DOCUMENT READER CHANGES among them: {len(readers)} "
+          + " ".join(f"#{p['number']}={total:.1f}h" for total, p, _ in readers)
+          + ". Time until current IPO pages show the new value: not measured by this script.")
+
+
+def waits(prs, reviews):
     done = deploys()
     prod, staging = [], [d for d in done if d[0] == "staging"]
     for d in done:
@@ -168,7 +233,7 @@ def waits(prs):
             ["git", "-C", tmp, "cat-file", "-e", d[1]], capture_output=True).returncode]
         if missing:
             run("git", "-C", tmp, "fetch", "-q", "origin", *sorted(set(missing)))
-        per_release = []
+        per_release, shipped = [], {}
         for before, this in zip(prod, prod[1:]):
             if this[2] < RELEASE_BASELINE_SINCE:
                 continue
@@ -179,7 +244,9 @@ def waits(prs):
                     continue
                 first = next((s for s in staging if s[2] <= this[2] and contains(tmp, sha, s[1])), None)
                 found.append((p["number"], (this[2] - first[2]).total_seconds() / 3600 if first else None))
+                shipped.setdefault(this[1], []).append((p, first[2] if first else None, this[2]))
             per_release.append((this, found))
+    last3 = [item for this, _ in per_release[-3:] for item in shipped.get(this[1], [])]
     for this, found in per_release[-3:]:
         hours = [h for _, h in found if h is not None]
         print(f"release {this[1][:9]} {ist(this[2])} {this[3]} run {this[4]}: {len(found)} PRs, median wait "
@@ -195,6 +262,9 @@ def waits(prs):
     print(f"production releases in the last 24 h: {len(day)}")
     newest_merge = max(when(p["merged_at"]) for p in prs)
     print(f"newest merge {ist(newest_merge)}; newest staging deploy {ist(staging[-1][2])} ({staging[-1][1][:9]})")
+    if not reviews:
+        raise RuntimeError("review PASS to production: no --reviews file given")
+    pass_waits(last3, reviews)
 
 
 def enforcement_files():
@@ -203,6 +273,15 @@ def enforcement_files():
     names = [e["path"] for e in tree if e["type"] == "blob" and wanted.search(os.path.basename(e["path"]))
              and e["path"].startswith((".github/workflows/", "scripts/"))]
     print("files on main that could enforce a D150 step (name match only, open one to prove it): " + ", ".join(names))
+
+
+def handovers(directory):
+    path = os.path.join(directory, "handover")
+    if not os.path.isdir(path):
+        print("no handover folder (token-limit-guard is not on)")
+        return
+    files = sorted(os.listdir(path))
+    print(f"{len(files)} files in {path}: " + ", ".join(files[-30:]))
 
 
 def records(directory):
@@ -284,6 +363,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("check", choices=("approach", "delivery", "tokens"))
     ap.add_argument("--records", default=RECORDS)
+    ap.add_argument("--reviews", nargs="+", default=[])
     a = ap.parse_args()
     print(f"FACTS for the {a.check} check, read {ist(NOW)} IST")
     prs = []
@@ -296,10 +376,12 @@ def main():
         section("page count by IPO type", page_counts)
         section("D numbers in module specs", spec_numbers)
     if a.check == "delivery":
-        section("staging-to-live wait per pull request", waits, prs)
+        section("staging-to-live and review-PASS-to-live waits", waits, prs, a.reviews)
+        section("handover notes", handovers, a.records)
         section("enforcement files", enforcement_files)
     if a.check == "tokens":
         section("token records", token_facts, a.records, prs)
+        section("handover notes", handovers, a.records)
     print(f"\nEND. Sections not measured: {', '.join(FAILED) or 'none'}")
     sys.exit(2 if FAILED else 0)
 
