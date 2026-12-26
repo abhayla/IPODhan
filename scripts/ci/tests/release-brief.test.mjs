@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict } from '../release-brief.mjs';
-import { exportProblem, readReviews } from '../release-reviews.mjs';
+import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 
 // The shape of a group merge on main (C37): members are ordinary commits under one merge commit.
@@ -310,4 +310,15 @@ test('a later edit, a move, a surviving short line or no revert commit is never 
   assert.equal(run((dir, git) => git('mv', 'a.ts', 'moved.ts')), false);
   const short = ['let a = 1;', '// a comment that is long enough to count here'];
   assert.equal(run((dir) => writeFileSync(join(dir, 'a.ts'), 'let a = 1;\n'), 'revert: take PR 9 out', short), false);
+});
+
+test('a review export older than the candidate is warned about', () => {
+  assert.match(staleExportWarning('2026-12-26T09:48:00Z', '2026-12-26T21:00:00+05:30'), /older than the candidate/);
+  assert.equal(staleExportWarning('2026-12-26T16:00:00Z', '2026-12-26T21:00:00+05:30'), null);
+  assert.match(staleExportWarning('', '2026-12-26T21:00:00+05:30'), /undated/);
+});
+
+test('warnings stand at the top of the brief', () => {
+  const brief = renderBrief({ candidate: 'a'.repeat(40), prodSha: 'p', stagingSha: 's', shadow: true, startedIst: 'x', finishedIst: 'y', checks: [], prLines: [], warnings: ['no production audit on this cut'] });
+  assert.match(brief.split('| Check |')[0], /WARNING: no production audit on this cut/);
 });

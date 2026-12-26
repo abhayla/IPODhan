@@ -148,7 +148,7 @@ jobs:
         run: node --test scripts/tests/start-gate.test.mjs
 
       - name: "Review mechanical checks (rule independent-review.md R3)"
-        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs
+        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs
 
       - name: "CI step install order (T-570 — pre-install steps reach builtins only)"
         # For every job of every workflow, resolves the static import graph
