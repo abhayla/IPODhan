@@ -47,6 +47,7 @@ import {
   ACQUISITION_PERIOD_FIELDS,
   ocrValueLoses,
   ocrValueStaysBlank,
+  ocrPostIssueSharesProven,
   textValuesAtOrAboveRank,
   type OcrMark,
   type TextReceipt,
@@ -1970,6 +1971,30 @@ export async function persistFilingExtraction(
       return false;
     }
   };
+  /** OD-383: the arithmetic second source for the share count after the issue. An unchecked correction notice voids it. */
+  const sharesPostIssueProven = async (incoming: string | null): Promise<boolean> => {
+    const reader = deps.ocrPrecedence;
+    if (incoming === null || !reader?.corrigendumOnFile) return false;
+    const printed = num(extraction, 'market_cap_at_cap');
+    try {
+      if (await reader.corrigendumOnFile(ipoId)) return false;
+      return ocrPostIssueSharesProven({
+        sharesPostIssue: Number(incoming),
+        priceCap: existing.priceRangeMax == null ? null : Number(existing.priceRangeMax),
+        documentPriceCap: num(extraction, 'price_band_cap'),
+        printedMarketCapRupees: unit === null || printed === null ? null : toRupees(printed, unit),
+        rupeesPerDocumentUnit: unit === null ? null : toRupees(1, unit),
+        preIssueReceipts: await reader.textReceipts(ipoId, 'ipo_details', 'sharesPreIssue'),
+        freshIssueReceipts: await reader.textReceipts(ipoId, 'ipo_details', 'freshIssue'),
+        preIssueFamily: fieldDocumentFamily('ipo_details', 'sharesPreIssue', options.docType),
+        freshIssueFamily: fieldDocumentFamily('ipo_details', 'freshIssue', options.docType),
+        fixedPrice: isFixedPriceRow((await loadStoredDetails()).row),
+      });
+    } catch (err) {
+      logger.warn({ ipoId, err: err instanceof Error ? err.message : String(err) }, 'OD-383: share count proof inputs unreadable, OCR value withheld');
+      return false;
+    }
+  };
   /** OD-307: an empty column stays empty for an OCR or MIXED value no text read proves. Not listed for the admin: nothing is stored to conflict with. */
   const holdUnprovenOcrInBlanks = async (
     tableName: string,
@@ -1992,6 +2017,7 @@ export async function persistFilingExtraction(
         logger.warn({ ipoId, tableName, col, err: err instanceof Error ? err.message : String(err) }, 'OD-307: text reads unreadable, OCR value withheld');
       }
       if (await exchangeSiblingPrints(tableName, col, incomingNormalized)) continue;
+      if (tableName === 'ipo_details' && col === 'sharesPostIssue' && (await sharesPostIssueProven(incomingNormalized))) continue;
       const family = fieldDocumentFamily(tableName, col, options.docType);
       if (!ocrValueStaysBlank({ incomingMark: mark, incomingNormalized, textReceipts: proofs, family, fixedPrice })) continue;
       delete candidate[col];
@@ -3161,7 +3187,10 @@ export async function persistFilingExtraction(
   const marketMakerName = marketMakerNameFromExtraction(extraction.fields ?? {}, options.docType, existing.segment ?? null);
   if (marketMakerName) details.marketMakerName = marketMakerName;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
-  for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
+  // OD-383 reads the pre-issue count's receipt, so its mark names its own page, not the whole document's.
+  for (const [col, v] of Object.entries(details)) {
+    receiptFields.push(receipt('ipo_details', col, v, '', col === 'sharesPreIssue' ? ['shares_pre_issue'] : undefined));
+  }
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
   // listing-venue set — `basisOfAllotmentDate`, `initiationOfRefundsDate`,
