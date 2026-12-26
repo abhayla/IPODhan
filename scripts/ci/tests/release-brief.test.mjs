@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict } from '../release-brief.mjs';
+import { codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 
@@ -321,4 +321,19 @@ test('a review export older than the candidate is warned about', () => {
 test('warnings stand at the top of the brief', () => {
   const brief = renderBrief({ candidate: 'a'.repeat(40), prodSha: 'p', stagingSha: 's', shadow: true, startedIst: 'x', finishedIst: 'y', checks: [], prLines: [], warnings: ['no production audit on this cut'] });
   assert.match(brief.split('| Check |')[0], /WARNING: no production audit on this cut/);
+});
+
+test('the brief reads both test lists from files and keeps the old failures for the next release (D178)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brief-tests-'));
+  const sha = { prod: 'a'.repeat(40), cand: 'b'.repeat(40) };
+  const file = (name, s) => {
+    const path = join(dir, `${name}.json`);
+    writeFileSync(path, JSON.stringify({ sha: s, listed: 2, declared_skipped: 0, results: [{ size: 'desktop', name: 't', status: 'failed' }, { size: 'phone', name: 't', status: 'passed' }] }));
+    return path;
+  };
+  const args = { out: dir, 'tests-prod': file('p', sha.prod), 'tests-candidate': file('c', sha.cand), 'last-old-tests': 'none' };
+  const mode = { prodSha: sha.prod, candidate: sha.cand, knownRed: [{ check: 'tests', item: 'desktop | t', cause: 'why', row: 'E-x', owner: 'Coordinator' }] };
+  assert.equal(codeTests(args, mode).status, 'PASS');
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'old-tests.json'), 'utf8')), { candidate: sha.cand, items: ['desktop | t'] });
+  assert.equal(codeTests({ out: dir }, mode).status, 'FAIL');
 });
