@@ -120,6 +120,9 @@ describe("Chittorgarh's two printed totals", () => {
   it('takes the anchor out of the bids too (Shree TNB: report 1.98, page 1.69)', () => {
     expect(check(1.98, page('1.69', '57,00,000', '96,56,000', 1706000))).toEqual({ ok: true });
   });
+  it('compares only the figure without the anchor when there is one (S K Offset: report 1.18, page 1.17, really 1.22)', () => {
+    expect(check(1.18, page('1.17', '22,05,000', '25,73,000', 540000))).toMatchObject({ ok: false, why: expect.stringContaining('1.22') });
+  });
   it('refuses figures more than 1% apart (Pind: report 2.71, page 2.42, no anchor)', () => {
     expect(check(2.71, page('2.42', '17,08,800', '41,29,200', 0))).toMatchObject({ ok: false, why: expect.stringContaining('disagree') });
     expect(check(2.44, page('2.42', '17,08,800', '41,29,200', 0))).toEqual({ ok: true });
