@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, isTestPath, renderBrief, reviewGaps, verdict } from '../release-brief.mjs';
+import { auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, reviewGaps, verdict } from '../release-brief.mjs';
 import { assertUnitsListed, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, readCommits, releaseShas } from '../release-overlap.mjs';
 
 // The shape of a group merge on main (C37): members are ordinary commits under one merge commit.
@@ -130,4 +130,21 @@ test('the brief opens with GO-READY or the exact failing check; a dry run never 
   assert.match(renderBrief({ ...base, checks: [check('x', 'PASS')] }), /\*\*GO-READY\*\*/);
   assert.match(renderBrief({ ...base, checks: [check('x', 'FAIL', ['why'])] }), /\*\*NOT-READY: x\*\*/);
   assert.match(renderBrief({ ...base, shadow: true, checks: [check('x', 'PASS')] }), /\*\*SHADOW \(deploys nothing, not the release verdict\): would be GO-READY\*\*/);
+});
+
+test('a run is read only for the slot it printed, the candidate it served and the gate it ran', () => {
+  const candidate = '72394a3239971a2c4ef0cf7d449ef704e11c451c';
+  const staging = 'if slot=prod first\n  RELEASE_GATE: false\nslot=staging base=https://staging.ipodhan.com release=/var/www/ipodhan/releases/20261225-160749-72394a3239';
+  assert.equal(runMatches(staging, { slot: 'prod', candidate }), false);
+  assert.equal(runMatches(staging, { slot: 'staging', candidate }), true);
+  assert.equal(runMatches(staging, { slot: 'staging', candidate, releaseGate: true }), false);
+  assert.equal(runMatches(staging, { slot: 'staging', candidate: 'a'.repeat(40) }), false);
+  assert.equal(runMatches('slot=prod release=/var/www/ipodhan/releases/x-875bc3eee8 expected_db=ipodhan', { slot: 'prod', candidate }), true);
+});
+
+test('the provenance check matches between slots whatever its numbers and database', () => {
+  const log = (db, n) => `  [FAIL] g_provenance_lineage (db=${db}) \u2014 current ${n} > baseline 6\n AUDIT_COVERAGE_EXIT=1\n AUDIT_SUBSTANCE_EXIT=0`;
+  const s = auditReadings(log('ipodhan_staging', 9)).coverage.failures;
+  const p = auditReadings(log('ipodhan', 8)).coverage.failures;
+  assert.deepEqual(compareFailures(s, p, failureSize), { worse: ['g_provenance_lineage'], shared: [] });
 });

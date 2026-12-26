@@ -57,8 +57,10 @@ export function auditReadings(log) {
     for (const line of clean.slice(from, from + end.index).split('\n')) {
       const m = /\[FAIL\] (.+?)(?:\s+violations: (\d+)|\s+\((?!db=)(.*)\))?\s*$/.exec(line);
       if (!m) continue;
-      const name = m[1].replace(/\s*\(db=[^)]*\)/, '').trim();
-      failures.set(name, Math.max(failures.get(name) ?? 0, m[2] ? Number(m[2]) : failureSize(m[3]) || 1));
+      // What follows a dash is this run's numbers, not the check's name: the two slots must match on the name.
+      const [head, ...detail] = m[1].split(' \u2014 ');
+      const name = head.replace(/\s*\(db=[^)]*\)/, '').trim();
+      failures.set(name, Math.max(failures.get(name) ?? 0, m[2] ? Number(m[2]) : failureSize(detail.join(' ') || m[3]) || 1));
     }
     out[key] = { code: Number(end[1]), failures };
     from += end.index + end[0].length;
@@ -88,6 +90,17 @@ export function compareFailures(staging, prod, size = () => 0) {
     else shared.push(name);
   }
   return { worse, shared };
+}
+
+/**
+ * Whether a comparison or audit log is the run to read: it printed this slot (the step's own output line, not the
+ * echoed script text), the staging run judged against production, and, for staging, served the candidate.
+ */
+export function runMatches(log, { slot, candidate, releaseGate }) {
+  const printed = new RegExp(`slot=${slot} (?:base=https:\\S+ )?release=(\\S+)`).exec(log);
+  if (!printed) return false;
+  if (releaseGate && !/RELEASE_GATE: true/.test(log)) return false;
+  return slot !== 'staging' || printed[1].includes(candidate.slice(0, 10));
 }
 
 export function guardLines(log) {
@@ -259,14 +272,14 @@ async function preflight(candidate, ref, shadow) {
 
 // The run of one slot to judge, with its log. A live brief starts it; a shadow takes the newest finished one the
 // release already made. Either way the log must name the slot, so another slot's run is never read in its place.
-async function slotRun(workflow, ref, slot, inputs, { shadow, since }) {
-  const names = (log) => log.includes(`slot=${slot} `);
+async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate }) {
+  const names = (log) => runMatches(log, { slot, candidate, releaseGate: inputs.release_gate === 'true' });
   if (!shadow) {
     const run = await dispatch(workflow, ref, inputs);
     const log = await jobLogs(run.id);
     return names(log) ? { run, log } : null;
   }
-  const done = (await runsOf(workflow)).filter((r) => r.status === 'completed' && r.conclusion !== 'cancelled' && r.created_at >= since);
+  const done = (await runsOf(workflow)).filter((r) => r.status === 'completed' && !['cancelled', 'skipped'].includes(r.conclusion) && r.created_at >= since);
   for (const run of done.slice(0, 8)) {
     const log = await jobLogs(run.id);
     if (names(log)) return { run, log };
@@ -274,7 +287,7 @@ async function slotRun(workflow, ref, slot, inputs, { shadow, since }) {
   return null;
 }
 
-const noRun = (slot, since) => `no finished ${slot} run since ${ist(new Date(since))}`;
+const noRun = (slot, since) => `no finished ${slot} run of this candidate since ${ist(new Date(since))}`;
 
 async function comparison(ref, mode) {
   const name = '400-day comparison (staging against production)';
@@ -284,7 +297,7 @@ async function comparison(ref, mode) {
   for (const inputs of [{ slot: 'prod' }, { slot: 'staging', release_gate: 'true' }]) {
     const got = await slotRun('reference-diff-guard.yml', ref, inputs.slot, inputs, mode);
     if (!got) {
-      if (!mode.shadow) return check(name, 'FAIL', [...lines, `the ${inputs.slot} run does not name its slot`]);
+      if (!mode.shadow) return check(name, 'FAIL', [...lines, `the ${inputs.slot} run is not of this slot and candidate`]);
       status = status === 'FAIL' ? status : 'NOT RUN';
       lines.push(noRun(inputs.slot, mode.since));
       continue;
@@ -303,7 +316,7 @@ async function auditRuns(ref, mode) {
   const links = [];
   for (const slot of ['prod', 'staging']) {
     const got = await slotRun('audit-readings.yml', ref, slot, { slot }, mode);
-    if (!got) return check(name, mode.shadow ? 'NOT RUN' : 'FAIL', [mode.shadow ? noRun(slot, mode.since) : `the ${slot} run does not name its slot`]);
+    if (!got) return check(name, mode.shadow ? 'NOT RUN' : 'FAIL', [mode.shadow ? noRun(slot, mode.since) : `the ${slot} run is not of this slot and candidate`]);
     read[slot] = auditReadings(got.log);
     links.push(`${slot}: ${got.run.html_url}`);
     for (const audit of ['coverage', 'substance']) {
@@ -381,7 +394,7 @@ async function main() {
   const candidate = git(['rev-parse', `${args.candidate}^{commit}`]);
   const prodSha = git(['rev-parse', `${args['prod-sha'] ?? (await servedSha(PROD))}^{commit}`]);
   const stagingSha = await servedSha(STAGING);
-  const mode = { shadow, since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
+  const mode = { shadow, candidate, since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
   if (!shadow) {
     const head = (await api(`commits/${encodeURIComponent(args.ref)}`)).sha;
     if (head !== candidate) throw new Error(`--ref ${args.ref} is at ${head.slice(0, 12)}, not at the candidate: the runs it starts would check other code`);
