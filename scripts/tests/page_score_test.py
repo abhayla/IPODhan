@@ -84,5 +84,42 @@ class Score(unittest.TestCase):
         self.assertEqual(S.ipo_type({'segment': 'MAINBOARD'}), 'Mainboard')
         self.assertEqual(S.ipo_type({'segment': 'SME', 'exchanges': ['BSE']}), 'BSE SME')
 
+class Proven(unittest.TestCase):
+    """D165: proven = offer document, NSE/BSE or our own calculation from their figures, and nothing else."""
+    def test_a_proof_outranks_agreeing_with_chittorgarh(self):
+        for source, column in (('document', 'right_document'), ('exchange', 'right_exchange'), ('calculation', 'right_calculation'), ('fixed_limit', 'right_fixed_limit')):
+            self.assertEqual(S.verdict('match_cg', 'a', 'a', None, False, ('matches', source, '')), column)
+        self.assertEqual(S.verdict('match_cg', 'a', 'a', None, False, ('differs', 'document', '')), 'right_chittorgarh')
+
+    def test_chittorgarh_agreement_never_proves_a_calculation_input(self):
+        cells = {'price_band': ('match_cg', '₹100', '₹100'), 'lot': ('match_cg', '150', '150'),
+                 'lot.retailmin.amount': ('unconfirmed', '₹15,000', None)}
+        out = S.proofs_for('x', '', cells, {}, None, None, None, {})
+        self.assertEqual(out['lot.retailmin.amount'][:2], ('ours', 'calculation'))
+
+    def test_release_rows_are_routed_by_their_source(self):
+        row = lambda key, source: {'slug': 's', 'key': key, 'verdict': 'matches', 'source': source}
+        docs = S.document_verdicts([row('listingPerformance.listingPrice', 'exchange price file'),
+                                    row('financialData.peRatio', 'arithmetic'), row('ipo.lotSize', 'RHP page 3')])
+        self.assertEqual(docs, {('s', 'listing_price'): 'exchange', ('s', 'pe'): 'arithmetic', ('s', 'lot'): 'matches'})
+        self.assertEqual(S.verdict('unconfirmed', '1', None, 'exchange', False), 'right_exchange')
+        self.assertEqual(S.verdict('unconfirmed', '1', None, 'arithmetic', False, ('ours', 'stored', '')), 'our_reading_only')
+        self.assertEqual(S.verdict('match_cg', '1', '1', 'arithmetic', False), 'right_chittorgarh')
+
+    def test_the_headline_counts_proven_over_printed_values_with_the_change(self):
+        total = {'Mainboard': collections.Counter(right_document=2, right_exchange=1, right_calculation=1, right_chittorgarh=3,
+                                                  right_fixed_limit=1, our_reading_only=2, blank_no_reason=9, not_shown=4)}
+        now = S.proven_summary(total)
+        self.assertEqual((now['Mainboard']['proven'], now['Mainboard']['shown'], now['All']['proven']), (4, 10, 4))
+        row = S.proven_rows(now, {'method': S.METHOD, 'proven': {'Mainboard': {'proven': 1}}})[0]
+        self.assertEqual(row[:5], ['Mainboard', 4, 10, '40.0%', '+3'])
+        self.assertEqual(S.proven_rows(now, {'totals': {}})[0][4], 'n/a')
+
+    def test_unproven_values_are_grouped_by_field_and_cause(self):
+        groups = S.unproven_groups([('a', 'Mainboard', 'fin.pat.FY2025', 'our_reading_only', 'stored', '1'),
+                                    ('b', 'NSE SME', 'fin.pat.FY2026', 'our_reading_only', 'stored', '2')])
+        self.assertEqual(groups, [dict(field='fin.pat.P', column='our_reading_only', cause='stored', count=2,
+                                       Mainboard=1, **{'NSE SME': 1, 'BSE SME': 0}, example='a fin.pat.FY2025 = 1')])
+
 if __name__ == '__main__':
     unittest.main()

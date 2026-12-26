@@ -119,8 +119,8 @@ def calculation_proofs(cells, proven):
     one = lambda k: (nums(cells[k][1]) or [None])[0] if k in cells and cells[k][0] != 'blank' else None
     price = (nums(cells.get('price_band', ('', ''))[1]) or [0])[-1]
     lot = one('lot')
-    def put(key, ok, inputs, rule):
-        if key in cells: out[key] = (('matches' if inputs else 'ours') if ok else 'differs', 'calculation', rule)
+    def put(key, ok, inputs, rule, source='calculation'):
+        if key in cells: out[key] = (('matches' if inputs else 'ours') if ok else 'differs', source, rule)
     base = proven('price_band') and proven('lot')
     if price and lot:
         per = price * lot
@@ -136,9 +136,9 @@ def calculation_proofs(cells, proven):
                 if key in cells: put(key, one(key) == w, base, f'{n} lots x {lot:.0f} shares x ₹{price:g}')
     for key, text in (('bidlimit.retail', 'up to 2 lakh'), ('bidlimit.snii', '2 lakh to 10 lakh'), ('bidlimit.bnii', 'above 10 lakh')):
         if key in cells:
-            put(key, squash(cells[key][1]) == squash(text), True, 'SEBI application-size limits')
+            put(key, squash(cells[key][1]) == squash(text), True, 'SEBI application-size limits', 'fixed_limit')
     if 'max_retail' in cells:
-        put('max_retail', one('max_retail') == 200000, True, 'SEBI retail limit')
+        put('max_retail', one('max_retail') == 200000, True, 'SEBI retail limit', 'fixed_limit')
     total = one('anchor_shares')
     for key in cells:
         m = re.match(r'anchor\.([^.]+)\.(amount|pct)$', key)
@@ -344,6 +344,7 @@ def clause_proofs(cells, pages, rhp_pages=()):
         for no, text in enumerate(flat, 1):
             if re.search(r'UPI mandate.{0,160}\b(5[.:]00 ?p\.?m|17:00)', text, re.I):
                 out['upi'] = ('matches', 'document', f'page {no}, UPI mandate clause'); break
+    out.update(price_and_lot_proofs(cells, flat))
     rows = {'pricepershare': r'price per (equity )?share', 'peratiofy': r'p\s*/\s*e|price[- /]+(to[- ])?earnings', 'marketcapitali': r'market cap',
             'offerforsalesh': r'offer(ed)? for sale', 'freshissueshar': r'fresh issue', 'totaloffershar': r'total (offer|issue)',
             'priceasamultip': r'(multiple|times) of (the )?face value', 'peratio': r'p\s*/\s*e'}
@@ -361,6 +362,27 @@ def clause_proofs(cells, pages, rhp_pages=()):
                     for k in keys.values(): out[k] = ('matches', 'document', f'page {no}, floor and cap on one row')
                     hit = True; break
             if hit: break
+    return out
+
+RUPEE = r'(?:₹|`|rs\.?|inr)\s*'
+BAND = re.compile(r'price band\s*(?:of|from|is|:)?\s*' + RUPEE + r'([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(?:per (?:equity )?share\s*)?(?:to|-|–|and)\s*(?:' + RUPEE + r')?([\d,]+(?:\.\d+)?)', re.I)
+FIXED = re.compile(r'(?:issue|offer) price (?:of|is)?\s*' + RUPEE + r'([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(?:\([^)]*\)\s*)?per (?:equity )?share', re.I)
+LOT = re.compile(r'(?:minimum (?:bid |application )?(?:lot )?(?:of |size of )?|bid lot[^.]{0,40}?|lot size[^.]{0,30}?)([\d,]{2,7})\s*(?:\([^)]*\)\s*)?equity shares', re.I)
+
+def price_and_lot_proofs(cells, flat):
+    """The band (both ends, in one phrase) and the bid lot as the document prints them. Only a match is a proof:
+    a document can also print an earlier band, so a different number here says nothing."""
+    out = {}
+    def shown(key):
+        return nums(cells[key][1]) if key in cells and cells[key][0] != 'blank' else []
+    band, lot = shown('price_band'), shown('lot')
+    for no, text in enumerate(flat, 1):
+        if band and 'price_band' not in out:
+            found = BAND.finditer(text) if len(band) == 2 else FIXED.finditer(text)
+            if any([float(g.replace(',', '')) for g in m.groups()] == band for m in found):
+                out['price_band'] = ('matches', 'document', f'page {no}, price band clause')
+        if lot and 'lot' not in out and any(float(m[1].replace(',', '')) == lot[0] for m in LOT.finditer(text)):
+            out['lot'] = ('matches', 'document', f'page {no}, bid lot clause')
     return out
 
 def rhp_cover(text):

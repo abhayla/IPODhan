@@ -65,5 +65,21 @@ class Shown(unittest.TestCase):
         self.assertIn('val.eps.post', cells_)
         self.assertNotIn('fresh_shares', absent)
 
+class PriceAndLot(unittest.TestCase):
+    """The price band and lot are what every calculation on the page stands on."""
+    def proofs(self, band, lot, text):
+        return P.clause_proofs(cells(price_band=band, lot=lot), [text.split('\n')])
+
+    def test_the_band_and_bid_lot_printed_in_the_advert(self):
+        out = self.proofs('₹20 – ₹24', '6,000', 'PRICE BAND OF ₹ 20 TO ₹ 24 PER EQUITY SHARE OF FACE VALUE OF ₹10 EACH.\nBids can be made for a minimum of 6,000 Equity Shares and in multiples of 6,000 Equity Shares thereafter.')
+        self.assertEqual((out['price_band'][:2], out['lot'][:2]), (('matches', 'document'), ('matches', 'document')))
+
+    def test_a_fixed_issue_price(self):
+        self.assertIn('price_band', self.proofs('₹51', '2,000', 'at an Issue Price of ₹ 51/- per Equity Share'))
+
+    def test_another_band_or_lot_proves_nothing(self):
+        self.assertEqual(self.proofs('₹20 – ₹25', '600', 'price band of ₹ 20 to ₹ 24 per Equity Share, a minimum of 6,000 Equity Shares and in multiples of'), {})
+        self.assertEqual(self.proofs('₹24', '6,000', 'price band of ₹ 20 to ₹ 24 per Equity Share'), {})
+
 if __name__ == '__main__':
     unittest.main()

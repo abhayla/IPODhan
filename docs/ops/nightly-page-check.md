@@ -30,11 +30,18 @@ checks it where a source allows:
 node scripts/audit-page-completeness.mjs --out tonight --save /tmp/pages
 python3 scripts/page_score.py --pages /tmp/pages --checker tonight/page-completeness.json --out tonight \
   [--values tonight/values/release-values.json] [--api tonight/values/staging.json] \
-  [--filings <folder of slug.txt.gz>] [--anchors <folder of slug.anchor.txt>] [--bhav /tmp/bhav]
+  [--filings <folder of slug.txt.gz>] [--anchors <folder of slug.anchor.txt>] [--bhav /tmp/bhav] [--previous <dir>/page-score.json]
 ```
 
-- Columns: right by document, exchange daily file, arithmetic or Chittorgarh; wrong; differs; "our reading only"
-  (agrees with our own API, or arithmetic on unproven inputs, so it proves nothing); not compared, blank with a proven reason, blank without one, not shown (Chittorgarh prints it, we have no cell).
+- **The headline is proven values (D165)**, printed first for Mainboard, NSE SME and BSE SME: count, printed values,
+  share and change since the last run. Proven = the offer document (its printed row and column), NSE or BSE, or our own
+  calculation from proven inputs. Filled fields come second.
+- Not proven, each in its own column: agrees with Chittorgarh only; matches a fixed regulatory limit (bid limits, not
+  read per IPO); "our reading only" (agrees with our own API, or a calculation on an unproven input); not compared.
+  The release check's price/EPS arithmetic is not proof, because its inputs are not checked.
+- `page-unproven.csv` groups every unproven value by field and cause, with counts by type and one example.
+- The change column needs `--previous <last page-score.json>`; it reads n/a when the last run counted another way.
+- Other columns: wrong; differs; blank with a proven reason, blank without one, not shown (Chittorgarh prints it, we have no cell).
 - A value is never **wrong** only because Chittorgarh differs; that is **differs**. A number merely printed somewhere
   in the offer document is **not compared**.
 - The field list is `scripts/data/page-fields.csv`. A cell type that is not listed is named in the report, never dropped.
@@ -45,7 +52,7 @@ Second table (differences settled, by type):
 `python3 scripts/page_score_differs.py --out tonight [--verdicts <settled.csv>]`. A settled verdict holds only while
 the page value and the other value are both unchanged; a new difference reads undecided until someone reads it.
 
-Proofs (`scripts/lib/page_proofs.py`) apply only to values Chittorgarh does not settle. A document proves a value only
+Proofs (`scripts/lib/page_proofs.py`) apply to every value, including one Chittorgarh agrees with. A document proves a value only
 by its printed row and column (or label), with the page number; `page-proofs.json` records each one. A number that
 merely appears in a document proves nothing. Exchange proofs need `--bhav` and cover price, day change, day range,
 volume, since-listing range and listing day. Subscription figures are not proven (no reachable exchange file).

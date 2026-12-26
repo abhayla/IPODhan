@@ -7,7 +7,7 @@ and the other value are unchanged; anything else is listed as undecided, so a ne
 import argparse, collections, csv, json, os
 
 OPEN = ['not_wrong', 'undecided', 'wrong']
-HEAD = ['Type', 'Proven', 'Matches Chittorgarh only', 'Not proven', 'Differs, not wrong', 'Undecided', 'Wrong']
+HEAD = ['Type', 'Proven', 'Matches Chittorgarh only', 'Fixed limit only', 'Not proven', 'Differs, not wrong', 'Undecided', 'Wrong']
 
 def judge(cells, settled):
     """Each differing cell with a verdict; a cell the scorer itself calls wrong stays wrong unless settled."""
@@ -28,11 +28,12 @@ def rows(per_ipo, judged):
         c, t = p['counts'], by_type[p['type']]
         t['proven'] += sum(c.get(k, 0) for k in ('right_document', 'right_exchange', 'right_calculation'))
         t['cg'] += c.get('right_chittorgarh', 0)
+        t['limit'] += c.get('right_fixed_limit', 0)
         t['unproven'] += c.get('our_reading_only', 0) + c.get('not_compared', 0)
     for j in judged:
         by_type[kind[j['slug']]][j['verdict']] += 1
     total = sum(by_type.values(), collections.Counter())
-    cols = ['proven', 'cg', 'unproven'] + OPEN
+    cols = ['proven', 'cg', 'limit', 'unproven'] + OPEN
     return [[k] + [v[c] for c in cols] for k, v in sorted(by_type.items()) + [('All', total)]]
 
 def main():

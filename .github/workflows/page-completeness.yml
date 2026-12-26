@@ -87,8 +87,10 @@ jobs:
         timeout-minutes: 30
         run: |
           python3 scripts/page_score.py --pages pages --checker tonight/page-completeness.json --out tonight \
-            --values values/release-values.json --api values/staging.json --filings /tmp/release-value-docs --bhav bhav
+            --values values/release-values.json --api values/staging.json --filings /tmp/release-value-docs --bhav bhav \
+            --previous previous/page-score.json
           [ -f tonight/page-score.md ] && sed -n '1,/^## Each IPO/p' tonight/page-score.md >> "$GITHUB_STEP_SUMMARY"
+          [ -f tonight/page-score.json ] && echo "PROVEN_JSON $(jq -c .proven tonight/page-score.json)"
           [ -f tonight/page-score.json ] && echo "SCORE_JSON $(jq -c .totals tonight/page-score.json)"
       - name: Keep the result for tomorrow
         if: always() && hashFiles('tonight/page-completeness.json') != ''
