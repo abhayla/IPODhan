@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anchor_report_text as reader
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "anchor", "ruled")
-LETTERS = ["carlsberg-india", "social-worth", "milestone-gears", "swara-baby", "travelstack", "atomberg"]
+LETTERS = ["carlsberg-india", "social-worth", "milestone-gears", "swara-baby", "travelstack", "atomberg",
+           "kanohar", "tempsens", "rentomojo"]
 
 
 def load(name, suffix=".json"):
@@ -26,7 +27,7 @@ def load(name, suffix=".json"):
 class Page:
     """Just what the reader asks a pdfplumber page for."""
 
-    width, height = 595.0, 842.0
+    width, height, edges = 595.0, 842.0, []
 
     def __init__(self, stored, images=()):
         self.words = [dict(zip(("x0", "top", "x1", "bottom", "text"), w)) for w in stored["words"]]
@@ -36,7 +37,7 @@ class Page:
     def extract_words(self, **_):
         return self.words
 
-    def find_tables(self):
+    def find_tables(self, _settings):
         return [type("Table", (), {"cells": self.cells})()]
 
     def close(self):
@@ -55,7 +56,7 @@ def names_by_serial(texts):
     rows = [line[2:].split(" | ") for text in texts for line in text.split("\n") if line.startswith("# ")]
     out = {}
     for fields in rows:
-        if fields[0].endswith("="):
+        if fields[0].rstrip("=").strip().isdigit() and fields[0].endswith("="):
             out.setdefault(int(fields[0].rstrip("=")), fields[1])
     return out
 
@@ -77,6 +78,7 @@ def test_the_reader_prints_the_committed_page_texts(monkeypatch, name):
      "AXIS MAX LIFE INSURANCE LIMITED A/C - ULIF00525/11/05PENSGROWTH104 - PENSION GROWTH FUND"),
     ("swara-baby", 5, "BAJAJ FINSERV LARGE & MID CAP FUND"),
     ("swara-baby", 10, "THE WEALTH COMPANY MUTUAL FUND - THE WEALTH COMPANY SMALLCAP FUND"),
+    ("kanohar", 26, "AXIS MAX LIFE INSURANCE LIMITED A/C UMFPH - HIGH GROWTH PENSION FUND"),
 ])
 def test_a_wrapped_name_is_whole(monkeypatch, name, serial, whole):
     assert names_by_serial(extract(monkeypatch, name))[serial] == whole
@@ -93,3 +95,12 @@ def test_a_cell_that_holds_two_rows_proves_neither_name():
     rows = {"name_band": (40, 200), "centres": [14, 34], "serials": ["1", "2"], "names": ["ALPHA", "BETA"]}
     out = reader.apply_cell_names(rows, words, [(40, 0, 200, 60)])
     assert out["whole_names"] == [False, False]
+
+
+@pytest.mark.parametrize("name, investors", [("tempsens", 29), ("rentomojo", 40)])
+def test_a_serial_printed_off_the_row_centre_still_reads_the_cell(monkeypatch, name, investors):
+    rows = [line[2:].split(" | ") for text in extract(monkeypatch, name) for line in text.split("\n")
+            if line.startswith("# ") and "%" in line]
+    whole = [r for r in rows if r[0].endswith("=")]
+    assert len(whole) >= investors
+    assert [r[1] for r in rows if not r[0].endswith("=") and r[1].isupper()] == []

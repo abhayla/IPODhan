@@ -66,6 +66,9 @@ describe('names read from the ruled cells of real letters', () => {
     ['swara-baby', 13],
     ['travelstack', 18],
     ['atomberg', 53],
+    ['kanohar', 42],
+    ['tempsens', 29],
+    ['rentomojo', 41],
   ])('%s: all %i rows are whole and written as printed', async (letter, rows) => {
     const investors = asInvestors(letter);
     expect(investors).toHaveLength(rows);

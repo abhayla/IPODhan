@@ -75,6 +75,10 @@ def _anchor_lock_wait_s():
 COL_GAP_PT = 15.0
 # A picture covering more than this share of a page makes it a scan.
 SCAN_IMAGE_SHARE = 0.5
+# A vertical edge longer than this is a column rule, not the corner of one.
+MIN_RULE_PT = 5.0
+# Ruled cells that share a border meet within this many points.
+SPILL_GAP_PT = 2.0
 # Marks a row whose name was read from its own ruled cell, so it is whole.
 NAME_FROM_CELL = "="
 ROW_GAP_PT = 7.0
@@ -304,7 +308,11 @@ def ruled_cells(page):
     area = page.width * page.height
     if any(im["width"] * im["height"] > SCAN_IMAGE_SHARE * area for im in page.images):
         return []
-    return [cell for table in page.find_tables() for cell in table.cells]
+    # A row that opens a page often has no line drawn over it, only the column rules:
+    # close it where those rules start, or it is no cell at all.
+    ends = sorted({e["top"] for e in page.edges if e["orientation"] == "v" and e["height"] > MIN_RULE_PT})
+    found = page.find_tables({"explicit_horizontal_lines": ends})
+    return [cell for table in found for cell in table.cells]
 
 
 def _inside(word, cell):
@@ -320,23 +328,72 @@ def apply_cell_names(rows, words, cells):
     wraps onto three or more lines, or hands them to the row above or below
     ("SERVICES FUND WHITEOAK CAPITAL MID CAP FUND"). The drawn cell says where
     one name ends, so what it holds is the whole name. A cell that spans more
-    than one row proves nothing and is left alone.
+    than one row proves nothing and is left alone. A row is an investor's when it
+    carries a serial or a figure: the serial is often printed off the row's
+    centre, so it cannot be required.
     """
     lo, hi = rows["name_band"]
     names = list(rows["names"])
     whole = [False] * len(names)
+    used = [None] * len(names)
     name_words = [w for w in words if lo <= w["x0"] < hi]
     for i, centre in enumerate(rows["centres"]):
-        if not SERIAL_RE.match((rows["serials"][i] or "").split(" ")[0]):
+        if not _is_investor_row(rows, i):
             continue
         around = [c for c in cells if c[1] < centre < c[3]]
         held = [(sum(1 for w in name_words if _inside(w, c)), c) for c in around]
         count, cell = max(held, key=lambda item: item[0], default=(0, None))
-        if not count or sum(1 for other in rows["centres"] if cell[1] < other < cell[3]) != 1:
+        shared = [k for k, other in enumerate(rows["centres"]) if cell and cell[1] < other < cell[3]]
+        if not count or sum(1 for k in shared if _is_investor_row(rows, k)) != 1:
             continue
         names[i] = _cell_text([w for w in words if _inside(w, cell)])
         whole[i] = True
-    return dict(rows, names=names, whole_names=whole)
+        used[i] = cell
+    return dict(rows, names=names, whole_names=whole, name_cells=used)
+
+
+def _is_investor_row(rows, i):
+    if SERIAL_RE.match((rows["serials"][i] or "").split(" ")[0]):
+        return True
+    return any(_has_digit(column[i]) for column in rows.get("columns", []))
+
+
+def _spill(words, cells, edge, below):
+    """Text of a name cell left alone on its band just past `edge`, or "".
+
+    A row split by a page break leaves part of its name in a cell of its own,
+    with no serial and no figure beside it: under the last investor of one page,
+    or above the first investor of the next.
+    """
+    for cell in cells:
+        near = cell[1] if below else cell[3]
+        if abs(near - edge[1 if below else 0]) > SPILL_GAP_PT or abs(cell[0] - edge[2]) > SPILL_GAP_PT:
+            continue
+        inside = [w for w in words if _inside(w, cell)]
+        beside = [w for w in words if cell[1] < (w["top"] + w["bottom"]) / 2.0 < cell[3]]
+        if inside and len(beside) == len(inside):
+            return _cell_text(inside)
+    return ""
+
+
+def join_split_names(pages, pages_words, pages_cells):
+    """Give a name cut in two by a page break back its other part."""
+    for i in range(len(pages) - 1):
+        here, after = pages[i], pages[i + 1]
+        if not here or not after:
+            continue
+        last = [k for k, cell in enumerate(here.get("name_cells", [])) if cell]
+        first = [k for k, cell in enumerate(after.get("name_cells", [])) if cell]
+        if not last or not first:
+            continue
+        end, start = here["name_cells"][last[-1]], after["name_cells"][first[0]]
+        tail = _spill(pages_words[i + 1], pages_cells[i + 1], (start[1], None, start[0]), below=False)
+        if tail:
+            here["names"][last[-1]] += " " + tail
+        head = _spill(pages_words[i], pages_cells[i], (None, end[3], end[0]), below=True)
+        if head:
+            after["names"][first[0]] = head + " " + after["names"][first[0]]
+    return pages
 
 
 def render_rows(rows):
@@ -1468,6 +1525,7 @@ def extract(path, ocr=True):
         apply_cell_names(rows, pages_words[i], pages_cells[i]) if rows and pages_cells[i] else rows
         for i, rows in enumerate(pages)
     ]
+    pages = join_split_names(pages, pages_words, pages_cells)
 
     texts = [
         render_rows(rows) if rows else (ocr_plain_text.get(i) or (_plain(w) if w else ""))
