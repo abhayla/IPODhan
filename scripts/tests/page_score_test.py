@@ -121,5 +121,45 @@ class Proven(unittest.TestCase):
         self.assertEqual(groups, [dict(field='fin.pat.P', column='our_reading_only', cause='stored', count=2,
                                        Mainboard=1, **{'NSE SME': 1, 'BSE SME': 0}, example='a fin.pat.FY2025 = 1')])
 
+class JunkNames(unittest.TestCase):
+    """A name list holding sentence text, a date, a job title or a cut name is wrong, not a value."""
+    def test_text_that_is_not_a_name_is_caught(self):
+        for field, entry in [('syndicate', 'GYR Capital Advisors Private Limited Application Forms that do not contain such details are liable to be rejected.'),
+                             ('syndicate', 'On behalt of the Board of Directors'), ('subsyndicate', '2026 Company Secretary and Compliance Officer'),
+                             ('subsyndicate', 'JM Financial Date: November 12 2026'), ('subsyndicate', 'Telephone: 033 35256800 and the'),
+                             ('subsyndicate', 'Eureka Stock &'), ('subsyndicate', 'Bajaj'), ('subsyndicate', 'Sd/-'),
+                             ('syndicate', 'Motilal Oswal PUBLIC OFFERACCOUNT BANK AND SPONSOR BANK Kotak Mahindra Bank Limited'),
+                             ('subsyndicate', 'ANS Pvt For TRAVELSTACK TECH LIMITED (formerly known as Casa2 Stays Private Limited)'),
+                             ('sponsor', 'HDFC Bank Limited land HICICI Bank Limited'), ('registrar', 'MUFG Intime India Private Limi'),
+                             ('co_name', 'Vikram Singh. Company Secretary and Compliance Officer'), ('promoters', 'Not Applicable')]:
+            self.assertTrue(C.junk_name(field, entry), f'{field}: {entry}')
+
+    def test_real_names_pass(self):
+        for field, entry in [('subsyndicate', '1. AsitC Mehta Investment Intermediates Limited'), ('subsyndicate', 'DB (International) Stock Brokers Limited'),
+                             ('sponsor', 'KOTAK MAHINDRA BANK'), ('sponsor', 'The Federal Bank Limited'), ('lm', 'Equirus Capital Limited (formerly known as Equirus Capital Private Limited)'),
+                             ('lm', 'Erudore Capital Pvt.Ltd.'), ('registrar', 'M/s Bigshare Services Private Limited'), ('mm_name', 'Anant Securities'), ('subsyndicate', 'Equirus Securities PrivateLimited'),
+                             ('promoters', 'President Of India, Acting Through The Ministry Of Coal, Government Of India, Coal India Limited'),
+                             ('promoters', 'Prasanna Vinayak Date, Madhura Rohan Nene'), ('co_name', 'Nidhi Pradeep Vitonde')]:
+            self.assertFalse(C.junk_name(field, entry), f'{field}: {entry}')
+
+    def test_every_line_of_the_list_is_read_and_the_cell_counts_wrong(self):
+        names = ''.join(f'Firm {c} Securities Limited\n' for c in 'ABCDE')
+        page = PAGE + f'\n## Sub-syndicate members\n{names}Sd/-\n## Sponsor banks\nAxis Bank Limited\n'
+        cells, absent = C.compare('apar-advertisers', page, CG, {})
+        self.assertIn('rule.junk_subsyndicate', cells)
+        self.assertNotIn('rule.junk_sponsor', cells)
+        self.assertEqual(S.score_ipo('x', cells, absent, {('x', 'subsyndicate'): 'matches'}, {}, FIELDS)[0]['wrong'], 1)
+
+    def test_a_table_heading_listed_as_a_peer_counts_wrong(self):
+        page = PAGE.replace('## Listed peers', '## Was peers') + '\n## Listed peers\nCompany | PE Ratio | EPS (₹) | RONW (%) | NAV (₹) | PBV Ratio | Listed | \nEBITDA Margin (%)\n | N/A | ₹N/A | N/A | ₹N/A | N/A | Yes | \n'
+        cells, absent = C.compare('apar-advertisers', page, CG, {})
+        self.assertEqual(cells['peer.names'][0], 'wrong_rule')
+        count, unlisted, _ = S.score_ipo('x', cells, absent, {}, {}, FIELDS)
+        self.assertEqual((count['wrong'], dict(unlisted)), (1, {}))
+        for name in ('ebitdamargin', 'roce', 'debttoebitdaratioo', 'patmargin', 'totalincomeinlakh'):
+            self.assertTrue(C.junk_peer(name), name)
+        for name in ('coalindia', 'eih', 'aartiindustries'):
+            self.assertFalse(C.junk_peer(name), name)
+
 if __name__ == '__main__':
     unittest.main()
