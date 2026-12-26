@@ -226,7 +226,7 @@ not discovered mid-review.
 
 | Design section | Rule ids |
 |---|---|
-| §2.11 | R-081, R-082, R-083, R-085, R-087, R-162, R-305, R-164, R-296, R-233, R-239, R-249, R-250 |
+| §2.11 | R-081, R-082, R-083, R-085, R-087, R-162, R-306, R-164, R-296, R-233, R-239, R-249, R-250 |
 
 <!-- end generated -->
 ## Status of this card's corrections (2026-09-10, implementation session)
