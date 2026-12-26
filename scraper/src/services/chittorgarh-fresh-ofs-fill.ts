@@ -187,7 +187,8 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
     }
     const page = readChittorgarhIssueStructure(html);
     // A page that answered without its record (a challenge or error page) is unread, not a page that disproves.
-    if (!page.totalShares) {
+    // A record that contradicts itself is refused with a reason: that page was read, and proves nothing.
+    if (!page.totalShares && !page.refused.length) {
       s.failed++;
       deps.logger.warn({ ipoId: c.id, url }, 'fresh/OFS fill: issue page holds no issue record, stored pair left as it is');
       return 'UNREAD' as const;

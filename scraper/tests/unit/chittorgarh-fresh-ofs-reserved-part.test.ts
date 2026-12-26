@@ -78,6 +78,13 @@ describe('report-82 fresh/OFS with a reserved (market maker) part', () => {
     expect(r.summary.failed).toBe(1);
   });
 
+  it('blanks a net pair when the page record was read but contradicts itself', async () => {
+    const page = '{"ttl_issue_size_in_shares":1000,"issue_price_upper":"100","ttl_issue_size_in_amt":"999999999"}';
+    const r = await run([meta(stored('121400000.00', '32300000.00'))], undefined, async () => page);
+    expect(r.blank).toHaveBeenCalled();
+    expect(r.summary.failed).toBe(0);
+  });
+
   it('replaces the net fresh issue the fill wrote earlier with the full one, before listing', async () => {
     const r = await run([sobo(stored('263900000.00', '0.00'))]);
     expect(r.refresh).toHaveBeenCalledWith('sobo', { fresh: '263900000.00', ofs: '0.00' }, { freshIssue: '278000000', ofsIssue: '0' });

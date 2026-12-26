@@ -20,7 +20,6 @@
  * Exit codes: 0 done or dry run complete; 1 a write failed or rows remain; 2 usage or guard refusal.
  */
 import { db } from '@ipodhan/shared';
-import { OWN_SPLIT_METHODS_SQL } from '../src/services/fresh-ofs-refresh-decision.js';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { sql } from 'drizzle-orm';
 import { decideSplitAgainstIssueSize, type SplitGuardVerdict } from '../src/services/fresh-ofs-issue-size-guard.js';
@@ -61,7 +60,7 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
      WHERE d.fresh_issue IS NOT NULL AND d.ofs_issue IS NOT NULL
        AND (SELECT count(*) FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipo_details' AND f.row_key = ''
               AND f.field_name IN ('freshIssue', 'ofsIssue') AND f.source = 'CHITTORGARH'
-              AND f.data_lineage->>'method' IN (${sql.raw(OWN_SPLIT_METHODS_SQL)})) = 2
+              AND f.data_lineage->>'method' = 'CHITTORGARH_REPORT_82') = 2
        AND NOT EXISTS (SELECT 1 FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipo_details'
               AND f.field_name IN ('freshIssue', 'ofsIssue') AND f.source = 'ADMIN')
      ORDER BY i.status, i.slug`);
