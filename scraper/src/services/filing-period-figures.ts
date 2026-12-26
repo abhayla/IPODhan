@@ -1,6 +1,6 @@
 /**
  * Document reading 4a (E-DOC-pr4): the ratios and balance-sheet totals an offer document prints twice
- * (`period_figures`, scripts/kpi_table.py) onto that year's `financial_statements` row. The page reads
+ * (`period_figures`, scripts/kpi_table.py; a part period's profit and loss from scripts/part_period_pnl.py) onto that year's `financial_statements` row. The page reads
  * them from there; `financial_data` is deliberately not written (one home per figure).
  */
 import type { FilingUnit } from './filing-persister.js';
@@ -11,7 +11,10 @@ export const PERIOD_MONEY_COLUMNS = ['totalAssets', 'totalLiabilities', 'totalBo
 const MONEY = PERIOD_MONEY_COLUMNS;
 const RATIOS = ['roe', 'ronw', 'roce', 'debtToEquity', 'nav'] as const;
 export const PERIOD_FIGURE_COLUMNS = ['periodEnd', 'isConsolidated', ...MONEY, ...RATIOS] as const;
-type Column = (typeof PERIOD_FIGURE_COLUMNS)[number];
+/** Profit and loss of a part period (OD-348). A full year's come from the statement series, never from here. */
+const PART_PNL = ['revenue', 'totalIncome', 'ebitda', 'pat'] as const;
+const AMOUNTS = [...MONEY, ...PART_PNL] as const;
+type Column = (typeof PERIOD_FIGURE_COLUMNS)[number] | (typeof PART_PNL)[number];
 
 /** Written as null when this document read the year but not the value, so no other basis' total stays. */
 const EXPLICIT_NULL: ReadonlySet<Column> = new Set<Column>(['totalLiabilities', 'isConsolidated']);
@@ -21,7 +24,7 @@ export interface PeriodFigures {
   periodEnd: string;
   partYear: boolean;
   isConsolidated: boolean | null;
-  values: Partial<Record<(typeof MONEY)[number] | (typeof RATIOS)[number], number>>;
+  values: Partial<Record<(typeof AMOUNTS)[number] | (typeof RATIOS)[number], number>>;
 }
 
 /** One row per fiscal year for the basis the statements were read on; a full year beats a part year. */
@@ -36,7 +39,7 @@ export function periodFiguresFor(value: unknown, basis: 'RESTATED' | 'STANDALONE
     // A standalone statements row never takes consolidated figures.
     if (basis === 'STANDALONE' && isConsolidated === true) continue;
     const values: PeriodFigures['values'] = {};
-    for (const c of [...MONEY, ...RATIOS]) {
+    for (const c of [...(raw.partYear === true ? AMOUNTS : MONEY), ...RATIOS]) {
       const v = raw[c];
       if (typeof v === 'number' && Number.isFinite(v)) values[c] = v;
     }
@@ -51,6 +54,18 @@ export function periodFiguresFor(value: unknown, basis: 'RESTATED' | 'STANDALONE
     if (!held || rank(row) > rank(held)) byYear.set(row.fiscalYear, row);
   }
   return [...byYear.values()].sort((a, b) => a.fiscalYear - b.fiscalYear);
+}
+
+/** The printed average net worth per fiscal year, in crore. Proof for OD-357 only: never stored. */
+export function averageNetWorthFor(value: unknown, basis: 'RESTATED' | 'STANDALONE'): Map<number, number> {
+  const out = new Map<number, number>();
+  if (!Array.isArray(value)) return out;
+  for (const raw of value as Record<string, unknown>[]) {
+    if (!raw || !Number.isInteger(raw.fiscalYear) || typeof raw.value !== 'number' || !(raw.value > 0)) continue;
+    if (basis === 'STANDALONE' && raw.isConsolidated === true) continue;
+    out.set(raw.fiscalYear as number, raw.value);
+  }
+  return out;
 }
 
 export interface PeriodFigureContext {
@@ -75,7 +90,7 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
   const rows = periodFiguresFor(value, ctx.basis);
   if (rows.length === 0) return 0;
   const stored = (await ctx.listByIpo(ctx.ipoId)) as Record<string, unknown>[];
-  const allowed = await ctx.writable(Object.fromEntries(PERIOD_FIGURE_COLUMNS.map((c) => [c, null])));
+  const allowed = await ctx.writable(Object.fromEntries([...PERIOD_FIGURE_COLUMNS, ...PART_PNL].map((c) => [c, null])));
   let written = 0;
   for (const row of rows) {
     const prior = stored.find((r) => r.fiscalYear === row.fiscalYear && r.basis === ctx.basis);
@@ -83,9 +98,11 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
     if (!['MILLION', 'LAKH', 'CRORE'].includes(priorUnit)) continue;
     const unit = priorUnit as FilingUnit;
     const rowKey = financialStatementsRowKey(row.fiscalYear, ctx.basis);
+    // The profit and loss columns are this writer's only on a part year's row.
+    const columns: readonly Column[] = row.partYear ? [...PERIOD_FIGURE_COLUMNS, ...PART_PNL] : PERIOD_FIGURE_COLUMNS;
     const printed: Record<string, unknown> = { periodEnd: row.periodEnd };
     if (row.isConsolidated !== null) printed.isConsolidated = row.isConsolidated;
-    for (const c of MONEY) {
+    for (const c of AMOUNTS) {
       const v = row.values[c];
       if (v !== undefined) printed[c] = (Math.round(ctx.convert(v, 'CRORE', unit) * 100) / 100).toString();
     }
@@ -99,12 +116,12 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
       ((!!prior.periodEnd && prior.periodEnd !== row.periodEnd) ||
         (typeof prior.isConsolidated === 'boolean' && prior.isConsolidated !== row.isConsolidated));
     // A later document's figures stand under its own label, so nothing from this one joins them.
-    if (relabelled && PERIOD_FIGURE_COLUMNS.some((c) => prior[c] != null && ctx.rank(rowKey ?? '', c).keepStored)) {
+    if (relabelled && columns.some((c) => prior[c] != null && ctx.rank(rowKey ?? '', c).keepStored)) {
       ctx.skipped.push(`financial_statements FY${row.fiscalYear}/${ctx.basis} (${ctx.docType}: a later document printed another period or basis)`);
       continue;
     }
     const patch: Record<string, unknown> = {};
-    for (const column of PERIOD_FIGURE_COLUMNS) {
+    for (const column of columns) {
       // With no stored row there is nothing for the admin's lock to protect.
       if (prior && !(column in allowed)) continue;
       const rank = ctx.rank(rowKey ?? '', column);
@@ -122,7 +139,7 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
       // A re-read of the same kind of document that now refuses a value takes it back.
       else if (prior && (relabelled || EXPLICIT_NULL.has(column) || rank.storedDocument?.docType === ctx.docType)) patch[column] = null;
     }
-    ctx.receipts(rowKey, printed, PERIOD_FIGURE_COLUMNS);
+    ctx.receipts(rowKey, printed, columns);
     if (Object.keys(patch).length === 0) continue;
     if (ctx.apply) {
       const result = await ctx.upsert({ ipoId: ctx.ipoId, fiscalYear: row.fiscalYear, basis: ctx.basis, unit, ...patch });

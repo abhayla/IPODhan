@@ -256,7 +256,7 @@
       "title": "Anchor lock-in dates are computed from the bid date; the rule is 30/90 days from allotment",
       "detail": "anchor-investors-scraper.ts:302. An existing production bug of roughly a week. UNVERIFIED against the circular.",
       "fix_in": "Appendix A + a separate bug fix",
-      "closed_in": "REGULATION VERIFIED 2026-09-08 (SEBI ICDR 2018 Sch. XIII Part A: 50% locked 30 days from ALLOTMENT, 50% for 90 days, split rule for issues opening on/after 1 Apr 2022) - our code uses bid_date. Measured: ESDS bid 27 Aug, allotment 2 Sep, we publish 26 Sep as the 50% expiry against a correct 2 Oct = SIX DAYS EARLY; three more rows carry the same wrong base, allotment dates not in yet. Design records the verified formula; the code fix and the 4-row recompute are a separate change."
+      "closed_in": "REGULATION VERIFIED 2026-09-08 (SEBI ICDR 2018 Sch. XIII Part A: 50% locked 30 days from ALLOTMENT, 50% for 90 days, split rule for issues opening on/after 1 Apr 2022) - our code uses bid_date. Measured: ESDS bid 27 Aug, allotment 2 Sep, we publish 26 Sep as the 50% expiry against a correct 2 Oct = SIX DAYS EARLY; three more rows carry the same wrong base, allotment dates not in yet. Design records the verified formula; the code fix and the 4-row recompute are a separate change. 2026-12-26, OD-360: the exchanges count the allotment day as day 1, so the dates are allotment + 29 and + 89."
     },
     {
       "id": "F-23",

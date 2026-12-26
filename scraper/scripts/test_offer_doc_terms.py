@@ -184,3 +184,31 @@ def test_run_on_an_advert_keeps_the_advert_reader_only():
         field = env["fields"].get(name)
         assert field is None or field["check"]["name"] not in (
             "designated_exchange_consensus", "regulation_consensus", "upi_cutoff_consensus")
+
+
+# Harit Industries RHP (p1, p93): the regulation's limits and the split the issuer made.
+_HARIT_LIMITS = ("not more than 50% of the Net Issue shall be available for allocation on a proportionate basis to "
+                 "Qualified Institutional Buyers. Further, not less than 15% of the Net Issue shall be available for "
+                 "allocation on a proportionate basis to Non-Institutional Investors and not less than 35% of the Net "
+                 "Issue shall be available for allocation to Individual Bidders.")
+_HARIT_MADE = ("Accordingly, we have allocated the Net Issue i.e. not more than 1% of the Net Issue to QIB and not less "
+               "than 74% of the Net Issue shall be available for allocation to Individual Bidders and not less than 25% "
+               "of the Net Issue shall be available for allocation to Non-Institutional bidders. Further, not more than "
+               "1% of the Net Issue shall be available for allocation to QIBs.")
+
+
+def test_the_split_the_issuer_made_is_read_over_the_regulation_limits():
+    fields = read(page(_HARIT_LIMITS + " " + _HARIT_MADE)).fields
+    assert [fields[n]["value"] for n in ("qib_pct", "nii_pct", "retail_pct")] == [1.0, 25.0, 74.0]
+    assert fields["qib_pct"]["check"]["name"] == "allocation_split_as_made"
+
+
+@pytest.mark.parametrize("made", [
+    "",  # two statements and nothing that says which was made
+    "We have allocated not more than 1% of the Net Issue to QIB.",  # the other two are not confirmed
+])
+def test_a_split_the_document_does_not_settle_stays_missed(made):
+    other = ("not less than 74% of the Net Issue shall be available for allocation to Individual Bidders. "
+             "not more than 1% of the Net Issue shall be available for allocation to QIBs. ")
+    fields = read(page(_HARIT_LIMITS + " " + other + made)).fields
+    assert fields["qib_pct"]["value"] is None and fields["retail_pct"]["value"] is None

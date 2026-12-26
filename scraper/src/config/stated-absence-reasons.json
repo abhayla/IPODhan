@@ -45,6 +45,11 @@
       "reason": "post_issue_holding_awaits_price",
       "emittedBy": "scraper/scripts/post_issue_holding.py (promoter_group_holding_post_pct)",
       "printedStatement": "the price is a [*] placeholder on the cover and the post-issue holding columns print [*]"
+    },
+    {
+      "reason": "offer_has_no_anchor_portion",
+      "emittedBy": "scraper/scripts/anchor_portion_statement.py (anchor_portion)",
+      "printedStatement": "the offer does not have an Anchor Investor Portion / there is no anchor portion in this issue"
     }
   ]
 }

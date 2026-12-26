@@ -16,8 +16,8 @@
  * WHAT IS FINAL (E-final-subscription-early): the exchange sends no "final" mark, so a figure is
  * final only when two readings taken after bidding closed agree, the second on a later IST day;
  * that fact is then recorded against the snapshot, which is what lets the page say "Final".
- * Until then, and whenever the stored reading is from before the close or has no share counts,
- * the IPO is asked again for FINAL_PASS_REASK_DAYS days.
+ * Until then, and whenever the stored reading is from before the close or has no share counts (in
+ * total or for a category that states a multiple), the IPO is asked again for FINAL_PASS_REASK_DAYS days.
  *
  * SOURCE: NSE `/api/ipo-active-category`, whole-market (CONSOLIDATED), the only exchange
  * endpoint carrying both books. A BSE-only IPO has one book, so BSE's answer is its final
@@ -32,6 +32,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import type { ScrapedSubscription } from '../utils/validators.js';
 import logger from '../utils/logger.js';
+import { readingGainsCounts, type SubscriptionCounts } from '../services/subscription-count-gaps.js';
 
 /** An IPO is read for its final figure on its close day (after 18:30 IST) and for this many days after. */
 export const FINAL_PASS_WINDOW_DAYS = 2;
@@ -41,9 +42,10 @@ export const FINAL_PASS_REASK_DAYS = 30;
 export const FINAL_PASS_MAX_ATTEMPTS = 6;
 /**
  * Bump when a subscription reader this pass calls changes what it can read. The attempt count is kept per
- * reader version, so an IPO an older reader failed on is asked again at once (2: OD-310, BSE bids only).
+ * reader version, so an IPO an older reader failed on is asked again at once (2: OD-310, BSE bids only;
+ * 3: category share counts and NSE SME category bids).
  */
-export const FINAL_SUBSCRIPTION_READER_VERSION = 2;
+export const FINAL_SUBSCRIPTION_READER_VERSION = 3;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
 export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
 export type FinalPassStage = 'close-day' | 'final' | 'shares';
@@ -104,6 +106,8 @@ export interface StoredReading {
   /** The reading's own time (the exchange's, when it sends one). */
   at: string | Date;
   hasShares: boolean;
+  /** The stored share counts and multiples, to tell whether a new answer adds any. */
+  counts?: SubscriptionCounts;
   /** A Chittorgarh fill, which an exchange's lower figure may replace. */
   chittorgarhFill?: boolean;
   /** True when this snapshot is already recorded as confirmed final. */
@@ -123,6 +127,8 @@ export interface FinalPassDeps {
   confirm(candidate: FinalPassCandidate, snapshotId: string): Promise<void>;
   /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
   persist(ipoId: string, subscription: ScrapedSubscription): Promise<string | null>;
+  /** The answer as the write door would store it (subscription-reading-rules); absent = unchanged. */
+  asStored?(candidate: FinalPassCandidate, fetched: ScrapedSubscription): Promise<ScrapedSubscription>;
   /** True when an admin lock or subscription field protection covers the IPO. */
   isProtected(ipoId: string): Promise<boolean>;
 }
@@ -227,8 +233,11 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: doubt });
         continue;
       }
-      const sharesMissing = !!fetched.sharesOffered && !stored?.hasShares;
-      const agrees = !!stored && takenAfterClose(stored.at) && !sharesMissing && Math.abs(stored.total - fetched.totalSubscription) < SAME_FIGURE_EPSILON;
+      const sharesMissing = !!stored?.counts
+        ? readingGainsCounts(deps.asStored ? await deps.asStored(c, fetched) : fetched, stored.counts)
+        : !!fetched.sharesOffered && !stored?.hasShares;
+      const sameTotal = !!stored && takenAfterClose(stored.at) && Math.abs(stored.total - fetched.totalSubscription) < SAME_FIGURE_EPSILON;
+      const agrees = sameTotal && !sharesMissing;
       if (agrees) {
         // An answer with no time of its own cannot show it is the closed book (R-PR2171 W3): ask again.
         if (stage !== 'close-day' && fetched.fetchTimed) {
@@ -250,6 +259,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       // A newly written figure is not final until a later read agrees with it. The close-day mark only
       // stops a second read the same evening.
       if (stage === 'close-day') await deps.markDone(c.id, stage);
+      // Only counts were added to a figure already confirmed: it stays final.
+      else if (sameTotal && stored!.confirmed) await deps.confirm(c, written);
       items.push({ ...base, outcome: 'WRITTEN', ...figures });
     } catch (error) {
       const cause = error instanceof Error ? `${error.message}${error.cause ? ` (cause: ${String(error.cause)})` : ''}` : String(error);
@@ -290,7 +301,9 @@ export interface FinalPassRedis {
 }
 
 export function finalPassDoneKey(ipoId: string, stage: FinalPassStage): string {
-  return `subscription:final:done:${stage}:${ipoId}`;
+  // A late "shares" mark says what one reader could find, so a newer reader asks again.
+  const reader = stage === 'shares' ? `:reader${FINAL_SUBSCRIPTION_READER_VERSION}` : '';
+  return `subscription:final:done:${stage}${reader}:${ipoId}`;
 }
 
 export function finalPassSpacingKey(ipoId: string): string {
@@ -308,6 +321,7 @@ export interface FinalPassProductionPorts {
   latest: FinalPassDeps['latest'];
   confirm: FinalPassDeps['confirm'];
   persist: FinalPassDeps['persist'];
+  asStored?: FinalPassDeps['asStored'];
   isProtected: FinalPassDeps['isProtected'];
 }
 
@@ -383,6 +397,7 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
     latest: ports.latest,
     confirm: ports.confirm,
     persist: ports.persist,
+    asStored: ports.asStored,
     isProtected: ports.isProtected,
   };
 }

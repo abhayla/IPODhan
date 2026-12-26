@@ -58,6 +58,17 @@ function inTable(table, stored, incoming) {
     : { outranks: false, reason: `${stored.docType} outranks ${incoming.docType}` };
 }
 
+/** OD-375: ids of third-party hosted copies. A row's URL never changes, so once a copy, always a copy. */
+const thirdPartyCopies = new Set();
+export function noteThirdPartyCopy(documentId) {
+  if (documentId) thirdPartyCopies.add(documentId);
+}
+export function isThirdPartyCopy(ref) {
+  return Boolean(ref?.documentId) && thirdPartyCopies.has(ref.documentId);
+}
+/** The official documents that replace a copy of a final offer document. A draft does not. */
+const REPLACES_A_COPY = Object.freeze(['PROSPECTUS', 'CORRIGENDUM', 'PRICE_BAND_AD', 'RHP']);
+
 /**
  * stored / incoming: { docType, documentId?, filingDate? }. order: 'PRICE' | 'POST_ISSUE' | 'LISTING' | 'FINAL_FILING'. Returns { outranks: true | false | null, reason }: true writes the incoming value, false
  * keeps the stored one, null means the documents cannot be told apart (an unknown type, the same
@@ -68,5 +79,14 @@ export function compareDocumentsForField(stored, incoming, order) {
   if (stored.documentId && stored.documentId === incoming.documentId) return { outranks: null, reason: 'the same document read again' };
   const table = TABLES[order];
   if (!table) return { outranks: null, reason: `unknown order ${order}` };
+  const storedIsCopy = isThirdPartyCopy(stored);
+  if (storedIsCopy !== isThirdPartyCopy(incoming)) {
+    const official = storedIsCopy ? incoming : stored;
+    if (REPLACES_A_COPY.includes(official.docType)) {
+      return storedIsCopy
+        ? { outranks: true, reason: `official ${official.docType} replaces a third-party copy (OD-375)` }
+        : { outranks: false, reason: `official ${official.docType} is kept over a third-party copy (OD-375)` };
+    }
+  }
   return inTable(table, stored, incoming);
 }

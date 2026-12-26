@@ -933,6 +933,19 @@ export const documentPages = pgTable(
 // ==================== TABLE 5b: DOCUMENT_FETCH_STATE (T-403 WP B) ====================
 
 /**
+ * OD-358: the reader's answer for every field at the last completed read of a document. Its own table,
+ * not a `documents` column, because the public API returns `documents` rows whole.
+ */
+export const documentFieldStates = pgTable('document_field_states', {
+  documentId: uuid('document_id')
+    .primaryKey()
+    .references(() => documents.id, { onDelete: 'cascade' }),
+  readerVersion: varchar('reader_version', { length: 50 }).notNull(),
+  answers: jsonb('answers').$type<Record<string, { s: string; r?: string; p?: number }>>().notNull(),
+  readAt: timestamp('read_at').defaultNow().notNull(),
+});
+
+/**
  * One row per (ipo_id, doc_type): what we WANT, what we have, and what happened.
  *
  * Why a new table rather than a column on `documents`: `documents` only has rows
@@ -1260,6 +1273,7 @@ export const scraperLogs = pgTable(
     source: text('source').notNull(), // 'NSE' | 'BSE' | 'API_FALLBACK'
     status: text('status').notNull(), // 'SUCCESS' | 'FAILURE' | 'PARTIAL'
     recordsProcessed: integer('records_processed').default(0),
+    recordsReturned: integer('records_returned'), // rows the source sent back; NULL when the read threw
     recordsFailed: integer('records_failed').default(0),
     durationMs: integer('duration_ms').notNull(),
     errorMessage: text('error_message'),
@@ -1549,6 +1563,8 @@ export const ipoDetails = pgTable(
     creditDateIsActual: boolean('credit_date_is_actual'),
     sharesPreIssue: bigint('shares_pre_issue', { mode: 'number' }),
     sharesPostIssue: bigint('shares_post_issue', { mode: 'number' }),
+    // The "Net Offer" row the offer document prints (OD-364).
+    netOfferShares: bigint('net_offer_shares', { mode: 'number' }),
     marketMakerName: varchar('market_maker_name', { length: 255 }),
     marketMakerShares: bigint('market_maker_shares', { mode: 'number' }),
     competitiveStrengths: jsonb('competitive_strengths').$type<string[]>(),

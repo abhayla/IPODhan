@@ -185,6 +185,37 @@ test('blank blocks are not read as shown by the wider patterns', () => {
   for (const key of ['about', 'strengths', 'objects', 'reservationShares', 'maxAllottees', 'priceToBook']) assert.equal(r[key].value, false, key);
 });
 
+test('the reservation block: percentages and the "shares reserved" sentence are not share counts', () => {
+  const limits = pageText('<h2>Issue reservation</h2><p>The limits stated for the offer, not the number of shares reserved for each category.</p><p>The offer document leaves the share counts for institutional and non-institutional investors blank, to be filled in after the issue price is fixed.</p>');
+  const r = readSitePage(limits);
+  assert.equal(r.reservationShares.value, false);
+  assert.equal(r.reservationShares.proven, true);
+  assert.equal(r.maxAllottees.proven, true);
+  assert.equal(classify({ key: 'maxAllottees', ours: r.maxAllottees, na: null, cg: false, ipw: false }), 'valid_reason');
+  assert.equal(classify({ key: 'maxAllottees', ours: r.maxAllottees, na: null, cg: true, ipw: false }), 'fail_one_site');
+});
+
+test('a worked-out maximum allottees figure with its asterisk is a value', () => {
+  const t = pageText('<table><tr><th>Category</th><th>Reservation %</th><th>Shares Offered</th><th>Max Allottees</th></tr><tr><td>Individual Investors</td><td>35.10%</td><td>8,67,200</td><td><span>271*</span></td></tr></table>');
+  assert.equal(readSitePage(t).maxAllottees.value, true);
+  assert.equal(readSitePage(t).reservationShares.value, true);
+});
+
+test('an offer stated to have no anchor portion does not apply, unless another site shows anchor figures', () => {
+  const ours = { value: false, words: 'Not applicable to this IPO' };
+  const base = { key: 'anchorList', ours, na: null, apiReason: 'NOT_APPLICABLE' };
+  assert.equal(classify({ ...base, cg: false, ipw: false }), 'not_applicable');
+  assert.equal(classify({ ...base, cg: true, ipw: false }), 'fail_one_site');
+});
+
+// E-valuation-advert-hidden: the valuation block's price row went blank with no count noticing.
+test('price per share is read from the valuation table row, never from another line', () => {
+  const read = (rows) => readSitePage(pageText(`<h3>Valuation at the price band</h3><table><tbody>${rows}</tbody></table>`)).pricePerShare.value;
+  assert.equal(read('<tr><td>Price per share</td><td>93</td><td>98</td></tr>'), true);
+  assert.equal(read('<tr><td>Price per share</td><td>—</td><td>84</td></tr>'), true);
+  assert.equal(read('<tr><td>Fresh issue shares</td><td>10,00,000</td></tr>'), false);
+});
+
 // Row E-page-score-fix: four miscounts found on the live pages of 25 Dec 2026, each on saved page text.
 const saved = (f) => readSitePage(fs.readFileSync(new URL(`./fixtures/page-completeness/${f}`, import.meta.url), 'utf8'), '2026-12-26');
 

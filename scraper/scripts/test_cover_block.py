@@ -155,6 +155,47 @@ def test_printed_value_is_read(doc, field):
         assert got["page"] == page
 
 
+# E-registrar-contact-own-document: three layouts where the reader lost a registrar number the RHP prints. Lines are
+# pdfplumber's text of the named pages of each IPO's own RHP, read 26 Dec 2026; filler pages are blank.
+def _pages(cover, gi, gi_page=66):
+    return [(0, "\n".join(cover))] + [(i, "") for i in range(1, gi_page)] + [(gi_page, "\n".join(gi))]
+
+
+def _registrar(pages):
+    emit = Emitter("t.pdf")
+    cover_block.read_cover_block(pages, emit)
+    return {n: (emit.fields.get("registrar_" + n) or {}).get("value") for n in ("name", "phone", "email")}
+
+
+def test_a_general_information_heading_in_capitals_is_read():  # watrana-rentals-ltd p.69
+    got = _registrar(_pages([], ["REGISTRAR TO THE ISSUE", "Maashitla Securities Private Limited",
+        "Address: 451, Krishna Apra Business Square,", "Tel: 011-47581432", "Email: ipo@maashitla.com",
+        "BANKERS TO THE COMPANY"]))
+    assert got["phone"] == "011-47581432" and got["email"] == "ipo@maashitla.com"
+
+
+def test_a_cover_name_that_drops_india_agrees_with_general_information():  # a-j-packaging-ltd p.1 and p.68
+    got = _registrar(_pages(
+        ["BOOK RUNNING LEAD MANAGER TO THE OFFER", "D & A Financial Services Private Limited",
+         "REGISTRAR TO THE OFFER", "Ms. Shanti Gopalkrishnan Tel No.: +91 810 811 4949",
+         "Email: ajpackaging.smeipo@in.mpms.mufg.com", "MUFG Intime Private Limited", "BID / OFFER PROGRAMME"],
+        ["Registrar to the Offer", "MUFG INTIME INDIA PRIVATE LIMITED", "(Formerly Link Intime India Private Limited)",
+         "Tel. Number: +91 810 811 4949", "Email Id: ajpackaging.smeipo@in.mpms.mufg.com"]))
+    assert got["name"] == "MUFG INTIME INDIA PRIVATE LIMITED"
+    assert got["phone"] == "+91 810 811 4949" and got["email"] == "ajpackaging.smeipo@in.mpms.mufg.com"
+
+
+def test_a_wrapped_former_name_on_the_cover_is_not_a_second_registrar():  # shreyas-fabtech-ltd p.1
+    got = _registrar(_pages(
+        ["BOOK RUNNING LEAD MANAGER TO THE OFFER", "GRETEX CORPORATE SERVICES LIMITED", "REGISTRAR TO THE OFFER",
+         "Name and Logo Contact Person Email & Contact No.", "Ms. Shanti Gopalkrishnan",
+         "E-mail: shreyasfabtech.smeipo@linkintime.co.in", "Contact No.: +91 810 811 4949",
+         "MUFG INTIME INDIA PRIVATE LIMITED", "(FORMERLY KNOWN AS LINK INTIME INDIA", "PRIVATE LIMITED)",
+         "OFFER PROGRAMME"], []))
+    assert got["name"] == "MUFG INTIME INDIA PRIVATE LIMITED"
+    assert got["phone"] == "+91 810 811 4949"
+
+
 def test_abridged_prospectus_without_a_cover_block_is_missed_not_absent():
     # The stored PROSPECTUS for this IPO is an abridged prospectus whose pages do
     # not print the block (p.7's "Company Secretary and Compliance Officer" is a
@@ -627,3 +668,41 @@ def test_a_banker_note_never_cuts_a_second_name_without_a_company_suffix():
     row = ("\u201cBook Running Lead Manager\u201d The book running lead managers namely, Alpha Capital Limited, "
            "SEBI registered merchant banker, and Beta Capital Merchant Bankers.")
     assert _definitions(row) is None
+
+
+def test_a_contact_no_line_beside_a_tel_line_does_not_blank_the_telephone():
+    got = _registrar(_pages([], ["REGISTRAR TO THE ISSUE", "Maashitla Securities Private Limited",
+        "Tel: 011-47581432", "Contact No.: 9876543210", "Email: ipo@maashitla.com", "BANKERS TO THE COMPANY"]))
+    assert got["phone"] == "011-47581432"
+
+
+# ---- the compliance officer's name (C39: 14 of 56 current IPOs showed none) --- #
+def officer(*page_lines):
+    emit = Emitter("x")
+    cover_block._issuer_contacts([(i, "\n".join(lines)) for i, lines in enumerate(page_lines)], emit)
+    return emit.fields["compliance_officer"]["value"]
+
+
+def test_a_company_under_the_officer_heading_does_not_disagree_with_the_officer():
+    assert officer(
+        ["Contact Person: Shubhanshi Somani, Company Secretary and Compliance Officer;"],
+        ["Company Secretary & Compliance Officer", "Conceptia Technologies Limited"],
+    ) == "Shubhanshi Somani"
+
+
+@pytest.mark.parametrize("line,name", [
+    ("Company Secretary and Compliance Officer: Akshata Heda", "Akshata Heda"),
+    ("Contact Person: Palak Gupta Company Secretary and Compliance Officer; E-mail: info@x.com", "Palak Gupta"),
+    ("Contact Person Anand Madanlal Dubey, Company Secretary & Compliance Officer", "Anand Madanlal Dubey"),
+    ("Contact Person: Vikram Singh. Company Secretary and Compliance Officer, Company Secretary", "Vikram Singh"),
+])
+def test_the_officer_is_read_from_the_forms_filings_print(line, name):
+    assert officer([line]) == name
+
+
+@pytest.mark.parametrize("line", [
+    "Babu Rapheal Shares n the respective beneficiary account is the Company Secretary and Compliance Officer",
+    "Contact Person of the Company Secretary",
+])
+def test_running_text_is_never_stored_as_the_officer(line):
+    assert officer([line]) is None

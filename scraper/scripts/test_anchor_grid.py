@@ -289,3 +289,72 @@ def test_a_scanned_letter_keeps_every_name_whole(letter):
 ])
 def test_a_printed_gap_never_lands_inside_a_bracket(exact, words, printed):
     assert anchor_grid.spaced_as_printed(exact, words) == printed
+
+
+# Real crops and the real letter of two NSE anchor reports that read as no
+# investors on 26 Dec (row E-anchor-scanned-reports). Sources:
+# https://nsearchives.nseindia.com/content/ipo/ANCHOR_TRANSLINE.zip and
+# https://nsearchives.nseindia.com/content/ipo/ANCHOR_OSWALCABLE.zip
+def fixture_image(name):
+    from PIL import Image
+
+    return Image.open(os.path.join(FIXTURES, name))
+
+
+def test_a_leftover_of_a_tilted_cell_border_does_not_merge_the_crop_into_one_line():
+    pytest.importorskip("cv2")
+    header = fixture_image("transline-name-header.png")
+    spans = anchor_grid.line_spans(header)
+    assert len(spans) == 1
+    assert spans[0][1] - spans[0][0] < header.height / 3
+
+
+def test_a_gap_before_a_dash_letter_stays_before_the_dash():
+    words = ["TIGER", "STRATEGIES", "FUND", "-I"]
+    assert anchor_grid.spaced_as_printed("TIGER STRATEGIES FUND -I", words) == "TIGER STRATEGIES FUND -I"
+
+
+@pytest.mark.skipif(not ocr_pages.backend_available(), reason="no OCR backend")
+def test_a_name_both_renders_read_alike_is_kept_when_one_word_reads_wrong():
+    engine = ocr_pages._rapidocr_engine()
+    import anchor_cell_reader
+
+    name = anchor_grid.agreed_name(fixture_image("oswal-name-row7-400dpi.png"),
+                                   fixture_image("oswal-name-row7-300dpi.png"),
+                                   anchor_cell_reader.cell_reader(engine))
+    assert name == "Nuvama Crossover Opportunities Fund Series IIIB Collection Account"
+
+
+@pytest.mark.skipif(not ocr_pages.backend_available(), reason="no OCR backend")
+def test_a_scanned_letter_on_a_shaded_header_gives_every_investor():
+    pages = anchor.extract(os.path.join(FIXTURES, "oswal-cables-anchor.pdf"))
+    rows = [line.split(" | ") for line in pages[0].split("\n") if line.startswith("# ")]
+    assert [r[1] for r in rows[:8]] == [
+        "Aditya Birla Sun Life Mutual Fund-Aditya Birla Sun Life Small Cap Fund",
+        "Bandhan Large & Mid Cap Fund",
+        "Carnelian Private Growth and Innovation Fund 2 Investment Account",
+        "Carnelian Private Growth and Innovation Fund Investment Account",
+        "VQ Fastercap Fund II",
+        "Malabar Midcap Fund",
+        "Nuvama Crossover Opportunities Fund Series IIIB Collection Account",
+        "Gagandeep Credit Capital Private Limited",
+    ]
+    assert rows[8][2] == "1,23,11,365"
+
+
+def crop_with_a_letter_at_the_edge():
+    """A printed line whose first letter, a thin "I", touches the crop's left side."""
+    from PIL import Image, ImageDraw
+
+    crop = Image.new("L", (300, 90), 255)
+    draw = ImageDraw.Draw(crop)
+    draw.rectangle([0, 30, 3, 60], fill=0)
+    for x in range(10, 280, 30):
+        draw.rectangle([x, 30, x + 18, 60], fill=0)
+    return crop
+
+
+def test_a_thin_letter_at_the_crop_edge_is_never_erased():
+    pytest.importorskip("cv2")
+    (line,) = anchor_grid.text_lines(crop_with_a_letter_at_the_edge())
+    assert line.getpixel((1, line.height // 2)) == 0

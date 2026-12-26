@@ -78,7 +78,8 @@ export function parseFilingDate(text: string | null | undefined): Date | null {
   if (m && MONTHS[m[1].slice(0, 3).toLowerCase()] !== undefined) {
     return utcDate(Number(m[3]), MONTHS[m[1].slice(0, 3).toLowerCase()], Number(m[2]));
   }
-  m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9}),?\s+(\d{4})\b/);
+  // PDF text puts a superscript ordinal apart from its day ("21 st December").
+  m = s.match(/\b(\d{1,2})(?:\s?(?:st|nd|rd|th))?\s+([A-Za-z]{3,9}),?\s+(\d{4})\b/);
   if (m && MONTHS[m[2].slice(0, 3).toLowerCase()] !== undefined) {
     return utcDate(Number(m[3]), MONTHS[m[2].slice(0, 3).toLowerCase()], Number(m[1]));
   }
@@ -136,13 +137,15 @@ export function verifyDocumentIdentity(params: {
    * CIN or date never refuses (exchange documents are not date-bound here), so no good document is lost.
    */
   viaVerifier?: boolean;
+  /** OD-375: a third-party hosted copy. Every type is bound strictly: a CIN match or a cover date in the window. */
+  thirdPartyCopy?: boolean;
 }): IdentityVerdict {
   const exchangeViaVerifier =
     params.viaVerifier === true && (params.source === 'NSE' || params.source === 'BSE');
-  if (params.source !== 'SEBI' && params.source !== 'COMPANY' && !exchangeViaVerifier) {
+  if (params.source !== 'SEBI' && params.source !== 'COMPANY' && !exchangeViaVerifier && !params.thirdPartyCopy) {
     return { verdict: 'not_checked' };
   }
-  const strict = !exchangeViaVerifier && STRICT_IDENTITY_TYPES.includes(params.docType);
+  const strict = params.thirdPartyCopy === true || (!exchangeViaVerifier && STRICT_IDENTITY_TYPES.includes(params.docType));
 
   const stored = String(params.ipo.cin ?? '').trim().toUpperCase();
   const printed = readCins(params.coverText);

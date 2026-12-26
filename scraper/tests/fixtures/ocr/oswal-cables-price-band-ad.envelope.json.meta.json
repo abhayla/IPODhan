@@ -1,0 +1,9 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RATIOS_OSWALCABLE.zip#member=RATIOS_OSWALCABLE%2FFinancial_Express_22.12%2C.2026_Oswal_Price_Band_ad.pdf",
+  "sha256": "3184a4dbdd5b1ad08daa82cd99595beefd6306bd7baeb1e09fd7eeaed18d310e",
+  "capturedAt": "2026-12-26",
+  "ipo": "oswal-cables",
+  "company": "Oswal Cables Limited",
+  "docType": "PRICE_BAND_AD",
+  "note": "Real extractor output: extract_filing.py <pdf> --doc-type PRICE_BAND_AD (RapidOCR route, all 4 pages OCR'd). page_texts removed for size, fields verbatim. RHP sha256 67aa605d... prints shares before the issue 189000000 and fresh issue 3000.0 million from a text layer (ocr_pages [])."
+}
