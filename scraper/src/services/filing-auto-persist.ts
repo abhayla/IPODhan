@@ -145,6 +145,7 @@ import {
   MAX_NOTICE_READ_ATTEMPTS,
   NOTICE_READ_RETRY_GAP_MS,
 } from './corrigendum-reader.js';
+import { toUtcEpochMs } from '../utils/date-string-parsing.js';
 import { SIDECAR_TIMEOUT_MS } from '../scrapers/anchor-investors-scraper.js';
 import type { ExtractionStatus, ExtractionStatePatchContext } from './extraction-state-patch.js';
 import { buildExtractionStatePatch, buildExtractionAttemptRow } from './extraction-state-patch.js';
@@ -2398,8 +2399,7 @@ async function runCorrigendumPass(
     const attempt = (doc.retryCount ?? 0) + 1;
     if (
       doc.extractionError?.startsWith(EMPTY_NOTICE_READ_MARKER) &&
-      doc.updatedAt &&
-      Date.now() - new Date(doc.updatedAt).getTime() < NOTICE_READ_RETRY_GAP_MS
+      Date.now() - (toUtcEpochMs(doc.updatedAt) ?? 0) < NOTICE_READ_RETRY_GAP_MS
     ) {
       result.skipped.push(`${CORRIGENDUM_DOC_TYPE}: empty read, waiting before the next attempt`);
       continue;
