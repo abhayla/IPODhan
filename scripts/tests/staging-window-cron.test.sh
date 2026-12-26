@@ -147,8 +147,8 @@ else
   cat "$CRON1" >&2
   FAILED=1
 fi
-if grep -q '^30 13,21 \* \* \*.*ipodhan-staging-window' "$CRON1"; then
-  echo "PASS: installed line carries the 13:30/21:30 IST schedule"
+if grep -q '^\*/10 \* \* \* \*.*ipodhan-staging-window' "$CRON1"; then
+  echo "PASS: installed line runs every 10 minutes"
 else
   echo "FAIL: installed line does not match the expected schedule" >&2
   cat "$CRON1" >&2

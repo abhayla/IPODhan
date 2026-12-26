@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, reviewGaps, verdict } from '../release-brief.mjs';
+import { auditBroken, auditProdFailures, auditReadings, dataRunReading, failureSize, FULL_TEST_JOBS, fullTestGaps, stepBudgets, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, reviewGaps, verdict } from '../release-brief.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas } from '../release-overlap.mjs';
 
 // The shape of a group merge on main (C37): members are ordinary commits under one merge commit.
@@ -174,4 +174,53 @@ test('two members of one group changing a file are an overlap, and a stacked mem
   const pulls = [{ number: 2262, head: { sha: b } }, { number: 2261, head: { sha: a } }, { number: 30, head: { sha: b } }];
   const got = overlaps(attributeFiles(readCommits(prod, 'main', dir), pulls, dir));
   assert.deepEqual(got, [{ file: 'page.tsx', prs: [2261, 2262] }]);
+});
+
+test('dataRunReading: the first data wake since the start, and how it ended', () => {
+  const since = Date.parse('2026-12-27T10:00:00Z');
+  const l = (t, text) => `2026-12-27T${t}Z scraper-wake: ${text}`;
+  const start = (t, job = 'data') => l(t, `wake-starting: job=${job}, lock x is free; starting a cycle`);
+  const read = (...lines) => dataRunReading(lines.join('\n'), since);
+  assert.equal(read().state, 'none');
+  assert.equal(read(start('09:00:00'), l('09:30:00', 'wake-complete: job=data the cycle finished')).state, 'none', 'a run from before does not count');
+  assert.equal(read(l('10:05:00', 'wake-skipped: job=data - a cycle is already running')).state, 'none', 'a skipped wake does not count');
+  assert.equal(read(start('10:05:00')).state, 'running');
+  assert.equal(read(start('10:05:00'), start('10:06:00', 'live'), l('10:07:00', 'wake-complete: job=live the cycle finished')).state, 'running', 'another job ending is not this run');
+  assert.equal(read(start('10:05:00'), l('10:40:00', 'wake-complete: job=data the cycle finished cleanly')).state, 'complete');
+  assert.equal(read(start('10:05:00'), l('10:40:00', 'wake-failed: job=data the cycle exited non-zero')).state, 'failed');
+  assert.equal(read(start('10:05:00'), l('12:05:00', 'ceiling-tripped: the 7200s hung-process ceiling (job=data) fired')).state, 'failed');
+});
+
+test('the wake script names the job on every line that ends a run', () => {
+  const sh = readFileSync('scripts/scraper-wake.sh', 'utf8');
+  for (const kind of ['wake-starting', 'wake-complete', 'wake-failed', 'wake-interrupted', 'ceiling-tripped']) {
+    const line = sh.split('\n').find((x) => x.trim().startsWith(`log "${kind}`));
+    assert.match(line ?? '', /job=\$SCRAPER_JOB/, kind);
+  }
+});
+
+test('full test run: every listed job must finish; skipped or missing does not count', () => {
+  const all = FULL_TEST_JOBS.map((name) => ({ name, conclusion: 'success' }));
+  assert.deepEqual(fullTestGaps(all), []);
+  assert.match(fullTestGaps(all.slice(1))[0], /did not run/);
+  assert.match(fullTestGaps([{ ...all[0], conclusion: 'skipped' }, ...all.slice(1)])[0], /skipped/);
+});
+
+test('full test job names are PR Gate job names, and PR Gate can be dispatched on a candidate', () => {
+  const gate = readFileSync('.github/workflows/pr-gate.yml', 'utf8');
+  for (const name of FULL_TEST_JOBS) assert.ok(gate.includes(`\n    name: ${name}\n`), name);
+  assert.match(gate, /\n {2}workflow_dispatch:\n/);
+  assert.match(gate, /GITHUB_EVENT_NAME" != "pull_request"/);
+});
+
+test('step budgets mark the step that ran over, and the total wait against 4 hours', () => {
+  const lines = stepBudgets({
+    oldestMergedAt: '2026-12-27T06:00:00Z', candidateAt: '2026-12-27T06:50:00Z',
+    startedAt: '2026-12-27T07:40:00Z', finishedAt: '2026-12-27T10:30:00Z',
+  });
+  assert.doesNotMatch(lines[0], /OVER/);
+  assert.match(lines[1], /50 min \(budget 30 min\) OVER/);
+  assert.match(lines[2], /170 min \(budget 75 min\) OVER/);
+  assert.match(lines[3], /270 min \(budget 240 min\) OVER/);
+  assert.match(stepBudgets({})[0], /not measured/);
 });

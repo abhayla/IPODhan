@@ -3293,15 +3293,11 @@ $price_line"
 # slot=prod, in .github/workflows/deploy-linux.yml - this is defense in
 # depth, not the only guard).
 #
-# TIMEZONE: the box's system/crontab timezone is Asia/Calcutta (IST) - see
-# docs/ops/prod-ops-recipes.md and .claude/rules/utc-naive-timestamp-
-# normalization.md, and the existing scraper-wake cron line above, which
-# also carries no TZ prefix and is documented in IST. The window times are
-# therefore written directly as 13:30 and 21:30 IST with no CRON_TZ= prefix,
-# matching that convention. If the box's crontab timezone is ever changed to
-# UTC, this line (and the scraper-wake line) both need updating together.
+# The line fires every 10 minutes, the same instants in any time zone, so it
+# needs no TZ prefix. Whether a deploy is due is decided by
+# scripts/deploy/staging-due.mjs, not by the clock (D163).
 STAGING_WINDOW_CRON_MARKER="# ipodhan-staging-window"
-STAGING_WINDOW_CRON="${STAGING_WINDOW_CRON_OVERRIDE:-30 13,21 * * *}" # 13:30 and 21:30 IST
+STAGING_WINDOW_CRON="${STAGING_WINDOW_CRON_OVERRIDE:-*/10 * * * *}" # every 10 min; staging-due.mjs decides (D163)
 STAGING_WINDOW_LOG="${DEPLOY_STAGING_WINDOW_LOG:-/var/log/ipodhan-staging-window.log}"
 install_staging_window_cron() {
   if [ "$SLOT" != "staging" ]; then

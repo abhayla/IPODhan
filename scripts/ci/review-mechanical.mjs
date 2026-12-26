@@ -10,8 +10,6 @@ import { pathToFileURL } from 'node:url';
 import { paperworkErrors, parseBody } from './require-review-lines.mjs';
 import { RANK, classifyFiles } from './review-tiers.mjs';
 
-export const CUT_GAP_MS = 2 * 60 * 60 * 1000;
-
 // CI reading: names every check that is not green; a bare count is never printed (signal-ownership R1).
 export function latestPerName(checkRuns) {
   const latest = new Map();
@@ -143,18 +141,21 @@ export function parseZoned(v) {
   return Date.parse(v.trim().replace(' ', 'T'));
 }
 
-// OD-200 timing: the release review starts at least 2 h before the cut, unless the row carries a HOTFIX claim.
-export function cutTiming({ started, plannedCut, branchCreated, hotfix = false }) {
-  if (hotfix) return { ok: true, why: 'HOTFIX claim on the row' };
-  const zoneHint = 'need an explicit zone: Z or an offset such as +05:30';
-  const s = parseZoned(started);
-  if (Number.isNaN(s)) return { ok: false, why: `unmeasured: started time missing or has no zone (${zoneHint})` };
-  const cuts = [plannedCut, branchCreated].filter(Boolean).map(parseZoned);
-  if (cuts.length === 0 || cuts.some(Number.isNaN)) return { ok: false, why: `unmeasured: planned_cut or branch time missing or has no zone (${zoneHint})` };
-  const worst = Math.min(...cuts);
-  return worst - s >= CUT_GAP_MS
-    ? { ok: true, why: `review started ${Math.round((worst - s) / 60000)} min before the cut` }
-    : { ok: false, why: `BLOCK: cut before review (${Math.round((worst - s) / 60000)} min, need 120)` };
+// D163: the release review has no minimum gap before the cut. What protects the release is a result: the GO is on the
+// exact candidate sha, it was recorded after the last staging proof and audit finished, and no blocker is open.
+// Every input must be stated; a missing one is unmeasured and fails.
+export function goTiming({ candidate, goSha, goAt, proofDone, auditDone, blockers }) {
+  if (!/^[0-9a-f]{40}$/i.test(candidate ?? '')) return { ok: false, why: 'unmeasured: --candidate must be the full 40-hex sha' };
+  if ((goSha ?? '').length < 12 || !shaMatches(goSha, candidate)) {
+    return { ok: false, why: `the GO is on ${goSha || 'no sha'}, not on the candidate ${candidate.slice(0, 12)} (12+ hex needed)` };
+  }
+  const times = { 'go-at': parseZoned(goAt), 'proof-done': parseZoned(proofDone), 'audit-done': parseZoned(auditDone) };
+  const unread = Object.keys(times).filter((k) => Number.isNaN(times[k]));
+  if (unread.length) return { ok: false, why: `unmeasured: ${unread.join(', ')} missing or has no zone (need Z or an offset such as +05:30)` };
+  if (times['go-at'] <= times['proof-done']) return { ok: false, why: 'the GO was recorded before the last staging proof finished: run the closing review again' };
+  if (times['go-at'] <= times['audit-done']) return { ok: false, why: 'the GO was recorded before the last audit finished: run the closing review again' };
+  if (blockers !== 'none') return { ok: false, why: blockers ? `open blocker(s): ${blockers}` : "unmeasured: --blockers must be 'none' or the open finding ids" };
+  return { ok: true, why: 'GO on the candidate sha, after the last proof and audit, no open blocker' };
 }
 
 // R5 waiver wording: WAIVED: <finding id> <reason> coordinator (owner) <IST time>
@@ -205,7 +206,7 @@ async function main(argv) {
     process.exit(r.bad.length === 0 ? 0 : 1);
   } else if (cmd === 'timing') {
     const a = Object.fromEntries(rest.map((x) => x.replace(/^--/, '').split('=')));
-    const r = cutTiming({ started: a.started, plannedCut: a.cut, branchCreated: a.branch, hotfix: a.hotfix === 'true' });
+    const r = goTiming({ candidate: a.candidate, goSha: a['go-sha'], goAt: a['go-at'], proofDone: a['proof-done'], auditDone: a['audit-done'], blockers: a.blockers });
     console.log(`TIMING: ${r.ok ? 'ok' : 'FAIL'}: ${r.why}`);
     process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'waiver') {
@@ -213,7 +214,7 @@ async function main(argv) {
     console.log(`WAIVER: ${ok ? 'ok' : 'FAIL: wording is not "WAIVED: <id> <reason> coordinator (owner) <IST time>"'}`);
     process.exit(ok ? 0 : 1);
   } else {
-    throw new Error('commands: pr <n> | dispatch <n> --row=<file> | timing --started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true] | waiver <line>');
+    throw new Error('commands: pr <n> | dispatch <n> --row=<file> | timing --candidate=<sha> --go-sha=<sha> --go-at=<iso+zone> --proof-done=<iso+zone> --audit-done=<iso+zone> --blockers=none|<ids> | waiver <line>');
   }
 }
 

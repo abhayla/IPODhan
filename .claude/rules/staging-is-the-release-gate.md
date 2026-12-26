@@ -20,7 +20,7 @@ cycle, comparison no worse than production, audits and no-GMP clean, from a froz
 Staging proof before production stands. **Amended by OD-193 (owner, 2026-12-13 17:31 IST): no fixed release window
 and no one-a-day cap; a release goes out as soon as its gate passes, at any hour, migrations included. Temporary:
 the owner restores a window once the data is correct and the app is stable.**
-**Amended by OD-200 (owner, 2026-12-14): a release also needs the independent scope review S1 at least 2 h before the cut and the final check S2 before the deploy dispatch (`independent-review.md`); a hotfix runs them back to back.**
+**Amended by OD-200 (owner, 2026-12-14) and D163 (2026-12-26): a release also needs the release review's GO, given after the proofs and audits, before the deploy dispatch (`independent-review.md`); a hotfix runs them back to back.**
 R0, R1 and R2 (moved to `docs/ops/rule-details/staging-release-gate-r0-r2.md`, see the pointer below) are kept as history where they say otherwise.
 
 ## R0b - Pre-flight before a release branch is cut (owner, 2026-12-13, after two refused production deploys)

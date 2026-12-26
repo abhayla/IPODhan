@@ -993,42 +993,23 @@ node scripts/assert-repair-held.mjs segment-provenance --cycles 2 --expect-db ip
 node scripts/assert-repair-held.mjs scripts/lib/repair-invariants/face-value-band.mjs --cycles 2 --expect-db ipodhan
 ```
 
-## 14. Staging windows and the manual button (owner standing rule 2026-09-16, "staging deploys in windows, not per merge")
+## 14. How staging deploys (D163; rule `.claude/rules/staging-deploy-cadence.md`)
 
-**What changed.** Staging used to auto-deploy on every push to `main` (34 deploys on 2026-09-10
-alone), then on a GitHub `schedule` poll that was measured to NEVER actually fire on this repo's
-Actions setup (29 `push` runs, 1 `workflow_dispatch`, 0 `schedule` runs — see the header of
-`.github/workflows/deploy-linux.yml`). Both automatic triggers are gone. `deploy-linux.yml` has no
-automatic trigger at all now — only `workflow_dispatch`, with a `mode` input (`manual` default,
-or `window`). The reliable timer is the box's own root crontab, the same mechanism the scraper
-wake already uses.
-
-**The two windows.** 13:30 and 21:30 IST, installed by `scripts/deploy-linux.sh`'s
-`install_staging_window_cron` (staging slot only — a prod deploy never installs or touches this
-line), idempotent and marker-scoped exactly like the scraper wake line:
+The VPS's root crontab, installed by `scripts/deploy-linux.sh`'s `install_staging_window_cron` (staging slot only),
+asks every 10 minutes:
 
 ```
-30 13,21 * * * /var/www/ipodhan/current-staging/scripts/ops/staging-window-deploy.sh >> /var/log/ipodhan-staging-window.log 2>&1 # ipodhan-staging-window
+*/10 * * * * /var/www/ipodhan/current-staging/scripts/ops/staging-window-deploy.sh >> /var/log/ipodhan-staging-window.log 2>&1 # ipodhan-staging-window
 ```
 
-The payload, `scripts/ops/staging-window-deploy.sh`, runs `gh workflow run deploy-linux.yml -f
-slot=staging -f mode=window` and gets out of the way — it never waits for the run. A `mode=window`
-dispatch still runs the served-vs-head + docs-only skip gate (same logic that used to run only on
-`schedule`), so a window with nothing new to deploy correctly no-ops rather than rebuilding
-unchanged code.
-
-**The manual button.** `scripts/ops/deploy-staging-now.sh --reason "<text>"`, run from a laptop
-with `gh` authenticated. Dispatches with `mode=manual` (always deploys unconditionally, same as
-every dispatch did before this change). Capped at **2 dispatches per calendar day** — a per-day
-JSON counter at `scripts/ops/state/staging-now-YYYY-MM-DD.json` (gitignored, laptop-local). A 3rd
-dispatch the same day is refused, printing the first two reasons; `--override` bypasses the cap
-and is logged as an override in the same state file. `--dry-run` prints the exact `gh` command
-without dispatching or counting.
+It dispatches `deploy-linux.yml -f slot=staging -f mode=window` only when `scripts/deploy/staging-due.mjs` says DUE.
+**Holding staging:** open an issue labelled `staging-hold` with `until: <time with zone>`; close it when done.
+**The manual button:** `scripts/ops/deploy-staging-now.sh --reason "<text>"`, no cap; `--override` passes a hold.
 
 **Reading a window run:**
 
 ```bash
-tail -50 /var/log/ipodhan-staging-window.log            # did the cron fire, did gh accept the dispatch?
+tail -50 /var/log/ipodhan-staging-window.log            # DUE or NOT DUE and why, did gh accept the dispatch?
 gh run list --workflow deploy-linux.yml --limit 5        # the runs themselves — look for mode=window
 gh run view <run-id> --log | grep -A3 'Decide whether a window staging deploy is needed'
 crontab -l | grep ipodhan-staging-window                 # is the window actually scheduled?

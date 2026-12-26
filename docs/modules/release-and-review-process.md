@@ -13,6 +13,11 @@ Release trains, review gates, CI and working rules. No product code; changes her
 ## Decisions
 D11 (every design discussion is logged in designlog/ with module and category).
 
+### 26 Dec (D161, D163: no approved fix waits over 4 hours to be live)
+- No train times: a release starts when reviewed fixes are merged and none is running.
+- Staging deploys after 20 quiet minutes, never during a release proof (`staging-hold` issue or a running check) or a data run (`.claude/rules/staging-deploy-cadence.md`).
+- Before production: one staging data run and one full test run on the exact sha (the release brief starts both), and a GO given after all proofs and audits with no open blocker (`review-mechanical.mjs timing`). The 2 h review gap and the window soak are gone.
+
 ### Added 22-23 Dec
 - D65: fewest PRs per module, one Opus review per finished PR; re-check only for wrong data or security.
 - D68: check every answer against current code, settings or site; tracker notes and memory are not proof.

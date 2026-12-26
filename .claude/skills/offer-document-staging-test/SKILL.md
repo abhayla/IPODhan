@@ -128,7 +128,7 @@ Agent brief). Bundle all fixes for ONE document into one merge batch, because st
 
 ## STEP 7: Prove on staging, then mark the document done
 
-Merge the batch, then deploy staging (window 13:30 / 21:30 IST, or the manual button, max 2 per day).
+Merge the batch, then deploy staging (it deploys itself after 20 quiet minutes, or use the manual button).
 Re-extract the document on staging with the productized tool (`scraper/scripts/reset-document.ts`, dry run
 first; see `docs/ops/reset-document.md`), wait for the cycle, and re-run STEP 3 and STEP 4. The document is DONE
 when every printed field is CORRECT, or each remaining miss has an issue number and a reason. Record the

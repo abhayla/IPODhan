@@ -143,6 +143,8 @@ export const KNOWN_IFS = {
   "needs.changes.outputs.reader != 'false'": 'scraper',
   "needs.changes.outputs.web == 'false'": 'scraper',
   "needs.changes.outputs.reader == 'false'": 'web',
+  // Steps that judge a PR's diff (D163 also dispatches PR Gate without one): the local gate checks a PR, so they run.
+  "github.event_name == 'pull_request'": 'pr',
 };
 
 // Workflow- and job-level `if:` conditions the gate understands: only the changes
@@ -254,7 +256,7 @@ export function classify(step, ctx = { base: 'BASE', head: 'HEAD' }) {
   if (step.if) {
     const t = KNOWN_IFS[step.if];
     if (!t) return { key, mode: 'error', problem: `unknown step if: ${step.if}` };
-    if (!entry?.tree) tree = t;
+    if (!entry?.tree && t !== 'pr') tree = t;
   }
   if (step.shell) return { key, mode: 'error', problem: `custom shell: ${step.shell}` };
   if (!safeWorkdir(step.workdir)) {

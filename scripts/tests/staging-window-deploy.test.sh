@@ -71,6 +71,36 @@ STUB
 chmod +x "$TMP/bin/gh"
 
 STUB_LOG="$TMP/stub-gh-calls.log"
+# The due check is stubbed here; its own rules are tested in staging-due.test.mjs.
+cat > "$TMP/due.mjs" <<'DUE'
+console.log(`STUB-DUE rc=${process.env.STUB_DUE_RC ?? '0'}`);
+process.exit(Number(process.env.STUB_DUE_RC ?? '0'));
+DUE
+export STAGING_DUE_SCRIPT="$TMP/due.mjs"
+
+# --- not due: exit 0, nothing dispatched, the reason logged ---
+: > "$STUB_LOG"
+if PATH="$TMP/bin:$PATH" STUB_GH_LOG="$STUB_LOG" STUB_DUE_RC=1 STAGING_WINDOW_LOG="$TMP/notdue.log" bash "$SCRIPT" \
+  && [ ! -s "$STUB_LOG" ] && grep -qF "STUB-DUE rc=1" "$TMP/notdue.log"; then
+  echo "PASS: not due dispatches nothing and logs the reason"
+else
+  echo "FAIL: not due still dispatched, failed, or logged no reason" >&2
+  FAILED=1
+fi
+
+# --- cannot decide: held, non-zero ---
+: > "$STUB_LOG"
+if PATH="$TMP/bin:$PATH" STUB_GH_LOG="$STUB_LOG" STUB_DUE_RC=2 STAGING_WINDOW_LOG="$TMP/undecided.log" bash "$SCRIPT"; then
+  echo "FAIL: a due check that could not decide must exit non-zero" >&2
+  FAILED=1
+elif [ -s "$STUB_LOG" ]; then
+  echo "FAIL: dispatched although the due check could not decide" >&2
+  FAILED=1
+else
+  echo "PASS: cannot decide holds the deploy and exits non-zero"
+fi
+
+: > "$STUB_LOG"
 REAL_LOG="$TMP/real-window.log"
 : > "$STUB_LOG"
 if PATH="$TMP/bin:$PATH" STUB_GH_LOG="$STUB_LOG" STAGING_WINDOW_LOG="$REAL_LOG" bash "$SCRIPT"; then
