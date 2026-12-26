@@ -37,7 +37,7 @@ class Page:
     def extract_words(self, **_):
         return self.words
 
-    def find_tables(self, _settings):
+    def find_tables(self, _settings=None):
         return [type("Table", (), {"cells": self.cells})()]
 
     def close(self):
@@ -104,3 +104,25 @@ def test_a_serial_printed_off_the_row_centre_still_reads_the_cell(monkeypatch, n
     whole = [r for r in rows if r[0].endswith("=")]
     assert len(whole) >= investors
     assert [r[1] for r in rows if not r[0].endswith("=") and r[1].isupper()] == []
+
+
+def test_added_lines_only_supply_a_cell_where_none_is_drawn():
+    drawn, inside_it, open_row = (40, 100, 200, 160), (40, 100, 200, 130), (40, 60, 200, 100)
+
+    class Ruled(Page):
+        edges = [{"orientation": "v", "top": 60, "height": 100}]
+
+        def find_tables(self, settings=None):
+            cells = [drawn] if settings is None else [inside_it, open_row]
+            return [type("Table", (), {"cells": cells})()]
+
+    assert reader.ruled_cells(Ruled({"words": [], "cells": []})) == [drawn, open_row]
+
+
+def test_a_box_far_wider_than_the_name_column_is_not_a_name_cell():
+    words = [dict(zip(("x0", "top", "x1", "bottom", "text"), w))
+             for w in [(45, 20, 80, 28, "ALPHA"), (400, 40, 440, 48, "FOOTER")]]
+    rows = {"name_band": (40, 200), "centres": [24], "serials": ["1"], "names": ["ALPHA"]}
+    out = reader.apply_cell_names(rows, words, [(26, 0, 586, 200)])
+    assert out["whole_names"] == [False]
+

@@ -299,6 +299,9 @@ def page_rows(words, bands):
     }
 
 
+NAME_CELL_MAX = 1.5
+
+
 def ruled_cells(page):
     """Cell boxes of the ruled tables on a born-digital page; none on a scan.
 
@@ -311,8 +314,15 @@ def ruled_cells(page):
     # A row that opens a page often has no line drawn over it, only the column rules:
     # close it where those rules start, or it is no cell at all.
     ends = sorted({e["top"] for e in page.edges if e["orientation"] == "v" and e["height"] > MIN_RULE_PT})
-    found = page.find_tables({"explicit_horizontal_lines": ends})
-    return [cell for table in found for cell in table.cells]
+    drawn = [cell for table in page.find_tables() for cell in table.cells]
+    # The added lines only supply a cell where none is drawn: run across the whole page they would also cut
+    # drawn cells short, or close a page border into one box holding a row and the footer.
+    closed = page.find_tables({"explicit_horizontal_lines": ends})
+    return drawn + [c for table in closed for c in table.cells if not any(_overlap_box(c, d) for d in drawn)]
+
+
+def _overlap_box(a, b):
+    return min(a[2], b[2]) - max(a[0], b[0]) > 1 and min(a[3], b[3]) - max(a[1], b[1]) > 1
 
 
 def _inside(word, cell):
@@ -340,7 +350,8 @@ def apply_cell_names(rows, words, cells):
     for i, centre in enumerate(rows["centres"]):
         if not _is_investor_row(rows, i):
             continue
-        around = [c for c in cells if c[1] < centre < c[3]]
+        # A box far wider than the name column is not a name cell (a page border closes one over a row and footer).
+        around = [c for c in cells if c[1] < centre < c[3] and c[2] - c[0] <= NAME_CELL_MAX * (hi - lo)]
         held = [(sum(1 for w in name_words if _inside(w, c)), c) for c in around]
         count, cell = max(held, key=lambda item: item[0], default=(0, None))
         shared = [k for k, other in enumerate(rows["centres"]) if cell and cell[1] < other < cell[3]]

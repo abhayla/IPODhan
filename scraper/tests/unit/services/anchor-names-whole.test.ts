@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { listRowKey } from '@ipodhan/shared/services/admin-list-hold';
 import { parseAnchorReport } from '../../../src/scrapers/anchor-report-parser.js';
-import { isCutName, persistAnchorReport } from '../../../src/services/anchor-persister.js';
+import { foreignTextTest, isCutName, persistAnchorReport } from '../../../src/services/anchor-persister.js';
 
 const FIXTURES = join(__dirname, '../../fixtures/anchor/ruled');
 
@@ -30,11 +30,11 @@ const asInvestors = (letter: string): Investor[] =>
     ...(row.nameFromCell ? { nameWhole: true } : {}),
   }));
 
-async function persist(investorList: Investor[], stored: Array<Partial<Investor>> | null) {
+async function persist(investorList: Investor[], stored: Array<Partial<Investor>> | null, companyName = 'Test') {
   const shares = investorList.reduce((s, r) => s + r.shares, 0);
   const amount = investorList.reduce((s, r) => s + r.amount, 0);
   const write = vi.fn(async () => 'row');
-  const summary = await persistAnchorReport('11111111-1111-1111-1111-111111111111', { companyName: 'Test', apply: true }, {
+  const summary = await persistAnchorReport('11111111-1111-1111-1111-111111111111', { companyName, apply: true }, {
     scrapeAnchorReport: async () => ({
       bidDate: new Date('2026-12-10T00:00:00Z'),
       totalSharesOffered: shares,
@@ -143,4 +143,49 @@ describe('a name not read from its own cell', () => {
     '360 ONE FLEXICAP FUND',
     'INDUSIND GENERAL INSURANCE CO. LTD.',
   ])('%s is not cut', (name) => expect(isCutName(name)).toBe(false));
+});
+
+describe('a name holding other text is never saved', () => {
+  const LETTERS = ['carlsberg-india', 'social-worth', 'milestone-gears', 'swara-baby', 'travelstack', 'atomberg', 'kanohar', 'tempsens', 'rentomojo'];
+
+  it.each(LETTERS)('%s: no name holds its own row figures or page footer text', (letter) => {
+    const investors = asInvestors(letter);
+    const unusable = foreignTextTest(investors, 'Swara Baby Products Limited');
+    for (const [i, row] of read(letter).entries()) {
+      const figures = row.name.replace(/(\d),(?=\d)/g, '$1');
+      expect(figures, row.name).not.toContain(String(row.shares));
+      expect(row.name).not.toContain(`${row.percentOfAnchorPortion}%`);
+      expect(row.name).not.toMatch(/^\d{1,3}\.\s/);
+      expect(unusable(investors[i].name, investors[i]), row.name).toBe(false);
+    }
+  });
+
+  it('reads Swara Baby row 8 as the investor, not the row and the company footer', () => {
+    expect(asInvestors('swara-baby')[7].name).toBe(
+      'NATIXIS INTERNATIONAL FUNDS (LUX) I - FIM GLOBAL EMERGING MARKETS EQUITY FUND'
+    );
+  });
+
+  const bad: Array<[string, (shares: number) => string]> = [
+    ['the row figures', (shares) => `ALPHA FUND ${shares.toLocaleString('en-US')} 10.42% 111.00`],
+    ['the issuer name', () => 'ALPHA FUND Test Industries Ltd.'],
+    ['a footer line', () => 'ALPHA FUND Contact No.: +91 72923 52000'],
+    ['far more text than its neighbours', () => `ALPHA ${'FUND '.repeat(40)}SCHEME`],
+  ];
+
+  it.each(bad)('keeps the stored name when the read one holds %s', async (_what, make) => {
+    const investors = asInvestors('swara-baby');
+    const stored = investors.map((r) => ({ name: r.name, type: r.type, shares: r.shares }));
+    investors[7] = { ...investors[7], name: make(investors[7].shares), nameWhole: true };
+    const { written } = await persist(investors, stored, 'Test Industries Limited');
+    expect(written[7].name).toBe(stored[7].name);
+  });
+
+  it.each(bad)('writes a blank, not the text, when nothing is stored and the read name holds %s', async (_what, make) => {
+    const investors = asInvestors('swara-baby');
+    investors[7] = { ...investors[7], name: make(investors[7].shares), nameWhole: true };
+    const { written, summary } = await persist(investors, null, 'Test Industries Limited');
+    expect(written[7].name).toBe('');
+    expect(summary.skippedBlankNames).toBe(1);
+  });
 });

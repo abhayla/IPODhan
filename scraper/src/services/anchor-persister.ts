@@ -295,12 +295,40 @@ export function isCutName(name: string): boolean {
   return n.split('(').length !== n.split(')').length;
 }
 
+/** Text that belongs to the page around a table (registration number, address, web or phone line), never to a name. */
+const PAGE_FURNITURE_RE = /\bCIN\b|\b[UL]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}\b|@|\bwww\.|https?:|\bregistered (office|address)\b|\bcorporate office\b|\bcontact no\b|\be-?mail\b|\btel(ephone)?\s*[.:]|\d+(\.\d+)?\s*%/i;
+const LONG_NAME_MIN = 150;
+const LONG_NAME_TIMES_MEDIAN = 3;
+
+const flat = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+
+/**
+ * Whether a name holds something no investor's name holds: the row's own figures, the issuer's own name, page
+ * address or footer text, or far more text than the names around it. It guards the save against a reader fault
+ * on a letter layout not seen yet.
+ */
+export function foreignTextTest(rows: AnchorRow[], companyName: string): (name: string, row: AnchorRow) => boolean {
+  const lengths = rows.map((r) => (r.name || '').trim().length).filter((n) => n > 0).sort((a, b) => a - b);
+  const median = lengths[Math.floor(lengths.length / 2)] ?? 0;
+  const longest = Math.max(LONG_NAME_MIN, median * LONG_NAME_TIMES_MEDIAN);
+  const core = flat(companyName).replace(/ (LIMITED|LTD)$/, '');
+  return (name, row) => {
+    const n = (name || '').trim();
+    if (!n) return false;
+    if (n.length > longest || PAGE_FURNITURE_RE.test(n)) return true;
+    if (core && new RegExp(`\\b${core} (LIMITED|LTD)\\b`).test(flat(n))) return true;
+    const digits: string[] = n.replace(/(\d),(?=\d)/g, '$1').match(/\d+/g) ?? [];
+    const figures = [row.shares, Math.round((Number(row.amount) || 0) * 1e7)];
+    return figures.some((f) => f >= 1000 && digits.includes(String(f)));
+  };
+}
+
 /**
  * Rows of a share count are matched in order, and only when the stored and read rows hold that count the same
  * number of times; otherwise the order cannot say which name belongs to which row.
  * A name read whole from its cell is never overwritten, and a cut stored name gives way to one that is not.
  */
-function keepStoredNames(read: AnchorRow[], stored: AnchorRow[]): AnchorRow[] {
+function keepStoredNames(read: AnchorRow[], stored: AnchorRow[], unusable: (name: string, row: AnchorRow) => boolean): AnchorRow[] {
   const byShares = (list: AnchorRow[], shares: number) => list.filter((r) => r.shares === shares);
   const taken = new Map<number, number>();
   return read.map((row) => {
@@ -308,7 +336,8 @@ function keepStoredNames(read: AnchorRow[], stored: AnchorRow[]): AnchorRow[] {
     const n = taken.get(row.shares) ?? 0;
     taken.set(row.shares, n + 1);
     if (row.nameWhole || held.length !== byShares(read, row.shares).length || !held[n].name?.trim()) return row;
-    if (isCutName(held[n].name) && !isCutName(row.name)) return row;
+    const bad = (name: string) => isCutName(name) || unusable(name, row);
+    if (bad(held[n].name) && !bad(row.name)) return row;
     return { ...row, name: held[n].name, type: held[n].type };
   });
 }
@@ -533,11 +562,17 @@ export async function persistAnchorReport(
     } | null>;
   }).findByIPOId?.(ipoId);
   const storedRows = stored?.investorList ?? [];
-  const chosen = keepStoredNames(data.investorList || [], storedRows);
-  const rows = chosen.map(({ nameWhole, ...row }) => (nameWhole || !isCutName(row.name) ? row : { ...row, name: '' }));
+  const readRows = data.investorList || [];
+  const unusable = foreignTextTest(readRows, options.companyName);
+  // A name holding other text is dropped before the stored names are matched, so the stored one stays.
+  const usable = readRows.map((r) => (unusable(r.name, r) ? { ...r, name: '', nameWhole: false } : r));
+  const chosen = keepStoredNames(usable, storedRows, unusable);
+  const rows = chosen.map(({ nameWhole, ...row }) =>
+    unusable(row.name, row) || (!nameWhole && isCutName(row.name)) ? { ...row, name: '' } : row
+  );
   const namedRows = rows.filter((r) => r.name.trim().length > 0);
   const skippedBlankNames = rows.length - namedRows.length;
-  const storedNamed = storedRows.filter((r) => !isCutName(r.name)).length;
+  const storedNamed = storedRows.filter((r) => !isCutName(r.name) && !unusable(r.name, r)).length;
 
   if (skippedBlankNames > 0 && namedRows.length < storedNamed) {
     const reason =
