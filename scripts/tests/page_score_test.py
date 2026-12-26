@@ -89,7 +89,25 @@ class Proven(unittest.TestCase):
     def test_a_proof_outranks_agreeing_with_chittorgarh(self):
         for source, column in (('document', 'right_document'), ('exchange', 'right_exchange'), ('calculation', 'right_calculation'), ('fixed_limit', 'right_fixed_limit')):
             self.assertEqual(S.verdict('match_cg', 'a', 'a', None, False, ('matches', source, '')), column)
-        self.assertEqual(S.verdict('match_cg', 'a', 'a', None, False, ('differs', 'document', '')), 'right_chittorgarh')
+        self.assertEqual(S.verdict('match_cg', 'a', 'a', None, False, ('differs', 'document', '')), 'differs')
+
+    def test_a_document_or_exchange_proof_is_read_before_chittorgarh(self):
+        for state in ('differs', 'differs_doc_has_ours'):
+            self.assertEqual(S.verdict(state, 'a', 'b', None, False, ('matches', 'document', '')), 'right_document')
+            self.assertEqual(S.verdict(state, 'a', 'b', None, False, ('matches', 'exchange', '')), 'right_exchange')
+            for source in ('fixed_limit', 'calculation'):
+                self.assertEqual(S.verdict(state, 'a', 'b', None, False, ('matches', source, '')), 'differs')
+        self.assertEqual(S.verdict('differs', 'a', 'b', 'disputed', False, ('matches', 'document', '')), 'differs')
+
+    def test_a_value_the_release_check_disputes_is_never_a_calculation_input(self):
+        cells = {'price_band': ('match_cg', '₹100', '₹100'), 'lot': ('match_cg', '150', '150'),
+                 'lot.retailmin.amount': ('unconfirmed', '₹15,000', None)}
+        text = 'price band of ₹ 100 to ₹ 100 per Equity Share, a minimum of 150 Equity Shares and in multiples of'
+        cells['price_band'] = ('match_cg', '₹100 – ₹100', '₹100')
+        ok = S.proofs_for('x', '', dict(cells), {}, text, None, None, {})
+        self.assertEqual(ok['lot.retailmin.amount'][:2], ('matches', 'calculation'))
+        out = S.proofs_for('x', '', dict(cells), {}, text, None, None, {('x', 'lot'): 'wrong'})
+        self.assertEqual(out['lot.retailmin.amount'][:2], ('ours', 'calculation'))
 
     def test_chittorgarh_agreement_never_proves_a_calculation_input(self):
         cells = {'price_band': ('match_cg', '₹100', '₹100'), 'lot': ('match_cg', '150', '150'),
@@ -120,6 +138,21 @@ class Proven(unittest.TestCase):
                                     ('b', 'NSE SME', 'fin.pat.FY2026', 'our_reading_only', 'stored', '2')])
         self.assertEqual(groups, [dict(field='fin.pat.P', column='our_reading_only', cause='stored', count=2,
                                        Mainboard=1, **{'NSE SME': 1, 'BSE SME': 0}, example='a fin.pat.FY2025 = 1')])
+
+class PublicArtifact(unittest.TestCase):
+    """W3: the uploaded difference list must not republish the other site's values."""
+    def test_the_other_value_is_a_fingerprint_that_still_matches_a_settled_verdict(self):
+        odd = []
+        S.score_ipo('x', {'fresh': ('differs', '12', '11')}, {}, {}, {}, FIELDS, odd=odd)
+        self.assertTrue(odd[0]['other'].startswith('has a value #'))
+        self.assertNotIn('11', odd[0]['other'].split('#')[0])
+        settled = [dict(slug='x', cell='fresh', page='12', other='11', verdict='not_wrong', cause='c', fixed_by='')]
+        self.assertEqual(D.judge(odd, settled)[0]['verdict'], 'not_wrong')
+        self.assertEqual(D.judge(odd, [dict(settled[0], other=odd[0]['other'])])[0]['verdict'], 'not_wrong')
+        self.assertEqual(D.judge(odd, [dict(settled[0], other='10')])[0]['verdict'], 'undecided')
+        kept = []
+        S.score_ipo('x', {'fresh': ('differs', '12', '11')}, {}, {}, {}, FIELDS, odd=kept, keep_other=True)
+        self.assertEqual(kept[0]['other'], '11')
 
 class JunkNames(unittest.TestCase):
     """A name list holding sentence text, a date, a job title or a cut name is wrong, not a value."""

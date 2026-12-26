@@ -103,10 +103,17 @@ def exchange_proofs(cells, when, ident, day_file, listing_date):
                 if key in cells and nums(cells[key][1]):
                     put(key, any(near(nums(cells[key][1])[0], r[col]) for r in days.values()), where,
                         ', '.join(f'{col} {r[col]}' for r in days.values()))
-            before = listing_date - dt.timedelta(days=1)
-            while before.weekday() > 4: before -= dt.timedelta(days=1)
-            traded_before = any(row(ex, before) for ex in ('NSE', 'BSE'))
-            put('listing', not traded_before, where, 'first session in the daily files')
+            def earlier_file(ex):   # a holiday or a failed download has no rows: it says nothing about trading
+                for back in range(1, 11):
+                    rows = day_file(ex, listing_date - dt.timedelta(days=back))
+                    if rows: return rows
+            earlier = {ex: earlier_file(ex) for ex in ('NSE', 'BSE') if ident.get(ex)}
+            shown = re.search(r'(\d{1,2})\s+([A-Za-z]{3})', str(cells.get('listing', ('', ''))[1]))
+            if shown:
+                same_day = (int(shown[1]), MONTHS.get(shown[2].lower())) == (listing_date.day, listing_date.month)
+                traded_before = any(rows and ident[ex] in rows for ex, rows in earlier.items())
+                if not same_day or traded_before or all(earlier.values()):
+                    put('listing', same_day and not traded_before, where, 'first session in the daily files')
         if 'symbol' in cells and row('NSE', listing_date):
             out['symbol'] = ('matches' if squash(cells['symbol'][1]) == squash(ident.get('NSE')) else 'differs', 'exchange', f'NSE daily file {listing_date:%d %b %Y}')
     return out
@@ -289,7 +296,22 @@ def anchor_proofs(cells, pages):
 
 LABELS = {'address': r'registered (and corporate )?office|corporate office', 'cin': r'\bcin\b|corporate identity number',
           'co_email': r'e-?mail', 'co_phone': r'tel(ephone)?\b|tel\.?\s*(no)?', 'website': r'website', 'co_name': r'compliance officer|contact person',
-          'syndicate': r'syndicate member', 'subsyndicate': r'sub[- ]syndicate', 'sponsor': r'sponsor bank', 'desig_exch': r'designated stock exchange'}
+          'syndicate': r'syndicate member', 'subsyndicate': r'sub[- ]syndicate', 'sponsor': r'sponsor bank'}
+
+EXCHANGE_NAMES = {'NSE': r'(?:National Stock Exchange of India(?: Limited| Ltd\.?)?|NSE)\b', 'BSE': r'(?:BSE|Bombay Stock Exchange)\b'}
+DESIGNATED = r'designated stock exchange'
+VERB = r'\s*(?:shall be|is|will be|means)\s+'
+
+def designating_clause(value, text):
+    """True when a sentence of this page names the value as the designated exchange. "NSE" is inside "consent",
+    and benchmark-index footnotes say "where NSE is the designated stock exchange": neither designates anything."""
+    name = EXCHANGE_NAMES.get(str(value).strip().upper())
+    if not name: return False
+    platform = r'(?:the\s+)?(?:(?:SME|EMERGE)(?:\s+Platform)?\s+of\s+(?:the\s+)?)?'
+    after = DESIGNATED + r'["”\')]{0,3}(?:\s+for (?:the|this) (?:issue|offer))?' + VERB + platform + name
+    if re.search(after, text, re.I): return True
+    before = r'\b' + name + r'(?:\s+Limited)?(?:\s*\([^)]{0,30}\))?' + VERB + r'(?:the\s+)?["“]?' + DESIGNATED
+    return any(not re.search(r'\bwhere\s+(?:the\s+)?$', text[:m.start()], re.I) for m in re.finditer(before, text, re.I))
 
 def labelled_proofs(cells, pages):
     """Text and contact fields: the value printed beside its own label."""
@@ -299,17 +321,24 @@ def labelled_proofs(cells, pages):
         if key not in cells or cells[key][0] == 'blank': continue
         v = str(cells[key][1])
         if key == 'co_phone': want = re.sub(r'\D', '', v)[-8:]
-        elif key in ('syndicate', 'subsyndicate', 'sponsor'): want = squash(v.split('\n')[0])[:14]
         elif key == 'address': want = squash(v)[:40]
         elif key == 'website': want = squash(re.sub(r'^https?://|^www\.|/$', '', v))
         else: want = squash(v)
-        if len(want) < 3: continue
+        wants = [want]
+        if key in ('syndicate', 'subsyndicate', 'sponsor'):   # a list: every whole name, not the start of the first
+            wants = [squash(re.sub(r'^\s*\d+[.)]\s*', '', line)) for line in v.split('\n') if line.strip()]
+        if not wants or min(map(len, wants)) < 3: continue
+        plain = (lambda s: re.sub(r'\D', '', s)) if key == 'co_phone' else squash
         for no, text in enumerate(flat, 1):
-            body = re.sub(r'\D', '', text) if key == 'co_phone' else squash(text)
-            if want not in body: continue
-            if any(want in (re.sub(r'\D', '', w) if key == 'co_phone' else squash(w))
-                   for m in re.finditer(label, text, re.I) for w in [text[max(0, m.start() - 250):m.end() + 450]]):
+            body = plain(text)
+            if not all(w in body for w in wants): continue
+            near_label = [plain(text[max(0, m.start() - 250):m.end() + 450]) for m in re.finditer(label, text, re.I)]
+            if all(any(w in window for window in near_label) for w in wants):
                 out[key] = ('matches', 'document', f'page {no}, beside its label'); break
+    if 'desig_exch' in cells and cells['desig_exch'][0] != 'blank':
+        for no, text in enumerate(flat, 1):
+            if designating_clause(cells['desig_exch'][1], text):
+                out['desig_exch'] = ('matches', 'document', f'page {no}, designating clause'); break
     return out
 
 def clause_proofs(cells, pages, rhp_pages=()):
@@ -399,8 +428,20 @@ def document_proofs(cells, text, anchor_text):
         for f in (statement_proofs, peer_proofs, labelled_proofs, anchor_proofs):
             out.update(f(cells, pages))
         out.update(clause_proofs(cells, pages, rhp_cover(text)))
+    if text: out = named_pages(out, text)
     if anchor_text: out.update(anchor_proofs(cells, pages_of(anchor_text)))
     return out
+
+def named_pages(proofs, text):
+    """Several documents joined under '=== KIND ... ===' headers: 'page 7' becomes that document and its own page."""
+    names, kind, own = {}, None, 0
+    for no, page in enumerate(text.split('\f'), 1):
+        head = re.search(r'^=== (\S+)[^\n]*===$', page, re.M)
+        if head: kind, own = head[1], 0
+        own += 1
+        if kind: names[no] = f'{kind} page {own}'
+    rename = lambda where: re.sub(r'\bpage (\d+)', lambda m: names.get(int(m[1]), m[0]), where)
+    return {k: (v, source, rename(where)) for k, (v, source, where) in proofs.items()}
 
 # ---------------------------------------------------------------- our own stored reading
 

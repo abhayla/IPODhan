@@ -4,17 +4,22 @@ Reads page_score.py's output folder and, optionally, a CSV of verdicts someone a
 (columns slug, cell, page, other, verdict, cause, fixed_by). A settled verdict holds only while both the page value
 and the other value are unchanged; anything else is listed as undecided, so a new difference is never passed silently.
 """
-import argparse, collections, csv, json, os
+import argparse, collections, csv, hashlib, json, os
 
 OPEN = ['not_wrong', 'undecided', 'wrong']
 HEAD = ['Type', 'Proven', 'Matches Chittorgarh only', 'Fixed limit only', 'Not proven', 'Differs, not wrong', 'Undecided', 'Wrong']
 
+def fingerprint(value):
+    """A value of the other site, kept only as enough to tell whether it has changed."""
+    if value in ('', 'None') or value.startswith('has a value #'): return value
+    return 'has a value #' + hashlib.sha256(value.encode()).hexdigest()[:12]
+
 def judge(cells, settled):
     """Each differing cell with a verdict; a cell the scorer itself calls wrong stays wrong unless settled."""
-    known = {(r['slug'], r['cell'], r['page'], r['other']): r for r in settled}
+    known = {(r['slug'], r['cell'], r['page'], fingerprint(r['other'])): r for r in settled}
     out = []
     for c in cells:
-        old = known.get((c['slug'], c['cell'], c['page'], c['other']))
+        old = known.get((c['slug'], c['cell'], c['page'], fingerprint(c['other'])))
         verdict = old['verdict'] if old else 'wrong' if c['column'] == 'wrong' else 'undecided'
         out.append(dict(c, verdict=verdict, cause=old['cause'] if old else 'new: not yet read',
                         fixed_by=old['fixed_by'] if old else ''))
