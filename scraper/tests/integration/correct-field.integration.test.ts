@@ -93,5 +93,31 @@ describe.skipIf(!process.env.DATABASE_URL)('manual field correction on real Post
       .toEqual([{ a: '29.97', b: '41.77' }]);
     expect(await trail('xcf-fy')).toEqual([{ field: 'totalIncomeFy2023', source: 'ADMIN', previous: '9.97' }]);
   });
-});
 
+  it('writes a postponement: status and timetable dates as held ADMIN values', async () => {
+    await seed('xcf-post');
+    const id = (await q(sql`SELECT id FROM ipos WHERE slug = 'xcf-post'`))[0].id;
+    await q(sql`UPDATE ipos SET status = 'UPCOMING' WHERE id = ${id}`);
+    await q(sql`INSERT INTO ipo_details (ipo_id, data_source, initiation_of_refunds_date) VALUES (${id}, 'NSE', '2027-01-01')`);
+    const why = { reason: 'issue postponed' };
+    expect(await runCorrection(db as never, ask('xcf-post', 'status', 'UPCOMING', 'POSTPONED'), true)).toMatchObject({ kind: 'WRITTEN' });
+    expect(await runCorrection(db as never, ask('xcf-post', 'refund_date', '2027-01-01', 'blank', why), true)).toMatchObject({ kind: 'WRITTEN' });
+    expect(await q(sql`SELECT i.status::text AS status, d.initiation_of_refunds_date AS refund FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id WHERE i.id = ${id}`))
+      .toEqual([{ status: 'POSTPONED', refund: null }]);
+    expect(await trail('xcf-post')).toMatchObject([{ field: 'initiationOfRefundsDate', source: 'ADMIN' }, { field: 'status', source: 'ADMIN', previous: 'UPCOMING' }]);
+    expect(await q(sql`SELECT field_name AS f FROM field_protection_metadata WHERE ipo_id = ${id} AND is_protected ORDER BY 1`))
+      .toEqual([{ f: 'initiationOfRefundsDate' }, { f: 'status' }]);
+  });
+
+  it('writes the offer split and the headline ratios', async () => {
+    await seed('xcf-ofs');
+    const id = (await q(sql`SELECT id FROM ipos WHERE slug = 'xcf-ofs'`))[0].id;
+    await q(sql`INSERT INTO ipo_details (ipo_id, data_source, fresh_issue, ofs_issue) VALUES (${id}, 'NSE', 353000000, 99000000)`);
+    await q(sql`INSERT INTO financial_data (ipo_id, roe, debt_to_equity) VALUES (${id}, 20.28, 1.67)`);
+    for (const [field, expected, value] of [['ofs_issue', '99000000', '100000000'], ['roe', '20.28', '34.24'], ['debt_to_equity', '1.67', '1.92']]) {
+      expect(await runCorrection(db as never, ask('xcf-ofs', field, expected, value), true), field).toMatchObject({ kind: 'WRITTEN' });
+    }
+    expect(await q(sql`SELECT d.ofs_issue AS ofs, f.roe, f.debt_to_equity AS de FROM ipo_details d JOIN financial_data f ON f.ipo_id = d.ipo_id WHERE d.ipo_id = ${id}`))
+      .toEqual([{ ofs: '100000000.00', roe: '34.24', de: '1.92' }]);
+  });
+});

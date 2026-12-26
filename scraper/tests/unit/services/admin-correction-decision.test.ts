@@ -96,3 +96,67 @@ describe('planCorrection', () => {
     expect(refused(ask('total_income_fy2023', '9.97', '1.5', {}, { ...striders, profitFy2023: 2.03 }))).toMatch(/total income/);
   });
 });
+
+describe('status, detail dates, offer split and headline ratios (row E-correct-field-more-fields)', () => {
+  const evidence = 'https://www.bseindia.com/notice';
+  const row: StoredIpo = {
+    priceRangeMin: 63, priceRangeMax: 63, issuePrice: null, lotSize: 2000, faceValue: 10, issueSize: 9218100000,
+    openDate: '2026-12-28', closeDate: '2026-12-30', allotmentDate: '2026-12-31', listingDate: '2027-01-04',
+    status: 'UPCOMING', basisOfAllotmentDate: '2026-12-31', initiationOfRefundsDate: '2027-01-01',
+    creditOfSharesDate: '2027-01-01', freshIssue: 6700500000, ofsIssue: 2517600000, roe: 20.28, debtToEquity: 1.67,
+  };
+  const plan = (field: string, expected: string, value: string, stored: StoredIpo = row, reason?: string) =>
+    planCorrection({ field, expected, value, evidence, reason }, stored);
+
+  it('sets a postponed or withdrawn status, with the undo that reverses it', () => {
+    expect(plan('status', 'UPCOMING', 'POSTPONED')).toEqual({
+      ok: true,
+      writes: [{ tableName: 'ipos', fieldName: 'status', value: 'POSTPONED' }],
+      undo: { field: 'status', expected: 'POSTPONED', value: 'UPCOMING' },
+    });
+  });
+
+  it('refuses an unknown status, an emptied status and a stale expected status', () => {
+    expect(plan('status', 'UPCOMING', 'CANCELLED').ok).toBe(false);
+    expect(plan('status', 'UPCOMING', 'blank', row, 'why').ok).toBe(false);
+    expect(plan('status', 'OPEN', 'POSTPONED').ok).toBe(false);
+  });
+
+  it('empties the three timetable dates on ipo_details', () => {
+    for (const [field, column, have] of [
+      ['basis_of_allotment_date', 'basisOfAllotmentDate', '2026-12-31'],
+      ['refund_date', 'initiationOfRefundsDate', '2027-01-01'],
+      ['credit_date', 'creditOfSharesDate', '2027-01-01'],
+    ] as const) {
+      expect(plan(field, have, 'blank', row, 'postponed')).toMatchObject({
+        ok: true, writes: [{ tableName: 'ipo_details', fieldName: column, value: null }],
+        undo: { field, expected: 'blank', value: have },
+      });
+    }
+  });
+
+  it('refuses a timetable date before the close date', () => {
+    expect(plan('refund_date', '2027-01-01', '2026-12-29').ok).toBe(false);
+  });
+
+  it('corrects an offer for sale and fresh issue in rupees that still add up to the issue size', () => {
+    expect(plan('ofs_issue', '2517600000', '2518100000')).toMatchObject({
+      ok: true, writes: [{ tableName: 'ipo_details', fieldName: 'ofsIssue', value: 2518100000 }],
+    });
+    expect(plan('fresh_issue', '6700500000', '6700000000', { ...row, ofsIssue: 2518100000 }).ok).toBe(true);
+  });
+
+  it('refuses a split above the issue size, a crore figure typed as rupees and a stale value', () => {
+    expect(plan('ofs_issue', '2517600000', '5176400000').ok).toBe(false);
+    expect(plan('ofs_issue', '2517600000', '251.81', { ...row, issueSize: null }).ok).toBe(false);
+    expect(plan('ofs_issue', '2517600001', '2518100000').ok).toBe(false);
+  });
+
+  it('corrects return on equity and debt to equity, and refuses to empty them', () => {
+    expect(plan('roe', '20.28', '34.24')).toMatchObject({ ok: true, writes: [{ tableName: 'financial_data', fieldName: 'roe', value: 34.24 }] });
+    expect(plan('debt_to_equity', '1.67', '1.92')).toMatchObject({ ok: true, writes: [{ tableName: 'financial_data', fieldName: 'debtToEquity', value: 1.92 }] });
+    expect(plan('roe', '20.28', 'blank', row, 'why').ok).toBe(false);
+    expect(plan('debt_to_equity', '1.67', '-1').ok).toBe(false);
+    expect(plan('roe', '20.28', '1000').ok).toBe(false);
+  });
+});

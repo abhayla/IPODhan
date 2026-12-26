@@ -892,6 +892,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 - **Read from; first known:** RHP cover list or advert list.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
 - **Checks:** A list whose end cannot be told is blanked; the RHP may replace a short advert list only if it contains all its names (OD-340).
+- **OD-340 case (26 Dec 2026, staging, before release):** the stated ROE/RoNW of Supreet, Sagar, Harit and Ecofuel went blank after an advert or ratios-zip read gave no promoter list. **Cause:** the save step reset the RHP's reader version to queue it again, and a stated return is shown only while that version proves it (E-roe-tile-blank). **Expected:** the advert's receipts are only marked stale; no reader version is touched; a shown figure stays, also when the RHP's file is purged; the RHP replaces the short list at its next normal read, not the same day. **Test:** `scraper/tests/integration/rhp-promoters-peers-persist.integration.test.ts`, "keeps the RHP return proofs".
 - **Edge cases:** Names joined by AND must split; spelling must follow the filing, not CG.
 - **Blank means:** Our failure.
 - **By type:** Same on all three.
