@@ -15,7 +15,7 @@ on:
         options: [staging, prod]
         default: staging
       apply:
-        description: 'Delete the offending rows (false = dry run, writes nothing)'
+        description: 'Write the repair (false = dry run, writes nothing)'
         type: boolean
         default: false
       split_only:

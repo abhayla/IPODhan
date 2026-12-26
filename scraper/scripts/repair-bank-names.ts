@@ -40,7 +40,7 @@ import {
 configureUtcTimestampParsing();
 
 const TOOL_NAME = 'repair-bank-names';
-const REASON = 'A31b/E-c21: stored bank name the live write refuses (joined, garbled or not on SEBI\'s register); row removed, shows blank until a later read';
+const REASON = 'A31b/E-c21: stored bank name the live write refuses (joined, garbled or not on SEBI\'s register); row removed or, when it is two registered banks joined, replaced by both';
 
 async function main() {
   const APPLY = process.argv.includes('--apply');
