@@ -1,17 +1,19 @@
 /**
  * Repair for row E-sme-sub-zero: a category subscription stored as 0.00 that no share count backs
- * is blanked. It was a figure never read (the NSE-only fallback filled 0 before PR 2087; BSE filled
- * 0 for an empty cell) or a category the issue does not have. The decision is the live write door's
- * own `isUnstatedZero`. A real zero (shares offered or bid for the category) is kept.
+ * is blanked ONLY when it is proven false (see `planZeroRepair`). It was a figure never read (the
+ * NSE-only fallback filled 0 before PR 2087; BSE filled 0 for an empty cell). Candidates are the live
+ * write door's own `isUnstatedZero`; a true zero early in bidding stays.
  *
  * Usage (from scraper/):
  *   npx tsx scripts/repair-unread-category-zero.ts --expect-db ipodhan_staging            # dry run
  *   npx tsx scripts/repair-unread-category-zero.ts --expect-db ipodhan_staging --apply
- * Prod is refused without --allow-prod (openRepairDb).
+ * Options: --latest-only (only the reading readers see), --slugs=a,b (named IPOs), --out=<file.csv>
+ * (every zero cell, one line each). Prod is refused without --allow-prod (openRepairDb).
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db } from '@ipodhan/shared';
 import { sql } from 'drizzle-orm';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openRepairDb, queryCurrentDatabase, readExpectDbFlag, writeLedgerFile, type ExecuteLike } from './lib/repair-tool';
@@ -30,34 +32,107 @@ export const CATEGORY_COLUMNS = [
   ['employee_subscription', 'employee_shares_offered', 'employee_shares_bid'],
 ] as const;
 
-export type StoredRow = { id: string; ipoId: string; slug: string; segment: string | null } & Record<string, unknown>;
+export type StoredRow = {
+  id: string; ipoId: string; slug: string; segment: string | null; status: string; exchanges: string[] | null;
+  scope: string | null; /** reading time, IST */ at: string; /** sort key: newest is largest */ order: number;
+} & Record<string, unknown>;
 
-export interface CellFix {
+export interface Cell {
   rowId: string;
   ipoId: string;
   slug: string;
-  segment: string | null;
+  type: 'mainboard' | 'NSE SME' | 'BSE SME';
+  state: 'open' | 'closed';
+  at: string;
   column: string;
   before: unknown;
+  /** True when this is the reading readers see. */
+  latest: boolean;
+  action: 'blank' | 'keep';
+  reason: string;
   /** the share-count columns blanked with it (a 0 offered is not a category either) */
   alsoBlanked: string[];
 }
 
-export function planZeroRepair(rows: readonly StoredRow[]): CellFix[] {
-  return rows.flatMap((row) =>
-    CATEGORY_COLUMNS.filter(([times, offered, bid]) => isUnstatedZero(row[times], row[offered], row[bid])).map(
-      ([times, offered, bid]) => ({
+const MAIN = ['qib_subscription', 'nii_subscription', 'retail_subscription'] as const;
+const positive = (v: unknown) => Number(v) > 0;
+/** A market maker holds about 5% of an SME issue and can put the total above zero with no category bid. */
+const MARKET_MAKER_CEILING = 0.1;
+
+/**
+ * Every stored 0.00 category with no share count behind it, and whether it is PROVEN false. A missing share count is
+ * not proof: older readings stored none, and QIB is often truly 0.00 early in bidding. Two proofs:
+ *  1. QIB, NII and retail are all 0.00, no other category is above zero, and the total is above zero. A total cannot
+ *     be above what a market maker alone could bid with nothing in any category.
+ *  2. An earlier reading of the same IPO and the same book had this category above zero. Bids do not go back to zero.
+ */
+export function planZeroRepair(rows: readonly StoredRow[]): Cell[] {
+  const ordered = [...rows].sort((a, b) => a.order - b.order);
+  const newest = new Map<string, StoredRow>();
+  for (const row of ordered) {
+    const held = newest.get(row.ipoId);
+    if (!held || row.order > held.order || Number(row.total_subscription) > Number(held.total_subscription)) newest.set(row.ipoId, row);
+  }
+  const seenPositive = new Set<string>();
+  const cells: Cell[] = [];
+  for (const row of ordered) {
+    const contradiction =
+      Number(row.total_subscription) > MARKET_MAKER_CEILING &&
+      MAIN.every((c) => row[c] !== null && row[c] !== undefined && Number(row[c]) === 0) &&
+      ![...CATEGORY_COLUMNS.map(([times]) => times), 'others_subscription'].some((c) => positive(row[c]));
+    for (const [times, offered, bid] of CATEGORY_COLUMNS) {
+      const book = `${row.ipoId}|${row.scope ?? ''}|${times}`;
+      if (positive(row[times])) seenPositive.add(book);
+      if (!isUnstatedZero(row[times], row[offered], row[bid])) continue;
+      const reason = seenPositive.has(book)
+        ? 'an earlier reading of the same book was above zero'
+        : contradiction && (MAIN as readonly string[]).includes(times)
+          ? `QIB NII and retail all 0.00 beside a total of ${Number(row.total_subscription).toFixed(2)}`
+          : null;
+      cells.push({
         rowId: row.id,
         ipoId: row.ipoId,
         slug: row.slug,
-        segment: row.segment,
+        type: row.segment !== 'SME' ? 'mainboard' : row.exchanges?.includes('NSE') ? 'NSE SME' : 'BSE SME',
+        state: row.status === 'OPEN' || row.status === 'UPCOMING' ? 'open' : 'closed',
+        at: row.at,
         column: times,
         before: row[times],
+        latest: newest.get(row.ipoId) === row,
+        action: reason ? 'blank' : 'keep',
+        reason: reason ?? 'no proof the zero is false',
         alsoBlanked: [offered, bid].filter((c) => row[c] !== null && row[c] !== undefined),
-      })
-    )
-  );
+      });
+    }
+  }
+  return cells;
 }
+
+export function selectCells(cells: readonly Cell[], only: { latestOnly?: boolean; slugs?: readonly string[] }): Cell[] {
+  return cells.filter((c) => (!only.latestOnly || c.latest) && (!only.slugs?.length || only.slugs.includes(c.slug)));
+}
+
+export function summarizeByIpo(cells: readonly Cell[]) {
+  const bySlug = new Map<string, { slug: string; type: string; state: string; blank: number; blankInLatest: number; kept: number }>();
+  for (const c of cells) {
+    const s = bySlug.get(c.slug) ?? { slug: c.slug, type: c.type, state: c.state, blank: 0, blankInLatest: 0, kept: 0 };
+    if (c.action === 'keep') s.kept++;
+    else {
+      s.blank++;
+      if (c.latest) s.blankInLatest++;
+    }
+    bySlug.set(c.slug, s);
+  }
+  return [...bySlug.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+export function toCsv(cells: readonly Cell[]): string {
+  const head = 'ipo,type,state,reading_time_ist,category,old_value,latest_reading,action,reason,reading_id';
+  const lines = cells.map((c) => [c.slug, c.type, c.state, c.at, c.column, c.before, c.latest ? 'yes' : 'no', c.action, c.reason, c.rowId].join(','));
+  return [head, ...lines].join('\n') + '\n';
+}
+
+const flagValue = (argv: readonly string[], name: string) => argv.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -76,19 +151,31 @@ async function main(): Promise<void> {
 
   const columns = CATEGORY_COLUMNS.flat().join(', s.');
   const anyZero = CATEGORY_COLUMNS.map(([times]) => `s.${times} = 0`).join(' or ');
+  // Every reading of an IPO that has any zero: the proofs and "latest" need the whole history.
   const res = await db.execute(
-    sql.raw(`select s.id::text as id, s.ipo_id::text as "ipoId", i.slug, i.segment, s.${columns}
+    sql.raw(`select s.id::text as id, s.ipo_id::text as "ipoId", i.slug, i.segment::text as segment, i.status::text as status,
+                    i.listing_exchanges as exchanges, s.scope::text as scope, s.total_subscription, s.others_subscription,
+                    to_char((s."timestamp" at time zone 'UTC') at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') as at,
+                    extract(epoch from s."timestamp")::float8 as "order", s.${columns}
                from subscriptions s join ipos i on i.id = s.ipo_id
-              where ${anyZero}
-              order by s."timestamp"`)
+              where s.ipo_id in (select s.ipo_id from subscriptions s where ${anyZero})`)
   );
-  const fixes = planZeroRepair((res as unknown as { rows: StoredRow[] }).rows);
-  const count = (pick: (f: CellFix) => string) => new Set(fixes.map(pick)).size;
+  const slugs = flagValue(argv, '--slugs')?.split(',').filter(Boolean);
+  const latestOnly = argv.includes('--latest-only');
+  const cells = selectCells(planZeroRepair((res as unknown as { rows: StoredRow[] }).rows), { latestOnly, slugs });
+  const fixes = cells.filter((c) => c.action === 'blank');
+  const summary = summarizeByIpo(cells);
+  const out = flagValue(argv, '--out') ?? path.join(SCRAPER_ROOT, 'evidence', `${TOOL}-${Date.now()}.csv`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, toCsv(cells));
+  console.log(`scope: ${latestOnly ? 'latest reading only' : 'every reading'}${slugs?.length ? `, ${slugs.length} named IPO(s)` : ''}`);
+  for (const s of summary) console.log(`  ${s.slug} [${s.type}, ${s.state}]: ${s.blank} to blank (${s.blankInLatest} in the latest reading), ${s.kept} kept`);
+  const ipos = summary.filter((s) => s.blank > 0);
   console.log(
-    `${TOOL}: "${actual}" - ${fixes.length} cell(s) on ${count((f) => f.rowId)} row(s) of ${count((f) => f.ipoId)} IPO(s), ` +
-      `${new Set(fixes.filter((f) => f.segment === 'SME').map((f) => f.ipoId)).size} of them SME.`
+    `${TOOL}: "${actual}" - ${fixes.length} cell(s) to blank on ${new Set(fixes.map((f) => f.rowId)).size} reading(s) of ${ipos.length} IPO(s), ` +
+      `${ipos.filter((s) => s.type !== 'mainboard').length} of them SME; ${fixes.filter((f) => f.latest).length} in the latest reading; ` +
+      `${cells.length - fixes.length} zero(s) kept for lack of proof. Full list: ${out}`
   );
-  for (const f of fixes) console.log(`  ${apply ? 'BLANK' : 'would blank'}: ${f.slug} row ${f.rowId} ${f.column}`);
 
   if (apply && fixes.length > 0) {
     await db.transaction(async (tx) => {
@@ -107,7 +194,8 @@ async function main(): Promise<void> {
     changes: fixes.map((f) => ({ table: 'subscriptions', rowKey: f.rowId, field: f.column, before: f.before, after: null })),
   });
   console.log(apply ? `${TOOL}: APPLIED.` : `${TOOL}: DRY RUN - re-run with --apply to write.`);
-  process.exit(0);
+  // Exit only once stdout is drained: an immediate exit cut a long list off in the Actions log (26 Dec 2026).
+  process.stdout.write('', () => process.exit(0));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
