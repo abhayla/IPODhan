@@ -1476,6 +1476,7 @@ jobs:
         run: >-
           npx vitest run -c vitest.integration.config.ts
           tests/integration/bse-document-scraper.integration.test.ts
+          tests/integration/unread-ratios-advert-selection.integration.test.ts
           tests/integration/filing-objectives-write.integration.test.ts
           tests/integration/group22-reader-fields-save.integration.test.ts
           tests/integration/bse-scraper.integration.test.ts
