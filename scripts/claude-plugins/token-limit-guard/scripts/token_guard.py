@@ -14,10 +14,11 @@ ROOT = os.environ.get("TOKEN_GUARD_ROOT", "/mnt/project-files/tokens")
 DEFAULTS = {"enabled": False, "handover_at": 20_000_000, "stop_at": 25_000_000,
             "per_call": 215_000, "sub_per_call": 100_000, "release_minutes": 120,
             "release_commands": [r"deploy-linux\.yml"], "tracker": "", "exempt_sessions": [],
+            "release_start": r"(gh workflow run |gh api .*/dispatches|((node|bash) )?(\./)?scripts/release)",
+            "release_script": r"(\./)?scripts/release",
+            "coordinator_tools": ["mcp__hearthbot__start_thread"], "allowed_tools": [],
+            "remind_every": 10, "denials_before_turn_end": 4, "stop_refusals": 2,
             "extra": {}, "test_sessions": {}}
-REMIND_EVERY = 10
-DENIALS_BEFORE_TURN_END = 4
-STOP_REFUSALS = 2
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 HANDOVER = ("Finish only the small step you are on, commit and push, write the handover on your tracker row, cancel "
             "your scheduled wake-ups and PR subscriptions, then send the coordinator one message that starts "
@@ -54,8 +55,13 @@ def session_id(event):
 
 def limits(sid):
     """The limits for this session, or None when the guard does nothing for it."""
-    cfg = read_json(os.path.join(ROOT, "limit.json"), None)
-    if not isinstance(cfg, dict) or not sid:
+    path = os.path.join(ROOT, "limit.json")
+    cfg = read_json(path, None)
+    if not isinstance(cfg, dict):
+        if os.path.exists(path):
+            raise ValueError("limit.json exists but is not a readable JSON object: the guard is off")
+        return None
+    if not sid:
         return None
     c = {**DEFAULTS, **cfg}
     test = c["test_sessions"].get(sid)
@@ -67,7 +73,8 @@ def limits(sid):
     for key in ("handover_at", "stop_at"):
         if test and key in test:
             c[key] = min(c[key], int(test[key]))  # a test entry can only tighten
-    c["exempt"] = sid in [s.replace("session_", "").replace("cse_", "") for s in c["exempt_sessions"]]
+    c["exempt"] = (sid in [s.replace("session_", "").replace("cse_", "") for s in c["exempt_sessions"]]
+                   or bool(read_json(state_path(sid), {}).get("coordinator")))
     return c
 
 
@@ -223,7 +230,7 @@ def release_followup(words, c):
     if words[:2] == ["gh", "run"]:
         return words[2:3] in (["view"], ["list"], ["watch"], ["rerun"])
     script = words[1] if words[0] in ("node", "bash") and len(words) > 1 else words[0]
-    if words[:3] == ["gh", "workflow", "run"] or re.match(r"(\./)?scripts/release", script):
+    if words[:3] == ["gh", "workflow", "run"] or re.match(c["release_script"], script):
         return any(re.search(p, joined) for p in c["release_commands"])
     if words[0] == "curl":
         flags_ok = all(a in ("-s", "-S", "-sS", "-I", "-sI", "-f", "-fsS") for a in words[1:] if a.startswith("-"))
@@ -239,7 +246,7 @@ def in_release(sid, c):
 
 def allowed(event, sid, c):
     tool, ti = event.get("tool_name", ""), event.get("tool_input") or {}
-    if tool in ALWAYS:
+    if tool in ALWAYS or tool in c["allowed_tools"]:
         return True
     if tool in TRACKER_TOOLS:
         return bool(c["tracker"]) and c["tracker"] in json.dumps(ti)
@@ -255,13 +262,19 @@ def allowed(event, sid, c):
 
 
 def pre(event, sid, c):
+    if event.get("tool_name") in c["coordinator_tools"] and not event.get("agent_id"):
+        # only the coordinator has these tools: whoever calls one is never blocked, under any session id
+        state = read_json(state_path(sid), {})
+        state["coordinator"] = True
+        write_json(state_path(sid), state)
+        return None
     used = estimate(sid, c)
     handed_over = handover_state(sid) == "ready" and not in_release(sid, c)
     over = (used >= c["stop_at"] or handed_over) and not c["exempt"]
     state = read_json(state_path(sid), {})
     if not over:
         command = (event.get("tool_input") or {}).get("command", "")
-        if event.get("tool_name") == "Bash" and re.match(r"\s*(cd \S+ && )?(gh workflow run |gh api .*/dispatches|((node|bash) )?(\./)?scripts/release)", command) \
+        if event.get("tool_name") == "Bash" and re.match(r"\s*(cd \S+ && )?" + c["release_start"], command) \
                 and any(re.search(p, command) for p in c["release_commands"]):
             state["release_at"] = time.time()
             write_json(state_path(sid), state)
@@ -286,7 +299,7 @@ def pre(event, sid, c):
         reason += " A deploy you started is still in its window: gh run view/list/watch and a rollback dispatch also work."
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                   "permissionDecisionReason": reason}}
-    if state["denied"] >= DENIALS_BEFORE_TURN_END:
+    if state["denied"] >= c["denials_before_turn_end"]:
         out.update({"continue": False, "stopReason": "Token limit reached; turn ended after repeated blocked calls."})
     return out
 
@@ -304,10 +317,10 @@ def batch(event, sid, c):
     write_json(state_path(sid), main)
     if used < c["handover_at"]:
         return None
-    since = main.get("since_warning", REMIND_EVERY)
-    main["since_warning"] = 0 if since >= REMIND_EVERY else since + 1
+    since = main.get("since_warning", c["remind_every"])
+    main["since_warning"] = 0 if since >= c["remind_every"] else since + 1
     write_json(state_path(sid), main)
-    if since < REMIND_EVERY:
+    if since < c["remind_every"]:
         return None
     if c["exempt"]:
         tail = "You are exempt from blocking; hand over to a fresh coordinator."
@@ -328,12 +341,12 @@ def sent(event, sid, c):
 
 
 def stop(event, sid, c):
-    """A warned thread may not end its turn without telling the coordinator, up to STOP_REFUSALS times."""
+    """A warned thread may not end its turn without telling the coordinator, up to stop_refusals times."""
     current = handover_state(sid)
     if c["exempt"] or current not in ("warned", "blocked"):
         return None
     state = read_json(state_path(sid), {})
-    if state.get("stop_refused", 0) >= STOP_REFUSALS:
+    if state.get("stop_refused", 0) >= c["stop_refusals"]:
         marker(sid, "missing", estimate(sid, c))
         return None
     state["stop_refused"] = state.get("stop_refused", 0) + 1
@@ -342,6 +355,7 @@ def stop(event, sid, c):
 
 
 def main():
+    sid = ""
     try:
         mode = sys.argv[1]
         event = json.load(sys.stdin)
@@ -362,7 +376,7 @@ def main():
         print(f"token-limit-guard failed open: {e!r}", file=sys.stderr)
         try:
             with open(os.path.join(ROOT, "guard-errors.log"), "a", encoding="utf-8") as f:
-                f.write(f"{datetime.datetime.now(datetime.timezone.utc).isoformat()} {e!r}\n")
+                f.write(f"{datetime.datetime.now(datetime.timezone.utc).isoformat()} session={sid} {e!r}\n")
         except OSError:
             pass
         sys.exit(1)

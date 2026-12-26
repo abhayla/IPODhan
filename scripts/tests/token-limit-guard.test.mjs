@@ -199,3 +199,40 @@ test('a readable transcript is counted exactly, once per reply, with subagents',
   out();
   assert.equal(p.denied(p.bash('ls')), true);
 });
+
+test('a new coordinator, listed nowhere, past the limit, can start a thread and is not blocked after', () => {
+  const p = project(on);
+  batches(p, 9);
+  assert.equal(p.denied(p.bash('ls')), true);
+  assert.equal(p.denied(p.call('mcp__hearthbot__start_thread')), false);
+  assert.equal(p.denied(p.bash('ls')), false);
+  assert.match(batches(p, 12).map((r) => r.out?.hookSpecificOutput.additionalContext).join(), /exempt/);
+});
+
+test('a blocked thread cannot write itself the exemption, and message_thread or a subagent gives none', () => {
+  const p = project(on);
+  batches(p, 9);
+  const state = `${p.root}/guard/${SID}.json`;
+  for (const command of [`echo '{"coordinator":true}' > ${state}`, `git log --output=${state}`, `git diff; tee ${state}`]) {
+    assert.equal(p.denied(p.bash(command)), true, command);
+  }
+  assert.equal(p.denied(p.call('Write', { file_path: state })), true);
+  assert.equal(p.denied(p.call('mcp__hearthbot__message_thread')), true);
+  p.run('pre', { tool_name: 'mcp__hearthbot__start_thread', tool_input: {}, agent_id: 'a1' });
+  assert.equal(p.denied(p.bash('ls')), true);
+});
+
+test('allowed tools and release command patterns come from limit.json', () => {
+  const p = project({ ...on, allowed_tools: ['mcp__x__y'], release_start: 'make ship', release_commands: ['ship'] });
+  p.bash('make ship');
+  batches(p, 3);
+  assert.equal(p.denied(p.call('mcp__x__y')), false);
+  assert.equal(p.denied(p.bash('gh run list')), false);
+});
+
+test('a broken limit.json is logged, not silent', () => {
+  const p = project(null);
+  writeFileSync(join(p.root, 'limit.json'), '{ enabled');
+  assert.equal(p.bash('ls').stdout, '');
+  assert.match(readFileSync(join(p.root, 'guard-errors.log'), 'utf8'), /limit\.json/);
+});

@@ -1,6 +1,6 @@
 {
   "name": "token-limit-guard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Stops a project thread near a token limit: warns first, then allows only saving work and reporting. Does nothing in a project without tokens/limit.json.",
   "author": { "name": "Passive Income Financial Solutions" }
 }
