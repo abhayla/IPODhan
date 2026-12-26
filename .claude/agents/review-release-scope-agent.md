@@ -31,7 +31,7 @@ review line in `reviews/`; no record means UNREVIEWED. What the brief does not c
 Per UNREVIEWED PR: (a) proven on staging for one data cycle, comparison no worse than production (run id, numbers); (b) "A new IPO opening next week gets the right value with no tool run: yes/no + the code path"; (c) migrations safe, no destructive DDL; (d) no GMP on a public surface (OD-172), UI mobile-proven.
 For every other PR write `R PASS on row: <sha>` from the row and confirm that sha equals the PR's final head sha (not the squash commit); nothing more. If a worse field in the staging comparison cannot be attributed to one PR, every data PR merged since the previous comparison is OUT or the verdict is BLOCK.
 ## Known red (D175)
-When the brief lists `known red, the release review must name it: <item>`, write every such item by name in your record and check for each that it was red before this release and that the release turns no right value wrong. One item unnamed, of unknown cause or made worse by the release: NO-GO. A failed code test, security check or rollback check is never accepted this way.
+When the brief lists `known red, the release review must name it: <item>`, write every such item by name in your record and check for each that it was red before this release and that the release turns no right value wrong. One item unnamed, of unknown cause or made worse by the release: NO-GO. A security check or rollback check is never accepted this way. Code tests (D178): one that passes on production and fails on the candidate, or that never ran, is NO-GO; one failing on both passes only with a cause, an owner and a row, and that old list may only shrink against the last release.
 
 ## Per release
 8. Small enough to roll back as one unit; rollback sha stated.
