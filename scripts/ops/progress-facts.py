@@ -151,6 +151,14 @@ def contains(clone, commit, head):
     return subprocess.run(["git", "-C", clone, "merge-base", "--is-ancestor", commit, head], capture_output=True).returncode == 0
 
 
+def deployed_sha(job_id, head_sha):
+    """The commit a deploy job put live. A run's head_sha is the workflow branch, not the `ref` input it deployed."""
+    done = re.findall(r"==> Deploy complete: ([0-9a-f]{7,40}) is live", api(f"actions/jobs/{job_id}/logs", raw=True))
+    if not done:
+        raise RuntimeError(f"deploy job {job_id} succeeded but its log names no deployed commit")
+    return head_sha if head_sha.startswith(done[-1]) else api(f"commits/{done[-1]}")["sha"]
+
+
 def deploys():
     """Successful deploy jobs, oldest first: (slot, sha, finished, branch, run id)."""
     out = []
@@ -161,7 +169,7 @@ def deploys():
         for job in api(f"actions/runs/{r['id']}/jobs")["jobs"]:
             slot = re.match(r"Deploy \((prod|staging)\)", job["name"])
             if slot and job["conclusion"] == "success":
-                out.append((slot.group(1), r["head_sha"], when(job["completed_at"]), r["head_branch"], r["id"]))
+                out.append((slot.group(1), deployed_sha(job["id"], r["head_sha"]), when(job["completed_at"]), r["head_branch"], r["id"]))
     return sorted(out, key=lambda d: d[2])
 
 

@@ -113,9 +113,13 @@ def test_merged_prs_fails_loudly_at_the_page_cap(monkeypatch):
 
 def test_deploys_reads_every_page_back_to_the_start_date(monkeypatch):
     def fake_api(path, raw=False):
+        if path.endswith("/logs"):
+            return "==> Deploy complete: abc1234 is live via x"
+        if path.startswith("commits/"):
+            return {"sha": "abc1234" + "0" * 33}
         if path.endswith("/jobs"):
             run_id = int(path.split("/")[2])
-            return {"jobs": [{"name": "Deploy (staging)", "conclusion": "success", "completed_at": "2026-12-25T00:00:00Z"}]
+            return {"jobs": [{"id": run_id, "name": "Deploy (staging)", "conclusion": "success", "completed_at": "2026-12-25T00:00:00Z"}]
                     if run_id % 100 == 0 else []}
         page = int(path.rsplit("page=", 1)[1])
         stamp = "2026-12-25T00:00:00Z" if page < 3 else "2026-12-01T00:00:00Z"
@@ -163,3 +167,25 @@ def test_pass_recorded_only_after_merge_is_listed_apart_from_no_record(tmp_path,
     out = capsys.readouterr().out
     assert "1 of them have no PASS record and are timed from merge (a lower bound): [2232]" in out
     assert "1 have a PASS record only after their merge, also timed from merge: [2231]" in out
+
+
+def test_deploy_counts_the_commit_it_served_not_the_workflow_branch_commit(monkeypatch):
+    served, branch = "2f77f1463b" + "a" * 30, "ab87d03040" + "b" * 30
+
+    def fake_api(path, raw=False):
+        if path.endswith("/logs"):
+            return "2026-12-26T07:26Z ==> Deploy complete: 2f77f1463b is live via /var/www/x"
+        if path.startswith("commits/"):
+            return {"sha": served}
+        if path.endswith("/jobs"):
+            return {"jobs": [{"id": 1, "name": "Deploy (staging)", "conclusion": "success", "completed_at": "2026-12-26T07:26:00Z"}]}
+        return {"workflow_runs": [{"id": 7, "created_at": "2026-12-26T07:24:00Z", "conclusion": "success",
+                                   "head_sha": branch, "head_branch": "main"}]}
+    monkeypatch.setattr(facts, "api", fake_api)
+    assert [d[1] for d in facts.deploys()] == [served]
+
+
+def test_deploy_log_without_a_deployed_commit_is_an_error(monkeypatch):
+    monkeypatch.setattr(facts, "api", lambda path, raw=False: "no such line")
+    with pytest.raises(RuntimeError, match="names no deployed commit"):
+        facts.deployed_sha(1, "ab" * 20)
