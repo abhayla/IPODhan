@@ -111,3 +111,37 @@ test('two offenders with one name in one audit check cannot be accepted', () => 
   assert.match(red.problems.join('\n'), /names "A" more than once/);
   assert.equal(judge('audit', red, [entry('lot check | A', 'audit')]).ok, false);
 });
+
+const printed = (line) => comparisonRed([
+  'SITE VALUES: printed with each NEW and WORSE item',
+  line,
+  'BASELINE FAIL: 1 failing item(s) are NEW or CHANGED since the last accepted run (each named above)',
+]);
+
+test('a new or worse item whose wrong value moved is a NO-GO', () => {
+  for (const kind of ['NEW  ', 'WORSE ']) {
+    const item = 'closeDate differ | a-ipo';
+    const red = comparisonRed(['SITE VALUES: printed', `  ${kind}${item} (A (B) IPO) [site: "2026-10-09"]`,
+      kind === 'NEW  ' ? 'BASELINE FAIL: 1 failing item(s) are NEW or CHANGED' : 'NO-WORSE FAIL: s fails on 1 item(s) that p does not']);
+    assert.equal(judge('comparison', red, [entry(item)]).ok, false, kind);
+    assert.equal(judge('comparison', red, [entry(item, 'comparison', { site: '2026-10-01' })]).ok, false, kind);
+    const same = judge('comparison', red, [entry(item, 'comparison', { site: '2026-10-09' })]);
+    assert.equal(same.ok, true, kind);
+    assert.match(same.lines[0], /now 2026-10-09/);
+  }
+});
+
+test('when the run prints values, a differing or invariant item without one is a NO-GO', () => {
+  for (const item of ['closeDate differ | a-ipo', 'invariant lot_economics_window | a-ltd']) {
+    const red = printed(`  NEW  ${item}`);
+    assert.equal(judge('comparison', red, [entry(item, 'comparison', { site: 'x' })]).ok, false, item);
+  }
+  const blank = 'ofsIssueCr blank | a-ipo';
+  assert.equal(judge('comparison', printed(`  NEW  ${blank}`), [entry(blank)]).ok, true);
+});
+
+test('a run from a release that prints no values says the reviewer must compare them', () => {
+  const judged = judge('comparison', comparisonRed(guard()), names.map((n) => entry(n)));
+  assert.equal(judged.ok, true);
+  for (const line of judged.lines) assert.match(line, /VALUE NOT CHECKED/);
+});

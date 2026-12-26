@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, fieldCountDelta, coverageShrank, worseThan, guardExitCode, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, kpiCoverageShortfall } from '../lib/reference-diff.mjs';
+import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, fieldCountDelta, coverageShrank, worseThan, guardExitCode, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, kpiCoverageShortfall, siteValueSuffixes } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -557,4 +557,19 @@ test('the listing date is the shown one, not the hidden ~ListingDate (F-253, Han
   const rows = JSON.parse(readFileSync(new URL('../../scraper/tests/fixtures/chittorgarh-report82-listing-date-rows.json', import.meta.url), 'utf8'));
   const hannah = parseReport82Row(rows.find((r) => r['~URLRewrite_Folder_Name'] === 'hannah-joseph-ipo'));
   assert.equal(hannah.listingDate, '2026-02-02');
+});
+
+test('a differing or invariant item carries the value the site shows, so a moved wrong value is visible', () => {
+  const suffix = siteValueSuffixes({
+    results: [{ refSlug: 'a-ipo', siteSlug: 'a', name: 'A IPO', fields: [
+      { field: 'closeDate', verdict: 'differ', reference: '2026-10-01', site: '2026-10-09' },
+      { field: 'lot', verdict: 'blank_on_site', reference: 6 },
+    ] }],
+    invariants: [{ check: 'lot_economics_window', slug: 'a-ltd', detail: 'lot 100 x cap 340' }, { check: 'duplicate_reference_page', slug: 'b', detail: 'same Chittorgarh page 7 as c' }],
+  });
+  assert.equal(suffix.get('closeDate differ | a-ipo'), ' [site: "2026-10-09"]');
+  assert.equal(suffix.get('closeDate differ | a-ipo (A IPO)'), ' [site: "2026-10-09"]');
+  assert.equal(suffix.get('invariant lot_economics_window | a-ltd'), ' [site: "lot 100 x cap 340"]');
+  assert.equal(suffix.get('lot blank | a-ipo'), undefined);
+  assert.equal(suffix.get('invariant duplicate_reference_page | page 7'), undefined);
 });

@@ -118,7 +118,7 @@ export function guardLines(log) {
   return log
     .split('\n')
     .map((l) => l.replace(/^\S+Z /, ''))
-    .filter((l) => /^(Against |  (NEW|NEW-IPO|CHANGED|WORSE|NOT-COMPARED|COUNT) |COVERAGE FAIL|BASELINE FAIL|NO-WORSE FAIL|GUARD ERROR|REFUSED)/.test(l));
+    .filter((l) => /^(SITE VALUES|Against |  (NEW|NEW-IPO|CHANGED|WORSE|NOT-COMPARED|COUNT) |COVERAGE FAIL|BASELINE FAIL|NO-WORSE FAIL|GUARD ERROR|REFUSED)/.test(l));
 }
 
 export const reviewLine = (body) => /^\s*Review:\s*(.+)$/im.exec(body ?? '')?.[1]?.trim() ?? null;

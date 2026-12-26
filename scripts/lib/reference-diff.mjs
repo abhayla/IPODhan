@@ -515,9 +515,24 @@ export function failureItems(report) {
   for (const v of report?.invariants ?? []) {
     // The duplicate check names whichever row the list returned second; the page is the identity.
     const page = v.check === 'duplicate_reference_page' ? /page (\d+)/.exec(String(v.detail ?? ''))?.[1] : null;
-    items.set(`invariant ${v.check} | ${page ? `page ${page}` : v.slug}`, { label: v.slug });
+    items.set(`invariant ${v.check} | ${page ? `page ${page}` : v.slug}`, { label: v.slug, detail: page ? null : (v.detail ?? null) });
   }
   return items;
+}
+
+/**
+ * ` [site: "..."]` for every item whose wrong value can move: a differing field or an invariant's detail (D175).
+ * Keyed both as printed by NEW (`key`) and by WORSE (`key (label)`).
+ */
+export function siteValueSuffixes(report) {
+  const out = new Map();
+  for (const [key, v] of failureItems(report)) {
+    const value = v.site ?? v.detail;
+    if (value === undefined || value === null) continue;
+    const suffix = ` [site: ${JSON.stringify(String(value))}]`;
+    out.set(key, suffix).set(`${key} (${v.label})`, suffix);
+  }
+  return out;
 }
 
 const comparedIds = (report) => new Set((report?.results ?? []).map((r) => r.refSlug ?? r.name));
