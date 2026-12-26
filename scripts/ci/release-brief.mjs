@@ -409,7 +409,7 @@ function auditProd(known) {
 
 const readJson = (file) => (file ? JSON.parse(readFileSync(file, 'utf8')) : null);
 
-function codeTests(args, { prodSha, candidate, knownRed }) {
+export function codeTests(args, { prodSha, candidate, knownRed }) {
   const last = args['last-old-tests'];
   const judged = judgeTests({
     prod: readJson(args['tests-prod']), cand: readJson(args['tests-candidate']), prodSha, candidate, known: knownRed,
