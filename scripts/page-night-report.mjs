@@ -83,7 +83,7 @@ const md = [
   ...(values.state === 'checked'
     ? [`- ${Object.entries(values.verdicts).map(([k, v]) => `${k} ${v}`).join(', ')}. Only "matches" is confirmed. No readable offer document for ${values.ipoWithoutDocument} IPOs; ${values.secondOpinionPages} comparison pages read.`, ...list(values.flagged, (r) => `${r.slug}: ${r.key} ${r.verdict}, shows ${r.shown} (${r.source}: ${r.note})`)]
     : [`- NOT CHECKED: ${values.why}`]),
-  ...(values.state === 'checked' ? ['', '## Page rules', ...list(Object.entries(values.pageRules), ([rule, n]) => `${rule}: wrong ${n.wrong}, cannot tell ${n.cannot_tell}`)] : []),
+  ...(values.state === 'checked' ? ['', '## Page rules', ...list(Object.entries(values.pageRules), ([rule, n]) => `${rule}: wrong ${n.wrong}, cannot tell ${n.cannot_tell}${n.failed ? `, RULE FAILED TO RUN on ${n.failed}` : ''}`)] : []),
   '', '## Built but not live',
   result.notLive.state === 'read' ? `- Merged to main, not on production (${result.notLive.prodSha}): ${result.notLive.mergedNotOnProd.map((n) => `#${n}`).join(', ') || 'none'}. Release row ${result.notLive.releaseRow}.` : `- NOT READ: ${result.notLive.why}`,
   ...(switches.state === 'read' ? [`- Switches that differ on production, as of the pre-flight of ${switches.asOf}:`, ...list(switches.differsFromStaging, (l) => l)] : [`- Switches NOT READ: ${switches.why}`]),

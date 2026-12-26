@@ -230,10 +230,17 @@ function partYear({ text, today }) {
 
 export const RULES = { floorPrice, peerNames, anchorAmount, anchorNames, faceValue, cashFlow, officerName, rhpDate, navAfterBonus, firmNames, marketCap, registrarContact, partYear };
 
-/** [{ rule, verdict: 'ok'|'wrong'|'cannot_tell', shown?, note? }] for one IPO page. */
+/**
+ * [{ rule, verdict: 'ok'|'wrong'|'cannot_tell'|'failed', shown?, note? }] for one IPO page. A rule that throws is
+ * 'failed', never a pass: the value check and the release gate run this inside their own run and must finish.
+ */
 export function pageRules({ detail, text = '', docs = [], today }) {
   return Object.entries(RULES).flatMap(([rule, check]) => {
-    const found = check({ detail, text, docs, today });
-    return found ? [{ rule, ...found }] : [];
+    try {
+      const found = check({ detail, text, docs, today });
+      return found ? [{ rule, ...found }] : [];
+    } catch (error) {
+      return [{ rule, verdict: 'failed', note: `rule failed to run: ${error.message}` }];
+    }
   });
 }

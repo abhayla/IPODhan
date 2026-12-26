@@ -140,10 +140,25 @@ test('a part year shown under a full-year heading, or without its months', () =>
   assert.deepEqual(verdicts('partYear', { text: 'Metric | FY24 | FY26 | 3M Jun 2026 | ' }), ['ok']);
 });
 
+test('a rule that throws is reported as failed to run, never as passed, and the other rules still run', () => {
+  const detail = { anchorInvestor: { investorList: 'not a list' }, ipoDetails: { complianceOfficer: 'Chetan Agarwal' } };
+  const found = run({ detail });
+  const [failed] = found.filter((f) => f.rule === 'anchorNames');
+  assert.equal(failed.verdict, 'failed');
+  assert.match(failed.note, /rule failed to run/);
+  assert.deepEqual(found.filter((f) => f.rule === 'officerName').map((f) => f.verdict), ['ok']);
+  const checked = valueCheck({ summary: {}, rows: [], pageRules: [{ slug: 'a', ...failed }] });
+  assert.equal(checked.state, 'checked');
+  assert.deepEqual(checked.pageRules.anchorNames, { wrong: 0, cannot_tell: 0, failed: 1 });
+  const [row] = valueRows([], checked);
+  assert.equal(row.id, 'E-npc-value-rule-anchorNames-failed');
+  assert.match(row.title, /rule failed to run/);
+});
+
 test('a rule finding becomes a tracker row the night it first appears', () => {
   const report = (pageRulesFound) => ({ summary: { comparedIpos: 1 }, rows: [], pageRules: pageRulesFound });
   const found = [{ slug: 'paptech-corp-ltd', rule: 'faceValue', verdict: 'wrong', shown: '1', note: 'cover prints 10' }, { slug: 'x', rule: 'faceValue', verdict: 'cannot_tell' }];
   const checked = valueCheck(report(found));
   assert.deepEqual(valueRows([], checked).map((r) => [r.id, r.newIpos]), [['E-npc-value-rule-faceValue-wrong', ['paptech-corp-ltd']]]);
-  assert.deepEqual(checked.pageRules.faceValue, { wrong: 1, cannot_tell: 1 });
+  assert.deepEqual(checked.pageRules.faceValue, { wrong: 1, cannot_tell: 1, failed: 0 });
 });
