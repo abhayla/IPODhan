@@ -27,69 +27,21 @@ describe('OD-190 hasListingEvidence', () => {
   });
 });
 
-describe('OD-199 aged listing date', () => {
-  const facts = { listingDate: '2026-11-10', listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null };
-  it('is evidence when more than 30 days before today', () => {
-    expect(hasListingEvidence({ ...facts, today: '2026-12-11', closeDate: '2026-11-05' })).toBe(true);
+describe('OD-388 a past listing date is never listing evidence by itself (replaces the OD-199 30-day guess)', () => {
+  // The real Twinkle Papers shape on prod, 26 Dec 2026: withdrawn on 30 Jun, a Chittorgarh date months old.
+  const twinkle = { status: 'CLOSED', openDate: '2026-06-26', closeDate: '2026-07-03', listingDate: '2026-07-06', listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null, today: '2026-12-26' };
+  it('a months-old website date with no exchange record is not evidence', () => {
+    expect(hasListingEvidence(twinkle)).toBe(false);
   });
-  it('is not evidence when the issue closed after that listing date (stale or corrupt)', () => {
-    expect(hasListingEvidence({ ...facts, today: '2026-12-14', closeDate: '2026-12-02' })).toBe(false);
-    expect(hasListingEvidence({ ...facts, today: '2026-12-14', closeDate: '2026-11-05' })).toBe(true);
+  it('stays without evidence whatever the exchange lists have or have not answered', () => {
+    const no = (source: string) => ({ source, value: null, outcome: 'NOT_LISTED', at: '2026-12-26T08:00:00Z' });
+    expect(hasListingEvidence({ ...twinkle, listingDateWitnesses: [no('NSE'), no('BSE')] })).toBe(false);
+    expect(hasListingEvidence({ ...twinkle, listingDateWitnesses: 'not a list' })).toBe(false);
   });
-  it('is not evidence at exactly 30 days, or without a today', () => {
-    expect(hasListingEvidence({ ...facts, today: '2026-12-10', closeDate: '2026-11-05' })).toBe(false);
-    expect(hasListingEvidence(facts)).toBe(false);
-  });
-});
-
-describe('A46 aged listing date guards', () => {
-  const facts = { listingDate: '2026-11-10', listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null, today: '2026-12-14', closeDate: '2026-11-05' };
-  it('needs a close date', () => {
-    expect(hasListingEvidence({ ...facts, closeDate: null })).toBe(false);
-    expect(hasListingEvidence({ ...facts, closeDate: undefined })).toBe(false);
-  });
-  it('is refused when the open date is after the listing date', () => {
-    expect(hasListingEvidence({ ...facts, openDate: '2026-11-20' })).toBe(false);
-    expect(hasListingEvidence({ ...facts, openDate: '2026-11-01' })).toBe(true);
-  });
-  it.each(['WITHDRAWN', 'POSTPONED', 'DELISTED', 'withdrawn'])('is refused for a %s row', (status) => {
-    expect(hasListingEvidence({ ...facts, status })).toBe(false);
-  });
-  it.each(['UPCOMING', 'OPEN', 'CLOSED'])('still counts for a %s row with a close date', (status) => {
-    expect(hasListingEvidence({ ...facts, status })).toBe(true);
-  });
-  it('is unchanged for a price or an exchange date, whatever the close date', () => {
-    expect(hasListingEvidence({ ...facts, closeDate: null, listingPrice: 100 })).toBe(true);
-    expect(hasListingEvidence({ ...facts, closeDate: null, listingDateSource: 'NSE' })).toBe(true);
-    expect(hasListingEvidence({ ...facts, status: 'WITHDRAWN', listingPrice: 100 })).toBe(true);
-  });
-  it('close equal to listing (archive row with a fallback close) still counts', () => {
-    expect(hasListingEvidence({ ...facts, closeDate: '2026-11-10' })).toBe(true);
-  });
-});
-
-describe('OD-234 exchangeNotListed', () => {
-  const facts = { listingDate: '2026-11-10', listingDateSource: 'CHITTORGARH', listingPrice: null, today: '2026-12-16', closeDate: '2026-11-05' };
-  const no = (source: string, at: string) => ({ source, value: null, outcome: 'NOT_LISTED', at });
-  it('two fresh exchange NOT_LISTED answers outweigh the 30-day rule (the real Twinkle Papers case)', () => {
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: null })).toBe(true);
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-16T08:00:00Z'), no('BSE', '2026-12-15T08:00:00Z')] })).toBe(false);
-  });
-  it('one exchange, a stale answer (over 7 days), a future-dated answer or an unreadable list leave the rule as it was', () => {
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-16T08:00:00Z')] })).toBe(true);
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-08T08:00:00Z'), no('BSE', '2026-12-16T08:00:00Z')] })).toBe(true);
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-20T08:00:00Z'), no('BSE', '2026-12-20T08:00:00Z')] })).toBe(true);
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: 'not a list' })).toBe(true);
-    expect(hasListingEvidence({ ...facts, today: null, listingDateWitnesses: [no('NSE', '2026-12-16T08:00:00Z'), no('BSE', '2026-12-16T08:00:00Z')] })).toBe(false);
-  });
-  it('exactly 7 days old still counts, 8 days does not', () => {
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-09T08:00:00Z'), no('BSE', '2026-12-09T08:00:00Z')] })).toBe(false);
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-08T08:00:00Z'), no('BSE', '2026-12-08T08:00:00Z')] })).toBe(true);
-  });
-  it('a listing price or an exchange-stated listing date is still evidence whatever the NOT_LISTED answers say', () => {
-    const w = [no('NSE', '2026-12-16T08:00:00Z'), no('BSE', '2026-12-16T08:00:00Z')];
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: w, listingPrice: 212.5 })).toBe(true);
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: w, listingDateSource: 'NSE' })).toBe(true);
+  it('an exchange record is what makes it evidence', () => {
+    expect(hasListingEvidence({ ...twinkle, listingPrice: 69 })).toBe(true);
+    expect(hasListingEvidence({ ...twinkle, listingDateSource: 'BSE' })).toBe(true);
+    expect(hasListingEvidence({ ...twinkle, listingDateWitnesses: [{ source: 'NSE', value: null, outcome: 'LISTED_ON_EXCHANGE', at: '2026-12-26T08:00:00Z' }] })).toBe(true);
   });
 });
 

@@ -39,7 +39,7 @@ describe('#71 historical ingestion — Ather consolidated record == oracle', () 
     expect(scraped.companyName).toBe(ATHER.company);
     expect(scraped.segment).toBe('MAINBOARD');
     expect(scraped.offeringType).toBe('IPO');
-    expect(scraped.status).toBe('LISTED');
+    expect(scraped.status).toBe('CLOSED'); // OD-388: listed only on an exchange record
   });
 
   it('dates match the oracle (from CG report-118)', () => {
@@ -134,10 +134,10 @@ describe('#71 item 2 slice 3a — segment yields unknown when Issue Type does no
   });
 });
 
-describe('OD-199 — LISTED only once the Chittorgarh listing date is over 30 days old', () => {
+describe('OD-388 — a Chittorgarh listing date never assembles LISTED, however old', () => {
   const row = { Company: 'Aged Ltd', '~IPO_Listing_date': '2026-11-10' };
-  it('a listing date 34 days back assembles as LISTED', () => {
-    expect(assembleHistoricalRecord({ reportRow: row, detailHtml: '', today: '2026-12-14' }).scraped.status).toBe('LISTED');
+  it('a listing date 34 days back assembles as CLOSED (the closed-listed exchange read proves it listed)', () => {
+    expect(assembleHistoricalRecord({ reportRow: row, detailHtml: '', today: '2026-12-14' }).scraped.status).toBe('CLOSED');
   });
   it('a listing date exactly 30 days back is still CLOSED (more than 30 is required)', () => {
     expect(assembleHistoricalRecord({ reportRow: row, detailHtml: '', today: '2026-12-10' }).scraped.status).toBe('CLOSED');
@@ -148,10 +148,10 @@ describe('OD-199 — LISTED only once the Chittorgarh listing date is over 30 da
 });
 
 describe('A46 — the evidence rule judges the close date the assembler stores', () => {
-  it('a report row with no open or close date stores the listing date as both and still assembles LISTED when aged', () => {
+  it('a report row with no open or close date stores the listing date as both and assembles CLOSED until an exchange record exists', () => {
     const { scraped } = assembleHistoricalRecord({ reportRow: { Company: 'No Dates Ltd', '~IPO_Listing_date': '2026-11-10' }, detailHtml: '', today: '2026-12-14' });
     expect(scraped.closeDate).toBe('2026-11-10');
-    expect(scraped.status).toBe('LISTED');
+    expect(scraped.status).toBe('CLOSED');
   });
   it('a row whose open date is after its listing date (corrupt) assembles CLOSED, never LISTED', () => {
     const { scraped } = assembleHistoricalRecord({

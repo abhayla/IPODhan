@@ -123,19 +123,16 @@ export function decideBackwardMove(
  * evidence is (a) a listing price (the exchange traded it), or (b) a listing date the exchanges stand
  * behind: its provenance label is NSE or BSE, or an NSE/BSE witness recorded the same date. A listing
  * date written by Chittorgarh or a retired website is tentative until then and never flips the status,
- * except that OD-199 (2026-12-14) lets such a date count once it is more than 30 days old and not before the close date.
+ * however old it is (OD-388): the OD-199 30-day guess listed two withdrawn issues (Twinkle Papers, Sri Priyanka).
  */
-/** OD-199: a listing date this many whole days in the past can no longer be tentative. */
-export const AGED_LISTING_DATE_DAYS = 30;
-
 export interface ListingEvidenceFacts {
-  /** The row's close date. A46: the aged-date rule needs it, and it must not be after the listing date (stale or corrupt). */
+  /** The row's close date: an exchange-list witness counts only when it is not after the listing date. */
   closeDate?: string | null;
-  /** The row's open date; the aged-date rule never applies when the issue opened after that listing date. */
+  /** The row's open date: the same guard as the close date. */
   openDate?: string | null;
-  /** The stored status; the aged-date rule never applies to a WITHDRAWN, POSTPONED or DELISTED row. */
+  /** The stored status: an exchange-list witness never counts for a WITHDRAWN, POSTPONED or DELISTED row. */
   status?: string | null;
-  /** The IST calendar day the question is asked on. Without it the aged-date rule (OD-199) is not applied. */
+  /** The IST calendar day the question is asked on. Without it no exchange-list witness counts. */
   today?: string | null;
   listingDate: string | null;
   listingDateSource: string | null;
@@ -143,15 +140,6 @@ export interface ListingEvidenceFacts {
   listingDateWitnesses: unknown;
   /** `ipos.listing_price_historical` or `listing_performance.listing_price`, whichever is stored. */
   listingPrice: number | string | null;
-}
-
-/** OD-199 (owner, 2026-12-14 07:53 IST): a listing date more than 30 days before `today` counts as evidence. */
-export function isAgedListingDate(listingDate: string | null, today: string | null): boolean {
-  const l = ladderDay(listingDate);
-  const t = ladderDay(today);
-  if (!l || !t) return false;
-  const days = Math.floor((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${l}T00:00:00Z`)) / 86400000);
-  return days > AGED_LISTING_DATE_DAYS;
 }
 
 /** OD-234: the outcome a witness carries when an exchange list was read and the issue is not on it. */
@@ -162,7 +150,7 @@ export const EXCHANGE_NOT_LISTED_MAX_AGE_DAYS = 7;
 /**
  * OD-234: true only when BOTH exchanges answered "not listed" for this issue, each answer no older than
  * EXCHANGE_NOT_LISTED_MAX_AGE_DAYS before `today`. One exchange, a stale answer, an unreadable witness list or a
- * missing `today` is false: the ladder then behaves as before (OD-199/OD-206 stand). The answers are written by the
+ * missing `today` is false: nothing is labelled (fail open). The answers are written by the
  * daily listing-existence read (`outcome` NOT_LISTED, `value` null), only when both exchange lists were up and
  * complete, so a list outage never produces one.
  */
@@ -181,29 +169,17 @@ export function exchangeNotListed(witnesses: unknown, today: string | null | und
   return fresh('NSE') && fresh('BSE');
 }
 
-const AGED_RULE_REFUSED_STATUSES: ReadonlySet<string> = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
+const NOT_LISTABLE_STATUSES: ReadonlySet<string> = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
 
 /** True when the listing day is behind `today` and the row's dates and status allow a listing on it. */
 function listingDayPassed(f: ListingEvidenceFacts): boolean {
   const listingDay = ladderDay(f.listingDate);
   const today = ladderDay(f.today ?? null);
   if (!listingDay || !today || listingDay >= today) return false;
-  if (f.status && AGED_RULE_REFUSED_STATUSES.has(String(f.status).toUpperCase())) return false;
+  if (f.status && NOT_LISTABLE_STATUSES.has(String(f.status).toUpperCase())) return false;
   const closeDay = ladderDay(f.closeDate ?? null);
   const openDay = ladderDay(f.openDate ?? null);
   return (!closeDay || closeDay <= listingDay) && (!openDay || openDay <= listingDay);
-}
-
-/** A46: the OD-199 rule, with its guards. Needs a close date that is not after the listing date, an open date that
- *  is not after it either, and a status that is not terminal. A missing close date is never proof the issue closed. */
-function agedListingDateCounts(f: ListingEvidenceFacts): boolean {
-  if (!isAgedListingDate(f.listingDate, f.today ?? null)) return false;
-  if (f.status && AGED_RULE_REFUSED_STATUSES.has(String(f.status).toUpperCase())) return false;
-  const listingDay = ladderDay(f.listingDate);
-  const closeDay = ladderDay(f.closeDate ?? null);
-  const openDay = ladderDay(f.openDate ?? null);
-  if (!listingDay || !closeDay || closeDay > listingDay) return false;
-  return !openDay || openDay <= listingDay;
 }
 
 /**
@@ -234,8 +210,6 @@ export function hasListingEvidence(f: ListingEvidenceFacts): boolean {
   if (!f.listingDate) return false;
   if (f.listingDateSource && EXCHANGE_SOURCES.has(f.listingDateSource)) return true;
   if (Array.isArray(f.listingDateWitnesses) && f.listingDateWitnesses.some(isExchangeListedWitness) && listingDayPassed(f)) return true;
-  // OD-234: the 30-day rule is a guess; two fresh exchange "not listed" answers outweigh it.
-  if (agedListingDateCounts(f) && !exchangeNotListed(f.listingDateWitnesses, f.today)) return true;
   if (!Array.isArray(f.listingDateWitnesses)) return false;
   return f.listingDateWitnesses.some((w) => {
     const x = w as { source?: unknown; value?: unknown } | null;

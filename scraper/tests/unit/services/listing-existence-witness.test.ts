@@ -26,12 +26,11 @@ describe('mergeExistenceWitnesses (OD-234 answer states)', () => {
       expect(mergeExistenceWitnesses([oldNo('NSE'), oldNo('BSE')], v, NOW)).toBeNull();
     }
   });
-  it('the stored witnesses make the ladder refuse the aged rule: end to end with hasListingEvidence', () => {
+  it('a NOT_LISTED answer never becomes listing evidence, and a website date alone never is (OD-388)', () => {
     const facts = { listingDate: '2026-11-10', listingDateSource: 'CHITTORGARH', listingPrice: null, today: '2026-12-16', closeDate: '2026-11-05' };
     const w = mergeExistenceWitnesses([chitt], 'NOT_FOUND_ON_NSE_OR_BSE', NOW);
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [chitt] })).toBe(true);
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [chitt] })).toBe(false);
     expect(hasListingEvidence({ ...facts, listingDateWitnesses: w })).toBe(false);
-    expect(hasListingEvidence({ ...facts, listingDateWitnesses: mergeExistenceWitnesses(w, 'FOUND_ON_EXCHANGE', NOW) })).toBe(true);
   });
 });
 

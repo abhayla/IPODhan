@@ -20,14 +20,14 @@ on:
       field:
         description: 'Field to correct'
         type: choice
-        options: [price_band, price_min, price_max, issue_price, lot_size, face_value, issue_size, open_date, close_date, allotment_date, listing_date, revenue_fy2022, revenue_fy2023, revenue_fy2024, total_income_fy2022, total_income_fy2023, total_income_fy2024, profit_fy2022, profit_fy2023, profit_fy2024, ebitda_fy2022, ebitda_fy2023, ebitda_fy2024]
+        options: [price_band, status, price_min, price_max, issue_price, lot_size, face_value, issue_size, open_date, close_date, allotment_date, listing_date, revenue_fy2022, revenue_fy2023, revenue_fy2024, total_income_fy2022, total_income_fy2023, total_income_fy2024, profit_fy2022, profit_fy2023, profit_fy2024, ebitda_fy2022, ebitda_fy2023, ebitda_fy2024]
         required: true
       expected:
         description: 'Value stored now (price_band: floor-cap; no value: blank)'
         type: string
         required: true
       value:
-        description: 'New value (price_band: floor-cap; blank to empty it)'
+        description: 'New value (price_band: floor-cap; blank to empty it; status: only WITHDRAWN)'
         type: string
         required: true
       evidence:

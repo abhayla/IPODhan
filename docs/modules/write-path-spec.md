@@ -84,6 +84,14 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 - D23 (A): old locked IPOs get one Chittorgarh read. The stored value is kept as a LEGACY row; a blank is filled; a difference goes to a review list.
 - D58, D64 (A): new page fields apply forward only, and the blank fill runs only for IPOs closed in the last month. Older IPOs wait until Abhay asks.
 
+### 4.1 Listed and withdrawn (OD-388, 26 Dec 2026)
+
+| Case | Cause | Expected result | Test |
+|---|---|---|---|
+| Twinkle Papers, Sri Priyanka: withdrawn, shown Listed | A website date over 30 days old counted as listing proof; nothing read the withdrawal | Listed only on an exchange record; a passed date without one reads listing awaited | `ipo-status-ladder-listing-evidence.test.ts`, `listing-for-reader.test.ts` |
+| Withdrawn after bidding, gone from both boards | The board readers cannot see it | WITHDRAWN set by itself on four facts; lifted if an exchange record appears | `withdrawal.test.ts`, `withdrawal-job.integration.test.ts` |
+| Official notice in hand | No tool could set a status | `correct-field` sets `status` to WITHDRAWN only, as ADMIN | `correct-field.integration.test.ts` |
+
 ## 5. New page fields (D51 to D59, D62)
 
 - A, D56: issue size in shares comes from the document, never rupees divided by price; rejected if shares times the upper band differs from the rupee size by more than one lot. Every new field passes the same validator and gate as any other; a coverage check fails CI for a field with no schema, check or rank row.

@@ -21,6 +21,7 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { IPOHeader } from '@/components/ipo/IPOHeader';
+import { listingForReader } from '@/lib/ipo-detail/listing-for-reader';
 import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
 import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
@@ -359,8 +360,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       logger.warn({ slug: ipo.slug, err: e instanceof Error ? e.message : String(e) }, '[ipo-page] listing-not-confirmed read failed');
     }
   }
-  // OD-234: shown in place of the Listed chip and the listing facts.
-  const listingDateShown = listingNotConfirmed ? null : ipo.listingDate;
+  // OD-234 / OD-388: shown in place of the Listed chip and the listing facts.
+  const readerListing = listingForReader(ipo, istDayIso(new Date()), listingNotConfirmed);
+  const listingDateShown = readerListing.date;
 
   const issuePriceForHistory = listingPerformance?.issuePrice ??
     (ipo.priceRangeMin === ipo.priceRangeMax ? ipo.priceRangeMax ?? null : null);
@@ -637,7 +639,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       label: 'Open–Close',
       value: `${fmtShortDate(ipo.openDate)} – ${fmtShortDate(ipo.closeDate)}`,
     },
-    { label: 'Listing', value: fmtShortDate(listingDateShown) },
+    ...(readerListing.state === 'none'
+      ? []
+      : [{ label: 'Listing', value: readerListing.state === 'awaited' ? 'Awaited' : fmtShortDate(listingDateShown) }]),
   ];
 
   const faqInput = {
@@ -729,7 +733,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         </div>
 
         {/* Tier 1: Above Fold Content (SSR) */}
-        <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null }} listingNotConfirmed={listingNotConfirmed} />
+        <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null, listingDate: listingDateShown }} listingNotConfirmed={listingNotConfirmed} />
 
         {/* Main Content */}
         <div className="container mx-auto px-4 py-8">
