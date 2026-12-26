@@ -218,3 +218,19 @@ test('net asset value in a later year column is shown', () => {
   const page = pageText('<table><tr><th>Net asset value per share (₹)</th><td>—</td><td>—</td><td>37.31</td></tr></table>');
   assert.equal(readSitePage(page).nav.value, true);
 });
+
+test('labels the live pages print are read as shown', () => {
+  const shown = (html) => readSitePage(pageText(html));
+  const got = shown([
+    '<p>Promoter and Promoter Group, Pre Issue</p><p>93.00%</p><p>Promoter Holding, Post Issue</p><p>60.31%</p>',
+    '<table><tr><th>Net asset value per share (₹)</th><td>—</td><td>—</td><td>37.31</td></tr>',
+    '<tr><th>Fresh issue shares</th><td>—</td><td>37,05,600</td></tr><tr><th>Offer for sale shares</th><td>9,02,400</td></tr>',
+    '<tr><th>Total offer shares</th><td>4,62,08,526</td></tr></table>',
+    '<p>Shares after the issue</p><p>about 21.73 croreExpected at the upper price</p>',
+    '<p>EPS after the issue, FY2026, restated</p><p>₹9.28</p>',
+  ].join(''));
+  for (const key of ['holdingBefore', 'holdingAfter', 'nav', 'freshIssue', 'offerForSale', 'issueSizeShares', 'sharesAfter', 'epsBasic']) assert.equal(got[key].value, true, key);
+  const none = shown('<p>Promoter Holding, Post Issue</p><p>Post-IPO data not available yet</p><table><tr><th>Offer for sale shares</th><td>0</td><td>0</td></tr></table>');
+  assert.equal(none.holdingAfter.value, false);
+  assert.equal(none.offerForSale.value, false);
+});

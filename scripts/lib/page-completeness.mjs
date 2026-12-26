@@ -96,6 +96,7 @@ const ownYear = (metric) => (t, fy) => value(periodCell(t, /Metric \|/, new RegE
 const theirYear = (metric) => (t, fy) => periodCell(t, /Period Ended \|/i, new RegExp(`31 Mar ${fy}`, 'i'), new RegExp(`^\\s*${metric}`, 'i'));
 const yes = (re) => (t) => re.test(t);
 const never = () => false;
+const either = (first, second) => (t) => { const a = first(t); if (a.value) return a; const b = second(t); return b.value ? b : a; };
 
 // [key, block, label, ours, chittorgarh, ipowatch, apiReasonKey]
 const F = (key, block, label, site, cg = never, ipowatch = never, reasonKey = null) => ({ key, block, label, site, cg, ipowatch, reasonKey });
@@ -105,19 +106,19 @@ export const FIELDS = [
   F('lotSize', 'IPO details', 'Lot size', tile('Lot size'), yes(/Lot Size\s*\|?\s*[\d,]+ Shares/i), yes(/Lot Size\s*\|?\s*[\d,]+ Shares/i), 'ipos.lotSize'),
   F('minInvestment', 'IPO details', 'Minimum investment', tile('Minimum investment'), yes(/Min\.? Investment\s*\|?\s*₹\s*\d/i), yes(/Min\.? Investment\s*\n?\s*₹\s*\d/i), 'ipos.minInvestment'),
   F('issueSize', 'IPO details', 'Issue size (rupees)', tile('Issue size'), yes(/Issue Size\s*\|?\s*₹\s*[\d,]/i), yes(/Issue Size\s*\|?\s*\n?\s*(Approx )?[\d,.]+ Cr/i), 'ipos.issueSize'),
-  F('issueSizeShares', 'IPO details', 'Issue size in shares', has(/Issue size in shares|shares on offer\n\s*[\d,]/i), yes(/[\d,]+ shares\b/i), yes(/[\d,]+ Equity Shares/i)),
+  F('issueSizeShares', 'IPO details', 'Issue size in shares', has(/Issue size in shares|shares on offer\n\s*[\d,]|(^|\n)\s*Total offer shares \|[^\n]*\d[\d,]{3,}/i), yes(/[\d,]+ shares\b/i), yes(/[\d,]+ Equity Shares/i)),
   F('marketCap', 'IPO details', 'Market cap', tile('Market cap'), yes(/Market Cap\s*\|?\s*₹\s*[\d,]/i), never, 'ipos.marketCap'),
   F('faceValue', 'Issue', 'Face value', tile('Face value'), yes(/Face Value\s*\|?\s*₹/i), yes(/Face Value\s*\|?\s*₹/i), 'ipos.faceValue'),
   F('saleType', 'Issue', 'Sale type', tile('Sale type'), yes(/Sale Type\s*\|?\s*\S/i), yes(/Sale Type\s*\|/i)),
   F('issueType', 'Issue', 'Issue type', tile('Issue type'), yes(/Bookbuilding|Fixed Price/i), yes(/Issue Type\s*\|/i), 'ipo_details.issueType'),
   F('employeeDiscount', 'Issue', 'Employee discount', tile('Employee discount'), yes(/Employee Discount\s*\|?\s*₹/i), never, 'ipo_details.employeeDiscount'),
   F('isin', 'Issue', 'ISIN', (t) => value(/ISIN:?\s*\n?\s*IN[A-Z0-9]{10}/.test(t)), yes(/ISIN\s*\|?\s*IN[A-Z0-9]{10}/), never, 'ipos.isin'),
-  F('freshIssue', 'Size', 'Fresh issue', tile('Fresh issue'), yes(/Fresh Issue[^\n]{0,40}[\d,]{4,} shares/i), yes(/Fresh Issue\s*\|\s*Approx/i), 'ipo_details.freshIssue'),
-  F('offerForSale', 'Size', 'Offer for sale', tile('Offer for sale'), yes(/Offer for Sale\s*\|?\s*[\d,]{4,} shares/i), yes(/Offer for Sale\s*\|\s*Approx/i), 'ipo_details.ofsIssue'),
+  F('freshIssue', 'Size', 'Fresh issue', either(tile('Fresh issue'), has(/(^|\n)\s*Fresh issue shares \|[^\n]*\d[\d,]{3,}/i)), yes(/Fresh Issue[^\n]{0,40}[\d,]{4,} shares/i), yes(/Fresh Issue\s*\|\s*Approx/i), 'ipo_details.freshIssue'),
+  F('offerForSale', 'Size', 'Offer for sale', either(tile('Offer for sale'), has(/(^|\n)\s*Offer for sale shares \|[^\n]*\d[\d,]{3,}/i)), yes(/Offer for Sale\s*\|?\s*[\d,]{4,} shares/i), yes(/Offer for Sale\s*\|\s*Approx/i), 'ipo_details.ofsIssue'),
   F('netOffer', 'Size', 'Net offer to public', has(/Net offer[^\n]*\n?\s*[\d,]{4,}/i), yes(/net offer (to the public )?is [\d,]{4,}/i)),
   F('marketMakerName', 'Size', 'Market maker', followed(/(?:^|\n)[ \t]*Market [Mm]aker(?:[ \t]*\n|(?=[A-Z]))/), yes(/Market Maker[^\n]{0,30}\n?\s*[A-Z][a-z]+/), never, 'ipo_details.marketMakerName'),
   F('sharesBefore', 'Size', 'Shares before the issue', has(/Shares? (outstanding )?before (the )?(issue|offer)/i), yes(/Share Holding Pre Issue\s*\|?\s*[\d,]{4,}/i), never, 'ipo_details.sharesPreIssue'),
-  F('sharesAfter', 'Size', 'Shares after the issue', has(/Shares? (outstanding )?after (the )?(issue|offer)\s*\n?\s*\|?\s*[\d,]{4,}/i), yes(/Share Holding Post Issue\s*\|?\s*[\d,]{4,}/i), never, 'ipo_details.sharesPostIssue'),
+  F('sharesAfter', 'Size', 'Shares after the issue', has(/Shares? (outstanding )?after (the )?(issue|offer)\s*\n?\s*\|?\s*([\d,]{4,}|about [\d.]+ (crore|lakh))/i), yes(/Share Holding Post Issue\s*\|?\s*[\d,]{4,}/i), never, 'ipo_details.sharesPostIssue'),
   F('openDate', 'Timetable', 'Open date', event('Opens'), yes(/IPO Opens/i), yes(/IPO Opens|IPO Open/i), 'ipos.openDate'),
   F('closeDate', 'Timetable', 'Close date', event('Closes'), yes(/IPO Closes/i), yes(/IPO Close/i), 'ipos.closeDate'),
   F('allotmentDate', 'Timetable', 'Allotment date', event('Allotment'), yes(/Allotment\s*\|?\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun),/), yes(/Basis of Allotment/i), 'ipos.allotmentDate'),
@@ -146,7 +147,7 @@ export const FIELDS = [
   F('assetsLatest', 'Financials', 'Total assets, latest full year', ownYear('(Total )?assets'), theirYear('Assets'), theirYear('Assets'), 'financials'),
   F('reservesLatest', 'Financials', 'Reserves, latest full year', ownYear('Reserves'), theirYear('Reserves'), theirYear('Reserves'), 'financials'),
   F('borrowings', 'Financials', 'Borrowings, latest full year', ownYear('(Total )?borrowing'), theirYear('Total Borrowing'), theirYear('Total Borrowing'), 'financials'),
-  F('epsBasic', 'Financials', 'EPS', (t) => value(/(^|\n)\s*(Basic )?EPS[^\n]*\|\s*-?[\d.]+/i.test(t)), yes(/EPS \(₹\) \|\s*-?\d/i), yes(/Earning Per Share \(EPS\) \|\s*₹?-?\d/i), 'financial_data.eps'),
+  F('epsBasic', 'Financials', 'EPS', (t) => value(/(^|\n)\s*(Basic )?EPS[^\n]*\|\s*-?[\d.]+|(^|\n)\s*EPS (after|before) the issue[^\n]*\n\s*₹\s*-?\d/i.test(t)), yes(/EPS \(₹\) \|\s*-?\d/i), yes(/Earning Per Share \(EPS\) \|\s*₹?-?\d/i), 'financial_data.eps'),
   F('roe', 'KPIs', 'Return on equity or net worth', (t) => value(/(^|\n)\s*(ROE|RoNW|Return on (equity|net worth))[^\n]*(\||\n)\s*-?\d[\d.]*%/i.test(t)), yes(/(ROE|RoNW) \|\s*-?\d/i), yes(/(ROE|RoNW)\)? \|\s*-?\d/i), 'financial_data.roe'),
   F('nav', 'KPIs', 'Net asset value per share', has(/Net asset value per share[^\n]*?\|\s*-?\d|(^|\n)\s*(Net asset value|NAV)\b[^\n|]{0,60}\n\s*₹?\s*\d/i), yes(/NAV \|\s*\d/), yes(/Net Asset Value \(NAV\) \|\s*₹?\d/i)),
   F('priceToBook', 'KPIs', 'Price to book', has(/(^|\n)\s*Price[- ]to[- ]Book( Value)?(,[^\n]*)?\s*\n\s*-?\d/i), yes(/P\/B \(x\) \|[^\n]*\d/i), never, 'financial_data.priceToBook'),
