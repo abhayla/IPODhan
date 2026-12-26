@@ -34,7 +34,7 @@ word:
 1. **Every timestamp shown to a reader or an admin is IST**, labelled as IST where the label fits.
    No UTC on a page, in an email, in a WhatsApp message or on an admin screen.
 2. **Every schedule, cron, window and cadence is stated and reasoned about in IST** — the data job
-   slots, the staging deploy windows (13:30 and 21:30 IST), the closed-IPO job at 22:00, the
+   slots, the closed-IPO job at 22:00, the
    production deploy window, the market-hours gate. A cron line that runs on a UTC host carries a
    comment naming the IST time it is meant to fire.
 3. **Every date the platform publishes is the Indian market date** — open, close, listing, allotment,

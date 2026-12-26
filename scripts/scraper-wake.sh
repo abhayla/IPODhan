@@ -950,9 +950,9 @@ if [ "$STATUS" -eq 124 ]; then
 fi
 
 if [ "$STATUS" -ne 0 ]; then
-  log "wake-failed: the cycle exited non-zero on its own (NOT the ceiling - the ceiling exits 124). elapsed=${ELAPSED}s exit=$STATUS"
+  log "wake-failed: job=$SCRAPER_JOB the cycle exited non-zero on its own (NOT the ceiling - the ceiling exits 124). elapsed=${ELAPSED}s exit=$STATUS"
   exit "$STATUS"
 fi
 
-log "wake-complete: the cycle finished cleanly well inside the ceiling. elapsed=${ELAPSED}s ceiling=${SCRAPER_CEILING_SECONDS}s"
+log "wake-complete: job=$SCRAPER_JOB the cycle finished cleanly well inside the ceiling. elapsed=${ELAPSED}s ceiling=${SCRAPER_CEILING_SECONDS}s"
 exit 0

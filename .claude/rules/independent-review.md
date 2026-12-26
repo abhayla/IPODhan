@@ -20,7 +20,7 @@ Group reviews pin each PR head sha.
 |---|---|---|---|
 | R review | `review-diff-agent` | Opus | every non-exempt PR GROUP that changes data, reader-visible output or security, once, on the combined diff, before the PRs are marked ready; design AND diff (~10m). Not for scriptOnly PRs |
 | D design check | `review-design-agent` | Opus | only when the coordinator asks for it on a tier 1 row (writes `design_review: requested` on the row); otherwise not run |
-| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; INTERSECTIONS ONLY (R11), never a PR's own diff (~10m) |
+| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs and audits land; INTERSECTIONS ONLY (R11), never a PR's own diff (~10m) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
 Old S1/S2 = REL, old P = R. Deploy input `final_review=<release row>@<sha12>` points at that sha's REL record.
@@ -64,12 +64,12 @@ right value with no tool run: yes/no + the code path.", "which field or invarian
 ## R3 - Mechanical items are read by a script, never reviewed by Opus
 **Before dispatch (D150):** `review-mechanical.mjs dispatch <n> --row=<db_get file>` must say `PAPERWORK: PASS`; the reviewer
 reruns it first and writes NO record when it fails. From 28 Dec the merge gate also asks for `Self-check` and `Fix kind:`.
-`node scripts/ci/review-mechanical.mjs pr <n>` prints the head sha and names every red or missing CI check; `timing
---started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true]` applies the 2 h rule (a time without Z or an offset is rejected as unmeasured); `waiver "<line>"` checks the R5 wording.
+`review-mechanical.mjs pr <n>` prints the head sha and every red or missing CI check; `waiver "<line>"` checks the R5
+wording; `timing --candidate= --go-sha= --go-at= --proof-done= --audit-done= --blockers=none|<ids>` must say ok before
+the production deploy (D163): GO on the exact candidate sha, after the last proof and audit, no open blocker. After a
+NO-GO or a candidate change, rerun the touched proofs and the closing review.
 The review gate checks the PR body lines (tier, row, sha prefix). A Haiku subagent may run these and paste the output; the
-reviewer cites the output and does not re-derive it. A mechanical FAIL (red CI, stale sha, wrong wording, a `planned_cut`
-less than 2 h after the review start) is fixed by the author and NEVER costs a review round; dispatch only once the readings
-are clean. 
+reviewer cites the output and does not re-derive it. A mechanical FAIL (red CI, stale sha, wrong wording) is fixed by the author and NEVER costs a review round. 
 
 ## R4 - The reviewer returns one line; the tracker holds the rest
 The subagent's reply to the dispatcher is only `VERDICT: <PASS|BLOCK|GO|NO-GO> <sha12> record <reviews/...id>`. The full block goes only in the log record
@@ -85,7 +85,7 @@ reviewer's model the review is void.
 ## R5 - A PASS covers one sha; findings are fixed or waived
 R pins the PR head sha; any later commit voids the PASS unless the later commits are only mechanical (a merge of main with
 no change to reviewed files = `PASS: re-pin` by script, no review). REL pins the release sha; after a revert of an OUT item,
-REL re-runs on the new sha (the 2 h wait does not restart; one staging cycle on the new sha is required). Each BLOCKER is
+REL re-runs on the new sha (with a new data run and full test run). Each BLOCKER is
 fixed and re-checked (R6) or waived with `WAIVED: <finding id> <reason> coordinator (owner) <IST time>`. Only the coordinator
 (owner) waives a BLOCKER or a WARN, never on work it wrote itself. "Coordinator (owner)" = the coordinator session in OWNER MODE;
 Abhay may act in its place and his word overrides it. Delegation: his waiver words (14 Dec 2026 15:27 IST,
@@ -127,7 +127,7 @@ R calls on `.claude/agents/scraper-change-reviewer-agent.md` for scraper contrac
 (for example the retired GMP source, OD-172), `CLAUDE.md` wins.
 
 ## Exceptions
-A hotfix for an actively-losing defect (`staging-is-the-release-gate.md` R3) may skip REL's 2 h wait. `HOTFIX: <loss> <who>` is
+A hotfix for an actively-losing defect (`staging-is-the-release-gate.md` R3) may run REL back to back with the deploy. `HOTFIX: <loss> <who>` is
 written on the row before coding; R BLOCKs if it is not a real R3 loss. REL runs back to back with the deploy, never skipped; R
 runs the same IST day and a BLOCK opens a P1 row.
 

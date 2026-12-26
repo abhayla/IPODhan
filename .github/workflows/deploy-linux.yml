@@ -19,8 +19,7 @@ name: Deploy Linux (Migration M3)
 # a deliberate workflow_dispatch with slot=prod does, and that is a later
 # migration phase's call, not this PR's.
 #
-# CADENCE (2026-09-16, owner standing rule "staging deploys in windows, not
-# per merge"). This workflow has no automatic trigger at all any more. Two
+# CADENCE (owner rule 2026-09-16, never per merge; D163 2026-12-26). This workflow has no automatic trigger at all any more. Two
 # earlier automatic mechanisms were tried and both cost the box real load
 # without buying reliability:
 #
@@ -32,18 +31,11 @@ name: Deploy Linux (Migration M3)
 #     hour apart, via `gh run list --workflow deploy-linux.yml`: 29 `push`
 #     events, 1 `workflow_dispatch`, ZERO `schedule` runs. It never fired.
 #
-# The owner's rule: staging deploys in scheduled WINDOWS, driven by a timer
-# that is proven to actually fire — the VPS's own root crontab (see
-# `scripts/ops/staging-window-deploy.sh`, installed by
-# `scripts/deploy-linux.sh`'s `install_scraper_cron`-style idempotent cron
-# line). The cron entry runs `gh workflow run deploy-linux.yml -f
-# mode=window`, which lands here as an ordinary `workflow_dispatch` — this
-# workflow itself has NO automatic trigger, only `workflow_dispatch`. A
-# `mode=window` dispatch still runs the served-vs-head + docs-only skip
-# logic below (so two windows in the same cycle, or a window with nothing
-# new, correctly no-op); a `mode=manual` dispatch (the capped manual button,
-# `scripts/ops/deploy-staging-now.sh`) always deploys unconditionally, same
-# as every dispatch did before this change.
+# Staging deploys after 20 quiet minutes (D163, .claude/rules/staging-deploy-cadence.md): the VPS's own root
+# crontab runs scripts/ops/staging-window-deploy.sh every 10 minutes, which asks scripts/deploy/staging-due.mjs
+# and, when due, runs `gh workflow run deploy-linux.yml -f mode=window`. That lands here as an ordinary
+# `workflow_dispatch`; this workflow itself has NO automatic trigger. A `mode=window` dispatch still runs the
+# served-vs-head + docs-only skip logic below; a `mode=manual` dispatch always deploys.
 #
 # This is still an INTERIM measure for the box's load. Item 23 (build in CI,
 # ship an artifact) is the real fix — once a deploy is unpack-and-flip

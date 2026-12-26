@@ -5,6 +5,7 @@
 //
 //   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
 //       [--shadow] [--since <iso>] [--out dir] --reviews <file> [--reviews <file> ...]
+// It starts one staging data run and one full test run on the candidate (D163) and waits for both.
 // --reviews the tracker's review records, exported by the thread that runs the release (release-reviews.mjs).
 //           Without them, or with an export older than a day, the review check fails.
 // --shadow  runs beside a release and changes nothing: it starts no workflow. The pre-flight, comparison and audit
@@ -20,6 +21,7 @@ import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExem
 import { exportProblem, groupMembers, newestRecord, readReviews, reviewOf } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
+const DATA_RUN_WAIT_MIN = 150;
 const PROD = 'https://ipodhan.com';
 const STAGING = 'https://staging.ipodhan.com';
 
@@ -118,9 +120,60 @@ export function guardLines(log) {
     .filter((l) => /^(Against |  (NEW|NEW-IPO|CHANGED|WORSE|NOT-COMPARED|COUNT) |COVERAGE FAIL|BASELINE FAIL|NO-WORSE FAIL|GUARD ERROR|REFUSED)/.test(l));
 }
 
+/**
+ * The first data wake that started at or after `since` and how it ended, from the slot's wake log. A skipped wake
+ * never counts. State: none | running | complete | failed.
+ */
+export function dataRunReading(log, since) {
+  let startedAt = null;
+  for (const m of log.matchAll(/(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) scraper-wake: (wake-starting|wake-complete|wake-failed|wake-interrupted|ceiling-tripped)\b([^\n]*)/g)) {
+    const [line, at, kind, rest] = m;
+    if (!/\bjob=data\b/.test(rest)) continue;
+    if (kind === 'wake-starting') startedAt ??= Date.parse(at) >= since ? at : null;
+    else if (startedAt) return { state: kind === 'wake-complete' ? 'complete' : 'failed', startedAt, line };
+  }
+  return startedAt ? { state: 'running', startedAt } : { state: 'none' };
+}
+
+// The PR Gate jobs that run tests or the build. A dispatched run must finish every one; a skipped job does not count.
+// The other PR Gate jobs judge a pull request's diff, which a release candidate does not have.
+export const FULL_TEST_JOBS = [
+  'Lint, Type-check & Unit Tests',
+  'Scraper Python Extractor Tests (W-159)',
+  'Scraper Document Integration (T-403)',
+  'Web integration tests (Postgres + Redis)',
+  'Deploy Script Tests (W-136/W-136b/W-169)',
+  'Web production build (next build)',
+];
+
+export function fullTestGaps(jobs) {
+  return FULL_TEST_JOBS.flatMap((name) => {
+    const job = jobs.find((j) => j.name === name);
+    if (!job) return [`${name}: did not run`];
+    return job.conclusion === 'success' ? [] : [`${name}: ${job.conclusion ?? job.status}`];
+  });
+}
+
+// D161: no approved fix waits more than 4 hours to be live. Minutes per step, from the measured split of 26 Dec;
+// the data run and proof budget is not yet measured.
+export const BUDGETS = { group: 60, stage: 30, proof: 75, review: 45, deploy: 15 };
+export const WAIT_LIMIT = 240;
+
+export function stepBudgets({ oldestMergedAt, candidateAt, startedAt, finishedAt }) {
+  const min = (from, to) => (from && to ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60_000)) : null);
+  const line = (label, took, budget) => `${label}: ${took === null ? 'not measured' : `${took} min`} (budget ${budget} min)${took > budget ? ' OVER' : ''}`;
+  return [
+    line('Oldest fix merged to candidate merged (grouping)', min(oldestMergedAt, candidateAt), BUDGETS.group),
+    line('Candidate merged to this brief (staging deploy)', min(candidateAt, startedAt), BUDGETS.stage),
+    line('This brief (data run and proofs)', min(startedAt, finishedAt), BUDGETS.proof),
+    line('Oldest fix waiting so far', min(oldestMergedAt, finishedAt), WAIT_LIMIT),
+    `Still to come: release review and GO ${BUDGETS.review} min, production deploy and check ${BUDGETS.deploy} min`,
+  ];
+}
+
 export const reviewLine = (body) => /^\s*Review:\s*(.+)$/im.exec(body ?? '')?.[1]?.trim() ?? null;
 
-export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst, finishedIst, checks, prLines }) {
+export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst, finishedIst, checks, prLines, proofsDone, budgetLines = [] }) {
   const v = verdict(checks);
   const result = v.ready ? 'GO-READY' : `NOT-READY: ${v.failed.join('; ')}`;
   const head = shadow ? `SHADOW (deploys nothing, not the release verdict): would be ${result}` : result;
@@ -132,12 +185,14 @@ export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst
     `Candidate ${candidate}`,
     `Production serves ${prodSha} (rollback sha). Staging serves ${stagingSha}.`,
     `Started ${startedIst}, finished ${finishedIst}.`,
+    ...(proofsDone ? [`Proofs and audits finished: ${proofsDone} (give it to \`review-mechanical.mjs timing\` as --proof-done and --audit-done).`] : []),
     '',
     '| Check | Result |',
     '|---|---|',
     ...checks.map((c) => `| ${c.name} | ${c.status} |`),
   ];
   for (const c of checks) if (c.lines.length) out.push('', `## ${c.name}: ${c.status}`, ...c.lines.map((l) => `- ${l}`));
+  if (budgetLines.length) out.push('', '## Step budgets (a release should reach production within 4 hours of a merge)', ...budgetLines.map((l) => `- ${l}`));
   out.push('', `## Pull requests in the release (${prLines.length})`, ...prLines.map((l) => `- ${l}`));
   return `${out.join('\n')}\n`;
 }
@@ -149,6 +204,7 @@ export function capped(list, n = 25) {
 // ---- collectors ----
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const istStamp = (d = new Date()) => `${new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 19)}+05:30`;
 const ist = (d = new Date()) => `${new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
 const git = (args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
 
@@ -216,6 +272,46 @@ function node(script, args = [], env = {}) {
   }
 }
 
+// One staging data run on the candidate, started here and read from the wake log until it ends. A wake that
+// finds a run already going is skipped by the box and does not count, so it is asked again.
+async function dataRun(ref, { shadow, since }) {
+  const name = 'Staging data run on the candidate';
+  const readLog = (run) => jobLogs(run.id).then((jobs) => jobs.map((j) => j.log).join('\n'));
+  const readings = { slot: 'staging', topic: 'data-run', lines: '50' };
+  if (shadow) {
+    const done = (await runsOf('scraper-log-readings.yml')).filter((r) => r.status === 'completed' && r.created_at >= since);
+    for (const run of done.slice(0, 8)) {
+      const got = dataRunReading(await readLog(run), Date.parse(since));
+      if (got.state === 'complete') return check(name, 'PASS', [got.line, run.html_url]);
+    }
+    return check(name, 'NOT RUN', [`no log reading since ${ist(new Date(since))} shows a finished data run`]);
+  }
+  const from = Date.now();
+  let got = { state: 'none' };
+  while (Date.now() < from + DATA_RUN_WAIT_MIN * 60_000) {
+    if (got.state === 'none') await dispatch('scraper-run-now.yml', ref, { job: 'data' }, 10);
+    await sleep(5 * 60_000);
+    const run = await dispatch('scraper-log-readings.yml', ref, readings, 10);
+    got = dataRunReading(await readLog(run), from);
+    if (got.state === 'complete') return check(name, 'PASS', [`started ${got.startedAt}`, got.line, run.html_url]);
+    if (got.state === 'failed') return check(name, 'FAIL', [got.line, run.html_url]);
+  }
+  return check(name, 'FAIL', [`no data run finished in ${DATA_RUN_WAIT_MIN} min (last state: ${got.state})`]);
+}
+
+async function fullTests(ref, candidate, { shadow }) {
+  const name = 'Full test run on the candidate (all areas)';
+  const run = shadow
+    ? (await runsOf('pr-gate.yml', `&event=workflow_dispatch&head_sha=${candidate}`)).find((r) => r.status === 'completed')
+    : await dispatch('pr-gate.yml', ref, {}, 60);
+  if (!run) return check(name, 'NOT RUN', ['no finished dispatched PR Gate run of this sha']);
+  if (run.head_sha !== candidate) return check(name, 'FAIL', [`${run.html_url} ran ${run.head_sha.slice(0, 12)}, not the candidate`]);
+  const { jobs } = await api(`actions/runs/${run.id}/jobs?per_page=100`);
+  const gaps = fullTestGaps(jobs);
+  if (run.conclusion !== 'success') gaps.push(`the run concluded ${run.conclusion}`);
+  return check(name, gaps.length ? 'FAIL' : 'PASS', [run.html_url, ...gaps]);
+}
+
 function stagingCheck(candidate, stagingSha) {
   const full = git(['rev-parse', `${stagingSha}^{commit}`]);
   if (full === candidate) return check('Candidate is on staging', 'PASS');
@@ -281,7 +377,8 @@ async function changes(candidate, prodSha, reviewFiles) {
 
   const migrations = git(['diff', '--name-only', '--diff-filter=A', prodSha, candidate, '--', 'web/drizzle']).split('\n').filter((f) => f.endsWith('.sql'));
   const migrationCheck = check('Migrations, in file order', 'LISTED', migrations.length ? migrations : ['none']);
-  return { checks: [reviewCheck, revertedCheck, overlapCheck, migrationCheck], prLines };
+  const oldestMergedAt = pulls.map((p) => p.merged_at).filter(Boolean).sort()[0] ?? null;
+  return { checks: [reviewCheck, revertedCheck, overlapCheck, migrationCheck], prLines, oldestMergedAt };
 }
 
 async function preflight(candidate, ref, shadow) {
@@ -436,12 +533,16 @@ async function main() {
   const change = await changes(candidate, prodSha, args.reviews);
   const checks = [];
   checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
+  // Both start now, beside the staging proof. The comparison and audits wait for the data run: they read what it wrote.
+  const tests = guarded('Full test run on the candidate (all areas)', () => fullTests(args.ref, candidate, mode));
+  checks.push(await guarded('Staging data run on the candidate', () => dataRun(args.ref, mode)));
   checks.push(await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, shadow)));
   checks.push(await guarded('400-day comparison (staging against production)', () => comparison(args.ref, mode)));
   checks.push(await guarded('Coverage and substance audits', () => auditRuns(args.ref, mode)));
   checks.push(await guarded('Public-site audit (audit:prod)', auditProd));
   checks.push(await guarded('Value check of every value the release changes (D143)', () => values(args.out)));
   checks.push(noGmp());
+  checks.push(await tests);
   checks.push(...change.checks);
   // Staging may move while the checks run: what they read must still be what they were asked about.
   {
@@ -452,7 +553,14 @@ async function main() {
     checks.push(after);
   }
 
-  const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines });
+  const finished = new Date();
+  const budgetLines = stepBudgets({
+    oldestMergedAt: change.oldestMergedAt,
+    candidateAt: git(['show', '-s', '--format=%cI', candidate]),
+    startedAt: started.toISOString(),
+    finishedAt: finished.toISOString(),
+  });
+  const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst: ist(started), finishedIst: ist(finished), proofsDone: istStamp(finished), budgetLines, checks, prLines: change.prLines });
   writeFileSync(`${args.out}/brief.md`, brief);
   console.log('-----BEGIN RELEASE BRIEF-----');
   console.log(brief);

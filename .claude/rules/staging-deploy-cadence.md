@@ -6,79 +6,61 @@ paths:
   - "scripts/ops/**"
 ---
 
-# Staging deploy cadence — windows, not per merge
+# Staging deploy cadence — after 20 quiet minutes, never per merge
 
-version: "1.0.0" (owner standing rule 2026-09-16, "staging deploys in windows, not per merge")
+version: "2.0.0" (coordinator decision D163, 26 Dec 2026, on Abhay's 4 hour limit, D161. Replaces 1.0.0, two daily
+windows and a manual button capped at 2 a day, owner 2026-09-16)
 
-Two automatic deploy mechanisms were tried and both cost the box real load without buying
-reliability: `push` on every merge to `main` (34 staging deploys on 2026-09-10 alone, 44 on 09-07 —
-a full `npm ci` + `next build` each time, on the same 2-vCPU box that serves production), then a
-GitHub `schedule` poll that was measured to NEVER fire on this repo's Actions setup (29 `push`
-events, 1 `workflow_dispatch`, ZERO `schedule` runs across an hour of observation). This rule is the
-replacement: a reliable timer (the VPS's own root crontab, not GitHub's), a small number of
-deploys per day, and a capped escape hatch for when a human genuinely needs staging fresh now.
+Why not on push: `push` on every merge cost 34 staging deploys on 2026-09-10 and 44 on 09-07, each a full `npm ci` +
+`next build` on the 2-vCPU box that serves production. GitHub's `schedule` trigger was measured never to fire here.
+Why not fixed windows: a fix waited a median 12 h on staging for a cut (26 Dec, 92 changes).
 
 ## R1 — `main` never auto-deploys on push
 
-`deploy-linux.yml` has NO automatic trigger (no `on.push`, no `on.schedule`) — only
-`workflow_dispatch`. Merging a PR to `main` moves staging's NEXT deploy, never triggers one.
+`deploy-linux.yml` has NO automatic trigger (no `on.push`, no `on.schedule`), only `workflow_dispatch`.
 
-## R2 — staging deploys in two daily windows, before any per-merge cost
+## R2 — the VPS asks every 10 minutes and deploys only when nothing is in the way
 
-The VPS's root crontab fires `scripts/ops/staging-window-deploy.sh` at 13:30 and 21:30 IST, which
-dispatches `deploy-linux.yml -f slot=staging -f mode=window`. A window dispatch still runs the
-served-vs-head + docs-only skip gate (`decide` job), so a window with nothing new to deploy
-correctly no-ops instead of rebuilding unchanged code — several merges between two windows collapse
-into one deploy.
+The VPS's root crontab runs `scripts/ops/staging-window-deploy.sh` every 10 minutes. It dispatches
+`deploy-linux.yml -f slot=staging -f mode=window` only when `scripts/deploy/staging-due.mjs` says DUE:
 
-## R3 — the manual button is capped at 2/day, always carries a reason
+1. main's head has not moved for 20 minutes, and staging does not already serve it (documents-only changes skipped);
+2. no release proof: none of release-brief, release-preflight, reference-diff-guard, audit-readings or scraper-run-now is
+   queued or running, and no open issue labelled `staging-hold` is in force;
+3. no live data run of the staging slot, no deploy queued or running, 5 minute load below the number of CPUs;
+4. no deploy of the same head ran in the last hour, and fewer than two ran at all, whatever they concluded.
 
-`scripts/ops/deploy-staging-now.sh --reason "<text>"` dispatches `mode=manual` (always deploys
-unconditionally). Capped at 2 dispatches/calendar day; a 3rd is refused with the first two reasons
-printed, unless `--override` (itself logged as an override). This exists so "just deploy it" cannot
-recreate the per-push load this rule removes.
+Anything it cannot read holds the deploy and pages (once an hour), except the served sha: a staging that cannot answer
+may need the code. Every decision is logged with its reason in `/var/log/ipodhan-staging-window.log`.
 
-## R4 — the reliable scheduler is VPS cron, never GitHub `schedule` alone
+## R3 — holding staging by hand
 
-GitHub's `schedule` trigger is best-effort and was proven unreliable on this repo (see the History
-note above). A cron entry on the box itself — the same mechanism already used for the scraper wake
-(item 7 slice 1, #660) — is the only automatic timer this rule relies on. If GitHub's `schedule`
-trigger is ever reintroduced anywhere in this repo, it MUST be treated as a harmless backstop only,
-never the sole scheduler for anything that must actually run.
+A thread proving something on staging between those runs opens an issue labelled `staging-hold` with a line
+`until: <time with Z or +05:30>`, and closes it when done. It expires by itself at that time; a line that cannot be read
+holds until the issue is fixed or closed.
+The automatic hold ends when the release brief ends, so the release thread opens a hold that lasts until the production
+deploy is done.
+
+## R4 — the manual button has no cap, always a reason
+
+`scripts/ops/deploy-staging-now.sh --reason "<text>"` dispatches `mode=manual`. It refuses while a `staging-hold` issue is
+in force unless `--override` (recorded as such). A `gh workflow run ... mode=manual` by hand skips these checks: look for
+a hold and a running proof first.
 
 ## R5 — prod is untouched
 
-The only route to prod remains an explicit human `workflow_dispatch` with `slot=prod` from a
-`release/prod-<date>` branch (W-141, `.claude/rules/branching-model.md`). A `mode=window` dispatch
-against `slot=prod` is refused by a dedicated `decide`-job step, loudly, before any install/build
-step runs — a window must never be able to reach production, cron misconfiguration included.
+The only route to prod remains an explicit `workflow_dispatch` with `slot=prod` from a `release/prod-<date>` branch
+(W-141, `.claude/rules/branching-model.md`). A `mode=window` dispatch against `slot=prod` is refused by the `decide` job.
 
 ## R6 — keep deploys cheap (item 23)
 
-The windowed cadence is still an interim measure for the box's per-deploy cost (full `npm ci` +
-`next build` on a 2-vCPU box). Item 23 (build in CI, ship an artifact so a deploy is unpack-and-flip)
-is the real fix; once landed, cadence matters far less and this rule's window count/frequency should
-be revisited, not assumed permanent.
-
-## This project's concrete values
-
-- Windows: **13:30 and 21:30 IST** (`scripts/deploy-linux.sh`'s `install_staging_window_cron`,
-  `30 13,21 * * *` — no `CRON_TZ=`/`TZ=` prefix, matching the box's system timezone Asia/Calcutta and
-  the existing scraper-wake cron line convention).
-- Cron marker: `# ipodhan-staging-window` (idempotent install, staging slot only — mirrors
-  `install_scraper_cron`'s `# ipodhan-scraper-wake:<SLOT>` pattern).
-- Window payload: `scripts/ops/staging-window-deploy.sh` (VPS-side, never waits on the dispatched run).
-- Manual button: `scripts/ops/deploy-staging-now.sh` (laptop-side, cap 2/day, state under the
-  gitignored `scripts/ops/state/`).
-- Log: `/var/log/ipodhan-staging-window.log`.
-- Full recipe: `docs/ops/prod-ops-recipes.md` §14.
+Each deploy is still a full `npm ci` + `next build` on the serving box. Item 23 (build in CI, ship an artifact) is the
+real fix. The deploy's own refusal of a live scraper run is unchanged.
 
 ## CRITICAL RULES
 
-- MUST NOT add an automatic `push` or `schedule` trigger to `deploy-linux.yml` — staging deploys only
-  via `workflow_dispatch` (`mode=window` from VPS cron, `mode=manual` from a human or the capped button).
-- MUST keep the window cadence driven by VPS cron, never rely on GitHub's `schedule` trigger alone.
-- MUST refuse a `mode=window` dispatch against `slot=prod` — a window must only ever reach staging.
-- MUST keep the manual button's per-day cap and reason requirement — no silent unlimited dispatch path.
-- MUST NOT change the only route to prod (`slot=prod` dispatch from a `release/prod-<date>` branch,
-  W-141) as part of any staging-cadence change.
+- MUST NOT add an automatic `push` or `schedule` trigger to `deploy-linux.yml`.
+- MUST keep the timer on VPS cron and the decision in `staging-due.mjs`, so every hold reason has a test.
+- MUST NOT deploy staging while a release proof or a live data run is going.
+- MUST refuse a `mode=window` dispatch against `slot=prod`.
+- MUST NOT change the only route to prod as part of any staging-cadence change.
