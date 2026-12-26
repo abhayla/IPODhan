@@ -3,7 +3,7 @@ import { planZeroRepair, selectCells, summarizeByIpo, toCsv, type StoredRow } fr
 
 const row = (id: string, over: Record<string, unknown> = {}): StoredRow => ({
   id, ipoId: 'i1', slug: 'x', segment: 'SME', status: 'CLOSED', exchanges: ['NSE'], scope: 'NSE_ONLY', at: '2026-12-10 17:00', order: Number(id.slice(1)),
-  total_subscription: '2.50', ...over,
+  total_subscription: '2.50', shown: false, ...over,
 });
 const blanked = (rows: StoredRow[]) => planZeroRepair(rows).filter((c) => c.action === 'blank').map((c) => `${c.rowId}:${c.column}`);
 const allZero = { qib_subscription: '0.00', nii_subscription: '0.00', retail_subscription: '0.00' };
@@ -44,6 +44,11 @@ describe('stored 0.00 categories (E-sme-sub-zero)', () => {
     expect(blanked([row('r1', { ...allZero, others_subscription: '1.20' })])).toEqual([]);
   });
 
+  it('leaves a part of a proven-false NII zero undecided', () => {
+    const cells = planZeroRepair([row('r1', { ...allZero, b_nii_subscription: '0.00' })]);
+    expect(cells.find((c) => c.column === 'b_nii_subscription')?.action).toBe('undecided');
+  });
+
   it('blanks a zero that follows a figure above zero in the same book, and only there', () => {
     const earlier = row('r1', { qib_subscription: '1.10', retail_subscription: '2.00' });
     expect(blanked([earlier, row('r2', { qib_subscription: '0.00', retail_subscription: '3.00' })])).toEqual(['r2:qib_subscription']);
@@ -52,7 +57,7 @@ describe('stored 0.00 categories (E-sme-sub-zero)', () => {
   });
 
   it('limits to the latest reading or named IPOs, and the summary adds up to the list', () => {
-    const rows = [row('r1', allZero), row('r2', allZero), row('r3', { ...allZero, ipoId: 'i2', slug: 'y', segment: 'MAINBOARD', status: 'OPEN', exchanges: ['NSE', 'BSE'] })];
+    const rows = [row('r1', allZero), row('r2', { ...allZero, shown: true }), row('r3', { ...allZero, shown: true, ipoId: 'i2', slug: 'y', segment: 'MAINBOARD', status: 'OPEN', exchanges: ['NSE', 'BSE'] })];
     const cells = planZeroRepair(rows);
     expect(selectCells(cells, { latestOnly: true }).map((c) => c.rowId)).toEqual(['r2', 'r2', 'r2', 'r3', 'r3', 'r3']);
     expect(selectCells(cells, { slugs: ['y'] }).map((c) => c.slug)).toEqual(['y', 'y', 'y']);

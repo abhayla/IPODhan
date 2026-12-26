@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openRepairDb, queryCurrentDatabase, readExpectDbFlag, writeLedgerFile, type ExecuteLike } from './lib/repair-tool';
+import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import { isUnstatedZero } from '../src/services/subscription-reading-rules';
 
 const TOOL = 'repair-unread-category-zero';
@@ -35,6 +36,7 @@ export const CATEGORY_COLUMNS = [
 export type StoredRow = {
   id: string; ipoId: string; slug: string; segment: string | null; status: string; exchanges: string[] | null;
   scope: string | null; /** reading time, IST */ at: string; /** sort key: newest is largest */ order: number;
+  /** True for the one reading the page shows (see `loadReadings`). */ shown: boolean;
 } & Record<string, unknown>;
 
 export interface Cell {
@@ -73,11 +75,6 @@ const MARKET_MAKER_CEILING = 0.15;
  */
 export function planZeroRepair(rows: readonly StoredRow[]): Cell[] {
   const ordered = [...rows].sort((a, b) => a.order - b.order);
-  const newest = new Map<string, StoredRow>();
-  for (const row of ordered) {
-    const held = newest.get(row.ipoId);
-    if (!held || row.order > held.order || Number(row.total_subscription) > Number(held.total_subscription)) newest.set(row.ipoId, row);
-  }
   const seenPositive = new Set<string>();
   const cells: Cell[] = [];
   for (const row of ordered) {
@@ -108,12 +105,19 @@ export function planZeroRepair(rows: readonly StoredRow[]): Cell[] {
         at: row.at,
         column: times,
         before: row[times],
-        latest: newest.get(row.ipoId) === row,
+        latest: row.shown,
         action,
         reason,
         alsoBlanked: [offered, bid].filter((c) => row[c] !== null && row[c] !== undefined),
       });
     }
+  }
+  // bNII and sNII are parts of NII: beside a false NII zero, their own zeros are not proven either way.
+  const falseNii = new Set(cells.filter((c) => c.action === 'blank' && c.column === 'nii_subscription').map((c) => c.rowId));
+  for (const c of cells) {
+    if (c.action !== 'keep' || !falseNii.has(c.rowId) || !/^[bs]_nii_/.test(c.column)) continue;
+    c.action = 'undecided';
+    c.reason = 'part of an NII zero proven false';
   }
   return cells;
 }
@@ -143,6 +147,33 @@ export function toCsv(cells: readonly Cell[]): string {
   return [head, ...lines].join('\n') + '\n';
 }
 
+/**
+ * Every reading of an IPO that has any zero (the proofs need the history). `shown` is the reading the page shows:
+ * the newest one `readerVisibleSubscription` lets through, in the page's own order.
+ */
+export async function loadReadings(db: ExecuteLike): Promise<StoredRow[]> {
+  const columns = sql.raw(CATEGORY_COLUMNS.flat().map((c) => `subscriptions.${c}`).join(', '));
+  const anyZero = sql.raw(CATEGORY_COLUMNS.map(([times]) => `z.${times} = 0`).join(' or '));
+  const visible = readerVisibleSubscription();
+  const res = await db.execute(sql`
+    select subscriptions.id::text as id, subscriptions.ipo_id::text as "ipoId", i.slug, i.segment::text as segment,
+           i.status::text as status, i.listing_exchanges as exchanges,
+           (exists (select 1 from ipo_details d where d.ipo_id = i.id and d.employee_shares_offered > 0)
+             or exists (select 1 from ipo_reservation r where r.ipo_id = i.id and r.category in ('EMPLOYEE', 'SHAREHOLDER'))) as other_quota,
+           subscriptions.scope::text as scope, subscriptions.total_subscription, subscriptions.others_subscription,
+           to_char((subscriptions."timestamp" at time zone 'UTC') at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') as at,
+           extract(epoch from subscriptions."timestamp")::float8 as "order",
+           (${visible}) and row_number() over (
+             partition by subscriptions.ipo_id
+             order by (${visible}) desc, subscriptions."timestamp" desc, subscriptions.total_subscription desc, subscriptions.id desc
+           ) = 1 as shown,
+           ${columns}
+      from subscriptions join ipos i on i.id = subscriptions.ipo_id
+     where subscriptions.ipo_id in (select z.ipo_id from subscriptions z where ${anyZero})
+     order by subscriptions."timestamp", subscriptions.id`);
+  return (res as unknown as { rows: StoredRow[] }).rows;
+}
+
 const flagValue = (argv: readonly string[], name: string) => argv.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
 
 async function main(): Promise<void> {
@@ -160,22 +191,9 @@ async function main(): Promise<void> {
   }
   await openRepairDb(db as ExecuteLike, { apply, allowProd: argv.includes('--allow-prod'), toolName: TOOL });
 
-  const columns = CATEGORY_COLUMNS.flat().join(', s.');
-  const anyZero = CATEGORY_COLUMNS.map(([times]) => `s.${times} = 0`).join(' or ');
-  // Every reading of an IPO that has any zero: the proofs and "latest" need the whole history.
-  const res = await db.execute(
-    sql.raw(`select s.id::text as id, s.ipo_id::text as "ipoId", i.slug, i.segment::text as segment, i.status::text as status,
-                    i.listing_exchanges as exchanges,
-                    (exists (select 1 from ipo_details d where d.ipo_id = i.id and d.employee_shares_offered > 0)
-                      or exists (select 1 from ipo_reservation r where r.ipo_id = i.id and r.category in ('EMPLOYEE', 'SHAREHOLDER'))) as other_quota, s.scope::text as scope, s.total_subscription, s.others_subscription,
-                    to_char((s."timestamp" at time zone 'UTC') at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') as at,
-                    extract(epoch from s."timestamp")::float8 as "order", s.${columns}
-               from subscriptions s join ipos i on i.id = s.ipo_id
-              where s.ipo_id in (select s.ipo_id from subscriptions s where ${anyZero})`)
-  );
   const slugs = flagValue(argv, '--slugs')?.split(',').filter(Boolean);
   const latestOnly = argv.includes('--latest-only');
-  const cells = selectCells(planZeroRepair((res as unknown as { rows: StoredRow[] }).rows), { latestOnly, slugs });
+  const cells = selectCells(planZeroRepair(await loadReadings(db as ExecuteLike)), { latestOnly, slugs });
   const fixes = cells.filter((c) => c.action === 'blank');
   const summary = summarizeByIpo(cells);
   const out = flagValue(argv, '--out') ?? path.join(SCRAPER_ROOT, 'evidence', `${TOOL}-${Date.now()}.csv`);
@@ -194,7 +212,8 @@ async function main(): Promise<void> {
     await db.transaction(async (tx) => {
       for (const f of fixes) {
         const set = [f.column, ...f.alsoBlanked].map((c) => `${c} = null`).join(', ');
-        await tx.execute(sql`update subscriptions set ${sql.raw(set)} where id = ${f.rowId}::uuid`);
+        // Only while the cell is still 0: a figure written since the read is left alone.
+        await tx.execute(sql`update subscriptions set ${sql.raw(set)} where id = ${f.rowId}::uuid and ${sql.raw(f.column)} = 0`);
       }
     });
   }
