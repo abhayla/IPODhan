@@ -8,6 +8,7 @@
 
 import { AlertCircle, TrendingDown, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { BLANK_TEXT } from '@/lib/ipo-detail/blank-reason';
 import { computeEquityDilution } from '@/lib/utils/kpi-calculations';
 
 /** One promoter as named in the offer document (`promoters`). */
@@ -42,6 +43,8 @@ interface PromoterHoldingSectionProps {
   acquisitionRanges?: PromoterAcquisitionRangeView[];
   /** Whether a pre-IPO placement was made (`ipo_details.pre_ipo_placement`). */
   preIpoPlacement?: boolean | null;
+  /** Printed in place of a blank holding figure: `holdingBlankText` of the page's blank reasons. */
+  blankText?: string;
   /** Aggregate promoter holding (`ipo_details.promoter_shares_held`). */
   promoterSharesHeld?: number | null;
   /**
@@ -81,6 +84,7 @@ export function PromoterHoldingSection({
   promoters = [],
   acquisitionRanges = [],
   preIpoPlacement = null,
+  blankText = BLANK_TEXT.UNCONFIRMED,
   promoterSharesHeld = null,
   promoterGroupTransactionsSinceDrhp = null,
 }: PromoterHoldingSectionProps) {
@@ -105,7 +109,7 @@ export function PromoterHoldingSection({
                 Promoter Holding Data Not Available
               </h3>
               <p className="text-sm text-muted-foreground mt-1">
-                Promoter shareholding information is not yet available for this IPO.
+                {blankText}
               </p>
             </div>
           </div>
@@ -143,7 +147,7 @@ export function PromoterHoldingSection({
                 </p>
               ) : (
                 <p className="text-sm text-muted-foreground italic">
-                  Pre-IPO data not available
+                  {blankText}
                 </p>
               )}
             </div>
@@ -159,7 +163,7 @@ export function PromoterHoldingSection({
                 </p>
               ) : (
                 <p className="text-sm text-muted-foreground italic">
-                  Post-IPO data not available yet
+                  {blankText}
                 </p>
               )}
             </div>

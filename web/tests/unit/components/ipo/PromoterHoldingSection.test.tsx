@@ -11,6 +11,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { holdingBlankText } from '@/lib/ipo-detail/blank-reason';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
 
 describe('PromoterHoldingSection', () => {
@@ -160,7 +161,7 @@ describe('PromoterHoldingSection', () => {
       ).toBeInTheDocument();
       expect(
         screen.getByText(
-          /Promoter shareholding information is not yet available for this IPO/i
+          'Not confirmed yet'
         )
       ).toBeInTheDocument();
 
@@ -179,10 +180,17 @@ describe('PromoterHoldingSection', () => {
       );
 
       expect(screen.getByText('75.00%')).toBeInTheDocument();
-      expect(screen.getByText('Post-IPO data not available yet')).toBeInTheDocument();
+      expect(screen.getByText('Not confirmed yet')).toBeInTheDocument();
 
       // Should not show dilution section
       expect(screen.queryByText('Equity Dilution')).not.toBeInTheDocument();
+    });
+
+    it('prints the reason the page gives in place of a blank figure after the issue', () => {
+      const blankText = holdingBlankText({ promoterHolding: 'AWAITS_FINAL_PROSPECTUS' });
+      render(<PromoterHoldingSection promoterHoldingPreIssue={75.0} promoterHoldingPostIssue={null} blankText={blankText} />);
+      expect(screen.getByText('Awaiting the final prospectus')).toBeInTheDocument();
+      expect(screen.queryByText('Not confirmed yet')).not.toBeInTheDocument();
     });
 
     it('should show partial data when only post-issue is available', () => {
@@ -194,7 +202,7 @@ describe('PromoterHoldingSection', () => {
       );
 
       expect(screen.getByText('62.00%')).toBeInTheDocument();
-      expect(screen.getByText('Pre-IPO data not available')).toBeInTheDocument();
+      expect(screen.getByText('Not confirmed yet')).toBeInTheDocument();
 
       // Should not show dilution section
       expect(screen.queryByText('Equity Dilution')).not.toBeInTheDocument();

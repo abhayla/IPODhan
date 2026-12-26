@@ -38,7 +38,7 @@ const DYNAMIC_SITES: Record<string, { table: string; columns: string[] }> = {
   'details[shareCol] = shareValue': {
     table: 'ipo_details',
     columns: [
-      'marketMakerShares', 'employeeDiscount', 'sharesPreIssue', 'sharesPostIssue',
+      'marketMakerShares', 'employeeDiscount', 'sharesPreIssue', 'sharesPostIssue', 'netOfferShares',
       'qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered', 'employeeSharesOffered',
     ],
   },
