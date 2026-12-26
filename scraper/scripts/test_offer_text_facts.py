@@ -1,5 +1,4 @@
 """Document reading PR 3b: offer_text_facts.py on real pages of the Appl Containers RHP."""
-import pytest
 import copy
 import json
 import pathlib
@@ -1267,3 +1266,34 @@ def test_the_price_band_advert_description_is_cleaned_too():
 ])
 def test_capitals_in_a_sentence_are_kept(value):
     assert o._without_print_noise(value) == value
+
+
+def _marked_strengths(*headings, marks=None):
+    """A strengths section whose headings carry a number or bullet set left of the words."""
+    def line(words, bold, top):
+        return {"words": [{"text": t, "x0": x, "x1": x + 200, "bold": bold} for t, x in words], "top": top,
+                "bottom": top + 10}
+
+    lines = [line([("OUR COMPETITIVE STRENGTHS", 72)], True, 0)]
+    for n, heading in enumerate(headings):
+        mark = marks[n] if marks else "%d." % (n + 1)
+        words = ([(mark, 72)] if mark else []) + [(heading, 90)]
+        lines += [line(words, True, 20 + 40 * n), line([("We have built this over many years.", 90)], False, 30 + 40 * n)]
+    lines.append(line([("OUR BUSINESS STRATEGY", 72)], True, 500))
+    return [i["text"] for i in o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: lines)["items"]]
+
+
+@pytest.mark.parametrize("at", [0, 2, 3])
+@pytest.mark.parametrize("bullet", [None, "•"])
+def test_a_listed_strength_that_reads_as_a_table_head_refuses_the_whole_list(at, bullet):
+    # E-strengths-table-like-heading: it used to be dropped, publishing the list one strength short.
+    headings = ["A widely known consumer brand", "A wide distribution network", "An experienced management team",
+                "A diversified product portfolio"]
+    headings[at] = "Leadership as of today in our segment"
+    assert _marked_strengths(*headings, marks=[bullet] * 4 if bullet else None) == []
+
+
+def test_an_unmarked_table_head_inside_a_numbered_list_is_still_skipped():
+    got = _marked_strengths("A widely known consumer brand", "Particulars of our capacity",
+                            "An experienced management team", marks=["1.", None, "2."])
+    assert [t.split(".")[0] for t in got] == ["A widely known consumer brand", "An experienced management team"]

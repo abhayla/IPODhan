@@ -2812,12 +2812,16 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         r"^\s*(?:WE ARE A\b|Our Company (?:is|processes|manufactures|operates|provides|"
         r"designs|develops|owns|distributes)\b)", re.I))
     desc = None
+    cut_short = False
     if bd_start >= 0:
         buf = []
         for ln in lines[bd_start:bd_start + 8]:
             if re.match(r"^\s*THE (?:ISSUE|OFFER) IS BEING MADE", ln, re.I):
                 break
             buf.append(ln.strip())
+        else:
+            # The window ran out before the line that closes the paragraph, part way through a sentence.
+            cut_short = not buf[-1].endswith((".", "!", "?"))
         desc = offer_text_facts._without_print_noise(" ".join(buf).strip())
     spliced = False
     if desc:
@@ -2825,6 +2829,8 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     if desc and _RISK_TEXT_RX.search(desc):
         # A two-column advert can run the risk factors into the business paragraph.
         emit.null("business_description", "description_is_risk_text", page_for(bd_start))
+    elif cut_short:
+        emit.null("business_description", "description_cut_short", page_for(bd_start))
     elif spliced and (not desc or len(desc) < 60):
         emit.null("business_description", "description_column_splice", page_for(bd_start))
     else:
