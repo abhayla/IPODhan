@@ -22,6 +22,7 @@ import {
   withholdDisagreeingMetrics,
   expandWithheldMetrics,
   decidePairedPersist,
+  type MetricSeries,
   CROSS_DOC_TOLERANCE,
 } from '../../../src/services/cross-document-agreement';
 import {
@@ -286,21 +287,45 @@ describe('cross-document agreement — units (MAJOR-3)', () => {
     expect(r.agree).toBe(true);
   });
 
-  it('refuses the comparison when one document has no parseable unit', () => {
+  it('refuses the comparison when the offer document has no parseable unit', () => {
     const r = checkCrossDocumentAgreement(
       { pat_by_fy: { '2026': 1047.88 } },
       { pat_by_fy: { '2026': 1047.88 } },
       undefined,
       'PRICE_BAND_AD',
       'RHP',
-      null,
-      'MILLION'
+      'MILLION',
+      null
     );
     expect(r.agree).toBe(false);
-    expect(r.skipped_cross_document_unit_unknown).toContain('PRICE_BAND_AD');
+    expect(r.skipped_cross_document_unit_unknown).toContain('RHP');
     expect(r.comparedCount).toBe(0);
     // Not a disagreement either — there is nothing to blame on a metric.
     expect(r.disagreeingMetrics).toEqual([]);
+  });
+
+  const paired = (ad: MetricSeries, rhp: MetricSeries, adUnit: 'LAKH' | null) =>
+    checkCrossDocumentAgreement(ad, rhp, undefined, 'PRICE_BAND_AD', 'RHP', adUnit, 'LAKH');
+
+  // Neptune Holidays and Apar Advertisers: the price band advert prints no money
+  // amount and so no unit; refusing the pair blanked 25 fields on two pages.
+  it('needs no unit when the advert states no amount series', () => {
+    const r = paired({}, { pat_by_fy: { '2026': 1047.88 } }, null);
+    expect(r.agree).toBe(true);
+    expect(decidePairedPersist(r)).toEqual({ proceed: true, exitCode: 0, reason: null, withhold: [] });
+  });
+
+  it('withholds only the money series when the advert has amounts and no unit', () => {
+    const r = paired(
+      { pat_by_fy: { '2026': 1047.88 }, eps_basic_by_fy: { '2026': 12.78 } },
+      { pat_by_fy: { '2026': 1047.88 }, eps_basic_by_fy: { '2026': 12.78 } },
+      null
+    );
+    const d = decidePairedPersist(r);
+    expect(d.proceed).toBe(true);
+    expect(d.withhold).toEqual(['pat_by_fy']);
+    expect(r.comparedCount).toBe(1);
+    expect(expandWithheldMetrics(d.withhold)).toContain('total_income_by_fy');
   });
 });
 
@@ -312,8 +337,8 @@ describe('paired-run decision (MAJOR-1)', () => {
       undefined,
       'PRICE_BAND_AD',
       'RHP',
-      null,
-      'MILLION'
+      'MILLION',
+      null
     );
     const d = decidePairedPersist(agreement);
 
