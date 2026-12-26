@@ -37,9 +37,22 @@ describe('holdingAfterReason', () => {
     expect(reason({ status: 'UPCOMING' })).toBe('AWAITS_FINAL_PRICE');
   });
 
-  it('says the final prospectus is awaited once bidding is over and only the RHP is held', () => {
-    expect(reason({ status: 'LISTED' })).toBe('AWAITS_FINAL_PROSPECTUS');
+  it('awaits the final prospectus once bidding closes, and after listing says we do not have it', () => {
     expect(reason({ status: 'CLOSED' })).toBe('AWAITS_FINAL_PROSPECTUS');
+    expect(reason({ status: 'LISTED' })).toBe('NO_FINAL_PROSPECTUS');
+    expect(reason({ status: 'POSTPONED' })).toBeUndefined();
+  });
+
+  it('gives no reason where any document, a draft included, gave the figure', () => {
+    const drhp = { ...rhp, id: 'd', type: 'DRHP' };
+    expect(reason({ documents: [drhp], states: [state({ s: 'VALUE' }, { documentId: 'd' })] })).toBeUndefined();
+  });
+
+  it('needs every RHP on file to agree', () => {
+    const two = [rhp, { ...rhp, id: 'rhp2' }];
+    expect(reason({ documents: two })).toBeUndefined();
+    expect(reason({ documents: two, states: [state(awaitsPrice), state({ s: 'MISSED' }, { documentId: 'rhp2' })] })).toBeUndefined();
+    expect(reason({ documents: two, states: [state(awaitsPrice), state(awaitsPrice, { documentId: 'rhp2' })] })).toBe('AWAITS_FINAL_PRICE');
   });
 
   it('gives no price reason once a prospectus is held, read or not', () => {
@@ -71,7 +84,7 @@ describe('holdingAfterReason', () => {
 
   it('says when no RHP or Prospectus is held', () => {
     expect(reason({ documents: [{ ...rhp, type: 'DRHP' }], states: [] })).toBe('NO_OFFER_DOCUMENT');
-    expect(reason({ documents: [], states: [], hasPre: false })).toBe('NO_OFFER_DOCUMENT');
+    expect(reason({ documents: [], states: [], hasPre: false })).toBeUndefined();
   });
 });
 
@@ -93,6 +106,6 @@ describe('the page', () => {
       { id: 'i', status: 'LISTED', segment: 'SME', offeringType: 'IPO', listingExchanges: ['NSE'], documents: [rhp] } as never,
       { financialData: { promoterHoldingPreIssue: '100' }, statements: [] } as never
     );
-    expect([reasons.promoterHolding, reasons.onlyAfterIssue]).toEqual(['AWAITS_FINAL_PROSPECTUS', true]);
+    expect([reasons.promoterHolding, reasons.onlyAfterIssue]).toEqual(['NO_FINAL_PROSPECTUS', true]);
   });
 });

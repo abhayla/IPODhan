@@ -170,6 +170,7 @@ test('the reason wording and keys come from the list the page uses', () => {
     ...list2184.texts,
     AWAITS_FINAL_PRICE: 'Set once the final issue price is fixed',
     AWAITS_FINAL_PROSPECTUS: 'Awaiting the final prospectus',
+    NO_FINAL_PROSPECTUS: 'We do not have the final prospectus yet',
     NO_OFFER_DOCUMENT: 'We do not have the RHP or Prospectus yet',
   });
   const live = new URL('../../web/lib/ipo-detail/blank-reason.ts', import.meta.url);

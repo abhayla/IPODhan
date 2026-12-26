@@ -128,22 +128,27 @@ export function holdingAfterReason(i: {
   failures: EvidenceRows['failures'];
 }): BlankReason | undefined {
   if (i.failures.some((f) => f.fieldName === 'promoterHoldingPostIssue' && refusedColumns([f]).size > 0)) return undefined;
-  const offer = i.documents.filter((d) => FINAL_DOCUMENTS.has(d.type) && d.isActive !== false);
-  if (offer.length === 0) return 'NO_OFFER_DOCUMENT';
-  const answers = offer.flatMap((d) =>
+  const active = i.documents.filter((d) => d.isActive !== false);
+  const answersFor = (d: EvidenceRows['documents'][number]) =>
     i.states
       .filter((s) => s.documentId === d.id && versionAtLeast(s.readerVersion, rereadSinceFor(d.type)))
-      .flatMap((s) => (s.answers[POST_HOLDING] ? [{ type: d.type, ...s.answers[POST_HOLDING]! }] : []))
-  );
-  if (answers.some((a) => a.s === 'VALUE')) return undefined;
+      .flatMap((s) => (s.answers[POST_HOLDING] ? [s.answers[POST_HOLDING]!] : []));
+  // Any document that gave a figure, a draft included, makes this a figure we found and have not saved.
+  if (active.some((d) => answersFor(d).some((a) => a.s === 'VALUE'))) return undefined;
+  const offer = active.filter((d) => FINAL_DOCUMENTS.has(d.type));
+  // Every reason below speaks of the after-issue figure alone, so the one before it must be shown,
+  // except where the company has no promoter at all.
+  if (offer.length === 0) return i.hasPre ? 'NO_OFFER_DOCUMENT' : undefined;
   const latestType = offer.some((d) => d.type === 'PROSPECTUS') ? 'PROSPECTUS' : 'RHP';
-  const latest = answers.find((a) => a.type === latestType);
-  if (latest?.s !== 'STATED_NOT_PRINTED' || !latest.r) return undefined;
-  if (NOTHING_TO_STATE.has(latest.r)) return 'NOT_APPLICABLE';
-  if (latest.r === 'promoters_issuer_states_no_identifiable_promoter') return 'NOT_APPLICABLE';
-  // The price has no bearing on the figure before the issue, so that one must be shown for this to be the reason.
-  if (latest.r !== 'post_issue_holding_awaits_price' || latestType !== 'RHP' || !i.hasPre) return undefined;
-  return i.status === 'UPCOMING' || i.status === 'OPEN' ? 'AWAITS_FINAL_PRICE' : 'AWAITS_FINAL_PROSPECTUS';
+  const latest = offer.filter((d) => d.type === latestType).map((d) => answersFor(d)[0]);
+  const [first] = latest;
+  if (!first?.r || !latest.every((a) => a?.s === 'STATED_NOT_PRINTED' && a.r === first.r)) return undefined;
+  if (NOTHING_TO_STATE.has(first.r) || first.r === 'promoters_issuer_states_no_identifiable_promoter') return 'NOT_APPLICABLE';
+  if (first.r !== 'post_issue_holding_awaits_price' || latestType !== 'RHP' || !i.hasPre) return undefined;
+  if (i.status === 'UPCOMING' || i.status === 'OPEN') return 'AWAITS_FINAL_PRICE';
+  if (i.status === 'CLOSED') return 'AWAITS_FINAL_PROSPECTUS';
+  // A listed company has filed its final prospectus; we do not hold it. A postponed issue has none coming.
+  return i.status === 'LISTED' ? 'NO_FINAL_PROSPECTUS' : undefined;
 }
 
 /**

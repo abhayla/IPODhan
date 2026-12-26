@@ -8,6 +8,7 @@ export type BlankReason =
   | 'NOT_ANNOUNCED_YET'
   | 'AWAITS_FINAL_PRICE'
   | 'AWAITS_FINAL_PROSPECTUS'
+  | 'NO_FINAL_PROSPECTUS'
   | 'NO_OFFER_DOCUMENT'
   | 'NOT_APPLICABLE'
   | 'NOT_IN_FILING'
@@ -18,6 +19,7 @@ export const BLANK_TEXT: Readonly<Record<BlankReason, string>> = {
   NOT_ANNOUNCED_YET: 'Not announced yet',
   AWAITS_FINAL_PRICE: 'Set once the final issue price is fixed',
   AWAITS_FINAL_PROSPECTUS: 'Awaiting the final prospectus',
+  NO_FINAL_PROSPECTUS: 'We do not have the final prospectus yet',
   NO_OFFER_DOCUMENT: 'We do not have the RHP or Prospectus yet',
   NOT_APPLICABLE: 'Not applicable to this IPO',
   NOT_IN_FILING: 'Not stated in the offer document',
@@ -150,6 +152,7 @@ const ORDER: readonly BlankReason[] = [
   'NOT_ANNOUNCED_YET',
   'AWAITS_FINAL_PRICE',
   'AWAITS_FINAL_PROSPECTUS',
+  'NO_FINAL_PROSPECTUS',
   'NO_OFFER_DOCUMENT',
   'NOT_APPLICABLE',
   'NOT_IN_FILING',
