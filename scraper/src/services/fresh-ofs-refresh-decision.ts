@@ -9,6 +9,10 @@
 
 export type RefreshVerdict = 'REFRESH' | 'KEEP_LISTED' | 'KEEP';
 
+/** Lineage methods of a pair this fill wrote itself: it may refresh, correct or blank these, and nothing else. */
+export const OWN_SPLIT_METHODS = ['CHITTORGARH_REPORT_82', 'CHITTORGARH_DETAIL_RESERVED_PART'] as const;
+export const OWN_SPLIT_METHODS_SQL = OWN_SPLIT_METHODS.map((m) => `'${m}'`).join(', ');
+
 export const REFRESHABLE_STATUSES: ReadonlySet<string> = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
 /** Same tolerance as fillFreshOfsIfNull: 0.5% of the report total. */
 export const SPLIT_TOLERANCE = 0.005;
@@ -17,7 +21,7 @@ export interface RefreshInput {
   stored: { fresh: string | null; ofs: string | null };
   report: { fresh: string | null; ofs: string | null };
   status: string | null | undefined;
-  /** Both stored legs have current provenance CHITTORGARH + lineage CHITTORGARH_REPORT_82. */
+  /** Both stored legs have current provenance CHITTORGARH + one of OWN_SPLIT_METHODS. */
   ownFill: boolean;
 }
 

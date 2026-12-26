@@ -185,7 +185,14 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
       deps.logger.warn({ ipoId: c.id, url, err }, 'fresh/OFS fill: issue page not read, stored pair left as it is');
       return 'UNREAD' as const;
     }
-    const pair = proveReservedPartPair({ page: readChittorgarhIssueStructure(html), issueSize: c.issueSize, stored: { fresh: c.storedFresh, ofs: c.storedOfs } });
+    const page = readChittorgarhIssueStructure(html);
+    // A page that answered without its record (a challenge or error page) is unread, not a page that disproves.
+    if (!page.totalShares) {
+      s.failed++;
+      deps.logger.warn({ ipoId: c.id, url }, 'fresh/OFS fill: issue page holds no issue record, stored pair left as it is');
+      return 'UNREAD' as const;
+    }
+    const pair = proveReservedPartPair({ page, issueSize: c.issueSize, stored: { fresh: c.storedFresh, ofs: c.storedOfs } });
     if (!pair) return null;
     const { freshIssue, ofsIssue, marketMakerShares, price } = pair;
     return { values: { freshIssue, ofsIssue }, lineage: { method: 'CHITTORGARH_DETAIL_RESERVED_PART', url, marketMakerShares, price } };

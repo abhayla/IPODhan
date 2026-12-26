@@ -20,7 +20,7 @@ const sobo = (over: Partial<Candidate> = {}) => row('sobo', 'sobo-films-holdings
 const meta = (over: Partial<Candidate> = {}) => row('meta', 'meta-tech-ventures-ipo/3209', '161800000', over);
 const stored = (fresh: string, ofs: string) => ({ hasSplit: true, ownFill: true, storedFresh: fresh, storedOfs: ofs });
 
-async function run(candidates: Candidate[], options?: FreshOfsJobOptions) {
+async function run(candidates: Candidate[], options?: FreshOfsJobOptions, readIssuePage?: (url: string) => Promise<string>) {
   const fill = vi.fn(async () => ({ fresh: true, ofs: true }));
   const refresh = vi.fn(async (_id: string, old: { fresh: string; ofs: string }) => ({ wrote: true as const, old }));
   const blank = vi.fn(async () => 'BLANKED' as const);
@@ -28,6 +28,7 @@ async function run(candidates: Candidate[], options?: FreshOfsJobOptions) {
     fetchReport: async () => [...fixture.reportTableData, ...pad],
     loadCandidates: async () => candidates,
     loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0 }, sizeMismatch: false }),
+    readIssuePage,
     ensureDetailsRow: async () => false,
     isWriteAllowed: async () => true,
     blankOwnPair: blank,
@@ -66,6 +67,15 @@ describe('report-82 fresh/OFS with a reserved (market maker) part', () => {
     const had = await run([meta(stored('121400000.00', '32300000.00'))]);
     expect(had.blank).toHaveBeenCalledWith(expect.objectContaining({ ipoId: 'meta', verdict: 'NET_OF_RESERVED_PART' }));
     expect(had.refresh).not.toHaveBeenCalled();
+  });
+
+  it('keeps a net pair when the issue page answers without its record (a challenge page is not a disproof)', async () => {
+    const read = vi.fn(async () => '<html><body>Checking your browser</body></html>');
+    const r = await run([meta(stored('121400000.00', '32300000.00'))], undefined, read);
+    expect(read).toHaveBeenCalled();
+    expect(r.blank).not.toHaveBeenCalled();
+    expect(r.refresh).not.toHaveBeenCalled();
+    expect(r.summary.failed).toBe(1);
   });
 
   it('replaces the net fresh issue the fill wrote earlier with the full one, before listing', async () => {
