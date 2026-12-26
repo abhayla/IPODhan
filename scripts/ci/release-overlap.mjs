@@ -26,7 +26,7 @@ export function hasOpusPass(body) {
 }
 
 export function isExemptBody(body) {
-  return /Review tier:\s*exempt/i.test(body ?? '');
+  return /^\s*Review tier:\s*exempt/im.test(body ?? '');
 }
 
 // bodies: { [pr]: bodyText }. A PR with no body is unreviewed: absence is never read as a pass.
@@ -76,7 +76,7 @@ export function attributeFiles(units, pulls, cwd = process.cwd()) {
   for (const unit of units) {
     const parents = git(['show', '-s', '--format=%P', unit.sha], cwd).trim().split(' ');
     if (parents.length < 2) {
-      out.push(unit);
+      out.push({ ...unit, commits: unit.sha ? [unit.sha] : [] });
       continue;
     }
     const range = new Set(git(['rev-list', '--no-merges', `${parents[0]}..${unit.sha}`], cwd).split('\n').filter(Boolean));
@@ -86,23 +86,82 @@ export function attributeFiles(units, pulls, cwd = process.cwd()) {
       .filter((m) => range.has(m.head) || (isAncestor(m.head, unit.sha, cwd) && !isAncestor(m.head, parents[0], cwd)))
       .map((m) => ({ ...m, own: git(['rev-list', '--no-merges', m.head, `^${parents[0]}`], cwd).split('\n').filter((c) => range.has(c)) }))
       .sort((a, b) => a.own.length - b.own.length || a.pr - b.pr);
+    const mark = out.length;
     const taken = new Set();
     for (const m of members) {
       const mine = m.own.filter((c) => !taken.has(c));
       mine.forEach((c) => taken.add(c));
-      if (mine.length) out.push({ pr: m.pr, files: filesOf(mine, cwd) });
+      if (mine.length) out.push({ pr: m.pr, files: filesOf(mine, cwd), commits: mine });
     }
     const rest = [...range].filter((c) => !taken.has(c));
-    if (rest.length) out.push({ pr: unit.pr, files: filesOf(rest, cwd) });
+    // The unit's own PR also gets what only a merge commit changed (a conflict fix, or work committed as a
+    // merge) and every file no member brought: a `--no-merges` reading loses both, and with them an overlap.
+    const received = new Set(out.slice(mark).flatMap((e) => e.files));
+    const inMerges = git(['log', '--merges', '--diff-merges=cc', '--format=', '--name-only', `${parents[0]}..${unit.sha}`], cwd).split('\n').filter(Boolean);
+    const restFiles = rest.length ? filesOf(rest, cwd) : [];
+    restFiles.forEach((f) => received.add(f));
+    const own = [...new Set([...restFiles, ...inMerges, ...(unit.files ?? []).filter((f) => !received.has(f))])];
+    if (own.length) out.push({ pr: unit.pr, files: own, commits: rest });
   }
   return out;
+}
+
+// "Reverted" takes a PR out of the review check and the overlap list, so it needs positive proof: a commit in the
+// range that says it reverts or takes out this PR, AND none of the lines the PR added left in its own file (short ones
+// included) or moved, in the main, into another, AND every line it removed back.
+// Anything less certain stays in both.
+export function isReverted(number, commits, prodSha, candidate, cwd = process.cwd()) {
+  if (!commits.length) return false;
+  const names = new RegExp(`(#|\\bPR )${number}\\b`);
+  const messages = git(['log', '--format=%B%x00', `${prodSha}..${candidate}`], cwd).split('\0');
+  if (!messages.some((m) => /^\s*revert\b|\btakes? .*\bout\b|\bleaves the release\b/im.test(m) && names.test(m))) return false;
+  const changes = new Map();
+  let file = null;
+  let inHunk = false;
+  for (const line of git(['show', '--format=', '--no-renames', '--unified=0', ...commits], cwd).split('\n')) {
+    const header = /^diff --git a\/(.+) b\/.+$/.exec(line);
+    if (header) {
+      file = header[1];
+      inHunk = false;
+      if (!changes.has(file)) changes.set(file, { added: new Set(), removed: new Set() });
+    } else if (line.startsWith('@@')) inHunk = true;
+    else if (file && inHunk && /^[+-]/.test(line) && line.slice(1).trim()) changes.get(file)[line[0] === '+' ? 'added' : 'removed'].add(line.slice(1));
+  }
+  const linesAt = (sha, f) => {
+    try {
+      return new Set(execFileSync('git', ['show', `${sha}:${f}`], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n'));
+    } catch {
+      return new Set(); // the file does not exist at that commit
+    }
+  };
+  // A moved file keeps most of its lines in one other file; a single common line elsewhere (an import) does not.
+  const touched = git(['diff', '--name-only', '--no-renames', prodSha, candidate], cwd).split('\n').filter(Boolean);
+  const cache = new Map();
+  const newIn = (g) => {
+    if (!cache.has(g)) {
+      const old = linesAt(prodSha, g);
+      cache.set(g, new Set([...linesAt(candidate, g)].filter((l) => !old.has(l))));
+    }
+    return cache.get(g);
+  };
+  const moved = (f, lines) => lines.length > 0 && touched.some((g) => g !== f && lines.filter((l) => newIn(g).has(l)).length * 2 > lines.length);
+  let added = 0;
+  for (const [f, c] of changes) {
+    const now = linesAt(candidate, f);
+    const before = linesAt(prodSha, f);
+    const mine = [...c.added].filter((l) => !before.has(l));
+    added += mine.length;
+    if (mine.some((l) => now.has(l)) || moved(f, mine.filter((l) => l.trim().length > 25))) return false;
+    for (const l of c.removed) if (before.has(l) && !now.has(l)) return false;
+  }
+  return added > 0;
 }
 
 function filesOf(commits, cwd) {
   return [...new Set(git(['show', '--format=', '--name-only', ...commits], cwd).split('\n').filter(Boolean))];
 }
 
-function isAncestor(a, b, cwd) {
+export function isAncestor(a, b, cwd = process.cwd()) {
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', a, b], { cwd, stdio: 'ignore' });
     return true;

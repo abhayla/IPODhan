@@ -4,8 +4,10 @@
 // It runs the existing gates and audits; it judges nothing they do not, and it never deploys.
 //
 //   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
-//       [--shadow] [--since <iso>] [--out dir]
+//       [--shadow] [--since <iso>] [--out dir] --reviews <file> [--reviews <file> ...]
 // It starts one staging data run and one full test run on the candidate (D163) and waits for both.
+// --reviews the tracker's review records, exported by the thread that runs the release (release-reviews.mjs).
+//           Without them, or with an export older than a day, the review check fails.
 // --shadow  runs beside a release and changes nothing: it starts no workflow. The pre-flight, comparison and audit
 //           checks read the runs already made since --since (default: the candidate's commit time); audit:prod and
 //           the value check only read the public sites. Its verdict says "would be", for comparison with the release.
@@ -15,7 +17,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
-import { assertUnitsListed, attributeFiles, closedPullsSince, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso, unreviewed } from './release-overlap.mjs';
+import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExemptBody, isReverted, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
+import { exportProblem, groupMembers, newestRecord, readReviews, reviewOf } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
 const DATA_RUN_WAIT_MIN = 150;
@@ -62,7 +65,9 @@ export function auditReadings(log) {
       // What follows a dash is this run's numbers, not the check's name: the two slots must match on the name.
       const [head, ...detail] = m[1].split(' \u2014 ');
       const name = head.replace(/\s*\(db=[^)]*\)/, '').trim();
-      failures.set(name, Math.max(failures.get(name) ?? 0, m[2] ? Number(m[2]) : failureSize(detail.join(' ') || m[3]) || 1));
+      // A "9 group(s)" count sits where the pattern above reads it as part of the bracket, so it is read first.
+      const groups = /(\d+) group\(s\)/.exec(line)?.[1];
+      failures.set(name, Math.max(failures.get(name) ?? 0, Number(groups ?? m[2] ?? failureSize(detail.join(' ') || m[3])) || 1));
     }
     out[key] = { code: Number(end[1]), failures };
     from += end.index + end[0].length;
@@ -98,11 +103,14 @@ export function compareFailures(staging, prod, size = () => 0) {
  * Whether a comparison or audit log is the run to read: it printed this slot (the step's own output line, not the
  * echoed script text), the staging run judged against production, and, for staging, served the candidate.
  */
-export function runMatches(log, { slot, candidate, releaseGate }) {
+export function runMatches(log, { slot, candidate, releaseGate, prodSha }) {
   const printed = new RegExp(`slot=${slot} (?:base=https:\\S+ )?release=(\\S+)`).exec(log);
   if (!printed) return false;
   if (releaseGate && !/RELEASE_GATE: true/.test(log)) return false;
-  return slot !== 'staging' || printed[1].includes(candidate.slice(0, 10));
+  // The release folder ends in `git rev-parse --short`, whose length varies, so the folder's sha is the prefix.
+  const served = /-([0-9a-f]{7,40})$/.exec(printed[1])?.[1];
+  if (slot === 'staging') return Boolean(served) && candidate.startsWith(served);
+  return !prodSha || (Boolean(served) && prodSha.startsWith(served));
 }
 
 export function guardLines(log) {
@@ -110,18 +118,6 @@ export function guardLines(log) {
     .split('\n')
     .map((l) => l.replace(/^\S+Z /, ''))
     .filter((l) => /^(Against |  (NEW|NEW-IPO|CHANGED|WORSE|NOT-COMPARED|COUNT) |COVERAGE FAIL|BASELINE FAIL|NO-WORSE FAIL|GUARD ERROR|REFUSED)/.test(l));
-}
-
-/** none = no review claim anywhere; lineOnly = a claim the Review gate never confirmed on that head. */
-export function reviewGaps(pulls, noLine, gatePassed) {
-  const none = [];
-  const lineOnly = [];
-  for (const p of pulls) {
-    if (gatePassed.get(p.number)) continue;
-    if (noLine.has(p.number)) none.push(`#${p.number}: no review line and no passing review gate run`);
-    else lineOnly.push(`#${p.number} at ${p.head.sha.slice(0, 12)}`);
-  }
-  return { none, lineOnly };
 }
 
 /**
@@ -325,39 +321,64 @@ function stagingCheck(candidate, stagingSha) {
   return check('Candidate is on staging', 'FAIL', [`staging serves ${full.slice(0, 12)}, which differs from the candidate in ${code.length} code file(s): ${capped(code, 5).join(', ')}`]);
 }
 
-async function changes(candidate, prodSha) {
+/** Every overlapping file by name; documents and tests are marked, never only counted. */
+export function overlapLines(ov) {
+  const other = (f) => (isDocPath(f) ? ' (document)' : isTestPath(f) ? ' (test)' : '');
+  const source = ov.filter((o) => !other(o.file));
+  const rest = ov.filter((o) => other(o.file));
+  return [
+    `${source.length} source files changed by 2+ PRs; ${rest.length} more are documents or tests`,
+    ...[...source, ...rest].map((o) => `${o.file}${other(o.file)}: ${o.prs.map((n) => `#${n}`).join(' ')}`),
+  ];
+}
+
+/** none = no record proves the final head was reviewed. An exempt or script-only PR needs the gate run instead. */
+export function reviewGaps(pulls, records, gatePassed, contains, all = pulls) {
+  const none = [];
+  for (const p of pulls) {
+    if (gatePassed.get(p.number) && (isExemptBody(p.body) || /^\s*Review:\s*SCRIPT\s*@/im.test(p.body ?? ''))) continue;
+    const got = reviewOf(p, records, all, contains);
+    if (!got.ok) none.push(`#${p.number}: ${got.why}`);
+  }
+  return none;
+}
+
+async function changes(candidate, prodSha, reviewFiles) {
   const units = readCommits(prodSha, candidate);
   const page = (n) => api(`pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${n}`);
   const pulls = pullsInRelease(await closedPullsSince(page, releaseSinceIso(prodSha, candidate)), releaseShas(prodSha, candidate));
   assertUnitsListed(units, pulls);
 
-  const ov = overlaps(attributeFiles(units.filter((c) => c.pr !== null), pulls));
-  const source = ov.filter((o) => !isDocPath(o.file) && !isTestPath(o.file));
-  const overlapCheck = check('Overlapping files', 'LISTED', [
-    `${source.length} source files changed by 2+ PRs; ${ov.length - source.length} more are documents or tests`,
-    ...source.map((o) => `${o.file}: ${o.prs.map((n) => `#${n}`).join(' ')}`),
-  ]);
+  const parts = attributeFiles(units.filter((c) => c.pr !== null), pulls);
+  // A group PR's content is its members, so it is judged through them and never called reverted itself.
+  const reverted = pulls.filter((p) => !groupMembers(p.body).length && isReverted(p.number, parts.filter((e) => e.pr === p.number).flatMap((e) => e.commits), prodSha, candidate));
+  const gone = new Set(reverted.map((p) => p.number));
+  const live = pulls.filter((p) => !gone.has(p.number));
+  const revertedCheck = check('Reverted: in the history, not in the release', reverted.length ? 'LISTED' : 'PASS', reverted.map((p) => `#${p.number} ${p.title}: a commit in the range takes it out and none of its added lines is left`));
+  const overlapCheck = check('Overlapping files', 'LISTED', overlapLines(overlaps(parts.filter((e) => !gone.has(e.pr)))));
 
-  const noLine = new Set(unreviewed(pulls.map((p) => p.number), Object.fromEntries(pulls.map((p) => [p.number, p.body ?? '']))));
   const prLines = [];
   const gatePassed = new Map();
   for (const p of pulls) {
     const runs = await runsOf('review-gate.yml', `&head_sha=${p.head.sha}`);
     gatePassed.set(p.number, runs.some((r) => r.conclusion === 'success'));
-    prLines.push(`#${p.number} ${p.head.sha.slice(0, 12)} review gate ${gatePassed.get(p.number) ? 'passed' : 'DID NOT PASS'}; review line: ${reviewLine(p.body) ?? 'none'}; ${p.title}`);
+    prLines.push(`#${p.number} ${p.head.sha.slice(0, 12)}${gone.has(p.number) ? ' REVERTED' : ''} review gate ${gatePassed.get(p.number) ? 'passed' : 'DID NOT PASS'}; review line: ${reviewLine(p.body) ?? 'none'}; ${p.title}`);
   }
-  const noPr = units.filter((c) => prOfSubject(c.subject) === null);
-  const { none, lineOnly } = reviewGaps(pulls, noLine, gatePassed);
-  for (const c of noPr) none.push(`commit ${c.sha.slice(0, 12)} has no PR: ${c.subject}`);
-  const reviewCheck = check('Changes without a review record', none.length ? 'FAIL' : 'PASS', none);
-  // A runner cannot read the tracker, so a PASS line proves a claim, not a record: the release reviewer (rule R11)
-  // applies UNREVIEWED to each of these.
-  const gateCheck = check('Review line but no passing review gate run (reviewer checks the record)', lineOnly.length ? 'LISTED' : 'PASS', lineOnly);
+
+  const reviewCheck = await guarded('Changes without a review record', () => {
+    const records = readReviews(reviewFiles);
+    const problem = exportProblem(records);
+    const read = `${records.length} review records read; newest ${records.length ? ist(new Date(newestRecord(records))) : 'none'}`;
+    if (problem) return check('Changes without a review record', 'FAIL', [problem, read]);
+    const none = reviewGaps(live, records, gatePassed, (head, sha) => isAncestor(head, sha), pulls);
+    for (const c of units.filter((u) => prOfSubject(u.subject) === null)) none.push(`commit ${c.sha.slice(0, 12)} has no PR: ${c.subject}`);
+    return check('Changes without a review record', none.length ? 'FAIL' : 'PASS', [read, ...none]);
+  });
 
   const migrations = git(['diff', '--name-only', '--diff-filter=A', prodSha, candidate, '--', 'web/drizzle']).split('\n').filter((f) => f.endsWith('.sql'));
   const migrationCheck = check('Migrations, in file order', 'LISTED', migrations.length ? migrations : ['none']);
   const oldestMergedAt = pulls.map((p) => p.merged_at).filter(Boolean).sort()[0] ?? null;
-  return { checks: [reviewCheck, gateCheck, overlapCheck, migrationCheck], prLines, oldestMergedAt };
+  return { checks: [reviewCheck, revertedCheck, overlapCheck, migrationCheck], prLines, oldestMergedAt };
 }
 
 async function preflight(candidate, ref, shadow) {
@@ -373,8 +394,10 @@ async function preflight(candidate, ref, shadow) {
 
 // The run of one slot to judge, with its log. A live brief starts it; a shadow takes the newest finished one the
 // release already made. Either way the log must name the slot, so another slot's run is never read in its place.
-async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate }) {
-  const names = (log) => runMatches(log, { slot, candidate, releaseGate: inputs.release_gate === 'true' });
+async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate, prodSha }) {
+  // The comparison guard prints its code folder, not what production serves, so only the audit run is tied to it.
+  const tied = workflow === 'audit-readings.yml' ? prodSha : undefined;
+  const names = (log) => runMatches(log, { slot, candidate, releaseGate: inputs.release_gate === 'true', prodSha: tied });
   const jobOf = async (run) => {
     const job = (await jobLogs(run.id)).find((j) => names(j.log));
     return job ? { run, log: job.log, conclusion: job.conclusion } : null;
@@ -396,6 +419,11 @@ async function comparison(ref, mode) {
   let status = 'PASS';
   // Production first: the staging run is judged against the stored production run.
   for (const inputs of [{ slot: 'prod' }, { slot: 'staging', release_gate: 'true' }]) {
+    if (inputs.slot === 'prod' && mode.prodIsCandidate) {
+      status = 'NOT RUN';
+      lines.push('production already serves the candidate: a production run now would compare the candidate with itself');
+      continue;
+    }
     const got = await slotRun('reference-diff-guard.yml', ref, inputs.slot, inputs, mode);
     if (!got) {
       if (!mode.shadow) return check(name, 'FAIL', [...lines, `the ${inputs.slot} run is not of this slot and candidate`]);
@@ -483,10 +511,11 @@ async function main() {
     options: {
       candidate: { type: 'string' }, ref: { type: 'string', default: 'main' }, 'prod-sha': { type: 'string' },
       shadow: { type: 'boolean', default: false }, since: { type: 'string' }, out: { type: 'string', default: 'release-brief' },
+      reviews: { type: 'string', multiple: true, default: [] },
     },
   });
   if (!args.candidate || !process.env.GH_TOKEN) {
-    console.error('usage: GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref branch] [--prod-sha sha] [--shadow] [--since iso]');
+    console.error('usage: GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref branch] [--prod-sha sha] [--shadow] [--since iso] --reviews file...');
     process.exit(2);
   }
   const { shadow } = args;
@@ -495,13 +524,13 @@ async function main() {
   const candidate = git(['rev-parse', `${args.candidate}^{commit}`]);
   const prodSha = git(['rev-parse', `${args['prod-sha'] ?? (await servedSha(PROD))}^{commit}`]);
   const stagingSha = await servedSha(STAGING);
-  const mode = { shadow, candidate, since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
+  const mode = { shadow, candidate, prodSha, prodIsCandidate: candidate.startsWith(await servedSha(PROD)), since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
   if (!shadow) {
     const head = (await api(`commits/${encodeURIComponent(args.ref)}`)).sha;
     if (head !== candidate) throw new Error(`--ref ${args.ref} is at ${head.slice(0, 12)}, not at the candidate: the runs it starts would check other code`);
   }
 
-  const change = await changes(candidate, prodSha);
+  const change = await changes(candidate, prodSha, args.reviews);
   const checks = [];
   checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
   // Both start now, beside the staging proof. The comparison and audits wait for the data run: they read what it wrote.

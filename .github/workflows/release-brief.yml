@@ -5,6 +5,8 @@ run-name: Release brief ${{ inputs.candidate }}
 # check; the release review (REL) reads that brief. It starts a staging data run (scraper-run-now.yml), a full test
 # run (pr-gate.yml), release-preflight.yml, reference-diff-guard.yml and audit-readings.yml and reads their results.
 # Staging does not redeploy while this run is going (scripts/deploy/staging-due.mjs). It never deploys: deploy-linux.yml stays the only door, with its own gates.
+# A runner cannot read the tracker, so this workflow has no review records and its review check fails: the brief
+# that can say GO-READY is run by the release thread with --reviews (docs/ops/prod-ops-recipes.md).
 # Dispatch with candidate = the sha staging serves and ref = a branch whose head is that sha.
 # It waits on runs of the self-hosted runner, so it runs on a GitHub-hosted runner (waiting there blocks nothing).
 on:
