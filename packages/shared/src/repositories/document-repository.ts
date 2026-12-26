@@ -444,14 +444,24 @@ export class DocumentRepository
     }
   }
 
-  async setFilingDateForRhp(ipoId: string, filingDate: string): Promise<number> {
+  async setFilingDateForRhp(
+    ipoId: string,
+    filingDate: string,
+    options: { onlyIfBlank?: boolean } = {}
+  ): Promise<number> {
     try {
-      const { and } = await import('drizzle-orm');
+      const { and, isNull } = await import('drizzle-orm');
 
       const updated = await this.db
         .update(documents)
         .set({ filingDate, updatedAt: new Date() })
-        .where(and(eq(documents.ipoId, ipoId), eq(documents.type, 'RHP')))
+        .where(
+          and(
+            eq(documents.ipoId, ipoId),
+            eq(documents.type, 'RHP'),
+            options.onlyIfBlank ? isNull(documents.filingDate) : undefined
+          )
+        )
         .returning({ id: documents.id });
 
       if (updated.length > 0) {

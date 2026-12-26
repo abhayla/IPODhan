@@ -68,7 +68,7 @@ def records(pages):
     rows, refused = L.period_rows(pages)
     shown = {(metric, r["periodEnd"]) for r in rows for metric in r["cells"]}
     reads = list(L.position_rows(pages)) + list(K._rows([(p["i"], p["text"]) for p in pages]))
-    reads = kpi_confirm.apply(reads, pages)
+    reads = K.prefer_adjusted_nav(kpi_confirm.apply(reads, pages))
     differ = {(f, p) for f, p, _b, why in refused if why == "printed_values_differ"}
     consolidated = {(r[0], r[1]) for r in reads if r[3] == "consolidated"}
     # A figure the reader proves (two places, say the RHP and the prospectus) confirms as well as one place does.

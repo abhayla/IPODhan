@@ -2259,9 +2259,37 @@ describe('filing-persister — W-73 risk factors / acquisition ranges / filing d
       fromAd.deps
     );
     expect(wAd.setFilingDate).toHaveBeenCalledTimes(1);
-    const arg = wAd.setFilingDate.mock.calls[0][0] as { docType: string };
+    const arg = wAd.setFilingDate.mock.calls[0][0] as { docType: string; onlyIfBlank?: boolean };
     expect(arg.docType).toBe('RHP');
     expect(arg.docType).not.toBe('PRICE_BAND_AD');
+    // The RHP's own cover is the one home of its date: an advert only fills a blank.
+    expect(arg.onlyIfBlank).toBe(true);
+  });
+
+  // Ujin Pharma, 26 Dec 2026: OCR of the scanned advert read "December 11" as "December 1"
+  // and the page showed "RHP filed 1 Dec" over an RHP whose cover says December 11.
+  it('(4b) does not write a filing date OCR read off a scanned price-band advert', async () => {
+    const s = makeDeps();
+    const w = withW73Writers(s);
+    const extraction = w73Extraction('PRICE_BAND_AD');
+    extraction.fields.rhp_filing_date = {
+      value: '2026-12-01',
+      page: 0,
+      check: { name: 'rhp_filed_before_open', passed: true },
+      source_text: 'OCR',
+      ocr_confidence: 0.765,
+    };
+
+    const summary = await persistFilingExtraction(
+      IPO_ID,
+      extraction,
+      { docType: 'PRICE_BAND_AD', documentId: 'the-ad-document-id', apply: true },
+      s.deps
+    );
+
+    expect(w.setFilingDate).not.toHaveBeenCalled();
+    expect(summary.written.documents).toBeUndefined();
+    expect(summary.skipped_no_column.some((x) => x.startsWith('rhp_filing_date (scanned advert'))).toBe(true);
   });
 
   it('(5) writes none of the three when the IPO row is scraper_locked', async () => {
