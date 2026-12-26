@@ -76,7 +76,7 @@ export type CorrigendumSuggestionRunner = (args: {
   ipoId: string;
   documentId: string;
   pdfPath: string;
-}) => Promise<RecordResult>;
+}) => Promise<RecordResult & { unread?: boolean }>;
 
 /** Read one stored corrigendum and record its suggestions. Idempotent per document. */
 export function buildCorrigendumSuggestionRunner(
@@ -94,6 +94,7 @@ export function buildCorrigendumSuggestionRunner(
         'Corrigendum read yielded 0 suggestions — no correction pattern matched; needs a human look'
       );
     }
-    return result;
+    // A read that gave no text proves nothing, so the caller must not file it as read.
+    return { ...result, unread: !pages.some((p) => p.text.trim().length > 0) };
   };
 }

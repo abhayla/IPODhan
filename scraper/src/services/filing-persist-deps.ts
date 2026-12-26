@@ -14,7 +14,9 @@
  * field-protection filter.
  */
 
-import { hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
+import { legsToBlank, sharesTimesPriceUnproven, type DiscountedSplitRead, type SplitLeg } from './discount-split-clear.js';
+import logger from '../utils/logger.js';
+import { hasUncheckedCorrigendum, heldByCorrigendum } from './unchecked-corrigendum.js';
 import { shareFactSwitches } from './filing-share-facts.js';
 import { ReservationRepository } from '../repositories/reservation-repository.js';
 import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
@@ -107,9 +109,81 @@ export async function blankUnverifiedPair(
   });
 }
 
+const LEGS = [
+  { column: 'freshIssue', sqlColumn: 'fresh_issue' },
+  { column: 'ofsIssue', sqlColumn: 'ofs_issue' },
+] as const;
+
+/** E-discount-known-late: blanks amounts worked out as shares x price once a discount makes that wrong. */
+export async function blankWorkedOutSplit(database: TxDb, input: DiscountedSplitRead): Promise<SplitLeg[]> {
+  const num = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number(v));
+  const cleared: SplitLeg[] = [];
+  await database.transaction(async (tx) => {
+    const hold = (await lockAndReadFieldHolds(tx as never, [input.ipoId], protectionTableName('ipo_details', ''))).get(input.ipoId);
+    if (!hold || hold.hidden || hold.writeBlocked) return;
+    const [row] = (
+      await tx.execute(sql`
+        SELECT fresh_issue, ofs_issue, employee_discount, employee_shares_offered
+          FROM ipo_details WHERE ipo_id = ${input.ipoId}::uuid LIMIT 1`)
+    ).rows as unknown as Array<Record<string, unknown>>;
+    if (!row) return;
+    const discount = input.documentDiscount ?? num(row.employee_discount);
+    const portion = input.documentEmployeePortion || Number(row.employee_shares_offered ?? 0) > 0;
+    if (!sharesTimesPriceUnproven(discount, portion)) return;
+    const marks = (
+      await tx.execute(sql`
+        SELECT field_name FROM field_sources
+         WHERE ipo_id = ${input.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+           AND field_name IN ('freshIssue', 'ofsIssue') AND source = 'DRHP' AND data_lineage->>'workedOut' = 'true'`)
+    ).rows as unknown as Array<{ field_name: SplitLeg }>;
+    const legs = legsToBlank(
+      { freshIssue: num(row.fresh_issue), ofsIssue: num(row.ofs_issue) },
+      new Set(marks.map((m) => m.field_name))
+    );
+    for (const { column, sqlColumn } of LEGS) {
+      if (!legs.includes(column) || input.written.has(column) || hold.protectedFields.has(column)) continue;
+      const [source] = (
+        await tx.execute(sql`
+          SELECT source FROM field_sources
+           WHERE ipo_id = ${input.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = '' AND field_name = ${column}
+           LIMIT 1`)
+      ).rows as unknown as Array<{ source: string | null }>;
+      // A zero partner carries no mark of its own; an admin's is still kept.
+      if (source?.source === 'ADMIN') continue;
+      // A receipt recorded before this rule would let the field walk supply the blanked amount again.
+      await tx.execute(sql`
+        DELETE FROM document_field_receipts r USING documents d, ipo_details i
+         WHERE r.document_id = d.id AND d.ipo_id = ${input.ipoId}::uuid AND i.ipo_id = d.ipo_id
+           AND r.table_name = 'ipo_details' AND r.field_name = ${column}
+           AND r.value ~ '^[0-9]+([.][0-9]+)?$' AND r.value::numeric = i.${sql.identifier(sqlColumn)}`);
+      await (tx as unknown as typeof db)
+        .update(schema.ipoDetails)
+        .set({ [column]: null, updatedAt: sql`now()` })
+        .where(eq(schema.ipoDetails.ipoId, input.ipoId));
+      await tx.execute(sql`
+        WITH gone AS (
+          DELETE FROM field_sources
+           WHERE ipo_id = ${input.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = '' AND field_name = ${column}
+          RETURNING *)
+        INSERT INTO field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
+        SELECT g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g),
+               'worked out as shares x price, which an employee discount does not allow' FROM gone g`);
+      await tx.execute(sql`
+        UPDATE ipo_field_plan SET state = 'PENDING', next_due_at = now(), reason_code = NULL,
+               cause = 'shares x price amount blanked for an employee discount', updated_at = now()
+         WHERE ipo_id = ${input.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+           AND field_name = ${sqlColumn} AND state = 'SUPPLIED'`);
+      cleared.push(column);
+    }
+  });
+  if (cleared.length > 0) logger.info({ ipoId: input.ipoId, cleared }, '[blankWorkedOutSplit] shares x price amounts blanked');
+  return cleared;
+}
+
 export function makeIpoDetailsWriter(): IpoDetailsWriter & OwnPairBlanker {
   return {
     blankOwnFreshOfsPair: (pair) => blankUnverifiedPair(db as never, pair),
+    blankWorkedOutSplit: (read) => blankWorkedOutSplit(db as never, read),
     async upsert(ipoId, values, opts) {
       // §9.2 item 19: the conflict-update never replaces an admin-held ipo_details field; the hold
       // is re-read under the ipos row lock inside this transaction (field-hold.ts).
@@ -478,6 +552,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
       }));
     },
     corrigendumOnFile: (ipoId: string) => hasUncheckedCorrigendum(db, ipoId),
+      heldByCorrigendum: (ipoId: string) => heldByCorrigendum(db, ipoId),
     async markReceiptsStale(documentId: string, tableName: string) {
       // The RHP is read before the advert inside one cycle, so a new mark queues the RHP again. An already
       // marked list changes nothing, so this cannot loop.

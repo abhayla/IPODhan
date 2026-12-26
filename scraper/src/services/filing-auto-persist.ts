@@ -2428,7 +2428,17 @@ async function runCorrigendumPass(
       const rec = await deps.runCorrigendumSuggestions({ ipoId: ipo.id, documentId: doc.id, pdfPath });
       result.corrigendaRead++;
       result.corrigendumSuggestions += rec.inserted;
-      await deps.setDocumentExtractionState({ documentId: doc.id, status: 'COMPLETED', error: null, retryCount: 0 });
+      await deps.setDocumentExtractionState(
+        rec.unread
+          ? {
+              documentId: doc.id,
+              status: 'FAILED',
+              // Held until the reader changes (#959), then read again: an empty read is never final.
+              error: withFailedVersion('corrigendum_read_empty: no text on any page', deps.version ?? EXTRACTOR_VERSION, doc.sha256),
+              retryCount: (doc.retryCount ?? 0) + 1,
+            }
+          : { documentId: doc.id, status: 'COMPLETED', error: null, retryCount: 0 }
+      );
       logger.info(
         { ipoId: ipo.id, documentId: doc.id, parsed: rec.parsed, inserted: rec.inserted, duplicates: rec.duplicates },
         '[OD-90] corrigendum read: suggestions recorded for admin review'
