@@ -220,14 +220,18 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
         netWorth: (gateFinancialData({ status: 'OPEN' }, await data(), evidence) as any).netWorth,
       };
     };
-    const sourceOf = async (fieldName: string) =>
-      (await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, IPO_ID), eq(schema.fieldSources.fieldName, fieldName))))[0].source;
+    // One field name has a source row per table and year, so the row is named in full.
+    const sourceOf = async (tableName: string, rowKey: string, fieldName: string) =>
+      (await db.select().from(schema.fieldSources).where(and(
+        eq(schema.fieldSources.ipoId, IPO_ID), eq(schema.fieldSources.tableName, tableName),
+        eq(schema.fieldSources.rowKey, rowKey), eq(schema.fieldSources.fieldName, fieldName)
+      ))).map((r) => r.source);
     expect(await shown()).toEqual({ income: null, netWorth: null });
 
     await run();
     expect(await shown()).toEqual({ income: '274.74', netWorth: null });
-    expect(await sourceOf('totalIncome')).toBe('CHITTORGARH');
-    expect(await sourceOf('netWorth')).toBe('DRHP');
+    expect(await sourceOf('financial_statements', '2026:RESTATED', 'totalIncome')).toEqual(['CHITTORGARH']);
+    expect(await sourceOf('financial_data', '', 'netWorth')).toEqual(['DRHP']);
     expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
     expect((await shown()).income).toBe('274.74');
   });
