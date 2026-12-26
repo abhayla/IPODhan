@@ -33,10 +33,11 @@ export async function readLockGuard(query) {
 }
 
 async function main() {
-  const { default: pg } = await import('pg');
-  const client = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' });
+  const { createUtcPool } = await import('../lib/pg-utc.mjs');
+  const pool = createUtcPool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  let client;
   try {
-    await client.connect();
+    client = await pool.connect();
     await client.query('BEGIN READ ONLY');
     await client.query("SET LOCAL statement_timeout = '60s'");
     const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
@@ -52,7 +53,8 @@ async function main() {
     console.log(`LOCK_GUARD QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
     return 1;
   } finally {
-    await client.end().catch(() => {});
+    client?.release();
+    await pool.end().catch(() => {});
   }
 }
 

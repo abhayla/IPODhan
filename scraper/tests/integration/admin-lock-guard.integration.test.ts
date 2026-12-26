@@ -254,7 +254,7 @@ describe.skipIf(!DATABASE_URL)('nightly check d_lock_guard_installed', () => {
 
 /** The reading schema-readings.yml prints for staging and production. */
 async function reading(tx: any): Promise<{ ok: boolean; line: string }> {
-  const { readLockGuard } = await import(new URL('../../../scripts/ops/lock-guard-reading.mjs', import.meta.url).href);
+  const { readLockGuard } = await import('../../../scripts/ops/lock-guard-reading.mjs');
   return readLockGuard(async (text: string) => (await tx.execute(sql.raw(text))).rows);
 }
 
