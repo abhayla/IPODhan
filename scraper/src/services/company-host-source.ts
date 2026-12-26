@@ -30,7 +30,7 @@ import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { registrars } from '@ipodhan/shared/db/schema';
-import { classifyByTitle, fileNameFromUrl } from './document-classifier.js';
+import { classifyByTitle, classifyOfferDocumentCover, fileNameFromUrl } from './document-classifier.js';
 import type { DocumentType } from './document-types.js';
 import { loadDownloadAllowlist } from '../config/download-allowlist-loader.js';
 
@@ -702,6 +702,11 @@ export function extractThirdPartyCopyLinks(html: string, pageUrl: string): Compa
     seen.add(l.url);
     return true;
   });
+}
+
+/** OD-375: a copy's type comes from a page field name, so its own cover title must say the same. */
+export function thirdPartyCopyCoverIs(coverText: string, docType: DocumentType): boolean {
+  return classifyOfferDocumentCover(coverText) === docType;
 }
 
 /**

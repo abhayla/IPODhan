@@ -58,7 +58,6 @@ import { coverWebsiteEvidence } from './filing-field-evidence.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import { storeDocument, getStoreDir } from './document-store.js';
 import { verifyDocumentIdentity } from './document-identity-binding.js';
-import { classifyOfferDocumentCover } from './document-classifier.js';
 import { extractCoverText as extractCoverTextFromPdf, judgeCoverText } from './pdf-cover-text.js';
 import { ocrCoverText, type CoverOcr } from './document-cover-ocr.js';
 import {
@@ -82,6 +81,7 @@ import {
   companyInvestorUrls,
   extractVerifierLinks,
   extractThirdPartyCopyLinks,
+  thirdPartyCopyCoverIs,
   extractWebsiteFromCoverText,
   normalizeCompanyUrl,
   isStorableFromCompanyPage,
@@ -1603,7 +1603,7 @@ export class DocumentDiscoveryRunner {
     // it is stored (and outranks the RHP, OD-30), its cover CIN and filing date must bind it to
     // THIS IPO (OD-34 as amended by OD-89). Refused or unverifiable -> not stored, reason logged.
     // OD-375: a copy's type comes from a page field name, so its own cover title must say the same; a zip is refused.
-    if (thirdPartyCopy && (verdict.zipMember || classifyOfferDocumentCover(cover.usable ? (cover.text ?? '') : '') !== docType)) {
+    if (thirdPartyCopy && (verdict.zipMember || !thirdPartyCopyCoverIs(cover.usable ? (cover.text ?? '') : '', docType))) {
       attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: 'rejected:copy_cover_title_differs', url: candidate.url, sha256: verdict.sha256 });
       return null;
     }
