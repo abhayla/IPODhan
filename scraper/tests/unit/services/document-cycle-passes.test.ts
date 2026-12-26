@@ -152,6 +152,7 @@ const FEATURE_FLAGS: {
   ENABLE_FILING_AUTO_PERSIST: boolean;
   ENABLE_UPCOMING_DISCOVERY_RESERVATION: boolean;
   ENABLE_FIELD_PLAN: boolean;
+  ENABLE_NSE_FINAL_PROSPECTUS?: boolean;
 } = {
   ENABLE_FILING_AUTO_PERSIST: true,
   ENABLE_UPCOMING_DISCOVERY_RESERVATION: false,
@@ -159,6 +160,12 @@ const FEATURE_FLAGS: {
   ENABLE_FIELD_PLAN: false,
 };
 vi.mock('../../../src/config/feature-flags.js', () => ({ FEATURE_FLAGS }));
+
+const nseFinalPassMock = vi.fn().mockResolvedValue({ missing: 0, asked: 0, stored: 0 });
+vi.mock('../../../src/services/nse-final-prospectus.js', () => ({
+  runNseFinalProspectusPass: (...args: unknown[]) => nseFinalPassMock(...args),
+  loadIposMissingFinal: vi.fn(),
+}));
 
 vi.mock('../../../src/services/step-ledger.js', () => ({
   initStepLedger: vi.fn().mockResolvedValue(undefined),
@@ -379,6 +386,22 @@ describe('W-102 — the spawn budget object is the SAME instance across both can
     // regardless of phase, so it sees remaining=1, spends it, and the loop
     // stops before ipo-2; the fresh pass then sees the restored 2, then 1.
     expect(observedRemaining).toEqual([1, 2, 1]);
+  });
+});
+
+describe('OD-370 — the cycle asks NSE for missing final prospectuses', () => {
+  afterEach(() => {
+    FEATURE_FLAGS.ENABLE_NSE_FINAL_PROSPECTUS = false;
+  });
+
+  it('runs the pass with the cycle runner only when its switch is on', async () => {
+    await runDocumentCycle({ budgetMs: 999_999, extractionBudgetMs: 999_999 });
+    expect(nseFinalPassMock).not.toHaveBeenCalled();
+
+    FEATURE_FLAGS.ENABLE_NSE_FINAL_PROSPECTUS = true;
+    await runDocumentCycle({ budgetMs: 999_999, extractionBudgetMs: 999_999 });
+    expect(nseFinalPassMock).toHaveBeenCalledTimes(1);
+    expect(nseFinalPassMock.mock.calls[0][0]).toMatchObject({ runner: expect.anything() });
   });
 });
 
