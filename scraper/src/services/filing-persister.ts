@@ -110,6 +110,7 @@ import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
 import {
   BANK_NAME_HOLD_RULE,
+  OFFER_BANKS_RECEIPT_TABLE,
   OFFER_DOCUMENT_BANK_TYPES,
   failedBankRolesInReceipts,
   offerDocumentBanksFromReceipts,
@@ -4646,7 +4647,7 @@ export async function persistFilingExtraction(
         .filter((f) => f.tableName === 'ipo_intermediaries' && f.ruleId === BANK_NAME_HOLD_RULE)
         .map((f) => f.fieldName),
     ]);
-    const offer = (isOfferDocument ? offerBankRows : offerDocumentBanksFromReceipts(receipts)).flatMap((bank) => {
+    const offer = (isOfferDocument ? offerBankRows : offerDocumentBanksFromReceipts((await tableReceipts(OFFER_BANKS_RECEIPT_TABLE)) ?? [])).flatMap((bank) => {
       const normalizedName = rowKeyForName(bank.name);
       return normalizedName === null
         ? []
@@ -4657,6 +4658,7 @@ export async function persistFilingExtraction(
       stored: await storedFor(BANK_ROLES as Set<IntermediaryRole>),
       candidate: documentRows,
       offer,
+      refusedNow: new Set(refusals.filter((r) => r.ruleId === BANK_NAME_HOLD_RULE).map((r) => r.fieldName)),
       refusedRoles,
     });
     if (!fill) return null;
@@ -4816,7 +4818,7 @@ export async function persistFilingExtraction(
   for (const bank of offerBankRows) {
     const key = rowKeyForName(bank.name);
     if (key === null) continue;
-    childReceipts('ipo_intermediaries', `${bank.role}:${key}`, bank, ['name', 'role'], ['offer_document_banks']);
+    childReceipts(OFFER_BANKS_RECEIPT_TABLE, `${bank.role}:${key}`, bank, ['name', 'role'], ['offer_document_banks']);
   }
 
   // BRLM and registrar rows follow the `ipos` columns (item 39); every other role is this document's list.

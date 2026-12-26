@@ -16,6 +16,12 @@ export interface BankRow {
 /** `field_extraction_failures.rule_id` of a bank name the write refused. */
 export const BANK_NAME_HOLD_RULE = 'DOC_HOLD:BANK_NAME';
 
+/**
+ * `document_field_receipts.table_name` of the banks an offer document names. Apart from
+ * `ipo_intermediaries`, so they never rank against a later advert's list (document-table-rank.ts).
+ */
+export const OFFER_BANKS_RECEIPT_TABLE = 'ipo_intermediaries_offer_banks';
+
 export const OFFER_DOCUMENT_BANK_TYPES: ReadonlySet<string> = new Set(['PROSPECTUS', 'RHP']);
 
 const passes = (row: BankRow): boolean => bankNameWriteViolation(row.role, row.name) === null;
@@ -54,6 +60,8 @@ export interface BankRoleFillInput<S extends BankRow, D extends BankRow> {
   /** The list this document would write. */
   candidate: readonly D[];
   offer: readonly D[];
+  /** Roles this very document printed a failing name for. */
+  refusedNow: ReadonlySet<string>;
   /** Roles whose name was read and failed the check (this read, a receipt, or an open refusal). */
   refusedRoles: ReadonlySet<string>;
 }
@@ -70,7 +78,7 @@ export interface BankRoleFill<S, D> {
 export function planBankRoleFill<S extends BankRow, D extends BankRow>(
   input: BankRoleFillInput<S, D>
 ): BankRoleFill<S, D> | null {
-  const { keptOut, stored, candidate, offer, refusedRoles } = input;
+  const { keptOut, stored, candidate, offer, refusedNow, refusedRoles } = input;
   let rows: Array<S | D> = keptOut ? [...stored] : [...candidate];
   const roles: string[] = [];
   const added: D[] = [];
@@ -78,18 +86,20 @@ export function planBankRoleFill<S extends BankRow, D extends BankRow>(
     const held = stored.filter((r) => r.role === role);
     const good = held.filter(passes);
     const failing = held.length - good.length;
-    const refused = refusedRoles.has(role);
-    const troubled = failing > 0 || (refused && (good.length === 0 || !keptOut));
-    // A role this document read a good name for is left to the ordinary document order.
-    if (!troubled || (!keptOut && candidate.some((r) => r.role === role))) continue;
+    const troubled = failing > 0 || (refusedRoles.has(role) && (good.length === 0 || !keptOut || refusedNow.has(role)));
+    const read = keptOut ? [] : candidate.filter((r) => r.role === role);
+    // A role this document read with no failing name is left to the ordinary document order.
+    if (!troubled || (read.length > 0 && !refusedNow.has(role))) continue;
 
-    const have = new Set(good.map(nameKey));
+    const have = new Set(read.map(nameKey));
+    const kept = good.filter((r) => !have.has(nameKey(r)));
+    for (const r of kept) have.add(nameKey(r));
     const fill = offer.filter((r) => r.role === role && passes(r) && !have.has(nameKey(r)));
     // Nothing to put in its place: a kept-out read leaves the role to the advert re-read or the repair.
-    if (fill.length === 0 && (keptOut || good.length === 0)) continue;
+    if (fill.length === 0 && (keptOut || kept.length === 0)) continue;
 
     if (keptOut) rows = rows.filter((r) => r.role !== role || passes(r));
-    else rows.push(...good);
+    else rows.push(...kept);
     rows.push(...fill);
     added.push(...fill);
     roles.push(role);
