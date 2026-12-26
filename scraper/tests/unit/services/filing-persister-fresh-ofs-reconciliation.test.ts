@@ -417,18 +417,16 @@ describe('E-aequs-ofs-wrong-after-reread: a lone leg that is not proven by the t
     expect(details.ofsIssue).toBeDefined();
   });
 
-  it('an advert never replaces an offer amount an RHP or prospectus stated', async () => {
-    for (const printedBy of ['RHP', 'PROSPECTUS']) {
-      const { deps, detailsUpsert } = makeDeps(TOTAL);
-      deps.fieldSources.findByField = vi.fn(async (_i: string, t: string, f: string) =>
-        t === 'ipo_details' && f === 'ofsIssue' ? ({ source: 'DRHP', dataLineage: { docType: printedBy } } as never) : null
-      );
-      const ex = extraction({ fresh_issue_amount: 500, ofs_amount_at_cap: 421.81, price_band_floor: 118, price_band_cap: 124 });
-      ex.doc_type = 'PRICE_BAND_AD';
-      await persistFilingExtraction(IPO_ID, ex, { docType: 'PRICE_BAND_AD', apply: true }, deps);
-      const details = (detailsUpsert.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
-      expect(details.ofsIssue).toBeUndefined();
-      expect(details.freshIssue).toBeUndefined();
-    }
+  it('an advert pair that adds up is written after the RHP stated only the fresh issue (OD-154)', async () => {
+    const { deps, detailsUpsert } = makeDeps(TOTAL);
+    deps.fieldSources.findByField = vi.fn(async (_i: string, t: string, f: string) =>
+      t === 'ipo_details' && f === 'freshIssue' ? ({ source: 'DRHP', dataLineage: { docType: 'RHP' } } as never) : null
+    );
+    const ex = extraction({ fresh_issue_amount: 670, ofs_shares: 20_307_393, price_band_floor: 118, price_band_cap: 124 });
+    ex.doc_type = 'PRICE_BAND_AD';
+    await persistFilingExtraction(IPO_ID, ex, { docType: 'PRICE_BAND_AD', apply: true }, deps);
+    const details = (detailsUpsert.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+    expect(details.ofsIssue).toBeDefined();
+    expect(details.freshIssue).toBeDefined();
   });
 });

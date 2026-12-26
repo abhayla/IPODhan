@@ -22,5 +22,11 @@ def test_a_leg_whose_comprising_ends_the_previous_line_is_skipped():
         ["AGGREGATING TO [.] MILLION, COMPRISING AN", "OFFER FOR SALE OF UP TO 100,000 EQUITY SHARES"]) == (None, -1)
 
 
+def test_a_second_seller_leg_is_not_taken_when_the_total_is_unreadable():
+    assert _prose_ofs_shares_line(
+        ["MILLION, COMPRISING AN OFFER FOR SALE OF UP TO 100,000 EQUITY SHARES BY A,",
+         "AN OFFER FOR SALE OF UP TO 200,000 EQUITY SHARES BY B"]) == (None, -1)
+
+
 def test_a_sentence_on_one_line_still_reads():
     assert _prose_ofs_shares_line(["AND AN OFFER FOR SALE OF UP TO 11,848,340 EQUITY SHARES"]) == (11848340.0, 0)

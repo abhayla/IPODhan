@@ -2945,27 +2945,10 @@ export async function persistFilingExtraction(
   // rupee OFS the gate accepted - the directly-extracted figure when there is
   // one, otherwise `ofs_shares x priceCap`, which is why an OFS stated only as
   // a share count now reaches `ipo_details.ofsIssue` at all.
-  // E-aequs: an advert (or ratios file) never replaces an offer amount the RHP or prospectus stated. Both legs
-  // together: writing one beside the other document's would mix two splits (F-51).
-  let statedElsewhere: string | null = null;
-  if (options.docType === 'PRICE_BAND_AD' && reconciliation.ok && (freshMn !== null || reconciliation.ofsRupeesResolved !== null)) {
-    for (const col of ['freshIssue', 'ofsIssue']) {
-      try {
-        const prior = await deps.fieldSources.findByField(ipoId, 'ipo_details', col);
-        const by = (prior?.dataLineage as { docType?: string } | null | undefined)?.docType;
-        if (by === 'RHP' || by === 'PROSPECTUS') statedElsewhere = `a ${by} stated it`;
-      } catch {
-        statedElsewhere = 'provenance unreadable';
-      }
-    }
-    if (statedElsewhere !== null) {
-      skippedLowerPriority.push(`ipo_details.freshIssue + ipo_details.ofsIssue (${statedElsewhere}; kept the stored values)`);
-    }
-  }
-  if (statedElsewhere === null && reconciliation.ok && freshMn !== null) {
+  if (reconciliation.ok && freshMn !== null) {
     mark('freshIssue', withUnit('ipo_details.freshIssue', (u) => round2(toRupees(freshMn, u)).toString()));
   }
-  if (statedElsewhere === null && reconciliation.ok && reconciliation.ofsRupeesResolved !== null) {
+  if (reconciliation.ok && reconciliation.ofsRupeesResolved !== null) {
     // Unit-gated like its partner: a filing with no usable unit cannot write
     // the fresh leg, and one leg alone is exactly what this gate forbids.
     mark(

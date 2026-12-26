@@ -872,7 +872,8 @@ def _prose_ofs_shares_line(lines):
                 break
             before = (lines[i - 1] + " " if i else "") + pair[:m.start()]
             if _PROSE_OFS_LEG_RX.search(before):
-                continue
+                # The total comes before "comprising"; every count after it is a seller's leg.
+                return None, -1
             digits = re.sub(r"[,\s]", "", m.group(1))
             if 6 <= len(digits) <= 9:
                 return float(digits), i
