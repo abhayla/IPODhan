@@ -3,8 +3,8 @@
  * lib/ipo-detail/blank-reason.ts. The page and /api/ipos/[slug] both call this, so they cannot disagree.
  * Server-only.
  */
-import { desc, eq, and, isNull } from 'drizzle-orm';
-import { documentFetchState, fieldExtractionFailures, fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
+import { desc, eq, and, inArray, isNull } from 'drizzle-orm';
+import { documentFetchState, documentFieldStates, fieldExtractionFailures, fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
@@ -20,7 +20,7 @@ import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerforman
 import { statedReturns } from '@/lib/ipo-detail/document-financials';
 import { computedUpiCutoff } from '@/lib/ipo-detail/derived-fields';
 import { refusedColumns } from '@/lib/ipo-detail/blank-label';
-import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
+import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReason, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
 import staged from '../../../scraper/src/config/stated-absence-reasons.json';
 import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/extractor-version-floors';
 
@@ -111,6 +111,39 @@ export function blankEvidence(rows: EvidenceRows) {
     if (refusedColumns([f]).size > 0) for (const k of fieldsFor(`${f.tableName}.${f.fieldName}`)) if (unconfirmed.has(k)) refused.add(k);
   }
   return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees };
+}
+
+const POST_HOLDING = 'promoter_group_holding_post_pct';
+
+/**
+ * Why the promoter holding after the issue is blank: only what the stored answers of the current reader, or the
+ * documents on file, prove. A figure the reader found but we have not saved gets no reason.
+ */
+export function holdingAfterReason(i: {
+  status: string;
+  /** The IPO's pre-issue figure is shown. */
+  hasPre: boolean;
+  documents: EvidenceRows['documents'];
+  states: ReadonlyArray<{ documentId: string; readerVersion: string; answers: Record<string, { s: string; r?: string }> }>;
+  failures: EvidenceRows['failures'];
+}): BlankReason | undefined {
+  if (i.failures.some((f) => f.fieldName === 'promoterHoldingPostIssue' && refusedColumns([f]).size > 0)) return undefined;
+  const offer = i.documents.filter((d) => FINAL_DOCUMENTS.has(d.type) && d.isActive !== false);
+  if (offer.length === 0) return 'NO_OFFER_DOCUMENT';
+  const answers = offer.flatMap((d) =>
+    i.states
+      .filter((s) => s.documentId === d.id && versionAtLeast(s.readerVersion, rereadSinceFor(d.type)))
+      .flatMap((s) => (s.answers[POST_HOLDING] ? [{ type: d.type, ...s.answers[POST_HOLDING]! }] : []))
+  );
+  if (answers.some((a) => a.s === 'VALUE')) return undefined;
+  const latestType = offer.some((d) => d.type === 'PROSPECTUS') ? 'PROSPECTUS' : 'RHP';
+  const latest = answers.find((a) => a.type === latestType);
+  if (latest?.s !== 'STATED_NOT_PRINTED' || !latest.r) return undefined;
+  if (NOTHING_TO_STATE.has(latest.r)) return 'NOT_APPLICABLE';
+  if (latest.r === 'promoters_issuer_states_no_identifiable_promoter') return 'NOT_APPLICABLE';
+  // The price has no bearing on the figure before the issue, so that one must be shown for this to be the reason.
+  if (latest.r !== 'post_issue_holding_awaits_price' || latestType !== 'RHP' || !i.hasPre) return undefined;
+  return i.status === 'UPCOMING' || i.status === 'OPEN' ? 'AWAITS_FINAL_PRICE' : 'AWAITS_FINAL_PROSPECTUS';
 }
 
 /**
@@ -354,6 +387,20 @@ export async function loadBlankReasons(
   ) {
     evidence.valueNotApplicable.add('anchor');
   }
+  const holdingStates =
+    has.promoterHolding || filled(f.promoterHoldingPostIssue)
+      ? []
+      : await or<Parameters<typeof holdingAfterReason>[0]['states']>(
+          'reader answers',
+          async () => {
+            const ids = ((ipo.documents ?? []) as Row[]).map((doc) => String(doc.id));
+            return ids.length === 0
+              ? []
+              : ((await db.select({ documentId: documentFieldStates.documentId, readerVersion: documentFieldStates.readerVersion, answers: documentFieldStates.answers })
+                  .from(documentFieldStates).where(inArray(documentFieldStates.documentId, ids))) as Parameters<typeof holdingAfterReason>[0]['states']);
+          },
+          []
+        );
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);
   const offerTermsFiled = (ipo.documents ?? []).some((doc) => OFFER_TERMS.has(String((doc as Row).type)));
@@ -365,6 +412,16 @@ export async function loadBlankReasons(
     offerTermsFiled,
     typeNotApplicable: typeNotApplicableFields(ipo),
     ...evidence,
+    holdingAfter:
+      evidenceUnread || filled(f.promoterHoldingPostIssue)
+        ? undefined
+        : holdingAfterReason({
+            status: ipo.status,
+            hasPre: filled(f.promoterHoldingPreIssue),
+            documents: (ipo.documents ?? []) as unknown as EvidenceRows['documents'],
+            states: holdingStates,
+            failures,
+          }),
   });
   if (reasons.promoterHolding && filled(f.promoterHoldingPreIssue)) reasons.onlyAfterIssue = true;
   return reasons;

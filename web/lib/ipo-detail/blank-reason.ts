@@ -4,10 +4,21 @@
  * Pure and client-safe: the evidence is collected in lib/services/blank-reasons-read.ts.
  */
 
-export type BlankReason = 'NOT_ANNOUNCED_YET' | 'NOT_APPLICABLE' | 'NOT_IN_FILING' | 'FILING_DISAGREES' | 'UNCONFIRMED';
+export type BlankReason =
+  | 'NOT_ANNOUNCED_YET'
+  | 'AWAITS_FINAL_PRICE'
+  | 'AWAITS_FINAL_PROSPECTUS'
+  | 'NO_OFFER_DOCUMENT'
+  | 'NOT_APPLICABLE'
+  | 'NOT_IN_FILING'
+  | 'FILING_DISAGREES'
+  | 'UNCONFIRMED';
 
 export const BLANK_TEXT: Readonly<Record<BlankReason, string>> = {
   NOT_ANNOUNCED_YET: 'Not announced yet',
+  AWAITS_FINAL_PRICE: 'Set once the final issue price is fixed',
+  AWAITS_FINAL_PROSPECTUS: 'Awaiting the final prospectus',
+  NO_OFFER_DOCUMENT: 'We do not have the RHP or Prospectus yet',
   NOT_APPLICABLE: 'Not applicable to this IPO',
   NOT_IN_FILING: 'Not stated in the offer document',
   FILING_DISAGREES: "The offer document's own figures do not agree",
@@ -93,6 +104,8 @@ export interface BlankContext {
   unconfirmed: ReadonlySet<string>;
   /** The current reader found the offer document's figures disagreeing: field -> page. */
   filingDisagrees?: ReadonlyMap<string, number>;
+  /** Why the promoter holding after the issue is blank, when stored evidence proves it. */
+  holdingAfter?: BlankReason;
 }
 
 /** Bidding opens at most this many calendar days after the anchor day (weekend plus holidays). */
@@ -126,14 +139,23 @@ export function blankReasons(hasValue: Partial<Record<BlankFieldKey, boolean>>, 
   const out: BlankReasons = {};
   for (const [key, has] of Object.entries(hasValue) as [BlankFieldKey, boolean][]) {
     if (has || c.typeNotApplicable.has(key)) continue;
-    out[key] = reasonFor(key, c);
+    out[key] = (key === 'promoterHolding' ? c.holdingAfter : undefined) ?? reasonFor(key, c);
     const page = c.filingDisagrees?.get(key);
     if (out[key] === 'FILING_DISAGREES' && page) out.pages = { ...out.pages, [key]: page };
   }
   return out;
 }
 
-const ORDER: readonly BlankReason[] = ['NOT_ANNOUNCED_YET', 'NOT_APPLICABLE', 'NOT_IN_FILING', 'FILING_DISAGREES', 'UNCONFIRMED'];
+const ORDER: readonly BlankReason[] = [
+  'NOT_ANNOUNCED_YET',
+  'AWAITS_FINAL_PRICE',
+  'AWAITS_FINAL_PROSPECTUS',
+  'NO_OFFER_DOCUMENT',
+  'NOT_APPLICABLE',
+  'NOT_IN_FILING',
+  'FILING_DISAGREES',
+  'UNCONFIRMED',
+];
 
 export interface BlankGroup {
   reason: BlankReason;
