@@ -1484,6 +1484,7 @@ jobs:
           tests/integration/document-never-settled.integration.test.ts
           tests/integration/document-late-exchange-key.integration.test.ts
           tests/integration/linked-final-doc-backfill.integration.test.ts
+          tests/integration/nse-final-prospectus.integration.test.ts
           tests/integration/w45-pair-readmit-od155.integration.test.ts
           tests/integration/child-table-normalized-name.integration.test.ts
           tests/integration/child-table-row-key-unique-constraint.integration.test.ts
