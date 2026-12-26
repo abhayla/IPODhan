@@ -18,6 +18,9 @@ import { readChittorgarhWithdrawn } from '../../scrapers/chittorgarh-detail-offe
 import { listingExistenceVerdict } from '../../services/listing-existence-verdict.js';
 import { buildNseIndex, buildBseIndex, existenceInput, nseListIsUp, bseListIsUp, type ExistenceCandidate } from '../../services/listing-existence-match.js';
 import { makePageJudge, readListPages, type PageJudge } from '../../services/page-link-gate.js';
+import { webClaim, exchangeSiteUrl } from '../../services/write-source-claims.js';
+import type { WriteClaim } from '@ipodhan/shared/repositories';
+import { recordTouched } from '../../services/touched-ipos-tracker.js';
 import { AUTO_WITHDRAWAL_METHOD, mayLiftWithdrawal, mayWithdraw, withdrawalBlocker } from '../../services/withdrawal-decision.js';
 import { invalidateIPOCaches } from '../../services/cache-invalidator.js';
 
@@ -59,7 +62,7 @@ export interface WithdrawalJobDeps {
   pageIsOwn?: PageJudge;
   pageUrlByName?: (companyName: string) => Promise<string | null>;
   /** Returns false when an admin hold keeps the status. */
-  writeStatus?: (c: WithdrawalCandidate, status: 'WITHDRAWN' | 'CLOSED', lineage: Record<string, unknown>) => Promise<boolean>;
+  writeStatus?: (c: WithdrawalCandidate, status: 'WITHDRAWN' | 'CLOSED', lineage: Record<string, unknown>, claim: WriteClaim) => Promise<boolean>;
   today?: string;
 }
 
@@ -69,6 +72,8 @@ export interface WithdrawalJobResult {
   lifted: string[];
   held: string[];
   failed: string[];
+  /** False when an exchange list was not read, so the day's read is not done. */
+  listsRead: boolean;
 }
 
 const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as Partial<Redis> as Redis;
@@ -81,9 +86,9 @@ async function pageUrlFromList(companyName: string): Promise<string | null> {
   return hits.length === 1 ? hits[0].url : null;
 }
 
-async function writeStatusToDb(c: WithdrawalCandidate, status: 'WITHDRAWN' | 'CLOSED', lineage: Record<string, unknown>): Promise<boolean> {
+async function writeStatusToDb(c: WithdrawalCandidate, status: 'WITHDRAWN' | 'CLOSED', lineage: Record<string, unknown>, claim: WriteClaim): Promise<boolean> {
   const written = await db.transaction(async (tx) => {
-    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(c.id, { status }, { honourProtection: { source: 'withdrawal-job' }, door: 'ipo-repository.update:status' });
+    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(c.id, { status }, { honourProtection: { source: 'withdrawal-job' }, door: 'ipo-repository.update:status', claim });
     if (dropped.includes('status')) return false;
     await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
       ipoId: c.id, tableName: 'ipos', fieldName: 'status', source: 'CHITTORGARH',
@@ -91,7 +96,10 @@ async function writeStatusToDb(c: WithdrawalCandidate, status: 'WITHDRAWN' | 'CL
     });
     return true;
   });
-  if (written) await invalidateIPOCaches(getRedisClient(), c.id, c.slug);
+  if (written) {
+    await invalidateIPOCaches(getRedisClient(), c.id, c.slug);
+    recordTouched(c.slug);
+  }
   return written;
 }
 
@@ -111,12 +119,13 @@ export async function runWithdrawalJob(deps: WithdrawalJobDeps = {}): Promise<Wi
     return (res.rows ?? res) as WithdrawalCandidate[];
   });
   const rows = await loadCandidates();
-  const result: WithdrawalJobResult = { candidates: rows.length, withdrawn: [], lifted: [], held: [], failed: [] };
+  const result: WithdrawalJobResult = { candidates: rows.length, withdrawn: [], lifted: [], held: [], failed: [], listsRead: true };
   if (rows.length === 0) return result;
 
   const nseRows = await listOrEmpty('NSE', deps.fetchNse ?? (async () => (await fetchNseEquityMasters()).rows));
   const bseRows = await listOrEmpty('BSE', deps.fetchBse ?? (async () => (await fetchBseScripMaster()).rows));
   const up = { nseUp: nseListIsUp(nseRows), bseUp: bseListIsUp(bseRows) };
+  result.listsRead = up.nseUp && up.bseUp;
   const nseIdx = buildNseIndex(nseRows);
   const bseIdx = buildBseIndex(bseRows);
   const today = deps.today ?? istDayIso(new Date());
@@ -127,11 +136,13 @@ export async function runWithdrawalJob(deps: WithdrawalJobDeps = {}): Promise<Wi
 
   for (const c of rows) {
     try {
-      const { verdict } = listingExistenceVerdict(existenceInput(c, nseRows, nseIdx, bseIdx, up));
+      const input = existenceInput(c, nseRows, nseIdx, bseIdx, up);
+      const { verdict } = listingExistenceVerdict(input);
       if (c.status === 'WITHDRAWN') {
         if (!mayLiftWithdrawal(c.status_method, verdict)) continue;
         // CLOSED, not LISTED: the closed-listed read and the status updater move it on the exchange record.
-        if (await writeStatus(c, 'CLOSED', { method: 'cg-auto-withdrawal-lifted', verdict })) {
+        const exchange = input.nse ? 'NSE' : 'BSE';
+        if (await writeStatus(c, 'CLOSED', { method: 'cg-auto-withdrawal-lifted', verdict, exchange }, webClaim(exchange, exchangeSiteUrl(exchange), new Date()))) {
           logger.warn({ slug: c.slug, verdict }, '[withdrawal] automatic withdrawal lifted: an exchange list holds the issue');
           result.lifted.push(c.slug);
         } else result.held.push(c.slug);
@@ -155,7 +166,7 @@ export async function runWithdrawalJob(deps: WithdrawalJobDeps = {}): Promise<Wi
       const pageWithdrawn = readChittorgarhWithdrawn(html);
       if (!mayWithdraw({ ...facts, pageWithdrawn })) continue;
       const lineage = { method: AUTO_WITHDRAWAL_METHOD, page: url, pageWithdrawn, listingDate: c.listing_date, today, nseRows: nseRows.length, bseRows: bseRows.length, verdict };
-      if (await writeStatus(c, 'WITHDRAWN', lineage)) {
+      if (await writeStatus(c, 'WITHDRAWN', lineage, webClaim('CHITTORGARH', url, new Date()))) {
         logger.warn({ slug: c.slug, ...lineage }, '[withdrawal] status set to WITHDRAWN');
         result.withdrawn.push(c.slug);
       } else result.held.push(c.slug);

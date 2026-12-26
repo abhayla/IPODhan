@@ -418,6 +418,7 @@ const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
 const LISTED_EXCHANGE_SYNC_CADENCE_KEY = 'due-step-listed-exchange-sync';
 const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
+const WITHDRAWAL_CADENCE_KEY = 'due-step-withdrawal-read';
 
 /**
  * Round-3 H2: what a due-step cycle reports back to `main()`. Round 1 swallowed
@@ -2224,7 +2225,13 @@ async function triggerStatusUpdate(): Promise<StepResult> {
   }
   // OD-388: before the updater, so a withdrawn issue is terminal when the date ladder reads it.
   try {
-    await runWithdrawalJob();
+    const redis = getRedisClient();
+    const now = new Date();
+    if (await isCatchUpCadenceDue(redis, WITHDRAWAL_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+      // Once a day; a run that could not read a list or judge a row is tried again on the next wake.
+      const read = await runWithdrawalJob();
+      if (read.listsRead && read.failed.length === 0) await markCatchUpCadenceRan(redis, WITHDRAWAL_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
+    }
   } catch (error) {
     logger.warn({ error: error instanceof Error ? error.message : String(error) }, 'Withdrawal read failed (non-fatal)');
   }
