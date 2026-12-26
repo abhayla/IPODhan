@@ -133,10 +133,10 @@ test('ciReading: Review lines red on a live draft is expected (row B24); on a re
 });
 
 const head = 'b'.repeat(40);
-const good = 'Review tier: 1\nTracker row: E-x\n\n## Self-check\n- clock: IST\n\nFix kind: LIVE-PATH';
+const good = 'Review tier: 1\nTracker row: E-x\n\n## Self-check\n- clock: IST\n\nFix kind: LIVE-PATH\nSpec case: none - no new case';
 const reading = (over = {}) => paperworkReading({
   pr: { body: good, title: 'fix(scraper): x', mergeable: true, head: { sha: head }, ...over.pr },
-  filenames: ['scraper/src/a.ts'],
+  filenames: over.filenames ?? ['scraper/src/a.ts'],
   computed: { tier: '1', rank: 2, scriptOnly: false, ...over.computed },
   row: over.row === undefined ? { data: { id: 'E-x', author_model: 'claude-sonnet-5-6' } } : over.row,
   checkRuns: over.checkRuns ?? [{ name: 'unit', status: 'completed', conclusion: 'success' }, { name: 'Review lines', status: 'completed', conclusion: 'failure' }],
@@ -170,4 +170,22 @@ test('a cancelled unexpanded matrix job is superseded only by a green expanded o
   const ghost = { name: 'Read (${{ matrix.shard }}/2)', status: 'completed', conclusion: 'cancelled' };
   assert.equal(ciReading([ghost, { name: 'Read (1/2)', status: 'completed', conclusion: 'success' }]).ok, true);
   assert.equal(ciReading([ghost, { name: 'unit', status: 'completed', conclusion: 'success' }]).ok, false);
+});
+
+test('a scraper, write path or reader change records its case in a module spec or says why not', () => {
+  const bare = good.replace('\nSpec case: none - no new case', '');
+  const bad = (body, filenames, pr = {}) => reading({ pr: { body, ...pr }, filenames }).bad.join('; ');
+  for (const f of ['scraper/src/a.ts', 'scraper/scripts/extract_filing.py', 'packages/shared/src/write-path/x.ts']) {
+    assert.match(bad(bare, [f]), /Spec case/, f);
+    assert.equal(bad(good, [f]), '', f);
+    assert.equal(bad(bare, [f, 'docs/modules/document-reading-spec.md']), '', f);
+  }
+  assert.match(bad(`${bare}\nSpec case: none`, ['scraper/src/a.ts']), /Spec case/, 'a reason is required');
+  assert.match(bad(`${bare}\n<!-- Spec case: none - hidden -->`, ['scraper/src/a.ts']), /Spec case/);
+  for (const f of ['scraper/tests/a.test.ts', 'scraper/scripts/test_extract.py', 'web/app/page.tsx']) assert.equal(bad(bare, [f]), '', f);
+  assert.equal(bad(`${bare}\nGroup members: #1, #2`, ['scraper/src/a.ts']), '');
+  const passed = `${bare}\nReview: PASS @ ${head.slice(0, 12)}`;
+  assert.equal(bad(passed, ['scraper/src/a.ts'], { created_at: '2026-12-26T08:00:00Z' }), '', 'already open with a PASS');
+  assert.match(bad(passed, ['scraper/src/a.ts'], { created_at: '2026-12-27T08:00:00Z' }), /Spec case/);
+  assert.match(bad(bare, ['scraper/src/a.ts'], { created_at: '2026-12-26T08:00:00Z' }), /Spec case/, 'open without a PASS');
 });

@@ -479,18 +479,12 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
     },
     corrigendumOnFile: (ipoId: string) => hasUncheckedCorrigendum(db, ipoId),
     async markReceiptsStale(documentId: string, tableName: string) {
-      // The RHP is read before the advert inside one cycle, so a new mark queues the RHP again. An already
-      // marked list changes nothing, so this cannot loop.
+      // Never reset the RHP's reader version to queue it again: its stated ROE and RoNW are shown only while
+      // that version proves them. The mark lets the RHP's list replace this one at its next normal read.
       await db.execute(sql`
-        WITH marked AS (
-          UPDATE document_field_receipts SET source_text = ${STALE_RECEIPT_MARK}
-           WHERE document_id = ${documentId}::uuid AND table_name = ${tableName}
-             AND source_text IS DISTINCT FROM ${STALE_RECEIPT_MARK}
-          RETURNING 1)
-        UPDATE document_fetch_state SET extractor_version = NULL
-         WHERE doc_type = 'RHP'
-           AND ipo_id = (SELECT ipo_id FROM documents WHERE id = ${documentId}::uuid)
-           AND EXISTS (SELECT 1 FROM marked)`);
+        UPDATE document_field_receipts SET source_text = ${STALE_RECEIPT_MARK}
+         WHERE document_id = ${documentId}::uuid AND table_name = ${tableName}
+           AND source_text IS DISTINCT FROM ${STALE_RECEIPT_MARK}`);
     },
     async finalDocumentRead(ipoId: string): Promise<boolean> {
       const res = await db.execute(sql`

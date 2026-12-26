@@ -109,7 +109,7 @@ export function paperworkReading({ pr, filenames, computed, row, checkRuns, stat
     if (fields.id && id?.row && String(fields.id).toUpperCase() !== id.row) bad.push(`row file is ${fields.id}, the PR body says ${id.row}`);
     if (!String(fields.author_model ?? '').trim()) bad.push('tracker row has no author_model');
   }
-  bad.push(...paperworkErrors({ body: pr.body, title: pr.title, filenames }, computed));
+  bad.push(...paperworkErrors({ body: pr.body, title: pr.title, filenames, createdAt: pr.created_at }, computed));
   if (pr.mergeable === false) bad.push('merge conflict: merge main into the branch');
   else if (pr.mergeable !== true) bad.push('GitHub has not worked out whether the PR conflicts: run again');
   const own = (checks) => checks.filter((c) => c !== GATE_CHECK);
