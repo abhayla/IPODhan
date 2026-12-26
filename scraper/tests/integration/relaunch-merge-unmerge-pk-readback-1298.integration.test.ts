@@ -161,6 +161,9 @@ describe.skipIf(!DATABASE_URL)('#1298 round 3: primary-key row identity and the 
       let text = '';
       await db.transaction(async (tx: any) => {
         await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+        // Which index path the planner prefers (plain or bitmap) depends on table statistics, which depend on
+        // the suites that ran before this one. Only the plain one is left, so the plan is the same every run.
+        await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
         text = rows(await tx.execute(q)).map((r: any) => r['QUERY PLAN']).join(String.fromCharCode(10));
       });
       return text;
@@ -171,7 +174,8 @@ describe.skipIf(!DATABASE_URL)('#1298 round 3: primary-key row identity and the 
     console.log(['EXPLAIN old form:', oldForm, 'EXPLAIN new form:', newForm].join(String.fromCharCode(10)));
     expect(oldForm).toMatch(/Seq Scan on field_sources/);
     expect(newForm).not.toMatch(/Seq Scan on field_sources/);
-    expect(newForm).toMatch(/Index (Only )?Scan using \w+ on field_sources/);
+    expect(newForm).toMatch(/Index (Only )?Scan using field_sources_pkey on field_sources/);
+    expect(newForm).toMatch(/Index Cond: \(id = r\.id\)/);
   });
 
   it('MINOR-2: a survivor with a closed_ipo_resourcing row (primary key ipo_id, no id column) merges, and a logged delta keyed by ipo_id unmerges exactly', async () => {
