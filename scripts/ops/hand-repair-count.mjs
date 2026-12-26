@@ -98,13 +98,13 @@ export function format(scopes, problems) {
   return lines;
 }
 
+// A list edit logs row labels, which stay equal when only a figure changes, so equal old and new values still count.
 // $1 first day read, $2 audit actions that write nothing, $3 automatic writers. An identity hold release is logged
 // before the row has an id, so it is matched by slug. A saved admin override writes no audit row, so its own table is
 // read.
 export const WRITES_SQL = `SELECT COALESCE(i.slug, '${UNKNOWN_IPO}') AS slug, to_char(w.at + interval '330 minutes', 'YYYY-MM-DD') AS day FROM (
    SELECT ipo_id, timestamp AS at, new_value AS slug FROM audit_logs
     WHERE timestamp >= $1::date AND success AND NOT (action_type = ANY($2)) AND NOT (admin_user = ANY($3))
-      AND NOT (old_value IS NOT NULL AND new_value IS NOT NULL AND old_value = new_value)
    UNION ALL
    SELECT ipo_id, updated_at AS at, NULL AS slug FROM field_sources
     WHERE updated_at >= $1::date AND source = 'ADMIN' AND updated_by IS NOT NULL AND NOT (updated_by = ANY($3))
@@ -156,7 +156,7 @@ export async function readActions(since, openDates, problems) {
         for (const job of jobs.filter((j) => j.conclusion !== 'skipped')) {
           const log = await github(`actions/jobs/${job.id}/logs`, true);
           if (!isProdApply(log)) continue;
-          const day = istDay(run.created_at);
+          const day = istDay(job.started_at ?? run.created_at);
           const named = ipoSlugsIn(log, openDates.keys());
           if (named.length === 0) events.push({ day, slug: null, trace: 'run' });
           else for (const slug of named) events.push({ day, slug, trace: 'run' });

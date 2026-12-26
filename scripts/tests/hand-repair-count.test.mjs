@@ -126,3 +126,8 @@ test('a new IPO named only by an apply run is not called clean on the new-IPO li
   const lines = format(summarise([{ day: '2026-12-26', slug: 'new-co', trace: 'run' }], open, '2026-12-26'), []);
   assert.ok(lines.includes('HAND_REPAIRS_NEW_IPOS_ONLY days_without_a_repair_on_a_new_ipo=0 (older IPOs excluded, not the answer)'));
 });
+
+// A revenue or anchor-share edit logs the same row labels before and after.
+test('an edit whose logged old and new values are equal is still counted', () => {
+  assert.doesNotMatch(WRITES_SQL, /old_value/);
+});
