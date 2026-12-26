@@ -259,3 +259,23 @@ test('rollback: what can be checked without touching production, and what stays 
     assert.equal(judgeRollback({ ...ok, migrations: [{ file: 'm.sql', sql }] }).ok, false, sql);
   }
 });
+
+test('a test that ran on production and was skipped or dropped on the candidate stops, passed or failed', () => {
+  for (const status of ['passed', 'failed']) {
+    const prod = [...both('t', 'passed'), ...both('u', status)];
+    const known = [{ ...testEntry('u'), item: undefined, items: ['desktop | u', 'phone | u'] }];
+    for (const cand of [[...both('t', 'passed'), ...both('u', 'skipped')], both('t', 'passed')]) {
+      const got = tests(prod, cand, { known, cand: list(NEW_SHA, cand, { listed: 2 }) });
+      assert.equal(got.ok, false, `${status} on production`);
+      assert.match(got.lines.join('\n'), /never ran on the candidate: desktop \| u/);
+      assert.match(got.lines.join('\n'), /fixed since production: 0/);
+    }
+  }
+});
+
+test('the brief names each accepted old failure with its row, owner and cause', () => {
+  const runs = [both('t1', 'failed'), both('t1', 'failed')];
+  const got = tests(...runs, { known: [testEntry('t1'), entry('phone | t1', 'tests', { row: 'E-y' })] });
+  assert.match(got.lines.join('\n'), /old failure desktop \| t1 \(E-x, Coordinator: why\)/);
+  assert.match(got.lines.join('\n'), /old failure phone \| t1 \(E-y, Coordinator: why\)/);
+});

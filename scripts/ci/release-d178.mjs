@@ -37,10 +37,11 @@ export function judgeTests({ prod, cand, prodSha, candidate, known, lastOld }) {
     if (status !== 'failed') continue;
     (before.get(key) === 'failed' ? old : broken).push(key);
   }
-  const gone = [...before].filter(([key, status]) => RAN.has(status) && status !== 'failed' && !after.has(key)).map(([key]) => key);
-  const unlisted = old.filter((key) => !entries.some((e) => (e.item === key || e.items?.includes(key)) && listed(e)));
+  const gone = [...before].filter(([key, status]) => RAN.has(status) && !RAN.has(after.get(key))).map(([key]) => key);
+  const entryOf = (key) => entries.find((e) => (e.item === key || e.items?.includes(key)) && listed(e));
+  const unlisted = old.filter((key) => !entryOf(key));
   problems.push(...some(broken).map((k) => `newly broken (does not fail on production): ${k}`));
-  problems.push(...some(gone).map((k) => `passed on production, never ran on the candidate: ${k}`));
+  problems.push(...some(gone).map((k) => `ran on production, never ran on the candidate: ${k}`));
   problems.push(...some(unlisted).map((k) => `fails on both, without a cause, a row and an owner: ${k}`));
 
   const lines = [`old failing tests: ${old.length}${lastOld?.items ? ` (last release ${lastOld.items.length})` : ''}`];
@@ -52,8 +53,15 @@ export function judgeTests({ prod, cand, prodSha, candidate, known, lastOld }) {
     const known_ = new Set(lastOld.items);
     problems.push(...some(old.filter((k) => !known_.has(k))).map((k) => `the old list may only shrink, this one is new on it: ${k}`));
   }
-  const fixed = [...after].filter(([key, status]) => status !== 'failed' && before.get(key) === 'failed').length;
+  const fixed = [...after].filter(([key, status]) => RAN.has(status) && status !== 'failed' && before.get(key) === 'failed').length;
   lines.push(`fixed since production: ${fixed}; code-declared skips (production ${prod?.declared_skipped ?? '?'}, candidate ${cand?.declared_skipped ?? '?'})`);
+  // The reviewer has to check each accepted failure, so each is named; a group under one row is one line.
+  const groups = new Map();
+  for (const key of old) {
+    const e = entryOf(key);
+    if (e) groups.set(e, [...(groups.get(e) ?? []), key]);
+  }
+  for (const [e, keys] of groups) lines.push(`old failure ${some(keys, 5).join('; ')} (${e.row}, ${e.owner}: ${e.cause})`);
   return { ok: problems.length === 0, lines: [...problems, ...lines], old: old.sort() };
 }
 
