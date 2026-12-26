@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
-import { assertUnitsListed, closedPullsSince, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso, unreviewed } from './release-overlap.mjs';
+import { assertUnitsListed, attributeFiles, closedPullsSince, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso, unreviewed } from './release-overlap.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
 const PROD = 'https://ipodhan.com';
@@ -235,10 +235,10 @@ async function changes(candidate, prodSha) {
   const pulls = pullsInRelease(await closedPullsSince(page, releaseSinceIso(prodSha, candidate)), releaseShas(prodSha, candidate));
   assertUnitsListed(units, pulls);
 
-  const ov = overlaps(units.filter((c) => c.pr !== null));
+  const ov = overlaps(attributeFiles(units.filter((c) => c.pr !== null), pulls));
   const source = ov.filter((o) => !isDocPath(o.file) && !isTestPath(o.file));
   const overlapCheck = check('Overlapping files', 'LISTED', [
-    `${source.length} source files changed by 2+ merged units; ${ov.length - source.length} more are documents or tests`,
+    `${source.length} source files changed by 2+ PRs; ${ov.length - source.length} more are documents or tests`,
     ...source.map((o) => `${o.file}: ${o.prs.map((n) => `#${n}`).join(' ')}`),
   ]);
 

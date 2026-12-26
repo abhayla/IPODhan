@@ -68,6 +68,49 @@ export function pullsInRelease(pulls, shas) {
     .sort((a, b) => a.number - b.number);
 }
 
+// Which PR changed which file. A group merge is one unit on main, so two of its members changing one file would
+// read as one PR: its files are split by the commits each member's head brought. Smallest member first, so a member
+// stacked on another is charged only with its own commits; what no member brought stays with the unit's PR.
+export function attributeFiles(units, pulls, cwd = process.cwd()) {
+  const out = [];
+  for (const unit of units) {
+    const parents = git(['show', '-s', '--format=%P', unit.sha], cwd).trim().split(' ');
+    if (parents.length < 2) {
+      out.push(unit);
+      continue;
+    }
+    const range = new Set(git(['rev-list', '--no-merges', `${parents[0]}..${unit.sha}`], cwd).split('\n').filter(Boolean));
+    const members = pulls
+      .filter((p) => p.number !== unit.pr && p.head?.sha)
+      .map((p) => ({ pr: p.number, head: p.head.sha, own: null }))
+      .filter((m) => range.has(m.head) || (isAncestor(m.head, unit.sha, cwd) && !isAncestor(m.head, parents[0], cwd)))
+      .map((m) => ({ ...m, own: git(['rev-list', '--no-merges', m.head, `^${parents[0]}`], cwd).split('\n').filter((c) => range.has(c)) }))
+      .sort((a, b) => a.own.length - b.own.length || a.pr - b.pr);
+    const taken = new Set();
+    for (const m of members) {
+      const mine = m.own.filter((c) => !taken.has(c));
+      mine.forEach((c) => taken.add(c));
+      if (mine.length) out.push({ pr: m.pr, files: filesOf(mine, cwd) });
+    }
+    const rest = [...range].filter((c) => !taken.has(c));
+    if (rest.length) out.push({ pr: unit.pr, files: filesOf(rest, cwd) });
+  }
+  return out;
+}
+
+function filesOf(commits, cwd) {
+  return [...new Set(git(['show', '--format=', '--name-only', ...commits], cwd).split('\n').filter(Boolean))];
+}
+
+function isAncestor(a, b, cwd) {
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', a, b], { cwd, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // getPage(n) returns page n (1-based, 100 per page) of closed PRs, newest update first. A PR merged after
 // sinceIso was updated after it, so paging stops at the first page that reaches older updates.
 export async function closedPullsSince(getPage, sinceIso) {
@@ -114,7 +157,7 @@ async function main() {
   const bodies = Object.fromEntries(pulls.map((p) => [p.number, p.body ?? '']));
   console.log(`PRS ${prs.length}: ${prs.map((n) => `#${n}`).join(' ')}`);
   console.log(`COMMITS_WITHOUT_PR ${noPr.length}: ${noPr.join(' ') || 'none'}`);
-  const ov = overlaps(commits);
+  const ov = overlaps(attributeFiles(commits, pulls));
   console.log(`OVERLAPS ${ov.length}`);
   for (const o of ov) console.log(`  ${o.file}: ${o.prs.map((n) => `#${n}`).join(' ')}`);
   const un = unreviewed(prs, bodies);

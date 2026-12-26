@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, reviewGaps, verdict } from '../release-brief.mjs';
-import { assertUnitsListed, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, readCommits, releaseShas } from '../release-overlap.mjs';
+import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas } from '../release-overlap.mjs';
 
 // The shape of a group merge on main (C37): members are ordinary commits under one merge commit.
 function groupRepo() {
@@ -147,4 +147,31 @@ test('the provenance check matches between slots whatever its numbers and databa
   const s = auditReadings(log('ipodhan_staging', 9)).coverage.failures;
   const p = auditReadings(log('ipodhan', 8)).coverage.failures;
   assert.deepEqual(compareFailures(s, p, failureSize), { worse: ['g_provenance_lineage'], shared: [] });
+});
+
+// C38's shape: stacked group members (2261, 2262) behind one merge, changing the same file.
+test('two members of one group changing a file are an overlap, and a stacked member is charged only its own commits', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brief-'));
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
+  const commit = (file, body) => {
+    writeFileSync(join(dir, file), body);
+    git('add', file);
+    git('commit', '-qm', `${file} ${body}`);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 't@example.com');
+  git('config', 'user.name', 't');
+  git('config', 'commit.gpgsign', 'false');
+  const prod = commit('base', 'base');
+  git('checkout', '-qb', 'a');
+  commit('only-a.ts', '1');
+  const a = commit('page.tsx', 'a');
+  git('checkout', '-qb', 'b');
+  const b = commit('page.tsx', 'b');
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'Merge pull request #30 from x/group', 'b');
+  const pulls = [{ number: 2262, head: { sha: b } }, { number: 2261, head: { sha: a } }, { number: 30, head: { sha: b } }];
+  const got = overlaps(attributeFiles(readCommits(prod, 'main', dir), pulls, dir));
+  assert.deepEqual(got, [{ file: 'page.tsx', prs: [2261, 2262] }]);
 });
