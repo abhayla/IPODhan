@@ -357,7 +357,7 @@ async function auditRuns(ref, mode) {
   let stagingLog = '';
   for (const slot of ['prod', 'staging']) {
     const got = await slotRun('audit-readings.yml', ref, slot, { slot }, mode);
-    if (!got && slot === 'prod') mode.warnings.push(`no production audit was run on this cut since ${ist(new Date(mode.since))}: staging cannot be judged against production`);
+    if (!got && slot === 'prod') mode.warnings.push(`no production audit run matched this cut since ${ist(new Date(mode.since))}: staging cannot be judged against production`);
     if (!got) return check(name, mode.shadow ? 'NOT RUN' : 'FAIL', [mode.shadow ? noRun(slot, mode.since) : `the ${slot} run is not of this slot and candidate`]);
     read[slot] = auditReadings(got.log);
     if (slot === 'staging') stagingLog = got.log;

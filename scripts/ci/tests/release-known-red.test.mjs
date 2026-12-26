@@ -20,7 +20,8 @@ const names = ['closeDate differ | a-ipo', 'invariant issuer_address_blank | b-l
 
 test('a red comparison passes only when every red item is listed', () => {
   const red = comparisonRed(guard());
-  assert.deepEqual(red, { items: names, problems: [] });
+  assert.deepEqual({ items: red.items, problems: red.problems }, { items: names, problems: [] });
+  assert.equal(red.moved.size, 0);
   assert.equal(judge('comparison', red, names.map((n) => entry(n))).ok, true);
   const missing = judge('comparison', red, [entry(names[0])]);
   assert.equal(missing.ok, false);
@@ -87,4 +88,26 @@ test('the list is read from the exported tracker row, and a row without it is re
   writeFileSync(file, `${JSON.stringify({ id: 'E-r', data: {} })}\n`);
   assert.throws(() => readKnownRed(file), /no known_red list/);
   assert.deepEqual(readKnownRed(undefined), []);
+});
+
+test('a moved wrong value is a NO-GO unless the entry names the value the site shows now', () => {
+  const red = comparisonRed([
+    '  CHANGED closeDate differ | a-ipo: site value was 1.24, now 9999',
+    'BASELINE FAIL: 1 failing item(s) are NEW or CHANGED since the last accepted run (each named above)',
+  ]);
+  const item = 'closeDate differ | a-ipo';
+  const stale = judge('comparison', red, [entry(item)]);
+  assert.equal(stale.ok, false);
+  assert.match(stale.lines.join('\n'), /value moved to 9999.*closeDate differ \| a-ipo/);
+  assert.equal(judge('comparison', red, [entry(item, 'comparison', { site: '1.24' })]).ok, false);
+  const named = judge('comparison', red, [entry(item, 'comparison', { site: '9999' })]);
+  assert.equal(named.ok, true);
+  assert.match(named.lines[0], /now 9999/);
+});
+
+test('two offenders with one name in one audit check cannot be accepted', () => {
+  const log = ['[FAIL] lot check violations: 2', '    - "A" \u2014 lot 5', '    - "A" \u2014 lot 99999'].join('\n');
+  const red = auditRed(log, ['coverage: lot check']);
+  assert.match(red.problems.join('\n'), /names "A" more than once/);
+  assert.equal(judge('audit', red, [entry('lot check | A', 'audit')]).ok, false);
 });
