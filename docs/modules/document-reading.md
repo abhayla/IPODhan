@@ -1,5 +1,5 @@
 # Document reading (M-DOC)
-Brief for threads. Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P6. Read this first, then open only the ranges you need.
+Brief for threads. Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P6. Read this first, then open only the ranges you need. The full spec (every field and IPO type) is `docs/modules/document-reading-spec.md`; grep it by field key.
 
 ## Purpose
 Finds offer documents (RHP, DRHP, advert, prospectus, corrigendum), reads them (text, OCR, Python extractors) and persists stated values.
