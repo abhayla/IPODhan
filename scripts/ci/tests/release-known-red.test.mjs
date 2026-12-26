@@ -59,14 +59,14 @@ const auditLog = (violations, printed) => [
   '  [PASS] ISIN format                  violations: 0',
   'AUDIT_COVERAGE_EXIT=1',
   `  [FAIL] lot x cap                    violations: 1`,
-  '         - "A LTD" \u2014 x',
+  '         - "A LTD" \u2014 MAINBOARD minimum',
   'AUDIT_SUBSTANCE_EXIT=1',
 ].join('\n');
 
 test('audit offenders are named per check, across both audits', () => {
   const red = auditRed(auditLog(2, ['A LTD', 'B LTD']), ['coverage: lot x cap', 'substance: lot x cap']);
-  assert.deepEqual(red, { items: ['lot x cap | A LTD', 'lot x cap | B LTD'], problems: [] });
-  assert.equal(judge('audit', red, red.items.map((i) => entry(i, 'audit'))).ok, true);
+  assert.deepEqual({ items: red.items, problems: red.problems }, { items: ['lot x cap | A LTD', 'lot x cap | B LTD'], problems: [] });
+  assert.equal(judge('audit', red, red.items.map((i) => entry(i, 'audit', { site: red.moved.get(i) }))).ok, true);
 });
 
 test('an audit that prints fewer names than violations is never accepted', () => {
@@ -144,4 +144,14 @@ test('a run from a release that prints no values says the reviewer must compare 
   const judged = judge('comparison', comparisonRed(guard()), names.map((n) => entry(n)));
   assert.equal(judged.ok, true);
   for (const line of judged.lines) assert.match(line, /VALUE NOT CHECKED/);
+});
+
+test('an audit offender whose printed value moved is a NO-GO', () => {
+  const log = (price) => ['[FAIL] one price violations: 1', `    - "A" \u2014 stored price ${price}`].join('\n');
+  const known = [entry('one price | A', 'audit', { site: 'stored price 21' })];
+  assert.equal(judge('audit', auditRed(log(21), ['coverage: one price']), known).ok, true);
+  const moved = judge('audit', auditRed(log(9999), ['coverage: one price']), known);
+  assert.equal(moved.ok, false);
+  assert.match(moved.lines.join('\n'), /value moved to stored price 9999/);
+  assert.equal(judge('audit', auditRed(log(21), ['coverage: one price']), [entry('one price | A', 'audit')]).ok, false);
 });

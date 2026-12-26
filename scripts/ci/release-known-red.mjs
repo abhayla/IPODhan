@@ -54,6 +54,7 @@ export function comparisonRed(lines) {
 export function auditRed(log, worse) {
   const clean = log.replace(/\u001b\[[0-9;]*m/g, '').split('\n').map((l) => l.replace(/^\S+Z /, ''));
   const items = new Set();
+  const moved = new Map();
   const problems = [];
   let audit = 'coverage';
   let current = null;
@@ -64,7 +65,7 @@ export function auditRed(log, worse) {
   };
   for (const line of clean) {
     const fail = /\[(PASS|FAIL|WARN)\] (.+?)(?:\s+violations: (\d+))?\s*$/.exec(line);
-    const offender = /^\s+- "(.+?)" \u2014 /.exec(line);
+    const offender = /^\s+- "(.+?)" \u2014 (.*?)\s*$/.exec(line);
     if (/AUDIT_(COVERAGE|SUBSTANCE)_EXIT=\d/.test(line)) {
       close();
       audit = 'substance';
@@ -80,12 +81,15 @@ export function auditRed(log, worse) {
       // Two rows under one name would collapse into one listed item and hide the second.
       if (current.offenders.has(offender[1])) problems.push(`${current.key} names "${offender[1]}" more than once`);
       current.offenders.add(offender[1]);
-      items.add(`${current.name} | ${offender[1]}`);
+      const item = `${current.name} | ${offender[1]}`;
+      items.add(item);
+      // The two audits can both fail one item; if they print different values no entry can match both.
+      moved.set(item, moved.has(item) && moved.get(item) !== offender[2] ? null : offender[2]);
     }
   }
   close();
   for (const key of worse) if (!seen.has(key)) problems.push(`${key} could not be read item by item`);
-  return { items: [...items], problems };
+  return { items: [...items], problems, moved };
 }
 
 const complete = (e) => [e.cause, e.row, e.owner].every((v) => typeof v === 'string' && v.trim());
