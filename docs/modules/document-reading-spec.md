@@ -24,7 +24,7 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 | Source order | One order per IPO: the IPO's own exchange first, then documents (RHP, then DRHP) where the exchange prints nothing. **The running code still ranks documents first for several fields; see contradiction C1.** | [Abhay D63] |
 | Document order | Price-dependent facts: advert or corrigendum, then RHP, prospectus, DRHP. Post-issue facts: prospectus, corrigendum, advert, RHP, DRHP. A draft never outlives a final document that reads the field. | [Coord, `document-field-order.mjs`, OD-30, OD-156] |
 | Chittorgarh (CG) | See §3A for figures we can calculate. Today in code: last-ranked value source for figures. Fills a blank only; never replaces a document, exchange or admin value; written text (About, strengths) is never copied. | [Abhay D94; limits Coord D103, OD-296, OD-321] |
-| Never derived | Refund and credit dates; EBITDA; issue size in shares from rupees. | [Abhay D60; Coord D56] |
+| Never derived | Refund and credit dates; EBITDA; issue size in shares from rupees. | [Coord D60, D56] |
 | Admin value | An admin-locked value is never overwritten; a newer document becomes a suggestion. | `newer-document-suggestions.ts` |
 | Page and quote | Every document value carries its page and the quoted line. | [Coord D36, D56] |
 | Blank wording | Exactly one of: Not announced yet · Not applicable to this IPO · Not stated in the offer document · The offer document's own figures do not agree (with page) · Not confirmed yet (means we failed). | [Coord OD-312, on D101] |
@@ -77,7 +77,7 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 | `netOffer` | issue shares - reserved portions | - | Yes: `web/components/ipo-detail/IssueFactsCards.tsx:105` |
 | `maxAllottees` | category shares / minimum application | - | Yes: `web/lib/utils/max-applicants.ts:16, 48` |
 | `issueSize` | fresh + offer for sale at the upper price | - | Yes: `filing-persister.ts:2200-2224` |
-| `holdingAfter` | (promoter group shares - shares they sell) / shares after | after the issue | Yes, prospectus only (OD-316) |
+| `holdingAfter` | (promoter group shares - shares they sell) / shares after | after the issue | Yes, any offer document that prints the after-issue share count, else prospectus only (OD-316 as amended 24 Dec) |
 | `peers` | our own list of IPOs in the same industry | - | Yes (page) |
 | Anchor lock-in end dates | 30 and 90 days after allotment | - | Shown on the anchor block; rule open on E-anchor-lockin-date |
 | `subscriptionTimes` | shares bid / shares offered | - | Exchange figure used as printed |
@@ -162,7 +162,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 - **Printed or calculated:** Calculable: shares after the issue x upper price. Either input missing → blank. Code: `valuation.ts:170-177`.
 - **Order:** Worked out; inputs from Doc
 - **Read from; first known:** Shares after the issue from RHP/prospectus or the advert's post-issue row; price from the band. Advert's printed cap is a cross-check.
-- **Backup:** None for market cap (CG no longer supplies it). Shares after the issue may come from CG under OD-327/OD-108 style proof.
+- **Backup:** None for market cap (CG no longer supplies it). Shares after the issue may come from CG under OD-327 and OD-326 (D108) style proof.
 - **Checks:** Each printed side kept only if shares x price equals the printed amount (0.05%); shares at least 100,000; a mismatch shows blank.
 - **Edge cases:** RHP with dots for post-issue shares → blank until advert or prospectus; a worked-out share count at the cap may be shown labelled (D105).
 - **Blank means:** Not announced yet, else our failure.
@@ -838,7 +838,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `holdingAfter` Promoter holding after the issue
 - **Means:** Promoter plus promoter group, after the offer (OD-316).
-- **Printed or calculated:** Calculable: (promoter group shares - shares they sell) / shares after the issue, prospectus only (OD-316). Built.
+- **Printed or calculated:** Calculable: (promoter group shares - shares they sell) / shares after the issue, any offer document that prints the after-issue share count, else prospectus only (OD-316 as amended 24 Dec). Built.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Printed figure first; a prospectus may be worked out from group shares less shares sold; the price band advert prints floor and cap figures. First known: DRHP (before); after-issue only when priced.
 - **Backup:** None. CG is never used for new values (an existing stored figure may be kept only if CG agrees within 0.5 points, OD-308).
@@ -990,8 +990,8 @@ Edge cases, tests and source order for these are to be written in this file befo
 | Wrong company's document | Cover must carry the company name; a foreign CIN refuses the whole document. | Same. No value from it anywhere. | `filing-auto-persist.test.ts` |
 | Read fails (scan, crash, timeout) | FAILED, or MANUAL_REVIEW after 10 attempts; blocked until reader version or bytes change. | Retried on every new reader version and counted in the daily list. [Proposed] | `filing-auto-persist.test.ts`; re-read case to write |
 | Never re-read after a new reader | Re-read picks only COMPLETED documents (`document-cycle.ts:1755`), so FAILED and MANUAL_REVIEW ones are skipped. Some COMPLETED ones also not re-read since 17 Dec (cause not found). | Every current IPO's final document is read by the newest reader before the count. [Proposed; rows E-docs-never-retried] | `reread-current-drain.test.ts`; skip case to write |
-| Order of re-reads | Purge-imminent, upcoming, open, closed, rest; final document before drafts and adverts. | Same. [Abhay D84] | `reread-final-document-first.test.ts`, `document-cycle-listed-order.test.ts` |
-| File purged before re-read | 7 days after close (30 cap); a pending re-read postpones it; up to 3 purged final filings fetched again per run. | Same. [Abhay D81 purge wait; Coord OD-317] | `document-purge-policy.test.ts`, `purged-filing-refetch.test.ts` |
+| Order of re-reads | Purge-imminent, upcoming, open, closed, rest; final document before drafts and adverts. | Same. [Coord D84] | `reread-final-document-first.test.ts`, `document-cycle-listed-order.test.ts` |
+| File purged before re-read | 7 days after close (30 cap); a pending re-read postpones it; up to 3 purged final filings fetched again per run. | Same. [Coord D81, OD-317] | `document-purge-policy.test.ts`, `purged-filing-refetch.test.ts` |
 | Figure printed only in the price band advert (post-offer holding, post-issue shares, market cap) | Holding after the issue is not read from the advert. | Read it from the advert; show floor and cap as a range when they differ. [Coord 26 Dec] | to write on Oswal's advert page 3 |
 | Read but not shown | Reader returns a value, page stays blank (70 cells, 18 IPOs, cause not found). | Every read value reaches the page or carries a recorded refusal. [Proposed; E-read-not-shown] | to write: one IPO end to end, database to page |
 | Value lost after a re-read | A newer read that refuses or says "not printed" clears the stored value; low-confidence scan, missing answer, admin value keep it. | Same, and every cleared value on a current IPO is listed for comparison before release. [Coord D112] | `reread-answer-clear.test.ts` |
@@ -1006,9 +1006,9 @@ Edge cases, tests and source order for these are to be written in this file befo
 
 ## 7. Decisions
 
-**Abhay:** D32 accuracy test set per document type; D60 refund and credit dates never derived; D61 strengths word for word; D63 one source order, own exchange first; D69 test first; D70 no paid API; D71 four PRs, pass mark per field, he checks at least 5 values per PR; D81, D84 purge and re-read order; D94 CG fills what documents miss; D99 to D101 blank rule; D100, D113 current IPOs first; D111 module 3 releases until 28 Dec without his tap when checks and review pass; D116 goal and order; D123, D125, D126 definition and loop; D127 work from the field plan; D129 five new fields.
+**Abhay:** D32 accuracy test set per document type; D58 new page fields apply forward only; D63 one source order, own exchange first; D69 test first; D70 no paid API; D71 four PRs, pass mark per field, he checks at least 5 values per PR; D94 CG fills what documents miss; D99 to D101 blank rule; D100, D113 current IPOs first; D111 module 3 releases until 28 Dec without his tap when checks and review pass; D116 goal and order; D123, D125, D126 definition and loop; D127 work from the field plan; D129 five new fields; D91 the second reader test (failed, D92).
 
-**Coordinator:** D52 document-only fields (replaced by D94 where it conflicts); D56, D57, D58, D59, D62 new-field checks, storage, forward only, subscription order, tolerances; D88 combined lead manager record; D91, D92 second reader test (failed, dropped); D102, D119 anchor and selling shareholders on SME pages; D103 to D108 CG limits and share-count proof; D109 then D128 correction notices; D112, D117 value check and reader version per release; OD-293 to OD-353 as listed in the spec table.
+**Coordinator:** D52 document-only fields (replaced by D94 where it conflicts); D56, D57, D59, D62 new-field checks, storage, subscription order, tolerances; D60 refund and credit dates never derived; D61 strengths word for word; D81, D84 purge and re-read order; D88 combined lead manager record; D92 second reader test result (dropped); D102, D119 anchor and selling shareholders on SME pages; D103 to D108 CG limits and share-count proof; D109 then D128 correction notices; D112, D117 value check and reader version per release; OD-293 to OD-353 as listed in the spec table.
 
 **Abhay, 26 Dec:** work values out ourselves rather than depend on CG (10:52 IST), and add the five rules of §3A to this spec (10:56 IST). He says the module 3 discussion is not final. This overtakes the part of D130 point 5 that would show CG's figure for these fields within 24 hours of opening; D130 as a whole still waits for his yes.
 
@@ -1033,7 +1033,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 | C8 | Manifest ranks documents first for registrar phone; the page shows the SEBI list number where the document prints another. | Document number wins for that IPO; fix the write step. |
 | C9 | The mockup shows the anchor block and selling shareholders on mainboard only; D101 needs them on SME. | SME shows them when proven (D102, D119). He can reverse it. |
 | C10 | The approved plan and `kpi_table.py:5` say EBITDA, ratios and totals are never computed; §3A rule 2 calculates ratios. | Ratios: calculate and label. Totals: still never. EBITDA: printed only for now; calculate later, labelled, only if CG shows it, the filing does not print it, and the formula matches filings that print both (definitions differ on other income). |
-| C11 | D94 makes CG a value source for every figure; §3A rule 5 says CG's number is never copied for the financial figures and ratios; `OD-296` code still fills ROE, RoCE and NAV from CG. | Rule 5 is the later word for these fields. Switch CG's fill off for a field once our reading or calculation is live for it; D94 stays for the simpler fields. |
+| C11 | D94 makes CG a value source for every figure; §3A rule 5 says CG's number is never copied for the financial figures and ratios; `OD-296` code still fills ROE, RoCE and NAV from CG, only where the filing prints the same figure (OD-321, OD-327). | Rule 5 is the later word for these fields. Switch CG's fill off for a field once our reading or calculation is live for it; D94 stays for the simpler fields. |
 | C12 | The proposed two-check step uses Claude; D92 records the second-reader test failed (8 wrong of 87, all pre-bonus NAV) and was dropped. | Allow it only for non-NAV figures with two agreeing checks and totals, as proposed; log each use. |
 
 ## 9. What is left, by kind
@@ -1042,6 +1042,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 |---|---|
 | Waiting only for a release or re-read | about, strengths, objects, reservation %, fresh issue, offer for sale, market maker, employee discount note, revenue to profit after tax (part) |
 | Build needed, no discussion | post-offer holding from the advert; post-issue shares and market cap from the advert; category counts; borrowings wrapped labels; anchor retry and scanned reports; statement, KPI and text-section cells the reader misses; read-but-not-shown; failed-document retry; fixed-price lot rows; repeated address text; double P/E; registrar phone |
-| Calculation to build, once the discussion closes (§3A rules 2 to 4) | NAV, return on equity, debt to equity, price to book (through NAV), EBITDA where not printed |
+| Calculation to build, once the discussion closes (§3A rules 2 to 4) | NAV, return on equity, debt to equity, price to book (through NAV) |
+| Not decided: EBITDA where not printed (not in the five rules; C10, printed only for now) | EBITDA |
 | Reading fault, not a calculation | profit, reserves, net worth, borrowings, total assets |
 | Nothing open | price band, lot, minimum investment, face value, issue type, open, close and listing dates, UPI cut-off, registrar name, lead managers |
