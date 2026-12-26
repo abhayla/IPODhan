@@ -251,3 +251,43 @@ describe.skipIf(!DATABASE_URL)('nightly check d_lock_guard_installed', () => {
     });
   });
 });
+
+/** The reading schema-readings.yml prints for staging and production. */
+async function reading(tx: any): Promise<{ ok: boolean; line: string }> {
+  const { readLockGuard } = await import(new URL('../../../scripts/ops/lock-guard-reading.mjs', import.meta.url).href);
+  return readLockGuard(async (text: string) => (await tx.execute(sql.raw(text))).rows);
+}
+
+describe.skipIf(!DATABASE_URL)('schema-readings lock guard reading', () => {
+  it('passes with the count and mode when the guard is on every table', async () => {
+    await rolledBack(async (tx) => {
+      await tx.execute(sql`UPDATE lock_guard_settings SET mode = 'log'`);
+      expect(await reading(tx)).toEqual({ ok: true, line: 'LOCK_GUARD PASS 9/9: mode=log' });
+    });
+  });
+
+  it('fails and names the missing and the disabled tables', async () => {
+    await rolledBack(async (tx) => {
+      await tx.execute(sql`UPDATE lock_guard_settings SET mode = 'enforce'`);
+      await dropGuard(tx, ['documents']);
+      await tx.execute(sql`ALTER TABLE ipos DISABLE TRIGGER admin_lock_guard`);
+      expect(await reading(tx)).toEqual({ ok: false, line: 'LOCK_GUARD FAIL 7/9: mode=enforce; missing: documents; disabled: ipos' });
+    });
+  });
+
+  it('says not installed yet, without an error, on a database that has no guard', async () => {
+    await rolledBack(async (tx) => {
+      await dropGuard(tx, await guardTriggers(tx));
+      await tx.execute(sql`DROP TABLE lock_guard_settings`);
+      const out = await reading(tx);
+      expect(out.ok).toBe(true);
+      expect(out.line).toBe('LOCK_GUARD FAIL 0/9: not installed yet (the guard migration is not applied to this database)');
+    });
+  });
+
+  it('is run by the schema-readings workflow and counts towards its result', () => {
+    const yml = readFileSync(new URL('../../../.github/workflows/schema-readings.yml', import.meta.url), 'utf8');
+    expect(yml).toContain('node scripts/ops/lock-guard-reading.mjs');
+    expect(yml).toContain('[ "$LOCK_RC" -eq 0 ]');
+  });
+});
