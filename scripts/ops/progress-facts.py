@@ -190,8 +190,8 @@ def pr_numbers(rec):
 
 
 def pass_times(paths):
-    """PR number to its PASS times, the number of records read, and the newest record time."""
-    found, read, newest, by_write = {}, 0, None, 0
+    """PR number to its PASS times, then the oldest and newest record times."""
+    found, read, oldest, newest, by_write = {}, 0, None, None, 0
     no_pr, no_time = [], []
     for path in paths:
         with open(path, encoding="utf-8") as f:
@@ -208,7 +208,7 @@ def pass_times(paths):
                 else:
                     fallback = False
                 seen = at or (dt.datetime.combine(day, dt.time(), IST) if day else None)
-                newest = max(filter(None, (newest, seen)), default=None)
+                oldest, newest = (min(filter(None, (oldest, seen)), default=None), max(filter(None, (newest, seen)), default=None))
                 if rec.get("stage") == "D" or rec.get("verdict") != "PASS":
                     continue
                 numbers = pr_numbers(rec)
@@ -221,13 +221,13 @@ def pass_times(paths):
                     by_write += fallback
                     for number in numbers:
                         found.setdefault(number, []).append(at)
-    print(f"{read} review records read, newest {ist(newest) if newest else 'undated'}; "
+    print(f"{read} review records read, oldest {ist(oldest) if oldest else 'undated'}, newest {ist(newest) if newest else 'undated'}; "
           f"{len(no_pr) + len(no_time)} PASS records skipped: {len(no_pr)} name no PR number {no_pr[-5:]}, "
           f"{len(no_time)} have no time of day {no_time[-5:]}; {by_write} timed from the record's first write "
           f"because the date field has none")
     if not found:
         raise RuntimeError("no usable PASS record in " + ", ".join(paths))
-    return found, read, newest
+    return found, oldest, newest
 
 
 def reader_change(number):
@@ -237,16 +237,19 @@ def reader_change(number):
 
 def pass_waits(shipped, paths, newest_release):
     """shipped: (pr, first staging deploy time, production deploy time) for the last 3 releases."""
-    passes, _, newest = pass_times(paths)
+    passes, oldest, newest = pass_times(paths)
     if not newest or newest < newest_release:
-        raise RuntimeError(f"review PASS to production: the newest review record is older than the newest production "
-                           f"release ({ist(newest_release)}), so the --reviews files are incomplete; pass every page")
-    rows, no_record = [], []
+        raise RuntimeError(f"review PASS to production: no review record is newer than the newest production release "
+                           f"({ist(newest_release)}), so the --reviews files may be incomplete; pass every page")
+    if oldest > RELEASE_BASELINE_SINCE:
+        raise RuntimeError(f"review PASS to production: no review record is older than {ist(RELEASE_BASELINE_SINCE)}, "
+                           f"so earlier pages are missing from --reviews; pass every page")
+    rows, no_record, after_merge = [], [], []
     for p, staged, live in shipped:
         merged = when(p["merged_at"])
         before = [t for t in passes.get(p["number"], []) if t <= merged + dt.timedelta(minutes=10)]
         if not before:
-            no_record.append(p["number"])
+            (after_merge if p["number"] in passes else no_record).append(p["number"])
         start = max(before) if before else merged
         steps = {"PASS to merge": merged - start, "merge to staging": (staged or live) - merged,
                  "staging to production": live - (staged or live)}
@@ -259,6 +262,7 @@ def pass_waits(shipped, paths, newest_release):
     print(f"REVIEW PASS TO PRODUCTION over {len(rows)} PRs: longest {rows[0][0]:.1f} h, median "
           f"{statistics.median(r[0] for r in rows):.1f} h, over 4 h: {len(late)}")
     print(f"{len(no_record)} of them have no PASS record and are timed from merge (a lower bound): {no_record[:40]}")
+    print(f"{len(after_merge)} have a PASS record only after their merge, also timed from merge: {after_merge[:40]}")
     for step, numbers in sorted(by_step.items(), key=lambda x: -len(x[1])):
         print(f"late mainly in {step}: {len(numbers)} PRs {numbers[:50]}")
     print("worst 8:")

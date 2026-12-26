@@ -61,9 +61,8 @@ def test_group_record_gives_every_pr_a_pass_time(tmp_path):
                           {"pr": [2301, "#2302"], "date": "2026-12-25 10:00 IST"},
                           {"pr": None, "shas": {"2303": "abc"}, "date": "2026-12-25 10:00 IST"},
                           {"pr": None, "prs_in_group": [2304], "date": "2026-12-25 10:00 IST"})
-    found, read, _ = facts.pass_times(files)
+    found, _, _ = facts.pass_times(files)
     assert sorted(found) == [2301, 2302, 2303, 2304, 2344, 2345]
-    assert read == 4
 
 
 def test_skipped_pass_records_are_counted_with_the_reason(tmp_path, capsys):
@@ -89,11 +88,11 @@ def test_date_without_time_uses_the_first_write_of_the_same_ist_day(tmp_path, ca
 
 def test_reviews_older_than_the_newest_release_are_not_measured(tmp_path, capsys):
     files = write_records(tmp_path / "r.jsonl", {"pr": 2300, "date": "24 Dec 2026, 10:00 IST"})
-    with pytest.raises(RuntimeError, match="older than the newest production release"):
+    with pytest.raises(RuntimeError, match="no review record is newer than the newest production release"):
         facts.pass_waits([({"number": 2300, "merged_at": "2026-12-24T06:00:00Z", "title": "x"}, None, at(25, 12))],
                          files, at(25, 12))
     out = capsys.readouterr().out
-    assert "1 review records read, newest 24 Dec 10:00" in out
+    assert "1 review records read, oldest 24 Dec 10:00, newest 24 Dec 10:00" in out
 
 
 def test_merged_prs_reads_past_four_pages_to_the_start_date(monkeypatch):
@@ -142,3 +141,25 @@ def test_no_merged_pr_figure_when_the_merged_section_failed(monkeypatch, capsys,
     assert stop.value.code == 2
     assert "tokens per PR: NOT MEASURED" in out
     assert "0 merged PRs" not in out and " per PR; " not in out
+
+
+def shipped_pr(number, merged):
+    return ({"number": number, "merged_at": merged, "title": "x"}, None, at(25, 12))
+
+
+def test_missing_older_review_pages_are_not_measured(tmp_path):
+    files = write_records(tmp_path / "r.jsonl", {"pr": 2300, "date": "26 Dec 2026, 10:00 IST"})
+    with pytest.raises(RuntimeError, match="earlier pages are missing"):
+        facts.pass_waits([shipped_pr(2300, "2026-12-24T06:00:00Z")], files, at(25, 12))
+
+
+def test_pass_recorded_only_after_merge_is_listed_apart_from_no_record(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(facts, "reader_change", lambda number: False)
+    files = write_records(tmp_path / "r.jsonl",
+                          {"pr": 1999, "date": "20 Dec 2026, 10:00 IST"},
+                          {"pr": 2231, "date": "26 Dec 2026, 06:30 IST"})
+    facts.pass_waits([shipped_pr(2231, "2026-12-24T18:33:00Z"), shipped_pr(2232, "2026-12-24T18:33:00Z")],
+                     files, at(25, 12))
+    out = capsys.readouterr().out
+    assert "1 of them have no PASS record and are timed from merge (a lower bound): [2232]" in out
+    assert "1 have a PASS record only after their merge, also timed from merge: [2231]" in out
