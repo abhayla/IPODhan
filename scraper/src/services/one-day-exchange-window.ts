@@ -4,6 +4,8 @@
  * above every other source for dates, and a repeated exchange value releases the live-IPO hold, so the
  * record is judged here, as a whole, before any of it can be weighed: a one-day window never replaces a
  * stored window of more than one day. A correction notice arrives as a document and is not judged.
+ * The BSE board walk and BSE opening-day job already take only a close-after-open pair
+ * (`bse-bidding-window.ts`); this covers the record write doors and every NSE reading.
  */
 import type { DataConflictsRepository, FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { logger } from '../utils/logger.js';
