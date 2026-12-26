@@ -57,6 +57,16 @@ describe('failed documents are tried again after a reader version change', () =>
     expect(sel.skippedNoFileIds).toEqual(['monomark-RHP']);
   });
 
+  it('does not hold the files from the purge for a retry, only for a version re-read (OD-279)', () => {
+    const retryOnly = select([monomark], [failed('monomark', 'RHP'), failed('monomark', 'ANCHOR_ALLOCATION_REPORT')]);
+    expect(retryOnly.candidates[0].holdsFiles).toBe(false);
+    const withReread = select([monomark], [
+      failed('monomark', 'RHP'),
+      failed('monomark', 'DRHP', { extractionStatus: 'COMPLETED', extractionError: null, recordedVersion: OLD }),
+    ]);
+    expect(withReread.candidates[0].holdsFiles).toBe(true);
+  });
+
   it('lists failed anchor reports of every IPO, apart from the filing retries', () => {
     const sel = select([old, monomark], [
       parked('monomark', 'ANCHOR_ALLOCATION_REPORT'),

@@ -1679,6 +1679,8 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
   oldestReadVersion?: string;
   /** The same over its pending final documents only, which is what a finals visit reads. */
   oldestFinalReadVersion?: string;
+  /** False when only retries of failed reads are pending: the purge does not wait for those (OD-279). */
+  holdsFiles?: boolean;
 }
 
 /** Sorts after every version string: nothing pending, or a read that could never move the IPO back. */
@@ -1776,6 +1778,7 @@ export function selectRereadCandidates(
     const awaitingListing =
       justClosed && AWAITING_LISTING_STATUSES.has(status) && (!listingDay || istDayIso(listingDay) >= istDayIso(now));
     let anchorPending = false;
+    let holdsFiles = false;
     for (const d of documentsByIpoId.get(ipo.id) ?? []) {
       const type = d.type.toUpperCase();
       // E-docs-never-retried: every IPO, as nothing else visits one that has left the live window.
@@ -1791,6 +1794,7 @@ export function selectRereadCandidates(
         fileState(ipo.id, storeType(d), storeDir, d.sha256).kind === 'present'
       ) {
         anchorPending = true;
+        holdsFiles = true;
       }
       // The filing re-read path's own types (anchors are collected above; corrigenda are read once).
       if (d.purgedUnread || !FILING_REREAD_TYPES.has(type) || !d.sha256) continue;
@@ -1812,19 +1816,20 @@ export function selectRereadCandidates(
         continue;
       }
       pending = true;
+      if (!retry) holdsFiles = true;
       // A retry keeps no age: a document that failed once never overtakes a filing still to be re-read.
       const age = retry ? NO_PENDING_READ : rereadAgeKey(d);
       if (age < oldestReadVersion) oldestReadVersion = age;
       if (FINAL_FILING_TYPES.has(type) && age < oldestFinalReadVersion) oldestFinalReadVersion = age;
     }
     if (!pending && !anchorPending) continue;
-    // Every IPO here has a re-read pending, so the purge holds it to the hard cap (OD-279).
+    // A re-read pending holds the files to the hard cap; a retry of a failed read holds nothing (OD-279).
     const purgeDueAt = ipo.purgeInputs
-      ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: true }, { retentionDays, maxRetentionDays, now })
+      ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: holdsFiles }, { retentionDays, maxRetentionDays, now })
       : null;
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
     const { closeDate: _c, openDate: _o, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
-    const candidate = { ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion }; // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
+    const candidate = { ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion, holdsFiles }; // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
     if (pending) out.candidates.push(candidate);
     if (anchorPending) out.anchors!.push(candidate);
   }
@@ -1890,7 +1895,7 @@ export function planRereadPasses(
   const outOfWindow = outside
     .slice(0, limit)
     .map(
-      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, awaitingListing: _a, purgeImminent: _i, oldestReadVersion: _v, oldestFinalReadVersion: _f, ...c }) =>
+      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, awaitingListing: _a, purgeImminent: _i, oldestReadVersion: _v, oldestFinalReadVersion: _f, holdsFiles: _h, ...c }) =>
         c as ExtractionOnlyCandidate
     );
   return {
@@ -3654,7 +3659,7 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
   // If the query fails, the error stops this purge: deleting cannot be undone, the next wake retries.
   const rereadPending = new Set(
     FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST && rows.length > 0
-      ? await loadRereadCandidates().then((s) => [...s.candidates, ...(s.anchors ?? [])].map((c) => c.id))
+      ? await loadRereadCandidates().then((s) => [...s.candidates, ...(s.anchors ?? [])].filter((c) => c.holdsFiles !== false).map((c) => c.id))
       : []
   );
   const held: string[] = [];
