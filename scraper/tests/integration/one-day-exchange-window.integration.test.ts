@@ -1,10 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared/repositories';
 import { mapBSEToScrapedIPO } from '../../src/scrapers/bse-api-scraper';
+import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
 /**
  * E-utazzo-dates-conflict: BSE's record 8177 for Utazzo Services states 24 Dec to 24 Dec while the final
@@ -42,7 +44,7 @@ async function stored() {
 
 describe.skipIf(!DATABASE_URL)('a one-day exchange window never replaces a longer stored window (ipodhan_test)', () => {
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
+    pool = createUtcPool({ ...resolveTestPoolTarget(), max: 2 });
     db = drizzle(pool, { schema });
   });
   afterAll(async () => {
