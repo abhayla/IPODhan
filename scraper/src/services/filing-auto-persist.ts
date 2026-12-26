@@ -93,6 +93,8 @@
  * ceiling can answer "the same fault ten times, or ten different faults?".
  */
 
+import { isThirdPartySiteUrl } from '@ipodhan/shared/utils/third-party-hosts';
+import { noteThirdPartyCopy } from '../../config/document-field-order.mjs';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { pageRowsFromExtraction, type DocumentPageRow } from './document-page-text.js';
 import { existsSync } from 'node:fs';
@@ -1975,6 +1977,8 @@ export function buildAutoPersistDeps(
     },
     async loadDocuments(ipoId) {
       const rows = withRatiosAdverts(await documentRepository.findByIPO(ipoId));
+      // OD-375: rank a third-party hosted copy below every official final document.
+      for (const r of rows as { id: string; url?: string | null }[]) if (r.url && isThirdPartySiteUrl(r.url)) noteThirdPartyCopy(r.id);
       return rows.map((r) => ({
         id: (r as { id: string }).id,
         type: (r as { type: string }).type,

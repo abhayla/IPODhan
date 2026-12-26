@@ -34,7 +34,7 @@ import type { IPORepository } from '@ipodhan/shared';
 import { E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories/field-sources-repository';
 import { readListingSentence, toScrapedListingExchange, type DocumentListingExchange } from './listing-sentence.js';
 import { listingClaimOutranked, type ListingDocumentRef } from '../../config/listing-sentence-precedence.mjs';
-import { compareDocumentsForField } from '../../config/document-field-order.mjs';
+import { compareDocumentsForField, isThirdPartyCopy } from '../../config/document-field-order.mjs';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { PageTextCarrier } from './document-page-text.js';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
@@ -3547,7 +3547,8 @@ export async function persistFilingExtraction(
           if (rank.storedDocument.docType === 'DRHP') return null;
           // OD-353: a text-layer figure is not withheld because of one a lower-ranked price band advert stored
           // (an OCR read). Every other stored document stays compared, so one text misread cannot replace it.
-          if (rank.storedDocument.docType !== 'PRICE_BAND_AD') return v;
+          // OD-375: the same for a figure stored from a third-party copy, which any official document outranks.
+          if (rank.storedDocument.docType !== 'PRICE_BAND_AD' && !isThirdPartyCopy(rank.storedDocument)) return v;
           // The advert outranks an RHP, so it hides one that printed the same column: any such record must agree
           // with this read, or the stored figure stays compared. A record carries no unit, so an amount only counts
           // as agreeing when this read is in the stored row's unit.
@@ -3555,7 +3556,8 @@ export async function persistFilingExtraction(
           if (rank.finalPrinted?.some((p) => unitDiffers || p !== normalizeReceiptValue(read))) return v;
           const textRead = (columnMark(extraction, 'financial_statements', col) ?? documentMark(extraction))?.sourceText === 'TEXT';
           const incomingDocument = { docType: options.docType, documentId: options.documentId ?? null };
-          return textRead && incomingDocumentOutranksStored(rank.storedDocument, incomingDocument, col, 'financial_statements') === true ? null : v;
+          // An official OCR read also replaces a copy's figure: the copy is below every official document.
+          return (textRead || isThirdPartyCopy(rank.storedDocument)) && incomingDocumentOutranksStored(rank.storedDocument, incomingDocument, col, 'financial_statements') === true ? null : v;
         };
         put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(judged('revenue', row.revenue, revenue[String(row.fiscalYear)])));
         put(stored, 'pat_by_fy', row.fiscalYear as number, amount(judged('pat', row.pat, pat[String(row.fiscalYear)])));
