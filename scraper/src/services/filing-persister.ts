@@ -744,7 +744,9 @@ export type ReconciliationKind =
   /** A lone leg (the other is missing) is larger than the whole issue: arithmetically impossible (A16, F-51). */
   | 'lone_leg_exceeds_total'
   /** A lone leg read only by OCR, below the whole issue: held back, the pair is refilled from the reference (OD-212). */
-  | 'ocr_lone_leg';
+  | 'ocr_lone_leg'
+  /** E-aequs: a lone leg that nothing proves (advert, or read from the offer sentence). */
+  | 'unproven_lone_leg';
 
 /**
  * Why a pair could not be reconciled. Counted SEPARATELY, never as one
@@ -782,6 +784,8 @@ export interface ReconciliationInput {
   holdOcrLoneLeg?: boolean;
   /** OD-212: which legs carry a known OCR mark (ocr-value-mark.ts). */
   ocrLegs?: { fresh: boolean; ofs: boolean };
+  /** Legs that may be written alone only when they are the whole issue. */
+  unprovenLegs?: { fresh: boolean; ofs: boolean };
 }
 
 export interface ReconciliationResult {
@@ -885,6 +889,26 @@ export function reconcileFreshAndOfs(input: ReconciliationInput): Reconciliation
             uncheckedReasons: [],
           };
         }
+      }
+    }
+    // E-aequs: a lone leg that is not proven by the total is never written. An advert (NSE's ratios file is read as
+    // one) or a count taken from the offer sentence can be one seller's leg (Aequs: Rs 1.24 Cr of Rs 251.81 Cr).
+    const loneUnproven = freshRupees !== null ? input.unprovenLegs?.fresh === true : input.unprovenLegs?.ofs === true;
+    if (lone !== null && loneUnproven) {
+      const bases = [
+        { name: 'stated_total', value: input.statedTotalRupees },
+        { name: 'stored_issue_size', value: input.storedTotalRupees },
+      ].filter((b): b is { name: string; value: number } => b.value !== null && b.value > 0);
+      if (!bases.some((b) => Math.abs(lone - b.value) / b.value <= FRESH_OFS_TOLERANCE)) {
+        return {
+          ok: false,
+          kind: 'unproven_lone_leg',
+          ofsRupeesResolved: null,
+          reason: `lone ${freshRupees !== null ? 'fresh' : 'OFS'} leg (${crore(lone)}) is not the whole issue, so nothing proves it`,
+          deltaPct: null,
+          basesChecked: bases.map((b) => b.name),
+          uncheckedReasons: [],
+        };
       }
     }
     // OD-212 (amends OD-97(b)): a lone leg read only by OCR that is NOT the whole issue (within the tolerance of every
@@ -2335,6 +2359,14 @@ export async function persistFilingExtraction(
     storedTotalRupees: storedIssueSizeRupees,
     statedTotalRupees: inRupees(statedTotalMn),
     holdOcrLoneLeg: FEATURE_FLAGS.ENABLE_OCR_LONE_LEG_HOLD,
+    // Only a leg whose partner the document did not give at all: a partner that exists but has no usable unit is
+    // the unit gate's case, not this one.
+    unprovenLegs: {
+      fresh: ofsAtCapMn === null && ofsSharesCount === null && extraction.fields.fresh_issue_amount?.source_text === 'prose',
+      ofs:
+        freshMn === null &&
+        (options.docType === 'PRICE_BAND_AD' || (ofsAtCapMn === null && extraction.fields.ofs_shares?.source_text === 'prose')),
+    },
     ocrLegs: {
       fresh: columnMark(extraction, 'ipo_details', 'freshIssue')?.sourceText === 'OCR',
       ofs: columnMark(extraction, 'ipo_details', 'ofsIssue')?.sourceText === 'OCR',

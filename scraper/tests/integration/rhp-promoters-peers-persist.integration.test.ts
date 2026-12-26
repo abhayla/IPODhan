@@ -311,7 +311,7 @@ describe.skipIf(!DATABASE_URL || !PYTHON_OK)(
   });
 
   // A version no new reader step has passed yet: the reader of this release.
-  const READ_AT = 'extract_filing.py@2026-12-26a';
+  const READ_AT = 'extract_filing.py@2026-12-27b';
 
   // R-2262-B1 (OD-340): the real Paptech advert, whose band the reader refuses, frees the RHP's longer list.
   it('a finished advert or ratios read with no list keeps the RHP return proofs, and the next RHP read stores all five promoters', async () => {

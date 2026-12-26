@@ -852,15 +852,28 @@ def _prose_fresh_issue_amount_line(lines):
     return None, -1
 
 
+# A count introduced by "comprising" is one seller's leg of the offer for sale, never the total.
+_PROSE_OFS_LEG_RX = re.compile(r"COMPRISING\s+(?:AN?\s+)?$", re.I)
+
+
 def _prose_ofs_shares_line(lines):
     """(share_count, line_index) from the offer sentence, or (None, -1).
+
+    The sentence wraps ("... UP TO 20,307,393 EQUITY" / "SHARES ..."), so each line is read with the
+    next one: line by line, the total is skipped and the first seller's leg is taken for it.
 
     OCR splits the count into groups ("11 848340"). The groups are joined ONLY
     when the joined number is 6-9 digits, so a genuinely small printed count is
     never inflated by swallowing the digits of a neighbouring figure."""
     for i, ln in enumerate(lines):
-        m = _PROSE_OFS_SHARES_RX.search(ln)
-        if m:
+        pair = ln + " " + (lines[i + 1] if i + 1 < len(lines) else "")
+        for m in _PROSE_OFS_SHARES_RX.finditer(pair):
+            if m.start() >= len(ln):
+                break
+            before = (lines[i - 1] + " " if i else "") + pair[:m.start()]
+            if _PROSE_OFS_LEG_RX.search(before):
+                # The total comes before "comprising"; every count after it is a seller's leg.
+                return None, -1
             digits = re.sub(r"[,\s]", "", m.group(1))
             if 6 <= len(digits) <= 9:
                 return float(digits), i

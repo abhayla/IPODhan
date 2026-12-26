@@ -382,3 +382,51 @@ describe('A16 — a LONE leg can never exceed the whole issue (F-51 "arithmetica
     expect(details.ofsIssue).toBeDefined();
   });
 });
+
+describe('E-aequs-ofs-wrong-after-reread: a lone leg that is not proven by the total is never written', () => {
+  // RATIOS_AEQUS.zip: issue 921.81 Cr, the reader took one seller's 100,000 shares (1.24 Cr) as the whole OFS.
+  const TOTAL = String(921.81 * CR);
+  const persist = async (values: Record<string, unknown>, docType: 'PRICE_BAND_AD' | 'RHP', prose = false, stored: string | null = TOTAL) => {
+    const { deps, detailsUpsert } = makeDeps(stored);
+    const ex = extraction(values);
+    ex.doc_type = docType;
+    if (prose) ex.fields.ofs_shares.source_text = 'prose';
+    const summary = await persistFilingExtraction(IPO_ID, ex, { docType, apply: true }, deps);
+    return { summary, details: (detailsUpsert.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, deps };
+  };
+  const SELLER_LEG = { ofs_shares: 100_000, price_band_floor: 118, price_band_cap: 124 };
+
+  it('an advert (or ratios file) does not write an OFS that does not add up to the issue size', async () => {
+    const { details, summary } = await persist(SELLER_LEG, 'PRICE_BAND_AD');
+    expect(details.ofsIssue).toBeUndefined();
+    expect(summary.skipped_failed_check.some((r) => r.includes('not the whole issue'))).toBe(true);
+  });
+
+  it('a count read from the offer sentence is held the same way in any document', async () => {
+    const { details } = await persist(SELLER_LEG, 'RHP', true);
+    expect(details.ofsIssue).toBeUndefined();
+  });
+
+  it('an advert lone OFS with no total to compare is not written', async () => {
+    const { details } = await persist(SELLER_LEG, 'PRICE_BAND_AD', false, null);
+    expect(details.ofsIssue).toBeUndefined();
+  });
+
+  it('an advert still writes an offer that is wholly for sale', async () => {
+    const { details } = await persist({ ofs_amount_at_cap: 921.81, price_band_floor: 118, price_band_cap: 124 }, 'PRICE_BAND_AD');
+    expect(details.ofsIssue).toBeDefined();
+  });
+
+  it('an advert pair that adds up is written after the RHP stated only the fresh issue (OD-154)', async () => {
+    const { deps, detailsUpsert } = makeDeps(TOTAL);
+    deps.fieldSources.findByField = vi.fn(async (_i: string, t: string, f: string) =>
+      t === 'ipo_details' && f === 'freshIssue' ? ({ source: 'DRHP', dataLineage: { docType: 'RHP' } } as never) : null
+    );
+    const ex = extraction({ fresh_issue_amount: 670, ofs_shares: 20_307_393, price_band_floor: 118, price_band_cap: 124 });
+    ex.doc_type = 'PRICE_BAND_AD';
+    await persistFilingExtraction(IPO_ID, ex, { docType: 'PRICE_BAND_AD', apply: true }, deps);
+    const details = (detailsUpsert.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+    expect(details.ofsIssue).toBeDefined();
+    expect(details.freshIssue).toBeDefined();
+  });
+});

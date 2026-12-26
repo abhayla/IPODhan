@@ -298,6 +298,8 @@ Per field: meaning, source order, document and first known time, backup and limi
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
 - **Checks:** Share count 1,000 to 10,000,000,000; withheld when the rupee figure and shares x price disagree.
 - **Edge cases:** Pure fresh issue → 0. Price-dependent share count → blank until priced.
+- **Lone amount (26 Dec 2026):** an offer for sale with no fresh leg in the same read is saved from a price band advert (NSE's ratios file is read as one), or from a count in the offer sentence, only when it equals the whole issue.
+- **Case (E-aequs-ofs-wrong-after-reread):** Aequs showed Rs 1.24 crore; the prospectus (PDF p3) says Rs 251.81 crore. Cause: the offer sentence wraps before "SHARES", so one seller's 100,000 shares were read as the total, and a lone amount was saved unproven. Expected: the wrapped total (20,307,393 shares) is read; a seller's leg introduced by "comprising" is never the total; an unproven lone amount is left out. Tests: `scraper/scripts/test_prose_ofs_wrapped.py`, `filing-persister-fresh-ofs-reconciliation.test.ts`.
 - **Blank means:** Not applicable (fresh only), else our failure.
 - **By type:** Same on all three.
 - **State:** Live on prod. Blank without proof: Main 1/32, NSE SME 8/13, BSE SME 7/11.
