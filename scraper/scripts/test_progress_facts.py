@@ -12,6 +12,12 @@ facts = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(facts)
 
 
+@pytest.fixture(autouse=True)
+def _fixed_log_window(monkeypatch):
+    """The window moves with the clock; the fixed December dates below must stay inside it."""
+    monkeypatch.setattr(facts, "RELEASE_BASELINE_SINCE", dt.datetime(2026, 12, 22, tzinfo=dt.timezone.utc))
+
+
 def at(day, hour=0):
     return dt.datetime(2026, 12, day, hour, tzinfo=dt.timezone.utc)
 
@@ -189,3 +195,30 @@ def test_deploy_log_without_a_deployed_commit_is_an_error(monkeypatch):
     monkeypatch.setattr(facts, "api", lambda path, raw=False: "no such line")
     with pytest.raises(RuntimeError, match="names no deployed commit"):
         facts.deployed_sha(1, "ab" * 20)
+
+
+def test_a_page_file_passed_twice_counts_each_record_once(tmp_path, capsys):
+    files = write_records(tmp_path / "r.jsonl",
+                          {"pr": 2300, "date": "26 Dec 2026, 13:35 IST"},
+                          {"pr": 2301, "date": "24 Dec 2026"})
+    found, _, _ = facts.pass_times(files * 2)
+    out = capsys.readouterr().out
+    assert "2 review records read" in out and "1 PASS records skipped" in out
+    assert [len(found[2300])] == [1]
+
+
+def test_the_later_version_of_a_record_wins_over_an_older_copy(tmp_path):
+    old = write_records(tmp_path / "old.jsonl", {"pr": 2300, "date": "26 Dec 2026, 13:35 IST"})
+    new = write_records(tmp_path / "new.jsonl",
+                        {"pr": 2300, "date": "26 Dec 2026, 13:35 IST", "verdict": "FAIL", "version": 2})
+    for order in (old + new, new + old):
+        with pytest.raises(RuntimeError, match="no usable PASS record"):
+            facts.pass_times(order)
+
+
+def test_deploy_logs_are_only_read_inside_the_retention_window():
+    early = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)
+    assert facts.log_window_start(early) == dt.datetime(2026, 12, 22, tzinfo=dt.timezone.utc)
+    # GitHub deletes job logs after its retention period (default 90 days): the start must move forward.
+    late = dt.datetime(2027, 6, 1, tzinfo=dt.timezone.utc)
+    assert facts.log_window_start(late) == late - dt.timedelta(days=30)

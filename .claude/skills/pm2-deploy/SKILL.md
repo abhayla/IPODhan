@@ -3,8 +3,7 @@ name: pm2-deploy
 description: >
   Configure PM2 process management and deployment for Node.js and Python
   applications. Use when setting up PM2 ecosystem files, managing processes,
-  or deploying to production. NOT for deployment strategies (use /deploy-strategy)
-  or FastAPI-specific orchestration (use /fastapi-deploy).
+  or deploying to production. NOT for deployment strategies (use /deploy-strategy).
 allowed-tools: "Read Grep Glob"
 argument-hint: "[setup|status|deploy|logs]"
 version: "1.1.0"

@@ -28,7 +28,7 @@ version: "2.1.0"
 6. **Apply ALL detection rules to every test** — accumulate semantics, NOT first-match-wins. A test in `tests/api/` that imports Playwright appears in BOTH the api_queue AND the ui_queue.
 7. **Write `schema_version: "2.0.0"` as first field** of the state file at `.workflows/testing-pipeline/state.json` (single consolidated state file per spec v2.2 §3.4). Refuse to overwrite a `1.0.0` state file with `2.0.0` content without first verifying the T0 orchestrator has cleared it in STEP 1 INIT.
 8. **Sidecar overflow:** when any single queue has >1000 entries, write that queue to a sidecar file and store `{"sidecar": "queues/{lane}.json", "count": N}` in the main state file.
-9. **DO NOT execute tests in classify mode** — only discover and classify. Test execution is delegated to lane workers (tester-agent + fastapi-api-tester-agent + visual-inspector-agent) dispatched directly from T0 in STEPS 3–4.
+9. **DO NOT execute tests in classify mode** — only discover and classify. Test execution is delegated to lane workers (tester-agent + visual-inspector-agent) dispatched directly from T0 in STEPS 3–4.
 
 > See `core/.claude/rules/agent-orchestration.md` and `core/.claude/rules/testing.md` for full normative rules.
 

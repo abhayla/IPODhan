@@ -145,7 +145,7 @@ Agents and skills serve different purposes. Choosing wrong creates unnecessary c
 | No subagent dispatch needed | `/writing-plans` — works entirely in main context |
 | Invoked by the user as a slash command | `/brainstorm`, `/implement` |
 | Read-only analysis or reference lookup | `/anthropic-agent-orchestration-guide` (this skill) |
-| Produces a single output artifact | `/prd-parser` → normalized PRD |
+| Produces a single output artifact | `/to-prd` → PRD document |
 
 ### Use an Agent When
 

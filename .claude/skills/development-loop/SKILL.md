@@ -36,8 +36,7 @@ to dispatched subagents ([docs](https://code.claude.com/docs/en/sub-agents),
 [GH #19077](https://github.com/anthropics/claude-code/issues/19077)). The
 legacy `development-loop-master-agent` → `plan-executor-agent` (T2) dispatch
 chain would silently inline the T2 work at runtime. This body runs at T0
-where `Agent()` actually works. Canonical pattern:
-`core/.claude/agents/workflow-master-template.md` v2.0.0 (Phase 3.0);
+where `Agent()` actually works. See the
 test-pipeline Phase 3.1 reference in spec v2.2.
 
 **Input:** `$ARGUMENTS`
