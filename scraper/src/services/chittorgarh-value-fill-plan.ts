@@ -485,17 +485,24 @@ function basisClash(
     if (theirs.length === 0) continue;
     const column = table.periods.find((p) => p.end === endOf(row));
     let confirmed = consolidated !== null && consolidated === table.consolidated;
+    let matching = 0;
+    let borrowingDiffers: string | null = null;
     for (const c of COMPARED_AMOUNTS.filter((k) => theirs.includes(k))) {
       const page = column?.values[c];
       if (page === undefined) continue;
       const ours = Number(row[c]) / FROM_CRORE[row.unit];
       if (!agrees(ours, page)) {
-        // The page computes borrowings its own way and the fill never writes them: no sign of another basis.
-        if (c === 'totalBorrowing') continue;
-        return `FY${row.fiscalYear} ${c} differs from the document (${ours} vs ${page} crore)`;
+        const differs = `FY${row.fiscalYear} ${c} differs from the document (${ours} vs ${page} crore)`;
+        if (c !== 'totalBorrowing') return differs;
+        borrowingDiffers = differs;
+        continue;
       }
+      matching += 1;
       confirmed = true;
     }
+    // The page computes borrowings its own way and the fill never writes them. Where the document states no basis,
+    // one matching figure is too little to set that difference aside.
+    if (borrowingDiffers && consolidated === null && matching < 2) return borrowingDiffers;
     if (confirmed) proven = true;
     else if (column) return unconfirmedYear(row.fiscalYear);
     else unprinted = row.fiscalYear;

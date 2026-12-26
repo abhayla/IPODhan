@@ -517,9 +517,17 @@ describe('a borrowings figure that differs from the document', () => {
   const table = printed([['2026-03-31', { totalIncome: 40, netWorth: 12, totalBorrowing: 18.15 }]]);
   const stored = (over: Record<string, string>) => [{ fiscalYear: 2026, basis: 'RESTATED' as const, unit: 'CRORE' as const, ...over }];
 
-  it('does not refuse the page when another figure confirms the basis', () => {
-    const p = planChittorgarhFill(input({ table, statements: stored({ totalIncome: '40.00', totalBorrowing: '13.17' }) }));
+  it('does not refuse the page when the document states the basis and another figure matches', () => {
+    const statements = stored({ totalIncome: '40.00', totalBorrowing: '13.17' }).map((r) => ({ ...r, isConsolidated: false }));
+    const p = planChittorgarhFill(input({ table, statements }));
     expect(value(p, 2026, 'netWorth')).toBe('12.00');
+  });
+
+  it('needs two matching figures where the document row states no basis', () => {
+    const one = planChittorgarhFill(input({ table, statements: stored({ totalIncome: '39.90', totalBorrowing: '13.17' }) }));
+    expect(one.statements).toEqual([]);
+    const two = planChittorgarhFill(input({ table: printed([['2026-03-31', { totalIncome: 40, netWorth: 12, ebitda: 5, totalBorrowing: 18.15 }]]), statements: stored({ totalIncome: '40.00', netWorth: '12.00', totalBorrowing: '13.17' }) }));
+    expect(value(two, 2026, 'ebitda')).toBe('5.00');
   });
 
   it('still refuses it when another figure differs, or nothing confirms the basis', () => {
