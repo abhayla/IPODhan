@@ -20,7 +20,7 @@ export const BLANK_TEXT: Readonly<Record<BlankReason, string>> = {
   AWAITS_FINAL_PRICE: 'Set once the final issue price is fixed',
   AWAITS_FINAL_PROSPECTUS: 'Awaiting the final prospectus',
   NO_FINAL_PROSPECTUS: 'We do not have the final prospectus yet',
-  NO_OFFER_DOCUMENT: 'We do not have the RHP or Prospectus yet',
+  NO_OFFER_DOCUMENT: 'We do not have the offer document yet',
   NOT_APPLICABLE: 'Not applicable to this IPO',
   NOT_IN_FILING: 'Not stated in the offer document',
   FILING_DISAGREES: "The offer document's own figures do not agree",
@@ -159,6 +159,9 @@ const ORDER: readonly BlankReason[] = [
   'FILING_DISAGREES',
   'UNCONFIRMED',
 ];
+
+/** What the holding card prints in place of a blank figure: the same words as the page's list of blanks. */
+export const holdingBlankText = (reasons: BlankReasons): string => BLANK_TEXT[reasons.promoterHolding ?? 'UNCONFIRMED'];
 
 export interface BlankGroup {
   reason: BlankReason;

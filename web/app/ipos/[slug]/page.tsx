@@ -59,6 +59,7 @@ import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
 import { InfoSection } from '@/components/ipo/InfoSection';
 import { blankLabels } from '@/lib/ipo-detail/blank-label';
+import { holdingBlankText } from '@/lib/ipo-detail/blank-reason';
 import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
 import { BlankReasonsNote } from '@/components/ipo-detail/BlankReasonsNote';
 import { PeerComparisonSection } from '@/components/ipo/PeerComparisonSection';
@@ -1183,6 +1184,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     promoterHoldingPostIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
                     {...provenHolding(holdingProvenance)}
                     postIssueExpected={ipo.status !== 'LISTED'}
+                    blankText={holdingBlankText(blankReasons)}
                     promoters={promoterRows}
                     acquisitionRanges={acquisitionRangeRows}
                     preIpoPlacement={ipoDetails?.preIpoPlacement ?? null}

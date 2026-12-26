@@ -136,8 +136,8 @@ export function holdingAfterReason(i: {
   // Any document that gave a figure, a draft included, makes this a figure we found and have not saved.
   if (active.some((d) => answersFor(d).some((a) => a.s === 'VALUE'))) return undefined;
   const offer = active.filter((d) => FINAL_DOCUMENTS.has(d.type));
-  // A draft can print the figure before the issue, so with one on file and that figure blank this explains neither.
-  if (offer.length === 0) return i.hasPre || !active.some((d) => d.type === 'DRHP') ? 'NO_OFFER_DOCUMENT' : undefined;
+  // A draft is an offer document too: with one on file, "we do not have the offer document" would be untrue.
+  if (offer.length === 0) return active.some((d) => d.type === 'DRHP') ? undefined : 'NO_OFFER_DOCUMENT';
   const latestType = offer.some((d) => d.type === 'PROSPECTUS') ? 'PROSPECTUS' : 'RHP';
   const latest = offer.filter((d) => d.type === latestType).map((d) => answersFor(d)[0]);
   const [first] = latest;

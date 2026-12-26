@@ -82,8 +82,8 @@ describe('holdingAfterReason', () => {
     expect(reason({ states: [state(none)], hasPre: false })).toBe('NOT_APPLICABLE');
   });
 
-  it('says when no RHP or Prospectus is held', () => {
-    expect(reason({ documents: [{ ...rhp, type: 'DRHP' }], states: [] })).toBe('NO_OFFER_DOCUMENT');
+  it('says when no offer document is held, and nothing where only a draft is', () => {
+    expect(reason({ documents: [{ ...rhp, type: 'DRHP' }], states: [] })).toBeUndefined();
     expect(reason({ documents: [], states: [], hasPre: false })).toBe('NO_OFFER_DOCUMENT');
     expect(reason({ documents: [{ ...rhp, type: 'DRHP' }], states: [], hasPre: false })).toBeUndefined();
   });
