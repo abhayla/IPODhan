@@ -139,7 +139,7 @@ jobs:
         run: node --test scripts/tests/document-value-gaps.test.mjs scripts/tests/valuation-tile-check.test.mjs
 
       - name: "Page completeness reader (module 3 pass mark)"
-        run: node --test scripts/tests/page-completeness.test.mjs scripts/tests/page-night.test.mjs scripts/tests/anchor-list-check.test.mjs scripts/tests/hand-repair-count.test.mjs
+        run: node --test scripts/tests/page-completeness.test.mjs scripts/tests/page-night.test.mjs scripts/tests/anchor-list-check.test.mjs scripts/tests/page-rules.test.mjs scripts/tests/hand-repair-count.test.mjs
 
       - name: "Page score tests (module 3 proven score)"
         # Standard library only; the .py files are not seen by the scripts/tests coverage gate.
