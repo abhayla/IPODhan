@@ -21,8 +21,8 @@ PROVEN_WORDS = {'Not announced yet', 'Not applicable to this IPO', 'Not stated i
 
 # release-values keys (public API and page statement table) -> page cell keys
 VALUE_KEYS = {
-    'ipo.priceRangeMax': 'price_band', 'ipo.lotSize': 'lot', 'ipo.issueSize': 'issue_size', 'ipo.faceValue': 'face',
-    'ipoDetails.faceValue': 'face', 'ipo.isin': 'isin', 'ipo.openDate': 'open', 'ipo.closeDate': 'close',
+    'ipo.priceRangeMax': 'price_band', 'ipo.lotSize': 'lot', 'ipo.issueSize': 'issue_size', 'ipo.faceValue': 'face',  # not ipoDetails.faceValue: the page never prints it
+    'ipo.isin': 'isin', 'ipo.openDate': 'open', 'ipo.closeDate': 'close',
     'ipo.allotmentDate': 'allot', 'ipo.listingDate': 'listing', 'ipoDetails.initiationOfRefundsDate': 'refund',
     'ipoDetails.creditOfSharesDate': 'credit', 'ipoDetails.minInvestment': 'min_inv', 'ipoDetails.freshIssue': 'fresh',
     'ipoDetails.ofsIssue': 'ofs', 'ipoDetails.sharesPreIssue': 'shares_pre', 'ipoDetails.sharesPostIssue': 'shares_post',

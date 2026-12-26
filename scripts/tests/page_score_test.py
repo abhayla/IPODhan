@@ -51,6 +51,13 @@ class Verdicts(unittest.TestCase):
                 {'slug': 's', 'key': 'ipo.issueSize', 'verdict': 'wrong', 'storedOnly': True}]
         self.assertEqual(S.document_verdicts(rows), {('s', 'fin.net_worth.FY2026'): 'disputed', ('s', 'lot'): 'matches'})
 
+class ShownValueOnly(unittest.TestCase):
+    def test_a_stored_copy_the_page_never_prints_cannot_make_it_wrong(self):
+        rows = [{'slug': 'x', 'key': 'ipoDetails.faceValue', 'verdict': 'wrong'}]
+        self.assertEqual(S.document_verdicts(rows), {})
+        rows.append({'slug': 'x', 'key': 'ipo.faceValue', 'verdict': 'wrong'})
+        self.assertEqual(S.document_verdicts(rows), {('x', 'face'): 'wrong'})
+
 class Score(unittest.TestCase):
     def test_every_cell_lands_in_one_column_and_every_cell_type_is_listed(self):
         count, unlisted, _ = S.score_ipo('apar-advertisers', CELLS, ABSENT, {}, {}, FIELDS)
