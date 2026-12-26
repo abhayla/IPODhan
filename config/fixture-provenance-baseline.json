@@ -310,6 +310,7 @@
     "scraper/tests/fixtures/objects-of-offer/vinod-texworld-sme-drhp.json",
     "scraper/tests/fixtures/ocr/deepa-price-band-crop.png",
     "scraper/tests/fixtures/ocr/nse-price-band-ad.ocr-page0.txt",
+    "scraper/tests/fixtures/ocr/oswal-cables-price-band-ad.envelope.json",
     "scraper/tests/fixtures/ocr/steamhouse-price-band-ad.envelope.json",
     "scraper/tests/fixtures/offer-terms/amagi-prospectus-pages.json",
     "scraper/tests/fixtures/offer-terms/apar-advertisers-rhp-objects-pages.json",
