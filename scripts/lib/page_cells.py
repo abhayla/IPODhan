@@ -118,6 +118,9 @@ def ours(raw):
         if v is not None and '|' not in v: o[key] = v
     m = re.search(r'\nWeighted average RoNW \(3 years\)\n([^\n]+)', t)
     if m: o['wa_ronw'] = m.group(1).strip()
+    for key, label in [('val.eps.post', 'EPS'), ('val.pe.post', 'P/E')]:
+        m = re.search(r'\n' + label + r' after the issue[^\n]*\n([^\n]+)', t)
+        if m: o[key] = m.group(1).strip()
     ohlc = section(t, r'\nListing-Day Trading \(OHLC\)\n', r'\nNote:|\n## ')
     for lab in ('Open', 'High', 'Low', 'Close'):
         v = after('\n' + ohlc, lab)

@@ -208,10 +208,15 @@ test('promoter holding under "Promoter and Promoter Group, Pre Issue" is read', 
 });
 
 test('the full page score (Python: cells, verdicts, field list) passes its own tests', () => {
-  const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/tests', '-p', 'page_score_test.py'], {
+  const run = spawnSync('python3', ['-m', 'unittest', 'discover', '-s', 'scripts/tests', '-p', 'page_*_test.py'], {
     cwd: new URL('../..', import.meta.url), encoding: 'utf8',
   });
   assert.equal(run.status, 0, `${run.error?.message ?? ''}\n${run.stderr}`);
+});
+
+test('net asset value in a later year column is shown', () => {
+  const page = pageText('<table><tr><th>Net asset value per share (₹)</th><td>—</td><td>—</td><td>37.31</td></tr></table>');
+  assert.equal(readSitePage(page).nav.value, true);
 });
 
 test('labels the live pages print are read as shown', () => {

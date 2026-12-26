@@ -93,6 +93,7 @@ peer.*.nav,yes,no,,250,0,₹94.36,RHP Basis for Offer Price,
 peer.*.pb,yes,no,,250,0,N/A,RHP Basis for Offer Price,
 peer.*.pe,yes,no,,250,0,19.37,RHP Basis for Offer Price,
 peer.*.ronw,yes,no,,250,0,18.47%,RHP Basis for Offer Price,
+peer.names,yes,no,,1,0,Peer company names,,
 phone,yes,no,,98,13,91155-33759,,
 pre_ipo_placement,yes,no,,53,0,No,,
 price_band,yes,yes,priceBand,104,7,₹63,,
@@ -130,11 +131,11 @@ syndicate,yes,no,,37,0,Choice Equity Broking Private Limited,,
 tick,yes,no,,62,0,₹1.00,,
 timings,yes,no,,44,0,10.00 a.m. to 5.00 p.m.,,
 upi,yes,yes,upiCutoff,104,0,5:00 PM on the last day (SEBI rule),,
-val.eps.post,no,no,,0,98,4.31,"price band advert, Basis for Offer Price",add
+val.eps.post,yes,no,,0,98,4.31,"price band advert, Basis for Offer Price",add
 val.eps.pre,no,no,,0,104,5.51,"price band advert, Basis for Offer Price",leave out: same as latest-year EPS
 val.pb.post,no,no,,0,102,4.67,"price band advert, Basis for Offer Price",add
 val.pb.pre,no,no,,0,76,4.21,"price band advert, Basis for Offer Price",leave out: same as price to book
-val.pe.post,no,no,,0,96,14.62,"price band advert, Basis for Offer Price",add
+val.pe.post,yes,no,,0,96,14.62,"price band advert, Basis for Offer Price",add
 val.pe.pre,no,no,,0,102,11.43,"price band advert, Basis for Offer Price",leave out: same as P/E at cap
 wacc.*.cost,yes,no,,8,0,₹0.23,price band advert,
 wacc.*.multiple,yes,no,,8,0,2343.48x,price band advert,
