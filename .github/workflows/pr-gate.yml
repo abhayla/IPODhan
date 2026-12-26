@@ -141,6 +141,9 @@ jobs:
       - name: "Page completeness reader (module 3 pass mark)"
         run: node --test scripts/tests/page-completeness.test.mjs scripts/tests/page-night.test.mjs
 
+      - name: "Token limit guard plugin (row E-token-limit-hook)"
+        run: node --test scripts/tests/token-limit-guard.test.mjs
+
       - name: "Review mechanical checks (rule independent-review.md R3)"
         run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs
 
