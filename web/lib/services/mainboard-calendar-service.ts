@@ -16,6 +16,7 @@
  * Service → Repository (not Service → HTTP → API → Repository)
  */
 
+import { isPulledStatus } from '@/lib/ipo-detail/pulled-status';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
@@ -461,7 +462,7 @@ export async function getMainboardIPOEvents(
     // Story 15.1: Pass monthStart/monthEnd for continuous event generation
     // Performance: Repository filters IPOs, extractIPOEvents now handles month boundaries
     let allEvents: CalendarEvent[] = [];
-    ipos.forEach((ipo) => {
+    ipos.filter((ipo) => !isPulledStatus(ipo.status)).forEach((ipo) => {
       const ipoEvents = extractIPOEvents(ipo, monthStart, monthEnd);
       // Events are already filtered by extractIPOEvents for the target month
       allEvents = [...allEvents, ...ipoEvents];
