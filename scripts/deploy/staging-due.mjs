@@ -5,13 +5,13 @@
 // Anything that cannot be read holds the deploy, except the served sha (a staging that cannot answer may need the code).
 // Exit 0 = due, 1 = not due (the reason is printed), 2 = could not decide.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const QUIET_MS = 20 * 60 * 1000;
 export const RETRY_AFTER_MS = 60 * 60 * 1000;
-export const MAX_FAILED_DEPLOYS = 2;
+export const MAX_DEPLOYS_PER_HEAD = 2;
 export const HOLD_LABEL = 'staging-hold';
 // Workflows that read staging for a release: while one is queued or running, the sha it reads must not move.
 export const PROOF_WORKFLOWS = ['release-brief.yml', 'release-preflight.yml', 'reference-diff-guard.yml', 'audit-readings.yml', 'scraper-run-now.yml'];
@@ -43,9 +43,10 @@ export function stagingDue({ head, headAt, served, changed, deployRuns, proofRun
   if (liveRun !== false) return no(liveRun === true ? 'a staging data run is live' : 'cannot tell whether a data run is live');
   if (deployRuns.some((r) => BUSY.has(r.status))) return no('a deploy is already queued or running');
   if (load >= cpuCount) return no(`box load ${load.toFixed(2)} is at or above its ${cpuCount} CPUs`);
-  const failed = deployRuns.filter((r) => r.head_sha === head && r.conclusion === 'failure');
-  if (failed.length >= MAX_FAILED_DEPLOYS) return no(`${failed.length} deploys of ${head.slice(0, 12)} failed: fix the cause or deploy by hand`);
-  if (failed.some((r) => now - Date.parse(r.updated_at) < RETRY_AFTER_MS)) return no(`a deploy of ${head.slice(0, 12)} failed under an hour ago`);
+  // Any conclusion counts: a success that leaves the served sha unreadable must not redeploy every 10 minutes.
+  const tries = deployRuns.filter((r) => r.head_sha === head && r.status === 'completed' && !r.head_branch?.startsWith('release/'));
+  if (tries.length >= MAX_DEPLOYS_PER_HEAD) return no(`${tries.length} deploys of ${head.slice(0, 12)} already ran and staging does not serve it: fix the cause or deploy by hand`);
+  if (tries.some((r) => now - Date.parse(r.updated_at) < RETRY_AFTER_MS)) return no(`a deploy of ${head.slice(0, 12)} ran under an hour ago`);
   return { due: true, why: `main ${head.slice(0, 12)} quiet for ${Math.floor(quiet / 60_000)} min; staging serves ${served ? served.slice(0, 12) : 'an unreadable sha'}` };
 }
 
@@ -125,7 +126,16 @@ async function main(argv) {
   process.exit(decision.due ? 0 : 1);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// Real paths on both sides: cron reaches this file through the current-staging symlink.
+function runDirectly() {
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (runDirectly()) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`cannot decide: ${err.message.split('\n')[0]}`);
     process.exit(2);

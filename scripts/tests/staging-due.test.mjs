@@ -39,12 +39,15 @@ test('each reason holds the deploy and names itself', () => {
   }
 });
 
-test('a failed deploy of the same head waits an hour, and two failures stop the retries', () => {
-  const failed = (min) => ({ head_sha: HEAD, status: 'completed', conclusion: 'failure', updated_at: ago(min) });
-  assert.equal(due({ deployRuns: [failed(30)] }).due, false);
-  assert.equal(due({ deployRuns: [failed(90)] }).due, true);
-  assert.match(due({ deployRuns: [failed(90), failed(200)] }).why, /2 deploys/);
-  assert.equal(due({ deployRuns: [{ ...failed(5), head_sha: 'c'.repeat(40) }] }).due, true);
+test('a head that already ran a deploy waits an hour, and two runs stop the retries, whatever they concluded', () => {
+  const ran = (min, conclusion = 'failure') => ({ head_sha: HEAD, head_branch: 'main', status: 'completed', conclusion, updated_at: ago(min) });
+  for (const c of ['failure', 'timed_out', 'cancelled', 'success']) {
+    assert.equal(due({ served: null, deployRuns: [ran(30, c)] }).due, false, c);
+    assert.match(due({ served: null, deployRuns: [ran(90, c), ran(200, c)] }).why, /2 deploys/, c);
+  }
+  assert.equal(due({ deployRuns: [ran(90)] }).due, true);
+  assert.equal(due({ deployRuns: [{ ...ran(5), head_sha: 'c'.repeat(40) }] }).due, true);
+  assert.equal(due({ deployRuns: [{ ...ran(5), head_branch: 'release/prod-2026-12-27' }] }).due, true, 'a prod deploy is not a staging try');
 });
 
 test('a hold expires, and a hold with no readable until time stays held', () => {

@@ -28,7 +28,7 @@ The VPS's root crontab runs `scripts/ops/staging-window-deploy.sh` every 10 minu
 2. no release proof: none of release-brief, release-preflight, reference-diff-guard, audit-readings or scraper-run-now is
    queued or running, and no open issue labelled `staging-hold` is in force;
 3. no live data run of the staging slot, no deploy queued or running, 5 minute load below the number of CPUs;
-4. the same head has not failed to deploy in the last hour, or twice.
+4. no deploy of the same head ran in the last hour, and fewer than two ran at all, whatever they concluded.
 
 Anything it cannot read holds the deploy and pages (once an hour), except the served sha: a staging that cannot answer
 may need the code. Every decision is logged with its reason in `/var/log/ipodhan-staging-window.log`.
@@ -38,6 +38,8 @@ may need the code. Every decision is logged with its reason in `/var/log/ipodhan
 A thread proving something on staging between those runs opens an issue labelled `staging-hold` with a line
 `until: <time with Z or +05:30>`, and closes it when done. It expires by itself at that time; a line that cannot be read
 holds until the issue is fixed or closed.
+The automatic hold ends when the release brief ends, so the release thread opens a hold that lasts until the production
+deploy is done.
 
 ## R4 — the manual button has no cap, always a reason
 

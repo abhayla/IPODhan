@@ -17,6 +17,10 @@
 
 set -euo pipefail
 
+# Cron runs with a minimal PATH and none of the notifier variables (same as scraper-wake.sh).
+PATH="${PATH:-/usr/bin:/bin}:/usr/local/bin:/usr/local/sbin:/snap/bin"
+export PATH
+
 LOG_FILE="${STAGING_WINDOW_LOG:-/var/log/ipodhan-staging-window.log}"
 REPO="${STAGING_WINDOW_REPO:-abhayla/IPODhan}"
 GH_BIN="${GH_BIN:-gh}"
@@ -48,7 +52,21 @@ log() {
 
 notify_failure() {
   local reason="$1"
-  if [ -z "${NOTIFIER_URL:-}" ] || [ -z "${NOTIFIER_KEY:-}" ]; then
+  if [ -z "${NOTIFIER_KEY:-}" ]; then
+    local env_file="${NOTIFIER_ENV:-/root/notifier/.env}"
+    [ -f "$env_file" ] || env_file="${DEPLOY_GLOBAL_ENV:-/root/Abhay/GLOBAL.env}"
+    if [ -f "$env_file" ]; then
+      set +u
+      set -a
+      # shellcheck disable=SC1090
+      . "$env_file" || log "WARNING: could not read $env_file"
+      set +a
+      set -u
+    fi
+    NOTIFIER_KEY="${NOTIFIER_KEY_IPODHAN:-}"
+  fi
+  NOTIFIER_URL="${NOTIFIER_URL:-http://127.0.0.1:3300}"
+  if [ -z "${NOTIFIER_KEY:-}" ]; then
     log "WARNING: NOTIFIER_URL/NOTIFIER_KEY not set - cannot page the owner about a failed window dispatch (see runner .env setup in GLOBAL.md section 2)."
     return 0
   fi
@@ -67,14 +85,16 @@ notify_failure() {
   log "Notifier /notify HTTP status: $response"
 }
 
-# Exit 0 = due, 1 = not due, anything else = could not decide (held, and the owner is told once an hour).
+# Exit 0 with a "DUE:" line = due, exit 1 with a "NOT DUE:" line = not due. Anything else, including a
+# silent or crashed check, could not decide: held, and the owner is told once an hour.
 due_rc=0
 due_out="$(node "$DUE_SCRIPT" 2>&1)" || due_rc=$?
 log "${due_out:-no output from the due check}"
-if [ "$due_rc" -eq 1 ]; then
+if [ "$due_rc" -eq 1 ] && grep -q '^NOT DUE:' <<<"$due_out"; then
   exit 0
-elif [ "$due_rc" -ne 0 ]; then
+elif [ "$due_rc" -ne 0 ] || ! grep -q '^DUE:' <<<"$due_out"; then
   notify_failure "the staging due check could not decide (exit $due_rc) - see $LOG_FILE"
+  [ "$due_rc" -gt 1 ] || due_rc=2
   exit "$due_rc"
 fi
 
