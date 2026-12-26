@@ -191,4 +191,26 @@ describe('a draft read from scanned or mixed pages', () => {
     expect(s.column('pat')).toEqual(PAT);
     expect(s.column('netWorth')).toEqual(NET_WORTH);
   });
+
+  const asRead = (docType: string, id: string) =>
+    otherFinal(docType).map((r) => ({ ...r, document: { ...r.document, documentId: id } }));
+
+  it('a hold from an earlier read is not dropped by a scanned draft of another figure', async () => {
+    const s = makeDeps([receipt('DRHP', '2024:RESTATED', 'totalIncome', '1', 'MIXED'), ...asRead('RHP', 'RHP-9')]);
+    const result = await persist(s.deps, 'RHP');
+    expect(s.column('pat')).toEqual(BLANK);
+    expect(result.skipped_failed_check.join('\n')).toContain('pat (about 10x or more from a scanned draft');
+  });
+
+  it('a second copy of the same document type is not an independent sign', async () => {
+    const s = makeDeps([...draft('MIXED'), ...otherFinal('RHP')]);
+    await persist(s.deps, 'RHP');
+    expect(s.column('pat')).toEqual(BLANK);
+  });
+
+  it('a scanned figure in the other final document confirms nothing', async () => {
+    const s = makeDeps([...draft('MIXED'), ...otherFinal('RHP').map((r) => ({ ...r, sourceText: 'OCR' }))]);
+    await persist(s.deps, 'PROSPECTUS');
+    expect(s.column('pat')).toEqual(BLANK);
+  });
 });

@@ -180,21 +180,28 @@ export function scannedDraft(receipts: readonly TableReceipt[], rowKey: string, 
   return receipts.some((r) => r.rowKey === rowKey && r.fieldName === column && isScannedDraft(r));
 }
 
-/** Another RHP or prospectus of the IPO printed this cell as the same figure. */
-export function printedAlikeByAnotherFinal(
+/**
+ * The other final document type (the prospectus for an RHP read, the RHP for a prospectus read) printed this cell
+ * as the same figure, from its text. A second copy of the same type is the same page read twice, not a second sign.
+ */
+export function printedAlikeByOtherFinal(
   receipts: readonly TableReceipt[],
-  documentId: string | null | undefined,
+  readDocType: string,
   figure: FinalFigure,
-  toRowUnit: (value: number, unit: string | null) => number
+  toRowUnit: (value: number, unit: string) => number
 ): boolean {
+  const otherType = readDocType === 'RHP' ? 'PROSPECTUS' : readDocType === 'PROSPECTUS' ? 'RHP' : null;
   return receipts.some((r) => {
-    const { documentId: other, docType } = r.document;
-    if (r.rowKey !== figure.rowKey || r.fieldName !== figure.column) return false;
-    if (other === documentId || (docType !== 'RHP' && docType !== 'PROSPECTUS')) return false;
+    const { documentId, docType } = r.document;
+    if (r.rowKey !== figure.rowKey || r.fieldName !== figure.column || docType !== otherType) return false;
+    if (r.sourceText === 'OCR' || r.sourceText === 'MIXED') return false;
     const printed = Number(r.value);
     if (r.value === null || r.value === undefined || !Number.isFinite(printed)) return false;
-    const unit = receipts.find((u) => u.rowKey === r.rowKey && u.fieldName === 'unit' && u.document.documentId === other)?.value;
-    const theirs = SHARE_OR_RATIO.has(figure.column) ? printed : toRowUnit(printed, unit ?? null);
+    if (SHARE_OR_RATIO.has(figure.column)) return Math.abs(figure.incoming - printed) <= Math.abs(printed) * DRAFT_MATCH;
+    // An amount with no unit on record confirms nothing: the unit is what is in question.
+    const unit = receipts.find((u) => u.rowKey === r.rowKey && u.fieldName === 'unit' && u.document.documentId === documentId)?.value;
+    if (!unit) return false;
+    const theirs = toRowUnit(printed, unit);
     return Math.abs(figure.incoming - theirs) <= Math.abs(theirs) * DRAFT_MATCH;
   });
 }
@@ -206,10 +213,21 @@ export function printedAlikeByAnotherFinal(
 export function misreadCellsBesideScannedDraft(
   figures: readonly FinalFigure[],
   averageNetWorth: ReadonlyMap<string, number>,
-  confirmed: (figure: FinalFigure) => boolean
+  confirmed: (figure: FinalFigure) => boolean,
+  /** Cells held on an earlier read with no draft record left to judge them, and whether any draft record is scanned. */
+  earlier: { cells: readonly string[]; besideScannedDraft: boolean } = { cells: [], besideScannedDraft: false }
 ): { held: Set<string>; unconfirmed: Set<string> } {
   const held = grosslyMisreadCells(figures, averageNetWorth);
   const unconfirmed = new Set<string>();
+  // A carried hold stands, except beside a scanned draft, where an independent sign releases it and only that.
+  const kept = new Set<string>();
+  for (const cell of earlier.cells) {
+    const figure = figures.find((f) => statementCell(f.rowKey, f.column) === cell);
+    if (earlier.besideScannedDraft && figure && confirmed(figure)) continue;
+    if (earlier.besideScannedDraft && !held.has(cell)) unconfirmed.add(cell);
+    held.add(cell);
+    kept.add(cell);
+  }
   if (!figures.some((f) => f.draftScanned)) return { held, unconfirmed };
   const byTextDrafts = grosslyMisreadCells(
     figures.map((f) => (f.draftScanned ? { ...f, draft: null } : f)),
@@ -217,7 +235,7 @@ export function misreadCellsBesideScannedDraft(
   );
   for (const figure of figures) {
     const cell = statementCell(figure.rowKey, figure.column);
-    if (!held.has(cell) || byTextDrafts.has(cell)) continue;
+    if (!held.has(cell) || byTextDrafts.has(cell) || kept.has(cell)) continue;
     if (confirmed(figure)) held.delete(cell);
     else unconfirmed.add(cell);
   }

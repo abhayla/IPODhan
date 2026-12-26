@@ -80,7 +80,7 @@ import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './fina
 import {
   STATEMENT_COLUMNS, STATEMENT_SERIES, FINANCIAL_DATA_STATEMENT_COLUMNS, statementCell, blankStatementCells,
   hasNoStatementFigure, BALANCE_COLUMNS, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
-  draftFigure, heldOnEarlierRead, misreadCellsBesideScannedDraft, hasScannedDraft, printedAlikeByAnotherFinal, scannedDraft, type FinalFigure,
+  draftFigure, heldOnEarlierRead, misreadCellsBesideScannedDraft, hasScannedDraft, printedAlikeByOtherFinal, scannedDraft, type FinalFigure,
 } from './final-document-figures.js';
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
 import { clearDraftValuesFinalRefused, clearOwnRefusedAbout } from './final-refusal-clear.js';
@@ -3763,7 +3763,7 @@ export async function persistFilingExtraction(
         const prior = existingStatements.find((r) => r.fiscalYear === Number(year) && r.basis === rowBasis);
         const scale = figure.scale ?? 1;
         return (
-          printedAlikeByAnotherFinal(statementReceipts, options.documentId, figure, (v, from) =>
+          printedAlikeByOtherFinal(statementReceipts, options.docType, figure, (v, from) =>
             (v * convertUnit(1, asStatementUnit(from as StatementUnit) ?? 'CRORE', 'CRORE')) / scale) ||
           secondSiteConfirms(witness, {
             periodEnd: prior?.periodEnd ?? `${year}-03-31`,
@@ -3772,13 +3772,12 @@ export async function persistFilingExtraction(
             crore: figure.incoming * scale,
           })
         );
+      }, {
+        // Where a draft record judges the column, this read is judged afresh; a stored figure is no draft record.
+        cells: heldBefore.filter((h) => !draftPrinted.has(h.column)).map((h) => h.cell),
+        besideScannedDraft: hasScannedDraft(statementReceipts),
       });
       for (const cell of judged.held) heldCells.add(cell);
-      // Where a draft record judges the column, this read is judged afresh; a stored figure is no draft record.
-      // Beside a scanned draft the whole hold is judged afresh, so a confirmation that arrives later releases it (OD-376).
-      if (!hasScannedDraft(statementReceipts)) {
-        for (const h of heldBefore) if (!draftPrinted.has(h.column)) heldCells.add(h.cell);
-      }
       for (const cell of heldCells) {
         const why = judged.unconfirmed.has(cell)
           ? "about 10x or more from a scanned draft's figure and nothing else confirms its unit"
