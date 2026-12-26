@@ -1297,3 +1297,9 @@ def test_an_unmarked_table_head_inside_a_numbered_list_is_still_skipped():
     got = _marked_strengths("A widely known consumer brand", "Particulars of our capacity",
                             "An experienced management team", marks=["1.", None, "2."])
     assert [t.split(".")[0] for t in got] == ["A widely known consumer brand", "An experienced management team"]
+
+
+def test_a_list_lettered_in_capitals_that_lost_a_heading_is_refused():
+    headings = ["A widely known consumer brand", "A wide distribution network", "Leadership as of today in our segment",
+                "A diversified product portfolio"]
+    assert _marked_strengths(*headings, marks=["A.", "B.", "C.", "D."]) == []

@@ -67,3 +67,10 @@ describe('a mistyped amount in a letter whose printed total proves the share cou
     expect(parseAnchorReport(withTotal(rows, '10,90,080')).ok).toBe(false);
   });
 });
+
+describe('an exact amount beats a near one', () => {
+  it('takes the exact cut even when the printed total allows a mistyped amount', () => {
+    // The price and amount share one cell, so an earlier cut of the digits lands within 0.5%.
+    expect(amountMatchesPrice('75 75,60,000', 100800, 75, true)).toBe(7560000);
+  });
+});

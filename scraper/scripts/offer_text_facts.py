@@ -582,11 +582,11 @@ def _strength_items(page_texts, pos, lines_for_page):
                 if heading and not body and _PERIOD_ROW_RX.search(stripped):
                     heading = []  # it was the chart's title, not a strength
                 elif marker:
-                    skipped.append((_marker_kind(t), ordered, left))
+                    skipped.append((_marker_kind(t.lower()), ordered, left))
                 continue
             if bold and off_margin and _FIGURE_RX.search(stripped) and not (heading and not body):
                 if marker:
-                    skipped.append((_marker_kind(t), ordered, left))
+                    skipped.append((_marker_kind(t.lower()), ordered, left))
                 continue
             wraps = bold and heading and not body
             if wraps and not marker and abs(left - heading_left) > _WRAP_REACH:
@@ -628,7 +628,7 @@ def _strength_items(page_texts, pos, lines_for_page):
                         bulleted = bool(marker)
                         number_left = line["words"][0]["x0"] if numbered else None
                         list_symbol = symbol
-                        list_mark = _marker_kind(t) if marker else None
+                        list_mark = _marker_kind(t.lower()) if marker else None
                     listed = bool(marker)
                     heading_left = left
                 heading.append(stripped)

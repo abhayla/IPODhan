@@ -441,17 +441,20 @@ export function amountMatchesPrice(
   sharesProven = false
 ): number | null {
   const digits = amountDigits(rawTail);
+  const cuts: Array<[number, number]> = [];
   for (let k = 0; k <= digits.length - 3; k++) {
-    const decimalAmount = Number(digits.slice(k, -2) + '.' + digits.slice(-2));
-    const wholeAmount = Number(digits.slice(k));
+    cuts.push([Number(digits.slice(k, -2) + '.' + digits.slice(-2)), Number(digits.slice(k))]);
+  }
+  // Every cut is tried for an exact amount before any near one: an earlier cut can land close.
+  for (const [decimalAmount, wholeAmount] of cuts) {
     if (amountAgrees(decimalAmount, shares, price, 'paise')) return decimalAmount;
     if (amountAgrees(wholeAmount, shares, price, 'rupees')) return wholeAmount;
-    // Some letters mistype one amount (Adroit). Its share count is then proven by the printed total.
-    if (sharesProven) {
-      const target = shares * price;
-      for (const amount of [decimalAmount, wholeAmount]) {
-        if (amount > 0 && Math.abs(amount - target) / target <= MISTYPED_AMOUNT_TOLERANCE) return amount;
-      }
+  }
+  // Some letters mistype one amount (Adroit). Its share count is then proven by the printed total.
+  if (sharesProven) {
+    const target = shares * price;
+    for (const amount of cuts.flat()) {
+      if (amount > 0 && Math.abs(amount - target) / target <= MISTYPED_AMOUNT_TOLERANCE) return amount;
     }
   }
   return null;
