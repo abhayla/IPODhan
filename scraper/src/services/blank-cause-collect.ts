@@ -34,14 +34,16 @@ const DIFFERS = 'objects_figures_differ_between_pages';
 const isBlank = (f: AuditedField) => f.class !== 'value' && f.class !== 'not_measurable';
 
 /**
- * The reason that may be trusted: the audit's own date or board rule, or the page's code where no other site
- * shows a value. A cell the audit failed because another site has the value is not explained by the page's code.
+ * The reason that may be trusted: the audit's own date, board or offer rule, or the page's code, and only while
+ * no other site shows a value. Where one does, the rule rests on our own data and may be hiding a real gap.
  */
 const provenReason = (f: AuditedField | undefined): string =>
-  f && (f.class === 'not_applicable' || f.class === 'valid_reason') ? (f.reason ?? '') : '';
+  f && !f.cg && !f.ipowatch && (f.class === 'not_applicable' || f.class === 'valid_reason') ? (f.reason ?? '') : '';
 
-const isNotApplicable = (f: AuditedField | undefined) =>
-  f?.class === 'not_applicable' ? !NOT_YET.has(f.reason ?? '') : provenReason(f) === 'NOT_APPLICABLE';
+const isNotApplicable = (f: AuditedField | undefined) => {
+  const reason = provenReason(f);
+  return f?.class === 'not_applicable' ? reason !== '' && !NOT_YET.has(reason) : reason === 'NOT_APPLICABLE';
+};
 
 function saleType(fields: CollectInput['fields']): BlankCauseEvidence['saleType'] {
   if (isNotApplicable(fields.offerForSale)) return 'FRESH_ONLY';
@@ -49,10 +51,22 @@ function saleType(fields: CollectInput['fields']): BlankCauseEvidence['saleType'
   return undefined;
 }
 
+/** Columns the persister stores a reader field in that `targetsOf` does not name. */
+const ALSO_STORED: Readonly<Record<string, readonly string[]>> = {
+  about_company: ['ipos.companyDescription', 'ipo_details.companyDescription'],
+};
+
+/** Every column a refusal of this reader field may be filed on. */
+function columnsOf(name: string): string[] {
+  const all = targetsOf(name).map((t) => `${t.tableName}.${t.fieldName}`);
+  // The issue size is refused for reasons of its sibling parts too, so it says nothing about one of them.
+  const own = all.length > 1 ? all.filter((c) => c !== 'ipos.issueSize') : all;
+  return [...own, ...(ALSO_STORED[name] ?? [])];
+}
+
 /** A value a document check refused (never a miss or an absence), from a document that could carry the field. */
 function refusalFor(names: readonly string[], docs: readonly string[], failures: CollectInput['failures']): { rule: string } | undefined {
-  // The field's own column only: a combined column (issue size) is refused for reasons of its sibling parts.
-  const columns = new Set(names.map((n) => targetsOf(n)[0]!).map((t) => `${t.tableName}.${t.fieldName}`));
+  const columns = new Set(names.flatMap(columnsOf));
   const hit = failures.find(
     (f) => REFUSAL_RULE.test(f.ruleId) && columns.has(`${f.tableName}.${f.fieldName}`) && docs.includes(f.cause.split(':')[0]!),
   );

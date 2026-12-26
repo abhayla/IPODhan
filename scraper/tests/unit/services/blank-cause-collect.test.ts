@@ -94,4 +94,21 @@ describe('collectBlankCauses', () => {
     const rows = run({ fields: { leadManagers: blank }, documents: [doc('RHP', { lead_managers: { s: 'VALUE' } })] });
     expect(rows.lm!.cause).toBe('READ_NOT_PUBLISHED');
   });
+  it.each([
+    ['about', 'about_company', 'ipos.companyDescription'],
+    ['offerForSale', 'ofs_shares', 'ipo_valuation.ofsShares'],
+  ])('a refusal filed on another column of %s is not read-but-not-published', (page, name, column) => {
+    const failures = [row(column, 'WRITE_GATE:NEW_FIELD_CHECK', 'RHP: refused')];
+    const rows = run({ fields: { [page]: blank }, documents: [doc('RHP', { [name]: { s: 'VALUE' } })], failures });
+    const causes = Object.values(rows).map((r) => r.cause);
+    expect(causes.length).toBeGreaterThan(0);
+    expect(causes).not.toContain('READ_NOT_PUBLISHED');
+  });
+
+  it.each(['fresh issue only', 'not listed yet'])('%s is not trusted where another site shows a value', (reason) => {
+    const page = reason === 'not listed yet' ? 'listingPrice' : 'offerForSale';
+    const rows = run({ fields: { [page]: { class: 'not_applicable', reason, cg: true }, sellingShareholders: blank } });
+    for (const r of Object.values(rows)) expect(['NOT_APPLICABLE', 'NOT_ANNOUNCED_YET']).not.toContain(r.cause);
+  });
 });
+
