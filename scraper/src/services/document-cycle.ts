@@ -36,6 +36,7 @@ import { describeDbCause } from '@ipodhan/shared/errors/db-cause';
 import { documents as documentsTable, scraperLogs } from '@ipodhan/shared/db/schema';
 import logger from '../utils/logger.js';
 import { runStoredZipExpansionPass } from './stored-zip-expansion-pass.js';
+import { loadIposMissingFinal, runNseFinalProspectusPass } from './nse-final-prospectus.js';
 import {
   DocumentDiscoveryRunner,
   defaultFetcher,
@@ -227,6 +228,8 @@ export const DEFAULT_WAKE_BUDGET_MS = 20 * 60 * 1000;
  * own to fall back to.
  */
 export const PURGE_RESERVE_MS = 2 * 60 * 1000;
+/** OD-370: no NSE prospectus download starts with less than this left for reading documents. */
+const NSE_FINAL_HEADROOM_MS = 3 * 60 * 1000;
 
 /**
  * Reviewer MEDIUM (round 3): the post-budget-trip reservation loop (purge
@@ -2591,6 +2594,25 @@ export async function runDocumentCycle(
       await processCandidate(ipo);
       processedIds.add(ipo.id);
       if (isPurgeCandidate) purgeProcessed = true;
+    }
+
+    // PASS 1.2 — OD-370: the final prospectus NSE holds by ISIN, asked for directly. Skipped on a
+    // calendar-gated wake (D-13). Stored files are read by PASS 2 below.
+    if (FEATURE_FLAGS.ENABLE_NSE_FINAL_PROSPECTUS && !calendarGate.gated) {
+      try {
+        await runNseFinalProspectusPass({
+          loadMissing: loadIposMissingFinal,
+          runner,
+          redis,
+          logger,
+          hasTime: () => now() - startedAt < wakeBudgetMs - PURGE_RESERVE_MS - NSE_FINAL_HEADROOM_MS,
+        });
+      } catch (error) {
+        logger.warn(
+          { cause: error instanceof Error ? error.message : String(error) },
+          'OD-370: NSE final prospectus pass failed (non-fatal)'
+        );
+      }
     }
 
     // PASS 1.5 — item 22 round 3 (OD-36, F-154): expand a few zips stored
