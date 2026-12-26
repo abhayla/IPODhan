@@ -1,5 +1,6 @@
 // Self-test of scripts/ci/review-mechanical.mjs (rule independent-review.md R10). Builtins only.
 import test from 'node:test';
+import { execFileSync, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { prGateRuns, prGatePatterns, ciReading, shaMatches, goTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages, paperworkReading } from '../review-mechanical.mjs';
 
@@ -67,15 +68,15 @@ test('goTiming refuses a time that is missing or has no zone (B39)', () => {
 });
 
 test('goTiming gives the same answer under TZ=UTC and TZ=Asia/Kolkata', async () => {
-  const { execFileSync } = await import('node:child_process');
   const code = `import('./scripts/ci/review-mechanical.mjs').then(m=>console.log(JSON.stringify(m.goTiming(${JSON.stringify(GOOD)}).ok)))`;
   for (const TZ of ['UTC', 'Asia/Kolkata']) {
-    assert.equal(execFileSync(process.execPath, ['-e', code], { encoding: 'utf8', env: { ...process.env, TZ } }).trim(), 'true');
+    assert.equal(execFileSync(process.execPath, ['-e', code], { // install-order-ok: the child imports review-mechanical.mjs, builtins only
+      encoding: 'utf8', env: { ...process.env, TZ } }).trim(), 'true');
   }
 });
 
 test('the timing command takes the flags the rule documents and exits 1 on a refusal', async () => {
-  const { spawnSync } = await import('node:child_process');
+  // install-order-ok: review-mechanical.mjs imports builtins and sibling scripts only
   const run = (blockers) => spawnSync(process.execPath, ['scripts/ci/review-mechanical.mjs', 'timing',
     `--candidate=${CANDIDATE}`, `--go-sha=${GOOD.goSha}`, `--go-at=${GOOD.goAt}`,
     `--proof-done=${GOOD.proofDone}`, `--audit-done=${GOOD.auditDone}`, `--blockers=${blockers}`], { encoding: 'utf8' });

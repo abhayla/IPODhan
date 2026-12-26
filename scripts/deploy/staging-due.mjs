@@ -52,6 +52,7 @@ export function stagingDue({ head, headAt, served, changed, deployRuns, proofRun
 // ---- collectors (VPS only) ----
 
 const REPO = process.env.STAGING_WINDOW_REPO || 'abhayla/IPODhan';
+// install-order-ok: runs the gh binary on the VPS; no test reaches it
 const gh = (path) => JSON.parse(execFileSync(process.env.GH_BIN || 'gh', ['api', `repos/${REPO}/${path}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }));
 
 async function servedSha() {
@@ -76,6 +77,7 @@ async function servedSha() {
 function liveDataRun() {
   const link = process.env.STAGING_CURRENT_LINK || '/var/www/ipodhan/current-staging';
   try {
+    // install-order-ok: pgrep, a system binary
     execFileSync('pgrep', ['-f', `${link}/(scripts/[s]craper-wake[.]sh|[^ ]*node_modules/[t]sx/dist/)`], { stdio: 'ignore' });
     return true;
   } catch (err) {
