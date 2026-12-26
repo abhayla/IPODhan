@@ -82,7 +82,8 @@ describe('PR #1327 MAJOR-2: not-applicable fields leave every reader path (BUYBA
     const { GET } = await import('@/app/api/ipos/[slug]/listing-performance/route');
     const body = await (await GET(req(`/api/ipos/${ipo.slug}/listing-performance`), ctx as never)).json();
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ offeringType: 'BUYBACK' }), 'listing_performance', expect.objectContaining({ listingPrice: '120' }));
-    expect(body.data).toMatchObject({ listingPrice: '120', currentPrice: '130' });
+    // The fixture's current price has no exchange as-of, so no API serves it (OD-246).
+    expect(body.data).toMatchObject({ listingPrice: '120', currentPrice: null });
     spy.mockRestore();
   });
 

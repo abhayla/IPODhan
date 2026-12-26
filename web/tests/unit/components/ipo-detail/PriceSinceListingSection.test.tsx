@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { PriceSinceListingSection } from '@/components/ipo-detail/PriceSinceListingSection';
+import { PriceSinceListingSection, ShareActionNotice } from '@/components/ipo-detail/PriceSinceListingSection';
 
 const price = {
   date: '2026-12-18', noTradeSince: false, exchange: 'BSE' as const, close: 78.5, issuePrice: 99, previousClose: 80.1,
@@ -25,5 +25,14 @@ describe('PriceSinceListingSection', () => {
     expect(screen.queryByText('Since listing')).toBeNull();
     expect(screen.queryByText('Issue price')).toBeNull();
     expect(screen.getByText(/No trade recorded since then/)).toBeInTheDocument();
+  });
+});
+
+describe('ShareActionNotice', () => {
+  it('says why no current price or gain is shown after a split', () => {
+    render(<ShareActionNotice action={{ exDate: '2026-08-25', note: 'Share split (face value ₹10 to ₹1)' }} />);
+    expect(screen.getByTestId('share-action-notice').textContent).toBe(
+      'Share split (face value ₹10 to ₹1), ex-date 25 Aug 2026. Current price and gain since issue are not shown after it, because they are not comparable with the issue price.'
+    );
   });
 });

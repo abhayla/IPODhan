@@ -5,7 +5,7 @@
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { LineChart } from 'lucide-react';
-import type { PriceSinceListing } from '@ipodhan/shared/utils/price-since-listing';
+import type { PriceSinceListing, ShareActionSinceListing } from '@ipodhan/shared/utils/price-since-listing';
 
 interface Props {
   price: PriceSinceListing;
@@ -99,5 +99,15 @@ export function PriceSinceListingSection({ price }: Props) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** Stands where the price block would be when no daily price is shown after a split or bonus (OD-282). */
+export function ShareActionNotice({ action }: { action: ShareActionSinceListing }) {
+  return (
+    <p className="rounded-md border bg-muted p-3 text-sm text-muted-foreground" data-testid="share-action-notice">
+      {action.note}, ex-date {day(action.exDate)}. Current price and gain since issue are not shown after it, because they are
+      not comparable with the issue price.
+    </p>
   );
 }
