@@ -59,7 +59,7 @@ jobs:
           UNV_IDS="$(grep -E '^\[UNVERIFIABLE\]' "$TODAY" | awk '{print $2}' | sort -u | wc -l)"
           echo "FLOOR_READ file=$NEWEST age_days=$AGE_DAYS fail_check_ids=$FAIL_IDS unverifiable_check_ids=$UNV_IDS"
           echo "----- [FAIL] and [UNVERIFIABLE] lines (first 80) -----"
-          grep -E '^\[FAIL\]|^\[UNVERIFIABLE\]' "$TODAY" | cut -c1-300 | head -80
+          grep -E '^\[FAIL\]|^\[UNVERIFIABLE\]' "$TODAY" | cut -c1-4000 | head -80
           VERDICT=OK; RC=0
           if ! grep -qE '^\[(PASS|FAIL|UNVERIFIABLE)\]' "$TODAY"; then VERDICT="UNMEASURED cause=$NEWEST holds no check lines (the audit crashed)"; RC=1; fi
           if [ "$AGE_DAYS" -gt 1 ]; then VERDICT="STALE age_days=$AGE_DAYS (the nightly cron has not written a file since ${NEWEST%.txt})"; RC=1; fi
