@@ -13,7 +13,7 @@ describe.skipIf(!RUN)('discounted split and notice families (ipodhan_test)', () 
   let db: any;
   const q = async (text: ReturnType<typeof sql>) => ((await db.execute(text)) as { rows: any[] }).rows;
   const wipe = async () => {
-    for (const t of ['field_sources', 'field_sources_retired', 'ipo_valuation', 'ipo_details', 'documents']) {
+    for (const t of ['field_sources', 'field_sources_retired', 'ipo_field_plan', 'ipo_valuation', 'ipo_details', 'documents']) {
       await db.execute(sql`DELETE FROM ${sql.identifier(t)} WHERE ipo_id = ${IPO}::uuid`);
     }
     await db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
@@ -76,6 +76,45 @@ describe.skipIf(!RUN)('discounted split and notice families (ipodhan_test)', () 
     await source('freshIssue', 'DRHP', true);
     await source('ofsIssue', 'ADMIN', true);
     expect(await clear({ documentDiscount: 5, written: new Set(['freshIssue']) })).toEqual([]);
+  });
+
+  /** Every place a blanked or held amount lives. */
+  const everywhere = async () => ({
+    stored: await legs(),
+    sources: (await q(sql`SELECT field_name FROM field_sources WHERE ipo_id = ${IPO}::uuid ORDER BY 1`)).map((r) => r.field_name),
+    retired: (await q(sql`SELECT field_name FROM field_sources_retired WHERE ipo_id = ${IPO}::uuid ORDER BY 1`)).map((r) => r.field_name),
+    plan: (await q(sql`SELECT field_name, state FROM ipo_field_plan WHERE ipo_id = ${IPO}::uuid ORDER BY 1`)).map((r) => `${r.field_name}:${r.state}`),
+    receipts: (await q(sql`SELECT r.field_name FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
+      WHERE d.ipo_id = ${IPO}::uuid ORDER BY 1`)).map((r) => r.field_name),
+  });
+
+  it('agrees in every place: held (no discount), after the blank, and on a second read', async () => {
+    await db.execute(sql`INSERT INTO documents (id, ipo_id, type, title, url, extraction_status, sequence_number, sha256)
+      VALUES (${NOTICE}::uuid, ${IPO}::uuid, 'RHP', 'zzq065', 'https://example.test/zzq065-rhp.pdf', 'COMPLETED', 2, ${'e'.repeat(64)})`);
+    await db.execute(sql`INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value)
+      VALUES (${NOTICE}::uuid, 'ipo_details', '', 'freshIssue', '1208400000'), (${NOTICE}::uuid, 'ipo_details', '', 'ofsIssue', '296400000')`);
+    for (const f of ['fresh_issue', 'ofs_issue']) {
+      await db.execute(sql`INSERT INTO ipo_field_plan (ipo_id, table_name, row_key, field_name, state, manifest_version) VALUES (${IPO}::uuid, 'ipo_details', '', ${f}, 'SUPPLIED', '1')`);
+    }
+    await source('freshIssue', 'DRHP', true);
+    await source('ofsIssue', 'DRHP', true);
+
+    const before = await everywhere();
+    expect(await clear()).toEqual([]);
+    expect(await everywhere()).toEqual(before);
+
+    await clear({ documentDiscount: 5 });
+    const blanked = {
+      stored: { fresh_issue: null, ofs_issue: null },
+      sources: [],
+      retired: ['freshIssue', 'ofsIssue'],
+      plan: ['fresh_issue:PENDING', 'ofs_issue:PENDING'],
+      receipts: [],
+    };
+    expect(await everywhere()).toEqual(blanked);
+
+    expect(await clear({ documentDiscount: 5 })).toEqual([]);
+    expect(await everywhere()).toEqual(blanked);
   });
 
   it('reads the notice pages from document_pages; no page means unread', async () => {
