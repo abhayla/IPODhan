@@ -43,6 +43,8 @@ import type {
   MonthCalendarData,
 } from './mainboard-calendar-types';
 import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
+import { listingForReader } from '@/lib/ipo-detail/listing-for-reader';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 
 // Re-export types from separate file to avoid bundling server dependencies in client components
 export {
@@ -123,6 +125,8 @@ function extractIPOEvents(
   monthStart: Date,
   monthEnd: Date
 ): CalendarEvent[] {
+  // OD-388: a withdrawn offer has no events to plan around.
+  if (ipo.status === 'WITHDRAWN') return [];
   const events: CalendarEvent[] = [];
 
   // Story 15.1: CONTINUOUS EVENTS - Application Period (openDate to closeDate)
@@ -218,11 +222,11 @@ function extractIPOEvents(
     if (creditEvent) events.push(creditEvent);
   }
 
-  // Listing date
+  // Listing date (OD-388: none for a withdrawn offer, nor for a passed date no exchange confirmed)
   const listingEvent = createIPOEvent(
     ipo,
     CalendarEventType.LISTING,
-    ipo.listingDate
+    listingForReader(ipo, istDayIso(new Date())).date
   );
   if (listingEvent) events.push(listingEvent);
 

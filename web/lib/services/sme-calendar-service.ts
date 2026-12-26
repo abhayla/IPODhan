@@ -17,6 +17,8 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { MarketHolidayRepository } from '@/lib/repositories/market-holiday-repository';
 import type { IPO, MarketHoliday } from '@/lib/db/types';
 import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
+import { listingForReader } from '@/lib/ipo-detail/listing-for-reader';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 
 // ==================== TYPES ====================
 
@@ -174,11 +176,13 @@ export async function getSMEIPOEvents(
 
     // Aggregate IPO events by date
     smeIPOs.forEach((ipo) => {
+      // OD-388: a withdrawn offer has no events to plan around.
+      if (ipo.status === 'WITHDRAWN') return;
       // Parse dates from IPO
       const openDate = parseDate(ipo.openDate);
       const closeDate = parseDate(ipo.closeDate);
       const allotmentDate = parseDate(ipo.allotmentDate);
-      const listingDate = parseDate(ipo.listingDate);
+      const listingDate = parseDate(listingForReader(ipo, istDayIso(new Date())).date);
 
       // Story 4.12: Parse extended timeline dates from ipoDetails
       const ipoWithDetails = ipo as typeof ipo & { ipoDetails?: { basisOfAllotmentDate?: string | null; initiationOfRefundsDate?: string | null; creditOfSharesDate?: string | null } | null };

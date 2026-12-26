@@ -93,5 +93,14 @@ describe.skipIf(!process.env.DATABASE_URL)('manual field correction on real Post
       .toEqual([{ a: '29.97', b: '41.77' }]);
     expect(await trail('xcf-fy')).toEqual([{ field: 'totalIncomeFy2023', source: 'ADMIN', previous: '9.97' }]);
   });
+
+  it('sets a status to WITHDRAWN only, as ADMIN, on an official notice (OD-388)', async () => {
+    await seed('xcf-wd');
+    expect((await runCorrection(db as never, ask('xcf-wd', 'status', 'LISTED', 'CLOSED'), true)).kind).toBe('REFUSED');
+    expect((await runCorrection(db as never, ask('xcf-wd', 'status', 'CLOSED', 'WITHDRAWN'), true)).kind).toBe('REFUSED');
+    expect((await runCorrection(db as never, ask('xcf-wd', 'status', 'LISTED', 'WITHDRAWN'), true)).kind).toBe('WRITTEN');
+    expect(await q(sql`SELECT status::text AS status FROM ipos WHERE slug = 'xcf-wd'`)).toEqual([{ status: 'WITHDRAWN' }]);
+    expect(await trail('xcf-wd')).toEqual([{ field: 'status', source: 'ADMIN', previous: 'LISTED' }]);
+  });
 });
 

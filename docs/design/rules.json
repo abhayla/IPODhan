@@ -3,9 +3,9 @@
   "extraction": "blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md",
   "counts": {
     "live": 226,
-    "retired": 78
+    "retired": 79
   },
-  "next_id": 305,
+  "next_id": 306,
   "rules": [
     {
       "id": "R-299",
@@ -1160,12 +1160,12 @@
       "retired": false
     },
     {
-      "id": "R-260",
-      "hash": "3f85ade6a93e",
+      "id": "R-305",
+      "hash": "4d2e58d2b0a9",
       "section": "2.9 Statuses outside the three the first draft named",
       "kind": "prose",
-      "text": "- POSTPONED — not terminal, it comes back. Stays in scope at the normal four-slot cadence. A relaunched issue almost always carries a revised price band and a new window, so its document-sourced fields are invalidated the moment the relaunch filing arrives (§2.5 trigger 3) — the old terms must not survive the relaunch. This includes admin values (OD-120): they are cleared with the rest, kept in the audit trail, and listed in one alert with a re-apply option. Clarified 2026-10-01 (supervisor, spec-conformant): the POSTPONED transition time is ipos.postponed_at, stamped at the status write; unknown means no automatic clear and the IPO is listed for the admin. (#1304 M1: a database trigger stamps it on the database clock on every write that moves status to POSTPONED; scraper/scripts/backfill-postponed-at.ts fills older rows from the status provenance row; the nightly check d_postponed_at_unknown is the admin's list.) - WITHDRAWN — terminal. The walk stops. Existing values are kept as a record, because someone who applied wants to see what they applied to. The page stays at its URL with a clear withdrawal notice rather than redirecting — people who applied will search for it. GMP and subscription polling stop, because a withdrawn issue with a ticking grey-market premium reads as live and is actively misleading. And the IPO leaves the §4 denominators, so a dead issue does not drag the coverage numbers of the live ones.",
-      "first_seen": "2026-10-01",
+      "text": "- POSTPONED — not terminal, it comes back. Stays in scope at the normal four-slot cadence. A relaunched issue almost always carries a revised price band and a new window, so its document-sourced fields are invalidated the moment the relaunch filing arrives (§2.5 trigger 3) — the old terms must not survive the relaunch. This includes admin values (OD-120): they are cleared with the rest, kept in the audit trail, and listed in one alert with a re-apply option. Clarified 2026-10-01 (supervisor, spec-conformant): the POSTPONED transition time is ipos.postponed_at, stamped at the status write; unknown means no automatic clear and the IPO is listed for the admin. (#1304 M1: a database trigger stamps it on the database clock on every write that moves status to POSTPONED; scraper/scripts/backfill-postponed-at.ts fills older rows from the status provenance row; the nightly check d_postponed_at_unknown is the admin's list.) - How WITHDRAWN is set (OD-388). An exchange's own withdrawal notice on its board (BSE notes, NSE status text); an admin or correct-field on an official notice; or the daily step, on four facts in one run (Chittorgarh's flag, listing date passed, both exchange lists read, issue in neither). - WITHDRAWN — terminal. The walk stops. Existing values are kept as a record, because someone who applied wants to see what they applied to. The page stays at its URL with a clear withdrawal notice rather than redirecting — people who applied will search for it. GMP and subscription polling stop, because a withdrawn issue with a ticking grey-market premium reads as live and is actively misleading. And the IPO leaves the §4 denominators, so a dead issue does not drag the coverage numbers of the live ones.",
+      "first_seen": "2026-12-26",
       "retired": false
     },
     {
@@ -2040,6 +2040,15 @@
       "text": "And a test that fails when the rule is broken — a static import-graph check in CI, not a convention in a document. Conventions about layering are obeyed until the first deadline; a failing build is obeyed always. It is part of build item 20, beside the traceability check, because both answer the same question: does the code still match what this design says it is?",
       "first_seen": "2026-09-09",
       "retired": false
+    },
+    {
+      "id": "R-260",
+      "hash": "3f85ade6a93e",
+      "section": "2.9 Statuses outside the three the first draft named",
+      "kind": "prose",
+      "text": "- POSTPONED — not terminal, it comes back. Stays in scope at the normal four-slot cadence. A relaunched issue almost always carries a revised price band and a new window, so its document-sourced fields are invalidated the moment the relaunch filing arrives (§2.5 trigger 3) — the old terms must not survive the relaunch. This includes admin values (OD-120): they are cleared with the rest, kept in the audit trail, and listed in one alert with a re-apply option. Clarified 2026-10-01 (supervisor, spec-conformant): the POSTPONED transition time is ipos.postponed_at, stamped at the status write; unknown means no automatic clear and the IPO is listed for the admin. (#1304 M1: a database trigger stamps it on the database clock on every write that moves status to POSTPONED; scraper/scripts/backfill-postponed-at.ts fills older rows from the status provenance row; the nightly check d_postponed_at_unknown is the admin's list.) - WITHDRAWN — terminal. The walk stops. Existing values are kept as a record, because someone who applied wants to see what they applied to. The page stays at its URL with a clear withdrawal notice rather than redirecting — people who applied will search for it. GMP and subscription polling stop, because a withdrawn issue with a ticking grey-market premium reads as live and is actively misleading. And the IPO leaves the §4 denominators, so a dead issue does not drag the coverage numbers of the live ones.",
+      "first_seen": "2026-10-01",
+      "retired": true
     },
     {
       "id": "R-298",

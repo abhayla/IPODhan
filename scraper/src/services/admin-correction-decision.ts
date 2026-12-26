@@ -14,6 +14,7 @@ export interface StoredIpo {
   closeDate: string | null;
   allotmentDate: string | null;
   listingDate: string | null;
+  status?: string | null;
   /** financial_data per-year figures in Rs crore. */
   revenueFy2022?: number | null; revenueFy2023?: number | null; revenueFy2024?: number | null;
   totalIncomeFy2022?: number | null; totalIncomeFy2023?: number | null; totalIncomeFy2024?: number | null;
@@ -48,7 +49,7 @@ const PER_YEAR = [['revenue', 'revenueFy'], ['total_income', 'totalIncomeFy'], [
 export const YEAR_FIELDS = Object.fromEntries(
   PER_YEAR.flatMap(([field, column]) => ([2022, 2023, 2024] as const).map((y) => [`${field}_fy${y}`, `${column}${y}` as const])),
 );
-export const CORRECTABLE_FIELDS = ['price_band', ...Object.keys(NUMBER_FIELDS), ...Object.keys(DATE_FIELDS), ...Object.keys(YEAR_FIELDS)];
+export const CORRECTABLE_FIELDS = ['price_band', 'status', ...Object.keys(NUMBER_FIELDS), ...Object.keys(DATE_FIELDS), ...Object.keys(YEAR_FIELDS)];
 
 const EVIDENCE_HOSTS = ['bseindia.com', 'nseindia.com', 'sebi.gov.in'];
 /** Whole-share rounding of a printed issue size. */
@@ -124,7 +125,12 @@ export function planCorrection(req: CorrectionRequest, stored: StoredIpo): Corre
   if (blank && !req.reason?.trim()) return no('setting a value blank needs a reason');
 
   let targets: Array<{ fieldName: keyof StoredIpo; value: number | string | null }>;
-  if (req.field in YEAR_FIELDS) {
+  if (req.field === 'status') {
+    // OD-388: the one status a person may set here, on an exchange or company notice. Every other status is derived.
+    if (value !== 'WITHDRAWN') return no('status may only be set to WITHDRAWN');
+    if (expected !== show(stored.status ?? null)) return no(`stored value is ${show(stored.status ?? null)}, not ${expected}`);
+    targets = [{ fieldName: 'status', value }];
+  } else if (req.field in YEAR_FIELDS) {
     const fieldName = YEAR_FIELDS[req.field];
     const have = stored[fieldName] ?? null;
     if (have === null ? expected !== 'blank' : Number(expected) !== have) return no(`stored value is ${show(have)}, not ${expected}`);

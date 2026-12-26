@@ -7,6 +7,7 @@
 import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { computeListingNotConfirmed } from './listing-not-confirmed';
+import { listingForReader } from '@/lib/ipo-detail/listing-for-reader';
 import { logger } from '@/lib/logger';
 
 interface Executor {
@@ -71,8 +72,20 @@ export async function loadListingNotConfirmedIds(db: Executor, now: Date = new D
   }
 }
 
-/** The row stays, without its listing date, flagged so status chips read "Listing not confirmed". */
-export function markListingNotConfirmed<T extends { id: string }>(rows: T[], ids: ReadonlySet<string>): T[] {
-  if (ids.size === 0) return rows;
-  return rows.map((r) => (ids.has(r.id) ? { ...r, listingDate: null, listingNotConfirmed: true } : r));
+/**
+ * The one shaping of list rows for a reader. A listing date is taken off a row that is not confirmed as listed
+ * (OD-234), withdrawn, or closed with its date past and no exchange record (OD-388); `listingState` / `listingNotConfirmed`
+ * tell the list what to print instead.
+ */
+export function markListingNotConfirmed<T extends { id: string; status?: string | null; listingDate?: string | Date | null }>(
+  rows: T[],
+  ids: ReadonlySet<string>,
+  today: string = istDayIso()
+): T[] {
+  return rows.map((r) => {
+    if (ids.has(r.id)) return { ...r, listingDate: null, listingNotConfirmed: true };
+    const day = r.listingDate instanceof Date ? r.listingDate.toISOString() : (r.listingDate ?? null);
+    const { state } = listingForReader({ status: r.status ?? null, listingDate: day }, today);
+    return state === 'dated' ? r : { ...r, listingDate: null, listingState: state };
+  });
 }

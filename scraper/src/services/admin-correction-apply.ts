@@ -28,7 +28,7 @@ async function readStored(conn: typeof db, slug: string, lock: boolean): Promise
     SELECT i.id::text AS id, i.price_range_min AS "priceRangeMin", i.price_range_max AS "priceRangeMax",
            l.issue_price AS "issuePrice", i.lot_size AS "lotSize", i.face_value AS "faceValue", i.issue_size AS "issueSize",
            i.open_date::text AS "openDate", i.close_date::text AS "closeDate",
-           i.allotment_date::text AS "allotmentDate", i.listing_date::text AS "listingDate", ${years}
+           i.allotment_date::text AS "allotmentDate", i.listing_date::text AS "listingDate", i.status::text AS status, ${years}
       FROM ipos i LEFT JOIN listing_performance l ON l.ipo_id = i.id
       LEFT JOIN financial_data f ON f.ipo_id = i.id WHERE i.slug = ${slug} LIMIT 1`);
   const row = (res as unknown as { rows: Array<Record<string, unknown>> }).rows[0];
