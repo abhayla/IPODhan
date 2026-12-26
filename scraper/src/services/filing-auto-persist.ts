@@ -1008,9 +1008,10 @@ export interface SpawnBudget {
    * #771 round 3 review (MAJOR): which filing documents this pass may spawn.
    * 'fresh' - only never-read documents (the cycle's first pass over every
    * candidate); 'rereads' - only version re-reads (a second pass, run only
-   * with budget left). Unset = both, never-read first (direct callers/tests).
+   * with budget left); 'ratios-advert' - only a never-read NSE ratios advert (the between-slot drain).
+   * Unset = both, never-read first (direct callers/tests).
    */
-  phase?: 'fresh' | 'rereads';
+  phase?: 'fresh' | 'rereads' | 'ratios-advert';
   /** Re-reads only: spawn the final offer documents alone; drafts and adverts wait for a later pass. */
   finalsOnly?: boolean;
   /** Cycle slots outside `remaining` that a due RHP and its price-band ad may borrow one of. */
@@ -2628,7 +2629,8 @@ export async function processPendingFilings(
   result.anchorsConsidered = anchorPending.length;
 
   // Item 9 (OD-90): the corrigendum pass. Runs first and draws on no spawn budget.
-  await runCorrigendumPass(ipo, corrigendumPending, deps, result);
+  const advertOnly = deps.spawnBudget?.phase === 'ratios-advert';
+  if (!advertOnly) await runCorrigendumPass(ipo, corrigendumPending, deps, result);
 
   // MAJOR-1: apply the cross-cycle spawn budget BEFORE extracting anything.
   // Docs beyond the remaining budget are left PENDING (untouched) and reported
@@ -2651,6 +2653,12 @@ export async function processPendingFilings(
     result.rereadsDeferred = rereadPending.length;
   } else if (phase === 'rereads') {
     filingOrdered = rereadPending;
+  } else if (phase === 'ratios-advert') {
+    // PENDING only: a failed read of the advert is retried by the cycle, never by the drain.
+    // An unread RHP holds it: only one call reading both runs the W-45 agreement check before either is saved.
+    filingOrdered = freshPending.some((d) => d.type === 'RHP')
+      ? []
+      : freshPending.filter((d) => d.storedType === 'RATIOS_BASIS_ISSUE_PRICE' && d.extractionStatus === 'PENDING');
   }
   let filingBudgeted = filingOrdered;
   if (deps.spawnBudget) {

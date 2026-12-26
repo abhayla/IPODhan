@@ -116,7 +116,7 @@ import { needsReread, FINAL_FILING_TYPES } from './reread-pending.js';
 import { restorePurgedFinals, type PurgedFinal } from './purged-filing-refetch.js';
 import { DistributedLock } from '../utils/distributed-lock.js';
 import { isExtractableDocType } from '../config/document-admission-status.js';
-import { asReadDocument, storeType } from './nse-ratios-advert.js';
+import { asReadDocument, isRatiosAdvert, storeType } from './nse-ratios-advert.js';
 import {
   computeCalendarGate,
   CALENDAR_GATE_ELIGIBLE_STAGES,
@@ -1736,6 +1736,29 @@ const FILING_REREAD_TYPES: ReadonlySet<string> = new Set(EXTRACTABLE_DOC_TYPES.m
 /** Stored statuses an issue can have before it lists (a stale UPCOMING or OPEN is past its close). */
 const AWAITING_LISTING_STATUSES: ReadonlySet<string> = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
 
+const day = (v: Date | string | null | undefined): Date | null => {
+  const d = v ? new Date(v) : null;
+  return d && Number.isFinite(d.getTime()) ? d : null;
+};
+
+/** Where an issue stands for reading order: open for bidding or ahead, awaiting listing, or just done. */
+function issueStage(ipo: Pick<RereadIpoRow, 'status' | 'closeDate' | 'listingDate'>, now: Date) {
+  const close = day(ipo.closeDate);
+  const status = String(ipo.status ?? '').toUpperCase();
+  const upcomingOrOpen =
+    (status === 'UPCOMING' || status === 'OPEN') && (!close || istDayIso(close) >= istDayIso(now));
+  // The page hides figures no final document confirms for this long (OD-281/287), so those reads go first.
+  const listed = day(ipo.listingDate) ?? close;
+  const justClosed =
+    !upcomingOrOpen && (status !== 'WITHDRAWN' && status !== 'POSTPONED') &&
+    listed !== null && istDayIso(listed) >= istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
+  // Allotment and listing are still ahead, so readers treat the issue as a current one.
+  const listingDay = day(ipo.listingDate);
+  const awaitingListing =
+    justClosed && AWAITING_LISTING_STATUSES.has(status) && (!listingDay || istDayIso(listingDay) >= istDayIso(now));
+  return { close, status, upcomingOrOpen, justClosed, awaitingListing };
+}
+
 export function selectRereadCandidates(
   ipos: ReadonlyArray<RereadIpoRow>,
   documentsByIpoId: ReadonlyMap<string, StoredReadDocument[]>,
@@ -1753,27 +1776,11 @@ export function selectRereadCandidates(
   const maxRetentionDays = options.maxRetentionDays ?? getMaxRetentionDays();
   const now = options.now ?? new Date();
   const out: RereadSelection = { candidates: [], skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [], purgedCurrent: [], anchors: [] };
-  const day = (v: Date | string | null | undefined): Date | null => {
-    const d = v ? new Date(v) : null;
-    return d && Number.isFinite(d.getTime()) ? d : null;
-  };
   for (const ipo of ipos) {
     let pending = false;
     let oldestReadVersion = NO_PENDING_READ;
     let oldestFinalReadVersion = NO_PENDING_READ;
-    const close = day(ipo.closeDate);
-    const status = String(ipo.status ?? '').toUpperCase();
-    const upcomingOrOpen =
-      (status === 'UPCOMING' || status === 'OPEN') && (!close || istDayIso(close) >= istDayIso(now));
-    // The page hides figures no final document confirms for this long (OD-281/287), so those reads go first.
-    const listed = day(ipo.listingDate) ?? close;
-    const justClosed =
-      !upcomingOrOpen && (status !== 'WITHDRAWN' && status !== 'POSTPONED') &&
-      listed !== null && istDayIso(listed) >= istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
-    // Allotment and listing are still ahead, so readers treat the issue as a current one.
-    const listingDay = day(ipo.listingDate);
-    const awaitingListing =
-      justClosed && AWAITING_LISTING_STATUSES.has(status) && (!listingDay || istDayIso(listingDay) >= istDayIso(now));
+    const { close, status, upcomingOrOpen, justClosed, awaitingListing } = issueStage(ipo, now);
     let anchorPending = false;
     for (const d of documentsByIpoId.get(ipo.id) ?? []) {
       const type = d.type.toUpperCase();
@@ -1860,6 +1867,72 @@ export function orderForRereads<T extends { id: string }>(
       return a.key[firstDiff] < b.key[firstDiff] ? -1 : 1;
     })
     .map((e) => e.ipo);
+}
+
+/** One never-read NSE ratios row of an IPO that has no price band advert document. */
+export interface UnreadAdvertRow extends ExtractionOnlyCandidate {
+  status: string | null;
+  openDate: Date | string | null;
+  closeDate: Date | string | null;
+  listingDate: Date | string | null;
+  url: string | null;
+  sha256: string | null;
+}
+
+/** Upcoming, open and awaiting-listing IPOs whose advert arrived only as the ratios filing and is stored. */
+export function selectUnreadAdvertCandidates(
+  rows: ReadonlyArray<UnreadAdvertRow>,
+  options: {
+    now?: Date;
+    storeDir?: string;
+    hasStoredFile?: (ipoId: string, docType: string, storeDir: string, sha256?: string | null) => boolean;
+  } = {}
+): RereadCandidate[] {
+  const now = options.now ?? new Date();
+  const storeDir = options.storeDir ?? getStoreDir();
+  const fileExists = options.hasStoredFile ?? hasStoredFile;
+  const byId = new Map<string, RereadCandidate>();
+  for (const row of rows) {
+    const { status, openDate, closeDate, listingDate, url, sha256, ...identity } = row;
+    const stage = issueStage({ status, closeDate, listingDate }, now);
+    if (!stage.upcomingOrOpen && !stage.awaitingListing) continue;
+    const doc = { type: 'RATIOS_BASIS_ISSUE_PRICE', url };
+    if (!sha256 || !isRatiosAdvert(doc, false) || !fileExists(row.id, doc.type, storeDir, sha256)) continue;
+    byId.set(row.id, {
+      ...identity,
+      purgeDueAt: null,
+      openDate: day(openDate),
+      closeDate: stage.close,
+      upcomingOrOpen: stage.upcomingOrOpen,
+      upcoming: stage.upcomingOrOpen && stage.status === 'UPCOMING',
+      awaitingListing: stage.awaitingListing,
+    });
+  }
+  return [...byId.values()];
+}
+
+/** PENDING too: a busy box hands an unread advert back as PENDING, not as NOT_EXTRACTABLE. */
+export async function loadUnreadAdvertCandidates(): Promise<RereadCandidate[]> {
+  const result = await db.execute(sql`
+    SELECT i.id, i.company_name AS "companyName", i.slug, i.segment, i.status::text AS status,
+           i.open_date AS "openDate", i.close_date AS "closeDate", i.listing_date AS "listingDate",
+           d.url AS "url", d.sha256 AS "sha256"
+      FROM documents d
+      JOIN ipos i ON i.id = d.ipo_id
+     WHERE d.type = 'RATIOS_BASIS_ISSUE_PRICE'
+       AND d.extraction_status IN ('NOT_EXTRACTABLE', 'PENDING')
+       AND d.extracted_at IS NULL
+       AND d.is_active IS NOT FALSE
+       AND d.purged_unread = false
+       AND d.sha256 IS NOT NULL
+       AND i.status IN ('UPCOMING', 'OPEN', 'CLOSED')
+       AND NOT EXISTS (SELECT 1 FROM documents p WHERE p.ipo_id = d.ipo_id AND p.type = 'PRICE_BAND_AD')
+       -- W-45: an unread RHP is read together with the advert, by the cycle.
+       AND NOT EXISTS (SELECT 1 FROM documents r
+                        WHERE r.ipo_id = d.ipo_id AND r.type = 'RHP' AND r.extraction_status IN ('PENDING', 'IN_PROGRESS')
+                          AND r.extracted_at IS NULL AND r.sha256 IS NOT NULL AND r.purged_unread = false)
+  `);
+  return selectUnreadAdvertCandidates(((result as unknown as { rows?: UnreadAdvertRow[] }).rows ?? []) as UnreadAdvertRow[]);
 }
 
 /**
@@ -3726,6 +3799,7 @@ export async function runCurrentRereadDrain(): Promise<CurrentRereadDrainSummary
   const lock = new DistributedLock(getRedisClient());
   return drainCurrentRereads({
     loadCandidates: loadRereadCandidatesRestoring,
+    loadAdverts: loadUnreadAdvertCandidates,
     visits: (current) => {
       const byId = new Map(current.map((c) => [c.id, c]));
       return rereadVisits(orderForRereads(current, byId), byId);

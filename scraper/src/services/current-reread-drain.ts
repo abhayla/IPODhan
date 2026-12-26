@@ -1,7 +1,8 @@
 /**
  * OD-320: between data slots, read the final offer documents of current IPOs that an extractor bump
  * re-opened. A document cycle offers 3 reads and runs about 8 times a day, so 56 current IPOs took
- * days to show a release's document fixes.
+ * days to show a release's document fixes. It also reads an NSE ratios advert never read, which the
+ * cycle would leave until its next slot.
  */
 import logger from '../utils/logger.js';
 import { istMinuteOfDay } from './admin-alerts.js';
@@ -73,6 +74,8 @@ class AttemptedIds extends Set<string> {
 
 export interface CurrentRereadDrainDeps {
   loadCandidates: () => Promise<RereadSelection>;
+  /** Current IPOs with an NSE ratios advert never read. A failure here never stops the re-reads. */
+  loadAdverts?: () => Promise<RereadCandidate[]>;
   visits: (current: RereadCandidate[]) => Array<{ ipo: ExtractionOnlyCandidate; finalsOnly: boolean }>;
   /** Null when another process holds the extraction lock. */
   acquireLock: () => Promise<(() => Promise<void>) | null>;
@@ -87,6 +90,31 @@ export interface CurrentRereadDrainSummary {
   spawned: number;
   ipos: number;
   durationMs: number;
+  /** Why the advert query failed on this wake; the re-reads still ran. */
+  advertError?: string;
+}
+
+function causeOf(error: unknown): string {
+  const e = error as Error & { cause?: { message?: string; code?: string } };
+  const cause = e?.cause;
+  return cause ? `${e.message} (${cause.code}: ${cause.message})` : String(e?.message ?? e);
+}
+
+/** A new advert waits for every re-read of an IPO open for bidding, and for nothing else. */
+function withAdverts(
+  rereads: Array<{ ipo: RereadCandidate | ExtractionOnlyCandidate; finalsOnly: boolean }>,
+  current: RereadCandidate[],
+  adverts: RereadCandidate[]
+): Array<{ ipo: ExtractionOnlyCandidate; finalsOnly: boolean; advertOnly?: boolean }> {
+  const bidding = new Set(current.filter((c) => c.upcomingOrOpen && !c.upcoming).map((c) => c.id));
+  const after = rereads.reduce((last, v, i) => (bidding.has(v.ipo.id) ? i + 1 : last), 0);
+  // Open for bidding, then opening soonest, then awaiting listing.
+  const rank = (c: RereadCandidate): number => (c.upcoming ? 1 : c.upcomingOrOpen ? 0 : 2);
+  const opens = (c: RereadCandidate): number => c.openDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  const advertVisits = [...adverts]
+    .sort((a, b) => rank(a) - rank(b) || opens(a) - opens(b))
+    .map((ipo) => ({ ipo, finalsOnly: true, advertOnly: true }));
+  return [...rereads.slice(0, after), ...advertVisits, ...rereads.slice(after)];
 }
 
 export async function drainCurrentRereads(deps: CurrentRereadDrainDeps): Promise<CurrentRereadDrainSummary> {
@@ -99,7 +127,15 @@ export async function drainCurrentRereads(deps: CurrentRereadDrainDeps): Promise
   const current = selection.candidates.filter((c) => c.upcomingOrOpen || c.justClosed);
   const imminent = new Set(current.filter((c) => c.purgeImminent).map((c) => c.id));
   // Final documents only; a current IPO's drafts stay with the cycle.
-  const visits = deps.visits(current).filter((v) => v.finalsOnly || imminent.has(v.ipo.id));
+  const rereads = deps.visits(current).filter((v) => v.finalsOnly || imminent.has(v.ipo.id));
+  let adverts: RereadCandidate[] = [];
+  try {
+    adverts = (await deps.loadAdverts?.()) ?? [];
+  } catch (error) {
+    summary.advertError = causeOf(error);
+    logger.error({ cause: summary.advertError }, 'Current re-read drain (OD-320): unread advert query failed, re-reads continue');
+  }
+  const visits = withAdverts(rereads, current, adverts);
   if (visits.length === 0) return summary;
 
   const release = await deps.acquireLock();
@@ -117,9 +153,10 @@ export async function drainCurrentRereads(deps: CurrentRereadDrainDeps): Promise
     persistDeps.now = now;
     // Drafts stay with the cycle, also for an IPO whose files are about to be purged.
     budget.finalsOnly = true;
-    for (const { ipo } of visits) {
+    for (const { ipo, advertOnly } of visits) {
       if (now() - startedAt >= CURRENT_REREAD_DRAIN_BUDGET_MS || budget.remaining <= 0) break;
       const before = now();
+      budget.phase = advertOnly ? 'ratios-advert' : 'rereads';
       try {
         const result = await deps.persist(ipo, persistDeps);
         if (result.spawned > 0) {

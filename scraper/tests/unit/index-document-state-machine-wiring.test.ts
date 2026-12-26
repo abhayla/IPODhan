@@ -318,6 +318,23 @@ describe('item 7 S2 — the document cycle runs only when the data job is due', 
     expect(redis.set).not.toHaveBeenCalled();
   });
 
+  // A failed step is what the nightly step-ledger check pages on (3 in a row).
+  it('records the step as failed when the advert query threw, naming the cause', async () => {
+    const { triggerPrimarySourceDiscovery, DOCUMENT_CYCLE_LAST_RUN_KEY } = await import('../../src/index.js');
+    const { FEATURE_FLAGS } = await import('../../src/config/feature-flags.js');
+    const flags = FEATURE_FLAGS as { ENABLE_FILING_AUTO_PERSIST: boolean };
+    const before = flags.ENABLE_FILING_AUTO_PERSIST;
+    flags.ENABLE_FILING_AUTO_PERSIST = true;
+    runCurrentRereadDrainMock.mockResolvedValueOnce({ outcome: 'read', ipos: 1, spawned: 1, durationMs: 5, advertError: 'Failed query (42703: no column)' });
+    const redis = fakeRedis({ [DOCUMENT_CYCLE_LAST_RUN_KEY]: ist('2026-09-23', 8, 0).toISOString() });
+    try {
+      const result = await triggerPrimarySourceDiscovery({ now: ist('2026-09-23', 10, 30), dueStepScheduler: true, redis });
+      expect(result).toEqual({ status: 'failed', reason: 'advert query failed: Failed query (42703: no column); re-read drain: ipos=1 reads=1' });
+    } finally {
+      flags.ENABLE_FILING_AUTO_PERSIST = before;
+    }
+  });
+
   it('OD-320: a wake between slots re-reads current IPOs and leaves the slot stamp alone', async () => {
     const { triggerPrimarySourceDiscovery, DOCUMENT_CYCLE_LAST_RUN_KEY } = await import('../../src/index.js');
     const { FEATURE_FLAGS } = await import('../../src/config/feature-flags.js');
