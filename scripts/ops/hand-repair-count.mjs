@@ -42,7 +42,7 @@ export function ipoSlugsIn(log, slugs) {
 }
 
 /**
- * events: [{ day, slug|null, trace: 'db'|'run' }]. `db` is a value written in the database; `run` is an IPO only
+ * events: [{ day, slug|null, trace }]. trace 'db' is a value written in the database; any other trace is an IPO only
  * named in a prod apply run's log, which can name IPOs it then skipped, so the two are counted apart.
  * A null slug is an apply run that names no IPO. `new30` keeps IPOs that opened in the window; `all` keeps every IPO.
  * A streak is full IST days ending yesterday with nothing.
