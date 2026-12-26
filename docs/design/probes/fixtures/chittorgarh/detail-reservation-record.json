@@ -1,0 +1,28 @@
+{
+  "captured": "2026-12-26",
+  "note": "the record keys of the real Chittorgarh detail pages, nothing else",
+  "sobo": {
+    "url": "https://www.chittorgarh.com/ipo/sobo-films-holdings-ipo/2717/",
+    "record": {
+      "ttl_issue_size_in_shares": 3432000,
+      "ttl_issue_size_fresh_in_shares": 3432000,
+      "ttl_issue_size_ofs_in_shares": 0,
+      "ttl_issue_size_in_amt": "277992000.00",
+      "issue_price_upper": "",
+      "issue_price_final": 81,
+      "shares_offered_market_maker": 174400
+    }
+  },
+  "meta": {
+    "url": "https://www.chittorgarh.com/ipo/meta-tech-ventures-ipo/3209/",
+    "record": {
+      "ttl_issue_size_in_shares": 2100800,
+      "ttl_issue_size_fresh_in_shares": 1681600,
+      "ttl_issue_size_ofs_in_shares": 419200,
+      "ttl_issue_size_in_amt": "161761600.00",
+      "issue_price_upper": "",
+      "issue_price_final": 77,
+      "shares_offered_market_maker": 105600
+    }
+  }
+}

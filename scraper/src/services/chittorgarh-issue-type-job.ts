@@ -19,6 +19,7 @@ import { sharesOfferedReadingsSql } from './exchange-shares-offered-reading.js';
 import { openIssueSizeConflictsSql, statedIssueTotalsSql } from './issue-size-conflict-readings.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
+import { OWN_SPLIT_METHODS_SQL } from './fresh-ofs-refresh-decision.js';
 import * as schema from '@ipodhan/shared/db/schema';
 import { foldListIdentity } from './list-name-fold.js';
 import { loadUnsafeLinkVerdicts, type UnsafeLinkVerdicts } from './unsafe-link-slugs-loader.js';
@@ -255,7 +256,7 @@ export function makeIssueTypeJobDeps(
                    (select count(*) from ${schema.fieldSources} f
                      where f.ipo_id = i.id and f.table_name = 'ipo_details' and f.row_key = ''
                        and f.field_name in ('freshIssue', 'ofsIssue') and f.source = 'CHITTORGARH'
-                       and f.data_lineage->>'method' = 'CHITTORGARH_REPORT_82') = 2 as "ownFill",
+                       and f.data_lineage->>'method' in (${sql.raw(OWN_SPLIT_METHODS_SQL)})) = 2 as "ownFill",
                    i.issue_size::text as "issueSize",
                    (select f.source::text from ${schema.fieldSources} f
                      where f.ipo_id = i.id and f.table_name = 'ipos' and f.field_name = 'issueSize' and f.row_key = '' limit 1) as "issueSizeSource",

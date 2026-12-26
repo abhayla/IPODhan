@@ -15,9 +15,13 @@ on:
         options: [staging, prod]
         default: staging
       apply:
-        description: 'Delete the offending rows (false = dry run, writes nothing)'
+        description: 'Write the repair (false = dry run, writes nothing)'
         type: boolean
         default: false
+      split_only:
+        description: 'Only split joined names into two banks; leave every other refused row'
+        type: boolean
+        default: true
       expect_db:
         description: 'Database name the tool must see when apply=true (staging: ipodhan_staging, prod: ipodhan)'
         type: string
@@ -54,6 +58,7 @@ jobs:
           SLOT: ${{ inputs.slot }}
           APPLY: ${{ inputs.apply }}
           EXPECT_DB: ${{ inputs.expect_db }}
+          SPLIT_ONLY: ${{ inputs.split_only }}
           ROOT: /var/www/ipodhan
         run: |
           set -euo pipefail
@@ -71,10 +76,11 @@ jobs:
             . "$ENV_FILE" || exit 1
             set +a
             [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            ONLY=""; [ "$SPLIT_ONLY" = "true" ] && ONLY="--split-only"
             if [ "$APPLY" = "true" ]; then
               ALLOW=""; [ "$SLOT" = "prod" ] && ALLOW="--allow-prod"
-              npx tsx scripts/repair-bank-names.ts --apply --expect-db "$EXPECT_DB" $ALLOW
+              npx tsx scripts/repair-bank-names.ts --apply --expect-db "$EXPECT_DB" $ALLOW $ONLY
             else
-              npx tsx scripts/repair-bank-names.ts
+              npx tsx scripts/repair-bank-names.ts $ONLY
             fi
           )

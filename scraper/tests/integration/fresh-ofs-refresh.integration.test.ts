@@ -79,6 +79,11 @@ describe.skipIf(!RUN)('OD-180 fresh/OFS refresh on real Postgres', () => {
     const s2 = await runJob();
     expect(s2.refreshedIds).not.toContain(ids(1));
   });
+  it('a pair proven from the issue page stays the fill own pair: it is still refreshed', async () => {
+    await q(sql`UPDATE field_sources SET data_lineage = '{"method":"CHITTORGARH_DETAIL_RESERVED_PART"}'::jsonb
+      WHERE ipo_id = ${ids(1)}::uuid AND table_name = 'ipo_details'`);
+    expect((await runJob()).refreshedIds).toContain(ids(1));
+  });
   it('never touches a pair whose provenance is a document', async () => {
     await runJob();
     expect(Number((await pair(3)).o)).toBe(3000000000);

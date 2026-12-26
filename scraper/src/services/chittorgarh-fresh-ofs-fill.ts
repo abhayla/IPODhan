@@ -20,6 +20,9 @@ import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
 import { collectFreshOfsFromReport, type Report82FreshOfs, type Report82UnprovableSplit } from '../scrapers/chittorgarh-report82-fields.js';
 import { buildFoldedIndex, resolveByFoldedName, REPORT82_CONFIDENCE } from './chittorgarh-issue-type-fill.js';
+import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
+import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
+import { proveReservedPartPair } from './fresh-ofs-reserved-part-proof.js';
 import { REPORT82_MIN_ROWS, unsafeIdsOf, type IssueTypeJobDeps } from './chittorgarh-issue-type-job.js';
 
 export interface FreshOfsJobOptions {
@@ -39,6 +42,8 @@ export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
     : Promise<{ wrote: false; reason: string } | { wrote: true; old: { fresh: string; ofs: string } }>;
   /** OD-261: blank the fill's own pair (and its provenance) because it contradicts the stored issue size. */
   blankOwnPair(pair: OwnPairToBlank): Promise<'BLANKED' | 'HELD' | 'CHANGED'>;
+  /** The issue's own page, read only to prove a net pair's market maker part; absent = no proof is attempted. */
+  readIssuePage?(url: string): Promise<string>;
   /** OD-75: a LISTED/other-status own-source difference is kept and recorded (INFO, upsert per field). */
   recordOwnSplitChange(ipoId: string, fieldName: 'freshIssue' | 'ofsIssue', stored: string, report: string): Promise<void>;
 }
@@ -52,6 +57,8 @@ export interface FreshOfsFillSummary {
   unprovableReservedPart: number;
   /** Own net pairs on LISTED rows, waiting for the repair run. */
   netKeptListedIds: string[];
+  /** Repair run only: net pairs left as they are because OD-366's checks did not hold. */
+  netRefusedIds: string[];
   matched: number;
   unmatched: number;
   /** Matched, but the row's stored page link failed the link check (E1675): nothing written. */
@@ -87,7 +94,7 @@ export interface FreshOfsFillSummary {
 export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOfsJobOptions = {}): Promise<FreshOfsFillSummary> {
   const repair = options.repairNetPairs === true;
   const s: FreshOfsFillSummary = {
-    reportRows: 0, withSplit: 0, refusedReconciliation: 0, unprovableReservedPart: 0, netKeptListedIds: [], matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
+    reportRows: 0, withSplit: 0, refusedReconciliation: 0, unprovableReservedPart: 0, netKeptListedIds: [], netRefusedIds: [], matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
     filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], refreshNotWritten: [], blankedContradictingIds: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, withheldByIssueSize: {}, failed: 0,
     unsafeLinkWrites: [], unsafeSetSizeMismatch: false,
   };
@@ -137,7 +144,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
 
   const applyRefresh = async (
     ipoId: string, c: { storedFresh?: string | null; storedOfs?: string | null }, companyName: string,
-    values: { freshIssue: string; ofsIssue: string }, anyStatus: boolean
+    values: { freshIssue: string; ofsIssue: string }, anyStatus: boolean, proof?: Record<string, unknown>
   ): Promise<void> => {
     try {
       const old = { fresh: String(c.storedFresh), ofs: String(c.storedOfs) };
@@ -151,7 +158,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
         try {
           await deps.trackFieldUpdate({
             ipoId, tableName: 'ipo_details', fieldName, source: 'CHITTORGARH', confidence: REPORT82_CONFIDENCE,
-            dataLineage: { method: 'CHITTORGARH_REPORT_82', field: column }, updatedBy: 'CHITTORGARH_FRESH_OFS_FILL',
+            dataLineage: proof ?? { method: 'CHITTORGARH_REPORT_82', field: column }, updatedBy: 'CHITTORGARH_FRESH_OFS_FILL',
             previousValue: oldV, previousSource: 'CHITTORGARH', incomingValue: newV,
           });
         } catch (err) {
@@ -162,6 +169,36 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
       s.failed++;
       deps.logger.warn({ ipoId, companyName, err }, 'fresh/OFS refresh: failed');
     }
+  };
+
+  // A net pair the report cannot prove: the issue's own page states both whole legs and the market maker's shares.
+  // UNREAD (the page did not answer) keeps the stored pair; a value is never blanked without looking.
+  const proveFromPage = async (
+    c: { id: string; issueSize?: string | null; openCriticalIssueSizeConflict?: boolean; verifierUrl?: string | null; storedFresh?: string | null; storedOfs?: string | null },
+    pageUrl: string | null | undefined
+  ) => {
+    const url = [pageUrl, c.verifierUrl].find((u) => u?.startsWith('https://www.chittorgarh.com/ipo/'));
+    if (!deps.readIssuePage || !url || c.openCriticalIssueSizeConflict) return null;
+    let html: string;
+    try {
+      html = await deps.readIssuePage(url);
+    } catch (err) {
+      s.failed++;
+      deps.logger.warn({ ipoId: c.id, url, err }, 'fresh/OFS fill: issue page not read, stored pair left as it is');
+      return 'UNREAD' as const;
+    }
+    const page = readChittorgarhIssueStructure(html);
+    // A page that answered without its record (a challenge or error page) is unread, not a page that disproves.
+    // A record that contradicts itself is refused with a reason: that page was read, and proves nothing.
+    if (!page.totalShares && !page.refused.length) {
+      s.failed++;
+      deps.logger.warn({ ipoId: c.id, url }, 'fresh/OFS fill: issue page holds no issue record, stored pair left as it is');
+      return 'UNREAD' as const;
+    }
+    const pair = proveReservedPartPair({ page, issueSize: c.issueSize, stored: { fresh: c.storedFresh, ofs: c.storedOfs } });
+    if (!pair) return null;
+    const { freshIssue, ofsIssue, marketMakerShares, price } = pair;
+    return { values: { freshIssue, ofsIssue }, lineage: { method: 'CHITTORGARH_DETAIL_RESERVED_PART', url, marketMakerShares, price } };
   };
 
   for (const [key, group] of byKey) {
@@ -251,7 +288,20 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
       // A pair that also contradicts the issue size does not wait for the repair: OD-261 blanks it below.
       if (c && net === 'KEEP_LISTED' && !contradicts) { s.netKeptListedIds.push(ipoId); s.alreadySet++; continue; }
       if (c && net === 'CORRECT') {
-        if (values && !withheldByIssueSize()) await applyRefresh(ipoId, c, row.companyName, values, repair);
+        // OD-366 repair run: only the page proof writes, and a row it refuses is listed and left, never blanked.
+        if (repair) {
+          const checked = await proveFromPage(c, row.pageUrl);
+          if (checked && checked !== 'UNREAD') await applyRefresh(ipoId, c, row.companyName, checked.values, true, checked.lineage);
+          else {
+            s.netRefusedIds.push(ipoId);
+            deps.logger.warn({ ipoId, companyName: row.companyName }, 'fresh/OFS repair: row refused (OD-366), left as it is');
+          }
+          continue;
+        }
+        if (values && !withheldByIssueSize()) { await applyRefresh(ipoId, c, row.companyName, values, repair); continue; }
+        const proven = await proveFromPage(c, row.pageUrl);
+        if (proven === 'UNREAD') continue;
+        if (proven) await applyRefresh(ipoId, c, row.companyName, proven.values, repair, proven.lineage);
         else await blank('NET_OF_RESERVED_PART');
         continue;
       }
@@ -333,6 +383,11 @@ export function makeFreshOfsJobDeps(
   return {
     ...base,
     fetchReport: () => (report ??= base.fetchReport()),
+    async readIssuePage(url) {
+      // One page a second: the repair reads a few hundred pages of one site in a run.
+      await new Promise((r) => setTimeout(r, 1000));
+      return fetchChittorgarhDetailHtml(url);
+    },
     async isWriteAllowed(ipoId, values) {
       // Probe with the REAL values (a refusal files an admin notification quoting them). Both must survive.
       const res = await protectionFilter(ipoId, 'ipo_details', { ...values }, 'CHITTORGARH');

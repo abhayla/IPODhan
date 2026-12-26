@@ -42,6 +42,7 @@ import {
 import type { OwnPairToBlank, OwnPairBlanker } from './fresh-ofs-issue-size-guard.js';
 import { createHash } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import { OWN_SPLIT_METHODS_SQL } from './fresh-ofs-refresh-decision.js';
 import * as schema from '@ipodhan/shared/db/schema';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
@@ -190,7 +191,7 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter & OwnPairBlanker {
           sql`select count(*)::int as n from ${schema.fieldSources}
               where ipo_id = ${ipoId} and table_name = 'ipo_details' and row_key = ''
                 and field_name in ('freshIssue', 'ofsIssue') and source = 'CHITTORGARH'
-                and data_lineage->>'method' = 'CHITTORGARH_REPORT_82'`
+                and data_lineage->>'method' in (${sql.raw(OWN_SPLIT_METHODS_SQL)})`
         );
         if (Number(own.rows[0]?.n) !== 2) return no('provenance');
         await tx

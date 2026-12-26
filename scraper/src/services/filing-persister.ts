@@ -106,7 +106,7 @@ import { normalizeCompanyUrl } from './company-host-source.js';
 import { shareholdingIssues, type ShareholdingRow } from './shareholding-persist.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
-import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
+import { BANK_ROLES, bankNamesIn, bankNameWriteViolation } from './bank-name-shape.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import {
   checkCrossDocumentAgreement,
@@ -4696,7 +4696,10 @@ export async function persistFilingExtraction(
   // W-88 E6: the advertisement's sponsor / escrow-collection / public-issue
   // account banks. `intermediary_role` carries all three; the REFUND bank the
   // same line names has no enum member, so the extractor does not emit it.
-  const banks = list<{ name?: string; role?: string }>(extraction, 'issue_banks');
+  const banks = list<{ name?: string; role?: string }>(extraction, 'issue_banks')
+    .flatMap((b) => (b.role && b.name ? bankNamesIn(b.role, b.name).map((name) => ({ ...b, name })) : [b]))
+    // A split half can repeat a bank the same list names on its own.
+    .filter((b, i, all) => all.findIndex((o) => o.role === b.role && rowKeyForName(o.name ?? '') === rowKeyForName(b.name ?? '')) === i);
   for (const bank of banks) {
     const role = bank.role && BANK_ROLES.has(bank.role) ? (bank.role as 'SPONSOR_BANK' | 'ESCROW_BANK' | 'PUBLIC_ISSUE_BANK') : undefined;
     if (!role || !bank.name) continue;

@@ -20,7 +20,7 @@ const sobo = (over: Partial<Candidate> = {}) => row('sobo', 'sobo-films-holdings
 const meta = (over: Partial<Candidate> = {}) => row('meta', 'meta-tech-ventures-ipo/3209', '161800000', over);
 const stored = (fresh: string, ofs: string) => ({ hasSplit: true, ownFill: true, storedFresh: fresh, storedOfs: ofs });
 
-async function run(candidates: Candidate[], options?: FreshOfsJobOptions) {
+async function run(candidates: Candidate[], options?: FreshOfsJobOptions, readIssuePage?: (url: string) => Promise<string>) {
   const fill = vi.fn(async () => ({ fresh: true, ofs: true }));
   const refresh = vi.fn(async (_id: string, old: { fresh: string; ofs: string }) => ({ wrote: true as const, old }));
   const blank = vi.fn(async () => 'BLANKED' as const);
@@ -28,6 +28,7 @@ async function run(candidates: Candidate[], options?: FreshOfsJobOptions) {
     fetchReport: async () => [...fixture.reportTableData, ...pad],
     loadCandidates: async () => candidates,
     loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0 }, sizeMismatch: false }),
+    readIssuePage,
     ensureDetailsRow: async () => false,
     isWriteAllowed: async () => true,
     blankOwnPair: blank,
@@ -68,6 +69,22 @@ describe('report-82 fresh/OFS with a reserved (market maker) part', () => {
     expect(had.refresh).not.toHaveBeenCalled();
   });
 
+  it('keeps a net pair when the issue page answers without its record (a challenge page is not a disproof)', async () => {
+    const read = vi.fn(async () => '<html><body>Checking your browser</body></html>');
+    const r = await run([meta(stored('121400000.00', '32300000.00'))], undefined, read);
+    expect(read).toHaveBeenCalled();
+    expect(r.blank).not.toHaveBeenCalled();
+    expect(r.refresh).not.toHaveBeenCalled();
+    expect(r.summary.failed).toBe(1);
+  });
+
+  it('blanks a net pair when the page record was read but contradicts itself', async () => {
+    const page = '{"ttl_issue_size_in_shares":1000,"issue_price_upper":"100","ttl_issue_size_in_amt":"999999999"}';
+    const r = await run([meta(stored('121400000.00', '32300000.00'))], undefined, async () => page);
+    expect(r.blank).toHaveBeenCalled();
+    expect(r.summary.failed).toBe(0);
+  });
+
   it('replaces the net fresh issue the fill wrote earlier with the full one, before listing', async () => {
     const r = await run([sobo(stored('263900000.00', '0.00'))]);
     expect(r.refresh).toHaveBeenCalledWith('sobo', { fresh: '263900000.00', ofs: '0.00' }, { freshIssue: '278000000', ofsIssue: '0' });
@@ -80,9 +97,12 @@ describe('report-82 fresh/OFS with a reserved (market maker) part', () => {
     expect(live.refresh).not.toHaveBeenCalled();
     expect(live.blank).not.toHaveBeenCalled();
     expect(live.summary.netKeptListedIds).toEqual(['sobo', 'meta']);
-    const repair = await run(listed, { repairNetPairs: true });
+    // OD-366: the repair writes only what the issue page proves to Rs 0.01 crore; here the page says so for Sobo.
+    const page = '{"ttl_issue_size_in_shares":1000000,"ttl_issue_size_fresh_in_shares":1000000,"ttl_issue_size_ofs_in_shares":0,"shares_offered_market_maker":50720,"issue_price_upper":"278","ttl_issue_size_in_amt":"278000000"}';
+    const repair = await run(listed, { repairNetPairs: true }, async (url) => (url.includes('sobo') ? page : '{"ttl_issue_size_in_shares":1,"issue_price_upper":"1","ttl_issue_size_in_amt":"9"}'));
     expect(repair.refresh).toHaveBeenCalledWith('sobo', expect.anything(), { freshIssue: '278000000', ofsIssue: '0' }, { anyStatus: true });
-    expect(repair.blank).toHaveBeenCalledWith(expect.objectContaining({ ipoId: 'meta' }));
+    expect(repair.blank).not.toHaveBeenCalled();
+    expect(repair.summary.netRefusedIds).toEqual(['meta']);
   });
 
   // OD-261 still applies to a LISTED pair that is both short of the total and outside the issue size's band.

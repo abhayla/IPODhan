@@ -178,12 +178,14 @@ export interface Report82FreshOfs {
   ofsIssue: string;
   /** The report's total including reserved (market maker) parts, in rupees. */
   totalIssue: string;
+  /** The row's own link to the issue's page, or null. */
+  pageUrl?: string | null;
   /** True when a reserved part, which the report leaves out of its legs, was added to the only leg. */
   reservedPartAdded: boolean;
 }
 
 /** A row whose legs leave out a reserved part that cannot be assigned to fresh or OFS: no figure to store. */
-export type Report82UnprovableSplit = Pick<Report82FreshOfs, 'companyName' | 'pageId' | 'openDate' | 'totalIssue'>;
+export type Report82UnprovableSplit = Pick<Report82FreshOfs, 'companyName' | 'pageId' | 'openDate' | 'totalIssue' | 'pageUrl'>;
 
 export interface Report82FreshOfsRead {
   rows: Report82FreshOfs[];
@@ -266,6 +268,7 @@ export function collectFreshOfsFromReport(
       pageId: chittorgarhPageId(href) ?? null,
       openDate: openDateFromRecord(record),
       totalIssue: centsToRupees(total),
+      pageUrl: href ?? null,
     };
     if (!whole && (fresh ?? 0) > 0 && (ofs ?? 0) > 0) {
       out.unprovable.push(identity);

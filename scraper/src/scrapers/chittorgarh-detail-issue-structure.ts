@@ -14,6 +14,8 @@ export interface CgReservationRow {
 
 export interface CgIssueStructure {
   totalShares: number | null;
+  /** The upper band or final price, only when shares times price is the page's issue amount. */
+  price: number | null;
   freshShares: number | null;
   ofsShares: number | null;
   sharesPreIssue: number | null;
@@ -212,6 +214,7 @@ export function readChittorgarhIssueStructure(html: string): CgIssueStructure {
 
   return {
     totalShares: sizeAgrees ? totalShares : null,
+    price: sizeAgrees ? price : null,
     freshShares,
     ofsShares,
     sharesPreIssue,

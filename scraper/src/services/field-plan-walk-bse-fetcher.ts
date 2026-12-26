@@ -41,7 +41,7 @@ import {
   type BSEListRow,
 } from '../scrapers/bse-api-scraper.js';
 import { parseBsePartyNames } from './bse-party-parser.js';
-import { bankNameWriteViolation } from './bank-name-shape.js';
+import { bankNamesIn, bankNameWriteViolation } from './bank-name-shape.js';
 import { fetchBSEListings, findBseListing, parseBseListingDay, assertListingShape, type BSEListingRow, type ListingSubject } from '../scrapers/bse-listings.js';
 import { listingDateForIssue } from '../utils/exchange-listing-date.js';
 // `plan.fieldName` is the manifest's snake_case key; `mapBSEToScrapedIPO`'s
@@ -187,7 +187,8 @@ const MARKET_TIMINGS_MAX = 50;
 /** The bid facts BSE prints on the detail record that the board scraper's ScrapedIPO shape does not carry. */
 function answerBidFact(field: 'sponsorBanks' | 'tickSize' | 'ipoMarketTimings', detail: BSEDetailRow): FieldFetcherAnswer {
   if (field === 'sponsorBanks') {
-    const names = parseBsePartyNames(typeof detail.Sponsor_Bank === 'string' ? detail.Sponsor_Bank : undefined);
+    const names = [...new Set(parseBsePartyNames(typeof detail.Sponsor_Bank === 'string' ? detail.Sponsor_Bank : undefined)
+      .flatMap((n) => bankNamesIn('SPONSOR_BANK', n)))];
     if (names.length === 0) return { outcome: 'NOT_AVAILABLE_YET' };
     for (const name of names) {
       const violation = bankNameWriteViolation('SPONSOR_BANK', name);
