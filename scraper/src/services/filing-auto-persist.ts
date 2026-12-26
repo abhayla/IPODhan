@@ -168,6 +168,26 @@ export function isNeverRead(doc: Pick<CandidateDocument, 'extractionStatus' | 'e
   return !(doc.extractionStatus === 'COMPLETED' && doc.extractedAt);
 }
 
+/**
+ * E-docs-never-retried: a failed or parked read from an older reader version, which `documentExtractionBlocked`
+ * admits once more. It queues with the re-reads, so it reaches IPOs outside the live window and never
+ * takes a slot from a new document. A failure at the current version keeps its own resume rules (#959).
+ */
+export function isVersionRetry(
+  doc: { extractionStatus: string | null; extractionError?: string | null },
+  version: string = EXTRACTOR_VERSION
+): boolean {
+  const refusedAt = retryFailedVersion(doc);
+  return refusedAt !== null && refusedAt !== version;
+}
+
+/** The version a FAILED or MANUAL_REVIEW row was refused at; null for any other row, or one a person parked. */
+function retryFailedVersion(doc: { extractionStatus: string | null; extractionError?: string | null }): string | null {
+  if (doc.extractionStatus === 'FAILED') return parseFailedVersion(doc.extractionError) ?? UNTAGGED_FAILURE_VERSION;
+  if (doc.extractionStatus === 'MANUAL_REVIEW') return parseBlockedVersion(doc.extractionError);
+  return null;
+}
+
 /** Doc types `scripts/extract_filing.py` understands. Anything else is skipped. */
 import {
   AUTO_PERSIST_DOC_TYPES,
@@ -2638,8 +2658,9 @@ export async function processPendingFilings(
   // #771 round 3 review (MAJOR): never-read documents first; a version
   // re-read never takes a slot a never-read document could use this cycle.
   const phase = deps.spawnBudget?.phase;
-  const freshPending = filingPending.filter((d) => isNeverRead(d));
-  let rereadPending = filingPending.filter((d) => !isNeverRead(d)).sort((a, b) => rereadRank(a) - rereadRank(b));
+  const isFresh = (d: CandidateDocument) => isNeverRead(d) && !isVersionRetry(d, version);
+  const freshPending = filingPending.filter(isFresh);
+  let rereadPending = filingPending.filter((d) => !isFresh(d)).sort((a, b) => rereadRank(a) - rereadRank(b));
   if (deps.spawnBudget?.finalsOnly) {
     // A due price-band ad comes with its RHP: only one call holding both runs the W-45 agreement check.
     const hasRhp = rereadPending.some((d) => d.type === 'RHP');

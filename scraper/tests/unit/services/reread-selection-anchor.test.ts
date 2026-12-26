@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { selectRereadCandidates, type StoredReadDocument, type RereadIpoRow } from '../../../src/services/document-cycle.js';
-import { rereadSinceFor } from '../../../src/services/extractor-version-floors.js';
+import { EXTRACTOR_VERSION, rereadSinceFor } from '../../../src/services/extractor-version-floors.js';
 
 const NOW = new Date('2026-12-25T06:00:00Z');
 const ipo = (id: string, status: string, openDate: string, closeDate: string, listingDate: string): RereadIpoRow => ({
@@ -35,7 +35,7 @@ describe('stored anchor reports read before the anchor reader changed', () => {
     expect(select([fibe], [anchor('fibe', rereadSinceFor('ANCHOR_ALLOCATION_REPORT'))]).anchors).toEqual([]);
     expect(select([fibe], [anchor('fibe', null, { stampable: false })]).anchors).toEqual([]);
     expect(select([fibe], [anchor('fibe', before, { isActive: false })]).anchors).toEqual([]);
-    expect(select([fibe], [anchor('fibe', before, { extractionStatus: 'FAILED' })]).anchors).toEqual([]);
+    expect(select([fibe], [anchor('fibe', before, { extractionStatus: 'FAILED', extractionError: `bad table @failed-at:${EXTRACTOR_VERSION}` })]).anchors).toEqual([]);
     expect(select([fibe], [anchor('fibe', before)], false).anchors).toEqual([]);
   });
 });

@@ -2972,6 +2972,28 @@ describe('#771 r3 — re-read scope and never-read-first order', () => {
     expect(r.rereadsDeferred).toBe(1);
   });
 
+  // E-docs-never-retried: a document that failed at an older reader version is a retry, not a new document.
+  const newAndFailed = () => ({
+    loadDocuments: vi.fn(async () => [
+      doc({ id: 'bad-rhp', extractionStatus: 'FAILED', extractionError: withFailedVersion('could not read', OLD) }),
+      doc({ id: 'new-drhp', type: 'DRHP' }),
+    ]),
+    loadStates: vi.fn(async () => []),
+  });
+
+  it("phase 'rereads' retries a document that failed at an older reader version", async () => {
+    const d = deps({ ...newAndFailed(), spawnBudget: { remaining: 3, phase: 'rereads' } });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP']);
+  });
+
+  it("phase 'fresh' reads the new document and holds the retry back", async () => {
+    const d = deps({ ...newAndFailed(), spawnBudget: { remaining: 3, phase: 'fresh' } });
+    const r = await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['DRHP']);
+    expect(r.rereadsDeferred).toBe(1);
+  });
+
   it("phase 'rereads' spawns only the version re-read", async () => {
     const d = deps({ ...twoDocs(), spawnBudget: { remaining: 3, phase: 'rereads' } });
     await processPendingFilings(IPO, d);
