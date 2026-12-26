@@ -80,8 +80,12 @@ export function judgeSiteFailures(staging, prod, known, size = (v) => Number(/\d
 }
 
 /** `pulls` = [{ number, runs }] with the secret-scan runs of each PR's final head, newest first. */
-export function judgeSecretScan(pulls) {
-  const bad = pulls.filter((p) => p.runs[0]?.conclusion !== 'success').map((p) => `#${p.number}: secret scan ${p.runs[0]?.conclusion ?? 'never ran'}`);
+// A PR stacked on another branch gets no scan of its own. It is covered only when a PR into main whose own scan
+// passed holds its head: that scan read the diff from main, which includes these commits.
+export function judgeSecretScan(pulls, contains = () => false) {
+  const carried = (p) => !p.runs.length && p.base?.ref !== 'main'
+    && pulls.some((o) => o !== p && o.base?.ref === 'main' && o.runs[0]?.conclusion === 'success' && contains(p.head.sha, o.head.sha));
+  const bad = pulls.filter((p) => p.runs[0]?.conclusion !== 'success' && !carried(p)).map((p) => `#${p.number}: secret scan ${p.runs[0]?.conclusion ?? 'never ran'}`);
   if (!pulls.length) bad.push('no pull request read, so no secret scan was read');
   return { ok: bad.length === 0, lines: bad.length ? bad : [`passed on the head of all ${pulls.length} pull requests`] };
 }
