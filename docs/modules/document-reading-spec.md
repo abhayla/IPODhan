@@ -940,7 +940,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 
 **Coordinator:** D52 document-only fields (replaced by D94 where it conflicts); D56, D57, D58, D59, D62 new-field checks, storage, forward only, subscription order, tolerances; D88 combined lead manager record; D91, D92 second reader test (failed, dropped); D102, D119 anchor and selling shareholders on SME pages; D103 to D108 CG limits and share-count proof; D109 then D128 correction notices; D112, D117 value check and reader version per release; OD-293 to OD-353 as listed in the spec table.
 
-**Decided by him on 26 Dec:** work values out ourselves rather than depend on CG (§3A). This replaces the earlier open question "blank or CG's figure".
+**Decided by him on 26 Dec:** work values out ourselves rather than depend on CG (§3A). This replaces the earlier open question "blank or CG's figure". It also overtakes the part of D130 point 5 that would show CG's figure within 24 hours of opening; D130 as a whole still waits for his yes.
 
 **[Open] with Abhay:**
 
