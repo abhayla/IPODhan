@@ -146,10 +146,10 @@
  * fresh issue from Definitions and The Offer, objects and listed peers, and the promoter lists on covers
  * and price band adverts.
  *
- * '@2026-12-27a' (E-aequs-ofs-wrong-after-reread): the offer sentence is read across its line wrap, so a price
+ * '@2026-12-27b' (E-aequs-ofs-wrong-after-reread): the offer sentence is read across its line wrap, so a price
  * band advert's offer for sale count is the total and not one seller's part.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-27a';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-27b';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -257,7 +257,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // promoter lists of covers and price band adverts.
   'extract_filing.py@2026-12-26a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // The wrapped offer sentence of price band adverts (NSE ratios files are read as them).
-  'extract_filing.py@2026-12-27a': ['PRICE_BAND_AD'],
+  'extract_filing.py@2026-12-27b': ['PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
