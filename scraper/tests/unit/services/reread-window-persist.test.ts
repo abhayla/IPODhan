@@ -6,6 +6,7 @@ vi.mock('../../../src/services/step-ledger-recorders.js', async (importOriginal)
   recordLiveStep: vi.fn(async () => 1),
 }));
 
+import { switchesReadWith } from '../../../src/services/document-read-switches.js';
 import { requestReread, settleRereadRequest } from '../../../src/services/reread-window.js';
 import { processPendingFilings, EXTRACTOR_VERSION, type AutoPersistDeps, type CandidateDocument } from '../../../src/services/filing-auto-persist.js';
 
@@ -74,7 +75,7 @@ describe('D177: an IPO outside the window is not re-read on any path', () => {
     const docs = [doc({ ...read, type: 'RHP', sha256: 'b'.repeat(64) }), doc({ id: 'doc-2', type: 'RHP' })];
     const d = deps(docs, {
       rereadAllowed: vi.fn(async () => false),
-      fileExists: (p: string) => !p.includes('b'.repeat(64)),
+      fileExists: (p: string) => !p.includes('b'.repeat(8)),
     });
     expect((await processPendingFilings(IPO, d)).spawned).toBe(1);
     expect(d.setFetchStateExtracted).not.toHaveBeenCalled();
@@ -160,6 +161,36 @@ describe('D177: a named request is done after one finished read', () => {
     const { redis, d } = await named([doc(read)], { fileExists: () => false });
     await processPendingFilings(IPO, d);
     expect(redis.hash.has(IPO.id)).toBe(true);
+  });
+
+  // Review R2373-B2: a purged final never reaches `pending`, so it must be owed on its own.
+  it('is kept while an old final filing has no file yet, and removed once it is read', async () => {
+    let back = false;
+    const docs = two();
+    const { redis, d } = await named(docs, {
+      fileExists: (p: string) => back || !p.includes('b'.repeat(8)),
+      setDocumentExtractionState: vi.fn(async () => undefined),
+    });
+    await processPendingFilings(IPO, d);
+    const kept = JSON.parse(redis.hash.get(IPO.id)!);
+    expect(kept.owed).toEqual(['doc-2']);
+    expect(kept.reason).toContain('no stored file');
+
+    back = true;
+    await processPendingFilings(IPO, { ...d, loadDocuments: vi.fn(async () => [docs[1]]) });
+    expect(redis.hash.has(IPO.id)).toBe(false);
+  });
+
+  it('does not owe a purged final already on the current version', async () => {
+    const { redis, d } = await named(two(), {
+      fileExists: (p: string) => !p.includes('b'.repeat(8)),
+      loadStates: vi.fn(async () => [
+        { id: 's-1', docType: 'RHP', documentId: 'doc-1', extractedAt: null, extractorVersion: 'extract_filing.py@2026-09-26' },
+        { id: 's-2', docType: 'PROSPECTUS', documentId: 'doc-2', extractedAt: new Date(), extractorVersion: EXTRACTOR_VERSION, readSwitches: switchesReadWith('PROSPECTUS') },
+      ]),
+    });
+    await processPendingFilings(IPO, d);
+    expect(redis.hash.has(IPO.id)).toBe(false);
   });
 });
 

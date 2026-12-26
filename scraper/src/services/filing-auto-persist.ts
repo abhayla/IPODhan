@@ -159,6 +159,7 @@ export {
   versionAtLeast,
 } from './extractor-version-floors.js';
 import { readCoversSwitches, switchesReadWith } from './document-read-switches.js';
+import { FINAL_FILING_TYPES } from './reread-pending.js';
 import { inRereadWindow, loadRequestedRereads, settleRereadRequest } from './reread-window.js';
 import { EXTRACTOR_VERSION, REREAD_SINCE_DEFAULT, rereadSinceFor, versionAtLeast } from './extractor-version-floors.js';
 
@@ -965,6 +966,7 @@ export interface AutoPersistResult {
   /** D177: already read documents this call set out to read again, and every document it finished. */
   rereadTargets?: string[];
   completedDocumentIds?: string[];
+  rereadAwaitingFile?: string[];
   /**
    * W-168: anchor allocation report counts for this call, kept separate from
    * the filing-doc-type counters above (`extracted`/`persisted`/`failed`
@@ -1217,6 +1219,8 @@ export function selectPendingFilings(
   skipped: string[];
   /** #959: unfinished reads at their count cap, to be parked FAILED + BLOCKED by the caller (0 reads). */
   parked: ParkedUnfinished[];
+  /** D177: already read final filings on an old reader whose stored file is gone, so they are not pending. */
+  awaitingFile: string[];
 } {
   const storeDir = options.storeDir ?? getStoreDir();
   const version = options.version ?? EXTRACTOR_VERSION;
@@ -1238,6 +1242,7 @@ export function selectPendingFilings(
   const pending: CandidateDocument[] = [];
   const skipped: string[] = [];
   const parked: ParkedUnfinished[] = [];
+  const awaitingFile: string[] = [];
   const pairReadmit = w45PairReadmissions(docs);
 
   for (const doc of docs) {
@@ -1255,10 +1260,6 @@ export function selectPendingFilings(
       skipped.push(`${type}: no sha256 on the document row`);
       continue;
     }
-    if (!fileExists(documentPath(ipoId, doc.storedType ?? type, doc.sha256, storeDir))) {
-      skipped.push(`${type}: no stored file for ${doc.sha256.slice(0, 8)}`);
-      continue;
-    }
     // The read stamps the row of the document's own type, so that row is asked first: a row of
     // another type still pointing at this document would keep it pending after every read.
     const recordedVersion =
@@ -1271,6 +1272,11 @@ export function selectPendingFilings(
       (type === CORRIGENDUM_DOC_TYPE ||
         ((recordedVersion === version || versionAtLeast(recordedVersion, rereadSinceFor(type, version))) &&
           readCoversSwitches(switchesByDocType.get(type) ?? switchesByDocumentId.get(doc.id) ?? switchesByDocType.get(storeType(doc)), type)));
+    if (!fileExists(documentPath(ipoId, doc.storedType ?? type, doc.sha256, storeDir))) {
+      skipped.push(`${type}: no stored file for ${doc.sha256.slice(0, 8)}`);
+      if (!alreadyDone && !isNeverRead(doc) && doc.isActive !== false && FINAL_FILING_TYPES.has(type)) awaitingFile.push(doc.id);
+      continue;
+    }
     if (alreadyDone) {
       skipped.push(`${type}: already extracted by ${version}`);
       continue;
@@ -1308,7 +1314,7 @@ export function selectPendingFilings(
     pending.push({ ...doc, type });
   }
 
-  return { pending, skipped, parked };
+  return { pending, skipped, parked, awaitingFile };
 }
 
 export interface ParkedUnfinished {
@@ -2540,12 +2546,16 @@ export async function processPendingFilings(
 }
 
 async function settleNamedReread(ipoId: string, result: AutoPersistResult, deps: AutoPersistDeps): Promise<void> {
-  const targets = result.rereadTargets ?? [];
+  const awaitingFile = result.rereadAwaitingFile ?? [];
+  const targets = [...(result.rereadTargets ?? []), ...awaitingFile];
   const completed = result.completedDocumentIds ?? [];
   if (!deps.settleRereadRequest || (targets.length === 0 && completed.length === 0)) return;
   try {
     await deps.settleRereadRequest(ipoId, targets, completed, async () =>
-      new Map((await deps.loadDocuments(ipoId)).flatMap((d) => (d.extractionError ? [[d.id, d.extractionError] as [string, string]] : [])))
+      new Map([
+        ...(await deps.loadDocuments(ipoId)).flatMap((d) => (d.extractionError ? [[d.id, d.extractionError] as [string, string]] : [])),
+        ...awaitingFile.map((id) => [id, 'no stored file yet'] as [string, string]),
+      ])
     );
   } catch (error) {
     logger.warn(
@@ -2660,7 +2670,7 @@ async function readPendingFilings(
     return result;
   }
 
-  const { pending: selected, skipped, parked } = selectPendingFilings(ipo.id, docs, states, {
+  const { pending: selected, skipped, parked, awaitingFile } = selectPendingFilings(ipo.id, docs, states, {
     storeDir: deps.storeDir,
     version,
     fileExists: deps.fileExists,
@@ -2670,6 +2680,7 @@ async function readPendingFilings(
   result.skipped = skipped;
   const targets = pending.filter((d) => !isNeverRead(d) && d.type !== CORRIGENDUM_DOC_TYPE).map((d) => d.id);
   if (targets.length > 0) result.rereadTargets = targets;
+  if (awaitingFile.length > 0) result.rereadAwaitingFile = awaitingFile;
   await parkExhaustedUnfinishedReads(ipo.id, parked, deps, version);
 
   // W-168: the anchor allocation report is split OUT of the filing pending
