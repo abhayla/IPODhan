@@ -3500,7 +3500,8 @@ export async function persistFilingExtraction(
           if (rank.finalPrinted?.some((p) => unitDiffers || p !== normalizeReceiptValue(read))) return v;
           const textRead = (columnMark(extraction, 'financial_statements', col) ?? documentMark(extraction))?.sourceText === 'TEXT';
           const incomingDocument = { docType: options.docType, documentId: options.documentId ?? null };
-          return textRead && incomingDocumentOutranksStored(rank.storedDocument, incomingDocument, col, 'financial_statements') === true ? null : v;
+          // An official OCR read also replaces a copy's figure: the copy is below every official document.
+          return (textRead || isThirdPartyCopy(rank.storedDocument)) && incomingDocumentOutranksStored(rank.storedDocument, incomingDocument, col, 'financial_statements') === true ? null : v;
         };
         put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(judged('revenue', row.revenue, revenue[String(row.fiscalYear)])));
         put(stored, 'pat_by_fy', row.fiscalYear as number, amount(judged('pat', row.pat, pat[String(row.fiscalYear)])));

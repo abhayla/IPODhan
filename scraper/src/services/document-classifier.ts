@@ -162,7 +162,7 @@ export function classifyOfferDocumentCover(coverText: string | null | undefined)
   const lines = coverText
     .replace(/\([^)]*\)/g, ' ')
     // SEBI covers print a QR note naming the abridged prospectus; it says nothing about which document this is.
-    .replace(/scan\s+(?:this\s+|the\s+)?qr\s*code[\s\S]{0,60}?abridged\s+prospectus/gi, ' ')
+    .replace(/scan\s+(?:this\s+|the\s+)?qr\s*code\s+to\s+view\s+(?:the\s+)?prospectus\s*(?:&|and)\s*(?:the\s+)?abridged\s+prospectus/gi, ' ')
     .split(/\r?\n/)
     .map((l) => l.toLowerCase().replace(/[_\-.:]+/g, ' ').replace(/\s+/g, ' ').trim())
     .filter((l) => l !== '')
