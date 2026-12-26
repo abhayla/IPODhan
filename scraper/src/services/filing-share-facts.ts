@@ -73,21 +73,23 @@ export const COUNTS_PRINTED_BLANK_REASON = 'category_counts_printed_blank';
 
 export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
   const out: ShareFacts = { details: {}, fillOnly: [], reservation: [], valuation: {}, refused: [], countsPrintedBlank: false };
-  // The reader runs on offer documents only.
-  if (input.docType === 'PRICE_BAND_AD') return out;
-
+  // A price band advert answers one of these facts: the employee discount. It is a scanned newspaper page,
+  // so its OCR read is taken; the extractor has already dropped a low-confidence one.
+  const advert = input.docType === 'PRICE_BAND_AD';
+  const fields = advert ? { employee_discount: input.fields.employee_discount } : input.fields;
   const read = (name: string): { value: number; quote: string; page: number } | null => {
-    const f = input.fields[name] as (ExtractedField & { quote?: unknown }) | undefined;
-    if (!f?.check?.passed || typeof f.value !== 'number' || !f.page || typeof f.quote !== 'string') return null;
-    if (f.source_text && f.source_text !== 'TEXT') return null;
-    return { value: f.value, quote: f.quote, page: f.page };
+    const f = fields[name] as (ExtractedField & { quote?: unknown }) | undefined;
+    if (!f?.check?.passed || typeof f.value !== 'number' || typeof f.page !== 'number' || typeof f.quote !== 'string') return null;
+    if (!advert && f.source_text && f.source_text !== 'TEXT') return null;
+    // The extractor counts pages from 0; an advert's figures sit on its first page, and a cell needs a page number.
+    return { value: f.value, quote: f.quote, page: advert ? f.page + 1 : f.page };
   };
 
   // A statement about the offer document itself, so a draft is not taken as one: its dots are expected.
   out.countsPrintedBlank =
     input.switches.reservation &&
     input.docType !== 'DRHP' &&
-    ['rsv_qib', 'rsv_nii'].every((name) => input.fields[name]?.check?.detail === COUNTS_PRINTED_BLANK_REASON);
+    ['rsv_qib', 'rsv_nii'].every((name) => fields[name]?.check?.detail === COUNTS_PRINTED_BLANK_REASON);
 
   const total = read('offer_shares_total');
   const fresh = read('offer_shares_fresh');
@@ -143,7 +145,13 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
     out.fillOnly.push('marketMakerShares');
   }
   if (on.employeeDiscount) {
-    detail('employee_discount', 'employeeDiscount');
+    // SEBI ICDR caps the discount at a tenth of the price; a larger figure is a rupee sign read as a digit.
+    const price = input.context.priceMax ?? input.context.priceMin;
+    const read = cells.employee_discount;
+    if (read && price && Number(read.value) > price / 10) out.refused.push(`employee_discount: ${read.value} is above a tenth of the price ${price}`);
+    // A printed "no discount" has no figure for the quote check to find; the reader takes only that sentence.
+    else if (advert && read?.value === 0) out.details.employeeDiscount = 0;
+    else detail('employee_discount', 'employeeDiscount');
     out.fillOnly.push('employeeDiscount');
   }
   if (on.shareCounts && !draft) {

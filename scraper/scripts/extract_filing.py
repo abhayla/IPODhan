@@ -36,6 +36,7 @@ import advert_market_cap  # noqa: E402 — pure-python, stdlib only
 import cover_share_split  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
+from employee_discount import read_employee_discount  # noqa: E402
 from issue_share_facts import COUNTS_BLANK_REASON, read_issue_share_facts  # noqa: E402 — stdlib only
 from market_maker_name import read_market_maker_name  # noqa: E402 — stdlib only
 from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
@@ -4423,6 +4424,10 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
         read = [(i, "") for i, _t in page_texts] if refused else page_texts
         meta = extract_price_band_ad(read, emit, segment)
         read_advert_cover_fields(read, emit)
+        discount = read_employee_discount(read)
+        if discount:
+            emit.put("employee_discount", discount["value"], discount["page"], "advert_statement", (True, "printed"))
+            emit.fields["employee_discount"]["quote"] = discount["quote"]
         if refused:
             sys.stderr.write("price band advert not read: %s\n" % refused)
     else:

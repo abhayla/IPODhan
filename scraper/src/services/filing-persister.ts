@@ -3006,7 +3006,8 @@ export async function persistFilingExtraction(
       discounted = true;
       employeeDiscount = 'UNREAD';
     } else {
-      const discount = documentDiscount ?? (stored === 'UNREAD' ? null : stored.discount);
+      // A document that prints "no discount" does not overrule a stored amount: they disagree, so nothing is worked out.
+      const discount = documentDiscount || ((stored === 'UNREAD' ? null : stored.discount) ?? documentDiscount);
       discounted = sharesTimesPriceUnproven(discount, documentEmployeePortion || (stored !== 'UNREAD' && stored.portion));
       employeeDiscount = discount ?? (discounted ? 'not yet announced' : 0);
     }
