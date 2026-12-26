@@ -140,6 +140,14 @@ describe('the ratios-advert phase', () => {
     ]);
   });
 
+  // W-45: only one call holding both checks that the advert and the RHP agree before either is saved.
+  it.each(['PENDING', 'IN_PROGRESS'])('leaves the advert to the cycle while the RHP is unread (%s)', async (status) => {
+    const docs = advertDocs('NOT_EXTRACTABLE').map((d) =>
+      d.id === 'rhp' ? { ...d, extractionStatus: status, extractedAt: null } : d
+    );
+    expect(await readPhase(docs)).toEqual([]);
+  });
+
   it.each([
     ['COMPLETED', NOW],
     ['FAILED', null],

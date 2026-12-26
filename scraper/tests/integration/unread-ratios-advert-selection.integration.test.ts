@@ -55,6 +55,15 @@ describe.skipIf(!DATABASE_URL)('never-read NSE ratios adverts (ipodhan_test)', (
     expect(await waiting()).toEqual([]);
   });
 
+  it('leaves it to the cycle while the RHP is unread, and takes it once the RHP is read', async () => {
+    await seed();
+    await addDoc('RATIOS_BASIS_ISSUE_PRICE', 'NOT_EXTRACTABLE');
+    await addDoc('RHP', 'PENDING');
+    expect(await waiting()).toEqual([]);
+    await db.execute(sql`UPDATE documents SET extraction_status = 'COMPLETED', extracted_at = now() WHERE ipo_id = ${IPO}::uuid AND type = 'RHP'`);
+    expect(await waiting()).toHaveLength(1);
+  });
+
   it('leaves an IPO with a price band advert alone', async () => {
     await seed();
     await addDoc('RATIOS_BASIS_ISSUE_PRICE', 'NOT_EXTRACTABLE');

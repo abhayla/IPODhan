@@ -1929,6 +1929,10 @@ export async function loadUnreadAdvertCandidates(): Promise<RereadCandidate[]> {
        AND d.sha256 IS NOT NULL
        AND i.status IN ('UPCOMING', 'OPEN', 'CLOSED')
        AND NOT EXISTS (SELECT 1 FROM documents p WHERE p.ipo_id = d.ipo_id AND p.type = 'PRICE_BAND_AD')
+       -- W-45: an unread RHP is read together with the advert, by the cycle.
+       AND NOT EXISTS (SELECT 1 FROM documents r
+                        WHERE r.ipo_id = d.ipo_id AND r.type = 'RHP' AND r.extraction_status IN ('PENDING', 'IN_PROGRESS')
+                          AND r.extracted_at IS NULL AND r.sha256 IS NOT NULL AND r.purged_unread = false)
   `);
   return selectUnreadAdvertCandidates(((result as unknown as { rows?: UnreadAdvertRow[] }).rows ?? []) as UnreadAdvertRow[]);
 }

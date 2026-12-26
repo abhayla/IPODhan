@@ -2655,7 +2655,10 @@ export async function processPendingFilings(
     filingOrdered = rereadPending;
   } else if (phase === 'ratios-advert') {
     // PENDING only: a failed read of the advert is retried by the cycle, never by the drain.
-    filingOrdered = freshPending.filter((d) => d.storedType === 'RATIOS_BASIS_ISSUE_PRICE' && d.extractionStatus === 'PENDING');
+    // An unread RHP holds it: only one call reading both runs the W-45 agreement check before either is saved.
+    filingOrdered = freshPending.some((d) => d.type === 'RHP')
+      ? []
+      : freshPending.filter((d) => d.storedType === 'RATIOS_BASIS_ISSUE_PRICE' && d.extractionStatus === 'PENDING');
   }
   let filingBudgeted = filingOrdered;
   if (deps.spawnBudget) {
