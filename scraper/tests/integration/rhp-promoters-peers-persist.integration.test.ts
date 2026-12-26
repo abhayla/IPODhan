@@ -19,6 +19,7 @@ import { FieldSourcesRepository } from '../../../packages/shared/src/repositorie
 import { DataConflictsRepository } from '../../../packages/shared/src/repositories/data-conflicts-repository';
 import { FinancialStatementsRepository } from '../../../packages/shared/src/repositories/financial-statements-repository';
 import { IpoValuationRepository } from '../../../packages/shared/src/repositories/ipo-valuation-repository';
+import { loadReturnProofs } from '../../../packages/shared/src/repositories/return-proofs';
 import { PromotersRepository } from '../../../packages/shared/src/repositories/promoters-repository';
 import { IpoIntermediariesRepository } from '../../../packages/shared/src/repositories/ipo-intermediaries-repository';
 import { BrlmTrackRecordRepository } from '../../../packages/shared/src/repositories/brlm-track-record-repository';
@@ -309,8 +310,11 @@ describe.skipIf(!DATABASE_URL || !PYTHON_OK)(
     }
   });
 
+  // A version no new reader step has passed yet: the reader of this release.
+  const READ_AT = 'extract_filing.py@2026-12-26a';
+
   // R-2262-B1 (OD-340): the real Paptech advert, whose band the reader refuses, frees the RHP's longer list.
-  it('a finished advert read with no list queues the RHP again, which then stores all five promoters', async () => {
+  it('a finished advert or ratios read with no list keeps the RHP return proofs, and the next RHP read stores all five promoters', async () => {
     const AD_ID = '00000000-0000-4000-8000-0000000545d3';
     const FIVE = ['Hardik Savla', 'Pritesh Shah', 'Rushabh Savla', 'Kirtikumar Gala', 'Pritesh Shah Huf'];
     await db.insert(schema.documents).values({
@@ -318,9 +322,19 @@ describe.skipIf(!DATABASE_URL || !PYTHON_OK)(
       url: 'https://example.invalid/s545-advert.pdf', isActive: true,
     } as never);
     await db.insert(schema.documentFetchState).values({
-      ipoId: IPO_ID, docType: 'RHP', documentId: DOC_ID, state: 'FOUND', extractorVersion: 'read-before-the-mark',
+      ipoId: IPO_ID, docType: 'RHP', documentId: DOC_ID, state: 'FOUND', extractorVersion: READ_AT,
     } as never);
+    // The RHP printed the IPO's return on equity; readers see it only while this proof loads (E-roe-tile-blank).
+    await db.update(schema.documents)
+      .set({ isActive: true, extractionStatus: 'COMPLETED', extractedAt: new Date() } as never)
+      .where(eq(schema.documents.id, DOC_ID));
+    await db.insert(schema.documentFieldReceipts).values({
+      documentId: DOC_ID, tableName: 'financial_statements', rowKey: '2026:RESTATED', fieldName: 'roe', value: '21.91',
+    } as never);
+    const proofs = async () => (await loadReturnProofs(db as never, [IPO_ID])).map((p) => [p.rowKey, p.fieldName, p.value]);
+    const PROOF = [['2026:RESTATED', 'roe', '21.91']];
     try {
+      expect(await proofs()).toEqual(PROOF);
       // An earlier reader stored three of the five names from the advert.
       for (const name of FIVE.slice(0, 3)) {
         const rowKey = rowKeyForName(name) as string;
@@ -335,7 +349,22 @@ describe.skipIf(!DATABASE_URL || !PYTHON_OK)(
 
       const advert = JSON.parse(runRealExtractor(EXTRACT_PAPTECH_PY)) as FilingExtraction;
       await persistFilingExtraction(IPO_ID, advert, { docType: 'PRICE_BAND_AD', documentId: AD_ID, apply: true }, live);
-      expect(await state()).toBeNull();
+      expect(await proofs()).toEqual(PROOF);
+      expect(await state()).toBe(READ_AT);
+      const marks = await db.select().from(schema.documentFieldReceipts).where(eq(schema.documentFieldReceipts.documentId, AD_ID));
+      expect(marks.filter((m) => m.tableName === 'promoters').map((m) => m.sourceText)).toEqual(['STALE', 'STALE', 'STALE']);
+
+      // The next reader version picks the RHP up again. A purged file is skipped, and keeps its proof.
+      const { selectPendingFilings } = await import('../../src/services/filing-auto-persist.js');
+      const [rhpDoc] = await db.select().from(schema.documents).where(eq(schema.documents.id, DOC_ID));
+      const states = await db.select().from(schema.documentFetchState).where(eq(schema.documentFetchState.ipoId, IPO_ID));
+      const select = (fileExists: () => boolean) =>
+        selectPendingFilings(IPO_ID, [{ ...rhpDoc, sha256: 'a'.repeat(64) } as never], states as never, {
+          version: 'extract_filing.py@2099-01-01a', fileExists,
+        });
+      expect(select(() => true).pending.map((d) => d.id)).toEqual([DOC_ID]);
+      expect(select(() => false).pending).toEqual([]);
+      expect(await proofs()).toEqual(PROOF);
 
       const rhp = loadExtraction();
       rhp.fields.promoter_names = { ...rhp.fields.promoter_names!, value: FIVE };
@@ -343,6 +372,7 @@ describe.skipIf(!DATABASE_URL || !PYTHON_OK)(
       const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
       expect(rows.map((r) => r.name).sort()).toEqual([...FIVE].sort());
     } finally {
+      await db.delete(schema.documentFieldReceipts).where(eq(schema.documentFieldReceipts.documentId, DOC_ID));
       await db.delete(schema.documentFetchState).where(eq(schema.documentFetchState.ipoId, IPO_ID));
       await db.delete(schema.documents).where(eq(schema.documents.id, AD_ID));
     }
