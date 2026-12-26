@@ -55,13 +55,26 @@ describe('Mainboard Calendar Service', () => {
   });
 
   describe('getMainboardIPOEvents', () => {
-    it.each(['POSTPONED', 'WITHDRAWN', 'DELISTED'])('puts no events for a %s IPO', async (status) => {
+    it.each(['POSTPONED', 'WITHDRAWN'])('puts no events for a %s IPO', async (status) => {
       withIPOs((mockMainboardIPOs as unknown as Array<Record<string, unknown>>).map((i) => ({ ...i, status })));
       withHolidays([]);
 
       const result = await getMainboardIPOEvents(10, 2025);
 
       expect(result.totalEvents).toBe(0);
+    });
+
+    it('keeps the past events of a delisted IPO', async () => {
+      withHolidays([]);
+      const rows = mockMainboardIPOs as unknown as Array<Record<string, unknown>>;
+      withIPOs(rows.map((i) => ({ ...i, status: 'LISTED' })));
+      const listed = (await getMainboardIPOEvents(10, 2025)).totalEvents;
+      withIPOs(rows.map((i) => ({ ...i, status: 'DELISTED' })));
+
+      const result = await getMainboardIPOEvents(10, 2025);
+
+      expect(listed).toBeGreaterThan(0);
+      expect(result.totalEvents).toBe(listed);
     });
 
     it('should fetch and aggregate Mainboard IPO events for a month', async () => {
