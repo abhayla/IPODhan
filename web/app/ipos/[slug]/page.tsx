@@ -534,7 +534,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     summariseFieldGroup(fieldProvenance, PROVENANCE_FIELD_GROUPS[block]);
 
   // The prospectus supersedes the price-band ad when both were extracted.
-  const valuation = printedValuation(valuationRows);
+  const valuation = printedValuation(valuationRows, { priceFloor: ipo.priceRangeMin, priceCap: ipo.priceRangeMax });
 
   // RHP filing date — the date the prospectus was filed, not when we fetched it.
   const rhpFilingDate =

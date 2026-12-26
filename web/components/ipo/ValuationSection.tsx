@@ -29,6 +29,8 @@ export interface IssueValuation {
   /** Set when the market cap or P/E row differs from `pricingEvent`'s row. */
   mcapFrom?: string;
   peFrom?: string;
+  /** Columns the price band advert filled into the prospectus row. */
+  advertColumns?: string[];
 }
 
 const DOCUMENT_NAMES: Record<string, string> = {
@@ -36,24 +38,46 @@ const DOCUMENT_NAMES: Record<string, string> = {
   PRICE_BAND_AD: 'the price band advertisement',
 };
 
+const joined = (parts: string[]) =>
+  parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+
 /** Who printed the figures on the card that are not ours. Names a document only where it is known. */
 function sourceCaption(valuation: IssueValuation, floorMcap: boolean, floorPe: boolean, fixedPrice: boolean): string {
-  const main = DOCUMENT_NAMES[valuation.pricingEvent];
-  const others = new Map<string, string[]>();
-  const note = (shown: boolean, from: string | undefined, figure: string) => {
-    if (!shown || !from || from === valuation.pricingEvent) return;
-    others.set(from, [...(others.get(from) ?? []), figure]);
+  const main = valuation.pricingEvent;
+  const sourceOf = (...columns: Array<keyof IssueValuation>): string | null => {
+    const shown = columns.filter((c) => num(valuation[c] as string | null | undefined) !== null);
+    if (shown.length === 0) return null;
+    return shown.some((c) => valuation.advertColumns?.includes(c)) ? 'PRICE_BAND_AD' : main;
   };
-  note(floorMcap, valuation.mcapFrom, 'market cap');
-  note(floorPe, valuation.peFrom, 'P/E');
+  const figures = [
+    ['price per share', sourceOf('priceFloor', 'priceCap')],
+    ['fresh issue shares', sourceOf('freshSharesAtFloor', 'freshSharesAtCap', 'sharesAtFloor', 'sharesAtCap')],
+    ['offer for sale shares', sourceOf('ofsShares')],
+    ['total offer shares', sourceOf('totalSharesAtFloor', 'totalSharesAtCap')],
+    ['market cap', floorMcap ? valuation.mcapFrom ?? main : null],
+    ['P/E', floorPe ? valuation.peFrom ?? main : null],
+    ['the face value multiple', sourceOf('faceValueMultipleFloor', 'faceValueMultipleCap')],
+    ['weighted average RoNW', sourceOf('ronwWeighted3y')],
+  ].filter((f): f is [string, string] => f[1] !== null);
 
-  const exceptions = Array.from(others, ([from, figures]) => {
+  const sources = new Set(figures.map(([, from]) => from));
+  const lead = sources.size === 1 ? Array.from(sources)[0] : main;
+  const others = figures.filter(([, from]) => from !== lead);
+  const exceptions = Array.from(new Set(others.map(([, from]) => from)), (from) => {
     const name = DOCUMENT_NAMES[from];
     if (!name) return '';
-    const verb = figures.length > 1 ? 'are' : 'is';
-    return `; ${figures.join(' and ')}${fixedPrice ? '' : ' at the floor price'} ${verb} from ${name}`;
+    const named = others.filter((f) => f[1] === from).map(([label]) => label);
+    const count = named.length;
+    // Market cap and P/E show a printed figure only at the floor: their cap column is ours.
+    const floorOnly = named.filter((l) => l === 'market cap' || l === 'P/E');
+    if (floorOnly.length > 0 && !fixedPrice) {
+      const at = named.indexOf(floorOnly[0]);
+      named.splice(at, floorOnly.length, `${floorOnly.join(' and ')} at the floor price`);
+    }
+    return `; ${joined(named)} ${count > 1 ? 'are' : 'is'} from ${name}`;
   }).join('');
-  return `As published by the issuer${main ? ` in ${main}` : ''}${exceptions}`;
+  const leadName = DOCUMENT_NAMES[lead];
+  return `As published by the issuer${leadName ? ` in ${leadName}` : ''}${exceptions}`;
 }
 
 function num(v: string | number | null | undefined): number | null {

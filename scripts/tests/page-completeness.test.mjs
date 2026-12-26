@@ -213,3 +213,11 @@ test('an offer stated to have no anchor portion does not apply, unless another s
   assert.equal(classify({ ...base, cg: false, ipw: false }), 'not_applicable');
   assert.equal(classify({ ...base, cg: true, ipw: false }), 'fail_one_site');
 });
+
+// E-valuation-advert-hidden: the valuation block's price row went blank with no count noticing.
+test('price per share is read from the valuation table row, never from another line', () => {
+  const read = (rows) => readSitePage(pageText(`<h3>Valuation at the price band</h3><table><tbody>${rows}</tbody></table>`)).pricePerShare.value;
+  assert.equal(read('<tr><td>Price per share</td><td>93</td><td>98</td></tr>'), true);
+  assert.equal(read('<tr><td>Price per share</td><td>—</td><td>84</td></tr>'), true);
+  assert.equal(read('<tr><td>Fresh issue shares</td><td>10,00,000</td></tr>'), false);
+});
