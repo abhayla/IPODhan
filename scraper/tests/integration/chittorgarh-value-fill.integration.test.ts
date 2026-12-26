@@ -169,6 +169,28 @@ describe.skipIf(!DATABASE_URL)('checked Chittorgarh value fill on real Postgres'
     expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
   });
 
+  // E-fill-rounding-blank: the filing prints 706.89 million where the page prints 70.69 crore.
+  it('records a filing figure the page rounds as the document figure, and keeps it on the next run', async () => {
+    const [rhp] = await db.select().from(schema.documents).where(eq(schema.documents.ipoId, IPO_ID));
+    await db.insert(schema.financialStatements).values({
+      ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'MILLION', periodEnd: '2026-03-31', netWorth: '706.90',
+    } as never);
+    const at = { ipoId: IPO_ID, tableName: 'financial_statements', rowKey: '2026:RESTATED', fieldName: 'netWorth' };
+    await db.insert(schema.fieldSources).values({ ...at, source: 'CHITTORGARH', dataLineage: { method: 'CHITTORGARH_VALUE_FILL', value: '706.90' } } as never);
+    await db.insert(schema.documentFieldReceipts).values({
+      documentId: rhp.id, tableName: at.tableName, rowKey: at.rowKey, fieldName: at.fieldName, value: '706.89', extractorVersion: 1,
+    } as never);
+
+    await run();
+    expect((await statement(2026)).netWorth).toBe('706.89');
+    const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, IPO_ID), eq(schema.fieldSources.rowKey, '2026:RESTATED'), eq(schema.fieldSources.fieldName, 'netWorth')));
+    expect(mark.source).toBe('DRHP');
+    expect(mark.dataLineage).toMatchObject({ method: 'FILING_EXTRACTION', docType: 'RHP' });
+
+    expect(await run()).toMatchObject({ filled: 0, cleared: 0 });
+    expect((await statement(2026)).netWorth).toBe('706.89');
+  });
+
   it('shows a hidden draft figure the page confirms, unless a final document printed another (OD-306)', async () => {
     const insertDoc = async (type: 'DRHP' | 'RHP') =>
       (await db.insert(schema.documents).values({ ipoId: IPO_ID, type, url: `https://example.com/d94-${type}-c.pdf`, title: type } as never).returning())[0];
