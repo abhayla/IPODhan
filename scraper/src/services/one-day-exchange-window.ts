@@ -7,10 +7,7 @@
  * The BSE board walk and BSE opening-day job already take only a close-after-open pair
  * (`bse-bidding-window.ts`); this covers the record write doors and every NSE reading.
  */
-import type { DataConflictsRepository, FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { logger } from '../utils/logger.js';
-
-export const ONE_DAY_WINDOW_REFUSED = 'ONE_DAY_EXCHANGE_WINDOW_REFUSED';
 
 /** Offers for sale, rights and debt issues may run for a day; these may not. */
 const MULTI_DAY_OFFERINGS: ReadonlySet<string> = new Set(['IPO', 'FPO']);
@@ -51,44 +48,14 @@ export function withoutRefusedWindow<T extends object>(record: T): T {
   return out as T;
 }
 
-export interface RefusalRecorder {
-  conflicts: Pick<DataConflictsRepository, 'upsertConflict'>;
-  fieldSources: Pick<FieldSourcesRepository, 'findByField'>;
-}
-
 /**
- * The refusal is always logged with its counter, and written to `data_conflicts` when another source owns
- * the stored date (the table refuses a row where one source disagrees with itself). Never fails the write.
+ * The refusal is a log line with its counter, never a `data_conflicts` row: an open row on openDate or
+ * closeDate makes the status updater hold UPCOMING -> OPEN and OPEN -> CLOSED, which would freeze the
+ * IPO this guard protects. The daily BSE reference read reports the difference.
  */
-export async function reportRefusedWindow(
-  source: 'NSE' | 'BSE',
-  incoming: BiddingWindow,
-  stored: StoredWindow,
-  recorder?: RefusalRecorder
-): Promise<void> {
+export function reportRefusedWindow(source: 'NSE' | 'BSE', incoming: BiddingWindow, stored: StoredWindow): void {
   logger.warn(
     { counter: 'one_day_window_refused', ipoId: stored.id, slug: stored.slug ?? null, source, incoming: day(incoming.openDate), storedOpen: day(stored.openDate), storedClose: day(stored.closeDate) },
     'one-day exchange window refused: stored dates and status kept'
   );
-  if (!recorder || !stored.id) return;
-  try {
-    for (const fieldName of ['openDate', 'closeDate'] as const) {
-      const owner = await recorder.fieldSources.findByField(stored.id, 'ipos', fieldName);
-      if (!owner || owner.source === source) continue;
-      await recorder.conflicts.upsertConflict({
-        ipoId: stored.id,
-        tableName: 'ipos',
-        fieldName,
-        source1: owner.source,
-        value1: day(stored[fieldName]),
-        source2: source,
-        value2: day(incoming[fieldName]),
-        resolvedSource: owner.source,
-        resolutionReason: ONE_DAY_WINDOW_REFUSED,
-        severity: 'CRITICAL',
-      });
-    }
-  } catch (error) {
-    logger.warn({ ipoId: stored.id, source, err: error instanceof Error ? error.message : String(error) }, 'one-day window refusal not recorded');
-  }
 }

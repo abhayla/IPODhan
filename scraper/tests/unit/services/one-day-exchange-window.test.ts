@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { refusesOneDayWindow, withoutRefusedWindow, reportRefusedWindow } from '../../../src/services/one-day-exchange-window.js';
 
 const stored = { id: 'ipo-1', offeringType: 'IPO', openDate: '2026-12-28', closeDate: '2026-12-30' };
@@ -34,18 +34,7 @@ describe('one-day exchange window decision (E-utazzo-dates-conflict)', () => {
     expect(withoutRefusedWindow({ ...oneDay, status: 'WITHDRAWN' })).toEqual({ status: 'WITHDRAWN' });
   });
 
-  it('records a conflict against the owning source, not against itself, and never throws', async () => {
-    const upsertConflict = vi.fn().mockResolvedValue({});
-    const owned = (source: string) => ({ conflicts: { upsertConflict }, fieldSources: { findByField: vi.fn().mockResolvedValue({ source }) } }) as never;
-    await reportRefusedWindow('BSE', oneDay, stored, owned('CHITTORGARH'));
-    expect(upsertConflict.mock.calls.map((c) => [c[0].fieldName, c[0].source1, c[0].value1, c[0].value2])).toEqual([
-      ['openDate', 'CHITTORGARH', '2026-12-28', '2026-12-24'],
-      ['closeDate', 'CHITTORGARH', '2026-12-30', '2026-12-24'],
-    ]);
-    upsertConflict.mockClear();
-    await reportRefusedWindow('BSE', oneDay, stored, owned('BSE'));
-    expect(upsertConflict).not.toHaveBeenCalled();
-    upsertConflict.mockRejectedValue(new Error('db down'));
-    await expect(reportRefusedWindow('BSE', oneDay, stored, owned('CHITTORGARH'))).resolves.toBeUndefined();
+  it('only logs the refusal, so no open conflict can hold the status', () => {
+    expect(reportRefusedWindow('BSE', oneDay, stored)).toBeUndefined();
   });
 });

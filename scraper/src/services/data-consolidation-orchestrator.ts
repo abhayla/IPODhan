@@ -323,7 +323,7 @@ export class DataConsolidationOrchestrator {
       const existingIPO = await freshIpoRow(this.ipoRepository, resolvedIPO);
       const isNew = !existingIPO;
       if (refusesOneDayWindow(source, scrapedIPO, existingIPO)) {
-        await reportRefusedWindow(source as 'NSE' | 'BSE', scrapedIPO, existingIPO!, { conflicts: this.dataConflictsRepository, fieldSources: this.fieldSourcesRepository });
+        reportRefusedWindow(source as 'NSE' | 'BSE', scrapedIPO, existingIPO!);
         scrapedIPO = withoutRefusedWindow(scrapedIPO);
       }
 

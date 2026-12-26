@@ -114,14 +114,12 @@ describe.skipIf(!DATABASE_URL)('a one-day exchange window never replaces a longe
     expect(await stored()).toEqual({ ...untouched, status: 'OPEN' });
   });
 
-  it('the refusal is on record for a check to report', async () => {
+  // Review B1: an open data_conflicts row on openDate or closeDate makes the status updater hold
+  // UPCOMING -> OPEN and OPEN -> CLOSED, so a refusal must leave none behind.
+  it('the refusal leaves no open conflict that would hold the status on opening day', async () => {
     await scrape(3);
     const rows = await db.select().from(schema.dataConflicts).where(eq(schema.dataConflicts.ipoId, IPO));
-    const refused = rows.filter((r) => r.resolutionReason === 'ONE_DAY_EXCHANGE_WINDOW_REFUSED');
-    expect(refused.map((r) => [r.fieldName, r.value1, r.value2, r.resolvedSource]).sort()).toEqual([
-      ['closeDate', '2026-12-30', '2026-12-24', 'CHITTORGARH'],
-      ['openDate', '2026-12-28', '2026-12-24', 'CHITTORGARH'],
-    ]);
+    expect(rows.filter((r) => r.resolvedAt === null && ['openDate', 'closeDate', 'status'].includes(r.fieldName))).toEqual([]);
   });
 
   it('a longer exchange window still moves the dates (not over-blocked)', async () => {
