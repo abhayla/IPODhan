@@ -1418,10 +1418,10 @@ export class DocumentDiscoveryRunner {
   async fetchLinkedDocument(
     ipo: DiscoveryIpo,
     link: DiscoveredDocument & { type: DocumentType }
-  ): Promise<{ attempts: FetchAttempt[] }> {
+  ): Promise<{ attempts: FetchAttempt[]; stored: { documentId: string; storedType: DocumentType } | null }> {
     const attempts: FetchAttempt[] = [];
-    await this.tryStoreCandidate(link, ipo, link.type, attempts, new Map(), false, true);
-    return { attempts };
+    const stored = await this.tryStoreCandidate(link, ipo, link.type, attempts, new Map(), false, true);
+    return { attempts, stored };
   }
 
   /** Download + verify one discovered link. */

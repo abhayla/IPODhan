@@ -225,7 +225,8 @@ export async function markTypeFoundFromZip(
   docType: DocumentType,
   documentId: string,
   zipUrl: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  foundVia = 'found_in_zip'
 ): Promise<boolean> {
   const row = await store.ensureRow(ipoId, docType);
   if (!OPEN_STATES.has(row.state)) return false;
@@ -234,7 +235,7 @@ export async function markTypeFoundFromZip(
     source: 'CHAIN',
     http: 0,
     ms: 0,
-    outcome: `rungs[${docType}]: EXCHANGES:found_in_zip (${zipUrl})`,
+    outcome: `rungs[${docType}]: EXCHANGES:${foundVia} (${zipUrl})`,
   };
   await store.update(row.id, {
     state: toPersistedState(transition.state),

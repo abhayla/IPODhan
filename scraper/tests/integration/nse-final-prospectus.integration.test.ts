@@ -11,7 +11,7 @@ import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 const DATABASE_URL = process.env.DATABASE_URL;
 const pool = createUtcPool({ ...resolveTestPoolTarget(), max: 2 });
 const id = (n: number) => `00000000-0000-4000-8000-00000d37000${n}`;
-const IDS = [1, 2, 3, 4, 5, 6, 7].map(id);
+const IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
 
 describe.skipIf(!DATABASE_URL)('OD-370 queue on real Postgres', () => {
   let db: ReturnType<typeof drizzle<typeof schema>>;
@@ -44,6 +44,11 @@ describe.skipIf(!DATABASE_URL)('OD-370 queue on real Postgres', () => {
     await prospectus(6, 'https://nsearchives.nseindia.com/corporate/od370-6.pdf');
     await ipo(7, 'LISTED', 'MAINBOARD', 10, 'INE000T37007');
     await prospectus(7, 'https://www.chittorgarh.net/od370-7.pdf'); // a third-party copy is not the filing
+
+    await ipo(8, 'LISTED', 'MAINBOARD', 10, 'INE000T37008'); // hidden: the purge would never delete its file
+    await db.execute(sql`UPDATE ipos SET hidden_at = now() WHERE id = ${id(8)}`);
+    await ipo(9, 'LISTED', 'MAINBOARD', 10, 'INE000T37009'); // not an IPO
+    await db.execute(sql`UPDATE ipos SET offering_type = 'FPO' WHERE id = ${id(9)}`);
 
     const rows = (await db.execute(sql.raw(NSE_FINAL_MISSING_SQL))).rows as Array<{ id: string; closeDate: string }>;
     const mine = rows.filter((r) => IDS.includes(r.id));

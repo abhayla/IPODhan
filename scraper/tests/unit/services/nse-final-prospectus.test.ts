@@ -35,23 +35,36 @@ const ipo = (over: Partial<NseFinalIpo> = {}): NseFinalIpo => ({
 
 function redisFake() {
   const held = new Map<string, string>();
+  const ttl = new Map<string, number>();
   return {
     held,
+    ttl,
     get: async (k: string) => held.get(k) ?? null,
-    set: async (k: string, v: string) => void held.set(k, v),
+    set: async (k: string, v: string, _mode: string, seconds: number) => {
+      held.set(k, v);
+      ttl.set(k, seconds);
+    },
+  };
+}
+
+function storeFake(state = 'NOT_YET_FILED') {
+  return {
+    ensureRow: vi.fn(async (ipoId: string, docType: string) => ({ id: `row-${ipoId}-${docType}`, state })),
+    update: vi.fn(async () => undefined),
   };
 }
 
 /** A runner that stores only the URL NSE really serves. */
 function runnerFake(serves: string) {
   return {
-    fetchLinkedDocument: vi.fn(async (_ipo: unknown, link: { url: string }) => ({
-      attempts: [
-        link.url.endsWith(serves)
-          ? { source: 'NSE', http: 200, ms: 1, outcome: 'stored_as:PROSPECTUS (text_layer:yes)', url: link.url }
-          : { source: 'NSE', http: 404, ms: 1, outcome: 'rejected:http_status', url: link.url },
-      ],
-    })),
+    fetchLinkedDocument: vi.fn(async (_ipo: unknown, link: { url: string }) =>
+      link.url.endsWith(serves)
+        ? {
+            attempts: [{ source: 'NSE', http: 200, ms: 1, outcome: 'stored_as:PROSPECTUS', url: link.url }],
+            stored: { documentId: 'doc-1', storedType: 'PROSPECTUS' },
+          }
+        : { attempts: [{ source: 'NSE', http: 404, ms: 1, outcome: 'rejected:http_status', url: link.url }], stored: null }
+    ),
   };
 }
 
@@ -61,6 +74,7 @@ const deps = (over: Record<string, unknown>) => ({
   logger,
   now: NOW,
   hasTime: () => true,
+  store: storeFake(),
   ...over,
 });
 
@@ -98,6 +112,46 @@ describe('runNseFinalProspectusPass', () => {
       expect.objectContaining({ id: 'ipo-1', companyName: 'Lalbaba Engineering Limited', stage: 'LISTED' }),
       expect.objectContaining({ type: 'PROSPECTUS', source: 'NSE', filingDate: new Date('2026-12-15T00:00:00Z') }),
     ]);
+  });
+
+  it('marks the PROSPECTUS fetch row found, with the stored document', async () => {
+    const store = storeFake();
+    const runner = runnerFake('FP_INE1EEP01028_15DEC2026.pdf');
+    await runNseFinalProspectusPass(deps({ loadMissing: async () => [ipo()], runner, store }) as never);
+    expect(store.ensureRow).toHaveBeenCalledWith('ipo-1', 'PROSPECTUS');
+    expect(store.update).toHaveBeenCalledWith(
+      'row-ipo-1-PROSPECTUS',
+      expect.objectContaining({ state: 'FOUND', documentId: 'doc-1' })
+    );
+  });
+
+  it('stops the pass when NSE does not answer, and asks that IPO again within the slot', async () => {
+    for (const http of [0, 403, 429, 503]) {
+      const runner = {
+        fetchLinkedDocument: vi.fn(async (_i: unknown, link: { url: string }) => ({
+          attempts: [{ source: 'NSE', http, ms: 1, outcome: 'rejected:http_status', url: link.url }],
+          stored: null,
+        })),
+      };
+      const redis = redisFake();
+      const summary = await runNseFinalProspectusPass(
+        deps({ loadMissing: async () => [ipo(), ipo({ id: 'ipo-2' })], runner, redis }) as never
+      );
+      expect(runner.fetchLinkedDocument).toHaveBeenCalledTimes(1);
+      expect(summary).toEqual({ missing: 2, asked: 1, stored: 0 });
+      expect(redis.ttl.get([...redis.held.keys()][0])).toBeLessThanOrEqual(60 * 60);
+    }
+  });
+
+  it('checks the time before every request, not only between IPOs', async () => {
+    let left = 3;
+    const runner = runnerFake('nothing.pdf');
+    const redis = redisFake();
+    await runNseFinalProspectusPass(
+      deps({ loadMissing: async () => [ipo()], runner, redis, hasTime: () => left-- > 0 }) as never
+    );
+    expect(runner.fetchLinkedDocument.mock.calls.length).toBeLessThan(7);
+    expect(redis.held.size).toBe(0); // unfinished, so the next wake asks again
   });
 
   it('asks each IPO once per data slot', async () => {

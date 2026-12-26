@@ -2603,6 +2603,7 @@ export async function runDocumentCycle(
         await runNseFinalProspectusPass({
           loadMissing: loadIposMissingFinal,
           runner,
+          store,
           redis,
           logger,
           hasTime: () => now() - startedAt < wakeBudgetMs - PURGE_RESERVE_MS - NSE_FINAL_HEADROOM_MS,

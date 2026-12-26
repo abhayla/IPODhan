@@ -9,7 +9,8 @@ import { sql } from 'drizzle-orm';
 import { db } from '@ipodhan/shared';
 import { nextDataJobSlotBoundary } from '@ipodhan/shared/scheduler/data-job-slots';
 import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
-import type { DocumentDiscoveryRunner, DiscoveryIpo } from './document-discovery-runner.js';
+import { markTypeFoundFromZip } from './zip-member-documents.js';
+import type { DocumentDiscoveryRunner, DiscoveryIpo, RunnerDeps } from './document-discovery-runner.js';
 
 const NSE_FINAL_BASE = 'https://nsearchives.nseindia.com/corporate';
 /** The prospectus is filed with the RoC before listing; a week after close covers holidays. */
@@ -20,6 +21,8 @@ const LISTED_DAYS = 30;
 export const NSE_FINAL_IPOS_PER_WAKE = 5;
 
 const SLOT_MEMO_TTL_SECONDS = 24 * 60 * 60;
+/** After no answer: long enough for other IPOs to be reached first, short enough to retry today. */
+const FAILURE_MEMO_TTL_SECONDS = 60 * 60;
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const IST_OFFSET_MS = 330 * 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -64,6 +67,8 @@ export const NSE_FINAL_MISSING_SQL = `
            to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate"
       FROM ipos i
      WHERE i.segment::text = 'MAINBOARD'
+       AND i.offering_type = 'IPO'
+       AND i.hidden_at IS NULL
        AND i.isin IS NOT NULL
        AND i.close_date < CURRENT_DATE
        AND (i.status::text = 'CLOSED'
@@ -82,6 +87,7 @@ export interface NseFinalDeps {
   loadMissing: () => Promise<NseFinalIpo[]>;
   /** The same verified download every other found link goes through. */
   runner: Pick<DocumentDiscoveryRunner, 'fetchLinkedDocument'>;
+  store: RunnerDeps['store'];
   redis: {
     get(key: string): Promise<string | null>;
     set(key: string, value: string, mode: 'EX', seconds: number): Promise<unknown>;
@@ -98,12 +104,23 @@ export interface NseFinalSummary {
   stored: number;
 }
 
-/** Each IPO is asked once per data slot; a day with no file answers 404 and costs one request. */
+/**
+ * Each IPO is asked once per data slot; a day with no file answers 404 and costs one request. Anything
+ * else is NSE not answering: the pass stops and that IPO is asked again within the hour.
+ */
 export async function runNseFinalProspectusPass(deps: NseFinalDeps): Promise<NseFinalSummary> {
   const now = deps.now ?? new Date();
   const slot = nextDataJobSlotBoundary(now).toISOString();
   const missing = await deps.loadMissing();
   const summary: NseFinalSummary = { missing: missing.length, asked: 0, stored: 0 };
+
+  const remember = async (memo: string, seconds: number, ipoId: string) => {
+    try {
+      await deps.redis.set(memo, '1', 'EX', seconds);
+    } catch (err) {
+      deps.logger.warn({ err, ipoId }, 'OD-370: slot memo not set');
+    }
+  };
 
   for (const ipo of missing) {
     if (summary.asked >= NSE_FINAL_IPOS_PER_WAKE || !deps.hasTime()) break;
@@ -112,9 +129,8 @@ export async function runNseFinalProspectusPass(deps: NseFinalDeps): Promise<Nse
     const memo = `scraper:nse-final-prospectus:${slot}:${ipo.id}`;
     try {
       if ((await deps.redis.get(memo)) !== null) continue;
-      await deps.redis.set(memo, '1', 'EX', SLOT_MEMO_TTL_SECONDS);
     } catch (err) {
-      deps.logger.warn({ err, ipoId: ipo.id }, 'OD-370: slot memo not kept; asking anyway');
+      deps.logger.warn({ err, ipoId: ipo.id }, 'OD-370: slot memo not read; asking anyway');
     }
     summary.asked++;
 
@@ -130,21 +146,40 @@ export async function runNseFinalProspectusPass(deps: NseFinalDeps): Promise<Nse
       listingDate: ipo.listingDate,
     };
     try {
+      let outOfTime = false;
+      let unanswered = false;
       for (const { date, url } of urls) {
-        const { attempts } = await deps.runner.fetchLinkedDocument(subject, {
+        if (!deps.hasTime()) {
+          outOfTime = true;
+          break;
+        }
+        const { attempts, stored } = await deps.runner.fetchLinkedDocument(subject, {
           url,
           type: 'PROSPECTUS',
           source: 'NSE',
           title: `${ipo.companyName} - Prospectus`,
           filingDate: new Date(`${date}T00:00:00Z`),
         });
-        const answered = attempts.filter((a) => a.http === 200);
-        if (answered.length === 0) continue;
-        const stored = answered.some((a) => a.outcome.startsWith('stored_as:PROSPECTUS'));
-        if (stored) summary.stored++;
-        else deps.logger.warn({ ipoId: ipo.id, url, attempts: answered }, 'OD-370: NSE served the file, not stored');
+        const failed = attempts.find((a) => a.http !== 200 && a.http !== 404);
+        if (failed) {
+          unanswered = true;
+          deps.logger.warn({ ipoId: ipo.id, url, http: failed.http }, 'OD-370: NSE did not answer; pass stopped');
+          break;
+        }
+        if (!attempts.some((a) => a.http === 200)) continue;
+        if (stored?.storedType === 'PROSPECTUS') {
+          summary.stored++;
+          await markTypeFoundFromZip(deps.store, ipo.id, 'PROSPECTUS', stored.documentId, url, now, 'found_at_nse_by_isin');
+        } else {
+          deps.logger.warn({ ipoId: ipo.id, url, attempts }, 'OD-370: NSE served the file, not stored');
+        }
         break;
       }
+      if (unanswered) {
+        await remember(memo, FAILURE_MEMO_TTL_SECONDS, ipo.id);
+        break;
+      }
+      if (!outOfTime) await remember(memo, SLOT_MEMO_TTL_SECONDS, ipo.id);
     } catch (err) {
       deps.logger.warn({ err, ipoId: ipo.id }, 'OD-370: NSE final prospectus not fetched (non-fatal)');
     }
