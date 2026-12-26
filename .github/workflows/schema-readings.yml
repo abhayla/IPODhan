@@ -410,7 +410,7 @@ jobs:
               node scripts/ops/lock-guard-reading.mjs
               LOCK_RC=$?
             else
-              echo "LOCK_GUARD NOT_READ: the served release predates the guard (no scripts/ops/lock-guard-reading.mjs)"
+              echo "LOCK_GUARD NOT_READ: the served release has no scripts/ops/lock-guard-reading.mjs, so the guard state is unknown"
               LOCK_RC=0
             fi
             echo "::endgroup::"
