@@ -84,6 +84,18 @@ export function commitTimeIso(sha, cwd = process.cwd()) {
   return new Date(git(['show', '-s', '--format=%cI', sha], cwd).trim()).toISOString();
 }
 
+// The oldest moment a PR of this release can have merged: where the two lines parted. Production's own commit can
+// be later (a release branch with its own fixes), and paging from it would drop PRs merged to main before that.
+export function releaseSinceIso(prodSha, head, cwd = process.cwd()) {
+  return commitTimeIso(git(['merge-base', prodSha, head], cwd).trim(), cwd);
+}
+
+export function assertUnitsListed(units, pulls) {
+  const listed = new Set(pulls.map((p) => p.number));
+  const missing = units.filter((u) => u.pr !== null && !listed.has(u.pr)).map((u) => `#${u.pr}`);
+  if (missing.length) throw new Error(`merged into the release but missing from the PR list: ${missing.join(' ')}`);
+}
+
 const ghPage = (page) =>
   JSON.parse(execFileSync('gh', ['api', `repos/abhayla/IPODhan/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
 
@@ -96,7 +108,8 @@ async function main() {
   const all = readCommits(prodSha, head);
   const noPr = all.filter((c) => c.pr === null).map((c) => c.sha.slice(0, 12));
   const commits = all.filter((c) => c.pr !== null);
-  const pulls = pullsInRelease(await closedPullsSince(ghPage, commitTimeIso(prodSha)), releaseShas(prodSha, head));
+  const pulls = pullsInRelease(await closedPullsSince(ghPage, releaseSinceIso(prodSha, head)), releaseShas(prodSha, head));
+  assertUnitsListed(commits, pulls);
   const prs = [...new Set([...commits.map((c) => c.pr), ...pulls.map((p) => p.number)])].sort((a, b) => a - b);
   const bodies = Object.fromEntries(pulls.map((p) => [p.number, p.body ?? '']));
   console.log(`PRS ${prs.length}: ${prs.map((n) => `#${n}`).join(' ')}`);

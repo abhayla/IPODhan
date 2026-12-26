@@ -4,16 +4,17 @@
 // It runs the existing gates and audits; it judges nothing they do not, and it never deploys.
 //
 //   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
-//       [--read-only] [--out dir]
-// --read-only  dispatches nothing and touches no runner: run-based checks read the runs that already exist for the
-//              candidate (a dry run against an old release, or a look while staging is in use). Never GO-READY.
+//       [--shadow] [--since <iso>] [--out dir]
+// --shadow  runs beside a release and changes nothing: it starts no workflow. The pre-flight, comparison and audit
+//           checks read the runs already made since --since (default: the candidate's commit time); audit:prod and
+//           the value check only read the public sites. Its verdict says "would be", for comparison with the release.
 // Exit 0 = GO-READY, 1 = NOT-READY, 2 = the brief could not be built.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
-import { closedPullsSince, commitTimeIso, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, unreviewed } from './release-overlap.mjs';
+import { assertUnitsListed, closedPullsSince, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso, unreviewed } from './release-overlap.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
 const PROD = 'https://ipodhan.com';
@@ -38,17 +39,42 @@ export function auditProdFailures(text) {
   return out;
 }
 
-/** Failed check name -> violation count, from the audit-readings job log (coverage and substance). */
-export function auditReadingFailures(log) {
-  const out = new Map();
-  for (const line of log.split('\n')) {
-    const m = /\[FAIL\] (.+?)(?:\s+violations: (\d+)|\s+\((.*)\))?\s*$/.exec(line.replace(/\u001b\[[0-9;]*m/g, ''));
-    if (m) out.set(m[1].trim(), Math.max(out.get(m[1].trim()) ?? 0, Number(m[2] ?? 1)));
+/** How big a failure is: the first count its detail states, so 3 rows and 90 rows are not the same failure. */
+export const failureSize = (value) => (typeof value === 'number' ? value : Number(/\d+/.exec(value ?? '')?.[0] ?? 0));
+
+/**
+ * The two audits of an audit-readings job log, each with its exit code and failed checks (name -> violations).
+ * null = the run did not finish that audit.
+ */
+export function auditReadings(log) {
+  const clean = log.replace(/\u001b\[[0-9;]*m/g, '');
+  const out = { coverage: null, substance: null };
+  let from = 0;
+  for (const [key, marker] of [['coverage', /AUDIT_COVERAGE_EXIT=(\d+)/], ['substance', /AUDIT_SUBSTANCE_EXIT=(\d+)/]]) {
+    const end = marker.exec(clean.slice(from));
+    if (!end) return out;
+    const failures = new Map();
+    for (const line of clean.slice(from, from + end.index).split('\n')) {
+      const m = /\[FAIL\] (.+?)(?:\s+violations: (\d+)|\s+\((?!db=)(.*)\))?\s*$/.exec(line);
+      if (!m) continue;
+      const name = m[1].replace(/\s*\(db=[^)]*\)/, '').trim();
+      failures.set(name, Math.max(failures.get(name) ?? 0, m[2] ? Number(m[2]) : failureSize(m[3]) || 1));
+    }
+    out[key] = { code: Number(end[1]), failures };
+    from += end.index + end[0].length;
   }
   return out;
 }
 
-export const auditFinished = (log) => /AUDIT_COVERAGE_EXIT=\d/.test(log) && /AUDIT_SUBSTANCE_EXIT=\d/.test(log);
+/**
+ * An audit's exit code is trusted only when its failures explain it: 0 with none, or 1 with some named.
+ * Anything else is a crash or an unreadable report, never a pass.
+ */
+export function auditBroken(code, failures) {
+  if (code === 0 && failures.size === 0) return null;
+  if (code === 1 && failures.size > 0) return null;
+  return `exit ${code} with ${failures.size} failed check(s) read`;
+}
 
 /**
  * Staging against production: a failure production also has, no larger, does not come from this release
@@ -85,9 +111,10 @@ export function reviewGaps(pulls, noLine, gatePassed) {
 
 export const reviewLine = (body) => /^\s*Review:\s*(.+)$/im.exec(body ?? '')?.[1]?.trim() ?? null;
 
-export function renderBrief({ candidate, prodSha, stagingSha, readOnly, startedIst, finishedIst, checks, prLines }) {
+export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst, finishedIst, checks, prLines }) {
   const v = verdict(checks);
-  const head = readOnly ? 'READ-ONLY (dry run, not a release verdict)' : v.ready ? 'GO-READY' : `NOT-READY: ${v.failed.join('; ')}`;
+  const result = v.ready ? 'GO-READY' : `NOT-READY: ${v.failed.join('; ')}`;
+  const head = shadow ? `SHADOW (deploys nothing, not the release verdict): would be ${result}` : result;
   const out = [
     `# Release brief ${candidate.slice(0, 12)}`,
     '',
@@ -188,13 +215,14 @@ function stagingCheck(candidate, stagingSha) {
 async function changes(candidate, prodSha) {
   const units = readCommits(prodSha, candidate);
   const page = (n) => api(`pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${n}`);
-  const pulls = pullsInRelease(await closedPullsSince(page, commitTimeIso(prodSha)), releaseShas(prodSha, candidate));
+  const pulls = pullsInRelease(await closedPullsSince(page, releaseSinceIso(prodSha, candidate)), releaseShas(prodSha, candidate));
+  assertUnitsListed(units, pulls);
 
   const ov = overlaps(units.filter((c) => c.pr !== null));
   const source = ov.filter((o) => !isDocPath(o.file) && !isTestPath(o.file));
   const overlapCheck = check('Overlapping files', 'LISTED', [
     `${source.length} source files changed by 2+ merged units; ${ov.length - source.length} more are documents or tests`,
-    ...capped(source.map((o) => `${o.file}: ${o.prs.map((n) => `#${n}`).join(' ')}`), 40),
+    ...source.map((o) => `${o.file}: ${o.prs.map((n) => `#${n}`).join(' ')}`),
   ]);
 
   const noLine = new Set(unreviewed(pulls.map((p) => p.number), Object.fromEntries(pulls.map((p) => [p.number, p.body ?? '']))));
@@ -218,53 +246,80 @@ async function changes(candidate, prodSha) {
   return { checks: [reviewCheck, gateCheck, overlapCheck, migrationCheck], prLines };
 }
 
-async function preflight(candidate, ref, readOnly) {
+async function preflight(candidate, ref, shadow) {
   const name = 'Pre-flight (production settings and migration replay)';
   const list = () => runsOf('release-preflight.yml', `&head_sha=${candidate}`);
   let found = findPassingPreflight(await list(), candidate, 24, Date.now());
-  if (!found.ok && !readOnly) {
+  if (!found.ok && !shadow) {
     await dispatch('release-preflight.yml', ref, { slot: 'prod' });
     found = findPassingPreflight(await list(), candidate, 24, Date.now());
   }
   return found.ok ? check(name, 'PASS', [`${found.url} (${found.ageH.toFixed(1)} h old)`]) : check(name, 'FAIL', [found.reason]);
 }
 
-async function comparison(candidate, ref, readOnly) {
-  const name = '400-day comparison (staging against production)';
-  if (readOnly) return check(name, 'NOT RUN', ['read-only: the comparison writes its baseline on the runner']);
-  const lines = [];
-  let ok = true;
-  // Production first: the staging run is judged against the stored production run.
-  for (const inputs of [{ slot: 'prod' }, { slot: 'staging', release_gate: 'true' }]) {
-    const run = await dispatch('reference-diff-guard.yml', ref, inputs);
-    const raw = await jobLogs(run.id);
-    // A run another person started in the same minute could be picked up: the log must name the slot asked for.
-    if (!raw.includes(`slot=${inputs.slot} `)) return check(name, 'FAIL', [`run ${run.html_url} does not name slot ${inputs.slot} (${run.conclusion})`]);
-    const log = guardLines(raw);
-    lines.push(`${inputs.slot}: ${run.conclusion} ${run.html_url}`, ...capped(log.map((l) => `${inputs.slot} ${l.trim()}`), 30));
-    if (inputs.slot === 'staging' && run.conclusion !== 'success') ok = false;
-    if (inputs.slot === 'prod' && !log.some((l) => l.startsWith('Against '))) ok = false;
+// The run of one slot to judge, with its log. A live brief starts it; a shadow takes the newest finished one the
+// release already made. Either way the log must name the slot, so another slot's run is never read in its place.
+async function slotRun(workflow, ref, slot, inputs, { shadow, since }) {
+  const names = (log) => log.includes(`slot=${slot} `);
+  if (!shadow) {
+    const run = await dispatch(workflow, ref, inputs);
+    const log = await jobLogs(run.id);
+    return names(log) ? { run, log } : null;
   }
-  return check(name, ok ? 'PASS' : 'FAIL', lines);
+  const done = (await runsOf(workflow)).filter((r) => r.status === 'completed' && r.conclusion !== 'cancelled' && r.created_at >= since);
+  for (const run of done.slice(0, 8)) {
+    const log = await jobLogs(run.id);
+    if (names(log)) return { run, log };
+  }
+  return null;
 }
 
-async function auditReadings(ref, readOnly) {
+const noRun = (slot, since) => `no finished ${slot} run since ${ist(new Date(since))}`;
+
+async function comparison(ref, mode) {
+  const name = '400-day comparison (staging against production)';
+  const lines = [];
+  let status = 'PASS';
+  // Production first: the staging run is judged against the stored production run.
+  for (const inputs of [{ slot: 'prod' }, { slot: 'staging', release_gate: 'true' }]) {
+    const got = await slotRun('reference-diff-guard.yml', ref, inputs.slot, inputs, mode);
+    if (!got) {
+      if (!mode.shadow) return check(name, 'FAIL', [...lines, `the ${inputs.slot} run does not name its slot`]);
+      status = status === 'FAIL' ? status : 'NOT RUN';
+      lines.push(noRun(inputs.slot, mode.since));
+      continue;
+    }
+    const log = guardLines(got.log);
+    lines.push(`${inputs.slot}: ${got.run.conclusion} ${got.run.html_url}`, ...capped(log.map((l) => `${inputs.slot} ${l.trim()}`), 30));
+    if (inputs.slot === 'staging' && got.run.conclusion !== 'success') status = 'FAIL';
+    if (inputs.slot === 'prod' && !log.some((l) => l.startsWith('Against '))) status = 'FAIL';
+  }
+  return check(name, status, lines);
+}
+
+async function auditRuns(ref, mode) {
   const name = 'Coverage and substance audits';
-  if (readOnly) return check(name, 'NOT RUN', ['read-only: no runner job started']);
-  const failures = {};
+  const read = {};
   const links = [];
   for (const slot of ['prod', 'staging']) {
-    const run = await dispatch('audit-readings.yml', ref, { slot });
-    const log = await jobLogs(run.id);
-    if (!auditFinished(log) || !log.includes(`slot=${slot} `)) return check(name, 'FAIL', [`the ${slot} audit run did not finish both audits: ${run.html_url}`]);
-    failures[slot] = auditReadingFailures(log);
-    links.push(`${slot}: ${run.html_url}`);
+    const got = await slotRun('audit-readings.yml', ref, slot, { slot }, mode);
+    if (!got) return check(name, mode.shadow ? 'NOT RUN' : 'FAIL', [mode.shadow ? noRun(slot, mode.since) : `the ${slot} run does not name its slot`]);
+    read[slot] = auditReadings(got.log);
+    links.push(`${slot}: ${got.run.html_url}`);
+    for (const audit of ['coverage', 'substance']) {
+      const one = read[slot][audit];
+      const broken = one ? auditBroken(one.code, one.failures) : 'did not finish';
+      if (broken) return check(name, 'FAIL', [...links, `${slot} ${audit} audit: ${broken}`]);
+    }
   }
-  const { worse, shared } = compareFailures(failures.staging, failures.prod, (n) => n);
+  const merged = (r) => new Map(['coverage', 'substance'].flatMap((a) => [...r[a].failures].map(([n, v]) => [`${a}: ${n}`, v])));
+  const staging = merged(read.staging);
+  const prod = merged(read.prod);
+  const { worse, shared } = compareFailures(staging, prod, failureSize);
   return check(name, worse.length ? 'FAIL' : 'PASS', [
     ...links,
-    ...worse.map((n) => `new or larger on staging: ${n} (staging ${failures.staging.get(n)}, production ${failures.prod.get(n) ?? 0})`),
-    ...shared.map((n) => `failing on production too, not from this release: ${n} (staging ${failures.staging.get(n)}, production ${failures.prod.get(n)})`),
+    ...worse.map((n) => `new or larger on staging: ${n} (staging ${staging.get(n)}, production ${prod.get(n) ?? 0})`),
+    ...shared.map((n) => `failing on production too, not from this release: ${n} (staging ${staging.get(n)}, production ${prod.get(n)})`),
   ]);
 }
 
@@ -272,13 +327,15 @@ function auditProd() {
   const name = 'Public-site audit (audit:prod)';
   const failures = {};
   for (const [slot, base] of [['prod', PROD], ['staging', STAGING]]) {
-    const { out } = node('scripts/audit-prod.mjs', [], { BASE_URL: base });
-    if (!/^=== \d+\/\d+ passed, \d+ failed ===$/m.test(out)) return check(name, 'FAIL', [`the audit did not finish on ${slot}: ${out.trim().slice(-200)}`]);
+    const { code, out } = node('scripts/audit-prod.mjs', [], { BASE_URL: base });
     failures[slot] = auditProdFailures(out);
+    const finished = /^=== \d+\/\d+ passed, \d+ failed ===$/m.test(out);
+    const broken = finished ? auditBroken(code, failures[slot]) : `did not finish (exit ${code})`;
+    if (broken) return check(name, 'FAIL', [`${slot}: ${broken}: ${out.trim().slice(-200)}`]);
   }
-  const { worse, shared } = compareFailures(failures.staging, failures.prod);
+  const { worse, shared } = compareFailures(failures.staging, failures.prod, failureSize);
   return check(name, worse.length ? 'FAIL' : 'PASS', [
-    ...worse.map((n) => `fails on staging only: ${n}: ${failures.staging.get(n)}`),
+    ...worse.map((n) => `new or larger on staging: ${n}: ${failures.staging.get(n)}`),
     ...shared.map((n) => `fails on production too, not from this release: ${n}`),
   ]);
 }
@@ -311,38 +368,37 @@ async function main() {
   const { values: args } = parseArgs({
     options: {
       candidate: { type: 'string' }, ref: { type: 'string', default: 'main' }, 'prod-sha': { type: 'string' },
-      'read-only': { type: 'boolean', default: false }, out: { type: 'string', default: 'release-brief' },
+      shadow: { type: 'boolean', default: false }, since: { type: 'string' }, out: { type: 'string', default: 'release-brief' },
     },
   });
   if (!args.candidate || !process.env.GH_TOKEN) {
-    console.error('usage: GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref branch] [--prod-sha sha] [--read-only]');
+    console.error('usage: GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref branch] [--prod-sha sha] [--shadow] [--since iso]');
     process.exit(2);
   }
-  const readOnly = args['read-only'];
+  const { shadow } = args;
   const started = new Date();
   mkdirSync(args.out, { recursive: true });
   const candidate = git(['rev-parse', `${args.candidate}^{commit}`]);
   const prodSha = git(['rev-parse', `${args['prod-sha'] ?? (await servedSha(PROD))}^{commit}`]);
   const stagingSha = await servedSha(STAGING);
-  if (!readOnly) {
+  const mode = { shadow, since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
+  if (!shadow) {
     const head = (await api(`commits/${encodeURIComponent(args.ref)}`)).sha;
     if (head !== candidate) throw new Error(`--ref ${args.ref} is at ${head.slice(0, 12)}, not at the candidate: the runs it starts would check other code`);
   }
 
   const change = await changes(candidate, prodSha);
   const checks = [];
-  if (!readOnly) checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
-  checks.push(await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, readOnly)));
-  checks.push(await guarded('400-day comparison (staging against production)', () => comparison(candidate, args.ref, readOnly)));
-  checks.push(await guarded('Coverage and substance audits', () => auditReadings(args.ref, readOnly)));
-  if (!readOnly) {
-    checks.push(await guarded('Public-site audit (audit:prod)', auditProd));
-    checks.push(await guarded('Value check of every value the release changes (D143)', () => values(args.out)));
-  }
+  checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
+  checks.push(await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, shadow)));
+  checks.push(await guarded('400-day comparison (staging against production)', () => comparison(args.ref, mode)));
+  checks.push(await guarded('Coverage and substance audits', () => auditRuns(args.ref, mode)));
+  checks.push(await guarded('Public-site audit (audit:prod)', auditProd));
+  checks.push(await guarded('Value check of every value the release changes (D143)', () => values(args.out)));
   checks.push(noGmp());
   checks.push(...change.checks);
   // Staging may move while the checks run: what they read must still be what they were asked about.
-  if (!readOnly) {
+  {
     const after = await guarded('Staging did not change during the checks', async () => {
       const now = await servedSha(STAGING);
       return check('Staging did not change during the checks', now === stagingSha ? 'PASS' : 'FAIL', now === stagingSha ? [] : [`was ${stagingSha}, now ${now}`]);
@@ -350,12 +406,12 @@ async function main() {
     checks.push(after);
   }
 
-  const brief = renderBrief({ candidate, prodSha, stagingSha, readOnly, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines });
+  const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines });
   writeFileSync(`${args.out}/brief.md`, brief);
   console.log('-----BEGIN RELEASE BRIEF-----');
   console.log(brief);
   console.log('-----END RELEASE BRIEF-----');
-  process.exit(!readOnly && verdict(checks).ready ? 0 : 1);
+  process.exit(verdict(checks).ready ? 0 : 1);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

@@ -1276,4 +1276,5 @@ gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
   value check, and prints the brief ending in GO-READY or the failing checks. It never deploys.
 - While it runs, start no deploy: the audit readings share each slot's deploy queue, where a newer waiting run cancels
   an older waiting one.
-- `-f read_only=true` starts nothing and reads only what exists (a dry run; never GO-READY).
+- `-f shadow=true` starts nothing: it reads the pre-flight, comparison and audit runs the release already made and
+  says "would be GO-READY / NOT-READY". Use it to compare with a release run by hand.

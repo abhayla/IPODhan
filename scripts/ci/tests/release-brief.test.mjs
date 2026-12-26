@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { auditFinished, auditProdFailures, auditReadingFailures, check, compareFailures, guardLines, isDocPath, isTestPath, renderBrief, reviewGaps, verdict } from '../release-brief.mjs';
-import { closedPullsSince, prOfSubject, pullsInRelease, readCommits, releaseShas } from '../release-overlap.mjs';
+import { auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, isTestPath, renderBrief, reviewGaps, verdict } from '../release-brief.mjs';
+import { assertUnitsListed, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, readCommits, releaseShas } from '../release-overlap.mjs';
 
 // The shape of a group merge on main (C37): members are ordinary commits under one merge commit.
 function groupRepo() {
@@ -64,15 +64,42 @@ test('audit:prod failures are read by check name', () => {
   assert.deepEqual([...auditProdFailures(out)], [['b_seo', '2 collisions'], ['c_bare', '']]);
 });
 
-test('audit readings: counts from a real job log, and an unfinished run is not finished', () => {
+test('audit readings: each audit has its own exit code and counts, and an unfinished one is null', () => {
   const log = [
     '2026-12-25T16:17:40Z   [FAIL] issue_size >= segment floor when a band is present violations: 2',
-    '2026-12-25T16:17:41Z   [PASS] something violations: 0',
+    '2026-12-25T16:17:41Z    [FAIL] g_provenance_lineage (db=ipodhan) \u2014 current 9 > baseline 6',
     '2026-12-25T16:17:42Z  AUDIT_COVERAGE_EXIT=1',
+    '2026-12-25T16:17:43Z   [FAIL] lot x cap within the range violations: 4',
   ].join('\n');
-  assert.deepEqual([...auditReadingFailures(log)], [['issue_size >= segment floor when a band is present', 2]]);
-  assert.equal(auditFinished(log), false);
-  assert.equal(auditFinished(`${log}\n AUDIT_SUBSTANCE_EXIT=0`), true);
+  const open = auditReadings(log);
+  assert.equal(open.coverage.code, 1);
+  assert.equal(open.coverage.failures.get('issue_size >= segment floor when a band is present'), 2);
+  assert.ok([...open.coverage.failures.keys()].every((k) => !k.includes('db=')));
+  assert.equal(open.substance, null);
+  const done = auditReadings(`${log}\n AUDIT_SUBSTANCE_EXIT=1`);
+  assert.equal(done.substance.failures.get('lot x cap within the range'), 4);
+});
+
+test('a crashed audit is never a pass', () => {
+  const crashed = auditReadings('boom\n AUDIT_COVERAGE_EXIT=1\n AUDIT_SUBSTANCE_EXIT=2');
+  assert.match(auditBroken(crashed.coverage.code, crashed.coverage.failures), /exit 1 with 0/);
+  assert.match(auditBroken(crashed.substance.code, crashed.substance.failures), /exit 2/);
+  assert.equal(auditBroken(0, new Map()), null);
+  assert.equal(auditBroken(1, new Map([['a', 1]])), null);
+});
+
+test('a failure that grew in its detail text counts as worse', () => {
+  const r = compareFailures(new Map([['rows', '90 row(s) wrong']]), new Map([['rows', '3 row(s) wrong']]), failureSize);
+  assert.deepEqual(r.worse, ['rows']);
+});
+
+test('PR paging starts where the two lines parted, and a unit missing from the list stops the brief', () => {
+  const { dir, prod } = groupRepo();
+  const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: '2030-01-01T00:00:00Z' } });
+  git('checkout', '-qb', 'release', prod);
+  git('commit', '-qm', 'fix: only on the release branch', '--allow-empty');
+  assert.ok(releaseSinceIso('release', 'main', dir) < '2030');
+  assert.throws(() => assertUnitsListed([{ pr: 20 }, { pr: 21 }], [{ number: 20 }]), /#21/);
 });
 
 test('a failure production also has passes; a new or larger one on staging does not', () => {
@@ -102,5 +129,5 @@ test('the brief opens with GO-READY or the exact failing check; a dry run never 
   const base = { candidate: 'a'.repeat(40), prodSha: 'b', stagingSha: 'c', startedIst: 's', finishedIst: 'f', prLines: [] };
   assert.match(renderBrief({ ...base, checks: [check('x', 'PASS')] }), /\*\*GO-READY\*\*/);
   assert.match(renderBrief({ ...base, checks: [check('x', 'FAIL', ['why'])] }), /\*\*NOT-READY: x\*\*/);
-  assert.doesNotMatch(renderBrief({ ...base, readOnly: true, checks: [check('x', 'PASS')] }), /\*\*GO-READY/);
+  assert.match(renderBrief({ ...base, shadow: true, checks: [check('x', 'PASS')] }), /\*\*SHADOW \(deploys nothing, not the release verdict\): would be GO-READY\*\*/);
 });

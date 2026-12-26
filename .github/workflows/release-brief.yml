@@ -17,8 +17,8 @@ on:
         description: 'Branch whose head is the candidate (main or release/prod-<date>)'
         type: string
         default: main
-      read_only:
-        description: 'Dry run: start no other run, never GO-READY'
+      shadow:
+        description: 'Shadow a release: start no other run; read the runs it made; verdict says "would be"'
         type: boolean
         default: false
 
@@ -50,11 +50,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ inputs.candidate }}
           REF: ${{ inputs.ref }}
-          READ_ONLY: ${{ inputs.read_only }}
+          SHADOW: ${{ inputs.shadow }}
         run: |
           set -uo pipefail
           args=(--candidate "$CANDIDATE" --ref "$REF" --out release-brief)
-          [ "$READ_ONLY" = "true" ] && args+=(--read-only)
+          [ "$SHADOW" = "true" ] && args+=(--shadow)
           code=0
           node scripts/ci/release-brief.mjs "${args[@]}" || code=$?
           [ -f release-brief/brief.md ] && head -c 900000 release-brief/brief.md >> "$GITHUB_STEP_SUMMARY"
