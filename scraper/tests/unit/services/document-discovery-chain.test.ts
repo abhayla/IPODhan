@@ -289,6 +289,8 @@ describe('G4 — BLOCKED_ALL only after all four rungs, each with an outcome', (
       // ANSWERED — a different fact from "a page answered and had no link", and
       // the one that must not be read as evidence the filing does not exist.
       'COMPANY:failed:no_page',
+      // OD-375: the page links its own copy of the RHP; it cannot be downloaded or proven, so it is refused.
+      'VERIFIER:third_party_copy_refused',
       'VERIFIER:no_new_link',
     ]);
     // The four rung FAMILIES, still in order and still each accounted for.
