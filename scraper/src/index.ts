@@ -41,6 +41,7 @@ import { triggerPageRevalidation } from './services/page-revalidation-trigger.js
 import { configureTouchedSlugStore } from './services/touched-ipos-tracker.js';
 import { checkLiveSlotMisses, dbCoverageLoader, redisClaims } from './services/live-slot-miss-monitor.js';
 import { sendOwnerAlert } from './services/owner-notify.js';
+import { alertHeldStatusContradictions } from './services/held-status-alert.js';
 import {
   runAdminDigest,
   dbQueueCountsLoader,
@@ -2232,6 +2233,7 @@ async function triggerStatusUpdate(): Promise<StepResult> {
     }
     const body = await res.json() as { data?: unknown };
     logger.info({ result: body.data }, 'IPO status transitions applied');
+    await alertHeldStatusContradictions(body.data);
     return { status: 'ok' };
   } catch (error) {
     logger.error(
