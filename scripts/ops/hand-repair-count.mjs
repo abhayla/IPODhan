@@ -42,39 +42,53 @@ export function ipoSlugsIn(log, slugs) {
 }
 
 /**
- * events: [{ day, slug|null, trace }]. A null slug is an apply run that names no IPO; it counts against the day.
- * The streak is full IST days ending yesterday with no hand repair.
+ * events: [{ day, slug|null, trace: 'db'|'run' }]. `db` is a value written in the database; `run` is an IPO only
+ * named in a prod apply run's log, which can name IPOs it then skipped, so the two are counted apart.
+ * A null slug is an apply run that names no IPO. `new30` keeps IPOs that opened in the window; `all` keeps every IPO.
+ * A streak is full IST days ending yesterday with nothing.
  */
 export function summarise(events, openDates, today) {
-  const byDay = new Map();
-  for (const e of events) {
-    if (e.slug !== null && !isRecent(openDates.get(e.slug), e.day)) continue;
-    const d = byDay.get(e.day) ?? { ipos: new Set(), unattributed: 0 };
-    if (e.slug === null) d.unattributed += 1;
-    else d.ipos.add(e.slug);
-    byDay.set(e.day, d);
+  const scopes = {};
+  for (const scope of ['new30', 'all']) {
+    const byDay = new Map();
+    for (const e of events) {
+      if (scope === 'new30' && e.slug !== null && !isRecent(openDates.get(e.slug), e.day)) continue;
+      const d = byDay.get(e.day) ?? { changed: new Set(), named: new Set(), unattributed: 0 };
+      if (e.slug === null) d.unattributed += 1;
+      else (e.trace === 'db' ? d.changed : d.named).add(e.slug);
+      byDay.set(e.day, d);
+    }
+    const streak = (dirty) => {
+      let n = 0;
+      while (n < LOOKBACK_DAYS && !dirty(byDay.get(addDays(today, -(n + 1))))) n += 1;
+      return n;
+    };
+    const days = [];
+    for (let i = 0; i <= 7; i += 1) {
+      const day = addDays(today, -i);
+      const d = byDay.get(day);
+      days.push({ day, changed: d ? [...d.changed].sort() : [], named: d ? [...d.named].sort() : [], unattributed: d?.unattributed ?? 0 });
+    }
+    scopes[scope] = { days, streakChanged: streak((d) => d?.changed.size), streakWithRuns: streak(Boolean) };
   }
-  let streak = 0;
-  while (streak < LOOKBACK_DAYS && !byDay.has(addDays(today, -(streak + 1)))) streak += 1;
-  const days = [];
-  for (let i = 0; i <= 7; i += 1) {
-    const day = addDays(today, -i);
-    const d = byDay.get(day);
-    days.push({ day, ipos: d ? [...d.ipos].sort() : [], unattributed: d?.unattributed ?? 0 });
-  }
-  return { streak, days };
+  return scopes;
 }
 
-export function format({ streak, days }, problems) {
-  // "touched": written in the database, or named in the log of a prod apply run (a run can name an IPO it then skipped).
-  const lines = days.map(
-    (d) =>
-      `HAND_REPAIRS day=${d.day} new_ipos_touched=${d.ipos.length} runs_naming_no_ipo=${d.unattributed}` +
-      (d.ipos.length ? ` ipos=${d.ipos.join(',')}` : '')
-  );
+export function format(scopes, problems) {
+  const show = (n) => (problems.length ? 'UNMEASURED' : `${n}${n >= LOOKBACK_DAYS ? '+' : ''}`);
+  const lines = [];
+  for (const [scope, { days }] of Object.entries(scopes)) {
+    for (const d of days) {
+      lines.push(
+        `HAND_REPAIRS scope=${scope} day=${d.day} ipos_changed=${d.changed.length} ipos_named_in_apply_run=${d.named.length} runs_naming_no_ipo=${d.unattributed}` +
+          (d.changed.length ? ` changed=${d.changed.join(',')}` : '')
+      );
+    }
+  }
   for (const p of problems) lines.push(`HAND_REPAIRS_UNMEASURED ${p}`);
-  const capped = streak >= LOOKBACK_DAYS ? '+' : '';
-  lines.push(`HAND_REPAIRS_STREAK days_without_one=${problems.length ? 'UNMEASURED' : `${streak}${capped}`}`);
+  for (const [scope, s] of Object.entries(scopes)) {
+    lines.push(`HAND_REPAIRS_STREAK scope=${scope} days_without_a_change=${show(s.streakChanged)} days_without_a_change_or_apply_run=${show(s.streakWithRuns)}`);
+  }
   return lines;
 }
 
@@ -92,6 +106,7 @@ async function readDatabase(since) {
         `SELECT i.slug, to_char(w.at + interval '330 minutes', 'YYYY-MM-DD') AS day FROM (
            SELECT ipo_id, timestamp AS at FROM audit_logs
             WHERE timestamp >= $1::date AND success AND action_type = ANY($2) AND NOT (admin_user = ANY($3))
+              AND NOT (old_value IS NOT NULL AND new_value IS NOT NULL AND old_value = new_value)
            UNION ALL
            SELECT ipo_id, updated_at AS at FROM field_sources
             WHERE updated_at >= $1::date AND source = 'ADMIN' AND updated_by IS NOT NULL AND NOT (updated_by = ANY($3))
@@ -134,8 +149,8 @@ export async function readActions(since, openDates, problems) {
           if (!isProdApply(log)) continue;
           const day = istDay(run.created_at);
           const named = ipoSlugsIn(log, openDates.keys());
-          if (named.length === 0) events.push({ day, slug: null, trace: `${file}#${run.id}` });
-          else for (const slug of named) events.push({ day, slug, trace: `${file}#${run.id}` });
+          if (named.length === 0) events.push({ day, slug: null, trace: 'run' });
+          else for (const slug of named) events.push({ day, slug, trace: 'run' });
         }
       }
     } catch (error) {
