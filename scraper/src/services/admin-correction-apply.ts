@@ -31,7 +31,7 @@ async function readStored(conn: typeof db, slug: string, lock: boolean): Promise
            i.allotment_date::text AS "allotmentDate", i.listing_date::text AS "listingDate", i.status::text AS status,
            d.basis_of_allotment_date::text AS "basisOfAllotmentDate", d.initiation_of_refunds_date::text AS "initiationOfRefundsDate",
            d.credit_of_shares_date::text AS "creditOfSharesDate", d.fresh_issue AS "freshIssue", d.ofs_issue AS "ofsIssue",
-           f.roe, f.debt_to_equity AS "debtToEquity", ${years}
+           ${years}
       FROM ipos i LEFT JOIN listing_performance l ON l.ipo_id = i.id
       LEFT JOIN financial_data f ON f.ipo_id = i.id
       LEFT JOIN ipo_details d ON d.ipo_id = i.id WHERE i.slug = ${slug} LIMIT 1`);
@@ -42,7 +42,7 @@ async function readStored(conn: typeof db, slug: string, lock: boolean): Promise
     ...(row as unknown as StoredIpo & { id: string }),
     priceRangeMin: num(row.priceRangeMin), priceRangeMax: num(row.priceRangeMax), issuePrice: num(row.issuePrice),
     lotSize: num(row.lotSize), faceValue: num(row.faceValue), issueSize: num(row.issueSize),
-    freshIssue: num(row.freshIssue), ofsIssue: num(row.ofsIssue), roe: num(row.roe), debtToEquity: num(row.debtToEquity),
+    freshIssue: num(row.freshIssue), ofsIssue: num(row.ofsIssue),
     ...Object.fromEntries(Object.values(YEAR_FIELDS).map((key) => [key, num(row[key])])),
   };
 }
