@@ -534,7 +534,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     summariseFieldGroup(fieldProvenance, PROVENANCE_FIELD_GROUPS[block]);
 
   // The prospectus supersedes the price-band ad when both were extracted.
-  const valuation = printedValuation(valuationRows);
+  const valuation = printedValuation(valuationRows, { priceFloor: ipo.priceRangeMin, priceCap: ipo.priceRangeMax });
 
   // OD-364: the offer document's own row.
   const printedNetOffer = shownPrintedNetOffer({
