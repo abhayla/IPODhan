@@ -5,7 +5,7 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.3.0" (release brief 2026-12-26, D150; group+script 2026-12-19; R11 2026-12-18; 2.0.0 2026-12-16)
+version: "2.3.0" (D150; R11 2026-12-18; 2.0.0 2026-12-16)
 
 Why: a reviewer shown only the author's choice agrees with wrong fixes
 Opus is called once per PR GROUP (1-3 related PRs, combined diff) and once per release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
