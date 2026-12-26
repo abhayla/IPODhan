@@ -2,7 +2,7 @@
 // VPS runner on 14 Dec 2026 (probe runs 49271475148 and 49272931739), trimmed to the fields the reader uses.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseIssuePeriod, parsePriceBand, compareBseToSite, nameKey, judge, parseBseBody, istDate, FIELDS } from '../ops/bse-reference-read.mjs';
+import { parseIssuePeriod, parsePriceBand, compareBseToSite, nameKey, judge, parseBseBody, istDate, noteLines, FIELDS } from '../ops/bse-reference-read.mjs';
 
 const INTEGRIS = { IPO_NO: '8118', Issue_Period: '04 Dec 2026 to 08 Dec 2026', Price_Band: '450.00-473.00', Market_Lot: '31', Post_Issue_Modification: '' };
 const ANTALA = {
@@ -108,4 +108,21 @@ test('nameKey agrees with the shared compact key on the pairs the link pass bind
   ];
   for (const [a, b] of same) assert.equal(nameKey(a), nameKey(b), `${a} vs ${b}`);
   assert.notEqual(nameKey('Rays of Belief Ltd'), nameKey('Rays of Belief O Ltd Twin'));
+});
+
+test('noteLines prints Notes, Remarks and Public_Notices of a differing record on one line each', () => {
+  const lines = noteLines('utazzo-services', '8177', { Notes: 'Issue\r\n has been   postponed.', Remarks: '  ', Public_Notices: '::error::x' });
+  assert.deepEqual(lines, [
+    'NOTES utazzo-services ipo_no=8177 Notes="Issue has been postponed."',
+    'NOTES utazzo-services ipo_no=8177 Public_Notices="::error::x"',
+  ]);
+});
+
+test('noteLines says so when the record carries no wording at all', () => {
+  assert.deepEqual(noteLines('a', '1', { Notes: '' }), ['NOTES a ipo_no=1 Notes, Remarks and Public_Notices are all blank']);
+});
+
+test('noteLines cuts a very long field and says how long it was', () => {
+  const [line] = noteLines('a', '1', { Notes: 'x'.repeat(5000) });
+  assert.match(line, /Notes="x{4000}" \(cut, 5000 characters\)$/);
 });
