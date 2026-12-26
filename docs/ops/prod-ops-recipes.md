@@ -1279,6 +1279,7 @@ gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
   `GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> --ref <branch> --reviews page1.txt --reviews page2.txt`.
   A change counts as reviewed only when a record there covers its final head; with no export, or one whose newest
   record is over 24 h old, the review check fails.
+- Red items that were there before (D175): export the tracker row `issues/E-release-script-known-worse` (`db_get` with `as_file`) and pass `--known-red <file>`. A red comparison or worse audit passes only when each red item is in its `known_red` list with `check`, `item`, `cause`, `row` and `owner`; anything the run does not name one item at a time stays a NO-GO.
 - While it runs, start no deploy: the audit readings share each slot's deploy queue, where a newer waiting run cancels
   an older waiting one.
 - `-f shadow=true` starts nothing: it reads the pre-flight, comparison and audit runs the release already made and
