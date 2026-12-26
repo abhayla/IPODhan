@@ -372,7 +372,7 @@ exit codes; UI verdict checks visual rendering. Same test, two verdicts.
 """)
 ```
 
-For non-FastAPI projects, the api-lane owner is `tester-agent` + stack-
+The api-lane owner is `tester-agent` + stack-
 appropriate runner skill (`/contract-test` + `/integration-test`) — same
 v3.0.0 contract.
 
@@ -652,7 +652,7 @@ abort triage immediately with BLOCKED verdict, skip Fan-out 3, go to STEP 9.
 
 Only for `recommended_action: AUTO_HEAL`. Chunks of `max_concurrent_fixers`.
 Each chunk dispatches stack-specific fixer agents (detected from the project
-stack: `fastapi-fixer-agent`, `android-fixer-agent`, `react-fixer-agent`, etc.
+stack: `android-fixer-agent`, `react-fixer-agent`, etc.
 — the analyzer's `fix_hints` names the fixer).
 
 Per chunk, one T0 message with up-to-5 calls; each returns a unified diff.
