@@ -1,0 +1,41 @@
+name: Hand repair count (read-only)
+
+# READ-ONLY. Counts the hand repairs on new IPOs per IST day (tracker E-modules-1-2-open-items; SELECT only, see the
+# script). Its own workflow, not a job of floor-reading.yml: the floor verdict is read from that run's first job.
+on:
+  schedule:
+    # 23:45 UTC = 05:15 IST, after the floor reading has had the runner.
+    - cron: '45 23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  hand-repairs:
+    name: Hand repairs on new IPOs (prod)
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Count hand repairs per day and days without one
+        shell: bash
+        env:
+          ROOT: /var/www/ipodhan
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          RELEASE="$(readlink -f "$ROOT/current")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          export EXPECT_DB="ipodhan" PG_FROM="$RELEASE/scraper/package.json"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            node scripts/ops/hand-repair-count.mjs
+          )

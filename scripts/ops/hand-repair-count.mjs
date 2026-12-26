@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Nightly hand-repair measure (tracker E-modules-1-2-open-items). A hand repair is a production value written by
 // a person or by a hand-started correction or repair run, for an IPO that opened in the 30 days before that write.
-// Two traces: (1) the database: audit_logs value writes and ADMIN field_sources stamped by a named writer;
+// Two traces: (1) the database: audit_logs value writes, ADMIN field_sources stamped by a named writer and saved
+// admin overrides;
 // (2) GitHub Actions: repair workflows run with apply=true on prod, because most repair scripts write no audit row.
 // SELECT only, one READ ONLY transaction. A trace that cannot be read is printed UNMEASURED, never counted as zero.
 // Env: DATABASE_URL, EXPECT_DB, PG_FROM, GITHUB_TOKEN, GITHUB_REPOSITORY.
@@ -30,8 +31,8 @@ export const repairWorkflows = (files) =>
 export const istDay = (date) => new Date(new Date(date).getTime() + 330 * 60_000).toISOString().slice(0, 10);
 export const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** True when the IPO opened in the WINDOW_DAYS up to and including `day`. */
-export const isRecent = (openDate, day) => Boolean(openDate) && openDate <= day && openDate >= addDays(day, -WINDOW_DAYS);
+/** A new IPO on `day`: not open yet, no open date, or opened in the WINDOW_DAYS before it. */
+export const isRecent = (openDate, day) => !openDate || openDate >= addDays(day, -WINDOW_DAYS);
 
 export const isProdApply = (log) => /\bAPPLY: true\b/.test(log) && /\bSLOT: prod\b/.test(log);
 
@@ -92,6 +93,20 @@ export function format(scopes, problems) {
   return lines;
 }
 
+// $1 first day read, $2 audit actions, $3 automatic writers. An identity hold release is logged before the row has an
+// id, so it is matched by slug. A saved admin override writes no audit row, so its own table is read.
+export const WRITES_SQL = `SELECT i.slug, to_char(w.at + interval '330 minutes', 'YYYY-MM-DD') AS day FROM (
+   SELECT ipo_id, timestamp AS at, new_value AS slug FROM audit_logs
+    WHERE timestamp >= $1::date AND success AND action_type = ANY($2) AND NOT (admin_user = ANY($3))
+      AND NOT (old_value IS NOT NULL AND new_value IS NOT NULL AND old_value = new_value)
+   UNION ALL
+   SELECT ipo_id, updated_at AS at, NULL AS slug FROM field_sources
+    WHERE updated_at >= $1::date AND source = 'ADMIN' AND updated_by IS NOT NULL AND NOT (updated_by = ANY($3))
+   UNION ALL
+   SELECT ipo_id, created_at AS at, NULL AS slug FROM ipo_field_overrides
+    WHERE created_at >= $1::date AND NOT (created_by = ANY($3))
+ ) w JOIN ipos i ON i.id = w.ipo_id OR (w.ipo_id IS NULL AND i.slug = w.slug)`;
+
 async function readDatabase(since) {
   const pg = createRequire(process.env.PG_FROM)('pg');
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' });
@@ -101,19 +116,7 @@ async function readDatabase(since) {
     const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
     if (db !== process.env.EXPECT_DB) throw new Error(`connected to ${db}, expected ${process.env.EXPECT_DB}`);
     const ipos = (await client.query('SELECT slug, open_date::text AS open_date FROM ipos')).rows;
-    const writes = (
-      await client.query(
-        `SELECT i.slug, to_char(w.at + interval '330 minutes', 'YYYY-MM-DD') AS day FROM (
-           SELECT ipo_id, timestamp AS at FROM audit_logs
-            WHERE timestamp >= $1::date AND success AND action_type = ANY($2) AND NOT (admin_user = ANY($3))
-              AND NOT (old_value IS NOT NULL AND new_value IS NOT NULL AND old_value = new_value)
-           UNION ALL
-           SELECT ipo_id, updated_at AS at FROM field_sources
-            WHERE updated_at >= $1::date AND source = 'ADMIN' AND updated_by IS NOT NULL AND NOT (updated_by = ANY($3))
-         ) w JOIN ipos i ON i.id = w.ipo_id`,
-        [since, WRITE_ACTIONS, AUTOMATIC_ACTORS]
-      )
-    ).rows;
+    const writes = (await client.query(WRITES_SQL, [since, WRITE_ACTIONS, AUTOMATIC_ACTORS])).rows;
     await client.query('ROLLBACK');
     return {
       openDates: new Map(ipos.map((r) => [r.slug, r.open_date])),

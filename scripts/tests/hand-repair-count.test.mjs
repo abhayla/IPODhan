@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOOKBACK_DAYS, format, ipoSlugsIn, isProdApply, isRecent, istDay, repairWorkflows, summarise } from '../ops/hand-repair-count.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { LOOKBACK_DAYS, WRITES_SQL, format, ipoSlugsIn, isProdApply, isRecent, istDay, repairWorkflows, summarise } from '../ops/hand-repair-count.mjs';
 
 const open = new Map([['new-co', '2026-12-10'], ['old-co', '2025-12-17'], ['coming-co', '2026-12-28']]);
 
-test('only an IPO that opened in the 30 days before the write counts', () => {
+test('a new IPO is one not yet open, undated, or opened in the 30 days before the write', () => {
   assert.equal(isRecent('2026-11-26', '2026-12-26'), true);
   assert.equal(isRecent('2026-11-25', '2026-12-26'), false);
-  assert.equal(isRecent('2026-12-28', '2026-12-26'), false);
-  assert.equal(isRecent(null, '2026-12-26'), false);
+  assert.equal(isRecent('2026-12-28', '2026-12-26'), true);
+  assert.equal(isRecent(null, '2026-12-26'), true);
 });
 
 test('a day is the IST day: 20:00 UTC belongs to the next day', () => {
@@ -65,4 +66,21 @@ test('repair workflows are every repair-* file plus the named correction tools',
 test('an unreadable trace is UNMEASURED, never a zero streak', () => {
   const lines = format(summarise([], open, '2026-12-26'), ['trace=actions cause=GitHub 403']);
   assert.equal(lines.at(-1), 'HAND_REPAIRS_STREAK scope=all days_without_a_change=UNMEASURED days_without_a_change_or_apply_run=UNMEASURED');
+});
+
+test('a saved admin override and an identity hold release (no ipo_id) are counted', () => {
+  assert.match(WRITES_SQL, /FROM ipo_field_overrides/);
+  assert.match(WRITES_SQL, /w\.ipo_id IS NULL AND i\.slug = w\.slug/);
+});
+
+test('every workflow with an apply input is on the repair list', () => {
+  const files = readdirSync('.github/workflows');
+  const withApply = files.filter((f) => /^ {6}apply:\s*$/m.test(readFileSync(`.github/workflows/${f}`, 'utf8')));
+  assert.ok(withApply.length > 20);
+  assert.deepEqual(withApply.filter((f) => !repairWorkflows(files).includes(f)), []);
+});
+
+test('the floor reading keeps one job: its readers take the first job for the floor verdict', () => {
+  const jobs = readFileSync('.github/workflows/floor-reading.yml', 'utf8').split(/^jobs:\s*$/m)[1];
+  assert.deepEqual(jobs.match(/^ {2}[a-z][a-z0-9_-]*:\s*$/gm).map((j) => j.trim()), ['floor:']);
 });
