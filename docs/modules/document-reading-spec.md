@@ -1027,7 +1027,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 | Wrong company's document | Cover must carry the company name; a foreign CIN refuses the whole document. | Same. No value from it anywhere. | `filing-auto-persist.test.ts` |
 | Read fails (scan, crash, timeout) | FAILED, or MANUAL_REVIEW after 10 attempts; blocked until reader version or bytes change. | Retried on every new reader version and counted in the daily list. [Proposed] | `filing-auto-persist.test.ts`; re-read case to write |
 | Never re-read after a new reader | Re-read picks only COMPLETED documents (`document-cycle.ts:1755`), so FAILED and MANUAL_REVIEW ones are skipped. Some COMPLETED ones also not re-read since 17 Dec (cause not found). | Every current IPO's final document is read by the newest reader before the count. [Proposed; rows E-docs-never-retried] | `reread-current-drain.test.ts`; skip case to write |
-| Order of re-reads | Purge-imminent, upcoming, open, closed, rest; final document before drafts and adverts. | Same. [Coord D84] | `reread-final-document-first.test.ts`, `document-cycle-listed-order.test.ts` |
+| Order of re-reads | Only the IPOs in the window below, plus any named one (named first). Purge-imminent, upcoming, open, closed; final document before drafts and adverts. | Same. [Coord D84, Abhay D177] | `reread-final-document-first.test.ts`, `reread-window.test.ts` |
 | File purged before re-read | 7 days after close (30 cap); a pending re-read postpones it; up to 3 purged final filings fetched again per run. | Same. [Coord D81, OD-317] | `document-purge-policy.test.ts`, `purged-filing-refetch.test.ts` |
 | Figure printed only in the price band advert (post-offer holding, post-issue shares, market cap) | Holding after the issue is not read from the advert. | Read it from the advert; show floor and cap as a range when they differ. [Coord 26 Dec] | to write on Oswal's advert page 3 |
 | Read but not shown | Reader returns a value, page stays blank (70 cells, 18 IPOs, cause not found). | Every read value reaches the page or carries a recorded refusal. [Proposed; E-read-not-shown] | to write: one IPO end to end, database to page |
@@ -1040,6 +1040,15 @@ Edge cases, tests and source order for these are to be written in this file befo
 | Price advert arrives after the RHP read | Advert fills price-dependent facts. | Same, read within the same day. [Proposed time limit] | to write |
 | Field switch off in production | Value read, not written or not shown. | A switch is on only after its values are compared with filings. [Coord OD-302] | slot-switch tests |
 | Release changes a shown value | Values it changes on the 56 current IPOs are compared with the filing or exchange; wrong ones held back. | Same; replaces his hand check [Abhay D143]. | release value check |
+
+### Which IPOs are read again after a reader change [Abhay D177, 26 Dec 2026]
+
+- **Automatic:** only IPOs that are open, upcoming, or closed within the last 7 days (India date; day 7 is in, day 8 is out). A listed IPO is in while its close date is within those 7 days.
+- **No close date:** in only when the status is upcoming or open. Postponed and withdrawn IPOs are out.
+- **Older IPOs:** not read again and not marked as read. They keep the old reader version, so the later consolidated scan finds them. The cycle log (`olderNotRereadIpos`, `olderNotRereadDocuments`) and the daily gap list (`reread_older=`, listed within 30 days only) count them apart from the current queue.
+- **One named IPO:** for a value known to be wrong, run the workflow "Re-read one IPO (manual)" with its slug. The request lasts 7 days and reads only documents made with an older reader version.
+- **First reads** of a new document are not limited by this rule.
+- **Tests:** `reread-window.test.ts`, `reread-window-persist.test.ts`.
 
 ## 7. Decisions
 
@@ -1091,7 +1100,7 @@ Each line is a rule with its proof: the expected result holds for every IPO. Sta
 |---|---|---|---|---|---|---|
 | Social Worth (Fibe), anchor block | Anchor amount shown ten times too low (Rs 42.43 cr for 424.32 cr) | The letter wraps the last paise digit; the row stored on 13 Dec was never re-read | Anchor amount equals anchor shares times price; anchor reports are read again when the reader changes | `AnchorInvestorsSection.test.tsx`: keeps the shares and investors, says why the amount is blank | live | E-anchor-tenth-stale-row |
 | Current IPOs, anchor block | A wrong stored anchor figure stays after the reader is fixed | The re-read selection covered filing documents only | A reader change re-reads anchor reports too | `reread-selection-anchor.test.ts`: are listed for current IPOs | release C39 (27 Dec) | E-anchor-reports-never-reread |
-| IPOs listed over 30 days, anchor block | Old anchor letters are never re-read after a reader fix | Re-read window stops at 30 days | Old figures are re-read or withheld (postponed with older IPOs, D113) | no test yet | postponed (D113) | E-anchor-reread-older |
+| IPOs closed over 7 days ago, anchor block | Old anchor letters are not re-read after a reader fix | Re-read window (D177) | A value known wrong: name the IPO or blank it; the rest waits for the consolidated scan | `reread-window.test.ts` | decided (D177) | E-old-ipo-consolidated-scan |
 | A J Packaging, anchor block | Total read as 84,000 for 8,40,000; block blank | Broken digit grouping from a scan accepted | A broken digit grouping is refused, then read again | `anchor-report-preamble-total.test.ts`: refuses the broken grouping | live | E-anchor-total-malformed |
 | Oswal Cables, Transline, anchor list | Investor names and amounts missing on scanned reports | Tilted border merged header lines; narrow words dropped a name | A scanned report gives the same list as a text one, or blank | `test_anchor_grid.py`: test_a_leftover_of_a_tilted_cell_border_does_not_merge_the_crop_into_one_line | release C39 (27 Dec) | E-anchor-scanned-reports |
 | Anchor block (review) | A share count slightly wrong can be accepted | The amount check is not exact | Shares times price must give the printed amount exactly | `anchor-report-parser-exact-amount.test.ts`: takes the exact cut even when the printed total allows a mistyped amount | PR 2324, after 27 Dec | E-anchor-amount-not-exact |

@@ -105,6 +105,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db, getRedisClient, DocumentRepository } from '@ipodhan/shared';
 import {
   documents as documentsTable,
+  ipos as iposTable,
   documentPages as documentPagesTable,
   documentFieldStates as documentFieldStatesTable,
   documentExtractionAttempts as documentExtractionAttemptsTable,
@@ -158,6 +159,7 @@ export {
   versionAtLeast,
 } from './extractor-version-floors.js';
 import { readCoversSwitches, switchesReadWith } from './document-read-switches.js';
+import { inRereadWindow, loadRequestedRereads } from './reread-window.js';
 import { EXTRACTOR_VERSION, REREAD_SINCE_DEFAULT, rereadSinceFor, versionAtLeast } from './extractor-version-floors.js';
 
 /**
@@ -958,6 +960,8 @@ export interface AutoPersistResult {
   skippedBudget: number;
   /** #771 r3 review: version re-reads held back by the 'fresh' pass, for the cycle's second pass. */
   rereadsDeferred?: number;
+  /** D177: already read documents left alone because the IPO is outside the re-read window. */
+  rereadsOutsideWindow?: number;
   /**
    * W-168: anchor allocation report counts for this call, kept separate from
    * the filing-doc-type counters above (`extracted`/`persisted`/`failed`
@@ -1667,6 +1671,8 @@ export const defaultExtractorRunner: ExtractorRunner = ({ pdfPath, docType, sme,
 };
 
 export interface AutoPersistDeps {
+  /** D177: may this IPO's already read documents be read again? Absent: yes (tests, one-off tools). */
+  rereadAllowed?: (ipoId: string) => Promise<boolean>;
   /** Documents for the IPO. Injected so the whole flow is testable without a DB. */
   loadDocuments: (ipoId: string) => Promise<CandidateDocument[]>;
   loadStates: (
@@ -1995,6 +2001,14 @@ export function buildAutoPersistDeps(
         updatedAt: (r as { updatedAt?: Date | null }).updatedAt ?? null,
         extractionError: (r as { extractionError?: string | null }).extractionError ?? null,
       }));
+    },
+    async rereadAllowed(ipoId) {
+      if ((await loadRequestedRereads(redis)).has(ipoId)) return true;
+      const [row] = await db
+        .select({ status: iposTable.status, closeDate: iposTable.closeDate })
+        .from(iposTable)
+        .where(eq(iposTable.id, ipoId));
+      return !!row && inRereadWindow(row, new Date());
     },
     async loadStates(ipoId) {
       const { DocumentFetchStateRepository } = await import('@ipodhan/shared');
@@ -2467,6 +2481,37 @@ async function runCorrigendumPass(
 }
 
 /**
+ * D177: an IPO outside the re-read window keeps its already read documents as they are (not read, not
+ * stamped), on every path. First reads are untouched, and so is a W-45 pair, which is read both or
+ * neither (OD-155): dropping its read half would hold back the new half.
+ */
+async function withoutRereadsOutsideWindow(
+  ipoId: string,
+  pending: CandidateDocument[],
+  docs: CandidateDocument[],
+  deps: AutoPersistDeps,
+  result: AutoPersistResult
+): Promise<CandidateDocument[]> {
+  if (!deps.rereadAllowed) return pending;
+  const pair = w45PairGroup(docs);
+  const paired = new Set([...pair.changed, ...pair.counterparts]);
+  const isReread = (d: CandidateDocument) => !isNeverRead(d) && !paired.has(d.id);
+  if (!pending.some(isReread)) return pending;
+  let allowed = false;
+  try {
+    allowed = await deps.rereadAllowed(ipoId);
+  } catch (error) {
+    logger.warn(
+      { ipoId, cause: error instanceof Error ? error.message : String(error) },
+      'Re-read window could not be checked: re-reads are left for a later run, first reads continue'
+    );
+  }
+  if (allowed) return pending;
+  result.rereadsOutsideWindow = pending.filter(isReread).length;
+  return pending.filter((d) => !isReread(d));
+}
+
+/**
  * Extract and persist every outstanding filing for ONE IPO.
  *
  * Returns a summary; never throws. The caller (the document cycle) treats this
@@ -2577,11 +2622,12 @@ export async function processPendingFilings(
     return result;
   }
 
-  const { pending, skipped, parked } = selectPendingFilings(ipo.id, docs, states, {
+  const { pending: selected, skipped, parked } = selectPendingFilings(ipo.id, docs, states, {
     storeDir: deps.storeDir,
     version,
     fileExists: deps.fileExists,
   });
+  const pending = await withoutRereadsOutsideWindow(ipo.id, selected, docs, deps, result);
   result.considered = docs.length;
   result.skipped = skipped;
   await parkExhaustedUnfinishedReads(ipo.id, parked, deps, version);

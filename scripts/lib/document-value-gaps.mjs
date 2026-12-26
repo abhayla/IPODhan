@@ -60,7 +60,7 @@ export function useScraperSwitches(env, scraperEnv) {
  * OD-317: every current IPO's final filing still waiting for a re-read, and why. `needsReread` is the
  * scraper's own rule; `hasFile` answers true, false, or null when the store cannot be looked at.
  */
-export function rereadGaps(rows, { needsReread, hasFile }) {
+export function rereadGaps(rows, { needsReread, hasFile, inWindow = () => true }) {
   return (rows ?? [])
     .filter((r) => needsReread(r.doc_type, r.version, r.switches))
     .map((r) => {
@@ -69,13 +69,15 @@ export function rereadGaps(rows, { needsReread, hasFile }) {
       const detail = file === true ? 'waiting, file stored'
         : file === false ? `file purged${failed ? `, ${failed}` : ''}`
         : 'waiting, file store not readable';
-      return { slug: r.slug, status: r.status, field: r.doc_type, kind: 'reread', detail };
+      // D177: older IPOs are left for the consolidated scan, so they are counted apart from the queue.
+      const kind = inWindow(r) ? 'reread' : 'reread_older';
+      return { slug: r.slug, status: r.status, field: r.doc_type, kind, detail };
     });
 }
 
 export function formatGaps(gaps) {
   const count = (kind) => gaps.filter((g) => g.kind === kind).length;
-  const head = `DOCUMENT_GAPS ipos=${new Set(gaps.map((g) => g.slug)).size} refused=${count('refused')} missed=${count('missed')} unread=${count('unread')} mismatch=${count('mismatch')} newer_missing=${count('newer_missing')} unwitnessed=${count('unwitnessed')} reread=${count('reread')}`;
+  const head = `DOCUMENT_GAPS ipos=${new Set(gaps.map((g) => g.slug)).size} refused=${count('refused')} missed=${count('missed')} unread=${count('unread')} mismatch=${count('mismatch')} newer_missing=${count('newer_missing')} unwitnessed=${count('unwitnessed')} reread=${count('reread')} reread_older=${count('reread_older')}`;
   const lines = gaps.map(
     (g) => `${g.slug} (${g.status}) ${g.kind} ${g.field}: ${String(g.detail).slice(0, 200)}${g.read ? ` [read: ${String(g.read).slice(0, 80)}]` : ''}`
   );
