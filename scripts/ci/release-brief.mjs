@@ -192,11 +192,15 @@ async function dispatch(workflow, ref, inputs, minutes = 40) {
   throw new Error(`${workflow}: the dispatched run never appeared`);
 }
 
+// Job by job, never joined: one scheduled comparison run holds a production job and a staging job, and a joined log
+// would answer for both slots with the same lines. A job that never ran has no log.
 async function jobLogs(runId) {
   const { jobs } = await api(`actions/runs/${runId}/jobs?per_page=50`);
-  const logs = [];
-  for (const j of jobs) logs.push(await api(`actions/jobs/${j.id}/logs`, { text: true }));
-  return logs.join('\n');
+  const out = [];
+  for (const j of jobs.filter((x) => !['cancelled', 'skipped'].includes(x.conclusion))) {
+    out.push({ conclusion: j.conclusion, log: await api(`actions/jobs/${j.id}/logs`, { text: true }) });
+  }
+  return out;
 }
 
 async function servedSha(base) {
@@ -274,15 +278,15 @@ async function preflight(candidate, ref, shadow) {
 // release already made. Either way the log must name the slot, so another slot's run is never read in its place.
 async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate }) {
   const names = (log) => runMatches(log, { slot, candidate, releaseGate: inputs.release_gate === 'true' });
-  if (!shadow) {
-    const run = await dispatch(workflow, ref, inputs);
-    const log = await jobLogs(run.id);
-    return names(log) ? { run, log } : null;
-  }
+  const jobOf = async (run) => {
+    const job = (await jobLogs(run.id)).find((j) => names(j.log));
+    return job ? { run, log: job.log, conclusion: job.conclusion } : null;
+  };
+  if (!shadow) return jobOf(await dispatch(workflow, ref, inputs));
   const done = (await runsOf(workflow)).filter((r) => r.status === 'completed' && !['cancelled', 'skipped'].includes(r.conclusion) && r.created_at >= since);
   for (const run of done.slice(0, 8)) {
-    const log = await jobLogs(run.id);
-    if (names(log)) return { run, log };
+    const got = await jobOf(run);
+    if (got) return got;
   }
   return null;
 }
@@ -303,8 +307,8 @@ async function comparison(ref, mode) {
       continue;
     }
     const log = guardLines(got.log);
-    lines.push(`${inputs.slot}: ${got.run.conclusion} ${got.run.html_url}`, ...capped(log.map((l) => `${inputs.slot} ${l.trim()}`), 30));
-    if (inputs.slot === 'staging' && got.run.conclusion !== 'success') status = 'FAIL';
+    lines.push(`${inputs.slot}: ${got.conclusion} ${got.run.html_url}`, ...capped(log.map((l) => `${inputs.slot} ${l.trim()}`), 30));
+    if (inputs.slot === 'staging' && got.conclusion !== 'success') status = 'FAIL';
     if (inputs.slot === 'prod' && !log.some((l) => l.startsWith('Against '))) status = 'FAIL';
   }
   return check(name, status, lines);
