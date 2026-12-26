@@ -69,6 +69,8 @@ export interface FinalFigure {
   incoming: number;
   /** The draft's figure in the same unit, or null when the draft printed none. */
   draft: number | null;
+  /** The draft's figure came off a scanned or mixed page (OD-376). */
+  draftScanned?: boolean;
   /** Crore per one of the row's unit, where rows of one IPO are stored in different units. */
   scale?: number;
 }
@@ -166,6 +168,60 @@ export function grosslyMisreadCells(
     }
   }
   return held;
+}
+
+const isScannedDraft = (r: TableReceipt): boolean =>
+  r.document.docType === 'DRHP' && (r.sourceText === 'OCR' || r.sourceText === 'MIXED');
+
+export const hasScannedDraft = (receipts: readonly TableReceipt[]): boolean => receipts.some(isScannedDraft);
+
+/** The draft's record of this cell is not from a text layer: one misread digit there is a tenfold figure. */
+export function scannedDraft(receipts: readonly TableReceipt[], rowKey: string, column: string): boolean {
+  return receipts.some((r) => r.rowKey === rowKey && r.fieldName === column && isScannedDraft(r));
+}
+
+/** Another RHP or prospectus of the IPO printed this cell as the same figure. */
+export function printedAlikeByAnotherFinal(
+  receipts: readonly TableReceipt[],
+  documentId: string | null | undefined,
+  figure: FinalFigure,
+  toRowUnit: (value: number, unit: string | null) => number
+): boolean {
+  return receipts.some((r) => {
+    const { documentId: other, docType } = r.document;
+    if (r.rowKey !== figure.rowKey || r.fieldName !== figure.column) return false;
+    if (other === documentId || (docType !== 'RHP' && docType !== 'PROSPECTUS')) return false;
+    const printed = Number(r.value);
+    if (r.value === null || r.value === undefined || !Number.isFinite(printed)) return false;
+    const unit = receipts.find((u) => u.rowKey === r.rowKey && u.fieldName === 'unit' && u.document.documentId === other)?.value;
+    const theirs = SHARE_OR_RATIO.has(figure.column) ? printed : toRowUnit(printed, unit ?? null);
+    return Math.abs(figure.incoming - theirs) <= Math.abs(theirs) * DRAFT_MATCH;
+  });
+}
+
+/**
+ * OD-376: a draft figure read off a scanned or mixed page condemns a final figure only until something
+ * independent confirms that figure's unit. Text drafts judge as before (OD-281).
+ */
+export function misreadCellsBesideScannedDraft(
+  figures: readonly FinalFigure[],
+  averageNetWorth: ReadonlyMap<string, number>,
+  confirmed: (figure: FinalFigure) => boolean
+): { held: Set<string>; unconfirmed: Set<string> } {
+  const held = grosslyMisreadCells(figures, averageNetWorth);
+  const unconfirmed = new Set<string>();
+  if (!figures.some((f) => f.draftScanned)) return { held, unconfirmed };
+  const byTextDrafts = grosslyMisreadCells(
+    figures.map((f) => (f.draftScanned ? { ...f, draft: null } : f)),
+    averageNetWorth
+  );
+  for (const figure of figures) {
+    const cell = statementCell(figure.rowKey, figure.column);
+    if (!held.has(cell) || byTextDrafts.has(cell)) continue;
+    if (confirmed(figure)) held.delete(cell);
+    else unconfirmed.add(cell);
+  }
+  return { held, unconfirmed };
 }
 
 /** The `financial_data` columns that carry the same figure as a held statement cell. */

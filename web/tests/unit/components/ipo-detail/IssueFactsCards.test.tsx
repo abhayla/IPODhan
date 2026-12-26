@@ -61,7 +61,9 @@ describe('IssueFactsCards: SME split that excludes the market maker portion', ()
     const text = render(<IssueFactsCards {...conceptia} />).container.textContent;
     expect(text).toContain(`Fresh issue₹20.01 Cr${note}`);
     expect(text).toContain('Issue size₹21.07 Cr');
-    expect(text).not.toContain('Offer for sale');
+    // A market maker portion does not take away the sale type, and a stored zero offer for sale is a real "none".
+    expect(text).toContain('Sale typeFresh capital only');
+    expect(text).toContain('Offer for saleNone');
   });
   it('keeps the split hidden on an SME issue with an offer for sale that only adds up with the market maker portion', () => {
     // Fixture arithmetic: 12.14 + 3.23 + 1,05,600 x 77 (0.813 cr) = 16.18 cr.
@@ -107,11 +109,17 @@ describe('IssueFactsCards: offer for sale on an SME issue (D75)', () => {
     expect(text).not.toContain('Fresh issue');
     expect(text).not.toContain('Offer for sale');
   });
-  it('leaves the line out when the offer for sale is zero, as mainboard pages do', () => {
+  it('says the offer for sale is none when it is a stored zero and the fresh issue is the whole issue', () => {
     for (const segment of ['SME', 'MAINBOARD']) {
       const text = render(<IssueFactsCards {...sme} segment={segment} freshIssueSize={700000000} offerForSaleSize={0} />).container.textContent;
       expect(text).toContain('Fresh issue₹70.00 Cr');
-      expect(text).not.toContain('Offer for sale₹');
+      expect(text).toContain('Offer for saleNone');
+    }
+  });
+  it('says nothing about an offer for sale that was never read, or one the sizes do not bear out', () => {
+    for (const props of [{ offerForSaleSize: null, freshIssueSize: 700000000 }, { offerForSaleSize: 0, freshIssueSize: 400000000 }]) {
+      const text = render(<IssueFactsCards {...sme} {...props} />).container.textContent;
+      expect(text).not.toContain('Offer for saleNone');
     }
   });
   it('leaves a mainboard page unchanged', () => {

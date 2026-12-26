@@ -124,6 +124,20 @@ export interface OpenSecondSiteFailure {
   cause?: string;
 }
 
+/** The second site prints this statement cell within 1% (OD-376's unit confirmation). */
+export function secondSiteConfirms(
+  witness: WitnessTable | null,
+  cell: { periodEnd: string; basis: string; column: string; crore: number }
+): boolean {
+  if (!witness || !('periods' in witness)) return false;
+  if (cell.basis === 'STANDALONE' && witness.consolidated === true) return false;
+  const field = cell.column as WitnessMetric;
+  if (!FIELDS.includes(field) || (field === 'netWorth' && netWorthRowUnusable(witness))) return false;
+  const columns = witness.periods.filter((p) => p.end === cell.periodEnd);
+  const theirs = columns.length === 1 ? columns[0].values[field] : undefined;
+  return theirs !== undefined && Math.abs(cell.crore - theirs) <= Math.abs(theirs) * 0.01;
+}
+
 const statementKey = (fiscalYear: number, basis: string) => financialStatementsRowKey(fiscalYear, basis) ?? '';
 
 export interface SecondSiteHoldOptions {

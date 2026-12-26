@@ -80,7 +80,7 @@ import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './fina
 import {
   STATEMENT_COLUMNS, STATEMENT_SERIES, FINANCIAL_DATA_STATEMENT_COLUMNS, statementCell, blankStatementCells,
   hasNoStatementFigure, BALANCE_COLUMNS, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
-  draftFigure, heldOnEarlierRead, type FinalFigure,
+  draftFigure, heldOnEarlierRead, misreadCellsBesideScannedDraft, hasScannedDraft, printedAlikeByAnotherFinal, scannedDraft, type FinalFigure,
 } from './final-document-figures.js';
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
 import { clearDraftValuesFinalRefused, clearOwnRefusedAbout } from './final-refusal-clear.js';
@@ -98,6 +98,7 @@ import {
   compareWithSecondSite,
   createSecondSiteCheck,
   loadWitness,
+  secondSiteConfirms,
   recordSecondSiteFindings,
   type DocumentStatementRow,
   type SecondSiteCheck,
@@ -3691,6 +3692,8 @@ export async function persistFilingExtraction(
       revenue: revenueW, totalIncome: totalIncomeW, ebitda: ebitdaW, pat: patW, netWorth: netWorthW,
       epsBasic: epsBasicW, epsDiluted: epsDilutedW, opCashFlow: opCashFlowW, dscr: dscrW, rentExpense: rentW,
     };
+    // E-DOC-pr2: a second site's table, the witness for what is stored (up to 30 days after listing).
+    const witness = deps.secondSiteFetch && fyKeys.size > 0 ? await loadWitness(existing, deps.secondSiteFetch) : null;
     if (statementReceipts) {
       const figures: FinalFigure[] = [];
       const heldBefore: Array<{ cell: string; column: string }> = [];
@@ -3712,7 +3715,8 @@ export async function persistFilingExtraction(
           const printedByDraft = draftFigure(statementReceipts, rowKey, column, toRowUnit);
           if (printedByDraft !== null) draftPrinted.add(column);
           const draft = printedByDraft ?? stored;
-          figures.push({ rowKey, column, incoming, draft, scale: convertUnit(1, rowUnit, 'CRORE') });
+          figures.push({ rowKey, column, incoming, draft, scale: convertUnit(1, rowUnit, 'CRORE'),
+            draftScanned: draft !== null && scannedDraft(statementReceipts, rowKey, column) });
           if (draft === null && prior && prior[column] === null &&
               heldOnEarlierRead(statementReceipts, options.documentId, rowKey, column, round2(incoming))) {
             heldBefore.push({ cell: statementCell(rowKey, column), column });
@@ -3737,7 +3741,9 @@ export async function persistFilingExtraction(
           const stored = rank.storedDocument?.docType === 'DRHP' ? numOrNullNum(prior?.[column]) : null;
           const printedByDraft = draftFigure(statementReceipts, rowKey, column, toRowUnit);
           if (printedByDraft !== null) draftPrinted.add(column);
-          figures.push({ rowKey, column, incoming, draft: printedByDraft ?? stored, scale: convertUnit(1, rowUnit, 'CRORE') });
+          const judge = printedByDraft ?? stored;
+          figures.push({ rowKey, column, incoming, draft: judge, scale: convertUnit(1, rowUnit, 'CRORE'),
+            draftScanned: judge !== null && scannedDraft(statementReceipts, rowKey, column) });
           if (printedByDraft === null && stored === null && prior && prior[column] === null &&
               heldOnEarlierRead(statementReceipts, options.documentId, rowKey, column, round2(incoming))) {
             heldBefore.push({ cell: statementCell(rowKey, column), column });
@@ -3752,15 +3758,35 @@ export async function persistFilingExtraction(
         const rowUnit = (prior ? asStatementUnit(prior.unit as StatementUnit) : null) ?? unitEnum ?? 'CRORE';
         averages.set(rowKey, convertUnit(crore, 'CRORE', rowUnit));
       }
-      for (const cell of grosslyMisreadCells(figures, averages)) heldCells.add(cell);
+      const judged = misreadCellsBesideScannedDraft(figures, averages, (figure) => {
+        const [year, rowBasis] = figure.rowKey.split(':');
+        const prior = existingStatements.find((r) => r.fiscalYear === Number(year) && r.basis === rowBasis);
+        const scale = figure.scale ?? 1;
+        return (
+          printedAlikeByAnotherFinal(statementReceipts, options.documentId, figure, (v, from) =>
+            (v * convertUnit(1, asStatementUnit(from as StatementUnit) ?? 'CRORE', 'CRORE')) / scale) ||
+          secondSiteConfirms(witness, {
+            periodEnd: prior?.periodEnd ?? `${year}-03-31`,
+            basis: rowBasis,
+            column: figure.column,
+            crore: figure.incoming * scale,
+          })
+        );
+      });
+      for (const cell of judged.held) heldCells.add(cell);
       // Where a draft record judges the column, this read is judged afresh; a stored figure is no draft record.
-      for (const h of heldBefore) if (!draftPrinted.has(h.column)) heldCells.add(h.cell);
+      // Beside a scanned draft the whole hold is judged afresh, so a confirmation that arrives later releases it (OD-376).
+      if (!hasScannedDraft(statementReceipts)) {
+        for (const h of heldBefore) if (!draftPrinted.has(h.column)) heldCells.add(h.cell);
+      }
       for (const cell of heldCells) {
-        skippedFailedCheck.push(`financial_statements FY${cell.replace(':', '/').replace('|', ' ')} (about 10x or more from the draft's figure; held blank)`);
+        const why = judged.unconfirmed.has(cell)
+          ? "about 10x or more from a scanned draft's figure and nothing else confirms its unit"
+          : "about 10x or more from the draft's figure";
+        skippedFailedCheck.push(`financial_statements FY${cell.replace(':', '/').replace('|', ' ')} (${why}; held blank)`);
       }
     }
     // E-DOC-pr2: what is about to be stored is compared with a second site's table (up to 30 days after listing).
-    const witness = deps.secondSiteFetch && fyKeys.size > 0 ? await loadWitness(existing, deps.secondSiteFetch) : null;
     if (witness) {
       secondSite = createSecondSiteCheck({
         witness,
