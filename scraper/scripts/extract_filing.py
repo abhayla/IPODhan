@@ -1949,9 +1949,6 @@ def _emit_advert_table_holding(emit, table, floor, cap):
                          ("promoter_group_holding_post_pct_at_cap", 2)):
         value = post_issue_holding.advert_group_pct(table, column)
         emit.put(name, value, page, check, (True, "%s + %s" % (a[column][1], table["group"][column][1])))
-    if floor is not None and floor == cap:
-        value = post_issue_holding.advert_group_pct(table, 2)
-        emit.put("promoter_group_holding_post_pct", value, page, check, (True, "one price: %s" % value))
 
 
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):

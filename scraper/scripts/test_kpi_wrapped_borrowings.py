@@ -44,3 +44,8 @@ def test_one_printing_alone_still_gives_no_figure():
 
 def test_a_figure_the_balance_sheet_does_not_add_up_to_is_not_filed():
     assert borrowings((30, HEADING), (31, SUMMARY.replace("8,277.54 7,970.96 5,747.65 6,566.02", "8,000.00 7,000.00 5,000.00 6,000.00")), (332, BALANCE_SHEET)) == {}
+
+
+def test_a_carried_heading_is_not_trusted_against_a_balance_sheet_with_no_dates():
+    undated = BALANCE_SHEET.replace("Note August 31, 2026 March 31, 2026 March 31, 2025 March 31, 2024\n", "")
+    assert borrowings((30, HEADING), (31, SUMMARY), (332, undated)) == {}

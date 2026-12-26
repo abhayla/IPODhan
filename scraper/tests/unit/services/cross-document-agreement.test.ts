@@ -318,6 +318,11 @@ describe('cross-document agreement — units (MAJOR-3)', () => {
     expect(decidePairedPersist(r)).toEqual({ proceed: true, exitCode: 0, reason: null, withhold: [] });
   });
 
+  it('does not refuse an offer document with no unit when the advert states no amounts to compare', () => {
+    const r = checkCrossDocumentAgreement({}, { pat_by_fy: { '2026': 1047.88 } }, undefined, 'PRICE_BAND_AD', 'RHP', 'LAKH', null);
+    expect(decidePairedPersist(r).proceed).toBe(true);
+  });
+
   it('withholds only the money series when the advert has amounts and no unit', () => {
     const r = paired(
       { pat_by_fy: { '2026': 1047.88 }, eps_basic_by_fy: { '2026': 12.78 } },

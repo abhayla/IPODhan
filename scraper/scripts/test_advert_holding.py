@@ -55,9 +55,9 @@ def test_a_price_band_never_gives_one_figure_after_the_issue():
     assert value(fields(OSWAL), "promoter_group_holding_post_pct") is None
 
 
-def test_one_price_gives_the_figure_after_the_issue():
+def test_one_price_adds_no_after_issue_figure_from_an_advert():
     out = fields(OSWAL, price="PRICE BAND: 106 TO 106 PER EQUITY SHARE OF FACE VALUE OF 5 EACH.")
-    assert value(out, "promoter_group_holding_post_pct") == 75.03
+    assert value(out, "promoter_group_holding_post_pct") is None
 
 
 def test_encube_sub_totals_with_ocr_marks_are_read():
