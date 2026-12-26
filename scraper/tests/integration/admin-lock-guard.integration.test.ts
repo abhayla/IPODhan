@@ -4,6 +4,7 @@
  * guard fails here. Run against a disposable database (docs/ops/prod-ops-recipes.md §7).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { getTableColumns, getTableName } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -163,5 +164,90 @@ describe.skipIf(!DATABASE_URL)('admin lock guard', () => {
     const found = await rows(sql`SELECT field_name, old_value FROM locked_write_attempts WHERE ipo_id = ${IPO}::uuid AND mode = 'drift'`);
     expect(found).toEqual([{ field_name: 'companyName', old_value: 'What The Admin Saved Ltd' }]);
     await db.execute(sql`DELETE FROM audit_logs WHERE ipo_id = ${IPO}::uuid`);
+  });
+});
+
+/** Runs `body` in a transaction that is always rolled back, so dropped triggers and new roles never stay. */
+async function rolledBack(body: (tx: any) => Promise<void>): Promise<void> {
+  const undo = new Error('rollback');
+  await db.transaction(async (tx: any) => {
+    await body(tx);
+    throw undo;
+  }).catch((err: unknown) => { if (err !== undo) throw err; });
+}
+
+const guardTriggers = async (tx: any) =>
+  (await tx.execute(sql`SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+    WHERE t.tgname = 'admin_lock_guard'`)).rows.map((r: any) => r.relname as string);
+
+const dropGuard = async (tx: any, names: string[]) => {
+  for (const name of names) await tx.execute(sql.raw(`DROP TRIGGER admin_lock_guard ON ${name}`));
+};
+
+const install = async (tx: any) =>
+  (await tx.execute(sql`SELECT install_admin_lock_guard() AS out`)).rows[0].out as string;
+
+describe.skipIf(!DATABASE_URL)('admin lock guard install without trigger rights', () => {
+  it('skips, names the tables and creates no trigger; succeeds again for a role that has the right', async () => {
+    await rolledBack(async (tx) => {
+      const all = await guardTriggers(tx);
+      await dropGuard(tx, all);
+      await tx.execute(sql`CREATE ROLE lock_guard_no_trigger NOLOGIN`);
+      // One table granted: a partial right must not install a partial guard.
+      await tx.execute(sql`GRANT TRIGGER ON ipos TO lock_guard_no_trigger`);
+      await tx.execute(sql`SET LOCAL ROLE lock_guard_no_trigger`);
+      const out = await install(tx);
+      await tx.execute(sql`RESET ROLE`);
+      expect(out).toContain('skipped: no TRIGGER right on ');
+      expect(out).toContain('documents');
+      expect(out).not.toMatch(/\bipos\b/);
+      expect(await guardTriggers(tx)).toEqual([]);
+
+      expect(await install(tx)).toBe('installed');
+      expect((await guardTriggers(tx)).sort()).toEqual(all.sort());
+    });
+  });
+});
+
+/** The nightly check as written in scripts/audit-detection-floor.mjs, run against this database. */
+async function nightlyCheck(tx: any) {
+  const src = readFileSync(new URL('../../../scripts/audit-detection-floor.mjs', import.meta.url), 'utf8');
+  const fn = src.match(/^async function checkD_lockGuardInstalled\(\) \{[\s\S]*?^\}/m)?.[0];
+  expect(fn, 'checkD_lockGuardInstalled not found in the audit script').toBeTruthy();
+  const recorded: { status: string; detail: string }[] = [];
+  const alerts: string[] = [];
+  const check = new Function('q', 'record', 'notify', `return ${fn}`)(
+    async (text: string) => (await tx.execute(sql.raw(text))).rows,
+    (_id: string, _text: string, status: string, detail: string) => recorded.push({ status, detail }),
+    (_id: string, severity: string, _key: string, title: string) => alerts.push(`${severity} ${title}`)
+  );
+  await check();
+  return { recorded, alerts };
+}
+
+describe.skipIf(!DATABASE_URL)('nightly check d_lock_guard_installed', () => {
+  it('passes and stays quiet when the guard is on every table', async () => {
+    await rolledBack(async (tx) => {
+      expect(await nightlyCheck(tx)).toEqual({ recorded: [{ status: 'PASS', detail: '9 of 9 triggers present' }], alerts: [] });
+    });
+  });
+
+  it.each([['one table', 1, 8], ['every table', 9, 0]])(
+    'fails and raises a P1 when the guard is missing on %s',
+    async (_label, dropped, left) => {
+      await rolledBack(async (tx) => {
+        await dropGuard(tx, (await guardTriggers(tx)).slice(0, dropped));
+        const { recorded, alerts } = await nightlyCheck(tx);
+        expect(recorded).toEqual([{ status: 'FAIL', detail: `${left} of 9 triggers present` }]);
+        expect(alerts).toEqual(['P1 admin-lock guard is not installed on every table']);
+      });
+    }
+  );
+
+  it('fails when a trigger is present but disabled', async () => {
+    await rolledBack(async (tx) => {
+      await tx.execute(sql`ALTER TABLE ipos DISABLE TRIGGER admin_lock_guard`);
+      expect((await nightlyCheck(tx)).recorded).toEqual([{ status: 'FAIL', detail: '8 of 9 triggers present' }]);
+    });
   });
 });

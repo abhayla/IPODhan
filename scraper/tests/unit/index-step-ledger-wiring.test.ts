@@ -86,6 +86,8 @@ vi.mock('@ipodhan/shared/db/schema', () => ({
   scraperLogs: { createdAt: 'created_at' },
   scraperSteps: { __table: 'scraper_steps' },
 }));
+const alertHeldMock = vi.hoisted(() => vi.fn().mockResolvedValue(0));
+vi.mock('../../src/services/held-status-alert.js', () => ({ alertHeldStatusContradictions: alertHeldMock }));
 vi.mock('drizzle-orm', () => ({ lt: vi.fn() }));
 
 describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', () => {
@@ -112,6 +114,17 @@ describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', 
     process.env = { ...originalEnv };
     vi.unstubAllGlobals();
     exitSpy.mockRestore();
+  });
+
+  it('hands the status-update result to the held-status alert (OD-354)', async () => {
+    const data = { heldContradictions: [{ id: 'i1', slug: 'x-ltd', companyName: 'X Ltd', held: 'OPEN', byDates: 'CLOSED' }] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data }) }));
+    const { main } = await import('../../src/index.js');
+
+    await main();
+
+    expect(alertHeldMock).toHaveBeenCalledTimes(1);
+    expect(alertHeldMock).toHaveBeenCalledWith(data);
   });
 
   it('writes exactly one scraper_steps row per STEP_NAMES entry, all sharing one cycleId', async () => {
