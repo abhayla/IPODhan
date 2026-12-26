@@ -56,11 +56,31 @@ export function needsFixKind(title, filenames = []) {
     && filenames.some((f) => /^(scraper\/(src|scripts)|packages\/shared\/src)\//.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
 }
 
-export function paperworkErrors({ body, title, filenames }, computed) {
+// A data fault once fixed must not return unnoticed (D164, row E-findings-into-specs): a PR that changes the scraper,
+// the write path or a document reader records the case in its module spec, or says why not.
+export const SPEC_CASE_SINCE = '2026-12-26T12:00:00Z';
+const MODULE_SPEC = /^docs\/modules\/(write-path|identity|document-reading)-spec\.md$/;
+const SPEC_CASE_CODE = /^(scraper\/src\/|scraper\/scripts\/(?:.*\/)?(?!test_)[^/]+\.py$|packages\/shared\/src\/(write-path|repositories)\/)/;
+
+export function needsSpecCase({ body, filenames = [], createdAt }) {
+  const code = filenames.some((f) => SPEC_CASE_CODE.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
+  if (!code || filenames.some((f) => MODULE_SPEC.test(f))) return false;
+  const text = cleanBody(body).text ?? '';
+  if (/^\s{0,3}spec case\s*:\s*none\b[\s.,:;\u2013\u2014-]+[A-Za-z0-9]/im.test(text)) return false;
+  // A group PR carries members that each passed this check or were exempt from it.
+  if (/^\s{0,3}group members\s*:/im.test(text)) return false;
+  // PRs already open with a review PASS when the rule arrived are not held back.
+  return !(createdAt && Date.parse(createdAt) < Date.parse(SPEC_CASE_SINCE) && /^\s{0,3}review\s*:\s*PASS\b/im.test(text));
+}
+
+export function paperworkErrors({ body, title, filenames, createdAt }, computed) {
   const errors = [];
   if (computed.rank === 2 && !hasSelfCheck(body)) errors.push("tier 1 needs a 'Self-check' section in the PR body (rule R9)");
   if (needsFixKind(title, filenames) && !/^\s{0,3}fix kind\s*:\s*(LIVE-PATH|REPAIR|BOTH)\b/im.test(cleanBody(body).text ?? '')) {
     errors.push("a data fix needs the line 'Fix kind: LIVE-PATH | REPAIR | BOTH'");
+  }
+  if (needsSpecCase({ body, filenames, createdAt })) {
+    errors.push("record the case in docs/modules/{write-path,identity,document-reading}-spec.md, or add the line 'Spec case: none - <why>'");
   }
   return errors;
 }

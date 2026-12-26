@@ -244,5 +244,5 @@ test('paperwork is asked at merge only of PRs opened from 28 Dec', () => {
   const bare = `Review tier: 1\nTracker row: B26\nReview: PASS @ ${SHA.slice(0, 12)}`;
   assert.equal(at('2026-12-27T10:00:00Z', bare), '');
   assert.match(at('2026-12-28T10:00:00Z', bare), /Self-check.*Fix kind/);
-  assert.equal(at('2026-12-28T10:00:00Z', `${bare}\nFix kind: BOTH\nSelf-check: n/a: gate only`), '');
+  assert.equal(at('2026-12-28T10:00:00Z', `${bare}\nFix kind: BOTH\nSpec case: none - gate only\nSelf-check: n/a: gate only`), '');
 });
