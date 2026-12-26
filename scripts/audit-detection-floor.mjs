@@ -1684,6 +1684,20 @@ async function checkD_hiddenIpoChildWrites() {
   record('d_hidden_ipo_child_writes', text, v.status, v.detail);
 }
 
+// OD-354: the migration skips the guard's triggers, with only a warning, when it lacks TRIGGER rights.
+async function checkD_lockGuardInstalled() {
+  const id = 'd_lock_guard_installed';
+  const text = 'the admin-lock guard trigger is on all nine admin-editable tables (OD-354)';
+  const table = await q(`SELECT 1 FROM information_schema.tables WHERE table_name = 'lock_guard_settings'`);
+  if (table.length === 0) {
+    record('d_lock_guard_installed', text, 'UNVERIFIABLE', 'lock_guard_settings not present on this database (OD-354 migration not applied)');
+    return;
+  }
+  const [{ n }] = await q(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'admin_lock_guard' AND tgenabled <> 'D'`);
+  if (n !== 9) notify(id, 'P1', 'guard', 'admin-lock guard is not installed on every table', `${n} of 9 triggers; run SELECT install_admin_lock_guard() after granting TRIGGER`);
+  record('d_lock_guard_installed', text, n === 9 ? 'PASS' : 'FAIL', `${n} of 9 triggers present`);
+}
+
 // #1304 M1 (§2.9, clarified 2026-10-01): a POSTPONED IPO whose postponement time is unknown
 // (ipos.postponed_at NULL) never gets the automatic relaunch clear, so it is listed here for the admin
 // by slug. The trigger ipos_stamp_postponed_at must exist, or every new postponement stays unknown.
@@ -5087,6 +5101,7 @@ async function main() {
   await runCheck(checkUpcomingSourceDrift, ['c_upcoming_source_drift']);
   await runCheck(checkD, ['d_lot_band_window', 'd_corporate_action_shape']);
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
+  await runCheck(checkD_lockGuardInstalled, ['d_lock_guard_installed']);
   await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
   await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
   await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);

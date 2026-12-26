@@ -22,7 +22,7 @@ Limits: if `ipodhan_app` owns a guarded table it can GRANT itself back, so the l
 
 ## Admin-lock guard (OD-354)
 
-A second, separate protection. The W12 lock above decides WHO may write a table; this decides which locked VALUES may not change. Trigger `admin_lock_guard` on the nine admin-editable tables, installed by the Drizzle migration, so it needs no paste.
+A second, separate protection. The W12 lock above decides WHO may write a table; this decides which locked VALUES may not change. Trigger `admin_lock_guard` on the nine admin-editable tables, installed by the Drizzle migration, so it needs no paste. If the migrating role lacks TRIGGER rights the migration skips the triggers with a warning; the nightly check `d_lock_guard_installed` reports it, and `SELECT install_admin_lock_guard();` installs them after the grant.
 
 - Mode is one row in `lock_guard_settings`. It starts as `log`: each attempt is recorded and the write goes through.
 - Read the attempts: `SELECT created_at, table_name, field_name, old_value, new_value, program, statement FROM locked_write_attempts ORDER BY id DESC LIMIT 50;`

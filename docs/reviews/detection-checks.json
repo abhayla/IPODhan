@@ -359,6 +359,14 @@
       "unverifiableWhen": "never \\u2014 always runs against the ipos table"
     },
     {
+      "id": "d_lock_guard_installed",
+      "findingClass": "the database guard on admin-locked values (OD-354) is missing from a table: the migration skips it with only a warning when the migrating role lacks TRIGGER rights",
+      "round7Findings": [],
+      "failThreshold": "fewer than 9 enabled triggers named admin_lock_guard",
+      "severity": "P1",
+      "unverifiableWhen": "lock_guard_settings does not exist (the OD-354 migration is not applied on this database)"
+    },
+    {
       "id": "d_lone_leg_below_total",
       "findingClass": "a lone fresh or OFS leg stored below the whole issue by a retired unmarked document read (Glass Wall fresh 260 cr vs issue 427.89 cr; reference 60 cr)",
       "round7Findings": [],

@@ -82,15 +82,32 @@ BEGIN
   RETURN NEW;
 END
 $$;--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipos FOR EACH ROW EXECUTE FUNCTION admin_lock_guard();--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipo_details FOR EACH ROW EXECUTE FUNCTION admin_lock_guard();--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON financial_data FOR EACH ROW EXECUTE FUNCTION admin_lock_guard();--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON listing_performance FOR EACH ROW EXECUTE FUNCTION admin_lock_guard();--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipo_financials FOR EACH ROW EXECUTE FUNCTION admin_lock_guard();--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipo_scores FOR EACH ROW EXECUTE FUNCTION admin_lock_guard();--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION admin_lock_guard('id');--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON peer_companies FOR EACH ROW EXECUTE FUNCTION admin_lock_guard('normalized_name');--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipo_valuation FOR EACH ROW EXECUTE FUNCTION admin_lock_guard('pricing_event');--> statement-breakpoint
+-- The triggers need TRIGGER rights on all nine tables. Without them the guard is skipped with a
+-- warning (the deploy goes on); after a grant, run: SELECT install_admin_lock_guard();
+CREATE OR REPLACE FUNCTION install_admin_lock_guard() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  missing text;
+  t record;
+BEGIN
+  SELECT string_agg(x.tbl, ', ') INTO missing
+    FROM (VALUES ('ipos'), ('ipo_details'), ('financial_data'), ('listing_performance'), ('ipo_financials'),
+                 ('ipo_scores'), ('documents'), ('peer_companies'), ('ipo_valuation')) AS x(tbl)
+   WHERE NOT has_table_privilege(current_user, x.tbl, 'TRIGGER');
+  IF missing IS NOT NULL THEN
+    RAISE WARNING 'admin_lock_guard NOT INSTALLED: % has no TRIGGER right on %', current_user, missing;
+    RETURN 'skipped: no TRIGGER right on ' || missing;
+  END IF;
+  FOR t IN SELECT * FROM (VALUES ('ipos', ''), ('ipo_details', ''), ('financial_data', ''), ('listing_performance', ''),
+                                 ('ipo_financials', ''), ('ipo_scores', ''), ('documents', 'id'),
+                                 ('peer_companies', 'normalized_name'), ('ipo_valuation', 'pricing_event')) AS v(tbl, key)
+  LOOP
+    EXECUTE format('CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION admin_lock_guard(%s)',
+                   t.tbl, CASE WHEN t.key = '' THEN '' ELSE quote_literal(t.key) END);
+  END LOOP;
+  RETURN 'installed';
+END
+$$;--> statement-breakpoint
+SELECT install_admin_lock_guard();--> statement-breakpoint
 -- What was already different when the guard arrived: each locked field whose stored value is not the
 -- value the admin last saved (audit_logs). Listed as mode 'drift' (old = admin's, new = stored).
 -- Nothing is changed. Safe to run again by hand: SELECT admin_lock_drift();
