@@ -18,6 +18,7 @@
  * job's verifier hint.
  */
 
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from '../services/one-day-exchange-window.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '../utils/logger.js';
 import type { ScrapedIPO } from '../utils/validators.js';
@@ -384,6 +385,11 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         const { filtered } = await c.fieldProtection.filterProtectedFields(existing.id, 'ipos', payload, source);
         fields = fields.filter((f) => f in filtered);
         if (fields.length === 0) return 'skipped';
+      }
+
+      if (refusesOneDayWindow(source, payload, existing)) {
+        await reportRefusedWindow(source, payload, existing!);
+        fields = Object.keys(withoutRefusedWindow(Object.fromEntries(fields.map((f) => [f, (payload as any)[f]]))));
       }
 
       if (existing) c.decisionProvenance?.take(existing.id);

@@ -1,0 +1,132 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { Pool } from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { eq } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
+import { IPORepository } from '@ipodhan/shared/repositories';
+import { mapBSEToScrapedIPO } from '../../src/scrapers/bse-api-scraper';
+
+/**
+ * E-utazzo-dates-conflict: BSE's record 8177 for Utazzo Services states 24 Dec to 24 Dec while the final
+ * prospectus states 28 to 30 Dec. A one-day exchange window must never replace a longer stored window.
+ * The two BSE write doors are driven for real against ipodhan_test.
+ */
+const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [], scan: async () => ['0', []] };
+// The production flag set for the write path (PROD-REQUIRED-TRUE), set before the modules read it.
+vi.hoisted(() => {
+  Object.assign(process.env, { ENABLE_DATA_CONSOLIDATION: 'true', CONSOLIDATION_PERCENTAGE: '100', ENABLE_SOURCE_TRACKING: 'true', ENABLE_CONFLICT_DETECTION: 'true' });
+});
+vi.mock('@ipodhan/shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@ipodhan/shared')>()),
+  getRedisClient: () => noRedis,
+}));
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const IPO = '00000000-0000-4000-8000-000000081770';
+const NAME = 'Zzqoneday Services Limited';
+
+const bseRecord = (start: string, end: string) =>
+  mapBSEToScrapedIPO(
+    { Scrip_name: NAME, Start_Dt: `${start}T00:00:00`, End_Dt: `${end}T00:00:00`, Status: 'L', IR_flag: 'FPO', IR_FLAG_FULL: 'Fixed Price', IPO_NO: 8177, Scrip_cd: 0 },
+    { IPO_NO: '8177', ScripCode: '', ScripName: NAME, Symbol: '', Issue_Period: '', Issue_Size_No_of_shares: '2776000', Price_Band: '63.00', Face_Value: '10.00', Market_Lot: '2000' }
+  );
+
+let pool: Pool;
+let db: ReturnType<typeof drizzle<typeof schema>>;
+const repo = () => new IPORepository(db as never, noRedis as never);
+
+async function stored() {
+  const [r] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, IPO));
+  return { openDate: r.openDate, closeDate: r.closeDate, status: r.status };
+}
+
+describe.skipIf(!DATABASE_URL)('a one-day exchange window never replaces a longer stored window (ipodhan_test)', () => {
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
+    db = drizzle(pool, { schema });
+  });
+  afterAll(async () => {
+    if (db) await db.delete(schema.ipos).where(eq(schema.ipos.id, IPO));
+    await pool?.end();
+  });
+  beforeEach(async () => {
+    await db.delete(schema.ipos).where(eq(schema.ipos.id, IPO));
+    await db.insert(schema.ipos).values({
+      id: IPO, companyName: NAME, slug: 'zzqoneday-services-limited', segment: 'SME', offeringType: 'IPO', status: 'UPCOMING',
+      sector: 'Services', openDate: '2026-12-28', closeDate: '2026-12-30', priceRangeMin: '63', priceRangeMax: '63', lotSize: 2000,
+    } as never);
+    await db.insert(schema.fieldSources).values(
+      ['openDate', 'closeDate'].map((fieldName) => ({ ipoId: IPO, tableName: 'ipos', rowKey: '', fieldName, source: 'CHITTORGARH', confidence: 100 })) as never
+    );
+  });
+
+  const untouched = { openDate: '2026-12-28', closeDate: '2026-12-30', status: 'UPCOMING' };
+
+  it('persister door (upsertIPO)', async () => {
+    const { upsertIPO } = await import('../../src/services/data-persister');
+    await upsertIPO(repo(), bseRecord('2026-12-24', '2026-12-24'), 'BSE', (await repo().findByIdUncached(IPO)) as never);
+    expect(await stored()).toEqual(untouched);
+  });
+
+  it('consolidation door (consolidatedUpsertIPO)', async () => {
+    const { createConsolidationOrchestrator, buildConsolidationDeps } = await import('../../src/services/consolidation-factory');
+    const orchestrator = createConsolidationOrchestrator(repo(), buildConsolidationDeps(db, noRedis), noRedis as never);
+    await orchestrator.consolidatedUpsertIPO(bseRecord('2026-12-24', '2026-12-24'), 'BSE', 100, (await repo().findByIdUncached(IPO)) as never);
+    expect(await stored()).toEqual(untouched);
+  });
+
+  async function sourcedBy(source: string) {
+    await db.update(schema.fieldSources).set({ source } as never).where(eq(schema.fieldSources.ipoId, IPO));
+  }
+  async function scrape(times: number) {
+    const { createConsolidationOrchestrator, buildConsolidationDeps } = await import('../../src/services/consolidation-factory');
+    const orchestrator = createConsolidationOrchestrator(repo(), buildConsolidationDeps(db, noRedis), noRedis as never);
+    for (let i = 0; i < times; i += 1) {
+      await orchestrator.consolidatedUpsertIPO(bseRecord('2026-12-24', '2026-12-24'), 'BSE', 100, (await repo().findByIdUncached(IPO)) as never);
+    }
+  }
+
+  it('repeated cycles (the same BSE record three times) over website dates', async () => {
+    await scrape(3);
+    expect(await stored()).toEqual(untouched);
+  });
+
+  it('stored dates that BSE itself set earlier', async () => {
+    await sourcedBy('BSE');
+    await scrape(1);
+    expect(await stored()).toEqual(untouched);
+  });
+
+  it('stored dates from the document', async () => {
+    await sourcedBy('DRHP');
+    await scrape(3);
+    expect(await stored()).toEqual(untouched);
+  });
+
+  it('an issue already open stays OPEN through repeated reads (persister door)', async () => {
+    await db.update(schema.ipos).set({ status: 'OPEN' } as never).where(eq(schema.ipos.id, IPO));
+    const { upsertIPO } = await import('../../src/services/data-persister');
+    for (let i = 0; i < 3; i += 1) {
+      await upsertIPO(repo(), bseRecord('2026-12-24', '2026-12-24'), 'BSE', (await repo().findByIdUncached(IPO)) as never);
+    }
+    expect(await stored()).toEqual({ ...untouched, status: 'OPEN' });
+  });
+
+  it('the refusal is on record for a check to report', async () => {
+    await scrape(3);
+    const rows = await db.select().from(schema.dataConflicts).where(eq(schema.dataConflicts.ipoId, IPO));
+    const refused = rows.filter((r) => r.resolutionReason === 'ONE_DAY_EXCHANGE_WINDOW_REFUSED');
+    expect(refused.map((r) => [r.fieldName, r.value1, r.value2, r.resolvedSource]).sort()).toEqual([
+      ['closeDate', '2026-12-30', '2026-12-24', 'CHITTORGARH'],
+      ['openDate', '2026-12-28', '2026-12-24', 'CHITTORGARH'],
+    ]);
+  });
+
+  it('a longer exchange window still moves the dates (not over-blocked)', async () => {
+    const { createConsolidationOrchestrator, buildConsolidationDeps } = await import('../../src/services/consolidation-factory');
+    const orchestrator = createConsolidationOrchestrator(repo(), buildConsolidationDeps(db, noRedis), noRedis as never);
+    await db.update(schema.fieldSources).set({ source: 'BSE' } as never).where(eq(schema.fieldSources.ipoId, IPO));
+    await orchestrator.consolidatedUpsertIPO(bseRecord('2026-12-29', '2026-12-31'), 'BSE', 100, (await repo().findByIdUncached(IPO)) as never);
+    expect(await stored()).toMatchObject({ openDate: '2026-12-29', closeDate: '2026-12-31' });
+  });
+});

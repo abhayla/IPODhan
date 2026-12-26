@@ -16,6 +16,7 @@
  * 8. Release lock
  */
 
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
 import { recordDeferredFailures, logUndeliveredFailures } from './new-ipo-failure-records.js';
 import type {
   IPORepository,
@@ -321,6 +322,10 @@ export class DataConsolidationOrchestrator {
       // The update is built on the row as stored now, never on the cached copy identity resolution gave.
       const existingIPO = await freshIpoRow(this.ipoRepository, resolvedIPO);
       const isNew = !existingIPO;
+      if (refusesOneDayWindow(source, scrapedIPO, existingIPO)) {
+        await reportRefusedWindow(source as 'NSE' | 'BSE', scrapedIPO, existingIPO!, { conflicts: this.dataConflictsRepository, fieldSources: this.fieldSourcesRepository });
+        scrapedIPO = withoutRefusedWindow(scrapedIPO);
+      }
 
       if (FEATURE_FLAGS.DEBUG_DATA_FLOW) {
         logger.debug({
