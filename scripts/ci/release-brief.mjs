@@ -5,6 +5,10 @@
 //
 //   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
 //       [--shadow] [--since <iso>] [--out dir] [--known-red <file>] --reviews <file> [--reviews <file> ...]
+//       --tests-prod <file> --tests-candidate <file> [--last-old-tests <file>|none]
+// --tests-* the two test result lists, one per sha (D178, release-d178.mjs): {sha, listed, declared_skipped,
+//           results: [{size: desktop|phone, name, status: passed|failed|flaky|skipped|not-run}]}.
+// --last-old-tests old-tests.json from the last release's --out folder; `none` only for the first list.
 // --known-red the exported tracker row that lists the accepted red items (D175, release-known-red.mjs). Without it
 //           a red comparison or a worse audit is a FAIL, as before.
 // --reviews the tracker's review records, exported by the thread that runs the release (release-reviews.mjs).
@@ -14,12 +18,13 @@
 //           the value check only read the public sites. Its verdict says "would be", for comparison with the release.
 // Exit 0 = GO-READY, 1 = NOT-READY, 2 = the brief could not be built.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExemptBody, isReverted, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
-import { auditRed, comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
+import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
+import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from './release-d178.mjs';
 import { exportProblem, groupMembers, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
@@ -283,9 +288,16 @@ async function changes(candidate, prodSha, reviewFiles) {
     return check('Changes without a review record', none.length ? 'FAIL' : 'PASS', [read, ...none]);
   });
 
+  const secretCheck = await guarded('Secret scan', async () => {
+    const read = [];
+    for (const p of live) read.push({ number: p.number, runs: await runsOf('secret-scan.yml', `&head_sha=${p.head.sha}`) });
+    const judged = judgeSecretScan(read);
+    return check('Secret scan', judged.ok ? 'PASS' : 'FAIL', judged.lines);
+  });
+
   const migrations = git(['diff', '--name-only', '--diff-filter=A', prodSha, candidate, '--', 'web/drizzle']).split('\n').filter((f) => f.endsWith('.sql'));
   const migrationCheck = check('Migrations, in file order', 'LISTED', migrations.length ? migrations : ['none']);
-  return { checks: [reviewCheck, revertedCheck, overlapCheck, migrationCheck], prLines };
+  return { checks: [secretCheck, reviewCheck, revertedCheck, overlapCheck, migrationCheck], prLines };
 }
 
 async function preflight(candidate, ref, shadow) {
@@ -372,16 +384,16 @@ async function auditRuns(ref, mode) {
   const staging = merged(read.staging);
   const prod = merged(read.prod);
   const { worse, shared } = compareFailures(staging, prod, failureSize);
-  const judged = worse.length ? judge('audit', auditRed(stagingLog, worse), mode.knownRed) : { ok: true, lines: [] };
+  const judged = judgeAuditFailures(staging, prod, stagingLog, mode.knownRed);
   return check(name, judged.ok ? 'PASS' : 'FAIL', [
     ...links,
     ...judged.lines,
     ...worse.map((n) => `new or larger on staging: ${n} (staging ${staging.get(n)}, production ${prod.get(n) ?? 0})`),
-    ...shared.map((n) => `failing on production too, not from this release: ${n} (staging ${staging.get(n)}, production ${prod.get(n)})`),
+    ...shared.map((n) => `failing on production too: ${n} (staging ${staging.get(n)}, production ${prod.get(n)})`),
   ]);
 }
 
-function auditProd() {
+function auditProd(known) {
   const name = 'Public-site audit (audit:prod)';
   const failures = {};
   for (const [slot, base] of [['prod', PROD], ['staging', STAGING]]) {
@@ -391,11 +403,31 @@ function auditProd() {
     const broken = finished ? auditBroken(code, failures[slot]) : `did not finish (exit ${code})`;
     if (broken) return check(name, 'FAIL', [`${slot}: ${broken}: ${out.trim().slice(-200)}`]);
   }
-  const { worse, shared } = compareFailures(failures.staging, failures.prod, failureSize);
-  return check(name, worse.length ? 'FAIL' : 'PASS', [
-    ...worse.map((n) => `new or larger on staging: ${n}: ${failures.staging.get(n)}`),
-    ...shared.map((n) => `fails on production too, not from this release: ${n}`),
-  ]);
+  const judged = judgeSiteFailures(failures.staging, failures.prod, known, failureSize);
+  return check(name, judged.ok ? 'PASS' : 'FAIL', judged.lines);
+}
+
+const readJson = (file) => (file ? JSON.parse(readFileSync(file, 'utf8')) : null);
+
+export function codeTests(args, { prodSha, candidate, knownRed }) {
+  const last = args['last-old-tests'];
+  const judged = judgeTests({
+    prod: readJson(args['tests-prod']), cand: readJson(args['tests-candidate']), prodSha, candidate, known: knownRed,
+    lastOld: last === undefined || last === 'none' ? last : readJson(last),
+  });
+  writeFileSync(`${args.out}/old-tests.json`, `${JSON.stringify({ candidate, items: judged.old }, null, 1)}\n`);
+  return check('Code tests on production and the candidate (D178)', judged.ok ? 'PASS' : 'FAIL', judged.lines);
+}
+
+async function rollback(candidate, prodSha) {
+  const refs = await api('git/matching-refs/heads/release/prod-');
+  const added = git(['diff', '--name-only', '--diff-filter=AM', prodSha, candidate, '--', 'web/drizzle']).split('\n').filter((f) => f.endsWith('.sql'));
+  const judged = judgeRollback({
+    ancestor: isAncestor(prodSha, candidate),
+    branches: refs.filter((r) => r.object.sha === prodSha).map((r) => r.ref.replace('refs/heads/', '')),
+    migrations: added.map((file) => ({ file, sql: git(['show', `${candidate}:${file}`]) })),
+  });
+  return check('Rollback', judged.ok ? 'PASS' : 'FAIL', judged.lines);
 }
 
 function values(outDir) {
@@ -428,6 +460,7 @@ async function main() {
       candidate: { type: 'string' }, ref: { type: 'string', default: 'main' }, 'prod-sha': { type: 'string' },
       shadow: { type: 'boolean', default: false }, since: { type: 'string' }, out: { type: 'string', default: 'release-brief' },
       reviews: { type: 'string', multiple: true, default: [] }, 'known-red': { type: 'string' },
+      'tests-prod': { type: 'string' }, 'tests-candidate': { type: 'string' }, 'last-old-tests': { type: 'string' },
     },
   });
   if (!args.candidate || !process.env.GH_TOKEN) {
@@ -458,7 +491,9 @@ async function main() {
   checks.push(await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, shadow)));
   checks.push(await guarded('400-day comparison (staging against production)', () => comparison(args.ref, mode)));
   checks.push(await guarded('Coverage and substance audits', () => auditRuns(args.ref, mode)));
-  checks.push(await guarded('Public-site audit (audit:prod)', auditProd));
+  checks.push(await guarded('Public-site audit (audit:prod)', () => auditProd(mode.knownRed)));
+  checks.push(await guarded('Code tests on production and the candidate (D178)', () => codeTests(args, mode)));
+  checks.push(await guarded('Rollback', () => rollback(candidate, prodSha)));
   checks.push(await guarded('Value check of every value the release changes (D143)', () => values(args.out)));
   checks.push(noGmp());
   checks.push(...change.checks);
