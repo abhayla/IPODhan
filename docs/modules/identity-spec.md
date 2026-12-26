@@ -50,3 +50,17 @@ Seen while checking prices: the listing details block prints the price as "openi
 ## 4. Keeping this current
 
 Every module 2 decision is listed above by its D number. The daily check should compare the tracker's M-ID `designlog` entries with the numbers here and report any that is missing (proposed, not wired). A PR that changes a rule here edits this file in the same PR.
+
+## 5. Faults found on real pages since 23 December 2026 (D164)
+
+Each line is a rule with its proof: the expected result holds for every IPO. State read 26 Dec 2026, 15:00 IST, against production `72394a3239` and release C39 (PR 2334); release C38 went live later on 26 Dec (`bb49d69791`), and its states read "live". A test under "PR n" exists only on that branch. Review-only cases say so. A PR that fixes a data fault adds or updates its line here.
+
+| Case | What went wrong | Cause | Expected for every IPO | Test that proves it | State | Row |
+|---|---|---|---|---|---|---|
+| Oswal Cables, Shriram Food, issue split | Fresh and OFS blank | Right page refused for lack of a second identifier | A page that scores as the right one is accepted | `filing-persister-second-site.test.ts`: a listed IPO, or one with no page link, is not checked | live | E-link-check-refuses-good-pages |
+| Waterways, AceVector | Chittorgarh match refused | A split reissued the ISIN; a bracketed trade name scored low | Both ISINs and the bracketed name match | `link-and-proof.test.ts`: does not count a reissued equity ISIN of the same issuer against the page | PR 2292, after 27 Dec | E-stored-isin-wrong |
+| Sobo Films, listing price and codes | No symbol, ISIN, BSE code or price | Key fill needed a second ISIN a new SME listing has not | The exchange's own daily file proves a new listing | `listing-debut-key.integration.test.ts`: stores the BSE code and ISIN of a just-listed IPO, with the file as its source | PR 2214, after 27 Dec | E-listed-second-source |
+| ISIN (review) | A draft's ISIN is kept when the final document prints another | Write-once | The final document's ISIN wins | no test yet | not fixed | E-isin-draft-kept |
+| All NSE reads | NSE redirected to another host; a non-list answer counted as success | Final host never checked | A read from an unexpected host or shape is a failure | `nse-redirect-guard-reads.test.ts`: refuses a redirect to another host without requesting it | release C39 (27 Dec) | E-nse-host-redirect |
+
+Already stated in this spec, so not repeated: E-listing-price-no-identity (§3 item 3); E-typo-twin (§3 item 1b).
