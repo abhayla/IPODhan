@@ -1780,7 +1780,7 @@ async function upsertIPOInScope(
       // Every merge, guard and write below builds on the row as stored now, never on a cached copy.
       existingIPO = await freshIpoRow(ipoRepository, existingIPO);
       if (refusesOneDayWindow(source, scrapedIPO, existingIPO)) {
-        await reportRefusedWindow(source as 'NSE' | 'BSE', scrapedIPO, existingIPO!, { conflicts: getDataConflictsRepository(), fieldSources: getFieldSourcesRepository() });
+        reportRefusedWindow(source as 'NSE' | 'BSE', scrapedIPO, existingIPO!);
         scrapedIPO = withoutRefusedWindow(scrapedIPO);
       }
 

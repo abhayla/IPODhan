@@ -388,7 +388,7 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
       }
 
       if (refusesOneDayWindow(source, payload, existing)) {
-        await reportRefusedWindow(source, payload, existing!);
+        reportRefusedWindow(source, payload, existing!);
         fields = Object.keys(withoutRefusedWindow(Object.fromEntries(fields.map((f) => [f, (payload as any)[f]]))));
       }
 

@@ -264,7 +264,7 @@ export class NseFieldFetcherState {
 async function refusedNseWindow(deps: NseFetcherDeps, ipoId: string, row: BiddingWindow): Promise<boolean> {
   const stored = (await deps.ipoRepository.findById(ipoId)) as StoredWindow | null;
   if (!refusesOneDayWindow('NSE', row, stored)) return false;
-  await reportRefusedWindow('NSE', row, stored!);
+  reportRefusedWindow('NSE', row, stored!);
   return true;
 }
 
@@ -362,7 +362,7 @@ function answerFromDetail(
         const { openDate, closeDate } = parse.fields;
         const window = { openDate: 'value' in openDate ? openDate.value : null, closeDate: 'value' in closeDate ? closeDate.value : null };
         if (refusesOneDayWindow('NSE', window, read.ipo)) {
-          void reportRefusedWindow('NSE', window, read.ipo);
+          reportRefusedWindow('NSE', window, read.ipo);
           return { outcome: 'NOT_AVAILABLE_YET' };
         }
       }

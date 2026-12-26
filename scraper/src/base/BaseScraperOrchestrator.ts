@@ -45,7 +45,8 @@ import {
 import { withSourceKeyLineage } from '@ipodhan/shared/repositories';
 import logger from '../utils/logger.js';
 import { upsertIPO, createSubscriptionSnapshot, normalizeCompanyNameForMatching, computeIpoIdentitySlug } from '../services/data-persister.js';
-import { ROW_REREAD_FAILED } from '../services/fresh-ipo-row.js';
+import { ROW_REREAD_FAILED, freshIpoRow } from '../services/fresh-ipo-row.js';
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from '../services/one-day-exchange-window.js';
 import { recordDocumentSourceHints } from '../services/data-persister.js';
 import { CacheInvalidator } from '../scheduler/cache-invalidator.js';
 import { scraperFailureTracker } from '../services/scraper-failure-tracker.js';
@@ -711,14 +712,25 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     let filteredIPOData = validatedIPO;
 
     if (ipoId) {
+      // E-utazzo-dates-conflict: judged before the filter below, which drops admin-held dates and would
+      // leave the status read off a refused one-day window to be written on its own.
+      let judgedIPO = validatedIPO;
+      const exchangeRecord = scraperName === 'NSE' || scraperName === 'BSE';
+      const storedRow = exchangeRecord ? await freshIpoRow(this.ipoRepository, existingIPO) : null;
+      if (refusesOneDayWindow(scraperName, validatedIPO, storedRow)) {
+        reportRefusedWindow(scraperName as 'NSE' | 'BSE', validatedIPO, storedRow!);
+        judgedIPO = withoutRefusedWindow(validatedIPO);
+        filteredIPOData = judgedIPO;
+      }
+
       // Filter protected fields from the update data
-      const originalFieldCount = Object.keys(validatedIPO).length;
+      const originalFieldCount = Object.keys(judgedIPO).length;
 
       // FIX: Access .filtered property from the result
       const filterResult = await this.fieldProtectionService.filterProtectedFields(
         ipoId,
         'ipos',
-        validatedIPO,
+        judgedIPO,
         scraperName
       );
       filteredIPOData = filterResult.filtered as typeof validatedIPO;
