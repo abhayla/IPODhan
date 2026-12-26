@@ -76,7 +76,7 @@ export function attributeFiles(units, pulls, cwd = process.cwd()) {
   for (const unit of units) {
     const parents = git(['show', '-s', '--format=%P', unit.sha], cwd).trim().split(' ');
     if (parents.length < 2) {
-      out.push(unit);
+      out.push({ ...unit, commits: unit.sha ? [unit.sha] : [] });
       continue;
     }
     const range = new Set(git(['rev-list', '--no-merges', `${parents[0]}..${unit.sha}`], cwd).split('\n').filter(Boolean));
@@ -86,23 +86,67 @@ export function attributeFiles(units, pulls, cwd = process.cwd()) {
       .filter((m) => range.has(m.head) || (isAncestor(m.head, unit.sha, cwd) && !isAncestor(m.head, parents[0], cwd)))
       .map((m) => ({ ...m, own: git(['rev-list', '--no-merges', m.head, `^${parents[0]}`], cwd).split('\n').filter((c) => range.has(c)) }))
       .sort((a, b) => a.own.length - b.own.length || a.pr - b.pr);
+    const mark = out.length;
     const taken = new Set();
     for (const m of members) {
       const mine = m.own.filter((c) => !taken.has(c));
       mine.forEach((c) => taken.add(c));
-      if (mine.length) out.push({ pr: m.pr, files: filesOf(mine, cwd) });
+      if (mine.length) out.push({ pr: m.pr, files: filesOf(mine, cwd), commits: mine });
     }
     const rest = [...range].filter((c) => !taken.has(c));
-    if (rest.length) out.push({ pr: unit.pr, files: filesOf(rest, cwd) });
+    // The unit's own PR also gets what only a merge commit changed (a conflict fix, or work committed as a
+    // merge) and every file no member brought: a `--no-merges` reading loses both, and with them an overlap.
+    const received = new Set(out.slice(mark).flatMap((e) => e.files));
+    const inMerges = git(['log', '--merges', '--diff-merges=cc', '--format=', '--name-only', `${parents[0]}..${unit.sha}`], cwd).split('\n').filter(Boolean);
+    const restFiles = rest.length ? filesOf(rest, cwd) : [];
+    restFiles.forEach((f) => received.add(f));
+    const own = [...new Set([...restFiles, ...inMerges, ...(unit.files ?? []).filter((f) => !received.has(f))])];
+    if (own.length) out.push({ pr: unit.pr, files: own, commits: rest });
   }
   return out;
+}
+
+// A PR is reverted when nothing it wrote is left in the candidate: it added lines, none of them is there now, and
+// every line it removed is back. Short lines prove nothing, so a PR with none long enough is never called reverted.
+export function isReverted(commits, prodSha, candidate, cwd = process.cwd()) {
+  if (!commits.length) return false;
+  const changes = new Map();
+  let file = null;
+  for (const line of git(['show', '--format=', '--no-renames', '--unified=0', ...commits], cwd).split('\n')) {
+    const header = /^diff --git a\/(.+) b\/.+$/.exec(line);
+    if (header) {
+      file = header[1];
+      if (!changes.has(file)) changes.set(file, { added: new Set(), removed: new Set() });
+    } else if (file && /^[+-](?![+-]{2} )/.test(line) && line.length > 26) {
+      changes.get(file)[line[0] === '+' ? 'added' : 'removed'].add(line.slice(1));
+    }
+  }
+  const linesAt = (sha, f) => {
+    try {
+      return new Set(execFileSync('git', ['show', `${sha}:${f}`], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n'));
+    } catch {
+      return new Set(); // the file does not exist at that commit
+    }
+  };
+  let added = 0;
+  for (const [f, c] of changes) {
+    const now = linesAt(candidate, f);
+    const before = linesAt(prodSha, f);
+    for (const l of c.added) {
+      if (before.has(l)) continue;
+      added += 1;
+      if (now.has(l)) return false;
+    }
+    for (const l of c.removed) if (before.has(l) && !now.has(l)) return false;
+  }
+  return added > 0;
 }
 
 function filesOf(commits, cwd) {
   return [...new Set(git(['show', '--format=', '--name-only', ...commits], cwd).split('\n').filter(Boolean))];
 }
 
-function isAncestor(a, b, cwd) {
+export function isAncestor(a, b, cwd = process.cwd()) {
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', a, b], { cwd, stdio: 'ignore' });
     return true;

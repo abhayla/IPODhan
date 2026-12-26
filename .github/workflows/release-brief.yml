@@ -4,6 +4,8 @@ run-name: Release brief ${{ inputs.candidate }}
 # Runs every check a release needs for one candidate and writes one brief that says GO-READY or names the failing
 # check; the release review (REL) reads that brief. It starts release-preflight.yml, reference-diff-guard.yml and
 # audit-readings.yml and reads their results. It never deploys: deploy-linux.yml stays the only door, with its own gates.
+# A runner cannot read the tracker, so this workflow has no review records and its review check fails: the brief
+# that can say GO-READY is run by the release thread with --reviews (docs/ops/prod-ops-recipes.md).
 # Dispatch with candidate = the sha staging serves and ref = a branch whose head is that sha.
 # It waits on runs of the self-hosted runner, so it runs on a GitHub-hosted runner (waiting there blocks nothing).
 on:
