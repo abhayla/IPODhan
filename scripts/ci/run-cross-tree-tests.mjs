@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Row E-checks-by-area: when one tree's unit suite is skipped, its tests that read the OTHER tree still run.
+// Row E-checks-by-area: when one tree's unit suite is skipped, its tests that read the OTHER tree, or a file
+// under docs/, still run.
 // They are found by content on every run, so there is no list to keep up to date.
-//   scraper — scraper unit tests that name web/ (run when only website files changed)
-//   web     — website unit tests that name scraper/ (run when only scraper files changed)
+//   scraper — scraper unit tests that name web/ or docs/ (run when the scraper suite is skipped)
+//   web     — website unit tests that name scraper/ or docs/ (run when the website suite is skipped)
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const SUITES = {
-  scraper: { root: 'scraper', dir: 'tests/unit', reads: /['"`/]web['"`/]/, args: ['--config', 'vitest.config.ts'] },
-  web: { root: 'web', dir: 'tests/unit', reads: /scraper['"`/]/, args: [] },
+  scraper: { root: 'scraper', dir: 'tests/unit', reads: /['"`/](web|docs)['"`/]/, args: ['--config', 'vitest.config.ts'] },
+  web: { root: 'web', dir: 'tests/unit', reads: /(scraper|docs)['"`/]/, args: [] },
 };
 
 export function crossTreeTests(name, repo = process.cwd()) {

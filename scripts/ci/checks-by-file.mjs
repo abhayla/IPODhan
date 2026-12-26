@@ -20,6 +20,8 @@ export const CHECKS_BY_FILE = [
 // Row E-checks-by-area: which parts of PR Gate a changed file needs. First match wins. 'shared' runs everything.
 // A path that matches no entry also runs everything, and the deciding job fails until it is added here.
 export const AREAS = [
+  // Records that only checks which always run read (and unit tests found by run-cross-tree-tests.mjs).
+  { area: 'records', match: /^(config\/fixture-provenance-baseline\.json$|docs\/reviews\/(failure-classes|detection-checks)(\/|\.json$|\.md$))/ },
   // Read across trees: web imports these from scraper/, and scraper imports web/lib.
   { area: 'shared', why: 'used by both the website and the scraper', match: /^(packages\/|web\/lib\/|scraper\/config\/|scraper\/src\/config\/|scraper\/src\/services\/extractor-version-floors\.ts$)/ },
   { area: 'shared', why: 'database', match: /^(web\/drizzle\/|database\/|scraper\/migrations\/)/ },
@@ -69,7 +71,7 @@ function kindOfDiff(cwd, ...range) {
   return kindOf(parseRaw(git(cwd, 'diff', '--raw', '-z', '--no-renames', ...range, '--')));
 }
 
-/** 'documents' | 'website' | 'reader' | 'shared' | 'unmapped' for one changed file. */
+/** 'documents' | 'records' | 'website' | 'reader' | 'shared' | 'unmapped' for one changed file. */
 export function areaOf(entry) {
   // A symlink or submodule can stand for anything.
   if ([entry.oldMode, entry.newMode].some((m) => m === '120000' || m === '160000')) return 'shared';
@@ -86,7 +88,7 @@ export function planFor(entries, { everything = '' } = {}) {
   if (!why && !files.length) why = 'no changed files could be listed';
   if (!why && unmapped.length) why = 'a file is not on the map';
   if (!why && has('shared')) why = `shared, database, settings or workflow file: ${files.find((f) => f.area === 'shared').path}`;
-  // Documents add no code check; a change of documents alone does not reach PR Gate, so run everything if it does.
+  // Documents and records add no code check; a change of them alone does not reach PR Gate, so run everything if it does.
   if (!why && !has('website') && !has('reader')) why = 'no website or scraper file changed';
   const all = Boolean(why);
   return {

@@ -34,6 +34,12 @@ test('one change per area', () => {
   ]) assert.deepEqual(flags(p), EVERYTHING, p);
 });
 
+test('a record beside code adds nothing, alone it runs everything', () => {
+  const record = 'docs/reviews/failure-classes/a.json';
+  assert.deepEqual(flags('scraper/src/a.ts', record, 'config/fixture-provenance-baseline.json'), READER_ONLY);
+  assert.deepEqual(flags(record), EVERYTHING);
+});
+
 test('a mixed change runs the union, and documents beside code add nothing', () => {
   assert.deepEqual(flags('web/app/page.tsx', 'scraper/src/a.ts'), { all: false, web: true, reader: true, deploy: false });
   assert.deepEqual(flags('web/app/page.tsx', 'docs/ops/a.md'), WEB_ONLY);
@@ -145,4 +151,7 @@ test('every file a deploy script test reads from the scraper is covered', () => 
 test('the cross-tree runner finds tests on both sides', () => {
   assert.ok(crossTreeTests('scraper', root).includes('tests/unit/config/price-band-single-scheme.test.ts'));
   assert.ok(crossTreeTests('web', root).includes('tests/unit/lib/scraper-write-block-sites.test.ts'));
+  // Tests that read documents run even when their suite is skipped.
+  assert.ok(crossTreeTests('scraper', root).includes('tests/unit/scrapers/bse-api-scraper.test.ts'));
+  assert.ok(crossTreeTests('scraper', root).includes('tests/unit/config/field-manifest-na-matches-spec-1-11.test.ts'));
 });
