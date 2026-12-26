@@ -107,7 +107,7 @@ import type { FilingExtraction, PersistFilingSummary } from '../../../src/servic
 import logger from '../../../src/utils/logger.js';
 import { documentPath } from '../../../src/services/document-store.js';
 import { EXTRACTOR_BUSY_EXIT_CODE } from '../../../src/utils/low-priority-spawn.js';
-import { CorrigendumReaderBusyError } from '../../../src/services/corrigendum-reader.js';
+import { CorrigendumReaderBusyError, CorrigendumEmptyReadError, EMPTY_NOTICE_READ_MARKER } from '../../../src/services/corrigendum-reader.js';
 
 const SHA = 'a'.repeat(64);
 const IPO = { id: 'ipo-1', companyName: 'Rays Of Belief Ltd', slug: 'rays-of-belief-ltd', segment: 'MAINBOARD' };
@@ -2750,6 +2750,48 @@ describe('item 9 (OD-90) — a stored corrigendum is read into admin suggestions
     expect(stateCalls(d)).toContainEqual(
       expect.objectContaining({ documentId: 'corr-1', status: 'FAILED', error: expect.stringContaining('PDF_PASSWORD_PROTECTED') })
     );
+  });
+
+  const emptyRead = () => vi.fn(async (a: { lastAttempt?: boolean }) => {
+    if (!a.lastAttempt) throw new CorrigendumEmptyReadError();
+    return { parsed: 0, inserted: 1, duplicates: 0, ids: ['s-1'], unreadable: true };
+  });
+  const HOUR = 60 * 60 * 1000;
+
+  it('an empty read does not mark the notice as read: it stays PENDING with the attempt counted', async () => {
+    const d = corrDeps({ runCorrigendumSuggestions: emptyRead() as never });
+    const r = await processPendingFilings(IPO, d);
+    expect(r.corrigendaRead).toBe(0);
+    expect(stateCalls(d)).toEqual([
+      expect.objectContaining({ documentId: 'corr-1', status: 'PENDING', retryCount: 1, error: expect.stringContaining(EMPTY_NOTICE_READ_MARKER) }),
+    ]);
+  });
+
+  it('waits out the gap before reading an empty notice again, then reads it', async () => {
+    const tried = (ago: number) => vi.fn(async () => [
+      corrDoc({ extractionStatus: 'PENDING', retryCount: 1, extractionError: `${EMPTY_NOTICE_READ_MARKER}: 1 of 3`, updatedAt: new Date(Date.now() - ago) }),
+    ]);
+    const early = corrDeps({ loadDocuments: tried(1 * HOUR) });
+    await processPendingFilings(IPO, early);
+    expect(early.runCorrigendumSuggestions).not.toHaveBeenCalled();
+    expect(stateCalls(early)).toEqual([]);
+    const later = corrDeps({ loadDocuments: tried(7 * HOUR) });
+    await processPendingFilings(IPO, later);
+    expect(stateCalls(later)).toContainEqual(expect.objectContaining({ status: 'COMPLETED' }));
+  });
+
+  it('after the third empty read the notice goes to manual review, never COMPLETED', async () => {
+    const d = corrDeps({
+      runCorrigendumSuggestions: emptyRead() as never,
+      loadDocuments: vi.fn(async () => [
+        corrDoc({ extractionStatus: 'PENDING', retryCount: 2, extractionError: `${EMPTY_NOTICE_READ_MARKER}: 2 of 3`, updatedAt: new Date(Date.now() - 7 * HOUR) }),
+      ]),
+    });
+    await processPendingFilings(IPO, d);
+    expect(d.runCorrigendumSuggestions).toHaveBeenCalledWith(expect.objectContaining({ lastAttempt: true }));
+    expect(stateCalls(d)).toEqual([
+      expect.objectContaining({ status: 'MANUAL_REVIEW', retryCount: 3, error: expect.stringContaining('could not be read') }),
+    ]);
   });
 
   it('#151 round 3: a busy box (reader exit 75) leaves the corrigendum untouched and ends the pass - never FAILED', async () => {

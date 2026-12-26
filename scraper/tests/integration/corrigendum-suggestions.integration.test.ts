@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql, inArray, eq, and } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';
+import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import {
   recordCorrigendumSuggestions,
   acceptCorrigendumSuggestion,
@@ -15,6 +16,7 @@ import {
   CORRIGENDUM_DISMISSED,
   type CorrigendumPage,
 } from '@ipodhan/shared/services/corrigendum-suggestions';
+import { storeNoticePages, buildCorrigendumSuggestionRunner, CorrigendumEmptyReadError } from '../../src/services/corrigendum-reader.js';
 import { readAdminFieldVersion } from '@ipodhan/shared/services/admin-field-write';
 // @ts-expect-error -- plain .mjs module with no type declarations
 import { behaviourConflictPredicate } from '../../../scripts/lib/conflict-reasons.mjs';
@@ -35,10 +37,19 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const IPO_A = '00000000-0000-4000-8000-00000000c9a1';
 const IPO_B = '00000000-0000-4000-8000-00000000c9b1';
 const IPO_D = '00000000-0000-4000-8000-00000000c9d1';
+const IPO_E = '00000000-0000-4000-8000-00000000c9e1';
+const DOC_E = '00000000-0000-4000-8000-00000000c9e2';
+const IPO_F = '00000000-0000-4000-8000-00000000c9f1';
+const DOC_F = '00000000-0000-4000-8000-00000000c9f2';
 const DOC_A = '00000000-0000-4000-8000-00000000c9a2';
 const DOC_B = '00000000-0000-4000-8000-00000000c9b2';
 const DOC_C = '00000000-0000-4000-8000-00000000c9c2';
 const DOC_D = '00000000-0000-4000-8000-00000000c9d2';
+
+const IPO_G = '00000000-0000-4000-8000-00000000c9a7';
+const DOC_G = '00000000-0000-4000-8000-00000000c9a8';
+const IPO_H = '00000000-0000-4000-8000-00000000c9a9';
+const DOC_H = '00000000-0000-4000-8000-00000000c9aa';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGES: CorrigendumPage[] = JSON.parse(
@@ -50,10 +61,11 @@ let db: ReturnType<typeof drizzle<typeof schema>>;
 const noRedis = { get: async () => null, set: async () => 'OK', del: async () => 0, keys: async () => [] } as never;
 
 async function cleanup() {
-  const ids = [IPO_A, IPO_B, IPO_D];
+  const ids = [IPO_A, IPO_B, IPO_D, IPO_E, IPO_F, IPO_G, IPO_H];
   await db.delete(schema.dataConflicts).where(inArray(schema.dataConflicts.ipoId, ids));
   await db.delete(schema.fieldSources).where(inArray(schema.fieldSources.ipoId, ids));
   await db.delete(schema.fieldProtectionMetadata).where(inArray(schema.fieldProtectionMetadata.ipoId, ids));
+  await db.delete(schema.ipoValuation).where(inArray(schema.ipoValuation.ipoId, ids));
   await db.delete(schema.documents).where(inArray(schema.documents.ipoId, ids));
   await db.delete(schema.ipoDetails).where(inArray(schema.ipoDetails.ipoId, ids));
   await db.delete(schema.ipos).where(inArray(schema.ipos.id, ids));
@@ -184,6 +196,45 @@ describe.skipIf(!DATABASE_URL)('item 9 (OD-90) — corrigendum suggestions in th
     expect(closed.resolvedAt).not.toBeNull();
   });
 
+  it('OD-339: a share figure from a notice writes nothing until accepted, then is held as an ADMIN value', async () => {
+    const value = async () =>
+      (await db.select().from(schema.ipoValuation).where(eq(schema.ipoValuation.ipoId, IPO_E)))[0];
+    await seed(IPO_E, DOC_E, 'item9-rays-e');
+    await db.insert(schema.ipoValuation).values({ ipoId: IPO_E, pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 2499200 } as never);
+    const text = 'CORRIGENDUM. The total issue shall be read as up to 25,07,200 Equity Shares instead of up to 24,99,200 Equity Shares.';
+    await recordCorrigendumSuggestions(db as never, {
+      ipoId: IPO_E, documentId: DOC_E,
+      pages: [{ page: 1, ocr: false, text: `${text}\nTotal Issue Size 25,07,200 Equity Shares` }],
+    });
+    const rows = await suggestionsFor(IPO_E);
+    const row = rows.find((r) => r.fieldName === 'totalSharesAtCap')!;
+    expect(row).toMatchObject({ tableName: 'ipo_valuation', rowKey: 'PRICE_BAND_AD', value1: '2499200', value2: '2507200' });
+    expect((await value()).totalSharesAtCap).toBe(2499200);
+
+    const version = (await readAdminFieldVersion(db as never, IPO_E, 'ipo_valuation', 'totalSharesAtCap', { rowKey: 'PRICE_BAND_AD' }))!.version;
+    const out = await acceptCorrigendumSuggestion(db as never, row.id, 'item9-test-admin', undefined, version, 'admin-it');
+    expect(out.ok).toBe(true);
+    expect((await value()).totalSharesAtCap).toBe(2507200);
+    const held = await db.select().from(schema.fieldProtectionMetadata).where(eq(schema.fieldProtectionMetadata.ipoId, IPO_E));
+    expect(held.some((h) => h.fieldName === 'totalSharesAtCap' && h.isProtected)).toBe(true);
+
+    // The older document is saved again with no filter in front (a stale cache): the accepted value stays.
+    await new IpoValuationRepository(db as never, noRedis).upsert({
+      ipoId: IPO_E, pricingEvent: 'PRICE_BAND_AD', totalSharesAtCap: 2499200, priceCap: '75',
+    } as never);
+    expect((await value()).totalSharesAtCap).toBe(2507200);
+    expect((await value()).priceCap).toBe('75.00');
+  });
+
+  it('OD-339: a notice whose figures we have no row for still opens one item', async () => {
+    await seed(IPO_F, DOC_F, 'item9-rays-f');
+    await recordCorrigendumSuggestions(db as never, {
+      ipoId: IPO_F, documentId: DOC_F,
+      pages: [{ page: 1, ocr: false, text: 'CORRIGENDUM. The table shall be read as follows:\nTotal Issue Size 25,07,200 Equity Shares' }],
+    });
+    expect(await suggestionsFor(IPO_F)).toHaveLength(1);
+  });
+
   // PR #989 review MINOR 5: two concurrent accepts of the SAME suggestion — exactly one writes.
   it('two concurrent ACCEPTs of one suggestion: exactly one succeeds, and provenance keeps previousSource', async () => {
     await db.insert(schema.documents).values({
@@ -251,5 +302,74 @@ describe.skipIf(!DATABASE_URL)('item 9 (OD-90) — corrigendum suggestions in th
 
     const [closed] = await db.select().from(schema.dataConflicts).where(eq(schema.dataConflicts.id, row.id));
     expect(closed).toMatchObject({ resolvedSource: 'ADMIN', resolutionReason: CORRIGENDUM_ACCEPTED, resolvedBy: 'item9-test-admin' });
+  });
+});
+
+describe.skipIf(!DATABASE_URL)('notice page storage keeps the best reading', () => {
+  const read = (text: string) => storeNoticePages(DOC_A, [{ page: 1, text, ocr: false }] as never, db as never);
+  const stored = async () =>
+    (await db.select({ text: schema.documentPages.text }).from(schema.documentPages)
+      .where(eq(schema.documentPages.documentId, DOC_A))).map((r) => r.text);
+  const clear = () => db.delete(schema.documentPages).where(eq(schema.documentPages.documentId, DOC_A));
+
+  it('a page with text replaces an empty one', async () => {
+    await clear();
+    await read('');
+    await read('The issue closes on 27 August.');
+    expect(await stored()).toEqual(['The issue closes on 27 August.']);
+  });
+
+  it('an empty or blank read never replaces a page with text', async () => {
+    await clear();
+    await read('The issue closes on 27 August.');
+    await read('');
+    await read(' \n\t ');
+    expect(await stored()).toEqual(['The issue closes on 27 August.']);
+  });
+
+  it('a changed text is added as a later reading, and the same text is added once', async () => {
+    await clear();
+    await read('The issue closes on 27 August.');
+    await read('The issue closes on 28 August.');
+    await read('The issue closes on 28 August.');
+    await read('The issue closes on 27 August.');
+    expect(await stored()).toEqual([
+      'The issue closes on 27 August.\n\n--- later reading ---\nThe issue closes on 28 August.',
+    ]);
+  });
+});
+
+describe.skipIf(!DATABASE_URL)('an empty read is retried, not treated as read', () => {
+  const run = (reads: CorrigendumPage[][]) =>
+    buildCorrigendumSuggestionRunner(
+      async () => reads.shift()!,
+      db as never,
+      (documentId, pages) => storeNoticePages(documentId, pages, db as never)
+    );
+  const storedText = async (documentId: string) =>
+    (await db.select({ text: schema.documentPages.text }).from(schema.documentPages)
+      .where(eq(schema.documentPages.documentId, documentId))).map((r) => r.text);
+  const blank = [{ page: 1, text: ' ', ocr: true }] as CorrigendumPage[];
+
+  it('empty, then text: the text is stored and the notice is in the queue', async () => {
+    await seed(IPO_G, DOC_G, 'item9-empty-then-text');
+    const read = run([blank, PAGES]);
+    const args = { ipoId: IPO_G, documentId: DOC_G, pdfPath: 'x.pdf' };
+    await expect(read(args)).rejects.toBeInstanceOf(CorrigendumEmptyReadError);
+    expect(await suggestionsFor(IPO_G)).toHaveLength(0);
+    await read(args);
+    expect((await storedText(DOC_G)).join('')).toContain(PAGES[0].text.slice(0, 40));
+    expect((await suggestionsFor(IPO_G)).length).toBeGreaterThan(0);
+  });
+
+  it('the last empty read opens one "could not be read" item', async () => {
+    await seed(IPO_H, DOC_H, 'item9-never-readable');
+    const read = run([blank]);
+    const rec = await read({ ipoId: IPO_H, documentId: DOC_H, pdfPath: 'x.pdf', lastAttempt: true });
+    expect(rec.unreadable).toBe(true);
+    const items = await suggestionsFor(IPO_H);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ fieldName: 'unknown', documentId: DOC_H });
+    expect(JSON.stringify(items[0].evidence)).toContain('could not be read');
   });
 });

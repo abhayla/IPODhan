@@ -140,7 +140,12 @@ import {
   buildCorrigendumSuggestionRunner,
   isCorrigendumReaderBusy,
   type CorrigendumSuggestionRunner,
+  CorrigendumEmptyReadError,
+  EMPTY_NOTICE_READ_MARKER,
+  MAX_NOTICE_READ_ATTEMPTS,
+  NOTICE_READ_RETRY_GAP_MS,
 } from './corrigendum-reader.js';
+import { toUtcEpochMs } from '../utils/date-string-parsing.js';
 import { SIDECAR_TIMEOUT_MS } from '../scrapers/anchor-investors-scraper.js';
 import type { ExtractionStatus, ExtractionStatePatchContext } from './extraction-state-patch.js';
 import { buildExtractionStatePatch, buildExtractionAttemptRow } from './extraction-state-patch.js';
@@ -2391,15 +2396,42 @@ async function runCorrigendumPass(
       result.skipped.push(`${CORRIGENDUM_DOC_TYPE}: no corrigendum reader wired into these deps`);
       continue;
     }
+    const attempt = (doc.retryCount ?? 0) + 1;
+    if (
+      doc.extractionError?.startsWith(EMPTY_NOTICE_READ_MARKER) &&
+      Date.now() - (toUtcEpochMs(doc.updatedAt) ?? 0) < NOTICE_READ_RETRY_GAP_MS
+    ) {
+      result.skipped.push(`${CORRIGENDUM_DOC_TYPE}: empty read, waiting before the next attempt`);
+      continue;
+    }
     const pdfPath = documentPath(ipo.id, storeType(doc), doc.sha256 as string, deps.storeDir ?? getStoreDir());
     // #1247 r1 review (MINOR-3): attempted now — a busy box below leaves the
     // row PENDING (never marked), so without this it would be re-read again
     // by a later call this same cycle, up to 3x with the reservation split.
     deps.attemptedDocumentIds?.add(doc.id);
     try {
-      const rec = await deps.runCorrigendumSuggestions({ ipoId: ipo.id, documentId: doc.id, pdfPath });
-      result.corrigendaRead++;
+      const rec = await deps.runCorrigendumSuggestions({
+        ipoId: ipo.id,
+        documentId: doc.id,
+        pdfPath,
+        ...(attempt >= MAX_NOTICE_READ_ATTEMPTS ? { lastAttempt: true } : {}),
+      });
       result.corrigendumSuggestions += rec.inserted;
+      if (rec.unreadable) {
+        result.failed++;
+        await deps.setDocumentExtractionState({
+          documentId: doc.id,
+          status: 'MANUAL_REVIEW',
+          error: withBlockedVersion(
+            `${EMPTY_NOTICE_READ_MARKER}: could not be read after ${attempt} attempts`,
+            deps.version ?? EXTRACTOR_VERSION
+          ),
+          retryCount: attempt,
+        });
+        logger.warn({ ipoId: ipo.id, documentId: doc.id, attempt }, '[OD-90] corrigendum could not be read: in the review queue');
+        continue;
+      }
+      result.corrigendaRead++;
       await deps.setDocumentExtractionState({ documentId: doc.id, status: 'COMPLETED', error: null, retryCount: 0 });
       logger.info(
         { ipoId: ipo.id, documentId: doc.id, parsed: rec.parsed, inserted: rec.inserted, duplicates: rec.duplicates },
@@ -2415,6 +2447,22 @@ async function runCorrigendumPass(
         logger.warn({ ipoId: ipo.id, documentId: doc.id }, 'box busy: ending the corrigendum pass for this cycle (W-178c)');
         result.boxBusy = true;
         break;
+      }
+      if (error instanceof CorrigendumEmptyReadError) {
+        // Left PENDING on purpose: only a PENDING or unfinished row is selected again.
+        result.skipped.push(`${CORRIGENDUM_DOC_TYPE}: empty read, attempt ${attempt} of ${MAX_NOTICE_READ_ATTEMPTS}`);
+        try {
+          await deps.setDocumentExtractionState({
+            documentId: doc.id,
+            status: 'PENDING',
+            error: `${EMPTY_NOTICE_READ_MARKER}: ${attempt} of ${MAX_NOTICE_READ_ATTEMPTS}`,
+            retryCount: attempt,
+          });
+        } catch (writeError) {
+          logStatusWriteFailure(doc.id, 'PENDING')(writeError);
+        }
+        logger.warn({ ipoId: ipo.id, documentId: doc.id, attempt }, '[OD-90] corrigendum read found no text: will retry');
+        continue;
       }
       const cause = error instanceof Error ? error.message : String(error);
       result.failed++;

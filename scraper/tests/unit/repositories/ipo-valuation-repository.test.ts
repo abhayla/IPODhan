@@ -21,6 +21,12 @@ function makeMockRedis() {
   } as unknown as Redis;
 }
 
+/** The upsert runs in a transaction that first locks the ipos row and reads holds; none here. */
+function withTx<T extends object>(db: T) {
+  const full = { ...db, execute: vi.fn(async () => ({ rows: [] })) };
+  return { ...full, transaction: <R>(fn: (tx: typeof full) => Promise<R>) => fn(full) };
+}
+
 describe('IpoValuationRepository', () => {
   let mockRedis: Redis;
 
@@ -61,7 +67,7 @@ describe('IpoValuationRepository', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any;
 
-      const repo = new IpoValuationRepository(mockDb, mockRedis);
+      const repo = new IpoValuationRepository(withTx(mockDb) as never, mockRedis);
       const result = await repo.upsert(row);
 
       expect(capturedTarget).toEqual([ipoValuation.ipoId, ipoValuation.pricingEvent]);
@@ -80,7 +86,7 @@ describe('IpoValuationRepository', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any;
 
-      const repo = new IpoValuationRepository(mockDb, mockRedis);
+      const repo = new IpoValuationRepository(withTx(mockDb) as never, mockRedis);
       await repo.upsert(row);
 
       expect(mockRedis.del).toHaveBeenCalledWith(`ipo-valuation:ipo:${row.ipoId}`);
@@ -98,7 +104,7 @@ describe('IpoValuationRepository', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any;
 
-      const repo = new IpoValuationRepository(mockDb, mockRedis);
+      const repo = new IpoValuationRepository(withTx(mockDb) as never, mockRedis);
       await expect(repo.upsert(row)).rejects.toThrow('Failed to upsert IPO valuation row');
     });
   });

@@ -25,6 +25,7 @@
 import { isNotCompanyWebsite } from './company-website-rule.js';
 import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
+import { protectionTableName } from '@ipodhan/shared/services/field-hold';
 import type { PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, gateStoredNewFields, gateStoredChildColumns, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence, type NewFieldContext } from '@ipodhan/shared/write-path';
@@ -4120,7 +4121,11 @@ export async function persistFilingExtraction(
       options.docType === 'PRICE_BAND_AD' ? 'PRICE_BAND_AD' : 'PROSPECTUS';
     childReceipts('ipo_valuation', ipoValuationRowKey(pricingEvent), valuation, Object.keys(valuation));
     await dropHeldColumns('ipo_valuation', ipoValuationRowKey(pricingEvent) ?? '', valuation);
-    const valuationWritable = await filterFields('ipo_valuation', valuation);
+    // An admin hold on a row is stored under `ipo_valuation:<pricing event>` (OD-339 accept writes it).
+    const valuationWritable = await filterFields(
+      protectionTableName('ipo_valuation', ipoValuationRowKey(pricingEvent) ?? ''),
+      await filterFields('ipo_valuation', valuation)
+    );
     let refusedColumns = 0;
     if (apply) {
       const { refused } = await gateStoredChildColumns(checkDb, { ...newFieldWrite(valuationWritable), table: 'ipo_valuation' });

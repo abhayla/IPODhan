@@ -6,10 +6,11 @@
  * differ, so each event gets its own row rather than overwriting in place.
  */
 
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
+import { filterPatchUnderHold, protectionTableName } from '../services/field-hold';
 import { ipoValuation } from '../db/schema';
 import type * as schema from '../db/schema';
 import { CacheTTL } from '../cache/cache-keys';
@@ -44,7 +45,7 @@ export interface IpoValuationRow {
 
 export type IpoValuationUpsert = Omit<IpoValuationRow, 'id' | 'createdAt' | 'updatedAt'>;
 
-function getIpoValuationKey(ipoId: string): string {
+export function getIpoValuationKey(ipoId: string): string {
   return `ipo-valuation:ipo:${ipoId}`;
 }
 
@@ -84,14 +85,33 @@ export class IpoValuationRepository extends BaseRepository {
   /** Upsert on the (ipoId, pricingEvent) unique key. */
   async upsert(row: IpoValuationUpsert): Promise<IpoValuationRow> {
     try {
-      const [result] = await this.db
-        .insert(ipoValuation)
-        .values(row as never)
-        .onConflictDoUpdate({
-          target: [ipoValuation.ipoId, ipoValuation.pricingEvent],
-          set: { ...(row as Record<string, unknown>), updatedAt: new Date() } as never,
-        })
-        .returning();
+      // §9.2 item 19 (OD-339): the row's admin hold is re-read in the database, under the ipos row
+      // lock, so a cached "not protected" can never let an older document replace an admin value.
+      const result = await this.db.transaction(async (tx) => {
+        const { patch, hold } = await filterPatchUnderHold(
+          tx as never,
+          row.ipoId,
+          protectionTableName('ipo_valuation', row.pricingEvent),
+          row as unknown as Record<string, unknown>
+        );
+        if (hold?.hidden) {
+          const [cur] = await tx
+            .select()
+            .from(ipoValuation)
+            .where(and(eq(ipoValuation.ipoId, row.ipoId), eq(ipoValuation.pricingEvent, row.pricingEvent)))
+            .limit(1);
+          return cur;
+        }
+        const [written] = await tx
+          .insert(ipoValuation)
+          .values(row as never)
+          .onConflictDoUpdate({
+            target: [ipoValuation.ipoId, ipoValuation.pricingEvent],
+            set: { ...patch, updatedAt: sql`now()` } as never,
+          })
+          .returning();
+        return written;
+      });
 
       await this.deleteCache(getIpoValuationKey(row.ipoId));
       return result as unknown as IpoValuationRow;

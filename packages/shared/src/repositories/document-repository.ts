@@ -213,10 +213,17 @@ export class DocumentRepository
           JOIN ipos i ON i.id = d.ipo_id
          WHERE lower(d.url) LIKE '%.zip'
            AND strpos(d.url, '#') = 0
-           AND d.zip_members_checked_at IS NULL
+           AND (
+             d.zip_members_checked_at IS NULL
+             -- Exchanges add correction files inside a zip after its first fetch (Harit, 24 Dec 2026),
+             -- so the zips of an IPO not yet listed are opened again once a day.
+             OR (i.status::text IN ('UPCOMING', 'OPEN', 'CLOSED') AND d.zip_unresolved_reason IS NULL
+                 AND d.zip_members_checked_at < (now() AT TIME ZONE 'UTC') - interval '24 hours')
+           )
            AND ${notHiddenIpoSql('i')} -- §9.2 item 23 (OD-151): a hidden row's zips are not expanded
            AND (${slug}::text IS NULL OR i.slug = ${slug})
-         ORDER BY d.zip_last_attempt_slot ASC NULLS FIRST, d.id
+         ORDER BY (d.zip_members_checked_at IS NOT NULL), d.zip_last_attempt_slot ASC NULLS FIRST,
+                  d.zip_members_checked_at, d.id
          LIMIT ${limit}
       `);
       const rows = ((result as { rows?: Record<string, unknown>[] }).rows ?? []) as Record<string, unknown>[];

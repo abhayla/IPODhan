@@ -13,7 +13,8 @@ import { createHash } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../db/schema';
-import { dataConflicts, fieldSources, ipoDetails, ipos } from '../db/schema';
+import { dataConflicts, fieldSources, financialData, ipoDetails, ipos, ipoValuation } from '../db/schema';
+import { noticeFigures, type NoticeFigure } from './corrigendum-figures';
 import { writeAdminFieldValue, type AdminFieldWriteResult } from './admin-field-write';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -242,6 +243,120 @@ export interface RecordResult {
   ids: string[];
 }
 
+/** OD-339: a share figure read from a notice, listed beside ours. Only an admin writes it. */
+export const NOTICE_FIGURE_RULE = 'OD-339';
+
+export function isNoticeFigure(row: { evidence?: unknown } | null | undefined): boolean {
+  const e = row?.evidence as { rule?: unknown } | null | undefined;
+  return !!e && e.rule === NOTICE_FIGURE_RULE;
+}
+
+/** Sentences no rule maps are one item per notice. */
+export function noticeItems(parsed: ParsedSuggestion[]): ParsedSuggestion[] {
+  const mapped = parsed.filter((s) => s.fieldName !== UNKNOWN_FIELD);
+  const unknown = parsed.filter((s) => s.fieldName === UNKNOWN_FIELD);
+  if (unknown.length === 0) return mapped;
+  return [...mapped, { ...unknown[0], quote: unknown.map((s) => s.quote).join(' | ').slice(0, 2000) }];
+}
+
+/** Every notice has at least one item: none opens when we hold no row for its figure, or already show it. */
+async function ensureNoticeItem(
+  db: Db,
+  args: { ipoId: string; documentId: string; pages: CorrigendumPage[] },
+  result: RecordResult
+): Promise<void> {
+  const [existing] = await db.select({ id: dataConflicts.id }).from(dataConflicts).where(eq(dataConflicts.documentId, args.documentId)).limit(1);
+  if (existing) return;
+  const page = args.pages[0];
+  const rows = await db
+    .insert(dataConflicts)
+    .values({
+      ipoId: args.ipoId,
+      tableName: 'ipos',
+      rowKey: '',
+      fieldName: UNKNOWN_FIELD,
+      source1: 'DRHP',
+      value1: null,
+      source2: 'DRHP',
+      value2: null,
+      severity: 'WARNING',
+      documentId: args.documentId,
+      suggestionKey: suggestionKey(args.documentId, UNKNOWN_FIELD, 'whole notice'),
+      evidence: { origin: CORRIGENDUM_ORIGIN, rule: NOTICE_FIGURE_RULE, quote: normalise(page?.text ?? '').slice(0, 2000), page: page?.page ?? 1 },
+    })
+    .onConflictDoNothing({ target: dataConflicts.suggestionKey })
+    .returning({ id: dataConflicts.id });
+  if (rows.length > 0) {
+    result.inserted++;
+    result.ids.push(rows[0].id);
+  }
+}
+
+/** A notice prints lakhs or millions; net worth may be stored in crore. The old figure shows which. */
+function inStoredUnit(figure: NoticeFigure, stored: number | null): string | null {
+  if (figure.printed === null || figure.fieldName !== 'netWorth') return figure.printed;
+  const scale = [1, 0.1, 0.01].find((s) => stored !== null && Math.abs(Number(figure.statedOld) * s - stored) < 0.006);
+  return scale === undefined ? null : (Number(figure.printed) * scale).toFixed(2);
+}
+
+async function figureRows(db: Db, ipoId: string, f: NoticeFigure): Promise<Array<{ rowKey: string; stored: string | null }>> {
+  const table = { ipo_details: ipoDetails, financial_data: financialData, ipo_valuation: ipoValuation }[f.tableName];
+  const column = (table as unknown as Record<string, never>)[f.fieldName];
+  const rows = (await db
+    .select({ value: column, ...(f.tableName === 'ipo_valuation' && { key: ipoValuation.pricingEvent }) })
+    .from(table as never)
+    .where(eq((table as typeof ipoDetails).ipoId, ipoId))) as Array<{ value: unknown; key?: string }>;
+  return rows.map((r) => ({ rowKey: r.key ?? '', stored: r.value == null ? null : String(r.value) }));
+}
+
+async function recordNoticeFigures(
+  db: Db,
+  args: { ipoId: string; documentId: string },
+  figures: NoticeFigure[],
+  result: RecordResult
+): Promise<void> {
+  for (const f of figures) {
+    for (const row of await figureRows(db, args.ipoId, f)) {
+      const stored = row.stored === null ? null : Number(row.stored);
+      const value = inStoredUnit(f, stored);
+      // We already show what the notice prints: nothing to settle.
+      if (value !== null && stored !== null && Math.abs(Number(value) - stored) < 0.005) continue;
+      const rows = await db
+        .insert(dataConflicts)
+        .values({
+          ipoId: args.ipoId,
+          tableName: f.tableName,
+          rowKey: row.rowKey,
+          fieldName: f.fieldName,
+          source1: 'DRHP',
+          value1: row.stored,
+          source2: 'DRHP',
+          value2: value,
+          severity: 'WARNING',
+          documentId: args.documentId,
+          suggestionKey: suggestionKey(args.documentId, `${f.tableName}.${row.rowKey}.${f.fieldName}`, f.printed ?? 'unread'),
+          evidence: {
+            origin: CORRIGENDUM_ORIGIN,
+            rule: NOTICE_FIGURE_RULE,
+            quote: f.quote,
+            page: f.page,
+            printed: f.printed,
+            statedOldValue: f.statedOld,
+            partsAddUp: f.partsAddUp,
+          },
+        })
+        .onConflictDoNothing({ target: dataConflicts.suggestionKey })
+        .returning({ id: dataConflicts.id });
+      if (rows.length > 0) {
+        result.inserted++;
+        result.ids.push(rows[0].id);
+      } else {
+        result.duplicates++;
+      }
+    }
+  }
+}
+
 /**
  * Record one suggestion row per parsed correction. Idempotent per (document, field, quote): the
  * second run of the same document inserts nothing (unique suggestion_key, ON CONFLICT DO NOTHING).
@@ -251,7 +366,8 @@ export async function recordCorrigendumSuggestions(
   db: Db,
   args: { ipoId: string; documentId: string; pages: CorrigendumPage[] }
 ): Promise<RecordResult> {
-  const parsed = parseCorrigendumSuggestions(args.pages);
+  const figures = noticeFigures(args.pages);
+  const parsed = noticeItems(parseCorrigendumSuggestions(args.pages));
   const result: RecordResult = { parsed: parsed.length, inserted: 0, duplicates: 0, ids: [] };
   for (const s of parsed) {
     const target = CORRIGENDUM_FIELD_TARGETS[s.fieldName];
@@ -298,6 +414,8 @@ export async function recordCorrigendumSuggestions(
       result.duplicates++;
     }
   }
+  await recordNoticeFigures(db, args, figures, result);
+  await ensureNoticeItem(db, args, result);
   return result;
 }
 
@@ -345,7 +463,7 @@ export async function acceptCorrigendumSuggestion(
   // Item 9: the suggestion names its own held field (any table, any row); a corrigendum maps to
   // the three fields CORRIGENDUM_FIELD_TARGETS knows.
   // Item 41 (OD-161) listings name their own field too, on any table, so they take the same branch.
-  const newerDocument = isNewerDocumentSuggestion(row) || isDocumentOwnRecordListing(row);
+  const newerDocument = isNewerDocumentSuggestion(row) || isDocumentOwnRecordListing(row) || isNoticeFigure(row);
   const target = newerDocument ? { table: row.tableName, exchangeOwned: false } : CORRIGENDUM_FIELD_TARGETS[row.fieldName];
   if (!target || row.value2 == null) {
     return { ok: false, conflictId, fieldName: row.fieldName, error: 'suggestion names no writable field; dismiss it or edit the field by hand' };

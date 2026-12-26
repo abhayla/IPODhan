@@ -28,6 +28,7 @@
  * ```
  */
 
+import { invalidateProtectionCacheForIpo } from '@/lib/admin/field-protection-checker';
 import { eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
@@ -432,6 +433,8 @@ export class ConflictResolutionService {
       const redis = getRedisClient();
       const keys = [...(await redis.keys('conflicts:*')), ...(await redis.keys('ipo:*'))];
       if (keys.length > 0) await redis.del(...keys);
+      // An accept sets a hold; the scraper must not keep reading a cached "not protected".
+      await invalidateProtectionCacheForIpo(ipoId);
     } catch (error) {
       console.warn(`[Conflicts] cache invalidation after a corrigendum decision failed for ${ipoId}:`, error);
     }

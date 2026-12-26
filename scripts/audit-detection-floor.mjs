@@ -975,6 +975,28 @@ async function checkD_faceValueContradictsPage() {
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
+// OD-339: a correction notice that nobody has settled after a day, so none is forgotten.
+async function checkD_correctionNoticeUnsettled() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, count(c.id)::int AS "items", left(d.id::text, 8) AS "notice"
+       FROM ipos i
+       JOIN documents d ON d.ipo_id = i.id AND d.type::text = 'CORRIGENDUM' AND d.is_active IS NOT FALSE
+        AND d.created_at < (now() AT TIME ZONE 'UTC') - interval '1 day'
+       LEFT JOIN data_conflicts c ON c.document_id = d.id
+      WHERE i.hidden_at IS NULL AND ${REAL_IPO}
+      GROUP BY i.id, i.company_name, i.slug, d.id
+     HAVING count(c.id) = 0 OR count(c.id) FILTER (WHERE c.resolved_at IS NULL) > 0`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = r.items === 0 ? 'no review item was opened' : 'review items are still open';
+    offenders.push(`"${r.company_name}" (${r.slug}) notice ${r.notice} — ${v}`);
+    notify('d_correction_notice_unsettled', 'P2', r.id, `Correction notice not settled: ${r.company_name}`, v);
+  }
+  record('d_correction_notice_unsettled', 'every correction notice on file is settled within a day (OD-339)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
 // A46: LISTED resting on the OD-199 aged-date rule alone. Names EVERY such IPO with its close date.
 async function checkD_listedByAgedRuleOnly() {
   const rows = await q(
@@ -5098,6 +5120,7 @@ async function main() {
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_listedButNotOnExchange, ['d_listed_but_not_on_exchange']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
+  await runCheck(checkD_correctionNoticeUnsettled, ['d_correction_notice_unsettled']);
   await runCheck(checkD_documentOnlyChittorgarh, ['d_chittorgarh_in_document_only']);
   await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
   await runCheck(checkD_typoTwinPair, ['d_typo_twin_pair']);

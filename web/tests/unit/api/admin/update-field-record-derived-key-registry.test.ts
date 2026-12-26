@@ -47,8 +47,8 @@ const untouchable = new Proxy({}, {
 describe('admin row-table key derivation registry stays in lock-step with schema.ts', () => {
   const schemaSrc = readFileSync(SCHEMA_PATH, 'utf-8');
 
-  it('ADMIN_ROW_TABLES is exactly documents + peer_companies (ipo_reviews retired, OD-125)', () => {
-    expect([...ADMIN_ROW_TABLES].sort()).toEqual(['documents', 'peer_companies']);
+  it('ADMIN_ROW_TABLES is exactly documents, ipo_valuation and peer_companies (ipo_reviews retired, OD-125)', () => {
+    expect([...ADMIN_ROW_TABLES].sort()).toEqual(['documents', 'ipo_valuation', 'peer_companies']);
   });
 
   it.each(Object.entries(SCHEMA_EXPORT))(

@@ -95,11 +95,6 @@
     "reason": "ipos.updated_at bookkeeping; readers use 6 h / 24 h freshness windows (audit-detection-floor, analyze-data-gaps), where a clock drift of minutes decides nothing."
   },
   {
-    "key": "packages/shared/src/repositories/ipo-valuation-repository.ts :: set: { ...(row as Record<string, unknown>), updatedAt: new Date() } as never,",
-    "count": 1,
-    "reason": "Row bookkeeping updated_at; read only in hours-wide freshness windows."
-  },
-  {
     "key": "packages/shared/src/repositories/listing-performance-repository.ts :: lastUpdated: new Date(),",
     "count": 1,
     "reason": "UNVERIFIED, not triaged (#1312)"

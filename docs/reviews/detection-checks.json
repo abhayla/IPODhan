@@ -240,6 +240,14 @@
       "unverifiableWhen": "never — always runs against the ipos table"
     },
     {
+      "id": "d_correction_notice_unsettled",
+      "findingClass": "a correction notice on file is never settled, so the page keeps a figure the company has corrected (OD-339)",
+      "round7Findings": [],
+      "failThreshold": "any visible IPO with an active CORRIGENDUM document older than 1 day that has no review item or still has an open one",
+      "severity": "P2",
+      "unverifiableWhen": "never - always runs against documents and data_conflicts"
+    },
+    {
       "id": "d_cover_name_refusals",
       "findingClass": "A document the download verifier refused because its cover page did not print the IPO's stored company name (outcome rejected:wrong_company, unproven_company or unreadable_cover on document_fetch_state.last_attempt; OD-275). The check is strict, so a real cover that spells the name differently from the stored name is refused too; a genuinely wrong document is refused the same way (F8).",
       "round7Findings": [],

@@ -26,6 +26,7 @@
     "./types": "./src/types/index.ts",
     "./admin/field-protection-checker": "./src/admin/field-protection-checker.ts",
     "./services/corrigendum-suggestions": "./src/services/corrigendum-suggestions.ts",
+    "./services/corrigendum-figures": "./src/services/corrigendum-figures.ts",
     "./services/admin-field-write": "./src/services/admin-field-write.ts",
     "./services/plan-invalidating-rebuild": "./src/services/plan-invalidating-rebuild.ts",
     "./services/source-no-longer-first": "./src/services/source-no-longer-first.ts",

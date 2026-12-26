@@ -30,6 +30,7 @@ import {
   getDocumentsKey,
   adminQueueCacheKeys,
 } from '@/lib/cache/cache-keys';
+import { getIpoValuationKey } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { invalidateIPOCaches } from '@/lib/cache/ipo-cache-invalidation';
 import { revalidateForSlugs } from '@/lib/services/page-revalidation-service';
 
@@ -49,6 +50,7 @@ export const TABLE_CACHE_KEYS: Record<string, (ipoId: string) => string[]> = {
   ipo_scores: (id) => [getIPOScoreKey(id)],
   peer_companies: (id) => [getPeerCompaniesKey(id)],
   documents: (id) => [getDocumentsKey(id)],
+  ipo_valuation: (id) => [getIpoValuationKey(id)],
 };
 
 /**

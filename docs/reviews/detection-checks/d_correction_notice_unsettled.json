@@ -1,0 +1,9 @@
+{
+  "id": "d_correction_notice_unsettled",
+  "findingClass": "a correction notice on file is never settled, so the page keeps a figure the company has corrected (OD-339)",
+  "round7Findings": [],
+  "failThreshold": "any visible IPO with an active CORRIGENDUM document older than 1 day that has no review item or still has an open one",
+  "severity": "P2",
+  "unverifiableWhen": "never - always runs against documents and data_conflicts",
+  "section": "checks"
+}

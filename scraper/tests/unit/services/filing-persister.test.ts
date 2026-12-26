@@ -361,6 +361,24 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     expect(row.faceValueMultipleCap).toBe('88.5');
   });
 
+  // OD-339: an admin-accepted count must survive a re-read of the older document.
+  it('omits a valuation column an admin holds for that pricing event', async () => {
+    const s = makeDeps();
+    (s.deps as { protectionFilter?: unknown }).protectionFilter = async (
+      _ipo: string,
+      table: string,
+      data: Record<string, unknown>
+    ) => {
+      const filtered = { ...data };
+      if (table === 'ipo_valuation:PRICE_BAND_AD') delete filtered.totalSharesAtCap;
+      return { filtered };
+    };
+    await persistFilingExtraction(IPO_ID, extractionFromOracle('PRICE_BAND_AD'), { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const row = s.valuation.mock.calls[0][0] as Record<string, unknown>;
+    expect(row).not.toHaveProperty('totalSharesAtCap');
+    expect(row).toHaveProperty('totalSharesAtFloor');
+  });
+
   // W-88 A7: the offer's three share legs each get their own column. The
   // pre-existing shares_at_floor/at_cap keep holding the FRESH leg so readers
   // written before migration 0048 do not silently change meaning.

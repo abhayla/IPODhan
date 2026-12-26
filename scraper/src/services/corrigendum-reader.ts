@@ -11,6 +11,8 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, recordCorrigendumSuggestions, type CorrigendumPage, type RecordResult } from '@ipodhan/shared';
+import { documentPages } from '@ipodhan/shared/db/schema';
+import { sql } from 'drizzle-orm';
 import logger from '../utils/logger.js';
 import { EXTRACTOR_BUSY_EXIT_CODE, withLowPriority } from '../utils/low-priority-spawn.js';
 import { pythonBin } from '../utils/python-bin.js';
@@ -72,28 +74,67 @@ export const defaultCorrigendumPageReader: CorrigendumPageReader = async (pdfPat
   return parsed.pages;
 };
 
+/** A read with no text on any page is not a read: the notice stays unread and is tried again. */
+export const MAX_NOTICE_READ_ATTEMPTS = 3;
+export const NOTICE_READ_RETRY_GAP_MS = 6 * 60 * 60 * 1000;
+export const EMPTY_NOTICE_READ_MARKER = 'corrigendum_empty_read';
+
+export class CorrigendumEmptyReadError extends Error {
+  constructor() {
+    super('the reader found no text on any page of the notice');
+    this.name = 'CorrigendumEmptyReadError';
+  }
+}
+
 export type CorrigendumSuggestionRunner = (args: {
   ipoId: string;
   documentId: string;
   pdfPath: string;
-}) => Promise<RecordResult>;
+  /** On the last attempt an empty read opens a queue item instead of throwing. */
+  lastAttempt?: boolean;
+}) => Promise<RecordResult & { unreadable?: boolean }>;
+
+/**
+ * One row per page, so a later reading must not be dropped or overwrite what is there: text replaces an
+ * empty page, a blank read changes nothing, and different text is added below the earlier reading.
+ */
+export async function storeNoticePages(documentId: string, pages: CorrigendumPage[], database: typeof db = db): Promise<void> {
+  await database
+    .insert(documentPages)
+    .values(pages.map((p) => ({ documentId, pageNumber: p.page, text: p.text })))
+    .onConflictDoUpdate({
+      target: [documentPages.documentId, documentPages.pageNumber],
+      set: {
+        text: sql`CASE WHEN ${documentPages.text} ~ '\\S'
+          THEN ${documentPages.text} || E'\\n\\n--- later reading ---\\n' || excluded.text
+          ELSE excluded.text END`,
+      },
+      setWhere: sql`excluded.text ~ '\\S' AND position(excluded.text in ${documentPages.text}) = 0`,
+    });
+}
 
 /** Read one stored corrigendum and record its suggestions. Idempotent per document. */
 export function buildCorrigendumSuggestionRunner(
   readPages: CorrigendumPageReader = defaultCorrigendumPageReader,
-  database: Parameters<typeof recordCorrigendumSuggestions>[0] = db as never
+  database: Parameters<typeof recordCorrigendumSuggestions>[0] = db as never,
+  storePages: (documentId: string, pages: CorrigendumPage[]) => Promise<void> = storeNoticePages
 ): CorrigendumSuggestionRunner {
-  return async ({ ipoId, documentId, pdfPath }) => {
+  return async ({ ipoId, documentId, pdfPath, lastAttempt }) => {
     const pages = await readPages(pdfPath);
-    const result = await recordCorrigendumSuggestions(database, { ipoId, documentId, pages });
-    // PR #989 review (MINOR 4): a corrigendum exists because something changed; reading one and
-    // finding no correction is not a success to pass silently — the admin never hears of it.
-    if (result.parsed === 0) {
-      logger.warn(
-        { ipoId, documentId, pageCount: pages.length },
-        'Corrigendum read yielded 0 suggestions — no correction pattern matched; needs a human look'
-      );
-    }
-    return result;
+    const unreadable = !pages.some((p) => /\S/.test(p.text));
+    if (unreadable && !lastAttempt) throw new CorrigendumEmptyReadError();
+    // The page text is kept so the admin can read the notice beside our figure (OD-339).
+    await storePages(
+      documentId,
+      pages.length > 0 ? pages : [{ page: 1, text: '', ocr: false }]
+    );
+    const result = await recordCorrigendumSuggestions(database, {
+      ipoId,
+      documentId,
+      pages: unreadable
+        ? [{ page: 1, ocr: false, text: `This notice could not be read: ${MAX_NOTICE_READ_ATTEMPTS} reads found no text. Open the PDF and check it.` }]
+        : pages,
+    });
+    return unreadable ? { ...result, unreadable } : result;
   };
 }
