@@ -19,6 +19,7 @@ import sys
 import os
 import re
 import json
+import base64
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import memory_guard  # noqa: E402 — light (no heavy deps), safe to import first
@@ -45,6 +46,7 @@ import offer_timetable  # noqa: E402 — pure-python, stdlib only
 import fresh_issue_amount  # noqa: E402 — pure-python, stdlib only
 import part_period_pnl  # noqa: E402 — pure-python (part-period revenue and profit, OD-348)
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
+from text_step import CeilingReached  # noqa: E402 — light: heavy imports are inside its functions
 from anchor_portion_statement import NO_ANCHOR_REASON, read_no_anchor_page  # noqa: E402 — stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
 
@@ -4298,30 +4300,6 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
 # raises is the only way a blocking OCR call can be unwound at all.
 
 
-class CeilingReached(Exception):
-    """Raised by the SIGTERM handler the document job installs, so a blocking
-    OCR pass can unwind and still emit its envelope."""
-
-
-_CEILING_INTERRUPTS = (CeilingReached, TimeoutError, KeyboardInterrupt)
-
-
-def _stop_reason_for(exc):
-    """The cause, not just the fact — it decides what a later pass does.
-
-    A ceiling trip is worth retrying from the retained PDF (OD-32's seven-day
-    retention exists for that); a malformed page is not, and re-queuing it
-    would burn the same minutes every night forever.
-    """
-    if isinstance(exc, CeilingReached):
-        return "ceiling_reached"
-    if isinstance(exc, TimeoutError):
-        return "ceiling_reached"
-    if isinstance(exc, KeyboardInterrupt):
-        return "process_terminated"
-    return "stopped:%s" % type(exc).__name__
-
-
 def _normalise_unread_pages(unread_pages):
     """`[(page, reason), ...]` -> `[{"page": int, "reason": str}, ...]`.
 
@@ -4510,136 +4488,37 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
 
 
 def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
-            ocr_dpi=None, ocr_backend=None, issue_size_rupees=None):
-    """Read the PDF's text layer; for any page that has none worth trusting,
-    fall back to the OCR route (D6/W-57) instead of stopping at NEEDS_OCR."""
+            ocr_dpi=None, ocr_backend=None, issue_size_rupees=None,
+            saved_text_step=None, emit_text_step=False):
+    """Text step (text_step.py: the PDF's text layer, OCR where a page has none worth trusting, word
+    positions), then the field readers on what it read. `saved_text_step` is an earlier read's packed
+    text step: the pages are not read again, only the field readers run."""
     import pdfplumber
-    page_texts = []
-    try:
-        pdf_ctx = pdfplumber.open(pdf_path)
-    except Exception as exc:  # noqa: BLE001
-        # OD-36: one blank-password attempt (pdfplumber.open with no
-        # `password=` kwarg tries "" per pdfplumber's own default). On
-        # failure this is TERMINAL — return the envelope with the cause
-        # recorded rather than raising into main()'s memory-ceiling handler,
-        # which would otherwise crash the whole process and lose the
-        # document's identity from the failure.
-        if _is_pdf_password_error(exc):
-            return _password_protected_envelope(pdf_path, doc_type, exc)
-        raise
-    words_by_page = {}
-    stamped = set()
-    with pdf_ctx as pdf:
-        # W-137: pdfplumber caches every page's chars/objects for the life of
-        # `pdf.pages` — for a 400-page prospectus that pins gigabytes. Extract
-        # one page's text, keep only the string, then release that page's
-        # cache immediately (`close()` also clears the shared textmap cache).
-        for i, p in enumerate(pdf.pages):
-            page = without_padding_spaces(p)
-            text = page.extract_text() or ""
-            page_texts.append((i, text))
-            if doc_type == "PRICE_BAND_AD":
-                import ocr_pages
-                if ocr_pages.text_layer_is_stamp(p):
-                    stamped.add(i)
-            if doc_type != "PRICE_BAND_AD":
-                words_by_page[i] = kpi_table_layout.page_words(page, text)
-            p.close()
-
-    ocr_confidence = {}
-    # #1046: page -> (long edge its text was read at, the page's full render
-    # long edge). A page read smaller than its full render is lower-accuracy
-    # OCR, and the envelope says so per page (OD-55: accuracy first).
-    ocr_render = {}
-    unread_pages = []
-    if ocr:
-        import ocr_pages
-        scanned = [i for i, t in page_texts if i in stamped or ocr_pages.needs_ocr(t)]
-        # A price band advert keeps a table cell's number whole and its wide headline lines upright.
-        advert_read = {"advert": True} if doc_type == "PRICE_BAND_AD" else {}
-        if scanned:
-            backend = ocr_backend or ocr_pages.DEFAULT_BACKEND
-            if not ocr_pages.backend_available(backend):
-                cause = ocr_pages.backend_unavailable_cause(backend)
-                sys.stderr.write("ocr backend %s unavailable (%s); pages %s left as-is\n"
-                                 % (backend, cause or "cause not recorded", scanned))
-                # OD-55: an unavailable backend is not a silent no-op. These
-                # pages needed OCR, did not get it, and the document is
-                # therefore NOT fully read — say so by page number, with the
-                # cause, instead of returning a status that claims a clean read.
-                reason = "ocr_backend_unavailable:%s" % backend
-                if cause:
-                    reason += " [%s]" % cause
-                unread_pages = [(i, reason) for i in scanned]
-            else:
-                # OD-55: OCR one page at a time and keep the recovered text as
-                # we go, so that a ceiling kill (SIGTERM from the external
-                # supervisor, or the spawn timeout) loses only the page in
-                # flight — and so the pages never reached are NAMED.
-                #
-                # `ocr_pdf_pages` returns only after the whole list is done, so
-                # an interrupted run through it yielded nothing at all and
-                # could not say what it had missed. Consuming the generator
-                # directly is what makes partial progress reportable.
-                by_page = dict(page_texts)
-                done = set()
-                # #1046: pages OCR could not read at any size, with the cause.
-                # Named in the envelope (OD-55) instead of failing the document.
-                page_failures = {}
-                stop_reason = "ceiling_reached"
-                dpi = ocr_dpi or ocr_pages.DEFAULT_DPI
-                try:
-                    for idx, image, scale in ocr_pages.render_pages_scaled(
-                        pdf_path, scanned, dpi, ocr_pages.MAX_EDGE_PX
-                    ):
-                        full_edge = ocr_pages._long_edge(image)
-                        # The list hands the render to the helper and drops
-                        # this frame's reference, so a failed full-size render
-                        # is freed before a smaller one is drawn.
-                        ref, image = [image], None
-                        try:
-                            (text, conf), _used, edge = ocr_pages.read_page_with_fallback(
-                                pdf_path, idx, ref, scale,
-                                lambda im: ocr_pages.ocr_image(im, backend, **advert_read), dpi)
-                        except ocr_pages.OcrPageUnreadable as unreadable:
-                            page_failures[idx] = unreadable.reason
-                            sys.stderr.write("%s; page named in the envelope\n"
-                                             % unreadable)
-                            continue
-                        by_page[idx] = text
-                        ocr_confidence[idx] = conf
-                        ocr_render[idx] = (edge, full_edge)
-                        done.add(idx)
-                except _CEILING_INTERRUPTS as exc:
-                    # OD-55: the interrupt is SWALLOWED, not propagated, and
-                    # this is the heart of the slice. A 555-page RHP whose OCR
-                    # pass is stopped on its 58th page has already spent ~45
-                    # minutes recovering 57 pages of real content; re-raising
-                    # would throw all of it away and report a failed document,
-                    # which is precisely the "partial read discarded" outcome
-                    # the owner's decision forbids. So the pages that finished
-                    # are kept, the pages that did not are NAMED below, and the
-                    # caller gets a readable envelope instead of a traceback.
-                    #
-                    # Narrow on purpose (`_CEILING_INTERRUPTS`): a MemoryError
-                    # must still reach main()'s handler, which has its own
-                    # contract (JSON + exit 75) that the node caller reads to
-                    # distinguish a memory kill from a slow document.
-                    stop_reason = _stop_reason_for(exc)
-                    sys.stderr.write(
-                        "ocr pass stopped after %d of %d pages (%s); unread pages "
-                        "are named in the envelope\n"
-                        % (len(done), len(scanned), stop_reason)
-                    )
-                finally:
-                    # Runs on the normal path AND on an interrupt, so the
-                    # envelope is shaped from what actually finished rather
-                    # than from what was planned.
-                    unread_pages = [
-                        (i, page_failures.get(i, stop_reason))
-                        for i in scanned if i not in done
-                    ]
-                    page_texts = sorted(by_page.items())
+    import text_step
+    if saved_text_step is not None:
+        step = text_step.unpack(saved_text_step)
+    else:
+        try:
+            pdf_ctx = pdfplumber.open(pdf_path)
+        except Exception as exc:  # noqa: BLE001
+            # OD-36: one blank-password attempt (pdfplumber.open with no
+            # `password=` kwarg tries "" per pdfplumber's own default). On
+            # failure this is TERMINAL — return the envelope with the cause
+            # recorded rather than raising into main()'s memory-ceiling handler,
+            # which would otherwise crash the whole process and lose the
+            # document's identity from the failure.
+            if _is_pdf_password_error(exc):
+                return _password_protected_envelope(pdf_path, doc_type, exc)
+            raise
+        step = text_step.read(pdf_ctx, pdf_path, doc_type, ocr=ocr, ocr_dpi=ocr_dpi, ocr_backend=ocr_backend)
+    # A full read and a replay hand the field readers the same objects: both come out of the saved form.
+    packed = saved_text_step if saved_text_step is not None else text_step.pack(step)
+    step = text_step.unpack(packed)
+    page_texts = step["page_texts"]
+    words_by_page = step["words_by_page"]
+    ocr_confidence = step["ocr_confidence"]
+    ocr_render = step["ocr_render"]
+    unread_pages = step["unread_pages"]
 
     def tables_for_page(index):
         """Tables from ONE page, opened and closed for that page alone.
@@ -4687,12 +4566,19 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
         return lines_by_page[index]
 
     try:
-        return run(page_texts, doc_type, os.path.basename(pdf_path), segment,
+        out = run(page_texts, doc_type, os.path.basename(pdf_path), segment,
                    ocr_confidence or None, issue_size_rupees=issue_size_rupees,
                    tables_for_page=tables_for_page,
                    unread_pages=unread_pages or None,
                    ocr_render=ocr_render or None,
                    words_by_page=words_by_page, lines_for_page=lines_for_page)
+        # A read that missed pages is not saved: a replay of it would stay partial for ever.
+        if emit_text_step and ocr and not unread_pages:
+            out["text_step"] = {
+                "fingerprint": text_step.fingerprint(doc_type, ocr_dpi=ocr_dpi, ocr_backend=ocr_backend),
+                "data": base64.b64encode(packed).decode("ascii"),
+            }
+        return out
     finally:
         for handle in open_pdf:
             getattr(handle, "close", lambda: None)()
@@ -4745,7 +4631,8 @@ def main():
             backend = argv[argv.index("--backend") + 1] if "--backend" in argv else None
             out = extract(positional[0], doc_type, segment, ocr="--no-ocr" not in argv,
                           ocr_dpi=ocr_dpi, ocr_backend=backend,
-                          issue_size_rupees=issue_size_rupees)
+                          issue_size_rupees=issue_size_rupees,
+                          emit_text_step="--emit-text-step" in argv)
     except SystemExit:
         raise
     except BaseException as exc:  # noqa: BLE001
