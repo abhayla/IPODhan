@@ -21,7 +21,18 @@ describe('stored 0.00 categories (E-sme-sub-zero)', () => {
   });
 
   it('keeps all-zero categories when the total could be the market maker alone', () => {
-    expect(blanked([row('r1', { total_subscription: '0.06', ...allZero })])).toEqual([]);
+    expect(blanked([row('r1', { total_subscription: '0.14', ...allZero })])).toEqual([]);
+  });
+
+  it('never blanks when a category that really has bids, stored or not, can explain the total', () => {
+    const action = (over: Record<string, unknown>) => planZeroRepair([row('r1', { ...allZero, ...over })]).map((c) => c.action);
+    // market maker alone: at most 10% of the issue, about 0.14 of a book without the anchor portion
+    expect(action({ total_subscription: '0.14' })).toEqual(['keep', 'keep', 'keep']);
+    // stored employee bids explain it
+    expect(action({ employee_subscription: '1.20' })).not.toContain('blank');
+    // categories that are not stored: a shareholder quota on a mainboard issue, or a reserved quota with no figure
+    expect(action({ segment: 'MAINBOARD' })).toEqual(['undecided', 'undecided', 'undecided']);
+    expect(action({ other_quota: true })).toEqual(['undecided', 'undecided', 'undecided']);
   });
 
   it('blanks QIB, NII and retail all 0.00 beside a total above zero', () => {
@@ -47,11 +58,12 @@ describe('stored 0.00 categories (E-sme-sub-zero)', () => {
     expect(selectCells(cells, { slugs: ['y'] }).map((c) => c.slug)).toEqual(['y', 'y', 'y']);
     const summary = summarizeByIpo(cells);
     expect(summary).toEqual([
-      { slug: 'x', type: 'NSE SME', state: 'closed', blank: 6, blankInLatest: 3, kept: 0 },
-      { slug: 'y', type: 'mainboard', state: 'open', blank: 3, blankInLatest: 3, kept: 0 },
+      { slug: 'x', type: 'NSE SME', state: 'closed', blank: 6, blankInLatest: 3, kept: 0, undecided: 0 },
+      { slug: 'y', type: 'mainboard', state: 'open', blank: 0, blankInLatest: 0, kept: 0, undecided: 3 },
     ]);
     const csv = toCsv(cells).trim().split('\n');
     expect(csv).toHaveLength(1 + 9);
     expect(csv[1]).toBe('x,NSE SME,closed,2026-12-10 17:00,qib_subscription,0.00,no,blank,QIB NII and retail all 0.00 beside a total of 2.50,r1');
+    expect(csv[7]).toContain(',undecided,');
   });
 });

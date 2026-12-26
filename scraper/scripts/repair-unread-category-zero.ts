@@ -48,7 +48,7 @@ export interface Cell {
   before: unknown;
   /** True when this is the reading readers see. */
   latest: boolean;
-  action: 'blank' | 'keep';
+  action: 'blank' | 'keep' | 'undecided';
   reason: string;
   /** the share-count columns blanked with it (a 0 offered is not a category either) */
   alsoBlanked: string[];
@@ -56,14 +56,19 @@ export interface Cell {
 
 const MAIN = ['qib_subscription', 'nii_subscription', 'retail_subscription'] as const;
 const positive = (v: unknown) => Number(v) > 0;
-/** A market maker holds about 5% of an SME issue and can put the total above zero with no category bid. */
-const MARKET_MAKER_CEILING = 0.1;
+/**
+ * A market maker holds at most 10% of an SME issue; its bids are in the total but in no stored category. Over a
+ * book without the anchor portion that is at most about 0.14, so only a total above this cannot be the market maker.
+ */
+const MARKET_MAKER_CEILING = 0.15;
 
 /**
  * Every stored 0.00 category with no share count behind it, and whether it is PROVEN false. A missing share count is
  * not proof: older readings stored none, and QIB is often truly 0.00 early in bidding. Two proofs:
- *  1. QIB, NII and retail are all 0.00, no other category is above zero, and the total is above zero. A total cannot
- *     be above what a market maker alone could bid with nothing in any category.
+ *  1. SME issue with no employee or shareholder quota on file (`other_quota`), QIB, NII and retail all 0.00, no
+ *     other category above zero, and the total above what the market maker alone could bid. Nothing else can explain
+ *     the total. Where an unstored category could (every mainboard issue: shareholder quotas are not stored; or an SME
+ *     issue with such a quota) the cell is kept and listed as undecided.
  *  2. An earlier reading of the same IPO and the same book had this category above zero. Bids do not go back to zero.
  */
 export function planZeroRepair(rows: readonly StoredRow[]): Cell[] {
@@ -80,15 +85,20 @@ export function planZeroRepair(rows: readonly StoredRow[]): Cell[] {
       Number(row.total_subscription) > MARKET_MAKER_CEILING &&
       MAIN.every((c) => row[c] !== null && row[c] !== undefined && Number(row[c]) === 0) &&
       ![...CATEGORY_COLUMNS.map(([times]) => times), 'others_subscription'].some((c) => positive(row[c]));
+    const unstoredCategory = row.segment !== 'SME' || Boolean(row.other_quota);
     for (const [times, offered, bid] of CATEGORY_COLUMNS) {
       const book = `${row.ipoId}|${row.scope ?? ''}|${times}`;
       if (positive(row[times])) seenPositive.add(book);
       if (!isUnstatedZero(row[times], row[offered], row[bid])) continue;
-      const reason = seenPositive.has(book)
-        ? 'an earlier reading of the same book was above zero'
-        : contradiction && (MAIN as readonly string[]).includes(times)
-          ? `QIB NII and retail all 0.00 beside a total of ${Number(row.total_subscription).toFixed(2)}`
-          : null;
+      const allZero = contradiction && (MAIN as readonly string[]).includes(times);
+      const total = Number(row.total_subscription).toFixed(2);
+      const [action, reason]: [Cell['action'], string] = seenPositive.has(book)
+        ? ['blank', 'an earlier reading of the same book was above zero']
+        : !allZero
+          ? ['keep', 'no proof the zero is false']
+          : unstoredCategory
+            ? ['undecided', `total of ${total} may come from a category that is not stored`]
+            : ['blank', `QIB NII and retail all 0.00 beside a total of ${total}`];
       cells.push({
         rowId: row.id,
         ipoId: row.ipoId,
@@ -99,8 +109,8 @@ export function planZeroRepair(rows: readonly StoredRow[]): Cell[] {
         column: times,
         before: row[times],
         latest: newest.get(row.ipoId) === row,
-        action: reason ? 'blank' : 'keep',
-        reason: reason ?? 'no proof the zero is false',
+        action,
+        reason,
         alsoBlanked: [offered, bid].filter((c) => row[c] !== null && row[c] !== undefined),
       });
     }
@@ -113,10 +123,11 @@ export function selectCells(cells: readonly Cell[], only: { latestOnly?: boolean
 }
 
 export function summarizeByIpo(cells: readonly Cell[]) {
-  const bySlug = new Map<string, { slug: string; type: string; state: string; blank: number; blankInLatest: number; kept: number }>();
+  const bySlug = new Map<string, { slug: string; type: string; state: string; blank: number; blankInLatest: number; kept: number; undecided: number }>();
   for (const c of cells) {
-    const s = bySlug.get(c.slug) ?? { slug: c.slug, type: c.type, state: c.state, blank: 0, blankInLatest: 0, kept: 0 };
+    const s = bySlug.get(c.slug) ?? { slug: c.slug, type: c.type, state: c.state, blank: 0, blankInLatest: 0, kept: 0, undecided: 0 };
     if (c.action === 'keep') s.kept++;
+    else if (c.action === 'undecided') s.undecided++;
     else {
       s.blank++;
       if (c.latest) s.blankInLatest++;
@@ -154,7 +165,9 @@ async function main(): Promise<void> {
   // Every reading of an IPO that has any zero: the proofs and "latest" need the whole history.
   const res = await db.execute(
     sql.raw(`select s.id::text as id, s.ipo_id::text as "ipoId", i.slug, i.segment::text as segment, i.status::text as status,
-                    i.listing_exchanges as exchanges, s.scope::text as scope, s.total_subscription, s.others_subscription,
+                    i.listing_exchanges as exchanges,
+                    (exists (select 1 from ipo_details d where d.ipo_id = i.id and d.employee_shares_offered > 0)
+                      or exists (select 1 from ipo_reservation r where r.ipo_id = i.id and r.category in ('EMPLOYEE', 'SHAREHOLDER'))) as other_quota, s.scope::text as scope, s.total_subscription, s.others_subscription,
                     to_char((s."timestamp" at time zone 'UTC') at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') as at,
                     extract(epoch from s."timestamp")::float8 as "order", s.${columns}
                from subscriptions s join ipos i on i.id = s.ipo_id
@@ -169,12 +182,12 @@ async function main(): Promise<void> {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, toCsv(cells));
   console.log(`scope: ${latestOnly ? 'latest reading only' : 'every reading'}${slugs?.length ? `, ${slugs.length} named IPO(s)` : ''}`);
-  for (const s of summary) console.log(`  ${s.slug} [${s.type}, ${s.state}]: ${s.blank} to blank (${s.blankInLatest} in the latest reading), ${s.kept} kept`);
+  for (const s of summary) console.log(`  ${s.slug} [${s.type}, ${s.state}]: ${s.blank} to blank (${s.blankInLatest} in the latest reading), ${s.kept} kept, ${s.undecided} undecided`);
   const ipos = summary.filter((s) => s.blank > 0);
   console.log(
     `${TOOL}: "${actual}" - ${fixes.length} cell(s) to blank on ${new Set(fixes.map((f) => f.rowId)).size} reading(s) of ${ipos.length} IPO(s), ` +
       `${ipos.filter((s) => s.type !== 'mainboard').length} of them SME; ${fixes.filter((f) => f.latest).length} in the latest reading; ` +
-      `${cells.length - fixes.length} zero(s) kept for lack of proof. Full list: ${out}`
+      `${cells.filter((c) => c.action === 'keep').length} zero(s) kept for lack of proof, ${cells.filter((c) => c.action === 'undecided').length} undecided. Full list: ${out}`
   );
 
   if (apply && fixes.length > 0) {
