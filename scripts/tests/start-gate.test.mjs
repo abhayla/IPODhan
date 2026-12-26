@@ -241,3 +241,54 @@ test('review SG-5: facts rows of the wrong type are ignored, not trusted and not
     assert.equal(p.start(fix).denied, true, String(rows));
   }
 });
+
+test('an honest answer that mentions all IPOs passes; an order about them does not', () => {
+  const p = project();
+  for (const ok of ['ANSWER: the fix for all IPOs is live.', 'STATUS: 3 checks run on all IPOs, zero wrong.', 'ANSWER: do not build it for all IPOs.']) {
+    assert.equal(p.msg(ok).denied, false, ok);
+  }
+  for (const bad of ['ANSWER: apply the guard to all postponed IPOs.', 'STATUS: green. Please extend it to all IPOs.', 'INFO: ok, then run it for every listed IPO.']) {
+    assert.equal(p.msg(bad).denied, true, bad);
+  }
+});
+
+const info = (p) => p.msg('ANSWER: noted.');
+const handover = (p, text = 'HANDOVER: take over from "Cut token cost of progress checks", branch claude/x.') => p.start(text);
+
+test('broken rules are noted on a pass, one line each, and silence means all is well', () => {
+  assert.equal(info(project()).note, '');
+  const bad = project({ facts: { ...FRESH(), reviewed_waiting: 9, broken: ['2 findings have no owner'] } });
+  const r = info(bad);
+  assert.equal(r.denied, false);
+  assert.match(r.note, /9 reviewed fixes waiting, limit 6/);
+  assert.match(r.note, /\n2 findings have no owner/);
+  assert.equal(bad.msg('no gate line').note, '', 'a refusal carries its reason only');
+});
+
+test('a missing, old or unreadable facts file is said, never silent and never blocking', () => {
+  for (const [facts, words] of [[null, /no readable facts file/], [{ ...FRESH(), generated_at: hoursAgo(26) }, /facts are 26 hours old/],
+    [{ ...FRESH(), reviewed_waiting: 'many' }, /facts file is incomplete/], [{ ...FRESH(), broken: 5 }, null]]) {
+    const r = info(project({ facts }));
+    assert.equal(r.denied, false);
+    if (words) assert.match(r.note, words); else assert.equal(r.note, '');
+  }
+});
+
+test('a replacement names the open findings that still show the old owner', () => {
+  const open_findings = [
+    { finding: 'Token sweep too dear', owner: 'Cut token cost of progress checks' },
+    { finding: 'Wrong values on InCred', owner: 'Find C38 lost figures' },
+  ];
+  const p = project({ facts: { ...FRESH(), open_findings } });
+  const r = handover(p);
+  assert.equal(r.denied, false);
+  assert.match(r.note, /Token sweep too dear/);
+  assert.doesNotMatch(r.note, /InCred/);
+  assert.match(handover(p, 'HANDOVER: branch claude/y.').note, /change the owner of any open finding.*2 open findings/s);
+  assert.doesNotMatch(info(p).note, /finding/, 'only a replacement is reminded');
+  for (const facts of [FRESH(), null, { ...FRESH(), open_findings: 'x' }]) {
+    const plain = handover(project({ facts }));
+    assert.equal(plain.denied, false);
+    assert.match(plain.note, /change the owner of any open finding/);
+  }
+});

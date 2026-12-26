@@ -22,7 +22,8 @@ WIDEN = re.compile(r"\b(widen|extend|expand|broaden)\w*\b|\bin addition\b|\bas w
                    r"|\balso\s+(fix|add|build|cover|apply|include|handle|change|do|start)\b", re.I)
 SCOPE = re.compile(r"\b(?:all|every)\s+(?:[\w-]+\s+){0,2}IPOs?\b", re.I)
 # an instruction that names a whole class of IPOs; a plain answer that only mentions them is not one
-ORDER = re.compile(r"\b(apply|extend|run|roll|add|cover|include|build|fix|change|do)\b[^.?!\n]{0,60}?" + SCOPE.pattern, re.I)
+ORDER = re.compile(r"(?:^|[.:;!?,]\s+|\bplease\s+|\bthen\s+)(apply|extend|run|roll|add|cover|include|build|fix|change)\b"
+                   r"[^.?!\n]{0,60}?" + SCOPE.pattern, re.I | re.M)
 PAGE = re.compile(r"^https://(www\.)?ipodhan\.com(/\S*)?$")
 FORMAT = ('Put one line in the message: GATE kind=<%s> rule=<name> row=<tracker row>, plus page=<url> proof="..." '
           "for a wrong value, plus except=D<n> for an approved exception." % "|".join(KINDS))
@@ -90,6 +91,40 @@ def facts_problem(c):
         return facts, None
     return None, (f"the facts file {ROOT}/facts.json is missing, unreadable or older than {hours} hours. Count the "
                   "reviewed fixes waiting and check the release script, then write it (README of the plugin).")
+
+
+def standing_notes(c, kind, text):
+    """What is broken right now and, at a replacement, whose findings to move. It informs, never blocks."""
+    facts = read_json(os.path.join(ROOT, "facts.json"), None)
+    usable, problem = facts_problem(c)
+    lines = []
+    if problem:
+        try:
+            made = datetime.datetime.fromisoformat(facts["generated_at"].replace("Z", "+00:00"))
+            age = (datetime.datetime.now(datetime.timezone.utc) - made).total_seconds() / 3600
+            lines.append(f"facts are {age:.0f} hours old, so broken rules may be missed." if age > c.get("max_facts_age_hours", 10)
+                         else "the facts file is incomplete, so broken rules may be missed.")
+        except (TypeError, KeyError, ValueError, AttributeError):
+            lines.append("no readable facts file, so broken rules are unknown.")
+    facts = facts if isinstance(facts, dict) else {}
+    if usable:
+        limit = c.get("max_waiting", 6)
+        if usable["reviewed_waiting"] > limit:
+            lines.append(f"{usable['reviewed_waiting']} reviewed fixes waiting, limit {limit}.")
+        if isinstance(facts.get("broken"), list):
+            lines += [str(line) for line in facts["broken"]]
+    if kind == "handover":
+        findings = facts.get("open_findings")
+        findings = [f for f in findings if isinstance(f, dict)] if isinstance(findings, list) else []
+        named = [f for f in findings if f.get("owner") and str(f["owner"]).lower() in text.lower()]
+        if named:
+            lines += [f'open finding "{f.get("finding")}" still shows {f["owner"]}: change its owner in this turn.'
+                      for f in named]
+        else:
+            count = f" ({len(findings)} open findings)" if findings else ""
+            lines.append(f"change the owner of any open finding that names the replaced thread{count}, "
+                         "in the approach document, in this turn.")
+    return lines
 
 
 def known_row(row):
@@ -195,6 +230,8 @@ def pre(event, sid, c):
     line = parse(text)
     # without a GATE line, the longest string is the brief or message: a title must not hide its prefix
     reason, note, gate = judge(tool, line, text if line else max(parts, key=len, default=""), c)
+    if not reason:
+        note = "\n".join(([note] if note else []) + standing_notes(c, gate.get("kind"), text))
     try:
         append("log.jsonl", json.dumps({
             "at": datetime.datetime.now(IST).isoformat(timespec="seconds"), "session": sid, "tool": tool,

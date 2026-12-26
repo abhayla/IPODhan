@@ -39,12 +39,19 @@ Rule names: `RULES` in `scripts/start_gate.py`, plus `extra_rules` in the settin
   are shown back. A row
   listed in an exception needs `except=` for any new or continued work, so leaving it out does not escape the scope.
 
+## What it tells the coordinator on a pass (never blocks)
+
+- One line per broken rule: reviewed fixes waiting over the limit, and every line in the facts' `broken` list.
+- "facts are N hours old" (or missing) when the facts cannot be trusted, so silence means all is well.
+- At a handover, the open findings (facts' `open_findings`, each `{"finding", "owner"}`) whose owner the brief names,
+  or else a reminder to move the replaced thread's findings.
+
 ## Files, all in `/mnt/project-files/start-gate/`
 
 | file | written by | content |
 |---|---|---|
 | `gate.json` | coordinator | settings and the off switch |
-| `facts.json` | the 06:00, 14:00 and 22:00 approach check | `generated_at`, `reviewed_waiting`, `release_script_proven`, `rows`, `by` |
+| `facts.json` | the 06:00, 14:00 and 22:00 approach check | `generated_at`, `reviewed_waiting`, `release_script_proven`, `rows`, `broken`, `open_findings`, `by`, `source` |
 | `rows.txt` | the plugin | rows read or written on the tracker |
 | `log.jsonl` | the plugin | every pass and refusal, IST |
 | `errors.log` | the plugin | its own faults (a fault never blocks a call) |
