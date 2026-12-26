@@ -42,7 +42,7 @@ RULE_RX = re.compile(r"(^|.*/)\.claude/rules/(.+\.md)$")
 RULE_DIR_RX = re.compile(r"(^|.*/)\.claude/rules/.+")
 AGENT_RX = re.compile(r"(^|.*/)\.claude/agents/[^/]+\.md$")
 COMMAND_RX = re.compile(r"(^|.*/)\.claude/commands/.+\.md$")
-KINDS = ("allowlist", "baseline", "skills-total", "agents-total", "hooks-total", "rule-removal", "commands-total")
+KINDS = ("allowlist", "baseline", "skills-total", "agents-total", "hooks-total", "rule-removal", "commands-total", "retired")
 CONTEXT_HOOK_EVENTS = ("SessionStart", "UserPromptSubmit")
 
 
@@ -292,6 +292,7 @@ def check(a, files):
         if was_changed and size > limit: bad.append(f"{path}: {size} B (with imports) is over its limit {limit} B; split it into a short rule plus a skill")
     if gtotal > a.global_cap: bad.append(f"global rules total {gtotal} B, over the {a.global_cap} B cap")
     check_removed_rules(a, files, base, rules, rep)
+    check_retired(a, files, base, rep)
     check_docs(a, files, base, rep)
     check_listing_agents(a, files, base, rep)
     if a.run_hooks: check_hooks(a, files, rep)
@@ -319,6 +320,18 @@ def check_removed_rules(a, files, base, rules, rep):
         miss = [l for l in lines if l not in pool]
         if lines and len(miss) > 0.2 * len(lines):
             rep.gate("rule-removal", f"{f} was removed or moved and {len(miss)}/{len(lines)} of its lines exist nowhere else (first: {miss[0][:70]!r}); move the text into a skill or doc, or archive it")
+
+
+def check_retired(a, files, base, rep):
+    """A retired skill, agent or command (other stack, dead doc) must not come back under .claude/."""
+    base_list = load_allow(at_base(base, a.retired) or "")
+    cur = load_allow(read(a.retired)) if os.path.exists(a.retired) else set()
+    dropped = sorted(base_list - cur)
+    if dropped: rep.gate("retired", f"retired entries removed vs base: {', '.join(dropped)}")
+    for entry in sorted(cur if "retired" in rep.ov else base_list | cur):
+        rx = re.compile(r"(^|.*/)\.claude/" + re.escape(entry) + ("" if entry.endswith("/") else "$"))
+        back = [f for f in files if rx.match(f) and os.path.isfile(f)]
+        if back: rep.gate("retired", f"{back[0]}: {entry} is retired; keep it under docs/, not .claude/")
 
 
 def desc_totals(files, base, pred, desc=desc_of):
@@ -450,6 +463,7 @@ def main():
     ap.add_argument("--hook-cap", type=int, default=4096)
     ap.add_argument("--allow", default="scripts/context/rule-globals.txt")
     ap.add_argument("--baseline", default="scripts/context/rule-size-baseline.json")
+    ap.add_argument("--retired", default="scripts/context/retired-context.txt")
     ap.add_argument("--allow-gate-change", default=os.environ.get("LEAN_GATE_CHANGE", ""))
     ap.add_argument("--write-baseline", action="store_true")
     a = ap.parse_args()
