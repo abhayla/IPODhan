@@ -5,7 +5,7 @@
 //
 //   node scripts/ops/bse-reference-read.mjs [--base https://ipodhan.com] [--window-days 120] [--max 200] [--pace-ms 1000]
 //
-// Output lines: COVERAGE, DIFFER <slug> <field> site=<v> bse=<v>, NAMEDIFF <slug> site=<name> bse=<name> (counts as a difference), UNREADABLE, UNCOVERED, EXTENDED, INFO, and last
+// Output lines: COVERAGE, DIFFER <slug> <field> site=<v> bse=<v>, NOTES <slug> (BSE's wording on a differing record), NAMEDIFF <slug> site=<name> bse=<name> (counts as a difference), UNREADABLE, UNCOVERED, EXTENDED, INFO, and last
 // BSEREF_VERDICT=OK | DIFFER n=<k> | UNMEASURED cause=<text> (exit 0, 3, 4). A BSE refusal or format change must read
 // as UNMEASURED, never as agreement. Node builtins only: the self-hosted runner has no gh, jq, python or tsx.
 import { pathToFileURL } from 'node:url';
@@ -152,6 +152,21 @@ export function judge({ siteReadable, withNo, read, unreadable, skippedByField, 
   return diffCount > 0 ? { verdict: 'DIFFER', cause: `${diffCount} differences` } : { verdict: 'OK', cause: '' };
 }
 
+const NOTE_FIELDS = ['Notes', 'Remarks', 'Public_Notices'];
+const NOTE_CAP = 4000;
+
+/** BSE's own wording on a record (a postponement is announced there). JSON-quoted so BSE text stays on one log line. */
+export function noteLines(slug, ipoNo, bse) {
+  const lines = [];
+  for (const field of NOTE_FIELDS) {
+    const text = typeof bse?.[field] === 'string' ? bse[field].replace(/\s+/g, ' ').trim() : '';
+    if (!text) continue;
+    const cut = text.length > NOTE_CAP ? ` (cut, ${text.length} characters)` : '';
+    lines.push(`NOTES ${slug} ipo_no=${ipoNo} ${field}=${JSON.stringify(text.slice(0, NOTE_CAP))}${cut}`);
+  }
+  return lines.length > 0 ? lines : [`NOTES ${slug} ipo_no=${ipoNo} Notes, Remarks and Public_Notices are all blank`];
+}
+
 /** A BSE answer is usable only as JSON with an IPONO_0 array whose first row is an object. */
 export function parseBseBody(text) {
   let body;
@@ -236,6 +251,7 @@ async function main() {
     for (const f of cmp.skipped) skippedByField[f] = (skippedByField[f] ?? 0) + 1;
     if (cmp.nameDiff) { differCount++; console.log(`NAMEDIFF ${site.slug} site=${JSON.stringify(cmp.nameDiff.site)} bse=${JSON.stringify(cmp.nameDiff.bse)}`); }
     for (const d of cmp.diffs) { differCount++; console.log(`DIFFER ${site.slug} ${d.field} site=${d.site} bse=${d.bse}`); }
+    if (cmp.nameDiff || cmp.diffs.length > 0) for (const line of noteLines(site.slug, site.bseIpoNo, res.row)) console.log(line);
   }
   for (const r of uncovered) console.log(`UNCOVERED ${r.slug} segment=${r.segment} status=${r.status}`);
   const skippedTotal = FIELDS.reduce((n, f) => n + (skippedByField[f] ?? 0), 0);
