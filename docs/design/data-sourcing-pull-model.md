@@ -3020,7 +3020,7 @@ already done costs an implementer a day and costs the reader their trust in the 
 | Rule | State today |
 |---|---|
 | **A permanent redirect from the retired slug** | **already true.** `web/app/ipos/[slug]/page.tsx:233` calls `permanentRedirect()` — a real 308, deliberately not `redirect()`, which Next 15.5.4 serves as a 307. The design keeps it and names it rather than reinventing it |
-| **The sitemap contains live rows only** | **already true, and worth stating.** `web/app/sitemap.ts` reads every IPO (limit 1000) and excludes any slug present in `ipo_slug_redirects` (`web/app/sitemap.ts:99`). Its own `revalidate` is 900 (`web/app/sitemap.ts:21`) |
+| **The sitemap contains live rows only** | **already true, and worth stating.** `web/app/sitemap.ts` reads every IPO (limit 1000) and excludes any slug present in `ipo_slug_redirects` (`web/app/sitemap.ts:79`). It is built on request, not at build time (`web/app/sitemap.ts:14`) |
 | **A canonical tag on every IPO page** | **already true.** `web/lib/seo/metadata.ts:203` sets `alternates.canonical` to `/ipos/<slug>` for every IPO page, and the detail page's `generateMetadata` (`web/app/ipos/[slug]/page.tsx:130`) uses it. A first draft of this section said it did not exist, because it grepped the page file rather than the metadata helper the page calls — absence in one file is not absence. This item does no work here |
 
 The sitemap is regenerated as part of the OD-40 call, so a merge is reflected in the sitemap on the
