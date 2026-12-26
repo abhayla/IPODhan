@@ -14,6 +14,9 @@ export function readKnownRed(file) {
 }
 
 const ITEM = /^ {2}(?:NEW|CHANGED|WORSE) +([^|]+\| (?:page \d+|[^\s:]+))/;
+// NEW and WORSE lines end with the value the site shows (audit-reference-diff.mjs); an older release prints none.
+const SHOWN = / \[site: ("(?:[^"\\]|\\.)*")\]\s*$/;
+const HAS_VALUE = /^invariant (?!duplicate_reference_page )| differ \| /;
 const MOVED_TO = /^ {2}CHANGED .*: site value was .*, now (.*?)\s*$/;
 
 /** The red items of a staging comparison run, from its guard lines. */
@@ -23,13 +26,17 @@ export function comparisonRed(lines) {
   const problems = [];
   const moved = new Map();
   let explained = false;
+  const valuesPrinted = lines.some((l) => l.startsWith('SITE VALUES'));
   for (const line of lines) {
     const item = ITEM.exec(line)?.[1];
     if (item) {
       items.add(item);
       counts[line.startsWith('  WORSE') ? 'worse' : 'new'].add(item);
       // An unreadable new value stays null so that no entry can match it.
+      const shown = SHOWN.exec(line)?.[1];
       if (line.startsWith('  CHANGED')) moved.set(item, MOVED_TO.exec(line)?.[1] ?? null);
+      else if (shown) moved.set(item, JSON.parse(shown));
+      else if (valuesPrinted && HAS_VALUE.test(item) && !moved.has(item)) moved.set(item, null);
     }
     if (/^(COVERAGE FAIL|GUARD ERROR|REFUSED)|^ {2}NEW-IPO /.test(line)) problems.push(`cannot be accepted item by item: ${line.trim()}`);
     for (const [kind, pattern] of [['new', /^BASELINE FAIL: (\d+) /], ['worse', /^NO-WORSE FAIL: .* fails on (\d+) item/]]) {
@@ -40,13 +47,14 @@ export function comparisonRed(lines) {
     }
   }
   if (!explained) problems.push('the run failed without naming what failed');
-  return { items: [...items], problems, moved };
+  return { items: [...items], problems, moved, unchecked: !valuesPrinted };
 }
 
 /** The offenders of each audit check that is worse on staging (`coverage: name`, `substance: name`). */
 export function auditRed(log, worse) {
   const clean = log.replace(/\u001b\[[0-9;]*m/g, '').split('\n').map((l) => l.replace(/^\S+Z /, ''));
   const items = new Set();
+  const moved = new Map();
   const problems = [];
   let audit = 'coverage';
   let current = null;
@@ -57,7 +65,7 @@ export function auditRed(log, worse) {
   };
   for (const line of clean) {
     const fail = /\[(PASS|FAIL|WARN)\] (.+?)(?:\s+violations: (\d+))?\s*$/.exec(line);
-    const offender = /^\s+- "(.+?)" \u2014 /.exec(line);
+    const offender = /^\s+- "(.+?)" \u2014 (.*?)\s*$/.exec(line);
     if (/AUDIT_(COVERAGE|SUBSTANCE)_EXIT=\d/.test(line)) {
       close();
       audit = 'substance';
@@ -73,18 +81,21 @@ export function auditRed(log, worse) {
       // Two rows under one name would collapse into one listed item and hide the second.
       if (current.offenders.has(offender[1])) problems.push(`${current.key} names "${offender[1]}" more than once`);
       current.offenders.add(offender[1]);
-      items.add(`${current.name} | ${offender[1]}`);
+      const item = `${current.name} | ${offender[1]}`;
+      items.add(item);
+      // The two audits can both fail one item; if they print different values no entry can match both.
+      moved.set(item, moved.has(item) && moved.get(item) !== offender[2] ? null : offender[2]);
     }
   }
   close();
   for (const key of worse) if (!seen.has(key)) problems.push(`${key} could not be read item by item`);
-  return { items: [...items], problems };
+  return { items: [...items], problems, moved };
 }
 
 const complete = (e) => [e.cause, e.row, e.owner].every((v) => typeof v === 'string' && v.trim());
 
 /** ok only when there is something red, all of it readable, and each item listed with cause, row and owner. */
-export function judge(kind, { items, problems, moved = new Map() }, known) {
+export function judge(kind, { items, problems, moved = new Map(), unchecked = false }, known) {
   const lines = [...problems];
   const accepted = [];
   for (const item of items) {
@@ -93,7 +104,7 @@ export function judge(kind, { items, problems, moved = new Map() }, known) {
     else if (!complete(entry)) lines.push(`listed without a cause, a row or an owner: ${item}`);
     // A moved wrong value is not the red that was listed (D175 condition 1): the entry must name what the site shows now.
     else if (moved.has(item) && (moved.get(item) === null || String(entry.site) !== moved.get(item))) lines.push(`value moved to ${moved.get(item) ?? 'an unreadable value'}, not the listed one: ${item}`);
-    else accepted.push(`known red, the release review must name it: ${item}${moved.has(item) ? `, now ${moved.get(item)}` : ''} (${entry.row}, ${entry.owner}: ${entry.cause})`);
+    else accepted.push(`known red, the release review must name it: ${item}${moved.has(item) ? `, now ${moved.get(item)}` : ''}${unchecked && !moved.has(item) && HAS_VALUE.test(item) ? ', VALUE NOT CHECKED, compare it by hand' : ''} (${entry.row}, ${entry.owner}: ${entry.cause})`);
   }
   const ok = lines.length === 0 && items.length > 0;
   return { ok, lines: ok ? accepted : lines };
