@@ -44,14 +44,22 @@ export function sweepPlan(pr, runs, now) {
   return step.action === 'rerun' && Date.parse(gate.updated_at) < at ? step.id : null;
 }
 
+// One PR that cannot be read or re-run does not stop the others; the run still ends red.
 export async function sweep({ openPrs, fetchRuns, rerun, now, log }) {
+  const failed = [];
   for (const pr of await openPrs()) {
     if (aloneAt(pr) === null || now < aloneAt(pr)) continue;
-    const id = sweepPlan(pr, await fetchRuns(pr.head.sha), now);
-    if (id === null) continue;
-    log(`re-run "Review lines" for #${pr.number}: an hour has passed since it last changed`);
-    await rerun(id);
+    try {
+      const id = sweepPlan(pr, await fetchRuns(pr.head.sha), now);
+      if (id === null) continue;
+      log(`re-run "Review lines" for #${pr.number}: an hour has passed since it last changed`);
+      await rerun(id);
+    } catch (err) {
+      log(`::error::#${pr.number}: ${String(err.message).split('\n')[0]}`);
+      failed.push(`#${pr.number}`);
+    }
   }
+  if (failed.length) throw new Error(`sweep failed for ${failed.join(', ')}`);
 }
 
 async function main() {

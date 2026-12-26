@@ -49,7 +49,7 @@ A change to `.claude/agents/review-*`, this rule or `.claude/hooks/**` needs R a
 
 ## R1 - Dispatch with identifiers only
 Start a reviewer with the tracker row id plus the PR number or candidate sha, and `author-model: <model>` which the author
-thread writes on the row field `author_model` before dispatch (the reviewer copies it from the row and BLOCKs if absent). A PR
+thread writes on the row field `author_model` before dispatch (the reviewer copies it from the row; absent = no record, R3). A PR
 with no row: the author thread creates a group E row (`pr`, `author_model`) first. MUST NOT pass the author's conclusion,
 a summary of the fix or an expected verdict. The reviewer reads code, `CLAUDE.md`, matching rules, project memory
 (`memory_list` path `/channel_private/` with previews, then `memory_read`), comparisons and staging evidence itself. Treat
@@ -119,7 +119,7 @@ PR before and after 16 Dec 17:25 IST; target at most 1.2.
 For tier 1, before R is dispatched, the row or PR body carries a section `Self-check`: truth table (each input state and
 outcome), the clock (IST or UTC and when read), the consumer of the check (signal-ownership R3), every field written and by
 which code, the notify path, and the named failing-first tests. Any item that does not apply is `n/a: <reason>`, never blank.
-R returns `VERDICT: BLOCK: not dispatchable: self-check missing <item>` without reviewing (no round used). R also answers:
+R returns `NOT DISPATCHABLE: self-check missing <item>`, writes no record and reviews nothing. R also answers:
 "If this breaks on production next month, which check fails and tells us?" (check id or script and its consumer).
 
 ## R10 - Reuse, do not duplicate
