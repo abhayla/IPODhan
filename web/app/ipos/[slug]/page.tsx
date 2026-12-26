@@ -1269,7 +1269,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               ) : null}
               reference={(
                 <>
-                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} blank={blank} category={applicationCategory} />
+                  <InfoSection ipo={{ ...ipo, listingDate: listingDateShown }} ipoDetails={ipoDetails || null} blank={blank} category={applicationCategory} />
                   {hasDocuments && (
                     <section id="documents" className="scroll-mt-28">
                       <div className="ds-card">
