@@ -136,9 +136,8 @@ export function holdingAfterReason(i: {
   // Any document that gave a figure, a draft included, makes this a figure we found and have not saved.
   if (active.some((d) => answersFor(d).some((a) => a.s === 'VALUE'))) return undefined;
   const offer = active.filter((d) => FINAL_DOCUMENTS.has(d.type));
-  // Every reason below speaks of the after-issue figure alone, so the one before it must be shown,
-  // except where the company has no promoter at all.
-  if (offer.length === 0) return i.hasPre ? 'NO_OFFER_DOCUMENT' : undefined;
+  // A draft can print the figure before the issue, so with one on file and that figure blank this explains neither.
+  if (offer.length === 0) return i.hasPre || !active.some((d) => d.type === 'DRHP') ? 'NO_OFFER_DOCUMENT' : undefined;
   const latestType = offer.some((d) => d.type === 'PROSPECTUS') ? 'PROSPECTUS' : 'RHP';
   const latest = offer.filter((d) => d.type === latestType).map((d) => answersFor(d)[0]);
   const [first] = latest;

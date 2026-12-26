@@ -84,7 +84,8 @@ describe('holdingAfterReason', () => {
 
   it('says when no RHP or Prospectus is held', () => {
     expect(reason({ documents: [{ ...rhp, type: 'DRHP' }], states: [] })).toBe('NO_OFFER_DOCUMENT');
-    expect(reason({ documents: [], states: [], hasPre: false })).toBeUndefined();
+    expect(reason({ documents: [], states: [], hasPre: false })).toBe('NO_OFFER_DOCUMENT');
+    expect(reason({ documents: [{ ...rhp, type: 'DRHP' }], states: [], hasPre: false })).toBeUndefined();
   });
 });
 
