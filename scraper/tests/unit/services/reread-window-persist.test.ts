@@ -56,4 +56,44 @@ describe('D177: an IPO outside the window is not re-read on any path', () => {
     const d = deps([doc(read), doc({ id: 'doc-2', type: 'PROSPECTUS' })], { rereadAllowed: vi.fn(async () => { throw new Error('db down'); }) });
     expect(await processPendingFilings(IPO, d)).toMatchObject({ spawned: 1, rereadsOutsideWindow: 1 });
   });
+
+  // Review R2373-B1: one fetch-state row holds the reader version of every document of that type.
+  it('does not stamp the shared state row while an older copy of that type is held back', async () => {
+    const docs = [doc({ ...read, type: 'PRICE_BAND_AD' }), doc({ id: 'doc-2', type: 'PRICE_BAND_AD' })];
+    const d = deps(docs, {
+      rereadAllowed: vi.fn(async () => false),
+      loadStates: vi.fn(async () => [{ id: 's-ad', docType: 'PRICE_BAND_AD', documentId: 'doc-1', extractedAt: null, extractorVersion: 'extract_filing.py@2026-09-26' }]),
+    });
+    expect((await processPendingFilings(IPO, d)).spawned).toBe(1);
+    expect(d.setDocumentExtractionState).toHaveBeenCalledWith(expect.objectContaining({ documentId: 'doc-2', status: 'COMPLETED' }));
+    expect(d.setFetchStateExtracted).not.toHaveBeenCalled();
+  });
+
+  it('does not stamp it either when the older copy has no file left to read', async () => {
+    const docs = [doc({ ...read, type: 'RHP', sha256: 'b'.repeat(64) }), doc({ id: 'doc-2', type: 'RHP' })];
+    const d = deps(docs, {
+      rereadAllowed: vi.fn(async () => false),
+      fileExists: (p: string) => !p.includes('b'.repeat(64)),
+    });
+    expect((await processPendingFilings(IPO, d)).spawned).toBe(1);
+    expect(d.setFetchStateExtracted).not.toHaveBeenCalled();
+  });
+
+  it('does not stamp the anchor state row while an older anchor report is held back', async () => {
+    const type = 'ANCHOR_ALLOCATION_REPORT';
+    const d = deps([doc({ ...read, type }), doc({ id: 'doc-2', type })], {
+      rereadAllowed: vi.fn(async () => false),
+      loadStates: vi.fn(async () => [{ id: 's-anchor', docType: type, documentId: 'doc-1', extractedAt: null, extractorVersion: 'extract_filing.py@2026-09-26' }]),
+      runAnchorPersist: vi.fn(async () => ({ kind: 'persisted' as const, summary: { skippedBlankNames: 0, investorsWritten: 3 } }) as never),
+    });
+    expect((await processPendingFilings(IPO, d)).anchorsPersisted).toBe(1);
+    expect(d.setFetchStateExtracted).not.toHaveBeenCalled();
+  });
+
+  it('stamps as before inside the window', async () => {
+    const docs = [doc({ ...read, type: 'PRICE_BAND_AD' }), doc({ id: 'doc-2', type: 'PRICE_BAND_AD' })];
+    const d = deps(docs, { rereadAllowed: vi.fn(async () => true) });
+    await processPendingFilings(IPO, d);
+    expect(d.setFetchStateExtracted).toHaveBeenCalled();
+  });
 });

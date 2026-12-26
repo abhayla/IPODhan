@@ -2482,7 +2482,8 @@ async function runCorrigendumPass(
 
 /**
  * D177: an IPO outside the re-read window keeps its already read documents as they are (not read, not
- * stamped), on every path. First reads are untouched, and so is a W-45 pair, which is read both or
+ * stamped), on every path. One fetch-state row holds the reader version of all documents of a type, so the
+ * held types are returned too: a first read of that type must not stamp the row. First reads are untouched, and so is a W-45 pair, which is read both or
  * neither (OD-155): dropping its read half would hold back the new half.
  */
 async function withoutRereadsOutsideWindow(
@@ -2491,12 +2492,15 @@ async function withoutRereadsOutsideWindow(
   docs: CandidateDocument[],
   deps: AutoPersistDeps,
   result: AutoPersistResult
-): Promise<CandidateDocument[]> {
-  if (!deps.rereadAllowed) return pending;
+): Promise<{ pending: CandidateDocument[]; heldTypes: Set<string> }> {
+  const unheld = { pending, heldTypes: new Set<string>() };
+  if (!deps.rereadAllowed) return unheld;
   const pair = w45PairGroup(docs);
   const paired = new Set([...pair.changed, ...pair.counterparts]);
   const isReread = (d: CandidateDocument) => !isNeverRead(d) && !paired.has(d.id);
-  if (!pending.some(isReread)) return pending;
+  // All read copies, not only the pending ones: a copy whose file was purged is held on its old version too.
+  const readCopies = docs.filter(isReread);
+  if (pending.length === 0 || readCopies.length === 0) return unheld;
   let allowed = false;
   try {
     allowed = await deps.rereadAllowed(ipoId);
@@ -2506,9 +2510,9 @@ async function withoutRereadsOutsideWindow(
       'Re-read window could not be checked: re-reads are left for a later run, first reads continue'
     );
   }
-  if (allowed) return pending;
+  if (allowed) return unheld;
   result.rereadsOutsideWindow = pending.filter(isReread).length;
-  return pending.filter((d) => !isReread(d));
+  return { pending: pending.filter((d) => !isReread(d)), heldTypes: new Set(readCopies.map((d) => String(d.type))) };
 }
 
 /**
@@ -2627,7 +2631,7 @@ export async function processPendingFilings(
     version,
     fileExists: deps.fileExists,
   });
-  const pending = await withoutRereadsOutsideWindow(ipo.id, selected, docs, deps, result);
+  const { pending, heldTypes } = await withoutRereadsOutsideWindow(ipo.id, selected, docs, deps, result);
   result.considered = docs.length;
   result.skipped = skipped;
   await parkExhaustedUnfinishedReads(ipo.id, parked, deps, version);
@@ -2867,7 +2871,7 @@ export async function processPendingFilings(
         previousStatus,
         previousUpdatedAt,
         ...(resumeError !== undefined ? { previousError } : {}),
-        stateId: stateIdByDocType.get(ANCHOR_DOC_TYPE),
+        stateId: heldTypes.has(ANCHOR_DOC_TYPE) ? undefined : stateIdByDocType.get(ANCHOR_DOC_TYPE),
       });
       if (outcome.persisted) anyPersisted = true;
       // Round 3 (MAJOR-2): a busy box is a signal about the WHOLE box, not
@@ -3467,7 +3471,7 @@ export async function processPendingFilings(
       })
       .catch(logStatusWriteFailure(doc.id, 'COMPLETED'));
     const stateId = stateIdByDocType.get(docType) ?? stateIdByDocType.get(storeType(doc));
-    if (stateId) {
+    if (stateId && !heldTypes.has(docType)) {
       await deps
         .setFetchStateExtracted({ stateId, extractedAt: now, extractorVersion: version, readSwitches: switchesReadWith(docType) })
         .catch(() => undefined);

@@ -1048,6 +1048,8 @@ Edge cases, tests and source order for these are to be written in this file befo
 - **Older IPOs:** not read again and not marked as read. They keep the old reader version, so the later consolidated scan finds them. The cycle log (`olderNotRereadIpos`, `olderNotRereadDocuments`) and the daily gap list (`reread_older=`, listed within 30 days only) count them apart from the current queue.
 - **One named IPO:** for a value known to be wrong, run the workflow "Re-read one IPO (manual)" with its slug. The request lasts 7 days and reads only documents made with an older reader version.
 - **First reads** of a new document are not limited by this rule.
+- **One reader version per (IPO, document type):** while an older copy of a type is held back, a first read of another copy of that type does not record the new version, so the older copy is not marked as read. The consolidated scan then reads the new copy once more.
+- **A read that never succeeded** (failed or in manual review) counts as a first read, so an older IPO still in the live window has it tried again after a reader change.
 - **Tests:** `reread-window.test.ts`, `reread-window-persist.test.ts`.
 
 ## 7. Decisions
