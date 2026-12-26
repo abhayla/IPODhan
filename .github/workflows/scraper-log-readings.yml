@@ -18,7 +18,7 @@ on:
       topic:
         description: 'Which lines to print'
         type: choice
-        options: [outage-visit, closed-ipo, ocr, aggregator, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped, resolved-address, policy-writer, child-consolidation, upcoming-reservation, documents, identity-twins, write-gate, extraction-blocked, rank-order, rank-order-values, bse-subscription, contact-fill, market-maker, listing-date, typo-twins, slug-rename, od-131, holiday-list]
+        options: [outage-visit, closed-ipo, ocr, aggregator, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped, resolved-address, policy-writer, child-consolidation, upcoming-reservation, documents, identity-twins, write-gate, extraction-blocked, rank-order, rank-order-values, bse-subscription, contact-fill, market-maker, listing-date, typo-twins, slug-rename, od-131, holiday-list, value-fill]
         default: errors
       lines:
         description: 'How many of the newest matching lines to print'
@@ -77,6 +77,7 @@ jobs:
             listing-date) PATTERN='\[listing-existence\]|Listing day price' ;;
             typo-twins) PATTERN='\[typo-twins\]' ;;
             slug-rename) PATTERN='\[slug-rename\]' ;;
+            value-fill) PATTERN='chittorgarh value fill' ;;
             od-131) PATTERN='OD-131' ;;
             holiday-list) PATTERN='reference:HOLIDAY_LIST' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;

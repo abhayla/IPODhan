@@ -172,12 +172,8 @@ const agrees = (a: number, b: number): boolean => Math.abs(a - b) <= Math.max(Ma
 const samePrinted = (document: unknown, page: unknown, halfStep: number): boolean =>
   present(document) && present(page) && Math.abs(Number(document) - Number(page)) <= halfStep + 1e-9;
 const HALF_PAGE_DIGIT = 0.005;
-/** The latest filing's figure is shown where several round to the page's. */
-const DOCUMENT_ORDER = ['PROSPECTUS', 'RHP'];
-const documentRank = (docType: string): number => {
-  const i = DOCUMENT_ORDER.indexOf(docType);
-  return i === -1 ? DOCUMENT_ORDER.length : i;
-};
+/** Among final documents (a prospectus is filtered to first), the RHP's figure is shown before an advert's. */
+const documentRank = (docType: string): number => (docType === 'RHP' ? 0 : 1);
 /** A figure ten times away from a document's figure for the same cell is a unit or scale error. */
 const tenfold = (a: number, b: number): boolean => a !== 0 && b !== 0 && Math.max(Math.abs(a / b), Math.abs(b / a)) >= 10;
 
@@ -217,7 +213,9 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     }
     const receipts = receiptsOf(t, rowKey, column);
     // A later document holding another number settles it: the page's figure is not a second source for it.
-    const finals = receipts.filter((r) => r.docType !== 'DRHP');
+    // Where a prospectus holds the figure it alone decides: an earlier final filing neither agrees nor objects.
+    const prospectus = receipts.filter((r) => r.docType === 'PROSPECTUS');
+    const finals = prospectus.length > 0 ? prospectus : receipts.filter((r) => r.docType !== 'DRHP');
     const halfStep = HALF_PAGE_DIGIT * (RATIOS.has(column) ? 1 : FROM_CRORE[unit]);
     const [agreed] = finals
       .filter((r) => samePrinted(r.value, next, halfStep))
@@ -229,20 +227,21 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const supersededDraft =
       input.finalDocumentFiled &&
       !agreed &&
-      receipts.some((r) => r.docType === 'DRHP' && same(r.value, next));
+      receipts.some((r) => r.docType === 'DRHP' && samePrinted(r.value, next, halfStep));
     if (supersededDraft) {
       // OD-306: the page prints the hidden draft's own number and no other document printed this cell:
       // record Chittorgarh as the second source, which shows it.
-      if ((mine || hidden(t, rowKey, column)) && same(stored, next) && receipts.every((r) => r.docType === 'DRHP')) {
+      if ((mine || hidden(t, rowKey, column)) && samePrinted(stored, next, halfStep) && receipts.every((r) => r.docType === 'DRHP')) {
         const marked = mine && input.provenance.get(provenanceKey(t, rowKey, column))?.marked;
-        return marked ? null : { column, value: next, same: true };
+        // The stored number is the one confirmed: the page's is the same figure, rounded.
+        return marked ? null : { column, value: String(stored), same: true };
       }
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: equals a superseded draft figure`);
       return mine ? { column, value: null } : null;
     }
     // Once a final document is filed the draft is superseded and no scale witness (Ujin, -6.04 against 132.29). Not
     // decided by what is stored: after the fill writes, the cell is no longer the hidden draft's.
-    const witnesses = receipts.filter((r) => !(input.finalDocumentFiled && r.docType === 'DRHP'));
+    const witnesses = prospectus.length > 0 ? prospectus : receipts.filter((r) => !(input.finalDocumentFiled && r.docType === 'DRHP'));
     if (witnesses.some((r) => tenfold(Number(r.value), Number(next)))) {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: ten times away from a document figure`);
       return mine ? { column, value: null } : null;
@@ -490,7 +489,11 @@ function basisClash(
       const page = column?.values[c];
       if (page === undefined) continue;
       const ours = Number(row[c]) / FROM_CRORE[row.unit];
-      if (!agrees(ours, page)) return `FY${row.fiscalYear} ${c} differs from the document (${ours} vs ${page} crore)`;
+      if (!agrees(ours, page)) {
+        // The page computes borrowings its own way and the fill never writes them: no sign of another basis.
+        if (c === 'totalBorrowing') continue;
+        return `FY${row.fiscalYear} ${c} differs from the document (${ours} vs ${page} crore)`;
+      }
       confirmed = true;
     }
     if (confirmed) proven = true;
