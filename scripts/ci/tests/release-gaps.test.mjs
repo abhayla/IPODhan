@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import { reviewGaps } from '../release-brief.mjs';
 import { judgeSecretScan } from '../release-d178.mjs';
-import { handEditedSince, inRereadScope, judgeReread, judgeReviewTiming, parseReadings, versionSteps } from '../release-gaps.mjs';
+import { handEditedFrom, handEditedSince, inRereadScope, judgeReread, judgeReviewTiming, parseReadings, versionSteps } from '../release-gaps.mjs';
 
 const C39 = '1bc0fb36598bcabb1b686fb2f0565932468e3fb9';
 const rel = (started, sha = C39) => ({ id: '20261227-REL-C39-1', stage: 'REL', sha, started });
@@ -137,12 +137,44 @@ test('a merge-only head counts as its reviewed sha; a later BLOCK or no PASS at 
   assert.equal(reviewGaps(pulls, [], new Map(), no, pulls, () => []).length, 1);
 });
 
-test('a stacked PR with no scan is covered only by a passed scan of a main-based PR that holds its head', () => {
-  const stacked = { number: 2330, head: { sha: sha('a') }, base: { ref: 'claude/c39-g5' }, runs: [] };
-  const carrier = { number: 2334, head: { sha: sha('b') }, base: { ref: 'main' }, runs: [{ conclusion: 'success' }] };
-  const holds = (h, s) => h === sha('a') && s === sha('b');
-  assert.equal(judgeSecretScan([stacked, carrier], holds).ok, true);
-  assert.equal(judgeSecretScan([stacked, carrier], no).ok, false);
-  assert.equal(judgeSecretScan([stacked, { ...carrier, base: { ref: 'claude/x' } }], holds).ok, false);
-  assert.equal(judgeSecretScan([{ ...stacked, runs: [{ conclusion: 'failure' }] }, carrier], holds).ok, false);
+test('a PR with no CI scan passes only when its own added lines scan clean', () => {
+  const stacked = { number: 2330, head: { sha: sha('a') }, runs: [] };
+  const carrier = { number: 2334, head: { sha: sha('b') }, runs: [{ conclusion: 'success' }] };
+  const clean = () => {};
+  const found = () => { throw new Error('credential'); };
+  assert.equal(judgeSecretScan([stacked, carrier], clean).ok, true);
+  assert.equal(judgeSecretScan([stacked, carrier], found).ok, false);
+  assert.equal(judgeSecretScan([stacked, carrier]).ok, false);
+  assert.equal(judgeSecretScan([{ ...stacked, runs: [{ conclusion: 'failure' }] }, carrier], clean).ok, false);
+});
+
+test("another PR's PASS never covers a hand-made commit", () => {
+  const { dir, run, commit } = repo();
+  const trunk = run('rev-parse', 'HEAD');
+  run('checkout', '-qb', 'pr');
+  const reviewed = commit('b', '1\n');
+  const extra = commit('b', '2\n');
+  run('checkout', '-qb', 'later');
+  const later = commit('d', '1\n');
+  const pulls = [pull(2270, extra), pull(2400, later)];
+  const records = [rec('20261226-R-PR2270-1', 2270, reviewed), rec('20261226-R-PR2400-1', 2400, later)];
+  const handEdited = handEditedFrom({ before: () => trunk, fetched: (p) => p.head.sha, present: () => true, cwd: dir });
+  const gaps = reviewGaps(pulls, records, new Map(), no, pulls, handEdited);
+  assert.equal(gaps.length, 1);
+  assert.match(gaps[0], /^#2270/);
+});
+
+test('a BLOCK on the exact head is final, with or without a PR number on it', () => {
+  const pulls = [pull(2400, sha('h'))];
+  const records = [rec('20261226-R-PR2400-1', 2400, sha('a')), rec('20261226-R-row-1', null, sha('h'), 'BLOCK')];
+  assert.equal(reviewGaps(pulls, records, new Map(), no, pulls, () => []).length, 1);
+});
+
+test('a document that is not COMPLETED is not read; an IPO without documents is named', () => {
+  const required = { RHP: 'extract_filing.py@2026-12-26' };
+  const doc = { type: 'RHP', is_active: true, version: 'extract_filing.py@2026-12-26', extraction_status: 'FAILED' };
+  assert.equal(judgeReread({ required, scope: ['x'], readings: new Map([['x', [doc]]]) }).status, 'FAIL');
+  const bare = judgeReread({ required, scope: ['y'], readings: new Map([['y', []]]) });
+  assert.equal(bare.ok, true);
+  assert.match(bare.lines.join(' '), /y: has no document/);
 });

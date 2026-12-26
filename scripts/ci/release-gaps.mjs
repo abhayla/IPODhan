@@ -6,6 +6,12 @@ import { cutTiming } from './review-mechanical.mjs';
 
 const same = (a, b) => typeof a === 'string' && a.length >= 9 && (b.startsWith(a) || a.startsWith(b));
 
+// A release review record is not read here: only what a review of this PR, or of its named members, covered.
+/** (pull, its covered heads) -> the hand-made commits on the PR beyond those heads and what main already had. */
+export function handEditedFrom({ before, fetched, present, cwd }) {
+  return (pull, heads) => handEditedSince(fetched(pull), [...new Set(heads.filter(present))], before(pull), cwd);
+}
+
 /** OD-200: the earliest release review of exactly this sha, against when its release branch was made. */
 export function judgeReviewTiming({ records, candidate, branchCreated, plannedCut }) {
   const starts = records.filter((r) => r.stage === 'REL' && same(r.sha, candidate) && r.started).map((r) => r.started).sort((a, b) => Date.parse(a) - Date.parse(b));
@@ -62,22 +68,26 @@ export function judgeReread({ required, scope, readings }) {
   if (!scope.length) return { ok: false, status: 'NOT RUN', lines: ['no current IPO was listed, so nothing was proven read'] };
   const unread = [];
   const unfinished = [];
+  const bare = [];
   for (const slug of scope) {
     const docs = readings.get(slug);
     if (!docs) {
       unread.push(`${slug}: not in any reading`);
       continue;
     }
+    if (!docs.length) bare.push(`${slug}: has no document at all, so none was read`);
     for (const d of docs) {
       const need = required[d.type];
       if (!need || d.is_active === false) continue;
       if (d.version === undefined) unread.push(`${slug}: the reading does not print the reader version`);
       else if (!d.version || d.version < need) unfinished.push(`${slug}: ${d.type} read by ${d.version ?? 'no version'}, needs ${need}`);
+      // The printed version can be the type's, not this document's, so an unfinished read is never taken as done.
+      else if (d.extraction_status !== 'COMPLETED') unfinished.push(`${slug}: ${d.type} is ${d.extraction_status ?? 'of unknown status'}, not read`);
     }
   }
   const lines = [...new Set([...unfinished, ...unread])];
-  if (!lines.length) return { ok: true, status: 'PASS', lines: [`every document of ${scope.length} current IPOs is read by the new version`] };
-  return { ok: false, status: unfinished.length ? 'FAIL' : 'NOT RUN', lines };
+  if (!lines.length) return { ok: true, status: 'PASS', lines: [`every document of ${scope.length} current IPOs is read by the new version`, ...bare] };
+  return { ok: false, status: unfinished.length ? 'FAIL' : 'NOT RUN', lines: [...lines, ...bare] };
 }
 
 /**

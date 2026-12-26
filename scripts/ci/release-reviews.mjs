@@ -59,7 +59,7 @@ export function reviewOf(pull, records, pulls, contains) {
   const best = latest(code.filter(covers));
   if (best) {
     const ok = String(best.verdict).startsWith('PASS');
-    return { ok, why: `${best.verdict} ${best.id} at ${best.sha.slice(0, 12)}` };
+    return { ok, refused: !ok, why: `${best.verdict} ${best.id} at ${best.sha.slice(0, 12)}` };
   }
   const other = latest(code.filter((r) => numbersIn(r.pr).includes(pull.number)));
   return { ok: false, why: `no review record at head ${head.slice(0, 12)}${other ? ` (latest for this PR: ${other.verdict} ${other.id} at ${String(other.sha).slice(0, 12)})` : ''}` };

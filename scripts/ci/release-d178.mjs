@@ -80,14 +80,26 @@ export function judgeSiteFailures(staging, prod, known, size = (v) => Number(/\d
 }
 
 /** `pulls` = [{ number, runs }] with the secret-scan runs of each PR's final head, newest first. */
-// A PR stacked on another branch gets no scan of its own. It is covered only when a PR into main whose own scan
-// passed holds its head: that scan read the diff from main, which includes these commits.
-export function judgeSecretScan(pulls, contains = () => false) {
-  const carried = (p) => !p.runs.length && p.base?.ref !== 'main'
-    && pulls.some((o) => o !== p && o.base?.ref === 'main' && o.runs[0]?.conclusion === 'success' && contains(p.head.sha, o.head.sha));
-  const bad = pulls.filter((p) => p.runs[0]?.conclusion !== 'success' && !carried(p)).map((p) => `#${p.number}: secret scan ${p.runs[0]?.conclusion ?? 'never ran'}`);
+// A PR stacked on another branch gets no scan of its own, and a later PR's scan reads a net diff that no longer
+// shows a line added and then removed. So `scanOwn(pull)` scans such a PR's own added lines; it throws to refuse.
+export function judgeSecretScan(pulls, scanOwn = null) {
+  const bad = [];
+  const scanned = [];
+  for (const p of pulls) {
+    if (p.runs[0]?.conclusion === 'success') continue;
+    if (p.runs.length || !scanOwn) {
+      bad.push(`#${p.number}: secret scan ${p.runs[0]?.conclusion ?? 'never ran'}`);
+      continue;
+    }
+    try {
+      scanOwn(p);
+      scanned.push(`#${p.number}: no CI scan; its own added lines were scanned here and are clean`);
+    } catch {
+      bad.push(`#${p.number}: secret scan never ran, and the scan of its own added lines did not pass`);
+    }
+  }
   if (!pulls.length) bad.push('no pull request read, so no secret scan was read');
-  return { ok: bad.length === 0, lines: bad.length ? bad : [`passed on the head of all ${pulls.length} pull requests`] };
+  return { ok: bad.length === 0, lines: bad.length ? bad : [`passed on the head of all ${pulls.length} pull requests`, ...scanned] };
 }
 
 // What the code serving today could not live with once the migration has run.

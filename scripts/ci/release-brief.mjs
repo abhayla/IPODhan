@@ -20,12 +20,12 @@
 // Exit 0 = GO-READY, 1 = NOT-READY, 2 = the brief could not be built.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExemptBody, isReverted, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
 import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
-import { handEditedSince, inRereadScope, judgeReread, judgeReviewTiming, parseReadings, versionSteps } from './release-gaps.mjs';
+import { handEditedFrom, inRereadScope, judgeReread, judgeReviewTiming, parseReadings, versionSteps } from './release-gaps.mjs';
 import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from './release-d178.mjs';
 import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
 
@@ -256,8 +256,11 @@ export function reviewGaps(pulls, records, gatePassed, contains, all = pulls, ha
   };
   // A group or merge-only head: each member (or the PR itself) passed, and nothing since was changed by hand.
   const covered = (p, seen = new Set()) => {
-    if (exempt(p) || reviewOf(p, records, all, contains).ok) return true;
-    if (!handEdited || seen.has(p.number)) return false;
+    if (exempt(p)) return true;
+    const direct = reviewOf(p, records, all, contains);
+    if (direct.ok) return true;
+    // A record that refuses this head is final, whatever an older PASS covered.
+    if (direct.refused || !handEdited || seen.has(p.number)) return false;
     seen.add(p.number);
     const members = groupMembers(p.body);
     const own = passedSha(p.number);
@@ -292,6 +295,7 @@ async function changes(candidate, prodSha, reviewFiles) {
   const revertedCheck = check('Reverted: in the history, not in the release', reverted.length ? 'LISTED' : 'PASS', reverted.map((p) => `#${p.number} ${p.title}: a commit in the range takes it out and none of its added lines is left`));
   const overlapCheck = check('Overlapping files', 'LISTED', overlapLines(overlaps(parts.filter((e) => !gone.has(e.pr)))));
 
+  const trunk = git(['log', '--first-parent', '--format=%H', `${prodSha}..${candidate}`]).split('\n').filter(Boolean).reverse();
   const prLines = [];
   const gatePassed = new Map();
   for (const p of pulls) {
@@ -305,18 +309,18 @@ async function changes(candidate, prodSha, reviewFiles) {
     const problem = exportProblem(records);
     const read = `${records.length} review records read; newest ${records.length ? ist(new Date(newestRecord(records))) : 'none'}`;
     if (problem) return check('Changes without a review record', 'FAIL', [problem, read]);
-    const trunk = git(['log', '--first-parent', '--format=%H', `${prodSha}..${candidate}`]).split('\n').filter(Boolean).reverse();
-    // What main already held before the PR landed; every PASSed head counts as reviewed content.
-    const before = (p) => {
-      const landed = trunk.find((t) => isAncestor(p.head.sha, t)) ?? p.merge_commit_sha;
-      return `${landed}^1`;
-    };
-    const passed = pulls.map((p) => latestFor(records, p.number)).filter((r) => r && String(r.verdict).startsWith('PASS')).map((r) => r.sha).filter(present);
-    const fetched = (p) => {
-      if (!present(p.head.sha)) git(['fetch', '-q', 'origin', `pull/${p.number}/head`]);
-      return p.head.sha;
-    };
-    const handEdited = (p, heads) => handEditedSince(fetched(p), [...new Set([...passed, ...heads.filter(present)])], before(p));
+    const handEdited = handEditedFrom({
+      before: beforeLanding(trunk),
+      // A member's head must be in the clone too, or its commits would read as hand-made.
+      fetched: (p) => {
+        for (const n of groupMembers(p.body)) {
+          const member = pulls.find((q) => q.number === n);
+          if (member) fetchHead(member);
+        }
+        return fetchHead(p);
+      },
+      present,
+    });
     const none = reviewGaps(live, records, gatePassed, (head, sha) => isAncestor(head, sha), pulls, handEdited);
     for (const c of units.filter((u) => prOfSubject(u.subject) === null)) none.push(`commit ${c.sha.slice(0, 12)} has no PR: ${c.subject}`);
     return check('Changes without a review record', none.length ? 'FAIL' : 'PASS', [read, ...none]);
@@ -325,7 +329,7 @@ async function changes(candidate, prodSha, reviewFiles) {
   const secretCheck = await guarded('Secret scan', async () => {
     const read = [];
     for (const p of live) read.push({ number: p.number, head: p.head, base: p.base, runs: await runsOf('secret-scan.yml', `&head_sha=${p.head.sha}`) });
-    const judged = judgeSecretScan(read, (head, sha) => isAncestor(head, sha));
+    const judged = judgeSecretScan(read, ownScan(beforeLanding(trunk)));
     return check('Secret scan', judged.ok ? 'PASS' : 'FAIL', judged.lines);
   });
 
@@ -333,6 +337,23 @@ async function changes(candidate, prodSha, reviewFiles) {
   const migrationCheck = check('Migrations, in file order', 'LISTED', migrations.length ? migrations : ['none']);
   return { checks: [secretCheck, reviewCheck, revertedCheck, overlapCheck, migrationCheck], prLines };
 }
+
+// What main already held before the PR landed.
+const beforeLanding = (trunk) => (p) => `${trunk.find((t) => isAncestor(p.head.sha, t)) ?? p.merge_commit_sha}^1`;
+
+const fetchHead = (p) => {
+  if (!present(p.head.sha)) git(['fetch', '-q', 'origin', `pull/${p.number}/head`]);
+  return p.head.sha;
+};
+
+/** Scans the added lines of a PR that CI never scanned; throws when they cannot be read or hold a credential. */
+const ownScan = (before) => (p) => {
+  const head = fetchHead(p);
+  const base = before(p);
+  if (!git(['rev-list', head, '--not', base]).trim()) throw new Error('no commit of its own was found to scan');
+  const script = fileURLToPath(new URL('../check-staged-secrets.js', import.meta.url));
+  execFileSync('node', [script, '--range', `${base}...${head}`], { stdio: 'ignore' }); // install-order-ok: node builtins only
+};
 
 const present = (sha) => {
   try {
