@@ -18,8 +18,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'lib'))
 import page_compare as C
 import page_proofs as P
+from page_score_differs import fingerprint
 
-METHOD = 2   # what "proven" means; a previous run counted another way gives no "change"
+METHOD = 3   # what "proven" means; a previous run counted another way gives no "change"
 PROVEN = ['right_document', 'right_exchange', 'right_calculation']
 UNPROVEN = ['right_chittorgarh', 'right_fixed_limit', 'our_reading_only', 'not_compared']
 TYPE_ORDER = ['Mainboard', 'NSE SME', 'BSE SME']
@@ -78,11 +79,14 @@ def verdict(state, shown, other, doc, not_applicable, proof=None):
     if doc == 'wrong' or state == 'wrong_rule': return 'wrong'
     if doc == 'matches': return 'right_document'
     if doc == 'exchange': return 'right_exchange'
-    if doc == 'disputed' or state.startswith('differs'): return 'differs'
+    if doc == 'disputed': return 'differs'
+    read = bool(proof) and proof[1] in ('document', 'exchange')   # outranks the other site, both ways
+    if state.startswith('differs') and not (read and proof[0] == 'matches'): return 'differs'
     if proof and proof[0] == 'matches': return 'right_' + proof[1]
+    if proof and proof[0] == 'differs': return 'differs'
     if state == 'match_cg': return 'right_chittorgarh'
     if state == 'in_document' or not proof: return 'not_compared'   # "in_document" is only "appears somewhere"
-    return 'differs' if proof[0] == 'differs' else 'our_reading_only'
+    return 'our_reading_only'
 
 def bhav_reader(cache):
     """(exchange, date) -> {symbol or ISIN: prices}; files are fetched once and kept."""
@@ -109,8 +113,8 @@ def read_text(dirs, slug, suffix):
     for d in dirs if suffix == '.txt' else []:
         for path in sorted(glob.glob(f'{d}/{glob.escape(slug)}-[A-Z]*.txt')):
             kind = os.path.basename(path)[len(slug) + 1:].split('-')[0]
-            parts.append(f'=== {kind} cached ===\n' + open(path, errors='replace').read())
-    return '\n'.join(parts) or None
+            parts.append(f'=== {kind} cached ===\n' + open(path, errors='replace').read().rstrip('\f\n'))
+    return '\f\n'.join(parts) or None   # each document starts on its own page, its header at a line start
 
 def proofs_for(slug, page, cells, api, text, anchor_text, day_file, docs):
     """Add the price-block cells the parser skipped, then every proof this IPO allows."""
@@ -124,6 +128,7 @@ def proofs_for(slug, page, cells, api, text, anchor_text, day_file, docs):
     if day_file and listed and listed <= dt.date.today():
         out.update(P.exchange_proofs(cells, when, ident, day_file, listed))
     def proven(k):
+        if docs.get((slug, k)) in ('wrong', 'disputed'): return False
         if docs.get((slug, k)) in ('matches', 'exchange'): return True
         return out.get(k, ('',))[0] == 'matches'
     for k, v in P.calculation_proofs(cells, proven).items():
@@ -144,7 +149,7 @@ def cause(column, state, doc, proof, has_text):
     if state == 'in_document': return 'appears in a document, but not in a labelled row or column'
     return 'no source compared it' if has_text else 'no offer document text on file'
 
-def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, odd=None, unproven=None, kind=None, has_text=True):
+def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, odd=None, unproven=None, kind=None, has_text=True, keep_other=False):
     """(Counter of columns, unlisted field types, page faults) for one IPO."""
     count, unlisted, faults = collections.Counter(), collections.Counter(), []
     junk = set()
@@ -163,7 +168,8 @@ def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, od
         if unproven is not None and column in UNPROVEN:
             unproven.append((slug, kind, k, column, cause(column, state, docs.get((slug, k)), (proofs or {}).get(k), has_text), str(shown)[:80]))
         if odd is not None and column in ('wrong', 'differs'):
-            odd.append(dict(slug=slug, cell=k, page=str(shown)[:120], other=str(other)[:120], column=column))
+            seen = str(other)[:120]   # the file is uploaded by a public repository: no copy of the other site's value
+            odd.append(dict(slug=slug, cell=k, page=str(shown)[:120], other=seen if keep_other else fingerprint(seen), column=column))
     count['not_shown'] += len(absent)
     return count, unlisted, faults
 
@@ -224,6 +230,7 @@ def main():
     a.add_argument('--anchors', action='append', default=[])
     a.add_argument('--bhav', help='cache directory for exchange daily files; omit to skip exchange proofs')
     a.add_argument('--previous')
+    a.add_argument('--keep-other', action='store_true', help='write Chittorgarh values as they are; never for an uploaded run')
     args = a.parse_args()
     previous = json.load(open(args.previous)) if args.previous and os.path.exists(args.previous) else {}
     C.FILING_DIRS[:] = args.filings
@@ -250,7 +257,7 @@ def main():
                             read_text(args.anchors, slug, '.anchor.txt'), day_file, docs)
         kind = ipo_type(ipo)
         count, extra, faults = score_ipo(slug, cells, absent, docs, checker.get(slug, {}), fields, proofs, odd,
-                                         unproven, kind, filing is not None)
+                                         unproven, kind, filing is not None, args.keep_other)
         evidence[slug] = {k: dict(verdict=p[0], source=p[1], where=p[2], shown=cells[k][1]) for k, p in proofs.items()
                           if k in cells and cells[k][0] == 'unconfirmed' or k in cells and cells[k][0] == 'in_document'}
         total[kind] += count; old[kind] += old_61(checker.get(slug, {})); n[kind] += 1

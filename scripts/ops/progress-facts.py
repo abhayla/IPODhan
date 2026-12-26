@@ -8,7 +8,8 @@ gathered here instead of one tool call at a time. A section that cannot be read 
   python3 -I progress-facts.py approach|delivery|tokens [--records DIR] [--reviews FILE ...]
 
 --reviews takes the files a db_query of the tracker's "reviews" collection saved (as_file), one JSON
-document per line: a script cannot read the tracker itself.
+document per line: a script cannot read the tracker itself. Pass every page: the script marks the waits
+NOT MEASURED when the newest record it was given is older than the newest release.
 """
 import argparse, datetime as dt, glob, json, os, re, statistics, subprocess, sys, tempfile
 
@@ -19,6 +20,7 @@ IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 NOW = dt.datetime.now(dt.timezone.utc)
 RELEASE_BASELINE_SINCE = dt.datetime(2026, 12, 22, tzinfo=dt.timezone.utc)
 TOKEN_WINDOW_START = dt.datetime(2026, 12, 24, tzinfo=dt.timezone.utc)
+PAGE_CAP = 30
 FAILED = []
 
 
@@ -52,14 +54,20 @@ def section(name, fn, *args):
         print(f"NOT MEASURED: {type(err).__name__}: {str(err)[:200]}")
 
 
+def pages(path, key, stamp):
+    """Every item back to the start date. A list that is longer than PAGE_CAP pages is an error, never a shorter list."""
+    for page in range(1, PAGE_CAP + 1):
+        got = api(f"{path}&per_page=100&page={page}")
+        batch = got[key] if key else got
+        yield from batch
+        if len(batch) < 100 or when(batch[-1][stamp]) < RELEASE_BASELINE_SINCE - dt.timedelta(days=2):
+            return
+    raise RuntimeError(f"page cap of {PAGE_CAP} hit before reaching the start date: {path}")
+
+
 def merged_prs():
-    prs = []
-    for page in (1, 2, 3, 4):
-        batch = api(f"pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100&page={page}")
-        prs += [p for p in batch if p["merged_at"]]
-        if len(batch) < 100 or when(batch[-1]["updated_at"]) < RELEASE_BASELINE_SINCE - dt.timedelta(days=2):
-            break
-    return prs
+    listed = pages("pulls?state=closed&base=main&sort=updated&direction=desc", None, "updated_at")
+    return [p for p in listed if p["merged_at"]]
 
 
 def show_merged(prs, hours=24):
@@ -143,43 +151,91 @@ def contains(clone, commit, head):
     return subprocess.run(["git", "-C", clone, "merge-base", "--is-ancestor", commit, head], capture_output=True).returncode == 0
 
 
+def deployed_sha(job_id, head_sha):
+    """The commit a deploy job put live. A run's head_sha is the workflow branch, not the `ref` input it deployed."""
+    done = re.findall(r"==> Deploy complete: ([0-9a-f]{7,40}) is live", api(f"actions/jobs/{job_id}/logs", raw=True))
+    if not done:
+        raise RuntimeError(f"deploy job {job_id} succeeded but its log names no deployed commit")
+    return head_sha if head_sha.startswith(done[-1]) else api(f"commits/{done[-1]}")["sha"]
+
+
 def deploys():
     """Successful deploy jobs, oldest first: (slot, sha, finished, branch, run id)."""
     out = []
-    listed = api("actions/workflows/deploy-linux.yml/runs?status=success&per_page=100")["workflow_runs"]
-    for r in listed:
-        if when(r["created_at"]) < RELEASE_BASELINE_SINCE - dt.timedelta(days=2):
+    # No status filter: GitHub stops a filtered run list at 1,000 results without saying so.
+    for r in pages("actions/workflows/deploy-linux.yml/runs?exclude_pull_requests=true", "workflow_runs", "created_at"):
+        if r["conclusion"] != "success" or when(r["created_at"]) < RELEASE_BASELINE_SINCE - dt.timedelta(days=2):
             continue
         for job in api(f"actions/runs/{r['id']}/jobs")["jobs"]:
             slot = re.match(r"Deploy \((prod|staging)\)", job["name"])
             if slot and job["conclusion"] == "success":
-                out.append((slot.group(1), r["head_sha"], when(job["completed_at"]), r["head_branch"], r["id"]))
+                out.append((slot.group(1), deployed_sha(job["id"], r["head_sha"]), when(job["completed_at"]), r["head_branch"], r["id"]))
     return sorted(out, key=lambda d: d[2])
 
 
 def review_time(text):
     """A review record's "date" field, written by hand in a few IST shapes; None when it has no time."""
-    m = re.match(r"(\d{4}-\d{2}-\d{2}|\d{1,2} [A-Z][a-z]{2} \d{4}),? (\d{2}:\d{2})", text or "")
+    m = re.match(r"(\d{4}-\d{2}-\d{2}|\d{1,2} [A-Z][a-z]{2} \d{4}),? (?:about )?(\d{2}:\d{2})", text or "")
     if not m:
         return None
-    shape = "%Y-%m-%d %H:%M" if "-" in m.group(1) else "%d %b %Y %H:%M"
-    return dt.datetime.strptime(f"{m.group(1)} {m.group(2)}", shape).replace(tzinfo=IST)
+    return dt.datetime.combine(review_day(text), dt.time.fromisoformat(m.group(2)), IST)
+
+
+def review_day(text):
+    m = re.match(r"(\d{4}-\d{2}-\d{2}|\d{1,2} [A-Z][a-z]{2} \d{4})", text or "")
+    if not m:
+        return None
+    return dt.datetime.strptime(m.group(1), "%Y-%m-%d" if "-" in m.group(1) else "%d %b %Y").date()
+
+
+def pr_numbers(rec):
+    """Every pull request a record names: one number, a list, "2345, 2344", or the keys of a shas map."""
+    found = set()
+    for value in (rec.get("pr"), rec.get("prs"), rec.get("prs_in_group"), rec.get("group_members"), list(rec.get("shas") or {})):
+        for item in value if isinstance(value, list) else [value]:
+            found.update(int(n) for n in re.findall(r"(?<![\w/.-])#?([1-9]\d{3})(?![\w-])", str(item or "")))
+    return found
 
 
 def pass_times(paths):
-    found = {}
+    """PR number to its PASS times, then the oldest and newest record times."""
+    found, read, oldest, newest, by_write = {}, 0, None, None, 0
+    no_pr, no_time = [], []
     for path in paths:
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
                     continue
-                rec = json.loads(line)["data"]
-                number, at = str(rec.get("pr", "")).lstrip("#"), review_time(rec.get("date"))
-                if number.isdigit() and at and rec.get("stage") != "D" and rec.get("verdict") == "PASS":
-                    found.setdefault(int(number), []).append(at)
+                doc = json.loads(line)
+                rec = doc["data"]
+                read += 1
+                at, day = review_time(rec.get("date")), review_day(rec.get("date"))
+                wrote = when(doc["updatedAt"]) if doc.get("version") == 1 and doc.get("updatedAt") else None
+                if not at and day and wrote and wrote.astimezone(IST).date() == day:
+                    at, fallback = wrote, True
+                else:
+                    fallback = False
+                seen = at or (dt.datetime.combine(day, dt.time(), IST) if day else None)
+                oldest, newest = (min(filter(None, (oldest, seen)), default=None), max(filter(None, (newest, seen)), default=None))
+                if rec.get("stage") == "D" or rec.get("verdict") != "PASS":
+                    continue
+                numbers = pr_numbers(rec)
+                label = doc.get("id") or rec.get("id") or "?"
+                if not numbers:
+                    no_pr.append(label)
+                elif not at:
+                    no_time.append(label)
+                else:
+                    by_write += fallback
+                    for number in numbers:
+                        found.setdefault(number, []).append(at)
+    print(f"{read} review records read, oldest {ist(oldest) if oldest else 'undated'}, newest {ist(newest) if newest else 'undated'}; "
+          f"{len(no_pr) + len(no_time)} PASS records skipped: {len(no_pr)} name no PR number {no_pr[-5:]}, "
+          f"{len(no_time)} have no time of day {no_time[-5:]}; {by_write} timed from the record's first write "
+          f"because the date field has none")
     if not found:
         raise RuntimeError("no usable PASS record in " + ", ".join(paths))
-    return found
+    return found, oldest, newest
 
 
 def reader_change(number):
@@ -187,15 +243,21 @@ def reader_change(number):
     return any(re.search(r"scraper/scripts/(extract_filing|read_)[^/]*\.py$|extractor-version-floors\.ts$", f) for f in files)
 
 
-def pass_waits(shipped, paths):
+def pass_waits(shipped, paths, newest_release):
     """shipped: (pr, first staging deploy time, production deploy time) for the last 3 releases."""
-    passes = pass_times(paths)
-    rows, no_record = [], []
+    passes, oldest, newest = pass_times(paths)
+    if not newest or newest < newest_release:
+        raise RuntimeError(f"review PASS to production: no review record is newer than the newest production release "
+                           f"({ist(newest_release)}), so the --reviews files may be incomplete; pass every page")
+    if oldest > RELEASE_BASELINE_SINCE:
+        raise RuntimeError(f"review PASS to production: no review record is older than {ist(RELEASE_BASELINE_SINCE)}, "
+                           f"so earlier pages are missing from --reviews; pass every page")
+    rows, no_record, after_merge = [], [], []
     for p, staged, live in shipped:
         merged = when(p["merged_at"])
         before = [t for t in passes.get(p["number"], []) if t <= merged + dt.timedelta(minutes=10)]
         if not before:
-            no_record.append(p["number"])
+            (after_merge if p["number"] in passes else no_record).append(p["number"])
         start = max(before) if before else merged
         steps = {"PASS to merge": merged - start, "merge to staging": (staged or live) - merged,
                  "staging to production": live - (staged or live)}
@@ -208,6 +270,7 @@ def pass_waits(shipped, paths):
     print(f"REVIEW PASS TO PRODUCTION over {len(rows)} PRs: longest {rows[0][0]:.1f} h, median "
           f"{statistics.median(r[0] for r in rows):.1f} h, over 4 h: {len(late)}")
     print(f"{len(no_record)} of them have no PASS record and are timed from merge (a lower bound): {no_record[:40]}")
+    print(f"{len(after_merge)} have a PASS record only after their merge, also timed from merge: {after_merge[:40]}")
     for step, numbers in sorted(by_step.items(), key=lambda x: -len(x[1])):
         print(f"late mainly in {step}: {len(numbers)} PRs {numbers[:50]}")
     print("worst 8:")
@@ -220,6 +283,8 @@ def pass_waits(shipped, paths):
 
 
 def waits(prs, reviews):
+    if prs is None:
+        raise RuntimeError("merged pull requests were not read")
     done = deploys()
     prod, staging = [], [d for d in done if d[0] == "staging"]
     for d in done:
@@ -264,7 +329,7 @@ def waits(prs, reviews):
     print(f"newest merge {ist(newest_merge)}; newest staging deploy {ist(staging[-1][2])} ({staging[-1][1][:9]})")
     if not reviews:
         raise RuntimeError("review PASS to production: no --reviews file given")
-    pass_waits(last3, reviews)
+    pass_waits(last3, reviews, prod[-1][2])
 
 
 def enforcement_files():
@@ -328,10 +393,12 @@ def token_facts(directory, prs):
         whole = sum(r["total_tokens"] for r in rows if when(r["last_activity"]) > start)
         counted = [used_between(r, start, NOW) for r in rows]
         used = sum(u for u, _ in counted if u is not None)
-        merged = sum(1 for p in prs if start < when(p["merged_at"]) <= NOW)
-        print(f"{label}: {used:,} tokens, {merged} merged PRs, {used // max(merged, 1):,} per PR; "
+        merged = None if prs is None else sum(1 for p in prs if start < when(p["merged_at"]) <= NOW)
+        per_pr = (lambda n: f"{n // merged:,} per PR") if merged else (lambda n: "tokens per PR: NOT MEASURED")
+        count = "merged PRs not read" if merged is None else f"{merged} merged PRs"
+        print(f"{label}: {used:,} tokens, {count}, {per_pr(used)}; "
               f"{sum(n for _, n in counted)} sessions with no starting reading (undercounted). "
-              f"Upper bound, whole-life tokens of sessions active then: {whole:,}, {whole // max(merged, 1):,} per PR")
+              f"Upper bound, whole-life tokens of sessions active then: {whole:,}, {per_pr(whole)}")
     by_model, kinds = {}, {}
     for r in day:
         for model, c in r["models"].items():
@@ -368,6 +435,7 @@ def main():
     print(f"FACTS for the {a.check} check, read {ist(NOW)} IST")
     prs = []
     section("merged pull requests", lambda: (prs.extend(merged_prs()), show_merged(prs)))
+    merged = None if "merged pull requests" in FAILED else prs
     if a.check in ("approach", "delivery"):
         section("open pull requests", open_prs)
         section("workflow runs", runs)
@@ -376,11 +444,11 @@ def main():
         section("page count by IPO type", page_counts)
         section("D numbers in module specs", spec_numbers)
     if a.check == "delivery":
-        section("staging-to-live and review-PASS-to-live waits", waits, prs, a.reviews)
+        section("staging-to-live and review-PASS-to-live waits", waits, merged, a.reviews)
         section("handover notes", handovers, a.records)
         section("enforcement files", enforcement_files)
     if a.check == "tokens":
-        section("token records", token_facts, a.records, prs)
+        section("token records", token_facts, a.records, merged)
         section("handover notes", handovers, a.records)
     print(f"\nEND. Sections not measured: {', '.join(FAILED) or 'none'}")
     sys.exit(2 if FAILED else 0)

@@ -65,6 +65,65 @@ class Shown(unittest.TestCase):
         self.assertIn('val.eps.post', cells_)
         self.assertNotIn('fresh_shares', absent)
 
+class DesignatedExchange(unittest.TestCase):
+    """W1: "NSE" sits inside "consent" and in index footnotes; only the designating clause proves it."""
+    def proof(self, value, text):
+        return P.labelled_proofs(cells(desig_exch=value), [text.split('\n')]).get('desig_exch')
+
+    def test_the_clause_in_either_order(self):
+        for value, text in [('NSE', 'The Designated Stock Exchange shall be NSE.'),
+                            ('NSE', 'the Designated Stock Exchange is National Stock Exchange of India Limited (NSE).'),
+                            ('NSE', 'National Stock Exchange of India Limited (NSE) will be the Designated Stock Exchange.'),
+                            ('BSE', 'BSE is the Designated Stock Exchange for the Issue.'),
+                            ('BSE', '"Designated Stock Exchange" shall be the SME Platform of BSE Limited')]:
+            self.assertEqual(self.proof(value, text)[:2], ('matches', 'document'), text)
+
+    def test_nearby_words_and_index_footnotes_prove_nothing(self):
+        for text in ['Designated Stock Exchange: we have obtained the consent of the Bankers.',
+                     'The Designated Stock Exchange shall be BSE. Applications were also filed with NSE.',
+                     'Nifty 50 is the index where NSE is the designated stock exchange of the company.']:
+            self.assertIsNone(self.proof('NSE', text), text)
+
+class ListNames(unittest.TestCase):
+    """A name list is proven only when every whole name is printed beside its label, not 14 letters of the first."""
+    TEXT = ['Syndicate Members: Motilal Oswal Financial Services Limited and Axis Capital Limited']
+
+    def test_every_whole_name(self):
+        ok = P.labelled_proofs(cells(syndicate='Motilal Oswal Financial Services Limited\nAxis Capital Limited'), [self.TEXT])
+        self.assertEqual(ok['syndicate'][0], 'matches')
+        for value in ('Motilal Oswal Financial Brokers Limited', 'Motilal Oswal Financial Services Limited\nOther Securities Limited'):
+            self.assertEqual(P.labelled_proofs(cells(syndicate=value), [self.TEXT]), {}, value)
+
+class PageNumbers(unittest.TestCase):
+    """W4: several documents are read as one text; a proof names its document and that document's own page."""
+    def test_the_document_and_its_own_page(self):
+        text = '=== DRHP cached ===\ncover\ftwo\f\n=== RHP cached ===\ncover\f' + YEARS
+        out = P.document_proofs(cells(fin__revenue__FY2025='75.55'), text, None)
+        self.assertEqual(out['fin.revenue.FY2025'][2], 'RHP page 2, revenue row, FY2025 column')
+
+class Listing(unittest.TestCase):
+    """W6: "first session" needs the earlier session read, and the printed date to be that day."""
+    DAY = dt.date(2026, 12, 28)   # a Monday; the Friday before is a holiday
+    ROW = {'prev': 100, 'open': 101, 'high': 110, 'low': 99, 'last': 105, 'close': 104, 'volume': 5}
+
+    def listing(self, shown, files):
+        day = lambda ex, d: files.get((ex, d), {})
+        out = P.exchange_proofs(cells(listing=shown), None, {'NSE': 'ABC'}, day, self.DAY)
+        return out.get('listing', ('none',))[0]
+
+    def files(self, **before):
+        return {('NSE', self.DAY): {'ABC': self.ROW}, **{('NSE', dt.date(2026, 12, int(k[1:]))): v for k, v in before.items()}}
+
+    def test_a_holiday_or_missing_file_is_walked_past(self):
+        self.assertEqual(self.listing('Mon 28 Dec', self.files(d24={'ABC': self.ROW})), 'differs')
+        self.assertEqual(self.listing('Mon 28 Dec', self.files(d24={'XYZ': self.ROW})), 'matches')
+
+    def test_no_earlier_file_proves_nothing(self):
+        self.assertEqual(self.listing('Mon 28 Dec', self.files()), 'none')
+
+    def test_the_printed_date_is_compared(self):
+        self.assertEqual(self.listing('Thu 24 Dec', self.files(d24={'XYZ': self.ROW})), 'differs')
+
 class PriceAndLot(unittest.TestCase):
     """The price band and lot are what every calculation on the page stands on."""
     def proofs(self, band, lot, text):

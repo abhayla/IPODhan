@@ -1,0 +1,9 @@
+{
+  "id": "j_listed_sector_missing",
+  "findingClass": "a listed IPO has no industry, so it silently drops out of the same-industry block on other IPO pages",
+  "round7Findings": [],
+  "failThreshold": "any IPO listed 3 to 365 days ago with a blank sector",
+  "severity": "P2",
+  "unverifiableWhen": "never \u2014 always runs against the ipos table",
+  "section": "checks"
+}

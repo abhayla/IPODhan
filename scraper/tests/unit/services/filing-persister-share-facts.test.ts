@@ -32,10 +32,11 @@ interface Setup {
   sellers?: boolean;
   fields?: Record<string, unknown>;
   segment?: 'SME' | 'MAINBOARD';
+  openFailures?: Array<Record<string, unknown>>;
 }
 
-async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false, fields, segment = 'SME' }: Setup) {
-  const failures = { recordFailure: vi.fn(async (_row: Record<string, unknown>) => undefined), markResolved: vi.fn(async () => 0), findUnresolvedForIPO: vi.fn(async () => []) };
+async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false, fields, segment = 'SME', openFailures = [] }: Setup) {
+  const failures = { recordFailure: vi.fn(async (_row: Record<string, unknown>) => undefined), markResolved: vi.fn(async () => 0), findUnresolvedForIPO: vi.fn(async () => openFailures) };
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
   const replaceSellers = vi.fn(async () => undefined);
@@ -81,6 +82,32 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
   );
   return { written: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>, reservation, replaceSellers, failures, valuationUpsert };
 }
+
+// OD-241 (airpro, encube, svatantra, incred on staging, 25 Dec 2026): an emptied Chittorgarh fill leaves a
+// source record with no docType; the cover-headline ranking must not read it as a stronger document.
+describe('filing-persister: a Chittorgarh source record never blocks a document value', () => {
+  const COVER = { headline_source: { value: 'PROSPECTUS_COVER', check: { passed: true } } };
+
+  it('saves the shares after the issue from a final prospectus over an emptied Chittorgarh fill', async () => {
+    const { written } = await run({
+      docType: 'PROSPECTUS',
+      stored: { sharesPostIssue: null },
+      receipts: { sharesPostIssue: { source: 'CHITTORGARH' } },
+      extra: COVER,
+    });
+    expect(written.sharesPostIssue).toEqual(expect.any(Number));
+  });
+
+  it('still keeps a value whose source record names no document', async () => {
+    const { written } = await run({
+      docType: 'PROSPECTUS',
+      stored: { sharesPostIssue: 1 },
+      receipts: { sharesPostIssue: { source: 'DRHP' } },
+      extra: COVER,
+    });
+    expect(written).not.toHaveProperty('sharesPostIssue');
+  });
+});
 
 describe('filing-persister: share facts', () => {
   it('saves nothing from them while the switches are off', async () => {
@@ -249,5 +276,54 @@ describe('filing-persister: market maker name', () => {
     expect(overCg.written.marketMakerName).toBe('Aryaman Capital Markets Limited');
     const overNse = await run({ extra: named, stored, receipts: { marketMakerName: { source: 'NSE' } } });
     expect(overNse.written).not.toHaveProperty('marketMakerName');
+  });
+});
+
+const noAnchor = { value: null, page: 36, check: { name: 'not_extractable', passed: true, detail: 'offer_has_no_anchor_portion' } };
+const anchorRecords = (failures: { recordFailure: { mock: { calls: unknown[][] } } }) =>
+  failures.recordFailure.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((r) => r.fieldName === 'anchorSharesOffered');
+
+describe('filing-persister: an offer that states it has no anchor portion', () => {
+  it('records the statement on the anchor column, whatever the share switches say', async () => {
+    const { failures } = await run({ on: false, fields: { anchor_portion: noAnchor } });
+    expect(anchorRecords(failures)).toEqual([
+      expect.objectContaining({ tableName: 'ipo_details', ruleId: 'NOT_PRINTED', cause: 'RHP anchor_portion: offer_has_no_anchor_portion' }),
+    ]);
+  });
+
+  it('closes the record when a later read of a final document no longer states it', async () => {
+    const { failures } = await run({ fields: {} });
+    expect(anchorRecords(failures)).toEqual([]);
+    expect(failures.markResolved).toHaveBeenCalledWith(expect.anything(), 'ipo_details', 'anchorSharesOffered', '', 'NOT_PRINTED');
+  });
+
+  it('leaves a Prospectus record alone when the RHP is read again', async () => {
+    const { failures } = await run({
+      fields: {},
+      openFailures: [{ tableName: 'ipo_details', fieldName: 'anchorSharesOffered', cause: 'PROSPECTUS anchor_portion: offer_has_no_anchor_portion' }],
+    });
+    expect(failures.markResolved).not.toHaveBeenCalledWith(expect.anything(), 'ipo_details', 'anchorSharesOffered', '', 'NOT_PRINTED');
+    expect(anchorRecords(failures)).toEqual([]);
+  });
+});
+
+// Eco Fuel: the red herring's "we have allocated 1.03/34.98/63.99" was corrected to 50/15/35 by a corrigendum.
+describe('filing-persister: a split the offer document says it made', () => {
+  const split = (check: string) => ({
+    ...Object.fromEntries(Object.entries({ qib_pct: 1.03, nii_pct: 34.98, retail_pct: 63.99 }).map(([name, value]) =>
+      [name, { value, page: 56, check: { name: check, passed: true } }])),
+  });
+
+  it('is not saved while a corrigendum is on file', async () => {
+    const { written } = await run({ corrigendum: true, fields: split('allocation_split_as_made') });
+    expect(written).not.toHaveProperty('allocationPct');
+  });
+
+  it.each([
+    ['no corrigendum is on file', false, 'allocation_split_as_made'],
+    ['the split is the one the offer states', true, 'allocation_sums_and_qib_floor'],
+  ])('is saved when %s', async (_case, corrigendum, check) => {
+    const { written } = await run({ corrigendum, fields: split(check) });
+    expect(written.allocationPct).toEqual({ qib: 1.03, nii: 34.98, retail: 63.99 });
   });
 });

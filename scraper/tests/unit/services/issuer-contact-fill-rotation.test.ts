@@ -59,6 +59,14 @@ describe('issuer contact fill: rows that keep failing cannot hold the cap', () =
     expect(new Set(runs.flat().filter((s) => s.startsWith('live'))).size).toBe(30);
   });
 
+  it('reads rows with no industry ahead of rows that lack only contact details', async () => {
+    const noSector = rows('sector', 40, false).map((r) => ({ ...r, sec: true, a: false, c: false, s: false, p: false, ph: false, e: false }));
+    const contactOnly = rows('contact', 40, false).map((r) => ({ ...r, sec: false }));
+    const [first] = await runDays([...contactOnly, ...noSector], 1, empty);
+    expect(first.filter((s) => s.startsWith('sector'))).toHaveLength(20);
+    expect(first.filter((s) => s.startsWith('contact'))).toHaveLength(5);
+  });
+
   it('does not read a page twice on a second wake the same day', async () => {
     const runs = await runDays(rows('c', 3, false), 2, empty, 30 * 60_000);
     expect(runs.map((r) => r.length)).toEqual([3, 0]);

@@ -567,7 +567,7 @@ function loadRegistry(path) {
 export const DATA_REPAIR_CHECK_IDS = new Set([
   'c_issue_size_floor', 'c_issue_size_consistency',
   'd_lot_band_window', 'd_corporate_action_shape',
-  'j_sector_populated', 'j_segment_not_null',
+  'j_sector_populated', 'j_listed_sector_missing', 'j_segment_not_null',
   'j_dead_source_retire_by',
   'm_brlm_count', 'm_brlm_children_have_column', 'm_document_type_classifier',
   'm_extraction_stuck', // round 5/6: needs-decision — a human must review a MANUAL_REVIEW/HARD_FAILURE document, not just wait for a retry

@@ -65,3 +65,9 @@ merely appears in a document proves nothing. Exchange proofs need `--bhav` and c
 volume, since-listing range and listing day. Subscription figures are not proven (no reachable exchange file).
 The nightly workflow runs this after the 61-field count and adds the tables to the run summary. It has no anchor
 lists, so anchor share counts are not proven at night.
+
+Proof rules (METHOD 3): a document or exchange proof is read before a Chittorgarh difference, and a proof that differs
+is listed even when Chittorgarh agrees. The designated exchange is proven only by the clause that names it; a name list
+only when every whole name is beside its label; "first session" only when an earlier daily file was read and the printed
+date is that day. A proof in several joined documents names the document and its own page. `page-differs.json` keeps a
+fingerprint of the other site's value, not the value (`--keep-other` only for a local run that is not uploaded).

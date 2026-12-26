@@ -23,6 +23,7 @@ const WRITE_DOORS: Record<string, string | null> = {
   'financialData.upsert': 'financial_data',
   'financialStatements.upsert': 'financial_statements',
   'intermediaries.replaceForIpo': 'ipo_intermediaries',
+  'intermediaries.fillRegistrarContact': 'ipo_intermediaries',
   'ipoDetailsWriter.upsert': 'ipo_details',
   'ipoDetailsWriter.insertIfMissing': 'ipo_details',
   'ipoValuation.upsert': 'ipo_valuation',

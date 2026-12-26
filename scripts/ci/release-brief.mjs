@@ -4,7 +4,9 @@
 // It runs the existing gates and audits; it judges nothing they do not, and it never deploys.
 //
 //   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
-//       [--shadow] [--since <iso>] [--out dir] --reviews <file> [--reviews <file> ...]
+//       [--shadow] [--since <iso>] [--out dir] [--known-red <file>] --reviews <file> [--reviews <file> ...]
+// --known-red the exported tracker row that lists the accepted red items (D175, release-known-red.mjs). Without it
+//           a red comparison or a worse audit is a FAIL, as before.
 // --reviews the tracker's review records, exported by the thread that runs the release (release-reviews.mjs).
 //           Without them, or with an export older than a day, the review check fails.
 // --shadow  runs beside a release and changes nothing: it starts no workflow. The pre-flight, comparison and audit
@@ -17,7 +19,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExemptBody, isReverted, overlaps, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
-import { exportProblem, groupMembers, newestRecord, readReviews, reviewOf } from './release-reviews.mjs';
+import { auditRed, comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
+import { exportProblem, groupMembers, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
 const PROD = 'https://ipodhan.com';
@@ -120,7 +123,7 @@ export function guardLines(log) {
 
 export const reviewLine = (body) => /^\s*Review:\s*(.+)$/im.exec(body ?? '')?.[1]?.trim() ?? null;
 
-export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst, finishedIst, checks, prLines }) {
+export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst, finishedIst, checks, prLines, warnings = [] }) {
   const v = verdict(checks);
   const result = v.ready ? 'GO-READY' : `NOT-READY: ${v.failed.join('; ')}`;
   const head = shadow ? `SHADOW (deploys nothing, not the release verdict): would be ${result}` : result;
@@ -129,6 +132,7 @@ export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst
     '',
     `**${head}**`,
     '',
+    ...warnings.flatMap((w) => [`**WARNING: ${w}**`, '']),
     `Candidate ${candidate}`,
     `Production serves ${prodSha} (rollback sha). Staging serves ${stagingSha}.`,
     `Started ${startedIst}, finished ${finishedIst}.`,
@@ -336,7 +340,11 @@ async function comparison(ref, mode) {
     }
     const log = guardLines(got.log);
     lines.push(`${inputs.slot}: ${got.conclusion} ${got.run.html_url}`, ...capped(log.map((l) => `${inputs.slot} ${l.trim()}`), 30));
-    if (inputs.slot === 'staging' && got.conclusion !== 'success') status = 'FAIL';
+    if (inputs.slot === 'staging' && got.conclusion !== 'success') {
+      const judged = judge('comparison', comparisonRed(log), got.conclusion === 'failure' ? mode.knownRed : []);
+      lines.push(...judged.lines);
+      if (!judged.ok || got.conclusion !== 'failure') status = 'FAIL';
+    }
     if (inputs.slot === 'prod' && !log.some((l) => l.startsWith('Against '))) status = 'FAIL';
   }
   return check(name, status, lines);
@@ -346,10 +354,13 @@ async function auditRuns(ref, mode) {
   const name = 'Coverage and substance audits';
   const read = {};
   const links = [];
+  let stagingLog = '';
   for (const slot of ['prod', 'staging']) {
     const got = await slotRun('audit-readings.yml', ref, slot, { slot }, mode);
+    if (!got && slot === 'prod') mode.warnings.push(`no production audit run matched this cut since ${ist(new Date(mode.since))}: staging cannot be judged against production`);
     if (!got) return check(name, mode.shadow ? 'NOT RUN' : 'FAIL', [mode.shadow ? noRun(slot, mode.since) : `the ${slot} run is not of this slot and candidate`]);
     read[slot] = auditReadings(got.log);
+    if (slot === 'staging') stagingLog = got.log;
     links.push(`${slot}: ${got.run.html_url}`);
     for (const audit of ['coverage', 'substance']) {
       const one = read[slot][audit];
@@ -361,8 +372,10 @@ async function auditRuns(ref, mode) {
   const staging = merged(read.staging);
   const prod = merged(read.prod);
   const { worse, shared } = compareFailures(staging, prod, failureSize);
-  return check(name, worse.length ? 'FAIL' : 'PASS', [
+  const judged = worse.length ? judge('audit', auditRed(stagingLog, worse), mode.knownRed) : { ok: true, lines: [] };
+  return check(name, judged.ok ? 'PASS' : 'FAIL', [
     ...links,
+    ...judged.lines,
     ...worse.map((n) => `new or larger on staging: ${n} (staging ${staging.get(n)}, production ${prod.get(n) ?? 0})`),
     ...shared.map((n) => `failing on production too, not from this release: ${n} (staging ${staging.get(n)}, production ${prod.get(n)})`),
   ]);
@@ -414,7 +427,7 @@ async function main() {
     options: {
       candidate: { type: 'string' }, ref: { type: 'string', default: 'main' }, 'prod-sha': { type: 'string' },
       shadow: { type: 'boolean', default: false }, since: { type: 'string' }, out: { type: 'string', default: 'release-brief' },
-      reviews: { type: 'string', multiple: true, default: [] },
+      reviews: { type: 'string', multiple: true, default: [] }, 'known-red': { type: 'string' },
     },
   });
   if (!args.candidate || !process.env.GH_TOKEN) {
@@ -428,6 +441,12 @@ async function main() {
   const prodSha = git(['rev-parse', `${args['prod-sha'] ?? (await servedSha(PROD))}^{commit}`]);
   const stagingSha = await servedSha(STAGING);
   const mode = { shadow, candidate, prodSha, prodIsCandidate: candidate.startsWith(await servedSha(PROD)), since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
+  mode.knownRed = readKnownRed(args['known-red']);
+  mode.warnings = [];
+  if (args.reviews.length) {
+    const stale = staleExportWarning(newestRecord(readReviews(args.reviews)), git(['show', '-s', '--format=%cI', candidate]));
+    if (stale) mode.warnings.push(stale);
+  }
   if (!shadow) {
     const head = (await api(`commits/${encodeURIComponent(args.ref)}`)).sha;
     if (head !== candidate) throw new Error(`--ref ${args.ref} is at ${head.slice(0, 12)}, not at the candidate: the runs it starts would check other code`);
@@ -452,7 +471,7 @@ async function main() {
     checks.push(after);
   }
 
-  const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines });
+  const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines, warnings: mode.warnings });
   writeFileSync(`${args.out}/brief.md`, brief);
   console.log('-----BEGIN RELEASE BRIEF-----');
   console.log(brief);

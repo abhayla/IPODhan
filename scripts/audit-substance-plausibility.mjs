@@ -32,7 +32,7 @@ if (!process.env.DATABASE_HOST && !process.env.DATABASE_URL) {
 }
 
 const GATE = process.argv.includes('--gate');
-const MAX_OFFENDERS = 5;
+const MAX_OFFENDERS = 100;
 
 installUtcTimestampParsing();
 

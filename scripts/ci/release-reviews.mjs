@@ -27,6 +27,13 @@ export function exportProblem(records, now = Date.now()) {
   return age <= MAX_EXPORT_AGE_H ? null : `the newest review record is ${Number.isNaN(age) ? 'undated' : `${age.toFixed(0)} h old`}: export the records again`;
 }
 
+/** A warning when the export was taken before the candidate existed, so later records cannot be in it. */
+export function staleExportWarning(newest, candidateTime) {
+  const at = Date.parse(newest);
+  if (Number.isNaN(at)) return 'the review export is undated: export the records again';
+  return at < Date.parse(candidateTime) ? `the newest review record (${newest}) is older than the candidate: export the records again, or reviews made since will be missing` : null;
+}
+
 const sameSha = (a, b) => a.length >= 9 && (b.startsWith(a) || a.startsWith(b));
 // A record's own day and round, never updatedAt: records are edited after the fact. On a tie the refusal counts.
 const order = (r) => [r.id.slice(0, 8), String(Number(/-(\d+)$/.exec(r.id)?.[1] ?? 0)).padStart(3, '0'), String(r.verdict).startsWith('PASS') ? 0 : 1].join('|');
