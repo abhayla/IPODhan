@@ -405,14 +405,28 @@ jobs:
             echo "::endgroup::"
             echo "LEDGER_EXIT=$LEDGER_RC"
 
-            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC would_be_collisions_exit=$WOULD_RC ledger_exit=$LEDGER_RC (0 = clean)"
+            echo "::group::Reading 5: admin-lock guard triggers and mode (READ ONLY transaction)"
+            # A variable, as in audit-readings.yml: the script lives in the served release, whose node_modules it uses.
+            GUARD_JS="scripts/ops/lock-guard-reading.mjs"
+            if [ -f "$GUARD_JS" ]; then
+              node "$GUARD_JS"
+              LOCK_RC=$?
+            else
+              echo "LOCK_GUARD NOT_READ: the served release has no scripts/ops/lock-guard-reading.mjs, so the guard state is unknown"
+              LOCK_RC=0
+            fi
+            echo "::endgroup::"
+            echo "LOCK_GUARD_EXIT=$LOCK_RC"
+
+            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC would_be_collisions_exit=$WOULD_RC ledger_exit=$LEDGER_RC lock_guard_exit=$LOCK_RC (0 = clean)"
             {
               echo "### Schema readings: $SLOT"
               echo "- audit:schema-drift exit: $DRIFT_RC"
               echo "- row-key collisions exit: $COLL_RC"
               echo "- would-be row-key collisions exit: $WOULD_RC"
               echo "- migration ledger reading exit: $LEDGER_RC"
+              echo "- admin-lock guard reading exit: $LOCK_RC (the LOCK_GUARD line is in the step log)"
               echo "- 0 means clean. Counts and samples are in the step log."
             } >> "$GITHUB_STEP_SUMMARY"
-            [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ] && [ "$LEDGER_RC" -eq 0 ]
+            [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ] && [ "$LEDGER_RC" -eq 0 ] && [ "$LOCK_RC" -eq 0 ]
           )

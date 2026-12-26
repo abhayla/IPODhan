@@ -14,6 +14,7 @@
  * Lead managers also get the `field_sources` ADMIN provenance row, as any `ipos` field does (§2.7).
  * Cache keys are dropped AFTER commit by the web wrapper, as for a field save (F-171).
  */
+import { markAdminTransaction } from './admin-txn-mark';
 import { gateStoredNewFields } from '../write-path/new-field-context-db';
 import { checkAnchor } from '../write-path/new-field-checks';
 import { newFieldsEnforced } from '../write-path/new-field-rules';
@@ -220,6 +221,7 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
   try {
     return await db.transaction(async (txRaw) => {
       const tx = txRaw as unknown as Db;
+      await markAdminTransaction(tx as never);
       const { exists } = await lockAndReadListOwnership(tx as never, ipoId, list);
       if (!exists) throw new Refusal({ kind: 'NOT_FOUND', reason: `IPO ${ipoId} does not exist` });
       const [{ slug, hiddenAt }] = await tx.select({ slug: ipos.slug, hiddenAt: ipos.hiddenAt }).from(ipos).where(eq(ipos.id, ipoId));
