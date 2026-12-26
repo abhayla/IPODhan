@@ -300,7 +300,7 @@ context line.
 ```
 SEARCH RESULTS for "database migration":
 
-  1. /fastapi-db-migrate (3 matches)
+  1. /db-migrate (3 matches)
      - Description: "...database migration..."
      - Step 2: "Run alembic to generate migration..."
      - Trigger: "migrate database"

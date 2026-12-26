@@ -57,9 +57,6 @@ grep -rl "androidx.room" build.gradle build.gradle.kts app/build.gradle app/buil
 
 If multiple tools are detected, ask the user which one to use.
 
-If Alembic is detected in a FastAPI project, delegate to `/fastapi-db-migrate` for
-FastAPI-specific model import management.
-
 ---
 
 ## STEP 2: Generate Migration
@@ -435,5 +432,3 @@ sequencing), follow the guidance in `/deploy-strategy` Step 4.
 - MUST NOT run migrations directly on production without testing on staging first
 - MUST NOT skip the round-trip verification (UP, DOWN, UP) for new migrations
 - MUST NOT assume PostgreSQL -- detect the database engine from the project config
-- MUST NOT duplicate Alembic-specific FastAPI workflows that `/fastapi-db-migrate`
-  already handles -- delegate to it when Alembic + FastAPI is detected

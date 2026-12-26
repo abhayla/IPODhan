@@ -81,7 +81,7 @@ When no skill scores above the threshold:
 3. Offer a keyword-based search across all skill descriptions:
    ```
    SEARCH RESULTS for "database schema":
-     /fastapi-db-migrate  — mentions "database" and "migration" in description
+     /db-migrate          — mentions "database" and "migration" in description
      /pg-query            — mentions "database" and "query" in description
    ```
 

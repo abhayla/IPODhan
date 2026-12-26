@@ -186,7 +186,7 @@ Save to `docs/schema/<feature>-schema.md`:
 ### 7.2 Migration Files
 
 Generate the initial migration using the project's ORM/migration tool:
-- **FastAPI/SQLAlchemy** → Delegate to `/fastapi-db-migrate`
+- **SQLAlchemy/Alembic** → Delegate to `/db-migrate`
 - **Prisma** → Generate `prisma/schema.prisma` + `npx prisma migrate dev`
 - **Django** → Generate models.py + `python manage.py makemigrations`
 - **Knex/TypeORM/Drizzle** → Generate migration files in the tool's format

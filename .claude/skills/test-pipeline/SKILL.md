@@ -139,9 +139,7 @@ Mutually exclusive: `--skip-fix` and `--update-baselines` MUST NOT both be set.
     The worker list is derived (NOT hardcoded) from config + flags, so
     this gate is generic across stacks:
     - Always probe: `test-scout-agent`, `tester-agent`
-    - If `lanes.api.enabled` AND project has FastAPI markers (Bash detect
-      `pyproject.toml` containing `fastapi`): probe `fastapi-api-tester-agent`.
-      Otherwise the api lane reuses `tester-agent` and no extra probe.
+    - The api lane reuses `tester-agent`, so it needs no extra probe.
     - If `lanes.ui.enabled`: probe `visual-inspector-agent`
     - If `--skip-fix` is NOT set (triage path active): probe
       `test-failure-analyzer-agent`, `github-issue-manager-agent`,
@@ -281,8 +279,7 @@ Record `wave1_topology` in `state.json` for resume/debug.
 the detected stack. If absent, the orchestrator falls back in this order:
 `pyproject.toml` → `package.json` → `go.mod` → `Cargo.toml` → `Gemfile` →
 `pom.xml`/`build.gradle`. Maps to stack-runner skill:
-`pytest` → `/pytest-dev` OR `/fastapi-run-backend-tests`; `jest` →
-`/jest-dev`; `vitest` → `/vitest-dev`; etc. If NONE detected → BLOCKED
+`vitest` → `/vitest-dev`; any other runner is run directly by `tester-agent`. If NONE detected → BLOCKED
 with `{"blocker": "UNKNOWN_STACK", "checked_markers": [...],
 "remediation": "Add a stack-marker file (pyproject.toml, package.json, etc.)
 or override by setting stack=<runner> in test-pipeline.yml"}`.
@@ -316,7 +313,7 @@ Agent(subagent_type="tester-agent", prompt="""
 ## Queue: <queues.functional or sidecar path>
 ## Output: test-results/functional.json + functional.jsonl
 ## Screenshots: test-evidence/<run_id>/screenshots/
-## Stack runner: <detected — pytest-dev | jest-dev | vitest-dev | fastapi-run-backend-tests | etc.>
+## Stack runner: <detected — vitest-dev | the runner command | etc.>
 
 You MUST execute EVERY test in the queue. Subsetting under wall-clock or
 any other pressure is FORBIDDEN — if you cannot complete the queue,
@@ -341,7 +338,7 @@ Return v3.0.0 lane contract: {
 }
 """)
 
-Agent(subagent_type="fastapi-api-tester-agent", prompt="""
+Agent(subagent_type="tester-agent", prompt="""
 ## Lane: api
 ## Run ID: <run_id>
 ## Manifest: test-results/manifest.json
@@ -375,7 +372,7 @@ exit codes; UI verdict checks visual rendering. Same test, two verdicts.
 """)
 ```
 
-For non-FastAPI projects, the api-lane owner is `tester-agent` + stack-
+The api-lane owner is `tester-agent` + stack-
 appropriate runner skill (`/contract-test` + `/integration-test`) — same
 v3.0.0 contract.
 
@@ -655,7 +652,7 @@ abort triage immediately with BLOCKED verdict, skip Fan-out 3, go to STEP 9.
 
 Only for `recommended_action: AUTO_HEAL`. Chunks of `max_concurrent_fixers`.
 Each chunk dispatches stack-specific fixer agents (detected from the project
-stack: `fastapi-fixer-agent`, `android-fixer-agent`, `react-fixer-agent`, etc.
+stack: `android-fixer-agent`, `react-fixer-agent`, etc.
 — the analyzer's `fix_hints` names the fixer).
 
 Per chunk, one T0 message with up-to-5 calls; each returns a unified diff.

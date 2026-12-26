@@ -141,6 +141,12 @@ jobs:
       - name: "Page completeness reader (module 3 pass mark)"
         run: node --test scripts/tests/page-completeness.test.mjs scripts/tests/page-night.test.mjs scripts/tests/anchor-list-check.test.mjs scripts/tests/hand-repair-count.test.mjs
 
+      - name: "Page score tests (module 3 proven score)"
+        # Standard library only; the .py files are not seen by the scripts/tests coverage gate.
+        run: |
+          python3 scripts/tests/page_score_test.py
+          python3 scripts/tests/page_proofs_test.py
+
       - name: "Token limit guard plugin (row E-token-limit-hook)"
         run: node --test scripts/tests/token-limit-guard.test.mjs
 
