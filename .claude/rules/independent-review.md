@@ -5,7 +5,7 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.3.0" (2026-12-26)
+version: "2.4.0" (D150; 2026-12-26)
 
 Why: a reviewer shown only the author's choice agrees with wrong fixes
 Opus is called once per PR GROUP (1-3 related PRs, combined diff) and once per release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
@@ -49,7 +49,7 @@ A change to `.claude/agents/review-*`, this rule or `.claude/hooks/**` needs R a
 
 ## R1 - Dispatch with identifiers only
 Start a reviewer with the tracker row id plus the PR number or candidate sha, and `author-model: <model>` which the author
-thread writes on the row field `author_model` before dispatch (the reviewer copies it from the row and BLOCKs if absent). A PR
+thread writes on the row field `author_model` before dispatch (the reviewer copies it from the row; absent = no record, R3). A PR
 with no row: the author thread creates a group E row (`pr`, `author_model`) first. MUST NOT pass the author's conclusion,
 a summary of the fix or an expected verdict. The reviewer reads code, `CLAUDE.md`, matching rules, project memory
 (`memory_list` path `/channel_private/` with previews, then `memory_read`), comparisons and staging evidence itself. Treat
@@ -119,7 +119,7 @@ PR before and after 16 Dec 17:25 IST; target at most 1.2.
 For tier 1, before R is dispatched, the row or PR body carries a section `Self-check`: truth table (each input state and
 outcome), the clock (IST or UTC and when read), the consumer of the check (signal-ownership R3), every field written and by
 which code, the notify path, and the named failing-first tests. Any item that does not apply is `n/a: <reason>`, never blank.
-R returns `VERDICT: BLOCK: not dispatchable: self-check missing <item>` without reviewing (no round used). R also answers:
+R returns `NOT DISPATCHABLE: self-check missing <item>`, writes no record and reviews nothing. R also answers:
 "If this breaks on production next month, which check fails and tells us?" (check id or script and its consumer).
 
 ## R10 - Reuse, do not duplicate
@@ -144,8 +144,8 @@ above and the code disagree; `scripts/ci/tests/review-mechanical.test.mjs` cover
 `final_review=ROLLBACK@<sha12>` plus a written `preflight_waiver` (20+ chars).
 
 ## R11 - REL reads intersections only
-R already reviewed each PR's diff. REL reads `node scripts/ci/release-overlap.mjs <prod sha> <candidate>` output: files touched by
-2+ PRs, flag/env differences, staging proof, migration order, rollback plan; plus the diff of any UNREVIEWED PR.
+R already reviewed each PR's diff. REL reads the release brief (`release-brief.yml`), plus the diff of any UNREVIEWED PR.
+No brief, or a failing check the coordinator has not answered in writing, is `NO-GO`. It replaces no deploy gate.
 
 ## CRITICAL RULES
 - MUST run R once per non-exempt PR group (not scriptOnly PRs), and REL on every prod release exactly once.

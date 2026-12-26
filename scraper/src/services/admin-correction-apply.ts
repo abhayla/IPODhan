@@ -7,7 +7,7 @@ import { db } from '@ipodhan/shared';
 import { readAdminFieldVersion, writeAdminFieldValue } from '@ipodhan/shared/services/admin-field-write';
 import type { PlanManifest } from '@ipodhan/shared/services/plan-invalidating-rebuild';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
-import { planCorrection, YEAR_FIELDS, type CorrectionRequest, type CorrectionWrite, type StoredIpo } from './admin-correction-decision.js';
+import { planCorrection, YEAR_FIELDS, type CorrectionRequest, type CorrectionUndo, type CorrectionWrite, type StoredIpo } from './admin-correction-decision.js';
 
 export const CORRECTION_TOOL = 'correct-field';
 
@@ -19,7 +19,7 @@ export interface Correction extends CorrectionRequest {
 
 export type CorrectionOutcome =
   | { kind: 'REFUSED'; reason: string }
-  | { kind: 'PLANNED' | 'WRITTEN'; ipoId: string; before: StoredIpo; after: StoredIpo; writes: CorrectionWrite[] };
+  | { kind: 'PLANNED' | 'WRITTEN'; ipoId: string; before: StoredIpo; after: StoredIpo; writes: CorrectionWrite[]; undo: CorrectionUndo };
 
 async function readStored(conn: typeof db, slug: string, lock: boolean): Promise<(StoredIpo & { id: string }) | null> {
   if (lock) await conn.execute(sql`SELECT 1 FROM ipos WHERE slug = ${slug} FOR NO KEY UPDATE`);
@@ -28,9 +28,13 @@ async function readStored(conn: typeof db, slug: string, lock: boolean): Promise
     SELECT i.id::text AS id, i.price_range_min AS "priceRangeMin", i.price_range_max AS "priceRangeMax",
            l.issue_price AS "issuePrice", i.lot_size AS "lotSize", i.face_value AS "faceValue", i.issue_size AS "issueSize",
            i.open_date::text AS "openDate", i.close_date::text AS "closeDate",
-           i.allotment_date::text AS "allotmentDate", i.listing_date::text AS "listingDate", ${years}
+           i.allotment_date::text AS "allotmentDate", i.listing_date::text AS "listingDate", i.status::text AS status,
+           d.basis_of_allotment_date::text AS "basisOfAllotmentDate", d.initiation_of_refunds_date::text AS "initiationOfRefundsDate",
+           d.credit_of_shares_date::text AS "creditOfSharesDate", d.fresh_issue AS "freshIssue", d.ofs_issue AS "ofsIssue",
+           f.roe, f.debt_to_equity AS "debtToEquity", ${years}
       FROM ipos i LEFT JOIN listing_performance l ON l.ipo_id = i.id
-      LEFT JOIN financial_data f ON f.ipo_id = i.id WHERE i.slug = ${slug} LIMIT 1`);
+      LEFT JOIN financial_data f ON f.ipo_id = i.id
+      LEFT JOIN ipo_details d ON d.ipo_id = i.id WHERE i.slug = ${slug} LIMIT 1`);
   const row = (res as unknown as { rows: Array<Record<string, unknown>> }).rows[0];
   if (!row) return null;
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -38,6 +42,7 @@ async function readStored(conn: typeof db, slug: string, lock: boolean): Promise
     ...(row as unknown as StoredIpo & { id: string }),
     priceRangeMin: num(row.priceRangeMin), priceRangeMax: num(row.priceRangeMax), issuePrice: num(row.issuePrice),
     lotSize: num(row.lotSize), faceValue: num(row.faceValue), issueSize: num(row.issueSize),
+    freshIssue: num(row.freshIssue), ofsIssue: num(row.ofsIssue), roe: num(row.roe), debtToEquity: num(row.debtToEquity),
     ...Object.fromEntries(Object.values(YEAR_FIELDS).map((key) => [key, num(row[key])])),
   };
 }
@@ -53,7 +58,7 @@ export async function runCorrection(database: typeof db, c: Correction, apply: b
       const plan = planCorrection(c, before);
       if (plan.ok === false) throw new Refused(plan.reason);
       const after = { ...before, ...Object.fromEntries(plan.writes.map((w) => [w.fieldName, w.value])) } as StoredIpo;
-      const done = { ipoId: before.id, before, after, writes: plan.writes };
+      const done = { ipoId: before.id, before, after, writes: plan.writes, undo: plan.undo };
       if (!apply) return { kind: 'PLANNED' as const, ...done };
 
       for (const write of plan.writes) {
