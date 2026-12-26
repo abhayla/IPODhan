@@ -144,6 +144,9 @@ jobs:
       - name: "Token limit guard plugin (row E-token-limit-hook)"
         run: node --test scripts/tests/token-limit-guard.test.mjs
 
+      - name: "Start gate plugin (row E-approach-start-gate)"
+        run: node --test scripts/tests/start-gate.test.mjs
+
       - name: "Review mechanical checks (rule independent-review.md R3)"
         run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs
 
