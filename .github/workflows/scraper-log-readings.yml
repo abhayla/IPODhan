@@ -18,7 +18,7 @@ on:
       topic:
         description: 'Which lines to print'
         type: choice
-        options: [outage-visit, closed-ipo, ocr, aggregator, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped, resolved-address, policy-writer, child-consolidation, upcoming-reservation, documents, identity-twins, write-gate, extraction-blocked, rank-order, rank-order-values, bse-subscription, contact-fill, market-maker, listing-date, typo-twins, slug-rename, od-131, holiday-list]
+        options: [outage-visit, closed-ipo, ocr, aggregator, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped, resolved-address, policy-writer, child-consolidation, upcoming-reservation, documents, identity-twins, write-gate, extraction-blocked, rank-order, rank-order-values, bse-subscription, contact-fill, market-maker, listing-date, typo-twins, slug-rename, od-131, holiday-list, identity-cycle]
         default: errors
       lines:
         description: 'How many of the newest matching lines to print'
@@ -79,6 +79,7 @@ jobs:
             slug-rename) PATTERN='\[slug-rename\]' ;;
             od-131) PATTERN='OD-131' ;;
             holiday-list) PATTERN='reference:HOLIDAY_LIST' ;;
+            identity-cycle) PATTERN='Identity cycle: part complete' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
             outage-visit) PATTERN='outage visit left the row due|E1688' ;;
             closed-ipo) PATTERN='closed-IPO job|closed-IPO plan' ;;
