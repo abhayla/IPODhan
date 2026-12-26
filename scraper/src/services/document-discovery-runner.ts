@@ -37,6 +37,7 @@
  */
 
 import { guardedFetch } from '../scrapers/nse-host-guard.js';
+import { noteThirdPartyCopy } from '../../config/document-field-order.mjs';
 import {
   parseBSEDocuments,
   parseNSEDocuments,
@@ -80,6 +81,8 @@ import {
   parseCompanyHostLinks,
   companyInvestorUrls,
   extractVerifierLinks,
+  extractThirdPartyCopyLinks,
+  thirdPartyCopyCoverIs,
   extractWebsiteFromCoverText,
   normalizeCompanyUrl,
   isStorableFromCompanyPage,
@@ -554,6 +557,8 @@ export interface DocumentSinkInput {
 
 export interface DocumentSink {
   upsertDocument(doc: DocumentSinkInput): Promise<{ id: string }>;
+  /** OD-375: what this IPO already holds, so a third-party copy is not downloaded again. */
+  findByIPO?(ipoId: string): Promise<{ url: string; sha256?: string | null }[]>;
   /**
    * Item 22 (OD-33): the document of THIS IPO already holding these bytes, in
    * any earlier run. `DocumentRepository` implements it; a zip member whose
@@ -1528,7 +1533,8 @@ export class DocumentDiscoveryRunner {
     attempts: FetchAttempt[],
     seenBySha: Map<string, { documentId: string; docType: DocumentType }>,
     viaVerifier = false,
-    requireCompanyCheck = false
+    requireCompanyCheck = false,
+    thirdPartyCopy = false
   ): Promise<{ documentId: string; bytes: number; storedType: DocumentType } | null> {
     const verdict = await this.fetchAndVerify(candidate, ipo, attempts, docType);
     if (!verdict) return null;
@@ -1600,6 +1606,12 @@ export class DocumentDiscoveryRunner {
     // PR #1464 fix round 1: a SEBI/company-rung document was matched by company NAME only. Before
     // it is stored (and outranks the RHP, OD-30), its cover CIN and filing date must bind it to
     // THIS IPO (OD-34 as amended by OD-89). Refused or unverifiable -> not stored, reason logged.
+    // OD-375: a copy's type comes from a page field name, so its own cover title must say the same; a zip is refused.
+    if (thirdPartyCopy && (verdict.zipMember || !thirdPartyCopyCoverIs(cover.usable ? (cover.text ?? '') : '', docType))) {
+      attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: 'rejected:copy_cover_title_differs', url: candidate.url, sha256: verdict.sha256 });
+      return null;
+    }
+
     const identity = verifyDocumentIdentity({
       source: candidate.source,
       docType: storedType,
@@ -1607,6 +1619,7 @@ export class DocumentDiscoveryRunner {
       coverText: cover.usable ? (cover.text ?? '') : '',
       filingDate: candidate.filingDate ?? null,
       viaVerifier,
+      thirdPartyCopy,
     });
     if (identity.verdict === 'refused') {
       attempts.push({
@@ -1644,7 +1657,8 @@ export class DocumentDiscoveryRunner {
       type: storedType,
       title: candidate.title,
       url: candidate.url,
-      exchange: candidate.source,
+      // A third-party copy came from no exchange; it is filed under the board the IPO lists on.
+      exchange: !thirdPartyCopy ? candidate.source : ipo.listingExchanges?.includes('NSE') ? 'NSE' : 'BSE',
       mediaType: 'PDF',
       // #869: NOT unconditionally 'PENDING'. A type with no extractor admitted as
       // PENDING is a row that will be skipped on every pass and stay PENDING forever —
@@ -1657,6 +1671,7 @@ export class DocumentDiscoveryRunner {
       sha256: verdict.sha256,
       ...(verdict.zipPosition ? { partNumber: verdict.zipPosition } : {}),
     });
+    if (thirdPartyCopy) noteThirdPartyCopy(doc.id);
     seenBySha.set(verdict.sha256, { documentId: doc.id, docType: storedType });
 
     // Lineage. `documents` has no metadata column, so the fetch kind, the chosen
@@ -2170,6 +2185,48 @@ export class DocumentDiscoveryRunner {
   }
 
   /**
+   * OD-375: the last resort for a final offer document. The page's own copy is stored so it can be read, but
+   * it never counts as found: the type stays open and an official copy is still searched for.
+   */
+  private async tryThirdPartyCopy(
+    ipo: DiscoveryIpo,
+    docType: DocumentType,
+    html: string,
+    pageUrl: string,
+    attempts: FetchAttempt[],
+    rungs: string[],
+    triedUrls: Set<string>,
+    seenBySha: Map<string, { documentId: string; docType: DocumentType }>
+  ): Promise<void> {
+    if (docType !== 'RHP' && docType !== 'PROSPECTUS') return;
+    const links = extractThirdPartyCopyLinks(html, pageUrl).filter((l) => l.docType === docType && !triedUrls.has(l.url));
+    if (links.length === 0) return;
+    const held = new Set((await this.deps.documents.findByIPO?.(ipo.id))?.filter((d) => d.sha256).map((d) => d.url) ?? []);
+    for (const link of links) {
+      triedUrls.add(link.url);
+      if (held.has(link.url)) {
+        rungs.push('VERIFIER:third_party_copy_held');
+        return;
+      }
+      const stored = await this.tryStoreCandidate(
+        { type: docType, url: link.url, source: 'UNKNOWN', title: docType === 'RHP' ? 'Red Herring Prospectus' : 'Prospectus' },
+        ipo,
+        docType,
+        attempts,
+        seenBySha,
+        false,
+        true,
+        true
+      );
+      if (stored) {
+        rungs.push('VERIFIER:third_party_copy_stored');
+        return;
+      }
+    }
+    rungs.push('VERIFIER:third_party_copy_refused');
+  }
+
+  /**
    * The verifier. Reads the links Chittorgarh displays and follows one ONLY when
    * it points at an exchange or SEBI and we have not tried that exact URL. A
    * document is never stored from Chittorgarh's own host (owner rule) — that
@@ -2265,6 +2322,7 @@ export class DocumentDiscoveryRunner {
       // filing exists; we could not fetch it.
       anyLinkFailed = true;
     }
+    await this.tryThirdPartyCopy(ipo, docType, page.html, verifierUrl, attempts, rungs, triedUrls, seenBySha);
     rungs.push(
       anyLinkFailed
         ? 'VERIFIER:failed:corrected_link_failed'
