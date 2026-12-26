@@ -29,5 +29,6 @@ A second, separate protection. The W12 lock above decides WHO may write a table;
 - Enforce (keeps the stored value, the rest of the save still happens): `UPDATE lock_guard_settings SET mode = 'enforce', updated_at = now();` On production this is Abhay's decision (D50). Roll back with `mode = 'log'`.
 - The admin save calls `markAdminTransaction(tx)`. A new admin write path must call it too.
 - Under W12 it still works: the function is SECURITY DEFINER.
-- Not covered: a writer that deletes and re-inserts a row. Those keep their in-code hold checks.
+- Not covered: a writer that deletes and re-inserts a row, and whole-list holds (promoters, anchor investors, intermediaries, financial statements, risk factors, the peer list). Those keep their in-code hold checks.
+- At install the migration lists locked fields that already differ from the admin's last saved value, as `mode = 'drift'` rows (old = admin's, new = stored); `SELECT admin_lock_drift();` runs it again. Whole-list holds are not compared.
 - In `enforce` the writer is not told: its provenance rows may say it wrote a value the row kept. Read the log before switching.

@@ -151,4 +151,17 @@ describe.skipIf(!DATABASE_URL)('admin lock guard', () => {
     await db.execute(sql`UPDATE ipos SET company_name = 'Scraper Ltd' WHERE id = ${IPO}::uuid`);
     expect((await rowText('ipos')).company_name).toBe('Admin Ltd');
   });
+
+  it('the install check lists a locked field that no longer holds the admin value', async () => {
+    await setMode('log');
+    await db.execute(sql`DELETE FROM locked_write_attempts WHERE ipo_id = ${IPO}::uuid`);
+    const saved = async (fieldName: string, newValue: string) => db.insert(schema.auditLogs).values(
+      { adminUser: 'test', actionType: 'Field Updated', ipoId: IPO, tableName: 'ipos', fieldName, newValue } as never);
+    await saved('companyName', 'What The Admin Saved Ltd');
+    await saved('openDate', '2026-08-26');
+    await db.execute(sql`SELECT admin_lock_drift()`);
+    const found = await rows(sql`SELECT field_name, old_value FROM locked_write_attempts WHERE ipo_id = ${IPO}::uuid AND mode = 'drift'`);
+    expect(found).toEqual([{ field_name: 'companyName', old_value: 'What The Admin Saved Ltd' }]);
+    await db.execute(sql`DELETE FROM audit_logs WHERE ipo_id = ${IPO}::uuid`);
+  });
 });

@@ -50,7 +50,11 @@ BEGIN
     RETURN NEW;
   END IF;
   n := to_jsonb(NEW);
-  SELECT mode INTO v_mode FROM lock_guard_settings;
+  BEGIN
+    SELECT mode INTO v_mode FROM lock_guard_settings;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'admin_lock_guard: mode not read, using log: %', SQLERRM;
+  END;
   v_mode := COALESCE(v_mode, 'log');
   FOR r IN SELECT field_name FROM field_protection_metadata
             WHERE ipo_id = v_ipo AND table_name = v_hold AND is_protected LOOP
@@ -86,4 +90,59 @@ CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipo_financials FOR E
 CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipo_scores FOR EACH ROW EXECUTE FUNCTION admin_lock_guard();--> statement-breakpoint
 CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION admin_lock_guard('id');--> statement-breakpoint
 CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON peer_companies FOR EACH ROW EXECUTE FUNCTION admin_lock_guard('normalized_name');--> statement-breakpoint
-CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipo_valuation FOR EACH ROW EXECUTE FUNCTION admin_lock_guard('pricing_event');
+CREATE OR REPLACE TRIGGER admin_lock_guard BEFORE UPDATE ON ipo_valuation FOR EACH ROW EXECUTE FUNCTION admin_lock_guard('pricing_event');--> statement-breakpoint
+-- What was already different when the guard arrived: each locked field whose stored value is not the
+-- value the admin last saved (audit_logs). Listed as mode 'drift' (old = admin's, new = stored).
+-- Nothing is changed. Safe to run again by hand: SELECT admin_lock_drift();
+CREATE OR REPLACE FUNCTION admin_lock_drift() RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+  r record;
+  v jsonb;
+  v_table text;
+  v_key_col text;
+  v_col text;
+  v_now text;
+  same boolean;
+  found integer := 0;
+BEGIN
+  FOR r IN
+    SELECT DISTINCT ON (p.ipo_id, p.table_name, p.field_name)
+           p.ipo_id, p.table_name AS hold, p.field_name, a.new_value AS admin_value
+      FROM field_protection_metadata p
+      JOIN audit_logs a ON a.ipo_id = p.ipo_id AND a.action_type = 'Field Updated' AND a.success
+       AND a.field_name = p.field_name
+       AND p.table_name = a.table_name || COALESCE(':' || (a.details ->> 'rowKey'), '')
+     WHERE p.is_protected
+     ORDER BY p.ipo_id, p.table_name, p.field_name, a.created_at DESC
+  LOOP
+    v_table := split_part(r.hold, ':', 1);
+    CONTINUE WHEN v_table NOT IN ('ipos', 'ipo_details', 'financial_data', 'listing_performance', 'ipo_financials',
+                                  'ipo_scores', 'documents', 'peer_companies', 'ipo_valuation');
+    v_key_col := CASE v_table WHEN 'documents' THEN 'id' WHEN 'peer_companies' THEN 'normalized_name'
+                              WHEN 'ipo_valuation' THEN 'pricing_event' END;
+    EXECUTE format('SELECT to_jsonb(t) FROM %I t WHERE %I = $1', v_table, CASE WHEN v_table = 'ipos' THEN 'id' ELSE 'ipo_id' END)
+      || CASE WHEN v_key_col IS NULL THEN '' ELSE format(' AND %I::text = $2', v_key_col) END || ' LIMIT 1'
+      INTO v USING r.ipo_id, substr(r.hold, length(v_table) + 2);
+    CONTINUE WHEN v IS NULL;
+    SELECT k INTO v_col FROM jsonb_object_keys(v) AS k WHERE replace(k, '_', '') = lower(r.field_name);
+    CONTINUE WHEN v_col IS NULL;
+    v_now := v ->> v_col;
+    same := v_now IS NOT DISTINCT FROM r.admin_value
+         OR regexp_replace(v_now, '(\.0+)?Z?$', '') = regexp_replace(r.admin_value, '(\.0+)?Z?$', '');
+    IF NOT COALESCE(same, false) THEN
+      BEGIN
+        same := v_now::jsonb = r.admin_value::jsonb;
+      EXCEPTION WHEN OTHERS THEN
+        same := false;
+      END;
+    END IF;
+    IF NOT COALESCE(same, false) THEN
+      INSERT INTO locked_write_attempts (ipo_id, table_name, field_name, old_value, new_value, mode, program, db_user)
+      VALUES (r.ipo_id, r.hold, r.field_name, to_jsonb(r.admin_value), v -> v_col, 'drift', 'install check', session_user);
+      found := found + 1;
+    END IF;
+  END LOOP;
+  RETURN found;
+END
+$$;--> statement-breakpoint
+SELECT admin_lock_drift();
