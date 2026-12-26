@@ -718,6 +718,8 @@ export const EMPTY_SECTION_RULE_ID = 'NOT_PRINTED';
 export const EMPTY_SECTION_READ_FAILED_RULE_ID = 'EXTRACTION_FAILED';
 
 const PEERS_STATED_NONE = 'peer_comparison_issuer_states_no_listed_peers';
+// anchor_portion_statement.py; on the stated-absence list.
+const NO_ANCHOR_REASON = 'offer_has_no_anchor_portion';
 
 /**
  * #1420 design point 3 (OD-158, F-219): an empty section is NOT_PRINTED only when the extractor's
@@ -5198,6 +5200,40 @@ export async function persistFilingExtraction(
       logger.error(
         { event: 'counts-blank-reason-write-failed', ipoId, causeMessage: inner?.message ?? (error as Error)?.message ?? 'unknown', causeCode: inner?.code ?? null },
         '[FilingPersister] could not record why the category share counts are blank'
+      );
+    }
+  }
+
+  // A final document that states the offer has no anchor portion: the page shows that instead of
+  // "Not confirmed yet". A later final-document read without the statement closes the record.
+  if (apply && deps.fieldExtractionFailures && isFinalDocumentType(options.docType)) {
+    try {
+      // The page ignores an RHP record once a Prospectus is read, so an RHP re-read must not
+      // close or replace the Prospectus's record.
+      const prospectusRecord = options.docType !== 'PROSPECTUS' &&
+        ((await deps.fieldExtractionFailures.findUnresolvedForIPO?.(ipoId)) ?? []).some(
+          (f) => f.fieldName === 'anchorSharesOffered' && f.cause.startsWith('PROSPECTUS ')
+        );
+      if (!prospectusRecord) await deps.fieldExtractionFailures.markResolved(ipoId, 'ipo_details', 'anchorSharesOffered', '', EMPTY_SECTION_RULE_ID);
+      if (!prospectusRecord && extraction.fields?.anchor_portion?.check?.detail === NO_ANCHOR_REASON) {
+        await deps.fieldExtractionFailures.recordFailure({
+          ipoId,
+          tableName: 'ipo_details',
+          fieldName: 'anchorSharesOffered',
+          rowKey: '',
+          documentId: options.documentId ?? null,
+          documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
+          ruleId: EMPTY_SECTION_RULE_ID,
+          rankAttempted: source,
+          extractedValue: null,
+          cause: `${options.docType} anchor_portion: ${NO_ANCHOR_REASON}`,
+        });
+      }
+    } catch (error) {
+      const inner = (error as { cause?: { message?: string; code?: string } } | undefined)?.cause;
+      logger.error(
+        { event: 'no-anchor-record-write-failed', ipoId, causeMessage: inner?.message ?? (error as Error)?.message ?? 'unknown', causeCode: inner?.code ?? null },
+        '[FilingPersister] could not record that the offer has no anchor portion'
       );
     }
   }

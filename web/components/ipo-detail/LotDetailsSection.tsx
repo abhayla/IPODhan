@@ -16,6 +16,7 @@ import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { computeBidTiers } from '@/lib/utils/bid-tiers';
+import { largerBidNote } from '@/lib/ipo-detail/issue-facts';
 import { Calculator } from 'lucide-react';
 import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 
@@ -30,6 +31,8 @@ interface LotDetailsSectionProps {
   /** Mainboard shows one retail row, "1 to 13 lots", instead of a min and a max row. */
   mainboard?: boolean;
   category?: IndividualCategory;
+  /** A fixed-price offer: one price, and no S-HNI/B-HNI tiers. */
+  fixedPrice?: boolean;
 }
 
 /**
@@ -55,17 +58,14 @@ export function LotDetailsSection({
   minRetailLots = 1,
   mainboard = false,
   category = 'retail',
+  fixedPrice = false,
 }: LotDetailsSectionProps) {
   // Don't render if essential data is missing
   if (!lotSize || !priceRangeMin || !priceRangeMax) {
     return null;
   }
 
-  // Calculate investment amounts
-  const minInvestment = lotSize * priceRangeMin;
-  const maxInvestment = lotSize * priceRangeMax;
-
-  // Bid-tier application table (Retail / sNII / bNII), valued at the upper band.
+  // Application table, valued at the upper band (the issue price of a fixed-price offer).
   const tiers =
     minRetailLots === null ? null : computeBidTiers(lotSize, priceRangeMax, minRetailLots, category);
   const smeIndividual = category === 'sme_individual';
@@ -85,11 +85,15 @@ export function LotDetailsSection({
   const tierRows = tiers
     ? [
         ...retailRows,
-        ...[
-          { label: 'S-HNI (min)', t: tiers.sNii.min },
-          { label: 'S-HNI (max)', t: tiers.sNii.max },
-          { label: 'B-HNI (min)', t: tiers.bNii.min },
-        ].map(({ label, t }) => ({ label, lots: formatNumber(t.lots), shares: formatNumber(t.shares), amount: formatCurrency(t.amount) })),
+        // sNII/bNII are book-building parts: a fixed-price offer has only "more than the minimum application".
+        ...(fixedPrice
+          ? [{ label: 'Other applicants (min)', t: tiers.sNii.min }]
+          : [
+              { label: 'S-HNI (min)', t: tiers.sNii.min },
+              { label: 'S-HNI (max)', t: tiers.sNii.max },
+              { label: 'B-HNI (min)', t: tiers.bNii.min },
+            ]
+        ).map(({ label, t }) => ({ label, lots: formatNumber(t.lots), shares: formatNumber(t.shares), amount: formatCurrency(t.amount) })),
       ]
     : [];
 
@@ -112,7 +116,7 @@ export function LotDetailsSection({
         {tierRows.length > 0 && (
           <div>
             <p className="text-sm font-semibold text-muted-foreground mb-3">
-              Application by Investor Category (at upper band)
+              Application by Investor Category (at {fixedPrice ? 'issue price' : 'upper band'})
             </p>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-[13px]">
@@ -142,7 +146,7 @@ export function LotDetailsSection({
         {minRetailLots !== null && category !== 'unknown' && (
           <p className="mt-4 text-xs text-muted-foreground">
             {smeIndividual
-              ? `In this SME issue an individual investor applies for exactly ${minRetailLots} lots. A bid for more than ${minRetailLots} lots is counted as non-institutional (NII).`
+              ? `In this SME issue an individual investor applies for exactly ${minRetailLots} lots. A bid for more than ${minRetailLots} lots ${largerBidNote(fixedPrice)}.`
               : `The smallest application is ${minRetailLots === 1 ? '1 lot' : `${minRetailLots} lots`}, and a retail application can be up to ₹2 lakh.`}{' '}
             The amount stays blocked in your bank account until allotment.
           </p>

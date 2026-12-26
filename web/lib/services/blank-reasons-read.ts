@@ -4,7 +4,7 @@
  * Server-only.
  */
 import { desc, eq, and, isNull } from 'drizzle-orm';
-import { documentFetchState, fieldExtractionFailures, fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
+import { documentFetchState, documentFieldReceipts, documents, fieldExtractionFailures, fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
@@ -25,11 +25,15 @@ import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/ex
 
 const STATED_ABSENCE: ReadonlySet<string> = new Set(staged.reasons.map((r) => r.reason));
 
+// scraper/scripts/anchor_portion_statement.py.
+const NO_ANCHOR_REASON = 'offer_has_no_anchor_portion';
+
 /** Stated reasons that mean there is nothing to state, rather than something left out. */
 const NOTHING_TO_STATE: ReadonlySet<string> = new Set([
   'no_fresh_issue_pure_offer_for_sale',
   'not_ascertainable_loss',
   'promoters_issuer_states_no_identifiable_promoter',
+  NO_ANCHOR_REASON,
 ]);
 
 const OFFER_TERMS: ReadonlySet<string> = new Set(['PRICE_BAND_AD', 'RHP', 'PROSPECTUS']);
@@ -43,6 +47,7 @@ const FEEDS: Readonly<Record<string, readonly BlankFieldKey[]>> = {
   'ipos.lotSize': ['ipos.lotSize', 'ipos.minInvestment'],
   'ipos.listingExchange': ['ipos.listingExchanges'],
   'ipo_details.leadManagers': ['ipos.leadManagers'],
+  'ipo_details.anchorSharesOffered': ['anchor'],
   'peer_companies.companyName': ['peers'],
   'promoters.name': ['promoters', 'promoterHolding'],
   'ipo_risk_factors.heading': ['riskFactors'],
@@ -72,6 +77,7 @@ export function blankEvidence(rows: EvidenceRows) {
   const valueNotApplicable = new Set<string>();
   const unconfirmed = new Set<string>();
   const filingDisagrees = new Map<string, number>();
+  let noAnchorStated = false;
   const usable = rows.documents.filter(
     (d) => FINAL_DOCUMENTS.has(d.type) && d.extractionStatus === 'COMPLETED' && d.isActive !== false
   );
@@ -101,6 +107,7 @@ export function blankEvidence(rows: EvidenceRows) {
     if (!STATED_ABSENCE.has(reason) || !readByCurrentReader(f.documentId)) continue;
     const target = NOTHING_TO_STATE.has(reason) ? valueNotApplicable : statedAbsent;
     for (const k of fieldsFor(column)) target.add(k);
+    if (reason === NO_ANCHOR_REASON) noAnchorStated = true;
   }
 
   for (const p of rows.plan) {
@@ -113,7 +120,7 @@ export function blankEvidence(rows: EvidenceRows) {
   for (const f of rows.failures) {
     if (refusedColumns([f]).size > 0) for (const k of fieldsFor(`${f.tableName}.${f.fieldName}`)) if (unconfirmed.has(k)) refused.add(k);
   }
-  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees };
+  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees, noAnchorStated };
 }
 
 /**
@@ -138,21 +145,34 @@ export function valueRules(i: {
 const EXCHANGES: ReadonlySet<string> = new Set(['NSE', 'BSE']);
 
 /**
- * A fixed-price issue has no anchor round. Said only when an exchange gave the type and nothing casts
- * doubt on it: no exchange says otherwise and the stored prices are not a band.
+ * A fixed-price issue has no anchor round. Said only when an exchange gave the type, or an offer document did
+ * and the RHP or prospectus is on file, and nothing casts doubt on it: no exchange says otherwise and the
+ * stored prices are not a band.
  */
-export function fixedPriceByExchange(i: {
+export function fixedPriceStated(i: {
+  finalDocumentFiled?: boolean;
   issueType: string | null;
   priceMin: number | null;
   priceMax: number | null;
   provenance: { source: string; witnesses: unknown } | null;
+  /** What this IPO's offer documents were each read to say (`document_field_receipts`). */
+  documentReadings?: ReadonlyArray<string | null>;
 }): boolean {
   if (i.issueType !== 'FIXED_PRICE' || !i.provenance) return false;
   if (i.priceMin !== null && i.priceMax !== null && i.priceMin !== i.priceMax) return false;
   const witnesses = (Array.isArray(i.provenance.witnesses) ? i.provenance.witnesses : []) as Array<{ source?: string; value?: unknown } | null>;
   const answers = witnesses.filter((w) => w && EXCHANGES.has(String(w.source)) && w.value !== null && w.value !== undefined);
   if (answers.some((w) => !String(w?.value).includes('FIXED_PRICE'))) return false;
-  return EXCHANGES.has(i.provenance.source) || answers.length > 0;
+  if (EXCHANGES.has(i.provenance.source) || answers.length > 0) return true;
+  // An offer document wrote it ('DRHP' is the source each one writes under), agreed with it as a second
+  // witness, or was read to say it: another source often writes first and keeps the field.
+  const readings = (i.documentReadings ?? []).filter((v): v is string => v !== null);
+  if (readings.some((v) => v !== 'FIXED_PRICE')) return false;
+  const documentSaid =
+    i.provenance.source === 'DRHP' ||
+    readings.length > 0 ||
+    witnesses.some((w) => (w?.source === 'DOC' || w?.source === 'DRHP') && String(w.value ?? '').includes('FIXED_PRICE'));
+  return documentSaid && i.finalDocumentFiled === true;
 }
 
 export function typeNotApplicableFields(ipo: ApplicabilityIpo): Set<string> {
@@ -209,7 +229,7 @@ export async function loadBlankReasons(
   // A list that cannot be read counts as present: no claim is made about it. Unread evidence
   // leaves every blank UNCONFIRMED.
   const unknown: unknown[] = [null];
-  const [failures, reads, plan, promoters, risks, intermediaries, sellers, detailSources] = await Promise.all([
+  const [failures, reads, plan, promoters, risks, intermediaries, sellers, detailSources, issueTypeReadings] = await Promise.all([
     or<EvidenceRows['failures']>(
       'failures',
       async () => db.select().from(fieldExtractionFailures)
@@ -239,6 +259,18 @@ export async function loadBlankReasons(
         db.select({ fieldName: fieldSources.fieldName, source: fieldSources.source, witnesses: fieldSources.witnesses })
           .from(fieldSources)
           .where(and(eq(fieldSources.ipoId, ipo.id), eq(fieldSources.tableName, 'ipo_details'))),
+      []
+    ),
+    // Only a fixed-price IPO asks for them. Unreadable means no document is taken to have said anything.
+    or<Array<{ value: string | null }>>(
+      'issue type readings',
+      async () =>
+        (ipo.ipoDetails as { issueType?: unknown } | null | undefined)?.issueType !== 'FIXED_PRICE'
+          ? []
+          : db.select({ value: documentFieldReceipts.value })
+              .from(documentFieldReceipts)
+              .innerJoin(documents, eq(documents.id, documentFieldReceipts.documentId))
+              .where(and(eq(documents.ipoId, ipo.id), eq(documentFieldReceipts.tableName, 'ipo_details'), eq(documentFieldReceipts.fieldName, 'issueType'))),
       []
     ),
   ]);
@@ -331,11 +363,13 @@ export async function loadBlankReasons(
     if (!evidence.refused.has(k)) evidence.unconfirmed.delete(k);
   }
   if (
-    fixedPriceByExchange({
+    fixedPriceStated({
+      finalDocumentFiled: (ipo.documents ?? []).some((doc) => FINAL_DOCUMENTS.has(String((doc as Row).type))),
       issueType: (d.issueType as string | null) ?? null,
       priceMin: num(row.priceRangeMin),
       priceMax: num(row.priceRangeMax),
       provenance: detailSources.find((r) => r.fieldName === 'issueType') ?? null,
+      documentReadings: issueTypeReadings.map((r) => r.value),
     })
   ) {
     evidence.valueNotApplicable.add('anchor');

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { blankEvidence, fixedPriceByExchange, loadBlankReasons, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
+import { blankEvidence, fixedPriceStated, loadBlankReasons, typeNotApplicableFields, valueRules } from '@/lib/services/blank-reasons-read';
 import { EXTRACTOR_VERSION } from '../../../../../scraper/src/services/extractor-version-floors';
 
 vi.mock('@/lib/db', () => ({ db: { select: () => { throw new Error('relation is unreadable'); } } }));
@@ -73,14 +73,34 @@ describe('value and type rules', () => {
   });
 });
 
-describe('fixedPriceByExchange (no anchor round)', () => {
+describe('fixedPriceStated (no anchor round)', () => {
   const nse = { source: 'NSE', witnesses: null };
   const at = (over: Record<string, unknown> = {}) =>
-    fixedPriceByExchange({ issueType: 'FIXED_PRICE', priceMin: 100, priceMax: 100, provenance: nse, ...over });
+    fixedPriceStated({ issueType: 'FIXED_PRICE', priceMin: 100, priceMax: 100, provenance: nse, ...over });
+
+  // As stored for Airpro, Yogiraj and Balajee on 26 Dec 2026: Chittorgarh wrote first, the offer document agrees.
+  it('counts an offer document that agrees as a second witness, or was read to say it', () => {
+    const cg = (witnesses: unknown) => ({ source: 'CHITTORGARH', witnesses });
+    const doc = [{ source: 'DOC', value: 'FIXED_PRICE', docType: 'DRHP' }, { source: 'NSE', value: null }];
+    expect(at({ provenance: cg(doc), finalDocumentFiled: true })).toBe(true);
+    expect(at({ provenance: cg(doc), finalDocumentFiled: false })).toBe(false);
+    // Maharaja: the witness has no answer, the prospectus read does.
+    const empty = [{ source: 'DOC', value: null }];
+    expect(at({ provenance: cg(empty), documentReadings: ['FIXED_PRICE'], finalDocumentFiled: true })).toBe(true);
+    expect(at({ provenance: cg(empty), documentReadings: [], finalDocumentFiled: true })).toBe(false);
+    expect(at({ provenance: cg(doc), documentReadings: ['BOOK_BUILDING'], finalDocumentFiled: true })).toBe(false);
+  });
 
   it('is true when the exchange says fixed price', () => {
     expect(at()).toBe(true);
     expect(at({ provenance: { source: 'DRHP', witnesses: [{ source: 'BSE', value: 'FIXED_PRICE', outcome: 'SUPPLIED' }] } })).toBe(true);
+  });
+
+  it('is true when an offer document gave the type and the prospectus or RHP is on file', () => {
+    expect(at({ provenance: { source: 'DRHP', witnesses: null }, finalDocumentFiled: true })).toBe(true);
+    expect(at({ provenance: { source: 'DRHP', witnesses: null }, finalDocumentFiled: false })).toBe(false);
+    expect(at({ provenance: { source: 'CHITTORGARH', witnesses: null }, finalDocumentFiled: true })).toBe(false);
+    expect(at({ provenance: { source: 'DRHP', witnesses: [{ source: 'NSE', value: 'BOOK_BUILDING' }] }, finalDocumentFiled: true })).toBe(false);
   });
 
   it('states nothing when the type is missing, not from an exchange, or doubtful', () => {

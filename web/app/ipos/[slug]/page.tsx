@@ -652,6 +652,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     lotSize: ipo.lotSize,
     retailMinLots: minRetailLots,
     category: applicationCategory,
+    fixedPrice,
     registrarName: ipo.registrarRelation?.shortName || ipo.registrar || null,
     upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
   };
@@ -848,6 +849,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 offerForSaleSize={ipoDetails?.ofsIssue ? Number(ipoDetails.ofsIssue) : null}
                 marketMakerShares={ipoDetails?.marketMakerShares ?? null}
                 capPrice={ipo.priceRangeMax}
+                fixedPrice={fixedPrice}
                 employeeDiscount={toNum(ipoDetails?.employeeDiscount ?? null)}
                 exchanges={ipo.listingExchanges ?? null}
                 shareCounts={
@@ -1005,8 +1007,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   marketMakerShares={isMainboard || !switchOn('ENABLE_IPO_SHARE_COUNTS') ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
                   countsBlankInFiling={countsBlankInFiling(openFailures, documents)}
+                  noAnchorPortion={blankReasons.noAnchorStated === true}
+                  fixedPrice={fixedPrice}
+                  anchorNotApplicable={blankReasons.anchor === 'NOT_APPLICABLE'}
                 />
-                {isMainboard && <BidLimitsTable />}
+                {isMainboard && !fixedPrice && <BidLimitsTable />}
               </section>
             )}
 
@@ -1022,6 +1027,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   minRetailLots={minRetailLots}
                   mainboard={isMainboard}
                   category={applicationCategory}
+                  fixedPrice={fixedPrice}
                 />
                 <FieldProvenanceLine provenance={provenanceFor('lotDetails')} />
                 <LotCalculator
@@ -1034,6 +1040,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     lotSize: ipo.lotSize,
                     applicationCategory,
                     minRetailLots,
+                    fixedPrice,
                   }}
                   title="Calculate Your Investment"
                   description="Find out how many lots you can buy with your investment amount"
@@ -1120,7 +1127,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             </div>
 
             {/* 10b. Who is selling in the offer for sale (hides when empty) */}
-            <SellingShareholders sellers={sellers.rows} fromChittorgarh={sellers.fromChittorgarh} />
+            <SellingShareholders sellers={sellers.rows} fromChittorgarh={sellers.fromChittorgarh} fixedPrice={fixedPrice} />
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
             {(hasObjectives || hasKpis || pagePe || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
@@ -1150,6 +1157,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       issueSize: ipo.issueSize ? Number(ipo.issueSize) : null,
                     }}
                     statements={financialStatementRows}
+                    fixedPrice={fixedPrice}
                     stated={stated}
                     concentrationKpis={concentrationKpis}
                   />
@@ -1157,7 +1165,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </div>
             )}
 
-            {!isFrozen && <ShareholdingSection rows={shareholdingRows} />}
+            {!isFrozen && <ShareholdingSection rows={shareholdingRows} fixedPrice={fixedPrice} />}
 
             {!isFrozen && documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} />}
 
@@ -1177,10 +1185,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     peFiscalYear={readTime.peFiscalYear}
                     printedPe={pagePe && peNote ? { value: pagePe.peRatio, note: peNote } : undefined}
                     faceValue={ipo.faceValue ?? null}
+                    fixedPrice={fixedPrice}
                   />
                 )}
                 {showPromoter && (
                   <PromoterHoldingSection
+                    fixedPrice={fixedPrice}
                     promoterHoldingPreIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
                     promoterHoldingPostIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
                     {...provenHolding(holdingProvenance)}
