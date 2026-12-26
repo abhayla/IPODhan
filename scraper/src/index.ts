@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 // CRITICAL: Load environment variables FIRST before any imports that use them
-import { alertHeldStatusContradictions } from './services/held-status-alert.js';
 import dotenv from 'dotenv';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, join } from 'path';
@@ -42,6 +41,7 @@ import { triggerPageRevalidation } from './services/page-revalidation-trigger.js
 import { configureTouchedSlugStore } from './services/touched-ipos-tracker.js';
 import { checkLiveSlotMisses, dbCoverageLoader, redisClaims } from './services/live-slot-miss-monitor.js';
 import { sendOwnerAlert } from './services/owner-notify.js';
+import { alertHeldStatusContradictions } from './services/held-status-alert.js';
 import {
   runAdminDigest,
   dbQueueCountsLoader,

@@ -155,7 +155,7 @@ describe('an admin-held status is kept and reported when the dates no longer sup
     const result = await run();
     expect(ops).toEqual([]);
     expect(result.total).toBe(0);
-    expect(result.heldContradictions).toEqual([{ id: 'ipo-1', slug: 's-1', companyName: 'Co One Ltd', held: 'OPEN', byDates: 'CLOSED' }]);
+    expect(result.heldContradictions).toEqual([{ id: 'ipo-1', slug: 's-1', companyName: 'Co One Ltd', held: 'OPEN', byDates: 'CLOSED', wholeIpo: false }]);
   });
 
   it('reports a locked IPO the same way, and stays quiet when the held status agrees with the dates', async () => {

@@ -163,6 +163,8 @@ export interface HeldStatusContradiction {
   companyName: string;
   held: string;
   byDates: string;
+  /** True when the whole IPO is locked, not only its status. */
+  wholeIpo?: boolean;
 }
 
 /** IPOs whose status an admin holds (released in the admin editor). */
@@ -194,7 +196,7 @@ export type StatusFlipWriter = (
 export const dbStatusFlipWriter: StatusFlipWriter = async (db, row, target) => {
   return db.transaction(async (tx) => {
     // Read again under the row lock, so a hold saved since the pass began is never overwritten.
-    const { dropped } = await filterPatchUnderHold(tx as never, row.id, 'ipos', { status: target });
+    const { dropped } = await filterPatchUnderHold(tx as never, row.id, 'ipos', { status: target }, { honourScraperLock: true });
     if (dropped.length > 0) return { provenanceRowsRefreshed: 0, held: true };
     await tx.update(ipos).set({ status: target as never, updatedAt: sql`now()` }).where(eq(ipos.id, row.id));
     const lineage = JSON.stringify(statusFlipLineage(row.status, target));
@@ -351,7 +353,7 @@ export async function updateIPOStatuses(
   const held = await (deps?.loadHeld ?? dbHeldStatusLoader(db))();
   const heldContradictions: HeldStatusContradiction[] = [];
   const contradiction = (r: (typeof rows)[number], byDates: string) =>
-    heldContradictions.push({ id: r.id, slug: r.slug, companyName: r.companyName, held: r.status, byDates });
+    heldContradictions.push({ id: r.id, slug: r.slug, companyName: r.companyName, held: r.status, byDates, wholeIpo: r.scraperLocked === true });
 
   const updatedIPOs: StatusUpdateResult['updatedIPOs'] = [];
   const changedSlugs: { slug: string; id: string }[] = [];
