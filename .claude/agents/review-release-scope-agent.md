@@ -5,7 +5,7 @@ description: >
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: orange
-version: "2.1.0"
+version: "2.2.0"
 ---
 
 # Release review REL (INTERSECTIONS ONLY; once per release, at least 2 h before the cut, ~10 min)
@@ -21,7 +21,10 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 `root-cause-first-od187`, `prod-upgrade-path-migrations`.
 
 ## Scope (rule R11): never re-review a PR's own diff
-Run `node scripts/ci/release-overlap.mjs <served prod sha> <candidate>` and cite its output. Read only:
+Start from the release brief: the `Release brief <candidate>` run of `release-brief.yml` (its log between BEGIN and END
+RELEASE BRIEF, also the run artifact). Cite it; do not redo what it ran. It covers items 12 (pre-flight), 13 and 14 and the
+overlap and unreviewed lists. For every PR under "Review line but no passing review gate run", find the record id of its
+review line in `reviews/`; no record means UNREVIEWED. What the brief does not cover stays yours. Read only:
 - each OVERLAPS file (touched by 2+ PRs): do the PRs' changes conflict or double-apply? Answer per file.
 - each UNREVIEWED PR: any train PR whose `Review gate` run on its head sha (`gh api repos/abhayla/IPODhan/actions/workflows/review-gate.yml/runs?head_sha=<sha>`) is not success, or whose computed tier is higher than its declared tier; a PR is EXEMPT only when that gate run is success with computed tier exempt; give each the full diff review, items a-d below; stays IN only with the coordinator's (owner's) word and an IST time on the row.
 - everything under Per release and Final proofs.
