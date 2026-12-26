@@ -35,7 +35,7 @@ Words: **Live** decides today. **Shadow** logs only. **Off** built, switched off
 
 ## 3. Pending items
 
-**The order and timing are proposed, not approved:** item 1 can put wrong information on a page, so it would run beside module 3 with its switch after Monday 28 Dec; 2 to 4 wait until module 3 is finished.
+**Finishing these items is approved** (Abhay, 26 Dec 2026 11:04 IST: "finish the module 2 pending work"); the switch owners and the D66 condition on item 4 are unchanged. **The order and timing are proposed:** item 1 can put wrong information on a page, so it would run beside module 3 with its switch after Monday 28 Dec; 2 to 4 wait until module 3 is finished.
 
 | # | What is left | Depends on | Test that proves it | Who flips | What a reader can see wrong until then |
 |---|---|---|---|---|---|

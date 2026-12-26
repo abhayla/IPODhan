@@ -20,6 +20,8 @@ One order per IPO for every field, the IPO's own exchange first. A mainboard IPO
 | Everything else (D29): size, fresh, OFS, issue type, face value, lead managers, registrar, listing price, status, new page fields | NSE, BSE, adv/corr, RHP, DRHP, CG | BSE, NSE, adv/corr, RHP, DRHP, CG | NSE, adv/corr, RHP, DRHP, CG | BSE, adv/corr, RHP, DRHP, CG |
 
 - Book-built IPOs: the final prospectus wins issue size, fresh and OFS (D30, A).
+- **Issue size is the exception to "exchange first"** (D137, A, 26 Dec 2026, OD-385): the offer document comes first, the exchange is only a cross-check, and a mismatch raises an alert. D30 still holds. Built: the exchange figure is never stored. Partly built: a disagreeing exchange figure is logged as a conflict and reaches the admin alert scan, but it is shares offered times the floor price (without the anchor portion from the open day), so it is not yet a like-for-like check.
+- A corrigendum is not applied on its own: it opens a review item and its value is written as an admin value (OD-90, design log D128). Read "adv/corr" in the table with that limit.
 - The exchanges print no issue size. Their figure is shares times floor price and is never stored as issue size; a rights issue is the exception (OD-263(2), live with the switch off too).
 - While an exchange and the filed RHP, corrigendum or addendum disagree on band, lot or face value, the document is shown (OD-263(3), C). The advert and the prospectus hold nothing.
 - Status stays date-based, and listing exchanges, board, name and slug are not ordered (OD-263, C).
@@ -62,19 +64,22 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 | D22: a new claim recomputes only that IPO's affected fields at once; a nightly recompute flags mismatches and never fixes silently; a rank-table change never silently changes past IPOs | A | Not checked; bulk recompute of past IPOs not approved |
 | D33, D36, D48 (OD-257): document values carry page and quote and the number must be in the quote; web and API values carry link and fetch time; reject, never auto-correct | A | Shadow |
 | D35: a source row is rejected without an IPO match, source type, link, date or "date unknown", file fingerprint for documents, and read time | A | Built in the contract |
-| D37: only limits verified from primary regulation text may reject a value; others only flag; limits live in the `regulatory_limits` table | C | Shadow |
+| D37: only limits verified from primary regulation text may reject a value; others only flag; limits live in the `regulatory_limits` table | A | Shadow |
 | D24: three locks against bypass: database permission, a CI check on direct writes, a nightly mismatch flag | A | CI check live; permission built, not applied; nightly recompute flag not checked |
 
 ## 3. Admin edits (A: D13, D31)
 
 - An edit needs a reason, is stored as its own ADMIN row and wins over every source.
-- A newer NSE or BSE value for dates, listing price or status replaces it and alerts (D13). **Conflict, open:** OD-106 and OD-117 exclude `ipos.status` from that replacement, and PR 2309 (not merged) keeps an admin status until the admin releases it. Recommended: keep the status held and alerted, and replace dates and listing price only. Needs Abhay, because D13 is his. Listing price is named by D13 and by no OD row.
+- **A newer NSE or BSE value for dates, listing price or status replaces it and alerts Abhay; our own calculated status never replaces an admin value** (D13, confirmed by D136, A, 26 Dec 2026, OD-384). This ends the conflict between D13 and OD-106, OD-117 and PR 2309.
+  - Built (`exchange-override.ts`): the replacement and alert for date fields, released only by the top-ranked exchange that states the field (OD-141). The exchange readers serve open and close dates only (OD-152, F-212; not re-checked).
+  - Not built: the replacement for status, listing price, and the other dates.
+  - PR 2309 (not merged) covers the second half: the status updater keeps an admin status and alerts once a day.
 - Repair tools write as ADMIN rows carrying the tool name (D13, D24). Not all do: see pending item 5.
 - Rank tables: only Abhay or a named admin, with a reason and a preview; four rule sets; a change can cover a whole rule set, one IPO or a group; production is the one writable home and staging is synced from it.
 
 ## 4. Locks and older IPOs
 
-- D20 (A), OD-381: IPO detail fields lock 7 days after listing. After that only NSE or BSE (dates, listing price, status) or an admin with a reason may change them, and the change is flagged. Market price is never locked. **Shadow only:** `listing-lock.ts` counts hits and nothing is refused, even on a door that is enforced.
+- D20 (A), OD-381: IPO detail fields lock 7 days after listing. After that only NSE or BSE (dates, listing price, status) or an admin with a reason may change them, and the change is flagged. Market price is never locked. Later decisions also approve some writes after that point (OD-296 Chittorgarh fill up to 30 days after close, OD-309 replacing or blanking unproven figures, OD-344 first read of a linked RHP or prospectus). They stay allowed; how an enforced lock lets them through must be settled before it is enforced (open). **Shadow only:** `listing-lock.ts` counts hits and nothing is refused, even on a door that is enforced.
 - D49 (A): the one-time legacy cleanup may pass the lock only to fill a blank.
 - D23 (A): old locked IPOs get one Chittorgarh read. The stored value is kept as a LEGACY row; a blank is filled; a difference goes to a review list.
 - D58, D64 (A): new page fields apply forward only, and the blank fill runs only for IPOs closed in the last month. Older IPOs wait until Abhay asks.
@@ -91,16 +96,16 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 
 Doors switch from shadow to enforce one group at a time: main merge, documents, fill jobs, status, admin (`WRITE_GATE_ENFORCE_<GROUP>=enforce`; a later group is ignored until every earlier one is on). A group switches only after a staging cycle with 0 wrongful refusals and a 400-day comparison no worse. Rollback is flipping that group back. The database permission lock comes last. Each switch and the database paste go to Abhay.
 
-Doors in no group stay shadow whatever the flags say (`door-enforcement.ts`, `UNGROUPED_DOORS`), so enforcing all five groups does not block every write.
+Doors in no group stay shadow whatever the group flags say (`door-enforcement.ts`, `UNGROUPED_DOORS`), so enforcing all five groups does not block every write. The new page fields have their own switch, `WRITE_GATE_ENFORCE_NEW_FIELDS`, which makes their checks refuse.
 
 ## 7. Pending items
 
-**The order and timing are proposed (P), not approved:** items 1 to 3 can put a wrong value on a page, so they would run beside module 3, one at a time, with no switch before Monday 28 Dec; 4 and 5 wait until module 3 is finished.
+**Approved 26 Dec (A): D136 and D137. Their unbuilt parts are not yet ranked. The order and timing of the table are proposed (P), not approved:** items 1 to 3 can put a wrong value on a page, so they would run beside module 3, one at a time, with no switch before Monday 28 Dec; 4 and 5 wait until module 3 is finished.
 
 | # | What is left | Depends on | Test that proves it | Who flips | What a reader can see wrong until then |
 |---|---|---|---|---|---|
 | 1 | Source order (D63): list the values report mode would change on current IPOs, show Abhay, switch staging on, then production | A clean changed-values list | `source-order.test.ts`; nightly `d_source_order_exceptions` at 0 on staging with the switch on | Abhay (server line `ENABLE_RANK_TABLE_ORDER=on`) | Section 1.2 rows marked "yes": a band, lot, face value, registrar or lead manager list from a lower-ranked source |
-| 2 | Block bad writes: main merge first, then each group | Item 1 is not required. Documents group waits: its staging and production counts show writes it would refuse for missing quotes | One staging cycle per group with 0 wrongful refusals, then the 400-day comparison | Abhay, one server line per group | A value that fails a check (cut-off number, impossible price) is still stored |
+| 2 | Block bad writes: main merge first, then each group; new page fields by `WRITE_GATE_ENFORCE_NEW_FIELDS` | Item 1 is not required. Documents group waits: its staging and production counts show writes it would refuse for missing quotes | One staging cycle per group with 0 wrongful refusals, then the 400-day comparison | Abhay, one server line per group | A value that fails a check (cut-off number, impossible price) is still stored |
 | 3 | Protect admin-locked values in the database: PRs 2306, 2308, 2309, 2310, reviewed, not merged; release after 27 Dec, log mode | The 27 Dec release | Staging schema reading shows `LOCK_GUARD PASS 9/9: mode=log`; a held status raises one alert | Abhay for enforce | A value an admin locked can be overwritten by a writer outside the door |
 | 4 | 7-day lock: decide blank fills against changes, cover detail and child tables and writes inside a transaction, build the refusal | A few days of shadow lines showing no good update would stop | `listing-lock.test.ts` plus a failing test for the refusal | Abhay | A late source read changes a listed IPO's details |
 | 5 | Run stored values through the checks (dry run, then blank failures to "awaited" for current and last-month IPOs); move the remaining direct writers behind the door (recount the 18 Dec list of 33); then apply the database lock | Item 2 trusted to block | Before and after counts; after the lock a direct write by another database user fails | Abhay (database paste, `write-path/w12-db-lock-paste.md` in project files) | Wrong values stored before the checks stay on the page |
