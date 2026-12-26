@@ -28,6 +28,7 @@ import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders
 import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
 import { computedUpiCutoff, derivedFieldsOn, netOfferBlankReasonHolds, netOfferShares } from '@/lib/ipo-detail/derived-fields';
+import { isPulledStatus } from '@/lib/ipo-detail/pulled-status';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
@@ -611,6 +612,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       : null;
   const isMainboard = ipo.segment !== 'SME';
   const isFrozen = ipo.status === 'WITHDRAWN' || ipo.status === 'DELISTED';
+  const hasNoTimetable = isPulledStatus(ipo.status);
   const showSubscription = ipo.status === 'OPEN' || ipo.status === 'CLOSED' || ipo.status === 'LISTED';
   const fixedPrice = isFixedPriceIssue(ipoDetails?.issueType ?? null, ipo.priceRangeMin, ipo.priceRangeMax);
   const ribbonCells = [
@@ -635,9 +637,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       : []),
     {
       label: 'Open–Close',
-      value: `${fmtShortDate(ipo.openDate)} – ${fmtShortDate(ipo.closeDate)}`,
+      value: hasNoTimetable ? 'No dates' : `${fmtShortDate(ipo.openDate)} – ${fmtShortDate(ipo.closeDate)}`,
     },
-    { label: 'Listing', value: fmtShortDate(listingDateShown) },
+    { label: 'Listing', value: hasNoTimetable ? 'No dates' : fmtShortDate(listingDateShown) },
   ];
 
   const faqInput = {
@@ -656,7 +658,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
   };
   const statusLabelFor = (st: string) =>
-    ({ UPCOMING: 'Upcoming', OPEN: 'Open now', CLOSED: 'Closed', LISTED: 'Listed' } as Record<string, string>)[st] ?? st;
+    ({ UPCOMING: 'Upcoming', OPEN: 'Open now', CLOSED: 'Closed', LISTED: 'Listed', WITHDRAWN: 'Withdrawn', POSTPONED: 'Postponed', DELISTED: 'Delisted' } as Record<string, string>)[st] ?? st;
   const hasFaq = buildIpoFaq(faqInput).length > 0;
 
   // A section and its tab share one condition, so a tab never opens onto nothing.
@@ -673,7 +675,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const sectionNavItems = [
     { id: 'summary', label: 'Summary' },
     !isFrozen && { id: 'details', label: 'IPO details' },
-    !isFrozen && { id: 'timetable', label: 'Timetable' },
+    !hasNoTimetable && { id: 'timetable', label: 'Timetable' },
     ipo.companyDescription && { id: 'overview', label: 'Company' },
     !isFrozen && hasReservationData && { id: 'reservation', label: 'Reservation' },
     !isFrozen && { id: 'lot', label: 'Lot size' },
@@ -904,8 +906,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </div>
 
-            {/* 5. IPO timetable (a withdrawn offer has no schedule) */}
-            {!isFrozen && (
+            {/* 5. IPO timetable (a pulled offer has no schedule) */}
+            {!hasNoTimetable && (
               <>
                 <div id="timetable" className="scroll-mt-28">
                 <IPOTimelineWidget

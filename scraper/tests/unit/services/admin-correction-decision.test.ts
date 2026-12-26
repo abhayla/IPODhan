@@ -97,13 +97,13 @@ describe('planCorrection', () => {
   });
 });
 
-describe('status, detail dates, offer split and headline ratios (row E-correct-field-more-fields)', () => {
+describe('status, detail dates, offer split (row E-correct-field-more-fields)', () => {
   const evidence = 'https://www.bseindia.com/notice';
   const row: StoredIpo = {
     priceRangeMin: 63, priceRangeMax: 63, issuePrice: null, lotSize: 2000, faceValue: 10, issueSize: 9218100000,
     openDate: '2026-12-28', closeDate: '2026-12-30', allotmentDate: '2026-12-31', listingDate: '2027-01-04',
     status: 'UPCOMING', basisOfAllotmentDate: '2026-12-31', initiationOfRefundsDate: '2027-01-01',
-    creditOfSharesDate: '2027-01-01', freshIssue: 6700500000, ofsIssue: 2517600000, roe: 20.28, debtToEquity: 1.67,
+    creditOfSharesDate: '2027-01-01', freshIssue: 6700500000, ofsIssue: 2517600000,
   };
   const plan = (field: string, expected: string, value: string, stored: StoredIpo = row, reason?: string) =>
     planCorrection({ field, expected, value, evidence, reason }, stored);
@@ -152,11 +152,10 @@ describe('status, detail dates, offer split and headline ratios (row E-correct-f
     expect(plan('ofs_issue', '2517600001', '2518100000').ok).toBe(false);
   });
 
-  it('corrects return on equity and debt to equity, and refuses to empty them', () => {
-    expect(plan('roe', '20.28', '34.24')).toMatchObject({ ok: true, writes: [{ tableName: 'financial_data', fieldName: 'roe', value: 34.24 }] });
-    expect(plan('debt_to_equity', '1.67', '1.92')).toMatchObject({ ok: true, writes: [{ tableName: 'financial_data', fieldName: 'debtToEquity', value: 1.92 }] });
-    expect(plan('roe', '20.28', 'blank', row, 'why').ok).toBe(false);
-    expect(plan('debt_to_equity', '1.67', '-1').ok).toBe(false);
-    expect(plan('roe', '20.28', '1000').ok).toBe(false);
+  it('refuses return on equity and debt to equity: a saved ratio would be shown without its year', () => {
+    for (const field of ['roe', 'debt_to_equity']) {
+      const out = plan(field, '20.28', '34.24');
+      expect(out.ok === false && out.reason, field).toMatch(/field must be one of/);
+    }
   });
 });
