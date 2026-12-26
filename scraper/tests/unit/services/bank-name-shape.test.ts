@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bankNameShapeViolation, bankNameWriteViolation, planBankNameRepair, type BankNameRow } from '../../../src/services/bank-name-shape.js';
+import { bankNameShapeViolation, bankNameWriteViolation, planBankNameRepair, type BankNameRow, bankNamesIn } from '../../../src/services/bank-name-shape.js';
 
 const BAD = [
   'ICIC! Bank Limited 4 SPONSOR BANKS: Axs Bank 0 Imited',
@@ -95,7 +95,8 @@ describe('A31b planBankNameRepair', () => {
   it('E-c21: removes every name the write gate refuses (symbol-free garbles and misreads), keeps what it accepts', () => {
     const bad = [...C21_ROW, ...SCAN_MISREADS, ...SYMBOL_FREE_BAD];
     const rows = [...bad, ...READ_CLEAN_TODAY].map((n, i) => row(String(i), 'SPONSOR_BANK', n));
-    expect(planBankNameRepair(rows).delete.map((r) => r.name)).toEqual(bad);
+    const plan = planBankNameRepair(rows);
+    expect([...plan.replace, ...plan.delete].sort((a, b) => Number(a.id) - Number(b.id)).map((r) => r.name)).toEqual(bad);
   });
   it('is idempotent: a plan over the surviving rows is empty', () => {
     const rows = [row('2', 'SPONSOR_BANK', 'HDFC Bank Limited'), row('3', 'BRLM', BAD[1])];
@@ -111,5 +112,31 @@ describe('A31b parity with the floor check d_intermediary_bank_names', () => {
         if (bankNameWriteViolation(role, name) !== null) expect(checkIntermediaryBankName({ role, name })).not.toBeNull();
       }
     }
+  });
+});
+
+describe('a joined name that is two registered banks', () => {
+  it.each([
+    ['HDFC Bank Limited land Kotak Mahindra Bank Limited', ['HDFC Bank Limited', 'Kotak Mahindra Bank Limited']],
+    ['AxisBankLimitedand ICICIBankLimited', ['Axis Bank Limited', 'ICICI Bank Limited']],
+    ['HDFC Bank Limited andAxis Bank Limited', ['HDFC Bank Limited', 'Axis Bank Limited']],
+  ])('splits %s', (name, banks) => {
+    expect(bankNamesIn('SPONSOR_BANK', name)).toEqual(banks);
+  });
+
+  it.each([
+    'HDFC Bank Limited land HICICI Bank Limited',
+    'ICICE Bank Limited',
+    'Punjab and Sind Bank',
+    'HDFC Bank Limited and HDFC Bank Limited',
+  ])('leaves %s as it is: one half is not a bank, or there are not two', (name) => {
+    expect(bankNamesIn('SPONSOR_BANK', name)).toEqual([name]);
+  });
+
+  it('the repair plan splits the joined row and keeps the misread one for deletion', () => {
+    const row = (id: string, name: string) => ({ id, ipoId: 'i', slug: 's', role: 'SPONSOR_BANK', name });
+    const plan = planBankNameRepair([row('1', 'HDFC Bank Limited andAxis Bank Limited'), row('2', 'ICICE Bank Limited')]);
+    expect(plan.replace.map((r) => [r.id, r.names])).toEqual([['1', ['HDFC Bank Limited', 'Axis Bank Limited']]]);
+    expect(plan.delete.map((r) => r.id)).toEqual(['2']);
   });
 });

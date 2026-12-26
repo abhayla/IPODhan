@@ -63,10 +63,13 @@ describe('net fresh/OFS pair proven by the issue page record (market maker part)
     ['the page total is not the stored issue size', {}, { issueSize: '300000000' }],
     ['the stored leg is not the page leg less the market maker', {}, { storedFresh: '200000000.00' }],
     ['the issue size has an open conflict', {}, { openCriticalIssueSizeConflict: true }],
-  ])('blanks as before when %s', async (_why, record, candidate) => {
+    ['fresh plus offer for sale is more than Rs 0.01 crore off the issue size', {}, { issueSize: '279000000' }],
+    ['the gap is more than Rs 0.01 crore off shares times price', {}, { storedFresh: '263700000.00' }],
+  ])('refuses the row, lists it and does not blank it when %s', async (_why, record, candidate) => {
     const r = await run([sobo(candidate)], async () => html({ ...pages.sobo.record, ...record }));
     expect(r.refresh).not.toHaveBeenCalled();
-    expect(r.blank).toHaveBeenCalled();
+    expect(r.blank).not.toHaveBeenCalled();
+    expect(r.summary.netRefusedIds).toEqual(['sobo']);
   });
 
   it('leaves the stored pair alone when the page cannot be read (never blank without looking)', async () => {

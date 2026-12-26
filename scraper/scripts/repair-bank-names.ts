@@ -3,8 +3,8 @@
  * old advertisement reader joined, and scan misreads such as "ICICE Bank Limited".
  *
  * Root fix: PR 1714 (joined names) and the E-c21 register test in the live write. This is the REPAIR follow-up,
- * scan-all, and it only DELETES: a joined or misread name cannot be resolved with certainty, so the role shows blank
- * until a later read. The decision is scraper/src/services/bank-name-rule.mjs, the same function the live write and the
+ * scan-all. A joined name that is exactly two registered banks is replaced by both (E-c21); any other refused name is
+ * DELETED (or left, with --split-only), so the role shows blank until a later read. The decision is scraper/src/services/bank-name-rule.mjs, the same function the live write and the
  * nightly floor check d_intermediary_bank_names call. The full deleted name is kept in the ledger and in
  * field_sources_retired. Widened from the A31b shape rule by coordinator decision of 24 Dec 2026 (OD-228).
  *
@@ -13,6 +13,7 @@
  * An IPO whose intermediary list an admin holds (OD-107) is left alone and listed as HELD, in dry run and apply alike.
  *
  *   npx tsx scripts/repair-bank-names.ts
+ *   npx tsx scripts/repair-bank-names.ts --split-only
  *   npx tsx scripts/repair-bank-names.ts --apply --expect-db ipodhan_staging
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
@@ -70,14 +71,19 @@ async function main() {
        ${scopeCond ? sql`AND ${scopeCond}` : sql``}
      ORDER BY i.slug, m.role, m.name`)).rows as unknown as Array<BankNameRow & { normalizedName: string | null }>;
   const counts = (all: readonly BankNameRow[]) => {
-    const bad = planBankNameRepair(all).delete;
+    const p = planBankNameRepair(all);
+    const bad = [...p.replace, ...p.delete];
     const ipos = (list: readonly BankNameRow[]) => new Set(list.map((r) => r.ipoId)).size;
     return `bank rows=${all.length} ipos=${ipos(all)}; offending rows=${bad.length} on ${ipos(bad)} ipos`;
   };
   const rows = await readRows();
   const plan = planBankNameRepair(rows);
   const normalizedById = new Map(rows.map((r) => [r.id, r.normalizedName ?? '']));
-  console.log(`db=${dbName} bank rows read: ${rows.length}, offending: ${plan.delete.length}`);
+  // OD-228 deletes what cannot be read; --split-only leaves those rows and only splits the joined ones.
+  const SPLIT_ONLY = process.argv.includes('--split-only');
+  const doomed = SPLIT_ONLY ? [] : plan.delete;
+  console.log(`db=${dbName} bank rows read: ${rows.length}, offending: ${plan.replace.length + plan.delete.length} (joined: ${plan.replace.length})`);
+  if (SPLIT_ONLY) for (const r of plan.delete) console.log(`  ${r.slug} ${r.role} "${r.name}" -> LEFT (${r.reason})`);
   console.log(`BEFORE ${counts(rows)}`);
 
   const changes: RepairLedgerFieldChange[] = [];
@@ -86,9 +92,12 @@ async function main() {
   const heldRowIds = new Set<string>();
   let held = 0;
   let deleted = 0;
+  let split = 0;
   let failed = 0;
   let vanished = 0;
-  for (const r of plan.delete) {
+  for (const r of [...plan.replace, ...doomed]) {
+    const names: string[] = 'names' in r ? (r.names as string[]) : [];
+    const action = names.length ? `split into ${names.map((n) => `"${n}"`).join(' + ')}` : 'delete';
     try {
       // Dry run and apply read the admin hold the same way, so a held IPO is listed as HELD, never as "would delete".
       await db.transaction(async (tx) => {
@@ -98,7 +107,7 @@ async function main() {
           console.log(`  ${r.slug} ${r.role} "${r.name}" -> HELD (admin-owned list, OD-107): left alone`);
           return;
         }
-        console.log(`  ${r.slug} ${r.role} "${r.name}" -> ${APPLY ? 'delete' : 'would delete'} (${r.reason})`);
+        console.log(`  ${r.slug} ${r.role} "${r.name}" -> ${APPLY ? action : `would ${action}`} (${r.reason})`);
         if (!APPLY) return;
         const gone = await tx.execute(sql`DELETE FROM ipo_intermediaries WHERE id = ${r.id}::uuid AND name = ${r.name} RETURNING id`);
         if (gone.rows.length !== 1) {
@@ -108,6 +117,21 @@ async function main() {
         }
         // Provenance is filed under role:rowKeyForName(name) (filing-persister.ts); an older row may be keyed by its stored normalized_name.
         const keys = [...new Set([rowKeyForName(r.name), normalizedById.get(r.id) || null].filter((k): k is string => !!k).map((k) => `${r.role}:${k}`))];
+        // Each bank of a split keeps the role and the joined row's provenance, under its own row key.
+        for (const name of names) {
+          const key = rowKeyForName(name);
+          if (!key) continue;
+          await tx.execute(sql`
+            INSERT INTO ipo_intermediaries (ipo_id, role, name, normalized_name)
+            VALUES (${r.ipoId}::uuid, ${r.role}, ${name}, ${key}) ON CONFLICT DO NOTHING`);
+          await tx.execute(sql`
+            INSERT INTO field_sources
+            SELECT (jsonb_populate_record(NULL::field_sources,
+                     to_jsonb(f) || jsonb_build_object('id', gen_random_uuid(), 'row_key', ${`${r.role}:${key}`}::text))).*
+              FROM field_sources f
+             WHERE f.ipo_id = ${r.ipoId}::uuid AND f.table_name = 'ipo_intermediaries' AND f.row_key = ANY(${sql.param(keys)}::text[])
+            ON CONFLICT DO NOTHING`);
+        }
         if (keys.length > 0) {
           await tx.execute(sql`
             WITH gone AS (
@@ -117,10 +141,11 @@ async function main() {
             INSERT INTO field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
             SELECT g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g), ${REASON} FROM gone g`);
         }
-        deleted++;
+        if (names.length) split++;
+        else deleted++;
         if (r.slug) touchedSlugs.add(r.slug);
         touchedIpoIds.add(r.ipoId);
-        changes.push({ table: 'ipo_intermediaries', rowKey: r.id, field: '(row)', before: { role: r.role, name: r.name, slug: r.slug }, after: null });
+        changes.push({ table: 'ipo_intermediaries', rowKey: r.id, field: '(row)', before: { role: r.role, name: r.name, slug: r.slug }, after: names.length ? { role: r.role, names } : null });
       });
     } catch (e) {
       failed++;
@@ -132,8 +157,9 @@ async function main() {
   if (APPLY) {
     console.log(`AFTER ${counts(await readRows())}`);
   } else {
-    const removed = new Set(plan.delete.filter((r) => !heldRowIds.has(r.id)).map((r) => r.id));
-    console.log(`AFTER (projected) ${counts(rows.filter((r) => !removed.has(r.id)))}`);
+    const removed = new Set([...plan.replace, ...doomed].filter((r) => !heldRowIds.has(r.id)).map((r) => r.id));
+    const added = plan.replace.filter((r) => !heldRowIds.has(r.id)).flatMap((r) => r.names.map((name) => ({ ...r, name })));
+    console.log(`AFTER (projected) ${counts([...rows.filter((r) => !removed.has(r.id)), ...added])}`);
   }
 
   // The ledger is written before the cache step, so a Redis failure after the deletes cannot lose the before-image.
@@ -143,10 +169,11 @@ async function main() {
     mode: APPLY ? 'apply' : 'dry-run',
     generatedAt: stamp.toISOString(),
     changes,
-    wouldDelete: plan.delete.map((r) => ({ slug: r.slug, role: r.role, name: r.name })),
+    wouldDelete: doomed.map((r) => ({ slug: r.slug, role: r.role, name: r.name })),
+    wouldSplit: plan.replace.map((r) => ({ slug: r.slug, role: r.role, name: r.name, names: r.names })),
   });
   console.log(`ledger: ${ledger}`);
-  console.log(`RESULT read=${rows.length} offending=${plan.delete.length} deleted=${deleted} held=${held} vanished=${vanished} failed=${failed}${APPLY ? '' : ' (dry run, nothing written)'}`);
+  console.log(`RESULT read=${rows.length} offending=${plan.replace.length + plan.delete.length} deleted=${deleted} held=${held} vanished=${vanished} failed=${failed} split=${split}${APPLY ? '' : ' (dry run, nothing written)'}`);
 
   if (touchedSlugs.size > 0) {
     const keys = [...touchedSlugs].flatMap((s) => [`ipo:detail:${s}`, `ipo:slug:${s}`]).concat([...touchedIpoIds].map((id) => `ipo-intermediaries:ipo:${id}`));

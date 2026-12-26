@@ -75,3 +75,47 @@ export function bankNameRegisterViolation(role, name) {
 export function bankNameWriteViolation(role, name) {
   return bankNameShapeViolation(role, name) ?? bankNameGarbleViolation(role, name) ?? bankNameRegisterViolation(role, name);
 }
+
+// E-c21: letters only, so a run-together print ("AxisBankLimited") still names its bank.
+const squash = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+let registeredSpellings;
+
+function spellingOf(half) {
+  if (!registeredSpellings) {
+    const lists = JSON.parse(readFileSync(new URL('./registered-issue-banks.json', import.meta.url), 'utf8'));
+    registeredSpellings = new Map();
+    // SEBI's bankers list last: it is in capitals.
+    for (const n of [lists.printedForms, lists.upiIssuerBanks, lists.bankersToAnIssue].flatMap((l) => l.names)) {
+      const key = squash(bankKey(n));
+      if (!registeredSpellings.has(key)) registeredSpellings.set(key, n.replace(/\s*\((?:formerly[^)]*)\)/i, '').replace(/\s+(limited|ltd\.?)$/i, '').trim());
+    }
+  }
+  const limited = /(limited|ltd\.?)$/i.test(half);
+  const found = registeredSpellings.get(squash(half).replace(/(limited|ltd)$/, ''));
+  return found ? `${found}${limited ? ' Limited' : ''}` : null;
+}
+
+/** One half of a joined name: kept as printed when the write would accept it, else the register's spelling of it. */
+function bankHalf(role, half) {
+  if (!bankNameWriteViolation(role, half)) return half;
+  const spelled = spellingOf(half);
+  return spelled && !bankNameWriteViolation(role, spelled) ? spelled : null;
+}
+
+// Only after a legal suffix, so "Punjab and Sind Bank" is never cut. "land" is how a scan reads "and".
+const JOIN_AFTER_SUFFIX = /(limited|ltd\.?)\s*(?:l?and|&|,)\s*(?=\p{L})/giu;
+
+/** A refused name that is exactly two registered banks, or null. Never a guess: one unknown half refuses the whole. */
+export function splitJoinedBankName(role, name) {
+  if (!judged(role, name) || !bankNameWriteViolation(role, name)) return null;
+  const splits = [];
+  for (const m of name.matchAll(JOIN_AFTER_SUFFIX)) {
+    const left = bankHalf(role, name.slice(0, m.index + m[1].length).trim());
+    const right = bankHalf(role, name.slice(m.index + m[0].length).trim());
+    if (left && right && bankKey(left) !== bankKey(right)) splits.push([left, right]);
+  }
+  return splits.length === 1 ? splits[0] : null;
+}
+
+/** The names a source's one bank entry stands for: the two banks of a joined name, else the entry as printed. */
+export const bankNamesIn = (role, name) => splitJoinedBankName(role, name) ?? [name];

@@ -57,6 +57,8 @@ export interface FreshOfsFillSummary {
   unprovableReservedPart: number;
   /** Own net pairs on LISTED rows, waiting for the repair run. */
   netKeptListedIds: string[];
+  /** Repair run only: net pairs left as they are because OD-366's checks did not hold. */
+  netRefusedIds: string[];
   matched: number;
   unmatched: number;
   /** Matched, but the row's stored page link failed the link check (E1675): nothing written. */
@@ -92,7 +94,7 @@ export interface FreshOfsFillSummary {
 export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOfsJobOptions = {}): Promise<FreshOfsFillSummary> {
   const repair = options.repairNetPairs === true;
   const s: FreshOfsFillSummary = {
-    reportRows: 0, withSplit: 0, refusedReconciliation: 0, unprovableReservedPart: 0, netKeptListedIds: [], matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
+    reportRows: 0, withSplit: 0, refusedReconciliation: 0, unprovableReservedPart: 0, netKeptListedIds: [], netRefusedIds: [], matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
     filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], refreshNotWritten: [], blankedContradictingIds: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, withheldByIssueSize: {}, failed: 0,
     unsafeLinkWrites: [], unsafeSetSizeMismatch: false,
   };
@@ -286,6 +288,16 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
       // A pair that also contradicts the issue size does not wait for the repair: OD-261 blanks it below.
       if (c && net === 'KEEP_LISTED' && !contradicts) { s.netKeptListedIds.push(ipoId); s.alreadySet++; continue; }
       if (c && net === 'CORRECT') {
+        // OD-366 repair run: only the page proof writes, and a row it refuses is listed and left, never blanked.
+        if (repair) {
+          const checked = await proveFromPage(c, row.pageUrl);
+          if (checked && checked !== 'UNREAD') await applyRefresh(ipoId, c, row.companyName, checked.values, true, checked.lineage);
+          else {
+            s.netRefusedIds.push(ipoId);
+            deps.logger.warn({ ipoId, companyName: row.companyName }, 'fresh/OFS repair: row refused (OD-366), left as it is');
+          }
+          continue;
+        }
         if (values && !withheldByIssueSize()) { await applyRefresh(ipoId, c, row.companyName, values, repair); continue; }
         const proven = await proveFromPage(c, row.pageUrl);
         if (proven === 'UNREAD') continue;

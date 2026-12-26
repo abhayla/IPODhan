@@ -97,9 +97,12 @@ describe('report-82 fresh/OFS with a reserved (market maker) part', () => {
     expect(live.refresh).not.toHaveBeenCalled();
     expect(live.blank).not.toHaveBeenCalled();
     expect(live.summary.netKeptListedIds).toEqual(['sobo', 'meta']);
-    const repair = await run(listed, { repairNetPairs: true });
+    // OD-366: the repair writes only what the issue page proves to Rs 0.01 crore; here the page says so for Sobo.
+    const page = '{"ttl_issue_size_in_shares":1000000,"ttl_issue_size_fresh_in_shares":1000000,"ttl_issue_size_ofs_in_shares":0,"shares_offered_market_maker":50720,"issue_price_upper":"278","ttl_issue_size_in_amt":"278000000"}';
+    const repair = await run(listed, { repairNetPairs: true }, async (url) => (url.includes('sobo') ? page : '{"ttl_issue_size_in_shares":1,"issue_price_upper":"1","ttl_issue_size_in_amt":"9"}'));
     expect(repair.refresh).toHaveBeenCalledWith('sobo', expect.anything(), { freshIssue: '278000000', ofsIssue: '0' }, { anyStatus: true });
-    expect(repair.blank).toHaveBeenCalledWith(expect.objectContaining({ ipoId: 'meta' }));
+    expect(repair.blank).not.toHaveBeenCalled();
+    expect(repair.summary.netRefusedIds).toEqual(['meta']);
   });
 
   // OD-261 still applies to a LISTED pair that is both short of the total and outside the issue size's band.
