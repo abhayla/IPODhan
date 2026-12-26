@@ -305,10 +305,10 @@ export const FEATURE_FLAGS = {
   ENABLE_LINKED_DOC_FETCH: process.env.ENABLE_LINKED_DOC_FETCH === 'true',
 
   /**
-   * OD-370: ask NSE's archive for a mainboard IPO's final prospectus by ISIN. ON in staging, OFF in
-   * production until a staging run is checked against the filings.
+   * OD-370: ask NSE's archive for a mainboard IPO's final prospectus by ISIN. ON in staging and
+   * production. Released only if the staging run stores the right company's final prospectus for 8 of 8.
    */
-  ENABLE_NSE_FINAL_PROSPECTUS: slotAwareFlagDefault('ENABLE_NSE_FINAL_PROSPECTUS'),
+  ENABLE_NSE_FINAL_PROSPECTUS: provenFlagDefault('ENABLE_NSE_FINAL_PROSPECTUS'),
 
   /**
    * Item 5 slice s4: generate `ipo_field_plan` rows for each candidate IPO
