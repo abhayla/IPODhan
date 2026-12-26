@@ -368,7 +368,7 @@ def clause_proofs(cells, pages, rhp_pages=()):
             n = re.match(r'([A-Za-z]+) (\d{1,2}),? (\d{4})', s)
             got = day_of(f'{n[2]} {n[1]} {n[3]}' if n else s)
             if got:
-                out['rhp_date'] = ('matches' if got == want else 'differs', 'document', f'page {no}, cover date {got:%d %b %Y}'); break
+                out['rhp_date'] = ('matches' if got == want else 'differs', 'document', f'RHP cover {no}, cover date {got:%d %b %Y}'); break
     if 'upi' in cells and cells['upi'][0] != 'blank' and re.search(r'17:00|5:00', str(cells['upi'][1])):
         for no, text in enumerate(flat, 1):
             if re.search(r'UPI mandate.{0,160}\b(5[.:]00 ?p\.?m|17:00)', text, re.I):

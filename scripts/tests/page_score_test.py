@@ -1,10 +1,11 @@
 """scripts/page_score.py on saved page text of ipodhan.com/ipos/apar-advertisers and its Chittorgarh page."""
-import collections, csv, os, sys, unittest
+import collections, csv, os, sys, tempfile, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'lib')]
 import page_cells as E
 import page_compare as C
+import page_proofs as P
 import page_score as S
 import page_score_differs as D
 
@@ -138,6 +139,16 @@ class Proven(unittest.TestCase):
                                     ('b', 'NSE SME', 'fin.pat.FY2026', 'our_reading_only', 'stored', '2')])
         self.assertEqual(groups, [dict(field='fin.pat.P', column='our_reading_only', cause='stored', count=2,
                                        Mainboard=1, **{'NSE SME': 1, 'BSE SME': 0}, example='a fin.pat.FY2025 = 1')])
+
+class JoinedDocuments(unittest.TestCase):
+    """The release check's cache is one file per document: each keeps its header and its own page numbers."""
+    def test_the_rhp_cover_is_still_found_and_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            for kind, body in (('DRHP', 'draft\f\f'), ('RHP', 'RED HERRING PROSPECTUS\nDated: December 15, 2026\f')):
+                with open(f'{d}/x-{kind}-1.txt', 'w') as f: f.write(body)
+            text = S.read_text([d], 'x', '.txt')
+        out = P.document_proofs({'rhp_date': ('unconfirmed', '15 Dec 2026', None)}, text, None)
+        self.assertEqual(out['rhp_date'], ('matches', 'document', 'RHP cover 1, cover date 15 Dec 2026'))
 
 class PublicArtifact(unittest.TestCase):
     """W3: the uploaded difference list must not republish the other site's values."""

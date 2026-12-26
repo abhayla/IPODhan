@@ -114,7 +114,7 @@ def read_text(dirs, slug, suffix):
         for path in sorted(glob.glob(f'{d}/{glob.escape(slug)}-[A-Z]*.txt')):
             kind = os.path.basename(path)[len(slug) + 1:].split('-')[0]
             parts.append(f'=== {kind} cached ===\n' + open(path, errors='replace').read().rstrip('\f\n'))
-    return '\n\f'.join(parts) or None   # each document starts on its own page
+    return '\f\n'.join(parts) or None   # each document starts on its own page, its header at a line start
 
 def proofs_for(slug, page, cells, api, text, anchor_text, day_file, docs):
     """Add the price-block cells the parser skipped, then every proof this IPO allows."""
