@@ -16,7 +16,7 @@ import {
   CORRIGENDUM_DISMISSED,
   type CorrigendumPage,
 } from '@ipodhan/shared/services/corrigendum-suggestions';
-import { storeNoticePages } from '../../src/services/corrigendum-reader.js';
+import { storeNoticePages, buildCorrigendumSuggestionRunner, CorrigendumEmptyReadError } from '../../src/services/corrigendum-reader.js';
 import { readAdminFieldVersion } from '@ipodhan/shared/services/admin-field-write';
 // @ts-expect-error -- plain .mjs module with no type declarations
 import { behaviourConflictPredicate } from '../../../scripts/lib/conflict-reasons.mjs';
@@ -46,6 +46,11 @@ const DOC_B = '00000000-0000-4000-8000-00000000c9b2';
 const DOC_C = '00000000-0000-4000-8000-00000000c9c2';
 const DOC_D = '00000000-0000-4000-8000-00000000c9d2';
 
+const IPO_G = '00000000-0000-4000-8000-00000000c9a7';
+const DOC_G = '00000000-0000-4000-8000-00000000c9a8';
+const IPO_H = '00000000-0000-4000-8000-00000000c9a9';
+const DOC_H = '00000000-0000-4000-8000-00000000c9aa';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGES: CorrigendumPage[] = JSON.parse(
   readFileSync(path.join(here, '..', 'fixtures', 'corrigendum', 'rays-of-belief-intimation.pages.json'), 'utf8')
@@ -56,7 +61,7 @@ let db: ReturnType<typeof drizzle<typeof schema>>;
 const noRedis = { get: async () => null, set: async () => 'OK', del: async () => 0, keys: async () => [] } as never;
 
 async function cleanup() {
-  const ids = [IPO_A, IPO_B, IPO_D, IPO_E, IPO_F];
+  const ids = [IPO_A, IPO_B, IPO_D, IPO_E, IPO_F, IPO_G, IPO_H];
   await db.delete(schema.dataConflicts).where(inArray(schema.dataConflicts.ipoId, ids));
   await db.delete(schema.fieldSources).where(inArray(schema.fieldSources.ipoId, ids));
   await db.delete(schema.fieldProtectionMetadata).where(inArray(schema.fieldProtectionMetadata.ipoId, ids));
@@ -331,5 +336,40 @@ describe.skipIf(!DATABASE_URL)('notice page storage keeps the best reading', () 
     expect(await stored()).toEqual([
       'The issue closes on 27 August.\n\n--- later reading ---\nThe issue closes on 28 August.',
     ]);
+  });
+});
+
+describe.skipIf(!DATABASE_URL)('an empty read is retried, not treated as read', () => {
+  const run = (reads: CorrigendumPage[][]) =>
+    buildCorrigendumSuggestionRunner(
+      async () => reads.shift()!,
+      db as never,
+      (documentId, pages) => storeNoticePages(documentId, pages, db as never)
+    );
+  const storedText = async (documentId: string) =>
+    (await db.select({ text: schema.documentPages.text }).from(schema.documentPages)
+      .where(eq(schema.documentPages.documentId, documentId))).map((r) => r.text);
+  const blank = [{ page: 1, text: ' ', ocr: true }] as CorrigendumPage[];
+
+  it('empty, then text: the text is stored and the notice is in the queue', async () => {
+    await seed(IPO_G, DOC_G, 'item9-empty-then-text');
+    const read = run([blank, PAGES]);
+    const args = { ipoId: IPO_G, documentId: DOC_G, pdfPath: 'x.pdf' };
+    await expect(read(args)).rejects.toBeInstanceOf(CorrigendumEmptyReadError);
+    expect(await suggestionsFor(IPO_G)).toHaveLength(0);
+    await read(args);
+    expect((await storedText(DOC_G)).join('')).toContain(PAGES[0].text.slice(0, 40));
+    expect((await suggestionsFor(IPO_G)).length).toBeGreaterThan(0);
+  });
+
+  it('the last empty read opens one "could not be read" item', async () => {
+    await seed(IPO_H, DOC_H, 'item9-never-readable');
+    const read = run([blank]);
+    const rec = await read({ ipoId: IPO_H, documentId: DOC_H, pdfPath: 'x.pdf', lastAttempt: true });
+    expect(rec.unreadable).toBe(true);
+    const items = await suggestionsFor(IPO_H);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ fieldName: 'unknown', documentId: DOC_H });
+    expect(JSON.stringify(items[0].evidence)).toContain('could not be read');
   });
 });

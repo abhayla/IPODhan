@@ -74,11 +74,25 @@ export const defaultCorrigendumPageReader: CorrigendumPageReader = async (pdfPat
   return parsed.pages;
 };
 
+/** A read with no text on any page is not a read: the notice stays unread and is tried again. */
+export const MAX_NOTICE_READ_ATTEMPTS = 3;
+export const NOTICE_READ_RETRY_GAP_MS = 6 * 60 * 60 * 1000;
+export const EMPTY_NOTICE_READ_MARKER = 'corrigendum_empty_read';
+
+export class CorrigendumEmptyReadError extends Error {
+  constructor() {
+    super('the reader found no text on any page of the notice');
+    this.name = 'CorrigendumEmptyReadError';
+  }
+}
+
 export type CorrigendumSuggestionRunner = (args: {
   ipoId: string;
   documentId: string;
   pdfPath: string;
-}) => Promise<RecordResult>;
+  /** On the last attempt an empty read opens a queue item instead of throwing. */
+  lastAttempt?: boolean;
+}) => Promise<RecordResult & { unreadable?: boolean }>;
 
 /**
  * One row per page, so a later reading must not be dropped or overwrite what is there: text replaces an
@@ -105,14 +119,22 @@ export function buildCorrigendumSuggestionRunner(
   database: Parameters<typeof recordCorrigendumSuggestions>[0] = db as never,
   storePages: (documentId: string, pages: CorrigendumPage[]) => Promise<void> = storeNoticePages
 ): CorrigendumSuggestionRunner {
-  return async ({ ipoId, documentId, pdfPath }) => {
+  return async ({ ipoId, documentId, pdfPath, lastAttempt }) => {
     const pages = await readPages(pdfPath);
+    const unreadable = !pages.some((p) => /\S/.test(p.text));
+    if (unreadable && !lastAttempt) throw new CorrigendumEmptyReadError();
     // The page text is kept so the admin can read the notice beside our figure (OD-339).
     await storePages(
       documentId,
       pages.length > 0 ? pages : [{ page: 1, text: '', ocr: false }]
     );
-    const result = await recordCorrigendumSuggestions(database, { ipoId, documentId, pages });
-    return result;
+    const result = await recordCorrigendumSuggestions(database, {
+      ipoId,
+      documentId,
+      pages: unreadable
+        ? [{ page: 1, ocr: false, text: `This notice could not be read: ${MAX_NOTICE_READ_ATTEMPTS} reads found no text. Open the PDF and check it.` }]
+        : pages,
+    });
+    return unreadable ? { ...result, unreadable } : result;
   };
 }
