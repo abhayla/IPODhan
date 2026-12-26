@@ -48,6 +48,15 @@ On the page: <https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1#5-new-page-field
 
 On the page: <https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1#6-switching-the-checks-on-a-d50-d64-workflow-4>
 
+### 2.1 A one-day exchange window never replaces a longer one (OD-389)
+
+- **Case:** BSE's record for Utazzo Services stated open and close 24 Dec 2026; the page and the final prospectus state 28 to 30 Dec.
+- **Cause:** the exchanges rank first for dates, a repeated exchange value releases the hold on a live IPO, and the record write doors did not look at the length of the window. Without this rule one read turned the status to Closed and the third replaced the dates, over website and document values.
+- **Expected result:** the stored dates and status stay. A correction notice, a document or an admin can still move them. Offers for sale, rights and debt issues are not judged.
+- **Where:** `one-day-exchange-window.ts` (persister and consolidation doors, NSE field walk, NSE opening-day); `bse-bidding-window.ts` (BSE field walk, BSE opening-day).
+- **Test:** `one-day-exchange-window.integration.test.ts` (first and third read), `one-day-exchange-window.test.ts`, the NSE walk and opening-day tests.
+- **Not covered:** a new IPO first seen with a one-day window on a record write door, having nothing to compare with.
+
 ## 7. Pending items
 
 On the page: <https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1#7-pending-items-workflows-4-6-8-11>

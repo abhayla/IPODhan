@@ -28,7 +28,6 @@
  * guessing at an unmapped shape.
  */
 
-import { refusesOneDayWindow, reportRefusedWindow, type StoredWindow } from './one-day-exchange-window.js';
 import { isEquityFaceValue, FACE_VALUE_RULE_TEXT } from '../utils/fabricated-face-value.js';
 import type { FieldFetcher, FieldFetcherAnswer } from './field-plan-walk.js';
 import type { IPORepository } from '@ipodhan/shared';
@@ -288,15 +287,6 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
 
     if (camelFieldName === 'sponsorBanks' || camelFieldName === 'tickSize' || camelFieldName === 'ipoMarketTimings') {
       return answerBidFact(camelFieldName, detail);
-    }
-
-    if (camelFieldName === 'openDate' || camelFieldName === 'closeDate') {
-      const window = { openDate: parseBSEDate(row.Start_Dt), closeDate: parseBSEDate(row.End_Dt) };
-      const stored = (await deps.ipoRepository.findById(ipoId)) as StoredWindow | null;
-      if (refusesOneDayWindow('BSE', window, stored)) {
-        await reportRefusedWindow('BSE', window, stored!);
-        return { outcome: 'NOT_AVAILABLE_YET' };
-      }
     }
 
     let value: unknown;

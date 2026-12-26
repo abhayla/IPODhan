@@ -194,21 +194,3 @@ describe('BSE fetcher — ambiguous name match refuses to guess', () => {
     expect(answer.outcome).toBe('SUPPLIED');
   });
 });
-
-describe('BSE walk: a one-day board window never answers over a longer stored one (E-utazzo-dates-conflict)', () => {
-  const oneDayRow = { ...listRow, Start_Dt: '2026-12-24T00:00:00', End_Dt: '2026-12-24T00:00:00' };
-  const ask = async (stored: Record<string, unknown>, field: string) => {
-    fetchBSEBoardMock.mockResolvedValue([oneDayRow]);
-    fetchBSEDetailMock.mockResolvedValue(detailRow);
-    const repo = { findById: vi.fn(async () => ({ id: IPO_ID, companyName: oneDayRow.Scrip_name, symbol: null, isin: null, ...stored })) } as never;
-    return buildBseFetcher({ ipoRepository: repo, isBseCapable: () => true }, new BseFieldFetcherState())(IPO_ID, 'ipos', '', field);
-  };
-
-  it.each(['open_date', 'close_date'])('%s: not supplied', async (field) => {
-    expect(await ask({ openDate: '2026-12-28', closeDate: '2026-12-30', offeringType: 'IPO' }, field)).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
-  });
-
-  it('supplied when nothing longer is stored (a real one-day window)', async () => {
-    expect(await ask({ openDate: null, closeDate: null, offeringType: 'IPO' }, 'open_date')).toEqual({ outcome: 'SUPPLIED', value: '2026-12-24' });
-  });
-});
