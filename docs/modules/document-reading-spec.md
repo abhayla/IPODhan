@@ -1,6 +1,6 @@
 # Document reading (module 3, M-DOC): the full spec
 
-> **Status: in discussion with Abhay. Not final** (26 Dec 2026, 10:56 IST). Parts marked [Proposed] or [Open] may change. A rule written here is not built unless the entry says so.
+> **Status: approved by Abhay, 26 Dec 2026 11:32 IST** (design log D132, D133 as changed by D147, D143, D145, D146, D147). Approved is not built: a rule below is live only where its entry says so. §2A lists what is not built.
 
 Every field on the IPO page that comes from the offer documents, and every field module 3 is responsible for proving, for each IPO type. Short brief with code anchors: `docs/modules/document-reading.md`. Decisions with the owner's words: tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f). Spec rows: `docs/design/data-sourcing-pull-model.md` §0.0.1. This file is the one home for the module's behaviour; change it in the same PR as the code (rule `design-ssot.md`).
 
@@ -21,15 +21,49 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 
 | Rule | Behaviour | Who |
 |---|---|---|
-| Source order | One order per IPO: the IPO's own exchange first, then documents (RHP, then DRHP) where the exchange prints nothing. **The running code still ranks documents first for several fields; see contradiction C1.** | [Abhay D63] |
+| Source order | One order per IPO: the IPO's own exchange first, then documents (RHP, then DRHP) where the exchange prints nothing. Issue size stays document first (D137). **The running code still ranks documents first for several fields; see contradiction C1.** | [Abhay D63, D137] |
 | Document order | Price-dependent facts: advert or corrigendum, then RHP, prospectus, DRHP. Post-issue facts: prospectus, corrigendum, advert, RHP, DRHP. A draft never outlives a final document that reads the field. | [Coord, `document-field-order.mjs`, OD-30, OD-156] |
-| Chittorgarh (CG) | See §3A for figures we can calculate. Today in code: last-ranked value source for figures. Fills a blank only; never replaces a document, exchange or admin value; written text (About, strengths) is never copied. | [Abhay D94; limits Coord D103, OD-296, OD-321] |
-| Never derived | Refund and credit dates; EBITDA; issue size in shares from rupees. | [Coord D60, D56] |
+| Chittorgarh (CG) | The last step before blank (§2A). Never replaces a document, calculated, exchange or admin value; ours replaces it automatically once read; written text (About, strengths) is never copied. Today in code: last-ranked value source for figures. | [Abhay D94, D146, D147; limits Coord D103, OD-296, OD-321] |
+| Never derived | Refund and credit dates; EBITDA; issue size in shares from rupees. | [Coord D60; Abhay D56] |
 | Admin value | An admin-locked value is never overwritten; a newer document becomes a suggestion. | `newer-document-suggestions.ts` |
 | Page and quote | Every document value carries its page and the quoted line. | [Coord D36, D56] |
 | Blank wording | Exactly one of: Not announced yet · Not applicable to this IPO · Not stated in the offer document · The offer document's own figures do not agree (with page) · Not confirmed yet (means we failed). | [Coord OD-312, on D101] |
 | Withdrawn or delisted | No blank reason shown; frozen. | `blank-reason.ts` |
 | Order column below | The configured order in `field-manifest.json` (`Doc` = offer documents). On production the older `field-priority-matrix.ts` still ranks most columns. | code, checked 23 Dec |
+
+## 2A. Where a value comes from, in order [Abhay D146, D147, 26 Dec 11:27 and 11:32 IST]
+
+Each value stops at the first step that works:
+1. **Our reader** takes it from the offer document. NSE or BSE still comes first for dates, subscription and listing price; issue size stays document first.
+2. **We calculate it** from figures in the same document (§3A).
+3. **NSE or BSE**, if they publish it.
+4. **Chittorgarh**, shown as "From public sources". For profit, reserves, net worth, borrowings and ratios only if the figure contradicts nothing we hold and, for a ratio, can be reproduced from its own inputs (profit / net worth gives the printed return on equity). Otherwise not shown.
+5. **Blank with a reason**, only when none of these gives a value we can check.
+
+**Rules with it [Abhay D146]:** never incorrect data comes first; then fix the reader by root cause, for all IPOs, never one IPO; no change breaks what already worked; read the existing code before changing it; no page value comes from Claude or any paid service. A use of step 4 or 5 is logged as a reader fault and repeated faults are fixed first [coordinator's addition in the approved post].
+
+**Source labels [Abhay D145, approved with the coordinator's additions 11:24 IST]:**
+- From the document: "From the offer document". Calculated: "Calculated by IPODhan from the offer document". CG: "From public sources", never the site's name. Exchange: "From NSE" or "From BSE".
+- One small line per block, with a mark only on a value whose source differs from its block. No line where there is no data. The label always comes from the stored source.
+- A CG value is never under a label that says it comes from the offer document or the exchange [coordinator].
+
+**Release check [Abhay D143]:** before each release, every value it changes on the current pages is compared with the filing or exchange and wrong ones are held back. This replaces his 5-value hand check (D71). After each release he gets 5 sample values with their PDF page; nothing waits for him.
+
+**Not built:** step 4's contradiction and ratio check (only a P/E reproduction check exists, `readChittorgarhBackupPe` in `chittorgarh-detail-financials.ts`; CG profit and net worth per year are already fetched by `readChittorgarhFinancialPeriods` in the same file); ratio calculation (step 2 for NAV, return on equity, debt to equity); the labels (row E-hide-backup-source-name); the step 4/5 fault log. The reading path calls no Claude, AI or paid service (searched `scraper/src`, `scraper/scripts`, `web/lib`, `packages/shared/src` on 26 Dec).
+
+**Existing page labels that could cover a CG value (on `main`, 26 Dec), all to change under E-hide-backup-source-name:**
+
+| File and line (under `web/`) | What it says today |
+|---|---|
+| `components/ipo-detail/DocumentFinancialTables.tsx:22` | "From the offer document; some total assets and reserves come from a secondary IPO data source" (CG also fills ROE and NAV rows in `financial_statements`) |
+| `components/ipo/charts/FinancialPerformanceCharts/index.tsx:276`, `utils.ts:493` | "Financial statements from the offer document"; "as stated in the offer document" |
+| `components/ipo/ShareholdingSection.tsx:68` | "From the offer document" |
+| `components/ipo-detail/CategoryReservationSection.tsx:269` | split "printed in the offer document or price band advertisement" |
+| `components/ipo-detail/FieldProvenanceLine.tsx:34-41, 93-105` (used at `app/ipos/[slug]/page.tsx:811, 835, 904, 1026`) | one source for a whole block; a third-party value shows only "Updated <date>" |
+| `components/ipo-detail/SellingShareholders.tsx:59` | names Chittorgarh |
+| `components/ipo/AnchorInvestorsSection.tsx:338-341` | names Chittorgarh |
+| `components/ipo/charts/SubscriptionDashboard/index.tsx:138-165, 188-189` | names Chittorgarh |
+| `components/ipo/PeerComparisonTab.tsx:101-102` | "Data Source:" from a variable; not traced |
 
 ## 3. IPO types
 
@@ -44,14 +78,16 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 
 **His direction [Abhay, 26 Dec 10:52 IST, cmsg_01CYghrDrn4xJyM1i1BJNyBpVNVsVNgAMR75YiA1tJjmqd]:** "if we don't agree with the value showed by Chittorgarh, we can create our own values ... if Chittorgarh can show a value, that means it can calculate the value. Then why we can't calculate the value?" So where we cannot take CG's figure, we work it out ourselves.
 
-**Five rules [Abhay asked to add them, 26 Dec 10:56 IST, cmsg_01CYghrDrn4xJyM1i1BJNyBpNEPPaHhubC6BAjBJhrLu8h; the wording is the coordinator's; the discussion is not final; none is built]:**
-1. **Printed figures** (profit, reserves, net worth, borrowings and similar) are only read, never calculated. If CG shows one and we do not, it is our reading fault and gets fixed.
-2. **Ratios:** the filing's printed ratio wins. If the filing prints none, we calculate it from the filing's own figures: net asset value = net worth / number of shares; return on equity = profit / net worth; debt to equity = borrowings / net worth.
-3. **Label:** a calculated figure says "Calculated by IPODhan from the offer document", because companies define these ratios in slightly different ways.
-4. **Proof first:** before a formula goes live, it is run on filings that print the ratio and the answers must match.
-5. **CG's role for these fields** is only an alarm. If its figure differs from ours, we check the filing page. We never copy its number.
+**Rules [Abhay D133, 10:56 IST; rule 5 replaced by D147 at 11:32 IST; none is built]:**
+1. **Printed figures** (profit, reserves, net worth, borrowings and similar) are read, never calculated. If CG shows one and we do not, it is our reading fault and gets fixed; meanwhile step 4 of §2A may show CG's figure.
+2. **Ratios:** the filing's printed ratio wins. Otherwise calculate from the filing's own figures: net asset value = net worth / number of shares; return on equity = profit / net worth; debt to equity = borrowings / net worth.
+3. **Label:** "Calculated by IPODhan from the offer document".
+4. **Proof first:** a formula goes live only after it matches on at least 20 filings that print the ratio, at least 3 with a bonus or split, every match within the printed rounding or each miss explained [Coord, 26 Dec].
+5. **CG's figure** may be shown as the last step only under the check in §2A step 4. Ours replaces it once read or calculated.
 
-**Not one of the five, still [Proposed]:** a page our reader cannot read (such as a poor scan), for an IPO opening within 24 hours: two separate Claude checks read the page; the figure is saved, with its page number, only if both agree and the totals add up. No paid API. Net asset value is never taken this way. In the 24 Dec test a single Claude check got 8 of 87 figures wrong, all net asset value before a bonus or split (D92). If accepted, this replaces CG as the 24-hour safety net for these fields. CG still fills simpler fields, such as dates and lot size, where it has matched well.
+**EBITDA and RoCE are printed only** until the reading faults are fixed, as the approved plan says [Coord, 26 Dec].
+
+No Claude or paid service reads a page [Abhay D146]; an earlier proposal for two Claude checks is withdrawn.
 
 **Rules for every calculated figure [Proposed]:** all inputs from the latest full fiscal year's one statement row (same period, same basis; consolidated wins), money converted by that row's unit, the year and basis named beside the figure (OD-285). A missing or refused input → blank with the input's reason. Net worth zero or negative → ROE, RoNW, debt to equity and price to book are not shown ("Not applicable to this IPO"); a negative net asset value shows with its sign. A loss → negative ROE and EPS show, P/E does not. The result differs from CG by more than the printed rounding → listed for a check, ours stays.
 
@@ -66,9 +102,9 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 | `nav` | net worth / equity shares at that year end, restated for any later bonus or split | before the issue, bonus and split adjusted, never after the issue | No. Highest risk: every one of 8 wrong second-reader values was a pre-bonus NAV (D92) |
 | `roe` (ROE / RoNW) | profit after tax / net worth x 100; some filings divide by average equity, so the formula must match the filing's printed years | none | A function exists but no page calls it: `web/lib/utils/kpi-calculations.ts:108-116`. Old scraper path: `financial-data-scraper.ts:294` |
 | `debtToEquity` | total borrowings / net worth (not net debt, OD-332) | none | No |
-| `roce` | EBIT / (net worth + borrowings) | none | No, and EBIT is not read today. New reading work first |
-| `ebitdaLatest` | profit before tax + finance costs + depreciation - other income | none | No; the inputs are not read. See C10 |
-| EBITDA margin, profit margin (D129) | EBITDA or profit / revenue x 100 | none | No |
+| `roce` | not calculated: printed only for now [Coord 26 Dec] | - | No |
+| `ebitdaLatest` | not calculated: printed only for now [Coord 26 Dec] | - | No |
+| EBITDA margin, profit margin (D129) | printed, else profit / revenue x 100 (EBITDA only if EBITDA is printed) | none | No |
 | `reservesLatest` | not calculated (CG's derived reserves were wrong on 8 of 146) | - | - |
 | EPS basic (latest year) | printed; profit / weighted shares is used only as a check | weighted | Check only: `extract_financials_pdf.py:1701` |
 | `sharesAfter` when the filing prints dots | shares before + fresh amount / upper price, labelled "expected at that price" (D105); a printed count always wins | after the issue | Partly (D105) |
@@ -77,7 +113,7 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 | `netOffer` | issue shares - reserved portions | - | Yes: `web/components/ipo-detail/IssueFactsCards.tsx:105` |
 | `maxAllottees` | category shares / minimum application | - | Yes: `web/lib/utils/max-applicants.ts:16, 48` |
 | `issueSize` | fresh + offer for sale at the upper price | - | Yes: `filing-persister.ts:2200-2224` |
-| `holdingAfter` | (promoter group shares - shares they sell) / shares after | after the issue | Yes, any offer document that prints the after-issue share count, else prospectus only (OD-316 as amended 24 Dec) |
+| `holdingAfter` | (promoter group shares - shares they sell) / shares after | after the issue | Yes, any offer document that prints the after-issue share count (OD-316 as amended 24 Dec) |
 | `peers` | our own list of IPOs in the same industry | - | Yes (page) |
 | Anchor lock-in end dates | 30 and 90 days after allotment | - | Shown on the anchor block; rule open on E-anchor-lockin-date |
 | `subscriptionTimes` | shares bid / shares offered | - | Exchange figure used as printed |
@@ -634,7 +670,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `ebitdaLatest` EBITDA, latest full year
 - **Means:** Only as printed by the document; never computed.
-- **Printed or calculated:** Printed only for now. Possible later: profit before tax + finance costs + depreciation - other income [Proposed, C10]. Code: none.
+- **Printed or calculated:** Printed only for now [Coord 26 Dec]. Code: none.
 - **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
@@ -793,7 +829,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `roce` Return on capital employed (page tile; not in the page check list)
 - **Means:** ROCE as printed.
-- **Printed or calculated:** Printed ratio wins. Else EBIT / (net worth + borrowings), same year and basis. [Proposed; not in the five rules] EBIT is not read today. Code: none.
+- **Printed or calculated:** Printed only for now [Coord 26 Dec]. Code: none.
 - **Order:** Doc (CG with filing proof)
 - **Read from; first known:** KPI table. No column in `financial_data`; kept in statement ratios.
 - **Backup:** CG only if the filing prints the same figure once.
@@ -838,7 +874,7 @@ Per field: meaning, source order, document and first known time, backup and limi
 
 #### `holdingAfter` Promoter holding after the issue
 - **Means:** Promoter plus promoter group, after the offer (OD-316).
-- **Printed or calculated:** Calculable: (promoter group shares - shares they sell) / shares after the issue, any offer document that prints the after-issue share count, else prospectus only (OD-316 as amended 24 Dec). Built.
+- **Printed or calculated:** Calculable: (promoter group shares - shares they sell) / shares after the issue, any offer document that prints the after-issue share count (OD-316 as amended 24 Dec). Built.
 - **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Printed figure first; a prospectus may be worked out from group shares less shares sold; the price band advert prints floor and cap figures. First known: DRHP (before); after-issue only when priced.
 - **Backup:** None. CG is never used for new values (an existing stored figure may be kept only if CG agrees within 0.5 points, OD-308).
@@ -998,11 +1034,11 @@ Edge cases, tests and source order for these are to be written in this file befo
 | Advert and prospectus disagree | Advert vs RHP financials differ over 1% → financial block withheld; a lower-ranked advert figure does not veto a text-read prospectus (OD-353). | Same. | `filing-persister-document-rank.test.ts` |
 | Prospectus arrives later | Ranks above the advert for post-issue facts; fills and can replace a draft. | Same, within one day of filing. [Proposed time limit] | `filing-persister-document-rank.test.ts` |
 | Final document linked but never read | Nightly read of old linked final documents (OD-344). | Same. | see OD-344 row |
-| Reader cannot read a page, IPO opens within 24 hours | Blank "Not confirmed yet". | Two independent Claude checks agree and totals add up; never NAV. [Proposed] | to write: log of both reads and the totals check |
+| Reader cannot read a page | Blank "Not confirmed yet". | Steps 3 and 4 of §2A, logged as a reader fault; else blank. No Claude or paid read [Abhay D146]. | to write: fault log |
 | Correction notice (corrigendum) | Becomes admin suggestions; writes nothing itself; holds share counts and amounts while unchecked. | Each notice opens a review item; a checked figure is written once, named to the notice, and locked. [Coord D128, replaces D109; PR 2279] | `corrigendum-suggestions.test.ts`, `unchecked-corrigendum.test.ts` |
 | Price advert arrives after the RHP read | Advert fills price-dependent facts. | Same, read within the same day. [Proposed time limit] | to write |
 | Field switch off in production | Value read, not written or not shown. | A switch is on only after its values are compared with filings. [Coord OD-302] | slot-switch tests |
-| Release changes a shown value | Values it changes on the 56 current IPOs are compared with the filing or exchange; wrong ones held back. | Same. [Coord D112] | release value check |
+| Release changes a shown value | Values it changes on the 56 current IPOs are compared with the filing or exchange; wrong ones held back. | Same; replaces his hand check [Abhay D143]. | release value check |
 
 ## 7. Decisions
 
@@ -1010,31 +1046,30 @@ Edge cases, tests and source order for these are to be written in this file befo
 
 **Coordinator:** D52 document-only fields (replaced by D94 where it conflicts); D56, D57, D59, D62 new-field checks, storage, subscription order, tolerances; D60 refund and credit dates never derived; D61 strengths word for word; D81, D84 purge and re-read order; D88 combined lead manager record; D92 second reader test result (dropped); D102, D119 anchor and selling shareholders on SME pages; D103 to D108 CG limits and share-count proof; D109 then D128 correction notices; D112, D117 value check and reader version per release; OD-293 to OD-353 as listed in the spec table.
 
-**Abhay, 26 Dec:** work values out ourselves rather than depend on CG (10:52 IST), and add the five rules of §3A to this spec (10:56 IST). He says the module 3 discussion is not final. This overtakes the part of D130 point 5 that would show CG's figure for these fields within 24 hours of opening; D130 as a whole still waits for his yes.
+**Abhay, 26 Dec morning:** work values out ourselves rather than depend on CG (10:52 IST), and add the five rules of §3A to this spec (10:56 IST). This overtakes the part of D130 point 5 that would show CG's figure for these fields within 24 hours of opening; D130 as a whole still waits for his yes.
 
-**[Open] with Abhay:**
+**Later on 26 Dec:** D143 (release comparison replaces the hand check), D145 (source labels), D146 (his order of work; no Claude or paid value), D147 (CG as last step under a check).
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q1 | For a page our reader cannot read, 24 hours before opening: use two Claude checks (§3A)? | Yes, never for net asset value, with each use logged. |
-| Q2 | How many filings must a formula match before it goes live (rule 4)? | At least 20 that print the ratio, including ones with a bonus or split. |
+**[Open] with Abhay:** none in module 3.
+
+**Owed:** decision-table rows in the pull-model spec §0.0.1 for D143 and D145 to D147, with the first code PR that builds them. Until then this file supersedes what OD-368 says about the two-check step.
 
 ## 8. Contradictions found
 
 | # | Between | Recommendation |
 |---|---|---|
 | C1 | D63 (own exchange first for every field) and the running order, which is still document first for price, lot, face value, issue type, registrar, lead managers and more. | Follow D63. The switch belongs to module 1 (source order); change this file's order column when it goes live. |
-| C2 | D71 (a field stays off until its pass mark, and he checks 5 values per PR) and production, where document switches are on after automatic comparison and his 5-value check is still owed. | Ask him to accept the automatic value check (D112) plus a 5-value sample list he can check when he likes. |
-| C3 | D101 (no blank while another site shows a correct value) and D103, OD-332 (CG figures withheld). | His 26 Dec direction: close the gap by reading or calculating, not by copying CG. |
+| C2 | D71 (5 values checked by hand per PR) and production switches already on. | Settled by D143: the release comparison replaces the hand check. |
+| C3 | D101 (no blank while another site shows a correct value) and D103, OD-332 (CG figures withheld). | Settled by D147: CG may show as the last step under the check. The withholds in code still apply until that check is built. |
 | C4 | D109 (apply corrections automatically) and D128 (review queue). | D128. `main` already writes nothing automatically; PR 2279 builds the queue. |
-| C5 | The anchor block prints "Source: Chittorgarh IPO page"; the 20 Dec mockup rule said never to name Chittorgarh; D94 and D118 say a backup value is marked. | Mark it "Backup source" without the site name, on every field. [Proposed] |
+| C5 | Pages name Chittorgarh (anchor, sellers, subscription). | Settled by D145: "From public sources". |
 | C6 | Re-read skips failed documents; D116 and D125 need every field read. | Retry failed and manual-review documents on each new reader version. |
 | C7 | Debt to equity bounds are 0 to 50 in `field-priority-matrix.ts` and 0 to 1000 in the CG reader. | One bound, in one place. |
 | C8 | Manifest ranks documents first for registrar phone; the page shows the SEBI list number where the document prints another. | Document number wins for that IPO; fix the write step. |
 | C9 | The mockup shows the anchor block and selling shareholders on mainboard only; D101 needs them on SME. | SME shows them when proven (D102, D119). He can reverse it. |
-| C10 | The approved plan and `kpi_table.py:5` say EBITDA, ratios and totals are never computed; §3A rule 2 calculates ratios. | Ratios: calculate and label. Totals: still never. EBITDA: printed only for now; calculate later, labelled, only if CG shows it, the filing does not print it, and the formula matches filings that print both (definitions differ on other income). |
-| C11 | D94 makes CG a value source for every figure; §3A rule 5 says CG's number is never copied for the financial figures and ratios; `OD-296` code still fills ROE, RoCE and NAV from CG, only where the filing prints the same figure (OD-321, OD-327). | Rule 5 is the later word for these fields. Switch CG's fill off for a field once our reading or calculation is live for it; D94 stays for the simpler fields. |
-| C12 | The proposed two-check step uses Claude; D92 records the second-reader test failed (8 wrong of 87, all pre-bonus NAV) and was dropped. | Allow it only for non-NAV figures with two agreeing checks and totals, as proposed; log each use. |
+| C10 | The approved plan and `kpi_table.py:5` say EBITDA, ratios and totals are never computed; rule 2 calculates ratios. | Ratios (NAV, ROE, debt to equity): calculate and label. EBITDA, RoCE and totals: printed only. |
+| C11 | D94 (CG value source for every figure) and D133 rule 5 (never copied). | Settled by D147. `OD-296` code fills ROE, RoCE and NAV from CG only where the filing prints the same figure (OD-321, OD-327). |
+| C12 | A proposed Claude second reader, against D92's failed test. | Settled by D146: none. |
 
 ## 9. What is left, by kind
 
@@ -1042,7 +1077,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 |---|---|
 | Waiting only for a release or re-read | about, strengths, objects, reservation %, fresh issue, offer for sale, market maker, employee discount note, revenue to profit after tax (part) |
 | Build needed, no discussion | post-offer holding from the advert; post-issue shares and market cap from the advert; category counts; borrowings wrapped labels; anchor retry and scanned reports; statement, KPI and text-section cells the reader misses; read-but-not-shown; failed-document retry; fixed-price lot rows; repeated address text; double P/E; registrar phone |
-| Calculation to build, once the discussion closes (§3A rules 2 to 4) | NAV, return on equity, debt to equity, price to book (through NAV) |
-| Not decided: EBITDA where not printed (not in the five rules; C10, printed only for now) | EBITDA |
+| Calculation to build (§3A rules 2 to 4) | NAV, return on equity, debt to equity, price to book (through NAV) |
+| Printed only for now | EBITDA, RoCE |
 | Reading fault, not a calculation | profit, reserves, net worth, borrowings, total assets |
 | Nothing open | price band, lot, minimum investment, face value, issue type, open, close and listing dates, UPI cut-off, registrar name, lead managers |
