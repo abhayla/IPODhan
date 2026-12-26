@@ -278,7 +278,9 @@ export interface DocumentFilingDateWriter {
    * F-245: with `documentId` the ONE row of that id (and this IPO and type) is updated; without
    * it only the IPO's RHP row(s) by type, the price band ad's case (the ad prints the RHP's date).
    */
+  /** `onlyIfBlank`: a price-band ad repeats the RHP's date; it never replaces the one the RHP row holds. */
   setFilingDate(args: {
+    onlyIfBlank?: boolean;
     ipoId: string;
     docType: FilingDocType;
     filingDate: string;
@@ -4586,7 +4588,12 @@ export async function persistFilingExtraction(
   const rhpFilingDate = toIsoOrUndefined(trusted(extraction, 'rhp_filing_date'));
   const ownCoverDate = options.docType !== 'PRICE_BAND_AD';
   const ownDocumentId = ownCoverDate ? (options.documentId ?? undefined) : undefined;
-  if (rhpFilingDate !== undefined && ownCoverDate && !ownDocumentId && options.docType !== 'RHP') {
+  // Row E-rhp-filed-date-wrong: OCR of a scanned advert drops digits ("December 11" read as
+  // "December 1"), and nothing on the advert proves the day, so that read is not stored.
+  const scannedAdvert = !ownCoverDate && extraction.fields?.rhp_filing_date?.source_text === 'OCR';
+  if (rhpFilingDate !== undefined && scannedAdvert) {
+    skippedNoColumn.push('rhp_filing_date (scanned advert; the RHP cover states its own date)');
+  } else if (rhpFilingDate !== undefined && ownCoverDate && !ownDocumentId && options.docType !== 'RHP') {
     skippedNoColumn.push(`rhp_filing_date (${options.docType} cover date with no document id; not written)`);
   } else if (rhpFilingDate !== undefined) {
     receiptFields.push(receipt('documents', 'filingDate', rhpFilingDate));
@@ -4602,14 +4609,14 @@ export async function persistFilingExtraction(
           updatedRows = await deps.documentFilingDateWriter.setFilingDate(
             ownDocumentId
               ? { ipoId, docType: options.docType, filingDate: rhpFilingDate, documentId: ownDocumentId }
-              : { ipoId, docType: 'RHP', filingDate: rhpFilingDate }
+              : { ipoId, docType: 'RHP', filingDate: rhpFilingDate, ...(!ownCoverDate && { onlyIfBlank: true }) }
           );
           if (updatedRows > 0) await trackField('documents', 'filingDate');
         }
         if (updatedRows > 0) bump(written, 'documents', updatedRows);
         else
           skippedNoColumn.push(
-            `rhp_filing_date (no stored ${ownDocumentId ? `${options.docType} documents row ${ownDocumentId}` : 'RHP documents row'} to update)`
+            `rhp_filing_date (no stored ${ownDocumentId ? `${options.docType} documents row ${ownDocumentId}` : ownCoverDate ? 'RHP documents row' : 'RHP documents row without a date'} to update)`
           );
       }
     }

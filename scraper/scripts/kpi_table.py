@@ -820,6 +820,55 @@ def _says_bonus(lines, n):
     return bool(_SAYS_BONUS.search(lines[n] + " " + ("" if re.search(r"\d\.\d", below) else below)))
 
 
+# A share bonus or split changes the net asset value per share, so filings then print it twice.
+_CAPITAL_CHANGE = re.compile(r"\bbonus\b|sub-?division|stock\s+split|split\s+of\s+(?:the\s+)?(?:equity\s+)?shares?", re.I)
+_NAV_WORDS = re.compile(r"net\s+asset\s+value|\bnav\b", re.I)
+_FIRST_DECIMAL = re.compile(r"\(?-?\d[\d,]*\.\d")
+# The label of the row sits on the line above when the figure line holds only its unit.
+_UNIT_ONLY = re.compile(r"^\s*(?:in\s+)?(?:\(?\s*(?:₹|rs\.?|inr)\s*\)?)?\s*$", re.I)
+_LABEL_GOES_ON = re.compile(r"^\s*(?:[–—-]\s*)?\(?\s*adjusted\b|^\s*[–—]", re.I)
+_NOT_THE_BONUS_ADJUSTMENT = re.compile(r"un-?adjusted|revaluation", re.I)
+
+
+def _adjusted_nav_rows(lines):
+    """(line number, label, figures text) of every net asset value row the filing labels "Adjusted"."""
+    for n, line in enumerate(lines):
+        first = _FIRST_DECIMAL.search(line)
+        if not first:
+            continue
+        head = line[:first.start()]
+        below = next((x for x in lines[n + 1:n + 3] if x.strip()), "")
+        if _NAV_WORDS.search(head):
+            label = head + (" " + below if _LABEL_GOES_ON.match(below) else "")
+        elif _UNIT_ONLY.match(head):
+            above = next((x for x in reversed(lines[max(0, n - 2):n]) if x.strip()), "")
+            if _FIRST_DECIMAL.search(above) or not _NAV_WORDS.search(above):
+                continue
+            label = above + (" " + below if not _FIRST_DECIMAL.search(below) else "")
+        else:
+            continue
+        if re.search(r"\badjusted\b", label, re.I) and not (
+                _NOT_THE_BONUS_ADJUSTMENT.search(label) or _PRE_BONUS.search(label)):
+            yield n, label.strip(), line[first.start():]
+
+
+def prefer_adjusted_nav(reads):
+    """Where the filing prints an adjusted net asset value, a figure that does not match it is the one from
+    before the bonus or split and is dropped: the year shows the adjusted figure or nothing."""
+    adjusted = [r for r in reads if r[0] == "navAdjusted"]
+    if not adjusted:
+        return reads
+    out = []
+    for r in reads:
+        if r[0] == "nav" and not any(a[1] in (r[1], None) and _same(a[2], r[2], False) for a in adjusted):
+            continue
+        if r[0] != "navAdjusted":
+            out.append(r)
+        elif r[1] is not None:
+            out.append(("nav",) + r[1:])
+    return out
+
+
 def _rows(page_texts):
     """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
     issuer = _issuer_key(page_texts)
@@ -828,6 +877,7 @@ def _rows(page_texts):
     yield from _capitalisation_totals(page_texts, sums)
     yield from sums
     yield from _confirmed_totals(page_texts, issuer, sums)
+    capital_changed = any(_CAPITAL_CHANGE.search(text or "") for _page, text in page_texts)
     for page, text in page_texts:
         if not text or not re.search(r"20\d{2}", text) or _UNRESTATED_SOURCE.search(text):
             continue
@@ -849,6 +899,15 @@ def _rows(page_texts):
                     if value is not None:
                         if not _pro_forma(lines, n, before):
                             yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
+        for n, label, figure_text in _adjusted_nav_rows(lines) if capital_changed else ():
+            values = _values(figure_text, False)
+            if values is None or _pro_forma(lines, n, before):
+                continue
+            # A row whose columns cannot be dated still says which figures are the adjusted ones.
+            columns = _header_columns(lines, n, len(values), _HEADER_LINES, issuer) or [None] * len(values)
+            for period, value in zip(columns, values):
+                if value is not None:
+                    yield "navAdjusted", period, value, basis, page, n, label, False, False
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 if key == "totalBorrowing" and subsidiary:
@@ -903,7 +962,7 @@ def read_period_figures(page_texts, reads=None):
     counts for the stated one, so it can prove it but never makes a second set of its own.
     """
     seen = {}
-    reads = list(_rows(page_texts) if reads is None else reads)
+    reads = prefer_adjusted_nav(list(_rows(page_texts) if reads is None else reads))
     borrowings = [r for r in reads if r[0] == "totalBorrowing"]
     for key, period, value, basis, page, n, quote, money, statutory in reads:
         if key != "totalBorrowing":

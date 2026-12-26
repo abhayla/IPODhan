@@ -122,6 +122,15 @@ No Claude or paid service reads a page [Abhay D146]; an earlier proposal for two
 
 **Other values CG shows that we could calculate:** public holding (100 - promoter and group), price to book after the issue (needs net worth after the issue, which the filing does not give: leave out unless proven), P/E and EPS before the issue (same as the latest-year figures: no new field), issue shares by category (percentage x net offer, only when the filing states the count rule; never from exchange bid books).
 
+### 3B. Date the RHP was filed ("RHP filed" in the timeline)
+
+- **Means:** the date printed on the RHP's own cover. A price-band advert repeats it and only fills a blank; it never replaces the date the RHP row holds. A date OCR read off a scanned advert is not stored.
+- **Found case (row E-rhp-filed-date-wrong, 26 Dec):**
+  - Case: Ujin Pharma showed 1 Dec 2026; the RHP cover says 11 Dec 2026.
+  - Cause: OCR of the scanned advert read "December 11" as "December 1", and the advert's write replaced the RHP cover's date.
+  - Expected: the RHP cover date stands.
+  - Test: `scraper/tests/unit/services/filing-persister.test.ts` (4b) and `filing-persister-drhp-f244-f245.test.ts`.
+
 ## 4. Fields
 
 Per field: meaning, source order, document and first known time, backup and limits, checks before saving, edge cases with the expected result, what a blank means, what differs by type, state today and what is left.
@@ -787,6 +796,11 @@ Per field: meaning, source order, document and first known time, backup and limi
 - **By type:** Same on all three.
 - **State:** Live. Blank without proof: Main 19/32, NSE SME 11/13, BSE SME 9/11.
 - **Left:** 14 of the 77 ratio blanks disagree inside the filing.
+- **Found case (row E-nav-before-bonus, 26 Dec):**
+  - Case: Shree Siddhivinayak showed 264.92, 377.10 and 51.16; its RHP also prints 10.60, 15.08 and 20.47 "Adjusted" (PDF pages 132, 165, 280).
+  - Cause: the adjusted row's label did not match the row reader, so only the row before the bonus was read.
+  - Expected: where the filing mentions a bonus or split and prints a row labelled "Adjusted", a figure that does not match the adjusted row is dropped; the year shows the adjusted figure or nothing.
+  - Test: `scraper/scripts/test_kpi_table_adjusted_nav.py`.
 
 #### `priceToBook` Price to book
 - **Means:** Price / NAV per share, computed at read time (OD-297).
