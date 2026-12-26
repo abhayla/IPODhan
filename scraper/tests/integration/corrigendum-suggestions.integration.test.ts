@@ -16,6 +16,7 @@ import {
   CORRIGENDUM_DISMISSED,
   type CorrigendumPage,
 } from '@ipodhan/shared/services/corrigendum-suggestions';
+import { storeNoticePages } from '../../src/services/corrigendum-reader.js';
 import { readAdminFieldVersion } from '@ipodhan/shared/services/admin-field-write';
 // @ts-expect-error -- plain .mjs module with no type declarations
 import { behaviourConflictPredicate } from '../../../scripts/lib/conflict-reasons.mjs';
@@ -296,5 +297,39 @@ describe.skipIf(!DATABASE_URL)('item 9 (OD-90) — corrigendum suggestions in th
 
     const [closed] = await db.select().from(schema.dataConflicts).where(eq(schema.dataConflicts.id, row.id));
     expect(closed).toMatchObject({ resolvedSource: 'ADMIN', resolutionReason: CORRIGENDUM_ACCEPTED, resolvedBy: 'item9-test-admin' });
+  });
+});
+
+describe.skipIf(!DATABASE_URL)('notice page storage keeps the best reading', () => {
+  const read = (text: string) => storeNoticePages(DOC_A, [{ page: 1, text, ocr: false }] as never, db as never);
+  const stored = async () =>
+    (await db.select({ text: schema.documentPages.text }).from(schema.documentPages)
+      .where(eq(schema.documentPages.documentId, DOC_A))).map((r) => r.text);
+  const clear = () => db.delete(schema.documentPages).where(eq(schema.documentPages.documentId, DOC_A));
+
+  it('a page with text replaces an empty one', async () => {
+    await clear();
+    await read('');
+    await read('The issue closes on 27 August.');
+    expect(await stored()).toEqual(['The issue closes on 27 August.']);
+  });
+
+  it('an empty or blank read never replaces a page with text', async () => {
+    await clear();
+    await read('The issue closes on 27 August.');
+    await read('');
+    await read(' \n\t ');
+    expect(await stored()).toEqual(['The issue closes on 27 August.']);
+  });
+
+  it('a changed text is added as a later reading, and the same text is added once', async () => {
+    await clear();
+    await read('The issue closes on 27 August.');
+    await read('The issue closes on 28 August.');
+    await read('The issue closes on 28 August.');
+    await read('The issue closes on 27 August.');
+    expect(await stored()).toEqual([
+      'The issue closes on 27 August.\n\n--- later reading ---\nThe issue closes on 28 August.',
+    ]);
   });
 });

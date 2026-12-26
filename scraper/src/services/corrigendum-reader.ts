@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, recordCorrigendumSuggestions, type CorrigendumPage, type RecordResult } from '@ipodhan/shared';
 import { documentPages } from '@ipodhan/shared/db/schema';
+import { sql } from 'drizzle-orm';
 import logger from '../utils/logger.js';
 import { EXTRACTOR_BUSY_EXIT_CODE, withLowPriority } from '../utils/low-priority-spawn.js';
 import { pythonBin } from '../utils/python-bin.js';
@@ -79,11 +80,23 @@ export type CorrigendumSuggestionRunner = (args: {
   pdfPath: string;
 }) => Promise<RecordResult>;
 
-async function storeNoticePages(documentId: string, pages: CorrigendumPage[]): Promise<void> {
-  await db
+/**
+ * One row per page, so a later reading must not be dropped or overwrite what is there: text replaces an
+ * empty page, a blank read changes nothing, and different text is added below the earlier reading.
+ */
+export async function storeNoticePages(documentId: string, pages: CorrigendumPage[], database: typeof db = db): Promise<void> {
+  await database
     .insert(documentPages)
     .values(pages.map((p) => ({ documentId, pageNumber: p.page, text: p.text })))
-    .onConflictDoNothing();
+    .onConflictDoUpdate({
+      target: [documentPages.documentId, documentPages.pageNumber],
+      set: {
+        text: sql`CASE WHEN ${documentPages.text} ~ '\\S'
+          THEN ${documentPages.text} || E'\\n\\n--- later reading ---\\n' || excluded.text
+          ELSE excluded.text END`,
+      },
+      setWhere: sql`excluded.text ~ '\\S' AND position(excluded.text in ${documentPages.text}) = 0`,
+    });
 }
 
 /** Read one stored corrigendum and record its suggestions. Idempotent per document. */
