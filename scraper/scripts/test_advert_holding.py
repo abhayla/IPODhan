@@ -48,7 +48,10 @@ def test_oswal_holding_is_the_total_of_promoters_and_group_not_one_persons_row()
     assert value(out, "promoter_group_holding_post_pct_at_floor") == 74.45
     assert value(out, "promoter_group_holding_post_pct_at_cap") == 75.03
     assert value(out, "promoter_holding_post_pct_at_cap") == 52.83
-    assert value(out, "promoter_shares_held") == 114808452
+    # 60.74% promoters + 32.26% group = 93.00%: the count covers the same holders.
+    a, b = P.advert_table([(2, OSWAL)])["promoters"], P.advert_table([(2, OSWAL)])["group"]
+    assert value(out, "promoter_shares_held") == a[0][0] + b[0][0]
+    assert value(out, "promoter_shares_held") > 114808452
 
 
 def test_a_price_band_never_gives_one_figure_after_the_issue():
@@ -71,6 +74,14 @@ def test_without_the_total_rows_one_persons_row_is_not_saved():
     for name in ("promoter_shares_held", "promoter_holding_pre_pct", "promoter_holding_post_pct_at_cap",
                  "promoter_group_holding_post_pct_at_cap"):
         assert value(out, name) is None
+
+
+def test_a_count_of_the_promoters_alone_is_left_blank_with_its_reason():
+    """No group total in the advert: the one count it prints cannot stand beside a promoters-and-group holding."""
+    text = "1. Puneet Talera 57,404,226 30.37 57,404,226 26.21 57,404,226 26.42\nTotal (A) 57,404,226 30.37 57,404,226 26.21 57,404,226 26.42"
+    out = fields(text, promoters="OUR PROMOTER: PUNEET TALERA")
+    assert value(out, "promoter_shares_held") is None
+    assert out["promoter_shares_held"]["check"]["detail"] == "advert_prints_the_promoters_count_only"
 
 
 def test_a_total_that_is_not_its_count_over_the_capital_is_refused():

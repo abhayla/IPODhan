@@ -305,8 +305,8 @@ describe('extract_filing — Deepa Jewellers price band advertisement (captured 
   });
 
   // The advert names three promoters, so one promoter's row (the oracle's) is not the promoters' holding:
-  // the figures come from the advert's own "Sub Total (A)" row (E-live-wrong-values-1224).
-  const FROM_TOTAL_ROW: Record<string, number> = { promoter_shares_held: 81985000, promoter_holding_pre_pct: 99.98, promoter_holding_post_pct_at_cap: 72.96 };
+  // the figures come from the advert's own total rows, the count covering (A) and (B) (E-live-wrong-values-1224).
+  const FROM_TOTAL_ROW: Record<string, number> = { promoter_shares_held: 81999800, promoter_holding_pre_pct: 99.98, promoter_holding_post_pct_at_cap: 72.96 };
 
   it('every oracle field matches the printed advertisement', (ctx) => {
     if (!pythonAvailable) return ctx.skip();

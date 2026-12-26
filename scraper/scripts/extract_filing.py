@@ -1937,12 +1937,14 @@ def _broken_amounts(line):
 
 
 def _emit_advert_table_holding(emit, table, floor, cap):
-    """The advert table's own totals: the promoters' (A) for the single-class fields, and promoters plus
-    group for the page's holding, the same basis the offer document's table gives. The figure after the
+    """The advert table's own totals: the promoters' (A) for the single-class percentages, and promoters plus
+    group for the share count and the page's holding, the same basis the offer document's table gives. The figure after the
     issue is kept at each end of the price band; it is one figure only when the offer has one price."""
     page, a = table["page"], table["promoters"]
     check = "advert_total_is_count_over_capital"
-    emit.put("promoter_shares_held", a[0][0], page, check, (True, "total (A) %d" % a[0][0]))
+    # The count stands beside the promoters-and-group percentage, so it covers the same holders.
+    held = a[0][0] + table["group"][0][0]
+    emit.put("promoter_shares_held", held, page, check, (True, "total (A) %d + (B) %d" % (a[0][0], table["group"][0][0])))
     emit.put("promoter_holding_pre_pct", a[0][1], page, check, (True, "%s" % a[0][1]))
     emit.put("promoter_holding_post_pct_at_cap", a[2][1], page, check, (True, "%s" % a[2][1]))
     for name, column in (("promoter_group_holding_pre_pct", 0), ("promoter_group_holding_post_pct_at_floor", 1),
@@ -2639,6 +2641,10 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             shares_held = pre_pct = post_pct_cap = None
             emit.refuse("promoter_shares_held", split_count, sh_page, "promoter_shares_plausible",
                         "promoter_shares_below_%d" % MIN_PROMOTER_SHARES)
+        elif unreason is None and shares_held is not None:
+            # No group total was read, so this count may leave out holders the page's percentage includes.
+            emit.refuse("promoter_shares_held", shares_held, sh_page, "holders_do_not_match_the_percentage",
+                        "advert_prints_the_promoters_count_only")
         elif unreason is None:
             emit.put("promoter_shares_held", shares_held, sh_page, "promoter_shares_positive",
                      judge(shares_held is not None, shares_held is not None and shares_held > 0,
