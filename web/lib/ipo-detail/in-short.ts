@@ -74,7 +74,8 @@ export function buildInShort(i: InShortInput): string {
   const band = i.priceRangeMin || i.priceRangeMax ? (fixedPrice ? formatPriceBand(i.priceRangeMax ?? i.priceRangeMin, i.priceRangeMax ?? i.priceRangeMin) : formatPriceBand(i.priceRangeMin, i.priceRangeMax)) : blank.price;
   const lot = i.lotSize ? `${i.lotSize.toLocaleString('en-IN')} shares` : blank.lot;
   const first = `${i.companyName} is a ${seg}${issueKind(i.issueType)} ${size}${shareMix(i.freshIssue, i.ofsIssue)}.`;
-  // A withdrawn or delisted offer has no schedule to describe.
+  // A pulled offer has no schedule to describe and nothing to apply to.
+  if (i.status === 'POSTPONED') return `${first} This IPO has been postponed.`;
   if (i.status === 'WITHDRAWN' || i.status === 'DELISTED') return first;
   const today = i.todayIst ?? istDayIso(new Date());
   const done = i.status === 'LISTED';

@@ -11,6 +11,7 @@
  * Service → Repository (not Service → HTTP → API → Repository)
  */
 
+import { hasCalendarEvents } from '@/lib/ipo-detail/pulled-status';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
@@ -173,7 +174,7 @@ export async function getSMEIPOEvents(
     const holidays = await holidayRepository.findByYear(year);
 
     // Aggregate IPO events by date
-    smeIPOs.forEach((ipo) => {
+    smeIPOs.filter((ipo) => hasCalendarEvents(ipo.status)).forEach((ipo) => {
       // Parse dates from IPO
       const openDate = parseDate(ipo.openDate);
       const closeDate = parseDate(ipo.closeDate);

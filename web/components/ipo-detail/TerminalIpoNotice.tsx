@@ -14,9 +14,9 @@
 import { AlertTriangle } from 'lucide-react';
 import { formatIPODate } from '@/lib/utils/date-formatter';
 
-export type TerminalStatus = 'WITHDRAWN' | 'DELISTED';
+export type TerminalStatus = 'WITHDRAWN' | 'POSTPONED' | 'DELISTED';
 
-const TERMINAL_STATUSES: ReadonlySet<string> = new Set(['WITHDRAWN', 'DELISTED']);
+const TERMINAL_STATUSES: ReadonlySet<string> = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
 
 export function isTerminalNoticeStatus(status: string | null | undefined): boolean {
   return TERMINAL_STATUSES.has((status || '').toUpperCase());
@@ -32,8 +32,16 @@ export function TerminalIpoNotice({ status, delistedAt }: TerminalIpoNoticeProps
   const upper = (status || '').toUpperCase();
   if (!isTerminalNoticeStatus(upper)) return null;
 
+  const word = upper === 'DELISTED' ? 'Delisted' : upper === 'POSTPONED' ? 'Postponed' : 'Withdrawn';
+  // A postponed offer may come back, so it reads as a caution rather than a dead issue.
+  const tone =
+    upper === 'POSTPONED'
+      ? 'border-amber-200 bg-amber-50 text-amber-900'
+      : 'border-red-200 bg-red-50 text-red-800';
   const message =
-    upper === 'DELISTED'
+    upper === 'POSTPONED'
+      ? 'This IPO was postponed and is not open for applications. New dates will appear here once announced.'
+      : upper === 'DELISTED'
       ? delistedAt
         ? `This company was delisted on ${formatIPODate(delistedAt, { includeTimezone: true })} and no longer trades on any exchange. The figures below are kept as a historical record and are not updated.`
         : 'This company was delisted and no longer trades on any exchange. The figures below are kept as a historical record and are not updated.'
@@ -42,14 +50,12 @@ export function TerminalIpoNotice({ status, delistedAt }: TerminalIpoNoticeProps
   return (
     <div
       role="status"
-      className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-      aria-label={upper === 'DELISTED' ? 'Delisted notice' : 'Withdrawn notice'}
+      className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${tone}`}
+      aria-label={`${word} notice`}
     >
       <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
       <p>
-        <span className="font-semibold">
-          {upper === 'DELISTED' ? 'Delisted.' : 'Withdrawn.'}
-        </span>{' '}
+        <span className="font-semibold">{word}.</span>{' '}
         {message}
       </p>
     </div>

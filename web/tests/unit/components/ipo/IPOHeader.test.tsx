@@ -122,3 +122,15 @@ describe('IPOHeader exchange chip', () => {
     expect(screen.getByText('BSE + NSE · ACME')).toBeInTheDocument();
   });
 });
+
+describe('IPOHeader status badge for a pulled IPO', () => {
+  it.each([
+    ['POSTPONED', 'Postponed'],
+    ['WITHDRAWN', 'Withdrawn'],
+    ['DELISTED', 'Delisted'],
+  ] as const)('reads %s as the plain word %s', (status, label) => {
+    render(<IPOHeader ipo={{ ...mockIPO, status }} />);
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(status)).not.toBeInTheDocument();
+  });
+});
