@@ -8,6 +8,10 @@ import { existsSync, readFileSync } from 'node:fs';
 const SHARED_LIST = new URL('../../web/lib/ipo-detail/blank-reason.ts', import.meta.url);
 const COPY = {
   NOT_ANNOUNCED_YET: 'Not announced yet',
+  AWAITS_FINAL_PRICE: 'Set once the final issue price is fixed',
+  AWAITS_FINAL_PROSPECTUS: 'Awaiting the final prospectus',
+  NO_FINAL_PROSPECTUS: 'We do not have the final prospectus yet',
+  NO_OFFER_DOCUMENT: 'We do not have the RHP or Prospectus yet',
   NOT_APPLICABLE: 'Not applicable to this IPO',
   NOT_IN_FILING: 'Not stated in the offer document',
   UNCONFIRMED: 'Not confirmed yet',
@@ -197,7 +201,7 @@ export function notApplicable(key, { today, segment, status, openDate, listingDa
   return null;
 }
 
-const PROVEN = new Set(['NOT_ANNOUNCED_YET', 'NOT_APPLICABLE', 'NOT_IN_FILING']);
+const PROVEN = new Set(['NOT_ANNOUNCED_YET', 'AWAITS_FINAL_PRICE', 'AWAITS_FINAL_PROSPECTUS', 'NOT_APPLICABLE', 'NOT_IN_FILING']);
 // No page, live or rendered with every switch on, has ever printed these: neither a pass nor a fail.
 export const NOT_MEASURABLE = new Set(['marketMakerName']);
 export const PASS = new Set(['value', 'not_applicable', 'valid_reason']);
