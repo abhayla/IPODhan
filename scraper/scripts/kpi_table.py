@@ -75,10 +75,22 @@ _CASH_STATEMENT = re.compile(
     r"(?:restated|summary)[^\n]{0,60}cash\s*flows?", re.I)
 
 
+def _damaged_cash(rest):
+    """A cash flow row whose figures lost a bracket or were cut apart ("7 0.98" for 70.98)."""
+    text = _normalize_numbers(rest)
+    start = re.search(r"\(?-?\d", text)
+    figures = text[start.start():] if start else ""
+    return figures.count("(") != figures.count(")") or bool(re.search(r"(?<![\d.,])\d\s+\(?\d[\d,]*\.\d", figures))
+
+
 def _unsigned_outflow(label, values):
     """A row labelled only as money used, with no bracket or minus anywhere on it, does not show its direction."""
     text = label.lower()
     used = re.search(r"\bused\b|utili[sz]ed|outflow", text)
+    # "used in/(generated from)": the brackets name the inflow, so a plain figure is money used.
+    if used and re.search(r"\(\s*(?:generated|provided|inflow|from\b)", text) \
+            and not re.search(r"\(\s*(?:used|utili[sz]ed|outflow)", text):
+        return True
     # "from / (used in)" names both directions; "outflow from operating" and "used in from operating" do not.
     both = re.search(r"generated|provided|\binflow|\bfrom\b(?!\s*operating)", text)
     return all(v is None or v >= 0 for v in values) and bool(used) and not both
@@ -185,8 +197,10 @@ def _values(rest, money):
         m = pattern.match(token)
         if not m:
             return None
+        if bool(m.group(1)) != bool(m.group(3)):
+            return None  # "(2,079.89": a bracket is lost, so the sign is not known
         value = float(m.group(2).replace(",", ""))
-        out.append(-abs(value) if m.group(1) and m.group(3) else value)
+        out.append(-abs(value) if m.group(1) else value)
     return out if len(out) >= 2 else None
 
 
@@ -935,7 +949,7 @@ def _rows(page_texts):
                     continue
                 rest = line[m.end():].lstrip("”\"'’)")
                 values = _values(rest, money)
-                if values is None or (money and unit not in UNIT_CRORE):
+                if values is None or (money and unit not in UNIT_CRORE) or (key == "opCashFlow" and _damaged_cash(rest)):
                     continue
                 columns = _header_columns(lines, n, len(values), _STATEMENT_LINES if money else _HEADER_LINES, issuer)
                 if columns is None:
@@ -977,6 +991,11 @@ def read_period_figures(page_texts, reads=None):
             seen.setdefault((key, period), []).append((value, basis, page, n, quote, money, statutory))
     stated = {b for reads in seen.values() for _v, b, *_r in reads if b}
     figures, refused = {}, []
+    # A ratio two places print differently for one year may be two definitions; for that ratio only the
+    # exact same figure ("1.61", never "1.60" beside it) counts as a second printing.
+    disputed = {key for (key, _period), found in seen.items()
+                if any(not r[5] and not r[6] and any(not o[6] and o[1] == r[1] and not _same(r[0], o[0], False)
+                                                     for o in found) for r in found)}
     for (key, period), reads in seen.items():
         # A confirm-only read never says which set of accounts a figure belongs to.
         bases = sorted(stated & {r[1] for r in reads if not r[6]}) or [None]
@@ -990,6 +1009,8 @@ def read_period_figures(page_texts, reads=None):
             if any(not _same(first[0], r[0], r[5]) for r in own[1:]):
                 refused.append((key, period, basis, "printed_values_differ"))
                 continue
+            if key in disputed:
+                group = [r for r in group if abs(first[0] - r[0]) <= 0.0005]
             if _places(group) < 2:
                 refused.append((key, period, basis, "printed_once"))
                 continue
@@ -1101,9 +1122,8 @@ def period_rows(page_texts, reads=None):
         if not decides and not set(sets.get(None, {})) - {"opCashFlow"}:
             decides = stated
         basis = decides[0] if decides else None
+        # A cash flow of a named set of accounts never joins figures whose set is not known.
         cells = {**sets.get(None, {}), **sets.get(basis, {})}
-        if basis is None and stated and "opCashFlow" in sets[stated[0]]:
-            cells.setdefault("opCashFlow", sets[stated[0]]["opCashFlow"])
         by_period[period] = (basis, cells)
     by_period = {p: (b, _plausible(_fits_balance_sheet(c))) for p, (b, c) in by_period.items()}
     rows = []

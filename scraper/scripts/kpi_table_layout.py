@@ -679,7 +679,7 @@ def position_rows(pages):
                 if values is None and not money and not _NOT_THE_RATIO.search(rest):
                     # A unit word or a written-out formula between the name and the figures.
                     values = K._values(" ".join(w[4] for w in split_row(patched[n])[1]), money)
-                if values is None:
+                if values is None or (key == "opCashFlow" and K._damaged_cash(rest)):
                     continue
                 columns = value_columns(split_row(patched[n])[1], money)
                 if columns is None or len(columns) < len(values):

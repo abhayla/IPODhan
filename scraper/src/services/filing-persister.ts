@@ -3727,7 +3727,9 @@ export async function persistFilingExtraction(
         const rowUnit = (prior ? asStatementUnit(prior.unit as StatementUnit) : null) ?? unitEnum ?? 'CRORE';
         const toRowUnit = (v: number, from: string | null): number =>
           convertUnit(v, asStatementUnit(from as StatementUnit) ?? rowUnit, rowUnit);
-        for (const column of BALANCE_COLUMNS) {
+        // The cash flow can arrive here alone (the statement series did not carry it): judge it too.
+        for (const column of [...BALANCE_COLUMNS, 'opCashFlow'] as const) {
+          if (column === 'opCashFlow' && figures.some((f) => f.rowKey === rowKey && f.column === column)) continue;
           const value = period.values[column];
           const rank = rankOf(rowKey, column);
           if (value === undefined || rank.keepStored) continue;

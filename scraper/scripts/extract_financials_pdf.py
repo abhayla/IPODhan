@@ -467,6 +467,8 @@ def _align_factory(column_fy, annual_years):
     exactly that.
     """
     ncols = len(column_fy)
+    # A row carrying only the annual cells fills them in the heading's own order, which may run oldest first.
+    in_column_order = [y for y in column_fy if y is not None]
     NOTE_TOKEN = re.compile(r"^\(?\d{1,2}\)?$")
 
     def align(line):
@@ -484,7 +486,7 @@ def _align_factory(column_fy, annual_years):
                 tail = vals[-ncols:]
                 return {column_fy[i]: tail[i] for i in range(ncols) if column_fy[i] is not None}
         if len(vals) == len(annual_years):  # row carries only the annual columns
-            return {annual_years[i]: vals[i] for i in range(len(vals))}
+            return {in_column_order[i]: vals[i] for i in range(len(vals))}
         return None
 
     return align
@@ -556,7 +558,7 @@ def _parse_pnl_page(text):
         return None
     if stacked is not None:
         column_fy = stacked
-        annual_years = [y for y in column_fy if y is not None]
+        annual_years = sorted((y for y in column_fy if y is not None), reverse=True)
         return _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table)
     year_header = None
     for i in range(len(window) - 1, -1, -1):
@@ -583,8 +585,68 @@ def _parse_pnl_page(text):
     # the sentence names periods the table may not print.
     if prose and interim and _PART_PERIOD.search("\n".join(window)):
         return None
-    column_fy = ([None] * interim) + annual_years
+    column_fy = _columns_as_headed(year_header, interim, annual_years)
+    if column_fy is None:
+        return None
     return _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table)
+
+
+# Words and dates that head a part-period column.
+_PART_HEADING = re.compile(
+    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|\d{1,2})[\s-]*months?\b|\bperiod\s+end(?:ed|ing)\b|"
+    r"\bhalf[\s-]*year|\bquarter\b|\bstub\b|"
+    r"\b(?:January|February|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?!\d)|"
+    r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|April|May|June|July|August|September|October|November|December)\b",
+    re.I)
+_DECEMBER_DATE = re.compile(
+    r"(?:December\s+31(?:st)?,?|\b31(?:st)?\s+December,?)\s*(?:20\d{2})?", re.I)
+
+
+def _annual_positions(header, years):
+    """[(position, fiscal year)] of every full-year heading in `header`, left to right."""
+    def blank(m):
+        return re.sub(r"[^\n]", " ", m.group(0))
+
+    text = _DECEMBER_DATE.sub(blank, OTHER_STUB.sub(blank, header))
+    found = []
+    for rx in (MARCH, MARCH_LOOSE, FY_SINGLE):
+        found += [(m.start(1), int(m.group(1))) for m in rx.finditer(text)]
+    for rx in (FY_RANGE, BARE_YEAR_RANGE):
+        found += [(m.start(1), _fy_end_year(m.group(1), m.group(2))) for m in rx.finditer(text)]
+    return sorted({(at, y) for at, y in found if y in years})
+
+
+def _columns_as_headed(header, interim, annual_years):
+    """column_fy in the order the heading prints its columns, or None when that order cannot be read.
+
+    Years take the printed order, newest or oldest first. A part period named after the last year on the
+    year line stands on the right; named between two years, or on both sides, the order is not known. With
+    no sign either way it stands on the left only when the years run newest first (date order).
+    """
+    found = _annual_positions(header, set(annual_years))
+    printed = list(dict.fromkeys(y for _at, y in found))
+    newest_first = printed == annual_years
+    if not newest_first and printed != annual_years[::-1]:
+        return None
+    left = right = False
+    start = 0
+    for line in header.split("\n"):
+        here = [at - start for at, _y in found if start <= at < start + len(line)]
+        start += len(line) + 1
+        if not here:
+            continue
+        for m in _PART_HEADING.finditer(line):
+            if m.start() < min(here):
+                left = True
+            elif m.start() > max(here):
+                right = True
+            else:
+                return None
+    if right:
+        return None if left or not interim else printed + [None] * interim
+    if interim and not left and not newest_first:
+        return None
+    return [None] * interim + printed
 
 
 # Item 46 round 2 (OD-165, §5.6 C): a mainboard restated summary often STACKS its
@@ -1556,8 +1618,14 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
         "weightedShares": weighted_shares,
         "isKpiTable": is_kpi_table,
         # Leading part-period columns the header names (part_period_pnl.py reads them).
-        "partColumns": column_fy.index(annual_years[0]) if annual_years and annual_years[0] in column_fy else 0,
+        "partColumns": _leading_part_columns(column_fy, annual_years),
     }
+
+
+def _leading_part_columns(column_fy, annual_years):
+    """How many part-period columns stand left of the years, when the years run newest first; else 0."""
+    parts = len(column_fy) - len(annual_years)
+    return parts if column_fy == [None] * parts + annual_years else 0
 
 
 # --------------------------------------------------------------------------- #

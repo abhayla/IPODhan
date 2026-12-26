@@ -474,6 +474,14 @@ describe('balance-sheet figures the final document prints on the same year rows'
     expect(Number(s.table.get(2022)?.totalAssets)).toBeGreaterThan(0);
   });
 
+  it('hold an operating cash flow about 10x from the draft that only the period rows carry', async () => {
+    const rows = DRAFT_ROWS.map((r) => ({ ...r, opCashFlow: r.fiscalYear === 2025 ? '5000.00' : null }));
+    const s = makeDeps({ rows, statements: statementReceipts('DRHP', rows) });
+    const cash = f([{ fiscalYear: 2025, periodEnd: '2025-03-31', partYear: false, isConsolidated: false, opCashFlow: 500 }]);
+    await persist(s.deps, extraction({ revenue_by_fy: series(125966.1, 66604.88, 135944.79), period_figures: cash }), 'RHP');
+    expect(s.table.get(2025)?.opCashFlow ?? null).toBeNull();
+  });
+
   it('are not written back by a draft read after the final document', async () => {
     const s = makeDeps({ rows: [], statements: [], financial: [], finalRead: true });
     await persist(s.deps, extraction({ revenue_by_fy: f(null, false), period_figures: periods(2025) }), 'DRHP');
