@@ -129,6 +129,16 @@ async function main(): Promise<number> {
     return wrote;
   };
   const split = makeFreshOfsJobDeps(base, writer, { upsertConflict: async () => undefined }, protect);
+  // Test seam beside --report-file: saved issue pages (url -> html), so the page proof runs without a network.
+  const pageFile = collectFlagValues(process.argv, '--page-file')[0];
+  if (pageFile) {
+    if (process.argv.includes('--allow-prod')) throw new Error('--page-file is a test seam: refused with --allow-prod');
+    const pages = JSON.parse(fs.readFileSync(pageFile, 'utf8')) as Record<string, string>;
+    split.readIssuePage = async (url) => {
+      if (!(url in pages)) throw new Error(`no saved page for ${url}`);
+      return pages[url];
+    };
+  }
   if (REPAIR_NET) {
     const liveRefresh = split.refreshFreshOfsFromOwnReport;
     const liveBlank = split.blankOwnPair;

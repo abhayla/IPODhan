@@ -22,6 +22,7 @@ const FIXTURES: Record<string, [string, string]> = {
   'yr82-date-off': ['Yr82 Gamma Gadgets Limited', '2025-12-15'],
   'yr82-locked': ['Yr82 Delta Gadgets Limited', '2025-12-16'],
 };
+const PAGE_URL = 'https://www.chittorgarh.com/ipo/yr82-sigma-films-ipo/939999/';
 // A stored row with NO open date (a draft-stage relaunch) and the same company's older list row.
 const NO_DATE_SLUG = 'yr82-no-open-date';
 let nextPage = 938000;
@@ -140,18 +141,23 @@ describe.skipIf(!DATABASE_URL)('fill-issue-type-fresh-ofs-from-report82-years on
     fs.writeFileSync(reportFile, JSON.stringify([...REPORT, {
       ...listRow('Yr82 Sigma Films', '2025-12-09'), 'Issue Category': 'SME', 'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': '27.80',
       'Fresh Capital (Rs.cr.)': '26.39', 'Offer for sale (Rs.cr.)': '', 'Issue Amount (Rs.cr.)': '26.39',
+      Company: `<a href="${PAGE_URL}">Yr82 Sigma Films IPO</a>`,
     }]));
+    // OD-366: the repair writes only what the issue's own page proves (50,720 market maker shares at Rs 278).
+    const pageFile = path.join(path.dirname(reportFile), 'pages.json');
+    fs.writeFileSync(pageFile, JSON.stringify({ [PAGE_URL]: '{"ttl_issue_size_in_shares":1000000,"ttl_issue_size_fresh_in_shares":1000000,"ttl_issue_size_ofs_in_shares":0,"shares_offered_market_maker":50720,"issue_price_upper":"278","ttl_issue_size_in_amt":"278000000"}' }));
+    const repair = ['--repair-net-pairs', '--page-file', pageFile];
     const before = await snapshot();
-    const dry = run(['--repair-net-pairs']);
+    const dry = run(repair);
     expect(dry.code, dry.out).toBe(0);
     expect(dry.out).toContain(`WOULD_REPAIR ${id} fresh_issue+ofs_issue = 278000000+0`);
     expect(dry.out).not.toContain('WOULD_FILL');
     expect(await snapshot()).toEqual(before);
-    const applied = run(['--repair-net-pairs', '--apply', '--expect-db', 'ipodhan_test']);
+    const applied = run([...repair, '--apply', '--expect-db', 'ipodhan_test']);
     expect(applied.code, applied.out).toBe(0);
     expect((await snapshot())['yr82-net']).toMatchObject({ fresh: '278000000.00', ofs: '0.00' });
     expect((await snapshot())['yr82-has-value']).toEqual(before['yr82-has-value']);
-    expect(run(['--repair-net-pairs', '--apply', '--expect-db', 'ipodhan_test']).out).toContain('values filled 0;');
+    expect(run([...repair, '--apply', '--expect-db', 'ipodhan_test']).out).toContain('values filled 0;');
   });
 
   it('apply without --expect-db is refused', () => {
