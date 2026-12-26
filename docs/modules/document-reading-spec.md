@@ -999,6 +999,12 @@ Per field: meaning, source order, document and first known time, backup and limi
 - **State:** Live on prod. Blank without proof: Main 2/32, NSE SME 0/13, BSE SME 4/11.
 - **Left:** Check the 6 blanks (5 IPOs without the document read).
 
+### Faults found by the reference guard on 26 Dec (row E-prod-guard-14-new-26dec)
+
+- **HRS Aluglaze, ROE and debt to equity (RoCE too):** **Case:** the page shows 20.28, 1.67 and 11.52 as FY2026; they are the six months to 30 Sep 2025. **Cause:** the RHP's KPI table heads that column "HY 2025-26*" (PDF page 131) and the reader also files it as a full year ending 31 Mar 2026, which then passes the part-year guard once March 2026 is over. The C39 reader (06262c7c) still produces that row. **Expected:** a column headed HY, or one ending after the document's date, is a part year; the page shows FY2025 34.24, 1.92 and 15.97. **Test:** none yet; a period-figures test on this table.
+- **Nephrocare, offer for sale:** **Case:** stored 69.999488 crore, total offer for sale is 517.64 (11,253,102 shares at 460; with the 353.41 fresh issue this is the 871.05 issue size). **Cause:** the stored amount equals one seller's nested sub-total (1,521,728 shares at 460, Investcorp); which writer stored it is not proven, and the C39 reader takes no offer for sale from this RHP, so nothing replaces it. Not shown on the page; the public API gives it. **Expected:** the outer total is used, never a seller's "comprising" part, and fresh plus offer for sale must add to the issue size. **Test:** none yet; a cover-sentence test on this RHP.
+- **Western Overseas, figures from the draft:** **Case:** the page shows FY2024 RoNW 27.29 from the draft prospectus of Jan 2025; the IPO opened 4 Dec 2025 and two other sites give 33.86 for FY2025. **Cause:** only the draft is held; the final prospectus is not linked. **Expected:** the final prospectus is found and read, and its latest full year is shown. Not proven until that document is read. **Test:** none yet.
+
 ## 5. Five approved new fields [Abhay D129]
 
 Built only after the blanks above are fixed (row E-five-new-page-fields). None is built. No CG value is used.
