@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { generateFieldPlan } from '../../../src/services/field-plan-generator.js';
 import { loadFieldManifest } from '../../../src/config/field-manifest-loader.js';
@@ -41,5 +42,17 @@ describe('pull_plan coverage expectation', () => {
   it('reports every field for an IPO with no plan rows', () => {
     const [result] = judgePlanCoverage([{ ...live, planKeys: [] }], manifest);
     expect(result.missing.length).toBe(generated(live).length);
+  });
+});
+
+describe('pull_plan wiring in the nightly floor', () => {
+  const floor = readFileSync(new URL('../../../../scripts/audit-detection-floor.mjs', import.meta.url), 'utf8');
+  const start = floor.indexOf('async function checkS_pullPlan()');
+  const check = floor.slice(start, floor.indexOf('async function', start + 1));
+
+  it('judges stored field keys with the planner rule, not a manifest count', () => {
+    expect(check).toContain('judgePlanCoverage(rows, manifest)');
+    expect(check).toMatch(/array_agg\(p\.table_name \|\| '\.' \|\| p\.field_name\) FILTER \(WHERE p\.row_key = ''\)/);
+    expect(check).not.toContain('count(p.id)');
   });
 });
