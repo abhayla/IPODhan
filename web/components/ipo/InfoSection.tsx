@@ -11,23 +11,9 @@ import { dateCanStillArrive } from '@/lib/utils/date-awaited';
 import { ISINDisplay } from './ISINDisplay';
 import { RegistrarLogo } from '@/components/registrars/RegistrarLogo';
 import { blankLabels, type BlankLabels } from '@/lib/ipo-detail/blank-label';
+import { formatCategoryDetails } from '@/lib/ipo-detail/investor-categories';
 import { formatDistance } from 'date-fns';
 import { useEffect, useState } from 'react';
-
-/** Writers store { codes: string[], original: string } (nse-api-client, nse-detail-fields).
- * Show the printed codes; an unrecognised shape is hidden, never dumped as JSON. */
-export function formatCategoryDetails(value: unknown): string | null {
-  if (typeof value === 'string') return value.trim() || null;
-  const codes = Array.isArray(value)
-    ? value
-    : value && typeof value === 'object' ? (value as { codes?: unknown }).codes : null;
-  if (Array.isArray(codes)) {
-    const list = codes.filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => c.trim());
-    if (list.length > 0) return list.join(', ');
-  }
-  const original = value && typeof value === 'object' ? (value as { original?: unknown }).original : null;
-  return typeof original === 'string' && original.trim() ? original.trim() : null;
-}
 
 interface InfoSectionProps {
   ipo: IPO & {
@@ -98,16 +84,19 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
     isDate,
     dateValue,
     timeDistance,
+    longValue,
   }: {
     label: string;
     value: string | null;
     isDate?: boolean;
     dateValue?: string | null;
     timeDistance?: string | null;
+    /** A sentence-long value sits under its label at every width, so neither gets a squeezed column. */
+    longValue?: boolean;
   }) => (
-    <div className="group flex flex-col gap-1 sm:flex-row sm:justify-between sm:gap-4 p-2 rounded-md transition-all duration-200 hover:bg-muted/30">
+    <div className={`group flex flex-col gap-1 p-2 rounded-md transition-all duration-200 hover:bg-muted/30${longValue ? '' : ' sm:flex-row sm:justify-between sm:gap-4'}`}>
       <span className="text-sm font-medium text-muted-foreground uppercase tracking-wide">{label}</span>
-      <div className="flex flex-col items-start sm:items-end gap-0.5">
+      <div className={`flex flex-col items-start gap-0.5${longValue ? '' : ' sm:items-end'}`}>
         {isDate && dateValue ? (
           <time
             dateTime={getISODate(dateValue) || undefined}
@@ -117,7 +106,7 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
             {value || BLANK_TEXT.UNCONFIRMED}
           </time>
         ) : (
-          <span className="text-sm font-bold break-words max-w-full sm:text-right transition-colors duration-200 group-hover:text-primary">{value || BLANK_TEXT.UNCONFIRMED}</span>
+          <span className={`text-sm font-bold break-words max-w-full transition-colors duration-200 group-hover:text-primary${longValue ? '' : ' sm:text-right'}`}>{value || BLANK_TEXT.UNCONFIRMED}</span>
         )}
         {timeDistance ? (
           <span className="text-xs text-muted-foreground italic">
@@ -288,7 +277,7 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
               />
             ) : null}
             {categoryText ? (
-              <InfoRow label="Category Details" value={categoryText} />
+              <InfoRow label="Who can apply" value={categoryText} longValue />
             ) : null}
           </div>
         </div>

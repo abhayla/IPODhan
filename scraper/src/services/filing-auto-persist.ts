@@ -95,6 +95,7 @@
 
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { pageRowsFromExtraction, type DocumentPageRow } from './document-page-text.js';
+import { fieldAnswersFromExtraction, type DocumentFieldAnswers } from './document-field-answers.js';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +104,7 @@ import { db, getRedisClient, DocumentRepository } from '@ipodhan/shared';
 import {
   documents as documentsTable,
   documentPages as documentPagesTable,
+  documentFieldStates as documentFieldStatesTable,
   documentExtractionAttempts as documentExtractionAttemptsTable,
 } from '@ipodhan/shared/db/schema';
 import type { DocumentFetchStateRow } from '@ipodhan/shared/repositories/document-fetch-state-repository';
@@ -938,6 +940,8 @@ export interface CandidateDocument {
   updatedAt: Date | null;
   /** Round 4: read by the gate to decode a `MANUAL_REVIEW` block's `EXTRACTOR_VERSION`. */
   extractionError?: string | null;
+  /** false = set aside (foreign-document repair). */
+  isActive?: boolean | null;
 }
 
 export interface AutoPersistResult {
@@ -1231,6 +1235,11 @@ export function selectPendingFilings(
     const type = String(doc.type ?? '').toUpperCase();
     if (!isExtractableDocType(type)) {
       skipped.push(`${type}: not an extractable doc type`);
+      continue;
+    }
+    // The version stamp is per type, so reading a switched-off report would also mark the right one done.
+    if (type === ANCHOR_DOC_TYPE && doc.isActive === false) {
+      skipped.push(`${type}: switched off`);
       continue;
     }
     if (!doc.sha256) {
@@ -1733,6 +1742,8 @@ export interface AutoPersistDeps {
      */
     receiptFields?: Array<{ tableName: string; rowKey: string; fieldName: string; value?: string | null }>;
     refusedReceipts?: Array<{ tableName: string; rowKey: string | null; fieldName: string | null }>;
+    /** OD-358: every field's answer state, kept on COMPLETED only. */
+    fieldAnswers?: DocumentFieldAnswers;
   }) => Promise<void>;
   /** Stamp `document_fetch_state.extracted_at` + `extractor_version`. */
   setFetchStateExtracted: (args: {
@@ -1973,6 +1984,7 @@ export function buildAutoPersistDeps(
         type: (r as { type: string }).type,
         storedType: (r as { storedType?: string }).storedType,
         sha256: (r as { sha256?: string | null }).sha256 ?? null,
+        isActive: (r as { isActive?: boolean | null }).isActive ?? null,
         extractionStatus: (r as { extractionStatus?: string | null }).extractionStatus ?? null,
         extractedAt: (r as { extractedAt?: Date | null }).extractedAt ?? null,
         retryCount: (r as { retryCount?: number | null }).retryCount ?? 0,
@@ -1994,7 +2006,7 @@ export function buildAutoPersistDeps(
     persistFiling: persistFilingExtraction,
     relaunchClearBeforePersist: (ipoId, doc, extraction) => relaunchClearBeforePersist(db as never, ipoId, doc, extraction, persisterDeps),
     persisterDeps,
-    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields, refusedReceipts }) {
+    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields, refusedReceipts, fieldAnswers }) {
       // Round 4: the REAL writer. It does not compute the patch itself — it
       // hands `buildExtractionStatePatch` (the ONE pure function every status
       // write goes through) the same args the caller already decided, and
@@ -2063,6 +2075,22 @@ export function buildAutoPersistDeps(
           logger.warn(
             { documentId, ipoId, error: cacheError instanceof Error ? cacheError.message : String(cacheError) },
             'Could not invalidate documents cache after a status write (non-fatal)'
+          );
+        }
+      }
+      // OD-358: after the commit, so a failure here can never undo a completed read.
+      if (ipoId && status === 'COMPLETED' && fieldAnswers) {
+        try {
+          const record = { ...fieldAnswers, readAt: sql`now()` };
+          await db
+            .insert(documentFieldStatesTable)
+            .values({ documentId, ...record })
+            .onConflictDoUpdate({ target: documentFieldStatesTable.documentId, set: record });
+        } catch (error) {
+          const cause = (error as { cause?: { message?: string; code?: string } }).cause;
+          logger.error(
+            { event: 'field-answers-write-failed', documentId, ipoId, error: (error as Error).message, cause: cause?.message, code: cause?.code },
+            'Could not keep the reader answers for this document'
           );
         }
       }
@@ -3372,12 +3400,14 @@ export async function processPendingFilings(
     // counter to 0 — a document that failed nine times and then succeeded
     // must not carry that history into its next unrelated extraction attempt
     // (e.g. after a future EXTRACTOR_VERSION bump).
+    const answers = fieldAnswersFromExtraction(extraction as never);
     await deps
       .setDocumentExtractionState({
         documentId: doc.id,
         status: 'COMPLETED',
         error: null,
         retryCount: 0,
+        ...(answers ? { fieldAnswers: { readerVersion: version, answers } } : {}),
         receiptFields: summary.receipt_fields ?? [],
         refusedReceipts: summary.refused_receipts ?? [],
         // Item 18 slice 1b. An empty list here is normal and meaningful: a

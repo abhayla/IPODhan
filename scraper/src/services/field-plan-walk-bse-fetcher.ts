@@ -40,6 +40,7 @@ import {
   type BSEDetailRow,
   type BSEListRow,
 } from '../scrapers/bse-api-scraper.js';
+import { bseBiddingWindow } from './bse-bidding-window.js';
 import { parseBsePartyNames } from './bse-party-parser.js';
 import { bankNameWriteViolation } from './bank-name-shape.js';
 import { fetchBSEListings, findBseListing, parseBseListingDay, assertListingShape, type BSEListingRow, type ListingSubject } from '../scrapers/bse-listings.js';
@@ -289,9 +290,14 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
     }
 
     let value: unknown;
-    if (camelFieldName === 'openDate') value = parseBSEDate(row.Start_Dt);
-    else if (camelFieldName === 'closeDate') value = parseBSEDate(row.End_Dt);
-    else if (camelFieldName === 'faceValue') {
+    if (camelFieldName === 'openDate' || camelFieldName === 'closeDate') {
+      const window = bseBiddingWindow(row);
+      if (window.kind === 'MISSING') return { outcome: 'NOT_AVAILABLE_YET' };
+      if (window.kind === 'NOT_A_WINDOW') {
+        return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: BSE window ${window.open} to ${window.close} is not a bidding window` };
+      }
+      value = camelFieldName === 'openDate' ? window.open : window.close;
+    } else if (camelFieldName === 'faceValue') {
       // The shared mapper rounds (Rs 2.50 -> 3); keep the printed decimal value.
       const printed = parseFloat(String(detail.Face_Value || ''));
       value = Number.isFinite(printed) && printed > 0 ? printed : undefined;

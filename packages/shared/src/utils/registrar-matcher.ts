@@ -136,3 +136,30 @@ export function registrarIdForNameChange(
   if (sameRegistrarText(storedName) === sameRegistrarText(newName)) return undefined;
   return resolveRegistrarId(typeof newName === 'string' ? newName : null, registrars);
 }
+
+/** One registrar under two spellings ("MUFG Intime India Pvt. Ltd." / "MUFG Intime Private Limited"). A rename is NOT
+ *  the same spelling: a filing under the old name prints the old contact. */
+export function sameRegistrarFirm(a: string | null | undefined, b: string | null | undefined): boolean {
+  const key = (n: string | null | undefined) => compactKey(n ?? '').replace(/india$/, '');
+  return key(a) !== '' && key(a) === key(b);
+}
+
+const CONTACT_COLUMNS = ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail'] as const;
+
+interface RegistrarRowLike {
+  role: string;
+  name: string;
+  sebiRegNo: string | null;
+  contactPerson: string | null;
+  phone: string | null;
+  email: string | null;
+  grievanceEmail: string | null;
+}
+
+/** `row` with every contact column it lacks taken from `other`, when both are the same registrar's row. */
+export function withRegistrarContact<T extends RegistrarRowLike>(row: T, other: RegistrarRowLike | undefined): T {
+  if (!other || row.role !== 'REGISTRAR' || other.role !== 'REGISTRAR' || !sameRegistrarFirm(row.name, other.name)) return row;
+  const out = { ...row };
+  for (const c of CONTACT_COLUMNS) out[c] = row[c] ?? other[c];
+  return out;
+}

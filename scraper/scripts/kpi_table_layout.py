@@ -163,6 +163,34 @@ def figures(page_texts, words_by_page):
         return K.period_rows(page_texts)
 
 
+# "As of and for the Financial Year" over bare years: March year ends. Used by the average net worth proof only.
+_FINANCIAL_YEARS = re.compile(_FULL_YEARS.pattern + r"|\bfinancial\s+year\b", re.I)
+
+
+def average_reads(page_texts, words_by_page, labels_for, issuer):
+    """(fiscal year, printed value, basis, page, line, unit) for each full-year cell of an average net worth row."""
+    for i, text in page_texts:
+        labels = labels_for(text)
+        if not labels or not words_by_page.get(i):
+            continue
+        rows = build_rows(clean_page({"i": i, "text": text, "words": words_by_page[i]})["words"])
+        plain = [r.text for r in rows]
+        for n, row in enumerate(rows):
+            label = _label_of(rows, n)
+            m = label and next((m for m in (rx.match(label) for rx in labels) if m), None)
+            if not m or K._pro_forma(plain, n, K.page_tails(page_texts).get(i - 1, ())):
+                continue
+            cells = split_row(row)[1]
+            columns = value_columns(cells, True)
+            values = K._values(" ".join(w[4] for w in cells), True)
+            if not columns or not values or len(columns) != len(values):
+                continue
+            dates = header_columns(rows, n, columns, K._STATEMENT_LINES, issuer, _FINANCIAL_YEARS)
+            for period, value in zip(dates or (), values):
+                if value is not None and value > 0 and period[1] == 3:
+                    yield period[0], value, i, row.text
+
+
 def build_rows(words):
     """Words whose vertical centres lie within half a word height are one printed row."""
     if not words:
@@ -304,7 +332,7 @@ def _year_over_first(phrase, edges):
                                          or (len(text) < 30 and K._MONTH_MARK.search(text) and _YEAR.search(text)))
 
 
-def header_columns(rows, row_at, columns, reach, issuer):
+def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS):
     """One period per value column, from the header cells above it, or None."""
     centres, edges = _zones(columns)
     if centres is None:
@@ -367,7 +395,7 @@ def header_columns(rows, row_at, columns, reach, issuer):
     dates = [_cell_date(_mend(" ".join(c))) for c in cells]  # a month can break over two lines
     _date_the_comparative(dates, cells)
     # Beside a June or September column, a year alone is the full year the heading names.
-    if march or _FULL_YEARS.search(whole):
+    if march or full_years.search(whole):
         bare = {}
         for n, c in enumerate(cells):
             years = set(_YEAR.findall(" ".join(c)))
@@ -377,7 +405,7 @@ def header_columns(rows, row_at, columns, reach, issuer):
                 bare[n] = int(years.pop())
         anchored = _past_the_latest_quarter(dates, bare)
         for n, year in bare.items():
-            if n in anchored or _nearer_a_full_year([rows[i] for i in band], centres[n]):
+            if n in anchored or _nearer_a_full_year([rows[i] for i in band], centres[n], full_years):
                 dates[n] = (year, 3, 31)
     # A table whose heading had to be rejoined is trusted only where every column names its month:
     # otherwise "9M FY 2026", read as a fiscal year, would pass once its neighbours became readable.
@@ -422,7 +450,7 @@ def _past_the_latest_quarter(dates, bare):
     return found
 
 
-def _nearer_a_full_year(band, centre):
+def _nearer_a_full_year(band, centre, full_years=_FULL_YEARS):
     """A heading over two quarter columns is often narrower than both, so a bare year is a March year
     end only where a March or Fiscal heading stands nearer to it than any quarter or half-year one.
     "Fiscal" set over a December or June heading names that year end, not March."""
@@ -430,7 +458,7 @@ def _nearer_a_full_year(band, centre):
     part = [(a, b) for a, b, text in phrases if _PART_YEAR.search(text)]
     full = [(a, b) for a, b, text in phrases
             if re.search(r"\bMarch\b", text, re.I)
-            or (_FULL_YEARS.search(text) and not any(a <= d and c <= b for c, d in part))]
+            or (full_years.search(text) and not any(a <= d and c <= b for c, d in part))]
 
     def gap(spans):
         return min((max(a - centre, centre - b, 0) for a, b in spans), default=float("inf"))
@@ -596,6 +624,7 @@ def position_rows(pages):
                                 if u in K.UNIT_CRORE)
     usual = units.most_common(1)[0][0] if units else None
     tails = K.page_tails([(p["i"], p["text"]) for p in pages])
+    cash_proof = K._cash_proof([(p["i"], p["text"]) for p in pages])
     for page in pages:
         text = page["text"]
         if not text or not re.search(r"20\d{2}", text) or K._UNRESTATED_SOURCE.search(text):
@@ -642,7 +671,7 @@ def position_rows(pages):
                     continue
                 # Money printed outside the issuer's own statements, like a statutory ratio row, may
                 # confirm an equal figure but never decides one.
-                statutory = (not money and bool(K._STATUTORY_ROW.search(" ".join(plain[max(0, n - 10):n + 11])))) \
+                statutory = (not money and K.statutory_row(" ".join(plain[max(0, n - 10):n + 11]), text)) \
                     or (money and not (own_statement and stated_unit))
                 if not money and K._wrong_unit(key, line):
                     continue
@@ -651,6 +680,8 @@ def position_rows(pages):
                 if values is None and not money and not _NOT_THE_RATIO.search(rest):
                     # A unit word or a written-out formula between the name and the figures.
                     values = K._values(" ".join(w[4] for w in split_row(patched[n])[1]), money)
+                if values is not None and key == "opCashFlow":
+                    values = K._cash_values(rest, values, cash_proof)
                 if values is None:
                     continue
                 columns = value_columns(split_row(patched[n])[1], money)

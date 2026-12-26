@@ -43,7 +43,9 @@ import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document rea
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 import offer_timetable  # noqa: E402 — pure-python, stdlib only
 import fresh_issue_amount  # noqa: E402 — pure-python, stdlib only
+import part_period_pnl  # noqa: E402 — pure-python (part-period revenue and profit, OD-348)
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
+from anchor_portion_statement import NO_ANCHOR_REASON, read_no_anchor_page  # noqa: E402 — stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
 
 # W-178c round 2: how long this process waits to acquire the box lock before
@@ -2026,7 +2028,8 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
 
     # ---- A7/A8: the fresh-issue / market-cap table -------------------------
     shares_floor = amt_floor = shares_cap = amt_cap = None
-    fi = _find_row(lines, re.compile(r"^\s*Fresh Issue(?:\s+Size)?\s+[\d,]", re.I), 4)
+    # The arithmetic below proves the row, so an OCR that drops the capital I ("Fresh ssue") is accepted.
+    fi = _find_row(lines, re.compile(r"^\s*Fresh\s+[Il1|]?ssue(?:\s+Size)?\s+[\d,]", re.I), 4)
     if fi >= 0:
         vals = money_values(lines[fi])
         if len(vals) >= 4:
@@ -2061,12 +2064,31 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     prose_fresh_amt = _rupee_sign_read_as_seven(prose_fresh_amt, amt_floor, amt_cap)
     prose_ofs_shares, po_idx = _prose_ofs_shares_line(lines)
 
-    _put_table_or_prose(
-        emit, "fresh_issue_amount", amt_floor, page_for(fi), "fresh_issue_amount_consistent",
-        judge(amt_floor is not None and amt_cap is not None, amt_cap == amt_floor,
-              "%s at both prices" % amt_floor if amt_floor == amt_cap
-              else "%s vs %s" % (amt_floor, amt_cap)),
-        prose_fresh_amt, page_for(pf_idx))
+    # A fixed share count whose amount differs by column is a band that moves the amount. The cap-price figure
+    # is published as printed, never computed, and only when both columns match their own price (an employee
+    # discount stays in 0.5%) and the printed total less the offer for sale is that same figure. Otherwise
+    # nothing: the offer sentence names no price, so it cannot stand in.
+    if None not in (amt_floor, amt_cap, shares_floor) and shares_floor == shares_cap and amt_floor != amt_cap:
+        ofs_at_cap = 0.0 if oi < 0 else ofs_amount_cap
+        if (amt_cap > amt_floor
+                and check_shares_amount(shares_floor, floor, in_mn(amt_floor))[0]
+                and check_shares_amount(shares_cap, cap, in_mn(amt_cap))[0]
+                and None not in (total_amount_cap, ofs_at_cap) and abs(total_amount_cap - ofs_at_cap - amt_cap) <= 0.02):  # rounding only
+            emit.put("fresh_issue_amount", amt_cap, page_for(fi), "fresh_issue_amount_consistent",
+                     (True, "%s at the cap price, %s at the floor" % (amt_cap, amt_floor)))
+        else:
+            emit.null("fresh_issue_amount", "cap_price_amount_not_proven", page_for(fi))
+    else:
+        _put_table_or_prose(
+            emit, "fresh_issue_amount", amt_floor, page_for(fi), "fresh_issue_amount_consistent",
+            judge(amt_floor is not None and amt_cap is not None, amt_cap == amt_floor,
+                  "%s at both prices" % amt_floor if amt_floor == amt_cap
+                  else "%s vs %s" % (amt_floor, amt_cap)),
+            # Two amounts in the ratio of the two prices are a moving band (whatever the share cells read), and the
+            # offer sentence names no price. A garbled row of a fixed amount has no such ratio and keeps it.
+            None if (amt_floor and amt_cap and floor and cap and cap > floor
+                     and abs(amt_cap / amt_floor - cap / floor) <= 0.005 * cap / floor) else prose_fresh_amt,
+            page_for(pf_idx))
 
     # An offer-table AMOUNT is only ever published when the shares x price
     # arithmetic of its own row holds. A scanned copy loses a leading digit
@@ -2796,7 +2818,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             if re.match(r"^\s*THE (?:ISSUE|OFFER) IS BEING MADE", ln, re.I):
                 break
             buf.append(ln.strip())
-        desc = " ".join(buf).strip()
+        desc = offer_text_facts._without_print_noise(" ".join(buf).strip())
     spliced = False
     if desc:
         desc, spliced = _cut_column_splice(desc)
@@ -3952,7 +3974,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # W-148: the segment decides the year-on-year plausibility band — an SME
     # issuer legitimately grows far faster than the mainboard band allows.
     pnl = extract_pnl_from_texts(cleaned, issue_size_rupees=issue_size_rupees,
-                                 segment=segment)
+                                 segment=segment, words_by_page=words_by_page)
     fiscal_years = pnl.get("annualYears") or []
     metrics = pnl.get("metrics") or {}
     # MAJOR-1 (C7): do NOT trust `pnl["unit"]` — the shared module's own detector
@@ -3997,6 +4019,9 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
             emit.refuse("pre_ipo_placement", "conflict", placed_page, "pre_ipo_placement_stated", why)
         else:
             emit.null("pre_ipo_placement", why)
+        no_anchor_page = read_no_anchor_page(page_texts)
+        if no_anchor_page is not None:
+            emit.null("anchor_portion", NO_ANCHOR_REASON, no_anchor_page)
 
     # #545. The promoters, from the cover statement every offer document prints.
     # Only the price band ad read it before, so an IPO filed as RHP/DRHP alone
@@ -4210,9 +4235,13 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     figures, _refused = (kpi_table_layout.figures(own_texts, own_words) if words_by_page
                          else kpi_table.period_rows(own_texts))
     figures = [f for f in figures if f["cells"]]
+    figures = part_period_pnl.merge(figures, part_period_pnl.read(own_texts, pnl, own_words))
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
              "period_figures_printed_twice", (True, "%d period(s)" % len(figures)))
+    averages = kpi_table.average_net_worth(own_texts, own_words)
+    emit.put("average_net_worth", averages or None, averages[0]["page"] if averages else None,
+             "average_net_worth_row_read", (True, "%d year(s)" % len(averages)))
     latest_period = (max(fiscal_years), 3, 31) if len(fiscal_years) >= 2 else None
     pnl_page = pnl.get("pnlPage")
     stored_basis = financial_ratios.statement_basis(

@@ -30,7 +30,7 @@ import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { registrars } from '@ipodhan/shared/db/schema';
-import { classifyByTitle, fileNameFromUrl } from './document-classifier.js';
+import { classifyByTitle, fileNameFromUrl, isAbridgedSummaryName } from './document-classifier.js';
 import type { DocumentType } from './document-types.js';
 import { loadDownloadAllowlist } from '../config/download-allowlist-loader.js';
 
@@ -53,6 +53,7 @@ export const MAX_COMPANY_HOST_FETCHES = COMPANY_INVESTOR_PATHS.length;
 export const NON_ISSUER_DOMAINS = [
   'sebi.gov.in',
   'bseindia.com',
+  'bsesme.com',
   'nseindia.com',
   'linkintime',
   'bigshareonline',
@@ -610,9 +611,12 @@ export function parseCompanyHostLinks(html: string, pageUrl: string): CompanyHos
     // rule the SEBI rung (sebi-source.ts) and the zip-member reader apply. Typed by its words it
     // reads as PROSPECTUS and would close the type on a summary (measured 2026-10-02: Himalayan
     // Solar's company page links Abridged-Prospectus_Himalayan_19092026.pdf).
-    if (/abridged/i.test(text) || /abridged/i.test(fileNameFromUrl(url))) return;
+    const fileName = fileNameFromUrl(url);
+    // Only a zip bundle may keep "abridged" in its name; the zip-member reader then drops the summary.
+    const isZip = /\.zip(\?|#|$)/i.test(url);
+    if (/abridged/i.test(text) || isAbridgedSummaryName(fileName) || (!isZip && /abridged/i.test(fileName))) return;
     // Anchor text first — it is what a human reads; the file name is the fallback.
-    const docType = classifyByTitle(text) ?? classifyByTitle(fileNameFromUrl(url));
+    const docType = classifyByTitle(text) ?? classifyByTitle(fileName);
     if (!docType) return;
 
     seen.add(url);

@@ -372,6 +372,8 @@ export interface CycleOptions {
    * issue's filings) can be asked. A LISTED row whose last visit never got that record is due again.
    */
   bseNumberHeld?: boolean;
+  /** OD-351: SEBI's final-prospectus list names this LISTED IPO, which holds no prospectus. */
+  sebiListsFinal?: boolean;
 }
 
 /** The states from which a document may still be fetched. */
@@ -560,6 +562,7 @@ export function planIpoCycle(params: {
     if (
       params.stage === 'LISTED' &&
       !reopenForPublisherRung &&
+      !(options.sebiListsFinal === true && docType === 'PROSPECTUS') &&
       !listedRowDue(row, options.newestDocumentSeenAt ?? null, options.bseNumberHeld === true)
     ) {
       continue;

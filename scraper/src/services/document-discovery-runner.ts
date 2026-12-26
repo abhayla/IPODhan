@@ -36,6 +36,7 @@
  * all.
  */
 
+import { guardedFetch } from '../scrapers/nse-host-guard.js';
 import {
   parseBSEDocuments,
   parseNSEDocuments,
@@ -148,7 +149,7 @@ const BSE_HEADERS = {
 };
 
 /** SEBI serves plain HTML; it wants a browser UA but no exchange Referer. */
-const SEBI_HEADERS = {
+export const SEBI_HEADERS = {
   'User-Agent': BROWSER_UA,
   Accept: 'text/html,application/xhtml+xml',
 };
@@ -245,7 +246,7 @@ export function sourceOfDocumentUrl(url: string): DiscoveredDocument['source'] {
   }
   const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
   if (on('sebi.gov.in')) return 'SEBI';
-  if (on('bseindia.com')) return 'BSE';
+  if (on('bseindia.com') || on('bsesme.com')) return 'BSE';
   return 'NSE';
 }
 
@@ -687,6 +688,8 @@ export interface DiscoveryIpo {
    * trusting a plan that predates the demotion. Only ever set for LISTED candidates.
    */
   precomputedPlan?: CyclePlan;
+  /** OD-351: SEBI's final-prospectus list names this IPO this data slot. */
+  sebiListsFinal?: boolean;
 }
 
 export interface RunnerDeps {
@@ -833,7 +836,8 @@ export const defaultFetcher: HttpFetcher = async (url, init) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), init.timeoutMs);
   try {
-    const res = await fetch(url, {
+    // NSE addresses go through the host guard, which checks every redirect hop.
+    const res = await guardedFetch(url, {
       method: init.method ?? 'GET',
       headers: init.headers,
       body: init.body,
@@ -2485,7 +2489,12 @@ export class DocumentDiscoveryRunner {
         stage: ipo.stage,
         rows: existingRows,
         issue: ipo.issue,
-        options: { ...this.deps.cycleOptions, now, bseNumberHeld: ipo.bseIpoNo != null },
+        options: {
+          ...this.deps.cycleOptions,
+          now,
+          bseNumberHeld: ipo.bseIpoNo != null,
+          sebiListsFinal: ipo.sebiListsFinal,
+        },
       });
 
     const result: IpoRunResult = {
