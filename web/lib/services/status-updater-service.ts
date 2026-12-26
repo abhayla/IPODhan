@@ -353,7 +353,7 @@ export async function updateIPOStatuses(
   const held = await (deps?.loadHeld ?? dbHeldStatusLoader(db))();
   const heldContradictions: HeldStatusContradiction[] = [];
   const contradiction = (r: (typeof rows)[number], byDates: string) =>
-    heldContradictions.push({ id: r.id, slug: r.slug, companyName: r.companyName, held: r.status, byDates, wholeIpo: r.scraperLocked === true });
+    heldContradictions.push({ id: r.id, slug: r.slug, companyName: r.companyName, held: r.status, byDates, wholeIpo: scraperWriteBlocked(r) });
 
   const updatedIPOs: StatusUpdateResult['updatedIPOs'] = [];
   const changedSlugs: { slug: string; id: string }[] = [];
