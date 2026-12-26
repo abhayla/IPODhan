@@ -304,15 +304,15 @@ describe('extract_filing — Deepa Jewellers price band advertisement (captured 
     out = runPython(['--texts', DEEPA_AD_PAGES, '--doc-type', 'PRICE_BAND_AD']);
   });
 
-  // The advert names three promoters, so one promoter's row is not the promoters' holding
-  // (E-live-wrong-values-1224). The oracle keeps the printed first row; the reader refuses it.
-  const ONE_PROMOTER_ROW = ['promoter_shares_held', 'promoter_holding_pre_pct', 'promoter_holding_post_pct_at_cap'];
+  // The advert names three promoters, so one promoter's row (the oracle's) is not the promoters' holding:
+  // the figures come from the advert's own "Sub Total (A)" row (E-live-wrong-values-1224).
+  const FROM_TOTAL_ROW: Record<string, number> = { promoter_shares_held: 81985000, promoter_holding_pre_pct: 99.98, promoter_holding_post_pct_at_cap: 72.96 };
 
   it('every oracle field matches the printed advertisement', (ctx) => {
     if (!pythonAvailable) return ctx.skip();
     const mismatches: string[] = [];
     for (const [key, printed] of Object.entries(DEEPA.PRICE_BAND_AD)) {
-      const expected = ONE_PROMOTER_ROW.includes(key) ? null : printed;
+      const expected = key in FROM_TOTAL_ROW ? FROM_TOTAL_ROW[key] : printed;
       const field = out.fields[key];
       if (!field) {
         mismatches.push(`${key}: not emitted`);
@@ -330,8 +330,8 @@ describe('extract_filing — Deepa Jewellers price band advertisement (captured 
     const failed = Object.entries(out.fields)
       .filter(([, f]) => !f.check.passed)
       .map(([k, f]) => `${k}: ${f.check.detail}`);
-    expect(failed).toEqual(ONE_PROMOTER_ROW.map((k) => `${k}: more_than_one_promoter_named`));
-    expect(out.extraction_status).toBe('PARTIAL');
+    expect(failed).toEqual([]);
+    expect(out.extraction_status).toBe('OK');
   });
 
   it('fields the advertisement does not carry are null WITH a reason', (ctx) => {
