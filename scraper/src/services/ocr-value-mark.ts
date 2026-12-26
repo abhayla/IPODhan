@@ -176,9 +176,9 @@ export const INTERMEDIARY_ROLE_FIELDS: Readonly<Record<string, readonly string[]
   REGISTRAR: ['registrar_name', 'registrar_sebi_reg', 'registrar_contact_person', 'registrar_phone', 'registrar_email'],
   SYNDICATE: ['syndicate_members'],
   SUB_SYNDICATE: ['syndicate_members'],
-  SPONSOR_BANK: ['issue_banks'],
-  ESCROW_BANK: ['issue_banks'],
-  PUBLIC_ISSUE_BANK: ['issue_banks'],
+  SPONSOR_BANK: ['issue_banks', 'offer_document_banks'],
+  ESCROW_BANK: ['issue_banks', 'offer_document_banks'],
+  PUBLIC_ISSUE_BANK: ['issue_banks', 'offer_document_banks'],
 };
 
 /** promoter_acquisition_ranges: every column of a period's row is read from that period's two fields. */

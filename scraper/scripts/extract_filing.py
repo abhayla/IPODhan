@@ -35,6 +35,7 @@ import company_isin  # noqa: E402 — pure-python, stdlib only
 import advert_market_cap  # noqa: E402 — pure-python, stdlib only
 import cover_share_split  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
+import offer_document_banks  # noqa: E402
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
 from issue_share_facts import COUNTS_BLANK_REASON, read_issue_share_facts  # noqa: E402 — stdlib only
 from market_maker_name import read_market_maker_name  # noqa: E402 — stdlib only
@@ -4124,6 +4125,12 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # General Information blocks; candidates must agree, else a MISSED cause.
     cover_block.read_cover_block(page_texts, emit)
     _emit_offer_timetable(page_texts, doc_type, emit)
+    # E-bank-names: kept apart from the advert's `issue_banks`; used only when an advert name fails.
+    if doc_type in offer_document_banks.DOC_TYPES:
+        banks, bank_page = offer_document_banks.read(page_texts)
+        if banks:
+            emit.put("offer_document_banks", banks, bank_page, "offer_document_bank_names",
+                     (True, "%d banks" % len(banks)))
     company_isin.emit_company_isin(page_texts, emit)
     # W-133 MAJOR-3: `pnl["status"]` (shared core's own OK/PARTIAL verdict —
     # every headline P&L metric present for >= 2 fiscal years) can be PARTIAL

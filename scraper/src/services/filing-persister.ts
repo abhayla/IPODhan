@@ -63,6 +63,7 @@ import type {
   FinancialDataRepository,
   PromoterInsert,
   IpoIntermediaryInsert,
+  IntermediaryRole,
   IpoRiskFactorsRepository,
   IpoRiskFactorInsert,
   PromoterAcquisitionRangeInsert,
@@ -107,6 +108,14 @@ import { shareholdingIssues, type ShareholdingRow } from './shareholding-persist
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
+import {
+  BANK_NAME_HOLD_RULE,
+  OFFER_DOCUMENT_BANK_TYPES,
+  failedBankRolesInReceipts,
+  offerDocumentBanksFromReceipts,
+  planBankRoleFill,
+  type BankRoleFill,
+} from './bank-role-fill.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import {
   checkCrossDocumentAgreement,
@@ -4615,6 +4624,51 @@ export async function persistFilingExtraction(
     }
   }
 
+  // ------------------------------------------------- 7a. bank names
+  /**
+   * E-bank-names-misread-reread: the bank roles whose read name failed the check, filled from the offer
+   * document. `keptOut`: this document's own list is not being written, so the stored rows are the base.
+   */
+  const planBankNames = async (keptOut: boolean, documentRows: IpoIntermediaryInsert[]): Promise<BankRoleFill<IpoIntermediaryInsert, IpoIntermediaryInsert> | null> => {
+    const repository = deps.intermediaries;
+    if (!repository?.listByIpoAndRole) return null;
+    const storedFor = async (roles: Iterable<IntermediaryRole>): Promise<IpoIntermediaryInsert[]> =>
+      (await Promise.all([...roles].map((role) => repository.listByIpoAndRole(ipoId, role))))
+        .flat()
+        .map(({ role, name, normalizedName, sebiRegNo, contactPerson, phone, email, grievanceEmail }) => ({
+          ipoId, role, name, normalizedName, sebiRegNo, contactPerson, phone, email, grievanceEmail,
+        }));
+    const receipts = (await tableReceipts('ipo_intermediaries')) ?? [];
+    const refusedRoles = new Set<string>([
+      ...refusals.filter((r) => r.ruleId === BANK_NAME_HOLD_RULE).map((r) => r.fieldName),
+      ...failedBankRolesInReceipts(receipts),
+      ...((await deps.fieldExtractionFailures?.findUnresolvedForIPO?.(ipoId)) ?? [])
+        .filter((f) => f.tableName === 'ipo_intermediaries' && f.ruleId === BANK_NAME_HOLD_RULE)
+        .map((f) => f.fieldName),
+    ]);
+    const offer = (isOfferDocument ? offerBankRows : offerDocumentBanksFromReceipts(receipts)).flatMap((bank) => {
+      const normalizedName = rowKeyForName(bank.name);
+      return normalizedName === null
+        ? []
+        : [{ ipoId, role: bank.role as IntermediaryRole, name: bank.name, normalizedName, sebiRegNo: null, contactPerson: null, phone: null, email: null, grievanceEmail: null }];
+    });
+    const fill = planBankRoleFill({
+      keptOut,
+      stored: await storedFor(BANK_ROLES as Set<IntermediaryRole>),
+      candidate: documentRows,
+      offer,
+      refusedRoles,
+    });
+    if (!fill) return null;
+    logger.info(
+      { ipoId, docType: options.docType, documentId: options.documentId ?? null, roles: fill.roles, names: fill.added.map((r) => r.name) },
+      '[FilingPersister] bank role taken from the offer document: the read name failed the bank check'
+    );
+    if (!keptOut) return fill;
+    const others = await storedFor(['BRLM', 'REGISTRAR', 'SYNDICATE', 'SUB_SYNDICATE']);
+    return { ...fill, rows: [...others, ...fill.rows] };
+  };
+
   // ------------------------------------------------- 7. ipo_intermediaries
   let trackRows = list<{ brlm?: string; issues_3y?: number; closed_below?: number }>(
     extraction,
@@ -4707,7 +4761,7 @@ export async function persistFilingExtraction(
         'skipping ipo_intermediaries row: bank name is not shaped like a bank name (garbled read)'
       );
       // E-c21: kept as a refused value, so the admin list and the nightly check show what was left blank.
-      refusals.push({ tableName: 'ipo_intermediaries', fieldName: role, ruleId: 'DOC_HOLD:BANK_NAME', value: bank.name, cause: shapeViolation });
+      refusals.push({ tableName: 'ipo_intermediaries', fieldName: role, ruleId: BANK_NAME_HOLD_RULE, value: bank.name, cause: shapeViolation });
       continue;
     }
     intermediaries.push({
@@ -4753,46 +4807,66 @@ export async function persistFilingExtraction(
       'grievanceEmail',
     ], INTERMEDIARY_ROLE_FIELDS[row.role as string] ?? []);
   }
+  // E-bank-names: the banks an RHP or prospectus names are recorded as its receipts, never written on
+  // their own; they are used only when a bank name fails the check (bank-role-fill.ts).
+  const isOfferDocument = OFFER_DOCUMENT_BANK_TYPES.has(options.docType);
+  const offerBankRows = (isOfferDocument ? list<{ name?: string; role?: string }>(extraction, 'offer_document_banks') : [])
+    .filter((b): b is { name: string; role: string } => !!b.name && !!b.role && BANK_ROLES.has(b.role))
+    .filter((b) => bankNameWriteViolation(b.role, b.name) === null);
+  for (const bank of offerBankRows) {
+    const key = rowKeyForName(bank.name);
+    if (key === null) continue;
+    childReceipts('ipo_intermediaries', `${bank.role}:${key}`, bank, ['name', 'role'], ['offer_document_banks']);
+  }
+
   // BRLM and registrar rows follow the `ipos` columns (item 39); every other role is this document's list.
-  if (
+  const keptOut =
     intermediariesWithKeys.length > 0 &&
-    !(await keptForHigherDocument(
+    (await keptForHigherDocument(
       'ipo_intermediaries',
       intermediariesWithKeys.map(({ row, key }) => [`${row.role}:${key as string}`, row] as const),
       {
         groupOf: (rowKey) => rowKey.slice(0, rowKey.indexOf(':')),
         followsColumn: (rowKey) => rowKey.startsWith('BRLM:') || rowKey.startsWith('REGISTRAR:'),
       }
-    ))
-  ) {
+    ));
+  const documentRows: IpoIntermediaryInsert[] = intermediariesWithKeys.map(({ row, key }) => ({
+    ...row,
+    normalizedName: key as string,
+  }));
+  const bankFill = await planBankNames(keptOut || documentRows.length === 0, documentRows);
+  const rowsToWrite = bankFill ? bankFill.rows : keptOut ? [] : documentRows;
+  if (rowsToWrite.length > 0) {
     if (
       await replaceAllowed('ipo_intermediaries', { name: null, role: null, sebiRegNo: null })
     ) {
       if (apply) {
-        const intermediariesWithKey: IpoIntermediaryInsert[] = intermediariesWithKeys.map(
-          ({ row, key }) => ({
-            ...row,
-            normalizedName: key as string,
-          })
-        );
         // Item 1 slice s7a. Row key = `role:rowKeyForName(name)`, matching
         // `unique_ipo_intermediaries_ipo_id_role_normalized_name`. Role alone
         // collides — a mainboard issue carries several BRLMs under one role —
         // so dropping it from the key would file every BRLM's provenance on one
         // row. Both key halves are provenanced and neither is merged back.
+        // Only this document's rows carry its provenance: a stored row, or a name taken from an earlier
+        // offer document read, keeps what it had.
+        const fromThisDocument = new Set<IpoIntermediaryInsert>([
+          ...(keptOut ? [] : documentRows),
+          ...(isOfferDocument ? (bankFill?.added ?? []) : []),
+        ]);
         await consolidateChildRows(
           'ipo_intermediaries',
-          intermediariesWithKey.map((row, i) => ({
-            rowKey: `${row.role}:${intermediariesWithKeys[i].key as string}`,
-            row: row as unknown as Record<string, unknown>,
-          })),
+          rowsToWrite
+            .filter((row) => fromThisDocument.has(row))
+            .map((row) => ({
+              rowKey: `${row.role}:${row.normalizedName}`,
+              row: row as unknown as Record<string, unknown>,
+            })),
           ['name', 'role', 'sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail'],
           ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail']
         );
-        await deps.intermediaries.replaceForIpo(ipoId, intermediariesWithKey);
+        await deps.intermediaries.replaceForIpo(ipoId, rowsToWrite);
         await trackField('ipo_intermediaries', 'rows');
       }
-      bump(written, 'ipo_intermediaries', intermediariesWithKeys.length);
+      bump(written, 'ipo_intermediaries', rowsToWrite.length);
     }
   }
 
