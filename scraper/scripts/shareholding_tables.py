@@ -213,7 +213,8 @@ def _without_unconfirmed_counts(pattern, pages, own_page):
 
 _PRE_POST_HEADER = re.compile(
     r"pre[\s-]*(?:offer|issue|ipo).*post[\s-]*(?:offer|issue|ipo)", re.I | re.S)
-_GROUP_HEADER = re.compile(r"^promoter[’'s]{0,2}\s+group\b", re.I)
+# A section heading may carry its letter: "B. PROMOTER GROUP", "(B) Promoter Group".
+_GROUP_HEADER = re.compile(r"^(?:\(?b\)?[.)]?\s*)?promoter[’'s]{0,2}\s+group\b", re.I)
 _SUBTOTAL = re.compile(
     r"^(?:grand\s+|sub[\s-]*)?total\s*(?:[-–]\s*|\(\s*|\s)\(?\s*(A|B|A\)?\s*\+\s*\(?B(?:\)?\s*\+\s*\(?[CD])*)\s*\)?$",
     re.I)
