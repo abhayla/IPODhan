@@ -73,6 +73,10 @@ def _anchor_lock_wait_s():
     return value if value >= 0 else DEFAULT_ANCHOR_LOCK_WAIT_S
 
 COL_GAP_PT = 15.0
+# A picture covering more than this share of a page makes it a scan.
+SCAN_IMAGE_SHARE = 0.5
+# Marks a row whose name was read from its own ruled cell, so it is whole.
+NAME_FROM_CELL = "="
 ROW_GAP_PT = 7.0
 BAND_PAD_PT = 4.0
 ROW_ATTACH_PT = 11.0
@@ -291,16 +295,66 @@ def page_rows(words, bands):
     }
 
 
+def ruled_cells(page):
+    """Cell boxes of the ruled tables on a born-digital page; none on a scan.
+
+    A scan carries its page as one picture, and whatever text layer sits under it
+    is a guess, so its cells prove nothing about a name.
+    """
+    area = page.width * page.height
+    if any(im["width"] * im["height"] > SCAN_IMAGE_SHARE * area for im in page.images):
+        return []
+    return [cell for table in page.find_tables() for cell in table.cells]
+
+
+def _inside(word, cell):
+    x = (word["x0"] + word["x1"]) / 2.0
+    y = (word["top"] + word["bottom"]) / 2.0
+    return cell[0] <= x <= cell[2] and cell[1] <= y <= cell[3]
+
+
+def apply_cell_names(rows, words, cells):
+    """Take each investor's name from its own ruled cell, and mark it as whole.
+
+    Grouping words by the nearest row centre loses the outer lines of a name that
+    wraps onto three or more lines, or hands them to the row above or below
+    ("SERVICES FUND WHITEOAK CAPITAL MID CAP FUND"). The drawn cell says where
+    one name ends, so what it holds is the whole name. A cell that spans more
+    than one row proves nothing and is left alone.
+    """
+    lo, hi = rows["name_band"]
+    names = list(rows["names"])
+    whole = [False] * len(names)
+    name_words = [w for w in words if lo <= w["x0"] < hi]
+    for i, centre in enumerate(rows["centres"]):
+        if not SERIAL_RE.match((rows["serials"][i] or "").split(" ")[0]):
+            continue
+        around = [c for c in cells if c[1] < centre < c[3]]
+        held = [(sum(1 for w in name_words if _inside(w, c)), c) for c in around]
+        count, cell = max(held, key=lambda item: item[0], default=(0, None))
+        if not count or sum(1 for other in rows["centres"] if cell[1] < other < cell[3]) != 1:
+            continue
+        names[i] = _cell_text([w for w in words if _inside(w, cell)])
+        whole[i] = True
+    return dict(rows, names=names, whole_names=whole)
+
+
 def render_rows(rows):
-    """The `# serial | name | value | ...` page text the TS parser consumes."""
+    """The `# serial | name | value | ...` page text the TS parser consumes.
+
+    A serial ending in `NAME_FROM_CELL` says the name was read from its own cell.
+    """
     lines = []
     if rows["preamble"]:
         lines.append(rows["preamble"])
     for i in range(len(rows["centres"])):
         head = rows["serials"][i].split(" ")[0] if rows["serials"][i] else ""
         m = SERIAL_RE.match(head)
+        serial = m.group(1) if m else ""
+        if rows.get("whole_names", [])[i:i + 1] == [True]:
+            serial += NAME_FROM_CELL
         lines.append("# " + " | ".join(
-            [m.group(1) if m else "", rows["names"][i]] + [c[i] for c in rows["columns"]]))
+            [serial, rows["names"][i]] + [c[i] for c in rows["columns"]]))
     return NL.join(lines)
 
 
@@ -1325,6 +1379,7 @@ class PasswordProtectedError(Exception):
 def extract(path, ocr=True):
     started = time.monotonic()
     pages_words = []
+    pages_cells = []
     try:
         pdf_ctx = pdfplumber.open(path)
     except Exception as exc:  # noqa: BLE001
@@ -1343,6 +1398,7 @@ def extract(path, ocr=True):
         # (same shape as extract_filing.py's prospectus OOM).
         for p in pdf.pages:
             pages_words.append(without_padding_spaces(p).extract_words(y_tolerance=1, x_tolerance=1.5))
+            pages_cells.append(ruled_cells(p))
             p.close()
     if ocr and pages_words and not any(pages_words):
         ruled = ruled_table_texts(path, len(pages_words), started)
@@ -1406,6 +1462,12 @@ def extract(path, ocr=True):
                     retried = ocr_full_page_rows(page["lines"])
                     if not rebuilt_rows_missing_a_share_cell(retried):
                         pages[idx] = retried
+
+    # Last, so that a page re-read by OCR still takes its names from the cells.
+    pages = [
+        apply_cell_names(rows, pages_words[i], pages_cells[i]) if rows and pages_cells[i] else rows
+        for i, rows in enumerate(pages)
+    ]
 
     texts = [
         render_rows(rows) if rows else (ocr_plain_text.get(i) or (_plain(w) if w else ""))

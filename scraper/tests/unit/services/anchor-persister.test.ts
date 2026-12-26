@@ -612,7 +612,7 @@ describe('anchor-persister — ipos.scraper_locked (CRITICAL-2)', () => {
 describe('anchor-persister — blank investor names (W-54)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('drops a blank-name row before writing and counts it, without touching the arithmetic gates', async () => {
+  it('keeps a blank-name row with its figures and counts it, without touching the arithmetic gates', async () => {
     const bad = deepaAnchorFixture();
     // A whitespace-only OCR read on one row's name. Shares/amount untouched, so
     // the printed-total gates (computed from the fixture's original sums) still
@@ -625,19 +625,20 @@ describe('anchor-persister — blank investor names (W-54)', () => {
     expect(summary.refusedReason).toBeNull();
     expect(summary.checks.every((c) => c.passed || c.notCheckable)).toBe(true);
     expect(summary.skippedBlankNames).toBe(1);
-    expect(summary.investorsWritten).toBe(14);
+    expect(summary.investorsWritten).toBe(15);
     // Totals still reflect the letter's verified printed figures — unaffected
-    // by dropping one unnamed row from the published list.
+    // by one row having no name.
     expect(summary.totals).toEqual({ shares: 7_791_789, amountCrore: 137.9147, count: 15 });
 
     expect(persist).toHaveBeenCalledTimes(1);
     const payload = (persist.mock.calls[0] as unknown as [unknown, string, Record<string, unknown>])[2];
     const names = (payload.investorList as Array<{ name: string }>).map((r) => r.name);
-    expect(names).toHaveLength(14);
-    expect(names.every((n) => n.trim().length > 0)).toBe(true);
+    expect(names).toHaveLength(15);
+    expect(names[5]).toBe('');
+    expect(names.filter((n) => n.trim().length > 0)).toHaveLength(14);
   });
 
-  it('also drops a truly empty-string name (not just whitespace)', async () => {
+  it('also keeps the row of a truly empty-string name (not just whitespace)', async () => {
     const bad = deepaAnchorFixture();
     bad.investorList[10].name = '';
     const { deps, persist } = makeDeps(bad);
@@ -646,7 +647,7 @@ describe('anchor-persister — blank investor names (W-54)', () => {
 
     expect(summary.refusedReason).toBeNull();
     expect(summary.skippedBlankNames).toBe(1);
-    expect(summary.investorsWritten).toBe(14);
+    expect(summary.investorsWritten).toBe(15);
     expect(persist).toHaveBeenCalledTimes(1);
   });
 

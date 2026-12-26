@@ -50,6 +50,8 @@ interface AnchorInvestor {
   shares: number;
   amount: number; // in Crores
   percentOfIssue: number;
+  /** Read from the row's own ruled cell. Used to choose between names; never stored. */
+  nameWhole?: boolean;
 }
 
 /**
@@ -360,6 +362,7 @@ export async function scrapeAnchorInvestorsDetailed(
         shares: row.shares,
         amount: row.amountRupees / RUPEES_PER_CRORE,
         percentOfIssue: row.percentOfAnchorPortion,
+        ...(row.nameFromCell ? { nameWhole: true } : {}),
       })),
     };
     return { data };

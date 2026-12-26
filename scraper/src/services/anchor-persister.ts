@@ -12,6 +12,10 @@
  * totals), so a filing whose own arithmetic does not close is not persisted at
  * all — a half-right anchor book is worse than none.
  *
+ * WHOLE NAMES (E-anchor-names-cut): a name read from its own ruled cell is the printed name and replaces the
+ * stored one. Any other read keeps the stored name of the row. A name that visibly starts or stops part-way is
+ * written blank, with the row's figures kept, and the page says why.
+ *
  * NAME CONFIDENCE (W-81): anchor_investors has no name-confidence column, and
  * `investor_list` is typed jsonb (IndividualInvestor[]) that the web layer
  * reads, so there is nowhere to mark ONE name as untrusted without inventing a
@@ -173,12 +177,9 @@ export interface AnchorPersistSummary {
   /** Names the OCR could not read cleanly. No column exists for this. */
   lowConfidenceNames: string[];
   /**
-   * Investor rows dropped from the write because their name was blank (or
-   * whitespace-only) after trim — an OCR/text-layer read failure on that row.
-   * The row's arithmetic already passed the sum gates (names are not an
-   * arithmetic gate by design), so it is not a refusal by itself; it is
-   * simply not publishable without a name and is excluded from the written
-   * `investorList`, counted here for the run summary / admin conflicts page.
+   * Investor rows written with a blank name: nothing was read, or what was read
+   * is visibly a fragment. The row's shares and amount passed the sum gates
+   * (names are not an arithmetic gate by design), so the row is kept.
    */
   skippedBlankNames: number;
   applied: boolean;
@@ -286,9 +287,18 @@ export interface AnchorCheck {
 
 type AnchorRow = NonNullable<AnchorInvestorData['investorList']>[number];
 
+/** A name that visibly starts or stops part-way, or was not read at all. */
+export function isCutName(name: string): boolean {
+  const n = (name || '').trim();
+  if (!/^[\p{L}\p{N}("']/u.test(n)) return true;
+  if (/(?:[-–&/,({[]|\bA\/C|\bAND|\bOF|\bTHE)$/i.test(n)) return true;
+  return n.split('(').length !== n.split(')').length;
+}
+
 /**
  * Rows of a share count are matched in order, and only when the stored and read rows hold that count the same
  * number of times; otherwise the order cannot say which name belongs to which row.
+ * A name read whole from its cell is never overwritten, and a cut stored name gives way to one that is not.
  */
 function keepStoredNames(read: AnchorRow[], stored: AnchorRow[]): AnchorRow[] {
   const byShares = (list: AnchorRow[], shares: number) => list.filter((r) => r.shares === shares);
@@ -297,7 +307,8 @@ function keepStoredNames(read: AnchorRow[], stored: AnchorRow[]): AnchorRow[] {
     const held = byShares(stored, row.shares);
     const n = taken.get(row.shares) ?? 0;
     taken.set(row.shares, n + 1);
-    if (held.length !== byShares(read, row.shares).length || !held[n].name?.trim()) return row;
+    if (row.nameWhole || held.length !== byShares(read, row.shares).length || !held[n].name?.trim()) return row;
+    if (isCutName(held[n].name) && !isCutName(row.name)) return row;
     return { ...row, name: held[n].name, type: held[n].type };
   });
 }
@@ -509,12 +520,11 @@ export async function persistAnchorReport(
   }
 
   // Names are not an arithmetic gate by design (WHY GATES, top of file) — a
-  // blank/whitespace-only name is an OCR read failure on that ONE row, not a
-  // reason to refuse the whole filing. Drop it from what gets written and
-  // count it; a garbled-but-present name is still real allocation data and is
-  // written as-is (below), only flagged in `lowConfidenceNames`.
+  // name not read is a failure on that ONE row, not a reason to refuse the
+  // whole filing. The row is written with a blank name; a garbled-but-present
+  // name is written as-is, only flagged in `lowConfidenceNames`.
   // A report is read again for its figures. The same scan reads names differently from run to run, sometimes
-  // cut short or blank, so a stored name stays on the row that still holds the same shares. Decided from the
+  // cut short or blank, so unless the name was read whole from its cell, a stored name stays on the row that still holds the same shares. Decided from the
   // stored row, not the document status: a retried or interrupted re-read must keep them too.
   const stored = await (deps.anchorInvestorRepository as {
     findByIPOId?(id: string): Promise<{
@@ -523,19 +533,21 @@ export async function persistAnchorReport(
     } | null>;
   }).findByIPOId?.(ipoId);
   const storedRows = stored?.investorList ?? [];
-  const rows = keepStoredNames(data.investorList || [], storedRows);
-  const publishableRows = rows.filter((r) => r.name && r.name.trim().length > 0);
-  const skippedBlankNames = rows.length - publishableRows.length;
+  const chosen = keepStoredNames(data.investorList || [], storedRows);
+  const rows = chosen.map(({ nameWhole, ...row }) => (nameWhole || !isCutName(row.name) ? row : { ...row, name: '' }));
+  const namedRows = rows.filter((r) => r.name.trim().length > 0);
+  const skippedBlankNames = rows.length - namedRows.length;
+  const storedNamed = storedRows.filter((r) => !isCutName(r.name)).length;
 
-  if (skippedBlankNames > 0 && publishableRows.length < storedRows.length) {
+  if (skippedBlankNames > 0 && namedRows.length < storedNamed) {
     const reason =
       `anchor write refused: ${skippedBlankNames} investor name(s) read blank and the write would hold ` +
-      `${publishableRows.length} investors where ${storedRows.length} are stored`;
+      `${namedRows.length} named investors where ${storedNamed} are stored`;
     logger.warn({ ipoId, skippedBlankNames }, '[AnchorPersister] blank names would delete stored investors');
     return { ...empty, checks, notCheckable, skippedBlankNames, refusedReason: reason, refusedKind: 'blank_names' };
   }
 
-  if (rows.length > 0 && publishableRows.length === 0) {
+  if (rows.length > 0 && namedRows.length === 0) {
     const reason =
       `anchor write refused: all ${rows.length} investor rows have a blank name — ` +
       'nothing to publish';
@@ -553,7 +565,9 @@ export async function persistAnchorReport(
     };
   }
 
-  const lowConfidenceNames = publishableRows
+  // A name read whole from its cell is what the letter prints ("ULGF00117/04/06GRATGROWTH104"), never a misread.
+  const lowConfidenceNames = chosen
+    .filter((r) => !r.nameWhole && !isCutName(r.name))
     .map((r) => r.name)
     .filter((n) => isLowConfidenceName(n));
 
@@ -591,7 +605,7 @@ export async function persistAnchorReport(
   };
 
   // D56: the investor list passes the anchor check (row shape, percentages within 100).
-  const newFieldGate = gateNewFieldWrite({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId, values: { anchorInvestors: publishableRows } });
+  const newFieldGate = gateNewFieldWrite({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId, values: { anchorInvestors: namedRows } });
   if (newFieldGate.refused.length > 0) {
     const reason = `anchor write refused: ${newFieldGate.findings.map((f) => f.message).join('; ')}`;
     return { ...empty, checks, notCheckable, lowConfidenceNames, skippedBlankNames, refusedReason: reason, refusedKind: 'field_check' };
@@ -613,7 +627,7 @@ export async function persistAnchorReport(
     anchorInvestorsCount: data.anchorInvestorsCount,
     lockIn50PercentDate: data.lockIn50PercentDate,
     lockInRemainingDate: data.lockInRemainingDate,
-    investorList: publishableRows,
+    investorList: rows,
   };
 
   if (deps.protectionFilter) {
@@ -709,11 +723,9 @@ export async function persistAnchorReport(
       anchorInvestorsCount: data.anchorInvestorsCount,
       lockIn50PercentDate: data.lockIn50PercentDate,
       lockInRemainingDate: data.lockInRemainingDate,
-      // Names are stored exactly as the OCR read them — never "cleaned up" into
-      // a plausible-looking name the document does not contain. Blank names are
-      // excluded above (they are not a name at all); garbled-but-present names
-      // are written as-is and only flagged via `lowConfidenceNames`.
-      investorList: publishableRows,
+      // Names are stored exactly as read — never "cleaned up" into a
+      // plausible-looking name the document does not contain.
+      investorList: rows,
     });
   }
 
@@ -730,7 +742,7 @@ export async function persistAnchorReport(
     await recordLiveStep(ipoId, 'H3', {
       source: 'ANCHOR_ALLOCATION_REPORT',
       evidence: {
-        investorsWritten: publishableRows.length,
+        investorsWritten: rows.length,
         totals,
         lowConfidenceNames: lowConfidenceNames.length,
         skippedBlankNames,
@@ -744,7 +756,7 @@ export async function persistAnchorReport(
     ...(unresolvedChildRows.length > 0 ? { unresolvedChildRows } : {}),
     ...(markerWriteFailed > 0 ? { markerWriteFailed } : {}),
     written: 1,
-    investorsWritten: publishableRows.length,
+    investorsWritten: rows.length,
     totals,
     checks,
     notCheckable,

@@ -534,3 +534,14 @@ describe('AnchorInvestorsSection investor type and percentage heading', () => {
     expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   });
 });
+
+describe('AnchorInvestorsSection - a name that was not read in full', () => {
+  it('shows the reason in place of the name and keeps the figures of the row', () => {
+    const investorList = [{ ...mockInvestorList[0], name: '' }, mockInvestorList[1]];
+    render(<AnchorInvestorsSection {...mockAnchorData} investorList={investorList} />);
+
+    expect(screen.getByText('Name not shown: not read in full from the anchor report')).toBeInTheDocument();
+    expect(screen.getByText('5,00,000')).toBeInTheDocument();
+    expect(screen.getByText('SBI Life Insurance')).toBeInTheDocument();
+  });
+});
