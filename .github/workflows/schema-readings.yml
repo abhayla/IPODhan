@@ -406,8 +406,10 @@ jobs:
             echo "LEDGER_EXIT=$LEDGER_RC"
 
             echo "::group::Reading 5: admin-lock guard triggers and mode (READ ONLY transaction)"
-            if [ -f scripts/ops/lock-guard-reading.mjs ]; then
-              node scripts/ops/lock-guard-reading.mjs
+            # A variable, as in audit-readings.yml: the script lives in the served release, whose node_modules it uses.
+            GUARD_JS="scripts/ops/lock-guard-reading.mjs"
+            if [ -f "$GUARD_JS" ]; then
+              node "$GUARD_JS"
               LOCK_RC=$?
             else
               echo "LOCK_GUARD NOT_READ: the served release has no scripts/ops/lock-guard-reading.mjs, so the guard state is unknown"

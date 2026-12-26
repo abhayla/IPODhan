@@ -287,7 +287,8 @@ describe.skipIf(!DATABASE_URL)('schema-readings lock guard reading', () => {
 
   it('is run by the schema-readings workflow and counts towards its result', () => {
     const yml = readFileSync(new URL('../../../.github/workflows/schema-readings.yml', import.meta.url), 'utf8');
-    expect(yml).toContain('node scripts/ops/lock-guard-reading.mjs');
+    expect(yml).toContain('GUARD_JS="scripts/ops/lock-guard-reading.mjs"');
+    expect(yml).toContain('node "$GUARD_JS"');
     expect(yml).toContain('[ "$LOCK_RC" -eq 0 ]');
   });
 });
