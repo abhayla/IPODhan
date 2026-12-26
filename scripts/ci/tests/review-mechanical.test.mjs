@@ -1,7 +1,7 @@
 // Self-test of scripts/ci/review-mechanical.mjs (rule independent-review.md R10). Builtins only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prGateRuns, prGatePatterns, ciReading, shaMatches, cutTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages } from '../review-mechanical.mjs';
+import { prGateRuns, prGatePatterns, ciReading, shaMatches, cutTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages, paperworkReading } from '../review-mechanical.mjs';
 
 test('ciReading names every non-green check and every missing required check', () => {
   const r = ciReading([
@@ -130,4 +130,44 @@ test('ciReading: Review lines red on a live draft is expected (row B24); on a re
   assert.deepEqual(ciReading(runs, ['lint', 'Review lines']).bad, ['Review lines: failure']);
   const other = [{ ...runs[0], conclusion: 'failure' }, runs[1]];
   assert.deepEqual(ciReading(other, [], { draft: true }).bad, ['lint: failure']);
+});
+
+const head = 'b'.repeat(40);
+const good = 'Review tier: 1\nTracker row: E-x\n\n## Self-check\n- clock: IST\n\nFix kind: LIVE-PATH';
+const reading = (over = {}) => paperworkReading({
+  pr: { body: good, title: 'fix(scraper): x', mergeable: true, head: { sha: head }, ...over.pr },
+  filenames: ['scraper/src/a.ts'],
+  computed: { tier: '1', rank: 2, scriptOnly: false, ...over.computed },
+  row: over.row === undefined ? { data: { id: 'E-x', author_model: 'claude-sonnet-5-6' } } : over.row,
+  checkRuns: over.checkRuns ?? [{ name: 'unit', status: 'completed', conclusion: 'success' }, { name: 'Review lines', status: 'completed', conclusion: 'failure' }],
+  statuses: [],
+  required: ['unit'],
+});
+
+test('paperwork passes with a red Review lines check, which cannot be green before the review', () => {
+  assert.deepEqual(reading().bad, []);
+});
+
+test('each paperwork fault is named', () => {
+  const bad = (over) => reading(over).bad.join('; ');
+  assert.match(bad({ pr: { body: good.replace('## Self-check\n- clock: IST\n', '## Self-check\n\n## Other\ntext') } }), /Self-check/);
+  assert.match(bad({ pr: { body: good.replace('Fix kind: LIVE-PATH', '') } }), /Fix kind/);
+  assert.match(bad({ pr: { body: good.replace('Tracker row: E-x', '') } }), /Tracker row/);
+  assert.match(bad({ pr: { body: good.replace('tier: 1', 'tier: 2') } }), /less strict/);
+  assert.match(bad({ row: null }), /tracker row not read/);
+  assert.match(bad({ row: { id: 'E-x' } }), /no author_model/);
+  assert.match(bad({ row: { id: 'E-y', author_model: 'm' } }), /row file is E-y/);
+  assert.match(bad({ pr: { mergeable: false } }), /merge conflict/);
+  assert.match(bad({ checkRuns: [{ name: 'unit', status: 'in_progress', conclusion: null }] }), /unit: in_progress/);
+});
+
+test('exempt and script-only PRs are not sent to a reviewer', () => {
+  assert.equal(reading({ computed: { tier: 'exempt', rank: 0 } }).review, false);
+  assert.match(reading({ computed: { tier: '2', rank: 1, scriptOnly: true } }).why, /Review: SCRIPT/);
+});
+
+test('a cancelled unexpanded matrix job is superseded only by a green expanded one', () => {
+  const ghost = { name: 'Read (${{ matrix.shard }}/2)', status: 'completed', conclusion: 'cancelled' };
+  assert.equal(ciReading([ghost, { name: 'Read (1/2)', status: 'completed', conclusion: 'success' }]).ok, true);
+  assert.equal(ciReading([ghost, { name: 'unit', status: 'completed', conclusion: 'success' }]).ok, false);
 });

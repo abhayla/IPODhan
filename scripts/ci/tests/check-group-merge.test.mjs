@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { judge, waitingPrs, singleMergeReason, groupMembers } from '../check-group-merge.mjs';
+import { judge, waitingPrs, singleMergeReason, groupMembers, holdReason, ALONE_FROM } from '../check-group-merge.mjs';
 
 const sha = (n) => `${n}`.padStart(40, 'a');
 const pr = (number, body = `Review: PASS @ ${sha(number).slice(0, 12)}`, extra = {}) =>
@@ -148,4 +148,32 @@ test('unreadable GitHub fails closed', async () => {
 test('wiring: review-gate.yml runs the check after the other checks', () => {
   const yml = readFileSync(new URL('../../../.github/workflows/review-gate.yml', import.meta.url), 'utf8');
   assert.ok(yml.indexOf('node scripts/ci/check-group-merge.mjs') > yml.indexOf('node scripts/ci/wait-for-pr-checks.mjs'));
+});
+
+test('a reviewed PR untouched for 1 hour may merge alone; under 1 hour the group rule stays', async () => {
+  const now = ALONE_FROM + 6 * 3600e3;
+  const ago = (min) => new Date(now - min * 60e3).toISOString();
+  const run = (extra, body) => {
+    const mine = pr(1, body, extra);
+    return judge(1, api({ open: [mine, pr(2), pr(3), pr(4)], pulls: { 1: mine } }), now);
+  };
+  assert.equal(await run({ updated_at: ago(61) }), null);
+  assert.match(await run({ updated_at: ago(59) }), /reviewed PRs are waiting.*re-run this job after .* IST/);
+  assert.match(await run({ updated_at: ago(600), draft: true }), /reviewed PRs are waiting/);
+  assert.match(await run({ updated_at: ago(600) }, 'no review'), /reviewed PRs are waiting/);
+  assert.match(await run({}), /reviewed PRs are waiting/);
+});
+
+test('before the start time the hour releases nothing', async () => {
+  const mine = pr(1, undefined, { updated_at: '2026-12-26T00:00:00Z' });
+  const msg = await judge(1, api({ open: [mine, pr(2), pr(3)], pulls: { 1: mine } }), ALONE_FROM - 1000);
+  assert.match(msg, /reviewed PRs are waiting/);
+});
+
+test('a held PR never merges, alone or in a group', async () => {
+  const held = pr(1, `Hold: after 27 December\nReview: PASS @ ${sha(1).slice(0, 12)}\nSingle merge: x, approved by coordinator`, { updated_at: '2026-12-26T00:00:00Z' });
+  assert.match(await judge(1, api({ pulls: { 1: held } }), ALONE_FROM + 9e7), /is held/);
+  assert.match(await judge(9, withGroup({ pulls: { 1: held } })), /#1 is held/);
+  assert.deepEqual(waitingPrs([held, pr(2)]), [2]);
+  assert.equal(holdReason('<!-- Hold: x -->'), null);
 });

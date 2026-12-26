@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { plan, rerunGate } from '../review-rerun.mjs';
+import { plan, rerunGate, sweepPlan } from '../review-rerun.mjs';
 
 const run = (file, status, conclusion, id) => ({ id, workflow_id: file, path: `.github/workflows/${file}`, name: file, status, conclusion });
 const green = [run('secret-scan.yml', 'completed', 'success', 1), run('pr-gate.yml', 'completed', 'success', 2)];
@@ -46,4 +46,15 @@ test('the re-run workflow lists every pull_request workflow except the gate itse
   const listed = /workflows:\n((?:      - .+\n)+)/.exec(readFileSync(new URL('review-rerun.yml', dir), 'utf8').replace(/\r/g, ''))[1]
     .trim().split('\n').map((l) => l.replace(/^\s*- /, ''));
   assert.deepEqual(listed.sort(), names.sort());
+});
+
+test('the sweep re-runs a red gate once, after the hour', () => {
+  const now = Date.parse('2026-12-29T10:00:00Z');
+  const head = 'a'.repeat(40);
+  const pr = { number: 1, head: { sha: head }, body: `Review: PASS @ ${head.slice(0, 12)}`, updated_at: '2026-12-29T08:30:00Z' };
+  const runs = (ran) => [...green, { ...gate('completed', 'failure'), updated_at: ran }];
+  assert.equal(sweepPlan(pr, runs('2026-12-29T08:31:00Z'), now), 9);
+  assert.equal(sweepPlan(pr, runs('2026-12-29T09:31:00Z'), now), null);
+  assert.equal(sweepPlan({ ...pr, draft: true }, runs('2026-12-29T08:31:00Z'), now), null);
+  assert.equal(sweepPlan({ ...pr, body: `${pr.body}\nHold: release` }, runs('2026-12-29T08:31:00Z'), now), null);
 });

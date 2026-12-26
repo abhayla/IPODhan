@@ -1,9 +1,14 @@
 // Mechanical review facts (rule .claude/rules/independent-review.md R3: mechanical items never use an Opus round).
 // Pure functions plus a tiny CLI so a script or a Haiku run reads them; a reviewer only cites the output.
 // Builtins only.
+// `dispatch <n> --row=<file>` is the paperwork gate before any AI review (row E-paperwork-before-review): the reviewer
+// runs it first and returns NOT DISPATCHABLE, never a BLOCK record, when it fails.
+import { readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { paperworkErrors, parseBody } from './require-review-lines.mjs';
+import { RANK, classifyFiles } from './review-tiers.mjs';
 
 export const CUT_GAP_MS = 2 * 60 * 60 * 1000;
 
@@ -23,7 +28,11 @@ export function latestPerName(checkRuns) {
 // check is expected red and never makes a review undispatchable; every other check is read as before.
 export const DRAFT_EXPECTED_RED = 'Review lines';
 export function ciReading(allRuns, required = [], { draft = false } = {}) {
-  const checkRuns = latestPerName(allRuns);
+  const latest = latestPerName(allRuns);
+  // A matrix job cancelled before it expands keeps the literal "${{ ... }}" in its name, so no later run supersedes it.
+  const expanded = (c) => c.name.includes('${{') && c.conclusion === 'cancelled'
+    && latest.some((o) => !o.name.includes('${{') && o.name.startsWith(c.name.split('${{')[0]) && o.conclusion === 'success');
+  const checkRuns = latest.filter((c) => !expanded(c));
   const bad = [];
   // A conflicting PR gets no checks at all (CLAUDE.md CI traps): zero runs is a failure, not a pass.
   if (checkRuns.length === 0) bad.push('no check runs at all: rebase or merge main, then re-read');
@@ -76,6 +85,36 @@ export function statusReading(statuses = []) {
   const bad = [];
   for (const st of statuses) if (st.state !== 'success') bad.push(`status ${st.context}: ${st.state}`);
   return { ok: bad.length === 0, bad };
+}
+
+// The review line itself cannot exist before the review, so the gate that asks for it is never read here.
+export const GATE_CHECK = DRAFT_EXPECTED_RED;
+
+// row is the tracker row document (db_get), either flat or under `data`; GitHub cannot read the tracker.
+export function paperworkReading({ pr, filenames, computed, row, checkRuns, statuses, required }) {
+  if (computed.rank === 0) return { review: false, why: 'exempt: docs only, no review to dispatch', bad: [] };
+  if (computed.scriptOnly) return { review: false, why: `script-only: no AI review; carry 'Review: SCRIPT @ ${pr.head.sha.slice(0, 12)}' once CI is green`, bad: [] };
+  const bad = [];
+  const { lines, error, errors = [] } = parseBody(pr.body);
+  if (error) bad.push(error);
+  bad.push(...errors);
+  const tier = lines['review tier'];
+  if (!tier || tier.bad !== undefined) bad.push("missing line 'Review tier: 1 | 2'");
+  else if (RANK[tier.tier] < computed.rank) bad.push(`declared tier ${tier.tier} is less strict than the computed tier ${computed.tier}`);
+  const id = lines['tracker row'];
+  if (!id || id.bad !== undefined) bad.push("missing line 'Tracker row: <ID>'");
+  const fields = row?.data ?? row;
+  if (!fields) bad.push('tracker row not read: pass --row=<file holding the db_get result>');
+  else {
+    if (fields.id && id?.row && String(fields.id).toUpperCase() !== id.row) bad.push(`row file is ${fields.id}, the PR body says ${id.row}`);
+    if (!String(fields.author_model ?? '').trim()) bad.push('tracker row has no author_model');
+  }
+  bad.push(...paperworkErrors({ body: pr.body, title: pr.title, filenames }, computed));
+  if (pr.mergeable === false) bad.push('merge conflict: merge main into the branch');
+  else if (pr.mergeable !== true) bad.push('GitHub has not worked out whether the PR conflicts: run again');
+  const own = (checks) => checks.filter((c) => c !== GATE_CHECK);
+  bad.push(...ciReading(checkRuns.filter((c) => c.name !== GATE_CHECK), own(required)).bad, ...statusReading(statuses).bad);
+  return { review: true, bad };
 }
 
 // check-runs and statuses are paged (100 max per page); a PR with more must not read as green from page 1 alone.
@@ -131,22 +170,39 @@ async function gh(path) {
 
 async function main(argv) {
   const [cmd, ...rest] = argv;
-  if (cmd === 'pr') {
+  if (cmd === 'pr' || cmd === 'dispatch') {
     const n = rest[0];
-    if (!/^\d+$/.test(n ?? '')) throw new Error('usage: review-mechanical.mjs pr <number>');
+    if (!/^\d+$/.test(n ?? '')) throw new Error(`usage: review-mechanical.mjs ${cmd} <number>`);
     const repo = process.env.REPO || 'abhayla/IPODhan';
-    const pr = await gh(`repos/${repo}/pulls/${n}`);
+    let pr = await gh(`repos/${repo}/pulls/${n}`);
+    for (let i = 0; cmd === 'dispatch' && pr.mergeable === null && i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      pr = await gh(`repos/${repo}/pulls/${n}`);
+    }
     const runs = await readAllPages((pg) => gh(`repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100&page=${pg}`), 'check_runs');
     const statuses = await readAllPages((pg) => gh(`repos/${repo}/commits/${pr.head.sha}/status?per_page=100&page=${pg}`), 'statuses');
     const files = await readAllPages((pg) => gh(`repos/${repo}/pulls/${n}/files?per_page=100&page=${pg}`), null);
-    const gateText = (await gh(`repos/${repo}/contents/.github/workflows/pr-gate.yml?ref=${pr.base.sha}`).then((c) => Buffer.from(c.content, 'base64').toString()));
-    const gateApplies = prGateRuns(files.map((f) => f.filename), prGatePatterns(gateText));
-    const r = ciReading(runs, gateApplies ? REQUIRED_PR_CHECKS : REQUIRED_PR_CHECKS.filter((c) => c !== PR_GATE_CHECK), { draft: pr.draft === true });
-    const st = statusReading(statuses);
-    const bad = [...r.bad, ...st.bad];
+    const raw = (path, ref) => gh(`repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`)
+      .then((c) => Buffer.from(c.content, 'base64').toString(), (e) => { if (/HTTP 404|Not Found/.test(`${e.stderr ?? e.message}`)) return null; throw e; });
+    const gateText = await raw('.github/workflows/pr-gate.yml', pr.base.sha);
+    const filenames = files.map((f) => f.filename);
+    const required = prGateRuns(filenames, prGatePatterns(gateText)) ? REQUIRED_PR_CHECKS : REQUIRED_PR_CHECKS.filter((c) => c !== PR_GATE_CHECK);
     console.log(`HEAD ${pr.head.sha}`);
-    console.log(bad.length === 0 ? 'CI: all checks green' : `CI: ${bad.join('; ')}`);
-    process.exit(bad.length === 0 ? 0 : 1);
+    if (cmd === 'pr') {
+      const bad = [...ciReading(runs, required, { draft: pr.draft === true }).bad, ...statusReading(statuses).bad];
+      console.log(bad.length === 0 ? 'CI: all checks green' : `CI: ${bad.join('; ')}`);
+      process.exit(bad.length === 0 ? 0 : 1);
+    }
+    const rowFile = rest.find((x) => x.startsWith('--row='))?.slice(6);
+    const row = rowFile ? JSON.parse(await readFile(rowFile, 'utf8')) : null;
+    const computed = await classifyFiles(
+      files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
+      { readBase: (p) => raw(p, pr.base.sha), readHead: (p) => raw(p, pr.head.sha) }, { changedFiles: pr.changed_files },
+    );
+    const r = paperworkReading({ pr, filenames, computed, row, checkRuns: runs, statuses, required });
+    if (!r.review) { console.log(`PAPERWORK: NO REVIEW: ${r.why}`); process.exit(3); }
+    console.log(r.bad.length === 0 ? `PAPERWORK: PASS @ ${pr.head.sha.slice(0, 12)} tier ${computed.tier}` : `PAPERWORK: FAIL (NOT DISPATCHABLE, not a review BLOCK): ${r.bad.join('; ')}`);
+    process.exit(r.bad.length === 0 ? 0 : 1);
   } else if (cmd === 'timing') {
     const a = Object.fromEntries(rest.map((x) => x.replace(/^--/, '').split('=')));
     const r = cutTiming({ started: a.started, plannedCut: a.cut, branchCreated: a.branch, hotfix: a.hotfix === 'true' });
@@ -157,7 +213,7 @@ async function main(argv) {
     console.log(`WAIVER: ${ok ? 'ok' : 'FAIL: wording is not "WAIVED: <id> <reason> coordinator (owner) <IST time>"'}`);
     process.exit(ok ? 0 : 1);
   } else {
-    throw new Error('commands: pr <n> | timing --started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true] | waiver <line>');
+    throw new Error('commands: pr <n> | dispatch <n> --row=<file> | timing --started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true] | waiver <line>');
   }
 }
 

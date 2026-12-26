@@ -5,7 +5,7 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.2.0" (group+script 2026-12-19; R11 2026-12-18; 2.0.0 2026-12-16)
+version: "2.3.0" (2026-12-26)
 
 Why: a reviewer shown only the author's choice agrees with wrong fixes
 Opus is called once per PR GROUP (1-3 related PRs, combined diff) and once per release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
@@ -14,7 +14,7 @@ for it by name, cited on the row or PR. Work by any other model waits for Abhay 
 `Review: SCRIPT @ <head sha>` once `review-mechanical.mjs` reads clean; the gate computes `scriptOnly`; no same-model void.
 Group reviews pin each PR head sha.
 
-## Stages and tiers (times IST)
+## Stages and tiers (IST)
 
 | Stage | Brief | Model | When |
 |---|---|---|---|
@@ -23,8 +23,7 @@ Group reviews pin each PR head sha.
 | REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; INTERSECTIONS ONLY (R11), never a PR's own diff (~10m) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
-Older records and text that say S1, S2, D or P mean REL, REL, D and R. The deploy input `final_review=<release row>@<sha12>`
-points at the REL record of that sha.
+Old S1/S2 = REL, old P = R. Deploy input `final_review=<release row>@<sha12>` points at that sha's REL record.
 
 **Tier 1 (R with the tier 1 checks):** `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`,
 `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`,
@@ -63,12 +62,14 @@ A line that does not apply is `ok: n/a, <reason from the file list>`. Always ans
 right value with no tool run: yes/no + the code path.", "which field or invariant could get worse", "mobile-proven".
 
 ## R3 - Mechanical items are read by a script, never reviewed by Opus
+**Before dispatch (D150):** `review-mechanical.mjs dispatch <n> --row=<db_get file>` must say `PAPERWORK: PASS`; the reviewer
+reruns it first and writes NO record when it fails. From 28 Dec the merge gate also asks for `Self-check` and `Fix kind:`.
 `node scripts/ci/review-mechanical.mjs pr <n>` prints the head sha and names every red or missing CI check; `timing
 --started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true]` applies the 2 h rule (a time without Z or an offset is rejected as unmeasured); `waiver "<line>"` checks the R5 wording.
 The review gate checks the PR body lines (tier, row, sha prefix). A Haiku subagent may run these and paste the output; the
 reviewer cites the output and does not re-derive it. A mechanical FAIL (red CI, stale sha, wrong wording, a `planned_cut`
 less than 2 h after the review start) is fixed by the author and NEVER costs a review round; dispatch only once the readings
-are clean. A review that returns only mechanical findings is a defect of the dispatch.
+are clean. 
 
 ## R4 - The reviewer returns one line; the tracker holds the rest
 The subagent's reply to the dispatcher is only `VERDICT: <PASS|BLOCK|GO|NO-GO> <sha12> record <reviews/...id>`. The full block goes only in the log record
@@ -131,7 +132,6 @@ written on the row before coding; R BLOCKs if it is not a real R3 loss. REL runs
 runs the same IST day and a BLOCK opens a P1 row.
 
 ## Enforcement
-Docs-only PRs, spec included: no review (skill `release-and-review-gates`).
 `.github/workflows/review-gate.yml` runs on every PR, a draft fails it (`pull_request`, B27): it checks out main only and
 runs its checker, recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check unless the PR
 body carries `Review tier:` (at least as strict as computed) and, for tier 1 or 2, `Tracker row: <ID>` and
