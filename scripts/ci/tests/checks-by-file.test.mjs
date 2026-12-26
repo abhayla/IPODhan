@@ -45,6 +45,11 @@ test('a list that cannot be parsed throws, never reads as documents', () => {
   assert.throws(() => parseRaw(':100644 100644 aaaa bbbb M\0'));
 });
 
+function dated(date, fn) {
+  process.env.GIT_COMMITTER_DATE = date;
+  try { return fn(); } finally { delete process.env.GIT_COMMITTER_DATE; }
+}
+
 function repo() {
   const dir = mkdtempSync(path.join(tmpdir(), 'checks-by-file-'));
   const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim();
@@ -96,6 +101,30 @@ test('a range that cannot be read runs everything', () => {
   rmSync(r.dir, { recursive: true, force: true });
 });
 
+test('real git range: two merge bases hide a code revert, so everything runs', () => {
+  const r = repo();
+  r.put('web/x.ts', 'x\n');
+  const side = dated('2030-02-01T00:00:00Z', () => r.commit('pr commit that main later takes'));
+  r.git('checkout', '-q', 'main');
+  r.put('web/a.ts', 'export const a = 2;\n');
+  const mainCode = dated('2030-01-01T00:00:00Z', () => r.commit('main code'));
+  r.git('merge', '-q', '--no-ff', '-m', 'group merge', side);
+  r.git('checkout', '-q', 'pr');
+  r.git('merge', '-q', '--no-ff', '--no-commit', mainCode);
+  r.git('checkout', r.base, '--', 'web/a.ts');
+  r.commit('merge main, keep old code');
+  r.put('docs/n.md', 'n\n');
+  assert.equal(kindOfRange('main', r.commit('doc'), r.dir), 'all');
+  rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('real git range: a document git reads as binary would not be secret-scanned', () => {
+  const r = repo();
+  r.put('docs/n.md', 'a\u0000b\n');
+  assert.equal(kindOfRange(r.base, r.commit('nul'), r.dir), 'all');
+  rmSync(r.dir, { recursive: true, force: true });
+});
+
 test('the two checks bite on documents: a pasted secret and a taken decision number', () => {
   const r = repo();
   r.put('docs/a.md', `key: AKIA${'ABCDEFGH'.repeat(2)}\n`);
@@ -117,14 +146,14 @@ test('wiring: a documents verdict still runs both checks, and only main decides 
   };
   const notDocs = "if: steps.kind.outputs.kind != 'documents'";
   const onlyDocs = "if: steps.kind.outputs.kind == 'documents'";
-  assert.match(step('node scripts/ci/checks-by-file.mjs'), /id: kind/);
+  assert.match(step('id: kind'), /node scripts\/ci\/checks-by-file\.mjs/);
   for (const needle of ['node scripts/ci/require-review-lines.mjs', 'node scripts/ci/wait-for-pr-checks.mjs', 'node scripts/ci/check-group-merge.mjs']) {
     assert.ok(step(needle).includes(notDocs), needle);
   }
   assert.ok(!step('node scripts/ci/check-od-unique.mjs').includes('if: steps.kind'), 'decision numbers are checked for every PR');
   const docs = step('name: Document checks');
   assert.ok(docs.includes(onlyDocs));
-  for (const needle of ['git -c user.name=ci -c user.email=ci@localhost merge --no-commit', 'check-staged-secrets.js --range', 'check-design-consistency.mjs --gate']) {
+  for (const needle of ['git -c user.name=ci -c user.email=ci@localhost merge --no-commit', 'check-staged-secrets.js --range', 'check-design-consistency.mjs --gate', 'checks-by-file.mjs --merged']) {
     assert.ok(docs.includes(needle), needle);
   }
   assert.ok(!/continue-on-error|\|\| *(true|echo)/.test(docs), 'a document check must be able to fail the job');

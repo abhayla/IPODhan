@@ -43,17 +43,45 @@ export function kindOf(entries) {
   return kinds.size === 1 ? [...kinds][0] : 'all';
 }
 
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+
+// git prints '-' counts for a file it reads as binary; the secret scan sees no lines in such a file.
+const hasBinary = (numstat) => numstat.split('\0').some((l) => l.startsWith('-\t'));
+
+function kindOfDiff(cwd, ...range) {
+  if (hasBinary(git(cwd, 'diff', '--numstat', '-z', '--no-renames', ...range, '--'))) return 'all';
+  return kindOf(parseRaw(git(cwd, 'diff', '--raw', '-z', '--no-renames', ...range, '--')));
+}
+
+const unreadable = (e) => {
+  console.error(`checks-by-file: ${String(e.message).split('\n')[0]}; every check runs`);
+  return 'all';
+};
+
 export function kindOfRange(base, head, cwd = process.cwd()) {
   try {
     if (!/^[0-9a-f]{40}$/.test(head ?? '')) throw new Error('HEAD_SHA must be a full commit sha');
-    const out = execFileSync('git', ['diff', '--raw', '-z', '--no-renames', `${base}...${head}`, '--'], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    return kindOf(parseRaw(out));
+    // With several merge bases the three-dot diff picks one and can hide what the merge would undo on main.
+    if (git(cwd, 'merge-base', '--all', base, head).trim().split('\n').length !== 1) throw new Error('more than one merge base');
+    return kindOfDiff(cwd, `${base}...${head}`);
   } catch (e) {
-    console.error(`checks-by-file: ${String(e.message).split('\n')[0]}; every check runs`);
-    return 'all';
+    return unreadable(e);
+  }
+}
+
+/** What an uncommitted merge would change on the checked-out branch. */
+export function kindOfMerge(cwd = process.cwd()) {
+  try {
+    return kindOfDiff(cwd, '--cached', 'HEAD');
+  } catch (e) {
+    return unreadable(e);
   }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  console.log(`kind=${kindOfRange(process.env.BASE, process.env.HEAD_SHA)}`);
+  if (process.argv.includes('--merged')) {
+    const kind = kindOfMerge();
+    console.log(`merge changes: ${kind}`);
+    if (kind !== 'documents') process.exit(1);
+  } else console.log(`kind=${kindOfRange(process.env.BASE, process.env.HEAD_SHA)}`);
 }

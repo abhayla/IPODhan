@@ -7,7 +7,7 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 version: "2.2.0" (group+script 2026-12-19; R11 2026-12-18; 2.0.0 2026-12-16)
 
-Why: a reviewer shown only what the author chose agrees with a wrong fix, so it collects its own context.
+Why: a reviewer shown only the author's choice agrees with wrong fixes
 Opus is called once per PR GROUP (1-3 related PRs, combined diff) and once per release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
 for it by name, cited on the row or PR. Work by any other model waits for Abhay to name the reviewer.
 **Test-only and script-only PRs (every file a test file or a `scripts/` file not listed as secret, GMP, guard, deploy, merge, DB or repair; tier 2) get NO AI review:** they carry
@@ -131,7 +131,7 @@ written on the row before coding; R BLOCKs if it is not a real R3 loss. REL runs
 runs the same IST day and a BLOCK opens a P1 row.
 
 ## Enforcement
-Docs-only: skill `release-and-review-gates`.
+Docs-only PRs, spec included: no review (skill `release-and-review-gates`).
 `.github/workflows/review-gate.yml` runs on every PR, a draft fails it (`pull_request`, B27): it checks out main only and
 runs its checker, recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check unless the PR
 body carries `Review tier:` (at least as strict as computed) and, for tier 1 or 2, `Tracker row: <ID>` and

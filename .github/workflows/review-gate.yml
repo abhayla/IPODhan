@@ -132,6 +132,7 @@ jobs:
         run: |
           node scripts/check-staged-secrets.js --range "$BASE...$HEAD_SHA"
           git -c user.name=ci -c user.email=ci@localhost merge --no-commit --no-ff "$HEAD_SHA"
+          node scripts/ci/checks-by-file.mjs --merged
           node docs/design/check-design-consistency.mjs --gate
           node scripts/ci/check-design-traceability.mjs
           node scripts/build-detection-registry.mjs --check
