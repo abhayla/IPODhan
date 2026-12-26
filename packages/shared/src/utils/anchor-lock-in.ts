@@ -3,7 +3,9 @@
  *
  * SEBI ICDR 2018 Schedule XIII Part A, as every offer document restates it: 50% of an anchor's
  * allotment is locked in for 30 days FROM THE DATE OF ALLOTMENT and the other 50% for 90 days.
- * The clock is not the anchor bid date. The dates are computed, never stored, so a moved allotment
+ * The exchanges count the allotment day as day 1, so the last locked day is allotment + 29 and + 89
+ * (BSE lock-in annexures, notices 20250825-56 and 20251209-62: allotment 22 Aug 2025, "upto" 20 Sep
+ * and 19 Nov). The clock is not the anchor bid date. The dates are computed, never stored, so a moved allotment
  * date moves them.
  */
 
@@ -40,5 +42,5 @@ export function anchorLockInDates(input: {
   if (!allotment || !lockInSplitApplies) {
     return { lockInSplitApplies, lockIn50PercentDate: null, lockInRemainingDate: null };
   }
-  return { lockInSplitApplies, lockIn50PercentDate: addDays(allotment, 30), lockInRemainingDate: addDays(allotment, 90) };
+  return { lockInSplitApplies, lockIn50PercentDate: addDays(allotment, 29), lockInRemainingDate: addDays(allotment, 89) };
 }

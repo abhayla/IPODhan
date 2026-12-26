@@ -49,6 +49,8 @@ _ROW_END_RX = re.compile(r"(?:\.\)?|\b(?:lakhs?|crores?|millions?))\s*$", re.I)
 # A share count the document has not filled in: "[\u25cf] Equity Shares" (the price is not fixed yet).
 _UNFILLED_RX = re.compile(r"\[[^\]\w]{0,3}\]\s*[\^*#]?\s*equity\s+shares", re.I)
 COUNTS_BLANK_REASON = "category_counts_printed_blank"
+# The "Net Offer" / "Net Issue" row, not "Net QIB Portion" or "Net Proceeds".
+_NET_OFFER_RX = re.compile(r"^\s*(?:\(?[a-z0-9]{1,2}[.)]\s*)?net\s+(?:offer|issue)\b(?!\s+proceeds)", re.I)
 _PRE_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:prior|before)\b|(?:prior\s+to|before)\s+the\s+(?:issue|offer)", re.I)
 _POST_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?after\b|after\s+the\s+(?:issue|offer)\b", re.I)
 _ROW_START_RX = re.compile(r"^\s*\d[\d,]*\s+equity\s+shares", re.I)
@@ -327,6 +329,13 @@ def read_issue_share_facts(page_texts):
             take("market_maker_shares", with_net[0][1])
             proven = True
 
+    # The net offer the table prints. It stands even where the category counts are blank, and is kept
+    # only when it is the offer less the reservations the table prints.
+    taken = {m[0] + e[0] for m in (makers or [(0, -1)]) for e in (employees or [(0, -1)])}
+    nets = [(v, k) for k, (v, line) in enumerate(counts) if _NET_OFFER_RX.search(lines[line][1]) and total - v in taken]
+    if len({v for v, _k in nets}) == 1:
+        take("net_offer_shares", nets[0][1])
+
     def near_label(rx):
         """Counts printed beside the label, or [] when the row prints a blank."""
         joined = [line + " " + (lines[i + 1][1] if i + 1 < len(lines) else "") for i, (_p, line) in enumerate(lines)]
@@ -362,7 +371,7 @@ def read_issue_share_facts(page_texts):
     # Post less pre is the fresh issue: two more printed figures that agree with the offer size.
     proven = proven or bool(pair and fresh == total and total_k is not None)
     if not proven:
-        for name in ("offer_shares_total", "offer_shares_fresh", "offer_shares_ofs"):
+        for name in ("offer_shares_total", "offer_shares_fresh", "offer_shares_ofs", "net_offer_shares"):
             found.pop(name, None)
     if not any(k in found for k in ("rsv_qib", "rsv_nii", "rsv_retail")):
         page = _printed_blank(lines, counts)

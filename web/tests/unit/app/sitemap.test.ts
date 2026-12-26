@@ -4,15 +4,11 @@
  * P3-14: a retired/redirected slug (an `ipo_slug_redirects.old_slug`) must
  * never be published in the sitemap — crawling it just bounces through a 308.
  * F2 (T-302C checker finding): the `old_slug` filter alone is a no-op against
- * the reported bug, because a build-time-cached sitemap (no `revalidate`)
- * kept serving a stale snapshot from BEFORE the retirement, and the filter
- * only ever sees the data available at build time. The route must revalidate
- * on a cadence so a slug retired in prod actually drops out without a
- * redeploy.
+ * the reported bug if a build-time snapshot is served, because it was taken
+ * BEFORE the retirement. The route is therefore built on request.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CacheTTL } from '@/lib/cache/cache-keys';
 
 const mockFindAll = vi.fn();
 const mockSelect = vi.fn();
@@ -94,9 +90,23 @@ describe('sitemap', () => {
     expect(isRetiredSlug({ id: 'a', slug: 's' }, new Map())).toBe(false);
   });
 
-  it('F2: revalidates on the IPO-list cache cadence instead of only at build time', async () => {
+  it('F2: is built on request, never prerendered by `next build` (which runs before migrations)', async () => {
+    // C37, 25 Dec 2026: the build-time copy was generated against the pre-migration schema
+    // ("column backup_pe does not exist") and served 39 static URLs and no IPO page.
     const sitemapModule = await import('@/app/sitemap');
-    expect(sitemapModule.revalidate).toBe(CacheTTL.IPO_LIST);
+    expect(sitemapModule.dynamic).toBe('force-dynamic');
+  });
+
+  it('a failed IPO read is an error, never a sitemap without IPO pages', async () => {
+    mockFindAll.mockRejectedValue(new Error('column "backup_pe" does not exist'));
+    const sitemap = (await import('@/app/sitemap')).default;
+    await expect(sitemap()).rejects.toThrow('backup_pe');
+  });
+
+  it('an empty IPO read is an error, never a sitemap without IPO pages', async () => {
+    mockFindAll.mockResolvedValue({ data: [] });
+    const sitemap = (await import('@/app/sitemap')).default;
+    await expect(sitemap()).rejects.toThrow(/no IPO pages/);
   });
 
   it('degrades to an empty exclusion set (fails open, not closed) if the redirects table read fails', async () => {

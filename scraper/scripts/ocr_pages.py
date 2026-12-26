@@ -1100,6 +1100,17 @@ def _extra_digit_source(read, mentions):
     return shorter if mentions.count(shorter) > mentions.count(read) else None
 
 
+_SEVEN_BEFORE_FACE_VALUE = frozenset("7%d" % v for v in (1, 2, 4, 5, 10, 100))
+_FLOOR_MULTIPLE_RX = re.compile(r"FLOOR\s+PRICE\s+IS\s+(\d+(?:\.\d+)?)\s+TIMES\s+(?:OF\s+)?THE\s+FACE\s+VALUE", re.I)
+
+
+def _floor_multiple_proves(floor_field, face, texts):
+    """True when the advert's "floor price is N times the face value" agrees with this face value."""
+    floor = _read_value(floor_field) if floor_field else None
+    m = _FLOOR_MULTIPLE_RX.search(" ".join(t or "" for t in texts))
+    return bool(m and floor and abs(floor / face - float(m.group(1))) <= 0.02 * float(m.group(1)))
+
+
 def _mark_ambiguous(field, value, reason, detail):
     field.update({
         "value": None,
@@ -1176,6 +1187,10 @@ def guard_price_band_lost_digit(fields, page_text):
         read = _whole_rupees(value) if value is not None else None
         if read is not None:
             shorter = _extra_digit_source(read, band_mentions("face_value", texts))
+            # "Rs 10" read as 710 every time it is printed (Monomark): no mention can contradict it.
+            if not shorter and read in _SEVEN_BEFORE_FACE_VALUE and not _floor_multiple_proves(
+                    fields.get("price_band_floor"), float(read), texts):
+                shorter = read[1:]
             if shorter:
                 original = (face_f.get("check") or {}).get("name")
                 _mark_ambiguous(face_f, value, OCR_FACE_EXTRA_DIGIT_REASON,

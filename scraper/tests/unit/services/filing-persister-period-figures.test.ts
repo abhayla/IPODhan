@@ -102,3 +102,26 @@ describe('period figures', () => {
     expect(row).toMatchObject({ unit: 'MILLION', opCashFlow: '-28157.5' });
   });
 });
+
+describe('part period profit and loss (OD-348)', () => {
+  const PART = { fiscalYear: 2027, periodEnd: '2026-09-30', partYear: true, isConsolidated: null, revenue: 646.844, pat: 44.23 };
+
+  it('writes the part period revenue and profit on its own part year row', async () => {
+    const [row] = await persist(extraction([PART]));
+    expect(row).toMatchObject({ fiscalYear: 2027, periodEnd: '2026-09-30', revenue: '646.84', pat: '44.23', unit: 'CRORE' });
+    expect(row).not.toHaveProperty('totalIncome');
+  });
+
+  it('never writes or blanks profit and loss on a full year row', async () => {
+    const stored = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2026-03-31', revenue: '614.77' }];
+    const [row] = await persist(extraction([{ ...YEAR, revenue: 1, pat: 2 }]), stored);
+    expect(row).not.toHaveProperty('revenue');
+    expect(row).not.toHaveProperty('pat');
+  });
+
+  it('blanks the earlier part period figures when the row moves to a later period end', async () => {
+    const stored = [{ fiscalYear: 2027, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2026-06-30', revenue: '300' }];
+    const [row] = await persist(extraction([{ ...PART, revenue: undefined }]), stored);
+    expect(row).toMatchObject({ periodEnd: '2026-09-30', revenue: null, pat: '44.23' });
+  });
+});

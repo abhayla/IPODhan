@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 import { proveIssuer } from './document-issuer-proof.js';
 import { readCins } from './document-identity-binding.js';
 import { extractPdfMembersFromZip, looksLikePdf, type ZipPdfMember } from './primary-source-discovery.js';
-import { classifyByTitle, isNseRatiosArchiveUrl } from './document-classifier.js';
+import { classifyByTitle, isNseRatiosArchiveUrl, isAbridgedSummaryName } from './document-classifier.js';
 import type { DocumentType } from './document-types.js';
 
 /** Minimum plausible size for a real filing. The BSE error page is 164 bytes. */
@@ -345,27 +345,34 @@ export function selectZipMemberForType(
   members: ZipPdfMember[],
   wantedType?: DocumentType
 ): ZipPdfMember | null {
-  if (members.length === 0) return null;
-  if (members.length === 1) return members[0];
+  // The abridged summary is dropped before every rule below, so no rule can pick it.
+  const full = members.filter((m) => !isAbridgedSummaryName(baseName(m.name)));
+  if (full.length === 0) return null;
+  if (full.length === 1) return full[0];
 
   // An NSE ratios zip holds the price band advert once per newspaper language, often beside
   // corrigenda. The size rule can pick a regional-language page, which no reader takes.
   if (wantedType === 'RATIOS_BASIS_ISSUE_PRICE') {
-    const adverts = members.filter((m) => !/corrigendum|addendum/i.test(baseName(m.name)));
-    const english = adverts.filter((m) => /financial[\s_-]*express/i.test(baseName(m.name)));
+    const adverts = full.filter((m) => !/corrigendum|addendum/i.test(baseName(m.name)));
+    // Known English dailies by file name; a paper's Hindi edition carries a Devanagari name.
+    const paper = (rx: RegExp) => adverts.filter((m) => rx.test(baseName(m.name)) && !/hindi|marathi|gujarati/i.test(baseName(m.name)));
+    const financialExpress = paper(/financial[\s_-]*express/i);
+    const english = financialExpress.length > 0
+      ? financialExpress
+      : paper(/business[\s_-]*(standard|line)|economic[\s_-]*times|free[\s_-]*press[\s_-]*journal/i);
     const pool = english.length > 0 ? english : adverts;
     if (pool.length > 0) return pool.reduce((a, b) => (b.content.length > a.content.length ? b : a));
   }
 
   if (wantedType) {
-    const named = members.filter((m) => classifyByTitle(baseName(m.name)) === wantedType);
+    const named = full.filter((m) => classifyByTitle(baseName(m.name)) === wantedType);
     if (named.length > 0) {
       // More than one member of the right type: take the biggest, on the same
       // reasoning as step 2.
       return named.reduce((a, b) => (b.content.length > a.content.length ? b : a));
     }
   }
-  return members.reduce((a, b) => (b.content.length > a.content.length ? b : a));
+  return full.reduce((a, b) => (b.content.length > a.content.length ? b : a));
 }
 
 /**
@@ -413,7 +420,7 @@ export function classifyZipMemberName(
   // 2026-09-24) is never the offer document itself, the same rule the SEBI
   // rung applies (sebi-source.ts). Typed by its words it reads as PROSPECTUS,
   // and a stored member would close the PROSPECTUS type on a summary.
-  if (/abridged/i.test(baseName(name))) return null;
+  if (isAbridgedSummaryName(baseName(name))) return null;
   const own = classifyByTitle(baseName(name));
   if (own) return { type: own, typedBy: 'name' };
   const parts = name.split(/[\/]/).filter(Boolean);

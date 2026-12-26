@@ -29,6 +29,7 @@ export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeV
     return computeValuation({
       priceCap: ipo.priceRangeMax,
       issueSize: ipo.issueSize,
+      sharesPreIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPreIssue,
       sharesPostIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPostIssue,
       printed: printedValuation(hideNotApplicableRows(ipo, 'ipo_valuation', valuationRows)),
       // EPS and PAT pass the same final-figure rule as the printed table (OD-281, OD-287).

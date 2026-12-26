@@ -98,6 +98,16 @@ Doors switch from shadow to enforce one group at a time: main merge, documents, 
 
 Doors in no group stay shadow whatever the group flags say (`door-enforcement.ts`, `UNGROUPED_DOORS`), so enforcing all five groups does not block every write. The new page fields have their own switch, `WRITE_GATE_ENFORCE_NEW_FIELDS`, which makes their checks refuse.
 
+### 2.1 A one-day exchange window never replaces a longer one (OD-389)
+
+- **Case:** BSE's record for Utazzo Services stated open and close 24 Dec 2026; the page and the final prospectus state 28 to 30 Dec.
+- **What the case turned out to be:** BSE notice 20261224-47 (24 Dec) says the issue, due 28 to 30 Dec, is postponed. The record's Notes, Remarks and Public_Notices are blank. This rule keeps the stored window and does not decide postponement: a person sets Postponed. Reading BSE's notices automatically is on hold (row E-postponement-notice-missed).
+- **Cause:** the exchanges rank first for dates, a repeated exchange value releases the hold on a live IPO, and the record write doors did not look at the length of the window. Without this rule one read turned the status to Closed and the third replaced the dates, over website and document values.
+- **Expected result:** the stored dates and status stay. A correction notice, a document or an admin can still move them. Offers for sale, rights and debt issues are not judged. A refusal is logged only: an open `data_conflicts` row on a date field would hold the Upcoming to Open and Open to Closed moves.
+- **Where:** `one-day-exchange-window.ts` (scraper orchestrator before admin-held fields are filtered, persister and consolidation doors, NSE field walk, NSE opening-day); `bse-bidding-window.ts` (BSE field walk, BSE opening-day).
+- **Test:** `one-day-exchange-window.integration.test.ts` (first and third read), `one-day-exchange-window.test.ts`, the NSE walk and opening-day tests.
+- **Not covered:** a new IPO first seen with a one-day window on a record write door, having nothing to compare with.
+
 ## 7. Pending items
 
 **Approved 26 Dec (A): D136 and D137. Their unbuilt parts are not yet ranked. The order and timing of the table are proposed (P), not approved:** items 1 to 3 can put a wrong value on a page, so they would run beside module 3, one at a time, with no switch before Monday 28 Dec; 4 and 5 wait until module 3 is finished.

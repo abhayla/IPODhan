@@ -45,7 +45,8 @@ import {
 import { withSourceKeyLineage } from '@ipodhan/shared/repositories';
 import logger from '../utils/logger.js';
 import { upsertIPO, createSubscriptionSnapshot, normalizeCompanyNameForMatching, computeIpoIdentitySlug } from '../services/data-persister.js';
-import { ROW_REREAD_FAILED } from '../services/fresh-ipo-row.js';
+import { ROW_REREAD_FAILED, freshIpoRow } from '../services/fresh-ipo-row.js';
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from '../services/one-day-exchange-window.js';
 import { recordDocumentSourceHints } from '../services/data-persister.js';
 import { CacheInvalidator } from '../scheduler/cache-invalidator.js';
 import { scraperFailureTracker } from '../services/scraper-failure-tracker.js';
@@ -70,6 +71,8 @@ import { defaultSourceUrl } from './source-urls.js';
 export interface ScraperResult {
   success: boolean;
   iposProcessed: number;
+  /** Rows the source returned, before any skip or rejection. */
+  rowsReturned?: number;
   iposInserted: number;
   iposUpdated: number;
   iposFailed: number;
@@ -94,6 +97,8 @@ export interface ScraperResult {
 export interface ScrapedData<TIPO, TSubscription = any> {
   ipos: TIPO[];
   subscriptions: TSubscription[];
+  /** Source reads that failed this run. Rows that arrived are still written. */
+  readFailures?: string[];
 }
 
 /**
@@ -265,6 +270,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
 
       // Step 1: Scrape data (subclass-specific)
       const scrapedData = await this.scrapeData();
+      result.rowsReturned = scrapedData.ipos.length;
       // D48: every web/API value written below was fetched by the call above, at this time, from this URL.
       const fetchProvenance = { sourceUrl: this.getSourceUrl(), fetchedAt: new Date() }; // app-clock-ok: the time the fetch returned, a provenance note for the log-only gate, never ordered against a database time
 
@@ -409,10 +415,17 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       // when nothing actually failed: no per-IPO failures and no recorded
       // errors. A partial failure (some IPOs failed) is now honestly a
       // failure rather than being masked by the majority succeeding.
+      const readFailure = scrapedData.readFailures?.length
+        ? new Error(`${scraperName} read failed: ${scrapedData.readFailures.join('; ')}`)
+        : null;
+      if (readFailure) result.errors.push(readFailure.message);
       result.success = result.iposFailed === 0 && result.errors.length === 0;
 
-      // Record success
-      await this.logSuccess(result, duration);
+      if (readFailure) {
+        await this.logFailure(readFailure, result, duration);
+      } else {
+        await this.logSuccess(result, duration);
+      }
 
       // Log completion with Phase 1 + Phase 2 metrics
       const logData: any = {
@@ -699,14 +712,25 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     let filteredIPOData = validatedIPO;
 
     if (ipoId) {
+      // E-utazzo-dates-conflict: judged before the filter below, which drops admin-held dates and would
+      // leave the status read off a refused one-day window to be written on its own.
+      let judgedIPO = validatedIPO;
+      const exchangeRecord = scraperName === 'NSE' || scraperName === 'BSE';
+      const storedRow = exchangeRecord ? await freshIpoRow(this.ipoRepository, existingIPO) : null;
+      if (refusesOneDayWindow(scraperName, validatedIPO, storedRow)) {
+        reportRefusedWindow(scraperName as 'NSE' | 'BSE', validatedIPO, storedRow!);
+        judgedIPO = withoutRefusedWindow(validatedIPO);
+        filteredIPOData = judgedIPO;
+      }
+
       // Filter protected fields from the update data
-      const originalFieldCount = Object.keys(validatedIPO).length;
+      const originalFieldCount = Object.keys(judgedIPO).length;
 
       // FIX: Access .filtered property from the result
       const filterResult = await this.fieldProtectionService.filterProtectedFields(
         ipoId,
         'ipos',
-        validatedIPO,
+        judgedIPO,
         scraperName
       );
       filteredIPOData = filterResult.filtered as typeof validatedIPO;
@@ -1057,6 +1081,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       source: scraperName,
       status: isZeroYieldDegraded ? 'DEGRADED' : 'SUCCESS',
       recordsProcessed: result.iposProcessed,
+      recordsReturned: result.rowsReturned ?? null,
       recordsFailed: result.iposFailed,
       durationMs: duration,
       errorMessage: null,
@@ -1087,6 +1112,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       source: scraperName,
       status: 'FAILURE',
       recordsProcessed: result.iposProcessed,
+      recordsReturned: result.rowsReturned ?? null,
       recordsFailed: result.iposFailed,
       durationMs: duration,
       errorMessage: errorMsg,

@@ -84,8 +84,14 @@ export function isGidMemberName(name) {
 
 const FOLDER_TYPABLE = new Set(['CORRIGENDUM', 'ADDENDUM', 'PRICE_BAND_AD']);
 
+/** Mirrors isAbridgedSummaryName (scraper/src/services/document-classifier.ts). */
+function isAbridgedSummaryName(fileName) {
+  if (!/abridged/i.test(fileName)) return false;
+  return !/(?<![a-z])(dp|drhp|rhp|fp|prospectus)[_ -]*(and|&)[_ -]*abridged/i.test(fileName);
+}
+
 export function classifyZipMemberName(name) {
-  if (/abridged/i.test(baseName(name))) return null;
+  if (isAbridgedSummaryName(baseName(name))) return null;
   const own = classifyByTitle(baseName(name));
   if (own) return { type: own, typedBy: 'name' };
   const parts = name.split(/[\/]/).filter(Boolean);
@@ -173,8 +179,8 @@ export function pdfMembers(entries) {
 
 /**
  * The member stored as the zip row's own document. The row's part_number names
- * it when set; otherwise the runner's selectZipMemberForType rule (one member ->
- * it; a member typed as the wanted type by its base name -> the biggest such;
+ * it when set; otherwise the runner's selectZipMemberForType rule (abridged
+ * summaries dropped; one member -> it; a member typed as the wanted type by its base name -> the biggest such;
  * else the biggest).
  */
 export function selectMainMember(members, wantedType, partNumber) {
@@ -183,13 +189,15 @@ export function selectMainMember(members, wantedType, partNumber) {
     const byPart = members.find((m) => m.position === Number(partNumber));
     if (byPart) return byPart;
   }
-  if (members.length === 1) return members[0];
+  const full = members.filter((m) => !isAbridgedSummaryName(baseName(m.name)));
+  if (full.length === 0) return null;
+  if (full.length === 1) return full[0];
   const biggest = (list) => list.reduce((a, b) => (b.bytes > a.bytes ? b : a));
   if (wantedType) {
-    const named = members.filter((m) => classifyByTitle(baseName(m.name)) === wantedType);
+    const named = full.filter((m) => classifyByTitle(baseName(m.name)) === wantedType);
     if (named.length > 0) return biggest(named);
   }
-  return biggest(members);
+  return biggest(full);
 }
 
 /**

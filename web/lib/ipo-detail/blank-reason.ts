@@ -71,6 +71,10 @@ export type BlankFieldKey = keyof typeof BLANK_FIELDS;
 export type BlankReasons = Partial<Record<BlankFieldKey, BlankReason>> & {
   /** The offer document page behind a FILING_DISAGREES reason. */
   pages?: Partial<Record<BlankFieldKey, number>>;
+  /** The anchor block is not applicable because the offer document says so, not because of a fixed price. */
+  noAnchorStated?: boolean;
+  /** Promoter holding before the issue is shown; only the one after it is blank. */
+  onlyAfterIssue?: boolean;
 };
 
 export interface BlankContext {
@@ -91,6 +95,8 @@ export interface BlankContext {
   unconfirmed: ReadonlySet<string>;
   /** The current reader found the offer document's figures disagreeing: field -> page. */
   filingDisagrees?: ReadonlyMap<string, number>;
+  /** The current reader recorded the offer document saying this offer has no anchor portion. */
+  noAnchorStated?: boolean;
 }
 
 /** Bidding opens at most this many calendar days after the anchor day (weekend plus holidays). */
@@ -127,6 +133,7 @@ export function blankReasons(hasValue: Partial<Record<BlankFieldKey, boolean>>, 
     out[key] = reasonFor(key, c);
     const page = c.filingDisagrees?.get(key);
     if (out[key] === 'FILING_DISAGREES' && page) out.pages = { ...out.pages, [key]: page };
+    if (key === 'anchor' && out[key] === 'NOT_APPLICABLE' && c.noAnchorStated) out.noAnchorStated = true;
   }
   return out;
 }
@@ -148,8 +155,14 @@ function labelsFor(keys: readonly BlankFieldKey[], reasons: BlankReasons, reason
   return mine.flatMap((k) => {
     if (reasons.financials === reason && k.startsWith('financial_data.')) return [];
     if (wholeContact && CONTACT.includes(k)) return k === CONTACT[0] ? ['Company contact details'] : [];
-    // The only way the anchor book is not applicable.
-    if (k === 'anchor' && reason === 'NOT_APPLICABLE') return [`${BLANK_FIELDS[k].label} (a fixed-price issue has no anchor round)`];
+    if (k === 'promoterHolding' && reasons.onlyAfterIssue) return ['Promoter holding after the issue'];
+    if (k === 'anchor' && reason === 'NOT_APPLICABLE') {
+      const why = reasons.noAnchorStated ? 'the offer document says this offer has no anchor portion' : 'a fixed-price issue has no anchor round';
+      return [`${BLANK_FIELDS[k].label} (${why})`];
+    }
+    if (k === 'ipo_details.employeeDiscount' && reason === 'NOT_APPLICABLE') {
+      return [`${BLANK_FIELDS[k].label} (no shares are set aside for employees)`];
+    }
     // The only way the objects are not applicable.
     if (k === 'ipos.objectives' && reason === 'NOT_APPLICABLE') {
       return [`${BLANK_FIELDS[k].label} (the company receives no money from this issue, so there are no objects to fund)`];

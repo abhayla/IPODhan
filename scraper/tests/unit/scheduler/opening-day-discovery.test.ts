@@ -175,6 +175,15 @@ describe('opening-day writer — identity path + field-priority decision, four f
     expect(opts).toEqual({ sourceKeys: payload.sourceKeys, boundBy: 'scraper:NSE' });
   });
 
+  it('E-utazzo-dates-conflict: a one-day window from the list changes neither the dates nor the status of a longer stored window', async () => {
+    const c = collaborators({ id: 'ipo-1', companyName: 'Moneyview Limited', status: 'UPCOMING', openDate: '2026-09-28', closeDate: '2026-09-30', segment: 'MAINBOARD', offeringType: 'IPO' });
+    await createOpeningDayWriter(c)('NSE', { ...payload, status: 'CLOSED', openDate: '2026-09-24', closeDate: '2026-09-24' });
+    expect(Object.keys(c.consolidateFields.mock.calls[0][0].incomingData)).toEqual(['companyName']);
+    for (const call of c.ipoRepository.updateReportingHolds.mock.calls) {
+      expect(Object.keys(call[1]).filter((k) => ['openDate', 'closeDate', 'status'].includes(k))).toEqual([]);
+    }
+  });
+
   it('(e2) stored with a NULL open date: binds the key and SETs the open date', async () => {
     const c = collaborators({ id: 'ipo-1', companyName: 'Moneyview Limited', status: 'OPEN', openDate: null, closeDate: '2026-09-28', segment: 'MAINBOARD', offeringType: 'IPO' });
     expect(await createOpeningDayWriter(c)('NSE', payload)).toBe('updated');
