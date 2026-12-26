@@ -95,6 +95,8 @@ export const STEP_TABLE = {
   'gate :: Run shared package unit tests (T-433 MAJOR-5 - packages/shared test files had no runner)': { mode: 'local', tree: 'shared' },
   'gate :: Run TZ-explicit case driver (issue #478)': { mode: 'local', tree: 'scraper' },
   'gate :: Run scraper unit test suite (full, T-301)': { mode: 'local', tree: 'scraper' },
+  'gate :: Website tests that read scraper files (website suite skipped)': { mode: 'local', tree: 'scraper' },
+  'gate :: Scraper tests that read website files (scraper suite skipped)': { mode: 'local', tree: 'web' },
   'gate :: Run pipeline stage harness (test ladder, issue #258)': { mode: 'local', tree: 'scraper' },
 
   'python-tests :: Install test dependencies': { mode: 'setup', reason: 'pip install: install scraper/scripts/requirements-test.txt once yourself' },
@@ -110,7 +112,6 @@ export const STEP_TABLE = {
   // YAML reads ' #1080)' in this step's name as a comment, so its name ends at 'PR'.
   'python-tests :: DB-tunnel script self-tests (round 2, PR': { mode: 'local', tree: 'hooks' },
 
-  'web-build :: Check whether web/** or packages/shared/** changed': { mode: 'setup', reason: 'path filter: the local gate applies the web tree itself' },
   'web-build :: Install dependencies': NPM_CI_SETUP,
   'web-build :: Build shared package': { mode: 'local', tree: 'web' },
   'web-build :: Shared .js-suffixed imports resolve under webpack too (fast pre-check)': { mode: 'local', tree: 'web' },
@@ -128,18 +129,30 @@ export const LINUX_ONLY = {
 };
 // Whole jobs that cannot run here.
 export const JOB_TABLE = {
+  changes: { mode: 'ci-only', reason: 'decides which CI checks run; the local gate uses its own trees' },
   'test-first': { mode: 'ci-only', reason: 'needs the PR body; run `npm run test:first` on a clean tree' },
   'scraper-document-integration': { mode: 'ci-only', reason: 'needs the postgres service container (DB-backed integration tests)' },
   'web-integration': { mode: 'ci-only', reason: 'needs the postgres and redis service containers; locally: cd web && npm run test:integration' },
   'deploy-script-tests': { tree: 'deploy' },
+  'web-build': { tree: 'web' },
 };
-// The only step `if:` the gate understands: the web-build path filter, which
-// it replaces with the web tree.
-export const KNOWN_IFS = { "steps.filter.outputs.run == 'true'": 'web' };
+// The only step `if:`s the gate understands: the changes job's answers, which it
+// replaces with its own trees.
+export const KNOWN_IFS = {
+  "needs.changes.outputs.web != 'false'": 'web',
+  "needs.changes.outputs.reader != 'false'": 'scraper',
+  "needs.changes.outputs.web == 'false'": 'scraper',
+  "needs.changes.outputs.reader == 'false'": 'web',
+};
 
-// Workflow- and job-level `if:` conditions the gate understands. None: a job
-// that only runs on push/schedule/label would otherwise run every step here.
-export const KNOWN_JOB_IFS = {};
+// Workflow- and job-level `if:` conditions the gate understands: only the changes
+// job's. A job that only runs on push/schedule/label would otherwise run here.
+export const KNOWN_JOB_IFS = {
+  '${{ !cancelled() }}': true,
+  "${{ !cancelled() && needs.changes.outputs.web != 'false' }}": true,
+  "${{ !cancelled() && needs.changes.outputs.reader != 'false' }}": true,
+  "${{ !cancelled() && needs.changes.outputs.deploy != 'false' }}": true,
+};
 
 // ---- ${{ }} expressions ------------------------------------------------------
 export function expressionValues(ctx) {
