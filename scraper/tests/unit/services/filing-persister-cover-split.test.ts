@@ -158,3 +158,20 @@ describe('filing-persister — fresh / offer for sale split from cover share cou
     expect(d).not.toHaveProperty('ofsIssue');
   });
 });
+
+// Row E-discount-known-late: an RHP can print the employee discount as [●] and announce it later.
+describe('filing-persister — an employee portion whose discount is not known yet', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const row = { issueSize: '1504300000.00', priceRangeMax: 57 };
+
+  it('computes neither leg', async () => {
+    const d = await details(extraction(21200000, 5200000, { rsv_employee: 100000 }), row);
+    expect(d).not.toHaveProperty('freshIssue');
+    expect(d).not.toHaveProperty('ofsIssue');
+  });
+
+  it('computes both once the discount is stored as none', async () => {
+    const d = await details(extraction(21200000, 5200000, { rsv_employee: 100000 }), row, '0.00');
+    expect(d.freshIssue).toBe('1208400000');
+  });
+});

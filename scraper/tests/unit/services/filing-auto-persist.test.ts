@@ -2760,6 +2760,15 @@ describe('item 9 (OD-90) — a stored corrigendum is read into admin suggestions
     );
   });
 
+  it('never files a read that gave no text as read', async () => {
+    const d = corrDeps({ runCorrigendumSuggestions: vi.fn(async () => ({ parsed: 0, inserted: 0, duplicates: 0, ids: [], unread: true })) });
+    await processPendingFilings(IPO, d);
+    expect(stateCalls(d)).toContainEqual(
+      expect.objectContaining({ documentId: 'corr-1', status: 'FAILED', error: expect.stringContaining('corrigendum_read_empty') })
+    );
+    expect(stateCalls(d)).not.toContainEqual(expect.objectContaining({ documentId: 'corr-1', status: 'COMPLETED' }));
+  });
+
   it('#151 round 3: a busy box (reader exit 75) leaves the corrigendum untouched and ends the pass - never FAILED', async () => {
     const d = corrDeps({
       loadDocuments: vi.fn(async () => [corrDoc(), corrDoc({ id: 'corr-2', sha256: 'd'.repeat(64) })]),

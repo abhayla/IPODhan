@@ -14,7 +14,7 @@
  * field-protection filter.
  */
 
-import { hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
+import { hasUncheckedCorrigendum, heldByCorrigendum } from './unchecked-corrigendum.js';
 import { shareFactSwitches } from './filing-share-facts.js';
 import { ReservationRepository } from '../repositories/reservation-repository.js';
 import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
@@ -478,6 +478,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
       }));
     },
     corrigendumOnFile: (ipoId: string) => hasUncheckedCorrigendum(db, ipoId),
+      heldByCorrigendum: (ipoId: string) => heldByCorrigendum(db, ipoId),
     async markReceiptsStale(documentId: string, tableName: string) {
       // The RHP is read before the advert inside one cycle, so a new mark queues the RHP again. An already
       // marked list changes nothing, so this cannot loop.

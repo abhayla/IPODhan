@@ -75,6 +75,7 @@ import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
 import { averageNetWorthFor, periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
+import { NOTICE_FAMILIES, type NoticeFamily } from './unchecked-corrigendum.js';
 import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import {
@@ -143,6 +144,7 @@ import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { isObjectsBlankRow, objectsBlankReason } from './objects-blank-reason.js';
 import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
 import { splitFromCoverShares } from './cover-share-split.js';
+import { clearDiscountedSplit, sharesTimesPriceUnproven } from './discount-split-clear.js';
 
 // ---------------------------------------------------------------- extraction
 
@@ -450,6 +452,8 @@ export interface FilingPersisterDeps {
     finalDocumentRead?(ipoId: string): Promise<boolean>;
     /** A corrigendum is on file for this IPO: it can revise any share count the offer document prints. */
     corrigendumOnFile?(ipoId: string): Promise<boolean>;
+    /** The families the notices on file name. Absent: a notice on file holds every family. */
+    heldByCorrigendum?(ipoId: string): Promise<ReadonlySet<NoticeFamily>>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -809,24 +813,50 @@ function crore(v: number): string {
 }
 
 /**
- * The IPO's stored employee discount (0 = none). A read that fails counts as discounted (`UNREAD`): the
- * computed leg is left unwritten rather than guessed, and the rest of the document still persists.
+ * The IPO's stored employee discount (null = nothing says yet, 0 = none) and whether an employee portion is
+ * stored. A read that fails is `UNREAD`: the computed leg is left unwritten rather than guessed, and the
+ * rest of the document still persists.
  */
-async function storedEmployeeDiscount(db: unknown, ipoId: string): Promise<number | 'UNREAD'> {
-  if (!db) return 0;
+async function storedEmployeeOffer(db: unknown, ipoId: string): Promise<{ discount: number | null; portion: boolean } | 'UNREAD'> {
+  if (!db) return { discount: null, portion: false };
   try {
     const [row] = await (db as { select: (c: unknown) => any })
-      .select({ discount: schema.ipoDetails.employeeDiscount })
+      .select({ discount: schema.ipoDetails.employeeDiscount, shares: schema.ipoDetails.employeeSharesOffered })
       .from(schema.ipoDetails)
       .where(eq(schema.ipoDetails.ipoId, ipoId))
       .limit(1);
-    const n = Number(row?.discount ?? 0);
-    return Number.isFinite(n) ? n : 0;
+    const n = row?.discount === null || row?.discount === undefined ? null : Number(row.discount);
+    return { discount: n !== null && Number.isFinite(n) ? n : null, portion: Number(row?.shares ?? 0) > 0 };
   } catch (error) {
     const err = error as { message?: string; cause?: { message?: string; code?: string } };
     logger.warn({ ipoId, error: err.message, cause: err.cause?.message, code: err.cause?.code }, 'employee discount not read; no leg is worked out from share counts');
     return 'UNREAD';
   }
+}
+
+type ShareFactsRead = ReturnType<typeof shareFactsFromExtraction>;
+
+/** The share facts with every family a correction notice names taken out. */
+async function withoutNoticeHeld(
+  facts: ShareFactsRead,
+  held: (family: NoticeFamily) => Promise<boolean>
+): Promise<ShareFactsRead> {
+  const nothing = facts.reservation.length === 0 && [facts.details, facts.valuation].every((part) => Object.keys(part).length === 0);
+  if (nothing) return facts;
+  const familyOf = (column: string): NoticeFamily =>
+    column === 'employeeDiscount' ? 'discount' : column === 'sharesPreIssue' ? 'preIssueShares' : 'shareCounts';
+  const dropped = new Set<string>();
+  for (const column of Object.keys(facts.details)) if (await held(familyOf(column))) dropped.add(column);
+  const counts = await held('shareCounts');
+  if (dropped.size === 0 && !counts) return facts;
+  return {
+    ...facts,
+    details: Object.fromEntries(Object.entries(facts.details).filter(([column]) => !dropped.has(column))),
+    fillOnly: facts.fillOnly.filter((column) => !dropped.has(column)),
+    reservation: counts ? [] : facts.reservation,
+    valuation: counts ? {} : facts.valuation,
+    refused: [...facts.refused, 'a corrigendum is on file, so no figure it names is taken from this document'],
+  };
 }
 
 /**
@@ -2930,11 +2960,17 @@ export async function persistFilingExtraction(
   const nii = num(extraction, 'nii_pct');
   const retail = num(extraction, 'retail_pct');
   const splitRead = qib !== null || nii !== null || retail !== null;
+  let noticeHeld: Promise<ReadonlySet<NoticeFamily>> | undefined;
+  const heldByNotice = async (family: NoticeFamily): Promise<boolean> => {
+    noticeHeld ??= deps.ocrPrecedence?.heldByCorrigendum
+      ? deps.ocrPrecedence.heldByCorrigendum(ipoId)
+      : Promise.resolve(deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)).then((on) => new Set(on ? NOTICE_FAMILIES : []));
+    return (await noticeHeld).has(family);
+  };
   // The split a red herring says it made ("we have allocated") can be revised by a corrigendum (Eco Fuel:
   // 1.03/34.98/63.99 corrected to 50/15/35), so it is not taken while one is on file.
   const splitHeld =
-    extraction.fields?.qib_pct?.check?.name === 'allocation_split_as_made' &&
-    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+    extraction.fields?.qib_pct?.check?.name === 'allocation_split_as_made' && (await heldByNotice('split'));
   if (splitHeld) {
     skippedFailedCheck.push('ipo_details.allocationPct: a corrigendum is on file, so no split is taken from this document');
   } else if (splitRead && (await draftAfterFinal())) {
@@ -2953,11 +2989,21 @@ export async function persistFilingExtraction(
   // Shares x price ignores an employee discount, so no leg is worked out that way when there is one.
   const ofsWorkedOut = ofsAtCapMn === null && ofsSharesCount !== null && ofsSharesCount > 0;
   const coverSplit = freshMn === null && ofsAtCapMn === null && num(extraction, 'cover_fresh_shares') !== null;
-  const employeeDiscount =
-    ofsWorkedOut || coverSplit
-      ? (num(extraction, 'employee_discount') ?? (await storedEmployeeDiscount(checkDb, ipoId)))
-      : 0;
-  const discounted = employeeDiscount === 'UNREAD' || employeeDiscount > 0;
+  const documentDiscount = num(extraction, 'employee_discount');
+  const documentEmployeePortion = (num(extraction, 'rsv_employee') ?? num(extraction, 'employee_shares_offered') ?? 0) > 0;
+  let discounted = false;
+  let employeeDiscount: number | 'UNREAD' | 'not yet announced' = 0;
+  if (ofsWorkedOut || coverSplit) {
+    const stored = await storedEmployeeOffer(checkDb, ipoId);
+    if (stored === 'UNREAD' && documentDiscount === null) {
+      discounted = true;
+      employeeDiscount = 'UNREAD';
+    } else {
+      const discount = documentDiscount ?? (stored === 'UNREAD' ? null : stored.discount);
+      discounted = sharesTimesPriceUnproven(discount, documentEmployeePortion || (stored !== 'UNREAD' && stored.portion));
+      employeeDiscount = discount ?? (discounted ? 'not yet announced' : 0);
+    }
+  }
   if (reconciliation.ok && freshMn !== null) {
     mark('freshIssue', withUnit('ipo_details.freshIssue', (u) => round2(toRupees(freshMn, u)).toString()));
   }
@@ -2986,8 +3032,8 @@ export async function persistFilingExtraction(
       ofsShares: num(extraction, 'cover_ofs_shares'),
       price: cap ?? rawCap ?? numOrNullNum(existing.priceRangeMax),
       issueSizeRupees: storedIssueSizeRupees ?? inRupees(statedTotalMn),
-      // Unread: any positive figure withholds a two-leg split.
-      employeeDiscount: employeeDiscount === 'UNREAD' ? 1 : employeeDiscount,
+      // Unread or unannounced: any positive figure withholds a two-leg split.
+      employeeDiscount: discounted ? (typeof employeeDiscount === 'number' ? employeeDiscount : 1) : 0,
       printedTotalRupees: inRupees(statedTotalMn),
     });
     if (split === null && discounted && coverSplit) {
@@ -3127,8 +3173,7 @@ export async function persistFilingExtraction(
     existing.priceRangeMin != null &&
     existing.priceRangeMax != null &&
     Number(existing.priceRangeMin) < Number(existing.priceRangeMax);
-  const holdingHeldByCorrigendum = async () =>
-    !closingProspectus && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  const holdingHeldByCorrigendum = async () => !closingProspectus && (await heldByNotice('holding'));
   const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
@@ -3143,20 +3188,8 @@ export async function persistFilingExtraction(
     today: istDayIso(),
   });
   // Apar Advertisers, 16 Dec 2026: a corrigendum revised the RHP's issue and category counts, and nothing
-  // reads the revision back into these fields, so no share count is taken from a filing while one is on file.
-  const revised =
-    [readShareFacts.details, readShareFacts.reservation, readShareFacts.valuation].some((part) => Object.keys(part).length > 0) &&
-    ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
-  const shareFacts = revised
-    ? {
-        ...readShareFacts,
-        details: {},
-        fillOnly: [],
-        reservation: [],
-        valuation: {},
-        refused: [...readShareFacts.refused, 'a corrigendum is on file, so no share count is taken from this document'],
-      }
-    : readShareFacts;
+  // reads the revision back into these fields, so no figure a notice names is taken while one is on file.
+  const shareFacts = await withoutNoticeHeld(readShareFacts, heldByNotice);
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   const marketMakerName = marketMakerNameFromExtraction(extraction.fields ?? {}, options.docType, existing.segment ?? null);
   if (marketMakerName) details.marketMakerName = marketMakerName;
@@ -4179,7 +4212,7 @@ export async function persistFilingExtraction(
     const stored = await loadStoredDetails();
     // An unread stored record could hold an offer for sale, so nothing is completed without it.
     // Held counts must not come back through completion from the document's other sentences.
-    const held = (await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false;
+    const held = await heldByNotice('shareCounts');
     if (reconciliation.kind !== 'ofs_form_disagreement' && stored.ok && !held) {
       // An amount with no unit still says there is an offer for sale.
       const documentOfs = ofsAtCapMn === null ? 0 : unit === null ? ofsAtCapMn : toRupees(ofsAtCapMn, unit);
@@ -5263,7 +5296,7 @@ export async function persistFilingExtraction(
     ]);
   }
   // Held like the share counts: a corrigendum can revise who sells and how much.
-  const sellersHeld = (textFacts.sellers.length > 0 || textFacts.clearSellers) && ((await deps.ocrPrecedence?.corrigendumOnFile?.(ipoId)) ?? false);
+  const sellersHeld = (textFacts.sellers.length > 0 || textFacts.clearSellers) && (await heldByNotice('sellers'));
   if (sellersHeld) skippedFailedCheck.push('text facts: a corrigendum is on file, so no seller list is taken from this document');
   if (!sellersHeld && (textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
     if (options.docType === 'DRHP' && (await finalDocumentRead())) {
@@ -5703,6 +5736,26 @@ export async function persistFilingExtraction(
       logger.error(
         { ipoId, documentId: options.documentId ?? null, errorClass: 'STALE_HOLDING_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
         '[FilingPersister] an unsupported holding figure could not be cleared; stored values kept'
+      );
+    }
+  }
+  if (apply && deps.rereadAnswerDb && !(await draftAfterFinal())) {
+    try {
+      await clearDiscountedSplit(deps.rereadAnswerDb, {
+        ipoId,
+        documentDiscount,
+        documentEmployeePortion,
+        documentCounts: {
+          freshIssue: num(extraction, 'cover_fresh_shares'),
+          ofsIssue: num(extraction, 'cover_ofs_shares') ?? ofsSharesCount,
+        },
+        written: new Set(Object.keys(detailsWritable)),
+      });
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
+      logger.error(
+        { ipoId, documentId: options.documentId ?? null, errorClass: 'DISCOUNT_SPLIT_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+        '[FilingPersister] shares x price amounts could not be cleared; stored values kept'
       );
     }
   }

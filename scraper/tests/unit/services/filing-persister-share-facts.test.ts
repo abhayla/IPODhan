@@ -28,6 +28,8 @@ interface Setup {
   /** field_sources receipt per ipo_details column. */
   receipts?: Record<string, { source: string; docType?: string }>;
   corrigendum?: boolean;
+  /** The families the notices on file name. */
+  held?: string[];
   extra?: Record<string, unknown>;
   sellers?: boolean;
   fields?: Record<string, unknown>;
@@ -35,7 +37,7 @@ interface Setup {
   openFailures?: Array<Record<string, unknown>>;
 }
 
-async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false, fields, segment = 'SME', openFailures = [] }: Setup) {
+async function run({ held, on = true, docType = 'RHP', stored = null, receipts = {}, corrigendum = false, extra = {}, sellers = false, fields, segment = 'SME', openFailures = [] }: Setup) {
   const failures = { recordFailure: vi.fn(async (_row: Record<string, unknown>) => undefined), markResolved: vi.fn(async () => 0), findUnresolvedForIPO: vi.fn(async () => openFailures) };
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const reservation = vi.fn(async () => undefined);
@@ -63,7 +65,7 @@ async function run({ on = true, docType = 'RHP', stored = null, receipts = {}, c
       trackFieldUpdate: vi.fn(async () => ({})),
     },
     ipoDetailsWriter: { upsert: details },
-    ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => corrigendum) },
+    ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => corrigendum), ...(held && { heldByCorrigendum: vi.fn(async () => new Set(held)) }) },
     reservation: { replaceForIpo: reservation },
     sellingShareholders: { replaceForIpo: replaceSellers },
     textFactSwitches: { about: false, strengths: false, sellingShareholders: sellers, objectsQuoted: false },
@@ -124,6 +126,20 @@ describe('filing-persister: share facts', () => {
     for (const col of ['marketMakerShares', 'sharesPreIssue', 'sharesPostIssue', 'qibSharesOffered']) {
       expect(written).not.toHaveProperty(col);
     }
+    expect(reservation).not.toHaveBeenCalled();
+  });
+
+  it('takes the share counts from a filing when the notice on file names none', async () => {
+    const { written, reservation } = await run({ corrigendum: true, held: ['holding'] });
+    expect(written.marketMakerShares).toBe(204000);
+    expect(written).toHaveProperty('sharesPostIssue');
+    expect(reservation).toHaveBeenCalledTimes(1);
+  });
+
+  it('still takes the shares before the issue when the notice names the share counts', async () => {
+    const { written, reservation } = await run({ corrigendum: true, held: ['shareCounts'] });
+    expect(written).toHaveProperty('sharesPreIssue');
+    for (const col of ['marketMakerShares', 'sharesPostIssue', 'qibSharesOffered']) expect(written).not.toHaveProperty(col);
     expect(reservation).not.toHaveBeenCalled();
   });
 
