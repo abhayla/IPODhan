@@ -3,6 +3,7 @@
  * The exchange is asked again first and wins; Chittorgarh's subscription report (21) is used only where
  * the exchange gives no usable answer. One source writes the whole snapshot, categories never mixed.
  * A stored after-close reading that Chittorgarh's final table agrees with is confirmed, not replaced.
+ * A Chittorgarh total is written only when the report and the IPO's own page print the same figure.
  */
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { exchangeAnswerDoubt } from '../scheduler/final-subscription-pass.js';
@@ -58,6 +59,59 @@ export function parseReport21Row(row: Record<string, unknown>, companyName = '')
   }
   const close = String(row['~Issue_Close_Date'] ?? '').slice(0, 10);
   return { pageId: link[1], url: link[0], closeDate: close || null, reading: reading as unknown as ScrapedSubscription };
+}
+
+/** The total row of the IPO page's own subscription table, and the anchor shares the same page states. */
+export interface CgPageTotal {
+  times: number;
+  offered: number;
+  bid: number;
+  anchor: number;
+}
+
+export function readChittorgarhPageTotal(html: string): CgPageTotal | null {
+  const table = html.match(/Shares bid for[\s\S]*?<\/table>/)?.[0];
+  const row = table?.match(/<td[^>]*>\s*Total\s*<\/td>\s*<td[^>]*>\s*([\d,.]+)\s*<\/td>\s*<td[^>]*>\s*([\d,]+)\s*<\/td>\s*<td[^>]*>\s*([\d,]+)\s*<\/td>/);
+  if (!row) return null;
+  const [printed, offered, bid] = row.slice(1).map((v) => Number(v.replace(/,/g, '')));
+  if (!(printed > 0 && offered > 0 && bid > 0)) return null;
+  const anchor = Number(html.match(/shares_offered_anchor_investor\\*"\s*:\s*(\d+)/)?.[1] ?? 0);
+  return { times: printed, offered, bid, anchor };
+}
+
+export interface CgCrossCheck {
+  ok: boolean;
+  why?: string;
+}
+
+/**
+ * The report total against the page's total row. The page counts the anchor portion in both shares offered and
+ * shares bid and the report counts it in neither, so with an anchor only the figure with it taken out of both is compared.
+ */
+export function crossCheckChittorgarhTotal(reportTotal: number, page: CgPageTotal | null): CgCrossCheck {
+  if (!page) return { ok: false, why: 'total cannot be checked: the IPO page prints no total row' };
+  const withoutAnchor = page.anchor > 0 && page.offered > page.anchor ? (page.bid - page.anchor) / (page.offered - page.anchor) : null;
+  // The printed multiple counts the anchor, so near 1x it can match the report by chance.
+  if (Math.abs((withoutAnchor ?? page.times) - reportTotal) <= reportTotal * AGREE_WITHIN + 1e-9) return { ok: true };
+  const net = withoutAnchor === null ? '' : ` (${withoutAnchor.toFixed(2)} without the anchor)`;
+  return { ok: false, why: `two figures disagree: report ${reportTotal}, IPO page ${page.times}${net}` };
+}
+
+/** When the stored figure was read: the source's own time if it is earlier than the time the row was stored. */
+export function storedReadingTime(storedAt: Date | string, sourceReadAt: string | null | undefined): Date {
+  const stored = storedAt instanceof Date ? storedAt.getTime() : Date.parse(storedAt);
+  const read = sourceReadAt ? Date.parse(sourceReadAt) : NaN;
+  return new Date(Number.isFinite(read) ? Math.min(read, stored) : stored);
+}
+
+/** `--only a-slug,b-slug` limits a run to those IPOs; null means every IPO. */
+export function parseOnlySlugs(argv: readonly string[]): string[] | null {
+  const i = argv.findIndex((a) => a === '--only' || a.startsWith('--only='));
+  if (i < 0) return null;
+  const value = argv[i].startsWith('--only=') ? argv[i].slice('--only='.length) : (argv[i + 1] ?? '');
+  const slugs = value.split(',').map((s) => s.trim()).filter(Boolean);
+  if (slugs.length === 0 || slugs.some((s) => !/^[a-z0-9-]+$/.test(s))) throw new Error(`--only needs a comma-separated list of slugs, got "${value}"`);
+  return [...new Set(slugs)];
 }
 
 export interface EarlyReading {
@@ -154,7 +208,7 @@ export type RepairDecision =
   | { action: 'CHITTORGARH'; reading: ScrapedSubscription; url: string; note: string }
   | { action: 'KEEP'; note: string };
 
-export function decideEarlyReadingRepair(stored: EarlyReading, reason: RepairReason | null, exchange: ScrapedSubscription | null, cg: CgSubscription | null): RepairDecision {
+export function decideEarlyReadingRepair(stored: EarlyReading, reason: RepairReason | null, exchange: ScrapedSubscription | null, cg: CgSubscription | null, cgCheck: CgCrossCheck): RepairDecision {
   if (!reason) return { action: 'KEEP', note: 'the stored reading is from after the close and nothing proves it short' };
   const doubt = exchange ? exchangeAnswerDoubt(exchange, stored.closeDate, stored.total, true) : 'the exchange gave no answer';
   if (exchange && !doubt) {
@@ -168,5 +222,6 @@ export function decideEarlyReadingRepair(stored: EarlyReading, reason: RepairRea
   if (cg.reading.totalSubscription < stored.total * LOWEST_REPLACEMENT_RATIO) {
     return { action: 'KEEP', note: `${doubt}; Chittorgarh ${cg.reading.totalSubscription} is well below the stored ${stored.total}, check by hand` };
   }
+  if (!cgCheck.ok) return { action: 'KEEP', note: `${doubt}; Chittorgarh ${cgCheck.why}` };
   return { action: 'CHITTORGARH', reading: cg.reading, url: cg.url, note: doubt as string };
 }
