@@ -3492,3 +3492,41 @@ export const identityObservations = pgTable(
     claimIdx: index('idx_identity_observations_claim').on(table.kind, table.claimKey, table.observedOn),
   })
 );
+
+/**
+ * The database guard on admin-locked values (E-lock-guard). One row: 'log' records an attempt to
+ * change a locked value and lets it through, 'enforce' also keeps the stored value.
+ */
+export const lockGuardSettings = pgTable(
+  'lock_guard_settings',
+  {
+    id: boolean('id').primaryKey().default(true),
+    mode: varchar('mode', { length: 7 }).notNull().default('log'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    oneRow: check('lock_guard_settings_one_row', sql`${table.id}`),
+    modeCheck: check('lock_guard_settings_mode_check', sql`${table.mode} IN ('log','enforce')`),
+  })
+);
+
+/** Every attempt the guard saw: what was locked, both values, and who tried. Written by the trigger only. */
+export const lockedWriteAttempts = pgTable(
+  'locked_write_attempts',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    ipoId: uuid('ipo_id').notNull(),
+    tableName: varchar('table_name', { length: 400 }).notNull(),
+    fieldName: varchar('field_name', { length: 100 }).notNull(),
+    oldValue: jsonb('old_value'),
+    newValue: jsonb('new_value'),
+    mode: varchar('mode', { length: 7 }).notNull(),
+    program: text('program'),
+    dbUser: text('db_user'),
+    statement: text('statement'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    createdIdx: index('idx_locked_write_attempts_created').on(table.createdAt),
+  })
+);
