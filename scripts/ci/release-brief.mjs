@@ -255,10 +255,10 @@ async function changes(candidate, prodSha, reviewFiles) {
 
   const parts = attributeFiles(units.filter((c) => c.pr !== null), pulls);
   // A group PR's content is its members, so it is judged through them and never called reverted itself.
-  const reverted = pulls.filter((p) => !groupMembers(p.body).length && isReverted(parts.filter((e) => e.pr === p.number).flatMap((e) => e.commits), prodSha, candidate));
+  const reverted = pulls.filter((p) => !groupMembers(p.body).length && isReverted(p.number, parts.filter((e) => e.pr === p.number).flatMap((e) => e.commits), prodSha, candidate));
   const gone = new Set(reverted.map((p) => p.number));
   const live = pulls.filter((p) => !gone.has(p.number));
-  const revertedCheck = check('Reverted: in the history, not in the release', reverted.length ? 'LISTED' : 'PASS', reverted.map((p) => `#${p.number} ${p.title}: none of its added lines is in the candidate`));
+  const revertedCheck = check('Reverted: in the history, not in the release', reverted.length ? 'LISTED' : 'PASS', reverted.map((p) => `#${p.number} ${p.title}: a commit in the range takes it out and none of its added lines is left`));
   const overlapCheck = check('Overlapping files', 'LISTED', overlapLines(overlaps(parts.filter((e) => !gone.has(e.pr)))));
 
   const prLines = [];

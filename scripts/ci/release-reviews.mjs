@@ -28,6 +28,9 @@ export function exportProblem(records, now = Date.now()) {
 }
 
 const sameSha = (a, b) => a.length >= 9 && (b.startsWith(a) || a.startsWith(b));
+// A record's own day and round, never updatedAt: records are edited after the fact. On a tie the refusal counts.
+const order = (r) => [r.id.slice(0, 8), String(Number(/-(\d+)$/.exec(r.id)?.[1] ?? 0)).padStart(3, '0'), String(r.verdict).startsWith('PASS') ? 0 : 1].join('|');
+const latest = (list) => [...list].sort((a, b) => order(a).localeCompare(order(b))).at(-1);
 const numbersIn = (pr) => (String(pr ?? '').match(/\b\d{3,6}\b/g) ?? []).map(Number);
 export const groupMembers = (body) => numbersIn(/^\s*Group members:(.*)$/im.exec(body ?? '')?.[1]);
 
@@ -45,11 +48,11 @@ export function reviewOf(pull, records, pulls, contains) {
     const named = numbersIn(r.pr).includes(pull.number) || group.some((p) => groupMembers(p.body).includes(pull.number));
     return named && contains(head, r.sha);
   };
-  const best = code.filter(covers).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1);
+  const best = latest(code.filter(covers));
   if (best) {
     const ok = String(best.verdict).startsWith('PASS');
     return { ok, why: `${best.verdict} ${best.id} at ${best.sha.slice(0, 12)}` };
   }
-  const other = code.filter((r) => numbersIn(r.pr).includes(pull.number)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1);
+  const other = latest(code.filter((r) => numbersIn(r.pr).includes(pull.number)));
   return { ok: false, why: `no review record at head ${head.slice(0, 12)}${other ? ` (latest for this PR: ${other.verdict} ${other.id} at ${String(other.sha).slice(0, 12)})` : ''}` };
 }

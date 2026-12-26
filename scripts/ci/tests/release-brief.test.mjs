@@ -144,10 +144,13 @@ test("a group record covers the members the group PR lists, when its commit hold
 });
 
 test('a newer BLOCK on the head beats an older PASS; an exempt or script-only PR needs its gate run', () => {
-  const records = [rec('p', 7, sha('a')), rec('b', 7, sha('a'), 'BLOCK', 'R', '2026-12-26T09:00:00Z')];
-  assert.match(reviewGaps([pr(7, sha('a'))], records, new Map(), () => true)[0], /no review|#7: BLOCK b/);
+  // The PASS was edited after the BLOCK: the review's own round decides, not the edit time.
+  const records = [rec('20261226-R-7-1', 7, sha('a'), 'PASS', 'R', '2026-12-26T10:00:00Z'), rec('20261226-R-7-2', 7, sha('a'), 'BLOCK')];
+  assert.match(reviewGaps([pr(7, sha('a'))], records, new Map(), () => true)[0], /#7: BLOCK 20261226-R-7-2/);
   const script = pr(8, sha('b'), 'Review tier: 2\nReview: SCRIPT @ bbbbbbbbbbbb');
   const exempt = pr(9, sha('c'), 'Review tier: exempt');
+  const mention = pr(10, sha('d'), 'Review tier: 1\nIt was Review tier: exempt before.');
+  assert.equal(reviewGaps([mention], [], new Map([[10, true]]), () => true).length, 1);
   assert.deepEqual(reviewGaps([script, exempt], [], new Map([[8, true], [9, true]]), () => true), []);
   assert.equal(reviewGaps([script, exempt], [], new Map(), () => true).length, 2);
 });
@@ -264,7 +267,7 @@ test('a file changed only in a merge commit is the group\'s, and a reverted memb
   git('rm', '-qf', 'gone.ts');
   writeFileSync(join(dir, 'fix.ts'), 'export const writtenInTheMergeItself = true;\n');
   git('add', 'fix.ts');
-  git('commit', '-qm', 'take it out');
+  git('commit', '-qm', 'revert: take PR 2217 out');
   git('checkout', '-q', 'main');
   git('merge', '-q', '--no-ff', '-m', 'Merge pull request #30 from x/group', 'group');
   const pulls = [
@@ -275,6 +278,36 @@ test('a file changed only in a merge commit is the group\'s, and a reverted memb
   const parts = attributeFiles(readCommits(prod, 'main', dir), pulls, dir);
   assert.ok(parts.find((e) => e.pr === 30).files.includes('fix.ts'));
   const commitsOf = (n) => parts.filter((e) => e.pr === n).flatMap((e) => e.commits);
-  assert.equal(isReverted(commitsOf(2217), prod, 'main', dir), true);
-  assert.equal(isReverted(commitsOf(5), prod, 'main', dir), false);
+  assert.equal(isReverted(2217, commitsOf(2217), prod, 'main', dir), true);
+  assert.equal(isReverted(5, commitsOf(5), prod, 'main', dir), false);
+});
+
+test('a later edit, a move, a surviving short line or no revert commit is never called reverted', () => {
+  const run = (later, message = 'revert: take PR 9 out', first = ['export const theLineThatTheChangeAdded = 1;']) => {
+    const dir = mkdtempSync(join(tmpdir(), 'brief-'));
+    const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
+    const save = (msg) => {
+      git('add', '-A');
+      git('commit', '-qm', msg);
+      return git('rev-parse', 'HEAD');
+    };
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 't@example.com');
+    git('config', 'user.name', 't');
+    git('config', 'commit.gpgsign', 'false');
+    writeFileSync(join(dir, 'base.ts'), 'base\n');
+    const prod = save('base');
+    writeFileSync(join(dir, 'a.ts'), `${first.join('\n')}\n`);
+    const own = save('fix: (#9)');
+    later(dir, git);
+    save(message);
+    return isReverted(9, [own], prod, 'main', dir);
+  };
+  const gone = (dir, git) => git('rm', '-qf', 'a.ts');
+  assert.equal(run(gone), true);
+  assert.equal(run(gone, 'refactor: drop a file'), false);
+  assert.equal(run((dir) => writeFileSync(join(dir, 'a.ts'), 'export const theLineThatTheChangeAdded = 2;\nx\n'), 'revert: something of PR 8'), false);
+  assert.equal(run((dir, git) => git('mv', 'a.ts', 'moved.ts')), false);
+  const short = ['let a = 1;', '// a comment that is long enough to count here'];
+  assert.equal(run((dir) => writeFileSync(join(dir, 'a.ts'), 'let a = 1;\n'), 'revert: take PR 9 out', short), false);
 });

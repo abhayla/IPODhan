@@ -26,7 +26,7 @@ export function hasOpusPass(body) {
 }
 
 export function isExemptBody(body) {
-  return /Review tier:\s*exempt/i.test(body ?? '');
+  return /^\s*Review tier:\s*exempt/im.test(body ?? '');
 }
 
 // bodies: { [pr]: bodyText }. A PR with no body is unreviewed: absence is never read as a pass.
@@ -106,20 +106,26 @@ export function attributeFiles(units, pulls, cwd = process.cwd()) {
   return out;
 }
 
-// A PR is reverted when nothing it wrote is left in the candidate: it added lines, none of them is there now, and
-// every line it removed is back. Short lines prove nothing, so a PR with none long enough is never called reverted.
-export function isReverted(commits, prodSha, candidate, cwd = process.cwd()) {
+// "Reverted" takes a PR out of the review check and the overlap list, so it needs positive proof: a commit in the
+// range that says it reverts or takes out this PR, AND none of the lines the PR added left in its own file (short ones
+// included) or moved, in the main, into another, AND every line it removed back.
+// Anything less certain stays in both.
+export function isReverted(number, commits, prodSha, candidate, cwd = process.cwd()) {
   if (!commits.length) return false;
+  const names = new RegExp(`(#|\\bPR )${number}\\b`);
+  const messages = git(['log', '--format=%B%x00', `${prodSha}..${candidate}`], cwd).split('\0');
+  if (!messages.some((m) => /^\s*revert\b|\btakes? .*\bout\b|\bleaves the release\b/im.test(m) && names.test(m))) return false;
   const changes = new Map();
   let file = null;
+  let inHunk = false;
   for (const line of git(['show', '--format=', '--no-renames', '--unified=0', ...commits], cwd).split('\n')) {
     const header = /^diff --git a\/(.+) b\/.+$/.exec(line);
     if (header) {
       file = header[1];
+      inHunk = false;
       if (!changes.has(file)) changes.set(file, { added: new Set(), removed: new Set() });
-    } else if (file && /^[+-](?![+-]{2} )/.test(line) && line.length > 26) {
-      changes.get(file)[line[0] === '+' ? 'added' : 'removed'].add(line.slice(1));
-    }
+    } else if (line.startsWith('@@')) inHunk = true;
+    else if (file && inHunk && /^[+-]/.test(line) && line.slice(1).trim()) changes.get(file)[line[0] === '+' ? 'added' : 'removed'].add(line.slice(1));
   }
   const linesAt = (sha, f) => {
     try {
@@ -128,15 +134,24 @@ export function isReverted(commits, prodSha, candidate, cwd = process.cwd()) {
       return new Set(); // the file does not exist at that commit
     }
   };
+  // A moved file keeps most of its lines in one other file; a single common line elsewhere (an import) does not.
+  const touched = git(['diff', '--name-only', '--no-renames', prodSha, candidate], cwd).split('\n').filter(Boolean);
+  const cache = new Map();
+  const newIn = (g) => {
+    if (!cache.has(g)) {
+      const old = linesAt(prodSha, g);
+      cache.set(g, new Set([...linesAt(candidate, g)].filter((l) => !old.has(l))));
+    }
+    return cache.get(g);
+  };
+  const moved = (f, lines) => lines.length > 0 && touched.some((g) => g !== f && lines.filter((l) => newIn(g).has(l)).length * 2 > lines.length);
   let added = 0;
   for (const [f, c] of changes) {
     const now = linesAt(candidate, f);
     const before = linesAt(prodSha, f);
-    for (const l of c.added) {
-      if (before.has(l)) continue;
-      added += 1;
-      if (now.has(l)) return false;
-    }
+    const mine = [...c.added].filter((l) => !before.has(l));
+    added += mine.length;
+    if (mine.some((l) => now.has(l)) || moved(f, mine.filter((l) => l.trim().length > 25))) return false;
     for (const l of c.removed) if (before.has(l) && !now.has(l)) return false;
   }
   return added > 0;
