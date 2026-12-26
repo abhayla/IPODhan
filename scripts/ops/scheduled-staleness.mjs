@@ -17,6 +17,7 @@ export const WATCHED = [
   { file: 'page-completeness.yml', maxAgeHours: 26 },
   { file: 'sync-rank-rules-from-prod.yml', maxAgeHours: 26 },
   { file: 'mutation-guard-sweep.yml', maxAgeHours: 192 }, // weekly (Sunday 08:30 IST): 8 days
+  { file: 'review-sweep.yml', maxAgeHours: 26 },
 ];
 // Every workflow with a `schedule:` block on main is listed above; prod-verify.yml carries none (its cron lives on
 // the VPS). A new scheduled workflow is added here in the PR that adds its cron.

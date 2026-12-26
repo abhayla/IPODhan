@@ -39,8 +39,58 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Row E-checks-by-area: which checks do the changed files need. MAIN's copy of the map decides, never the PR's.
+  # Every consumer tests `!= 'false'`, so a missing answer runs the check. An unmapped file fails this job.
+  changes:
+    name: Which checks the changed files need
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      all: ${{ steps.decide.outputs.all }}
+      web: ${{ steps.decide.outputs.web }}
+      reader: ${{ steps.decide.outputs.reader }}
+      deploy: ${{ steps.decide.outputs.deploy }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Decide from the changed files
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          everything=''
+          body="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""')" || everything='the PR body could not be read'
+          if printf '%s\n' "$body" | grep -q '^Group members:'; then everything='a release group (Group members)'; fi
+          map="$RUNNER_TEMP/checks-by-file.mjs"
+          if ! git show "origin/$GITHUB_BASE_REF:scripts/ci/checks-by-file.mjs" > "$map" || ! grep -q "'--areas'" "$map"; then
+            echo "main has no area map yet: all checks run" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf 'all=true\nweb=true\nreader=true\ndeploy=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          rc=0
+          EVERYTHING="$everything" node "$map" --areas >> "$GITHUB_OUTPUT" 2> "$RUNNER_TEMP/plan.txt" || rc=$?
+          cat "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
   gate:
     name: Lint, Type-check & Unit Tests
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
 
     steps:
@@ -80,7 +130,7 @@ jobs:
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
       - name: "Required check waits for the other PR checks (E-proc-required-checks)"
-        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs scripts/ci/tests/review-rerun.test.mjs scripts/ci/tests/check-od-unique.test.mjs scripts/ci/tests/check-generated-not-committed.test.mjs scripts/tests/merge-health.test.mjs scripts/ci/tests/check-group-merge.test.mjs
+        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs scripts/ci/tests/review-rerun.test.mjs scripts/ci/tests/check-od-unique.test.mjs scripts/ci/tests/check-generated-not-committed.test.mjs scripts/tests/merge-health.test.mjs scripts/ci/tests/check-group-merge.test.mjs scripts/ci/tests/checks-by-file.test.mjs scripts/ci/tests/checks-by-area.test.mjs
 
       - name: "Test-first gate self-test (rule tdd-rule.md)"
         run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
@@ -1075,6 +1125,7 @@ jobs:
           test -f dist/db/schema.d.ts || (echo "FATAL: schema.d.ts not created!" && exit 1)
 
       - name: Scraper import smoke (real ESM runtime)
+        if: needs.changes.outputs.reader != 'false'
         # Loads the ENTIRE production import graph through the real entry
         # point, the same way pm2 runs it, then exits before any DB, network
         # or scrape work. Seconds of runtime. This is the only check in the
@@ -1111,14 +1162,17 @@ jobs:
         run: node --test scripts/tests/issue-392-shared-db-subpath-resolution.test.mjs
 
       - name: Run lint
+        if: needs.changes.outputs.web != 'false'
         run: npm run lint:ci
         working-directory: ./web
 
       - name: Run type-check
+        if: needs.changes.outputs.web != 'false'
         run: npx tsc --noEmit
         working-directory: ./web
 
       - name: Run unit tests
+        if: needs.changes.outputs.web != 'false'
         run: npm run test:unit
         working-directory: ./web
         env:
@@ -1128,11 +1182,21 @@ jobs:
           # history (PR #104 fixed a Next build OOM), so match UPWARD.
           NODE_OPTIONS: '--max-old-space-size=6144'
 
+      - name: Website tests that read scraper files (website suite skipped)
+        if: needs.changes.outputs.web == 'false'
+        run: node scripts/ci/run-cross-tree-tests.mjs web
+
+      - name: Scraper tests that read website files (scraper suite skipped)
+        if: needs.changes.outputs.reader == 'false'
+        run: node scripts/ci/run-cross-tree-tests.mjs scraper
+
       - name: Type-check scraper scripts (T-433 MAJOR-4 - scraper/tsconfig.json only ever covered src/**)
+        if: needs.changes.outputs.reader != 'false'
         run: npm run type-check:scripts
         working-directory: ./scraper
 
       - name: Type-check scraper/src against a fresh shared build, shrink-only baseline (#890)
+        if: needs.changes.outputs.reader != 'false'
         # #890/#891 measured that no CI job type-checked scraper/src directly, and that the
         # reported error count (0 / 22 / 98) depended on which scripts happened to exist and
         # whether packages/shared/dist was fresh, not on scraper/src's actual correctness.
@@ -1153,6 +1217,7 @@ jobs:
         working-directory: ./packages/shared
 
       - name: "Run TZ-explicit case driver (issue #478)"
+        if: needs.changes.outputs.reader != 'false'
         # The TZ-explicit case file (tests/tz-cases/*.tzcase.test.ts) is
         # deliberately excluded from vitest.config.ts's own include glob
         # (vitest.tzcase.config.ts) and only ever meaningful when spawned by
@@ -1173,6 +1238,7 @@ jobs:
         working-directory: ./scraper
 
       - name: Run scraper unit test suite (full, T-301)
+        if: needs.changes.outputs.reader != 'false'
         # T-268C/T-268F originally added ONLY two targeted regression files
         # here because the scraper workspace carried a baseline of 44
         # unrelated failing tests (T-266) that a full-suite gate would have
@@ -1195,6 +1261,7 @@ jobs:
         working-directory: ./scraper
 
       - name: "Run pipeline stage harness (test ladder, issue #258)"
+        if: needs.changes.outputs.reader != 'false'
         # T-481: the stage-isolated harness implementing
         # docs/reviews/ipo-pipeline-stage-gap-analysis.md section 6 - one
         # fixture-in/expected-output-file-out test per pipeline stage. These
@@ -1209,6 +1276,8 @@ jobs:
 
   python-tests:
     name: Scraper Python Extractor Tests (W-159)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.reader != 'false' }}
     runs-on: ubuntu-latest
     # W-159: the scraper's python extractor guards (scraper/scripts/test_*.py,
     # ~110 tests covering the DRHP/RHP financial extraction path — memory
@@ -1317,6 +1386,8 @@ jobs:
   # environment except a fresh one. A gate nobody triggers is a gate.
   scraper-document-integration:
     name: Scraper Document Integration (T-403)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.reader != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -1666,6 +1737,8 @@ jobs:
   # "Review lines" waits for this whole workflow, so a failure here blocks the merge.
   web-integration:
     name: Web integration tests (Postgres + Redis)
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -1699,7 +1772,10 @@ jobs:
 
       - name: Check whether the scraper, the database, the API or the web app changed
         id: filter
+        env:
+          ALL: ${{ needs.changes.outputs.all }}
         run: |
+          if [ "$ALL" != "false" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           CHANGED="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
           if echo "$CHANGED" | grep -qE '^(web/|scraper/|packages/|config/|scripts/(lib/|check-web-integration-baseline)|package(-lock)?\.json$|\.github/workflows/pr-gate\.yml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -1757,6 +1833,8 @@ jobs:
   # against a genuine Linux host, independent of every other job here.
   deploy-script-tests:
     name: Deploy Script Tests (W-136/W-136b/W-169)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.deploy != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -2006,8 +2084,8 @@ jobs:
       - name: Every scraper integration test is run by CI or excluded with a reason
         run: node scripts/ci/require-integration-test-coverage.mjs
 
-  # The real `next build` (webpack pass), path-filtered so it only runs when
-  # web/** or packages/shared/** actually changed. Neither the `gate` job's
+  # The real `next build` (webpack pass), skipped when the changed files map to the
+  # scraper alone (changes job). Neither the `gate` job's
   # `tsc --noEmit`/lint/unit-test steps nor `check-shared-js-imports-resolve.mjs`
   # runs webpack, so the class "web build breaks while pr-gate stays green" was
   # only PARTLY guarded until this job existed: the fast check catches an
@@ -2018,6 +2096,8 @@ jobs:
   # so there is no billing reason to keep skipping the real build.
   web-build:
     name: Web production build (next build)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -2026,36 +2106,21 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check whether web/** or packages/shared/** changed
-        id: filter
-        run: |
-          BASE="${{ github.event.pull_request.base.sha }}"
-          HEAD="${{ github.event.pull_request.head.sha }}"
-          if git diff --name-only "$BASE" "$HEAD" | grep -qE '^(web/|packages/shared/|scripts/ci/(check-js-budget|js-budget))'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Setup Node.js 20
-        if: steps.filter.outputs.run == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
 
       - name: Install dependencies
-        if: steps.filter.outputs.run == 'true'
         run: npm ci
 
       - name: Build shared package
-        if: steps.filter.outputs.run == 'true'
         run: |
           rm -rf packages/shared/dist packages/shared/tsconfig.tsbuildinfo
           cd packages/shared && npx tsc
 
       - name: Shared .js-suffixed imports resolve under webpack too (fast pre-check)
-        if: steps.filter.outputs.run == 'true'
         run: node scripts/ci/check-shared-js-imports-resolve.mjs
 
       - name: next build
@@ -2065,14 +2130,12 @@ jobs:
         # tolerates their absence). If a future change makes the build
         # require one, add it here as the same dummy value local runs use,
         # never a real secret.
-        if: steps.filter.outputs.run == 'true'
         working-directory: ./web
         run: npm run build
         env:
           NODE_OPTIONS: '--max-old-space-size=6144'
 
       - name: Per-route JavaScript budget (A41)
-        if: steps.filter.outputs.run == 'true'
         run: node scripts/ci/check-js-budget.mjs web/.next
 
   test-first:

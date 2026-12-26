@@ -1,5 +1,5 @@
 # Merge rules (M-MERGE)
-Brief for threads. Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P4. Read this first, then open only the ranges you need.
+Brief for threads. The module spec (rules, status, pending items) is [write-path-spec.md](write-path-spec.md). Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P4. Read this first, then open only the ranges you need.
 
 ## Purpose
 Chooses which source's value wins per field: rank tables per rule set (NSE/BSE x mainboard/SME), linked-field groups, admin overrides and holds.

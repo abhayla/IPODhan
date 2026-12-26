@@ -237,3 +237,12 @@ test('wiring: review-gate.yml uses pull_request, checks out main only, no pull_r
     assert.ok(!/^zz-gate-probe/.test(f), f + ' is a leftover probe');
   }
 });
+
+test('paperwork is asked at merge only of PRs opened from 28 Dec', () => {
+  const C = { tier: '1', rank: 2, scriptOnly: false };
+  const at = (createdAt, b) => check(b, C, { createdAt, title: 'fix(scraper): x', filenames: ['scraper/src/a.ts'] }).errors.join('; ');
+  const bare = `Review tier: 1\nTracker row: B26\nReview: PASS @ ${SHA.slice(0, 12)}`;
+  assert.equal(at('2026-12-27T10:00:00Z', bare), '');
+  assert.match(at('2026-12-28T10:00:00Z', bare), /Self-check.*Fix kind/);
+  assert.equal(at('2026-12-28T10:00:00Z', `${bare}\nFix kind: BOTH\nSelf-check: n/a: gate only`), '');
+});
