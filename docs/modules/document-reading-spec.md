@@ -65,6 +65,14 @@ Each value stops at the first step that works:
 | `components/ipo/charts/SubscriptionDashboard/index.tsx:138-165, 188-189` | names Chittorgarh |
 | `components/ipo/PeerComparisonTab.tsx:101-102` | "Data Source:" from a variable; not traced |
 
+### 2B. Bank names (sponsor, escrow, public issue) [Coord OD-386]
+
+The price band advert's names are used when they pass the bank check (a bank on SEBI's registers, `bank-name-rule.mjs`). When one fails, that role takes the names the RHP or prospectus prints under "Banker(s) to the Issue" (`offer_document_banks.py`). With neither, the role is blank and the refused value is recorded. A name is never corrected. Roles nothing failed on are not filled from the offer document.
+
+A role with one passing and one failing name has failed: it keeps the passing names and takes the offer document's others. The offer document's bank names are recorded apart (`ipo_intermediaries_offer_banks`), so they never rank against a later advert's list.
+
+Limits of the offer-document reader (proven on one RHP, Monomark): a combined heading such as "Escrow Collection Bank, Refund Bank and Sponsor Bank" gives no names, and a wrapped contact line can hide the next bank, giving a partial list.
+
 ## 3. IPO types
 
 | Type | What differs |
