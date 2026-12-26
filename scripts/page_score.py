@@ -124,7 +124,7 @@ def proofs_for(slug, page, cells, api, text, anchor_text, day_file, docs):
             out[k] = ('ours', 'stored', 'agrees with our own API only')
     return out
 
-def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None):
+def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, odd=None):
     """(Counter of columns, unlisted field types, page faults) for one IPO."""
     count, unlisted, faults = collections.Counter(), collections.Counter(), []
     junk = set()
@@ -138,7 +138,10 @@ def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None):
         if t not in fields: unlisted[t] += 1
         old = fields.get(t, {}).get('old_61_key')
         na = bool(old) and checker_fields.get(old, {}).get('class') == 'not_applicable'
-        count[verdict('wrong_rule' if k in junk else state, shown, other, docs.get((slug, k)), na, (proofs or {}).get(k))] += 1
+        column = verdict('wrong_rule' if k in junk else state, shown, other, docs.get((slug, k)), na, (proofs or {}).get(k))
+        count[column] += 1
+        if odd is not None and column in ('wrong', 'differs'):
+            odd.append(dict(slug=slug, cell=k, page=str(shown)[:120], other=str(other)[:120], column=column))
     count['not_shown'] += len(absent)
     return count, unlisted, faults
 
@@ -169,7 +172,7 @@ def main():
     total, old = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
     n, per_ipo, unlisted, unread, seen = collections.Counter(), [], collections.Counter(), [], set()
     day_file = bhav_reader(args.bhav) if args.bhav else None
-    evidence = {}
+    evidence, odd = {}, []
     answers = json.load(open(args.api)) if args.api and os.path.isfile(args.api) else {}
     for ipo in json.load(open(f'{args.pages}/ipos.json')):
         slug = ipo['slug']
@@ -183,7 +186,7 @@ def main():
         api = api.get('data', api)
         proofs = proofs_for(slug, shown_page, cells, api, read_text(args.filings, slug, '.txt'),
                             read_text(args.anchors, slug, '.anchor.txt'), day_file, docs)
-        count, extra, faults = score_ipo(slug, cells, absent, docs, checker.get(slug, {}), fields, proofs)
+        count, extra, faults = score_ipo(slug, cells, absent, docs, checker.get(slug, {}), fields, proofs, odd)
         evidence[slug] = {k: dict(verdict=p[0], source=p[1], where=p[2], shown=cells[k][1]) for k, p in proofs.items()
                           if k in cells and cells[k][0] == 'unconfirmed' or k in cells and cells[k][0] == 'in_document'}
         kind = ipo_type(ipo)
@@ -215,6 +218,7 @@ def main():
     json.dump(dict(totals={k: total[k] for k in kinds}, old61={k: old[k] for k in kinds}, ipos=n, perIpo=per_ipo,
                    neverShown=never, unlisted=unlisted, unread=unread), open(f'{args.out}/page-score.json', 'w'), indent=1, ensure_ascii=False)
     json.dump(evidence, open(f'{args.out}/page-proofs.json', 'w'), indent=1, ensure_ascii=False)
+    json.dump(odd, open(f'{args.out}/page-differs.json', 'w'), indent=1, ensure_ascii=False)
     open(f'{args.out}/page-score.md', 'w').write('\n'.join(md) + '\n')
     print('\n'.join(md[:md.index('## Each IPO, full list')]))
     if len(unread) > len(per_ipo) * 0.05: sys.exit(2)

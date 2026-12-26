@@ -6,6 +6,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, 'lib')]
 import page_cells as E
 import page_compare as C
 import page_score as S
+import page_score_differs as D
 
 FIXTURES = os.path.join(ROOT, 'tests', 'fixtures', 'page-completeness')
 def saved(name):
@@ -57,6 +58,14 @@ class ShownValueOnly(unittest.TestCase):
         self.assertEqual(S.document_verdicts(rows), {})
         rows.append({'slug': 'x', 'key': 'ipo.faceValue', 'verdict': 'wrong'})
         self.assertEqual(S.document_verdicts(rows), {('x', 'face'): 'wrong'})
+
+class SettledDifferences(unittest.TestCase):
+    def test_a_verdict_holds_only_while_both_values_are_unchanged(self):
+        cell = dict(slug='x', cell='fresh', page='12', other='11', column='differs')
+        settled = [dict(cell, verdict='not_wrong', cause='c', fixed_by='')]
+        self.assertEqual(D.judge([cell], settled)[0]['verdict'], 'not_wrong')
+        self.assertEqual(D.judge([dict(cell, page='13')], settled)[0]['verdict'], 'undecided')
+        self.assertEqual(D.judge([dict(cell, column='wrong')], [])[0]['verdict'], 'wrong')
 
 class Score(unittest.TestCase):
     def test_every_cell_lands_in_one_column_and_every_cell_type_is_listed(self):

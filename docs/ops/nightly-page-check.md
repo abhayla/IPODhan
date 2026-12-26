@@ -41,6 +41,10 @@ python3 scripts/page_score.py --pages /tmp/pages --checker tonight/page-complete
 - "Not shown" includes every row of a table we lack (a long list of selling shareholders weighs heavily).
 - `--save` keeps Chittorgarh page text: use a folder outside `--out`, so a workflow never uploads it.
 
+Second table (differences settled, by type):
+`python3 scripts/page_score_differs.py --out tonight [--verdicts <settled.csv>]`. A settled verdict holds only while
+the page value and the other value are both unchanged; a new difference reads undecided until someone reads it.
+
 Proofs (`scripts/lib/page_proofs.py`) apply only to values Chittorgarh does not settle. A document proves a value only
 by its printed row and column (or label), with the page number; `page-proofs.json` records each one. A number that
 merely appears in a document proves nothing. Exchange proofs need `--bhav` and cover price, day change, day range,
