@@ -206,6 +206,26 @@ describe('filing-persister — an employee portion whose discount is not known y
     const ex = extraction(null, null, {});
     ex.fields = { employee_discount: { value: 5, page: 0, quote: 'A DISCOUNT OF R 5 PER EQUITY SHARE', source_text: 'OCR', check: { passed: true } } } as never;
     const d = await details({ ...ex, doc_type: 'PRICE_BAND_AD' }, row, null, null, undefined, [], 'PRICE_BAND_AD');
-    expect(d.employeeDiscount).toBeDefined();
+    expect(Number(d.employeeDiscount)).toBe(5);
+  });
+
+  const advertDiscount = (value: number, extra: Record<string, unknown> = {}) => ({
+    ...extraction(null, null), doc_type: 'PRICE_BAND_AD',
+    fields: {
+      employee_discount: { value, page: 0, quote: `A DISCOUNT OF ${value} PER EQUITY SHARE`, source_text: 'OCR', check: { passed: true } },
+      ...extra,
+    },
+  }) as never;
+  const unpriced = { issueSize: null, priceRangeMax: null };
+
+  it("caps an advert's discount by the price the advert prints when none is stored", async () => {
+    const band = { price_band_cap: { value: 57, page: 0, source_text: 'OCR', check: { passed: true } } };
+    const d = await details(advertDiscount(3170, band), unpriced, null, null, undefined, [], 'PRICE_BAND_AD');
+    expect(d).not.toHaveProperty('employeeDiscount');
+  });
+
+  it("leaves an advert's discount unknown when no price is known at all", async () => {
+    const d = await details(advertDiscount(5), unpriced, null, null, undefined, [], 'PRICE_BAND_AD');
+    expect(d).not.toHaveProperty('employeeDiscount');
   });
 });

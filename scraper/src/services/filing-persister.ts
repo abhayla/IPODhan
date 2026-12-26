@@ -3189,8 +3189,9 @@ export async function persistFilingExtraction(
     docType: options.docType,
     context: {
       segment: existing.segment ?? null,
-      priceMin: storedNumber(existing.priceRangeMin),
-      priceMax: storedNumber(existing.priceRangeMax),
+      // The band this document prints, so an advert read before any price is stored is still capped.
+      priceMin: floor ?? storedNumber(existing.priceRangeMin),
+      priceMax: cap ?? storedNumber(existing.priceRangeMax),
       lotSize: storedNumber(existing.lotSize),
       issueSizeInr: storedNumber(existing.issueSize),
     },

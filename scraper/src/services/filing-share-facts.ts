@@ -148,7 +148,9 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
     // SEBI ICDR caps the discount at a tenth of the price; a larger figure is a rupee sign read as a digit.
     const price = input.context.priceMax ?? input.context.priceMin;
     const read = cells.employee_discount;
-    if (read && price && Number(read.value) > price / 10) out.refused.push(`employee_discount: ${read.value} is above a tenth of the price ${price}`);
+    // An advert's figure is an OCR read: with no price to hold it against it stays unknown.
+    if (advert && read && read.value > 0 && !price) out.refused.push(`employee_discount: ${read.value} has no price to check it against`);
+    else if (read && price && Number(read.value) > price / 10) out.refused.push(`employee_discount: ${read.value} is above a tenth of the price ${price}`);
     // A printed "no discount" has no figure for the quote check to find; the reader takes only that sentence.
     else if (advert && read?.value === 0) out.details.employeeDiscount = 0;
     else detail('employee_discount', 'employeeDiscount');
