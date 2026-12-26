@@ -4,6 +4,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { like } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { loadIndustryPeers } from '@/lib/services/industry-peers';
+import { getIndustryPeersKey } from '@/lib/cache/cache-keys';
+import { getRedisClient } from '@/lib/cache/redis-client';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
 const PREFIX = 'Industry Peer Fixture';
@@ -30,6 +32,8 @@ beforeAll(async () => {
   pool = createUtcPool({ connectionString: process.env.DATABASE_URL });
   db = drizzle(pool, { schema });
   await cleanup();
+  // The list is cached per industry; a rerun within 5 minutes would read the previous run's ids.
+  await getRedisClient().del(getIndustryPeersKey(SECTOR));
   selfId = await seed('Self');
   await seed('Open', {}, { listingPrice: 57, listingOpenPrice: '57.10', issuePrice: 53, listingGainPercent: '7.74' });
   await seed('CloseOnly', { listingDate: '2026-10-05' }, { listingPrice: 60, issuePrice: 53, listingGainPercent: '13.21' });

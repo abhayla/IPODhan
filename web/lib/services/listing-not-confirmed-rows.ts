@@ -38,7 +38,12 @@ const candidates = sql`
      AND i.hidden_at IS NULL AND i.status = 'LISTED' AND fs.witnesses @> '[{"outcome":"NOT_LISTED"}]'::jsonb`;
 
 /** A failed read returns no ids (fail open, as the detail page does) and says why. */
-export async function loadListingNotConfirmedIds(db: Executor, now: Date = new Date()): Promise<Set<string>> {
+export async function loadListingNotConfirmedIds(
+  db: Executor,
+  now: Date = new Date(),
+  /** A caller that caches the answer passes true, so a failed read is never stored as "none". */
+  strict = false
+): Promise<Set<string>> {
   try {
     const res = (await db.execute(candidates)) as { rows?: WitnessRow[] } | WitnessRow[];
     const rows = Array.isArray(res) ? res : (res.rows ?? []);
@@ -67,6 +72,7 @@ export async function loadListingNotConfirmedIds(db: Executor, now: Date = new D
       { err: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code },
       '[listing-not-confirmed] list read failed'
     );
+    if (strict) throw e;
     return new Set();
   }
 }
