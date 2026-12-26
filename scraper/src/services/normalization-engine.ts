@@ -32,6 +32,12 @@ export function normalize(
   if (value === null || value === undefined || value === '') {
     return null;
   }
+  // An empty list (or one holding only blank strings) says nothing: it is "no value", the same as null.
+  // Without this an empty list from a higher-ranked source replaced a real list, and a stored empty list
+  // from a higher-ranked source blocked a real list from a lower one (row E-fl-lm-repair).
+  if (isEmptyList(value)) {
+    return null;
+  }
 
   const type = rules.normalization || 'none';
 
@@ -50,6 +56,10 @@ export function normalize(
     default:
       return value;
   }
+}
+
+function isEmptyList(value: unknown): boolean {
+  return Array.isArray(value) && value.every((v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === ''));
 }
 
 // ==================== CURRENCY NORMALIZATION ====================
