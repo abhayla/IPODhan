@@ -11,6 +11,8 @@ absent. Pure: no I/O.
 """
 import re
 
+from employee_discount import read_employee_discount
+
 _HEADING_RX = re.compile(r"^\s*(?:THE\s+ISSUE|THE\s+OFFER(?:ING)?|ISSUE\s+DETAILS\s+IN\s+BRIEF)\s*$", re.M)
 _OUTSTANDING_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:after)\b|outstanding\s*[-–]?\s*post[\s-]*(?:offer|issue)", re.I)
 _TABLE_RX = re.compile(r"outstanding\s+(?:[\w-]+\s+){0,3}?(?:prior|before|after)\b|outstanding\s*[-–]?\s*(?:pre|post)[\s-]*(?:offer|issue)", re.I)
@@ -54,10 +56,6 @@ _NET_OFFER_RX = re.compile(r"^\s*(?:\(?[a-z0-9]{1,2}[.)]\s*)?net\s+(?:offer|issu
 _PRE_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?(?:prior|before)\b|(?:prior\s+to|before)\s+the\s+(?:issue|offer)", re.I)
 _POST_RX = re.compile(r"outstanding\s+(?:\w+\s+){0,3}?after\b|after\s+the\s+(?:issue|offer)\b", re.I)
 _ROW_START_RX = re.compile(r"^\s*\d[\d,]*\s+equity\s+shares", re.I)
-_DISCOUNT_RX = re.compile(
-    r"discount\s+of\s+(?:₹|`|Rs\.?)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(?:\([^)]*\)\s*)?per\s+equity\s+share"
-    r"[^.]{0,80}?eligible\s+employees", re.I)
-_DISCOUNT_PAGES = 6
 # A fresh issue or offer for sale row whose share count is printed as "[\u25cf]", a bare dot or bullet.
 # Whatever follows the blank (a footnote mark, more words), only a rupee unit makes it an amount.
 _BLANK_PART_RX = re.compile(
@@ -206,13 +204,9 @@ def read_issue_share_facts(page_texts):
     def put(name, value, page, quote):
         found[name] = {"value": value, "page": page, "quote": " ".join(quote.split())}
 
-    for number, text in page_texts[:_DISCOUNT_PAGES]:
-        flat = " ".join((text or "").split())
-        m = _DISCOUNT_RX.search(flat)
-        if m:
-            amount = float(m.group(1).replace(",", ""))
-            put("employee_discount", int(amount) if amount.is_integer() else amount, number, m.group(0))
-            break
+    discount = read_employee_discount(page_texts)
+    if discount:
+        put("employee_discount", discount["value"], discount["page"], discount["quote"])
 
     lines, counts = _section(page_texts)
     if not counts:

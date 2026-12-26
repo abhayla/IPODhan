@@ -127,7 +127,7 @@ export async function blankWorkedOutSplit(database: TxDb, input: DiscountedSplit
           FROM ipo_details WHERE ipo_id = ${input.ipoId}::uuid LIMIT 1`)
     ).rows as unknown as Array<Record<string, unknown>>;
     if (!row) return;
-    const discount = input.documentDiscount ?? num(row.employee_discount);
+    const discount = input.documentDiscount || (num(row.employee_discount) ?? input.documentDiscount);
     const portion = input.documentEmployeePortion || Number(row.employee_shares_offered ?? 0) > 0;
     if (!sharesTimesPriceUnproven(discount, portion)) return;
     const marks = (

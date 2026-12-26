@@ -42,7 +42,8 @@ async function details(
   storedDiscount: string | null = null,
   prior: unknown = null,
   track: () => Promise<unknown> = vi.fn(async () => ({})),
-  receipts: string[] = []
+  receipts: string[] = [],
+  docType: 'RHP' | 'PRICE_BAND_AD' = 'RHP'
 ): Promise<Record<string, unknown>> {
   const upsert = vi.fn(async () => undefined);
   const chain = { from: () => chain, where: () => chain, limit: async () => [{ discount: storedDiscount }] };
@@ -63,8 +64,9 @@ async function details(
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
     fieldSources: { findByField: vi.fn(async () => prior), trackFieldUpdate: track },
     ipoDetailsWriter: { upsert },
+    shareFactSwitches: { employeeDiscount: true },
   } as unknown as FilingPersisterDeps;
-  const summary = await persistFilingExtraction('i', ex, { docType: 'RHP', apply: true }, deps);
+  const summary = await persistFilingExtraction('i', ex, { docType, apply: true }, deps);
   receipts.push(...(summary.receipt_fields ?? []).filter((f) => f.tableName === 'ipo_details').map((f) => f.fieldName));
   return (upsert.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
 }
@@ -192,5 +194,38 @@ describe('filing-persister — an employee portion whose discount is not known y
   it('computes both once the discount is stored as none', async () => {
     const d = await details(extraction(21200000, 5200000, { rsv_employee: 100000 }), row, '0.00');
     expect(d.freshIssue).toBe('1208400000');
+  });
+
+  it('computes neither leg when the advert prints no discount but a discount is stored', async () => {
+    const d = await details(extraction(21200000, 5200000, { employee_discount: 0 }), row, '5.00');
+    expect(d).not.toHaveProperty('freshIssue');
+    expect(d).not.toHaveProperty('ofsIssue');
+  });
+
+  it('stores the discount a price band advert prints, read by OCR', async () => {
+    const ex = extraction(null, null, {});
+    ex.fields = { employee_discount: { value: 5, page: 0, quote: 'A DISCOUNT OF R 5 PER EQUITY SHARE', source_text: 'OCR', check: { passed: true } } } as never;
+    const d = await details({ ...ex, doc_type: 'PRICE_BAND_AD' }, row, null, null, undefined, [], 'PRICE_BAND_AD');
+    expect(Number(d.employeeDiscount)).toBe(5);
+  });
+
+  const advertDiscount = (value: number, extra: Record<string, unknown> = {}) => ({
+    ...extraction(null, null), doc_type: 'PRICE_BAND_AD',
+    fields: {
+      employee_discount: { value, page: 0, quote: `A DISCOUNT OF ${value} PER EQUITY SHARE`, source_text: 'OCR', check: { passed: true } },
+      ...extra,
+    },
+  }) as never;
+  const unpriced = { issueSize: null, priceRangeMax: null };
+
+  it("caps an advert's discount by the price the advert prints when none is stored", async () => {
+    const band = { price_band_cap: { value: 57, page: 0, source_text: 'OCR', check: { passed: true } } };
+    const d = await details(advertDiscount(3170, band), unpriced, null, null, undefined, [], 'PRICE_BAND_AD');
+    expect(d).not.toHaveProperty('employeeDiscount');
+  });
+
+  it("leaves an advert's discount unknown when no price is known at all", async () => {
+    const d = await details(advertDiscount(5), unpriced, null, null, undefined, [], 'PRICE_BAND_AD');
+    expect(d).not.toHaveProperty('employeeDiscount');
   });
 });

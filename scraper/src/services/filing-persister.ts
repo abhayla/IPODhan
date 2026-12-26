@@ -3006,7 +3006,8 @@ export async function persistFilingExtraction(
       discounted = true;
       employeeDiscount = 'UNREAD';
     } else {
-      const discount = documentDiscount ?? (stored === 'UNREAD' ? null : stored.discount);
+      // A document that prints "no discount" does not overrule a stored amount: they disagree, so nothing is worked out.
+      const discount = documentDiscount || ((stored === 'UNREAD' ? null : stored.discount) ?? documentDiscount);
       discounted = sharesTimesPriceUnproven(discount, documentEmployeePortion || (stored !== 'UNREAD' && stored.portion));
       employeeDiscount = discount ?? (discounted ? 'not yet announced' : 0);
     }
@@ -3188,8 +3189,9 @@ export async function persistFilingExtraction(
     docType: options.docType,
     context: {
       segment: existing.segment ?? null,
-      priceMin: storedNumber(existing.priceRangeMin),
-      priceMax: storedNumber(existing.priceRangeMax),
+      // The band this document prints, so an advert read before any price is stored is still capped.
+      priceMin: floor ?? storedNumber(existing.priceRangeMin),
+      priceMax: cap ?? storedNumber(existing.priceRangeMax),
       lotSize: storedNumber(existing.lotSize),
       issueSizeInr: storedNumber(existing.issueSize),
     },

@@ -43,6 +43,38 @@ describe('share facts from the offer document', () => {
     expect(got.valuation).toEqual({});
   });
 
+  it('takes no employee discount above a tenth of the price (a rupee sign read as a digit)', () => {
+    const fields = { ...cells['hd-fire-protect-ltd-prospectus'], employee_discount: { value: 7170, page: 1, quote: 'DISCOUNT OF 7170 PER EQUITY SHARE', check: { passed: true } } };
+    const got = run('hd-fire-protect-ltd-prospectus', { fields, context: { segment: 'MAINBOARD', priceMin: 1695, priceMax: 1785 } });
+    expect(got.details.employeeDiscount).toBeUndefined();
+    expect(got.refused.join(' ')).toContain('employee_discount');
+  });
+
+  it('takes a discount of a tenth of the price', () => {
+    const fields = { ...cells['hd-fire-protect-ltd-prospectus'], employee_discount: { value: 170, page: 1, quote: 'DISCOUNT OF 170 PER EQUITY SHARE', check: { passed: true } } };
+    const got = run('hd-fire-protect-ltd-prospectus', { fields, context: { segment: 'MAINBOARD', priceMin: 1695, priceMax: 1700 } });
+    expect(got.details.employeeDiscount).toBe(170);
+  });
+
+  const advert = (page: number) => ({
+    employee_discount: { value: 5, page, quote: 'A DISCOUNT OF R 5 PER EQUITY SHARE IS BEING OFFERED TO ELIGIBLE EMPLOYEES', source_text: 'OCR', check: { passed: true } },
+    offer_shares_total: { value: 26400000, page, quote: '2,64,00,000', check: { passed: true } },
+  });
+
+  it('takes only the employee discount from a price band advert, read by OCR off its first page', () => {
+    const got = run('hd-fire-protect-ltd-prospectus', { docType: 'PRICE_BAND_AD', fields: advert(0), context: { segment: 'MAINBOARD', priceMin: 54, priceMax: 57 } });
+    expect(got.refused).toEqual([]);
+    expect(got.details).toEqual({ employeeDiscount: 5 });
+    expect(got.fillOnly).toContain('employeeDiscount');
+    expect(got.valuation).toEqual({});
+  });
+
+  it('stores a price band advert that prints no discount as none', () => {
+    const fields = { employee_discount: { value: 0, page: 0, quote: 'Employee Discount: Nil', source_text: 'OCR', check: { passed: true } } };
+    const got = run('hd-fire-protect-ltd-prospectus', { docType: 'PRICE_BAND_AD', fields });
+    expect(got.details).toEqual({ employeeDiscount: 0 });
+  });
+
   it('saves the market maker portion of an SME issue, and keeps it in the reservation', () => {
     const got = run('paptech-corp-ltd-rhp', { docType: 'RHP', context: { segment: 'SME' } });
     expect(got.details.marketMakerShares).toBe(204000);
