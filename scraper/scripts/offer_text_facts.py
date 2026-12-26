@@ -507,6 +507,14 @@ def _strength_items(page_texts, pos, lines_for_page):
     dropped = []  # where the headings dropped as labels started
     returned = False  # the open heading stands where a dropped line stood
     heading_left = 0  # where the open heading's first line starts
+    list_mark = None  # the kind of number or bullet the list's headings carry
+    skipped = []  # numbered or bulleted bold lines dropped as table furniture: (kind, ordered, left)
+
+    def whole():
+        # A dropped line marked like the list's own headings is one of its strengths: the list is short.
+        lost = any(kind == list_mark and (ordered or (margin is not None and abs(left - margin) <= _MARGIN_SLACK))
+                   for kind, ordered, left in skipped)
+        return 2 <= len(items) <= 15 and not mixed and not lost
 
     def close():
         nonlocal returned
@@ -569,12 +577,16 @@ def _strength_items(page_texts, pos, lines_for_page):
                                                              and not off_margin and not _TABLE_LINE_RX.search(stripped)
                                                              and not _FIGURE_RX.search(stripped))):
                 close()
-                return items if 2 <= len(items) <= 15 and not mixed else []
+                return items if whole() else []
             if bold and _TABLE_LINE_RX.search(stripped):
                 if heading and not body and _PERIOD_ROW_RX.search(stripped):
                     heading = []  # it was the chart's title, not a strength
+                elif marker:
+                    skipped.append((_marker_kind(t.lower()), ordered, left))
                 continue
             if bold and off_margin and _FIGURE_RX.search(stripped) and not (heading and not body):
+                if marker:
+                    skipped.append((_marker_kind(t.lower()), ordered, left))
                 continue
             wraps = bold and heading and not body
             if wraps and not marker and abs(left - heading_left) > _WRAP_REACH:
@@ -616,6 +628,7 @@ def _strength_items(page_texts, pos, lines_for_page):
                         bulleted = bool(marker)
                         number_left = line["words"][0]["x0"] if numbered else None
                         list_symbol = symbol
+                        list_mark = _marker_kind(t.lower()) if marker else None
                     listed = bool(marker)
                     heading_left = left
                 heading.append(stripped)

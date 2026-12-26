@@ -105,8 +105,8 @@ export type AnchorReportResult =
 /** Plausible per-share price band for an Indian IPO, in rupees. */
 const MIN_PRICE = 5;
 const MAX_PRICE = 50000;
-/** A row's amount must agree with shares x derived price to this fraction. */
-export const PRICE_TOLERANCE = 0.005;
+/** How far a mistyped amount may sit from shares x price when the letter's total proves the shares. */
+const MISTYPED_AMOUNT_TOLERANCE = 0.005;
 /** Percentages must add up to 100 within this many points. */
 const PERCENT_SUM_TOLERANCE = 1;
 const MIN_ROWS = 2;
@@ -411,6 +411,16 @@ function readRow(rec: RawRecord): Candidate | null {
 }
 
 /**
+ * A row's amount is its shares at the bid price, exact to the unit the letter prints: the paisa, or the
+ * rupee when no paise are printed. Any allowance here lets a share count with one wrong digit through.
+ */
+function amountAgrees(amount: number, shares: number, price: number, unit: 'paise' | 'rupees'): boolean {
+  if (!Number.isFinite(amount) || amount <= 0) return false;
+  const paiseOff = Math.abs(Math.round(amount * 100) - Math.round(shares * price * 100));
+  return paiseOff <= (unit === 'paise' ? 0 : 50);
+}
+
+/**
  * Does this row's raw amount cell agree with `shares x price` at a KNOWN,
  * already-trusted price (round 2 / Hole 2)?
  *
@@ -424,15 +434,27 @@ function readRow(rec: RawRecord): Candidate | null {
  * amount against the KNOWN `shares x price` target directly, with no price
  * bounds of its own to fail.
  */
-export function amountMatchesPrice(rawTail: string, shares: number, price: number): number | null {
+export function amountMatchesPrice(
+  rawTail: string,
+  shares: number,
+  price: number,
+  sharesProven = false
+): number | null {
   const digits = amountDigits(rawTail);
-  const target = shares * price;
+  const cuts: Array<[number, number]> = [];
   for (let k = 0; k <= digits.length - 3; k++) {
-    const decimalAmount = Number(digits.slice(k, -2) + '.' + digits.slice(-2));
-    const wholeAmount = Number(digits.slice(k));
-    for (const amount of [decimalAmount, wholeAmount]) {
-      if (!Number.isFinite(amount) || amount <= 0) continue;
-      if (Math.abs(amount - target) / target <= PRICE_TOLERANCE) return amount;
+    cuts.push([Number(digits.slice(k, -2) + '.' + digits.slice(-2)), Number(digits.slice(k))]);
+  }
+  // Every cut is tried for an exact amount before any near one: an earlier cut can land close.
+  for (const [decimalAmount, wholeAmount] of cuts) {
+    if (amountAgrees(decimalAmount, shares, price, 'paise')) return decimalAmount;
+    if (amountAgrees(wholeAmount, shares, price, 'rupees')) return wholeAmount;
+  }
+  // Some letters mistype one amount (Adroit). Its share count is then proven by the printed total.
+  if (sharesProven) {
+    const target = shares * price;
+    for (const amount of cuts.flat()) {
+      if (amount > 0 && Math.abs(amount - target) / target <= MISTYPED_AMOUNT_TOLERANCE) return amount;
     }
   }
   return null;
@@ -997,8 +1019,14 @@ export function parseAnchorReport(pages: string[]): AnchorReportResult {
   // see a portion "missing" its skipped members and fail for a reason that
   // has nothing to do with a real percentage mismatch.
   let skippedPercentSum = 0;
+  // Do the letter's own totals prove every share count? A count derived FROM a total proves nothing.
+  const sharesSum = candidates.reduce((s, c) => s + c.shares, 0);
+  const sharesProven =
+    !candidates.some((c) => c.derivedFromTotal) &&
+    (sharesSum === parsePreambleTotalShares(fullText) ||
+      sharesSum === readPrintedTotals(printedTotalAt === -1 ? undefined : all[printedTotalAt]).shares);
   for (const c of candidates) {
-    const amount = amountMatchesPrice(c.rawTail, c.shares, price);
+    const amount = amountMatchesPrice(c.rawTail, c.shares, price, sharesProven);
     if (amount === null) {
       rowErrors++;
       skippedPercentSum += c.percent;
@@ -1067,7 +1095,7 @@ export function parseAnchorReport(pages: string[]): AnchorReportResult {
 
   const implied = totalShares * price;
   const sharesTimesPriceCheckPassed =
-    Math.abs(totalAmountRupees - implied) / implied <= PRICE_TOLERANCE;
+    Math.abs(totalAmountRupees - implied) / implied <= MISTYPED_AMOUNT_TOLERANCE;
 
   if (!percentageCheckPassed) {
     return {
