@@ -60,7 +60,16 @@ const crore = (n: number | null): string | null => {
 /** Blocks 4a and 4b: what the issue is and how it is split. A row with no value is left out. */
 export function IssueFactsCards(p: IssueFactsCardsProps) {
   const mainboard = p.segment !== 'SME';
-  const sale = saleType(p.issueSize, p.freshIssueSize, p.offerForSaleSize);
+  const exMarketMaker = splitExcludesMarketMaker({
+    segment: p.segment,
+    issueSize: p.issueSize,
+    fresh: p.freshIssueSize,
+    ofs: p.offerForSaleSize,
+    marketMakerShares: p.marketMakerShares ?? null,
+    capPrice: p.capPrice ?? null,
+  });
+  // The market maker portion is why fresh falls short of the issue size; the sale is still fresh shares only.
+  const sale = exMarketMaker ? 'Fresh capital only' : saleType(p.issueSize, p.freshIssueSize, p.offerForSaleSize);
   const listAt = listingAtLabel(p.exchanges, p.segment);
   const issue: Row[] = [
     p.faceValue ? { label: 'Face value', value: `₹${p.faceValue.toLocaleString('en-IN')} per share` } : null,
@@ -70,18 +79,11 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     listAt ? { label: 'Listing at', value: listAt } : null,
     p.isin ? { label: 'ISIN', value: p.isin } : null,
   ].filter((r): r is Row => r !== null);
-  const exMarketMaker = splitExcludesMarketMaker({
-    segment: p.segment,
-    issueSize: p.issueSize,
-    fresh: p.freshIssueSize,
-    ofs: p.offerForSaleSize,
-    marketMakerShares: p.marketMakerShares ?? null,
-    capPrice: p.capPrice ?? null,
-  });
   const showSplit = exMarketMaker || splitMatchesIssueSize(p.issueSize, p.freshIssueSize, p.offerForSaleSize);
   const splitNote = exMarketMaker ? 'Excludes the market maker portion' : undefined;
   const freshText = showSplit ? crore(p.freshIssueSize) : null;
-  const ofsText = showSplit ? crore(p.offerForSaleSize) : null;
+  const noOfs = showSplit && p.offerForSaleSize === 0 && sale === 'Fresh capital only';
+  const ofsText = noOfs ? 'None' : showSplit ? crore(p.offerForSaleSize) : null;
   const structure: Row[] = [
     { label: 'Issue size', value: crore(p.issueSize) },
     freshText ? { label: 'Fresh issue', value: freshText, note: splitNote } : null,

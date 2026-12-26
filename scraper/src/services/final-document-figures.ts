@@ -69,6 +69,8 @@ export interface FinalFigure {
   incoming: number;
   /** The draft's figure in the same unit, or null when the draft printed none. */
   draft: number | null;
+  /** The draft's figure came off a scanned or mixed page (OD-376). */
+  draftScanned?: boolean;
   /** Crore per one of the row's unit, where rows of one IPO are stored in different units. */
   scale?: number;
 }
@@ -166,6 +168,78 @@ export function grosslyMisreadCells(
     }
   }
   return held;
+}
+
+const isScannedDraft = (r: TableReceipt): boolean =>
+  r.document.docType === 'DRHP' && (r.sourceText === 'OCR' || r.sourceText === 'MIXED');
+
+export const hasScannedDraft = (receipts: readonly TableReceipt[]): boolean => receipts.some(isScannedDraft);
+
+/** The draft's record of this cell is not from a text layer: one misread digit there is a tenfold figure. */
+export function scannedDraft(receipts: readonly TableReceipt[], rowKey: string, column: string): boolean {
+  return receipts.some((r) => r.rowKey === rowKey && r.fieldName === column && isScannedDraft(r));
+}
+
+/**
+ * The other final document type (the prospectus for an RHP read, the RHP for a prospectus read) printed this cell
+ * as the same figure, from its text. A second copy of the same type is the same page read twice, not a second sign.
+ */
+export function printedAlikeByOtherFinal(
+  receipts: readonly TableReceipt[],
+  readDocType: string,
+  figure: FinalFigure,
+  toRowUnit: (value: number, unit: string) => number
+): boolean {
+  const otherType = readDocType === 'RHP' ? 'PROSPECTUS' : readDocType === 'PROSPECTUS' ? 'RHP' : null;
+  return receipts.some((r) => {
+    const { documentId, docType } = r.document;
+    if (r.rowKey !== figure.rowKey || r.fieldName !== figure.column || docType !== otherType) return false;
+    if (r.sourceText === 'OCR' || r.sourceText === 'MIXED') return false;
+    const printed = Number(r.value);
+    if (r.value === null || r.value === undefined || !Number.isFinite(printed)) return false;
+    if (SHARE_OR_RATIO.has(figure.column)) return Math.abs(figure.incoming - printed) <= Math.abs(printed) * DRAFT_MATCH;
+    // An amount with no unit on record confirms nothing: the unit is what is in question.
+    const unit = receipts.find((u) => u.rowKey === r.rowKey && u.fieldName === 'unit' && u.document.documentId === documentId)?.value;
+    if (!unit) return false;
+    const theirs = toRowUnit(printed, unit);
+    return Math.abs(figure.incoming - theirs) <= Math.abs(theirs) * DRAFT_MATCH;
+  });
+}
+
+/**
+ * OD-376: a draft figure read off a scanned or mixed page condemns a final figure only until something
+ * independent confirms that figure's unit. Text drafts judge as before (OD-281).
+ */
+export function misreadCellsBesideScannedDraft(
+  figures: readonly FinalFigure[],
+  averageNetWorth: ReadonlyMap<string, number>,
+  confirmed: (figure: FinalFigure) => boolean,
+  /** Cells held on an earlier read with no draft record left to judge them, and whether any draft record is scanned. */
+  earlier: { cells: readonly string[]; besideScannedDraft: boolean } = { cells: [], besideScannedDraft: false }
+): { held: Set<string>; unconfirmed: Set<string> } {
+  const held = grosslyMisreadCells(figures, averageNetWorth);
+  const unconfirmed = new Set<string>();
+  // A carried hold stands, except beside a scanned draft, where an independent sign releases it and only that.
+  const kept = new Set<string>();
+  for (const cell of earlier.cells) {
+    const figure = figures.find((f) => statementCell(f.rowKey, f.column) === cell);
+    if (earlier.besideScannedDraft && figure && confirmed(figure)) continue;
+    if (earlier.besideScannedDraft && !held.has(cell)) unconfirmed.add(cell);
+    held.add(cell);
+    kept.add(cell);
+  }
+  if (!figures.some((f) => f.draftScanned)) return { held, unconfirmed };
+  const byTextDrafts = grosslyMisreadCells(
+    figures.map((f) => (f.draftScanned ? { ...f, draft: null } : f)),
+    averageNetWorth
+  );
+  for (const figure of figures) {
+    const cell = statementCell(figure.rowKey, figure.column);
+    if (!held.has(cell) || byTextDrafts.has(cell) || kept.has(cell)) continue;
+    if (confirmed(figure)) held.delete(cell);
+    else unconfirmed.add(cell);
+  }
+  return { held, unconfirmed };
 }
 
 /** The `financial_data` columns that carry the same figure as a held statement cell. */
