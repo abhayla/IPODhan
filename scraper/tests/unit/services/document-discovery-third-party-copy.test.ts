@@ -10,6 +10,8 @@ import {
 } from '../../../src/services/document-discovery-runner.js';
 import { InMemoryDocumentFetchStateStore } from '../../../src/services/in-memory-document-fetch-state-store.js';
 import { NetworkCounter } from '../../../src/utils/network-counter.js';
+import { extractThirdPartyCopyLinks } from '../../../src/services/company-host-source.js';
+import { compareDocumentsForField, noteThirdPartyCopy } from '../../../config/document-field-order.mjs';
 
 /**
  * OD-375: when no exchange, SEBI or company-site step gives the final offer document, the copy linked on the
@@ -46,7 +48,7 @@ const IPO: DiscoveryIpo = {
 } as DiscoveryIpo;
 
 // As the PDF text layer prints it: the superscript ordinal comes out apart from the day.
-const OWN_COVER = 'PROSPECTUS\nDated: 21 st December, 2026\n100% Fixed Price Issue\nUTAZZO SERVICES LIMITED\nCorporate Identity Number: U63040DL2012PLC232652';
+const OWN_COVER = 'Please scan this QR code to view the\nProspectus & Abridged Prospectus\nPROSPECTUS\nDated: 21 st December, 2026\n100% Fixed Price Issue\nUTAZZO SERVICES LIMITED\nCorporate Identity Number: U63040DL2012PLC232652';
 
 let storeDir: string;
 beforeEach(async () => {
@@ -56,7 +58,7 @@ afterEach(async () => {
   await fsp.rm(storeDir, { recursive: true, force: true });
 });
 
-function run(cover: string, held: { url: string }[] = []) {
+function run(cover: string, held: { url: string; sha256?: string }[] = []) {
   const requested: string[] = [];
   const fetcher: HttpFetcher = async (url) => {
     requested.push(url);
@@ -91,6 +93,30 @@ const log = (r: unknown) =>
   (r as { attempts: { source: string; outcome: string }[] }).attempts.map((a) => `${a.source}:${a.outcome}`).join(' | ');
 
 describe('third-party hosted copy of the final prospectus (OD-375)', () => {
+  it.each(['DRAFT PROSPECTUS', 'RED HERRING PROSPECTUS'])('refuses a %s offered as the final prospectus', async (title) => {
+    const { runner, rows } = run(OWN_COVER.replace('\nPROSPECTUS\n', `\n${title}\n`));
+    await runner.runIpo(IPO, [] as never);
+    expect(rows.filter((r) => r.type === 'PROSPECTUS')).toEqual([]);
+  }, 60_000);
+
+  it('takes a single PDF only, never a zip', () => {
+    const html = '<a href="https://www.chittorgarh.net/reports/x_rhp.zip">RHP</a>';
+    expect(extractThirdPartyCopyLinks(html, PAGE)).toEqual([]);
+  });
+
+  it('loses to an official final document whatever the dates, and still beats an official draft', () => {
+    noteThirdPartyCopy('copy-1');
+    const copy = { docType: 'PROSPECTUS', documentId: 'copy-1', filingDate: '2026-12-21' };
+    for (const order of ['PRICE', 'POST_ISSUE'] as const) {
+      for (const docType of ['PROSPECTUS', 'RHP']) {
+        const official = { docType, documentId: 'official-1', filingDate: '2026-12-01' };
+        expect(compareDocumentsForField(copy, official, order).outranks).toBe(true);
+        expect(compareDocumentsForField(official, copy, order).outranks).toBe(false);
+      }
+      expect(compareDocumentsForField({ docType: 'DRHP', documentId: 'draft-1' }, copy, order).outranks).toBe(true);
+    }
+  });
+
   it('stores the IPO own prospectus and keeps looking for the official one', async () => {
     const { runner, store, rows } = run(OWN_COVER);
     const result = await runner.runIpo(IPO, [] as never);
@@ -115,7 +141,7 @@ describe('third-party hosted copy of the final prospectus (OD-375)', () => {
   }, 60_000);
 
   it('does not download a copy it already holds', async () => {
-    const { runner, rows, requested } = run(OWN_COVER, [{ url: COPY }]);
+    const { runner, rows, requested } = run(OWN_COVER, [{ url: COPY, sha256: 'a'.repeat(64) }]);
     await runner.runIpo(IPO, [] as never);
     expect(rows).toEqual([]);
     expect(requested).not.toContain(COPY);

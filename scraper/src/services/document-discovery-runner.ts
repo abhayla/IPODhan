@@ -36,6 +36,7 @@
  * all.
  */
 
+import { noteThirdPartyCopy } from '../../config/document-field-order.mjs';
 import {
   parseBSEDocuments,
   parseNSEDocuments,
@@ -57,6 +58,7 @@ import { coverWebsiteEvidence } from './filing-field-evidence.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import { storeDocument, getStoreDir } from './document-store.js';
 import { verifyDocumentIdentity } from './document-identity-binding.js';
+import { classifyOfferDocumentCover } from './document-classifier.js';
 import { extractCoverText as extractCoverTextFromPdf, judgeCoverText } from './pdf-cover-text.js';
 import { ocrCoverText, type CoverOcr } from './document-cover-ocr.js';
 import {
@@ -555,7 +557,7 @@ export interface DocumentSinkInput {
 export interface DocumentSink {
   upsertDocument(doc: DocumentSinkInput): Promise<{ id: string }>;
   /** OD-375: what this IPO already holds, so a third-party copy is not downloaded again. */
-  findByIPO?(ipoId: string): Promise<{ url: string }[]>;
+  findByIPO?(ipoId: string): Promise<{ url: string; sha256?: string | null }[]>;
   /**
    * Item 22 (OD-33): the document of THIS IPO already holding these bytes, in
    * any earlier run. `DocumentRepository` implements it; a zip member whose
@@ -1600,6 +1602,12 @@ export class DocumentDiscoveryRunner {
     // PR #1464 fix round 1: a SEBI/company-rung document was matched by company NAME only. Before
     // it is stored (and outranks the RHP, OD-30), its cover CIN and filing date must bind it to
     // THIS IPO (OD-34 as amended by OD-89). Refused or unverifiable -> not stored, reason logged.
+    // OD-375: a copy's type comes from a page field name, so its own cover title must say the same; a zip is refused.
+    if (thirdPartyCopy && (verdict.zipMember || classifyOfferDocumentCover(cover.usable ? (cover.text ?? '') : '') !== docType)) {
+      attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: 'rejected:copy_cover_title_differs', url: candidate.url, sha256: verdict.sha256 });
+      return null;
+    }
+
     const identity = verifyDocumentIdentity({
       source: candidate.source,
       docType: storedType,
@@ -1659,6 +1667,7 @@ export class DocumentDiscoveryRunner {
       sha256: verdict.sha256,
       ...(verdict.zipPosition ? { partNumber: verdict.zipPosition } : {}),
     });
+    if (thirdPartyCopy) noteThirdPartyCopy(doc.id);
     seenBySha.set(verdict.sha256, { documentId: doc.id, docType: storedType });
 
     // Lineage. `documents` has no metadata column, so the fetch kind, the chosen
@@ -2172,12 +2181,6 @@ export class DocumentDiscoveryRunner {
   }
 
   /**
-   * The verifier. Reads the links Chittorgarh displays and follows one ONLY when
-   * it points at an exchange or SEBI and we have not tried that exact URL. A
-   * document is never stored from Chittorgarh's own host (owner rule) — that
-   * filter lives in `extractVerifierLinks`, so no code here has to remember it.
-   */
-  /**
    * OD-375: the last resort for a final offer document. The page's own copy is stored so it can be read, but
    * it never counts as found: the type stays open and an official copy is still searched for.
    */
@@ -2194,7 +2197,7 @@ export class DocumentDiscoveryRunner {
     if (docType !== 'RHP' && docType !== 'PROSPECTUS') return;
     const links = extractThirdPartyCopyLinks(html, pageUrl).filter((l) => l.docType === docType && !triedUrls.has(l.url));
     if (links.length === 0) return;
-    const held = new Set((await this.deps.documents.findByIPO?.(ipo.id))?.map((d) => d.url) ?? []);
+    const held = new Set((await this.deps.documents.findByIPO?.(ipo.id))?.filter((d) => d.sha256).map((d) => d.url) ?? []);
     for (const link of links) {
       triedUrls.add(link.url);
       if (held.has(link.url)) {
@@ -2219,6 +2222,12 @@ export class DocumentDiscoveryRunner {
     rungs.push('VERIFIER:third_party_copy_refused');
   }
 
+  /**
+   * The verifier. Reads the links Chittorgarh displays and follows one ONLY when
+   * it points at an exchange or SEBI and we have not tried that exact URL. A
+   * document is never stored from Chittorgarh's own host (owner rule) — that
+   * filter lives in `extractVerifierLinks`, so no code here has to remember it.
+   */
   private async tryVerifier(
     ipo: DiscoveryIpo,
     docType: DocumentType,

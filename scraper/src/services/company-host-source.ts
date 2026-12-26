@@ -697,7 +697,8 @@ export function extractThirdPartyCopyLinks(html: string, pageUrl: string): Compa
   out.push(...parseCompanyHostLinks(html, pageUrl).filter((l) => l.docType === 'RHP' || l.docType === 'PROSPECTUS'));
   const seen = new Set<string>();
   return out.filter((l) => {
-    if (seen.has(l.url) || !isThirdPartyCopyUrl(l.url) || /abridged/i.test(fileNameFromUrl(l.url))) return false;
+    // A single PDF only: a zip would bring members that skip the copy checks.
+    if (seen.has(l.url) || !isThirdPartyCopyUrl(l.url) || !/\.pdf$/i.test(new URL(l.url).pathname) || /abridged/i.test(fileNameFromUrl(l.url))) return false;
     seen.add(l.url);
     return true;
   });
