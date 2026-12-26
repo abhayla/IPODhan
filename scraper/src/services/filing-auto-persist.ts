@@ -159,7 +159,7 @@ export {
   versionAtLeast,
 } from './extractor-version-floors.js';
 import { readCoversSwitches, switchesReadWith } from './document-read-switches.js';
-import { inRereadWindow, loadRequestedRereads } from './reread-window.js';
+import { inRereadWindow, loadRequestedRereads, settleRereadRequest } from './reread-window.js';
 import { EXTRACTOR_VERSION, REREAD_SINCE_DEFAULT, rereadSinceFor, versionAtLeast } from './extractor-version-floors.js';
 
 /**
@@ -962,6 +962,9 @@ export interface AutoPersistResult {
   rereadsDeferred?: number;
   /** D177: already read documents left alone because the IPO is outside the re-read window. */
   rereadsOutsideWindow?: number;
+  /** D177: already read documents this call set out to read again, and every document it finished. */
+  rereadTargets?: string[];
+  completedDocumentIds?: string[];
   /**
    * W-168: anchor allocation report counts for this call, kept separate from
    * the filing-doc-type counters above (`extracted`/`persisted`/`failed`
@@ -1673,6 +1676,8 @@ export const defaultExtractorRunner: ExtractorRunner = ({ pdfPath, docType, sme,
 export interface AutoPersistDeps {
   /** D177: may this IPO's already read documents be read again? Absent: yes (tests, one-off tools). */
   rereadAllowed?: (ipoId: string) => Promise<boolean>;
+  /** D177: a named request is done after one finished read (`settleRereadRequest`). */
+  settleRereadRequest?: (ipoId: string, targets: string[], completed: string[], reasons: () => Promise<Map<string, string>>) => Promise<void>;
   /** Documents for the IPO. Injected so the whole flow is testable without a DB. */
   loadDocuments: (ipoId: string) => Promise<CandidateDocument[]>;
   loadStates: (
@@ -2010,6 +2015,9 @@ export function buildAutoPersistDeps(
         .where(eq(iposTable.id, ipoId));
       return !!row && inRereadWindow(row, new Date());
     },
+    async settleRereadRequest(ipoId, targets, completed, reasons) {
+      await settleRereadRequest(redis, ipoId, targets, completed, reasons);
+    },
     async loadStates(ipoId) {
       const { DocumentFetchStateRepository } = await import('@ipodhan/shared');
       const store = new DocumentFetchStateRepository(db, redis);
@@ -2249,6 +2257,7 @@ async function runAnchorDocument(
     result.extracted++;
     result.persisted++;
     result.anchorsPersisted++;
+    (result.completedDocumentIds ??= []).push(doc.id);
     await deps
       .setDocumentExtractionState({ documentId: doc.id, status: 'COMPLETED', error: null, retryCount: 0 })
       .catch(logStatusWriteFailure(doc.id, 'COMPLETED'));
@@ -2525,6 +2534,31 @@ export async function processPendingFilings(
   ipo: AutoPersistIpo,
   deps: AutoPersistDeps
 ): Promise<AutoPersistResult> {
+  const result = await readPendingFilings(ipo, deps);
+  await settleNamedReread(ipo.id, result, deps);
+  return result;
+}
+
+async function settleNamedReread(ipoId: string, result: AutoPersistResult, deps: AutoPersistDeps): Promise<void> {
+  const targets = result.rereadTargets ?? [];
+  const completed = result.completedDocumentIds ?? [];
+  if (!deps.settleRereadRequest || (targets.length === 0 && completed.length === 0)) return;
+  try {
+    await deps.settleRereadRequest(ipoId, targets, completed, async () =>
+      new Map((await deps.loadDocuments(ipoId)).flatMap((d) => (d.extractionError ? [[d.id, d.extractionError] as [string, string]] : [])))
+    );
+  } catch (error) {
+    logger.warn(
+      { ipoId, cause: error instanceof Error ? error.message : String(error) },
+      'Named re-read request could not be updated (non-fatal): it stays and expires on its own'
+    );
+  }
+}
+
+async function readPendingFilings(
+  ipo: AutoPersistIpo,
+  deps: AutoPersistDeps
+): Promise<AutoPersistResult> {
   const version = deps.version ?? EXTRACTOR_VERSION;
   const result: AutoPersistResult = {
     ipoId: ipo.id,
@@ -2634,6 +2668,8 @@ export async function processPendingFilings(
   const { pending, heldTypes } = await withoutRereadsOutsideWindow(ipo.id, selected, docs, deps, result);
   result.considered = docs.length;
   result.skipped = skipped;
+  const targets = pending.filter((d) => !isNeverRead(d) && d.type !== CORRIGENDUM_DOC_TYPE).map((d) => d.id);
+  if (targets.length > 0) result.rereadTargets = targets;
   await parkExhaustedUnfinishedReads(ipo.id, parked, deps, version);
 
   // W-168: the anchor allocation report is split OUT of the filing pending
@@ -3455,6 +3491,7 @@ export async function processPendingFilings(
     // must not carry that history into its next unrelated extraction attempt
     // (e.g. after a future EXTRACTOR_VERSION bump).
     const answers = fieldAnswersFromExtraction(extraction as never);
+    (result.completedDocumentIds ??= []).push(doc.id);
     await deps
       .setDocumentExtractionState({
         documentId: doc.id,

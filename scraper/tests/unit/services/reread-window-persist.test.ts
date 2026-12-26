@@ -6,6 +6,7 @@ vi.mock('../../../src/services/step-ledger-recorders.js', async (importOriginal)
   recordLiveStep: vi.fn(async () => 1),
 }));
 
+import { requestReread, settleRereadRequest } from '../../../src/services/reread-window.js';
 import { processPendingFilings, EXTRACTOR_VERSION, type AutoPersistDeps, type CandidateDocument } from '../../../src/services/filing-auto-persist.js';
 
 const IPO = { id: 'ipo-1', companyName: 'Old Issue Ltd', slug: 'old-issue-ltd', segment: 'MAINBOARD' };
@@ -97,3 +98,68 @@ describe('D177: an IPO outside the window is not re-read on any path', () => {
     expect(d.setFetchStateExtracted).toHaveBeenCalled();
   });
 });
+
+describe('D177: a named request is done after one finished read', () => {
+  const two = () => [doc({ ...read }), doc({ ...read, id: 'doc-2', type: 'PROSPECTUS', sha256: 'b'.repeat(64) })];
+  const redisWith = () => {
+    const hash = new Map<string, string>();
+    return {
+      hash,
+      hset: async (_k: string, f: string, v: string) => hash.set(f, v),
+      hget: async (_k: string, f: string) => hash.get(f) ?? null,
+      hgetall: async () => Object.fromEntries(hash),
+      hdel: async (_k: string, f: string) => hash.delete(f),
+      expire: async () => 1,
+    };
+  };
+  const named = async (docs: CandidateDocument[], overrides: Partial<AutoPersistDeps> = {}) => {
+    const redis = redisWith();
+    await requestReread(redis, IPO.id);
+    const d = deps(docs, {
+      rereadAllowed: vi.fn(async () => true),
+      settleRereadRequest: (ipoId, targets, completed, reasons) => settleRereadRequest(redis, ipoId, targets, completed, reasons),
+      ...overrides,
+    });
+    return { redis, d };
+  };
+
+  it('is removed once every document it owed has been read', async () => {
+    const { redis, d } = await named(two());
+    await processPendingFilings(IPO, d);
+    expect(redis.hash.has(IPO.id)).toBe(false);
+  });
+
+  it('is kept, with the reason, when a read fails, and removed when that document is read later', async () => {
+    const docs = two();
+    const { redis, d } = await named(docs, {
+      setDocumentExtractionState: vi.fn(async (a: { documentId: string; status: string; error?: string | null }) => {
+        const row = docs.find((x) => x.id === a.documentId)!;
+        Object.assign(row, { extractionStatus: a.status, extractionError: a.error ?? null });
+      }),
+      runExtractor: vi.fn((a: { docType: string }) => a.docType === 'PROSPECTUS'
+        ? { ok: false as const, error: 'reader crashed' }
+        : { ok: true as const, extraction: { doc_type: 'RHP', extraction_status: 'OK', fields: {} } as never }),
+    });
+    await processPendingFilings(IPO, d);
+    const kept = JSON.parse(redis.hash.get(IPO.id)!);
+    expect(kept.owed).toEqual(['doc-2']);
+    expect(kept.reason).toContain('reader crashed');
+
+    Object.assign(docs[1], { extractionStatus: 'PENDING', extractedAt: null, extractionError: null, retryCount: 0 });
+    await processPendingFilings(IPO, { ...d, loadDocuments: vi.fn(async () => [docs[1]]), runExtractor: deps([]).runExtractor });
+    expect(redis.hash.has(IPO.id)).toBe(false);
+  });
+
+  it('is kept when the spawn budget leaves a document unread', async () => {
+    const { redis, d } = await named(two(), { spawnBudget: { remaining: 1 } });
+    await processPendingFilings(IPO, d);
+    expect(JSON.parse(redis.hash.get(IPO.id)!).owed).toHaveLength(1);
+  });
+
+  it('is left alone when nothing was owed or read', async () => {
+    const { redis, d } = await named([doc(read)], { fileExists: () => false });
+    await processPendingFilings(IPO, d);
+    expect(redis.hash.has(IPO.id)).toBe(true);
+  });
+});
+

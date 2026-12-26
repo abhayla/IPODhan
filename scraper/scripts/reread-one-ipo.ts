@@ -11,7 +11,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '@ipodhan/shared/db';
 import { getRedisClient } from '@ipodhan/shared';
 import { guardCacheInvalidation, openRepairDb, readExpectDbFlag } from './lib/repair-tool.js';
-import { inRereadWindow, requestReread, REREAD_REQUEST_KEY } from '../src/services/reread-window.js';
+import { inRereadWindow, readRereadRequest, requestReread, REREAD_REQUEST_KEY } from '../src/services/reread-window.js';
 
 const TOOL = 'reread-one-ipo';
 
@@ -36,6 +36,8 @@ async function main(argv: string[]): Promise<void> {
     `DB=${dbName} ipo=${slug} status=${ipo.status} close_date=${ipo.close_date ?? 'none'} ` +
       `read_documents=${ipo.read_documents} automatic_reread=${automatic ? 'yes' : 'no'}`
   );
+  const held = await readRereadRequest(getRedisClient(), ipo.id).catch(() => null);
+  if (held) console.log(`Already requested: ${held.owed.length} document(s) owed${held.reason ? ` (${held.reason})` : ''}`);
   if (!apply) {
     console.log('Dry run: nothing requested. A re-read happens only for documents read by an older reader version.');
     return;
@@ -48,7 +50,7 @@ async function main(argv: string[]): Promise<void> {
   const redis = getRedisClient();
   try {
     await requestReread(redis, ipo.id);
-    console.log(`Requested: ${slug} (${ipo.id}) is in ${REREAD_REQUEST_KEY} for 7 days.`);
+    console.log(`Requested: ${slug} (${ipo.id}) is in ${REREAD_REQUEST_KEY} until it is read once, at most 7 days.`);
   } finally {
     redis.disconnect();
   }

@@ -100,17 +100,29 @@ describe('D177: the re-read drain', () => {
   });
 });
 
+const fakeRedis = () => {
+  const hash = new Map<string, string>();
+  return {
+    hash,
+    hset: vi.fn(async (_k: string, f: string, v: string) => { hash.set(f, v); return 1; }),
+    hget: vi.fn(async (_k: string, f: string) => hash.get(f) ?? null),
+    hgetall: vi.fn(async () => Object.fromEntries(hash)),
+    hdel: vi.fn(async (_k: string, f: string) => Number(hash.delete(f))),
+    expire: vi.fn(async () => 1),
+  };
+};
+
 describe('D177: a named re-read request', () => {
-  it('is kept in Redis for a week', async () => {
-    const redis = { sadd: vi.fn(async () => 1), expire: vi.fn(async () => 1), smembers: vi.fn(async () => ['id-1']) };
-    await requestReread(redis, 'id-1');
-    expect(redis.sadd).toHaveBeenCalledWith(REREAD_REQUEST_KEY, 'id-1');
+  it('lasts a week from when that IPO was named, whatever is named later', async () => {
+    const redis = fakeRedis();
+    await requestReread(redis, 'id-1', NOW.getTime() - 8 * 86_400_000);
+    await requestReread(redis, 'id-2', NOW.getTime());
     expect(redis.expire).toHaveBeenCalledWith(REREAD_REQUEST_KEY, 7 * 86_400);
-    expect([...(await loadRequestedRereads(redis))]).toEqual(['id-1']);
+    expect([...(await loadRequestedRereads(redis, NOW.getTime()))]).toEqual(['id-2']);
   });
 
   it('reads as no request when Redis fails', async () => {
-    const redis = { smembers: vi.fn(async () => { throw new Error('down'); }) };
+    const redis = { hgetall: vi.fn(async () => { throw new Error('down'); }) };
     expect((await loadRequestedRereads(redis as never)).size).toBe(0);
   });
 });
