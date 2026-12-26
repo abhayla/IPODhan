@@ -13,6 +13,7 @@ const options = yml.match(/options: \[(outage-visit[^\]]*)\]/)[1].split(',').map
 const patterns = new Map([...yml.matchAll(/^\s+([a-z0-9-]+)\) PATTERN='([^']*)' ;;/gm)].map((m) => [m[1], m[2]]));
 
 const SAMPLES = [
+  ['value-fill', 'scraper/src/services/chittorgarh-value-fill.ts', 'chittorgarh value fill: left blank'],
   ['contact-fill', 'scraper/src/services/chittorgarh-issuer-contact-fill.ts', 'issuer contact fill complete'],
   ['market-maker', 'scraper/src/services/market-maker-fill.ts', 'Market maker shares fill'],
   ['listing-date', 'scraper/src/scheduler/jobs/listing-existence-job.ts', '[listing-existence] read'],

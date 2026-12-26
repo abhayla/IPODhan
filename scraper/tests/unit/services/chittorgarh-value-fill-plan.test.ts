@@ -485,4 +485,55 @@ describe('a document figure that differs from the page only by the page rounding
     const p = plan({ statements: stored(null), receipts: [at('DRHP', '554.20'), at('RHP', '554.19')] });
     expect(netWorth(p)).toEqual({ column: 'netWorth', value: '554.19', document: 'RHP' });
   });
+
+  it('lets only the prospectus decide where one holds the figure', () => {
+    const differs = plan({ statements: stored('554.20'), provenance: new Map([[key, cg('554.20')]]), receipts: [at('RHP', '554.19'), at('PROSPECTUS', '554.80')] });
+    expect(netWorth(differs)).toEqual({ column: 'netWorth', value: null });
+    const tenfoldRhp = plan({ statements: stored(null), receipts: [at('RHP', '5541.90'), at('PROSPECTUS', '554.19')] });
+    expect(netWorth(tenfoldRhp)).toEqual({ column: 'netWorth', value: '554.19', document: 'PROSPECTUS' });
+  });
+
+  it('counts a draft figure the page rounds as the superseded draft figure', () => {
+    expect(netWorth(plan({ statements: stored(null), receipts: [at('DRHP', '554.19')] }))).toBeUndefined();
+  });
+
+  it('confirms a hidden draft figure the page rounds, keeping the stored number', () => {
+    const hidden = new Set([key]);
+    const first = plan({ statements: stored('554.19'), hiddenDrafts: hidden, receipts: [at('DRHP', '554.19')] });
+    expect(netWorth(first)).toEqual({ column: 'netWorth', value: '554.19', same: true });
+    const next = plan({ statements: stored('554.19'), provenance: new Map([[key, cg('554.19')]]), receipts: [at('DRHP', '554.19')] });
+    expect(netWorth(next)).toBeUndefined();
+  });
+
+  it('keeps the fill own figure that rounds to the draft figure', () => {
+    const p = plan({ statements: stored('554.20'), provenance: new Map([[key, cg('554.20')]]), receipts: [at('DRHP', '554.19')] });
+    expect(netWorth(p)).toBeUndefined();
+  });
+});
+
+// Ecofuel: the page's borrowings are computed differently from the offer document's. The fill never writes borrowings,
+// so a different one there does not put the page on another basis.
+describe('a borrowings figure that differs from the document', () => {
+  const table = printed([['2026-03-31', { totalIncome: 40, netWorth: 12, totalBorrowing: 18.15 }]]);
+  const stored = (over: Record<string, string>) => [{ fiscalYear: 2026, basis: 'RESTATED' as const, unit: 'CRORE' as const, ...over }];
+
+  it('does not refuse the page when the document states the basis and another figure matches', () => {
+    const statements = stored({ totalIncome: '40.00', totalBorrowing: '13.17' }).map((r) => ({ ...r, isConsolidated: false }));
+    const p = planChittorgarhFill(input({ table, statements }));
+    expect(value(p, 2026, 'netWorth')).toBe('12.00');
+  });
+
+  it('needs two matching figures where the document row states no basis', () => {
+    const one = planChittorgarhFill(input({ table, statements: stored({ totalIncome: '39.90', totalBorrowing: '13.17' }) }));
+    expect(one.statements).toEqual([]);
+    const two = planChittorgarhFill(input({ table: printed([['2026-03-31', { totalIncome: 40, netWorth: 12, ebitda: 5, totalBorrowing: 18.15 }]]), statements: stored({ totalIncome: '40.00', netWorth: '12.00', totalBorrowing: '13.17' }) }));
+    expect(value(two, 2026, 'ebitda')).toBe('5.00');
+  });
+
+  it('still refuses it when another figure differs, or nothing confirms the basis', () => {
+    const differs = planChittorgarhFill(input({ table, statements: stored({ totalIncome: '44.00', totalBorrowing: '13.17' }) }));
+    expect(differs.statements).toEqual([]);
+    const alone = planChittorgarhFill(input({ table, statements: stored({ totalBorrowing: '13.17' }) }));
+    expect(alone.statements).toEqual([]);
+  });
 });
