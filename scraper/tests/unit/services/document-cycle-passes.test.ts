@@ -194,10 +194,11 @@ const processPendingFilingsMock = vi.fn(
 const buildAutoPersistDepsMock = vi.fn().mockImplementation(() => ({}));
 
 vi.mock('../../../src/services/filing-auto-persist.js', () => ({
-  // Item 45: the re-read selection reads these three (document-cycle.ts selectRereadCandidates).
+  // Item 45: the re-read selection reads these four (document-cycle.ts selectRereadCandidates).
   EXTRACTABLE_DOC_TYPES: ['PRICE_BAND_AD', 'RHP', 'DRHP', 'PROSPECTUS'],
   rereadSinceFor: () => 'extract_filing.py@2026-10-03',
   versionAtLeast: (recorded: string | null, floor: string) => recorded === floor,
+  isVersionRetry: () => false,
   processPendingFilings: (...args: unknown[]) => processPendingFilingsMock(...args),
   buildAutoPersistDeps: (...args: unknown[]) => buildAutoPersistDepsMock(...args),
   DEFAULT_MAX_SPAWNS_PER_CYCLE: 3,
@@ -2016,5 +2017,32 @@ describe('E-rhp-missing-upcoming: the cycle offers final documents before the re
     expect(visits).toEqual([...onePass, ...onePass]);
     // One reserved slot; a pair may borrow from the cycle's other two, only in the reservation.
     expect(overdraw).toEqual([2, 2, 2, 2, 0, 0, 0, 0]);
+  });
+});
+
+describe('E-anchor-reports-never-reread: a stored anchor report outside the live window is read again', () => {
+  it('offers it after the filing passes, on the anchor budget only, with no filing read', async () => {
+    const stale = {
+      id: 'anc', companyName: 'Anchor Co', slug: 'anc', segment: 'MAINBOARD', status: 'LISTED',
+      openDate: '2026-09-01', closeDate: '2026-09-03', listingDate: '2026-09-08',
+      documentId: 'doc-anc', type: 'ANCHOR_ALLOCATION_REPORT', sha256: 'a'.repeat(64),
+      recordedVersion: 'extract_filing.py@2026-09-01', stampable: true,
+    };
+    dbExecuteMock.mockImplementation(async (query: unknown) =>
+      JSON.stringify(query).includes('recordedVersion') ? { rows: [stale] } : { rows: [candidateRow('ipo-1')] }
+    );
+    const calls: Array<{ id: string; filing: number; anchor: number; skip: boolean }> = [];
+    processPendingFilingsMock.mockImplementation(async (ipo: { id: string }, deps: any) => {
+      calls.push({ id: ipo.id, filing: deps.spawnBudget.remaining, anchor: deps.anchorSpawnBudget.remaining, skip: deps.skipAnchorPass });
+      return {
+        ipoId: ipo.id, considered: 0, extracted: 0, persisted: 0, failed: 0, skipped: [], spawned: 0, skippedBudget: 0,
+        anchorsConsidered: 0, anchorsSpawned: 0, anchorsPersisted: 0, anchorsManualReview: 0, anchorsFailed: 0,
+      };
+    });
+
+    await runDocumentCycle({ budgetMs: 999_999, extractionBudgetMs: 999_999 });
+
+    expect(calls.at(-1)).toEqual({ id: 'anc', filing: 0, anchor: 1, skip: false });
+    expect(calls.filter((c) => c.id === 'anc')).toHaveLength(1);
   });
 });

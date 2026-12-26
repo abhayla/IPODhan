@@ -14,10 +14,14 @@ import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { db } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { switchOn } from '@ipodhan/shared/utils/slot-switches';
+import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
+import { restatedStatementTable } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
+import { printedValuation } from './printed-valuation';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { notApplicableFieldKeys, type ApplicabilityIpo } from '@/lib/ipo-field-applicability';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
-import { statedReturns } from '@/lib/ipo-detail/document-financials';
+import { documentFinancialTablesOn, statedReturns } from '@/lib/ipo-detail/document-financials';
+import { computedUpiCutoff } from '@/lib/ipo-detail/derived-fields';
 import { refusedColumns } from '@/lib/ipo-detail/blank-label';
 import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
 import staged from '../../../scraper/src/config/stated-absence-reasons.json';
@@ -25,11 +29,15 @@ import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/ex
 
 const STATED_ABSENCE: ReadonlySet<string> = new Set(staged.reasons.map((r) => r.reason));
 
+// scraper/scripts/anchor_portion_statement.py.
+const NO_ANCHOR_REASON = 'offer_has_no_anchor_portion';
+
 /** Stated reasons that mean there is nothing to state, rather than something left out. */
 const NOTHING_TO_STATE: ReadonlySet<string> = new Set([
   'no_fresh_issue_pure_offer_for_sale',
   'not_ascertainable_loss',
   'promoters_issuer_states_no_identifiable_promoter',
+  NO_ANCHOR_REASON,
 ]);
 
 const OFFER_TERMS: ReadonlySet<string> = new Set(['PRICE_BAND_AD', 'RHP', 'PROSPECTUS']);
@@ -43,6 +51,7 @@ const FEEDS: Readonly<Record<string, readonly BlankFieldKey[]>> = {
   'ipos.lotSize': ['ipos.lotSize', 'ipos.minInvestment'],
   'ipos.listingExchange': ['ipos.listingExchanges'],
   'ipo_details.leadManagers': ['ipos.leadManagers'],
+  'ipo_details.anchorSharesOffered': ['anchor'],
   'peer_companies.companyName': ['peers'],
   'promoters.name': ['promoters', 'promoterHolding'],
   'ipo_risk_factors.heading': ['riskFactors'],
@@ -72,6 +81,7 @@ export function blankEvidence(rows: EvidenceRows) {
   const valueNotApplicable = new Set<string>();
   const unconfirmed = new Set<string>();
   const filingDisagrees = new Map<string, number>();
+  let noAnchorStated = false;
   const usable = rows.documents.filter(
     (d) => FINAL_DOCUMENTS.has(d.type) && d.extractionStatus === 'COMPLETED' && d.isActive !== false
   );
@@ -101,6 +111,7 @@ export function blankEvidence(rows: EvidenceRows) {
     if (!STATED_ABSENCE.has(reason) || !readByCurrentReader(f.documentId)) continue;
     const target = NOTHING_TO_STATE.has(reason) ? valueNotApplicable : statedAbsent;
     for (const k of fieldsFor(column)) target.add(k);
+    if (reason === NO_ANCHOR_REASON) noAnchorStated = true;
   }
 
   for (const p of rows.plan) {
@@ -113,7 +124,7 @@ export function blankEvidence(rows: EvidenceRows) {
   for (const f of rows.failures) {
     if (refusedColumns([f]).size > 0) for (const k of fieldsFor(`${f.tableName}.${f.fieldName}`)) if (unconfirmed.has(k)) refused.add(k);
   }
-  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees };
+  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees, noAnchorStated };
 }
 
 /**
@@ -138,10 +149,12 @@ export function valueRules(i: {
 const EXCHANGES: ReadonlySet<string> = new Set(['NSE', 'BSE']);
 
 /**
- * A fixed-price issue has no anchor round. Said only when an exchange gave the type and nothing casts
- * doubt on it: no exchange says otherwise and the stored prices are not a band.
+ * A fixed-price issue has no anchor round. Said only when an exchange gave the type, or an offer document did
+ * and the RHP or prospectus is on file, and nothing casts doubt on it: no exchange says otherwise and the
+ * stored prices are not a band.
  */
-export function fixedPriceByExchange(i: {
+export function fixedPriceStated(i: {
+  finalDocumentFiled?: boolean;
   issueType: string | null;
   priceMin: number | null;
   priceMax: number | null;
@@ -152,7 +165,23 @@ export function fixedPriceByExchange(i: {
   const witnesses = (Array.isArray(i.provenance.witnesses) ? i.provenance.witnesses : []) as Array<{ source?: string; value?: unknown } | null>;
   const answers = witnesses.filter((w) => w && EXCHANGES.has(String(w.source)) && w.value !== null && w.value !== undefined);
   if (answers.some((w) => !String(w?.value).includes('FIXED_PRICE'))) return false;
-  return EXCHANGES.has(i.provenance.source) || answers.length > 0;
+  if (EXCHANGES.has(i.provenance.source) || answers.length > 0) return true;
+  // 'DRHP' is the source every offer document writes under (scraperSourceForDocType).
+  return i.provenance.source === 'DRHP' && i.finalDocumentFiled === true;
+}
+
+/**
+ * No shares are set aside for employees, so there is no discount. Proven only by a category reading
+ * whose QIB, NII and retail shares add up to everything offered: an employee quota would be short.
+ */
+export function noEmployeePortionByExchange(subscriptions: ReadonlyArray<unknown>): boolean {
+  const readings = subscriptions.map((reading) => (reading ?? {}) as Record<string, unknown>);
+  // One reading with an employee figure is doubt enough, whatever the others add up to.
+  if (readings.some((r) => Number(r.employeeSharesOffered) > 0 || r.employeeSubscription != null)) return false;
+  return readings.some((r) => {
+    const [qib, nii, retail, total] = [r.qibSharesOffered, r.niiSharesOffered, r.retailSharesOffered, r.sharesOffered].map(Number);
+    return qib > 0 && nii > 0 && retail > 0 && qib + nii + retail === total;
+  });
 }
 
 export function typeNotApplicableFields(ipo: ApplicabilityIpo): Set<string> {
@@ -192,7 +221,13 @@ const filled = (v: unknown): boolean =>
  */
 export async function loadBlankReasons(
   ipo: BlankIpo,
-  served: { financialData: object | null | undefined; statements: ReadonlyArray<unknown>; listingNotConfirmed?: boolean }
+  served: {
+    financialData: object | null | undefined;
+    statements: ReadonlyArray<unknown>;
+    listingNotConfirmed?: boolean;
+    /** The figure the valuation card computes at read time; it is in no stored row. */
+    priceToBook?: unknown;
+  }
 ): Promise<BlankReasons> {
   const redis = getRedisClient();
   let evidenceUnread = false;
@@ -243,6 +278,10 @@ export async function loadBlankReasons(
     ),
   ]);
 
+  // The valuation card prints the offer document's three-year weighted RoNW.
+  const valuationRows = await new IpoValuationRepository(db, redis).listByIpo(ipo.id).catch(() => []);
+  const weightedRonw = printedValuation(valuationRows)?.ronwWeighted3y;
+
   const row = ipo as unknown as Row;
   const d = (ipo.ipoDetails ?? {}) as Row;
   const f = (served.financialData ?? {}) as Row;
@@ -251,6 +290,15 @@ export async function loadBlankReasons(
   const registrar = row.registrar ?? (row.registrarRelation as Row | null)?.name;
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   const price = row.priceRangeMax ?? row.priceRangeMin;
+  // The yearly tables print these from the statement rows, so a blank stored column is not a blank page.
+  const printed = (...columns: string[]) =>
+    (served.statements as ReadonlyArray<Row>).some((r) => columns.some((c) => filled(r[c])));
+  // ROCE and debt to equity appear only in the document tables, which a frozen page does not render.
+  const tablesShown = documentFinancialTablesOn() && ipo.status !== 'WITHDRAWN' && ipo.status !== 'DELISTED';
+
+  const showsRonwRow = restatedStatementTable(served.statements as Parameters<typeof restatedStatementTable>[0]).rows.some(
+    (r) => /RoNW|Return on net worth/.test(r.label)
+  );
 
   const has: Record<BlankFieldKey, boolean> = {
     'ipos.priceRangeMax': filled(price),
@@ -265,7 +313,15 @@ export async function loadBlankReasons(
     'ipo_details.initiationOfRefundsDate': filled(d.initiationOfRefundsDate),
     'ipo_details.creditOfSharesDate': filled(d.creditOfSharesDate),
     'ipos.listingDate': filled(row.listingDate),
-    'ipo_details.upiCutoffTime': filled(d.upiCutoffTime),
+    // The page states SEBI's cut-off when none is stored.
+    'ipo_details.upiCutoffTime':
+      filled(d.upiCutoffTime) ||
+      computedUpiCutoff({
+        offeringType: (row.offeringType as string | null) ?? null,
+        openDate: row.openDate ? String(row.openDate) : null,
+        closeDate: row.closeDate ? String(row.closeDate) : null,
+        stored: null,
+      }) !== null,
     'ipos.listingExchanges': filled(row.listingExchanges),
     'ipos.isin': filled(row.isin),
     'ipo_details.issueType': filled(d.issueType),
@@ -291,12 +347,14 @@ export async function loadBlankReasons(
       statements as unknown as Parameters<typeof hasFinancialsContent>[1],
       num(row.priceRangeMax)
     ),
-    'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps),
+    'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps) || printed('epsBasic', 'epsDiluted'),
     'financial_data.peRatio': filled(f.peRatio),
-    'financial_data.roe': filled(stated?.roe ?? f.roe),
-    'financial_data.roce': filled(f.roce),
-    'financial_data.debtToEquity': filled(f.debtToEquity),
-    'financial_data.priceToBook': filled(f.priceToBook),
+    // The page calls all of these a return on equity or net worth, the yearly table's worked-out one included.
+    'financial_data.roe':
+      [stated?.roe ?? f.roe, stated?.ronw ?? f.ronw, weightedRonw].some(filled) || printed('roe', 'ronw') || showsRonwRow,
+    'financial_data.roce': filled(f.roce) || (tablesShown && printed('roce')),
+    'financial_data.debtToEquity': filled(f.debtToEquity) || (tablesShown && printed('debtToEquity')),
+    'financial_data.priceToBook': filled(served.priceToBook ?? f.priceToBook),
     'ipos.objectives': filled(row.objectives),
     promoterHolding: filled(f.promoterHoldingPreIssue) && filled(f.promoterHoldingPostIssue),
     promoters: promoters.length > 0,
@@ -331,7 +389,8 @@ export async function loadBlankReasons(
     if (!evidence.refused.has(k)) evidence.unconfirmed.delete(k);
   }
   if (
-    fixedPriceByExchange({
+    fixedPriceStated({
+      finalDocumentFiled: (ipo.documents ?? []).some((doc) => FINAL_DOCUMENTS.has(String((doc as Row).type))),
       issueType: (d.issueType as string | null) ?? null,
       priceMin: num(row.priceRangeMin),
       priceMax: num(row.priceRangeMax),
@@ -340,10 +399,16 @@ export async function loadBlankReasons(
   ) {
     evidence.valueNotApplicable.add('anchor');
   }
+  if (
+    !filled(num(d.employeeSharesOffered)) && !filled(num(d.maxEmployeeSubscription)) &&
+    noEmployeePortionByExchange(ipo.subscriptions ?? [])
+  ) {
+    evidence.valueNotApplicable.add('ipo_details.employeeDiscount');
+  }
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);
   const offerTermsFiled = (ipo.documents ?? []).some((doc) => OFFER_TERMS.has(String((doc as Row).type)));
-  return blankReasons(has, {
+  const reasons = blankReasons(has, {
     status: ipo.status,
     openDate: day(row.openDate),
     listingDate: day(row.listingDate),
@@ -352,4 +417,6 @@ export async function loadBlankReasons(
     typeNotApplicable: typeNotApplicableFields(ipo),
     ...evidence,
   });
+  if (reasons.promoterHolding && filled(f.promoterHoldingPreIssue)) reasons.onlyAfterIssue = true;
+  return reasons;
 }

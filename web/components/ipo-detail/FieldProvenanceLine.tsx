@@ -97,7 +97,9 @@ export function FieldProvenanceLine({ provenance }: FieldProvenanceLineProps) {
     return <p className="mt-1 text-xs text-gray-600">{text}</p>;
   }
 
-  const words = officialSourceWords(provenance.chosenSource);
+  const official = officialSourceWords(provenance.chosenSource);
+  // A draft is not the final filing: the reader is told which one the figure came from.
+  const words = official && provenance.chosenDocumentType === 'DRHP' ? 'the draft offer document' : official;
   if (!words) {
     // Third-party or mixed source: say only when it was refreshed. Nothing recorded, nothing shown.
     if (!provenance.confirmedAt) return null;

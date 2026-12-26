@@ -5,6 +5,7 @@ period (decision_eps, row E-DOC-pr1), and no row prints a different one. Anythin
 a wrong figure on the page is worse than a missing one. EBITDA, ratios and totals are never computed.
 """
 import re
+import sys
 
 import financial_ratios
 from extract_financials_pdf import _normalize_numbers, detect_unit_detail
@@ -46,6 +47,17 @@ _FOOTNOTE = re.compile(
 _BRACKETED = re.compile(r"\[[^\]]*[A-Za-z][^\]]*\]")
 
 _STATUTORY_ROW = re.compile(r"trade\s+payables?\s+turnover|debt\s+service\s+coverage", re.I)
+# A key financial indicators or indebtedness table may list the coverage ratio too. The statutory note is the one
+# that also lists turnover ratios, or shows each ratio's numerator and denominator.
+_TURNOVER = re.compile(r"(?:payables?|receivables?|inventory|capital)\s+turnover", re.I)
+_NOTE_WORDING = re.compile(r"\bnumerator\b|\bdenominator\b|\bschedule\s+III\b", re.I)
+
+
+def statutory_row(window, page_text):
+    """True when the rows around this one are the Schedule III ratio note."""
+    if not _STATUTORY_ROW.search(window):
+        return False
+    return bool(_TURNOVER.search(window) or _NOTE_WORDING.search(page_text))
 # A return is kept only when it is printed as a percentage; a debt to equity printed as one is not.
 _RETURNS = ("roe", "ronw", "roce")
 _AS_MULTIPLE = re.compile(r"\btimes\b|\(x\)", re.I)
@@ -122,7 +134,9 @@ _MONTH_LAST = {1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10
 _MONTH_MARK = re.compile(
     r"(?:\b(?P<d2>[0-2]?\d|3[01])(?:st|nd|rd|th)?\s+)?"
     r"\b(?P<month>January|February|March|May(?=\s*\d)|June|July|August|September|October|November|December)\b"
-    r"[\^*#]*(?:\s*(?P<d>3[01]|28|29)(?!\d))?(?:\s*,?\s*(?P<y>20\d{2}))?", re.I)
+    # "30th September 31st March": a day written before the next month is that month's, never this one's.
+    r"[\^*#]*(?:\s*(?P<d>3[01]|28|29)(?!\d|(?:st|nd|rd|th)\s+(?:January|February|March|April|May|June|July|"
+    r"August|September|October|November|December)\b))?(?:\s*,?\s*(?P<y>20\d{2}))?", re.I)
 # "30-06-2026 31-03-2026": month-end dates written with dashes.
 _DASHED = re.compile(r"\b(30|31)-(0[369]|12|0?3)-(20\d{2})\b")
 
@@ -156,6 +170,7 @@ def _values(rest, money):
     rest = _SHARE_BASIS.sub(" ", rest)
     rest = re.sub(r"(?<=[A-Za-z])\(\d{1,2}\)", " ", rest)  # "ratio(2)": a footnote mark glued to the label
     rest = _FORMULA_REF.sub(" ", rest)
+    rest = re.sub(r"(?<!\S)=(?!\S)", " ", rest)  # "(C) = (A+B)" leaves its equals sign behind
     rest = re.sub(r"(\d|\.\d+\))\s+%", r"\1%", re.sub(r"^\d{1,2}(?=\s)", " ", rest.strip()))
     tokens = rest.replace("( ", "(").replace(" )", ")").split()
     pattern = _MONEY_VALUE if money else _RATIO_VALUE
@@ -303,6 +318,9 @@ _PART_COLUMN = re.compile(
 _LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
 
 
+_DATED_STUB_LINE = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*(20\d{2})\s*[*^#]*\s*$", re.I)
+
+
 def _lone_stub(lines, low, high):
     """"December 31," alone on a line with its bare year a line or two below: a wrapped part-year heading."""
     found = []
@@ -326,6 +344,32 @@ def _fiscal_years(lines, i, top):
     return [_march(int(y)) for y in re.findall(r"20\d{2}", lines[i])]
 
 
+_STUB_DATE = re.compile(r"\b(June|September|December)\s+(30|31)\b", re.I)
+
+
+def _stubs_then_march(lines, i, top):
+    """"2026 2025 2026 2025 2024" under "September 30 ... March 31": two part periods, then the fiscal years."""
+    if not _YEARS_LINE.match(lines[i]):
+        return None
+    years = [int(y) for y in re.findall(r"20\d{2}", lines[i])]
+    rises = [n for n in range(1, len(years)) if years[n] >= years[n - 1]]
+    if len(rises) != 1 or rises[0] < 2 or len(years) - rises[0] < 2:
+        return None
+    near = " ".join(lines[max(top, i - 4):i])
+    stubs = {(m.lower(), int(d)) for m, d in _STUB_DATE.findall(near)}
+    march = re.search(r"\bMarch\s+31\b", near, re.I)
+    if len(stubs) != 1 or not march or _STUB_DATE.search(near).start() > march.start():
+        return None
+    month, day = stubs.pop()
+    number = {"june": 6, "september": 9, "december": 12}[month]
+    parts, fiscals = years[:rises[0]], years[rises[0]:]
+    # Each group steps back one year at a time and the part years come after the newest fiscal year.
+    if any(a - b != 1 for group in (parts, fiscals) for a, b in zip(group, group[1:])) \
+            or (parts[0], number, day) <= _march(fiscals[0]):
+        return None
+    return [(y, number, day) for y in parts] + [_march(y) for y in fiscals]
+
+
 def _header_columns(lines, row_at, count, reach, issuer):
     """The `count` period-end dates above `lines[row_at]`, in column order, or None."""
     top = max(0, row_at - reach)
@@ -346,6 +390,13 @@ def _header_columns(lines, row_at, count, reach, issuer):
         if zipped and len(zipped) == 1 and len(own) == count - 1 and own == sorted(own, reverse=True) \
                 and zipped[0] > own[0]:
             dates = zipped + own
+        # "... Three months ended Fiscal 2026 Fiscal 2025 Fiscal 2024" over "June 30, 2026" alone on its line.
+        under = _DATED_STUB_LINE.match(lines[i + 1]) if i + 1 < row_at else None
+        if under and _PART_COLUMN.search(line) and len(dates) == count - 1 and all(d[1] == 3 for d in dates) \
+                and dates == sorted(dates, reverse=True):
+            stub = (int(under.group(3)), _MONTH_NUMBER[under.group(1)[:3].lower()], int(under.group(2)))
+            if stub > dates[0]:
+                return [stub] + dates
         lone = _lone_stub(lines, max(0, i - 3), min(row_at, i + 5))
         if lone and len(dates) == count - 1 and all(d[1] == 3 for d in dates) \
                 and dates == sorted(dates, reverse=True) and lone > dates[0]:
@@ -353,6 +404,10 @@ def _header_columns(lines, row_at, count, reach, issuer):
         fiscal = _fiscal_years(lines, i, top)
         if fiscal and len(fiscal) == count:
             dates = fiscal
+        grouped = _stubs_then_march(lines, i, top)
+        if grouped:
+            # The columns are not in date order (each group is), so no later check applies.
+            return grouped if len(grouped) == count else None
         # "March 31," over "June 30, 2026 March 31, 2025 ..." over "2026": columns run in date order,
         # so the wrapped March year has one place.
         if len(dates) == count - 1 and i + 1 < row_at and 0 < i and re.match(r"^\s*20\d{2}\s*$", lines[i + 1]) \
@@ -361,7 +416,7 @@ def _header_columns(lines, row_at, count, reach, issuer):
             if wrapped not in dates and dates == sorted(dates, reverse=True):
                 dates = sorted(dates + [wrapped], reverse=True)
         # "June 30, 2026 2026 2025 2024" under "year ended March 31": a stub, then bare fiscal years.
-        if len(dates) == 1 and dates[0][1] != 3 and re.search(r"March\s*31|31\s*(?:st\s+)?March", near, re.I):
+        if len(dates) == 1 and dates[0][1] != 3 and re.search(r"March\s*31|31\s*(?:st\s+)?March|\bFiscals?\b", near, re.I):
             tail = line[_STUB.search(line).end():] if _STUB.search(line) else ""
             if _YEARS_LINE.match(tail or "x"):
                 dates = dates + [_march(int(y)) for y in re.findall(r"20\d{2}", tail)]
@@ -386,8 +441,20 @@ def _header_columns(lines, row_at, count, reach, issuer):
                 return None
             descending = all(a > b for a, b in zip(dates, dates[1:]))
             ascending = all(a < b for a, b in zip(dates, dates[1:]))
-            return dates if descending or ascending else None
+            return dates if descending or ascending or _stubs_then_march_years(dates) else None
     return None
+
+
+def _stubs_then_march_years(dates):
+    """Columns in the order "June 2026, June 2025, March 2026, March 2025, March 2024": the part year
+    and its comparative, then the fiscal years, each group newest first."""
+    stubs = [d for d in dates if d[1] != 3]
+    years = dates[len(stubs):]
+    if len(stubs) != 2 or len(years) < 2 or dates[:2] != stubs:
+        return False
+    (first, second), newest = stubs, years[0]
+    return (first[1:] == second[1:] and first[0] - second[0] == 1 and first > newest
+            and all(a[0] - b[0] == 1 for a, b in zip(years, years[1:])))
 
 
 # "Basis for Issue Price" lists RoNW and NAV with the years down the side and, often, a weight.
@@ -863,7 +930,7 @@ def _rows(page_texts):
                     continue
                 # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.
-                statutory = not money and bool(_STATUTORY_ROW.search(" ".join(lines[max(0, n - 10):n + 11])))
+                statutory = not money and statutory_row(" ".join(lines[max(0, n - 10):n + 11]), text)
                 if not money and _wrong_unit(key, line):
                     continue
                 rest = line[m.end():].lstrip("”\"'’)")
@@ -971,6 +1038,53 @@ def _fits_balance_sheet(cells):
                 del cells["totalAssets"], cells[key]
                 break
     return cells
+
+
+# Proof only (OD-357): the average the document divides its return by. Never shown, never stored as net worth.
+_AVERAGE_NET_WORTH = re.compile(_MARKER + r"average\s+(?:restated\s+)?net\s*-?\s*worth\b", re.I)
+_AVERAGE_EQUITY = re.compile(_MARKER + r"average\s+(?:restated\s+)?(?:total\s+)?equity\b(?!\s*share)", re.I)
+_RETURN_ON_NET_WORTH = re.compile(RATIO_LABELS["ronw"], re.I)
+
+
+def average_net_worth(page_texts, words_by_page):
+    """The proof rows, or none: a failure here is logged with its cause and costs only this proof.
+    Running out of memory still stops the run."""
+    try:
+        return _average_net_worth(page_texts, words_by_page)
+    except MemoryError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - no other figure of the document may be lost to it
+        sys.stderr.write("average net worth reader failed (%s: %s)\n" % (type(exc).__name__, exc))
+        return []
+
+
+def _average_net_worth(page_texts, words_by_page):
+    """Printed average net worth per full fiscal year, in crore. Consolidated wins; two values that
+    differ for one year drop that year."""
+    import kpi_table_layout as layout  # it imports this module
+
+    def labels_for(text):
+        if not text or not re.search(r"average", text, re.I) or _UNRESTATED_SOURCE.search(text) \
+                or _subsidiary_page(text) or detect_unit_detail(text)[0] not in UNIT_CRORE:
+            return None
+        return [_AVERAGE_NET_WORTH] + ([_AVERAGE_EQUITY] if _RETURN_ON_NET_WORTH.search(text) else [])
+
+    texts = dict(page_texts)
+    reads = [(year, value * UNIT_CRORE[detect_unit_detail(texts[page])[0]],
+              financial_ratios.statement_basis(texts[page]), page, quote)
+             for year, value, page, quote in layout.average_reads(
+                 page_texts, words_by_page, labels_for, _issuer_key(page_texts))]
+    if any(r[2] == "consolidated" for r in reads):
+        reads = [r for r in reads if r[2] != "standalone"]
+    out = []
+    for year in sorted({r[0] for r in reads}, reverse=True):
+        here = [r for r in reads if r[0] == year]
+        if all(_same(here[0][1], r[1], True) for r in here):
+            basis = next((r[2] for r in here if r[2]), None)
+            out.append({"fiscalYear": year, "value": round(here[0][1], 4),
+                        "isConsolidated": None if basis is None else basis == "consolidated",
+                        "page": here[0][3], "quote": here[0][4]})
+    return out
 
 
 def period_rows(page_texts, reads=None):

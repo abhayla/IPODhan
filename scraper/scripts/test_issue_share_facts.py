@@ -21,6 +21,30 @@ def read(doc):
 
 
 class IssueShareFactsTest(unittest.TestCase):
+    def test_the_printed_net_offer_is_read_where_the_category_counts_are_blank(self):
+        # Shriram Food Industry RHP p79: counts per category are dots, the net offer is printed.
+        page = "\n".join([
+            "THE OFFER",
+            "Offer of Equity Shares Offer of up to 2,64,00,000 Equity Shares",
+            "Fresh Issue Up to 2,12,00,000 Equity Shares, aggregating up to [\u25cf]",
+            "Offer for Sale Up to 52,00,000 Equity Shares, aggregating up to [\u25cf]",
+            "Employee Reservation Portion Up to 1,00,000 Equity Shares, aggregating",
+            "Net Offer Up to 2,63,00,000 Equity Shares of face value of Rs 10",
+            "A) QIB Portion Not more than [\u25cf] Equity Shares",
+            "Equity Shares outstanding prior to the Offer 8,40,00,070 Equity Shares",
+            "Equity Shares outstanding after the Offer [\u25cf] Equity Shares",
+        ])
+        got = read_issue_share_facts([(0, page)])
+        self.assertEqual(26300000, got["net_offer_shares"]["value"])
+        # A net offer that is not the offer less the printed reservations is refused.
+        other = read_issue_share_facts([(0, page.replace("2,63,00,000", "2,50,00,000"))])
+        self.assertNotIn("net_offer_shares", other)
+
+    def test_the_printed_net_offer_of_real_tables_is_the_offer_less_its_reservations(self):
+        for doc, net in (("lalithaa-jewellery-mart-ltd-prospectus", 84278606), ("apar-advertisers-rhp", 2379200),
+                         ("maharaja-polyfab-prospectus", 5107200), ("watrana-rentals-ltd-rhp", 4650000)):
+            self.assertEqual(net, read(doc)["net_offer_shares"], doc)
+
     def test_a_fresh_only_issue_states_its_fresh_shares_in_words(self):
         # The cover says "Fresh Issue of upto 39,96,000 Equity Shares", the whole offer.
         self.assertEqual(3996000, read("paptech-corp-ltd-rhp")["offer_shares_fresh"])

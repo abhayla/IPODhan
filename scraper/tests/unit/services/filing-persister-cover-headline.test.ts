@@ -306,3 +306,40 @@ describe('filing-persister — W-147 cover headline', () => {
     expect(summary.skipped_lower_priority_source?.join(' ')).toContain('provenance unreadable');
   });
 });
+
+// OD-296: a Chittorgarh record never outranks a document, except that a stored Chittorgarh BAND is not collapsed
+// by a cover that prints one price (R-PR2290 W1).
+describe('filing-persister — a cover headline against a Chittorgarh record', () => {
+  beforeEach(() => upsertIPOMock.mockClear());
+
+  async function writtenOver(stored: Record<string, unknown>, extraction = coverExtraction()) {
+    const { deps, findByField } = makeDeps();
+    findByField.mockImplementation(async (_id: string, table: string) =>
+      table === 'ipos' ? { previousValue: null, source: 'CHITTORGARH', dataLineage: { method: 'CHITTORGARH_VALUE_FILL' } } : null
+    );
+    const row = await deps.ipoRepository.findById(IPO_ID);
+    (deps.ipoRepository.findById as ReturnType<typeof vi.fn>).mockResolvedValue({ ...row, ...stored });
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PROSPECTUS', apply: true }, deps);
+    return ((upsertIPOMock.mock.calls[0] as unknown[] | undefined)?.[1] ?? {}) as Record<string, unknown>;
+  }
+
+  it('writes the issue size, lot and face value over a Chittorgarh record', async () => {
+    const written = await writtenOver({});
+    expect(written.issueSize).toEqual(expect.anything());
+    expect(written.lotSize).toBe(3000);
+    expect(written.faceValue).toBe(10);
+  });
+
+  it('writes the price into an emptied Chittorgarh band', async () => {
+    const written = await writtenOver({ priceRangeMin: null, priceRangeMax: null });
+    expect(written).toMatchObject({ priceRangeMin: 41, priceRangeMax: 41 });
+  });
+
+  it('keeps a stored Chittorgarh band a one-price cover would collapse', async () => {
+    const extraction = coverExtraction();
+    delete extraction.fields!.issue_price_type;
+    const written = await writtenOver({ priceRangeMin: '35', priceRangeMax: '41' }, extraction);
+    expect(written).not.toHaveProperty('priceRangeMin');
+    expect(written).not.toHaveProperty('priceRangeMax');
+  });
+});

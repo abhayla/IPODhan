@@ -21,6 +21,7 @@
  */
 
 import { isNotCompanyWebsite } from './company-website-rule.js';
+import { SEBI_FINAL_LISTED_DAYS, iposNamedBySebiFinalList, type MissingFinal } from './sebi-final-listing.js';
 import { drainCurrentRereads, redisReadLedger, type CurrentRereadDrainSummary } from './current-reread-drain.js';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,6 +40,8 @@ import { runStoredZipExpansionPass } from './stored-zip-expansion-pass.js';
 import {
   DocumentDiscoveryRunner,
   defaultFetcher,
+  FETCH_TIMEOUT_MS,
+  SEBI_HEADERS,
   DOWNLOAD_TIMEOUT_MS,
   downloadHeadersFor,
   sourceOfDocumentUrl,
@@ -107,6 +110,7 @@ import {
   FILING_EXTRACTION_LOCK_TTL_MS,
   EXTRACTOR_VERSION,
   EXTRACTABLE_DOC_TYPES,
+  isVersionRetry,
 } from './filing-auto-persist.js';
 import { buildDocFetcherChangeReask } from './extractor-version-floors.js';
 import { needsReread, FINAL_FILING_TYPES } from './reread-pending.js';
@@ -1052,7 +1056,8 @@ async function enrichRotatingCandidates(
     }
 
     const bseNumberHeld = c.bseIpoNo != null;
-    let plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { bseNumberHeld } });
+    const { sebiListsFinal } = c;
+    let plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { bseNumberHeld, sebiListsFinal } });
 
     // Round 2 of #943 (OD-81 event 2): a LISTED row already attempted at
     // LISTED is due again only when a document for the IPO was first seen after
@@ -1061,7 +1066,7 @@ async function enrichRotatingCandidates(
     // open still costs no extra DB round trip (W-124 round 2, MAJOR-1).
     const heldByListedOnce =
       c.stage === 'LISTED' &&
-      plan.skipIpo &&
+      (plan.skipIpo || sebiListsFinal === true) &&
       rows.some((r) => OPEN_STATES.includes(r.state) && r.attemptedAtStage === 'LISTED');
     if (heldByListedOnce) {
       let newestDocumentSeenAt: Date | null = null;
@@ -1080,7 +1085,7 @@ async function enrichRotatingCandidates(
         );
       }
       if (newestDocumentSeenAt) {
-        plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { newestDocumentSeenAt, bseNumberHeld } });
+        plan = planIpoCycle({ stage: c.stage, rows, issue: c.issue, options: { newestDocumentSeenAt, bseNumberHeld, sebiListsFinal } });
       }
     }
     c.alreadyComplete = plan.skipIpo;
@@ -1159,7 +1164,11 @@ export const CANDIDATE_IPOS_SQL = `
                  AND ((la->>'source' = 'BSE' AND la->>'outcome' IN ('not_on_board', 'board_unavailable'))
                    OR (la->>'source' = 'CHAIN' AND la->>'outcome' LIKE 'bse_unanswered: %')))
             AND NOT EXISTS (SELECT 1 FROM documents du WHERE du.ipo_id = i.id AND du.type::text IN ('RHP', 'PROSPECTUS')
-                  AND du.is_active IS NOT FALSE AND du.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS bse_unasked
+                  AND du.is_active IS NOT FALSE AND du.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS bse_unasked,
+           -- OD-351: a current listed IPO holding no official prospectus; SEBI's list may name it.
+           (i.status = 'LISTED' AND i.listing_date >= CURRENT_DATE - ${SEBI_FINAL_LISTED_DAYS}
+            AND NOT EXISTS (SELECT 1 FROM documents dp WHERE dp.ipo_id = i.id AND dp.type::text = 'PROSPECTUS'
+                  AND dp.is_active IS NOT FALSE AND dp.url !~* '${THIRD_PARTY_URL_PATTERN}')) AS lacks_final
       FROM ipos i
       LEFT JOIN (
         SELECT ipo_id, MAX(last_attempt_at) AS last_activity
@@ -1240,6 +1249,8 @@ export async function loadFieldWalkRemainder(
 export async function loadCandidateIpos(deps: {
   store: Pick<DocumentFetchStateRepository, 'listForIpo'>;
   documents: Pick<DocumentRepository, 'findByIPO'>;
+  /** OD-351: which of the current listed IPOs without a prospectus SEBI's list names. Absent = none. */
+  sebiNamed?: (missing: MissingFinal[]) => Promise<Set<string>>;
 }): Promise<{
   candidates: DiscoveryIpo[];
   listedCap: number;
@@ -1254,6 +1265,13 @@ export async function loadCandidateIpos(deps: {
     unknown
   >[];
 
+  const sebiNamed =
+    (await deps.sebiNamed?.(
+      rows
+        .filter((r) => r.lacks_final === true)
+        .map((r) => ({ id: String(r.id), companyName: String(r.company_name ?? '') }))
+    )) ?? new Set<string>();
+
   const candidates: DiscoveryIpo[] = rows
     .filter((r) => {
       // A WITHDRAWN issue is outside the live window but must still be visited once, to close its
@@ -1261,6 +1279,7 @@ export async function loadCandidateIpos(deps: {
       // relaunch filing is still to come.
       const status = String(r.status ?? '').toUpperCase();
       if (status === 'WITHDRAWN' || status === 'POSTPONED') return true;
+      if (sebiNamed.has(String(r.id))) return true;
       return isDiscoveryCandidate({
         status: r.status as string | null,
         listingDate: (r.listing_date as Date | null) ?? null,
@@ -1278,6 +1297,7 @@ export async function loadCandidateIpos(deps: {
         String(r.status ?? '').toUpperCase() === 'LISTED' &&
         !isInLiveWindow({ status: r.status as string | null, listingDate: (r.listing_date as Date | null) ?? null }),
       id: String(r.id),
+      sebiListsFinal: sebiNamed.has(String(r.id)),
       companyName: String(r.company_name ?? ''),
       slug: (r.slug as string | null) ?? null,
       symbol: (r.symbol as string | null) ?? null,
@@ -1659,6 +1679,8 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
   oldestReadVersion?: string;
   /** The same over its pending final documents only, which is what a finals visit reads. */
   oldestFinalReadVersion?: string;
+  /** False when only retries of failed reads are pending: the purge does not wait for those (OD-279). */
+  holdsFiles?: boolean;
 }
 
 /** Sorts after every version string: nothing pending, or a read that could never move the IPO back. */
@@ -1695,6 +1717,11 @@ export interface RereadSelection {
   unknownFileCauses: string[];
   /** Current IPOs' final filings that need a re-read but have no file (OD-317). */
   purgedCurrent?: PurgedFinal[];
+  /**
+   * Current IPOs whose stored anchor report was read before the anchor reader last changed. Kept apart from
+   * `candidates`: the anchor report has its own reader and spawn budget, and takes no filing re-read place.
+   */
+  anchors?: RereadCandidate[];
 }
 
 /**
@@ -1706,6 +1733,7 @@ export interface RereadSelection {
  * directory could not be READ (any error but "not there") is neither: it is counted in
  * `unknownFile` with its cause and judged again next cycle.
  */
+const ANCHOR_REREAD_TYPE = 'ANCHOR_ALLOCATION_REPORT';
 const FILING_REREAD_TYPES: ReadonlySet<string> = new Set(EXTRACTABLE_DOC_TYPES.map((t) => String(t).toUpperCase()));
 
 /** Stored statuses an issue can have before it lists (a stale UPCOMING or OPEN is past its close). */
@@ -1727,7 +1755,7 @@ export function selectRereadCandidates(
   const retentionDays = options.retentionDays ?? getRetentionDays();
   const maxRetentionDays = options.maxRetentionDays ?? getMaxRetentionDays();
   const now = options.now ?? new Date();
-  const out: RereadSelection = { candidates: [], skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [], purgedCurrent: [] };
+  const out: RereadSelection = { candidates: [], skippedNoFile: 0, skippedNoFileIds: [], unknownFile: 0, unknownFileCauses: [], purgedCurrent: [], anchors: [] };
   const day = (v: Date | string | null | undefined): Date | null => {
     const d = v ? new Date(v) : null;
     return d && Number.isFinite(d.getTime()) ? d : null;
@@ -1749,17 +1777,35 @@ export function selectRereadCandidates(
     const listingDay = day(ipo.listingDate);
     const awaitingListing =
       justClosed && AWAITING_LISTING_STATUSES.has(status) && (!listingDay || istDayIso(listingDay) >= istDayIso(now));
+    let anchorPending = false;
+    let holdsFiles = false;
     for (const d of documentsByIpoId.get(ipo.id) ?? []) {
       const type = d.type.toUpperCase();
-      // The filing re-read path's own types (anchors and corrigenda have their own readers, not re-opened here).
-      if (d.extractionStatus !== 'COMPLETED' || d.purgedUnread || !FILING_REREAD_TYPES.has(type) || !d.sha256) continue;
-      if (!needsReread(type, d.recordedVersion, d.recordedSwitches)) continue;
+      // E-docs-never-retried: every IPO, as nothing else visits one that has left the live window.
+      const retry = !d.purgedUnread && !!d.sha256 && d.isActive !== false && isVersionRetry(d);
+      if (retry && type === ANCHOR_REREAD_TYPE && fileState(ipo.id, storeType(d), storeDir, d.sha256).kind === 'present') {
+        anchorPending = true;
+      }
+      // A report with no fetch-state row could not record its new version and would be read every cycle.
+      if (
+        type === ANCHOR_REREAD_TYPE && (upcomingOrOpen || justClosed) && d.extractionStatus === 'COMPLETED' &&
+        !d.purgedUnread && d.sha256 && d.stampable !== false && d.isActive !== false &&
+        needsReread(type, d.recordedVersion, d.recordedSwitches) &&
+        fileState(ipo.id, storeType(d), storeDir, d.sha256).kind === 'present'
+      ) {
+        anchorPending = true;
+        holdsFiles = true;
+      }
+      // The filing re-read path's own types (anchors are collected above; corrigenda are read once).
+      if (d.purgedUnread || !FILING_REREAD_TYPES.has(type) || !d.sha256) continue;
+      if (!retry && (d.extractionStatus !== 'COMPLETED' || !needsReread(type, d.recordedVersion, d.recordedSwitches))) continue;
       const state = fileState(ipo.id, storeType(d), storeDir, d.sha256);
       const label = d.documentId ?? `${ipo.id}/${type}`;
       if (state.kind === 'absent') {
         out.skippedNoFile++;
         out.skippedNoFileIds.push(label);
-        if ((upcomingOrOpen || justClosed) && FINAL_FILING_TYPES.has(type) && d.documentId && d.isActive !== false) {
+        // A failed row is not downloaded again: the restore writes its error over the recorded reason.
+        if (!retry && (upcomingOrOpen || justClosed) && FINAL_FILING_TYPES.has(type) && d.documentId && d.isActive !== false) {
           out.purgedCurrent!.push({ ipoId: ipo.id, documentId: d.documentId, type: storeType(d), sha256: d.sha256, url: d.url ?? null, lastError: d.extractionError ?? null });
         }
         continue;
@@ -1770,18 +1816,22 @@ export function selectRereadCandidates(
         continue;
       }
       pending = true;
-      const age = rereadAgeKey(d);
+      if (!retry) holdsFiles = true;
+      // A retry keeps no age: a document that failed once never overtakes a filing still to be re-read.
+      const age = retry ? NO_PENDING_READ : rereadAgeKey(d);
       if (age < oldestReadVersion) oldestReadVersion = age;
       if (FINAL_FILING_TYPES.has(type) && age < oldestFinalReadVersion) oldestFinalReadVersion = age;
     }
-    if (!pending) continue;
-    // Every IPO here has a re-read pending, so the purge holds it to the hard cap (OD-279).
+    if (!pending && !anchorPending) continue;
+    // A re-read pending holds the files to the hard cap; a retry of a failed read holds nothing (OD-279).
     const purgeDueAt = ipo.purgeInputs
-      ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: true }, { retentionDays, maxRetentionDays, now })
+      ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: holdsFiles }, { retentionDays, maxRetentionDays, now })
       : null;
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
     const { closeDate: _c, openDate: _o, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
-    out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
+    const candidate = { ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion, holdsFiles }; // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
+    if (pending) out.candidates.push(candidate);
+    if (anchorPending) out.anchors!.push(candidate);
   }
   return out;
 }
@@ -1845,7 +1895,7 @@ export function planRereadPasses(
   const outOfWindow = outside
     .slice(0, limit)
     .map(
-      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, awaitingListing: _a, purgeImminent: _i, oldestReadVersion: _v, oldestFinalReadVersion: _f, ...c }) =>
+      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, awaitingListing: _a, purgeImminent: _i, oldestReadVersion: _v, oldestFinalReadVersion: _f, holdsFiles: _h, ...c }) =>
         c as ExtractionOnlyCandidate
     );
   return {
@@ -1906,6 +1956,9 @@ export function purgeInputsFromRow(row: Record<string, unknown>): IpoPurgeInputs
   };
 }
 
+/** Read documents, plus failed and parked ones: `selectRereadCandidates` decides which are due. */
+const REREAD_STATUS_SQL = "'COMPLETED', 'FAILED', 'MANUAL_REVIEW'";
+
 /**
  * Item 45: every IPO (live window or not) holding a stored, already-read document below its type's
  * re-read floor. ONE query; the floor, extractable-type and on-disk filters run in the pure
@@ -1917,6 +1970,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
            i.open_date AS "openDate", i.listing_date AS "listingDate", i.status::text AS status,
            d.id AS "documentId", d.type::text AS type, d.sha256 AS "sha256",
            d.url AS "url", d.extraction_error AS "extractionError", d.is_active AS "isActive",
+           d.extraction_status::text AS "extractionStatus",
            COALESCE(
              (SELECT s.extractor_version FROM document_fetch_state s
                WHERE s.ipo_id = d.ipo_id AND d.type = 'RATIOS_BASIS_ISSUE_PRICE' AND s.doc_type = 'PRICE_BAND_AD' LIMIT 1),
@@ -1936,7 +1990,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
                     WHERE s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text) AS "stampable"
       FROM documents d
       JOIN ipos i ON i.id = d.ipo_id
-     WHERE d.extraction_status = 'COMPLETED'
+     WHERE d.extraction_status IN (${sql.raw(REREAD_STATUS_SQL)})
        AND d.purged_unread = false
        AND d.sha256 IS NOT NULL
   `);
@@ -1947,7 +2001,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
   const purgeResult = await db.execute(
     sql.raw(`${PURGE_INPUTS_SELECT_SQL}     WHERE i.id IN (
              SELECT d3.ipo_id FROM documents d3
-              WHERE d3.extraction_status = 'COMPLETED' AND d3.purged_unread = false AND d3.sha256 IS NOT NULL)
+              WHERE d3.extraction_status IN (${REREAD_STATUS_SQL}) AND d3.purged_unread = false AND d3.sha256 IS NOT NULL)
      GROUP BY i.id, i.close_date, i.status`)
   );
   const purgeRows = ((purgeResult as unknown as { rows?: Record<string, unknown>[] }).rows ?? []) as Record<string, unknown>[];
@@ -1969,12 +2023,15 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
         purgeInputs: purgeInputsById.get(id) ?? null,
       });
     }
-    const read = asReadDocument({ type: String(r.type ?? ''), url: r.url as string | null }, r.hasPriceBandAd === true);
+    const read = asReadDocument(
+      { type: String(r.type ?? ''), url: r.url as string | null, extractionStatus: String(r.extractionStatus ?? 'COMPLETED') },
+      r.hasPriceBandAd === true
+    );
     const doc: StoredReadDocument = {
       ipoId: id,
       type: read.type,
       storedType: read.storedType,
-      extractionStatus: 'COMPLETED',
+      extractionStatus: read.extractionStatus,
       purgedUnread: false,
       sha256: (r.sha256 as string | null) ?? null,
       recordedVersion: (r.recordedVersion as string | null) ?? null,
@@ -2162,7 +2219,19 @@ export async function runDocumentCycle(
     });
 
     const { candidates: allCandidates, listedCap, listedDeferred, listedComplete, listedEnriched, listedSkippedUnenriched } =
-      await loadCandidateIpos({ store, documents });
+      await loadCandidateIpos({
+        store,
+        documents,
+        sebiNamed: (missing) =>
+          iposNamedBySebiFinalList(missing, {
+            redis,
+            fetchPage: async (url) => {
+              const res = await defaultFetcher(url, { headers: SEBI_HEADERS, timeoutMs: FETCH_TIMEOUT_MS });
+              return { status: res.status, body: res.body.toString('utf8') };
+            },
+            logger,
+          }),
+      });
 
     // Cadence D-13: on a calendar-gated wake (Sunday/Saturday/NSE holiday),
     // CLOSED/LISTED/WITHDRAWN candidates get no network work this cycle —
@@ -2838,6 +2907,7 @@ export async function runDocumentCycle(
         let rereadById = new Map<string, RereadCandidate>();
         let outOfWindowRereads: ExtractionOnlyCandidate[] = [];
         let rereadOrder: ExtractionOnlyCandidate[] = extractionCandidates;
+        let anchorRereads: ExtractionOnlyCandidate[] = [];
         try {
           const selection = await loadRereadCandidatesRestoring();
           const { candidates: rereadCandidates, skippedNoFile, unknownFile } = selection;
@@ -2845,6 +2915,8 @@ export async function runDocumentCycle(
           const plan = planRereadPasses(extractionCandidates, rereadCandidates);
           outOfWindowRereads = plan.outOfWindow;
           rereadOrder = plan.order;
+          const anchors = selection.anchors ?? [];
+          anchorRereads = orderForRereads(anchors, new Map(anchors.map((c) => [c.id, c])));
           // A re-read reaches only these IPOs; their anchors are not this pass's business.
           for (const c of outOfWindowRereads) anchorsHandledIpoIds.add(c.id);
           if (rereadCandidates.length > 0 || skippedNoFile > 0 || unknownFile > 0) {
@@ -2923,6 +2995,17 @@ export async function runDocumentCycle(
         }
         spawnBudget.phase = undefined;
         spawnBudget.finalsOnly = false;
+        // Stored anchor reports read by an older anchor reader, last so every other document goes first.
+        // They draw only on the anchor budget: the filing budget is closed for these calls.
+        for (const ipo of anchorRereads) {
+          if (boxBusyThisCycle || anchorSpawnBudget.remaining <= 0) break;
+          anchorsHandledIpoIds.delete(ipo.id);
+          const filingBudgetLeft = spawnBudget.remaining;
+          spawnBudget.remaining = 0;
+          const outcome = await callOnce(ipo);
+          spawnBudget.remaining = filingBudgetLeft;
+          if (!outcome.ok && outcome.reason === 'budget') break;
+        }
         if (rereadIpos.length > 0 || rereadsSpawned > 0) {
           logger.info(
             { rereadIpos: rereadIpos.length, rereadsSpawned, spawnBudgetRemaining: spawnBudget.remaining },
@@ -3576,7 +3659,7 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
   // If the query fails, the error stops this purge: deleting cannot be undone, the next wake retries.
   const rereadPending = new Set(
     FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST && rows.length > 0
-      ? (await loadRereadCandidates()).candidates.map((c) => c.id)
+      ? await loadRereadCandidates().then((s) => [...s.candidates, ...(s.anchors ?? [])].filter((c) => c.holdsFiles !== false).map((c) => c.id))
       : []
   );
   const held: string[] = [];

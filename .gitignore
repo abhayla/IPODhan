@@ -420,3 +420,6 @@ __pycache__/
 # Committing them made every pair of OD-adding PRs conflict.
 docs/design/board/index.html
 docs/design/board/plan-sections.generated.html
+
+# local Redis dump
+dump.rdb

@@ -95,6 +95,7 @@
 
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { pageRowsFromExtraction, type DocumentPageRow } from './document-page-text.js';
+import { fieldAnswersFromExtraction, type DocumentFieldAnswers } from './document-field-answers.js';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +104,7 @@ import { db, getRedisClient, DocumentRepository } from '@ipodhan/shared';
 import {
   documents as documentsTable,
   documentPages as documentPagesTable,
+  documentFieldStates as documentFieldStatesTable,
   documentExtractionAttempts as documentExtractionAttemptsTable,
 } from '@ipodhan/shared/db/schema';
 import type { DocumentFetchStateRow } from '@ipodhan/shared/repositories/document-fetch-state-repository';
@@ -164,6 +166,26 @@ import { EXTRACTOR_VERSION, REREAD_SINCE_DEFAULT, rereadSinceFor, versionAtLeast
  */
 export function isNeverRead(doc: Pick<CandidateDocument, 'extractionStatus' | 'extractedAt'>): boolean {
   return !(doc.extractionStatus === 'COMPLETED' && doc.extractedAt);
+}
+
+/**
+ * E-docs-never-retried: a failed or parked read from an older reader version, which `documentExtractionBlocked`
+ * admits once more. It queues with the re-reads, so it reaches IPOs outside the live window and never
+ * takes a slot from a new document. A failure at the current version keeps its own resume rules (#959).
+ */
+export function isVersionRetry(
+  doc: { extractionStatus: string | null; extractionError?: string | null },
+  version: string = EXTRACTOR_VERSION
+): boolean {
+  const refusedAt = retryFailedVersion(doc);
+  return refusedAt !== null && refusedAt !== version;
+}
+
+/** The version a FAILED or MANUAL_REVIEW row was refused at; null for any other row, or one a person parked. */
+function retryFailedVersion(doc: { extractionStatus: string | null; extractionError?: string | null }): string | null {
+  if (doc.extractionStatus === 'FAILED') return parseFailedVersion(doc.extractionError) ?? UNTAGGED_FAILURE_VERSION;
+  if (doc.extractionStatus === 'MANUAL_REVIEW') return parseBlockedVersion(doc.extractionError);
+  return null;
 }
 
 /** Doc types `scripts/extract_filing.py` understands. Anything else is skipped. */
@@ -938,6 +960,8 @@ export interface CandidateDocument {
   updatedAt: Date | null;
   /** Round 4: read by the gate to decode a `MANUAL_REVIEW` block's `EXTRACTOR_VERSION`. */
   extractionError?: string | null;
+  /** false = set aside (foreign-document repair). */
+  isActive?: boolean | null;
 }
 
 export interface AutoPersistResult {
@@ -1231,6 +1255,11 @@ export function selectPendingFilings(
     const type = String(doc.type ?? '').toUpperCase();
     if (!isExtractableDocType(type)) {
       skipped.push(`${type}: not an extractable doc type`);
+      continue;
+    }
+    // The version stamp is per type, so reading a switched-off report would also mark the right one done.
+    if (type === ANCHOR_DOC_TYPE && doc.isActive === false) {
+      skipped.push(`${type}: switched off`);
       continue;
     }
     if (!doc.sha256) {
@@ -1733,6 +1762,8 @@ export interface AutoPersistDeps {
      */
     receiptFields?: Array<{ tableName: string; rowKey: string; fieldName: string; value?: string | null }>;
     refusedReceipts?: Array<{ tableName: string; rowKey: string | null; fieldName: string | null }>;
+    /** OD-358: every field's answer state, kept on COMPLETED only. */
+    fieldAnswers?: DocumentFieldAnswers;
   }) => Promise<void>;
   /** Stamp `document_fetch_state.extracted_at` + `extractor_version`. */
   setFetchStateExtracted: (args: {
@@ -1973,6 +2004,7 @@ export function buildAutoPersistDeps(
         type: (r as { type: string }).type,
         storedType: (r as { storedType?: string }).storedType,
         sha256: (r as { sha256?: string | null }).sha256 ?? null,
+        isActive: (r as { isActive?: boolean | null }).isActive ?? null,
         extractionStatus: (r as { extractionStatus?: string | null }).extractionStatus ?? null,
         extractedAt: (r as { extractedAt?: Date | null }).extractedAt ?? null,
         retryCount: (r as { retryCount?: number | null }).retryCount ?? 0,
@@ -1994,7 +2026,7 @@ export function buildAutoPersistDeps(
     persistFiling: persistFilingExtraction,
     relaunchClearBeforePersist: (ipoId, doc, extraction) => relaunchClearBeforePersist(db as never, ipoId, doc, extraction, persisterDeps),
     persisterDeps,
-    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields, refusedReceipts }) {
+    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields, refusedReceipts, fieldAnswers }) {
       // Round 4: the REAL writer. It does not compute the patch itself — it
       // hands `buildExtractionStatePatch` (the ONE pure function every status
       // write goes through) the same args the caller already decided, and
@@ -2063,6 +2095,22 @@ export function buildAutoPersistDeps(
           logger.warn(
             { documentId, ipoId, error: cacheError instanceof Error ? cacheError.message : String(cacheError) },
             'Could not invalidate documents cache after a status write (non-fatal)'
+          );
+        }
+      }
+      // OD-358: after the commit, so a failure here can never undo a completed read.
+      if (ipoId && status === 'COMPLETED' && fieldAnswers) {
+        try {
+          const record = { ...fieldAnswers, readAt: sql`now()` };
+          await db
+            .insert(documentFieldStatesTable)
+            .values({ documentId, ...record })
+            .onConflictDoUpdate({ target: documentFieldStatesTable.documentId, set: record });
+        } catch (error) {
+          const cause = (error as { cause?: { message?: string; code?: string } }).cause;
+          logger.error(
+            { event: 'field-answers-write-failed', documentId, ipoId, error: (error as Error).message, cause: cause?.message, code: cause?.code },
+            'Could not keep the reader answers for this document'
           );
         }
       }
@@ -2610,8 +2658,9 @@ export async function processPendingFilings(
   // #771 round 3 review (MAJOR): never-read documents first; a version
   // re-read never takes a slot a never-read document could use this cycle.
   const phase = deps.spawnBudget?.phase;
-  const freshPending = filingPending.filter((d) => isNeverRead(d));
-  let rereadPending = filingPending.filter((d) => !isNeverRead(d)).sort((a, b) => rereadRank(a) - rereadRank(b));
+  const isFresh = (d: CandidateDocument) => isNeverRead(d) && !isVersionRetry(d, version);
+  const freshPending = filingPending.filter(isFresh);
+  let rereadPending = filingPending.filter((d) => !isFresh(d)).sort((a, b) => rereadRank(a) - rereadRank(b));
   if (deps.spawnBudget?.finalsOnly) {
     // A due price-band ad comes with its RHP: only one call holding both runs the W-45 agreement check.
     const hasRhp = rereadPending.some((d) => d.type === 'RHP');
@@ -3372,12 +3421,14 @@ export async function processPendingFilings(
     // counter to 0 — a document that failed nine times and then succeeded
     // must not carry that history into its next unrelated extraction attempt
     // (e.g. after a future EXTRACTOR_VERSION bump).
+    const answers = fieldAnswersFromExtraction(extraction as never);
     await deps
       .setDocumentExtractionState({
         documentId: doc.id,
         status: 'COMPLETED',
         error: null,
         retryCount: 0,
+        ...(answers ? { fieldAnswers: { readerVersion: version, answers } } : {}),
         receiptFields: summary.receipt_fields ?? [],
         refusedReceipts: summary.refused_receipts ?? [],
         // Item 18 slice 1b. An empty list here is normal and meaningful: a
