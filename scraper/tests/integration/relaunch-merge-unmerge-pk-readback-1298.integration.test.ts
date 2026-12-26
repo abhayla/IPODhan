@@ -170,7 +170,10 @@ describe.skipIf(!DATABASE_URL)('#1298 round 3: primary-key row identity and the 
     };
     const id = '00000000-0000-4000-8000-00000000a9f0';
     const oldForm = await plan(sql`EXPLAIN SELECT 1 FROM field_sources t WHERE (to_jsonb(t.*) ->> 'id') = ${id}`);
-    const newForm = await plan(sql`EXPLAIN SELECT 1 FROM field_sources t, jsonb_populate_record(null::field_sources, ${JSON.stringify({ id })}::jsonb) r WHERE t.id = r.id`);
+    // A correlated subquery, as the unmerge's own `exists (... where <pk match>)` is. As a flat join, the planner
+    // may walk the whole index and filter in the join when the table is nearly empty (equal cost), so the plan,
+    // and this test, changed with table statistics. OFFSET 0 keeps the subquery from being flattened into that.
+    const newForm = await plan(sql`EXPLAIN SELECT 1 FROM jsonb_populate_record(null::field_sources, ${JSON.stringify({ id })}::jsonb) r, LATERAL (SELECT 1 FROM field_sources t WHERE t.id = r.id OFFSET 0) x`);
     console.log(['EXPLAIN old form:', oldForm, 'EXPLAIN new form:', newForm].join(String.fromCharCode(10)));
     expect(oldForm).toMatch(/Seq Scan on field_sources/);
     expect(newForm).not.toMatch(/Seq Scan on field_sources/);
