@@ -14,6 +14,7 @@ export interface HeldStatusContradiction {
   companyName: string;
   held: string;
   byDates: string;
+  wholeIpo?: boolean;
 }
 
 export interface HeldStatusAlertDeps {
@@ -40,7 +41,7 @@ export async function alertHeldStatusContradictions(result: unknown, deps?: Held
       const key = `held-status:${d.env}:${h.id}:${istDayIso(d.now ?? new Date())}`;
       if (await d.isClaimed(key)) continue;
       const out = await d.send('P1', `[${d.env}] Locked status contradicts the dates: ${h.companyName}`, {
-        body: `${h.companyName} (${h.slug}) is held at ${h.held}; the dates say ${h.byDates}. It stays ${h.held} until the lock is released.\nEdit: ${editorLink(h.slug, 'status')}`,
+        body: `${h.companyName} (${h.slug}) is held at ${h.held}${h.wholeIpo ? ' because the whole IPO is locked' : ''}; the dates say ${h.byDates}. It stays ${h.held} until the lock is released.\nEdit: ${editorLink(h.slug, h.wholeIpo ? undefined : 'status')}`,
         type: 'held-status-contradicts-dates',
         dedupeKey: key,
       });
