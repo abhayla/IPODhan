@@ -2248,10 +2248,10 @@ async function runAnchorDocument(
         })
         .catch(() => undefined);
     }
-    // MINOR-2: a blank-name row is DROPPED from the write, not a refusal — the
-    // rest of the letter is real, checked data and publishing it is right. But
-    // a silent COMPLETED hid the fact that some allocation rows were omitted,
-    // so the count is logged here and is already carried in the H3 evidence
+    // MINOR-2: a blank-name row is KEPT in the write with its shares and amount,
+    // not a refusal — the rest of the letter is real, checked data and publishing
+    // it is right. But a silent COMPLETED would hide the fact that some names are
+    // blank, so the count is logged here and is already carried in the H3 evidence
     // `anchor-persister.ts` writes on the applied path.
     if (outcome.summary.skippedBlankNames > 0) {
       logger.warn(
@@ -2261,7 +2261,7 @@ async function runAnchorDocument(
           skippedBlankNames: outcome.summary.skippedBlankNames,
           investorsWritten: outcome.summary.investorsWritten,
         },
-        'Anchor report persisted with investor rows omitted for a blank name — see the H3 evidence (W-142)'
+        'Anchor report persisted with some investor names left blank — see the H3 evidence (W-142)'
       );
     }
     logger.info(
