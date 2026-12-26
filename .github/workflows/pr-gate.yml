@@ -80,7 +80,7 @@ jobs:
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
       - name: "Required check waits for the other PR checks (E-proc-required-checks)"
-        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs scripts/ci/tests/review-rerun.test.mjs scripts/ci/tests/check-od-unique.test.mjs scripts/ci/tests/check-generated-not-committed.test.mjs scripts/tests/merge-health.test.mjs scripts/ci/tests/check-group-merge.test.mjs
+        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs scripts/ci/tests/review-rerun.test.mjs scripts/ci/tests/check-od-unique.test.mjs scripts/ci/tests/check-generated-not-committed.test.mjs scripts/tests/merge-health.test.mjs scripts/ci/tests/check-group-merge.test.mjs scripts/ci/tests/checks-by-file.test.mjs
 
       - name: "Test-first gate self-test (rule tdd-rule.md)"
         run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
