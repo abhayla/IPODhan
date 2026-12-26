@@ -27,6 +27,7 @@ export const AUTOMATIC_ACTORS = ['SYSTEM', 'system (relaunch, OD-120)'];
 const EXTRA_WORKFLOWS = [
   'correct-field.yml', 'reconcile-stuck-closed.yml', 'dedupe-ipo-intermediaries.yml', 'legacy-rows-apply.yml',
   'link-chittorgarh-page-report82.yml', 'fill-issue-type-fresh-ofs-report82-years.yml', 'rating-repair.yml',
+  'reread-one-ipo.yml',
 ];
 
 export const repairWorkflows = (files) =>
