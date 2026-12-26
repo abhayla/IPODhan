@@ -13,6 +13,9 @@ on:
       - PR Gate
       - Secret Scan (CI backstop)
     types: [completed]
+  # Row E-paperwork-before-review: a reviewed PR may merge alone 1 hour after its last change.
+  schedule:
+    - cron: '7,27,47 * * * *'
 
 permissions:
   actions: write # re-run the Review gate run
@@ -20,7 +23,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: review-rerun-${{ github.event.workflow_run.head_sha }}
+  group: review-rerun-${{ github.event.workflow_run.head_sha || 'sweep' }}
   cancel-in-progress: false
 
 jobs:
@@ -44,3 +47,23 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: node scripts/ci/review-rerun.mjs
+
+  sweep:
+    name: Re-run Review lines for PRs past their hour
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Sweep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: node scripts/ci/review-rerun.mjs sweep

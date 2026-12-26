@@ -3,6 +3,8 @@
 // failures. A group PR ("Group members: #a, #b, #c") must hold every member's head and a fully green PR Gate run.
 // Any other PR may merge alone only while fewer than 3 reviewed PRs wait, or with a coordinator-approved
 // "Single merge:" line. The approval is a claim in the body; the check cannot see who wrote it.
+// Row E-paperwork-before-review (D150): a ready, reviewed PR untouched for 1 hour may merge alone without that line.
+// A "Hold: <reason>" line (or draft state) keeps a PR held; nothing here releases it.
 // Fails closed: anything it cannot read is a FAIL. Builtins only, runs from main's copy.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -11,6 +13,9 @@ import { cleanBody, parseBody } from './require-review-lines.mjs';
 
 export const GROUP_MIN = 3;
 export const GROUP_MAX = 6;
+export const ALONE_AFTER_MS = 60 * 60 * 1000;
+// Starts after the 27 Dec release, so the rule cannot move a PR queued for the 26 or 27 Dec releases.
+export const ALONE_FROM = Date.parse('2026-12-28T00:00:00+05:30');
 const PR_GATE = '.github/workflows/pr-gate.yml';
 const SINGLE_HELP = 'add the line "Single merge: <reason>, approved by coordinator" to the PR body';
 
@@ -28,6 +33,21 @@ export function singleMergeReason(body) {
   return linesStarting(body, /^\s{0,3}single merge\s*:\s*(\S.*?)\s*,\s*approved by coordinator\.?\s*$/i)[0]?.[1] ?? null;
 }
 
+/** The reason on a "Hold:" line, or null. */
+export function holdReason(body) {
+  return linesStarting(body, /^\s{0,3}hold\s*:\s*(\S.*)$/i)[0]?.[1].trim() ?? null;
+}
+
+/**
+ * When this PR may merge alone. `updated_at` moves on every change to the PR (body line, ready, push, comment) and not
+ * when main moves, so one hour after it is never earlier than one hour after the PASS. null = never by time.
+ */
+export function aloneAt(pr) {
+  const touched = Date.parse(pr.updated_at);
+  if (pr.draft || !reviewed(pr) || holdReason(pr.body) || Number.isNaN(touched)) return null;
+  return Math.max(touched + ALONE_AFTER_MS, ALONE_FROM);
+}
+
 /** Reviewed = a readable "Review: PASS|SCRIPT @ sha" line for the current head. */
 export function reviewed(pr) {
   const { lines } = parseBody(pr.body);
@@ -42,9 +62,11 @@ const carries = (p) => !p.draft && reviewed(p) && validSize(groupMembers(p.body)
 /** Ready, reviewed PRs still waiting for a group: not carried by one, not a group, not approved to go alone. */
 export function waitingPrs(open) {
   const carried = new Set(open.filter(carries).flatMap((p) => groupMembers(p.body)));
-  return open.filter((p) => !p.draft && reviewed(p) && !carried.has(p.number) && !validSize(groupMembers(p.body)) && !singleMergeReason(p.body))
+  return open.filter((p) => !p.draft && reviewed(p) && !carried.has(p.number) && !validSize(groupMembers(p.body)) && !singleMergeReason(p.body) && !holdReason(p.body))
     .map((p) => p.number).sort((a, b) => a - b);
 }
+
+const ist = (ms) => `${new Date(ms + 330 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
 
 // GitHub works `mergeable` out after the first read, so null is read again; still unknown counts as waiting.
 async function canMerge(n, api) {
@@ -68,6 +90,7 @@ async function checkGroup(pr, members, api) {
   for (const n of members) {
     if (n === pr.number) return `The group lists itself (#${n}) as a member: remove it from the "Group members:" line.`;
     const member = await api.pull(n);
+    if (holdReason(member.body)) return `Group member #${n} is held ("Hold:" line): take it out of the group.`;
     if (member.state !== 'open') return `Group member #${n} is not open: remove it from the "Group members:" line.`;
     const status = await api.compare(member.head.sha, pr.head.sha);
     if (status !== 'ahead' && status !== 'identical') {
@@ -87,10 +110,12 @@ async function checkGroup(pr, members, api) {
 }
 
 /** null = may merge; otherwise one sentence saying what to do. Throws when GitHub cannot be read. */
-export async function judge(number, api) {
+export async function judge(number, api, now = Date.now()) {
   const pr = await api.pull(number);
   if (pr.base.ref !== 'main') return null;
   if (cleanBody(pr.body).error) return 'The PR body has an unclosed comment or code fence: close it so the merge lines can be read.';
+  const held = holdReason(pr.body);
+  if (held) return `PR #${number} is held ("Hold: ${held}"): remove that line when the hold is lifted.`;
   const members = groupMembers(pr.body);
   if (members) return checkGroup(pr, members, api);
   if (singleMergeReason(pr.body)) return null;
@@ -104,7 +129,10 @@ export async function judge(number, api) {
     waiting = waiting.filter((_, i) => mergeable[i]);
   }
   if (waiting.length < GROUP_MIN) return null;
-  return `${waiting.length} reviewed PRs are waiting (${waiting.map((n) => `#${n}`).join(', ')}): put this one in a group PR of ${GROUP_MIN} to ${GROUP_MAX}, or ask the coordinator and ${SINGLE_HELP}.`;
+  const at = aloneAt(pr);
+  if (at !== null && now >= at) return null;
+  const later = at === null ? '' : ` Or re-run this job after ${ist(at)}, when it may merge alone.`;
+  return `${waiting.length} reviewed PRs are waiting (${waiting.map((n) => `#${n}`).join(', ')}): put this one in a group PR of ${GROUP_MIN} to ${GROUP_MAX}, or ask the coordinator and ${SINGLE_HELP}.${later}`;
 }
 
 const execFileAsync = promisify(execFile);
