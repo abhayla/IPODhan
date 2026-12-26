@@ -3,7 +3,7 @@
  * input is missing or the parts do not agree; off outside staging.
  */
 import { describe, it, expect } from 'vitest';
-import { computedUpiCutoff, netOfferShares, derivedFieldsOn, type NetOfferInput } from '@/lib/ipo-detail/derived-fields';
+import { computedUpiCutoff, netOfferShares, type NetOfferInput } from '@/lib/ipo-detail/derived-fields';
 
 // Runwal Enterprises as its page prints it: 1,63,98,962 shares, 1,20,274 reserved for employees.
 const RUNWAL: NetOfferInput = {
@@ -61,13 +61,5 @@ describe('computedUpiCutoff', () => {
     expect(computedUpiCutoff({ ...ipo, closeDate: null })).toBeNull();
     expect(computedUpiCutoff({ ...ipo, openDate: '2027-01-02' })).toBeNull();
     expect(computedUpiCutoff({ ...ipo, offeringType: 'RIGHTS' })).toBeNull();
-  });
-});
-
-describe('derivedFieldsOn', () => {
-  it('is on for staging only', () => {
-    expect(derivedFieldsOn({ DEPLOY_SLOT: 'staging' })).toBe(true);
-    expect(derivedFieldsOn({ DEPLOY_SLOT: 'prod' })).toBe(false);
-    expect(derivedFieldsOn({})).toBe(false);
   });
 });

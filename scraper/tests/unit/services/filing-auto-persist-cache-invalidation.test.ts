@@ -23,6 +23,8 @@ const {
   whereMock,
   setMock,
   updateMock,
+  insertMock,
+  upsertMock,
 } = vi.hoisted(() => {
   const invalidateForIpoMock = vi.fn(async () => undefined);
   const findByIPOMock = vi.fn(async () => [] as unknown[]);
@@ -30,11 +32,13 @@ const {
   const whereMock = vi.fn(() => ({ returning: returningMock }));
   const setMock = vi.fn(() => ({ where: whereMock }));
   const updateMock = vi.fn(() => ({ set: setMock }));
-  return { invalidateForIpoMock, findByIPOMock, returningMock, whereMock, setMock, updateMock };
+  const upsertMock = vi.fn(async () => undefined);
+  const insertMock = vi.fn(() => ({ values: vi.fn(() => ({ onConflictDoUpdate: upsertMock })) }));
+  return { invalidateForIpoMock, findByIPOMock, returningMock, whereMock, setMock, updateMock, insertMock, upsertMock };
 });
 
 vi.mock('@ipodhan/shared', () => ({
-  db: { update: updateMock },
+  db: { update: updateMock, insert: insertMock },
   getRedisClient: vi.fn(() => ({})),
   DocumentRepository: vi.fn().mockImplementation(() => ({
     findByIPO: findByIPOMock,
@@ -99,6 +103,41 @@ describe('setDocumentExtractionState (real production wiring) — cache invalida
     const deps = buildAutoPersistDeps({} as never);
     await deps.setDocumentExtractionState({ documentId: 'missing', status: 'FAILED', retryCount: 1 });
     expect(invalidateForIpoMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the reader answers are saved with a completed read (OD-358)', () => {
+  const fieldAnswers = { readerVersion: 'extract_filing.py@26a', answers: { borrowings: { s: 'MISSED' } } };
+
+  beforeEach(() => {
+    insertMock.mockClear();
+    upsertMock.mockReset();
+    upsertMock.mockResolvedValue(undefined);
+    returningMock.mockResolvedValue([{ ipoId: 'ipo-1' }]);
+  });
+
+  it('upserts them on COMPLETED', async () => {
+    await buildAutoPersistDeps({} as never).setDocumentExtractionState({ documentId: 'doc-1', status: 'COMPLETED', fieldAnswers });
+    expect(upsertMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes none for a failed read', async () => {
+    await buildAutoPersistDeps({} as never).setDocumentExtractionState({ documentId: 'doc-1', status: 'FAILED', retryCount: 1, fieldAnswers });
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('still upserts them when the cache invalidation fails', async () => {
+    invalidateForIpoMock.mockRejectedValueOnce(new Error('redis down'));
+    upsertMock.mockClear();
+    await buildAutoPersistDeps({} as never).setDocumentExtractionState({ documentId: 'doc-1', status: 'COMPLETED', fieldAnswers });
+    expect(upsertMock).toHaveBeenCalled();
+  });
+
+  it('never fails the read when the answers cannot be written', async () => {
+    upsertMock.mockRejectedValueOnce(new Error('relation does not exist'));
+    await expect(
+      buildAutoPersistDeps({} as never).setDocumentExtractionState({ documentId: 'doc-1', status: 'COMPLETED', fieldAnswers })
+    ).resolves.toBeUndefined();
   });
 });
 

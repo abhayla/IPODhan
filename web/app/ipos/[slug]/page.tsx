@@ -27,7 +27,7 @@ import { CompanyStrengths } from '@/components/ipo-detail/CompanyStrengths';
 import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders';
 import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
-import { computedUpiCutoff, derivedFieldsOn, netOfferBlankReasonHolds, netOfferShares } from '@/lib/ipo-detail/derived-fields';
+import { computedUpiCutoff, netOfferShares } from '@/lib/ipo-detail/derived-fields';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
@@ -59,6 +59,7 @@ import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
 import { InfoSection } from '@/components/ipo/InfoSection';
 import { blankLabels } from '@/lib/ipo-detail/blank-label';
+import { holdingBlankText } from '@/lib/ipo-detail/blank-reason';
 import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
 import { BlankReasonsNote } from '@/components/ipo-detail/BlankReasonsNote';
 import { PeerComparisonSection } from '@/components/ipo/PeerComparisonSection';
@@ -521,9 +522,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       financialData: pagePe ? { ...financialData, peRatio: String(pagePe.peRatio) } : financialData,
       statements: financialStatementRows,
       listingNotConfirmed,
+      priceToBook: readTime.priceToBook,
     }
   );
   const blank = blankLabels(blankReasons);
+  // OD-351: the offer document's own row. A corrigendum can revise it, so it is not shown while one is on file.
+  const printedNetOffer = (documents ?? []).some((d) => d.type === 'CORRIGENDUM' || /corrigend/i.test(d.url ?? ''))
+    ? null
+    : (ipoDetails?.netOfferShares ?? null);
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -860,12 +866,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       }
                     : null
                 }
-                netOfferBlankInFiling={netOfferBlankReasonHolds({
-                  status: ipo.status,
-                  blankInFiling: countsBlankInFiling(openFailures, documents),
-                  documents,
-                  counts: [ipoDetails?.qibSharesOffered, ipoDetails?.niiSharesOffered, ipoDetails?.retailSharesOffered],
-                })}
                 expected={
                   switchOn('ENABLE_IPO_SHARE_COUNTS') && !valuation?.freshSharesAtCap && !valuation?.sharesAtCap &&
                   // A corrigendum can revise the amounts and counts, so nothing is worked out while one is on file.
@@ -885,20 +885,19 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       })
                     : null
                 }
-                netOfferShares={
-                    netOfferShares({
-                        segment: ipo.segment ?? null,
-                        issueShares: toNum(valuation?.totalSharesAtCap ?? null),
-                        issueSizeInr: toNum(ipo.issueSize ?? null),
-                        capPrice: ipo.priceRangeMax,
-                        qib: toNum(ipoDetails?.qibSharesOffered ?? null),
-                        nii: toNum(ipoDetails?.niiSharesOffered ?? null),
-                        retail: toNum(ipoDetails?.retailSharesOffered ?? null),
-                        anchor: toNum(ipoDetails?.anchorSharesOffered ?? null),
-                        employee: toNum(ipoDetails?.employeeSharesOffered ?? null),
-                        marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
-                      })
-                }
+                netOfferShares={printedNetOffer ?? netOfferShares({
+                    segment: ipo.segment ?? null,
+                    issueShares: toNum(valuation?.totalSharesAtCap ?? null),
+                    issueSizeInr: toNum(ipo.issueSize ?? null),
+                    capPrice: ipo.priceRangeMax,
+                    qib: toNum(ipoDetails?.qibSharesOffered ?? null),
+                    nii: toNum(ipoDetails?.niiSharesOffered ?? null),
+                    retail: toNum(ipoDetails?.retailSharesOffered ?? null),
+                    anchor: toNum(ipoDetails?.anchorSharesOffered ?? null),
+                    employee: toNum(ipoDetails?.employeeSharesOffered ?? null),
+                    marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
+                })}
+                netOfferPrinted={printedNetOffer !== null}
                 isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
               />
               <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
@@ -1185,6 +1184,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     promoterHoldingPostIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
                     {...provenHolding(holdingProvenance)}
                     postIssueExpected={ipo.status !== 'LISTED'}
+                    blankText={holdingBlankText(blankReasons)}
                     promoters={promoterRows}
                     acquisitionRanges={acquisitionRangeRows}
                     preIpoPlacement={ipoDetails?.preIpoPlacement ?? null}

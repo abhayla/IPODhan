@@ -113,6 +113,11 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     key: 'shares_post_issue', specRows: [9], shape: 'scalar', group: 'size', sources: DOCUMENTS_THEN_CG, checkedFillOnly: true,
     storage: { ipo_details: ['shares_post_issue'] }, doorKeys: ['sharesPostIssue'], schema: count, check: check.checkSharesPostIssue,
   }),
+  // OD-351: the net offer the document prints. Only a document states it; its reader proves it against the offer total.
+  entry({
+    key: 'net_offer_shares', specRows: [10], shape: 'scalar', group: 'size', sources: DOCUMENTS,
+    storage: { ipo_details: ['net_offer_shares'] }, doorKeys: ['netOfferShares'], schema: count, check: check.noCrossCheck,
+  }),
   entry({
     key: 'issue_size_shares', specRows: [10], shape: 'scalar', group: 'size', sources: ANY_SOURCE,
     // Already stored by pricing event; no second home.

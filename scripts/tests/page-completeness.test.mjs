@@ -166,7 +166,13 @@ test('unknown blank wording is a fail and is reported', () => {
 });
 
 test('the reason wording and keys come from the list the page uses', () => {
-  assert.deepEqual(REASON_TEXT, list2184.texts);
+  assert.deepEqual(REASON_TEXT, {
+    ...list2184.texts,
+    AWAITS_FINAL_PRICE: 'Set once the final issue price is fixed',
+    AWAITS_FINAL_PROSPECTUS: 'Awaiting the final prospectus',
+    NO_FINAL_PROSPECTUS: 'We do not have the final prospectus yet',
+    NO_OFFER_DOCUMENT: 'We do not have the offer document yet',
+  });
   const live = new URL('../../web/lib/ipo-detail/blank-reason.ts', import.meta.url);
   const keys = fs.existsSync(live) ? parseSharedList(fs.readFileSync(live, 'utf8')).keys : list2184.keys;
   for (const f of FIELDS) if (f.reasonKey) assert.ok(keys.includes(f.reasonKey), `${f.key}: ${f.reasonKey}`);

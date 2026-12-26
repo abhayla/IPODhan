@@ -187,6 +187,7 @@ export async function GET(
       hideNotApplicableRows(ipoWithRelations, 'financial_statements', await statementsOf(ipoWithRelations.id, evidence.adminHeld)),
       evidence
     );
+    const valuation = await readTimeValuationFor(ipoWithRelations);
     const financialData = withReadTimeValuation(
         withPromoterHoldingBasis(
           printableFinancials(
@@ -200,7 +201,7 @@ export async function GET(
             requestLogger
           )
         ),
-        await readTimeValuationFor(ipoWithRelations)
+        valuation
       );
     const response: IPODetailResponse = {
       ipo: {
@@ -217,6 +218,7 @@ export async function GET(
       blankReasons: await loadBlankReasons(ipoWithRelations, {
         financialData,
         listingNotConfirmed: (shownIpo as { listingNotConfirmed?: boolean }).listingNotConfirmed,
+        priceToBook: valuation.priceToBook,
         // An unproven ROE is blank on the page, so it is blank here too.
         statements: withProvenReturns(
           statements,

@@ -3,8 +3,8 @@
  * lib/ipo-detail/blank-reason.ts. The page and /api/ipos/[slug] both call this, so they cannot disagree.
  * Server-only.
  */
-import { desc, eq, and, isNull } from 'drizzle-orm';
-import { documentFetchState, fieldExtractionFailures, fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
+import { desc, eq, and, inArray, isNull } from 'drizzle-orm';
+import { documentFetchState, documentFieldStates, fieldExtractionFailures, fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
@@ -18,19 +18,16 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { notApplicableFieldKeys, type ApplicabilityIpo } from '@/lib/ipo-field-applicability';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
 import { statedReturns } from '@/lib/ipo-detail/document-financials';
+import { computedUpiCutoff } from '@/lib/ipo-detail/derived-fields';
 import { refusedColumns } from '@/lib/ipo-detail/blank-label';
-import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
+import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReason, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
 import staged from '../../../scraper/src/config/stated-absence-reasons.json';
 import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/extractor-version-floors';
 
 const STATED_ABSENCE: ReadonlySet<string> = new Set(staged.reasons.map((r) => r.reason));
 
 /** Stated reasons that mean there is nothing to state, rather than something left out. */
-const NOTHING_TO_STATE: ReadonlySet<string> = new Set([
-  'no_fresh_issue_pure_offer_for_sale',
-  'not_ascertainable_loss',
-  'promoters_issuer_states_no_identifiable_promoter',
-]);
+const NOTHING_TO_STATE: ReadonlySet<string> = new Set(staged.reasons.flatMap((r) => ('nothingToState' in r ? [r.reason] : [])));
 
 const OFFER_TERMS: ReadonlySet<string> = new Set(['PRICE_BAND_AD', 'RHP', 'PROSPECTUS']);
 
@@ -116,6 +113,43 @@ export function blankEvidence(rows: EvidenceRows) {
   return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees };
 }
 
+const POST_HOLDING = 'promoter_group_holding_post_pct';
+
+/**
+ * Why the promoter holding after the issue is blank: only what the stored answers of the current reader, or the
+ * documents on file, prove. A figure the reader found but we have not saved gets no reason.
+ */
+export function holdingAfterReason(i: {
+  status: string;
+  /** The IPO's pre-issue figure is shown. */
+  hasPre: boolean;
+  documents: EvidenceRows['documents'];
+  states: ReadonlyArray<{ documentId: string; readerVersion: string; answers: Record<string, { s: string; r?: string }> }>;
+  failures: EvidenceRows['failures'];
+}): BlankReason | undefined {
+  if (i.failures.some((f) => f.fieldName === 'promoterHoldingPostIssue' && refusedColumns([f]).size > 0)) return undefined;
+  const active = i.documents.filter((d) => d.isActive !== false);
+  const answersFor = (d: EvidenceRows['documents'][number]) =>
+    i.states
+      .filter((s) => s.documentId === d.id && versionAtLeast(s.readerVersion, rereadSinceFor(d.type)))
+      .flatMap((s) => (s.answers[POST_HOLDING] ? [s.answers[POST_HOLDING]!] : []));
+  // Any document that gave a figure, a draft included, makes this a figure we found and have not saved.
+  if (active.some((d) => answersFor(d).some((a) => a.s === 'VALUE'))) return undefined;
+  const offer = active.filter((d) => FINAL_DOCUMENTS.has(d.type));
+  // A draft is an offer document too: with one on file, "we do not have the offer document" would be untrue.
+  if (offer.length === 0) return active.some((d) => d.type === 'DRHP') ? undefined : 'NO_OFFER_DOCUMENT';
+  const latestType = offer.some((d) => d.type === 'PROSPECTUS') ? 'PROSPECTUS' : 'RHP';
+  const latest = offer.filter((d) => d.type === latestType).map((d) => answersFor(d)[0]);
+  const [first] = latest;
+  if (!first?.r || !latest.every((a) => a?.s === 'STATED_NOT_PRINTED' && a.r === first.r)) return undefined;
+  if (NOTHING_TO_STATE.has(first.r) || first.r === 'promoters_issuer_states_no_identifiable_promoter') return 'NOT_APPLICABLE';
+  if (first.r !== 'post_issue_holding_awaits_price' || latestType !== 'RHP' || !i.hasPre) return undefined;
+  if (i.status === 'UPCOMING' || i.status === 'OPEN') return 'AWAITS_FINAL_PRICE';
+  if (i.status === 'CLOSED') return 'AWAITS_FINAL_PROSPECTUS';
+  // A listed company has filed its final prospectus; we do not hold it. A postponed issue has none coming.
+  return i.status === 'LISTED' ? 'NO_FINAL_PROSPECTUS' : undefined;
+}
+
 /**
  * A wholly fresh issue has no offer for sale, and a wholly offered one no fresh issue. A zero a source
  * gave is the same answer (an SME's fresh leg leaves out the market maker portion, so it is not whole).
@@ -192,7 +226,13 @@ const filled = (v: unknown): boolean =>
  */
 export async function loadBlankReasons(
   ipo: BlankIpo,
-  served: { financialData: object | null | undefined; statements: ReadonlyArray<unknown>; listingNotConfirmed?: boolean }
+  served: {
+    financialData: object | null | undefined;
+    statements: ReadonlyArray<unknown>;
+    listingNotConfirmed?: boolean;
+    /** The figure the valuation card computes at read time; it is in no stored row. */
+    priceToBook?: unknown;
+  }
 ): Promise<BlankReasons> {
   const redis = getRedisClient();
   let evidenceUnread = false;
@@ -251,6 +291,9 @@ export async function loadBlankReasons(
   const registrar = row.registrar ?? (row.registrarRelation as Row | null)?.name;
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   const price = row.priceRangeMax ?? row.priceRangeMin;
+  // The yearly tables print these from the statement rows, so a blank stored column is not a blank page.
+  const printed = (...columns: string[]) =>
+    (served.statements as ReadonlyArray<Row>).some((r) => columns.some((c) => filled(r[c])));
 
   const has: Record<BlankFieldKey, boolean> = {
     'ipos.priceRangeMax': filled(price),
@@ -265,7 +308,15 @@ export async function loadBlankReasons(
     'ipo_details.initiationOfRefundsDate': filled(d.initiationOfRefundsDate),
     'ipo_details.creditOfSharesDate': filled(d.creditOfSharesDate),
     'ipos.listingDate': filled(row.listingDate),
-    'ipo_details.upiCutoffTime': filled(d.upiCutoffTime),
+    // The page states SEBI's cut-off when none is stored.
+    'ipo_details.upiCutoffTime':
+      filled(d.upiCutoffTime) ||
+      computedUpiCutoff({
+        offeringType: (row.offeringType as string | null) ?? null,
+        openDate: row.openDate ? String(row.openDate) : null,
+        closeDate: row.closeDate ? String(row.closeDate) : null,
+        stored: null,
+      }) !== null,
     'ipos.listingExchanges': filled(row.listingExchanges),
     'ipos.isin': filled(row.isin),
     'ipo_details.issueType': filled(d.issueType),
@@ -291,12 +342,12 @@ export async function loadBlankReasons(
       statements as unknown as Parameters<typeof hasFinancialsContent>[1],
       num(row.priceRangeMax)
     ),
-    'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps),
+    'financial_data.eps': filled(f.preIpoEps) || filled(f.postIpoEps) || printed('epsBasic', 'epsDiluted'),
     'financial_data.peRatio': filled(f.peRatio),
-    'financial_data.roe': filled(stated?.roe ?? f.roe),
-    'financial_data.roce': filled(f.roce),
-    'financial_data.debtToEquity': filled(f.debtToEquity),
-    'financial_data.priceToBook': filled(f.priceToBook),
+    'financial_data.roe': filled(stated?.roe ?? f.roe) || printed('roe', 'ronw'),
+    'financial_data.roce': filled(f.roce) || printed('roce'),
+    'financial_data.debtToEquity': filled(f.debtToEquity) || printed('debtToEquity'),
+    'financial_data.priceToBook': filled(served.priceToBook ?? f.priceToBook),
     'ipos.objectives': filled(row.objectives),
     promoterHolding: filled(f.promoterHoldingPreIssue) && filled(f.promoterHoldingPostIssue),
     promoters: promoters.length > 0,
@@ -340,10 +391,24 @@ export async function loadBlankReasons(
   ) {
     evidence.valueNotApplicable.add('anchor');
   }
+  const holdingStates =
+    has.promoterHolding || filled(f.promoterHoldingPostIssue)
+      ? []
+      : await or<Parameters<typeof holdingAfterReason>[0]['states']>(
+          'reader answers',
+          async () => {
+            const ids = ((ipo.documents ?? []) as Row[]).map((doc) => String(doc.id));
+            return ids.length === 0
+              ? []
+              : ((await db.select({ documentId: documentFieldStates.documentId, readerVersion: documentFieldStates.readerVersion, answers: documentFieldStates.answers })
+                  .from(documentFieldStates).where(inArray(documentFieldStates.documentId, ids))) as Parameters<typeof holdingAfterReason>[0]['states']);
+          },
+          []
+        );
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);
   const offerTermsFiled = (ipo.documents ?? []).some((doc) => OFFER_TERMS.has(String((doc as Row).type)));
-  return blankReasons(has, {
+  const reasons = blankReasons(has, {
     status: ipo.status,
     openDate: day(row.openDate),
     listingDate: day(row.listingDate),
@@ -351,5 +416,17 @@ export async function loadBlankReasons(
     offerTermsFiled,
     typeNotApplicable: typeNotApplicableFields(ipo),
     ...evidence,
+    holdingAfter:
+      evidenceUnread || filled(f.promoterHoldingPostIssue)
+        ? undefined
+        : holdingAfterReason({
+            status: ipo.status,
+            hasPre: filled(f.promoterHoldingPreIssue),
+            documents: (ipo.documents ?? []) as unknown as EvidenceRows['documents'],
+            states: holdingStates,
+            failures,
+          }),
   });
+  if (reasons.promoterHolding && filled(f.promoterHoldingPreIssue)) reasons.onlyAfterIssue = true;
+  return reasons;
 }
