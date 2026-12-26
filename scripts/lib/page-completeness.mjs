@@ -112,6 +112,7 @@ export const FIELDS = [
   F('minInvestment', 'IPO details', 'Minimum investment', tile('Minimum investment'), yes(/Min\.? Investment\s*\|?\s*₹\s*\d/i), yes(/Min\.? Investment\s*\n?\s*₹\s*\d/i), 'ipos.minInvestment'),
   F('issueSize', 'IPO details', 'Issue size (rupees)', tile('Issue size'), yes(/Issue Size\s*\|?\s*₹\s*[\d,]/i), yes(/Issue Size\s*\|?\s*\n?\s*(Approx )?[\d,.]+ Cr/i), 'ipos.issueSize'),
   F('issueSizeShares', 'IPO details', 'Issue size in shares', has(/Issue size in shares|shares on offer\n\s*[\d,]/i), yes(/[\d,]+ shares\b/i), yes(/[\d,]+ Equity Shares/i)),
+  F('pricePerShare', 'IPO details', 'Price per share (valuation block)', has(/Price per share \|\s*(—\s*\|\s*)?\d/i), yes(/(Price Band|Issue Price)\s*\|?\s*₹\s*\d/i), yes(/Price Band\s*\|?\s*₹\s*\d/i)),
   F('marketCap', 'IPO details', 'Market cap', tile('Market cap'), yes(/Market Cap\s*\|?\s*₹\s*[\d,]/i), never, 'ipos.marketCap'),
   F('faceValue', 'Issue', 'Face value', tile('Face value'), yes(/Face Value\s*\|?\s*₹/i), yes(/Face Value\s*\|?\s*₹/i), 'ipos.faceValue'),
   F('saleType', 'Issue', 'Sale type', tile('Sale type'), yes(/Sale Type\s*\|?\s*\S/i), yes(/Sale Type\s*\|/i)),
