@@ -44,6 +44,7 @@ const DIGIT_COLUMN_CASE_SQL = Object.entries(DIGIT_AFTER_UNDERSCORE_COLUMNS).map
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
 import { classifyNoopWrites, evaluatePullWrite } from './lib/pull-write-noop-checks.mjs';
 import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, evaluateLegacyCeiling, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
+import { judgePlanCoverage } from './lib/pull-plan-coverage-checks.mjs';
 import { collectPullFrozen } from './lib/pull-frozen-checks.mjs';
 import { runCheckAgainstIds } from './lib/run-check.mjs';
 import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runListedSourceNeverAsked, runOcrAmountMagnitude } from './lib/doc-yield-checks.mjs';
@@ -4335,16 +4336,11 @@ async function checkS_e1Source() {
 }
 
 
-// PULL-PLAN: does each IPO carry the plan rows the manifest says it should?
+// PULL-PLAN: does each IPO carry the plan rows the planner would give it?
 // The class it catches is a whole IPO quietly under-planned -- fields that were
 // never scheduled to be asked at all, which no per-row check can see because
-// the row does not exist. Measured while writing this: plan rows per IPO on
-// staging range from 4 to 190 across 78 IPOs.
-//
-// The expected count is NOT a constant. The manifest's `na` array lists the
-// offering types each field does not apply to, so a RIGHTS issue legitimately
-// carries fewer rows than a MAINBOARD IPO. Comparing against a flat 190 would
-// fail every non-ordinary offering for being correct.
+// the row does not exist. Which fields are expected, and why it is not a flat
+// count, is in lib/pull-plan-coverage-checks.mjs.
 async function checkS_pullPlan() {
   let manifest;
   try {
@@ -4354,18 +4350,17 @@ async function checkS_pullPlan() {
       `field-manifest.json not readable: ${e.message}`);
     return;
   }
-  const entries = Object.entries(manifest.fields);
-  const expectedFor = (offeringType) =>
-    entries.filter(([, v]) => !(v.na || []).includes(offeringType)).length;
 
   let rows;
   try {
     rows = await q(
-      `SELECT i.slug, i.offering_type::text AS "offeringType", count(p.id)::int AS "planRows"
+      `SELECT i.slug, i.offering_type::text AS "offeringType", i.segment::text AS segment,
+              i.status::text AS status, to_jsonb(i.listing_exchanges) AS "listingExchanges",
+              array_agg(p.table_name || '.' || p.field_name) FILTER (WHERE p.row_key = '') AS "planKeys"
          FROM ipos i
          LEFT JOIN ipo_field_plan p ON p.ipo_id = i.id
         WHERE i.hidden_at IS NULL AND i.${REAL_IPO} AND i.status IN ('${LIVE_STATUSES.join("','")}')
-        GROUP BY i.slug, i.offering_type
+        GROUP BY i.id
         ORDER BY i.slug`
     );
   } catch (e) {
@@ -4378,20 +4373,17 @@ async function checkS_pullPlan() {
       'no live IPO to measure — an empty population is not a clean plan');
     return;
   }
-  const short = [];
-  for (const r of rows) {
-    const expected = expectedFor(r.offeringType);
-    if (r.planRows < expected) {
-      short.push(`${r.slug}(${r.offeringType}) ${r.planRows}/${expected}`);
-      notify('pull_plan', 'P2', r.slug, 'IPO carries fewer plan rows than its offering type calls for',
-        `${r.planRows} of ${expected} expected for ${r.offeringType}`);
-    }
+  const short = judgePlanCoverage(rows, manifest);
+  const named = (s) => `${s.missing.length} of ${s.expected} (${s.missing.slice(0, 3).join(', ')})`;
+  for (const s of short) {
+    notify('pull_plan', 'P2', s.slug, 'IPO lacks plan rows its offering type calls for',
+      `missing ${named(s)} for ${s.offeringType}`);
   }
   record('pull_plan', 'each live IPO carries the plan rows its offering type calls for',
     short.length === 0 ? 'PASS' : 'FAIL',
     short.length === 0
       ? `${rows.length} live IPO(s) all carry a full plan for their offering type`
-      : `${short.length} of ${rows.length} live IPO(s) under-planned: ${short.slice(0, MAX_OFFENDERS).join('; ')}`);
+      : `${short.length} of ${rows.length} live IPO(s) under-planned: ${short.slice(0, MAX_OFFENDERS).map((s) => `${s.slug} missing ${named(s)}`).join('; ')}`);
 }
 
 
