@@ -25,6 +25,24 @@ def test_damaged_or_ambiguous_cash_row_stays_blank(row):
     assert _cash(row) == []
 
 
+SPLIT = "Net Cash from Operating Activities 12 0.98 (525.01)"
+
+
+def test_split_cash_figure_never_files_its_tail():
+    assert _cash(SPLIT) == []
+
+
+def test_split_cash_figure_is_rejoined_when_printed_whole_elsewhere():
+    note = "Net cash generated from operating activities was Rs 120.98 lakhs in Fiscal 2026."
+    reads = K._rows([(0, CASH + SPLIT + "\n"), (1, CASH + SPLIT + "\n"), (2, note)])
+    assert [r[2] for r in reads if r[0] == "opCashFlow"] == [120.98 * 0.01, -525.01 * 0.01] * 2
+
+
+def test_figure_that_only_matches_the_tail_proves_nothing():
+    assert not [r for r in K._rows([(0, CASH + SPLIT + "\n"), (2, "Capital work 120.98")])
+                                       if r[0] == "opCashFlow"]
+
+
 def _read(metric, value, basis, page):
     return (metric, (2025, 3, 31), value, basis, page, 1, "q", metric == "opCashFlow", False)
 
@@ -102,3 +120,31 @@ def test_two_exact_printings_still_prove_a_disputed_ratio():
              _ronw(year, 55.42, 3)]
     figures, _ = K.read_period_figures([], reads)
     assert figures[(year, None)]["ronw"]["value"] == 55.43
+
+
+SPANNED = "Particulars June 30, 2026 March 31, 2026 March 31, 2025\nParticulars Consolidated Standalone"
+
+
+def _placed(standalone_at):
+    """Three columns centred at 320, 400 and 480; "Consolidated" and "Standalone" centred where given."""
+    words = [(w - 20, w + 20, 10, 16, t) for w, t in (standalone_at[0], standalone_at[1])]
+    words += [(x - 15, x + 15, 30, 36, t) for x, t in ((320, "30.00"), (400, "100.00"), (480, "90.00"))]
+    return {0: words, 1: words}
+
+
+def _spanned(words):
+    pnl = {"unit": "lakhs", "unitStated": True, "metrics": {"revenue": {2026: 100.0, 2025: 90.0}}}
+    text = HEAD + SPANNED + "\n" + ROW
+    return PP.read([(0, text), (1, text)], pnl, words)
+
+
+def test_spanning_basis_label_without_positions_stays_blank():
+    assert _spanned(None) == []
+
+
+def test_spanning_basis_label_over_the_part_column_only_stays_blank():
+    assert _spanned(_placed(((320, "Consolidated"), (440, "Standalone")))) == []
+
+
+def test_spanning_basis_label_covering_the_part_and_newest_year_reads():
+    assert _spanned(_placed(((360, "Consolidated"), (480, "Standalone"))))

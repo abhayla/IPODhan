@@ -48,3 +48,36 @@ def test_part_period_left_of_the_years_still_reads():
 
 def test_years_in_no_order_are_refused():
     assert _read("Fiscal 2026 Fiscal 2024 Fiscal 2025", [120.67, 100.0, 110.0]) is None
+
+
+@pytest.mark.parametrize("heading", [
+    "March 31, 2026 (12 months) March 31, 2025 (12 months) March 31, 2024 (12 months)",
+    "period ended March 31, 2026 period ended March 31, 2025 period ended March 31, 2024",
+    "Twelve months ended March 31, 2026 Twelve months ended March 31, 2025 Twelve months ended March 31, 2024",
+])
+def test_full_year_wording_is_not_a_part_period(heading):
+    assert _read(heading, [120.67, 110.0, 100.0]) == VALUES
+
+
+def _words(part_x):
+    words = []
+    for top, row in ((10, [(300, "March"), (320, "31,"), (335, "2026"), (380, "March"), (400, "31,"), (415, "2025"),
+                           (460, "March"), (480, "31,"), (495, "2024")]),
+                     (20, [(part_x, "September"), (part_x + 40, "30,"), (part_x + 55, "2026")])):
+        words += [(x, x + 12, top, top + 6, text) for x, text in row]
+    return {0: words}
+
+
+def _read_placed(part_x, cells):
+    row = " ".join("%.2f" % c for c in cells)
+    page = (TITLE + "Particulars March 31, 2026 March 31, 2025 March 31, 2024\nSeptember 30, 2026\n"
+            "Revenue from operations %s\nTotal income %s\n" % (row, row))
+    return extract_from_texts([(0, page)], segment="SME", words_by_page=_words(part_x))["metrics"].get("revenue")
+
+
+def test_part_date_placed_left_of_the_years_reads():
+    assert _read_placed(180, [66.0, 120.67, 110.0, 100.0]) == VALUES
+
+
+def test_part_date_placed_right_of_the_years_shifts_nothing():
+    assert _read_placed(540, [120.67, 110.0, 100.0, 66.0]) in (VALUES, None)

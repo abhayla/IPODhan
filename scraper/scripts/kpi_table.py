@@ -75,12 +75,35 @@ _CASH_STATEMENT = re.compile(
     r"(?:restated|summary)[^\n]{0,60}cash\s*flows?", re.I)
 
 
-def _damaged_cash(rest):
-    """A cash flow row whose figures lost a bracket or were cut apart ("7 0.98" for 70.98)."""
+_SPLIT_HEAD = re.compile(r"(?<![\d.,])(\d{1,2})\s+(?=\d[\d,]*\.\d)|(?<![\d.,])\d\s+(?=\(\d[\d,]*\.\d)")
+
+
+def _cash_proof(page_texts):
+    """Every figure the document prints on a line about operating activities."""
+    return {float(f.replace(",", "")) for _page, text in page_texts for line in (text or "").split("\n")
+            if re.search(r"operating\s+activit", line, re.I)
+            for f in re.findall(r"(?<![\d.,])\d[\d,]*\.\d+", _normalize_numbers(line))}
+
+
+def _cash_values(rest, values, proof):
+    """A cash flow row's values, or None when its figures lost a bracket or were cut apart. "12 0.98"
+    is 120.98 only when the document prints 120.98 elsewhere; its tail is never filed."""
     text = _normalize_numbers(rest)
     start = re.search(r"\(?-?\d", text)
     figures = text[start.start():] if start else ""
-    return figures.count("(") != figures.count(")") or bool(re.search(r"(?<![\d.,])\d\s+\(?\d[\d,]*\.\d", figures))
+    if figures.count("(") != figures.count(")"):
+        return None
+    splits = list(_SPLIT_HEAD.finditer(figures))
+    if not splits:
+        return values
+    cut = splits[0]
+    if len(splits) > 1 or cut.start() or cut.group(1) is None:
+        return None
+    tail = re.match(r"\d[\d,]*\.\d+", figures[cut.end():]).group(0)
+    whole = float(cut.group(1) + tail.replace(",", ""))
+    if values[0] != float(tail.replace(",", "")) or whole not in proof:
+        return None
+    return [whole] + values[1:]
 
 
 def _unsigned_outflow(label, values):
@@ -909,6 +932,7 @@ def _rows(page_texts):
     yield from _capitalisation_totals(page_texts, sums)
     yield from sums
     yield from _confirmed_totals(page_texts, issuer, sums)
+    cash_proof = _cash_proof(page_texts)
     for page, text in page_texts:
         if not text or not re.search(r"20\d{2}", text) or _UNRESTATED_SOURCE.search(text):
             continue
@@ -949,7 +973,9 @@ def _rows(page_texts):
                     continue
                 rest = line[m.end():].lstrip("”\"'’)")
                 values = _values(rest, money)
-                if values is None or (money and unit not in UNIT_CRORE) or (key == "opCashFlow" and _damaged_cash(rest)):
+                if values is not None and key == "opCashFlow":
+                    values = _cash_values(rest, values, cash_proof)
+                if values is None or (money and unit not in UNIT_CRORE):
                     continue
                 columns = _header_columns(lines, n, len(values), _STATEMENT_LINES if money else _HEADER_LINES, issuer)
                 if columns is None:

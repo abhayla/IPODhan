@@ -492,7 +492,7 @@ def _align_factory(column_fy, annual_years):
     return align
 
 
-def _parse_pnl_page(text):
+def _parse_pnl_page(text, words=None):
     """Try to parse one candidate P&L page into {unit, years, metrics, align, score}.
 
     Returns None when the page is not a usable P&L data page (no annual header, no
@@ -586,20 +586,55 @@ def _parse_pnl_page(text):
     if prose and interim and _PART_PERIOD.search("\n".join(window)):
         return None
     column_fy = _columns_as_headed(year_header, interim, annual_years)
-    if column_fy is None:
+    if column_fy is None or (words and _part_on_the_right(words, annual_years, year_header)):
         return None
     return _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table)
 
 
 # Words and dates that head a part-period column.
 _PART_HEADING = re.compile(
-    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|\d{1,2})[\s-]*months?\b|\bperiod\s+end(?:ed|ing)\b|"
+    r"\b(?!(?:12|twelve)[\s-]*months?)(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|\d{1,2})[\s-]*months?\b|"
+    r"\bperiod\s+end(?:ed|ing)\b(?!\s*(?:on\s+)?(?:31(?:st)?[\s-]+March|March[\s-]+31))|"
     r"\bhalf[\s-]*year|\bquarter\b|\bstub\b|"
     r"\b(?:January|February|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?!\d)|"
     r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|April|May|June|July|August|September|October|November|December)\b",
     re.I)
 _DECEMBER_DATE = re.compile(
     r"(?:December\s+31(?:st)?,?|\b31(?:st)?\s+December,?)\s*(?:20\d{2})?", re.I)
+
+
+def _part_on_the_right(words, years, header):
+    """True when a part-period date printed under the column heading stands right of its first year column.
+
+    `words` are the page's (x0, x1, top, bottom, text); `header` is the heading the years were read from,
+    so a title sentence naming the same years is never taken for it. Line text alone cannot tell the side.
+    """
+    heading = {re.sub(r"\s", "", line) for line in header.split("\n")}
+    rows = []
+    for word in sorted(words, key=lambda w: (w[2], w[0])):
+        if rows and word[2] - rows[-1][0][2] < 3:
+            rows[-1].append(word)
+        else:
+            rows.append([word])
+    for n, row in enumerate(rows):
+        row = sorted(row)
+        printed = re.sub(r"\s", "", "".join(w[4] for w in row))
+        if not any(printed in line or (line and line in printed) for line in heading if len(line) >= 12):
+            continue
+        columns = {}
+        for w in row:
+            m = re.search(r"20(\d\d)(?:\s?-\s?(\d\d))?", w[4])
+            if m and 2000 + int(m.group(2) or m.group(1)) in years:
+                columns.setdefault(2000 + int(m.group(2) or m.group(1)), w[0])
+        if len(columns) < 2:
+            continue
+        for below in rows[n + 1:n + 3]:
+            below = sorted(below)
+            text = " ".join(w[4] for w in below)
+            for m in _PART_HEADING.finditer(text):
+                if below[text[:m.start()].count(" ")][0] > min(columns.values()):
+                    return True
+    return False
 
 
 def _annual_positions(header, years):
@@ -2132,7 +2167,7 @@ def _without_standalone_statements(page_texts):
     return [(i, "" if bases[i] == {"standalone"} else t) for i, t in page_texts]
 
 
-def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
+def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD", words_by_page=None):
     """Pure core: given [(page_index, text)], return the extracted financials.
 
     Separated from PDF I/O so it can be unit-tested offline on captured page text.
@@ -2163,7 +2198,7 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     #    data rows, and reads the unit from the chosen DATA page (issue #67).
     candidates = []
     for idx, text in page_texts:
-        parsed = _parse_pnl_page(text)
+        parsed = _parse_pnl_page(text, (words_by_page or {}).get(idx))
         if parsed:
             parsed["page"] = idx
             candidates.append(parsed)

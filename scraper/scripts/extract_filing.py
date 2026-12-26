@@ -3974,7 +3974,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # W-148: the segment decides the year-on-year plausibility band — an SME
     # issuer legitimately grows far faster than the mainboard band allows.
     pnl = extract_pnl_from_texts(cleaned, issue_size_rupees=issue_size_rupees,
-                                 segment=segment)
+                                 segment=segment, words_by_page=words_by_page)
     fiscal_years = pnl.get("annualYears") or []
     metrics = pnl.get("metrics") or {}
     # MAJOR-1 (C7): do NOT trust `pnl["unit"]` — the shared module's own detector
@@ -4235,7 +4235,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     figures, _refused = (kpi_table_layout.figures(own_texts, own_words) if words_by_page
                          else kpi_table.period_rows(own_texts))
     figures = [f for f in figures if f["cells"]]
-    figures = part_period_pnl.merge(figures, part_period_pnl.read(own_texts, pnl))
+    figures = part_period_pnl.merge(figures, part_period_pnl.read(own_texts, pnl, own_words))
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
              "period_figures_printed_twice", (True, "%d period(s)" % len(figures)))

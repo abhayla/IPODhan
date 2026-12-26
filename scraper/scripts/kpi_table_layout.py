@@ -624,6 +624,7 @@ def position_rows(pages):
                                 if u in K.UNIT_CRORE)
     usual = units.most_common(1)[0][0] if units else None
     tails = K.page_tails([(p["i"], p["text"]) for p in pages])
+    cash_proof = K._cash_proof([(p["i"], p["text"]) for p in pages])
     for page in pages:
         text = page["text"]
         if not text or not re.search(r"20\d{2}", text) or K._UNRESTATED_SOURCE.search(text):
@@ -679,7 +680,9 @@ def position_rows(pages):
                 if values is None and not money and not _NOT_THE_RATIO.search(rest):
                     # A unit word or a written-out formula between the name and the figures.
                     values = K._values(" ".join(w[4] for w in split_row(patched[n])[1]), money)
-                if values is None or (key == "opCashFlow" and K._damaged_cash(rest)):
+                if values is not None and key == "opCashFlow":
+                    values = K._cash_values(rest, values, cash_proof)
+                if values is None:
                     continue
                 columns = value_columns(split_row(patched[n])[1], money)
                 if columns is None or len(columns) < len(values):
