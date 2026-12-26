@@ -18,7 +18,17 @@ RECORDS = "/mnt/project-files/tokens/"
 NIGHTLY = "/mnt/project-files/checks/nightly-page-check/"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 NOW = dt.datetime.now(dt.timezone.utc)
-RELEASE_BASELINE_SINCE = dt.datetime(2026, 12, 22, tzinfo=dt.timezone.utc)
+BASELINE_FIRST_DAY = dt.datetime(2026, 12, 22, tzinfo=dt.timezone.utc)
+# Deploy job logs are deleted after the repository's retention period (default 90 days, setting not readable
+# from here), and one missing log fails the whole waits section.
+LOG_WINDOW = dt.timedelta(days=30)
+
+
+def log_window_start(now):
+    return max(BASELINE_FIRST_DAY, now - LOG_WINDOW)
+
+
+RELEASE_BASELINE_SINCE = log_window_start(NOW)
 TOKEN_WINDOW_START = dt.datetime(2026, 12, 24, tzinfo=dt.timezone.utc)
 PAGE_CAP = 30
 FAILED = []
@@ -197,38 +207,48 @@ def pr_numbers(rec):
     return found
 
 
-def pass_times(paths):
-    """PR number to its PASS times, then the oldest and newest record times."""
-    found, read, oldest, newest, by_write = {}, 0, None, None, 0
-    no_pr, no_time = [], []
+def review_docs(paths):
+    """Each record once, however often its page was passed; an older copy never beats a newer version."""
+    docs = {}
     for path in paths:
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
                     continue
                 doc = json.loads(line)
-                rec = doc["data"]
-                read += 1
-                at, day = review_time(rec.get("date")), review_day(rec.get("date"))
-                wrote = when(doc["updatedAt"]) if doc.get("version") == 1 and doc.get("updatedAt") else None
-                if not at and day and wrote and wrote.astimezone(IST).date() == day:
-                    at, fallback = wrote, True
-                else:
-                    fallback = False
-                seen = at or (dt.datetime.combine(day, dt.time(), IST) if day else None)
-                oldest, newest = (min(filter(None, (oldest, seen)), default=None), max(filter(None, (newest, seen)), default=None))
-                if rec.get("stage") == "D" or rec.get("verdict") != "PASS":
-                    continue
-                numbers = pr_numbers(rec)
-                label = doc.get("id") or rec.get("id") or "?"
-                if not numbers:
-                    no_pr.append(label)
-                elif not at:
-                    no_time.append(label)
-                else:
-                    by_write += fallback
-                    for number in numbers:
-                        found.setdefault(number, []).append(at)
+                key = doc.get("id") or doc["data"].get("id") or line
+                if key not in docs or doc.get("version", 0) > docs[key].get("version", 0):
+                    docs[key] = doc
+    return docs.values()
+
+
+def pass_times(paths):
+    """PR number to its PASS times, then the oldest and newest record times."""
+    found, read, oldest, newest, by_write = {}, 0, None, None, 0
+    no_pr, no_time = [], []
+    for doc in review_docs(paths):
+        rec = doc["data"]
+        read += 1
+        at, day = review_time(rec.get("date")), review_day(rec.get("date"))
+        wrote = when(doc["updatedAt"]) if doc.get("version") == 1 and doc.get("updatedAt") else None
+        if not at and day and wrote and wrote.astimezone(IST).date() == day:
+            at, fallback = wrote, True
+        else:
+            fallback = False
+        seen = at or (dt.datetime.combine(day, dt.time(), IST) if day else None)
+        oldest, newest = (min(filter(None, (oldest, seen)), default=None), max(filter(None, (newest, seen)), default=None))
+        if rec.get("stage") == "D" or rec.get("verdict") != "PASS":
+            continue
+        numbers = pr_numbers(rec)
+        label = doc.get("id") or rec.get("id") or "?"
+        if not numbers:
+            no_pr.append(label)
+        elif not at:
+            no_time.append(label)
+        else:
+            by_write += fallback
+            for number in numbers:
+                found.setdefault(number, []).append(at)
     print(f"{read} review records read, oldest {ist(oldest) if oldest else 'undated'}, newest {ist(newest) if newest else 'undated'}; "
           f"{len(no_pr) + len(no_time)} PASS records skipped: {len(no_pr)} name no PR number {no_pr[-5:]}, "
           f"{len(no_time)} have no time of day {no_time[-5:]}; {by_write} timed from the record's first write "
@@ -316,7 +336,7 @@ def waits(prs, reviews):
         hours = [h for _, h in found if h is not None]
         print(f"release {this[1][:9]} {ist(this[2])} {this[3]} run {this[4]}: {len(found)} PRs, median wait "
               f"{statistics.median(hours):.1f} h" if hours else f"release {this[1][:9]} {ist(this[2])} {this[3]} run {this[4]}: {len(found)} PRs")
-    for label, chosen in (("LAST 3 RELEASES", per_release[-3:]), ("all releases since 22 Dec", per_release)):
+    for label, chosen in (("LAST 3 RELEASES", per_release[-3:]), (f"all releases since {RELEASE_BASELINE_SINCE:%d %b}", per_release)):
         hours = [h for _, found in chosen for _, h in found if h is not None]
         unseen = [n for _, found in chosen for n, h in found if h is None]
         if not hours:

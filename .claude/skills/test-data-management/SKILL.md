@@ -22,7 +22,6 @@ triggers:
 Patterns for creating, managing, and maintaining test data in Python and TypeScript.
 **Stack scope:** Python (factory_boy, Faker) and TypeScript (Fishery, @faker-js/faker).
 For Kotlin/Android test data patterns, use `/android-test-patterns` instead.
-For pytest fixture mechanics (scope, yield, autouse), see `/pytest-dev`.
 
 **Install:** `pip install factory-boy faker` (Python) / `npm install fishery @faker-js/faker` (TypeScript)
 
@@ -243,8 +242,7 @@ class OrderBuilder {
 
 ## Fixture Files
 
-Static data files (JSON/YAML) for test reference data. These are NOT pytest fixture functions —
-for `@pytest.fixture` mechanics (scope, yield, autouse, conftest), see `/pytest-dev`.
+Static data files (JSON/YAML) for test reference data. These are NOT pytest fixture functions.
 
 ### Organization Convention
 
@@ -384,7 +382,6 @@ Only set fields relevant to the assertion; let factories handle the rest.
 
 ## See Also
 
-- `/pytest-dev` — pytest fixture mechanics (scope, yield, autouse, conftest)
 - `/tdd-failing-test-generator` — generates factory stubs as part of the TDD red phase
 - `/integration-test` — database container setup and session management
 - `/android-test-patterns` — Kotlin/Android test data patterns
