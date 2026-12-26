@@ -1619,6 +1619,7 @@ jobs:
           tests/integration/repair-listing-venues.integration.test.ts
           tests/integration/repair-details-exchanges.integration.test.ts
           tests/integration/correct-field.integration.test.ts
+          tests/integration/withdrawal-job.integration.test.ts
           tests/integration/listed-exchange-sync.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts

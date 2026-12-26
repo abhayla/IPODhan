@@ -71,6 +71,8 @@ export interface WithdrawalJobResult {
   failed: string[];
 }
 
+const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as Partial<Redis> as Redis;
+
 const isCgPage = (url: string | null): url is string => !!url && url.startsWith('https://www.chittorgarh.com/ipo/');
 
 async function pageUrlFromList(companyName: string): Promise<string | null> {
@@ -80,12 +82,10 @@ async function pageUrlFromList(companyName: string): Promise<string | null> {
 }
 
 async function writeStatusToDb(c: WithdrawalCandidate, status: 'WITHDRAWN' | 'CLOSED', lineage: Record<string, unknown>): Promise<boolean> {
-  const noCache = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as unknown as Redis;
-  const written = await db.transaction(async (txRaw) => {
-    const tx = txRaw as unknown as typeof db;
-    const { dropped } = await new IPORepository(tx, noCache).updateReportingHolds(c.id, { status }, { honourProtection: { source: 'withdrawal-job' }, door: 'ipo-repository.update:status' });
+  const written = await db.transaction(async (tx) => {
+    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(c.id, { status }, { honourProtection: { source: 'withdrawal-job' }, door: 'ipo-repository.update:status' });
     if (dropped.includes('status')) return false;
-    await new FieldSourcesRepository(tx, noCache).trackFieldUpdate({
+    await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
       ipoId: c.id, tableName: 'ipos', fieldName: 'status', source: 'CHITTORGARH',
       previousValue: c.status, previousSource: null, dataLineage: lineage, updatedBy: 'withdrawal-job',
     });
