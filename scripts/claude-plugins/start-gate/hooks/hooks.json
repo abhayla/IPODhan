@@ -4,7 +4,7 @@
       {
         "matcher": "mcp__hearthbot__(start_thread|message_thread)$",
         "hooks": [
-          { "type": "command", "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/start_gate.py\" pre", "timeout": 20 }
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/start_gate.py\" pre || exit 1", "timeout": 20 }
         ]
       }
     ],
@@ -12,7 +12,7 @@
       {
         "matcher": "mcp__.*__db_(get|write)$",
         "hooks": [
-          { "type": "command", "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/start_gate.py\" post", "timeout": 20 }
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/start_gate.py\" post || exit 1", "timeout": 20 }
         ]
       }
     ]

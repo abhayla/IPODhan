@@ -17,11 +17,13 @@ RULES = ["wrong-value", "delivery-first", "module3", "monday-five", "unproven-va
          "scheduled-checks", "docs-first", "delivery", "token-limit", "start-gate"]
 KINDS = ["new-fix", "continue", "wrong-value", "release", "handover", "process", "spec", "measure", "info"]
 NEVER_HELD = ("wrong-value", "release", "handover")  # an unrecorded row only warns for these
-PREFIX = re.compile(r"^\s*(ANSWER|STATUS|INFO|HANDOVER)\b", re.I)
+PREFIX = re.compile(r"^\s*(ANSWER|STATUS|INFO|HANDOVER):", re.I)
 WIDEN = re.compile(r"\b(widen|extend|expand|broaden)\w*\b|\bin addition\b|\bas well as\b"
                    r"|\balso\s+(fix|add|build|cover|apply|include|handle|change|do|start)\b", re.I)
 SCOPE = re.compile(r"\b(?:all|every)\s+(?:[\w-]+\s+){0,2}IPOs?\b", re.I)
-PAGE = re.compile(r"^https://((www|staging)\.)?ipodhan\.com/\S+$")
+# an instruction that names a whole class of IPOs; a plain answer that only mentions them is not one
+ORDER = re.compile(r"\b(apply|extend|run|roll|add|cover|include|build|fix|change|do)\b[^.?!\n]{0,60}?" + SCOPE.pattern, re.I)
+PAGE = re.compile(r"^https://(www\.)?ipodhan\.com(/\S*)?$")
 FORMAT = ('Put one line in the message: GATE kind=<%s> rule=<name> row=<tracker row>, plus page=<url> proof="..." '
           "for a wrong value, plus except=D<n> for an approved exception." % "|".join(KINDS))
 
@@ -69,7 +71,8 @@ def parse(text):
     line = re.search(r"^[\s`*>-]*GATE[ :]+(.*?)[`*\s]*$", text, re.M)
     if not line:
         return None
-    return {k.lower(): quoted or bare for k, quoted, bare in re.findall(r'(\w+)=(?:"([^"]*)"|([^\s"]+))', line[1])}
+    fields = line[1].replace("\u201c", '"').replace("\u201d", '"')
+    return {k.lower(): quoted or bare for k, quoted, bare in re.findall(r'(\w+)=(?:"([^"]*)"|([^\s"]+))', fields)}
 
 
 def facts_problem(c):
@@ -91,7 +94,7 @@ def facts_problem(c):
 
 def known_row(row):
     facts = read_json(os.path.join(ROOT, "facts.json"), {})
-    if isinstance(facts, dict) and row in (facts.get("rows") or []):
+    if isinstance(facts, dict) and isinstance(facts.get("rows"), list) and row in facts["rows"]:
         return True
     try:
         with open(os.path.join(ROOT, "rows.txt"), encoding="utf-8") as f:
@@ -123,7 +126,7 @@ def judge(tool, gate, text, c):
     if kind == "info":
         if tool != "message_thread":
             return no("kind=info is for messages only; a new thread is never an answer. " + FORMAT)
-        if WIDEN.search(text):
+        if WIDEN.search(text) or ORDER.search(text):
             return no("This reads as an instruction that widens work, not an answer. Send it with kind=continue, "
                       "new-fix or an approved except=D<n>.")
         return None, "", gate
@@ -145,6 +148,10 @@ def judge(tool, gate, text, c):
         return no("kind=continue is for a message to a running thread. A new thread is new-fix or handover.")
 
     approved = None
+    covering = [d for d, e in (c.get("exceptions") or {}).items() if row in e.get("rows", [])]
+    if covering and not exc and kind not in NEVER_HELD:
+        return no(f"Row {row} runs under an approved exception, so name it: except={covering[0]}. "
+                  f'{covering[0]} approved only this: "{c["exceptions"][covering[0]].get("words", "")}"')
     if exc:
         approved = (c.get("exceptions") or {}).get(exc)
         if not approved:
@@ -158,7 +165,7 @@ def judge(tool, gate, text, c):
         if wider:
             return no(f'"{wider[0]}" widens the approval. {shown}. Anything wider needs a new approval from Abhay.')
         notes.append(shown + ". Do nothing wider.")
-    elif kind == "continue" and WIDEN.search(text):
+    elif kind == "continue" and (WIDEN.search(text) or SCOPE.search(text)):
         return no("This widens the work. Widened work is a new-fix, or needs an approved except=D<n>.")
 
     if kind == "wrong-value":

@@ -117,7 +117,7 @@ test('wrong live value, release and handover are never blocked by facts or an un
   assert.equal(p.start('GATE kind=release rule=delivery row=C40').denied, false);
   assert.equal(p.msg('GATE kind=handover row=C40\nTake over branch claude/x, extend nothing.').denied, false);
   assert.equal(p.msg('HANDOVER: branch claude/x at abc123, next step one line.').denied, false);
-  assert.equal(p.start('HANDOVER from the old thread: row E-x, branch claude/x.').denied, false);
+  assert.equal(p.start('HANDOVER: from the old thread, row E-x, branch claude/x.').denied, false);
 });
 
 test('a wrong live value needs its page and its proof', () => {
@@ -188,4 +188,56 @@ test('the plugin declares hooks on the two thread tools and the tracker calls', 
   const post = new RegExp(hooks.PostToolUse[0].matcher);
   assert.ok(post.test('mcp__claude-artifacts__db_get') && post.test('mcp__claude-artifacts__db_write'));
   assert.equal(JSON.parse(readFileSync(join(plugin, '.claude-plugin/plugin.json'), 'utf8')).name, 'start-gate');
+});
+
+test('review SG-1: leaving except= out does not escape an exception or a scope check', () => {
+  const p = project();
+  const wide = 'Apply the guard to all postponed IPOs.';
+  const onRow = (kind) => `GATE kind=${kind} rule=four-fixes row=E-utazzo-dates-conflict\n`;
+  for (const kind of ['continue', 'new-fix', 'process']) {
+    const r = p.msg(onRow(kind) + wide);
+    assert.equal(r.denied, true, kind);
+    assert.match(r.why, /except=D170/, kind);
+  }
+  assert.equal(p.msg(`GATE kind=continue rule=four-fixes row=E-x\n${wide}`).denied, true);
+  assert.equal(p.msg(`ANSWER: ${wide}`).denied, true);
+  assert.equal(p.msg('ANSWER: the count covers all 56 IPOs.').denied, false);
+  assert.equal(p.msg(`${onRow('handover')}Branch claude/x.`).denied, false);
+});
+
+test('review SG-2 and SG-6: the home page is a live page, staging is not; curly quotes work', () => {
+  const p = project();
+  const wrong = (page, proof = '"home shows a wrong count"') =>
+    p.start(`GATE kind=wrong-value rule=wrong-value row=E-x page=${page} proof=${proof}`);
+  assert.equal(wrong('https://ipodhan.com/').denied, false);
+  assert.equal(wrong('https://ipodhan.com').denied, false);
+  assert.equal(wrong('https://www.ipodhan.com/ipos/a', '\u201chome shows a wrong count\u201d').denied, false);
+  assert.equal(wrong('https://staging.ipodhan.com/ipos/a').denied, true);
+  assert.equal(wrong('https://ipodhan.com.evil.example/').denied, true);
+});
+
+test('review SG-3: a sentence that merely begins with a prefix word is not a prefix', () => {
+  const p = project();
+  assert.equal(p.start('Handover page: build a new lot size fix').denied, true);
+  assert.equal(p.msg('Status page is broken, build a new lot size fix').denied, true);
+  assert.equal(p.msg('Answer this by building the fix.').denied, true);
+});
+
+test('review SG-4: a missing or unrunnable script never exits 2, which would block the call', () => {
+  const hooks = JSON.parse(readFileSync(join(plugin, 'hooks/hooks.json'), 'utf8')).hooks;
+  const broken = mkdtempSync(join(tmpdir(), 'broken-'));
+  for (const event of ['PreToolUse', 'PostToolUse']) {
+    const command = hooks[event][0].hooks[0].command;
+    const r = spawnSync('sh', ['-c', command], { input: '{}', env: { PATH: process.env.PATH, CLAUDE_PLUGIN_ROOT: broken }, encoding: 'utf8' });
+    assert.notEqual(r.status, 2, event);
+    const real = spawnSync('sh', ['-c', command], { input: '{}', env: { PATH: process.env.PATH, CLAUDE_PLUGIN_ROOT: plugin, START_GATE_ROOT: broken }, encoding: 'utf8' });
+    assert.equal(real.status, 0, event);
+  }
+});
+
+test('review SG-5: facts rows of the wrong type are ignored, not trusted and not a crash', () => {
+  for (const rows of [5, 'E-x-and-more']) {
+    const p = project({ facts: { ...FRESH(), rows } });
+    assert.equal(p.start(fix).denied, true, String(rows));
+  }
 });
