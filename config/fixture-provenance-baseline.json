@@ -278,6 +278,7 @@
     "scraper/tests/fixtures/listing/report25-mainboard-2026-all-segment.json",
     "scraper/tests/fixtures/matangi-rhp-cover-page.json",
     "scraper/tests/fixtures/monomark-advert-page-ocr.json",
+    "scraper/tests/fixtures/monomark-rhp-banker-pages.json",
     "scraper/tests/fixtures/nse/all-upcoming-issues.live-2026-10-03.json",
     "scraper/tests/fixtures/nse/deepa-demand.json",
     "scraper/tests/fixtures/nse/holiday-master-trading-2026-10-02.json",
