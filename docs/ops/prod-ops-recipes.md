@@ -1263,3 +1263,17 @@ routed to `[]`; its key `NOTIFIER_KEY_IPODHAN_ALERT_DRILL` is in `/root/notifier
 **Read back (read-only):** `ssh -o BatchMode=yes rfp-vps 'grep -n "ipodhan-alert-drill" -A6 /root/notifier/config.yaml; curl -s http://127.0.0.1:3300/health'`
 
 **Undo:** restore both backups and `pm2 restart notifier --update-env`. Note: config.yaml has no trailing newline; append with a leading newline.
+
+## 18. Release brief: every release check in one run (D150, 2026-12-26)
+
+```bash
+# candidate = the full sha staging serves; ref = a branch whose head is that sha
+gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
+```
+
+- About 20 to 40 minutes (my estimate until the first real run). It starts the pre-flight (only if no pass under 24 h
+  exists), the reference comparison (production, then staging) and both audit readings, then runs audit:prod and the
+  value check, and prints the brief ending in GO-READY or the failing checks. It never deploys.
+- While it runs, start no deploy: the audit readings share each slot's deploy queue, where a newer waiting run cancels
+  an older waiting one.
+- `-f read_only=true` starts nothing and reads only what exists (a dry run; never GO-READY).

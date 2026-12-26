@@ -5,7 +5,7 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.2.0" (group+script 2026-12-19; R11 2026-12-18; 2.0.0 2026-12-16)
+version: "2.3.0" (release brief 2026-12-26, D150; group+script 2026-12-19; R11 2026-12-18; 2.0.0 2026-12-16)
 
 Why: a reviewer shown only the author's choice agrees with wrong fixes
 Opus is called once per PR GROUP (1-3 related PRs, combined diff) and once per release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
@@ -144,8 +144,8 @@ above and the code disagree; `scripts/ci/tests/review-mechanical.test.mjs` cover
 `final_review=ROLLBACK@<sha12>` plus a written `preflight_waiver` (20+ chars).
 
 ## R11 - REL reads intersections only
-R already reviewed each PR's diff. REL reads `node scripts/ci/release-overlap.mjs <prod sha> <candidate>` output: files touched by
-2+ PRs, flag/env differences, staging proof, migration order, rollback plan; plus the diff of any UNREVIEWED PR.
+R already reviewed each PR's diff. REL reads the release brief (`release-brief.yml`), plus the diff of any UNREVIEWED PR.
+No brief, or a failing check the coordinator has not answered in writing, is `NO-GO`. It replaces no deploy gate.
 
 ## CRITICAL RULES
 - MUST run R once per non-exempt PR group (not scriptOnly PRs), and REL on every prod release exactly once.

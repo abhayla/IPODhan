@@ -34,29 +34,58 @@ export function unreviewed(prs, bodies) {
   return prs.filter((n) => !(hasOpusPass(bodies[n]) || isExemptBody(bodies[n])));
 }
 
-function git(args) {
-  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+function git(args, cwd) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
-export function readCommits(prodSha, head) {
-  const out = git(['log', '--no-merges', '--format=%x00%H%x01%s', '--name-only', `${prodSha}..${head}`]);
+// A group merge puts its members on main as ordinary commits under one merge commit, so the release is read
+// along main's own line: each entry is one unit that landed (a squash or a merge), with all its files.
+export function prOfSubject(subject) {
+  const m = /^Merge pull request #(\d+)\b/.exec(subject);
+  return m ? Number(m[1]) : prNumber(subject);
+}
+
+export function readCommits(prodSha, head, cwd = process.cwd()) {
+  const out = git(['log', '--first-parent', '--diff-merges=first-parent', '--format=%x00%H%x01%s', '--name-only', `${prodSha}..${head}`], cwd);
   const commits = [];
   for (const block of out.split('\0').slice(1)) {
     const [header, ...rest] = block.split('\n');
     const [sha, subject] = header.split('\x01');
-    commits.push({ sha, pr: prNumber(subject), subject, files: rest.filter(Boolean) });
+    commits.push({ sha, pr: prOfSubject(subject), subject, files: rest.filter(Boolean) });
   }
   return commits;
 }
 
-function prBody(n) {
-  try {
-    return JSON.parse(execFileSync('gh', ['api', `repos/abhayla/IPODhan/pulls/${n}`], { encoding: 'utf8' })).body ?? '';
-  } catch (err) {
-    console.error(`PR #${n} body unreadable (${err.message.split('\n')[0]}): counted as UNREVIEWED`);
-    return '';
-  }
+export function releaseShas(prodSha, head, cwd = process.cwd()) {
+  return new Set(git(['rev-list', `${prodSha}..${head}`], cwd).split('\n').filter(Boolean));
 }
+
+// pulls: closed PRs from the REST list. A PR is in the release when its head or merge commit is, which also
+// finds the members of a group merge (they have no commit of their own on main), merged or closed.
+export function pullsInRelease(pulls, shas) {
+  return pulls
+    .filter((p) => shas.has(p.head?.sha) || (p.merged_at && shas.has(p.merge_commit_sha)))
+    .sort((a, b) => a.number - b.number);
+}
+
+// getPage(n) returns page n (1-based, 100 per page) of closed PRs, newest update first. A PR merged after
+// sinceIso was updated after it, so paging stops at the first page that reaches older updates.
+export async function closedPullsSince(getPage, sinceIso) {
+  const all = [];
+  for (let page = 1; page <= 30; page += 1) {
+    const batch = await getPage(page);
+    all.push(...batch);
+    if (batch.length < 100 || batch[batch.length - 1].updated_at < sinceIso) return all;
+  }
+  throw new Error(`more than 3000 closed PRs since ${sinceIso}: the release range is not credible`);
+}
+
+export function commitTimeIso(sha, cwd = process.cwd()) {
+  return new Date(git(['show', '-s', '--format=%cI', sha], cwd).trim()).toISOString();
+}
+
+const ghPage = (page) =>
+  JSON.parse(execFileSync('gh', ['api', `repos/abhayla/IPODhan/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
 
 async function main() {
   const [prodSha, head = 'origin/main'] = process.argv.slice(2);
@@ -67,8 +96,9 @@ async function main() {
   const all = readCommits(prodSha, head);
   const noPr = all.filter((c) => c.pr === null).map((c) => c.sha.slice(0, 12));
   const commits = all.filter((c) => c.pr !== null);
-  const prs = [...new Set(commits.map((c) => c.pr))].sort((a, b) => a - b);
-  const bodies = Object.fromEntries(prs.map((n) => [n, prBody(n)]));
+  const pulls = pullsInRelease(await closedPullsSince(ghPage, commitTimeIso(prodSha)), releaseShas(prodSha, head));
+  const prs = [...new Set([...commits.map((c) => c.pr), ...pulls.map((p) => p.number)])].sort((a, b) => a - b);
+  const bodies = Object.fromEntries(pulls.map((p) => [p.number, p.body ?? '']));
   console.log(`PRS ${prs.length}: ${prs.map((n) => `#${n}`).join(' ')}`);
   console.log(`COMMITS_WITHOUT_PR ${noPr.length}: ${noPr.join(' ') || 'none'}`);
   const ov = overlaps(commits);
