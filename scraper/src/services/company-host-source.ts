@@ -30,7 +30,7 @@ import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { registrars } from '@ipodhan/shared/db/schema';
-import { classifyByTitle, fileNameFromUrl, isAbridgedSummaryName } from './document-classifier.js';
+import { classifyByTitle, classifyOfferDocumentCover, fileNameFromUrl, isAbridgedSummaryName } from './document-classifier.js';
 import type { DocumentType } from './document-types.js';
 import { loadDownloadAllowlist } from '../config/download-allowlist-loader.js';
 
@@ -670,6 +670,47 @@ export function isVerifierUrl(value: string | null | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+/** OD-375: the only third-party hosts whose own copy of a final offer document may stand in. */
+export const THIRD_PARTY_COPY_HOSTS = ['chittorgarh.net', 'chittorgarh.com'];
+/** The fields of Chittorgarh's embedded page data that name a final offer document. A draft is not one. */
+const COPY_FIELDS: Record<string, DocumentType> = { final_prospectus: 'PROSPECTUS', prospectus_rhp: 'RHP' };
+
+function isThirdPartyCopyUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    const host = parsed.hostname.toLowerCase();
+    return parsed.protocol === 'https:' && parsed.port === '' &&
+      THIRD_PARTY_COPY_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * OD-375: the copies of the RHP or Prospectus that the IPO's own Chittorgarh page hosts itself. The page
+ * prints them in its embedded data rather than as anchors, so both are read.
+ */
+export function extractThirdPartyCopyLinks(html: string, pageUrl: string): CompanyHostLink[] {
+  if (!html || typeof html !== 'string') return [];
+  const out: CompanyHostLink[] = [];
+  for (const m of html.matchAll(/\\?"(final_prospectus|prospectus_rhp)\\?":\s*\\?"(https:[^"\\]+\.pdf)\\?"/gi)) {
+    out.push({ url: m[2], text: m[1], docType: COPY_FIELDS[m[1].toLowerCase()] });
+  }
+  out.push(...parseCompanyHostLinks(html, pageUrl).filter((l) => l.docType === 'RHP' || l.docType === 'PROSPECTUS'));
+  const seen = new Set<string>();
+  return out.filter((l) => {
+    // A single PDF only: a zip would bring members that skip the copy checks.
+    if (seen.has(l.url) || !isThirdPartyCopyUrl(l.url) || !/\.pdf$/i.test(new URL(l.url).pathname) || /abridged/i.test(fileNameFromUrl(l.url))) return false;
+    seen.add(l.url);
+    return true;
+  });
+}
+
+/** OD-375: a copy's type comes from a page field name, so its own cover title must say the same. */
+export function thirdPartyCopyCoverIs(coverText: string, docType: DocumentType): boolean {
+  return classifyOfferDocumentCover(coverText) === docType;
 }
 
 /**
