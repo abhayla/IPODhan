@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { LOOKBACK_DAYS, WRITES_SQL, format, ipoSlugsIn, isProdApply, isRecent, istDay, repairWorkflows, summarise } from '../ops/hand-repair-count.mjs';
+import { WATCHED } from '../ops/scheduled-staleness.mjs';
 
 const open = new Map([['new-co', '2026-12-10'], ['old-co', '2025-12-17'], ['coming-co', '2026-12-28']]);
 
@@ -83,4 +84,10 @@ test('every workflow with an apply input is on the repair list', () => {
 test('the floor reading keeps one job: its readers take the first job for the floor verdict', () => {
   const jobs = readFileSync('.github/workflows/floor-reading.yml', 'utf8').split(/^jobs:\s*$/m)[1];
   assert.deepEqual(jobs.match(/^ {2}[a-z][a-z0-9_-]*:\s*$/gm).map((j) => j.trim()), ['floor:']);
+});
+
+test('the daily count runs on a schedule that the staleness check watches', () => {
+  const entry = WATCHED.find((w) => w.file === 'hand-repair-count.yml');
+  assert.equal(entry?.maxAgeHours, 26);
+  assert.match(readFileSync(new URL('../../.github/workflows/hand-repair-count.yml', import.meta.url), 'utf8'), /cron:/);
 });
