@@ -1,4 +1,5 @@
 """Tests for scripts/ci/live-value-check.py (row E-live-values-before-review). Stdlib only: no database, no network."""
+import base64
 import contextlib
 import datetime as dt
 import hashlib
@@ -267,6 +268,74 @@ class Download(unittest.TestCase):
             with open(out, 'rb') as fh:
                 self.assertEqual(fh.read(), b'the prospectus')
             self.assertIn('fingerprint differs', lvc.download('file://' + src, hashlib.sha256(b'gone').hexdigest(), out))
+
+
+class ServerCopies(unittest.TestCase):
+    PDF = b'%PDF-1.7 ' + bytes(range(256)) * 50
+    SHA = hashlib.sha256(PDF).hexdigest()
+    WORKFLOW = os.path.join(HERE, '..', '..', '..', '.github', 'workflows', 'document-copies-read.yml')
+
+    def script(self):
+        with open(self.WORKFLOW, encoding='utf-8') as fh:
+            block = fh.read().split('        run: |\n', 1)[1]
+        return '\n'.join(line[10:] for line in block.split('\n'))
+
+    def run_workflow(self, root, shas):
+        return subprocess.run(['bash', '-c', self.script()], capture_output=True, text=True,
+                              env={**os.environ, 'SHAS': ','.join(shas), 'ROOT': root, 'MAX_TOTAL_MB': '100'})
+
+    def store(self, root, data):
+        d = os.path.join(root, 'shared', 'prospectus', 'prod', 'ipo-1')
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, f'RHP-{self.SHA[:8]}.pdf'), 'wb') as fh:
+            fh.write(data)
+
+    def test_workflow_prints_what_the_script_reads_back_and_no_server_path(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.store(root, self.PDF)
+            absent = 'a' * 64
+            p = self.run_workflow(root, [self.SHA, absent])
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertNotIn(root, p.stdout)
+            log = ''.join(f'2026-12-27T06:00:00.1234567Z {x}\n' for x in p.stdout.split('\n'))
+            got, why = lvc.parse_copies(log, [self.SHA, absent])
+            self.assertEqual(got, {self.SHA: self.PDF})
+            self.assertEqual(why, {absent: lvc.NO_COPY})
+
+    def test_a_stored_file_with_other_bytes_is_not_printed(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.store(root, b'another file')
+            self.assertEqual(self.run_workflow(root, [self.SHA]).stdout.strip(), f'DOCMISSING {self.SHA}')
+
+    def test_anything_but_fingerprints_is_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(self.run_workflow(root, ['../../etc/passwd']).returncode, 1)
+
+    def test_a_damaged_or_cut_off_copy_is_never_accepted(self):
+        damaged = f'DOCBEGIN {self.SHA}\n{base64.b64encode(self.PDF[:-1]).decode()}\nDOCEND {self.SHA}\n'
+        cut = f'DOCBEGIN {self.SHA}\n{base64.b64encode(self.PDF).decode()}\n'
+        for log in (damaged, cut):
+            self.assertEqual(lvc.parse_copies(log, [self.SHA])[0], {})
+
+    def test_a_failed_download_takes_the_server_copy_else_stays_unjudged_with_its_reason(self):
+        absent = 'a' * 64
+        log = f'DOCBEGIN {self.SHA}\n{base64.b64encode(self.PDF).decode()}\nDOCEND {self.SHA}\nDOCMISSING {absent}\n'
+        asked = []
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            path = os.path.join(d, 'a', 'RHP.pdf')
+            wanted = [(('a', 'RHP'), 'u', self.SHA, 100, path), (('b', 'RHP'), 'u', absent, 100, os.path.join(d, 'b', 'RHP.pdf'))]
+            why = lvc.obtain_documents(wanted, fetch=lambda batch: asked.append(batch) or log, get=lambda *a: 'download failed: reset')
+            self.assertEqual(why, {('b', 'RHP'): f'download failed: reset; {lvc.NO_COPY}'})
+            self.assertEqual(asked, [[self.SHA, absent]])
+            with open(path, 'rb') as fh:
+                self.assertEqual(fh.read(), self.PDF)
+            # a copy already held and matching is neither downloaded nor asked for again
+            self.assertEqual(lvc.obtain_documents(wanted[:1], fetch=self.fail, get=self.fail), {})
+
+    def test_batches_fit_one_job_log(self):
+        mb = 1024 * 1024
+        self.assertEqual(lvc.copy_batches({'a': 40 * mb, 'b': 25 * mb, 'c': 5 * mb}), [['a'], ['b', 'c']])
+        self.assertEqual([len(b) for b in lvc.copy_batches({str(i): 1 for i in range(10)})], [8, 2])
 
 
 class Snapshot(unittest.TestCase):

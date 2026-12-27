@@ -29,6 +29,13 @@ rows and every `field_sources` row (which source wrote each value, when, and the
 it replaced) from the chosen slot's database, inside one READ ONLY transaction that is
 rolled back. Use it to find the cause of a wrong stored value before fixing its class.
 
+### Stored document copies (`document-copies-read.yml`)
+
+Manual, read-only. For up to 8 sha256 fingerprints it prints the server's stored copy of that offer
+document, base64, into the job log, only when the file's bytes have that fingerprint. Used by
+`scripts/ci/live-value-check.py` for documents a cloud session cannot download; the script deletes the
+run's logs after reading them. No database, no write.
+
 ### Listing existence readings (`listing-existence-readings.yml`)
 
 Manual, read-only (`slot=staging|prod`, default prod). Lists every LISTED IPO that rests on the 30-day
