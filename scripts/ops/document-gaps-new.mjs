@@ -243,8 +243,19 @@ export function report(lists, { now = new Date(), maxAgeHours = MAX_AGE_HOURS } 
   return { code: old ? 1 : 0, found: found.length, overdue: overdue.length, text: [...head, ...lines].join('\n') };
 }
 
+// A newer gh (the Actions runner's) refuses a log holding colour codes without this flag; an older one rejects the flag.
+function readLog(gh, jobId) {
+  const path = `actions/jobs/${jobId}/logs`;
+  try {
+    return gh(path);
+  } catch (err) {
+    if (!String(err.stderr).includes('--allow-escape-sequences')) throw err;
+    return gh(path, '--allow-escape-sequences');
+  }
+}
+
 function fetchLists() {
-  const gh = (path) => execFileSync('gh', ['api', `repos/${REPO}/${path}`], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+  const gh = (path, ...flags) => execFileSync('gh', ['api', `repos/${REPO}/${path}`, ...flags], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
   // Scheduled runs always read production; a run started by hand may have read staging.
   const { workflow_runs: runs } = JSON.parse(gh(`actions/workflows/${WORKFLOW}/runs?event=schedule&status=completed&per_page=7`));
   const lists = [];
@@ -252,7 +263,7 @@ function fetchLists() {
     let log = '';
     try {
       const [job] = JSON.parse(gh(`actions/runs/${run.id}/jobs`)).jobs;
-      if (job) log = gh(`actions/jobs/${job.id}/logs`);
+      if (job) log = readLog(gh, job.id);
     } catch (err) {
       log = `REFUSED: the log of run ${run.id} could not be read: ${String(err.stderr || err.message).split('\n')[0]}`;
     }
