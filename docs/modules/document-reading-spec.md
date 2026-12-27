@@ -805,15 +805,15 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `pe` P/E
 - **Means:** Upper price / latest full-year diluted EPS, computed at read time.
 - **Printed or calculated:** Calculable: upper price / diluted EPS of the latest full year (same basis as the statements), on the filing's weighted diluted count. Loss or missing EPS → not shown. Code: `valuation.ts:187-197`; after-issue version `valuation.ts:140-153` uses shares after the issue.
-- **Order:** Worked out; else the printed P/E (OD-331)
+- **Order:** The printed P/E when our calculation agrees with it within 1% (OD-391); our calculation when nothing is printed; the printed one alone when there is no diluted EPS (OD-331).
 - **Read from; first known:** Computed; backup is the P/E the advert or RHP prints at the upper price, on diluted EPS.
 - **Backup:** CG P/E is never shown (PR 2268).
 - **Checks:** No P/E on loss, on diluted EPS under Rs 1 (OD-343), above 1,000, or when it disagrees with the printed one.
-- **Edge cases:** Loss → blank with reason. Two different figures on one page (Oswal 65.36 vs 65.33) → one must win.
+- **Edge cases:** Loss → blank with reason. EPS is printed to two decimals, so our division can differ from the printed P/E: Oswal Cables prints 69.25x at Rs 106 and 65.33x at Rs 100, and 106 / 1.53 gives 69.28x. Expected: the page shows 69.25x and 65.33x everywhere, with no "calculated" mark. Test: `valuation.test.ts`, "a printed P/E that agrees is the figure served".
 - **Blank means:** Not applicable for loss; else our failure.
 - **By type:** Same on all three.
 - **State:** Live on prod. Blank without proof: Main 8/32, NSE SME 5/13, BSE SME 7/11.
-- **Left:** Fix the double P/E on Oswal.
+- **Left:** Nothing for Oswal after OD-391 is live.
 
 #### `debtToEquity` Debt to equity (page tile; not in the page check list)
 - **Means:** Borrowings / equity, as printed.
@@ -1182,5 +1182,6 @@ Each line is a rule with its proof: the expected result holds for every IPO. Sta
 | Fresh issue (C39 review W7, made-up row) | A floor amount can be published when two cells are misread | Falls back to the offer sentence | Use the sentence only when it matches an amount proven at the cap | no test yet | not fixed | E-advert-floor-amount-sentence |
 | Revenue, PAT, EPS (C38 review W3) | A misread prospectus could replace a correct advert figure | A withheld RHP leaves no receipt | A withheld final document still counts in the cross-check | no test yet | not fixed | E-cross-doc-advert-veto |
 | Page check, 56 IPOs | 35 cells counted wrongly; a shown value was never judged right or wrong | Check counted by field name and did not compare | Every printed cell is counted and compared with its source | `page-completeness.test.mjs`: the full page score | PR 2281, after 27 Dec | E-page-score-fix |
+| Oswal Cables, P/E | 69.28x and 65.36x shown; the advert prints 69.25x and 65.33x | Our division by the EPS rounded to two decimals (1.53) replaced the printed figure | The printed P/E is shown when ours agrees within 1% (OD-391) | `valuation.test.ts`: a printed P/E that agrees is the figure served | being fixed | E-pe-from-rounded-eps |
 
 Already stated in this spec, so not repeated: E-cross-doc-advert-veto (§6); E-holding-from-filing (§4 holding); E-corrigendum-reservation-split (§6); E-draft-split-outlives-final (§2 document order); E-corrigendum-supersedes (§6); E-utazzo-no-document (§6); E-final-doc-never-read (§6); E-docs-never-retried (§6, C6); E-read-not-shown (§6); E-advert-holding-shares-borrowings (§6); E-website-lm-stored (§4 companyWebsite); E-airpro-post-issue-holding (§4 holdingAfter).
