@@ -24,6 +24,7 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 | Source order | One order per IPO: the IPO's own exchange first, then documents (RHP, then DRHP) where the exchange prints nothing. Issue size stays document first (D137). **The running code still ranks documents first for several fields; see contradiction C1.** | [Abhay D63, D137] |
 | Document order | Price-dependent facts: advert or corrigendum, then RHP, prospectus, DRHP. Post-issue facts: prospectus, corrigendum, advert, RHP, DRHP. A draft never outlives a final document that reads the field. | [Coord, `document-field-order.mjs`, OD-30, OD-156] |
 | Chittorgarh (CG) | The last step before blank (§2A). Never replaces a document, calculated, exchange or admin value; ours replaces it automatically once read; written text (About, strengths) is never copied. Today in code: last-ranked value source for figures. | [Abhay D94, D146, D147; limits Coord D103, OD-296, OD-321] |
+| Proven part-year copy | A stored full-year figure is blanked, never replaced, when the CG page's company name and opening date match, the figure equals that page's part-year column exactly and differs from its full-year figure; each blanked value is logged with its old value. Not live on `main`: PR 2211 is open. | [Coord D107, amends OD-252] |
 | Never derived | Refund and credit dates; EBITDA; issue size in shares from rupees. | [Coord D60; Abhay D56] |
 | Amounts after the close | An offer document prints "up to" amounts. Once the issue has closed, a stored issue size, fresh issue, offer for sale, share count after the issue, net offer or category share count from a website or exchange is replaced only by the final prospectus or the exchange; an empty one may still be filled. Applies to the filing save and the field walk (`final-amount-guard.ts`). | [Coord OD-391] |
 | Admin value | An admin-locked value is never overwritten; a newer document becomes a suggestion. | `newer-document-suggestions.ts` |
@@ -1051,6 +1052,16 @@ Edge cases, tests and source order for these are to be written in this file befo
 **Abhay, 26 Dec morning:** work values out ourselves rather than depend on CG (10:52 IST), and add the five rules of §3A to this spec (10:56 IST). This overtakes the part of D130 point 5 that would show CG's figure for these fields within 24 hours of opening; D130 as a whole still waits for his yes.
 
 **Later on 26 Dec:** D143 (release comparison replaces the hand check), D145 (source labels), D146 (his order of work; no Claude or paid value), D147 (CG as last step under a check).
+
+**Decisions logged under module 3 that set no lasting module rule** (listed so the coverage check counts them):
+
+- D82 (23 Dec): how that week's document PRs were stacked, split and merged. Work process, not module behaviour.
+- D110 (24 Dec): finish dates told to Abhay. A forecast.
+- D114 (24 Dec): release-by-release plan up to 28 Dec. A dated schedule.
+- D118 (24 Dec): the 25 Dec MVP promise. A dated deliverable; the source order it gave is replaced by D146 (§2A).
+- D120 (25 Dec): speeding up the MVP release C37. A one-release priority.
+- D122 (25 Dec): MVP release C37 before all other releases. A one-release priority.
+- D144 (26 Dec): no source line on a Chittorgarh value. Replaced by D145 (§2A).
 
 **[Open] with Abhay:** none in module 3.
 

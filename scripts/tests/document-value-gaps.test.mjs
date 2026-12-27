@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { classifyGaps, formatGaps, rereadGaps, useScraperSwitches } from '../lib/document-value-gaps.mjs';
 import { parseList, newOrGrown, overdueRereads, report, countBlankButPrinted, dailyLine, countPartYearCopies, partYearLine } from '../ops/document-gaps-new.mjs';
 
@@ -231,3 +232,30 @@ test('OD-317: the list reads the switches the scraper reads, not the web app val
   useScraperSwitches(env, { ENABLE_DOC_A: 'true', DATABASE_URL: 'other' });
   assert.deepEqual(env, { SLOT: 'staging', DEPLOY_SLOT: 'staging', DATABASE_URL: 'db', ENABLE_DOC_A: 'true' });
 });
+
+// E-gap-check-log-read: the runner's gh refuses a job log with terminal colour codes unless told to print it.
+// An older gh does not know that flag, so both are run.
+for (const [name, refuses] of [['a gh that refuses escape sequences', true], ['a gh without the flag', false]]) {
+  test(`the list is read from the job log with ${name}`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gaps-gh-'));
+    writeFileSync(join(dir, 'log'), log([row('a-ltd', 'face_value')]));
+    const flagCase = refuses
+      ? `if [ "$3" != "--allow-escape-sequences" ]; then echo "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway" >&2; exit 1; fi`
+      : `if [ -n "$3" ]; then echo "unknown flag: $3" >&2; exit 1; fi`;
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh
+case "$2" in
+  */runs\\?*) echo '{"workflow_runs":[{"id":1,"created_at":"${new Date().toISOString()}"}]}' ;;
+  */jobs) echo '{"jobs":[{"id":7}]}' ;;
+  */jobs/7/logs) ${flagCase}
+    cat '${join(dir, 'log')}' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const res = spawnSync(process.execPath, [fileURLToPath(new URL('../ops/document-gaps-new.mjs', import.meta.url))], {
+      encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}` },
+    });
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.match(res.stdout, /DOCUMENT GAPS: 1 new or grown/);
+  });
+}
