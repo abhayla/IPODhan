@@ -3,9 +3,8 @@
  * prints them. They are tentative: one counts only while the IPO's schedule still matches the
  * document's (D203 fix 1; write-path spec section 1.1).
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import * as schema from '@ipodhan/shared/db/schema';
+import { sql } from 'drizzle-orm';
+import { removeDocumentSuppliedDates } from '@ipodhan/shared/repositories/ipo-repository';
 import { toUtcEpochDay } from '../utils/date-string-parsing.js';
 import { DOCUMENT_TENTATIVE_DATE_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories/field-sources-repository';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
@@ -73,24 +72,9 @@ export async function clearDocumentDatesOfAnOldSchedule(
     return a !== null && b !== null && a !== b;
   });
   if (!moved) return [];
-  const cleared: string[] = [];
-  const orm = db as unknown as NodePgDatabase<typeof schema>;
-  const { fieldSources, ipoDetails } = schema;
-  for (const field of DOCUMENT_TENTATIVE_DATE_FIELDS) {
-    await orm.transaction(async (tx) => {
-      const gone = await tx
-        .delete(fieldSources)
-        .where(and(
-          eq(fieldSources.ipoId, ipoId), eq(fieldSources.tableName, 'ipo_details'), eq(fieldSources.fieldName, field),
-          inArray(sql`${fieldSources.source}::text`, [...DOCUMENT_PATH_SOURCES])
-        ))
-        .returning({ id: fieldSources.id });
-      if (gone.length === 0) return;
-      await tx.update(ipoDetails).set({ [field]: null, updatedAt: new Date() } as never).where(eq(ipoDetails.ipoId, ipoId));
-      cleared.push(field);
-    });
-  }
-  return cleared;
+  return removeDocumentSuppliedDates(
+    db as unknown as Parameters<typeof removeDocumentSuppliedDates>[0], ipoId, [...DOCUMENT_TENTATIVE_DATE_FIELDS] as Parameters<typeof removeDocumentSuppliedDates>[2], [...DOCUMENT_PATH_SOURCES]
+  );
 }
 
 /** A Chittorgarh date that differs from the document's is flagged; the document's stays (coordinator ruling, 28 Dec). */

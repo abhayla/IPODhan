@@ -4228,3 +4228,31 @@ export async function markIpoAnswersRoundDone(
 export async function writeDetailsExchanges(tx: NodePgDatabase<typeof schema>, ipoId: string, exchanges: string[] | null): Promise<void> {
   await tx.update(ipoDetails).set({ exchanges, updatedAt: sql`now()` }).where(eq(ipoDetails.ipoId, ipoId));
 }
+
+/**
+ * Removes the dates an offer document supplied for a schedule that has since moved (D203 fix 1):
+ * the column and its source record go together. Exchange, admin and unrecorded values stay.
+ */
+export async function removeDocumentSuppliedDates(
+  db: NodePgDatabase<typeof schema>,
+  ipoId: string,
+  fields: readonly ('basisOfAllotmentDate' | 'initiationOfRefundsDate' | 'creditOfSharesDate')[],
+  documentSources: readonly string[]
+): Promise<string[]> {
+  const cleared: string[] = [];
+  for (const field of fields) {
+    await db.transaction(async (tx) => {
+      const gone = await tx
+        .delete(fieldSources)
+        .where(and(
+          eq(fieldSources.ipoId, ipoId), eq(fieldSources.tableName, 'ipo_details'), eq(fieldSources.fieldName, field),
+          inArray(sql`${fieldSources.source}::text`, [...documentSources])
+        ))
+        .returning({ id: fieldSources.id });
+      if (gone.length === 0) return;
+      await tx.update(ipoDetails).set({ [field]: null, updatedAt: sql`now()` } as never).where(eq(ipoDetails.ipoId, ipoId));
+      cleared.push(field);
+    });
+  }
+  return cleared;
+}
