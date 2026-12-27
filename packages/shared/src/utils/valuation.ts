@@ -25,7 +25,20 @@ export interface ValuationStatement {
   ronw?: string | number | null;
 }
 
+/** One document row's printed P/E, with the prices it was worked at. */
+export interface PrintedPeRow {
+  pricingEvent?: string;
+  priceCap?: string | number | null;
+  priceFloor?: string | number | null;
+  peAtCap?: string | number | null;
+  peAtFloor?: string | number | null;
+}
+
 export interface PrintedValuation {
+  pricingEvent?: string;
+  priceFloor?: string | number | null;
+  /** Every row that may print the P/E, newest document first; absent: this row alone. */
+  peRows?: readonly PrintedPeRow[];
   priceCap: string | number | null;
   /** Rupees (ipo_valuation.mcap_at_cap). */
   mcapAtCap: string | number | null;
@@ -59,6 +72,10 @@ export interface ReadTimeValuation {
   peRatioFloor?: number;
   /** OD-391: `peRatio` is the figure the offer document prints, not our division. */
   pePrinted?: true;
+  /** The floor P/E the same document row prints, when it agrees with ours. */
+  printedPeFloor?: number;
+  /** The document that printed `peRatio`. */
+  printedPeFrom?: string;
   epsAfterIssue?: number;
   /** At the upper price. */
   peAfterIssue?: number;
@@ -113,6 +130,11 @@ function latestFullYear(statements: readonly ValuationStatement[], todayIst: str
   const rows = full.filter((s) => s.fiscalYear === year);
   return rows.find((s) => s.basis === 'RESTATED') ?? rows[0];
 }
+
+// A figure worked at another price is not this band's P/E. Only the advert may omit its price:
+// a prospectus row can hold a draft's figure.
+const atThisPrice = (row: PrintedPeRow, price: number): boolean =>
+  num(row.priceCap) === price || (row.pricingEvent === 'PRICE_BAND_AD' && num(row.priceCap) === null);
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -191,16 +213,26 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   const pat = num(latest.pat);
   if (eps !== null && eps >= MIN_EPS_FOR_PE && !(pat !== null && pat <= 0)) {
     const pe = cap / eps;
-    const printedPe = num(printed?.peAtCap);
-    if (pe <= MAX_PE && agrees(pe, printedPe, PE_TOLERANCE)) {
+    // The first row with a P/E still cross-checks ours; only a row at this price supplies the figure.
+    if (agrees(pe, num(printed?.peAtCap), PE_TOLERANCE)) {
+      const row = (printed?.peRows ?? (printed ? [printed] : [])).find((r) => num(r.peAtCap) !== null && atThisPrice(r, cap));
       // OD-391: the document divides by the unrounded EPS, so its figure beats ours when they agree.
-      out.peRatio = printedPe ?? round2(pe);
-      if (printedPe !== null) out.pePrinted = true;
-      out.peFiscalYear = latest.fiscalYear;
-      out.peBasis = basisOf(latest);
-      const printedFloor = printedPe === null ? null : num(printed?.peAtFloor);
-      if (floor !== null && agrees(floor / eps, printedFloor, PE_TOLERANCE)) {
-        out.peRatioFloor = printedFloor ?? round2(floor / eps);
+      const printedPe = row && agrees(pe, num(row.peAtCap), PE_TOLERANCE) ? num(row.peAtCap) : null;
+      const served = printedPe ?? round2(pe);
+      if (pe <= MAX_PE && served <= MAX_PE) {
+        out.peRatio = served;
+        if (printedPe !== null) {
+          out.pePrinted = true;
+          if (row?.pricingEvent) out.printedPeFrom = row.pricingEvent;
+        }
+        out.peFiscalYear = latest.fiscalYear;
+        out.peBasis = basisOf(latest);
+        const otherFloor = num(row?.priceFloor) !== null && num(row?.priceFloor) !== floor;
+        const printedFloor = printedPe === null || otherFloor ? null : num(row?.peAtFloor);
+        if (floor !== null && agrees(floor / eps, printedFloor, PE_TOLERANCE)) {
+          out.peRatioFloor = printedFloor ?? round2(floor / eps);
+          if (printedFloor !== null) out.printedPeFloor = printedFloor;
+        }
       }
     }
   }

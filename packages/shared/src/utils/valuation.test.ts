@@ -114,4 +114,37 @@ describe('computeValuation: a printed P/E that agrees is the figure served (OD-3
   it('still shows nothing when the printed cap P/E disagrees by more than 1%', () => {
     expect(computeValuation({ ...oswal, printed: { ...oswal.printed!, peAtCap: '60.00' } }).peRatio).toBeNull();
   });
+
+  it('never serves a P/E the document worked at another upper price', () => {
+    const r = computeValuation({ ...oswal, printed: { priceCap: '105.00', mcapAtCap: null, peAtCap: '68.60', peAtFloor: '65.33' } });
+    expect(r.peRatio).toBe(69.28);
+    expect(r.pePrinted).toBeUndefined();
+    expect(r.printedPeFloor).toBeUndefined();
+  });
+  it('prefers the row that prints this price over an earlier row at another price', () => {
+    const rows = [
+      { pricingEvent: 'PROSPECTUS', priceCap: '105.00', peAtCap: '68.60' },
+      { pricingEvent: 'PRICE_BAND_AD', priceCap: '106.00', priceFloor: '100.00', peAtCap: '69.25', peAtFloor: '65.33' },
+    ];
+    const r = computeValuation({ ...oswal, printed: { priceCap: '105.00', mcapAtCap: null, peAtCap: '68.60', peRows: rows } });
+    expect(r).toMatchObject({ peRatio: 69.25, printedPeFloor: 65.33, printedPeFrom: 'PRICE_BAND_AD' });
+  });
+  it('accepts an advert row with no price, never a prospectus row with none', () => {
+    const at = (pricingEvent: string) =>
+      computeValuation({ ...oswal, printed: { priceCap: null, mcapAtCap: null, peAtCap: '69.25', peRows: [{ pricingEvent, peAtCap: '69.25' }] } });
+    expect(at('PRICE_BAND_AD').peRatio).toBe(69.25);
+    expect(at('PROSPECTUS').peRatio).toBe(69.28);
+  });
+  it('does not take a floor figure worked at another floor price', () => {
+    const r = computeValuation({ ...oswal, printed: { ...oswal.printed!, priceFloor: '99.00' } });
+    expect(r.printedPeFloor).toBeUndefined();
+    expect(r.peRatioFloor).toBe(65.36);
+  });
+  it('never serves a printed P/E above 1,000', () => {
+    const r = computeValuation({
+      ...oswal, priceCap: 1525, priceFloor: null,
+      printed: { priceCap: '1525', mcapAtCap: null, peAtCap: '1005' },
+    });
+    expect(r.peRatio).toBeNull();
+  });
 });
