@@ -30,6 +30,7 @@ export interface PrintedValuation {
   /** Rupees (ipo_valuation.mcap_at_cap). */
   mcapAtCap: string | number | null;
   peAtCap: string | number | null;
+  peAtFloor?: string | number | null;
 }
 
 export interface ValuationInputs {
@@ -56,6 +57,8 @@ export interface ReadTimeValuation {
   peBasis?: string;
   /** P/E at the bottom of the band; absent for a single price. */
   peRatioFloor?: number;
+  /** OD-391: `peRatio` is the figure the offer document prints, not our division. */
+  pePrinted?: true;
   epsAfterIssue?: number;
   /** At the upper price. */
   peAfterIssue?: number;
@@ -188,11 +191,17 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   const pat = num(latest.pat);
   if (eps !== null && eps >= MIN_EPS_FOR_PE && !(pat !== null && pat <= 0)) {
     const pe = cap / eps;
-    if (pe <= MAX_PE && agrees(pe, num(printed?.peAtCap), PE_TOLERANCE)) {
-      out.peRatio = round2(pe);
+    const printedPe = num(printed?.peAtCap);
+    if (pe <= MAX_PE && agrees(pe, printedPe, PE_TOLERANCE)) {
+      // OD-391: the document divides by the unrounded EPS, so its figure beats ours when they agree.
+      out.peRatio = printedPe ?? round2(pe);
+      if (printedPe !== null) out.pePrinted = true;
       out.peFiscalYear = latest.fiscalYear;
       out.peBasis = basisOf(latest);
-      if (floor !== null) out.peRatioFloor = round2(floor / eps);
+      const printedFloor = printedPe === null ? null : num(printed?.peAtFloor);
+      if (floor !== null && agrees(floor / eps, printedFloor, PE_TOLERANCE)) {
+        out.peRatioFloor = printedFloor ?? round2(floor / eps);
+      }
     }
   }
 
