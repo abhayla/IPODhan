@@ -55,4 +55,5 @@ all for the current head: the script's `Live values run:` line; `Live values: WA
 coordinator (owner) <HH:MM> IST` on one line; and one line per value,
 `Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only. `--base-fix <commit>` is only for the main that cannot save a
 registrar row (commit 0469f9d2): it applies that one line to an IPO whose base save fails with that crash, and the
-result line says `base fixed with <commit>`. It goes away once the fix is on main.
+result line says `base fixed with <commit>`. It goes away once the fix is on main. On those IPOs a value both sides move away from live is listed and
+blocks until judged from the offer document or NSE/BSE (`settle --report <report.json> --snapshot <dir> --judgements <file>`).

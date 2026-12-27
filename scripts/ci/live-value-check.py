@@ -271,6 +271,65 @@ def base_fix(commit_diff, base_text, head_text, in_head):
     return base_text.replace(BASE_FIX_OLD, BASE_FIX_NEW)
 
 
+SOURCE_NAMED = re.compile(r'\b(page|p)\.? ?\d+\b|\bNSE\b|\bBSE\b', re.I)
+
+
+def apply_judgements(findings, fixed_slugs, judgements):
+    """On a base-fixed IPO a value both sides move away from live may be the fix's own write, so it needs a judgement:
+    {"at": "<slug> <table>.<field>", "live": v, "head": v, "judgement": "right"|"wrong", "proof": "<offer page or NSE/BSE>"}."""
+    for j in judgements:
+        if j.get('judgement') not in ('right', 'wrong') or not SOURCE_NAMED.search(str(j.get('proof') or '')):
+            raise Refused(f"judgement for {j.get('at')}: needs 'right' or 'wrong' and a proof naming an offer-document page or NSE/BSE")
+    out, used = [], set()
+    for f in findings:
+        if f['verdict'] != 'BOTH' or f['slug'] not in fixed_slugs:
+            out.append(f)
+            continue
+        at = f['at'].split(' [')[0]
+        hits = [n for n, j in enumerate(judgements) if j.get('at') == at and same(j.get('live'), f['live']) and same(j.get('head'), f['head'])]
+        used.update(hits)
+        answers = {judgements[n]['judgement'] for n in hits}
+        if len(answers) > 1:
+            raise Refused(f'two different judgements for {at}')
+        verdict, why = {'right': 'SETTLED', 'wrong': 'FAIL', None: 'CANNOT'}[next(iter(answers), None)], 'base fixed: both sides move it away from live'
+        out.append({**f, 'verdict': verdict, 'why': f"{why}; {judgements[hits[0]]['proof']}" if hits else f'{why}; not judged'})
+    unused = [j.get('at') for n, j in enumerate(judgements) if n not in used]
+    if unused:
+        raise Refused(f'a judgement line matches no listed value (field, live and new value must be exact): {unused}')
+    return out
+
+
+def read_judgements(path):
+    if not path:
+        return []
+    with open(path, encoding='utf-8') as fh:
+        return [json.loads(x) for x in fh if x.strip()]
+
+
+def cmd_settle(a):
+    """Apply judgements to a saved run report, without running the two sides again."""
+    with open(a.report_in, encoding='utf-8') as fh:
+        rep = json.load(fh)
+    if not rep.get('baseFix'):
+        raise Refused('settle is only for a run made with --base-fix')
+    repo = sh(['git', 'rev-parse', '--show-toplevel']).strip()
+    with open(os.path.join(a.snapshot, 'meta.json')) as fh:
+        current = json.load(fh).get('current') or []
+    provs = {}
+    for f in sorted(glob.glob(os.path.join(a.snapshot, 'prov*.txt*'))):
+        provs.update(parse_provenance(read_text(f)))
+    head, base = rep['head'], rep['base']
+    seen = set(rep['judged']) | set(rep['unjudged'])
+    missed = [s for s in current if s not in seen and (s not in provs or newest_documents(provs[s]))]
+    partial = bool(missed) or not current or base != sh(['git', '-C', repo, 'merge-base', 'origin/main', head]).strip()
+    findings = apply_judgements(rep['findings'], rep['baseFixedFor'], read_judgements(a.judgements))
+    report(findings, rep['judged'], rep['unjudged'], [], rep['unexercised'])
+    word, code = overall(findings, rep['judged'], rep['unjudged'], rep['unexercised'], partial)
+    print('\n' + run_line(head, findings))
+    print(result_line(word, head, base, rep['judged'], current, findings, (rep['baseFix'], rep['baseFixedFor'])))
+    return code
+
+
 def needs_base_fix(output):
     return BASE_FIX_CRASH in output
 
@@ -1138,6 +1197,7 @@ def cmd_run(a):
         shutil.rmtree(tmp, ignore_errors=True)
 
     check_base_fix_used(fix_commit, fix_used)
+    findings = apply_judgements(findings, fix_used, read_judgements(a.judgements))
     notes.append('the walk ran with the document fetcher only: NSE, BSE and Chittorgarh answers, admin holds, source overrides, '
                  'gap keys and witness verdicts are not exercised')
     report(findings, judged, unjudged, notes, unexercised)
@@ -1157,6 +1217,7 @@ def report(findings, judged, unjudged, notes, unexercised):
     for verdict, title in (('FAIL', 'BLOCKS: A VALUE READERS SEE CHANGES'), ('CANNOT', 'BLOCKS: CHANGED, CANNOT JUDGE'),
                            ('PROVEN', 'DOES NOT BLOCK: NEW VALUE MATCHES NSE/BSE'), ('FILLED', 'DOES NOT BLOCK: BLANK BECOMES FILLED'),
                            ('UNSEEN', 'DOES NOT BLOCK: CHILD ROWS READERS DO NOT SEE, REVIEWER READS THEM'),
+                           ('SETTLED', 'DOES NOT BLOCK: BOTH SIDES MOVE IT, NEW VALUE JUDGED RIGHT FROM THE SOURCE'),
                            ('KEPT', 'CHANGED CODE KEEPS LIVE, BASE DOES NOT')):
         hits = [f for f in findings if f['verdict'] == verdict]
         if hits:
@@ -1203,9 +1264,14 @@ def main(argv=None):
     r.add_argument('--db-admin', default=os.environ.get('LVC_DB_ADMIN', 'postgresql://aq:aq@localhost:5432/postgres'))
     r.add_argument('--max-age-hours', type=float, default=24)
     r.add_argument('--report')
+    r.add_argument('--judgements', help='JSON lines judging the values both sides move on a base-fixed IPO')
+    t = sub.add_parser('settle')
+    t.add_argument('--report', dest='report_in', required=True)
+    t.add_argument('--snapshot', required=True)
+    t.add_argument('--judgements', required=True)
     a = ap.parse_args(argv)
     try:
-        return cmd_snapshot(a) if a.cmd == 'snapshot' else cmd_run(a)
+        return {'snapshot': cmd_snapshot, 'run': cmd_run, 'settle': cmd_settle}[a.cmd](a)
     except Refused as e:
         print(f'REFUSED: {e}', file=sys.stderr)
         return 2

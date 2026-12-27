@@ -234,6 +234,51 @@ class BaseFix(unittest.TestCase):
         self.assertNotIn('base fixed', lvc.result_line('PASS', 'h' * 40, 'b' * 40, ['a'], ['a'], []))
 
 
+class BothMoved(unittest.TestCase):
+    """PR 2396 review B1: on a base-fixed IPO, a value both sides move away from live could PASS."""
+
+    PROOF = 'RHP page 12 prints this figure for the issue'
+
+    def finding(self, slug='travelstack', head=2000000000, tag=''):
+        return {'slug': slug, 'table': 'ipo_details', 'at': f'{slug} ipo_details.fresh_issue{tag}', 'live': 1987100000,
+                'base': head, 'head': head, 'verdict': 'BOTH'}
+
+    def line(self, judgement='right', head=2000000000, proof=PROOF):
+        return {'at': 'travelstack ipo_details.fresh_issue', 'live': 1987100000, 'head': head, 'judgement': judgement, 'proof': proof}
+
+    def apply(self, lines, *findings, fixed=('travelstack',)):
+        return lvc.apply_judgements(list(findings), list(fixed), lines)
+
+    def test_unjudged_value_is_listed_and_never_a_pass(self):
+        out = self.apply([], self.finding())
+        self.assertEqual(out[0]['verdict'], 'CANNOT')
+        self.assertEqual(lvc.overall(out, ['travelstack'], {}, [], False), ('CANNOT-JUDGE', 3))
+
+    def test_an_ipo_that_did_not_need_the_fix_is_unchanged(self):
+        self.assertEqual(self.apply([], self.finding(), fixed=())[0]['verdict'], 'BOTH')
+
+    def test_new_value_proven_right_passes_and_wrong_fails(self):
+        out = self.apply([self.line()], self.finding(), self.finding(tag=' [document walk]'))
+        self.assertEqual([f['verdict'] for f in out], ['SETTLED', 'SETTLED'])
+        self.assertEqual(lvc.overall(out, ['travelstack'], {}, [], False), ('PASS', 0))
+        out = self.apply([self.line('wrong')], self.finding())
+        self.assertEqual(lvc.overall(out, ['travelstack'], {}, [], False), ('FAIL', 1))
+
+    def test_a_judgement_for_another_value_does_not_count_and_is_refused(self):
+        with self.assertRaises(lvc.Refused) as c:
+            self.apply([self.line(head=1)], self.finding())
+        self.assertIn('matches no listed value', str(c.exception))
+
+    def test_judgement_without_a_source_is_refused(self):
+        for bad in (self.line(proof='it is already so on main'), self.line(proof=''), self.line('ok')):
+            with self.assertRaises(lvc.Refused):
+                self.apply([bad], self.finding())
+
+    def test_two_answers_for_one_value_are_refused(self):
+        with self.assertRaises(lvc.Refused):
+            self.apply([self.line(), self.line('wrong')], self.finding())
+
+
 class Refusals(unittest.TestCase):
     def refused(self, fn, *args, text):
         with self.assertRaises(lvc.Refused) as c:
