@@ -145,6 +145,7 @@ describe('filing-persister: a stored final amount after close (OD-391)', () => {
 
   // Production values of Swara Baby Products on 27 Dec 2026 (public API). Its RHP prints "up to" Rs 5,000
   // million fresh and Rs 3,000 million offer for sale; the final prospectus prints 4,500.00 and 1,816.88.
+  // The stored figures are Chittorgarh report 82 (provenance-readings run 52063834482).
   const SWARA = { status: 'LISTED', closeDate: '2026-12-04', issueSize: '6317100000.00' };
   const SWARA_RHP = { fresh_issue_amount: 5000, ofs_amount: 3000, total_offer_amount_at_cap: 8000 };
   const SWARA_STORED = { freshIssue: '4500500000.00', ofsIssue: '1816600000.00' };
