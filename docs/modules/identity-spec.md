@@ -23,6 +23,20 @@ Words: **Live** decides today. **Shadow** logs only. **Off** built, switched off
 | D21: venue is its own ranked claim; board known but venue unknown uses the stricter SME rules; a later move to mainboard is a note only | module 1 spec, section 1.1 | Used by the source order, which is off |
 | D66: build order PR 1 (matching and proof), PR 2 (merges and links), PR 3 (adverts and early pages) only if both staging tests give 0 wrong; any wrong result goes back to Abhay | OD-382 | PR 1 and PR 2 are on production; PR 3 not started |
 
+## 1A. Before values from different sources join one IPO
+
+Module 1 saves one answer per source per IPO ([module 1 spec](write-path-spec.md) section 0). An answer may be filed under an IPO only when:
+
+| Condition | Spec | State on production (28 Dec 2026 IST; code read on `561e1ed737`, switches from the 26 Dec reading) |
+|---|---|---|
+| It is matched by CIN, then symbol or code, then name plus open date; no match or two is held, never guessed | D12 | Live matcher: `packages/shared/src/repositories/ipo-identity.ts` (CIN, ISIN, symbol, then name, slug and fuzzy name). Whether every name step also needs the open date: not checked |
+| A document whose CIN belongs to another company is refused | D12 | Live (`scraper/src/services/document-other-ipo-guard.ts`) |
+| A web page is used only if the page itself scores as this IPO; a doubtful claim needs two official sources | D38, D41, D43 | Stored Chittorgarh links are judged by score; a new link is still chosen by exact name (score in shadow) |
+| A held claim stays a recorded claim and files no answer under any IPO | D47 | Live |
+| One company has one row, so its answers are not split | D39, D45 | **Not true for every company:** twin merge and slug rename are off on production; Rays of Belief and Global Ocean still have two rows |
+
+This is enough to start collecting from all sources. The Rays of Belief merge (section 3, item 1) runs beside it and does not block the other IPOs. (P)
+
 ## 2. Edge cases
 
 - Exception accepted by Abhay: an NSE-only SME twin cannot be proven while NSE data is unread, so it stays two rows.
