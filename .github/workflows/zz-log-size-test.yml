@@ -1,0 +1,14 @@
+name: Temporary log size test
+on:
+  push:
+    branches: [claude/project-thread-9sjrd0]
+permissions: {}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          head -c 45000000 /dev/urandom > f
+          sha256sum f
+          base64 -w 4000 f
