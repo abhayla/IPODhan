@@ -49,6 +49,7 @@ Abhay, 28 Dec 2026 IST: NSE and BSE for all fields wherever they can give a valu
 - Issue size, fresh and OFS stay from the offer document because the exchanges print no issue size, only shares times floor price without the anchor portion (C reading of D202; D137, OD-385; OD-263(2)). Book-built IPOs: the final prospectus wins them (D30, A). A rights issue is the exception where the exchange product is the issue size. A mismatch raises an alert; today the disagreeing figure is logged as a conflict but is not yet a like-for-like check.
 - **OD-263(3) is replaced (C, 28 Dec 2026):** while an exchange and the filed offer document disagree on band, lot or face value, the exchange value is shown and the difference is flagged. **Not built:** the code still holds the document's figure when the rank tables are on.
 - **OD-269 is changed (C, 28 Dec 2026):** the offer document is the third source for refund, shares-credited and basis-of-allotment dates, as D26 says. **Not built:** code refuses these dates from documents.
+- **Tentative refund and shares-credited dates (C, 28 Dec 2026):** a date the offer document prints as tentative counts only while the IPO's current close and allotment dates equal the ones in that document. If the schedule moved, the date fails its check and the next source is used. A different Chittorgarh date is flagged. D60's "Chittorgarh replaces the tentative date" is replaced. **Not built.**
 - A corrigendum is not applied on its own: it opens a review item and its value is written as an admin value (OD-90, design log D128).
 - Status stays date-based, and listing exchanges, board, name and slug are not ordered (OD-263, C).
 - Board known, venue unknown: the stricter SME set applies; board unknown: venue fields stay awaited (D21, A).
@@ -84,7 +85,6 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 
 - **OD-342:** a document never replaces a stored open, close, allotment or listing date that another source holds, Chittorgarh included (it may fill a blank, and an advert stating a later date is heard). D202 ranks offer documents above Chittorgarh.
 - **OD-129:** listing exchanges and board come from the offer document's listing sentence first. They are not ordered (OD-263), and the exchange feeds are used only before a document is read.
-- **Tentative date:** the offer document prints tentative refund and shares-credited dates. D60 let a later actual Chittorgarh date replace them; under D202 the document ranks above Chittorgarh, which this spec follows until ruled otherwise.
 - **Equal rank:** OD-73 lets only a higher-ranked source change a set value; D15 lets an equal or higher source replace it with an explicit newer value (D19 covers two filings of equal rank).
 
 ## 2. Rules for a single value

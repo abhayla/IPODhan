@@ -396,7 +396,7 @@ Which source wins: [module 1 spec, section 1](write-path-spec.md#1-source-order)
 - **Means:** Day refunds start.
 - **Printed or calculated:** Printed, never derived (D60).
 - **Read from; first known:** RHP/prospectus timetable or advert. The document comes after the exchanges ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)); the code does not yet save it. First known: advert.
-- **Backup:** Chittorgarh, only when the exchanges and the document give none (D202; D60 let it replace a tentative date: see [module 1 spec, section 1.4](write-path-spec.md#1-source-order)).
+- **Backup:** Chittorgarh, when the exchanges give none and the document gives none or its tentative date fails the schedule check ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)).
 - **Checks:** After close, in order with allotment and listing; never derived.
 - **Edge cases:** No date anywhere → 'date awaited'.
 - **Blank means:** Not announced yet, else our failure.
@@ -408,7 +408,7 @@ Which source wins: [module 1 spec, section 1](write-path-spec.md#1-source-order)
 - **Means:** Day shares reach demat accounts.
 - **Printed or calculated:** Printed, never derived (D60).
 - **Read from; first known:** RHP/prospectus timetable or advert. The document comes after the exchanges ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)); the code does not yet save it. First known: advert.
-- **Backup:** Chittorgarh, only when the exchanges and the document give none (D202; D60 let it replace a tentative date: see [module 1 spec, section 1.4](write-path-spec.md#1-source-order)).
+- **Backup:** Chittorgarh, when the exchanges give none and the document gives none or its tentative date fails the schedule check ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)).
 - **Checks:** After close, in order with allotment and listing; never derived.
 - **Edge cases:** No date anywhere → 'date awaited'.
 - **Blank means:** Not announced yet, else our failure.
