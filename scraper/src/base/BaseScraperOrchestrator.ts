@@ -62,6 +62,7 @@ import { count, inArray } from 'drizzle-orm';
 import { ipos } from '@ipodhan/shared/db/schema';
 import type Redis from 'ioredis';
 import { withFetchProvenance } from '@ipodhan/shared/write-path';
+import { recordScrapedAnswers, sourceRowsEnabled } from '../services/source-answers.js';
 import { defaultSourceUrl } from './source-urls.js';
 
 /**
@@ -636,6 +637,11 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     }
     const ipoId = existingIPO?.id;
 
+    // Before any lock, filter or hold, so a record the save then refuses is still kept as this source's answer.
+    if (ipoId && !this.liveFiguresOnly && sourceRowsEnabled()) {
+      await recordScrapedAnswers(this.ipoRepository.sourceKeyDb(), ipoId, scraperName, { ...(scrapedIPO as object), ...(validatedIPO as object) });
+    }
+
     // Item 7 S1 round 1: the live-figures job writes the subscription snapshot
     // and nothing else — it returns here, before the status gate that may
     // create a row and before every `ipos` write and document hint below.
@@ -861,6 +867,10 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
         { scraperName, slug, companyName: validatedIPO.companyName, status: (validatedIPO as any).status },
         'created new live IPO under a status-restricted run'
       );
+    }
+
+    if (!ipoId && sourceRowsEnabled()) {
+      await recordScrapedAnswers(this.ipoRepository.sourceKeyDb(), upsertedIPOId, scraperName, { ...(scrapedIPO as object), ...(validatedIPO as object) });
     }
 
     processResult.processed = true;

@@ -628,6 +628,10 @@ export function transformIPOData(data: any, endpointCategory?: 'ipo' | 'ofs' | '
     // T-329 (round-7 P1-3): NSE's issueSize is a share count, not rupees —
     // see computeNSEIssueSizeRupees(). Never write the raw share count here.
     issueSize: computeNSEIssueSizeRupees(data, priceRange.max, priceRange.min),
+    // Kept only for this source's own answer row (source-answers.ts); the validator drops it before any write.
+    ...(Number(String(data.noOfSharesOffered ?? data.issueSize ?? '').replace(/[,\s]/g, '')) > 0
+      ? { offeredShares: Number(String(data.noOfSharesOffered ?? data.issueSize).replace(/[,\s]/g, '')) }
+      : {}),
     priceRangeMin: priceRange.min,
     priceRangeMax: priceRange.max,
     openDate,
