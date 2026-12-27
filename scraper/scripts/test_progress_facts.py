@@ -222,3 +222,88 @@ def test_deploy_logs_are_only_read_inside_the_retention_window():
     # GitHub deletes job logs after its retention period (default 90 days): the start must move forward.
     late = dt.datetime(2027, 6, 1, tzinfo=dt.timezone.utc)
     assert facts.log_window_start(late) == late - dt.timedelta(days=30)
+
+
+def git(repo, *args):
+    return facts.run("git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args).strip()
+
+
+def commit(repo, name, message):
+    (repo / name).write_text(name, encoding="utf-8")
+    git(repo, "add", name)
+    git(repo, "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def history(tmp_path, monkeypatch):
+    """main: base, #11, #12, #13. `off` is base plus copies of #11 (subject), #12 (cherry-pick trailer) and #13 (merge title)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    base = commit(repo, "base", "base")
+    merged = {n: commit(repo, f"f{n}", f"fix: thing {n} (#{n})" if n != 12 else "fix: thing twelve") for n in (11, 12, 13)}
+    git(repo, "checkout", "-q", "-b", "release", base)
+    git(repo, "cherry-pick", "-x", merged[11])
+    git(repo, "cherry-pick", "-x", merged[12])
+    off = commit(repo, "f13", "Merge PR 13 (claude/x) into group 1")
+    monkeypatch.setattr(facts, "clone", lambda: str(repo))
+    monkeypatch.setattr(facts, "api", lambda path, raw=False: [{"number": 12}] if path == f"commits/{merged[12]}/pulls" else [])
+    return repo, base, merged, off
+
+
+def releases(monkeypatch, shas):
+    """One production release per sha, each deployed to staging an hour earlier."""
+    done = []
+    for n, sha in enumerate(shas):
+        done.append(("staging", sha, at(23 + n, 1), "main", n))
+        done.append(("prod", sha, at(23 + n, 2), "release/x", n))
+    monkeypatch.setattr(facts, "deploys", lambda: done)
+    monkeypatch.setattr(facts, "NOW", at(27))
+
+
+def merged_list(merged):
+    return [{"number": n, "merge_commit_sha": sha, "merged_at": "2026-12-22T01:00:00Z", "title": "x"} for n, sha in merged.items()]
+
+
+def run_waits(prs, capsys):
+    with pytest.raises(RuntimeError, match="no --reviews"):
+        facts.waits(prs, [])
+    return capsys.readouterr().out
+
+
+def test_release_built_off_main_counts_the_prs_it_copied_once(history, monkeypatch, capsys):
+    repo, base, merged, off = history
+    git(repo, "checkout", "-q", "main")
+    later = commit(repo, "f14", "fix: thing 14 (#14)")
+    done = [("prod", sha, at(day, 2), "release/x", n) for n, (day, sha) in enumerate(
+        [(22, base), (24, off), (25, later), (26, commit(repo, "f15", "fix: thing 15 (#15)"))])]
+    first = done[-1][1]
+    done.append(("staging", off, at(24, 1), "main", 7))
+    monkeypatch.setattr(facts, "deploys", lambda: sorted(done, key=lambda d: d[2]))
+    monkeypatch.setattr(facts, "NOW", at(27))
+    out = run_waits(merged_list({**merged, 14: later, 15: first}), capsys)
+    assert f"release {off[:9]} 24 Dec 07:30 release/x run 1: 3 PRs, median wait 1.0 h" in out
+    assert "built off main: copied PRs [11, 12, 13]" in out
+    # the next release, from main, ships only what the copies did not
+    assert f"release {later[:9]} 25 Dec 07:30 release/x run 2: 1 PRs" in out
+
+
+def test_release_from_main_counts_by_merge_commit_and_says_nothing_about_copies(history, monkeypatch, capsys):
+    _, base, merged, _ = history
+    releases(monkeypatch, [base, merged[11], merged[12], merged[13]])
+    out = run_waits(merged_list(merged), capsys)
+    assert out.count(": 1 PRs, median wait 1.0 h") == 3
+    assert "built off main" not in out and "on main)" in out and "NOT on main" not in out
+
+
+def test_test_site_serving_a_commit_off_main_is_reported_as_not_on_main(history):
+    repo, _, merged, off = history
+    assert facts.against_main(merged[13]).endswith("is on main, 0 commits behind its head")
+    assert "is on main, 2 commits behind" in facts.against_main(merged[11])
+    # same files as main's head, so content decides even though the commit is not on main
+    assert "has exactly the files of main commit" in facts.against_main(off)
+    git(repo, "checkout", "-q", "release")
+    extra = commit(repo, "extra", "fix: only on the branch")
+    said = facts.against_main(extra)
+    assert "is NOT on main: 1 files differ" in said and "copied from PRs [11, 12, 13], 1 matched to no PR" in said
