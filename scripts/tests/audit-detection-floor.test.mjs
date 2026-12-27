@@ -2194,8 +2194,8 @@ test('s_settled_field_rewritten: passes exchange postponements (incl. allotment)
     settledRow({ slug: 'first', fieldName: 'lotSize', source: 'BSE', previousSource: null, previousValue: null, currentValue: '120' }),
     settledRow({ slug: 'identical', fieldName: 'closeDate', source: 'NSE', previousSource: 'NSE', previousValue: '2026-09-25', currentValue: '2026-09-25' }),
     settledRow({ slug: 'site-moved-date', fieldName: 'closeDate', source: 'CHITTORGARH', previousSource: 'CHITTORGARH', previousValue: '2026-09-20', currentValue: '2026-09-22' }),
-    settledRow({ slug: 'lower-lot', fieldName: 'lotSize', source: 'NSE', previousSource: 'BSE', previousValue: '100', currentValue: '120' }),
-    settledRow({ slug: 'higher-lot', fieldName: 'lotSize', source: 'BSE', previousSource: 'NSE', previousValue: '100', currentValue: '120' }),
+    settledRow({ slug: 'lower-lot', fieldName: 'lotSize', source: 'BSE', previousSource: 'NSE', previousValue: '100', currentValue: '120' }),
+    settledRow({ slug: 'higher-lot', fieldName: 'lotSize', source: 'NSE', previousSource: 'BSE', previousValue: '100', currentValue: '120' }),
     settledRow({ slug: 'unranked-both', fieldName: 'priceRangeMin', source: 'CHITTORGARH', previousSource: 'INVESTORGAIN_GMP', previousValue: '100', currentValue: '101' }),
     settledRow({ slug: 'live-figure', fieldName: 'status', source: 'NSE', previousSource: 'NSE', previousValue: 'OPEN', currentValue: 'CLOSED' }),
   ], WRITER_RANKING, false);
