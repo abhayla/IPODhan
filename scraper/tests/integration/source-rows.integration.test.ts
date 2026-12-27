@@ -2,13 +2,15 @@
 // Spec L19 S2 (one row per source per IPO, ipo_source_rows), L20 S3, L94 D4/D34 (one final row says which source
 // won), L209 case 3. The layout inside `fields` is not fixed by the spec, so a test only asks that the source's
 // own row holds its own value somewhere.
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { saveSourceRow } from '@ipodhan/shared/write-path';
 import * as H from './source-rows-harness';
 
 let env: H.Env;
 beforeAll(async () => { env = await H.load(); });
+// This step shares one database with the other integration files, and some count every IPO row.
+afterAll(async () => { await env.db.execute(sql`truncate table ipos cascade`); });
 
 const TYPE_OF: Record<string, string[]> = { NSE: ['NSE'], BSE: ['BSE'], CG: ['CHITTORGARH'], AD: ['ADVERT'], RHP: ['RHP'], DRHP: ['DRHP'] };
 const BAND = { price_band_floor: 100, price_band_cap: 105 };
