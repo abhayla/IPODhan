@@ -172,24 +172,24 @@ describe('Category 7.1: Shadow Mode Logging', () => {
 
     testIPOs.push(testIPO[0].id);
 
-    // NSE provides lot_size first
-    const nseValue = 100;
-    const nseResult = await consolidationService.consolidateIPOData({
+    // BSE provides lot_size first
+    const bseValue = 100;
+    const bseResult = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
-      incomingData: { lotSize: nseValue },
-      source: 'NSE',
+      incomingData: { lotSize: bseValue },
+      source: 'BSE',
       existingData: testIPO[0],
       shadowMode: false,
     });
 
-    // Persist NSE value
+    // Persist BSE value
     await ipoRepository.update(testIPO[0].id, {
-      ...nseResult.consolidatedData,
+      ...bseResult.consolidatedData,
       updatedAt: new Date(),
     });
 
-    console.log('  ✅ NSE value persisted: lot_size=100');
+    console.log('  ✅ BSE value persisted: lot_size=100');
 
     // Get fresh data
     const freshIPO = await db
@@ -198,59 +198,59 @@ describe('Category 7.1: Shadow Mode Logging', () => {
       .where(eq(ipos.id, testIPO[0].id))
       .limit(1);
 
-    // Test priority: BSE has higher priority for lot_size
-    const bseValue = 150;
+    // Test priority: NSE has higher priority for lot_size
+    const nseValue = 150;
 
-    console.log('\n  Step 1: Test BSE priority in shadow mode...');
-    const bseShadowResult = await consolidationService.consolidateIPOData({
+    console.log('\n  Step 1: Test NSE priority in shadow mode...');
+    const nseShadowResult = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
-      incomingData: { lotSize: bseValue },
-      source: 'BSE',
+      incomingData: { lotSize: nseValue },
+      source: 'NSE',
       existingData: freshIPO[0],
       shadowMode: true, // SHADOW MODE
     });
 
-    // Shadow mode should show BSE wins (higher priority)
-    expect(bseShadowResult.consolidatedData.lotSize).toBe(bseValue);
-    console.log(`  ✅ Shadow result: lot_size=${bseShadowResult.consolidatedData.lotSize} (BSE wins)`);
+    // Shadow mode should show NSE wins (higher priority)
+    expect(nseShadowResult.consolidatedData.lotSize).toBe(nseValue);
+    console.log(`  ✅ Shadow result: lot_size=${nseShadowResult.consolidatedData.lotSize} (NSE wins)`);
 
-    // But database should still have NSE value
-    const stillNSEValue = await db
+    // But database should still have BSE value
+    const stillBSEValue = await db
       .select()
       .from(ipos)
       .where(eq(ipos.id, testIPO[0].id))
       .limit(1);
 
-    expect(stillNSEValue[0].lotSize).toBe(nseValue);
-    console.log(`  ✅ Database unchanged: lot_size=${stillNSEValue[0].lotSize} (still NSE)`);
+    expect(stillBSEValue[0].lotSize).toBe(bseValue);
+    console.log(`  ✅ Database unchanged: lot_size=${stillBSEValue[0].lotSize} (still BSE)`);
 
-    // Now apply BSE update for real
-    console.log('\n  Step 2: Apply BSE update for real...');
-    const bseRealResult = await consolidationService.consolidateIPOData({
+    // Now apply NSE update for real
+    console.log('\n  Step 2: Apply NSE update for real...');
+    const nseRealResult = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
-      incomingData: { lotSize: bseValue },
-      source: 'BSE',
-      existingData: stillNSEValue[0],
+      incomingData: { lotSize: nseValue },
+      source: 'NSE',
+      existingData: stillBSEValue[0],
       shadowMode: false, // REAL MODE
     });
 
-    // Persist BSE value
+    // Persist NSE value
     await ipoRepository.update(testIPO[0].id, {
-      ...bseRealResult.consolidatedData,
+      ...nseRealResult.consolidatedData,
       updatedAt: new Date(),
     });
 
-    // Now database should have BSE value
+    // Now database should have NSE value
     const finalIPO = await db
       .select()
       .from(ipos)
       .where(eq(ipos.id, testIPO[0].id))
       .limit(1);
 
-    expect(finalIPO[0].lotSize).toBe(bseValue);
-    console.log(`  ✅ Database updated: lot_size=${finalIPO[0].lotSize} (BSE applied)`);
+    expect(finalIPO[0].lotSize).toBe(nseValue);
+    console.log(`  ✅ Database updated: lot_size=${finalIPO[0].lotSize} (NSE applied)`);
 
     console.log('\n  🔍 Shadow Mode Priority Testing: PASSED');
     console.log('     - Shadow mode predicted correct winner');

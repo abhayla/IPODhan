@@ -210,12 +210,11 @@ describe.skipIf(!DATABASE_URL)('Phase 1: E2E consolidation pipeline (ipodhan_tes
     expect(second.ipoId).toBe(first.ipoId);
 
     const savedIPO = await ipoRepository!.findById(first.ipoId);
-    // #1196: the create now records provenance for every column it sets, so the matrix's same-source
-    // rule applies to the second write. lotSize refreshes from DRHP only (sameSourceRefreshSources), so
-    // NSE's 130 does not replace the tracked NSE 100. The test's claim is one row, updated in place.
-    expect(savedIPO?.lotSize).toBe(100);
+    // D203 fix 1: an exchange may revise its own lot, so NSE's newer value replaces its old one.
+    // The test's claim is one row, updated in place.
+    expect(savedIPO?.lotSize).toBe(130);
 
-    // OD-75: the page keeps the old value (OD-73) and NSE's change of its own value is recorded for
+    // OD-75: NSE's change of its own value is recorded for
     // the admin under its own named reason, INFO severity, never a cross-source dispute.
     const conflicts = await dataConflictsRepository!.findByIPOId(first.ipoId);
     const selfChange = conflicts.find((c) => c.fieldName === 'lotSize');

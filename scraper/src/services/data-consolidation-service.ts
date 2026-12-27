@@ -3272,7 +3272,9 @@ export class DataConsolidationService {
       (incomingRank !== -1 &&
         (holderRank === -1 || incomingRank < holderRank) &&
         !breaksTimetable(fieldName, incomingValue, params.heldDates, params.incomingDates, otherWins));
-    if (exchangeBandRevision && ipoStatus !== undefined && LIVE_STATUSES.has(ipoStatus) && !this.currentShadowMode) {
+    // An exchange changing its own lot replaces it too (sameSourceRefresh) and is listed the same way.
+    const exchangeLotRevision = fieldName === 'lotSize' && existingSource === incomingSource && EXCHANGE_SOURCES.has(incomingSource);
+    if ((exchangeBandRevision || exchangeLotRevision) && ipoStatus !== undefined && LIVE_STATUSES.has(ipoStatus) && !this.currentShadowMode) {
       // Flagged whatever ENABLE_CONFLICT_DETECTION says: a revised band on a live IPO must be visible.
       try {
         await this.dataConflictsRepository.upsertConflict({
@@ -3284,7 +3286,7 @@ export class DataConsolidationService {
           severity: 'WARNING',
         });
       } catch (error) {
-        logger.warn({ ipoId, fieldName, error: (error as Error).message }, 'price band revision: flag not recorded');
+        logger.warn({ ipoId, fieldName, error: (error as Error).message }, 'exchange revision: flag not recorded');
       }
     }
     if (

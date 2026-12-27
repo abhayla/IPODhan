@@ -1,14 +1,6 @@
 /**
- * Category 4.3: BSE Wins for Lot Size
- *
- * Objective: Verify BSE (lot size specialist) beats NSE for lot size data
- * Test Data: Real IPO with lot size from multiple sources
- *
- * Expected Results:
- * - BSE wins for lot size over NSE/MONEYCONTROL (specialist priority)
- * - Source priority enforced (not time-based)
- * - Admin always wins (highest priority)
- * - Field sources show BSE as provider
+ * Category 4.3: lot size priority (D202: one order, NSE then BSE on a mainboard IPO, then the offer document).
+ * NSE beats BSE whichever arrives first or last; ADMIN still wins over both.
  */
 
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
@@ -21,7 +13,7 @@ import { FieldSourcesRepository } from '@/lib/repositories/field-sources-reposit
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';
 import { getRedisClient } from '@/lib/cache/redis-client';
 
-describe('Category 4.3: BSE Wins for Lot Size', () => {
+describe('Category 4.3: NSE Wins for Lot Size', () => {
   let consolidationService: DataConsolidationService;
   let fieldSourcesRepo: FieldSourcesRepository;
   let testIPOIds: string[] = [];
@@ -41,7 +33,7 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
     }
   });
 
-  test('BSE beats NSE for lot size (specialist priority)', async () => {
+  test('NSE beats BSE for lot size (D202: own exchange first)', async () => {
     const testIPO = await db
       .insert(ipos)
       .values({
@@ -59,16 +51,16 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
 
     testIPOIds.push(testIPO[0].id);
 
-    console.log('Step 1: NSE provides lot size = 100 (not a specialist)');
+    console.log('Step 1: BSE provides lot size = 100 (second in the order)');
 
-    // NSE provides lot size (not a specialist) - shadow mode to get decision
-    const nseResultShadow = await consolidationService.consolidateIPOData({
+    // BSE provides lot size (second in the order) - shadow mode to get decision
+    const bseResultShadow = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: {
         lotSize: 100,
       },
-      source: 'NSE',
+      source: 'BSE',
       existingData: testIPO[0],
       shadowMode: true,
       confidence: 85,
@@ -80,7 +72,7 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       fieldName: 'lotSize',
-      source: 'NSE',
+      source: 'BSE',
       confidence: 85,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -89,11 +81,11 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
     // Clear cache so consolidation service sees them
     await fieldSourcesRepo.deleteCache(`field-sources:ipo:${testIPO[0].id}:all`);
 
-    // Verify NSE data in consolidation result
-    expect(nseResultShadow.consolidatedData).toBeDefined();
-    expect(nseResultShadow.consolidatedData.lotSize).toBe(100);
+    // Verify BSE data in consolidation result
+    expect(bseResultShadow.consolidatedData).toBeDefined();
+    expect(bseResultShadow.consolidatedData.lotSize).toBe(100);
 
-    // Actually write NSE data to database
+    // Actually write BSE data to database
     await db
       .update(ipos)
       .set({
@@ -102,23 +94,23 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       })
       .where(eq(ipos.id, testIPO[0].id));
 
-    // Verify NSE data written
+    // Verify BSE data written
     let currentIPO = await db.select().from(ipos).where(eq(ipos.id, testIPO[0].id)).limit(1);
 
     expect(currentIPO[0].lotSize).toBe(100);
 
-    console.log('   NSE lot size accepted: 100 shares');
+    console.log('   BSE lot size accepted: 100 shares');
 
-    console.log('Step 2: BSE provides DIFFERENT lot size (should win - specialist)');
+    console.log('Step 2: NSE provides DIFFERENT lot size (should win - specialist)');
 
-    // BSE provides DIFFERENT lot size (should win - specialist) - shadow mode
-    const bseResultShadow = await consolidationService.consolidateIPOData({
+    // NSE provides DIFFERENT lot size (should win - specialist) - shadow mode
+    const nseResultShadow = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: {
         lotSize: 150,
       },
-      source: 'BSE',
+      source: 'NSE',
       existingData: {
         ...currentIPO[0],
         lotSize: 100,
@@ -127,17 +119,17 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       confidence: 90,
     });
 
-    // BSE MUST win (lot size specialist)
-    expect(bseResultShadow.consolidatedData).toBeDefined();
-    expect(bseResultShadow.consolidatedData.lotSize).toBe(150);
+    // NSE MUST win (lot size specialist)
+    expect(nseResultShadow.consolidatedData).toBeDefined();
+    expect(nseResultShadow.consolidatedData.lotSize).toBe(150);
 
-    console.log('   BSE lot size: 150 shares - should WIN');
+    console.log('   NSE lot size: 150 shares - should WIN');
 
     // Verify in consolidation result
-    expect(bseResultShadow.fieldsProcessed).toBeGreaterThan(0);
+    expect(nseResultShadow.fieldsProcessed).toBeGreaterThan(0);
 
     // Update field source manually to simulate persistence
-    // Delete existing NSE field source first (unique constraint on ipo_id+field_name)
+    // Delete existing BSE field source first (unique constraint on ipo_id+field_name)
     await db
       .delete(fieldSources)
       .where(
@@ -147,19 +139,19 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
         )
       );
 
-    // Now insert BSE field source
+    // Now insert NSE field source
     await db.insert(fieldSources).values({
       id: uuidv4(),
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       fieldName: 'lotSize',
-      source: 'BSE',
+      source: 'NSE',
       confidence: 90,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
 
-    // Write BSE data to database
+    // Write NSE data to database
     await db
       .update(ipos)
       .set({
@@ -168,10 +160,10 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       })
       .where(eq(ipos.id, testIPO[0].id));
 
-    // Verify BSE data won
+    // Verify NSE data won
     const finalIPO = await db.select().from(ipos).where(eq(ipos.id, testIPO[0].id)).limit(1);
 
-    expect(finalIPO[0].lotSize).toBe(150); // BSE value
+    expect(finalIPO[0].lotSize).toBe(150); // NSE value
 
     // Check field sources
     const lotSizeFieldSources = await db
@@ -184,9 +176,9 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       .limit(1);
 
     expect(lotSizeFieldSources.length).toBeGreaterThan(0);
-    expect(lotSizeFieldSources[0].source).toBe('BSE');
+    expect(lotSizeFieldSources[0].source).toBe('NSE');
 
-    console.log('✅ BSE wins for lot size (specialist priority)');
+    console.log('✅ NSE wins for lot size (D202: own exchange first)');
     console.log(`   Final lot size: ${finalIPO[0].lotSize} shares`);
     console.log(`   Source: ${lotSizeFieldSources[0].source}`);
   }, 15000);
@@ -209,14 +201,14 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
 
     testIPOIds.push(testIPO[0].id);
 
-    console.log('Step 1: BSE sets lot size = 200');
+    console.log('Step 1: NSE sets lot size = 200');
 
-    // BSE sets initial lot size
+    // NSE sets initial lot size
     const firstUpdate = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: { lotSize: 200 },
-      source: 'BSE',
+      source: 'NSE',
       existingData: testIPO[0],
       shadowMode: true,
       confidence: 90,
@@ -230,7 +222,7 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       fieldName: 'lotSize',
-      source: 'BSE',
+      source: 'NSE',
       confidence: 90,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -245,17 +237,17 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       })
       .where(eq(ipos.id, testIPO[0].id));
 
-    console.log('Step 2: NSE tries to overwrite with lot size = 180 (should FAIL - lower priority)');
+    console.log('Step 2: BSE tries to overwrite with lot size = 180 (should FAIL - lower priority)');
 
     // Clear cache
     await fieldSourcesRepo.deleteCache(`field-sources:ipo:${testIPO[0].id}:all`);
 
-    // NSE tries to overwrite (should fail - lower priority than BSE)
+    // BSE tries to overwrite (should fail - lower priority than NSE)
     const secondUpdate = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: { lotSize: 180 },
-      source: 'NSE',
+      source: 'BSE',
       existingData: {
         ...testIPO[0],
         lotSize: 200,
@@ -264,15 +256,15 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       confidence: 85,
     });
 
-    // BSE value should remain (higher priority)
-    expect(secondUpdate.consolidatedData.lotSize).toBe(200); // BSE value stays
+    // NSE value should remain (higher priority)
+    expect(secondUpdate.consolidatedData.lotSize).toBe(200); // NSE value stays
 
     const finalIPO = await db.select().from(ipos).where(eq(ipos.id, testIPO[0].id)).limit(1);
 
-    expect(finalIPO[0].lotSize).toBe(200); // BSE value
+    expect(finalIPO[0].lotSize).toBe(200); // NSE value
 
     console.log('✅ Source priority enforced for lot size (not time-based)');
-    console.log(`   BSE lot size (200) protected from NSE override (180)`);
+    console.log(`   NSE lot size (200) protected from BSE override (180)`);
   }, 15000);
 
   test('Admin always wins for lot size (highest priority)', async () => {
@@ -329,7 +321,7 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
       })
       .where(eq(ipos.id, testIPO[0].id));
 
-    console.log('Step 2: BSE tries to overwrite (lot size = 220) - should FAIL');
+    console.log('Step 2: NSE tries to overwrite (lot size = 220) - should FAIL');
 
     // Clear cache
     await fieldSourcesRepo.deleteCache(`field-sources:ipo:${testIPO[0].id}:all`);
@@ -348,12 +340,12 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
     expect(adminFieldSource.length).toBe(1);
     expect(adminFieldSource[0].source).toBe('ADMIN');
 
-    // BSE tries to overwrite (should fail)
-    const bseResult = await consolidationService.consolidateIPOData({
+    // NSE tries to overwrite (should fail)
+    const nseResult = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: { lotSize: 220 },
-      source: 'BSE',
+      source: 'NSE',
       existingData: {
         ...testIPO[0],
         lotSize: 250,
@@ -363,7 +355,7 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
     });
 
     // Admin value should remain in consolidation result
-    expect(bseResult.consolidatedData.lotSize).toBe(250); // Admin value stays
+    expect(nseResult.consolidatedData.lotSize).toBe(250); // Admin value stays
 
     // Verify database unchanged
     const finalIPO = await db.select().from(ipos).where(eq(ipos.id, testIPO[0].id)).limit(1);

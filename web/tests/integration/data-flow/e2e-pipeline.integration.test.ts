@@ -127,7 +127,7 @@ describe('Category 9.1: Complete Pipeline E2E', () => {
       updatedAt: new Date(),
     });
 
-    console.log(`  ✅ BSE data: lot_size=${bseRawData.lotSize} (BSE beats NSE for lot_size)`);
+    console.log(`  ✅ BSE data: lot_size=${bseRawData.lotSize} (NSE, already stored, outranks it: D202)`);
 
     // Step 4: DRHP scraper provides financial data (highest priority)
     console.log('\n  Step 4: DRHP scraper provides financial data (highest priority)...');
@@ -198,13 +198,13 @@ describe('Category 9.1: Complete Pipeline E2E', () => {
 
     // Expected final state based on priority matrix:
     // - issueSize: Either NSE (500 Cr) or DRHP (550 Cr) based on actual priority
-    // - lotSize: BSE wins (150) over NSE (100)
+    // - lotSize: NSE (100) outranks BSE (150), D202
     // - priceRange: Either NSE or CHITTORGARH based on time-based logic
 
     const finalIssueSize = parseFloat(finalIPO[0].issueSize || '0');
     // Verify issue_size is one of the provided values (priority matrix working)
     expect([nseNormalized.issueSize, drhpNormalized.issueSize]).toContain(finalIssueSize);
-    expect(finalIPO[0].lotSize).toBe(bseRawData.lotSize); // BSE
+    expect(finalIPO[0].lotSize).toBe(nseRawData.lotSize); // NSE
     // Price range should be set by one of the sources
     expect(finalIPO[0].priceRangeMin).toBeGreaterThan(0);
     expect(finalIPO[0].priceRangeMax).toBeGreaterThan(0);
@@ -212,7 +212,7 @@ describe('Category 9.1: Complete Pipeline E2E', () => {
     const issueWinner = finalIssueSize === nseNormalized.issueSize ? 'NSE' : 'DRHP';
     console.log(`  ✅ Final state verified:`);
     console.log(`     - issue_size: ₹${(finalIssueSize / 10000000).toFixed(0)} Cr (${issueWinner} won)`);
-    console.log(`     - lot_size: ${finalIPO[0].lotSize} (BSE won)`);
+    console.log(`     - lot_size: ${finalIPO[0].lotSize} (NSE won)`);
     console.log(`     - price: ₹${finalIPO[0].priceRangeMin}-${finalIPO[0].priceRangeMax}`);
 
     // Step 7: Verify field sources tracked
