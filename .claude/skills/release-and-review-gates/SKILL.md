@@ -37,6 +37,9 @@ machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the
 1. `python3 scripts/ci/live-value-check.py snapshot --out <dir> --dispatch` (read-only Actions reads of production).
 2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head>` and paste its last line.
 
+A document that cannot be downloaded from this machine is taken from the server's stored copy by the read-only
+`document-copies-read.yml` (checked against its sha256); do not waive an IPO for a failed download.
+
 What blocks: a value readers see that changes or goes blank, a child row the public page or API shows that changes or goes,
 and anything the script could not read ("not checked", which includes a field added to a row readers already see, and a
 row with no name to look for). What does not block, and is listed for the reviewer: a blank that becomes filled, a new date,

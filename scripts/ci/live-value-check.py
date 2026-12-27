@@ -11,10 +11,14 @@ Case it was built for: PR 2290 wrote Travelstack's fresh issue 200.00 cr over th
   live-value-check.py run --snapshot DIR --inputs DIR --head <ref> [--base <ref>] [--read-documents]
 
 It never writes anywhere but the local databases lvcheck_base and lvcheck_head, and never reaches the server by SSH.
+A document that cannot be downloaded here is read from the server's stored copy (document-copies-read.yml, read-only),
+accepted only when its bytes match the fingerprint the live page stores; with no such copy the IPO stays not judged.
 Exit: 0 pass, 1 a right value changed, 2 refused to run, 3 cannot judge or partial run (--slugs or --base).
 Only a plain 'Live values: PASS @ <sha>' line satisfies the pre-review paperwork check.
 """
 import argparse
+import base64
+import binascii
 import datetime as dt
 import glob
 import gzip
@@ -630,16 +634,131 @@ def download(url, sha256, path, attempts=5):
     return why
 
 
-def read_document(sides, reader_changed, api, doc, doc_type, sme, out_dir):
+# ---------- the server's stored copies (row E-live-check-document-access) ----------
+
+COPIES_WORKFLOW = 'document-copies-read.yml'
+COPY_BATCH_FILES = 8
+COPY_BATCH_BYTES = 60 * 1024 * 1024  # the copies travel in the job log
+NO_COPY = 'the server keeps no copy with this fingerprint'
+
+
+def copy_batches(wanted):
+    """wanted: {sha256: size in bytes or None}. Batches small enough for one job log."""
+    batches, batch, total = [], [], 0
+    for sha, size in wanted.items():
+        size = size or COPY_BATCH_BYTES // 2
+        if batch and (len(batch) == COPY_BATCH_FILES or total + size > COPY_BATCH_BYTES):
+            batches.append(batch)
+            batch, total = [], 0
+        batch.append(sha)
+        total += size
+    return batches + [batch] if batch else batches
+
+
+def parse_copies(log, shas):
+    """(bytes by sha256, reason by sha256). A copy counts only when its bytes have the asked fingerprint."""
+    lines = [re.sub(r'^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ', '', x).rstrip('\r') for x in log.split('\n')]
+    got, why, cur, body = {}, {}, None, []
+    for line in lines:
+        m = re.fullmatch(r'(DOCBEGIN|DOCEND|DOCMISSING|DOCTOOBIG) ([0-9a-f]{64})', line)
+        if not m:
+            if cur:
+                body.append(line)
+        elif m[1] == 'DOCBEGIN':
+            cur, body = m[2], []
+        elif m[1] == 'DOCEND' and cur == m[2]:
+            try:
+                data = base64.b64decode(''.join(body), validate=True)
+            except binascii.Error:
+                data = b''
+            if hashlib.sha256(data).hexdigest() == m[2]:
+                got[m[2]] = data
+            else:
+                why[m[2]] = 'the stored copy arrived damaged (fingerprint differs)'
+            cur = None
+        elif m[1] == 'DOCMISSING':
+            why[m[2]] = NO_COPY
+        elif m[1] == 'DOCTOOBIG':
+            why[m[2]] = 'the stored copy is too large to read through a job log'
+    return ({s: got[s] for s in shas if s in got},
+            {s: why.get(s, 'the read of the stored copy gave no answer') for s in shas if s not in got})
+
+
+def read_copies_run(shas):
+    """Dispatch the read-only workflow once and return its job log; the run's logs are then deleted."""
+    request = uuid.uuid4().hex[:16]
+    sh(['gh', 'api', '-X', 'POST', f'repos/{REPO}/actions/workflows/{COPIES_WORKFLOW}/dispatches',
+        '-f', 'ref=main', '-f', f"inputs[shas]={','.join(shas)}", '-f', f'inputs[request]={request}'])
+    for _ in range(120):  # the runner may be busy with a deploy
+        time.sleep(10)
+        runs = json.loads(sh(['gh', 'api', f'repos/{REPO}/actions/workflows/{COPIES_WORKFLOW}/runs?event=workflow_dispatch&per_page=20']))['workflow_runs']
+        run = next((r for r in runs if r.get('display_title') == f'Document copies {request}' and r['status'] == 'completed'), None)
+        if not run:
+            continue
+        job = json.loads(sh(['gh', 'api', f"repos/{REPO}/actions/runs/{run['id']}/jobs"]))['jobs'][0]
+        log = sh(['gh', 'api', f"repos/{REPO}/actions/jobs/{job['id']}/logs"])
+        deleted = subprocess.run(['gh', 'api', '-X', 'DELETE', f"repos/{REPO}/actions/runs/{run['id']}/logs"], capture_output=True)
+        if deleted.returncode:
+            print(f"logs of document copy run {run['id']} not deleted; they expire with the repository's log retention")
+        return log
+    raise Refused('the document copy run did not finish in 20 minutes')
+
+
+def obtain_documents(wanted, fetch=read_copies_run, get=download):
+    """wanted: [(key, url, sha256, size, path)]. Downloads each document; what cannot be downloaded is taken from the
+    server's stored copy. Returns {key: why it could not be had}; a key not in it has its file at path."""
+    why, server = {}, {}
+    for key, url, sha256, size, path in wanted:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if sha256 and os.path.isfile(path) and file_sha256(path) == sha256:
+            continue
+        failed = get(url, sha256, path)
+        if failed:
+            why[key] = failed
+            if sha256 and re.fullmatch(r'[0-9a-f]{64}', sha256):
+                server.setdefault(sha256, []).append((key, size, path))
+    for batch in copy_batches({s: items[0][1] for s, items in server.items()}):
+        try:
+            got, missing = parse_copies(fetch(batch), batch)
+        except Refused as e:
+            got, missing = {}, {s: str(e) for s in batch}
+        for sha in batch:
+            for key, _, path in server[sha]:
+                if sha in got:
+                    with open(path, 'wb') as fh:
+                        fh.write(got[sha])
+                    del why[key]
+                else:
+                    why[key] = f'{why[key]}; {missing[sha]}'
+    print(f'documents taken from the server copy: {sum(k not in why for items in server.values() for k, _, _ in items)}')
+    return why
+
+
+def linked(api, doc):
+    return next((d for d in api.get('documents', []) if d['id'] == doc['id']), None)
+
+
+def wanted_documents(slugs, provs, snapshot, inputs, reader_changed):
+    """Every document the run has no reader output for, in obtain_documents' shape."""
+    out = []
+    for slug in slugs:
+        prov, api_path = provs.get(slug), os.path.join(snapshot, f'api-{slug}.json')
+        if not prov or not prov['ipos'] or not os.path.isfile(api_path):
+            continue
+        with open(api_path) as fh:
+            api = json.load(fh)
+        api = api.get('data', api)
+        for doc_type, doc in newest_documents(prov).items():
+            meta = linked(api, doc)
+            if meta and not inputs_for(inputs, slug, doc_type, reader_changed)[0]:
+                out.append(((slug, doc_type), meta['url'], meta.get('sha256'), meta.get('fileSize'),
+                            os.path.join(inputs, slug, f'{doc_type}.pdf')))
+    return out
+
+
+def read_document(sides, reader_changed, doc_type, sme, out_dir):
     """Run each side's own reader on the same PDF (once when the reader did not change)."""
-    meta = next((d for d in api.get('documents', []) if d['id'] == doc['id']), None)
-    if not meta:
-        return 'the live page does not link this document'
-    os.makedirs(out_dir, exist_ok=True)
     pdf = os.path.join(out_dir, f'{doc_type}.pdf')
-    why = download(meta['url'], meta.get('sha256'), pdf)
-    if why:
-        return why
     for side in (sides if reader_changed else sides[:1]):
         cmd = [sys.executable, os.path.join(side.dir, 'scraper', 'scripts', 'extract_filing.py'), pdf, '--doc-type', doc_type]
         p = subprocess.run(cmd + (['--sme'] if sme else []), capture_output=True, text=True, env=side.env, timeout=3600)
@@ -754,6 +873,7 @@ def cmd_run(a):
             if a.read_documents or reader_changed:
                 closure |= python_closure(side.dir, 'scraper/scripts/extract_filing.py')
         unexercised = unexercised_files(changed, closure)
+        not_had = obtain_documents(wanted_documents(slugs, provs, a.snapshot, inputs, reader_changed)) if a.read_documents else {}
         for slug in slugs:
             prov, api_path = provs.get(slug), os.path.join(a.snapshot, f'api-{slug}.json')
             if not prov or not prov['ipos'] or not os.path.isfile(api_path):
@@ -773,7 +893,11 @@ def cmd_run(a):
             for doc_type, doc in docs.items():
                 pair, why = inputs_for(inputs, slug, doc_type, reader_changed)
                 if not pair and a.read_documents:
-                    why = read_document(sides, reader_changed, api, doc, doc_type, api['ipo'].get('segment') == 'SME', os.path.join(inputs, slug))
+                    if not linked(api, doc):
+                        why = 'the live page does not link this document'
+                    else:
+                        why = not_had.get((slug, doc_type)) or read_document(
+                            sides, reader_changed, doc_type, api['ipo'].get('segment') == 'SME', os.path.join(inputs, slug))
                     if not why:
                         pair, why = inputs_for(inputs, slug, doc_type, reader_changed)
                 if pair:
