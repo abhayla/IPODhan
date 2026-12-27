@@ -2,7 +2,8 @@
 """Does a change turn a right live value wrong? (row E-live-values-before-review, D179)
 
 Seeds a throwaway local database with what the live site stores for the current IPOs, runs the base code and the
-changed code over the same reader output, and lists every value that differs. It FAILS when the changed code alters
+changed code over it, and lists every value that differs. Two things are run: the filing save step over the same
+reader output, and the field-plan walk with only its document fetcher (NSE, BSE and Chittorgarh need the network). It FAILS when the changed code alters
 a value the base code keeps as the live site has it, and says CANNOT JUDGE when it cannot tell.
 Case it was built for: PR 2290 wrote Travelstack's fresh issue 200.00 cr over the right 198.71 cr.
 
@@ -51,6 +52,16 @@ ONE_ROW = {'ipos', 'ipo_details', 'financial_data'}
 ROW_KEYS = ('fiscal_year', 'basis', 'is_consolidated', 'role', 'normalized_name', 'pricing_event', 'investor_name',
             'name', 'company_name', 'category', 'purpose', 'shareholder_name')
 SKIP = {'id', 'ipo_id', 'anchor_investor_id'}
+WALK_DRIVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live-value-walk.ts')
+WALK_ENTRY = 'scraper/scripts/lvc-walk.ts'
+# What the driver runs: the document fetcher with everything it imports, and these. Any other file the walk's
+# builders import (admin holds, exchange override, network fetchers) is not run, so a change to it is not exercised.
+WALK_FETCHER = 'scraper/src/services/field-plan-walk-doc-fetcher.ts'
+WALK_RUN_FILES = {f'scraper/src/services/{n}.ts' for n in
+                  ('field-plan-walk', 'field-plan-walk-deps', 'field-plan-planting', 'field-plan-walk-stored-values',
+                   'field-plan-walk-child-rows-reader')}
+WALK_TABLES = ('ipos', 'ipo_details')  # the tables whose receipts the document fetcher reads values from
+OLD_RECEIPT = re.compile(r'^  receipt (\w+)\.(\w+)(?:\[(.*?)\])? (\w+)-(\w+) = (.*) \((TEXT|OCR|MIXED|null)\)$')
 FLAGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live-value-flags.env')
 
 
@@ -284,9 +295,24 @@ def parse_provenance(text):
     for line in lines:
         m = re.match(r'^===== ([a-z0-9-]+) =====$', line)
         if m:
-            cur = out[m[1]] = {'ipos': None, 'documents': [], 'sources': [], 'unparsed': [], 'truncated': False}
+            cur = out[m[1]] = {'ipos': None, 'documents': [], 'sources': [], 'receipts': [], 'receipts_partial': False,
+                               'unparsed': [], 'truncated': False}
         elif cur is None:
             continue
+        elif line.startswith('  receipt {'):
+            cur['receipts'].append(json.loads(line[10:]))
+            cur['receipts_partial'] = len(cur['receipts']) >= 5000
+        elif line.startswith('  receipt '):
+            # The older log: values are cut at 80 characters and at 400 rows, and a value can span lines.
+            r = OLD_RECEIPT.match(line)
+            if r:
+                t, f, rk, doc_type, sha, value, mark = r.groups()
+                cur['receipts'].append({'table_name': t, 'field_name': f, 'row_key': rk or '', 'type': doc_type, 'sha': sha,
+                                        'value': value, 'source_text': None if mark == 'null' else mark, 'cut': len(value) >= 80})
+                cur['receipts_partial'] = len(cur['receipts']) >= 400 and t <= 'ipos'
+            else:
+                head = re.match(r'^  receipt (\w+)\.(\w+)', line)
+                cur['receipts'].append({'table_name': head[1] if head else '', 'field_name': head[2] if head else '', 'cut': True})
         elif line.startswith('ipos: '):
             cur['ipos'] = json.loads(line[6:])
         elif line.startswith('  document '):
@@ -361,7 +387,7 @@ def stored_witnesses(prov):
 
 
 def sh(args, **kw):
-    p = subprocess.run(args, capture_output=True, text=True, **kw)
+    p = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace', **kw)
     if p.returncode:
         raise Refused(f"{' '.join(args[:4])} failed: {(p.stderr or p.stdout).strip()[-600:]}")
     return p.stdout
@@ -461,7 +487,7 @@ class Side:
         self.cols = {}
 
     def psql(self, sql, url=None):
-        p = subprocess.run(['psql', url or self.url, '-v', 'ON_ERROR_STOP=1', '-Atq'], input=sql, text=True, capture_output=True)
+        p = subprocess.run(['psql', url or self.url, '-v', 'ON_ERROR_STOP=1', '-Atq'], input=sql, text=True, encoding='utf-8', errors='replace', capture_output=True)
         if p.returncode:
             raise Refused(f'{self.name} database: {p.stderr.strip()[:400]}')
         return p.stdout
@@ -486,6 +512,7 @@ class Side:
 
     def prepare(self, flags):
         sh(['git', '-C', self.repo, 'worktree', 'add', '--detach', '--force', self.dir, self.sha])
+        shutil.copyfile(WALK_DRIVER, os.path.join(self.dir, WALK_ENTRY))  # this check's driver over that commit's code
         self.link_modules()
         u = urllib.parse.urlparse(self.url)
         env = {'DATABASE_URL': self.url, 'DATABASE_HOST': u.hostname, 'DATABASE_PORT': str(u.port or 5432),
@@ -533,8 +560,13 @@ class Side:
             self.insert('documents', {'sequence_number': n, 'id': d['id'], 'ipo_id': ipo['id'], 'type': d['type'], 'title': d['type'],
                                       'url': 'https://x.invalid/' + d['id'], 'sha256': d['sha'], 'exchange': d['exchange'],
                                       'is_active': d['is_active'], 'extraction_status': d['extraction_status'],
-                                      'extracted_at': d['extracted_at']})
-        for t, f, src, conf, at, prev, psrc, verdict, by, _ocr, lineage, witnesses in prov['sources']:
+                                      'extracted_at': d['extracted_at'], 'filing_date': d.get('filing_date')})
+        for doc_type, d in {d['type']: d for d in prov['documents'] if d.get('version') and d['is_active']}.items():
+            self.insert('document_fetch_state', {'ipo_id': ipo['id'], 'doc_type': doc_type, 'state': 'EXTRACTED',
+                                                 'document_id': d['id'], 'extractor_version': d['version']})
+        for row in receipt_rows(prov):
+            self.insert('document_field_receipts', row)
+        for t, f, src, conf, at, prev, psrc, verdict, by, ocr, lineage, witnesses in prov['sources']:
             rk = ''
             m = re.match(r'^(\w+)\[(.*)\]$', f)
             if m:
@@ -555,7 +587,7 @@ class Side:
                                           'confidence': None if conf == 'null' else int(float(conf)),
                                           'updated_at': at, 'created_at': at, 'previous_value': text(prev),
                                           'previous_source': text(psrc), 'verdict': text(verdict), 'updated_by': by,
-                                          'data_lineage': parsed(lineage), 'witnesses': parsed(witnesses)})
+                                          'data_lineage': with_ocr(parsed(lineage), ocr), 'witnesses': parsed(witnesses)})
         return known
 
     def sources(self):
@@ -572,8 +604,77 @@ class Side:
         p = subprocess.run(['npx', 'tsx', 'scripts/persist-filing.ts', '--ipo', slug, '--doc-type', doc_type, '--json',
                             os.path.abspath(path), '--document-id', doc['id'], '--source-sha', doc['sha'],
                             '--expect-db', self.db, '--apply'],
-                           cwd=os.path.join(self.dir, 'scraper'), capture_output=True, text=True, env=self.env, timeout=900)
+                           cwd=os.path.join(self.dir, 'scraper'), capture_output=True, text=True, encoding='utf-8',
+                           errors='replace', env=self.env, timeout=900)
         return None if p.returncode == 0 else (p.stdout + p.stderr).strip()[-300:]
+
+    def walk(self, ipo_id):
+        """The real field-plan walk with only the document fetcher, over what this database holds now."""
+        subprocess.run(['redis-cli', '-p', str(self.redis_port), 'flushall'], capture_output=True)
+        p = subprocess.run(['npx', 'tsx', os.path.relpath(WALK_ENTRY, 'scraper'), ipo_id], cwd=os.path.join(self.dir, 'scraper'),
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', env=self.env, timeout=900)
+        ran = re.search(r'^LVC_WALK (.*)$', p.stdout, re.M)
+        self.walked = ran[1] if ran else None
+        if p.returncode == 0 and ran:
+            return None
+        return (p.stderr.strip() or p.stdout.strip() or 'the walk reported nothing')[-300:]
+
+
+def with_ocr(lineage, ocr):
+    """The log prints the lineage cut short and the scan mark inside it separately: put the mark back."""
+    if ocr == 'null':
+        return lineage
+    try:
+        return {**(lineage or {}), 'ocr': json.loads(ocr)}
+    except ValueError:
+        return lineage
+
+
+def receipt_rows(prov):
+    """Stored receipts as database rows. A cut value is left out, never seeded as if it were whole."""
+    out, used = [], set()
+    for r in prov['receipts']:
+        if r.get('cut'):
+            continue
+        for d in prov['documents']:
+            key = (d['id'], r['table_name'], r['row_key'], r['field_name'])
+            if d['type'] == r['type'] and d['sha'] == r['sha'] and key not in used:
+                used.add(key)
+                out.append({'id': str(uuid.uuid4()), 'document_id': d['id'], 'table_name': r['table_name'],
+                            'row_key': r['row_key'], 'field_name': r['field_name'],
+                            **{k: r.get(k) for k in ('value', 'source_text', 'quote', 'page', 'derived_from')}})
+                break
+    return out
+
+
+def unread_receipts(prov):
+    """Why the walk cannot be judged in full for this IPO, or None."""
+    cut = sorted({f"{r['table_name']}.{r['field_name']}" for r in prov['receipts']
+                  if r.get('cut') and r['table_name'] in WALK_TABLES})
+    why = []
+    if prov['receipts_partial']:
+        why.append('the log lists only part of the stored receipts')
+    if cut:
+        why.append(f"receipts cut in the log: {', '.join(cut)}")
+    return '; '.join(why) or None
+
+
+def merge(findings, new, tag):
+    """Add one run's findings, leaving out what an earlier run already reported with the same values."""
+    def key(f):
+        return json.dumps([f['at'].split(' [')[0], f['verdict'], f['base'], f['head']], sort_keys=True, default=str)
+    seen = {key(f) for f in findings}
+    findings += [{**f, 'at': f"{f['at']} [{tag}]"} if tag else f for f in new if key(f) not in seen]
+
+
+def walk_errors(findings, slug, errors, tag):
+    """A walk that fails only on the changed code is a FAIL; on the base code the IPO cannot be judged."""
+    if errors[0]:
+        return f'base code could not run the {tag}: {errors[0]}'
+    if errors[1]:
+        findings.append({'slug': slug, 'table': 'walk', 'at': f'{slug} {tag}', 'verdict': 'FAIL', 'live': '-',
+                         'base': 'runs', 'head': 'fails', 'why': errors[1]})
+    return None
 
 
 def newest_documents(prov):
@@ -761,17 +862,17 @@ def read_document(sides, reader_changed, doc_type, sme, out_dir):
     pdf = os.path.join(out_dir, f'{doc_type}.pdf')
     for side in (sides if reader_changed else sides[:1]):
         cmd = [sys.executable, os.path.join(side.dir, 'scraper', 'scripts', 'extract_filing.py'), pdf, '--doc-type', doc_type]
-        p = subprocess.run(cmd + (['--sme'] if sme else []), capture_output=True, text=True, env=side.env, timeout=3600)
+        p = subprocess.run(cmd + (['--sme'] if sme else []), capture_output=True, env=side.env, timeout=3600)
         if p.returncode:
-            return f'{side.name} reader exit {p.returncode}: {(p.stdout + p.stderr).strip()[-200:]}'
+            return f"{side.name} reader exit {p.returncode}: {(p.stdout + p.stderr).decode('utf-8', 'replace').strip()[-200:]}"
         name = f'{doc_type}.{side.name}.json' if reader_changed else f'{doc_type}.json'
-        with open(os.path.join(out_dir, name), 'w') as fh:
+        with open(os.path.join(out_dir, name), 'wb') as fh:
             fh.write(p.stdout)
     return None
 
 
 def import_closure(root, entry):
-    """Repo files the save step can reach by import, so a change outside them is named as not exercised."""
+    """Repo files a step can reach by import, so a change outside them is named as not exercised."""
     seen, todo = set(), [entry]
     while todo:
         rel = todo.pop()
@@ -790,6 +891,11 @@ def import_closure(root, entry):
             stem = re.sub(r'\.js$', '', base)
             todo += [stem + '.ts', stem + '/index.ts']
     return seen
+
+
+def walk_run_files(root):
+    gap_keys = 'scraper/src/services/field-plan-gap-keys.ts'  # named by a type import only; the driver passes none
+    return (import_closure(root, WALK_FETCHER) - {gap_keys}) | {f for f in WALK_RUN_FILES if os.path.isfile(os.path.join(root, f))}
 
 
 def python_closure(root, entry):
@@ -867,12 +973,14 @@ def cmd_run(a):
         flags = read_flags(a.flags)
         for side in sides:
             side.prepare(flags)
-        closure = set()
+        closure, walk_closure = set(), set()
         for side in sides:
+            walk_closure |= walk_run_files(side.dir)
             closure |= import_closure(side.dir, 'scraper/scripts/persist-filing.ts')
             if a.read_documents or reader_changed:
                 closure |= python_closure(side.dir, 'scraper/scripts/extract_filing.py')
-        unexercised = unexercised_files(changed, closure)
+        unexercised = unexercised_files(changed, closure | walk_closure)
+        walk_changed = bool(set(changed) & walk_closure)
         not_had = obtain_documents(wanted_documents(slugs, provs, a.snapshot, inputs, reader_changed)) if a.read_documents else {}
         for slug in slugs:
             prov, api_path = provs.get(slug), os.path.join(a.snapshot, f'api-{slug}.json')
@@ -887,8 +995,29 @@ def cmd_run(a):
             api = api.get('data', api)
             docs = newest_documents(prov)
             if not docs:
-                notes.append(f'{slug}: no filing document stored, so the read and save step has nothing to change')
+                notes.append(f'{slug}: no filing document stored, so neither the save step nor the document walk has anything to change')
                 continue
+            columns = {t: sides[1].columns(t) for t in ('ipo_details', 'financial_data')}
+
+            def judged_states(live, states):
+                return judge(slug, live, states[0], states[1], known, public_text(a.snapshot, slug, api),
+                             blank_fields(api, columns), stored_witnesses(prov), sides[1].sources())
+
+            # First the walk alone, on the copied live values and stored receipts: what runs right after a deploy.
+            walk_why, states, errors = [], [], []
+            for i, side in enumerate(sides):
+                known = side.seed(prov, api)
+                if i == 0:
+                    live = cells(side.state())
+                errors.append(side.walk(prov['ipos']['id']))
+                states.append(cells(side.state()))
+            notes.append(f'{slug}: document walk {sides[1].walked}')
+            walk_why.append(walk_errors(findings, slug, errors, 'document walk'))
+            if not walk_why[0]:
+                merge(findings, judged_states(live, states), 'document walk')
+            partial_receipts = unread_receipts(prov)
+            if walk_changed and partial_receipts:
+                walk_why.append(f'document walk judged only in part ({partial_receipts})')
             runs, missing = [], []
             for doc_type, doc in docs.items():
                 pair, why = inputs_for(inputs, slug, doc_type, reader_changed)
@@ -905,6 +1034,8 @@ def cmd_run(a):
                 else:
                     missing.append(why)
             # A missing document leaves the IPO unjudged, but what can be run still is: a FAIL must not hide behind it.
+            whole = not missing
+            missing += [w for w in walk_why if w]
             if missing:
                 unjudged[slug] = '; '.join(missing)
             if not runs:
@@ -925,10 +1056,15 @@ def cmd_run(a):
             elif errors[0]:
                 unjudged[slug] = f'base code could not save: {errors[0][0]}'
                 continue
-            columns = {t: sides[1].columns(t) for t in ('ipo_details', 'financial_data')}
-            findings += judge(slug, live, states[0], states[1], known, public_text(a.snapshot, slug, api),
-                              blank_fields(api, columns), stored_witnesses(prov), sides[1].sources())
-            if not missing:
+            merge(findings, judged_states(live, states), None)
+            # Then the walk over what the save step left, as the next data cycle does.
+            after = [side.walk(prov['ipos']['id']) for side in sides]
+            why = walk_errors(findings, slug, after, 'walk after the save step')
+            if why:
+                unjudged[slug] = '; '.join(missing + [why])
+            else:
+                merge(findings, judged_states(live, [cells(side.state()) for side in sides]), 'walk after the save step')
+            if whole and not missing and not why:
                 judged.append(slug)
     finally:
         redis.terminate()
@@ -936,6 +1072,8 @@ def cmd_run(a):
             subprocess.run(['git', '-C', repo, 'worktree', 'remove', '--force', side.dir], capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
 
+    notes.append('the walk ran with the document fetcher only: NSE, BSE and Chittorgarh answers, admin holds, source overrides, '
+                 'gap keys and witness verdicts are not exercised')
     report(findings, judged, unjudged, notes, unexercised)
     word, code = overall(findings, judged, unjudged, unexercised, partial)
     print('\n' + run_line(head, findings))
@@ -966,7 +1104,7 @@ def report(findings, judged, unjudged, notes, unexercised):
     for s, r in unjudged.items():
         print(f"  NOT JUDGED {s}: {r}")
     for f in unexercised:
-        print(f'  NOT EXERCISED {f}: the filing save step never imports it, so this run says nothing about it')
+        print(f'  NOT EXERCISED {f}: neither the filing save step nor the document walk runs it, so this run says nothing about it')
 
 
 def run_line(head, findings):
