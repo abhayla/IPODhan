@@ -9,6 +9,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('lvc', os.path.join(HERE, '..', 'live-value-check.py'))
@@ -76,6 +77,11 @@ class Judging(unittest.TestCase):
 
     def test_head_restoring_live_is_kept(self):
         self.assertEqual(judge((5,), (6,), (5,))[0]['verdict'], 'KEPT')
+
+    def test_last_updated_is_not_a_value(self):
+        def peer(when):
+            return lvc.cells({'peer_companies': [{'company_name': 'Thomas Cook', 'last_updated': when}]})
+        self.assertEqual(lvc.judge('s', {}, peer('a'), peer('b'), set(), public=lvc.words('Thomas Cook')), [])
 
     def test_timestamps_and_ids_are_not_values(self):
         self.assertEqual(lvc.judge('s', state(1), state(1), lvc.cells({'ipo_details': [{'ipo_id': 'y', 'fresh_issue': 1, 'ofs_issue': None, 'updated_at': 'z'}]}), KNOWN), [])
@@ -249,6 +255,18 @@ class Download(unittest.TestCase):
             url = 'file://' + src
             self.assertIsNone(lvc.download(url, hashlib.sha256(b'whole document').hexdigest(), out))
             self.assertIn('fingerprint differs', lvc.download(url, hashlib.sha256(b'another').hexdigest(), out))
+
+
+    def test_the_pdf_inside_an_exchange_zip_is_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, out = os.path.join(d, 'a doc.zip'), os.path.join(d, 'out')
+            with zipfile.ZipFile(src, 'w') as z:
+                z.writestr('other.pdf', b'other')
+                z.writestr('RHP.pdf', b'the prospectus')
+            self.assertIsNone(lvc.download('file://' + src, hashlib.sha256(b'the prospectus').hexdigest(), out))
+            with open(out, 'rb') as fh:
+                self.assertEqual(fh.read(), b'the prospectus')
+            self.assertIn('fingerprint differs', lvc.download('file://' + src, hashlib.sha256(b'gone').hexdigest(), out))
 
 
 class Snapshot(unittest.TestCase):

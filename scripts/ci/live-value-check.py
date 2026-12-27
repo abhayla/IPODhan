@@ -34,6 +34,8 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+import zipfile
+import zlib
 
 SITE = 'https://ipodhan.com'
 REPO = 'abhayla/IPODhan'
@@ -87,7 +89,7 @@ def row_key(table, row):
 
 
 def comparable(row):
-    return {k: v for k, v in row.items() if k not in SKIP and not k.endswith('_at')}
+    return {k: v for k, v in row.items() if k not in SKIP and not k.endswith('_at') and k != 'last_updated'}
 
 
 def cells(state):
@@ -580,22 +582,51 @@ def newest_documents(prov):
     return out
 
 
-def download(url, sha256, path, attempts=3):
-    """A cut-off download opens as a broken PDF, so the file must match the fingerprint the live page stores."""
+def file_sha256(path):
+    with open(path, 'rb') as fh:
+        return hashlib.file_digest(fh, 'sha256').hexdigest()
+
+
+def unzip_match(path, sha256):
+    """An exchange zip is stored under the fingerprint of the PDF inside it: put that member at path."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                data = z.read(name)
+                if hashlib.sha256(data).hexdigest() == sha256:
+                    with open(path, 'wb') as fh:
+                        fh.write(data)
+                    return True
+    except (zipfile.BadZipFile, zlib.error, OSError, RuntimeError, NotImplementedError):
+        pass
+    return False
+
+
+def download(url, sha256, path, attempts=5):
+    """A cut-off download opens as a broken PDF, so the file must match the fingerprint the live page stores.
+    A later attempt asks only for the missing tail, since some document hosts cut large files."""
+    url = urllib.parse.quote(url, safe=":/?&=%#+,;@!$'()*[]~-._")
     why = None
+    if os.path.exists(path):
+        os.remove(path)
     for _ in range(attempts):
+        have = os.path.getsize(path) if os.path.exists(path) else 0
+        headers = {'User-Agent': 'Mozilla/5.0', **({'Range': f'bytes={have}-'} if have else {})}
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-            with urllib.request.urlopen(req, timeout=300) as r, open(path, 'wb') as fh:
-                shutil.copyfileobj(r, fh)
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=300) as r, \
+                    open(path, 'ab' if have and getattr(r, 'status', None) == 206 else 'wb') as fh:
+                while chunk := r.read(1 << 20):
+                    fh.write(chunk)
         except (OSError, http.client.HTTPException) as e:
             why = f'download failed: {e}'
+            if getattr(e, 'code', None) == 416:  # nothing left to ask for, so what we hold is wrong
+                os.remove(path)
             continue
-        with open(path, 'rb') as fh:
-            got = hashlib.file_digest(fh, 'sha256').hexdigest()
-        if not sha256 or got == sha256:
+        if not sha256 or file_sha256(path) == sha256 or unzip_match(path, sha256):
             return None
         why = 'the downloaded file is not the one the live site read (fingerprint differs)'
+        if zipfile.is_zipfile(path):
+            os.remove(path)
     return why
 
 
