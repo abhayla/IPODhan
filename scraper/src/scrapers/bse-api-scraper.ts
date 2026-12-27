@@ -11,6 +11,7 @@
  * Headers MUST include Origin/Referer https://www.bseindia.com or BSE 403s.
  */
 
+import { rankOrderMode } from '@ipodhan/shared/write-path';
 import { normalizeSourceKeyValue } from '@ipodhan/shared/repositories';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
 import { isNothingRead } from '@ipodhan/shared/utils/subscription-book';
@@ -99,6 +100,8 @@ export function parsePriceBand(
   // the shape of the price, so T-308 (book-built lone price) stays closed.
   if (opts.fixedPrice && parts.length === 1) return { min: parts[0], max: parts[0] };
   if (parts.length !== 2) return {};
+  // Spec section 10 case 4: a pair printed cap first is not a band, not a band to sort.
+  if (parts[0] > parts[1] && rankOrderMode() === 'on') return {};
   return { min: Math.min(parts[0], parts[1]), max: Math.max(parts[0], parts[1]) };
 }
 

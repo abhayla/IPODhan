@@ -6,6 +6,7 @@
  * document itself. Kept, and logged, when an admin or an exchange holds or confirms it, when another
  * document supplied it, or when no record says where it came from.
  */
+import { rankOrderMode } from '@ipodhan/shared/write-path';
 import { sql } from 'drizzle-orm';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { clearIpoColumnsForRereadAnswer } from './data-persister.js';
@@ -78,6 +79,16 @@ const newerReadRefusesItsOwn = (p: Provenance | undefined, id: string, input: Cl
     { documentId: input.documentId, sourceSha: null, extractorVersion: input.extractorVersion ?? null }
   );
 
+/**
+ * Spec L99: the open refusals are the IPO's, not one document's. A value this document supplied, and did not refuse in
+ * this read, is not cleared by the refusal a second document recorded.
+ */
+const anotherDocumentsRefusal = (p: Provenance | undefined, id: string, input: ClearInput): string | null =>
+  rankOrderMode() === 'on' && p !== undefined && input.documentId !== null &&
+  lineageOf(p).documentId === input.documentId && lineageOf(p).docType !== 'DRHP' && input.refusedNow?.has(id) !== true
+    ? 'this document stated it; the refusal is another read\'s'
+    : null;
+
 export interface FinalRefusalClearResult {
   cleared: string[];
   kept: Array<{ field: string; why: string }>;
@@ -103,7 +114,7 @@ export async function clearDraftValuesFinalRefused(
         // (Ecofuel's 50/15/35, set by corrigendum); only a clear split replaces that one.
         id === 'ipo_details.allocationPct' && !newerReadRefusesItsOwn(prov, id, input)
           ? 'a split is replaced only by a clear split'
-          : keepReason(prov, stored, input.documentId),
+          : anotherDocumentsRefusal(prov, id, input) ?? keepReason(prov, stored, input.documentId),
       cause: 'the final document was refused this value; the value a draft or an earlier read stored is cleared',
     });
   });

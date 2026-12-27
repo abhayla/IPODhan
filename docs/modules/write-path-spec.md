@@ -56,6 +56,8 @@ Abhay, 28 Dec 2026 IST: NSE and BSE for all fields wherever they can give a valu
 - An admin value wins over every source, with the exception in section 3.
 - D202 replaces D146's "our reader first" wherever the exchange also gives the value. D146's other rules stand (section 1.3).
 
+**Built behind `ENABLE_RANK_TABLE_ORDER=on` (row E-fix-source-order, not yet live):** an offer document replaces a Chittorgarh value on the cover fields; an SME date ranks the price band advert with the RHP; a price band printed cap first, or wider than 120% of its floor, is not saved; a Chittorgarh refund or credit date on or before the close date is not saved; a refusal recorded by one document does not clear a value another document stated. With `ENABLE_SOURCE_ROWS` on, the source of each stored value is recorded in `ipo_field_winners` after a scraper or document write (the Chittorgarh fill jobs are picked up at the next scraper pass).
+
 ### 1.2 What production follows today
 
 **Production does not follow D63.** It ranks by `scraper/src/config/field-priority-matrix.ts`, one order for all boards. `ENABLE_RANK_TABLE_ORDER` is unset on production (inferred: no `[rank-order report]` line in the production scraper log read 26 Dec, run 51901891966, and no server paste is recorded), and staging runs it in report mode (inferred from report lines, same day). `ENABLE_POLICY_WRITER` is off on production (release pre-flight 51796907806), so `field-manifest.json` takes over nothing there.

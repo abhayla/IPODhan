@@ -227,7 +227,7 @@ async function readStored(dbx: any, ipoId: string) {
   );
   const stored: StoredStructure = {
     receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,
-    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
+    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite, closeDate: ipo.closeDate },
     details: details ?? null,
     valuation,
     reservation,

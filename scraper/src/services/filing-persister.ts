@@ -92,9 +92,9 @@ import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
 import type { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
-import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
+import { columnsTheOwnersOrderKeeps, ownersOrderPrefersDocument, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
-import { recordDocumentAnswers } from './source-answers.js';
+import { recordDocumentAnswers, recordFieldWinners } from './source-answers.js';
 import { documentRefusals, recordDocumentRefusals, targetsOf, type DocumentRefusal } from './document-refusals.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import {
@@ -2661,6 +2661,7 @@ export async function persistFilingExtraction(
     if (storedEmpty) continue;
     const same = normalizeReceiptValue(stored) === normalizeReceiptValue(iposCandidate[col]);
     if (!same && (await supersedesStored(col, stored))) continue;
+    if (!same && (await ownersOrderPrefersDocument({ ipoId, column: col, incomingDocType: options.docType, priorOf: () => deps.fieldSources.findByField(ipoId, 'ipos', col) }))) continue;
     delete iposCandidate[col];
     skippedLowerPriority.push(
       same
@@ -5786,6 +5787,7 @@ export async function persistFilingExtraction(
       );
     }
   }
+  if (apply && checkDb) await recordFieldWinners(checkDb, ipoId);
   logger.info(
     { ipoId, docType: options.docType, apply, written },
     '[FilingPersister] filing extraction persisted'

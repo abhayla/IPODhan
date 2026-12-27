@@ -199,3 +199,28 @@ export async function columnsTheOwnersOrderKeeps(
   }
   return kept;
 }
+
+/**
+ * D202: a document that ranks above the website that wrote a cover value replaces it. Only with the switch on;
+ * a value another document wrote is left to the document-order rules (A13).
+ */
+export async function ownersOrderPrefersDocument(
+  input: { ipoId: string; column: string; incomingDocType: string; priorOf: () => Promise<{ source?: unknown } | null | undefined> },
+  deps: RankOrderDeps = liveRankOrderDeps,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  if (rankOrderMode(env) !== 'on') return false;
+  try {
+    const source = String((await input.priorOf())?.source ?? '');
+    if (!source || source === 'DRHP') return false;
+    const judged = await judgeByOwnersOrder(
+      { ipoId: input.ipoId, fieldName: input.column, existingSource: source, incomingSource: 'DRHP', incomingDocType: input.incomingDocType },
+      deps,
+      env,
+    );
+    return 'verdict' in judged && judged.verdict?.winner === 'INCOMING';
+  } catch (error) {
+    logger.error({ ipoId: input.ipoId, field: input.column, cause: error instanceof Error ? error.message : String(error) }, '[rank-order] cannot read the stored source; keeping the shown value');
+    return false;
+  }
+}

@@ -1,7 +1,7 @@
 // Every source's own answer, the losing one too, in ipo_source_rows (write-path spec S2, D4, D34).
 // Nothing here is shown on a page or picks a winner. A failed save is logged and never stops the caller.
 import { sql } from 'drizzle-orm';
-import { saveSourceRow, type AdminClaimDb, type FieldCell, type SourceType } from '@ipodhan/shared/write-path';
+import { saveSourceRow, sourceTypeForWrite, type AdminClaimDb, type FieldCell, type SourceType } from '@ipodhan/shared/write-path';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 import type { FieldFetcher } from './field-plan-walk.js';
@@ -132,6 +132,34 @@ export async function recordWebAnswers(
   await recordWebCells(db, input.ipoId, input.source, input.link, fields);
 }
 
+const camel = (key: string): string => key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+
+/**
+ * Which source won (D7): for each tracked field, the source field_sources names for the stored value, pointed at that
+ * source's saved answer. Called after a write, so it records the decision and takes no part in it.
+ */
+export async function recordFieldWinners(db: unknown, ipoId: string): Promise<void> {
+  await quietly({ ipoId, sourceType: 'WINNER' }, async () => {
+    const run = db as AdminClaimDb;
+    const names = TRACKED_FIELDS.map((f) => camel(f.key));
+    const stored = (await run.execute(sql`
+      SELECT table_name, row_key, field_name, source::text AS source, data_lineage->>'docType' AS doc_type FROM field_sources
+       WHERE ipo_id = ${ipoId} AND field_name IN (${sql.join(names.map((n) => sql`${n}`), sql`, `)})`)) as {
+      rows: Array<{ table_name: string; row_key: string | null; field_name: string; source: string; doc_type: string | null }>;
+    };
+    for (const f of stored.rows) {
+      const type = sourceTypeForWrite(f.source, f.doc_type) ?? f.source;
+      await run.execute(sql`
+        INSERT INTO ipo_field_winners (ipo_id, table_name, row_key, field_name, winner_source_row_id, reason_code)
+        VALUES (${ipoId}, ${f.table_name}, ${f.row_key ?? ''}, ${f.field_name},
+          (SELECT id FROM ipo_source_rows WHERE ipo_id = ${ipoId} AND source_type = ${type} ORDER BY read_at DESC LIMIT 1),
+          ${type === 'ADMIN' ? 'ADMIN' : 'RANK'})
+        ON CONFLICT (ipo_id, table_name, row_key, field_name) DO UPDATE
+          SET winner_source_row_id = EXCLUDED.winner_source_row_id, reason_code = EXCLUDED.reason_code, decided_at = now()`);
+    }
+  });
+}
+
 /** One scraper record, whatever the write path then does with it. */
 export async function recordScrapedAnswers(db: unknown, ipoId: string, source: string, record: object): Promise<void> {
   if (!sourceRowsEnabled() || !isWebSource(source)) return;
@@ -142,6 +170,7 @@ export async function recordScrapedAnswers(db: unknown, ipoId: string, source: s
   // A Chittorgarh row is the IPO's own page; the exchanges have one row per IPO.
   const link = source === 'CHITTORGARH' ? (raw.verifierUrl as string | undefined) : undefined;
   await recordWebAnswers(db, { ipoId, source, link, values });
+  await recordFieldWinners(db, ipoId);
 }
 
 interface ReaderField {

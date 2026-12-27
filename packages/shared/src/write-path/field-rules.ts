@@ -158,3 +158,11 @@ export function validateFieldRules(input: IpoFieldInput, ctx: FieldRuleContext):
 }
 
 export const rejects = (issues: readonly FieldRuleIssue[]) => issues.filter((i) => i.severity === 'REJECT');
+
+/** SEBI ICDR Reg 29: a band runs from its floor to at most 120% of it. A value that fails is not a reading (D14). */
+export function priceBandFailsCheck(floor: unknown, cap: unknown): boolean {
+  const min = Number(floor);
+  const max = Number(cap);
+  if (!(min > 0) || !(max > 0)) return false;
+  return max < min || max * 100 > min * 120;
+}
