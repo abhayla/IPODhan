@@ -78,9 +78,6 @@ function tracked(fieldName: string, value: string, source = 'DRHP') {
  * the document value and the (wrong) website value a real cycle supplied.
  */
 const PRINTED_OFFER_TERMS: Array<{ field: string; docValue: number; webValue: number }> = [
-  { field: 'priceRangeMin', docValue: 100, webValue: 90 },
-  { field: 'priceRangeMax', docValue: 105, webValue: 95 },
-  { field: 'lotSize', docValue: 1200, webValue: 1400 },
   // #754: these four were snake_case literals (`min_investment`, `issue_price`,
   // `fresh_issue_size`, `offer_for_sale_size`) that no schema column and no
   // production write path ever uses (packages/shared/src/db/schema.ts:1332-1335
@@ -130,24 +127,21 @@ describe('T-520: a website value arriving after a document value is REJECTED, no
     }
   );
 
-  it.each(['BSE', 'MONEYCONTROL'] as const)(
-    'keeps the DRHP-sourced lotSize when %s later reports a different lot',
-    async (websiteSource) => {
-      vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
-        tracked('lotSize', '1200'),
-      ] as never);
+  it.each(['priceRangeMin', 'priceRangeMax', 'lotSize'])('D202: the exchange replaces a document %s', async (field) => {
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([tracked(field, '100')] as never);
+    const result = await service.consolidateIPOData({
+      ipoId: 'test-ipo', tableName: 'ipos', incomingData: { [field]: 120 }, source: 'NSE', confidence: 90,
+    });
+    expect(Number(result.consolidatedData[field])).toBe(120);
+  });
 
-      const result = await service.consolidateIPOData({
-        ipoId: 'test-ipo',
-        tableName: 'ipos',
-        incomingData: { lotSize: 1400 },
-        source: websiteSource,
-        confidence: 90,
-      });
-
-      expect(Number(result.consolidatedData.lotSize)).toBe(1200);
-    }
-  );
+  it('keeps the DRHP-sourced lotSize when MONEYCONTROL later reports a different lot', async () => {
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([tracked('lotSize', '1200')] as never);
+    const result = await service.consolidateIPOData({
+      ipoId: 'test-ipo', tableName: 'ipos', incomingData: { lotSize: 1400 }, source: 'MONEYCONTROL', confidence: 90,
+    });
+    expect(Number(result.consolidatedData.lotSize)).toBe(1200);
+  });
 
   it('keeps the DRHP-sourced registrar when NSE later reports a different one', async () => {
     vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
@@ -167,13 +161,13 @@ describe('T-520: a website value arriving after a document value is REJECTED, no
 
   it('LOGS the rejection as a conflict rather than dropping it silently', async () => {
     vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
-      tracked('priceRangeMin', '100'),
+      tracked('minInvestment', '100'),
     ] as never);
 
     await service.consolidateIPOData({
       ipoId: 'test-ipo',
       tableName: 'ipos',
-      incomingData: { priceRangeMin: 90 },
+      incomingData: { minInvestment: 90 },
       source: 'NSE',
       confidence: 90,
     });
@@ -181,7 +175,7 @@ describe('T-520: a website value arriving after a document value is REJECTED, no
     const calls = vi.mocked(mockConflictsRepo.upsertConflict).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
     const call = calls[0][0] as unknown as Record<string, unknown>;
-    expect(call.fieldName).toBe('priceRangeMin');
+    expect(call.fieldName).toBe('minInvestment');
     expect(call.resolvedSource).toBe('DRHP');
   });
 
@@ -278,7 +272,7 @@ describe('T-520 round 2: a document can correct a document, a website still cann
   );
 
   it.each(REFRESHABLE)(
-    'a website value still loses to the stored document $field (self-refresh is DRHP-only)',
+    'a MONEYCONTROL value still loses to the stored document $field; the exchange may refresh only itself',
     async ({ field, wrong, right }) => {
       vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
         trackedDoc(field, String(wrong), 'RHP', new Date('2026-09-01T00:00:00Z')),
@@ -288,13 +282,13 @@ describe('T-520 round 2: a document can correct a document, a website still cann
         ipoId: 'test-ipo',
         tableName: 'ipos',
         incomingData: { [field]: right },
-        source: 'NSE',
+        source: 'MONEYCONTROL',
         confidence: 90,
         scrapedAt: new Date('2026-09-05T00:00:00Z'),
       });
 
       expect(Number(result.consolidatedData[field])).toBe(wrong);
-      expect(allowsSameSourceRefresh(field, 'NSE')).toBe(field === 'priceRangeMin' || field === 'priceRangeMax');
+      expect(allowsSameSourceRefresh(field, 'NSE')).toBe(true);
       expect(allowsSameSourceRefresh(field, 'MONEYCONTROL')).toBe(false);
       expect(allowsSameSourceRefresh(field, 'DRHP')).toBe(true);
     }

@@ -111,65 +111,24 @@ function makeDeps(): FilingPersisterDeps {
   } as unknown as FilingPersisterDeps;
 }
 
-describe('#1016: an E-1 field on the document path is dropped, not thrown', () => {
+describe('D203 fix 1: a tentative date from a document with no schedule to match is not written', () => {
   beforeEach(() => {
     upsertIPOMock.mockClear();
     warnMock.mockClear();
   });
 
-  it('completes the document instead of throwing when it prints an E-1 date', async () => {
-    await expect(
-      persistFilingExtraction(
-        IPO_ID,
-        priceBandAdWithE1Date(),
-        { docType: 'PRICE_BAND_AD', apply: true, documentId: 'doc-1' },
-        makeDeps()
-      )
-    ).resolves.toBeDefined();
-  });
-
-  it('writes the OTHER ipo_details fields and does not write the E-1 date', async () => {
+  it('completes the document, writes the other ipo_details fields and not the date', async () => {
     const deps = makeDeps();
-    await persistFilingExtraction(
+    const summary = await persistFilingExtraction(
       IPO_ID,
       priceBandAdWithE1Date(),
       { docType: 'PRICE_BAND_AD', apply: true, documentId: 'doc-1' },
       deps
     );
-    const upsertCalls = (deps.ipoDetailsWriter.upsert as ReturnType<typeof vi.fn>).mock.calls;
-    expect(upsertCalls.length).toBeGreaterThan(0);
-    const payload = upsertCalls[0][1] as Record<string, unknown>;
+    const payload = (deps.ipoDetailsWriter.upsert as ReturnType<typeof vi.fn>).mock.calls[0][1] as Record<string, unknown>;
     expect(payload.complianceOfficer).toBe('Jane Doe');
     expect(payload.creditOfSharesDate).toBeUndefined();
-  });
-
-  it('logs one structured refusal naming the field, document id and value', async () => {
-    await persistFilingExtraction(
-      IPO_ID,
-      priceBandAdWithE1Date(),
-      { docType: 'PRICE_BAND_AD', apply: true, documentId: 'doc-1' },
-      makeDeps()
-    );
-    const refusal = warnMock.mock.calls.find(
-      (call) => call[0]?.reason === 'e1-document-path-refused'
-    );
-    expect(refusal).toBeDefined();
-    expect(refusal![0]).toMatchObject({
-      field: 'creditOfSharesDate',
-      value: '2026-10-05',
-      documentId: 'doc-1',
-      source: 'DRHP',
-    });
-  });
-
-  it('records the refusal in skipped_failed_check', async () => {
-    const summary = await persistFilingExtraction(
-      IPO_ID,
-      priceBandAdWithE1Date(),
-      { docType: 'PRICE_BAND_AD', apply: true, documentId: 'doc-1' },
-      makeDeps()
-    );
-    expect(summary.skipped_failed_check.some((s) => s.includes('creditOfSharesDate'))).toBe(true);
+    expect(summary.skipped_failed_check.join('\n')).toContain('ipo_details.creditOfSharesDate: document date not used');
   });
 });
 
@@ -181,7 +140,7 @@ describe('#862 guard still throws for a non-document caller (unweakened)', () =>
         ipoId: IPO_ID,
         tableName: 'ipos',
         rowKey: '',
-        fieldName: 'creditOfSharesDate',
+        fieldName: 'openDate',
         source: 'DRHP' as never,
       })
     ).rejects.toThrow(/E-1/);

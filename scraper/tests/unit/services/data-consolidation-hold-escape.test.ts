@@ -33,6 +33,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DataConsolidationService } from '../../../src/services/data-consolidation-service.js';
 import type { FieldSourcesRepository, DataConflictsRepository } from '@ipodhan/shared';
 
+// The hold and its escapes apply between sources of EQUAL or lower rank (a better source replaces
+// the value outright, D203 fix 1: data-consolidation-better-source.test.ts). Ranks are flattened
+// here so these cases keep exercising the hold itself.
+vi.mock('../../../src/config/field-priority-matrix', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/config/field-priority-matrix')>()),
+  getSourcePriority: () => 1,
+}));
+
 vi.mock('../../../src/config/feature-flags.js', () => ({
   FEATURE_FLAGS: {
     ENABLE_SOURCE_TRACKING: true,

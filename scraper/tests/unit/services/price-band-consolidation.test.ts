@@ -257,7 +257,8 @@ describe('one-end write that would collapse a stored band (field walk shape, meh
     vi.clearAllMocks();
   });
 
-  const write = (incomingData: Record<string, unknown>, existingData: Record<string, unknown>, source = 'DRHP') =>
+  // NSE outranks the BSE holder these cases seed (D202).
+  const write = (incomingData: Record<string, unknown>, existingData: Record<string, unknown>, source = 'NSE') =>
     service.consolidateIPOData({ ipoId: 'ipo-1', tableName: 'ipos', incomingData, source: source as any, existingData, scrapedAt: NEW });
 
   it('refuses a floor written alone that equals the stored cap, even from a higher-ranked source', async () => {

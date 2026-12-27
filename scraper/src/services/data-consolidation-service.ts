@@ -485,6 +485,25 @@ export function heldOpenNotBeforeClose(held: { openDate: any; closeDate: any }):
 }
 
 /**
+ * True when taking this incoming date would turn a timetable that is in order into one that is not.
+ * A failed or impossible value never replaces a good one, whatever its source's rank.
+ */
+export function breaksTimetable(
+  fieldName: string,
+  incomingValue: any,
+  held: HeldDateSet | undefined,
+  incoming: IncomingDateSet | undefined
+): boolean {
+  if (!held || (fieldName !== 'openDate' && fieldName !== 'closeDate')) return false;
+  if (!datesSatisfyOrderInvariant(held.openDate, held.closeDate, null, held.segment)) return false;
+  const next = {
+    openDate: incoming?.openDate ?? (fieldName === 'openDate' ? incomingValue : held.openDate),
+    closeDate: incoming?.closeDate ?? (fieldName === 'closeDate' ? incomingValue : held.closeDate),
+  };
+  return !datesSatisfyOrderInvariant(next.openDate, next.closeDate, null, held.segment);
+}
+
+/**
  * W-160 round 2 (MAJOR-3): the STRICT counterpart to
  * `datesSatisfyOrderInvariant` above, used ONLY to decide whether an
  * INCOMING candidate triple is trustworthy enough to override a held value.
@@ -568,52 +587,6 @@ export { OUTCOME_CODE, outcomeCategoryOf } from './consolidation-outcome-codes.j
 export function isPriorityLossReason(reason: unknown): boolean {
   return outcomeCodeNameOf(reason) !== null && outcomeCategoryOf(reason) === 'KEEP';
 }
-
-const DATE_FIELDS_WITH_TZ_TIEBREAK = new Set<string>(['openDate', 'closeDate']);
-
-/**
- * T-328 interim tie-break for the known NSE timezone-parsing signature
- * (root cause owned by T-327, `nse-api-client.ts`): when NSE and a non-NSE
- * source disagree on a date field by EXACTLY one calendar day, prefer the
- * non-NSE value rather than falling through to HOLD — this is a resolvable
- * case, not a genuine dispute. Returns null when the delta isn't the 1-day
- * signature (falls through to normal resolution / HOLD).
- *
- * REMOVAL CONDITION: once T-327 fixes nse-api-client.ts's date parsing, this
- * branch should stop triggering (NSE will report the correct date and the
- * two sources will agree, hitting the Case-2 equivalence path upstream
- * instead). Re-run the Lumino-shape RED test in
- * scraper/tests/unit/services/data-consolidation-hold-disputed.test.ts after
- * T-327 lands — it should still pass (this tie-break simply won't fire), and
- * once confidently dead, delete this function and DATE_FIELDS_WITH_TZ_TIEBREAK.
- */
-function resolveTzSignatureTiebreak(
-  fieldName: string,
-  existingValue: any,
-  existingSource: ScraperSource,
-  incomingValue: any,
-  incomingSource: ScraperSource
-): { chosenValue: any; chosenSource: ScraperSource } | null {
-  if (!DATE_FIELDS_WITH_TZ_TIEBREAK.has(fieldName)) return null;
-  if (existingSource !== 'NSE' && incomingSource !== 'NSE') return null;
-  if (existingSource === incomingSource) return null;
-
-  // W-160b: was `new Date(existingValue/incomingValue)` — a bound local-TZ
-  // parse of raw date strings (T-327 class); `toUtcEpochMs` computes the
-  // UTC instant explicitly and never re-parses via `new Date(rawString)`.
-  const existingMs = toUtcEpochMs(existingValue);
-  const incomingMs = toUtcEpochMs(incomingValue);
-  if (existingMs === null || incomingMs === null) return null;
-
-  const deltaDays = Math.abs(existingMs - incomingMs) / (24 * 60 * 60 * 1000);
-  if (Math.abs(deltaDays - 1) > 1e-6) return null;
-
-  // Prefer whichever side is NOT NSE.
-  return existingSource === 'NSE'
-    ? { chosenValue: incomingValue, chosenSource: incomingSource }
-    : { chosenValue: existingValue, chosenSource: existingSource };
-}
-
 
 /**
  * `field_sources.previous_value` is a text column; `String(['BSE','NSE'])`
@@ -3270,6 +3243,36 @@ export class DataConsolidationService {
     const planRankWins = params.planRankWins === true && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
     const ownersWinner = params.ownersWinner;
     if (ownersWinner === 'HELD') return this.holdExchangeAgainstDocument(params);
+
+    // D203 fix 1: the HOLD below protects a live value from an equal or lower source only. A better
+    // source replaces it (by priority, further down), and so does the exchange that stated a price
+    // band when it states a new one.
+    const exchangeBandRevision =
+      (PRICE_BAND_FIELDS as readonly string[]).includes(fieldName) &&
+      existingSource === incomingSource &&
+      EXCHANGE_SOURCES.has(incomingSource);
+    const holderRank = getSourcePriority(fieldName, existingSource, tableName, ipoType, params.listingExchanges);
+    const incomingRank = getSourcePriority(fieldName, incomingSource, tableName, ipoType, params.listingExchanges);
+    const betterSourceReplaces =
+      exchangeBandRevision ||
+      (incomingRank !== -1 &&
+        (holderRank === -1 || incomingRank < holderRank) &&
+        !breaksTimetable(fieldName, incomingValue, params.heldDates, params.incomingDates));
+    if (exchangeBandRevision && ipoStatus !== undefined && LIVE_STATUSES.has(ipoStatus) && !this.currentShadowMode) {
+      // Flagged whatever ENABLE_CONFLICT_DETECTION says: a revised band on a live IPO must be visible.
+      try {
+        await this.dataConflictsRepository.upsertConflict({
+          ipoId, tableName, rowKey, fieldName,
+          source1: existingSource, value1: serializeFieldValue(existingValue),
+          source2: incomingSource, value2: serializeFieldValue(incomingValue),
+          resolvedSource: incomingSource,
+          resolutionReason: SOURCE_CHANGED_OWN_VALUE,
+          severity: 'WARNING',
+        });
+      } catch (error) {
+        logger.warn({ ipoId, fieldName, error: (error as Error).message }, 'price band revision: flag not recorded');
+      }
+    }
     if (
       !ownersWinner &&
       !planRankWins &&
@@ -3280,21 +3283,12 @@ export class DataConsolidationService {
       existingSource !== 'ADMIN' &&
       incomingSource !== 'ADMIN'
     ) {
-      const tiebreak = resolveTzSignatureTiebreak(
-        fieldName,
-        existingValue,
-        existingSource,
-        incomingValue,
-        incomingSource
-      );
-
       // W-160: the HOLD below is right to protect a published value against
       // ONE disagreeing source, but must yield when either (a) NSE and BSE —
       // the two primary exchanges — independently agree with each other on
       // the incoming value, or (b) the HELD value violates the
       // open < close < listing date-order invariant while the incoming value
-      // satisfies it. Checked only when the TZ tie-break above didn't already
-      // resolve the field, and only ever computed once per call.
+      // satisfies it.
       const heldDates = params.heldDates ?? {
         openDate: fieldName === 'openDate' ? existingValue : undefined,
         closeDate: fieldName === 'closeDate' ? existingValue : undefined,
@@ -3308,26 +3302,19 @@ export class DataConsolidationService {
         segment: undefined,
       };
 
-      const holdEscape = tiebreak
-        ? null
-        : await this.resolveHighValueHoldEscape({
-            ipoId,
-            tableName,
-            rowKey,
-            fieldName,
-            incomingValue,
-            incomingSource,
-            rules,
-            heldDates,
-            incomingDates,
-          });
+      const holdEscape = await this.resolveHighValueHoldEscape({
+        ipoId,
+        tableName,
+        rowKey,
+        fieldName,
+        incomingValue,
+        incomingSource,
+        rules,
+        heldDates,
+        incomingDates,
+      });
 
-      if (tiebreak) {
-        chosenSource = tiebreak.chosenSource;
-        chosenValue = tiebreak.chosenValue;
-        resolutionReason = OUTCOME_CODE.TZ_SIGNATURE_TIEBREAK_PREFER_NON_NSE;
-        tiebreakResolved = true;
-      } else if (holdEscape) {
+      if (holdEscape) {
         chosenSource = holdEscape.chosenSource;
         chosenValue = holdEscape.chosenValue;
         resolutionReason = holdEscape.resolutionReason;
@@ -3347,7 +3334,7 @@ export class DataConsolidationService {
           },
           'hold_status_transition: overridden — exchange consensus / invariant violation'
         );
-      } else {
+      } else if (!betterSourceReplaces) {
         // HOLD: keep the previously-published value, never assert either
         // side. `hold_status_transition` naming mirrors the status-updater's
         // own log line (status-updater-service.ts) so the two halves of this

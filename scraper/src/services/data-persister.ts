@@ -1,4 +1,5 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
+import { clearDocumentDatesAfterWrite } from './document-tentative-dates.js';
 import { subscriptionContext, subscriptionRows } from './subscription-new-field.js';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
 import { gateWrite, gateNewFieldWrite, gateStoredNewFields, withoutRefused, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
@@ -2210,6 +2211,7 @@ async function upsertIPOInScope(
                 { source, evidence: options?.evidence },
                 keptValuesOmitter(existingIPO as never)
               );
+              await clearDocumentDatesAfterWrite(ipoRepository, existingIPO.id, existingIPO as any, finalData, heldDropped);
             }
 
             // OD-131 ("Rejected = never set"): write provenance only for values this door

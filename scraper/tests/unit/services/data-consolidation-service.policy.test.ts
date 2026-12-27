@@ -314,7 +314,7 @@ describe('item 3 S1b: the writer decides a FLIPPED field from resolveFieldSource
     expect(fieldResult?.conflictReason).toBe('SOURCE_PRIORITY');
   });
 
-  it('(ix) same-source refresh through the orchestrator: BSE-vs-BSE on ipos.lot_size — legacy refuses, policy allows', async () => {
+  it('(ix) same-source refresh through the orchestrator: BSE-vs-BSE on ipos.lot_size — policy allows', async () => {
     vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
       fieldSourceRow('lotSize', 'BSE', '100', '2026-09-01T00:00:00Z'),
     ]);
@@ -336,30 +336,6 @@ describe('item 3 S1b: the writer decides a FLIPPED field from resolveFieldSource
     expect(fieldResult?.chosenSource).toBe('BSE');
     expect(fieldResult?.conflictReason).toBe('SAME_SOURCE_REFRESH');
 
-    // Flag OFF: legacy allow-list excludes BSE from lotSize self-refresh (sameSourceRefreshSources:
-    // ['DRHP'] only) -- same-source BSE-vs-BSE falls through to DEFAULT_KEEP_EXISTING, proving the
-    // two paths genuinely disagree on this exact input.
-    const featureFlags = await import('../../../src/config/feature-flags.js');
-    (featureFlags.FEATURE_FLAGS as any).ENABLE_POLICY_WRITER = false;
-    try {
-      vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
-        fieldSourceRow('lotSize', 'BSE', '100', '2026-09-01T00:00:00Z'),
-      ]);
-      const flagOffResult = await service.consolidateIPOData({
-        ipoId: 'policy-test',
-        tableName: 'ipos',
-        incomingData: { lotSize: 150 },
-        existingData: { segment: 'MAINBOARD' },
-        source: 'BSE',
-        confidence: 90,
-        scrapedAt: new Date('2026-09-05T00:00:00Z'),
-      } as any);
-      const flagOffField = flagOffResult.fieldResults.find((f) => f.fieldName === 'lotSize');
-      expect(Number(flagOffField?.finalValue)).toBe(100);
-      expect(flagOffField?.conflictReason).not.toBe('SAME_SOURCE_REFRESH');
-    } finally {
-      (featureFlags.FEATURE_FLAGS as any).ENABLE_POLICY_WRITER = true;
-    }
   });
 
   // ==================== Item 3 slice S1c: incapable sources are REFUSED ====================

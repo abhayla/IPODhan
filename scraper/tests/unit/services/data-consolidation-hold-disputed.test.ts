@@ -21,6 +21,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DataConsolidationService } from '../../../src/services/data-consolidation-service.js';
 import type { FieldSourcesRepository, DataConflictsRepository } from '@ipodhan/shared';
 
+// The hold and its escapes apply between sources of EQUAL or lower rank (a better source replaces
+// the value outright, D203 fix 1: data-consolidation-better-source.test.ts). Ranks are flattened
+// here so these cases keep exercising the hold itself.
+vi.mock('../../../src/config/field-priority-matrix', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/config/field-priority-matrix')>()),
+  getSourcePriority: () => 1,
+}));
+
 vi.mock('../../../src/config/feature-flags.js', () => ({
   FEATURE_FLAGS: {
     ENABLE_SOURCE_TRACKING: true,
@@ -70,7 +78,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     vi.restoreAllMocks();
   });
 
-  it('holds openDate on an UPCOMING IPO when NSE and a non-1-day-delta source disagree (no tie-break)', async () => {
+  it('holds openDate on an UPCOMING IPO when NSE and a non-1-day-delta source disagree ', async () => {
     // A 3-day delta (not the 1-day TZ signature) forces the HOLD path rather
     // than the tie-break path, isolating this test from T-328's tie-break logic.
     const existingFieldSources = [
@@ -182,42 +190,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     expect(fieldResult!.conflictReason).not.toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
   });
 
-  it('TZ tie-break: a 1-day NSE-vs-non-NSE delta prefers the non-NSE value instead of HOLD', async () => {
-    const existingFieldSources = [
-      {
-        ipoId: 'annu-ipo',
-        tableName: 'ipos',
-        fieldName: 'openDate',
-        source: 'CHITTORGARH',
-        value: '2026-08-27',
-        confidence: 90,
-        dataLineage: null,
-        previousValue: null,
-        previousSource: null,
-        updatedAt: new Date('2026-08-25T00:00:00Z'),
-        createdAt: new Date('2026-08-25T00:00:00Z'),
-      },
-    ];
-    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue(existingFieldSources as any);
-
-    const result = await service.consolidateIPOData({
-      ipoId: 'annu-ipo',
-      tableName: 'ipos',
-      incomingData: { openDate: '2026-08-26' }, // NSE, exactly 1 day earlier
-      source: 'NSE',
-      confidence: 95,
-      existingData: { status: 'UPCOMING', openDate: '2026-08-27' },
-      scrapedAt: new Date('2026-08-26T00:01:00Z'),
-    });
-
-    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'openDate');
-    // Prefer the non-NSE (CHITTORGARH) value, not NSE's, and not a HOLD.
-    expect(fieldResult!.finalValue).toBe('2026-08-27');
-    expect(fieldResult!.chosenSource).toBe('CHITTORGARH');
-    expect(fieldResult!.conflictReason).toBe('TZ_SIGNATURE_TIEBREAK_PREFER_NON_NSE');
-  });
-
-  it('TZ tie-break does not apply when the delta is more than 1 day (falls through to HOLD)', async () => {
+  it('equal ranks several days apart: held', async () => {
     const existingFieldSources = [
       {
         ipoId: 'multi-day-ipo',

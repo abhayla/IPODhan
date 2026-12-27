@@ -231,9 +231,8 @@ describe('OD-97 — only a text read of a same-or-better document outvotes an OC
     });
     const summary = await run(realOcrEnvelope(), h, 'RHP');
     expect(scrapedOf().priceRangeMax).toBe(81);
-    // #1016: creditOfSharesDate is E-1 — refused from the document path regardless of which
-    // document wins OCR-vs-text precedence, so it is never written to ipo_details at all.
-    expect((h.detailsUpsert.mock.calls[0]?.[1] as Record<string, unknown> | undefined)?.creditOfSharesDate).toBeUndefined();
+    // D203 fix 1: a document may state the credit date while the schedule matches it.
+    expect((h.detailsUpsert.mock.calls[0]?.[1] as Record<string, unknown> | undefined)?.creditOfSharesDate).toBe('2026-09-16');
     expect(summary.skipped_lower_priority_source.join('\n')).not.toContain('OD-97');
   });
 

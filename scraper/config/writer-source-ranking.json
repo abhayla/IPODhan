@@ -20,22 +20,22 @@
         "unknown": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -104,20 +104,20 @@
         "NSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
+            "DRHP": 3,
+            "NSE": 1,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
+            "DRHP": 3,
+            "NSE": 1,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -186,20 +186,20 @@
         "BSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "BSE": 3,
+            "DRHP": 3,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "BSE": 3,
+            "DRHP": 3,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -268,22 +268,22 @@
         "BSE,NSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -352,18 +352,18 @@
         "none": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
+            "DRHP": 3,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
+            "DRHP": 3,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -434,22 +434,22 @@
         "unknown": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -518,20 +518,20 @@
         "NSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
+            "DRHP": 3,
+            "NSE": 1,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
+            "DRHP": 3,
+            "NSE": 1,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -600,20 +600,20 @@
         "BSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "BSE": 3,
+            "DRHP": 3,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "BSE": 3,
+            "DRHP": 3,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -682,22 +682,22 @@
         "BSE,NSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -766,18 +766,18 @@
         "none": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
+            "DRHP": 3,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
+            "DRHP": 3,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -848,22 +848,22 @@
         "unknown": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -932,20 +932,20 @@
         "NSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
+            "DRHP": 3,
+            "NSE": 1,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
+            "DRHP": 3,
+            "NSE": 1,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -1014,20 +1014,20 @@
         "BSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "BSE": 3,
+            "DRHP": 3,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "BSE": 3,
+            "DRHP": 3,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -1096,22 +1096,22 @@
         "BSE,NSE": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 2,
-            "BSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
+            "BSE": 2,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -1180,18 +1180,18 @@
         "none": {
           "priceRangeMin": {
             "ADMIN": 0,
-            "DRHP": 1,
+            "DRHP": 3,
             "MONEYCONTROL": 4
           },
           "priceRangeMax": {
             "ADMIN": 0,
-            "DRHP": 1,
+            "DRHP": 3,
             "MONEYCONTROL": 4
           },
           "lotSize": {
             "ADMIN": 0,
-            "DRHP": 1,
-            "NSE": 3,
+            "DRHP": 3,
+            "NSE": 1,
             "BSE": 2,
             "MONEYCONTROL": 4
           },
@@ -2436,7 +2436,9 @@
           "BSE"
         ],
         "lotSize": [
-          "DRHP"
+          "DRHP",
+          "NSE",
+          "BSE"
         ],
         "issueSize": [
           "DRHP"
@@ -2479,7 +2481,9 @@
           "BSE"
         ],
         "lotSize": [
-          "DRHP"
+          "DRHP",
+          "NSE",
+          "BSE"
         ],
         "issueSize": [
           "DRHP"
@@ -2522,7 +2526,9 @@
           "BSE"
         ],
         "lotSize": [
-          "DRHP"
+          "DRHP",
+          "NSE",
+          "BSE"
         ],
         "issueSize": [
           "DRHP"

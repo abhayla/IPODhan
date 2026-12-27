@@ -42,8 +42,10 @@ describe('item 3 S1b (d): allowsSameSourceRefresh under a flipped policy', () =>
     expect(allowsSameSourceRefresh('lotSize', 'MONEYCONTROL', 'ipos')).toBe(false);
   });
 
-  it('no tableName (pre-S1b one-arg call shape): always answers from the legacy narrow list, BSE refused', async () => {
+  it('no tableName (pre-S1b one-arg call shape): always answers from the matrix list, CHITTORGARH refused', async () => {
     const { allowsSameSourceRefresh } = await import('../../../src/config/field-priority-matrix.js');
-    expect(allowsSameSourceRefresh('lotSize', 'BSE')).toBe(false);
+    // D203 fix 1: an exchange may revise its own lot.
+    expect(allowsSameSourceRefresh('lotSize', 'BSE')).toBe(true);
+    expect(allowsSameSourceRefresh('lotSize', 'CHITTORGARH')).toBe(false);
   });
 });

@@ -34,10 +34,16 @@ afterEach(() => {
 describe('merge step under the source-order switch', () => {
   const openDate = () => run('openDate', ['CHITTORGARH', '2026-12-22'], ['BSE', '2026-12-23']);
 
-  it.each(['off', 'report'])('%s: the live hold still keeps the first value', async (mode) => {
+  it.each(['off', 'report'])('%s: the live hold keeps the value against a lower-ranked source', async (mode) => {
     process.env.ENABLE_RANK_TABLE_ORDER = mode;
     judge.verdict = verdict('INCOMING');
-    expect((await openDate()).finalValue).toBe('2026-12-22');
+    expect((await run('openDate', ['BSE', '2026-12-22'], ['CHITTORGARH', '2026-12-23'])).finalValue).toBe('2026-12-22');
+  });
+
+  it.each(['off', 'report'])('%s: a better source gets through the live hold (D203 fix 1)', async (mode) => {
+    process.env.ENABLE_RANK_TABLE_ORDER = mode;
+    judge.verdict = verdict('INCOMING');
+    expect((await openDate()).finalValue).toBe('2026-12-23');
   });
 
   it('on: the higher-ranked exchange gets through the live hold', async () => {

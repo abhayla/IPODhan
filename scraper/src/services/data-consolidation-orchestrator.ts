@@ -16,6 +16,7 @@
  * 8. Release lock
  */
 
+import { clearDocumentDatesAfterWrite } from './document-tentative-dates.js';
 import { recordDeferredFailures, logUndeliveredFailures } from './new-ipo-failure-records.js';
 import type {
   IPORepository,
@@ -604,6 +605,7 @@ export class DataConsolidationOrchestrator {
           { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge', omitKept: keptValuesOmitter(existingIPO as unknown as Record<string, unknown>), ...(options?.evidence ? { claim: { source, evidence: options.evidence } } : {}) }
         );
         repositoryDropped = dropped;
+        await clearDocumentDatesAfterWrite(this.ipoRepository, existingIPO.id, existingIPO as any, consolidatedIPOData as Record<string, unknown>, dropped);
         refusedGateFields = [...refusedGateFields, ...gateDropped];
         const identifierFields = new Set(identifierRefusals.map((r) => r.field));
         heldFields = dropped.filter((f) => !gateDropped.includes(f) && !identifierFields.has(f));

@@ -129,7 +129,7 @@ describe('DataConsolidationService', () => {
         // DRHP should override NSE for financials
       });
 
-      it('should prioritize BSE over NSE for lot_size field', async () => {
+      it('keeps NSE over BSE for lot_size (D202: NSE first)', async () => {
         const existingFieldSources = [{
           ipoId: 'test-ipo',
           tableName: 'ipos',
@@ -154,8 +154,7 @@ describe('DataConsolidationService', () => {
           confidence: 90,
         });
 
-        expect(result.fieldsUpdated).toBeGreaterThan(0);
-        // BSE has higher priority for lot_size than NSE
+        expect(result.fieldResults.find((f) => f.fieldName === 'lot_size')?.chosenSource).toBe('NSE');
       });
 
       it('should NOT override higher priority source with lower priority', async () => {

@@ -25,6 +25,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../db/schema';
 import { ipoSourceKeys, ipos } from '../db/schema';
 import { normalizeCin } from '../utils/cin';
+import { strictIdentityCompanyName } from '../utils/identity-decoration';
 import { logger } from '../logger';
 import { RepositoryError } from '../errors/repository-errors';
 
@@ -213,6 +214,8 @@ export interface KeyRecheckRow {
 export interface KeyRecheckResult {
   ok: boolean;
   identifierContradiction?: boolean;
+  /** Only the price band differs: everything else about the bind agrees. */
+  bandOnly?: boolean;
   reason?: string;
 }
 
@@ -253,9 +256,26 @@ export function recheckKeyBind(identity: KeyRecheckIdentity, row: KeyRecheckRow)
   const inPrice = knownNumber(identity.priceRangeMin);
   const rowPrice = knownNumber(row.priceRangeMin);
   if (inPrice != null && rowPrice != null && inPrice !== rowPrice) {
-    return { ok: false, identifierContradiction: false, reason: `price band differs (${inPrice} vs ${rowPrice})` };
+    return { ok: false, identifierContradiction: false, bandOnly: true, reason: `price band differs (${inPrice} vs ${rowPrice})` };
   }
   return { ok: true };
+}
+
+/**
+ * Coordinator ruling on OD-85 (28 Dec 2026): a changed price band does not hold the record when the
+ * record carries the exchange's own number or symbol for this row and a matching name or CIN.
+ */
+export function exchangeRevisedItsBand(
+  identity: { companyName?: string; cin?: string | null },
+  row: { companyName?: string | null; cin?: string | null },
+  hits: ReadonlyArray<{ keyType: string }>
+): boolean {
+  if (!hits.some((h) => h.keyType === 'NSE_ISSUE' || h.keyType === 'BSE_IPO_NO')) return false;
+  const inCin = normalizeCin(identity.cin ?? null);
+  const rowCin = normalizeCin(row.cin ?? null);
+  if (inCin && rowCin) return inCin === rowCin;
+  const inName = identity.companyName ? strictIdentityCompanyName(identity.companyName) : '';
+  return inName !== '' && inName === strictIdentityCompanyName(row.companyName ?? '');
 }
 
 /**
@@ -377,6 +397,7 @@ export async function resolveBySourceKeys(
     .select({
       id: ipos.id, slug: ipos.slug, status: ipos.status, offeringType: ipos.offeringType, segment: ipos.segment,
       openDate: ipos.openDate, priceRangeMin: ipos.priceRangeMin, cin: ipos.cin, isin: ipos.isin,
+      companyName: ipos.companyName,
     })
     .from(ipos)
     .where(inArray(ipos.id, ipoIds));
@@ -403,7 +424,14 @@ export async function resolveBySourceKeys(
 
   const row = live.find((r) => r.id === liveIds[0])!;
   const check = recheckKeyBind(identity, row);
-  if (!check.ok) {
+  const bandRevised = !check.ok && check.bandOnly === true && exchangeRevisedItsBand(identity, row, liveHits);
+  if (bandRevised) {
+    logger.warn(
+      { companyName: identity.companyName, ipoId: row.id, slug: row.slug, reason: check.reason },
+      '[OD-85] price_band_revised: the exchange\'s own key and a matching name or CIN - bound, the new band replaces the old'
+    );
+  }
+  if (!check.ok && !bandRevised) {
     let disputed: string[] = [];
     if (check.identifierContradiction) {
       disputed = liveHits.map((h) => h.id);

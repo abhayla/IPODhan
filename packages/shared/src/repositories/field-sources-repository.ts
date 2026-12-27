@@ -106,6 +106,17 @@ export const E1_EXCHANGE_STATED_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * D26 (changes OD-269 for these three): the offer document is a later source for the dates after the
+ * close that no exchange states. It may write them only while its schedule still matches the IPO's
+ * (scraper `document-tentative-dates.ts`); it still never writes the rest of E-1.
+ */
+export const DOCUMENT_TENTATIVE_DATE_FIELDS: ReadonlySet<string> = new Set([
+  'basisOfAllotmentDate',
+  'initiationOfRefundsDate',
+  'creditOfSharesDate',
+]);
+
+/**
  * Sources that mean "read out of an offer document", as opposed to fetched from a source that
  * states the fact. Exported (#1016) so a WRITER — not just this guard — can filter an E-1 field
  * out of its own document-path payload before the write, instead of relying on this throw to be
@@ -245,7 +256,11 @@ export class FieldSourcesRepository extends BaseRepository {
     // #862: refuse before the insert, not after. Throwing here means the
     // caller's transaction fails loudly rather than the row landing and a
     // nightly check finding it tomorrow.
-    if (E1_EXCHANGE_STATED_FIELDS.has(input.fieldName) && DOCUMENT_PATH_SOURCES.has(input.source)) {
+    if (
+      E1_EXCHANGE_STATED_FIELDS.has(input.fieldName) &&
+      !DOCUMENT_TENTATIVE_DATE_FIELDS.has(input.fieldName) &&
+      DOCUMENT_PATH_SOURCES.has(input.source)
+    ) {
       throw new Error(
         `E-1 field '${input.fieldName}' may not be written from the document path (source=${input.source}). ` +
         'The exchange states the timetable, the status and the listing venue; a document only prints what was intended. See #862.'

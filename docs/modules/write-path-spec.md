@@ -48,8 +48,8 @@ Abhay, 28 Dec 2026 IST: NSE and BSE for all fields wherever they can give a valu
 - Within the offer documents: the advert and corrigendum, RHP and prospectus order is in the [module 3 spec](document-reading-spec.md) section 2. A DRHP is not a source for dates or price (D26, D28).
 - Issue size, fresh and OFS stay from the offer document because the exchanges print no issue size, only shares times floor price without the anchor portion (C reading of D202; D137, OD-385; OD-263(2)). Book-built IPOs: the final prospectus wins them (D30, A). A rights issue is the exception where the exchange product is the issue size. A mismatch raises an alert; today the disagreeing figure is logged as a conflict but is not yet a like-for-like check.
 - **OD-263(3) is replaced (C, 28 Dec 2026):** while an exchange and the filed offer document disagree on band, lot or face value, the exchange value is shown and the difference is flagged. **Not built:** the code still holds the document's figure when the rank tables are on.
-- **OD-269 is changed (C, 28 Dec 2026):** the offer document is the third source for refund, shares-credited and basis-of-allotment dates, as D26 says. **Not built:** code refuses these dates from documents.
-- **Tentative refund, shares-credited and basis-of-allotment dates (C, 28 Dec 2026):** a date the offer document prints as tentative counts only while the IPO's current schedule still matches that document. The close date must be known on both sides and equal, otherwise the tentative date fails. The allotment and basis-of-allotment dates are compared when both sides have them; a blank one neither passes nor fails. A failed date gives way to the next source. A different Chittorgarh date is flagged. D60's "Chittorgarh replaces the tentative date" is replaced. **Not built.**
+- **OD-269 is changed (C, 28 Dec 2026):** the offer document is the third source for refund, shares-credited and basis-of-allotment dates, as D26 says. Built (D203 fix 1); not yet live.
+- **Tentative refund, shares-credited and basis-of-allotment dates (C, 28 Dec 2026):** a date the offer document prints as tentative counts only while the IPO's current schedule still matches that document. The close date must be known on both sides and equal, otherwise the tentative date fails. The allotment and basis-of-allotment dates are compared when both sides have them; a blank one neither passes nor fails. A failed date gives way to the next source. A different Chittorgarh date is flagged. D60's "Chittorgarh replaces the tentative date" is replaced. Built (D203 fix 1); not yet live.
 - A corrigendum is not applied on its own: it opens a review item and its value is written as an admin value (OD-90, design log D128).
 - Status stays date-based, and listing exchanges, board, name and slug are not ordered (OD-263, C).
 - Board known, venue unknown: the stricter SME set applies; board unknown: venue fields stay awaited (D21, A).
@@ -62,8 +62,8 @@ Abhay, 28 Dec 2026 IST: NSE and BSE for all fields wherever they can give a valu
 
 | Field | Production order today | Differs from agreed |
 |---|---|---|
-| Price band | admin, offer documents, NSE, BSE | yes: document is above the exchange |
-| Lot size | admin, offer documents, BSE, NSE | yes |
+| Price band | admin, NSE, BSE, offer documents | on main, not yet live (D203 fix 1) |
+| Lot size | admin, NSE, BSE, offer documents | on main, not yet live (D203 fix 1) |
 | Face value | admin, offer documents (latest final filing), NSE, BSE, CG | yes |
 | Issue size | admin, offer documents, CG (exchange figure never stored) | mostly the same |
 | Issue type | admin, offer documents, NSE, BSE, CG | yes |
@@ -83,9 +83,10 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 
 ### 1.4 Coordinator rulings (C, 28 Dec 2026) and what stays open
 
-- **A changed price band from the same exchange replaces the old band (changes OD-85):** it no longer holds the whole record when the record comes from the exchange that gave the stored band, and it is proven to be the same IPO by that exchange's own number or symbol together with a matching company name or CIN. It replaces the old band and is flagged. Any other record with a different band is still held.
+- **A changed price band from the same exchange replaces the old band (changes OD-85):** it no longer holds the whole record when the record comes from the exchange and is proven to be the same IPO by that exchange's own number or symbol together with a matching company name or CIN. It replaces the old band and is flagged. Any other record with a different band is still held.
 - **Documents and stored dates (answers OD-342 against D202):** an offer document may replace a stored open, close, allotment or listing date only when no exchange value passes its check.
 - **Refund and shares-credited dates from documents:** every such date taken from an offer document counts as tentative.
+- **A better source on a live IPO (D203 fix 1):** an upcoming or open IPO no longer holds the first price band or dates against a source that ranks higher, and a date that would turn a correct timetable into an impossible one is still refused. Price band and lot size now rank NSE, BSE, then offer documents. The one-day rule that preferred the non-NSE date is removed (NSE dates are read by string arithmetic in every time zone, `nse-date-tz.test.ts`).
 
 Still open:
 

@@ -357,7 +357,8 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
   // price-band disagreement alert could never fire. Do not reintroduce it -
   // if a caller needs a snake_case key, fix the caller.
   priceRangeMin: {
-    sources: ['ADMIN', 'DRHP', 'NSE', 'BSE', 'MONEYCONTROL'],
+    // D202: the exchange before the offer document.
+    sources: ['ADMIN', 'NSE', 'BSE', 'DRHP', 'MONEYCONTROL'],
     normalization: 'number',
     confidenceThreshold: 90,
     // T-276: NSE/BSE republish a corrected band mid-issue (an early scrape can
@@ -406,7 +407,8 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
   },
 
   priceRangeMax: {
-    sources: ['ADMIN', 'DRHP', 'NSE', 'BSE', 'MONEYCONTROL'],
+    // D202: the exchange before the offer document.
+    sources: ['ADMIN', 'NSE', 'BSE', 'DRHP', 'MONEYCONTROL'],
     normalization: 'number',
     confidenceThreshold: 90,
     sameSourceRefresh: true,
@@ -610,12 +612,13 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
 
   // CamelCase (TypeScript field name) - consolidation service uses this
   lotSize: {
-    sources: ['ADMIN', 'DRHP', 'BSE', 'NSE', 'MONEYCONTROL'],
+    // D202: the exchange before the offer document; an exchange may revise its own lot.
+    sources: ['ADMIN', 'NSE', 'BSE', 'DRHP', 'MONEYCONTROL'],
     normalization: 'number',
     confidenceThreshold: 90,
     sameSourceRefresh: true,
-    sameSourceRefreshSources: ['DRHP'],
-    description: 'Lot size (camelCase) - BSE data is more accurate historically',
+    sameSourceRefreshSources: ['DRHP', 'NSE', 'BSE'],
+    description: 'Lot size (camelCase)',
     validation: { min: 1, max: 100000 },
   },
 

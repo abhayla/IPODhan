@@ -4,6 +4,7 @@
  * upcoming issues and those closed in the last month; rows are read again daily so a changed page is followed.
  * Older issues are postponed (owner, 24 Dec 2026).
  */
+import { flagChittorgarhPageDates } from './document-tentative-dates.js';
 import type { Redis } from 'ioredis';
 import { sql, eq } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -66,6 +67,8 @@ export interface StructureFillDeps {
   now?: () => number;
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
+  /** Flags a page date that differs from the one an offer document supplied. */
+  flagDates?(ipoId: string, page: { refundDate?: unknown; creditDate?: unknown }): Promise<void>;
   loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; anchor: AnchorContext; dots?: DotsContext; snapshot?: string }>;
   /** D104: the IPO's own RHP or prospectus text. */
   loadFilingPages(ipoId: string): Promise<FilingPages>;
@@ -140,6 +143,7 @@ export async function runIssueStructureFillJob(
       }
       const page = readChittorgarhIssueStructure(html);
       const { stored, last, anchor, dots, snapshot } = await deps.loadStored(c.id);
+      await deps.flagDates?.(c.id, page);
       const sellers = readChittorgarhSellers(html);
       const anchorPlan = planAnchorFill(readChittorgarhAnchor(html), anchor);
       const plan = { ...planIssueStructureFill(page, stored, last, sellers, await deps.loadFilingPages(c.id), dots), anchor: anchorPlan.write };
@@ -291,6 +295,7 @@ export function makeIssueStructureFillDeps(args: {
     async markTried(id, at) { await redis.set(tried(id), String(at), 'EX', TRIED_MEMO_SECONDS); },
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db, args.listPages),
+    flagDates: (ipoId, page) => flagChittorgarhPageDates(db, ipoId, page),
 
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
