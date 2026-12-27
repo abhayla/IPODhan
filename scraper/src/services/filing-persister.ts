@@ -138,7 +138,8 @@ import { createChildRowNoter } from './child-row-unresolved-noter.js';
 import { documentMayWriteField, fieldDocumentFamily } from './document-family-gate.js';
 import type { ConsolidatedChildRowsResult, ChildRowInput, ChildConsolidationTable } from './data-consolidation-orchestrator.js';
 import { scaleToRupees } from '../utils/rupee-amount.js';
-import { sanitizeLeadManagers } from '../utils/validators.js';
+import { sanitizeLeadManagers, sanitizeRegistrar } from '../utils/validators.js';
+import { cannotBeName, nameOrNull } from '@ipodhan/shared/utils/name-check';
 import { parsePrintedNumber } from './printed-number.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { isObjectsBlankRow, objectsBlankReason } from './objects-blank-reason.js';
@@ -617,7 +618,7 @@ export function coverLeadManagers(extraction: FilingExtraction): string[] | null
 
 /** Item 39: the cover reader's registrar name, only as a passing VALUE. */
 export function coverRegistrar(extraction: FilingExtraction): string | null {
-  return str(extraction, 'registrar_name');
+  return sanitizeRegistrar(str(extraction, 'registrar_name'));
 }
 
 function list<T>(extraction: FilingExtraction, name: string): T[] {
@@ -2513,6 +2514,10 @@ export async function persistFilingExtraction(
   if (docRegistrar && documentMayWriteField('ipos', 'registrar', options.docType)) {
     iposCandidate.registrar = docRegistrar;
   }
+  const readRegistrar = str(extraction, 'registrar_name');
+  if (!docRegistrar && readRegistrar && documentMayWriteField('ipos', 'registrar', options.docType)) {
+    refusals.push({ tableName: 'ipos', fieldName: 'registrar', ruleId: 'DOC_HOLD:REGISTRAR_NAME', value: readRegistrar, cause: 'the value is not a name' });
+  }
   // OD-325: `ipos.objectives` comes only from the ruled-table reader (the checks are in filing-text-facts).
   // The text-read `objects_of_offer` table splits wrapped rows and takes page numbers for amounts, so it
   // is no longer saved. A draft's table is not saved either: objects change before the final document, and
@@ -2916,7 +2921,7 @@ export async function persistFilingExtraction(
   mark('upiCutoffTime', str(extraction, mappedField('ipo_details', 'upiCutoffTime')));
   mark('designatedExchange', str(extraction, mappedField('ipo_details', 'designatedExchange')));
   if (listingExchangesClaimed) mark('exchanges', [...listingExchangesClaimed]);
-  mark('complianceOfficer', str(extraction, mappedField('ipo_details', 'complianceOfficer')));
+  mark('complianceOfficer', nameOrNull(str(extraction, mappedField('ipo_details', 'complianceOfficer'))));
   mark('complianceOfficerPhone', str(extraction, mappedField('ipo_details', 'complianceOfficerPhone')));
   mark('complianceOfficerEmail', str(extraction, mappedField('ipo_details', 'complianceOfficerEmail')));
   // E3 (OD-96, OD-154): the issuer's registered office and contact, one column each, written only by an
@@ -4372,10 +4377,16 @@ export async function persistFilingExtraction(
   }
   const soloWaca = num(extraction, 'promoter_waca');
   const promoterNames = list<string>(extraction, 'promoter_names');
-  const names =
+  const readNames =
     promoterNames.length > 0
       ? promoterNames
       : ([str(extraction, 'promoter_name')].filter(Boolean) as string[]);
+  // One entry that is not a name fails the whole promoter list; the stored rows stay (ruling W6).
+  const notNames = readNames.filter((n) => n?.trim() && cannotBeName(n));
+  if (notNames.length > 0) {
+    refusals.push({ tableName: 'promoters', fieldName: 'name', ruleId: 'DOC_HOLD:PROMOTER_NAMES', value: readNames, cause: 'an entry in the list is not a name' });
+  }
+  const names = notNames.length > 0 ? [] : readNames;
 
   const namesWithKeys = names
     .map((name) => ({ name, key: rowKeyForName(name) }))
@@ -4471,7 +4482,7 @@ export async function persistFilingExtraction(
       }
       bump(written, 'promoters', rows.length);
     }
-  } else {
+  } else if (notNames.length === 0) {
     if (promoterAction === 'clear-draft' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
       await clearDraftRows('promoters', () => deps.promoters.replacePromoters(ipoId, []));
     }
@@ -4780,7 +4791,7 @@ export async function persistFilingExtraction(
       name: registrarName,
       // Exactly one registrar and exactly one registrar reg number: unambiguous.
       sebiRegNo: registrarReg,
-      contactPerson: own ? str(extraction, 'registrar_contact_person') : null,
+      contactPerson: own ? nameOrNull(str(extraction, 'registrar_contact_person')) : null,
       phone: own ? str(extraction, 'registrar_phone') : null,
       email: own ? str(extraction, 'registrar_email') : null,
       grievanceEmail: null,
@@ -5768,6 +5779,7 @@ export async function persistFilingExtraction(
         documentId: options.documentId ?? null,
         extractorVersion: options.extractorVersion ?? null,
         refusedNow: refusedKeys(documentRefusals(extraction, refusals).filter((r) => r.ruleId !== 'DOC_CHECK:ocr_confidence_floor')),
+        refusedByThisRead: refusedKeys(documentRefusals(extraction, refusals)),
         written: new Set([
           ...iposFields.map((f) => `ipos.${f}`),
           ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`),

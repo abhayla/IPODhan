@@ -67,6 +67,11 @@ interface ClearInput {
   extractorVersion?: string | null;
   /** `table.column` this read itself refused (never a failed check run or an empty read). */
   refusedNow?: ReadonlySet<string>;
+  /**
+   * `table.column` this read refused for any reason. A refusal left open by ANOTHER document is not this
+   * document's: re-reading the document that wrote the value must not clear it (D15, spec pending item 9).
+   */
+  refusedByThisRead?: ReadonlySet<string>;
 }
 
 /** OD-345: a newer reader refuses, in this read, the split an older read of this same document wrote: a misread. */
@@ -103,7 +108,7 @@ export async function clearDraftValuesFinalRefused(
         // (Ecofuel's 50/15/35, set by corrigendum); only a clear split replaces that one.
         id === 'ipo_details.allocationPct' && !newerReadRefusesItsOwn(prov, id, input)
           ? 'a split is replaced only by a clear split'
-          : keepReason(prov, stored, input.documentId),
+          : keepReason(prov, stored, input.refusedByThisRead?.has(id) === false ? null : input.documentId),
       cause: 'the final document was refused this value; the value a draft or an earlier read stored is cleared',
     });
   });

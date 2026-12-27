@@ -11,7 +11,7 @@ import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
 import { config } from '../config.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
-import { generateSlug, sanitizeCompanyName, coercePositiveOrNull, sanitizeIpoDates, sanitizeRegistrar, sanitizeLeadManagers, sanitizeIpoWriteFields, mergedDateSet } from '../utils/validators.js';
+import { generateSlug, sanitizeCompanyName, coercePositiveOrNull, sanitizeIpoDates, sanitizeRegistrar, sanitizeLeadManagers, sanitizeIpoWriteFields, mergedDateSet, withCheckedNames } from '../utils/validators.js';
 import { isDateSequenceCoherent } from './ipo-date-plausibility.js';
 import { applySubscriptionReadingRules } from './subscription-reading-rules.js';
 import { shouldPersistSubscriptionSnapshot, recordSuppressionOutcome, type SuppressionCounterStore } from './subscription-coverage-registry.js';
@@ -1679,6 +1679,8 @@ export async function upsertIPO(
   /** #1233 round 2: see `UpsertIpoOptions`. Omitted = unchanged behaviour. */
   options?: UpsertIpoOptions
 ): Promise<string> {
+  // One name check for every source (ruling W6): a refused name list or registrar is no claim at all.
+  scrapedIPO = withCheckedNames(scrapedIPO);
   // W7 (D24): shadow count; D50: refuses the whole upsert (no row read or written) once the main-merge door is in enforce.
   // A filing's claim is the documents door (D50), so switching on the main merge never refuses it.
   const isDocument = isDocumentClaim(source);

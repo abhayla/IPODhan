@@ -5,6 +5,7 @@
 import type { CgOfferFacts } from '../scrapers/chittorgarh-detail-offer.js';
 import type { ScrapedSubscription } from '../utils/validators.js';
 import { compareNameLists } from './promoter-list-rule.js';
+import { cannotBeName } from '@ipodhan/shared/utils/name-check';
 import { promotersProven, type FilingPages } from './chittorgarh-filing-proof.js';
 
 export interface StoredOffer {
@@ -32,7 +33,7 @@ export const joinNames = (names: readonly string[]): string => [...names].sort()
  */
 export function planOfferFill(page: CgOfferFacts, stored: StoredOffer, filingPages: FilingPages = []): OfferPlan {
   const proven = (names: readonly string[]) => promotersProven(filingPages, names);
-  const pageProven = proven(page.promoters);
+  const pageProven = proven(page.promoters) && !page.promoters.some(cannotBeName);
   const plan: OfferPlan = {};
   const { marks } = stored;
   const discount = page.employeeDiscount;
