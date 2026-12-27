@@ -322,6 +322,8 @@ function buildScrapedIPO(
     // is BSE-sourced; no other source has ever written one. `issueSize` is
     // already `.optional()`, so undefined needs no schema change.
     issueSize: computeBSEIssueSize(shares, band.min) || undefined,
+    // Kept only for this source's own answer row (source-answers.ts); the validator drops it before any write.
+    ...(shares > 0 ? { offeredShares: shares } : {}),
     priceRangeMin: band.min,
     priceRangeMax: band.max,
     openDate: openDate || today,

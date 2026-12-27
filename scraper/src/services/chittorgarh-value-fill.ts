@@ -34,6 +34,7 @@ import {
   type FillPlanInput,
   type StoredProvenance,
 } from './chittorgarh-value-fill-plan.js';
+import { recordWebAnswers } from './source-answers.js';
 import { hiddenDraftCells } from './chittorgarh-hidden-drafts.js';
 import { loadFilingPages } from './chittorgarh-filing-pages.js';
 import { FilingReadingsBusyError, loadFilingReadings, type FilingReading } from './chittorgarh-filing-readings.js';
@@ -81,6 +82,8 @@ export interface ValueFillDeps {
   markRead(ipoId: string, seconds: number): Promise<void>;
   now?: () => number;
   fetchHtml(url: string): Promise<string>;
+  /** What this page itself prints, kept as Chittorgarh's own answer (source-answers.ts). Never throws. */
+  recordAnswers?(ipoId: string, link: string, values: Record<string, unknown>): Promise<void>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   loadStored(ipoId: string): Promise<ValueFillStored>;
   /** D104: the IPO's own RHP or prospectus text. */
@@ -104,6 +107,13 @@ export interface ValueFillSummary {
 }
 
 const cellsOf = (plan: FillPlan): FillCell[] => [...plan.financialData, ...plan.statements.flatMap((s) => s.cells)];
+
+/** Full-year (31 March) profit the page prints, by fiscal year, in the page reader's unit. */
+function patByYear(table: ReturnType<typeof readChittorgarhFinancialPeriods>): Record<string, number> | null {
+  if (!('periods' in table)) return null;
+  const years = table.periods.flatMap((p) => (p.end.endsWith('-03-31') && p.values.pat != null ? [[p.end.slice(0, 4), p.values.pat] as const] : []));
+  return years.length ? Object.fromEntries(years) : null;
+}
 
 export async function runChittorgarhValueFill(
   deps: ValueFillDeps,
@@ -141,8 +151,10 @@ export async function runChittorgarhValueFill(
       } else {
         const stored = await deps.loadStored(c.ipoId);
         const filingPages = await deps.loadFilingPages(c.ipoId);
+        const table = readChittorgarhFinancialPeriods(html);
+        await deps.recordAnswers?.(c.ipoId, c.verifierUrl, { pat: patByYear(table) });
         const plan = planChittorgarhFill({
-          table: readChittorgarhFinancialPeriods(html),
+          table,
           reads: readChittorgarhFinancialData(html),
           kpi: readChittorgarhKpiPeriods(html),
           backupPe: readChittorgarhBackupPe(html, c.priceCap == null ? null : Number(c.priceCap)),
@@ -303,6 +315,7 @@ export function makeChittorgarhValueFillDeps(args: {
       await redis.set(memo(ipoId), `${at}:${at + seconds * 1000}`, 'EX', VALUE_FILL_MEMO_SECONDS).catch((err) => args.logger.warn({ ipoId, err }, 'chittorgarh value fill: memo not set'));
     },
     fetchHtml: args.fetchHtml,
+    recordAnswers: (ipoId, link, values) => recordWebAnswers(db, { ipoId, source: 'CHITTORGARH', link, values }),
     pageIsOwn: makePageJudge(db as never),
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
