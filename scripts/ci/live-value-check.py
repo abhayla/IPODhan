@@ -345,8 +345,8 @@ def blank_fields(api, columns):
 
 def stored_witnesses(prov):
     out = []
-    for t, f, _src, _conf, written, *_, witnesses in prov['sources']:
-        if witnesses != 'null':
+    for t, f, src, _conf, written, *_, witnesses in prov['sources']:
+        if src != 'ADMIN' and witnesses != 'null':  # an admin's value is never overruled by an exchange answer
             try:
                 out += [(t, f, w, written) for w in json.loads(witnesses)]
             except ValueError:

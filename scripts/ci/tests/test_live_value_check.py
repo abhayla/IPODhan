@@ -144,6 +144,14 @@ class Verdict(unittest.TestCase):
         self.assertEqual(lvc.overall([], ['a'], {}, [], False), ('PASS', 0))
 
 
+class Witnesses(unittest.TestCase):
+    def test_an_admin_value_has_no_exchange_proof(self):
+        def prov(src):
+            return {'sources': [('ipos', 'closeDate', src, '90', '2026-12-20', 'null', 'null', 'null', 'x', 'null', 'null', '[{"source":"NSE"}]')]}
+        self.assertEqual(lvc.stored_witnesses(prov('ADMIN')), [])
+        self.assertEqual(len(lvc.stored_witnesses(prov('NSE'))), 1)
+
+
 class ReviewFindings(unittest.TestCase):
     """PR 2382 review record R-1: each of these read as PASS before the fix."""
 
