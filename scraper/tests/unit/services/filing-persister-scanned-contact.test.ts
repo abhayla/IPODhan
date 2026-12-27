@@ -21,7 +21,7 @@ const RHP = { id: 'rhp', docType: 'RHP', filingDate: '2026-12-10', sha256: 'a'.r
 type Contacts = Partial<Record<'complianceOfficer' | 'complianceOfficerEmail' | 'complianceOfficerPhone', string | null>>;
 const NAMES = { complianceOfficer: 'compliance_officer', complianceOfficerEmail: 'compliance_officer_email', complianceOfficerPhone: 'compliance_officer_phone' } as const;
 
-async function run({ stored, read, mark = 'OCR', printed }: { stored: Contacts; read: Contacts; mark?: 'OCR' | 'MIXED' | 'TEXT'; printed?: Contacts }) {
+async function run({ stored, read, mark = 'OCR', printed, textColumns = [] }: { stored: Contacts; read: Contacts; mark?: 'OCR' | 'MIXED' | 'TEXT'; printed?: Contacts; textColumns?: string[] }) {
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const deps = {
     ipoRepository: {
@@ -57,6 +57,10 @@ async function run({ stored, read, mark = 'OCR', printed }: { stored: Contacts; 
 
   const fields: Record<string, unknown> = {};
   for (const [column, value] of Object.entries(read)) {
+    if (textColumns.includes(column)) {
+      fields[NAMES[column as keyof Contacts & keyof typeof NAMES]] = { value, page: 2, check: { name: column, passed: true } };
+      continue;
+    }
     fields[NAMES[column as keyof Contacts & keyof typeof NAMES]] = { value, page: 1, ...(mark === 'MIXED' ? { pages: [1, 2] } : {}), ...(mark === 'TEXT' ? {} : { confidence: 0.77 }), check: { name: column, passed: true } };
   }
   await persistFilingExtraction(
@@ -106,6 +110,12 @@ describe('filing-persister: a scanned reading never replaces a text-read complia
     const read = { complianceOfficerPhone: '+91-11-41170000' };
     const written = await run({ stored, read, printed: { ...stored, ...read } });
     expect(written).not.toHaveProperty('complianceOfficerPhone');
+  });
+
+  it('writes no part of a new officer whose name is text-read and whose email and phone are scanned', async () => {
+    const read = { complianceOfficer: 'Asha Rao', complianceOfficerEmail: 'asha@travelplusapp.com', complianceOfficerPhone: '+91-11-41170000' };
+    const written = await run({ stored: TRAVELSTACK, read, textColumns: ['complianceOfficer'] });
+    for (const column of Object.keys(TRAVELSTACK)) expect(written).not.toHaveProperty(column);
   });
 
   it('fills a blank from a scan that names the same officer', async () => {

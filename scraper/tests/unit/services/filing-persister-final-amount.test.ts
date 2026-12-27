@@ -252,7 +252,8 @@ describe('filing-persister: share counts after close come from one document as a
     expect(reservation).toHaveBeenCalledTimes(1);
     const [, rows, options] = reservation.mock.calls[0] as [string, Array<{ category: string }>, { keep: string[] }];
     expect(rows.map((r) => r.category)).toEqual([]);
-    expect(options.keep).toEqual(expect.arrayContaining(['QIB', 'NII', 'BNII', 'SNII', 'RETAIL']));
+    // Only what this document supplies is replaced: a stored row it has no figure for (EMPLOYEE) survives.
+    expect(options).toEqual({ keepOthers: true });
   });
 
   it('counts that agree with the final ones are written with every category', async () => {

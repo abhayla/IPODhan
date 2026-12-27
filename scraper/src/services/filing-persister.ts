@@ -38,7 +38,7 @@ import { compareDocumentsForField, isThirdPartyCopy } from '../../config/documen
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { PageTextCarrier } from './document-page-text.js';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { isIssueClosed, isPreFinalAmountColumn, isShareCountColumn, istToday, otherIssueLeg, preFinalLegContradictsFinal, reservationCategoriesOf, storedFinalAmountStands } from './final-amount-guard.js';
+import { isIssueClosed, isPreFinalAmountColumn, isShareCountColumn, istToday, lineageDocType, otherIssueLeg, preFinalLegContradictsFinal, reservationCategoriesOf, storedFinalAmountStands } from './final-amount-guard.js';
 import { isFixedPriceIssue, normalizeReceiptValue, type RuleDocumentRef } from '../../config/plan-supersession-rule.mjs';
 import {
   columnMark,
@@ -1827,8 +1827,6 @@ export async function persistFilingExtraction(
     const issue = existing as unknown as { status?: string | null; closeDate?: string | Date | null };
     const today = istToday();
     if (options.docType === 'PROSPECTUS' || !isIssueClosed(issue, today)) return [];
-    const docTypeOf = (record: { dataLineage?: unknown } | null | undefined): string | undefined =>
-      (record?.dataLineage as { docType?: string } | null | undefined)?.docType;
     const kept: string[] = [];
     for (const col of Object.keys(candidate).filter((c) => isPreFinalAmountColumn(tableName, c))) {
       let why: string | null = null;
@@ -1838,7 +1836,7 @@ export async function persistFilingExtraction(
         const storedValue = stored.row?.[col];
         const storedSource = prior?.source as string | undefined;
         if (!stored.ok) why = 'stored row unreadable';
-        else if (storedFinalAmountStands({ tableName, column: col, docType: options.docType, storedValue, storedSource, storedDocType: docTypeOf(prior), issue, today })) {
+        else if (storedFinalAmountStands({ tableName, column: col, docType: options.docType, storedValue, storedSource, storedDocType: lineageDocType(prior), issue, today })) {
           // Not rewritten when equal either: the record would then name the earlier document as its source.
           if (normalizeReceiptValue(storedValue) === normalizeReceiptValue(candidate[col])) {
             delete candidate[col];
@@ -1858,10 +1856,10 @@ export async function persistFilingExtraction(
           ]);
           if (preFinalLegContradictsFinal({
             docType: options.docType, column: col, value: candidate[col], issue, today,
-            total: { value: (existing as unknown as Record<string, unknown>).issueSize, source: total?.source, docType: docTypeOf(total) },
+            total: { value: (existing as unknown as Record<string, unknown>).issueSize, source: total?.source, docType: lineageDocType(total) },
             // Both legs empty: this document's own figure for the other one, which is not a final value.
             other: stored.row?.[otherLeg] != null
-              ? { value: stored.row[otherLeg], source: other?.source, docType: docTypeOf(other) }
+              ? { value: stored.row[otherLeg], source: other?.source, docType: lineageDocType(other) }
               : { value: candidate[otherLeg], source: 'DRHP' },
           })) why = 'the issue has closed; this amount does not add up to the final figure';
         }
@@ -3345,12 +3343,12 @@ export async function persistFilingExtraction(
       delete details[field];
     }
   }
-  // The scan's contact as read, before any drop.
+  // The document's whole contact as read, before any drop, when any part of it is scanned.
+  const offeredContact = COMPLIANCE_CONTACT_COLUMNS.filter((col) => col in details);
   const scannedContact = Object.fromEntries(
-    COMPLIANCE_CONTACT_COLUMNS.filter((col) => {
-      const kind = columnMark(extraction, 'ipo_details', col)?.sourceText;
-      return col in details && (kind === 'OCR' || kind === 'MIXED');
-    }).map((col) => [col, details[col]])
+    offeredContact.some((col) => ['OCR', 'MIXED'].includes(columnMark(extraction, 'ipo_details', col)?.sourceText ?? ''))
+      ? offeredContact.map((col) => [col, details[col]])
+      : []
   );
   if (Object.keys(details).length > 0 && deps.ocrPrecedence) {
     const { ok: storedDetailsOk, row: storedDetails } = await loadStoredDetails();
@@ -5441,7 +5439,8 @@ export async function persistFilingExtraction(
       skippedLowerPriority.push('ipo_reservation (a final document is on file)');
     } else if (await replaceAllowed('ipo_reservation', { reservation: true })) {
       const rows = shareFacts.reservation.filter((r) => !keptCategories.includes(r.category));
-      if (apply) await deps.reservation.replaceForIpo(ipoId, rows, { keep: keptCategories });
+      // With a count kept, a stored row this document has no figure for is left alone, never deleted.
+      if (apply) await deps.reservation.replaceForIpo(ipoId, rows, { keepOthers: keptCategories.length > 0 });
       bump(written, 'ipo_reservation', rows.length);
     }
   }

@@ -35,11 +35,12 @@ const FINAL_SIZE = '6317100000.00';
 const RECORD = { tableName: 'ipos', rowKey: '', fieldName: 'issueSize', source: 'DRHP', dataLineage: { docType: 'PROSPECTUS', documentId: 'prospectus' }, updatedAt: new Date('2026-12-10T04:00:00Z') };
 
 describe('filing-persister + consolidator: prospectus then RHP (OD-391)', () => {
-  it('leaves the stored issue size at the prospectus figure', async () => {
+  it.each(['docType', 'documentType'])('leaves the stored issue size at the prospectus figure (lineage key %s)', async (key) => {
+    const record = { ...RECORD, dataLineage: { [key]: 'PROSPECTUS', documentId: 'prospectus' } };
     let stored: unknown = FINAL_SIZE;
     const sources = {
-      findByIPOId: vi.fn(async () => [RECORD]),
-      findByField: vi.fn(async (_i: string, t: string, c: string) => (t === 'ipos' && c === 'issueSize' ? RECORD : null)),
+      findByIPOId: vi.fn(async () => [record]),
+      findByField: vi.fn(async (_i: string, t: string, c: string) => (t === 'ipos' && c === 'issueSize' ? record : null)),
       trackFieldUpdate: vi.fn(async () => ({})),
     };
     const conflicts = {

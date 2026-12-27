@@ -55,6 +55,12 @@ export interface StoredValue {
   docType?: string | null;
 }
 
+/** The document type on a `field_sources` lineage; the issue size repair writes it as `documentType`. */
+export function lineageDocType(record: { dataLineage?: unknown } | null | undefined): string | undefined {
+  const lineage = record?.dataLineage as { docType?: string; documentType?: string } | null | undefined;
+  return lineage?.docType ?? lineage?.documentType;
+}
+
 const hasValue = (value: unknown): boolean => value !== null && value !== undefined && String(value).trim() !== '';
 
 /** Final: present, and not from a document that predates the final prospectus. */

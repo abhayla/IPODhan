@@ -33,7 +33,7 @@
  *     second copy of it.
  */
 
-import { isPreFinalAmountColumn, istToday, otherIssueLeg, preFinalLegContradictsFinal, storedFinalAmountStands } from './final-amount-guard.js';
+import { isPreFinalAmountColumn, istToday, lineageDocType, otherIssueLeg, preFinalLegContradictsFinal, storedFinalAmountStands } from './final-amount-guard.js';
 import { isFirmNameFragment } from '../utils/validators.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing, FieldFetcher, FieldFetcherAnswer, FieldFetcherContext } from './field-plan-walk.js';
@@ -573,7 +573,7 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
     const issue = await deps.ipoRepository.findById(a.ipoId);
     const stands = !issue || storedFinalAmountStands({
       tableName: a.tableName, column: a.camelFieldName, docType: best.type,
-      storedValue: read.value, storedSource: a.owner, storedDocType: (a.ownerLineage as { docType?: string } | null | undefined)?.docType,
+      storedValue: read.value, storedSource: a.owner, storedDocType: lineageDocType({ dataLineage: a.ownerLineage }),
       issue, today: istToday(),
     });
     if (stands) return kept('the issue has closed; the stored figure stands until the prospectus, OD-391');
@@ -929,10 +929,10 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
     ]);
     if (!issue || preFinalLegContradictsFinal({
       docType: best.type, column: a.camelFieldName, value: checked.value, issue, today: istToday(),
-      total: { value: issue.issueSize, source: totalSource?.source, docType: (totalSource?.dataLineage as { docType?: string } | null | undefined)?.docType },
+      total: { value: issue.issueSize, source: totalSource?.source, docType: lineageDocType(totalSource) },
       // Both legs empty: the same document's figure for the other one, as the filing persister does.
       other: other.status === 'ok' && other.value != null
-        ? { value: other.value, source: otherSource?.source, docType: (otherSource?.dataLineage as { docType?: string } | null | undefined)?.docType }
+        ? { value: other.value, source: otherSource?.source, docType: lineageDocType(otherSource) }
         : { value: receipts.get(best.id)?.get(`ipo_details||${otherLeg}`), source: 'DRHP' },
     })) {
       return {
