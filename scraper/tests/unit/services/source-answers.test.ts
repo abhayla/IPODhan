@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mapBSEToScrapedIPO } from '../../../src/scrapers/bse-api-scraper';
 import { transformIPOData } from '../../../src/scrapers/nse-api-client';
 import { FEATURE_FLAGS } from '../../../src/config/feature-flags';
-import { answerCell, recordWebAnswers, recordingFetchers } from '../../../src/services/source-answers';
+import { answerCell, recordScrapedAnswers, recordWebAnswers, recordingFetchers } from '../../../src/services/source-answers';
 
 const flags = FEATURE_FLAGS as unknown as { ENABLE_SOURCE_ROWS: boolean };
 const IPO = '11111111-1111-4111-8111-111111111111';
@@ -20,6 +20,17 @@ describe('source answers', () => {
   it('keeps a value that fails its check, marked FAILED with a reason', () => {
     expect(answerCell('lot_size', -5)).toMatchObject({ status: 'FAILED', value: -5, errorCode: 'WRITE_CHECK' });
     expect(answerCell('lot_size', 130)).toEqual({ status: 'STATED', value: 130 });
+  });
+
+  it('never files an exchange share value as issue size, nor a date BSE did not state', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const execute = vi.fn().mockResolvedValue({ rows: [] });
+    const record = mapBSEToScrapedIPO({ Scrip_name: 'Cabikon Industries Limited', Status: 'L', IR_flag: 'IPO' } as never,
+      { Issue_Size_No_of_shares: '3200000', Price_Band: '100.00-105.00' } as never);
+    await recordScrapedAnswers({ execute }, IPO, 'BSE', record);
+    const sent = JSON.stringify(execute.mock.calls[0][0]);
+    expect(sent).toContain('issue_size_shares');
+    for (const key of ['\\"issue_size\\"', 'open_date', 'close_date']) expect(sent).not.toContain(key);
   });
 
   it('writes nothing while the switch is off', async () => {

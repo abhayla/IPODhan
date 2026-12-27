@@ -16,6 +16,10 @@ interface TrackedField {
   scrape?: string;
   /** Name in the offer-document reader's output. */
   document?: string;
+  /** Rupees or a count in every web read. A document prints money in its own unit (stored with the cell). */
+  money?: boolean;
+  /** Set when a source's record holds a figure that is not this field. */
+  notFrom?: readonly WebSource[];
 }
 
 /** A new field is one line here. */
@@ -25,12 +29,13 @@ export const TRACKED_FIELDS: readonly TrackedField[] = [
   { key: 'lot_size', check: 'positive', scrape: 'lotSize', document: 'lot_size' },
   { key: 'open_date', check: 'date', scrape: 'openDate', document: 'open_date' },
   { key: 'close_date', check: 'date', scrape: 'closeDate', document: 'close_date' },
-  { key: 'issue_size', check: 'positive', scrape: 'issueSize', document: 'total_offer_amount_at_cap' },
+  // An exchange's `issueSize` is shares x floor price, our own reading and never the issue size (OD-263(2)).
+  { key: 'issue_size', check: 'positive', scrape: 'issueSize', document: 'total_offer_amount_at_cap', money: true, notFrom: ['NSE', 'BSE'] },
   { key: 'issue_size_shares', check: 'positive', scrape: 'offeredShares', document: 'offer_shares_total' },
   { key: 'lead_managers', check: 'list', scrape: 'leadManagers', document: 'lead_managers' },
   { key: 'pe_at_floor', check: 'positive', document: 'pe_at_floor' },
   { key: 'pe_at_cap', check: 'positive', document: 'pe_at_cap' },
-  { key: 'pat', check: 'by-year', document: 'pat_by_fy' },
+  { key: 'pat', check: 'by-year', document: 'pat_by_fy', money: true },
   { key: 'promoter_holding_pre_issue', check: 'percent', document: 'promoter_group_holding_pre_pct' },
   { key: 'initiation_of_refunds_date', check: 'date', document: 'refund_date' },
   { key: 'retail_shares_offered', check: 'positive', document: 'rsv_retail' },
@@ -103,8 +108,11 @@ async function recordWebCells(db: unknown, ipoId: string, source: WebSource, giv
   await quietly({ ipoId, sourceType: source }, async () => {
     let link = given;
     if (!link && source === 'CHITTORGARH') {
-      const own = (await (db as AdminClaimDb).execute(sql`SELECT verifier_url FROM ipos WHERE id = ${ipoId}`)) as { rows: Array<{ verifier_url: string | null }> };
-      link = own.rows[0]?.verifier_url;
+      // The IPO's own page; else the row already filed, so one page never becomes two rows.
+      const own = (await (db as AdminClaimDb).execute(sql`
+        SELECT COALESCE((SELECT verifier_url FROM ipos WHERE id = ${ipoId}),
+          (SELECT link FROM ipo_source_rows WHERE ipo_id = ${ipoId} AND source_type = 'CHITTORGARH' LIMIT 1)) AS link`)) as { rows: Array<{ link: string | null }> };
+      link = own.rows[0]?.link;
     }
     await save(db, { ipoId, sourceType: source, link: link || WEB_LINKS[source], fields });
   });
@@ -113,10 +121,14 @@ async function recordWebCells(db: unknown, ipoId: string, source: WebSource, giv
 /** A web reader's values, keyed by TRACKED_FIELDS key. Blank values are left out, so they never wipe one. */
 export async function recordWebAnswers(
   db: unknown,
-  input: { ipoId: string; source: WebSource; link?: string | null; values: Record<string, unknown> }
+  input: { ipoId: string; source: WebSource; link?: string | null; values: Record<string, unknown>; units?: Record<string, string> }
 ): Promise<void> {
   const fields: Record<string, FieldCell> = {};
-  for (const [key, value] of Object.entries(input.values)) if (present(value)) fields[key] = answerCell(key, value);
+  for (const [key, value] of Object.entries(input.values)) {
+    if (!present(value)) continue;
+    const unit = input.units?.[key] ?? (TRACKED_FIELDS.find((f) => f.key === key)?.money ? 'RUPEE' : undefined);
+    fields[key] = answerCell(key, value, (unit ? { unit } : {}) as Partial<FieldCell>);
+  }
   await recordWebCells(db, input.ipoId, input.source, input.link, fields);
 }
 
@@ -124,7 +136,9 @@ export async function recordWebAnswers(
 export async function recordScrapedAnswers(db: unknown, ipoId: string, source: string, record: object): Promise<void> {
   if (!sourceRowsEnabled() || !isWebSource(source)) return;
   const raw = record as Record<string, unknown>;
-  const values = Object.fromEntries(TRACKED_FIELDS.flatMap((f) => (f.scrape ? [[f.key, raw[f.scrape]]] : [])));
+  const unstated = new Set((raw.unstated as string[] | undefined) ?? []);
+  const values = Object.fromEntries(TRACKED_FIELDS.flatMap((f) =>
+    f.scrape && !unstated.has(f.scrape) && !f.notFrom?.includes(source) ? [[f.key, raw[f.scrape]]] : []));
   // A Chittorgarh row is the IPO's own page; the exchanges have one row per IPO.
   const link = source === 'CHITTORGARH' ? (raw.verifierUrl as string | undefined) : undefined;
   await recordWebAnswers(db, { ipoId, source, link, values });
@@ -141,7 +155,7 @@ interface ReaderField {
 /** One offer document's reading: every tracked value it prints, with its page and quote. */
 export async function recordDocumentAnswers(
   db: unknown,
-  input: { ipoId: string; documentId: string | null | undefined; sourceType: SourceType; readings: Record<string, ReaderField | null | undefined> }
+  input: { ipoId: string; documentId: string | null | undefined; sourceType: SourceType; unit?: string | null; readings: Record<string, ReaderField | null | undefined> }
 ): Promise<void> {
   await quietly({ ipoId: input.ipoId, sourceType: input.sourceType }, async () => {
     if (!input.documentId) return;
@@ -155,7 +169,7 @@ export async function recordDocumentAnswers(
     for (const f of TRACKED_FIELDS) {
       const read = f.document ? input.readings[f.document] : undefined;
       if (!read || !present(read.value)) continue;
-      const extra = { page: read.page && read.page > 0 ? read.page : null, quote: read.quote ?? read.source_text ?? null };
+      const extra = { page: read.page && read.page > 0 ? read.page : null, quote: read.quote ?? read.source_text ?? null, ...(f.money && input.unit ? { unit: input.unit } : {}) };
       fields[f.key] = read.check?.passed
         ? answerCell(f.key, read.value, extra)
         : { status: 'FAILED', value: read.value, errorCode: 'READER_CHECK', reason: read.check?.name ?? 'no check', ...extra };

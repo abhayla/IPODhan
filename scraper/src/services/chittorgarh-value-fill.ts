@@ -315,7 +315,7 @@ export function makeChittorgarhValueFillDeps(args: {
       await redis.set(memo(ipoId), `${at}:${at + seconds * 1000}`, 'EX', VALUE_FILL_MEMO_SECONDS).catch((err) => args.logger.warn({ ipoId, err }, 'chittorgarh value fill: memo not set'));
     },
     fetchHtml: args.fetchHtml,
-    recordAnswers: (ipoId, link, values) => recordWebAnswers(db, { ipoId, source: 'CHITTORGARH', link, values }),
+    recordAnswers: (ipoId, link, values) => recordWebAnswers(db, { ipoId, source: 'CHITTORGARH', link, values, units: { pat: 'CRORE' } }),
     pageIsOwn: makePageJudge(db as never),
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),

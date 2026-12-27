@@ -328,6 +328,8 @@ function buildScrapedIPO(
     priceRangeMax: band.max,
     openDate: openDate || today,
     closeDate: closeDate || today,
+    // A date filled with today is not BSE's answer, so source-answers.ts leaves it out.
+    ...(openDate && closeDate ? {} : { unstated: [...(openDate ? [] : ['openDate']), ...(closeDate ? [] : ['closeDate'])] }),
     listingExchange: 'BSE',
     status: deriveBSEStatus(openDate, closeDate, today, {
       statusCode: listStatusCode ?? null,

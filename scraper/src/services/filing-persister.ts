@@ -1679,7 +1679,7 @@ export async function persistFilingExtraction(
 
   // Before the lock and the ranking below, so what this document prints is kept even when it is not used.
   if (apply && checkDb) {
-    await recordDocumentAnswers(checkDb, { ipoId, documentId: options.documentId, sourceType: winnerSourceForDocType(options.docType), readings: extraction.fields ?? {} });
+    await recordDocumentAnswers(checkDb, { ipoId, documentId: options.documentId, sourceType: winnerSourceForDocType(options.docType), unit: extraction.unit, readings: extraction.fields ?? {} });
   }
 
   // `ipos.scraper_locked` is an ADMIN "hands off this row" flag. upsertIPO
