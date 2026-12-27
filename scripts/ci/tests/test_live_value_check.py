@@ -1,0 +1,172 @@
+"""Tests for scripts/ci/live-value-check.py (row E-live-values-before-review). Stdlib only: no database, no network."""
+import contextlib
+import datetime as dt
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location('lvc', os.path.join(HERE, '..', 'live-value-check.py'))
+lvc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lvc)
+
+KNOWN = {('ipo_details', 'fresh_issue'), ('ipo_details', 'ofs_issue')}
+
+
+def state(fresh, ofs=None):
+    return lvc.cells({'ipo_details': [{'ipo_id': 'x', 'fresh_issue': fresh, 'ofs_issue': ofs, 'updated_at': fresh}]})
+
+
+def judge(live, base, head, known=KNOWN, corrections=()):
+    return lvc.judge('travelstack', state(*live), state(*base), state(*head), known, list(corrections))
+
+
+class Judging(unittest.TestCase):
+    def test_right_value_overwritten_fails(self):
+        f = judge((1987100000.0,), (1987100000,), (2000000000,))
+        self.assertEqual([x['verdict'] for x in f], ['FAIL'])
+        self.assertEqual(lvc.overall(f, ['travelstack'], {}, [], False), ('FAIL', 1))
+
+    def test_right_value_blanked_fails(self):
+        self.assertEqual(judge((5,), (5,), (None,))[0]['why'], 'live value blanked')
+
+    def test_same_on_both_sides_is_not_this_change(self):
+        self.assertEqual([x['verdict'] for x in judge((5,), (6,), (6,))], ['BOTH'])
+        self.assertEqual(judge((5,), (5,), (5,)), [])
+
+    def test_blank_filled_cannot_be_judged(self):
+        self.assertEqual(judge((None,), (None,), (7,))[0]['verdict'], 'CANNOT')
+
+    def test_field_not_read_cannot_be_judged(self):
+        f = judge((5,), (5,), (6,), known=set())
+        self.assertEqual((f[0]['verdict'], f[0]['live']), ('CANNOT', 'not read'))
+
+    def test_neither_side_keeps_live(self):
+        self.assertEqual(judge((5,), (6,), (7,))[0]['verdict'], 'CANNOT')
+
+    def test_head_restoring_live_is_kept(self):
+        self.assertEqual(judge((5,), (6,), (5,))[0]['verdict'], 'KEPT')
+
+    def test_declared_correction_needs_the_exact_value(self):
+        c = {'slug': 'travelstack', 'table': 'ipo_details', 'field': 'fresh_issue', 'to': 9, 'proof': 'RHP page 12, offer table, row fresh issue'}
+        self.assertEqual(judge((5,), (5,), (9,), corrections=[c])[0]['verdict'], 'DECLARED')
+        self.assertEqual(judge((5,), (5,), (8,), corrections=[c])[0]['verdict'], 'FAIL')
+
+    def test_timestamps_and_ids_are_not_values(self):
+        self.assertEqual(lvc.judge('s', state(1), state(1), lvc.cells({'ipo_details': [{'ipo_id': 'y', 'fresh_issue': 1, 'ofs_issue': None, 'updated_at': 'z'}]}), KNOWN, []), [])
+
+
+class Verdict(unittest.TestCase):
+    def test_cannot_judge(self):
+        for args in (([], [], {}, []), ([], ['a'], {'b': 'no reader output'}, []), ([], ['a'], {}, ['scraper/src/x.ts'])):
+            self.assertEqual(lvc.overall(*args, False), ('CANNOT-JUDGE', 3))
+
+    def test_fail_wins_over_cannot_judge(self):
+        self.assertEqual(lvc.overall([{'verdict': 'FAIL'}], [], {'a': 'x'}, ['f'], True), ('FAIL', 1))
+
+    def test_partial_scope_is_never_pass(self):
+        self.assertEqual(lvc.overall([], ['a'], {}, [], True), ('PARTIAL-PASS', 3))
+        self.assertEqual(lvc.overall([], ['a'], {}, [], False), ('PASS', 0))
+
+
+class Refusals(unittest.TestCase):
+    def refused(self, fn, *args, text):
+        with self.assertRaises(lvc.Refused) as c:
+            fn(*args)
+        self.assertIn(text, str(c.exception))
+
+    def test_database_must_be_local(self):
+        self.refused(lvc.local_db_url, 'postgresql://u:p@103.118.16.189:5432/ipodhan', text='not this machine')
+        lvc.local_db_url('postgresql://aq:aq@localhost:5432/postgres')
+
+    def test_stale_snapshot(self):
+        now = dt.datetime(2026, 12, 27, 12, tzinfo=dt.timezone.utc)
+        self.refused(lvc.check_age, now - dt.timedelta(hours=30), now, 24, text='30 h old')
+        lvc.check_age(now - dt.timedelta(hours=3), now, 24)
+
+    def test_reader_packages_missing(self):
+        self.refused(lvc.check_reader_packages, lambda m: None if m == 'rapidocr_onnxruntime' else object(), text='rapidocr_onnxruntime')
+        lvc.check_reader_packages(lambda m: object())
+
+    def test_busy_deploy_queue(self):
+        self.refused(lvc.refuse_if_slot_busy, [{'name': 'Deploy (linux)', 'id': 7, 'status': 'queued'}], text='deploy queue is busy')
+        lvc.refuse_if_slot_busy([{'name': 'Deploy (linux)', 'id': 7, 'status': 'completed'}])
+
+    def test_correction_without_proof(self):
+        self.refused(lvc.check_corrections, [{'slug': 'a', 'table': 't', 'field': 'f', 'to': 1, 'proof': 'trust me'}], text='proof')
+
+    def run_cli(self, *args):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            return lvc.main(['run', '--head', 'HEAD', '--base', 'HEAD', *args]), err.getvalue()
+
+    def test_snapshot_without_provenance(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, err = self.run_cli('--snapshot', d)
+        self.assertEqual(code, 2)
+        self.assertIn('no provenance log', err)
+
+    def test_no_ipo_to_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, 'prov-0.txt'), 'w') as fh:
+                fh.write('===== a =====\n')
+            code, err = self.run_cli('--snapshot', d)
+        self.assertEqual(code, 2)
+        self.assertIn('no IPO to check', err)
+
+    def test_unknown_commit(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(lvc.main(['run', '--head', 'nosuchref', '--snapshot', '.']), 2)
+
+
+class Inputs(unittest.TestCase):
+    def test_reader_change_refuses_a_shared_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, 's'))
+            open(os.path.join(d, 's', 'RHP.json'), 'w').close()
+            self.assertIsNone(lvc.inputs_for(d, 's', 'RHP', False)[1])
+            self.assertIn('reader changed', lvc.inputs_for(d, 's', 'RHP', True)[1])
+            self.assertIn('no reader output for DRHP', lvc.inputs_for(d, 's', 'DRHP', False)[1])
+            for side in ('base', 'head'):
+                open(os.path.join(d, 's', f'RHP.{side}.json'), 'w').close()
+            self.assertEqual(len(lvc.inputs_for(d, 's', 'RHP', True)[0]), 2)
+
+
+class Snapshot(unittest.TestCase):
+    def test_current_is_open_upcoming_or_closed_within_a_week(self):
+        rows = [{'slug': 'open', 'status': 'OPEN'}, {'slug': 'up', 'status': 'UPCOMING'},
+                {'slug': 'justclosed', 'status': 'LISTED', 'closeDate': '2026-12-22T00:00:00.000Z'},
+                {'slug': 'old', 'status': 'LISTED', 'closeDate': '2026-12-01T00:00:00.000Z'}]
+        self.assertEqual(lvc.current_slugs(rows, dt.date(2026, 12, 27)), ['justclosed', 'open', 'up'])
+
+    def test_provenance_log_with_runner_timestamps(self):
+        log = '\n'.join(['2026-12-27T02:40:00.1234567Z ' + x for x in [
+            '===== a-ltd =====', 'ipos: {"id":"1","company_name":"A"}',
+            '  document {"id":"d","type":"RHP"}',
+            '  ipo_details.fresh_issue source=DRHP conf=90 at=2026-12-01T00:00:00 prev=null prev_source=null verdict=null by=x ocr=null lineage=null witnesses=null',
+            '  ipo_details.broken source=DRHP']])
+        got = lvc.parse_provenance(log)['a-ltd']
+        self.assertEqual((got['ipos']['company_name'], len(got['documents']), len(got['sources']), len(got['unparsed'])), ('A', 1, 1, 1))
+
+    def test_changed_file_outside_the_save_step_is_named(self):
+        changed = ['scraper/src/scrapers/nse-scraper.ts', 'scraper/src/services/filing-persister.ts', 'scraper/scripts/extract_filing.py',
+                   'scraper/src/a.test.ts', 'docs/x.md']
+        self.assertEqual(lvc.unexercised_files(changed, {'scraper/src/services/filing-persister.ts'}), ['scraper/src/scrapers/nse-scraper.ts'])
+
+    def test_import_closure_follows_relative_and_shared_imports(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = {'scraper/scripts/p.ts': "import { a } from '../src/a.js';\nimport x from '@ipodhan/shared/utils/s';\n",
+                     'scraper/src/a.ts': "export * from './b/index.js';", 'scraper/src/b/index.ts': '', 'packages/shared/src/utils/s.ts': ''}
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                with open(os.path.join(d, rel), 'w') as fh:
+                    fh.write(text)
+            self.assertEqual(set(files), lvc.import_closure(d, 'scraper/scripts/p.ts'))
+
+
+if __name__ == '__main__':
+    unittest.main()

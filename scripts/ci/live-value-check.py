@@ -1,0 +1,665 @@
+#!/usr/bin/env python3
+"""Does a change turn a right live value wrong? (row E-live-values-before-review, D179)
+
+Seeds a throwaway local database with what the live site stores for the current IPOs, runs the base code and the
+changed code over the same reader output, and lists every value that differs. It FAILS when the changed code alters
+a value the base code keeps as the live site has it, and says CANNOT JUDGE when it cannot tell.
+Case it was built for: PR 2290 wrote Travelstack's fresh issue 200.00 cr over the right 198.71 cr.
+
+  live-value-check.py snapshot --out DIR            read the live list and pages; print the provenance reads to run
+  live-value-check.py snapshot --out DIR --dispatch also run those read-only Actions reads and save their logs
+  live-value-check.py run --snapshot DIR --inputs DIR --head <ref> [--base <ref>] [--read-documents]
+
+It never writes anywhere but the local databases lvcheck_base and lvcheck_head, and never reaches the server by SSH.
+Exit: 0 pass, 1 a right value changed, 2 refused to run, 3 cannot judge or partial run (--slugs or --base).
+Only a plain 'Live values: PASS @ <sha>' line satisfies the pre-review paperwork check.
+"""
+import argparse
+import datetime as dt
+import glob
+import gzip
+import importlib.util
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+import uuid
+
+SITE = 'https://ipodhan.com'
+REPO = 'abhayla/IPODhan'
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+DOC_ORDER = ['DRHP', 'RHP', 'PRICE_BAND_AD', 'PROSPECTUS']
+TABLES = ['ipos', 'ipo_details', 'financial_data', 'financial_statements', 'ipo_intermediaries', 'ipo_valuation',
+          'anchor_investors', 'peer_companies', 'ipo_promoters', 'ipo_objects', 'ipo_reservations', 'ipo_shareholders']
+ONE_ROW = {'ipos', 'ipo_details', 'financial_data'}
+ROW_KEYS = ('fiscal_year', 'basis', 'is_consolidated', 'role', 'normalized_name', 'pricing_event', 'investor_name',
+            'name', 'company_name', 'category', 'purpose', 'shareholder_name')
+SKIP = {'id', 'ipo_id', 'anchor_investor_id'}
+FLAGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live-value-flags.env')
+
+
+class Refused(Exception):
+    pass
+
+
+# ---------- pure decisions ----------
+
+def current_slugs(rows, today):
+    """Open, upcoming, or closed within the last 7 days (D177)."""
+    out = []
+    for r in rows:
+        close = r.get('closeDate')
+        recent = False
+        if close:
+            when = dt.datetime.fromisoformat(close.replace('Z', '+00:00'))
+            day = when.astimezone(IST).date() if when.tzinfo else when.date()
+            recent = 0 <= (today - day).days <= 7
+        if r.get('status') in ('OPEN', 'UPCOMING') or recent:
+            out.append(r['slug'])
+    return sorted(set(out))
+
+
+def same(a, b):
+    if a is None or b is None:
+        return a is None and b is None
+    try:
+        if not isinstance(a, bool) and not isinstance(b, bool):
+            return float(a) == float(b)
+    except (TypeError, ValueError):
+        pass
+    return a == b
+
+
+def row_key(table, row):
+    if table in ONE_ROW:
+        return ()
+    return tuple(str(row.get(k)) for k in ROW_KEYS if k in row)
+
+
+def comparable(row):
+    return {k: v for k, v in row.items() if k not in SKIP and not k.endswith('_at')}
+
+
+def cells(state):
+    """{(table, rowkey, field): value}; rows sharing a key are compared as one sorted group."""
+    out = {}
+    for table, rows in state.items():
+        groups = {}
+        for r in rows:
+            groups.setdefault(row_key(table, r), []).append(comparable(r))
+        for key, group in groups.items():
+            if len(group) == 1:
+                out[(table, key, '(row)')] = True
+                for field, value in group[0].items():
+                    out[(table, key, field)] = value
+            else:
+                out[(table, key, '(rows)')] = sorted(json.dumps(g, sort_keys=True) for g in group)
+    return out
+
+
+def judge(slug, live, base, head, known, corrections):
+    """live/base/head: cells(). known: {(table, field)} whose live value the snapshot really holds."""
+    found = []
+    for k in sorted(set(base) | set(head), key=str):
+        table, key, field = k
+        b, h, l = base.get(k), head.get(k), live.get(k)
+        is_known = (table, field) in known and (table, key, '(row)') in live
+        label = f"{slug} {table}{'[' + ','.join(key) + ']' if key else ''}.{field}"
+        item = {'slug': slug, 'at': label, 'live': l if is_known else 'not read', 'base': b, 'head': h}
+        if same(b, h):
+            if is_known and not same(l, h):
+                found.append({**item, 'verdict': 'BOTH'})
+            continue
+        declared = next((c for c in corrections if c['slug'] == slug and c['table'] == table
+                         and c['field'] == field and same(c['to'], h)), None)
+        if is_known and same(h, l):
+            verdict, why = 'KEPT', 'changed code keeps the live value'
+        elif declared:
+            verdict, why = 'DECLARED', f"declared correction: {declared['proof']}"
+        elif is_known and l is not None and same(b, l):
+            verdict, why = 'FAIL', 'live value blanked' if h is None else 'live value changed'
+        elif is_known and l is None:
+            verdict, why = 'CANNOT', 'live is blank: nothing says which new value is right'
+        elif is_known:
+            verdict, why = 'CANNOT', 'neither side keeps the live value'
+        else:
+            verdict, why = 'CANNOT', 'the live value of this field was not read'
+        found.append({**item, 'verdict': verdict, 'why': why})
+    return found
+
+
+def overall(findings, judged, unjudged, unexercised, partial_scope):
+    """unjudged: {slug: reason} not accepted by the caller. Returns (word, exit code)."""
+    if any(f['verdict'] == 'FAIL' for f in findings):
+        return 'FAIL', 1
+    if not judged or unjudged or unexercised:
+        return 'CANNOT-JUDGE', 3
+    return ('PARTIAL-PASS', 3) if partial_scope else ('PASS', 0)
+
+
+def check_corrections(items):
+    for c in items:
+        if not all(k in c for k in ('slug', 'table', 'field', 'to', 'proof')) or len(str(c['proof']).strip()) < 20:
+            raise Refused(f'declared correction needs slug, table, field, to and a proof of 20+ characters: {c}')
+    return items
+
+
+def local_db_url(url):
+    u = urllib.parse.urlparse(url)
+    if u.hostname not in ('localhost', '127.0.0.1'):
+        raise Refused(f'database host {u.hostname} is not this machine: this check only writes a local scratch database')
+    return u
+
+
+def check_reader_packages(find=importlib.util.find_spec):
+    """The same packages production reads with; a missing OCR engine would read scanned pages as blank on both sides."""
+    missing = [m for m in ('pdfplumber', 'pypdfium2', 'rapidocr_onnxruntime') if find(m) is None]
+    if missing:
+        raise Refused(f"reader packages missing: {', '.join(missing)}; install scraper/scripts/requirements.txt and requirements-constraints.txt, and the OCR requirements")
+
+
+def check_age(taken, now, max_hours):
+    hours = (now - taken).total_seconds() / 3600
+    if hours > max_hours:
+        raise Refused(f'snapshot is {hours:.0f} h old (limit {max_hours}): live values may have changed, take a new one')
+
+
+def inputs_for(inputs_dir, slug, doc_type, reader_changed):
+    """(base json, head json) or a reason why this document cannot be run."""
+    d = os.path.join(inputs_dir, slug) if inputs_dir else ''
+    pair = [os.path.join(d, f'{doc_type}.{side}.json') for side in ('base', 'head')]
+    if all(os.path.isfile(p) for p in pair):
+        return tuple(pair), None
+    shared = os.path.join(d, f'{doc_type}.json')
+    if os.path.isfile(shared):
+        if reader_changed:
+            return None, f'the reader changed, so one shared {doc_type} output cannot show its effect'
+        return (shared, shared), None
+    return None, f'no reader output for {doc_type}'
+
+
+# ---------- snapshot of the live site ----------
+
+def parse_provenance(text):
+    """The job log of provenance-readings.yml (tables=all), split by slug."""
+    lines = [re.sub(r'^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ', '', x).rstrip('\r') for x in text.split('\n')]
+    pat = re.compile(r'^  (\w+)\.(.+?) source=(\S+) conf=(\S+) at=(\S+) prev=(.*) prev_source=(\S+) '
+                     r'verdict=(\S+) by=(\S+) ocr=(.*?) lineage=(.*?) witnesses=(.*)$')
+    out, cur = {}, None
+    for line in lines:
+        m = re.match(r'^===== ([a-z0-9-]+) =====$', line)
+        if m:
+            cur = out[m[1]] = {'ipos': None, 'documents': [], 'sources': [], 'unparsed': [], 'truncated': False}
+        elif cur is None:
+            continue
+        elif line.startswith('ipos: '):
+            cur['ipos'] = json.loads(line[6:])
+        elif line.startswith('  document '):
+            cur['documents'].append(json.loads(line[11:]))
+        elif line.startswith('  ') and ' source=' in line and not line.startswith(('  receipt', '  conflict', '  plan', '  fetch')):
+            s = pat.match(line)
+            if s:
+                cur['sources'].append(s.groups())
+                cur['truncated'] = cur['truncated'] or len(cur['sources']) >= 600
+            else:
+                cur['unparsed'].append(line[:120])
+    return out
+
+
+def read_text(path):
+    opener = gzip.open if path.endswith('.gz') else open
+    with opener(path, 'rt', encoding='utf-8', newline='') as fh:
+        return fh.read()
+
+
+def get_json(url):
+    req = urllib.request.Request(url, headers={'User-Agent': 'ipodhan-live-value-check'})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+
+def sh(args, **kw):
+    p = subprocess.run(args, capture_output=True, text=True, **kw)
+    if p.returncode:
+        raise Refused(f"{' '.join(args[:4])} failed: {(p.stderr or p.stdout).strip()[-600:]}")
+    return p.stdout
+
+
+def refuse_if_slot_busy(runs):
+    """The read shares the production deploy queue, and GitHub cancels an older PENDING run there: never push one out."""
+    busy = sorted({f"{r['name']} #{r['id']} {r['status']}" for r in runs if r['status'] != 'completed'})
+    if busy:
+        raise Refused(f"the deploy queue is busy, a read now could cancel a waiting run: {'; '.join(busy)}")
+
+
+def dispatch_reads(batches, out):
+    for n, batch in enumerate(batches):
+        recent = json.loads(sh(['gh', 'api', f'repos/{REPO}/actions/runs?event=workflow_dispatch&per_page=50']))['workflow_runs']
+        refuse_if_slot_busy(recent)
+        started = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        sh(['gh', 'api', '-X', 'POST', f'repos/{REPO}/actions/workflows/provenance-readings.yml/dispatches',
+            '-f', 'ref=main', '-f', 'inputs[slot]=prod', '-f', f"inputs[slugs]={','.join(batch)}", '-f', 'inputs[tables]=all'])
+        for _ in range(60):
+            time.sleep(10)
+            runs = json.loads(sh(['gh', 'api', f'repos/{REPO}/actions/workflows/provenance-readings.yml/runs?event=workflow_dispatch&created=>={started}']))['workflow_runs']
+            done = [r for r in runs if r['status'] == 'completed']
+            if not done:
+                continue
+            job = json.loads(sh(['gh', 'api', f"repos/{REPO}/actions/runs/{done[-1]['id']}/jobs"]))['jobs'][0]
+            log = sh(['gh', 'api', f"repos/{REPO}/actions/jobs/{job['id']}/logs"])
+            missing = [s for s in batch if f'===== {s} =====' not in log]
+            if not missing:
+                with open(os.path.join(out, f'prov-{n}.txt'), 'w', encoding='utf-8') as fh:
+                    fh.write(log)
+                break
+        else:
+            raise Refused(f'no finished provenance read for {batch} after 10 minutes')
+
+
+def cmd_snapshot(a):
+    os.makedirs(a.out, exist_ok=True)
+    rows, page = [], 1
+    while True:
+        body = get_json(f'{SITE}/api/ipos?limit=100&page={page}')
+        rows += body['data']
+        if not body['pagination']['hasMore']:
+            break
+        page += 1
+    slugs = current_slugs(rows, dt.datetime.now(IST).date())
+    if not slugs:
+        raise Refused('the live list shows no open, upcoming or just-closed IPO: refusing an empty snapshot')
+    for s in slugs:
+        with open(os.path.join(a.out, f'api-{s}.json'), 'w', encoding='utf-8') as fh:
+            json.dump(get_json(f'{SITE}/api/ipos/{s}'), fh)
+    with open(os.path.join(a.out, 'meta.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'takenAt': dt.datetime.now(dt.timezone.utc).isoformat(), 'current': slugs}, fh)
+    batches = [slugs[i:i + 8] for i in range(0, len(slugs), 8)]
+    print(f'{len(slugs)} current IPOs saved to {a.out}')
+    if a.dispatch:
+        dispatch_reads(batches, a.out)
+    else:
+        for b in batches:
+            print(f"run provenance-readings.yml slot=prod tables=all slugs={','.join(b)} and save the job log as {a.out}/prov-N.txt")
+    return 0
+
+
+# ---------- the run ----------
+
+def quote(s):
+    return "'" + s.replace("'", "''") + "'"
+
+
+def snake(k):
+    return re.sub(r'([A-Z])', r'_\1', re.sub(r'(FY)(\d)', r'Fy\2', k)).lower()
+
+
+class Side:
+    """One checkout of one commit with its own database."""
+
+    def __init__(self, name, repo, sha, tmp, admin_url, redis_port):
+        self.name, self.repo, self.sha = name, repo, sha
+        self.dir = os.path.join(tmp, name)
+        self.db = f'lvcheck_{name}'
+        self.admin = admin_url
+        u = urllib.parse.urlparse(admin_url)
+        self.url = u._replace(path='/' + self.db).geturl()
+        self.redis_port = redis_port
+        self.cols = {}
+
+    def psql(self, sql, url=None):
+        p = subprocess.run(['psql', url or self.url, '-v', 'ON_ERROR_STOP=1', '-Atq'], input=sql, text=True, capture_output=True)
+        if p.returncode:
+            raise Refused(f'{self.name} database: {p.stderr.strip()[:400]}')
+        return p.stdout
+
+    def link_modules(self):
+        """Real third-party packages, but @ipodhan/* must be this checkout's own, never the working tree's."""
+        for rel in ('', 'web', 'scraper', 'packages/shared'):
+            src = os.path.join(self.repo, rel, 'node_modules')
+            if not os.path.isdir(src):
+                continue
+            dst = os.path.join(self.dir, rel, 'node_modules')
+            os.makedirs(dst, exist_ok=True)
+            for e in os.listdir(src):
+                if e != '@ipodhan':
+                    os.symlink(os.path.join(src, e), os.path.join(dst, e))
+            scoped = os.path.join(src, '@ipodhan')
+            if os.path.isdir(scoped):
+                os.makedirs(os.path.join(dst, '@ipodhan'))
+                for e in os.listdir(scoped):
+                    real = os.path.relpath(os.path.realpath(os.path.join(scoped, e)), os.path.realpath(self.repo))
+                    os.symlink(os.path.join(self.dir, real), os.path.join(dst, '@ipodhan', e))
+
+    def prepare(self, flags):
+        sh(['git', '-C', self.repo, 'worktree', 'add', '--detach', '--force', self.dir, self.sha])
+        self.link_modules()
+        u = urllib.parse.urlparse(self.url)
+        env = {'DATABASE_URL': self.url, 'DATABASE_HOST': u.hostname, 'DATABASE_PORT': str(u.port or 5432),
+               'DATABASE_NAME': self.db, 'DATABASE_USER': u.username or '', 'DATABASE_PASSWORD': u.password or '',
+               'REDIS_URL': f'redis://127.0.0.1:{self.redis_port}', 'REDIS_HOST': '127.0.0.1', 'REDIS_PORT': str(self.redis_port), **flags}
+        with open(os.path.join(self.dir, 'web', '.env.local'), 'w') as fh:
+            fh.write(''.join(f'{k}={v}\n' for k, v in env.items()))
+        self.env = {**os.environ, **env}
+        sh(['npx', 'tsc'], cwd=os.path.join(self.dir, 'packages', 'shared'), env=self.env)
+        self.psql(f'drop database if exists {self.db} with (force);', self.admin)
+        self.psql(f'create database {self.db};', self.admin)
+        sh(['npm', 'run', 'db:migrate'], cwd=os.path.join(self.dir, 'web'), env=self.env)
+
+    def columns(self, table):
+        if table not in self.cols:
+            self.cols[table] = self.psql(f"select column_name from information_schema.columns where table_schema='public' and table_name='{table}'").split()
+        return self.cols[table]
+
+    def insert(self, table, row):
+        row = {k: v for k, v in row.items() if k in self.columns(table) and v is not None}
+        names = ','.join(row)
+        self.psql(f'insert into {table}({names}) select {names} from jsonb_populate_record(null::{table},{quote(json.dumps(row))}::jsonb);')
+
+    def seed(self, prov, api):
+        """Returns {(table, field)} whose live value is really known."""
+        known = set()
+        ipo = dict(prov['ipos'])
+        self.psql('truncate ipos cascade;')
+        ipo.pop('registrar_id', None)
+        known |= {('ipos', k) for k in prov['ipos'] if k != 'registrar_id'}
+        self.insert('ipos', ipo)
+        for table, key in (('ipo_details', 'ipoDetails'), ('financial_data', 'financialData')):
+            src = api.get(key)
+            if not src:
+                continue
+            row = {snake(k): v for k, v in src.items()}
+            known |= {(table, k) for k in row}
+            row['ipo_id'] = ipo['id']
+            row.setdefault('id', str(uuid.uuid4()))
+            if table == 'ipo_details':
+                row.setdefault('data_source', 'NSE')
+            self.insert(table, row)
+        for n, d in enumerate(prov['documents'], 1):
+            # One IPO often has two stored files of a type from one exchange; the log does not print their sequence number.
+            self.insert('documents', {'sequence_number': n, 'id': d['id'], 'ipo_id': ipo['id'], 'type': d['type'], 'title': d['type'],
+                                      'url': 'https://x.invalid/' + d['id'], 'sha256': d['sha'], 'exchange': d['exchange'],
+                                      'is_active': d['is_active'], 'extraction_status': d['extraction_status'],
+                                      'extracted_at': d['extracted_at']})
+        for t, f, src, conf, at, prev, psrc, verdict, by, _ocr, lineage, witnesses in prov['sources']:
+            rk = ''
+            m = re.match(r'^(\w+)\[(.*)\]$', f)
+            if m:
+                f, rk = m.groups()
+
+            def parsed(s):
+                if s == 'null':
+                    return None
+                try:
+                    return json.loads(s)
+                except ValueError:
+                    return dict(re.findall(r'"(\w+)":\s?"([^"]*)"', s)) or None
+
+            def text(s):
+                return None if s == 'null' else s
+            self.insert('field_sources', {'id': str(uuid.uuid4()), 'ipo_id': ipo['id'], 'table_name': t, 'field_name': f,
+                                          'row_key': rk, 'source': src,
+                                          'confidence': None if conf == 'null' else int(float(conf)),
+                                          'updated_at': at, 'created_at': at, 'previous_value': text(prev),
+                                          'previous_source': text(psrc), 'verdict': text(verdict), 'updated_by': by,
+                                          'data_lineage': parsed(lineage), 'witnesses': parsed(witnesses)})
+        return known
+
+    def state(self):
+        return {t: [json.loads(x) for x in self.psql(f'select to_jsonb(x) from {t} x').split('\n') if x]
+                for t in TABLES if self.columns(t)}
+
+    def persist(self, slug, doc_type, doc, path):
+        subprocess.run(['redis-cli', '-p', str(self.redis_port), 'flushall'], capture_output=True)
+        p = subprocess.run(['npx', 'tsx', 'scripts/persist-filing.ts', '--ipo', slug, '--doc-type', doc_type, '--json',
+                            os.path.abspath(path), '--document-id', doc['id'], '--source-sha', doc['sha'],
+                            '--expect-db', self.db, '--apply'],
+                           cwd=os.path.join(self.dir, 'scraper'), capture_output=True, text=True, env=self.env, timeout=900)
+        return None if p.returncode == 0 else (p.stdout + p.stderr).strip()[-300:]
+
+
+def newest_documents(prov):
+    """One active document per type that the filing reader handles: the newest completed one."""
+    out = {}
+    for t in DOC_ORDER:
+        c = [d for d in prov['documents'] if d['type'] == t and d['is_active']]
+        if c:
+            out[t] = max(c, key=lambda d: (d['extraction_status'] == 'COMPLETED', d['extracted_at'] or ''))
+    return out
+
+
+def read_document(sides, reader_changed, api, doc, doc_type, sme, out_dir):
+    """Run each side's own reader on the same PDF (once when the reader did not change)."""
+    meta = next((d for d in api.get('documents', []) if d['id'] == doc['id']), None)
+    if not meta:
+        return 'the live page does not link this document'
+    os.makedirs(out_dir, exist_ok=True)
+    pdf = os.path.join(out_dir, f'{doc_type}.pdf')
+    try:
+        req = urllib.request.Request(meta['url'], headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=300) as r, open(pdf, 'wb') as fh:
+            shutil.copyfileobj(r, fh)
+    except OSError as e:
+        return f'download failed: {e}'
+    for side in (sides if reader_changed else sides[:1]):
+        cmd = [sys.executable, os.path.join(side.dir, 'scraper', 'scripts', 'extract_filing.py'), pdf, '--doc-type', doc_type]
+        p = subprocess.run(cmd + (['--sme'] if sme else []), capture_output=True, text=True, env=side.env, timeout=3600)
+        if p.returncode:
+            return f'{side.name} reader exit {p.returncode}: {(p.stdout + p.stderr).strip()[-200:]}'
+        name = f'{doc_type}.{side.name}.json' if reader_changed else f'{doc_type}.json'
+        with open(os.path.join(out_dir, name), 'w') as fh:
+            fh.write(p.stdout)
+    return None
+
+
+def import_closure(root, entry):
+    """Repo files the save step can reach by import, so a change outside them is named as not exercised."""
+    seen, todo = set(), [entry]
+    while todo:
+        rel = todo.pop()
+        if rel in seen or not os.path.isfile(os.path.join(root, rel)):
+            continue
+        seen.add(rel)
+        with open(os.path.join(root, rel), encoding='utf-8') as fh:
+            text = fh.read()
+        for spec in re.findall(r"""(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]""", text):
+            if spec.startswith('.'):
+                base = os.path.normpath(os.path.join(os.path.dirname(rel), spec))
+            elif spec.startswith('@ipodhan/shared'):
+                base = os.path.normpath('packages/shared/src/' + spec[len('@ipodhan/shared'):].lstrip('/'))
+            else:
+                continue
+            stem = re.sub(r'\.js$', '', base)
+            todo += [stem + '.ts', stem + '/index.ts']
+    return seen
+
+
+READ_SAVE_PATH = re.compile(r'^(scraper/src/|scraper/scripts/.*\.py$|scraper/scripts/persist-filing\.ts$|packages/shared/src/)')
+
+
+def unexercised_files(changed, closure):
+    return sorted(f for f in changed
+                  if READ_SAVE_PATH.match(f) and not re.search(r'(\.(test|spec)\.ts|(^|/)test_[^/]*\.py)$', f)
+                  and not (f.startswith('scraper/scripts/') and f.endswith('.py')) and f not in closure)
+
+
+def read_flags(path):
+    with open(path) as fh:
+        return dict(x.strip().split('=', 1) for x in fh if x.strip() and not x.startswith('#'))
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def cmd_run(a):
+    repo = sh(['git', 'rev-parse', '--show-toplevel']).strip()
+    head = sh(['git', '-C', repo, 'rev-parse', '--verify', a.head + '^{commit}']).strip()
+    base = sh(['git', '-C', repo, 'rev-parse', '--verify', a.base + '^{commit}']).strip() if a.base else \
+        sh(['git', '-C', repo, 'merge-base', 'origin/main', head]).strip()
+    local_db_url(a.db_admin)
+    if a.read_documents:
+        check_reader_packages()
+    corrections = []
+    if a.corrections:
+        with open(a.corrections) as fh:
+            corrections = check_corrections(json.load(fh))
+    provs = {}
+    files = glob.glob(os.path.join(a.snapshot, 'prov*.txt*'))
+    for f in sorted(files):
+        provs.update(parse_provenance(read_text(f)))
+    if not provs:
+        raise Refused(f'no provenance log (prov*.txt) in {a.snapshot}: without the stored sources the save step behaves differently from production')
+    meta_path = os.path.join(a.snapshot, 'meta.json')
+    meta = json.load(open(meta_path)) if os.path.isfile(meta_path) else {}
+    taken = dt.datetime.fromisoformat(meta['takenAt']) if meta.get('takenAt') else \
+        dt.datetime.fromtimestamp(min(os.path.getmtime(f) for f in files), dt.timezone.utc)
+    check_age(taken, dt.datetime.now(dt.timezone.utc), a.max_age_hours)
+    named = [s for s in (a.slugs or '').split(',') if s]
+    slugs = named or meta.get('current') or []
+    if not slugs:
+        raise Refused('no IPO to check: the snapshot has no current list and --slugs was not given')
+    # A narrowed IPO list or a hand-picked base is a try-out, never the PASS a review asks for.
+    partial = (bool(named) and not set(meta.get('current') or [None]) <= set(named)) or bool(a.base)
+    accepted = dict(x.split('=', 1) for x in a.accept_unjudged)
+    changed = sh(['git', '-C', repo, 'diff', '--name-only', f'{base}...{head}' if base != head else f'{base}..{head}']).split()
+    reader_changed = any(f.startswith('scraper/scripts/') and f.endswith('.py') and '/test_' not in f for f in changed)
+
+    findings, judged, unjudged, notes = [], [], {}, []
+    tmp = tempfile.mkdtemp(prefix='lvcheck-')
+    port = free_port()
+    redis = subprocess.Popen(['redis-server', '--port', str(port), '--save', '', '--dir', tmp], stdout=subprocess.DEVNULL)
+    inputs = a.inputs or os.path.join(tmp, 'inputs')
+    sides = [Side('base', repo, base, tmp, a.db_admin, port), Side('head', repo, head, tmp, a.db_admin, port)]
+    try:
+        flags = read_flags(a.flags)
+        for side in sides:
+            side.prepare(flags)
+        unexercised = unexercised_files(changed, import_closure(sides[1].dir, 'scraper/scripts/persist-filing.ts')
+                                        | import_closure(sides[0].dir, 'scraper/scripts/persist-filing.ts'))
+        for slug in slugs:
+            prov, api_path = provs.get(slug), os.path.join(a.snapshot, f'api-{slug}.json')
+            if not prov or not prov['ipos'] or not os.path.isfile(api_path):
+                unjudged[slug] = 'live values not read (no page or provenance in the snapshot)'
+                continue
+            if prov['unparsed'] or prov['truncated']:
+                unjudged[slug] = f"stored sources read only in part ({len(prov['unparsed'])} unreadable lines, truncated={prov['truncated']})"
+                continue
+            with open(api_path) as fh:
+                api = json.load(fh)
+            api = api.get('data', api)
+            docs = newest_documents(prov)
+            if not docs:
+                notes.append(f'{slug}: no filing document stored, so the read and save step has nothing to change')
+                continue
+            runs, missing = [], []
+            for doc_type, doc in docs.items():
+                pair, why = inputs_for(inputs, slug, doc_type, reader_changed)
+                if not pair and a.read_documents:
+                    why = read_document(sides, reader_changed, api, doc, doc_type, api['ipo'].get('segment') == 'SME', os.path.join(inputs, slug))
+                    if not why:
+                        pair, why = inputs_for(inputs, slug, doc_type, reader_changed)
+                if pair:
+                    runs.append((doc_type, doc, pair))
+                else:
+                    missing.append(why)
+            # A missing document leaves the IPO unjudged, but what can be run still is: a FAIL must not hide behind it.
+            if missing:
+                unjudged[slug] = '; '.join(missing)
+            if not runs:
+                continue
+            known, live = None, None
+            errors = []
+            states = []
+            for i, side in enumerate(sides):
+                known = side.seed(prov, api)
+                if i == 0:
+                    live = cells(side.state())
+                failed = [f'{t}: {e}' for t, doc, pair in runs for e in [side.persist(slug, t, doc, pair[i])] if e]
+                errors.append(failed)
+                states.append(cells(side.state()))
+            if errors[1] and not errors[0]:
+                findings.append({'slug': slug, 'at': f'{slug} save step', 'verdict': 'FAIL', 'live': '-', 'base': 'saves', 'head': 'fails',
+                                 'why': errors[1][0]})
+            elif errors[0]:
+                unjudged[slug] = f'base code could not save: {errors[0][0]}'
+                continue
+            findings += judge(slug, live, states[0], states[1], known, corrections)
+            if not missing:
+                judged.append(slug)
+    finally:
+        redis.terminate()
+        for side in sides:
+            subprocess.run(['git', '-C', repo, 'worktree', 'remove', '--force', side.dir], capture_output=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    report(findings, judged, unjudged, notes, unexercised, accepted)
+    open_unjudged = {s: r for s, r in unjudged.items() if s not in accepted}
+    word, code = overall(findings, judged, open_unjudged, unexercised, partial)
+    cannot = sum(f['verdict'] == 'CANNOT' for f in findings)
+    print(f"\nLive values: {word} @ {head[:12]} (base {base[:12]}; judged {len(judged)} of {len(slugs)} IPOs; "
+          f"{cannot} changed values cannot be judged{'; accepted unjudged: ' + ','.join(accepted) if accepted else ''})")
+    if a.report:
+        with open(a.report, 'w') as fh:
+            json.dump({'head': head, 'base': base, 'verdict': word, 'judged': judged, 'unjudged': unjudged,
+                       'unexercised': unexercised, 'findings': findings}, fh, indent=1, default=str)
+    return code
+
+
+def report(findings, judged, unjudged, notes, unexercised, accepted):
+    def show(v):
+        return json.dumps(v, default=str)[:80]
+    for verdict, title in (('FAIL', 'RIGHT VALUES THAT CHANGE'), ('CANNOT', 'CHANGED, CANNOT JUDGE'),
+                           ('DECLARED', 'DECLARED CORRECTIONS'), ('KEPT', 'CHANGED CODE KEEPS LIVE, BASE DOES NOT')):
+        hits = [f for f in findings if f['verdict'] == verdict]
+        if hits:
+            print(f'\n{title} ({len(hits)}):')
+            for f in hits:
+                print(f"  {f['at']}: live={show(f['live'])} base={show(f['base'])} changed={show(f['head'])} [{f['why']}]")
+    both = sum(f['verdict'] == 'BOTH' for f in findings)
+    print(f'\n{both} values differ from live the same way on both sides (not caused by this change).')
+    for n in notes:
+        print('  ' + n)
+    for s, r in unjudged.items():
+        print(f"  NOT JUDGED {s}: {r}{' (accepted: ' + accepted[s] + ')' if s in accepted else ''}")
+    for f in unexercised:
+        print(f'  NOT EXERCISED {f}: the filing save step never imports it, so this run says nothing about it')
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('snapshot')
+    s.add_argument('--out', required=True)
+    s.add_argument('--dispatch', action='store_true')
+    r = sub.add_parser('run')
+    r.add_argument('--snapshot', required=True)
+    r.add_argument('--inputs', help='<dir>/<slug>/<DOCTYPE>.json, or .base.json and .head.json')
+    r.add_argument('--head', required=True)
+    r.add_argument('--base')
+    r.add_argument('--slugs')
+    r.add_argument('--read-documents', action='store_true')
+    r.add_argument('--corrections', help='JSON list of {slug, table, field, to, proof}')
+    r.add_argument('--accept-unjudged', action='append', default=[], metavar='SLUG=REASON')
+    r.add_argument('--flags', default=FLAGS_FILE)
+    r.add_argument('--db-admin', default=os.environ.get('LVC_DB_ADMIN', 'postgresql://aq:aq@localhost:5432/postgres'))
+    r.add_argument('--max-age-hours', type=float, default=24)
+    r.add_argument('--report')
+    a = ap.parse_args(argv)
+    try:
+        return cmd_snapshot(a) if a.cmd == 'snapshot' else cmd_run(a)
+    except Refused as e:
+        print(f'REFUSED: {e}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

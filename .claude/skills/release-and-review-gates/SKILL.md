@@ -28,3 +28,15 @@ skips website lint, type-check, unit tests, build and deploy tests. Unit tests t
 still run. Shared code, database, settings, workflows, scripts and release groups (`Group members:`) run everything.
 A file the map does not claim runs everything and fails that job until it is added to the map.
 
+
+## Live values before review (row E-live-values-before-review, D179)
+
+A PR touching the read or save path (`scraper/src`, reader scripts, `persist-filing.ts`, shared write path and
+repositories) carries `Live values: PASS @ <head>`; `review-mechanical.mjs dispatch` refuses without it. Run on this
+machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the OCR packages installed:
+
+1. `python3 scripts/ci/live-value-check.py snapshot --out <dir> --dispatch` (read-only Actions reads of production).
+2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head>` and paste its last line.
+
+`FAIL` is fixed in the PR. `CANNOT-JUDGE` needs the coordinator's line
+`Live values: WAIVED @ <head> - <reason> coordinator (owner) <IST time>`. `--slugs` or `--base` give a try-out only.

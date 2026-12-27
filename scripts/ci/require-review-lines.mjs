@@ -14,7 +14,7 @@ export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: olde
 // already queued for the 26 or 27 Dec release is blocked. The pre-review script asks for them at once.
 export const PAPERWORK_FROM = '2026-12-28T00:00:00+05:30';
 
-const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix'];
+const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix', 'live values'];
 
 // Strips CR, HTML comments and fenced code. Returns {text} or {error} when a comment or fence is left open.
 export function cleanBody(body) {
@@ -125,6 +125,12 @@ function parseValue(key, v) {
   if (key === 'diff review' || key === 'review') {
     const m = /^(PASS|SCRIPT)\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
     return m ? { sha: m[2].toLowerCase(), script: m[1].toUpperCase() === 'SCRIPT' } : { bad: v };
+  }
+  if (key === 'live values') {
+    const pass = /^PASS\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
+    if (pass) return { sha: pass[1].toLowerCase() };
+    const waived = /^WAIVED\s*@\s*([0-9a-f]{7,40})\s+-\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/i.exec(v);
+    return waived ? { sha: waived[1].toLowerCase(), waived: true } : { bad: v };
   }
   return v.length >= 20 ? { text: v } : { bad: v };
 }

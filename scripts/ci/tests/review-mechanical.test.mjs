@@ -133,7 +133,7 @@ test('ciReading: Review lines red on a live draft is expected (row B24); on a re
 });
 
 const head = 'b'.repeat(40);
-const good = 'Review tier: 1\nTracker row: E-x\n\n## Self-check\n- clock: IST\n\nFix kind: LIVE-PATH\nSpec case: none - no new case';
+const good = 'Review tier: 1\nTracker row: E-x\n\n## Self-check\n- clock: IST\n\nFix kind: LIVE-PATH\nSpec case: none - no new case\nLive values: PASS @ bbbbbbbbbbbb';
 const reading = (over = {}) => paperworkReading({
   pr: { body: good, title: 'fix(scraper): x', mergeable: true, head: { sha: head }, ...over.pr },
   filenames: over.filenames ?? ['scraper/src/a.ts'],
@@ -159,6 +159,20 @@ test('each paperwork fault is named', () => {
   assert.match(bad({ row: { id: 'E-y', author_model: 'm' } }), /row file is E-y/);
   assert.match(bad({ pr: { mergeable: false } }), /merge conflict/);
   assert.match(bad({ checkRuns: [{ name: 'unit', status: 'in_progress', conclusion: null }] }), /unit: in_progress/);
+});
+
+test('a read or save path change needs the live values line on the exact head', () => {
+  const bad = (body, filenames) => reading({ pr: { body }, filenames }).bad.join('; ');
+  const without = good.replace('\nLive values: PASS @ bbbbbbbbbbbb', '');
+  for (const f of ['scraper/src/services/filing-persister.ts', 'scraper/scripts/extract_filing.py', 'scraper/scripts/persist-filing.ts', 'packages/shared/src/repositories/r.ts']) {
+    assert.match(bad(without, [f]), /live-value-check/, f);
+  }
+  assert.doesNotMatch(bad(without, ['web/app/page.tsx', 'scraper/src/a.test.ts', 'scraper/scripts/test_x.py']), /live-value/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'PASS @ aaaaaaaaaaaa'), undefined), /is not the head/);
+  assert.match(bad(good.replace('PASS @', 'PARTIAL-PASS @'), undefined), /live-value-check/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'CANNOT-JUDGE @ bbbbbbbbbbbb'), undefined), /live-value-check/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - looks fine'), undefined), /live-value-check/);
+  assert.equal(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - exchange scraper only, the save step is not reached coordinator (owner) 10:30 IST'), undefined), '');
 });
 
 test('exempt and script-only PRs are not sent to a reviewer', () => {
