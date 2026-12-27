@@ -186,6 +186,54 @@ class ReviewFindings(unittest.TestCase):
         self.assertEqual(lvc.unexercised_files(changed, closure), ['scraper/scripts/read_cover_ocr.py'])
 
 
+class BaseFix(unittest.TestCase):
+    """PR 2386: the base (main) cannot save because the registrar insert has no ipo_id (commit 0469f9d2)."""
+
+    OLD, NEW = lvc.BASE_FIX_OLD, lvc.BASE_FIX_NEW
+    BASE = 'before\n' + OLD + 'after\n'
+    HEAD = 'other change\n' + NEW + 'after\n'
+    DIFF = f'--- a/x\n+++ b/x\n@@ -1 +1 @@\n-{OLD}+{NEW}'
+
+    def refused(self, text, diff=DIFF, base=BASE, head=HEAD, ancestor=True):
+        with self.assertRaises(lvc.Refused) as c:
+            lvc.base_fix(diff, base, head, ancestor)
+        self.assertIn(text, str(c.exception))
+
+    def test_applies_that_one_line_and_nothing_else(self):
+        self.assertEqual(lvc.base_fix(self.DIFF, self.BASE, self.HEAD, True), 'before\n' + self.NEW + 'after\n')
+
+    def test_commit_outside_the_head_is_refused(self):
+        self.refused('not part of the head', ancestor=False)
+
+    def test_commit_that_changes_another_line_in_the_file_is_refused(self):
+        self.refused('not exactly the one crash-fix line', diff=self.DIFF + '+const extra = 1;\n')
+        self.refused('not exactly the one crash-fix line', diff='')
+
+    def test_line_missing_from_the_head_is_refused(self):
+        self.refused('head does not hold', head=self.BASE)
+
+    def test_base_without_the_broken_line_is_refused(self):
+        self.refused('base does not hold', base=self.HEAD)
+        self.refused('base does not hold', base=self.BASE + self.OLD)
+
+    def test_only_the_registrar_crash_calls_for_the_fix(self):
+        self.assertTrue(lvc.needs_base_fix('DatabaseError: Failed to fill the registrar contact for IPO: abc'))
+        self.assertFalse(lvc.needs_base_fix('DatabaseError: Failed to fill the BRLM list'))
+        self.assertFalse(lvc.needs_base_fix(''))
+
+    def test_refused_when_the_unpatched_base_never_crashed(self):
+        with self.assertRaises(lvc.Refused) as c:
+            lvc.check_base_fix_used('abc123', [])
+        self.assertIn('did not fail to save', str(c.exception))
+        lvc.check_base_fix_used('abc123', ['travelstack'])
+        lvc.check_base_fix_used(None, [])
+
+    def test_result_line_names_the_commit_and_says_base_fixed(self):
+        line = lvc.result_line('PASS', 'h' * 40, 'b' * 40, ['a'], ['a'], [], ('18c092a3' + '0' * 32, ['a']))
+        self.assertIn('base fixed with 18c092a30000 for 1 IPOs', line)
+        self.assertNotIn('base fixed', lvc.result_line('PASS', 'h' * 40, 'b' * 40, ['a'], ['a'], []))
+
+
 class Refusals(unittest.TestCase):
     def refused(self, fn, *args, text):
         with self.assertRaises(lvc.Refused) as c:

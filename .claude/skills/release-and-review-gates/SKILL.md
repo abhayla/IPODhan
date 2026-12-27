@@ -53,4 +53,6 @@ ISIN or symbol that every stored NSE/BSE answer matches, and a child row readers
 Fix a `FAIL` in the PR. A value that is right to change, or cannot be judged, needs the coordinator. The PR body then carries,
 all for the current head: the script's `Live values run:` line; `Live values: WAIVED @ <head> - <N> values, <reason>
 coordinator (owner) <HH:MM> IST` on one line; and one line per value,
-`Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only.
+`Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only. `--base-fix <commit>` is only for the main that cannot save a
+registrar row (commit 0469f9d2): it applies that one line to an IPO whose base save fails with that crash, and the
+result line says `base fixed with <commit>`. It goes away once the fix is on main.

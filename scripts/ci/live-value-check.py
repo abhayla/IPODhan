@@ -9,13 +9,15 @@ Case it was built for: PR 2290 wrote Travelstack's fresh issue 200.00 cr over th
 
   live-value-check.py snapshot --out DIR            read the live list and pages; print the provenance reads to run
   live-value-check.py snapshot --out DIR --dispatch also run those read-only Actions reads and save their logs
-  live-value-check.py run --snapshot DIR --inputs DIR --head <ref> [--base <ref>] [--read-documents]
+  live-value-check.py run --snapshot DIR --inputs DIR --head <ref> [--base <ref>] [--read-documents] [--base-fix <commit>]
 
 It never writes anywhere but the local databases lvcheck_base and lvcheck_head, and never reaches the server by SSH.
 A document that cannot be downloaded here is read from the server's stored copy (document-copies-read.yml, read-only),
 accepted only when its bytes match the fingerprint the live page stores; with no such copy the IPO stays not judged.
 Exit: 0 pass, 1 a right value changed, 2 refused to run, 3 cannot judge or partial run (--slugs or --base).
 Only a plain 'Live values: PASS @ <sha>' line satisfies the pre-review paperwork check.
+--base-fix applies one fixed line (the registrar row's missing IPO id, commit 0469f9d2) to the base, only for an IPO
+whose unpatched base fails to save with that crash. The commit must be in the head and change that file by that line only.
 """
 import argparse
 import base64
@@ -63,6 +65,13 @@ WALK_RUN_FILES = {f'scraper/src/services/{n}.ts' for n in
 WALK_TABLES = ('ipos', 'ipo_details')  # the tables whose receipts the document fetcher reads values from
 OLD_RECEIPT = re.compile(r'^  receipt (\w+)\.(\w+)(?:\[(.*?)\])? (\w+)-(\w+) = (.*) \((TEXT|OCR|MIXED|null)\)$')
 FLAGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live-value-flags.env')
+
+
+# The one line --base-fix may apply to the base. Fixed here so the option cannot be used for any other change.
+BASE_FIX_FILE = 'packages/shared/src/repositories/ipo-intermediaries-repository.ts'
+BASE_FIX_OLD = '          await tx.insert(ipoIntermediaries).values(registrar as never);\n'
+BASE_FIX_NEW = '          await tx.insert(ipoIntermediaries).values({ ...registrar, ipoId } as never);\n'
+BASE_FIX_CRASH = 'Failed to fill the registrar contact for IPO'
 
 
 class Refused(Exception):
@@ -246,6 +255,29 @@ def overall(findings, judged, unjudged, unexercised, partial_scope):
     if not judged or unjudged or unexercised or any(f['verdict'] == 'CANNOT' for f in findings):
         return 'CANNOT-JUDGE', 3
     return ('PARTIAL-PASS', 3) if partial_scope else ('PASS', 0)
+
+
+def base_fix(commit_diff, base_text, head_text, in_head):
+    """The base file with the one crash-fix line applied, or Refused. commit_diff is the named commit's diff of that file."""
+    if not in_head:
+        raise Refused('--base-fix commit is not part of the head')
+    changed = [x for x in commit_diff.splitlines(True) if x[:1] in ('+', '-') and not x.startswith(('+++', '---'))]
+    if changed != ['-' + BASE_FIX_OLD, '+' + BASE_FIX_NEW]:
+        raise Refused(f'--base-fix commit changes {BASE_FIX_FILE} by something that is not exactly the one crash-fix line')
+    if BASE_FIX_NEW not in head_text or BASE_FIX_OLD in head_text:
+        raise Refused('--base-fix: the head does not hold the crash-fix line')
+    if base_text.count(BASE_FIX_OLD) != 1:
+        raise Refused('--base-fix: the base does not hold the broken line exactly once')
+    return base_text.replace(BASE_FIX_OLD, BASE_FIX_NEW)
+
+
+def needs_base_fix(output):
+    return BASE_FIX_CRASH in output
+
+
+def check_base_fix_used(commit, used):
+    if commit and not used:
+        raise Refused('--base-fix: the unpatched base did not fail to save with the registrar crash on any IPO, so it is not allowed')
 
 
 def local_db_url(url):
@@ -606,7 +638,8 @@ class Side:
                             '--expect-db', self.db, '--apply'],
                            cwd=os.path.join(self.dir, 'scraper'), capture_output=True, text=True, encoding='utf-8',
                            errors='replace', env=self.env, timeout=900)
-        return None if p.returncode == 0 else (p.stdout + p.stderr).strip()[-300:]
+        self.last_output = p.stdout + p.stderr
+        return None if p.returncode == 0 else self.last_output.strip()[-300:]
 
     def walk(self, ipo_id):
         """The real field-plan walk with only the document fetcher, over what this database holds now."""
@@ -964,6 +997,13 @@ def cmd_run(a):
     reader_changed = any(f.startswith('scraper/scripts/') and f.endswith('.py') and '/test_' not in f for f in changed)
 
     findings, judged, unjudged, notes = [], [], {}, []
+    fix_commit, fixed_text, fix_used = None, None, []
+    if a.base_fix:
+        fix_commit = sh(['git', '-C', repo, 'rev-parse', '--verify', a.base_fix + '^{commit}']).strip()
+        in_head = subprocess.run(['git', '-C', repo, 'merge-base', '--is-ancestor', fix_commit, head]).returncode == 0
+        fixed_text = base_fix(sh(['git', '-C', repo, 'diff', '-U0', f'{fix_commit}^', fix_commit, '--', BASE_FIX_FILE]),
+                              sh(['git', '-C', repo, 'show', f'{base}:{BASE_FIX_FILE}']),
+                              sh(['git', '-C', repo, 'show', f'{head}:{BASE_FIX_FILE}']), in_head)
     tmp = tempfile.mkdtemp(prefix='lvcheck-')
     port = free_port()
     redis = subprocess.Popen(['redis-server', '--port', str(port), '--save', '', '--dir', tmp], stdout=subprocess.DEVNULL)
@@ -1047,7 +1087,32 @@ def cmd_run(a):
                 known = side.seed(prov, api)
                 if i == 0:
                     live = cells(side.state())
-                failed = [f'{t}: {e}' for t, doc, pair in runs for e in [side.persist(slug, t, doc, pair[i])] if e]
+                crashed = []
+
+                def save():
+                    out = []
+                    for t, doc, pair in runs:
+                        e = side.persist(slug, t, doc, pair[i])
+                        if e:
+                            out.append(f'{t}: {e}')
+                            crashed.append(needs_base_fix(side.last_output))
+                    return out
+
+                failed = save()
+                if i == 0 and fixed_text and any(crashed):  # the unpatched base really failed: run it again with the line
+                    path = os.path.join(side.dir, BASE_FIX_FILE)
+                    with open(path, encoding='utf-8') as fh:
+                        original = fh.read()
+                    with open(path, 'w', encoding='utf-8') as fh:
+                        fh.write(fixed_text)
+                    try:
+                        side.seed(prov, api)
+                        failed = save()
+                    finally:
+                        with open(path, 'w', encoding='utf-8') as fh:
+                            fh.write(original)
+                    fix_used.append(slug)
+                    notes.append(f'{slug}: the base could not save without the registrar fix, so its save ran with {fix_commit[:12]} applied')
                 errors.append(failed)
                 states.append(cells(side.state()))
             if errors[1] and not errors[0]:
@@ -1072,15 +1137,16 @@ def cmd_run(a):
             subprocess.run(['git', '-C', repo, 'worktree', 'remove', '--force', side.dir], capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
 
+    check_base_fix_used(fix_commit, fix_used)
     notes.append('the walk ran with the document fetcher only: NSE, BSE and Chittorgarh answers, admin holds, source overrides, '
                  'gap keys and witness verdicts are not exercised')
     report(findings, judged, unjudged, notes, unexercised)
     word, code = overall(findings, judged, unjudged, unexercised, partial)
     print('\n' + run_line(head, findings))
-    print(result_line(word, head, base, judged, slugs, findings))
+    print(result_line(word, head, base, judged, slugs, findings, (fix_commit, fix_used) if fix_commit else None))
     if a.report:
         with open(a.report, 'w') as fh:
-            json.dump({'head': head, 'base': base, 'verdict': word, 'judged': judged, 'unjudged': unjudged,
+            json.dump({'head': head, 'base': base, 'baseFix': fix_commit, 'baseFixedFor': fix_used, 'verdict': word, 'judged': judged, 'unjudged': unjudged,
                        'unexercised': unexercised, 'findings': findings}, fh, indent=1, default=str)
     return code
 
@@ -1112,9 +1178,9 @@ def run_line(head, findings):
     return f"Live values run: @ {head[:12]} {sum(f['verdict'] in ('FAIL', 'CANNOT') for f in findings)} values need a waiver"
 
 
-def result_line(word, head, base, judged, slugs, findings):
+def result_line(word, head, base, judged, slugs, findings, fixed=None):
     n = {v: sum(f['verdict'] == v for f in findings) for v in ('FAIL', 'CANNOT', 'PROVEN', 'FILLED', 'UNSEEN')}
-    return (f"Live values: {word} @ {head[:12]} (base {base[:12]}; judged {len(judged)} of {len(slugs)} IPOs; "
+    return (f"Live values: {word} @ {head[:12]} (base {base[:12]}{f', base fixed with {fixed[0][:12]} for {len(fixed[1])} IPOs' if fixed else ''}; judged {len(judged)} of {len(slugs)} IPOs; "
             f"{n['FAIL'] + n['CANNOT']} values need a waiver; {n['FILLED']} blanks filled; {n['PROVEN']} proven by NSE/BSE; "
             f"{n['UNSEEN']} child rows readers do not see)")
 
@@ -1130,6 +1196,7 @@ def main(argv=None):
     r.add_argument('--inputs', help='<dir>/<slug>/<DOCTYPE>.json, or .base.json and .head.json')
     r.add_argument('--head', required=True)
     r.add_argument('--base')
+    r.add_argument('--base-fix', help='commit in the head holding the one registrar crash-fix line, applied to a base that cannot save without it')
     r.add_argument('--slugs')
     r.add_argument('--read-documents', action='store_true')
     r.add_argument('--flags', default=FLAGS_FILE)
