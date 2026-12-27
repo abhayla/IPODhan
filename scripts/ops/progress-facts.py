@@ -11,7 +11,7 @@ gathered here instead of one tool call at a time. A section that cannot be read 
 document per line: a script cannot read the tracker itself. Pass every page: the script marks the waits
 NOT MEASURED when the newest record it was given is older than the newest release.
 """
-import argparse, datetime as dt, glob, json, os, re, statistics, subprocess, sys, tempfile
+import argparse, atexit, datetime as dt, functools, glob, json, os, re, shutil, statistics, subprocess, sys, tempfile
 
 REPO = "abhayla/ipodhan"
 RECORDS = "/mnt/project-files/tokens/"
@@ -119,10 +119,75 @@ def runs(hours=24):
         print(f"  {name}: {len(group)}, latest {r['head_branch']} {r['conclusion'] or r['status']} {ist(when(r['created_at']))} run {r['id']}")
 
 
+def served(host):
+    return json.loads(run("curl", "-sf", "--max-time", "30", f"https://{host}/api/version"))["data"]
+
+
 def versions():
     for host in ("ipodhan.com", "staging.ipodhan.com"):
-        data = json.loads(run("curl", "-sf", "--max-time", "30", f"https://{host}/api/version"))["data"]
+        data = served(host)
         print(f"{host}: {data['sha']} built {ist(when(data['builtAt']))}")
+    # `data` is the test site's. A build time newer than the last merge says nothing about what it was built from.
+    print(f"TEST SITE AGAINST MAIN: {against_main(api(f"commits/{data['sha']}")['sha'])}")
+
+
+@functools.cache
+def clone():
+    tmp = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, tmp, True)
+    run("git", "clone", "-q", "--bare", "--filter=tree:0", f"https://github.com/{REPO}", tmp)
+    return tmp
+
+
+def have(repo, shas):
+    missing = sorted({s for s in shas if subprocess.run(
+        ["git", "-C", repo, "cat-file", "-e", s], capture_output=True).returncode})
+    if missing:
+        run("git", "-C", repo, "fetch", "-q", "origin", *missing)
+
+
+def off_main(repo, head, *exclude):
+    """(sha, message) of every commit on `head` that main does not have, leaving out what `exclude` already has."""
+    out = run("git", "-C", repo, "log", "--format=%H%x1f%B%x1e", head, "--not", "main", *exclude)
+    return [tuple(c.strip().split("\x1f", 1)) for c in out.split("\x1e") if c.strip()]
+
+
+def copied_prs(commits):
+    """Which pull requests a list of copied commits came from: ({number: [shas]}, [unmatched commit lines])."""
+    found, unmatched = {}, []
+    for sha, message in commits:
+        subject = message.splitlines()[0]
+        named = re.match(r"Merge (?:PR|pull request) #?(\d+)\b", subject) or re.search(r"\(#(\d+)\)$", subject)
+        numbers = [int(named.group(1))] if named else []
+        source = re.findall(r"\(cherry picked from commit ([0-9a-f]{7,40})\)", message)
+        if not numbers and source:
+            numbers = [p["number"] for p in api(f"commits/{source[-1]}/pulls")]
+        if not numbers:
+            unmatched.append(f"{sha[:9]} {subject[:70]}")
+        for number in numbers:
+            found.setdefault(number, []).append(sha)
+    return found, unmatched
+
+
+def against_main(sha):
+    """Whether a commit is on main, judged by what it contains."""
+    repo = clone()
+    have(repo, [sha])
+    short = sha[:9]
+    if contains(repo, sha, "main"):
+        behind = run("git", "-C", repo, "rev-list", "--count", f"{sha}..main").strip()
+        return f"{short} is on main, {behind} commits behind its head"
+    tree = run("git", "-C", repo, "rev-parse", f"{sha}^{{tree}}").strip()
+    for line in run("git", "-C", repo, "log", "--format=%H %T", "-1000", "main").splitlines():
+        same, its_tree = line.split()
+        if its_tree == tree:
+            return f"{short} has exactly the files of main commit {same[:9]}"
+    own = off_main(repo, sha)
+    copies, unmatched = copied_prs(own)
+    lacks = run("git", "-C", repo, "rev-list", "--count", f"{sha}..main").strip()
+    differ = len(run("git", "-C", repo, "diff", "--name-only", "--no-renames", sha, "main").splitlines())
+    return (f"{short} is NOT on main: {differ} files differ from main's head; it has {len(own)} commits main does not "
+            f"(copied from PRs {sorted(copies)}, {len(unmatched)} matched to no PR) and lacks {lacks} commits of main")
 
 
 def page_counts():
@@ -274,7 +339,8 @@ def pass_waits(shipped, paths, newest_release):
                            f"so earlier pages are missing from --reviews; pass every page")
     rows, no_record, after_merge = [], [], []
     for p, staged, live in shipped:
-        merged = when(p["merged_at"])
+        # A copied fix can reach a site before its PR merges to main.
+        merged = min(when(p["merged_at"]), staged or live)
         before = [t for t in passes.get(p["number"], []) if t <= merged + dt.timedelta(minutes=10)]
         if not before:
             (after_merge if p["number"] in passes else no_record).append(p["number"])
@@ -312,30 +378,39 @@ def waits(prs, reviews):
             prod.append(d)
     if len(prod) < 4 or not staging:
         raise RuntimeError(f"only {len(prod)} production releases and {len(staging)} staging deploys found")
-    with tempfile.TemporaryDirectory() as tmp:
-        run("git", "clone", "-q", "--bare", "--filter=tree:0", f"https://github.com/{REPO}", tmp)
-        missing = [d[1] for d in prod + staging if subprocess.run(
-            ["git", "-C", tmp, "cat-file", "-e", d[1]], capture_output=True).returncode]
-        if missing:
-            run("git", "-C", tmp, "fetch", "-q", "origin", *sorted(set(missing)))
-        per_release, shipped = [], {}
-        for before, this in zip(prod, prod[1:]):
-            if this[2] < RELEASE_BASELINE_SINCE:
-                continue
+    repo = clone()
+    have(repo, [d[1] for d in prod + staging])
+    per_release, shipped, off, already = [], {}, {}, set()
+    merged_numbers = {p["number"] for p in prs}
+    for before, this in zip(prod, prod[1:]):
+        # A release built off main carries copies, so its PRs' merge commits are not in it.
+        copies, unmatched = copied_prs(off_main(repo, this[1], before[1]))
+        if this[2] >= RELEASE_BASELINE_SINCE:
             found = []
             for p in prs:
-                sha = p["merge_commit_sha"]
-                if not contains(tmp, sha, this[1]) or contains(tmp, sha, before[1]):
+                sha, number = p["merge_commit_sha"], p["number"]
+                if number in already or contains(repo, sha, before[1]):
                     continue
-                first = next((s for s in staging if s[2] <= this[2] and contains(tmp, sha, s[1])), None)
-                found.append((p["number"], (this[2] - first[2]).total_seconds() / 3600 if first else None))
+                if number not in copies and not contains(repo, sha, this[1]):
+                    continue
+                first = next((s for s in staging if s[2] <= this[2] and (
+                    contains(repo, sha, s[1]) or
+                    (number in copies and all(contains(repo, c, s[1]) for c in copies[number])))), None)
+                found.append((number, (this[2] - first[2]).total_seconds() / 3600 if first else None))
                 shipped.setdefault(this[1], []).append((p, first[2] if first else None, this[2]))
             per_release.append((this, found))
+            off[this[1]] = (sorted(set(copies) & {n for n, _ in found}),
+                            sorted(set(copies) - merged_numbers), unmatched)
+        already |= set(copies)
     last3 = [item for this, _ in per_release[-3:] for item in shipped.get(this[1], [])]
     for this, found in per_release[-3:]:
         hours = [h for _, h in found if h is not None]
         print(f"release {this[1][:9]} {ist(this[2])} {this[3]} run {this[4]}: {len(found)} PRs, median wait "
               f"{statistics.median(hours):.1f} h" if hours else f"release {this[1][:9]} {ist(this[2])} {this[3]} run {this[4]}: {len(found)} PRs")
+        copied, not_merged, unmatched = off[this[1]]
+        if copied or not_merged or unmatched:
+            print(f"  built off main: copied PRs {copied}; copied from PRs not merged to main {not_merged}; "
+                  f"{len(unmatched)} copied commits matched to no PR {unmatched[:5]}")
     for label, chosen in (("LAST 3 RELEASES", per_release[-3:]), (f"all releases since {RELEASE_BASELINE_SINCE:%d %b}", per_release)):
         hours = [h for _, found in chosen for _, h in found if h is not None]
         unseen = [n for _, found in chosen for n, h in found if h is None]
@@ -346,7 +421,8 @@ def waits(prs, reviews):
     day = [d for d in prod if NOW - d[2] < dt.timedelta(hours=24)]
     print(f"production releases in the last 24 h: {len(day)}")
     newest_merge = max(when(p["merged_at"]) for p in prs)
-    print(f"newest merge {ist(newest_merge)}; newest staging deploy {ist(staging[-1][2])} ({staging[-1][1][:9]})")
+    print(f"newest merge {ist(newest_merge)}; newest staging deploy {ist(staging[-1][2])} ({staging[-1][1][:9]}, "
+          f"{'on main' if contains(repo, staging[-1][1], 'main') else 'NOT on main'})")
     if not reviews:
         raise RuntimeError("review PASS to production: no --reviews file given")
     pass_waits(last3, reviews, prod[-1][2])
