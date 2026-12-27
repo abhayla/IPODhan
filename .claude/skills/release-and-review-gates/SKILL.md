@@ -41,7 +41,8 @@ A document that cannot be downloaded from this machine is taken from the server'
 `document-copies-read.yml` (checked against its sha256); do not waive an IPO for a failed download.
 
 Two things run: the filing save step, and the field-plan walk with only its document fetcher (on the copied live values,
-then again after the save step). NSE, BSE and Chittorgarh answers, the scheduler and the fetch are not exercised. Stored
+then again after the save step). NSE, BSE and Chittorgarh answers, admin holds,
+source overrides, gap keys, witness verdicts, the scheduler and the fetch are not exercised. Stored
 receipts are seeded from the provenance log; if that log cuts them and the change touches the walk, the IPO is not judged.
 
 What blocks: a value readers see that changes or goes blank, a child row the public page or API shows that changes or goes,

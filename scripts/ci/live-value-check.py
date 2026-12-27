@@ -54,8 +54,12 @@ ROW_KEYS = ('fiscal_year', 'basis', 'is_consolidated', 'role', 'normalized_name'
 SKIP = {'id', 'ipo_id', 'anchor_investor_id'}
 WALK_DRIVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live-value-walk.ts')
 WALK_ENTRY = 'scraper/scripts/lvc-walk.ts'
-# Imported by the walk's builders but never run here: the network fetchers and the hooks this run does not wire.
-WALK_NOT_RUN = re.compile(r'^scraper/src/(scrapers/|services/(field-plan-walk-(nse|bse|chittorgarh)-fetcher|exchange-override-hook|page-link-gate)\b)')
+# What the driver runs: the document fetcher with everything it imports, and these. Any other file the walk's
+# builders import (admin holds, exchange override, network fetchers) is not run, so a change to it is not exercised.
+WALK_FETCHER = 'scraper/src/services/field-plan-walk-doc-fetcher.ts'
+WALK_RUN_FILES = {f'scraper/src/services/{n}.ts' for n in
+                  ('field-plan-walk', 'field-plan-walk-deps', 'field-plan-planting', 'field-plan-walk-stored-values',
+                   'field-plan-walk-child-rows-reader')}
 WALK_TABLES = ('ipos', 'ipo_details')  # the tables whose receipts the document fetcher reads values from
 OLD_RECEIPT = re.compile(r'^  receipt (\w+)\.(\w+)(?:\[(.*?)\])? (\w+)-(\w+) = (.*) \((TEXT|OCR|MIXED|null)\)$')
 FLAGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live-value-flags.env')
@@ -287,13 +291,12 @@ def parse_provenance(text):
     lines = [re.sub(r'^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ', '', x).rstrip('\r') for x in text.split('\n')]
     pat = re.compile(r'^  (\w+)\.(.+?) source=(\S+) conf=(\S+) at=(\S+) prev=(.*) prev_source=(\S+) '
                      r'verdict=(\S+) by=(\S+) ocr=(.*?) lineage=(.*?) witnesses=(.*)$')
-    out, cur, old = {}, None, None
+    out, cur = {}, None
     for line in lines:
         m = re.match(r'^===== ([a-z0-9-]+) =====$', line)
         if m:
             cur = out[m[1]] = {'ipos': None, 'documents': [], 'sources': [], 'receipts': [], 'receipts_partial': False,
                                'unparsed': [], 'truncated': False}
-            old = None
         elif cur is None:
             continue
         elif line.startswith('  receipt {'):
@@ -302,7 +305,6 @@ def parse_provenance(text):
         elif line.startswith('  receipt '):
             # The older log: values are cut at 80 characters and at 400 rows, and a value can span lines.
             r = OLD_RECEIPT.match(line)
-            old = None if r else line
             if r:
                 t, f, rk, doc_type, sha, value, mark = r.groups()
                 cur['receipts'].append({'table_name': t, 'field_name': f, 'row_key': rk or '', 'type': doc_type, 'sha': sha,
@@ -558,7 +560,7 @@ class Side:
             self.insert('documents', {'sequence_number': n, 'id': d['id'], 'ipo_id': ipo['id'], 'type': d['type'], 'title': d['type'],
                                       'url': 'https://x.invalid/' + d['id'], 'sha256': d['sha'], 'exchange': d['exchange'],
                                       'is_active': d['is_active'], 'extraction_status': d['extraction_status'],
-                                      'extracted_at': d['extracted_at']})
+                                      'extracted_at': d['extracted_at'], 'filing_date': d.get('filing_date')})
         for doc_type, d in {d['type']: d for d in prov['documents'] if d.get('version') and d['is_active']}.items():
             self.insert('document_fetch_state', {'ipo_id': ipo['id'], 'doc_type': doc_type, 'state': 'EXTRACTED',
                                                  'document_id': d['id'], 'extractor_version': d['version']})
@@ -869,13 +871,12 @@ def read_document(sides, reader_changed, doc_type, sme, out_dir):
     return None
 
 
-def import_closure(root, entry, not_run=None):
-    """Repo files a step can reach by import, so a change outside them is named as not exercised.
-    not_run: files the step imports but never runs; neither counted nor followed."""
+def import_closure(root, entry):
+    """Repo files a step can reach by import, so a change outside them is named as not exercised."""
     seen, todo = set(), [entry]
     while todo:
         rel = todo.pop()
-        if rel in seen or not os.path.isfile(os.path.join(root, rel)) or (not_run and not_run.match(rel)):
+        if rel in seen or not os.path.isfile(os.path.join(root, rel)):
             continue
         seen.add(rel)
         with open(os.path.join(root, rel), encoding='utf-8') as fh:
@@ -890,6 +891,11 @@ def import_closure(root, entry, not_run=None):
             stem = re.sub(r'\.js$', '', base)
             todo += [stem + '.ts', stem + '/index.ts']
     return seen
+
+
+def walk_run_files(root):
+    gap_keys = 'scraper/src/services/field-plan-gap-keys.ts'  # named by a type import only; the driver passes none
+    return (import_closure(root, WALK_FETCHER) - {gap_keys}) | {f for f in WALK_RUN_FILES if os.path.isfile(os.path.join(root, f))}
 
 
 def python_closure(root, entry):
@@ -969,12 +975,12 @@ def cmd_run(a):
             side.prepare(flags)
         closure, walk_closure = set(), set()
         for side in sides:
-            walk_closure |= import_closure(side.dir, WALK_ENTRY, WALK_NOT_RUN)
+            walk_closure |= walk_run_files(side.dir)
             closure |= import_closure(side.dir, 'scraper/scripts/persist-filing.ts')
             if a.read_documents or reader_changed:
                 closure |= python_closure(side.dir, 'scraper/scripts/extract_filing.py')
         unexercised = unexercised_files(changed, closure | walk_closure)
-        walk_changed = bool(set(changed) & (walk_closure - {WALK_ENTRY}))
+        walk_changed = bool(set(changed) & walk_closure)
         not_had = obtain_documents(wanted_documents(slugs, provs, a.snapshot, inputs, reader_changed)) if a.read_documents else {}
         for slug in slugs:
             prov, api_path = provs.get(slug), os.path.join(a.snapshot, f'api-{slug}.json')
@@ -1066,7 +1072,8 @@ def cmd_run(a):
             subprocess.run(['git', '-C', repo, 'worktree', 'remove', '--force', side.dir], capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
 
-    notes.append('the walk ran with the document fetcher only: NSE, BSE and Chittorgarh answers are not exercised')
+    notes.append('the walk ran with the document fetcher only: NSE, BSE and Chittorgarh answers, admin holds, source overrides, '
+                 'gap keys and witness verdicts are not exercised')
     report(findings, judged, unjudged, notes, unexercised)
     word, code = overall(findings, judged, unjudged, unexercised, partial)
     print('\n' + run_line(head, findings))

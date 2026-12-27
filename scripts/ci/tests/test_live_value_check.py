@@ -389,20 +389,12 @@ class BlindSpots(unittest.TestCase):
         finally:
             lvc.subprocess.run = real
 
-    def test_walk_files_count_as_run_and_network_fetchers_do_not(self):
-        with tempfile.TemporaryDirectory() as d:
-            files = {'scraper/scripts/lvc-walk.ts': "await import('../src/services/field-plan-walk-deps.js');",
-                     'scraper/src/services/field-plan-walk-deps.ts': "import './field-plan-walk-doc-fetcher.js';\n"
-                     "import './field-plan-walk-nse-fetcher.js';\nimport '../scrapers/nse-api-client.js';",
-                     'scraper/src/services/field-plan-walk-doc-fetcher.ts': '', 'scraper/src/services/field-plan-walk-nse-fetcher.ts': '',
-                     'scraper/src/scrapers/nse-api-client.ts': ''}
-            for rel, text in files.items():
-                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
-                with open(os.path.join(d, rel), 'w') as fh:
-                    fh.write(text)
-            ran = lvc.import_closure(d, 'scraper/scripts/lvc-walk.ts', lvc.WALK_NOT_RUN)
-        self.assertEqual(lvc.unexercised_files([f for f in files if '/src/' in f], ran),
-                         ['scraper/src/scrapers/nse-api-client.ts', 'scraper/src/services/field-plan-walk-nse-fetcher.ts'])
+    def test_files_the_walk_only_imports_are_not_exercised(self):
+        root = os.path.join(HERE, '..', '..', '..')
+        ran = lvc.walk_run_files(root) | lvc.import_closure(root, 'scraper/scripts/persist-filing.ts')
+        unrun = ['packages/shared/src/services/exchange-override.ts', 'scraper/src/services/field-plan-walk-nse-fetcher.ts',
+                 'scraper/src/services/newer-document-suggestions.ts']
+        self.assertEqual(lvc.unexercised_files(unrun + [lvc.WALK_FETCHER], ran), sorted(unrun))
 
     def test_a_walk_that_fails_only_on_the_change_blocks(self):
         findings = []

@@ -230,7 +230,7 @@ jobs:
               );
               // Documents, their receipts and the ipos-table plan rows: what the field-plan walk answers from.
               const docs = await client.query(
-                `SELECT d.id, d.type, left(d.sha256, 8) AS sha, d.is_active, d.extraction_status, d.extracted_at, d.exchange,
+                `SELECT d.id, d.type, left(d.sha256, 8) AS sha, d.is_active, d.extraction_status, d.extracted_at, d.exchange, d.filing_date::text AS filing_date,
                         left(d.extraction_error, 160) AS err,
                         (SELECT max(s.extractor_version) FROM document_fetch_state s WHERE s.document_id = d.id OR (s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text)) AS version,
                         (SELECT count(*)::int FROM document_field_receipts r WHERE r.document_id = d.id) AS receipts
