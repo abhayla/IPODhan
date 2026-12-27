@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { reviewGaps } from '../release-brief.mjs';
+import { check, judgeReleaseSize, reviewGaps, verdict } from '../release-brief.mjs';
 import { judgeSecretScan } from '../release-d178.mjs';
 import { handEditedFrom, handEditedSince, inRereadScope, judgeReread, judgeReviewTiming, parseReadings, versionSteps } from '../release-gaps.mjs';
 
@@ -177,4 +177,46 @@ test('a document that is not COMPLETED is not read; an IPO without documents is 
   const bare = judgeReread({ required, scope: ['y'], readings: new Map([['y', []]]) });
   assert.equal(bare.ok, true);
   assert.match(bare.lines.join(' '), /y: has no document/);
+});
+
+// D180 (owner, 27 Dec 2026): at most 10 fixes per release, and document reader changes ship in their own release.
+const pr = (number, body = '') => ({ number, body });
+const part = (number, ...files) => ({ pr: number, files, sha: `sha${number}` });
+const size = (parts, pulls = parts.map((p) => pr(p.pr)), changed = parts.flatMap((p) => p.files)) => judgeReleaseSize({ pulls, parts, changed });
+const fixes = (n, from = 1) => Array.from({ length: n }, (_, i) => part(from + i, `web/app/p${from + i}.tsx`));
+const READER = 'scraper/scripts/extract_filing.py';
+
+test('D180: ten fixes pass and the eleventh makes the release NOT READY', () => {
+  assert.equal(size(fixes(10)).ok, true);
+  const got = size(fixes(11));
+  assert.equal(got.ok, false);
+  assert.match(got.lines.join('\n'), /11 fixes, at most 10/);
+  assert.equal(verdict([check('size', got.ok ? 'PASS' : 'FAIL', got.lines)]).ready, false);
+});
+
+test('D180: a document reader change beside any other fix is NOT READY, alone it passes', () => {
+  for (const reader of [READER, 'scraper/scripts/anchor_grid.py', 'scraper/scripts/requirements.txt', 'scraper/src/services/extractor-version-floors.ts']) {
+    const got = size([part(1, reader, 'scraper/src/services/filing-persister.ts'), part(2, 'web/app/page.tsx')]);
+    assert.equal(got.ok, false, reader);
+    assert.match(got.lines.join('\n'), /reader changes #1 ship with other fixes #2/);
+  }
+  assert.equal(size([part(1, READER), part(2, 'scraper/scripts/kpi_table.py')]).ok, true);
+  assert.equal(size([part(1, 'scraper/scripts/test_ratio_layouts.py'), part(2, 'web/app/page.tsx')]).ok, true);
+});
+
+test('D180: documents, tests and CI files are not fixes; a group PR counts its members, never itself', () => {
+  const quiet = [part(20, 'docs/a.md'), part(21, 'web/tests/unit/x.test.ts'), part(22, '.github/workflows/pr-gate.yml', 'scripts/ci/release-brief.mjs'), part(23, '.claude/rules/a.md')];
+  const group = part(30, 'web/app/p101.tsx');
+  const pulls = [...fixes(10, 101), ...quiet].map((p) => pr(p.pr)).concat(pr(30, 'Group members: #101, #102'));
+  assert.equal(size([...fixes(10, 101), ...quiet, group], pulls).ok, true);
+  // a member the release list does not hold is still a fix
+  assert.equal(size([...fixes(10, 101), group], [...fixes(10, 101).map((p) => pr(p.pr)), pr(30, 'Group members: #101, #999')]).ok, false);
+});
+
+test('D180: what cannot be read is counted, and a change that is no longer in the release is not', () => {
+  assert.equal(size(fixes(10), [...fixes(11).map((p) => pr(p.pr))]).ok, false);
+  assert.equal(size([...fixes(10), { pr: null, files: ['web/app/direct.tsx'], sha: 'c'.repeat(40) }], fixes(10).map((p) => pr(p.pr))).ok, false);
+  // #1 and its revert leave no difference from production
+  const undone = [part(1, READER), part(2, READER), part(3, 'web/app/page.tsx')];
+  assert.equal(size(undone, [pr(2), pr(3)], ['web/app/page.tsx']).ok, true);
 });
