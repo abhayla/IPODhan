@@ -43,7 +43,7 @@ Abhay, 28 Dec 2026 IST: NSE and BSE for all fields wherever they can give a valu
 | Issue size, fresh issue, offer for sale (C) | offer documents | none | none | Chittorgarh; the exchange figure is a cross-check only |
 | Financials, promoter holding | own exchange where it gives the value | other exchange | offer documents | Chittorgarh, only after the check in section 1.3 |
 | Every other field | own exchange where it gives the value | other exchange | offer documents | Chittorgarh |
-| Values we calculate (for example P/E, market cap) | our own calculation; its inputs follow the rows above | | | |
+| Values we calculate (for example P/E, market cap) | our own calculation; its inputs follow the rows above. P/E: the figure printed in the advert or prospectus when ours agrees within 1% (OD-391); the printed one alone when there is no diluted EPS (OD-331) | | | |
 
 - Within the offer documents: the advert and corrigendum, RHP and prospectus order is in the [module 3 spec](document-reading-spec.md) section 2. A DRHP is not a source for dates or price (D26, D28).
 - Issue size, fresh and OFS stay from the offer document because the exchanges print no issue size, only shares times floor price without the anchor portion (C reading of D202; D137, OD-385; OD-263(2)). Book-built IPOs: the final prospectus wins them (D30, A). A rights issue is the exception where the exchange product is the issue size. A mismatch raises an alert; today the disagreeing figure is logged as a conflict but is not yet a like-for-like check.
