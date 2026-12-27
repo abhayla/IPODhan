@@ -223,6 +223,24 @@ describe("OD-391: an empty leg of a closed issue beside a kept final amount (Swa
   });
 });
 
+describe('OD-391: both legs empty beside a final issue size', () => {
+  const fill = (ofs: string) => {
+    const d = deps({ owner: null, manifestDocType: 'RHP', receipts: [[RHP_ID, 'ipo_details||freshIssue', '600000000'], [RHP_ID, 'ipo_details||ofsIssue', ofs]], stored: { status: 'LISTED', closeDate: '2026-12-04', issueSize: '1000000000.00' } });
+    d.ipoDetailsReader = { findByIpoId: vi.fn().mockResolvedValue({ freshIssue: null, ofsIssue: null, issueType: 'BOOK_BUILDING' }) } as any;
+    d.recordedVersionReader = vi.fn(async () => new Map([[RHP_ID, EXTRACTOR_VERSION]]));
+    d.fieldSources = { findByField: vi.fn(async (_i: string, table: string) => (table === 'ipos' ? { source: 'CHITTORGARH', dataLineage: {} } : null)) } as any;
+    return buildDocFetcher(d)(IPO_ID, 'ipo_details', '', 'fresh_issue', { ranks: ['DOC', 'CHITTORGARH'] }) as Promise<any>;
+  };
+
+  it('supplies a leg whose two legs add up to it', async () => {
+    expect(await fill('400000000')).toMatchObject({ outcome: 'SUPPLIED', value: '600000000' });
+  });
+
+  it('keeps it empty when they do not add up', async () => {
+    expect(await fill('900000000')).toMatchObject({ outcome: 'CHECK_FAILED', reason: expect.stringContaining('OD-391') });
+  });
+});
+
 describe('item 41 the real walk over the real DOC fetcher', () => {
   afterEach(() => {
     FEATURE_FLAGS.ENABLE_VERDICT_WRITER = false;

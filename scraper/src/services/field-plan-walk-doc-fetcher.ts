@@ -929,7 +929,8 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
     if (!issue || preFinalLegContradictsFinal({
       docType: best.type, column: a.camelFieldName, value: checked.value, issue, today: istToday(),
       total: { value: issue.issueSize, source: totalSource?.source },
-      other: { value: other.status === 'ok' ? other.value : null, source: otherSource?.source },
+      // Both legs empty: the same document's figure for the other one, as the filing persister does.
+      other: { value: (other.status === 'ok' ? other.value : null) ?? receipts.get(best.id)?.get(`ipo_details||${otherLeg}`), source: otherSource?.source },
     })) {
       return {
         outcome: 'CHECK_FAILED',
