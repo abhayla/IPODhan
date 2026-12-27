@@ -2065,6 +2065,22 @@ export async function persistFilingExtraction(
       skippedLowerPriority.push(`${tableName}.${col} (${mark.sourceText} value '${incomingNormalized}' not proven by a text page, column kept empty, OD-307)`);
     }
   };
+  // OD-391: one misread character makes an email or phone unusable, so a scanned page never replaces a contact
+  // a text page gave, whatever the two documents' ranks. It may still fill an empty one.
+  const scannedContactLoses = async (tableName: string, col: string, sourceText: string | undefined, stored: unknown, incoming: unknown): Promise<boolean> => {
+    if (tableName !== 'ipo_details' || !(COMPLIANCE_CONTACT_COLUMNS as readonly string[]).includes(col)) return false;
+    if (sourceText !== 'OCR' && sourceText !== 'MIXED') return false;
+    const held = normalizeReceiptValue(stored);
+    if (held === null || held === normalizeReceiptValue(incoming)) return false;
+    try {
+      const prior = await deps.fieldSources.findByField(ipoId, tableName, col);
+      if ((prior?.dataLineage as { ocr?: { sourceText?: string } } | null | undefined)?.ocr?.sourceText === 'TEXT') return true;
+      const reads = (await deps.ocrPrecedence?.textReceipts(ipoId, tableName, col)) ?? [];
+      return reads.some((r) => normalizeReceiptValue(r.value) === held);
+    } catch {
+      return true;
+    }
+  };
   const dropOcrOutranked = async (
     tableName: string,
     candidate: Record<string, unknown>,
@@ -2074,6 +2090,11 @@ export async function persistFilingExtraction(
     if (!deps.ocrPrecedence) return holdUnprovenOcrInBlanks(tableName, candidate, stored);
     for (const col of Object.keys(candidate)) {
       const mark = columnMark(extraction, tableName, col);
+      if (await scannedContactLoses(tableName, col, mark?.sourceText, stored?.[col], candidate[col])) {
+        delete candidate[col];
+        skippedLowerPriority.push(`${tableName}.${col} (${mark?.sourceText} reading of a contact a text page gave; kept the stored value, OD-391)`);
+        continue;
+      }
       if (mark?.sourceText !== 'OCR') continue;
       const storedNormalized = normalizeReceiptValue(stored?.[col]);
       const incomingNormalized = normalizeReceiptValue(candidate[col]);
