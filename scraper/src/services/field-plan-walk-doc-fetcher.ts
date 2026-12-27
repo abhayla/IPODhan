@@ -573,7 +573,8 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
     const issue = await deps.ipoRepository.findById(a.ipoId);
     const stands = !issue || storedFinalAmountStands({
       tableName: a.tableName, column: a.camelFieldName, docType: best.type,
-      storedValue: read.value, storedSource: a.owner, issue, today: istToday(),
+      storedValue: read.value, storedSource: a.owner, storedDocType: (a.ownerLineage as { docType?: string } | null | undefined)?.docType,
+      issue, today: istToday(),
     });
     if (stands) return kept('the issue has closed; the stored figure stands until the prospectus, OD-391');
   }
@@ -928,9 +929,11 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
     ]);
     if (!issue || preFinalLegContradictsFinal({
       docType: best.type, column: a.camelFieldName, value: checked.value, issue, today: istToday(),
-      total: { value: issue.issueSize, source: totalSource?.source },
+      total: { value: issue.issueSize, source: totalSource?.source, docType: (totalSource?.dataLineage as { docType?: string } | null | undefined)?.docType },
       // Both legs empty: the same document's figure for the other one, as the filing persister does.
-      other: { value: (other.status === 'ok' ? other.value : null) ?? receipts.get(best.id)?.get(`ipo_details||${otherLeg}`), source: otherSource?.source },
+      other: other.status === 'ok' && other.value != null
+        ? { value: other.value, source: otherSource?.source, docType: (otherSource?.dataLineage as { docType?: string } | null | undefined)?.docType }
+        : { value: receipts.get(best.id)?.get(`ipo_details||${otherLeg}`), source: 'DRHP' },
     })) {
       return {
         outcome: 'CHECK_FAILED',

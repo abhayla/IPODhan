@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, notInArray } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import type { ReservationRow } from '../services/filing-share-facts.js';
 
@@ -6,9 +6,12 @@ import type { ReservationRow } from '../services/filing-share-facts.js';
 export class ReservationRepository {
   constructor(private readonly db: any) {}
 
-  async replaceForIpo(ipoId: string, rows: readonly ReservationRow[]): Promise<void> {
+  /** `keep` names categories whose stored rows are left as they are. */
+  async replaceForIpo(ipoId: string, rows: readonly ReservationRow[], options: { keep?: readonly string[] } = {}): Promise<void> {
+    const keep = [...(options.keep ?? [])];
     await this.db.transaction(async (tx: any) => {
-      await tx.delete(schema.ipoReservation).where(eq(schema.ipoReservation.ipoId, ipoId));
+      const ofIpo = eq(schema.ipoReservation.ipoId, ipoId);
+      await tx.delete(schema.ipoReservation).where(keep.length > 0 ? and(ofIpo, notInArray(schema.ipoReservation.category, keep)) : ofIpo);
       if (rows.length === 0) return;
       await tx.insert(schema.ipoReservation).values(rows.map((r) => ({ ipoId, category: r.category, shares: r.shares })));
     });

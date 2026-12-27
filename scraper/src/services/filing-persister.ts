@@ -38,7 +38,7 @@ import { compareDocumentsForField, isThirdPartyCopy } from '../../config/documen
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { PageTextCarrier } from './document-page-text.js';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { isIssueClosed, isPreFinalAmountColumn, istToday, otherIssueLeg, preFinalLegContradictsFinal, storedFinalAmountStands } from './final-amount-guard.js';
+import { isIssueClosed, isPreFinalAmountColumn, isShareCountColumn, istToday, otherIssueLeg, preFinalLegContradictsFinal, reservationCategoriesOf, storedFinalAmountStands } from './final-amount-guard.js';
 import { isFixedPriceIssue, normalizeReceiptValue, type RuleDocumentRef } from '../../config/plan-supersession-rule.mjs';
 import {
   columnMark,
@@ -1822,11 +1822,13 @@ export async function persistFilingExtraction(
       }
     }
   };
-  // OD-391: after the close a final amount is not replaced by a document that predates it.
-  const dropPreFinalAmounts = async (tableName: 'ipos' | 'ipo_details', candidate: Record<string, unknown>): Promise<void> => {
+  // OD-391: after the close a final amount is not replaced by a document that predates it. Returns the columns withheld.
+  const dropPreFinalAmounts = async (tableName: 'ipos' | 'ipo_details', candidate: Record<string, unknown>): Promise<string[]> => {
     const issue = existing as unknown as { status?: string | null; closeDate?: string | Date | null };
     const today = istToday();
-    if (options.docType === 'PROSPECTUS' || !isIssueClosed(issue, today)) return;
+    if (options.docType === 'PROSPECTUS' || !isIssueClosed(issue, today)) return [];
+    const docTypeOf = (record: { dataLineage?: unknown } | null | undefined): string | undefined =>
+      (record?.dataLineage as { docType?: string } | null | undefined)?.docType;
     const kept: string[] = [];
     for (const col of Object.keys(candidate).filter((c) => isPreFinalAmountColumn(tableName, c))) {
       let why: string | null = null;
@@ -1836,10 +1838,18 @@ export async function persistFilingExtraction(
         const storedValue = stored.row?.[col];
         const storedSource = prior?.source as string | undefined;
         if (!stored.ok) why = 'stored row unreadable';
-        else if (
-          normalizeReceiptValue(storedValue) !== normalizeReceiptValue(candidate[col]) &&
-          storedFinalAmountStands({ tableName, column: col, docType: options.docType, storedValue, storedSource, issue, today })
-        ) why = `the issue has closed; the ${storedSource} figure stands until the prospectus`;
+        else if (storedFinalAmountStands({ tableName, column: col, docType: options.docType, storedValue, storedSource, storedDocType: docTypeOf(prior), issue, today })) {
+          // Not rewritten when equal either: the record would then name the earlier document as its source.
+          if (normalizeReceiptValue(storedValue) === normalizeReceiptValue(candidate[col])) {
+            delete candidate[col];
+            continue;
+          }
+          logger.warn(
+            { event: 'final-amount-differs', ipoId, tableName, column: col, stored: storedValue, printed: candidate[col], storedSource: storedSource ?? null, docType: options.docType, documentId: options.documentId ?? null },
+            '[FilingPersister] a document differs from the stored final amount of a closed issue; stored value kept (OD-391)'
+          );
+          why = `the issue has closed; the ${storedSource ?? 'unrecorded'} figure stands until the prospectus`;
+        }
         const otherLeg = tableName === 'ipo_details' ? otherIssueLeg(col) : null;
         if (why === null && otherLeg && normalizeReceiptValue(storedValue) === null) {
           const [total, other] = await Promise.all([
@@ -1848,12 +1858,20 @@ export async function persistFilingExtraction(
           ]);
           if (preFinalLegContradictsFinal({
             docType: options.docType, column: col, value: candidate[col], issue, today,
-            total: { value: (existing as unknown as Record<string, unknown>).issueSize, source: total?.source },
-            other: { value: stored.row?.[otherLeg] ?? candidate[otherLeg], source: other?.source },
+            total: { value: (existing as unknown as Record<string, unknown>).issueSize, source: total?.source, docType: docTypeOf(total) },
+            // Both legs empty: this document's own figure for the other one, which is not a final value.
+            other: stored.row?.[otherLeg] != null
+              ? { value: stored.row[otherLeg], source: other?.source, docType: docTypeOf(other) }
+              : { value: candidate[otherLeg], source: 'DRHP' },
           })) why = 'the issue has closed; this amount does not add up to the final figure';
         }
-      } catch {
+      } catch (err) {
         why = 'provenance unreadable';
+        const cause = (err as { cause?: { message?: string; code?: string } } | undefined)?.cause;
+        logger.warn(
+          { ipoId, tableName, column: col, err: err instanceof Error ? err.message : String(err), causeMessage: cause?.message ?? null, causeCode: cause?.code ?? null },
+          '[FilingPersister] could not read the stored amount; kept it (OD-391)'
+        );
       }
       if (why === null) continue;
       kept.push(col);
@@ -1865,6 +1883,15 @@ export async function persistFilingExtraction(
       delete candidate.freshIssue;
       delete candidate.ofsIssue;
     }
+    // Share counts come from one document as a set: one kept count withholds the others.
+    if (kept.some(isShareCountColumn)) {
+      for (const col of Object.keys(candidate).filter(isShareCountColumn)) {
+        delete candidate[col];
+        kept.push(col);
+        skippedLowerPriority.push(`${tableName}.${col} (another share count of this closed issue is final; counts are not mixed, OD-391)`);
+      }
+    }
+    return kept;
   };
   const dropOutranked = async (
     tableName: string,
@@ -2078,19 +2105,38 @@ export async function persistFilingExtraction(
     }
   };
   // OD-391: one misread character makes an email or phone unusable, so a scanned page never replaces a contact
-  // a text page gave, whatever the two documents' ranks. It may still fill an empty one.
-  const scannedContactLoses = async (tableName: string, col: string, sourceText: string | undefined, stored: unknown, incoming: unknown): Promise<boolean> => {
-    if (tableName !== 'ipo_details' || !(COMPLIANCE_CONTACT_COLUMNS as readonly string[]).includes(col)) return false;
-    if (sourceText !== 'OCR' && sourceText !== 'MIXED') return false;
-    const held = normalizeReceiptValue(stored);
-    if (held === null || held === normalizeReceiptValue(incoming)) return false;
-    try {
-      const prior = await deps.fieldSources.findByField(ipoId, tableName, col);
-      if ((prior?.dataLineage as { ocr?: { sourceText?: string } } | null | undefined)?.ocr?.sourceText === 'TEXT') return true;
-      const reads = (await deps.ocrPrecedence?.textReceipts(ipoId, tableName, col)) ?? [];
-      return reads.some((r) => normalizeReceiptValue(r.value) === held);
-    } catch {
-      return true;
+  // a text page gave, whatever the two documents' ranks. Name, email and phone are ONE contact: a scan writes a
+  // part of it only when what stays stored is the same person's.
+  const dropSplitScannedContact = async (
+    candidate: Record<string, unknown>,
+    scanned: Readonly<Record<string, unknown>>,
+    stored: Record<string, unknown> | null
+  ): Promise<void> => {
+    const writing = Object.keys(scanned).filter((col) => col in candidate);
+    if (writing.length === 0) return;
+    const held = COMPLIANCE_CONTACT_COLUMNS.flatMap((col) => {
+      const value = normalizeReceiptValue(stored?.[col]);
+      return value === null ? [] : [{ col, value }];
+    });
+    const agrees = (h: { col: string; value: string }): boolean => normalizeReceiptValue(scanned[h.col]) === h.value;
+    const conflicts = held.some((h) => h.col in scanned && !agrees(h));
+    if (!conflicts && held.some(agrees)) return;
+    let textRead = false;
+    for (const { col, value } of held) {
+      try {
+        const prior = await deps.fieldSources.findByField(ipoId, 'ipo_details', col);
+        if ((prior?.dataLineage as { ocr?: { sourceText?: string } } | null | undefined)?.ocr?.sourceText === 'TEXT') textRead = true;
+        else if (((await deps.ocrPrecedence?.textReceipts(ipoId, 'ipo_details', col)) ?? []).some((r) => normalizeReceiptValue(r.value) === value)) textRead = true;
+      } catch (err) {
+        logger.warn({ ipoId, col, err: err instanceof Error ? err.message : String(err) }, 'OD-391: contact source unreadable, stored contact kept');
+        textRead = true;
+      }
+    }
+    // A contact no text page gave is replaced by a newer scan as a whole.
+    if (!textRead && held.every((h) => writing.includes(h.col) || agrees(h))) return;
+    for (const col of writing) {
+      delete candidate[col];
+      skippedLowerPriority.push(`ipo_details.${col} (scanned reading that would change or split the stored contact; kept, OD-391)`);
     }
   };
   const dropOcrOutranked = async (
@@ -2102,11 +2148,6 @@ export async function persistFilingExtraction(
     if (!deps.ocrPrecedence) return holdUnprovenOcrInBlanks(tableName, candidate, stored);
     for (const col of Object.keys(candidate)) {
       const mark = columnMark(extraction, tableName, col);
-      if (await scannedContactLoses(tableName, col, mark?.sourceText, stored?.[col], candidate[col])) {
-        delete candidate[col];
-        skippedLowerPriority.push(`${tableName}.${col} (${mark?.sourceText} reading of a contact a text page gave; kept the stored value, OD-391)`);
-        continue;
-      }
       if (mark?.sourceText !== 'OCR') continue;
       const storedNormalized = normalizeReceiptValue(stored?.[col]);
       const incomingNormalized = normalizeReceiptValue(candidate[col]);
@@ -3304,6 +3345,13 @@ export async function persistFilingExtraction(
       delete details[field];
     }
   }
+  // The scan's contact as read, before any drop.
+  const scannedContact = Object.fromEntries(
+    COMPLIANCE_CONTACT_COLUMNS.filter((col) => {
+      const kind = columnMark(extraction, 'ipo_details', col)?.sourceText;
+      return col in details && (kind === 'OCR' || kind === 'MIXED');
+    }).map((col) => [col, details[col]])
+  );
   if (Object.keys(details).length > 0 && deps.ocrPrecedence) {
     const { ok: storedDetailsOk, row: storedDetails } = await loadStoredDetails();
     if (!storedDetailsOk) {
@@ -3353,9 +3401,13 @@ export async function persistFilingExtraction(
     const by = prior?.source as string | undefined;
     if (!stored.ok || (filled && by !== 'DRHP' && by !== 'CHITTORGARH')) delete details[col];
   }
-  await dropPreFinalAmounts('ipo_details', details);
-  // The reservation rows and the offered-share columns come from the same table of one document.
+  // The reservation rows and the offered-share columns come from the same table of one document. Judged before
+  // the final-amount guard, which withholds only the categories it keeps.
   const reservationOutranked = proposed.some((col) => col.endsWith('SharesOffered') && !(col in details));
+  const keptCategories = reservationCategoriesOf(await dropPreFinalAmounts('ipo_details', details));
+  if (Object.keys(scannedContact).length > 0) {
+    await dropSplitScannedContact(details, scannedContact, (await loadStoredDetails()).row);
+  }
   // The owner's source order (D63): this table is written without the merge step, so an exchange value that
   // outranks the document is kept here. Nothing changes while the switch is off.
   for (const col of await columnsTheOwnersOrderKeeps(
@@ -5388,8 +5440,9 @@ export async function persistFilingExtraction(
     if (options.docType === 'DRHP' && (await finalDocumentRead())) {
       skippedLowerPriority.push('ipo_reservation (a final document is on file)');
     } else if (await replaceAllowed('ipo_reservation', { reservation: true })) {
-      if (apply) await deps.reservation.replaceForIpo(ipoId, shareFacts.reservation);
-      bump(written, 'ipo_reservation', shareFacts.reservation.length);
+      const rows = shareFacts.reservation.filter((r) => !keptCategories.includes(r.category));
+      if (apply) await deps.reservation.replaceForIpo(ipoId, rows, { keep: keptCategories });
+      bump(written, 'ipo_reservation', rows.length);
     }
   }
 

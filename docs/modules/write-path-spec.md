@@ -107,7 +107,7 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 | D37: only limits verified from primary regulation text may reject a value; others only flag; limits live in the `regulatory_limits` table | A | Shadow |
 | **One name check for every name field** (lead managers, registrar, market maker, officers and the like), every source and every IPO type. It judges what a name can look like, never a list of IPOs or companies. An entry that cannot be a name (phone number, email or web address, digits only, a lone joining word such as "and") makes that source's whole list fail: the next source is used, and a good stored list stays if no source passes. A partial list is never shown as complete. An entry that is only odd in form passes (D18), so "360 ONE WAM", initials and the one-word "Bigshare" pass. Test: section 10, case 7 | C | **Not built** |
 | D24: three locks against bypass: database permission, a CI check on direct writes, a nightly mismatch flag | A | CI check live; permission built, not applied; nightly recompute flag not checked |
-| OD-391: a scanned (OCR or mixed) reading never replaces a compliance officer name, email or phone a text page gave; it may fill an empty one under OD-307; a newer text reading replaces it | Coord | Filing persister (`filing-persister-scanned-contact.test.ts`) |
+| OD-391: a scanned (OCR or mixed) reading never replaces a compliance officer name, email or phone a text page gave; it may fill an empty one under OD-307, and only when what stays stored is the same person's (name, email and phone are one contact); a newer text reading replaces it | Coord | Filing persister (`filing-persister-scanned-contact.test.ts`) |
 
 ## 3. Admin edits (A: D13, D31)
 

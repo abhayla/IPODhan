@@ -93,6 +93,28 @@ describe('filing-persister: a scanned reading never replaces a text-read complia
     expect(written).not.toHaveProperty('complianceOfficerEmail');
   });
 
+  it('fills no blank from a scan that names another officer (W3: one person, one document)', async () => {
+    const stored = { complianceOfficer: 'Bharat Sachdev', complianceOfficerPhone: null };
+    const read = { complianceOfficer: 'Asha Rao', complianceOfficerPhone: '+91-11-41170000' };
+    const written = await run({ stored, read, printed: { ...stored, complianceOfficerPhone: '+91-11-41170000' } });
+    expect(written).not.toHaveProperty('complianceOfficer');
+    expect(written).not.toHaveProperty('complianceOfficerPhone');
+  });
+
+  it('fills no blank from a scan that cannot be tied to the stored officer', async () => {
+    const stored = { complianceOfficer: 'Bharat Sachdev', complianceOfficerPhone: null };
+    const read = { complianceOfficerPhone: '+91-11-41170000' };
+    const written = await run({ stored, read, printed: { ...stored, ...read } });
+    expect(written).not.toHaveProperty('complianceOfficerPhone');
+  });
+
+  it('fills a blank from a scan that names the same officer', async () => {
+    const stored = { complianceOfficer: 'Bharat Sachdev', complianceOfficerPhone: null };
+    const read = { complianceOfficer: 'Bharat Sachdev', complianceOfficerPhone: '+91-11-41170000' };
+    const written = await run({ stored, read, printed: { ...stored, ...read } });
+    expect(written.complianceOfficerPhone).toBe('+91-11-41170000');
+  });
+
   it('a text reading from a newer document still replaces an older one', async () => {
     const written = await run({ stored: UJIN, read: { complianceOfficerEmail: 'compliance@ujinpharma.com' }, mark: 'TEXT' });
     expect(written.complianceOfficerEmail).toBe('compliance@ujinpharma.com');

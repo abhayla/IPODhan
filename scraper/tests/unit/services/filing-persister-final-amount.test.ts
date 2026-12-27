@@ -8,8 +8,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { upsertIPOMock } = vi.hoisted(() => ({ upsertIPOMock: vi.fn(async (..._args: unknown[]) => 'ipo-id') }));
 vi.mock('../../../src/services/data-persister.js', () => ({ upsertIPO: upsertIPOMock }));
+const { warnMock } = vi.hoisted(() => ({ warnMock: vi.fn() }));
 vi.mock('../../../src/utils/logger.js', () => ({
-  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  default: { info: vi.fn(), warn: warnMock, error: vi.fn(), debug: vi.fn() },
 }));
 
 import {
@@ -46,6 +47,7 @@ async function run({
   records = { 'ipo_details.freshIssue': CG, 'ipo_details.ofsIssue': CG, 'ipos.issueSize': CG },
 }: Setup = {}) {
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
+  const reservation = vi.fn(async (..._args: unknown[]) => undefined);
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
@@ -66,6 +68,7 @@ async function run({
       trackFieldUpdate: vi.fn(async () => ({})),
     },
     ipoDetailsWriter: { upsert: details },
+    reservation: { replaceForIpo: reservation },
     shareFactSwitches: shareFactSwitches(Object.fromEntries(Object.values(SHARE_FACT_SWITCHES).map((name) => [name, 'true']))),
     ocrPrecedence: { storedDetails: vi.fn(async () => stored), finalDocumentRead: vi.fn(async () => false), corrigendumOnFile: vi.fn(async () => false) },
   } as unknown as FilingPersisterDeps;
@@ -83,6 +86,7 @@ async function run({
   return {
     details: (details.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>,
     ipos: (upsertIPOMock.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>,
+    reservation,
   };
 }
 
@@ -139,7 +143,7 @@ describe('filing-persister: a stored final amount after close (OD-391)', () => {
   });
 
   it('fills an empty column after close (nothing final is stored to protect)', async () => {
-    const { details } = await run({ stored: { freshIssue: null, ofsIssue: null }, records: {} });
+    const { details } = await run({ issueSize: '', stored: { freshIssue: null, ofsIssue: null }, records: {} });
     expect(details.freshIssue).toBe('2000000000');
   });
 
@@ -178,5 +182,84 @@ describe('filing-persister: a stored final amount after close (OD-391)', () => {
       stored: { freshIssue: null, ofsIssue: null }, records: { 'ipos.issueSize': CG },
     });
     expect(details.freshIssue).toBe('2000000000');
+  });
+});
+
+const PROSPECTUS_STORED = { source: 'DRHP', dataLineage: { docType: 'PROSPECTUS', documentId: 'prospectus' } };
+const PROSPECTUS_RECORDS = {
+  'ipo_details.freshIssue': PROSPECTUS_STORED,
+  'ipo_details.ofsIssue': PROSPECTUS_STORED,
+  'ipos.issueSize': PROSPECTUS_STORED,
+};
+
+describe('filing-persister: the final prospectus amount stands against an earlier document (B1)', () => {
+  beforeEach(() => upsertIPOMock.mockClear());
+
+  it.each(['RHP', 'PRICE_BAND_AD'] as const)('a %s read after the prospectus changes no amount', async (docType) => {
+    const { details, ipos } = await run({
+      docType, cover: docType === 'RHP', values: FULL_AMOUNTS, issueSize: '6450000000.00', records: PROSPECTUS_RECORDS,
+    });
+    expect(details).not.toHaveProperty('freshIssue');
+    expect(details).not.toHaveProperty('ofsIssue');
+    expect(ipos).not.toHaveProperty('issueSize');
+  });
+
+  it('does not rewrite an equal amount, so the record keeps naming the prospectus', async () => {
+    const { details } = await run({ values: { fresh_issue_amount: 1987.1 }, records: PROSPECTUS_RECORDS });
+    expect(details).not.toHaveProperty('freshIssue');
+  });
+
+  it("does not put the RHP's amount into an empty leg beside a prospectus leg", async () => {
+    const { details } = await run({
+      values: { fresh_issue_amount: 2000 }, stored: { freshIssue: null, ofsIssue: '4476600000.00' },
+      records: { 'ipo_details.ofsIssue': PROSPECTUS_STORED },
+    });
+    expect(details).not.toHaveProperty('freshIssue');
+  });
+});
+
+describe('filing-persister: a stored amount with no source record (W1)', () => {
+  beforeEach(() => { upsertIPOMock.mockClear(); warnMock.mockClear(); });
+
+  it.each(['RHP', 'PRICE_BAND_AD'] as const)('is kept against a %s after close, and the difference is flagged', async (docType) => {
+    const { details } = await run({ docType, cover: docType === 'RHP', values: FULL_AMOUNTS, records: {} });
+    expect(details).not.toHaveProperty('freshIssue');
+    expect(warnMock).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'final-amount-differs', column: 'freshIssue', storedSource: null }),
+      expect.any(String)
+    );
+  });
+
+  it('is replaced by the prospectus', async () => {
+    const { details } = await run({ docType: 'PROSPECTUS', values: FULL_AMOUNTS, records: {} });
+    expect(details.freshIssue).toBe('2000000000');
+  });
+});
+
+describe('filing-persister: share counts after close come from one document as a set (W2)', () => {
+  beforeEach(() => upsertIPOMock.mockClear());
+
+  const COUNTS = {
+    offer_shares_total: 1000, rsv_qib: 500, rsv_nii: 150, rsv_bnii: 100, rsv_snii: 50, rsv_retail: 350,
+  };
+  const NO_COUNTS = { qibSharesOffered: null, niiSharesOffered: null, retailSharesOffered: null };
+
+  it('a kept QIB count withholds the other counts and keeps the rest of the reservation write', async () => {
+    const { details, reservation } = await run({
+      values: COUNTS, stored: { ...NO_COUNTS, qibSharesOffered: 499 }, records: { 'ipo_details.qibSharesOffered': CG },
+    });
+    for (const column of Object.keys(NO_COUNTS)) expect(details).not.toHaveProperty(column);
+    expect(reservation).toHaveBeenCalledTimes(1);
+    const [, rows, options] = reservation.mock.calls[0] as [string, Array<{ category: string }>, { keep: string[] }];
+    expect(rows.map((r) => r.category)).toEqual([]);
+    expect(options.keep).toEqual(expect.arrayContaining(['QIB', 'NII', 'BNII', 'SNII', 'RETAIL']));
+  });
+
+  it('counts that agree with the final ones are written with every category', async () => {
+    const { details, reservation } = await run({
+      values: COUNTS, stored: { ...NO_COUNTS, qibSharesOffered: 500 }, records: { 'ipo_details.qibSharesOffered': CG },
+    });
+    expect(details.niiSharesOffered).toBe(150);
+    expect((reservation.mock.calls[0]?.[1] as unknown[]).length).toBe(5);
   });
 });
