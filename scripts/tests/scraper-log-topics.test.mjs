@@ -19,6 +19,7 @@ const SAMPLES = [
   ['listing-date', 'scraper/src/scrapers/listing-performance-updater.ts', 'Listing day prices read from the exchange daily files'],
   ['typo-twins', 'scraper/src/scheduler/jobs/duplicate-sweep-job.ts', '[typo-twins] plan'],
   ['slug-rename', 'scraper/src/services/slug-rename.ts', '[slug-rename] plan'],
+  ['identity-cycle', 'scraper/src/services/identity-cycle.ts', 'Identity cycle: part complete'],
   ['od-131', 'scraper/src/services/data-persister.ts', 'OD-131 - refused value(s) not stored'],
   ['holiday-list', 'scraper/src/index.ts', 'reference:HOLIDAY_LIST'],
 ];
