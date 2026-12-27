@@ -101,6 +101,12 @@ export const FEATURE_FLAGS = {
   ENABLE_VERDICT_WRITER: process.env.ENABLE_VERDICT_WRITER === 'true',
 
   /**
+   * E-fix-save-every-source (D203, write-path spec S2): each source's own answer is kept in
+   * `ipo_source_rows` (services/source-answers.ts). No page reads it yet. Default: false.
+   */
+  ENABLE_SOURCE_ROWS: process.env.ENABLE_SOURCE_ROWS === 'true',
+
+  /**
    * E-DOC-pr2: blank a document financial figure that disagrees with the second-site table (up to 30 days
    * after listing). Default OFF in every slot: mismatches are only listed until that list is checked against documents.
    */

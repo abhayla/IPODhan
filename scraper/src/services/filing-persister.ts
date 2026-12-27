@@ -93,6 +93,7 @@ import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from
 import type { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
+import { recordDocumentAnswers } from './source-answers.js';
 import { documentRefusals, recordDocumentRefusals, targetsOf, type DocumentRefusal } from './document-refusals.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import {
@@ -1674,6 +1675,11 @@ export async function persistFilingExtraction(
       );
       throw refusal;
     }
+  }
+
+  // Before the lock and the ranking below, so what this document prints is kept even when it is not used.
+  if (apply && checkDb) {
+    await recordDocumentAnswers(checkDb, { ipoId, documentId: options.documentId, sourceType: winnerSourceForDocType(options.docType), unit: extraction.unit, readings: extraction.fields ?? {} });
   }
 
   // `ipos.scraper_locked` is an ADMIN "hands off this row" flag. upsertIPO
