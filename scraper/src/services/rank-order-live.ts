@@ -257,7 +257,16 @@ export function checkingFetchers<F extends (...args: any[]) => Promise<any>>(
     const [ipoId, , , fieldName] = args as unknown as string[];
     if (!/price_?[rR]ange|refunds|credit_?[oO]f/.test(fieldName)) return answer;
     const res = await dbx.execute(sql`SELECT price_range_min AS floor, price_range_max AS cap, close_date::text AS "closeDate" FROM ipos WHERE id = ${ipoId}`);
-    const reason = failingWalkAnswer(fieldName, answer.value, (Array.isArray(res) ? res : res.rows)?.[0] ?? {});
+    const stored = (Array.isArray(res) ? res : res.rows)?.[0] ?? {};
+    // A revised band moves both ends, so the source's own other end decides; the stored one only when it states one end.
+    const end = /price_?range_?(min|max)/i.exec(fieldName)?.[1].toLowerCase();
+    if (end) {
+      const otherName = fieldName.replace(/(min|max)$/i, (m) => ({ min: 'max', Min: 'Max', max: 'min', Max: 'Min' })[m] ?? m);
+      const otherArgs = args.map((a, i) => (i === 3 ? otherName : a)) as Parameters<F>;
+      const other = await fetch(...otherArgs);
+      if (other?.outcome === 'SUPPLIED' && !other.credited) stored[end === 'min' ? 'cap' : 'floor'] = other.value;
+    }
+    const reason = failingWalkAnswer(fieldName, answer.value, stored);
     return reason ? { outcome: 'CHECK_FAILED', reason } : answer;
   }) as F]));
 }

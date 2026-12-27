@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { priceBandFailsCheck, rankUnderOrder, SEED_RANK_RULES, type OrderContext } from '@ipodhan/shared/write-path';
 import { parsePriceBand } from '../../../src/scrapers/bse-api-scraper.js';
-import { failingWalkAnswer, ownersOrderPrefersDocument, type RankOrderDeps } from '../../../src/services/rank-order-live.js';
+import { checkingFetchers, failingWalkAnswer, ownersOrderPrefersDocument, type RankOrderDeps } from '../../../src/services/rank-order-live.js';
 
 const sme: OrderContext = { segment: 'SME', listingExchanges: ['NSE'], designatedExchange: null, bookBuilt: true };
 const deps: RankOrderDeps = { loadContext: async () => sme, loadRules: async () => SEED_RANK_RULES };
@@ -23,6 +23,28 @@ describe('D202 source order: first ten fields', () => {
     vi.stubEnv('ENABLE_RANK_TABLE_ORDER', 'on');
     expect(parsePriceBand('105.00-100.00')).toEqual({});
     vi.unstubAllEnvs();
+  });
+
+  it("judges a walk band by the source's own two ends, not the old stored end", async () => {
+    // Stored 100-105 (an older or lower source); the exchange now states 120-126.
+    const dbx = { execute: async () => [{ floor: 100, cap: 105, closeDate: '2026-08-31' }] };
+    const source = (ends: Record<string, number>) => checkingFetchers(dbx, {
+      NSE: async (_ipo: string, _table: string, _row: string, field: string) =>
+        field in ends ? { outcome: 'SUPPLIED', value: ends[field] } : { outcome: 'NOT_PRINTED' },
+    }, ON).NSE;
+    const ask = (fetch: ReturnType<typeof source>, field: string) => fetch('ipo-1', 'ipos', '', field);
+
+    const revised = source({ priceRangeMin: 120, priceRangeMax: 126 });
+    expect((await ask(revised, 'priceRangeMin')).outcome).toBe('SUPPLIED');
+    expect((await ask(revised, 'priceRangeMax')).outcome).toBe('SUPPLIED');
+
+    const impossible = source({ priceRangeMin: 100, priceRangeMax: 150 });
+    expect((await ask(impossible, 'priceRangeMin')).outcome).toBe('CHECK_FAILED');
+    expect((await ask(impossible, 'priceRangeMax')).outcome).toBe('CHECK_FAILED');
+
+    // One end only: it would sit beside the stored other end, so it must still fit it.
+    expect((await ask(source({ priceRangeMin: 120 }), 'priceRangeMin')).outcome).toBe('CHECK_FAILED');
+    expect((await ask(source({ priceRangeMax: 106 }), 'priceRangeMax')).outcome).toBe('SUPPLIED');
   });
 
   it('refuses a walk answer that cannot be true beside what is stored', () => {
