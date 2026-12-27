@@ -118,6 +118,15 @@ describe('filing-persister: a scanned reading never replaces a text-read complia
     for (const column of Object.keys(TRAVELSTACK)) expect(written).not.toHaveProperty(column);
   });
 
+  it.each([
+    ['a new officer text-read, with the unchanged phone scanned', { complianceOfficer: 'Asha Rao', complianceOfficerEmail: 'asha@travelplusapp.com' }],
+    ["the same officer's new text-read email, with the unchanged phone scanned", { complianceOfficer: 'Bharat Sachdev', complianceOfficerEmail: 'bharat@travelplusapp.com' }],
+  ])('writes %s', async (_name, text) => {
+    const read = { ...text, complianceOfficerPhone: TRAVELSTACK.complianceOfficerPhone };
+    const written = await run({ stored: TRAVELSTACK, read, textColumns: ['complianceOfficer', 'complianceOfficerEmail'] });
+    expect(written.complianceOfficerEmail).toBe(text.complianceOfficerEmail);
+  });
+
   it('fills a blank from a scan that names the same officer', async () => {
     const stored = { complianceOfficer: 'Bharat Sachdev', complianceOfficerPhone: null };
     const read = { complianceOfficer: 'Bharat Sachdev', complianceOfficerPhone: '+91-11-41170000' };

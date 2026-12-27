@@ -2108,6 +2108,7 @@ export async function persistFilingExtraction(
   const dropSplitScannedContact = async (
     candidate: Record<string, unknown>,
     scanned: Readonly<Record<string, unknown>>,
+    textColumns: ReadonlySet<string>,
     stored: Record<string, unknown> | null
   ): Promise<void> => {
     const writing = Object.keys(scanned).filter((col) => col in candidate);
@@ -2117,6 +2118,8 @@ export async function persistFilingExtraction(
       return value === null ? [] : [{ col, value }];
     });
     const agrees = (h: { col: string; value: string }): boolean => normalizeReceiptValue(scanned[h.col]) === h.value;
+    // Nothing of the old contact is left beside the new one: each part agrees or a text page replaces it.
+    if (held.every((h) => agrees(h) || (textColumns.has(h.col) && writing.includes(h.col)))) return;
     const conflicts = held.some((h) => h.col in scanned && !agrees(h));
     if (!conflicts && held.some(agrees)) return;
     let textRead = false;
@@ -3345,11 +3348,9 @@ export async function persistFilingExtraction(
   }
   // The document's whole contact as read, before any drop, when any part of it is scanned.
   const offeredContact = COMPLIANCE_CONTACT_COLUMNS.filter((col) => col in details);
-  const scannedContact = Object.fromEntries(
-    offeredContact.some((col) => ['OCR', 'MIXED'].includes(columnMark(extraction, 'ipo_details', col)?.sourceText ?? ''))
-      ? offeredContact.map((col) => [col, details[col]])
-      : []
-  );
+  const isScanned = (col: string): boolean => ['OCR', 'MIXED'].includes(columnMark(extraction, 'ipo_details', col)?.sourceText ?? '');
+  const scannedContact = Object.fromEntries(offeredContact.some(isScanned) ? offeredContact.map((col) => [col, details[col]]) : []);
+  const textContact = new Set<string>(offeredContact.filter((col) => !isScanned(col)));
   if (Object.keys(details).length > 0 && deps.ocrPrecedence) {
     const { ok: storedDetailsOk, row: storedDetails } = await loadStoredDetails();
     if (!storedDetailsOk) {
@@ -3404,7 +3405,10 @@ export async function persistFilingExtraction(
   const reservationOutranked = proposed.some((col) => col.endsWith('SharesOffered') && !(col in details));
   const keptCategories = reservationCategoriesOf(await dropPreFinalAmounts('ipo_details', details));
   if (Object.keys(scannedContact).length > 0) {
-    await dropSplitScannedContact(details, scannedContact, (await loadStoredDetails()).row);
+    const stored = await loadStoredDetails();
+    // Unreadable stored contact: a lone text-read part could sit beside another person's.
+    if (!stored.ok) for (const col of Object.keys(scannedContact)) delete details[col];
+    else await dropSplitScannedContact(details, scannedContact, textContact, stored.row);
   }
   // The owner's source order (D63): this table is written without the merge step, so an exchange value that
   // outranks the document is kept here. Nothing changes while the switch is off.
