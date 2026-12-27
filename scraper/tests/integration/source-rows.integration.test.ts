@@ -4,6 +4,7 @@
 // own row holds its own value somewhere.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
+import { saveSourceRow } from '@ipodhan/shared/write-path';
 import * as H from './source-rows-harness';
 
 let env: H.Env;
@@ -64,6 +65,23 @@ const CASES: Case[] = [
 
 const holds = (rows: Array<{ type: string; fields: string }>, s: Src) =>
   rows.some((r) => TYPE_OF[s.name].includes(r.type) && s.holds.every((v) => r.fields.includes(String(v))));
+
+describe('a repeat read of one source (saveSourceRow)', () => {
+  it('keeps a field the later read lacks, drops it only when withdrawn, and replaces on a new file', async () => {
+    const ipo = await H.seedIpo(env, 'MB', 'OPEN');
+    const stated = (value: unknown) => ({ status: 'STATED' as const, value });
+    const save = (fields: Record<string, any>, fingerprint: string | null = null) => saveSourceRow(env.db as never,
+      { ipoId: ipo.id, sourceType: 'NSE', link: 'https://example.com/a', dateUnknown: true, readAt: new Date().toISOString(), fingerprint, fields });
+    const read = async () => JSON.parse((await H.sourceRows(env, ipo))[0].fields);
+    await save({ lot_size: stated(130), open_date: stated('2027-01-02'), close_date: stated('2027-01-06') });
+    await save({ lot_size: stated(140), open_date: { status: 'NOT_FOUND', value: null } });
+    expect(await read()).toEqual({ lot_size: stated(140), open_date: stated('2027-01-02'), close_date: stated('2027-01-06') });
+    await save({ close_date: { status: 'NOT_PRINTED', value: null } });
+    expect((await read()).close_date).toEqual({ status: 'NOT_PRINTED', value: null });
+    await save({ lot_size: stated(150) }, 'b'.repeat(64));
+    expect(await read()).toEqual({ lot_size: stated(150) });
+  });
+});
 
 for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
   for (const c of CASES) {

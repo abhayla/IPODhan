@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mapBSEToScrapedIPO } from '../../../src/scrapers/bse-api-scraper';
+import { transformIPOData } from '../../../src/scrapers/nse-api-client';
 import { FEATURE_FLAGS } from '../../../src/config/feature-flags';
 import { answerCell, recordWebAnswers, recordingFetchers } from '../../../src/services/source-answers';
 
@@ -7,6 +9,14 @@ const IPO = '11111111-1111-4111-8111-111111111111';
 afterEach(() => { flags.ENABLE_SOURCE_ROWS = false; });
 
 describe('source answers', () => {
+  it('the BSE and NSE readers keep the offered share count the source states', () => {
+    const bse = mapBSEToScrapedIPO({ Scrip_name: 'Cabikon Industries Limited', Start_Dt: '2027-01-04T00:00:00', End_Dt: '2027-01-06T00:00:00', Status: 'L', IR_flag: 'IPO' } as never,
+      { Issue_Size_No_of_shares: '32,00,000', Price_Band: '100.00-105.00' } as never);
+    const nse = transformIPOData({ companyName: 'Cabikon Industries Limited', symbol: 'CABI', noOfSharesOffered: '3100000', issuePrice: 'Rs.100 to Rs.105' } as never, 'ipo');
+    expect((bse as { offeredShares?: number }).offeredShares).toBe(3200000);
+    expect((nse as { offeredShares?: number }).offeredShares).toBe(3100000);
+  });
+
   it('keeps a value that fails its check, marked FAILED with a reason', () => {
     expect(answerCell('lot_size', -5)).toMatchObject({ status: 'FAILED', value: -5, errorCode: 'WRITE_CHECK' });
     expect(answerCell('lot_size', 130)).toEqual({ status: 'STATED', value: 130 });
