@@ -67,7 +67,7 @@ export function printedValuation<T extends PrintedRow>(
   rows: readonly T[],
   /** The IPO's stored price band, for a prospectus row that prints no price. */
   band: Band = {}
-): (T & { mcapFrom: string; peFrom: string; advertColumns: string[] }) | null {
+): (T & { mcapFrom: string; peFrom: string; advertColumns: string[]; peRows: T[] }) | null {
   const ordered = ['PROSPECTUS', 'PRICE_BAND_AD'].flatMap((e) => rows.filter((v) => v.pricingEvent === e));
   if (ordered.length === 0) return null;
   const mcap = ordered.find((v) => v.mcapAtCap != null) ?? ordered[0];
@@ -78,6 +78,7 @@ export function printedValuation<T extends PrintedRow>(
     ...ordered[0],
     ...fill,
     advertColumns: Object.keys(fill),
+    peRows: ordered,
     mcapAtFloor: mcap.mcapAtFloor,
     mcapAtCap: mcap.mcapAtCap,
     peAtFloor: pe.peAtFloor,

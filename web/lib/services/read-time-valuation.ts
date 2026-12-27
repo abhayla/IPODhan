@@ -85,6 +85,8 @@ export function shownValuation<T extends { mcapAtFloor: string | null; mcapAtCap
         ? null
         : printed.mcapAtFloor,
     peAtCap: peRatio === null ? null : String(peRatio),
-    peAtFloor: peRatio === null || printed.peAtCap === null ? null : printed.peAtFloor,
+    // One decision, taken in `computeValuation`: a floor figure it refused is not shown here either.
+    peAtFloor: computed.printedPeFloor === undefined ? null : String(computed.printedPeFloor),
+    ...(computed.printedPeFrom ? { peFrom: computed.printedPeFrom } : {}),
   };
 }
