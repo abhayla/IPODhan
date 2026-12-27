@@ -21,7 +21,7 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 
 | Rule | Behaviour | Who |
 |---|---|---|
-| Source order | One order per IPO: the IPO's own exchange first, then documents (RHP, then DRHP) where the exchange prints nothing. Issue size stays document first (D137). **The running code still ranks documents first for several fields; see contradiction C1.** | [Abhay D63, D137] |
+| Source order | Which source wins is a module 1 rule: [module 1 spec, section 1](write-path-spec.md#1-source-order). This file covers only reading the documents. |
 | Document order | Price-dependent facts: advert or corrigendum, then RHP, prospectus, DRHP. Post-issue facts: prospectus, corrigendum, advert, RHP, DRHP. A draft never outlives a final document that reads the field. | [Coord, `document-field-order.mjs`, OD-30, OD-156] |
 | Chittorgarh (CG) | The last step before blank (§2A). Never replaces a document, calculated, exchange or admin value; ours replaces it automatically once read; written text (About, strengths) is never copied. Today in code: last-ranked value source for figures. | [Abhay D94, D146, D147; limits Coord D103, OD-296, OD-321] |
 | Proven part-year copy | A stored full-year figure is blanked, never replaced, when the CG page's company name and opening date match, the figure equals that page's part-year column exactly and differs from its full-year figure; each blanked value is logged with its old value. Not live on `main`: PR 2211 is open. | [Coord D107, amends OD-252] |
@@ -30,18 +30,10 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 | Page and quote | Every document value carries its page and the quoted line. | [Coord D36, D56] |
 | Blank wording | Exactly one of: Not announced yet · Not applicable to this IPO · Not stated in the offer document · The offer document's own figures do not agree (with page) · Not confirmed yet (means we failed). | [Coord OD-312, on D101] |
 | Withdrawn or delisted | No blank reason shown; frozen. | `blank-reason.ts` |
-| Order column below | The configured order in `field-manifest.json` (`Doc` = offer documents). On production the older `field-priority-matrix.ts` still ranks most columns. | code, checked 23 Dec |
 
-## 2A. Where a value comes from, in order [Abhay D146, D147, 26 Dec 11:27 and 11:32 IST]
+## 2A. Where a value comes from, and its label
 
-Each value stops at the first step that works:
-1. **Our reader** takes it from the offer document. NSE or BSE still comes first for dates, subscription and listing price; issue size stays document first.
-2. **We calculate it** from figures in the same document (§3A).
-3. **NSE or BSE**, if they publish it.
-4. **Chittorgarh**, shown as "From public sources". For profit, reserves, net worth, borrowings and ratios only if the figure contradicts nothing we hold and, for a ratio, can be reproduced from its own inputs (profit / net worth gives the printed return on equity). Otherwise not shown.
-5. **Blank with a reason**, only when none of these gives a value we can check.
-
-**Rules with it [Abhay D146]:** never incorrect data comes first; then fix the reader by root cause, for all IPOs, never one IPO; no change breaks what already worked; read the existing code before changing it; no page value comes from Claude or any paid service. A use of step 4 or 5 is logged as a reader fault and repeated faults are fixed first [coordinator's addition in the approved post].
+Which source wins (NSE or BSE, then offer documents, then Chittorgarh; D202) is in [module 1 spec, section 1](write-path-spec.md#1-source-order). What module 3 owns here: **our reader** takes every possible value from the offer document; a fault is fixed by its cause for all IPOs, never for one; no change breaks what already worked; read the existing code before changing it; no page value comes from Claude or any paid service [Abhay D146]. A value that had to come from Chittorgarh or stayed blank is logged as a reader fault and repeated faults are fixed first [coordinator's addition in the approved post].
 
 **Source labels [Abhay D145, approved with the coordinator's additions 11:24 IST]:**
 - From the document: "From the offer document". Calculated: "Calculated by IPODhan from the offer document". CG: "From public sources", never the site's name. Exchange: "From NSE" or "From BSE".
@@ -125,14 +117,15 @@ No Claude or paid service reads a page [Abhay D146]; an earlier proposal for two
 
 ## 4. Fields
 
-Per field: meaning, source order, document and first known time, backup and limits, checks before saving, edge cases with the expected result, what a blank means, what differs by type, state today and what is left.
+Per field: meaning, document and first known time, backup and limits, checks before saving, edge cases with the expected result, what a blank means, what differs by type, state today and what is left.
+
+Which source wins: [module 1 spec, section 1](write-path-spec.md#1-source-order). The order configured in code today for each field: `scraper/config/field-manifest.json` and the [field sheet](https://claude.ai/artifact/SbjRMzyhE94UNRieJF3BRw). An "Order" line below remains only where the value is worked out or filled under a condition.
 
 ### IPO details
 
 #### `priceBand` Price band or issue price
 - **Means:** The offer price range, or one price for a fixed-price issue.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > NSE > BSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Advert cover (A1/A2), else RHP/prospectus cover (`extract_price_band_ad`, `extract_offering_headline`). A DRHP has no band by law. First known: the price band advert, about 2 working days before bidding.
 - **Backup:** Exchange; CG for SME.
 - **Checks:** floor < cap; cap at most 1.2x floor (SME 1.4x); 1 to 100,000; one price on a book-built document is held back (T-308).
@@ -145,7 +138,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `lotSize` Lot size
 - **Means:** Shares in one application lot.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > BSE > NSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Advert (A3) or RHP cover. First known: price band advert.
 - **Backup:** Exchange; CG for SME.
 - **Checks:** Lot x floor price within 10,000 to 20,000 (mainboard) or 50,000 to 400,000 (SME); 1 to 100,000 shares.
@@ -171,7 +163,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `issueSize` Issue size (rupees)
 - **Means:** Total money of the offer at the upper price (fresh plus offer for sale).
 - **Printed or calculated:** Printed amount wins. Else fresh issue + offer for sale at the upper price. No price yet → blank. Code: `filing-persister.ts:2200-2224`.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Advert cover and 'The Offer' table (`total_offer_amount_at_cap`), else RHP/prospectus. First known: RHP (amount), exact at the band.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value. BSE/NSE derived size is refused (41 to 76% low, anchor left out).
 - **Checks:** At least Rs 1 crore; both legs present (a fresh-only read is refused); a check against an independent size; an unchecked issue-size conflict blocks the fresh/OFS fill (OD-298, OD-301).
@@ -213,7 +204,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `faceValue` Face value
 - **Means:** Par value of one share.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > BSE > NSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Advert or cover (also DRHP). First known: DRHP.
 - **Backup:** Exchange; CG for SME.
 - **Checks:** Refused if 0 or less; 0 to 10,000; a final filing's printed face value outranks the advert (OD-338/OD-341).
@@ -239,7 +229,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `issueType` Issue type
 - **Means:** Book-built or fixed price.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > NSE > CG · NSE SME Doc > NSE > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover wording, else the SEBI regulation cited. First known: DRHP/RHP.
 - **Backup:** Exchange/CG for SME.
 - **Checks:** A fixed-price cover against a book-building regulation is refused (not guessed); floor = cap implies fixed price.
@@ -252,7 +241,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `employeeDiscount` Employee discount
 - **Means:** Rupee discount per share for the employee reservation.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > NSE · NSE SME Doc > NSE · BSE SME Doc
 - **Read from; first known:** `issue_share_facts.py` (first pages of the RHP). RHPs rarely print the figure; the advert does.
 - **Backup:** Exchange; CG.
 - **Checks:** Discount must be below the floor price.
@@ -265,7 +253,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `isin` ISIN
 - **Means:** The company's equity ISIN.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main NSE > BSE > Doc · NSE SME NSE > Doc > CG · BSE SME BSE > Doc > CG
 - **Read from; first known:** Any offer document naming the company's own equity ISIN (`company_isin.py`); exchange list later.
 - **Backup:** CG for SME.
 - **Checks:** Format IN + 10 characters with a valid check digit; must be the company's own.
@@ -281,7 +268,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `freshIssue` Fresh issue
 - **Means:** Money raised by new shares.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover split, definitions and 'The Offer' (`fresh_issue_amount.py`). First known: DRHP (amount), final at RHP.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
 - **Checks:** Cover arithmetic within 5%; amounts differing between pages, printed once, or reducible by a pre-IPO placement → refused; no amount from a filing while a correction notice is unchecked.
@@ -294,7 +280,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `offerForSale` Offer for sale
 - **Means:** Money of existing shares sold by holders.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover and 'The Offer' (shares; amount at the cap). Final at RHP/prospectus.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
 - **Checks:** Share count 1,000 to 10,000,000,000; withheld when the rupee figure and shares x price disagree.
@@ -362,7 +347,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `openDate` Open date
 - **Means:** First day of bidding.
 - **Printed or calculated:** Printed, never derived.
-- **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange first; advert/RHP timetable as fallback. First known: advert.
 - **Backup:** CG.
 - **Checks:** Close and allotment order check; documents never overwrite an exchange window.
@@ -375,7 +359,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `closeDate` Close date
 - **Means:** Last day of bidding.
 - **Printed or calculated:** Printed, never derived.
-- **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange first; advert/RHP timetable. First known: advert.
 - **Backup:** CG.
 - **Checks:** Close before allotment; postponements refresh from the exchange only.
@@ -388,7 +371,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `allotmentDate` Allotment date
 - **Means:** Basis of allotment date.
 - **Printed or calculated:** Printed, never derived.
-- **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange; RHP/prospectus timetable (at least 3 of 4 rows agree, weekday must match). First known: advert.
 - **Backup:** CG.
 - **Checks:** Filings record it as a receipt only, they do not set the IPO date.
@@ -401,7 +383,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `listingDate` Listing date
 - **Means:** First trading day.
 - **Printed or calculated:** Printed, never derived.
-- **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange; RHP/prospectus/advert timetable as tentative. First known: advert.
 - **Backup:** CG.
 - **Checks:** Filings do not set it; a tentative date is replaced by the actual one.
@@ -414,9 +395,8 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `refundDate` Refund date
 - **Means:** Day refunds start.
 - **Printed or calculated:** Printed, never derived (D60).
-- **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
-- **Read from; first known:** RHP/prospectus timetable or advert. Exchange first (D63). First known: advert.
-- **Backup:** CG (actual, replaces tentative; D60).
+- **Read from; first known:** RHP/prospectus timetable or advert. The document comes after the exchanges ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)); the code does not yet save it. First known: advert.
+- **Backup:** Chittorgarh, when the exchanges give none and the document gives none or its tentative date fails the schedule check ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)).
 - **Checks:** After close, in order with allotment and listing; never derived.
 - **Edge cases:** No date anywhere → 'date awaited'.
 - **Blank means:** Not announced yet, else our failure.
@@ -427,9 +407,8 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `creditDate` Shares credited date
 - **Means:** Day shares reach demat accounts.
 - **Printed or calculated:** Printed, never derived (D60).
-- **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
-- **Read from; first known:** RHP/prospectus timetable or advert. Exchange first (D63). First known: advert.
-- **Backup:** CG (actual, replaces tentative; D60).
+- **Read from; first known:** RHP/prospectus timetable or advert. The document comes after the exchanges ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)); the code does not yet save it. First known: advert.
+- **Backup:** Chittorgarh, when the exchanges give none and the document gives none or its tentative date fails the schedule check ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)).
 - **Checks:** After close, in order with allotment and listing; never derived.
 - **Edge cases:** No date anywhere → 'date awaited'.
 - **Blank means:** Not announced yet, else our failure.
@@ -440,7 +419,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `upiCutoff` UPI cut-off time
 - **Means:** Latest time to approve the UPI mandate on the close day.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > NSE · NSE SME Doc > NSE · BSE SME Doc
 - **Read from; first known:** Advert or RHP wording; consensus of readings.
 - **Backup:** NSE (not CG).
 - **Checks:** Valid time; readings must agree.
@@ -456,7 +434,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `listingPrice` Listing price
 - **Means:** The exchange open price on listing day (OD-274).
 - **Printed or calculated:** Read from the exchange, never calculated.
-- **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange daily price file. Not from documents.
 - **Backup:** CG (per manifest).
 - **Checks:** Positive price; missing identity blocks it (ISIN, symbol).
@@ -469,7 +446,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `lastPrice` Last price and range
 - **Means:** Latest traded price.
 - **Printed or calculated:** Read from the exchange, never calculated.
-- **Order:** Main NSE > BSE > CG · NSE SME NSE > CG · BSE SME BSE > CG
 - **Read from; first known:** Exchange quote. Not from documents.
 - **Backup:** CG (per manifest).
 - **Checks:** Zero or suspended is no price.
@@ -485,7 +461,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `about` About the company
 - **Means:** Short description, word for word from the RHP (D61), labelled as the company's words.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP 'Our business'/About section. First known: DRHP.
 - **Backup:** None. CG is never used (copyright, D94).
 - **Checks:** Text read as risk or peer text is cleared; footnote marks must not glue to words.
@@ -514,7 +489,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `reservationPct` Reservation by category (%)
 - **Means:** Percentage of the net offer for QIB, NII, retail, employee, anchor.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP or advert reservation statement.
 - **Backup:** CG (table must add to the total).
 - **Checks:** Percentages at most 100; QIB at least 50 for book-built; top categories add to the total within 10 shares; a draft never outlives the final split (OD-327, OD-345).
@@ -572,7 +546,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `anchorFigures` Anchor date, shares, amount
 - **Means:** Anchor bid date, shares and rupee amount.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Exchange anchor allocation letter, filed the day before bidding (text, else OCR with table-ruled reading).
 - **Backup:** CG (totals only; page labels the source).
 - **Checks:** Shares x price = amount within Rs 50,000 and inside the band; bid date 1 to 10 days before the open; an amount shares and price cannot give is withheld.
@@ -585,7 +558,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `anchorList` Anchor investor list
 - **Means:** Each anchor investor with shares and amount.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Exchange anchor allocation letter, filed the day before bidding (text, else OCR with table-ruled reading).
 - **Backup:** CG (totals only; page labels the source).
 - **Checks:** Shares x price = amount within Rs 50,000 and inside the band; bid date 1 to 10 days before the open; an amount shares and price cannot give is withheld.
@@ -617,7 +589,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `subscriptionTimes` Subscription (times)
 - **Means:** Times each category is covered.
 - **Printed or calculated:** Exchange figure used as printed (shares bid / shares offered is what it means).
-- **Order:** Own exchange > other exchange (mainboard) > CG (D59); not from offer documents
 - **Read from; first known:** Exchange bid book while open; final table freezes it. Not document work.
 - **Backup:** CG only when no exchange reading ever existed; for closed SME issues it fills blank categories.
 - **Checks:** Total must match within 0.5%; CG not before 2 days after close and only if stamped after 17:00 on the close date; 1% rule for final figures (PR 2316).
@@ -630,7 +601,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `subscriptionShares` Shares offered and bid
 - **Means:** Shares offered and bid per category.
 - **Printed or calculated:** Read from the exchange, never calculated.
-- **Order:** Own exchange > other exchange (mainboard) > CG (D59); not from offer documents
 - **Read from; first known:** Exchange bid book while open; final table freezes it. Not document work.
 - **Backup:** CG only when no exchange reading ever existed; for closed SME issues it fills blank categories.
 - **Checks:** Total must match within 0.5%; CG not before 2 days after close and only if stamped after 17:00 on the close date; 1% rule for final figures (PR 2316).
@@ -646,7 +616,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `revenueLatest` Revenue from operations, latest full year
 - **Means:** Revenue line of the restated profit and loss.
 - **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** No CG (document only).
 - **Checks:** Unit must be stated on the table; at least two fiscal years in the header; consolidated beats standalone; profit not above revenue; EBITDA not below profit; year-on-year band; magnitude against issue size; advert vs prospectus within 1%.
@@ -659,7 +628,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `totalIncomeLatest` Total income, latest full year
 - **Means:** Revenue plus other income.
 - **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
 - **Checks:** Unit must be stated on the table; at least two fiscal years in the header; consolidated beats standalone; profit not above revenue; EBITDA not below profit; year-on-year band; magnitude against issue size; advert vs prospectus within 1%.
@@ -672,7 +640,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `ebitdaLatest` EBITDA, latest full year
 - **Means:** Only as printed by the document; never computed.
 - **Printed or calculated:** Printed only for now [Coord 26 Dec]. Code: none.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
 - **Checks:** Unit must be stated on the table; at least two fiscal years in the header; consolidated beats standalone; profit not above revenue; EBITDA not below profit; year-on-year band; magnitude against issue size; advert vs prospectus within 1%.
@@ -685,7 +652,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `patLatest` Profit after tax, latest full year
 - **Means:** Profit for the year.
 - **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG only if the filing text prints the same number (D104).
 - **Checks:** Unit must be stated on the table; at least two fiscal years in the header; consolidated beats standalone; profit not above revenue; EBITDA not below profit; year-on-year band; magnitude against issue size; advert vs prospectus within 1%.
@@ -698,7 +664,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `netWorthLatest` Net worth, latest full year
 - **Means:** Net worth at year end.
 - **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
 - **Checks:** Unit must be stated on the table; at least two fiscal years in the header; consolidated beats standalone; profit not above revenue; EBITDA not below profit; year-on-year band; magnitude against issue size; advert vs prospectus within 1%.
@@ -711,7 +676,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `assetsLatest` Total assets, latest full year
 - **Means:** Balance sheet total.
 - **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG fills a blank.
 - **Checks:** Unit must be stated on the table; at least two fiscal years in the header; consolidated beats standalone; profit not above revenue; EBITDA not below profit; year-on-year band; magnitude against issue size; advert vs prospectus within 1%.
@@ -724,7 +688,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `reservesLatest` Reserves, latest full year
 - **Means:** Reserves and surplus / other equity.
 - **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Restated statements and KPI tables (`extract_financials_pdf.py`, `kpi_table.py`), RHP/prospectus/advert. First known: DRHP (but a draft figure is hidden once a final document refuses it).
 - **Backup:** CG only if the filing prints the same figure once (D103). CG derives reserves and was wrong on 8 of 146 (24 Dec).
 - **Checks:** Unit must be stated on the table; at least two fiscal years in the header; consolidated beats standalone; profit not above revenue; EBITDA not below profit; year-on-year band; magnitude against issue size; advert vs prospectus within 1%.
@@ -737,7 +700,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `borrowings` Borrowings, latest full year
 - **Means:** Long-term plus short-term borrowings off the balance sheet (OD-333).
 - **Printed or calculated:** Printed: read only, never calculated (§3A rule 1). CG showing it while we do not is a reading fault.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Balance sheet or capitalisation statement, RHP/prospectus.
 - **Backup:** None. CG is never used (the CG fill never writes it).
 - **Checks:** A printed total counts only if the two rows add to it exactly; consolidated wins; a subsidiary table never counts; values printed once or differing are refused.
@@ -750,7 +712,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `epsBasic` EPS (basic)
 - **Means:** Earnings per share, basic, from the restated statements. Diluted EPS drives P/E.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Restated EPS row (three cells with weight). RHP/advert.
 - **Backup:** None. CG is never used (CG's EPS is its own, not the statement's).
 - **Checks:** EPS x shares must match profit within 2%; sign must match profit; never unit-scaled.
@@ -766,7 +727,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `roe` Return on equity / net worth
 - **Means:** ROE or RoNW as printed.
 - **Printed or calculated:** Printed ratio wins. Else profit after tax / net worth x 100, same year and basis. Net worth zero or negative → not applicable; a loss → negative value. Share count: none. Code: `web/lib/utils/kpi-calculations.ts:108-116` exists, no page calls it.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** KPI table in the RHP/prospectus.
 - **Backup:** CG only if the filing prints the same figure once (D103).
 - **Checks:** Must be a percentage; out-of-range values nulled.
@@ -818,7 +778,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `debtToEquity` Debt to equity (page tile; not in the page check list)
 - **Means:** Borrowings / equity, as printed.
 - **Printed or calculated:** Printed ratio wins. Else total borrowings / net worth, same year and basis, not net debt (OD-332). Net worth zero or negative → not applicable. Share count: none. Code: none.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** KPI table or statutory note; a note ratio only when its two legs equal the balance sheet figures to 0.005 (OD-350).
 - **Backup:** None: CG's row mixes net debt (OD-332).
 - **Checks:** A percentage-printed value is refused; scraper bounds disagree (0-50 vs 0-1000).
@@ -847,7 +806,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `objects` Objects of the issue
 - **Means:** What the fresh money will be used for, with amounts.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP 'Objects of the Offer' chapter and ruled table (`objects_of_offer.py`, quoted table reader).
 - **Backup:** CG list when the document gives nothing (no amounts invented).
 - **Checks:** Totals not above fresh issue; a newer read that refuses a list removes it.
@@ -863,7 +821,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `holdingBefore` Promoter holding before the issue
 - **Means:** Promoter plus promoter group, before the offer (OD-308).
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP shareholding table and sentences. First known: DRHP (before); after-issue only when priced.
 - **Backup:** None. CG is never used for new values (an existing stored figure may be kept only if CG agrees within 0.5 points, OD-308).
 - **Checks:** 0 to 100; percent must agree with its own share counts within 0.05; a price band advert no longer supplies the before figure in the RHP path.
@@ -876,7 +833,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `holdingAfter` Promoter holding after the issue
 - **Means:** Promoter plus promoter group, after the offer (OD-316).
 - **Printed or calculated:** Calculable: (promoter group shares - shares they sell) / shares after the issue, any offer document that prints the after-issue share count (OD-316 as amended 24 Dec). Built.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** Printed figure first; a prospectus may be worked out from group shares less shares sold; the price band advert prints floor and cap figures. First known: DRHP (before); after-issue only when priced.
 - **Backup:** None. CG is never used for new values (an existing stored figure may be kept only if CG agrees within 0.5 points, OD-308).
 - **Checks:** 0 to 100; percent must agree with its own share counts within 0.05; a price band advert no longer supplies the before figure in the RHP path.
@@ -889,7 +845,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `promoterNames` Promoter names
 - **Means:** The named promoters.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** RHP cover list or advert list.
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
 - **Checks:** A list whose end cannot be told is blanked; the RHP may replace a short advert list only if it contains all its names (OD-340).
@@ -922,7 +877,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `registrar` Registrar name
 - **Means:** Registrar to the offer.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > NSE > BSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Cover registrar block / definitions.
 - **Backup:** Exchange, CG.
 - **Checks:** A bare 'Services Limited' is not a registrar.
@@ -935,7 +889,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `registrarContact` Registrar phone or email
 - **Means:** Registrar phone, email, website.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > Registrar > CG · NSE SME Doc > Registrar > CG · BSE SME Doc > Registrar > CG
 - **Read from; first known:** Issuer's own cover block only.
 - **Backup:** SEBI registrar list, CG.
 - **Checks:** Written only from the issuer's own document.
@@ -948,7 +901,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `leadManagers` Lead managers
 - **Means:** Book running lead managers.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > NSE > BSE · NSE SME Doc > NSE > CG · BSE SME Doc > BSE > CG
 - **Read from; first known:** Cover and definitions; a final document may complete a list but not swap a firm.
 - **Backup:** Exchange, CG.
 - **Checks:** One bad name refuses the whole list.
@@ -961,7 +913,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `companyAddress` Company address
 - **Means:** Registered office address.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover 'Registered Office' (`issuer_address.py`).
 - **Backup:** CG fills a blank only (OD-296); it never replaces a document, exchange or admin value
 - **Checks:** Registered office beats corporate office; schema length limits.
@@ -974,7 +925,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `companyWebsite` Company website
 - **Means:** The company's own website.
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc > CG · NSE SME Doc > CG · BSE SME Doc > CG
 - **Read from; first known:** Cover or CG page.
 - **Backup:** CG.
 - **Checks:** Refuses hosts that are a registrar, lead manager or house number; a company-name token keeps it.
@@ -990,7 +940,6 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `riskFactors` Risk factors
 - **Means:** Numbered risk factors (headings).
 - **Printed or calculated:** Printed: read only, never calculated.
-- **Order:** Main Doc · NSE SME Doc · BSE SME Doc
 - **Read from; first known:** RHP 'Risk Factors' chapter, numbered sequence only.
 - **Backup:** None. CG is never used.
 - **Checks:** Own numbering only; factors inside tables not counted.
@@ -1057,7 +1006,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 - D82 (23 Dec): how that week's document PRs were stacked, split and merged. Work process, not module behaviour.
 - D110 (24 Dec): finish dates told to Abhay. A forecast.
 - D114 (24 Dec): release-by-release plan up to 28 Dec. A dated schedule.
-- D118 (24 Dec): the 25 Dec MVP promise. A dated deliverable; the source order it gave is replaced by D146 (§2A).
+- D118 (24 Dec): the 25 Dec MVP promise. A dated deliverable; the source order it gave is replaced by D202 (module 1 spec, section 1).
 - D120 (25 Dec): speeding up the MVP release C37. A one-release priority.
 - D122 (25 Dec): MVP release C37 before all other releases. A one-release priority.
 - D144 (26 Dec): no source line on a Chittorgarh value. Replaced by D145 (§2A).
@@ -1070,7 +1019,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 
 | # | Between | Recommendation |
 |---|---|---|
-| C1 | D63 (own exchange first for every field) and the running order, which is still document first for price, lot, face value, issue type, registrar, lead managers and more. | Follow D63. The switch belongs to module 1 (source order); change this file's order column when it goes live. |
+| C1 | D63 (own exchange first for every field) and the running order, which is still document first for price, lot, face value, issue type, registrar, lead managers and more. | Settled by D202: exchange first ([module 1 spec, section 1](write-path-spec.md#1-source-order)). The running code differs (section 1.2 there). |
 | C2 | D71 (5 values checked by hand per PR) and production switches already on. | Settled by D143: the release comparison replaces the hand check. |
 | C3 | D101 (no blank while another site shows a correct value) and D103, OD-332 (CG figures withheld). | Settled by D147: CG may show as the last step under the check. The withholds in code still apply until that check is built. |
 | C4 | D109 (apply corrections automatically) and D128 (review queue). | D128. `main` already writes nothing automatically; PR 2279 builds the queue. |

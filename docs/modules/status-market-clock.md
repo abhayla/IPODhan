@@ -16,7 +16,7 @@ Computes upcoming/open/closed/listed from dates, the IST market clock and listin
 D60 (refund and credit dates are never derived).
 
 ### Added 22-23 Dec (OD-269)
-- D60, amended by D63: refund and credit-of-shares dates are never derived; NSE, then BSE, then Chittorgarh, not the offer document (§1.2.1 E-1); with none, the page reads that the date is awaited.
+- D60, amended by D63: refund and credit-of-shares dates are never derived; which source wins is in [module 1 spec, section 1](write-path-spec.md#1-source-order); with none, the page reads that the date is awaited.
 
 ## Gotchas
 - The NSE and Chittorgarh determineStatus copies can diverge; neither reads the listing date (chittorgarh-scraper.ts:647).
