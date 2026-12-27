@@ -18,6 +18,7 @@ import {
   type FilingExtraction,
   type FilingPersisterDeps,
 } from '../../../src/services/filing-persister';
+import { lineageDocType, storedFinalAmountStands } from '../../../src/services/final-amount-guard';
 import { SHARE_FACT_SWITCHES, shareFactSwitches } from '../../../src/services/filing-share-facts';
 
 const IPO_ID = '6a7e3291-b9b8-4918-a011-868c7e8be5c8';
@@ -262,5 +263,15 @@ describe('filing-persister: share counts after close come from one document as a
     });
     expect(details.niiSharesOffered).toBe(150);
     expect((reservation.mock.calls[0]?.[1] as unknown[]).length).toBe(5);
+  });
+});
+
+describe('final-amount guard: the lineage the issue size repair writes (B1)', () => {
+  it('reads documentType as the document type, so its prospectus figure stands', () => {
+    const storedDocType = lineageDocType({ dataLineage: { documentType: 'PROSPECTUS' } });
+    expect(storedFinalAmountStands({
+      tableName: 'ipos', column: 'issueSize', docType: 'RHP', storedValue: '6317100000.00', storedSource: 'DRHP',
+      storedDocType, issue: { status: 'LISTED' }, today: '2026-12-28',
+    })).toBe(true);
   });
 });
