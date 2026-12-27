@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '../ops/opening-day-check.py');
 // price band adverts of Oswal Cables and Shriram Food, as OCR read them on 27 Dec 2026 (cut to the lines used)
-const OSWAL = `PRICE BAND: 100 TO 106 PER EQUITY SHARE. BIDS CAN BE MADE FOR A MINIMUM OF 141 EQUITY SHARES
+const OSWAL = `DETAILS OF THE PRICE/EARNING (P/E) RATIO
+PRICE BAND: 100 TO 106 PER EQUITY SHARE. BIDS CAN BE MADE FOR A MINIMUM OF 141 EQUITY SHARES
 THE LOWER END OF THE PRICE BAND IS 65.33 TIMES. upper end of the Price band is 69.25 times
 BID/OFFER OPENS ON: MONDAY, DECEMBER 28, 2026 BID/OFFER CLOSES ON: WEDNESDAY, DECEMBER 30, 2026
 MUFG Intime India Private Limited Pantomath Capital Advisors Private Limited`;
@@ -48,7 +49,7 @@ test('an employee reservation the page leaves out is flagged', () => {
 
 test('a figure the advert does not print is not checked, never passed or failed', () => {
   const out = run(page(['Offer for sale', '₹135.00 Cr', 'Lot size', '141 shares']), 'PRICE BAND: 100 TO 106');
-  assert.match(out, /NOT CHECKED\s+offer for sale: .*does not print/);
+  assert.match(out, /NOT CHECKED\s+offer for sale: .*no figure found beside its label/);
   assert.match(out, /NOT CHECKED\s+lot size/);
   assert.doesNotMatch(out, /OK:.*offer for sale/);
 });
@@ -61,4 +62,49 @@ test('a blank on the page is reported when the advert prints it, and dates and n
   assert.match(out, /DIFFERS\s+registrar/);
   assert.match(out, /OK: price band, open date/);
   assert.match(out, /OPENING_DAY ipos=1 differs=2 blank=1/);
+});
+
+// lines of the same adverts that carry the labelled amounts and P/E
+const SHRIRAM_TABLE = `${SHRIRAM} 52,00,000 2,964.00
+TOTAL OFFER SIZE 2,64,00,000 13,723.00* 2,64,00,000 15,043.00*`;
+const OSWAL_PE = `${OSWAL}
+WEIGHTED AVERAGE P/E. THE LOWER END OF THE PRICE BAND IS 65.33 TIMES AS COMPARED TO THE AVERAGE INDUSTRY PEER GROUP P/E RATIO OF 36.15 TIMES
+THE UPPER END AND LOWER END OF THE PRICE BAND IS 69.25 TIMES AND 65.33 TIMES RESPECTIVELY
+THE CAP PRICE IS 21.20 TIMES OF THE FACE VALUE`;
+const pe = (value) => page(['Price-to-Earnings (P/E), FY2026, restated', value]);
+
+test('the closing date is never read as the opening date', () => {
+  assert.match(run(page(['Opens Wed 30 Dec']), OSWAL), /DIFFERS\s+open date: page shows 30 Dec \(advert prints 28 Dec\)/);
+  assert.match(run(page(['Opens Mon 28 Dec', 'Closes Wed 30 Dec']), OSWAL), /OK: price band, open date, close date/);
+  assert.match(run(page(['Opens Wed 30 Dec']), 'BID/OFFER OPENS ON: [.] BID/OFFER CLOSES ON: DECEMBER 30, 2026'),
+    /NOT CHECKED\s+open date/);
+});
+
+test('an amount is right only against its own labelled figure', () => {
+  // each value is printed in the advert, but as another label's figure or at the floor price
+  for (const [label, wrong] of [['Fresh issue', '29.64'], ['Offer for sale', '120.79'], ['Fresh issue', '110.19'], ['Issue size', '137.23']]) {
+    assert.match(run(page([label, `₹${wrong} Cr`]), SHRIRAM_TABLE), new RegExp(`DIFFERS\\s+${label.toLowerCase()}`), wrong);
+  }
+  const right = run(page(['Fresh issue', '₹120.79 Cr', 'Offer for sale', '₹29.64 Cr', 'Issue size', '₹150.43 Cr']), SHRIRAM_TABLE);
+  assert.match(right, /OK: price band, fresh issue, offer for sale, issue size/);
+  const prose = 'PRICE BAND: 100 TO 106. AGGREGATING UPTO ₹3,000.00 MILLION BY YOUR COMPANY (THE "FRESH ISSUE")';
+  assert.match(run(page(['Fresh issue', '₹300.00 Cr']), prose), /OK: price band, fresh issue/);
+});
+
+test('a P/E is right only against the advert figure for that end of the price band', () => {
+  assert.match(run(pe('36.15x'), OSWAL_PE), /DIFFERS\s+P\/E: page shows 36\.15x/); // the industry average
+  assert.match(run(pe('21.20x'), OSWAL_PE), /DIFFERS\s+P\/E: page shows 21\.20x/); // times the face value
+  assert.match(run(pe('69.25x to 65.33x'), OSWAL_PE), /OK: price band, P\/E/);
+  assert.match(run(pe('69.25x to 69.25x'), OSWAL_PE), /OK: price band, P\/E/);
+  assert.match(run(page(['Price-to-Earnings (P/E), FY2026, restated', '69.25x to 70.00x']), OSWAL_PE), /DIFFERS\s+P\/E: page shows 69\.25x \(advert prints 65\.33\)/);
+  assert.match(run(pe('69.25x'), OSWAL_PE), /OK: price band, P\/E/); // a lone figure may be either end's
+  assert.match(run(pe('64.00x to 69.25x'), OSWAL_PE), /DIFFERS\s+P\/E: page shows 64\.00x \(advert prints 65\.33\)/);
+});
+
+test('a labelled figure far off is DIFFERS; a label that is not found is NOT CHECKED, never OK', () => {
+  assert.match(run(page(['Fresh issue', '₹500.00 Cr']), SHRIRAM_TABLE), /DIFFERS\s+fresh issue: .*advert prints 120\.79/);
+  const unlabelled = run(page(['Fresh issue', '₹120.79 Cr', 'Price-to-Earnings (P/E), FY2026', '69.25x']),
+    'PRICE BAND: 100 TO 106. SOME TABLE (IN LAKHS) 12,079.00 69.25 TIMES');
+  assert.match(unlabelled, /NOT CHECKED\s+fresh issue/);
+  assert.match(unlabelled, /NOT CHECKED\s+P\/E/);
 });
