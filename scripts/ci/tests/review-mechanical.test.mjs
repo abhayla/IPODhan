@@ -161,6 +161,14 @@ test('each paperwork fault is named', () => {
   assert.match(bad({ checkRuns: [{ name: 'unit', status: 'in_progress', conclusion: null }] }), /unit: in_progress/);
 });
 
+test('a live values waiver needs one line per value', () => {
+  const at = '10:00 IST';
+  const line = (v) => `Live value waived: ${v} :: RHP page 12, offer table row coordinator (owner) ${at}`;
+  const body = (...values) => `${good.replace('PASS @ bbbbbbbbbbbb', `WAIVED @ bbbbbbbbbbbb - 2 values, read in the RHP coordinator (owner) ${at}`)}\n${values.map(line).join('\n')}`;
+  assert.match(reading({ pr: { body: body('a ipos.x', 'a ipos.x') } }).bad.join('; '), /waives 2 values but carries 1/);
+  assert.doesNotMatch(reading({ pr: { body: body('a ipos.x', 'a ipos.y') } }).bad.join('; '), /waives/);
+});
+
 test('a read or save path change needs the live values line on the exact head', () => {
   const bad = (body, filenames) => reading({ pr: { body }, filenames }).bad.join('; ');
   const without = good.replace('\nLive values: PASS @ bbbbbbbbbbbb', '');
@@ -172,7 +180,7 @@ test('a read or save path change needs the live values line on the exact head', 
   assert.match(bad(good.replace('PASS @', 'PARTIAL-PASS @'), undefined), /live-value-check/);
   assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'CANNOT-JUDGE @ bbbbbbbbbbbb'), undefined), /live-value-check/);
   assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - looks fine'), undefined), /live-value-check/);
-  assert.equal(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - exchange scraper only, the save step is not reached coordinator (owner) 10:30 IST'), undefined), '');
+  assert.equal(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - 0 values, exchange scraper only, the save step is not reached coordinator (owner) 10:30 IST'), undefined), '');
 });
 
 test('exempt and script-only PRs are not sent to a reviewer', () => {

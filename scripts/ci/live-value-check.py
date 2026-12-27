@@ -18,6 +18,7 @@ import argparse
 import datetime as dt
 import glob
 import gzip
+import html
 import hashlib
 import http.client
 import importlib.util
@@ -106,34 +107,105 @@ def cells(state):
     return out
 
 
-def judge(slug, live, base, head, known, corrections):
-    """live/base/head: cells(). known: {(table, field)} whose live value the snapshot really holds."""
-    found = []
-    for k in sorted(set(base) | set(head), key=str):
+NAME_KEYS = ('normalized_name', 'name', 'company_name', 'investor_name', 'shareholder_name', 'purpose')
+# NSE/BSE prove a value only for exchange-first fields; their issue size is a different figure.
+NOT_EXCHANGE_PROVEN = {'issue_size', 'fresh_issue', 'ofs_issue'}
+
+
+def words(text):
+    """Page text or a name as space-separated lowercase words, so markup, case and punctuation do not matter."""
+    text = re.sub(r'\\+u([0-9a-fA-F]{4})', lambda m: chr(int(m[1], 16)), html.unescape(str(text)))
+    return ' ' + ' '.join(re.findall(r'[^\W_]+', text.lower())) + ' '
+
+
+def exchange_proof(witnesses, table, field, value):
+    """The NSE/BSE answer stored on the live site, when it equals the new value."""
+    if value is None or field in NOT_EXCHANGE_PROVEN:
+        return None
+    for t, f, w in witnesses:
+        if t != table or snake(f) != field or w.get('source') not in ('NSE', 'BSE') or w.get('outcome') != 'SUPPLIED':
+            continue
+        got = w.get('value')
+        date = isinstance(got, str) and isinstance(value, str) and re.match(r'\d{4}-\d\d-\d\d', got) and got[:10] == value[:10]
+        if date or same(got, value):
+            return f"{w['source']} gave {got} ({w.get('at', '')[:10]})"
+    return None
+
+
+def names_of(cells_, table, key):
+    out = [cells_.get((table, key, f)) for f in NAME_KEYS]
+    for group in (cells_.get((table, key, '(rows)')) or []):
+        out += [json.loads(group).get(f) for f in NAME_KEYS]
+    return [n for n in out if isinstance(n, str) and len(words(n).strip()) > 3]
+
+
+def source_of(sources, head, table, key, field):
+    named = sources.get((table, field)) or next((head[(table, key, f)] for f in ('source', 'source_document_type', 'data_source')
+                                                  if head.get((table, key, f))), None)
+    return named or 'not recorded'
+
+
+def judge_child(slug, table, key, base, head, public, sources):
+    """One finding per child row: live child rows are never seeded, so what readers see decides."""
+    fields = sorted(f for f in {k[2] for k in set(base) | set(head) if k[:2] == (table, key)} if f != '(row)')
+    diff = [f for f in fields if not same(base.get((table, key, f)), head.get((table, key, f)))]
+    if not diff:
+        return None
+    label = f"{slug} {table}[{','.join(key)}]"
+    lost = [f for f in diff if base.get((table, key, f)) is not None]
+    item = {'slug': slug, 'table': table, 'at': label, 'live': 'not read', 'base': {f: base.get((table, key, f)) for f in diff},
+            'head': {f: head.get((table, key, f)) for f in diff}}
+    if not lost:
+        src = source_of(sources, head, table, key, diff[0])
+        return {**item, 'verdict': 'FILLED', 'why': f'source {src}'}
+    names = names_of(base, table, key)
+    if public is None:
+        return {**item, 'verdict': 'CANNOT', 'why': 'not checked: the public page or API could not be read'}
+    if not names:
+        return {**item, 'verdict': 'CANNOT', 'why': 'not checked: the row has no name to look for on the public page'}
+    if any(words(n) in public for n in names):
+        return {**item, 'verdict': 'FAIL', 'why': 'the public page or API shows this row'}
+    return {**item, 'verdict': 'UNSEEN', 'why': 'the public page and API do not show this row'}
+
+
+def judge(slug, live, base, head, known, public=None, blank=frozenset(), witnesses=(), sources=None):
+    """live/base/head: cells(). known: {(table, field)} whose live value the snapshot really holds.
+    public: words() of the public page and API, None when unread. blank: {(table, field)} readers see empty."""
+    found, sources = [], sources or {}
+    every = set(base) | set(head)
+    for k in sorted(every, key=str):
         table, key, field = k
+        if table not in ONE_ROW:
+            continue
         b, h, l = base.get(k), head.get(k), live.get(k)
+        if field == '(row)':
+            continue
         is_known = (table, field) in known and (table, key, '(row)') in live
-        label = f"{slug} {table}{'[' + ','.join(key) + ']' if key else ''}.{field}"
-        item = {'slug': slug, 'at': label, 'live': l if is_known else 'not read', 'base': b, 'head': h}
+        label = f"{slug} {table}.{field}"
+        item = {'slug': slug, 'table': table, 'at': label, 'live': l if is_known else 'not read', 'base': b, 'head': h}
         if same(b, h):
             if is_known and not same(l, h):
                 found.append({**item, 'verdict': 'BOTH'})
             continue
-        declared = next((c for c in corrections if c['slug'] == slug and c['table'] == table
-                         and c['field'] == field and same(c['to'], h)), None)
+        proof = exchange_proof(witnesses, table, field, h)
+        was_blank = (is_known and l is None) or (not is_known and b is None and (table, field) in blank)
         if is_known and same(h, l):
             verdict, why = 'KEPT', 'changed code keeps the live value'
-        elif declared:
-            verdict, why = 'DECLARED', f"declared correction: {declared['proof']}"
+        elif was_blank and h is not None:
+            verdict, why = 'FILLED', f'source {source_of(sources, head, table, key, field)}'
+        elif proof:
+            verdict, why = 'PROVEN', proof
         elif is_known and l is not None and same(b, l):
             verdict, why = 'FAIL', 'live value blanked' if h is None else 'live value changed'
-        elif is_known and l is None:
-            verdict, why = 'CANNOT', 'live is blank: nothing says which new value is right'
         elif is_known:
             verdict, why = 'CANNOT', 'neither side keeps the live value'
         else:
-            verdict, why = 'CANNOT', 'the live value of this field was not read'
+            verdict, why = 'CANNOT', 'not checked: the live value of this field was not read'
         found.append({**item, 'verdict': verdict, 'why': why})
+    for table, key in sorted({k[:2] for k in every if k[0] not in ONE_ROW}, key=str):
+        item = judge_child(slug, table, key, base, head, public, sources)
+        if item:
+            found.append(item)
     return found
 
 
@@ -144,13 +216,6 @@ def overall(findings, judged, unjudged, unexercised, partial_scope):
     if not judged or unjudged or unexercised or any(f['verdict'] == 'CANNOT' for f in findings):
         return 'CANNOT-JUDGE', 3
     return ('PARTIAL-PASS', 3) if partial_scope else ('PASS', 0)
-
-
-def check_corrections(items):
-    for c in items:
-        if not all(k in c for k in ('slug', 'table', 'field', 'to', 'proof')) or len(str(c['proof']).strip()) < 20:
-            raise Refused(f'declared correction needs slug, table, field, to and a proof of 20+ characters: {c}')
-    return items
 
 
 def local_db_url(url):
@@ -229,6 +294,53 @@ def get_json(url):
         return json.load(r)
 
 
+PUBLIC_PATHS = ('/ipos/{slug}', '/api/ipos/{slug}/financials', '/api/ipos/{slug}/peers')
+
+
+def save_public(slug, path):
+    """What a reader can see beyond /api/ipos/<slug>. All of it or nothing: a partial read would call a shown row unshown."""
+    parts = []
+    for p in PUBLIC_PATHS:
+        try:
+            req = urllib.request.Request(SITE + p.format(slug=slug), headers={'User-Agent': 'ipodhan-live-value-check'})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                parts.append(r.read().decode('utf-8'))
+        except (OSError, http.client.HTTPException, UnicodeDecodeError) as e:
+            if getattr(e, 'code', None) == 404 and p.startswith('/api/'):
+                continue  # this API answers "nothing to show" for the IPO
+            return f'{p.format(slug=slug)}: {e}'
+    with open(path, 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(parts))
+    return None
+
+
+def public_text(snapshot, slug, api):
+    path = os.path.join(snapshot, f'public-{slug}.txt')
+    if not os.path.isfile(path):
+        return None
+    return words(read_text(path) + json.dumps(api, ensure_ascii=False))
+
+
+def blank_fields(api, columns):
+    """{(table, field)} the public API shows empty."""
+    out = set()
+    for table, key in (('ipo_details', 'ipoDetails'), ('financial_data', 'financialData')):
+        row = {snake(k): v for k, v in (api.get(key) or {}).items()}
+        out |= {(table, c) for c in columns[table] if c in row and row[c] is None or not row}
+    return out
+
+
+def stored_witnesses(prov):
+    out = []
+    for t, f, *_, witnesses in prov['sources']:
+        if witnesses != 'null':
+            try:
+                out += [(t, f, w) for w in json.loads(witnesses)]
+            except ValueError:
+                pass
+    return out
+
+
 def sh(args, **kw):
     p = subprocess.run(args, capture_output=True, text=True, **kw)
     if p.returncode:
@@ -282,6 +394,9 @@ def cmd_snapshot(a):
     for s in slugs:
         with open(os.path.join(a.out, f'api-{s}.json'), 'w', encoding='utf-8') as fh:
             json.dump(get_json(f'{SITE}/api/ipos/{s}'), fh)
+        why = save_public(s, os.path.join(a.out, f'public-{s}.txt'))
+        if why:
+            print(f'public page of {s} not read, so its child rows will be judged "not checked": {why}')
     with open(os.path.join(a.out, 'meta.json'), 'w', encoding='utf-8') as fh:
         json.dump({'takenAt': dt.datetime.now(dt.timezone.utc).isoformat(), 'current': slugs}, fh)
     batches = [slugs[i:i + 8] for i in range(0, len(slugs), 8)]
@@ -424,6 +539,11 @@ class Side:
                                           'data_lineage': parsed(lineage), 'witnesses': parsed(witnesses)})
         return known
 
+    def sources(self):
+        """{(table, column): source} as the save step recorded it."""
+        rows = self.psql('select json_build_array(table_name, field_name, source) from field_sources')
+        return {(t, snake(f)): src for t, f, src in (json.loads(x) for x in rows.split('\n') if x)}
+
     def state(self):
         return {t: [json.loads(x) for x in self.psql(f'select to_jsonb(x) from {t} x').split('\n') if x]
                 for t in TABLES if self.columns(t)}
@@ -554,10 +674,6 @@ def cmd_run(a):
     local_db_url(a.db_admin)
     if a.read_documents:
         check_reader_packages()
-    corrections = []
-    if a.corrections:
-        with open(a.corrections) as fh:
-            corrections = check_corrections(json.load(fh))
     provs = {}
     files = glob.glob(os.path.join(a.snapshot, 'prov*.txt*'))
     for f in sorted(files):
@@ -636,12 +752,14 @@ def cmd_run(a):
                 errors.append(failed)
                 states.append(cells(side.state()))
             if errors[1] and not errors[0]:
-                findings.append({'slug': slug, 'at': f'{slug} save step', 'verdict': 'FAIL', 'live': '-', 'base': 'saves', 'head': 'fails',
+                findings.append({'slug': slug, 'table': 'save', 'at': f'{slug} save step', 'verdict': 'FAIL', 'live': '-', 'base': 'saves', 'head': 'fails',
                                  'why': errors[1][0]})
             elif errors[0]:
                 unjudged[slug] = f'base code could not save: {errors[0][0]}'
                 continue
-            findings += judge(slug, live, states[0], states[1], known, corrections)
+            columns = {t: sides[1].columns(t) for t in ('ipo_details', 'financial_data')}
+            findings += judge(slug, live, states[0], states[1], known, public_text(a.snapshot, slug, api),
+                              blank_fields(api, columns), stored_witnesses(prov), sides[1].sources())
             if not missing:
                 judged.append(slug)
     finally:
@@ -652,9 +770,7 @@ def cmd_run(a):
 
     report(findings, judged, unjudged, notes, unexercised)
     word, code = overall(findings, judged, unjudged, unexercised, partial)
-    cannot = sum(f['verdict'] == 'CANNOT' for f in findings)
-    print(f"\nLive values: {word} @ {head[:12]} (base {base[:12]}; judged {len(judged)} of {len(slugs)} IPOs; "
-          f"{cannot} changed values cannot be judged)")
+    print('\n' + result_line(word, head, base, judged, slugs, findings))
     if a.report:
         with open(a.report, 'w') as fh:
             json.dump({'head': head, 'base': base, 'verdict': word, 'judged': judged, 'unjudged': unjudged,
@@ -664,9 +780,11 @@ def cmd_run(a):
 
 def report(findings, judged, unjudged, notes, unexercised):
     def show(v):
-        return json.dumps(v, default=str)[:80]
-    for verdict, title in (('FAIL', 'RIGHT VALUES THAT CHANGE'), ('CANNOT', 'CHANGED, CANNOT JUDGE'),
-                           ('DECLARED', 'DECLARED CORRECTIONS'), ('KEPT', 'CHANGED CODE KEEPS LIVE, BASE DOES NOT')):
+        return json.dumps(v, default=str, ensure_ascii=False)[:160]
+    for verdict, title in (('FAIL', 'BLOCKS: A VALUE READERS SEE CHANGES'), ('CANNOT', 'BLOCKS: CHANGED, CANNOT JUDGE'),
+                           ('PROVEN', 'DOES NOT BLOCK: NEW VALUE MATCHES NSE/BSE'), ('FILLED', 'DOES NOT BLOCK: BLANK BECOMES FILLED'),
+                           ('UNSEEN', 'DOES NOT BLOCK: CHILD ROWS READERS DO NOT SEE, REVIEWER READS THEM'),
+                           ('KEPT', 'CHANGED CODE KEEPS LIVE, BASE DOES NOT')):
         hits = [f for f in findings if f['verdict'] == verdict]
         if hits:
             print(f'\n{title} ({len(hits)}):')
@@ -682,6 +800,13 @@ def report(findings, judged, unjudged, notes, unexercised):
         print(f'  NOT EXERCISED {f}: the filing save step never imports it, so this run says nothing about it')
 
 
+def result_line(word, head, base, judged, slugs, findings):
+    n = {v: sum(f['verdict'] == v for f in findings) for v in ('FAIL', 'CANNOT', 'PROVEN', 'FILLED', 'UNSEEN')}
+    return (f"Live values: {word} @ {head[:12]} (base {base[:12]}; judged {len(judged)} of {len(slugs)} IPOs; "
+            f"{n['FAIL'] + n['CANNOT']} values need a waiver; {n['FILLED']} blanks filled; {n['PROVEN']} proven by NSE/BSE; "
+            f"{n['UNSEEN']} child rows readers do not see)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -695,7 +820,6 @@ def main(argv=None):
     r.add_argument('--base')
     r.add_argument('--slugs')
     r.add_argument('--read-documents', action='store_true')
-    r.add_argument('--corrections', help='JSON list of {slug, table, field, to, proof}')
     r.add_argument('--flags', default=FLAGS_FILE)
     r.add_argument('--db-admin', default=os.environ.get('LVC_DB_ADMIN', 'postgresql://aq:aq@localhost:5432/postgres'))
     r.add_argument('--max-age-hours', type=float, default=24)

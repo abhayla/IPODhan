@@ -22,8 +22,8 @@ def state(fresh, ofs=None):
     return lvc.cells({'ipo_details': [{'ipo_id': 'x', 'fresh_issue': fresh, 'ofs_issue': ofs, 'updated_at': fresh}]})
 
 
-def judge(live, base, head, known=KNOWN, corrections=()):
-    return lvc.judge('travelstack', state(*live), state(*base), state(*head), known, list(corrections))
+def judge(live, base, head, known=KNOWN, **kw):
+    return lvc.judge('travelstack', state(*live), state(*base), state(*head), known, **kw)
 
 
 class Judging(unittest.TestCase):
@@ -39,8 +39,26 @@ class Judging(unittest.TestCase):
         self.assertEqual([x['verdict'] for x in judge((5,), (6,), (6,))], ['BOTH'])
         self.assertEqual(judge((5,), (5,), (5,)), [])
 
-    def test_blank_filled_cannot_be_judged(self):
-        self.assertEqual(judge((None,), (None,), (7,))[0]['verdict'], 'CANNOT')
+    def test_blank_filled_does_not_block_and_names_the_source(self):
+        f = judge((None,), (None,), (7,), sources={('ipo_details', 'fresh_issue'): 'DRHP'})
+        self.assertEqual((f[0]['verdict'], f[0]['head'], f[0]['why']), ('FILLED', 7, 'source DRHP'))
+        self.assertEqual(lvc.overall(f, ['travelstack'], {}, [], False), ('PASS', 0))
+
+    def test_unread_field_the_page_shows_empty_counts_as_filled(self):
+        f = judge((None,), (None,), (7,), known=set(), blank={('ipo_details', 'fresh_issue')})
+        self.assertEqual(f[0]['verdict'], 'FILLED')
+
+    def test_a_filled_value_the_exchange_answer_matches_does_not_block(self):
+        def lot(n):
+            return lvc.cells({'ipos': [{'id': 'x', 'lot_size': n}]})
+        witnesses = [('ipos', 'lotSize', {'source': 'NSE', 'outcome': 'SUPPLIED', 'value': 6})]
+        for new, verdict in ((6, 'PROVEN'), (7, 'FAIL')):
+            f = lvc.judge('t', lot(5), lot(5), lot(new), {('ipos', 'lot_size')}, witnesses=witnesses)
+            self.assertEqual(f[0]['verdict'], verdict)
+
+    def test_exchange_answer_never_proves_an_issue_size(self):
+        witnesses = [('ipo_details', 'freshIssue', {'source': 'NSE', 'outcome': 'SUPPLIED', 'value': 9})]
+        self.assertEqual(judge((5,), (5,), (9,), witnesses=witnesses)[0]['verdict'], 'FAIL')
 
     def test_field_not_read_cannot_be_judged(self):
         f = judge((5,), (5,), (6,), known=set())
@@ -52,13 +70,44 @@ class Judging(unittest.TestCase):
     def test_head_restoring_live_is_kept(self):
         self.assertEqual(judge((5,), (6,), (5,))[0]['verdict'], 'KEPT')
 
-    def test_declared_correction_needs_the_exact_value(self):
-        c = {'slug': 'travelstack', 'table': 'ipo_details', 'field': 'fresh_issue', 'to': 9, 'proof': 'RHP page 12, offer table, row fresh issue'}
-        self.assertEqual(judge((5,), (5,), (9,), corrections=[c])[0]['verdict'], 'DECLARED')
-        self.assertEqual(judge((5,), (5,), (8,), corrections=[c])[0]['verdict'], 'FAIL')
-
     def test_timestamps_and_ids_are_not_values(self):
-        self.assertEqual(lvc.judge('s', state(1), state(1), lvc.cells({'ipo_details': [{'ipo_id': 'y', 'fresh_issue': 1, 'ofs_issue': None, 'updated_at': 'z'}]}), KNOWN, []), [])
+        self.assertEqual(lvc.judge('s', state(1), state(1), lvc.cells({'ipo_details': [{'ipo_id': 'y', 'fresh_issue': 1, 'ofs_issue': None, 'updated_at': 'z'}]}), KNOWN), [])
+
+
+def rows(*names):
+    return lvc.cells({'ipo_intermediaries': [{'role': 'SYNDICATE', 'normalized_name': n.lower(), 'name': n} for n in names]})
+
+
+class ChildRows(unittest.TestCase):
+    PUBLIC = lvc.words('<li>Kotak Mahindra Capital Co. &amp; Ltd</li>')
+
+    def child(self, base, head, public=PUBLIC):
+        return lvc.judge('t', {}, base, head, set(), public=public)
+
+    def test_removed_row_readers_do_not_see_is_listed_and_does_not_block(self):
+        f = self.child(rows('ANS Pvt For Travelstack'), rows())
+        self.assertEqual([(x['verdict'], x['at']) for x in f], [('UNSEEN', 't ipo_intermediaries[SYNDICATE,ans pvt for travelstack,ANS Pvt For Travelstack]')])
+        self.assertEqual(lvc.overall(f, ['t'], {}, [], False), ('PASS', 0))
+        self.assertIn('1 child rows readers do not see', lvc.result_line('PASS', 'a' * 40, 'b' * 40, ['t'], ['t'], f))
+
+    def test_removed_row_the_page_shows_blocks(self):
+        self.assertEqual(self.child(rows('Kotak Mahindra Capital Co & Ltd'), rows())[0]['verdict'], 'FAIL')
+
+    def test_unread_public_page_blocks_as_not_checked(self):
+        f = self.child(rows('ANS Pvt'), rows(), public=None)
+        self.assertEqual((f[0]['verdict'], f[0]['why'][:11]), ('CANNOT', 'not checked'))
+
+    def test_row_with_no_name_blocks_as_not_checked(self):
+        base = lvc.cells({'financial_statements': [{'fiscal_year': 2026, 'revenue': 5}]})
+        head = lvc.cells({'financial_statements': [{'fiscal_year': 2026, 'revenue': 6}]})
+        self.assertEqual(self.child(base, head)[0]['verdict'], 'CANNOT')
+
+    def test_added_row_is_a_blank_filled(self):
+        self.assertEqual(self.child(rows(), rows('New Bank'))[0]['verdict'], 'FILLED')
+
+    def test_public_read_is_all_or_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(lvc.public_text(d, 's', {}))
 
 
 class Verdict(unittest.TestCase):
@@ -78,7 +127,7 @@ class ReviewFindings(unittest.TestCase):
     """PR 2382 review record R-1: each of these read as PASS before the fix."""
 
     def test_a_changed_value_that_cannot_be_judged_is_never_a_pass(self):
-        f = judge((None,), (1987100000,), (2000000000,))
+        f = judge((5,), (1987100000,), (2000000000,))
         self.assertEqual(lvc.overall(f, ['travelstack'], {}, [], False), ('CANNOT-JUDGE', 3))
 
     def test_the_author_cannot_accept_an_unjudged_ipo_away(self):
@@ -124,9 +173,6 @@ class Refusals(unittest.TestCase):
     def test_busy_deploy_queue(self):
         self.refused(lvc.refuse_if_slot_busy, [{'name': 'Deploy (linux)', 'id': 7, 'status': 'queued'}], text='deploy queue is busy')
         lvc.refuse_if_slot_busy([{'name': 'Deploy (linux)', 'id': 7, 'status': 'completed'}])
-
-    def test_correction_without_proof(self):
-        self.refused(lvc.check_corrections, [{'slug': 'a', 'table': 't', 'field': 'f', 'to': 1, 'proof': 'trust me'}], text='proof')
 
     def run_cli(self, *args):
         err = io.StringIO()

@@ -37,5 +37,10 @@ machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the
 1. `python3 scripts/ci/live-value-check.py snapshot --out <dir> --dispatch` (read-only Actions reads of production).
 2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head>` and paste its last line.
 
-`FAIL` is fixed in the PR. `CANNOT-JUDGE` needs the coordinator's line
-`Live values: WAIVED @ <head> - <reason> coordinator (owner) <IST time>`. `--slugs` or `--base` give a try-out only.
+What blocks: a value readers see that changes or goes blank, a child row the public page or API shows that changes or goes,
+and anything the script could not read ("not checked"). What does not block, and is listed for the reviewer: a blank that
+becomes filled, a new value the stored NSE/BSE answer matches, and a child row readers do not see.
+
+Fix a `FAIL` in the PR. A value that is right to change, or cannot be judged, needs the coordinator: the line
+`Live values: WAIVED @ <head> - <N> values, <reason> coordinator (owner) <HH:MM> IST` plus one line per value,
+`Live value waived: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only.

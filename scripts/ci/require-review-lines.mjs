@@ -108,6 +108,12 @@ export function parseBody(body) {
   return { lines, errors };
 }
 
+// One line per waived value: 'Live value waived: <as the script printed it> :: <evidence> coordinator (owner) HH:MM IST'.
+export function waivedValues(body) {
+  const re = /^\s{0,3}live value waived\s*:\s*(.+?)\s+::\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/i;
+  return new Set((cleanBody(body).text ?? '').split('\n').map((l) => re.exec(l)?.[1]).filter(Boolean));
+}
+
 function parseValue(key, v) {
   if (key === 'review tier') {
     const m = /^(1|2|exempt)\b/i.exec(v);
@@ -129,8 +135,8 @@ function parseValue(key, v) {
   if (key === 'live values') {
     const pass = /^PASS\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
     if (pass) return { sha: pass[1].toLowerCase() };
-    const waived = /^WAIVED\s*@\s*([0-9a-f]{7,40})\s+-\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/i.exec(v);
-    return waived ? { sha: waived[1].toLowerCase(), waived: true } : { bad: v };
+    const waived = /^WAIVED\s*@\s*([0-9a-f]{7,40})\s+-\s+(\d+) values?\b.{12,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/i.exec(v);
+    return waived ? { sha: waived[1].toLowerCase(), waived: true, values: Number(waived[2]) } : { bad: v };
   }
   return v.length >= 20 ? { text: v } : { bad: v };
 }

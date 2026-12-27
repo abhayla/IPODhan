@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { paperworkErrors, parseBody } from './require-review-lines.mjs';
+import { paperworkErrors, parseBody, waivedValues } from './require-review-lines.mjs';
 import { RANK, classifyFiles } from './review-tiers.mjs';
 
 export const CUT_GAP_MS = 2 * 60 * 60 * 1000;
@@ -91,13 +91,17 @@ export function statusReading(statuses = []) {
 // passed on this exact head. PR 2290 wrote 200.00 cr over Travelstack's right 198.71 cr and only the release proof saw it.
 const READ_SAVE_PATH = /^(scraper\/src\/|scraper\/scripts\/persist-filing\.ts$|scraper\/scripts\/(?:.*\/)?(?!test_)[^/]+\.py$|packages\/shared\/src\/)/;
 
-export function liveValueErrors({ lines, filenames, headSha }) {
+export function liveValueErrors({ lines, filenames, headSha, body }) {
   if (!filenames.some((f) => READ_SAVE_PATH.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f))) return [];
   const l = lines['live values'];
   if (!l || l.bad !== undefined) {
-    return ["this PR touches the read or save path: run scripts/ci/live-value-check.py and carry its line 'Live values: PASS @ <head sha>' (or 'WAIVED @ <sha> - <reason> coordinator (owner) <IST time>')"];
+    return ["this PR touches the read or save path: run scripts/ci/live-value-check.py and carry its line 'Live values: PASS @ <head sha>' (or 'WAIVED @ <sha> - <N> values, <reason> coordinator (owner) <IST time>')"];
   }
-  return headSha.toLowerCase().startsWith(l.sha) ? [] : [`Live values sha ${l.sha} is not the head ${headSha.slice(0, 12)}: run the check again`];
+  if (!headSha.toLowerCase().startsWith(l.sha)) return [`Live values sha ${l.sha} is not the head ${headSha.slice(0, 12)}: run the check again`];
+  const given = l.waived ? waivedValues(body).size : 0;
+  return l.waived && given < l.values
+    ? [`Live values waives ${l.values} values but carries ${given} 'Live value waived: <value> :: <evidence> coordinator (owner) HH:MM IST' lines: one per value`]
+    : [];
 }
 
 // The review line itself cannot exist before the review, so the gate that asks for it is never read here.
@@ -123,7 +127,7 @@ export function paperworkReading({ pr, filenames, computed, row, checkRuns, stat
     if (!String(fields.author_model ?? '').trim()) bad.push('tracker row has no author_model');
   }
   bad.push(...paperworkErrors({ body: pr.body, title: pr.title, filenames, createdAt: pr.created_at }, computed));
-  bad.push(...liveValueErrors({ lines, filenames, headSha: pr.head.sha }));
+  bad.push(...liveValueErrors({ lines, filenames, headSha: pr.head.sha, body: pr.body }));
   if (pr.mergeable === false) bad.push('merge conflict: merge main into the branch');
   else if (pr.mergeable !== true) bad.push('GitHub has not worked out whether the PR conflicts: run again');
   const own = (checks) => checks.filter((c) => c !== GATE_CHECK);
