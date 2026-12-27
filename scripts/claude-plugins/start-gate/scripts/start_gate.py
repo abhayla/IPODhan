@@ -4,7 +4,7 @@
 A hook has no tracker access, so the facts come from two files in the project's shared folder: facts.json,
 written by the scheduled approach check, and rows.txt, the rows this project has just read or written.
 Settings live in gate.json: without it, or switched off, the plugin does nothing.
-Its own errors never block a call; missing or stale facts do block a new page fix.
+Its own errors never block a call; missing or stale facts do block a new page fix, but never make a finding overdue.
 """
 import datetime, json, os, re, sys
 
@@ -93,6 +93,10 @@ def facts_problem(c):
                   "reviewed fixes waiting and check the release script, then write it (README of the plugin).")
 
 
+def now_stamp():
+    return datetime.datetime.now(datetime.timezone.utc).timestamp()
+
+
 def standing_notes(c, kind, text):
     """What is broken right now and, at a replacement, whose findings to move. It informs, never blocks."""
     facts = read_json(os.path.join(ROOT, "facts.json"), None)
@@ -113,9 +117,10 @@ def standing_notes(c, kind, text):
             lines.append(f"{usable['reviewed_waiting']} reviewed fixes waiting, limit {limit}.")
         if isinstance(facts.get("broken"), list):
             lines += [str(line) for line in facts["broken"]]
+    # stale or incomplete facts never block, but what they say about deadlines is still shown
+    lines += deadline_notes(open_findings(facts), now_stamp())
     if kind == "handover":
-        findings = facts.get("open_findings")
-        findings = [f for f in findings if isinstance(f, dict)] if isinstance(findings, list) else []
+        findings = open_findings(facts)
         named = [f for f in findings if f.get("owner") and str(f["owner"]).lower() in text.lower()]
         if named:
             lines += [f'open finding "{f.get("finding")}" still shows {f["owner"]}: change its owner in this turn.'
@@ -124,6 +129,71 @@ def standing_notes(c, kind, text):
             count = f" ({len(findings)} open findings)" if findings else ""
             lines.append(f"change the owner of any open finding that names the replaced thread{count}, "
                          "in the approach document, in this turn.")
+    return lines
+
+
+def open_findings(facts):
+    found = facts.get("open_findings") if isinstance(facts, dict) else None
+    return [f for f in found if isinstance(f, dict)] if isinstance(found, list) else []
+
+
+def moment(value):
+    """A timestamp from a time with its offset, or None: a bare date or time is not a deadline."""
+    try:
+        when = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (TypeError, AttributeError, ValueError):
+        return None
+    return when.timestamp() if when.tzinfo and "T" in value else None
+
+
+def waiting_reason(finding, now):
+    """What a finding waits for, or "". It needs a named reason (a dash is not one) and a look-again time still ahead."""
+    reason = str(finding.get("waiting") or "").strip()
+    again = moment(finding.get("look_again"))
+    return reason if len(reason) >= 10 and again is not None and again > now else ""
+
+
+def due_time(finding):
+    return moment(finding.get("due"))
+
+
+def overdue_findings(findings, now):
+    return [f for f in findings if not waiting_reason(f, now) and due_time(f) is not None and due_time(f) < now]
+
+
+def finding_rows(finding):
+    return set(re.findall(r"[\w.-]+", str(finding.get("row") or "")))
+
+
+def ist(stamped):
+    return datetime.datetime.fromtimestamp(stamped, IST).strftime("%d %b, %H:%M IST")
+
+
+def overdue_block(findings, kind, row, now):
+    """Why this new work may not start while a finding is past its deadline, or None."""
+    late = overdue_findings(findings, now)
+    if not late or kind in NEVER_HELD or kind == "info" or any(row in finding_rows(f) for f in late):
+        return None
+    worst = sorted(late, key=due_time)
+    shown = "; ".join(f'"{f.get("finding")}" (due {ist(due_time(f))}, row {", ".join(sorted(finding_rows(f))) or "none"}, '
+                      f'owner {f.get("owner") or "nobody"})' for f in worst[:3])
+    more = f" and {len(late) - 3} more" if len(late) > 3 else ""
+    return (f"{len(late)} open finding(s) past the deadline: {shown}{more}. Until then only wrong-value, release, "
+            "handover and work on an overdue finding's row may start. Work on it, or mark it waiting with a named "
+            "reason and a look-again date (coordinator only) in the approach document's table and in facts.json.")
+
+
+def deadline_notes(findings, now):
+    lines = [f'overdue finding: "{f.get("finding")}" (due {ist(due_time(f))}, owner {f.get("owner") or "nobody"}).'
+             for f in overdue_findings(findings, now)]
+    lines += [f'waiting finding: "{f.get("finding")}": {waiting_reason(f, now)} '
+              f'(look again {ist(moment(f["look_again"]))}).' for f in findings if waiting_reason(f, now)]
+    unnamed = sum(1 for f in findings if str(f.get("waiting") or "").strip() and not waiting_reason(f, now))
+    if unnamed:
+        lines.append(f"{unnamed} finding(s) marked waiting without a named reason and a look-again time ahead: they count by their deadline.")
+    undated = sum(1 for f in findings if not waiting_reason(f, now) and due_time(f) is None)
+    if undated:
+        lines.append(f"{undated} open finding(s) have no readable deadline, so they hold nothing.")
     return lines
 
 
@@ -138,12 +208,111 @@ def known_row(row):
         return False
 
 
+def tokens_root():
+    return os.environ.get("TOKENS_ROOT") or os.path.join(ROOT, os.pardir, "tokens")
+
+
+def stamp(value):
+    try:
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except (TypeError, AttributeError, ValueError):
+        return None
+
+
+def row_usage(row):
+    """(tokens, threads) recorded for a tracker row: each thread's token record, or the guard's count if higher.
+
+    A thread belongs to the row when its record says so, or when a passed start_thread for the row carries its title
+    and was logged within ten minutes of the thread's creation."""
+    starts = []
+    try:
+        with open(os.path.join(ROOT, "log.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                    if e["tool"] == "start_thread" and e["decision"] == "pass" and e["row"] == row:
+                        titles = {e.get("title") or "", *str(e.get("text", "")).split("\n")} - {""}
+                        starts.append((stamp(e["at"]), titles))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        pass
+    folder = os.path.join(tokens_root(), "sessions")
+    total = threads = 0
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        record = read_json(os.path.join(folder, name), None)
+        if not name.endswith(".json") or not isinstance(record, dict):
+            continue
+        made = stamp(record.get("created"))
+        mine = record.get("row") == row or (made is not None and any(
+            at is not None and abs(made - at) < 600 and record.get("title") in titles for at, titles in starts))
+        if not mine:
+            continue
+        counted = read_json(os.path.join(tokens_root(), "guard", name), {})
+        total += max(int(record.get("total_tokens") or 0), int(counted.get("estimate") or 0))
+        threads += 1
+    return total, threads
+
+
+def over_limit(row, c, kind):
+    """Why no more work may start on this row, or None."""
+    limit = c.get("task_limit", 40_000_000)
+    if not limit or not row:
+        return None
+    used, threads = row_usage(row)
+    budget = read_json(os.path.join(ROOT, "budget.json"), {})
+    allowed = max(limit, int(budget.get(row, 0)))
+    if used < allowed or (kind == "release" and budget.get("live:" + row)):
+        return None
+    return (f"Row {row} has used about {used / 1e6:.1f}M tokens in {threads} threads; it may use {allowed / 1e6:.0f}M. "
+            f"To go on, write over_limit_cause (why it cost this much) and over_limit_plan (the new plan) on "
+            f"issues/{row} in one db_write, then repeat this call. Only a release already going live finishes without "
+            "that: kind=release, once release_going_live (commit and time) is written on the row. Answers and status "
+            "messages are not held.")
+
+
+def save_budget(key, value):
+    path = os.path.join(ROOT, "budget.json")
+    budget = read_json(path, {})
+    if value is None:
+        budget.pop(key, None)
+    else:
+        budget[key] = value
+    os.makedirs(ROOT, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(budget, f)
+
+
+def grant(c, ti):
+    """What a tracker write unlocks: a release going live, or one more limit for a written cause and new plan."""
+    limit = c.get("task_limit", 40_000_000)
+    for op in ti.get("ops", []):
+        found = re.fullmatch(r"issues/([\w.-]+)", op.get("path", ""))
+        data = op.get("data") or {}
+        if found and ("release_going_live" in data or op.get("op") == "delete"):
+            live = str(data.get("release_going_live") or "")
+            proven = re.search(r"\b[0-9a-f]{7,40}\b", live) and re.search(r"\d{1,2}:\d{2}", live)
+            save_budget("live:" + found[1], live if proven else None)
+        if not limit or not found or op.get("op") == "delete" \
+                or not all(str(data.get(k) or "").strip() for k in ("over_limit_cause", "over_limit_plan")):
+            continue
+        used = row_usage(found[1])[0]
+        if used >= limit:
+            save_budget(found[1], used + limit)
+
+
 def judge(tool, gate, text, c):
     """(refusal reason or None, note to show on a pass, the GATE fields)."""
     if gate is None:
         prefix = PREFIX.match(text)
         if prefix and prefix[1].upper() == "HANDOVER":
             gate = {"kind": "handover", "untagged": "1"}
+            if tool == "start_thread":
+                named = re.search(r"\brow=([\w.-]+)", text)
+                if not named:
+                    return ("A HANDOVER: brief that starts a new thread must name its row, so it is counted. Add the "
+                            "line: GATE kind=handover row=<tracker row>"), "", {}
+                gate["row"] = named[1].rstrip(".")
         elif prefix and tool == "message_thread":
             gate = {"kind": "info"}
         else:
@@ -230,6 +399,12 @@ def pre(event, sid, c):
     line = parse(text)
     # without a GATE line, the longest string is the brief or message: a title must not hide its prefix
     reason, note, gate = judge(tool, line, text if line else max(parts, key=len, default=""), c)
+    if not reason and gate.get("kind") != "info":
+        facts, _ = facts_problem(c)
+        if facts:
+            reason = overdue_block(open_findings(facts), gate.get("kind"), gate.get("row", ""), now_stamp())
+    if not reason and gate.get("kind") != "info":
+        reason = over_limit(gate.get("row", ""), c, gate.get("kind"))
     if not reason:
         note = "\n".join(([note] if note else []) + standing_notes(c, gate.get("kind"), text))
     try:
@@ -237,7 +412,8 @@ def pre(event, sid, c):
             "at": datetime.datetime.now(IST).isoformat(timespec="seconds"), "session": sid, "tool": tool,
             "decision": "refuse" if reason else "pass",
             **{k: gate.get(k, "") for k in ("kind", "rule", "row", "except", "page", "proof")},
-            "reason": reason or note, "thread_id": ti.get("thread_id", ""), "text": text[:600]}))
+            "reason": reason or note, "thread_id": ti.get("thread_id", ""), "title": str(ti.get("title", ""))[:200],
+            "text": text[:600]}))
     except OSError as e:
         print(f"start-gate could not log: {e!r}", file=sys.stderr)
     if reason:
@@ -260,6 +436,8 @@ def post(event, sid, c):
         paths = [op.get("path", "") for op in ti.get("ops", []) if op.get("op") != "delete"]
         if re.search(r'"(isError|is_error)\\*"\s*:\s*true', response):
             paths = []
+        else:
+            grant(c, ti)
     for path in paths:
         found = re.fullmatch(r"issues/([\w.-]+)", path)
         if found and not known_row(found[1]):

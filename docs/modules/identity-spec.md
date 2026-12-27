@@ -10,7 +10,7 @@ Words: **Live** decides today. **Shadow** logs only. **Off** built, switched off
 
 | Rule | Spec | Today |
 |---|---|---|
-| D12: match by CIN, then exchange symbol or code, then name plus open date. No match, or two, is held, never guessed. A document whose CIN belongs to another IPO is refused | OD-248, OD-177 | The live matcher is `scraper/src/utils/match-ipo.ts`; whether it follows this order: not checked. The shared `matchIpo` has no live caller |
+| D12: match by CIN, then exchange symbol or code, then name plus open date. No match, or two, is held, never guessed. A document whose CIN belongs to another IPO is refused | OD-248, OD-177 | The live matcher is `packages/shared/src/repositories/ipo-identity.ts` (section 1A). `scraper/src/utils/match-ipo.ts` and the shared `matchIpo` have no live caller |
 | D38: a doubtful claim looks up its own proof (exchange page and offer-document cover together) and binds only when both official sources agree; a web search never binds alone | OD-248 | Shadow (daily key lookup); BSE code and ISIN fill is live and writes blanks only |
 | D40: if the two disagree, a third official source decides 2 of 3; with no majority the fields stay awaited and are re-checked daily. Upcoming and open IPOs reach the admin the same day, listed ones after 3 days | OD-249 | Shadow |
 | D47: a held claim is a durable record with reason, candidates and first-seen time, re-checked every cycle, shown with its age on an admin screen; closed after 30 days of silence from its source | OD-256 | Live |
@@ -22,6 +22,20 @@ Words: **Live** decides today. **Shadow** logs only. **Off** built, switched off
 | D46: a new IPO gets its row when Chittorgarh lists its dates; a later exchange record binds by name without dates and never makes a second row. Design only | OD-255 | Early-row recorder runs; row creation not built. Pass mark: 0 wrong binds, 0 twins over the next 10 new IPOs |
 | D21: venue is its own ranked claim; board known but venue unknown uses the stricter SME rules; a later move to mainboard is a note only | module 1 spec, section 1.1 | Used by the source order, which is off |
 | D66: build order PR 1 (matching and proof), PR 2 (merges and links), PR 3 (adverts and early pages) only if both staging tests give 0 wrong; any wrong result goes back to Abhay | OD-382 | PR 1 and PR 2 are on production; PR 3 not started |
+
+## 1A. Before values from different sources join one IPO
+
+Module 1 saves one answer per source per IPO ([module 1 spec](write-path-spec.md) section 0). An answer may be filed under an IPO only when:
+
+| Condition | Spec | State on production (28 Dec 2026 IST; code read on `561e1ed737`, switches from the 26 Dec reading) |
+|---|---|---|
+| It is matched by CIN, then symbol or code, then name plus open date; no match or two is held, never guessed | D12 | Live matcher: `packages/shared/src/repositories/ipo-identity.ts` (CIN, ISIN, symbol, then name, slug and fuzzy name). Whether every name step also needs the open date: not checked |
+| A document whose CIN belongs to another company is refused | D12 | Live (`scraper/src/services/document-other-ipo-guard.ts`) |
+| A web page is used only if the page itself scores as this IPO; a doubtful claim needs two official sources | D38, D41, D43 | Stored Chittorgarh links are judged by score; a new link is still chosen by exact name (score in shadow) |
+| A held claim stays a recorded claim and files no answer under any IPO | D47 | Live |
+| One company has one row, so its answers are not split | D39, D45 | **Not true for every company:** twin merge and slug rename are off on production; Rays of Belief and Global Ocean still have two rows |
+
+This is enough to start collecting from all sources. The Rays of Belief merge (section 3, item 1) runs beside it and does not block the other IPOs. (P)
 
 ## 2. Edge cases
 

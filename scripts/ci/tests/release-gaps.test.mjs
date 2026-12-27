@@ -1,12 +1,12 @@
 // The four gaps the release brief's shadow run on C39 showed against the hand review (27 Dec 2026).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { reviewGaps } from '../release-brief.mjs';
+import { check, judgeReleaseSize, reviewGaps, sizeOfRelease, verdict } from '../release-brief.mjs';
 import { judgeSecretScan } from '../release-d178.mjs';
 import { handEditedFrom, handEditedSince, inRereadScope, judgeReread, judgeReviewTiming, parseReadings, versionSteps } from '../release-gaps.mjs';
 
@@ -81,6 +81,7 @@ function repo() {
   const dir = mkdtempSync(join(tmpdir(), 'gaps-'));
   const run = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
   const commit = (file, text) => {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
     writeFileSync(join(dir, file), text);
     run('add', file);
     run('commit', '-qm', `${file} ${text}`);
@@ -177,4 +178,79 @@ test('a document that is not COMPLETED is not read; an IPO without documents is 
   const bare = judgeReread({ required, scope: ['y'], readings: new Map([['y', []]]) });
   assert.equal(bare.ok, true);
   assert.match(bare.lines.join(' '), /y: has no document/);
+});
+
+// D180 (owner, 27 Dec 2026): at most 10 fixes per release, and document reader changes ship in their own release.
+const pr = (number, body = '') => ({ number, body });
+const part = (number, ...files) => ({ pr: number, files, sha: `sha${number}` });
+const size = (parts, pulls = parts.map((p) => pr(p.pr)), changed = parts.flatMap((p) => p.files)) => judgeReleaseSize({ pulls, parts, changed });
+const fixes = (n, from = 1) => Array.from({ length: n }, (_, i) => part(from + i, `web/app/p${from + i}.tsx`));
+const READER = 'scraper/scripts/extract_filing.py';
+
+test('D180: ten fixes pass and the eleventh makes the release NOT READY', () => {
+  assert.equal(size(fixes(10)).ok, true);
+  const got = size(fixes(11));
+  assert.equal(got.ok, false);
+  assert.match(got.lines.join('\n'), /11 fixes, at most 10/);
+  assert.equal(verdict([check('size', got.ok ? 'PASS' : 'FAIL', got.lines)]).ready, false);
+});
+
+test('D180: a document reader change beside any other fix is NOT READY, alone it passes', () => {
+  for (const reader of [READER, 'scraper/scripts/anchor_grid.py', 'scraper/scripts/requirements.txt', 'scraper/src/services/extractor-version-floors.ts']) {
+    const got = size([part(1, reader, 'scraper/src/services/filing-persister.ts'), part(2, 'web/app/page.tsx')]);
+    assert.equal(got.ok, false, reader);
+    assert.match(got.lines.join('\n'), /reader changes #1 ship with other fixes #2/);
+  }
+  assert.equal(size([part(1, READER), part(2, 'scraper/scripts/kpi_table.py')]).ok, true);
+  assert.equal(size([part(1, 'scraper/scripts/test_ratio_layouts.py'), part(2, 'web/app/page.tsx')]).ok, true);
+});
+
+test('D180: documents, tests and CI files are not fixes; a group PR counts its members, never itself', () => {
+  const quiet = [part(20, 'docs/a.md'), part(21, 'web/tests/unit/x.test.ts'), part(22, '.github/workflows/pr-gate.yml', 'scripts/ci/release-brief.mjs'), part(23, '.claude/rules/a.md')];
+  const group = part(30, 'web/app/p101.tsx');
+  const pulls = [...fixes(10, 101), ...quiet].map((p) => pr(p.pr)).concat(pr(30, 'Group members: #101, #102'));
+  assert.equal(size([...fixes(10, 101), ...quiet, group], pulls).ok, true);
+  // a member the release list does not hold is still a fix
+  assert.equal(size([...fixes(10, 101), group], [...fixes(10, 101).map((p) => pr(p.pr)), pr(30, 'Group members: #101, #999')]).ok, false);
+});
+
+test('D180: what cannot be read is counted, and a change that is no longer in the release is not', () => {
+  assert.equal(size(fixes(10), [...fixes(11).map((p) => pr(p.pr))]).ok, false);
+  assert.equal(size([...fixes(10), { pr: null, files: ['web/app/direct.tsx'], sha: 'c'.repeat(40), commits: ['c'.repeat(40)] }], fixes(10).map((p) => pr(p.pr))).ok, false);
+  // #1 and its revert leave no difference from production
+  const undone = [part(1, READER), part(2, READER), part(3, 'web/app/page.tsx')];
+  assert.equal(size(undone, [pr(2), pr(3)], ['web/app/page.tsx']).ok, true);
+});
+
+// Through git, as the brief reads it: R-2381-1 found commits without a PR number were dropped before the count.
+test('D180: commits without a PR number count and are read for reader files', () => {
+  const { dir, run, commit } = repo();
+  const prodSha = run('rev-parse', 'HEAD');
+  for (let i = 0; i < 11; i += 1) commit(`web/app/p${i}.tsx`, `${i}\n`);
+  commit(READER, 'x\n');
+  const got = sizeOfRelease({ prodSha, candidate: run('rev-parse', 'HEAD'), pulls: [], cwd: dir });
+  assert.equal(got.ok, false);
+  assert.match(got.lines.join('\n'), /12 fixes/);
+  assert.match(got.lines.join('\n'), /reader changes commit [0-9a-f]{12} ship with other fixes/);
+});
+
+test('D180: a release-branch merge without a PR number counts its member once, and its conflict fix not at all', () => {
+  const { dir, run, commit } = repo();
+  const prodSha = run('rev-parse', 'HEAD');
+  run('checkout', '-qb', 'fix');
+  const head = commit('web/app/p.tsx', 'fix\n');
+  run('checkout', '-q', 'main');
+  commit('web/app/p.tsx', 'other\n');
+  assert.throws(() => run('merge', '-q', '--no-ff', 'fix'));
+  writeFileSync(join(dir, 'web/app/p.tsx'), 'both\n');
+  run('commit', '-qam', 'Merge PR 501 into group 1');
+  const got = sizeOfRelease({ prodSha, candidate: run('rev-parse', 'HEAD'), pulls: [{ number: 501, body: '', head: { sha: head } }], cwd: dir });
+  // the member, and the commit made directly on the line
+  assert.match(got.lines.join('\n'), /^2 fixes/);
+});
+
+test('D180: a group member that was reverted out of the release is not counted', () => {
+  const parts = fixes(10, 101);
+  const pulls = [...parts.map((p) => pr(p.pr)), pr(300, 'Group members: #101, #999')];
+  assert.equal(judgeReleaseSize({ pulls, parts, changed: parts.flatMap((p) => p.files), gone: new Set([999]) }).ok, true);
 });
