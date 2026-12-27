@@ -34,7 +34,7 @@ Abhay, 28 Dec 2026 IST: NSE and BSE for all fields wherever they can give a valu
 
 | Field group | 1st | 2nd | 3rd | 4th |
 |---|---|---|---|---|
-| Open, close, allotment, listing dates (D26) | own exchange | other exchange | offer documents (advert, corrigendum, RHP) | Chittorgarh |
+| Open, close, allotment, listing dates (D26; OD-342 open, section 1.4) | own exchange | other exchange | offer documents (advert, corrigendum, RHP) | Chittorgarh |
 | Refund, shares-credited, basis-of-allotment dates (never calculated) | own exchange | other exchange | offer documents (C for refund and credit) | Chittorgarh |
 | Subscription (D59) | own exchange | other exchange | none | Chittorgarh, never after an exchange reading; freezes on the final table |
 | Listing price | own exchange | other exchange | none | Chittorgarh |
@@ -48,7 +48,7 @@ Abhay, 28 Dec 2026 IST: NSE and BSE for all fields wherever they can give a valu
 - Within the offer documents: the advert and corrigendum, RHP and prospectus order is in the [module 3 spec](document-reading-spec.md) section 2. A DRHP is not a source for dates or price (D26, D28).
 - Issue size, fresh and OFS stay from the offer document because the exchanges print no issue size, only shares times floor price without the anchor portion (C reading of D202; D137, OD-385; OD-263(2)). Book-built IPOs: the final prospectus wins them (D30, A). A rights issue is the exception where the exchange product is the issue size. A mismatch raises an alert; today the disagreeing figure is logged as a conflict but is not yet a like-for-like check.
 - **OD-263(3) is replaced (C, 28 Dec 2026):** while an exchange and the filed offer document disagree on band, lot or face value, the exchange value is shown and the difference is flagged. **Not built:** the code still holds the document's figure when the rank tables are on.
-- **OD-269 is changed (C, 28 Dec 2026):** the offer document is the third source for refund and shares-credited dates, as D26 says. **Not built:** code refuses these dates from documents.
+- **OD-269 is changed (C, 28 Dec 2026):** the offer document is the third source for refund, shares-credited and basis-of-allotment dates, as D26 says. **Not built:** code refuses these dates from documents.
 - A corrigendum is not applied on its own: it opens a review item and its value is written as an admin value (OD-90, design log D128).
 - Status stays date-based, and listing exchanges, board, name and slug are not ordered (OD-263, C).
 - Board known, venue unknown: the stricter SME set applies; board unknown: venue fields stay awaited (D21, A).
@@ -84,6 +84,7 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 
 - **OD-342:** a document never replaces a stored open, close, allotment or listing date that another source holds, Chittorgarh included (it may fill a blank, and an advert stating a later date is heard). D202 ranks offer documents above Chittorgarh.
 - **OD-129:** listing exchanges and board come from the offer document's listing sentence first. They are not ordered (OD-263), and the exchange feeds are used only before a document is read.
+- **Tentative date:** the offer document prints tentative refund and shares-credited dates. D60 let a later actual Chittorgarh date replace them; under D202 the document ranks above Chittorgarh, which this spec follows until ruled otherwise.
 - **Equal rank:** OD-73 lets only a higher-ranked source change a set value; D15 lets an equal or higher source replace it with an explicit newer value (D19 covers two filings of equal rank).
 
 ## 2. Rules for a single value
@@ -104,7 +105,7 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 | D33, D36, D48 (OD-257): document values carry page and quote and the number must be in the quote; web and API values carry link and fetch time; reject, never auto-correct | A | Shadow |
 | D35: a source row is rejected without an IPO match, source type, link, date or "date unknown", file fingerprint for documents, and read time | A | Built in the contract |
 | D37: only limits verified from primary regulation text may reject a value; others only flag; limits live in the `regulatory_limits` table | A | Shadow |
-| Names from an exchange (lead managers, registrar) pass a strict name check before saving, because the exchange is now first for them: a phone number or a lone word such as "and" is refused and the next source is used (D14, D18). Test: section 10, case 7 | C | **Not built** |
+| **One name check for every name field** (lead managers, registrar, market maker, officers and the like), every source and every IPO type. It judges what a name can look like, never a list of IPOs or companies. Refused: a phone number, a lone word such as "and", an email address. Passed: a real name with digits or initials, such as "360 ONE WAM". A refused name is not saved and the next source is used (D14, D18, D34). Test: section 10, case 7 | C | **Not built** |
 | D24: three locks against bypass: database permission, a CI check on direct writes, a nightly mismatch flag | A | CI check live; permission built, not applied; nightly recompute flag not checked |
 
 ## 3. Admin edits (A: D13, D31)
@@ -144,7 +145,7 @@ Doors in no group stay shadow whatever the group flags say (`door-enforcement.ts
 
 | # | What is left | Depends on | Test that proves it | Who flips | What a reader can see wrong until then |
 |---|---|---|---|---|---|
-| 1 | Source order (D202): strict name check for exchange names; replace the OD-263(3) document hold; allow documents as third source for refund and credit dates; remove the live hold and the one-day tie-break (section 10, cases 1 and 2; both are already skipped where the source order gives a winner); list the values report mode would change on current IPOs, show Abhay, switch staging on, then production | A clean changed-values list | `source-order.test.ts`; nightly `d_source_order_exceptions` at 0 on staging with the switch on | Abhay (server line `ENABLE_RANK_TABLE_ORDER=on`) | Section 1.2 rows marked "yes": a band, lot, face value, registrar or lead manager list from a lower-ranked source |
+| 1 | Source order (D202): one name check for every name field and source; replace the OD-263(3) document hold; allow documents as third source for refund and credit dates; remove the live hold and the one-day tie-break (section 10, cases 1 and 2; both are already skipped where the source order gives a winner); list the values report mode would change on current IPOs, show Abhay, switch staging on, then production | A clean changed-values list | `source-order.test.ts`; nightly `d_source_order_exceptions` at 0 on staging with the switch on | Abhay (server line `ENABLE_RANK_TABLE_ORDER=on`) | Section 1.2 rows marked "yes": a band, lot, face value, registrar or lead manager list from a lower-ranked source |
 | 2 | Block bad writes: main merge first, then each group; new page fields by `WRITE_GATE_ENFORCE_NEW_FIELDS` | Item 1 is not required. Documents group waits: its staging and production counts show writes it would refuse for missing quotes | One staging cycle per group with 0 wrongful refusals, then the 400-day comparison | Abhay, one server line per group | A value that fails a check (cut-off number, impossible price) is still stored |
 | 3 | Protect admin-locked values in the database: PRs 2306, 2308, 2309, 2310, reviewed, not merged; release after 27 Dec, log mode | The 27 Dec release | Staging schema reading shows `LOCK_GUARD PASS 9/9: mode=log`; a held status raises one alert | Abhay for enforce | A value an admin locked can be overwritten by a writer outside the door |
 | 4 | 7-day lock: decide blank fills against changes, cover detail and child tables and writes inside a transaction, build the refusal | A few days of shadow lines showing no good update would stop | `listing-lock.test.ts` plus a failing test for the refusal | Abhay | A late source read changes a listed IPO's details |
@@ -154,7 +155,7 @@ Doors in no group stay shadow whatever the group flags say (`door-enforcement.ts
 
 Section 2 and the tables above list every module 1 decision by its D number. The daily check already has to report specs that are behind (D77): it should compare the tracker's `designlog` entries for M-WRITE, M-MERGE and M-CONTRACT with the D numbers in this file, and report any number that is missing. (P: not wired yet.) A PR that changes a rule here edits this file in the same PR.
 
-Decisions about process, not behaviour, and so not restated: D1 (no build before approval), D3 and D6 (answered by D31), D9 (the four rule sets, section 1.1), D11, D32 (document test set, module 3), D65. D60 is replaced in order by D63 and OD-269; D61 belongs to module 3. D146 and D147 are in section 1.3; D199 and D200 in section 0; D201 was replaced by D202 (section 1.1).
+Decisions about process, not behaviour, and so not restated: D1 (no build before approval), D3 and D6 (answered by D31), D9 (the four rule sets, section 1.1), D11, D32 (document test set, module 3), D65. D60 is replaced in order by D202 (with OD-269 as changed, section 1.1); D61 belongs to module 3. D146 and D147 are in section 1.3; D199 and D200 in section 0; D201 was replaced by D202 (section 1.1).
 
 ## 9. Faults found on real pages since 23 December 2026 (D164)
 
@@ -209,6 +210,6 @@ The production code (`561e1ed73`) was run on a separate database on 28 Dec 2026 
 | 4 | A BSE price band is not checked: "105-100" is saved as 100-105, and 100-130 on a mainboard IPO is saved | BSE sends no segment, so segment rules are skipped | Every source passes the same band check (D4, D34); a failing value gives way (D14) | Reversed and too-wide BSE band is refused on all types it serves |
 | 5 | Refund, shares-credited and basis-of-allotment dates from the offer document are never saved | Exchange-stated fields are refused from documents (OD-269) | Saved from the document when the exchanges give none (section 1.1) | Document refund date is saved when no exchange states one, and never over an exchange date |
 | 6 | A later wrong Chittorgarh refund date (before close) replaces a good one | The date check is shadow only | A value that fails its check never replaces a good one (D14) | Later refund date before close is refused |
-| 7 | Lead managers from BSE and Chittorgarh are not cleaned: "022-2262 1234" and "and" are saved and shown | Only the document path cleans names | Every source's names pass the same check (D18, D34) | BSE and Chittorgarh records with "022-2262 1234" and "and" as lead managers: both are refused, nothing junk is saved, and a clean list from the next source is used |
+| 7 | Lead managers from BSE and Chittorgarh are not cleaned: "022-2262 1234" and "and" are saved and shown | Only the document path cleans names | Every source's names pass the same check (section 2; D18, D34) | On each type and each name field: "022-2262 1234", "and" and an email address from any source are refused, nothing junk is saved, and a clean value from the next source is used; "360 ONE WAM" and a name with initials pass |
 | 8 | A later offer document does not replace a Chittorgarh lead manager list, on open or closed IPOs (a BSE list ranks above the document, D202) | **Not traced** | The higher-ranked source's whole list wins (D18) | Document list after a Chittorgarh list replaces it |
 | 9 | A second RHP with a garbled lead manager list blanks the good list an earlier one gave | `final-refusal-clear` clears `ipos.leadManagers` (from the log) | Silence or a failed read never blanks a value (D15) | Garbled second RHP keeps the earlier list |
