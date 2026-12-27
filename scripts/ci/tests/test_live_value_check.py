@@ -8,6 +8,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -336,6 +337,85 @@ class ServerCopies(unittest.TestCase):
         mb = 1024 * 1024
         self.assertEqual(lvc.copy_batches({'a': 40 * mb, 'b': 25 * mb, 'c': 5 * mb}), [['a'], ['b', 'c']])
         self.assertEqual([len(b) for b in lvc.copy_batches({str(i): 1 for i in range(10)})], [8, 2])
+
+
+PROV_HEAD = ('ipos: {"id":"1"}', '  document {"id":"d1","type":"RHP","sha":"abcd1234","is_active":true}')
+
+
+def prov_of(*lines):
+    return lvc.parse_provenance('\n'.join(['===== a ====='] + list(PROV_HEAD) + list(lines)))['a']
+
+
+class BlindSpots(unittest.TestCase):
+    """Row E-live-check-blind-spots."""
+
+    def test_scan_mark_dropped_by_the_cut_lineage_is_restored(self):
+        cut = '{"docType": "RHP", "ocr": {"sourceT...'
+        mark = '{"sourceText": "TEXT", "confidence": null}'
+        self.assertEqual(lvc.with_ocr({'docType': 'RHP'}, mark)['ocr']['sourceText'], 'TEXT')
+        self.assertEqual(lvc.with_ocr(None, mark), {'ocr': json.loads(mark)})
+        self.assertEqual(lvc.with_ocr({'docType': 'RHP'}, 'null'), {'docType': 'RHP'}, cut)
+
+    def test_receipts_are_seeded_on_their_document_and_a_cut_value_never(self):
+        got = prov_of('  receipt {"type":"RHP","sha":"abcd1234","table_name":"ipos","field_name":"cin","row_key":"","value":"U1\\nX","source_text":"TEXT","page":3}',
+                      '  receipt ipo_details.company_x RHP-abcd1234 = ' + 'y' * 80 + ' (TEXT)',
+                      '  receipt ipos.face_value RHP-abcd1234 = 10 (TEXT)')
+        rows = lvc.receipt_rows(got)
+        self.assertEqual([(r['document_id'], r['field_name'], r['value']) for r in rows], [('d1', 'cin', 'U1\nX'), ('d1', 'face_value', '10')])
+        self.assertEqual(lvc.unread_receipts(got), 'receipts cut in the log: ipo_details.company_x')
+
+    def test_a_value_over_several_lines_in_the_old_log_is_left_out(self):
+        got = prov_of('  receipt ipo_details.address RHP-abcd1234 = first line', 'second line (TEXT)')
+        self.assertEqual(lvc.receipt_rows(got), [])
+        self.assertIn('ipo_details.address', lvc.unread_receipts(got))
+
+    def test_old_log_stopping_at_400_rows_before_ipos_is_partial(self):
+        lines = ['  receipt ipo_risk_factors.heading RHP-abcd1234 = h (TEXT)'] * 400
+        self.assertTrue(prov_of(*lines)['receipts_partial'])
+        self.assertFalse(prov_of(*lines[:399])['receipts_partial'])
+
+    def test_child_output_that_is_not_utf8_does_not_crash(self):
+        bad = [sys.executable, '-c', 'import sys; sys.stderr.buffer.write(b"bad \\xff byte"); sys.exit(1)']
+        with self.assertRaises(lvc.Refused) as c:
+            lvc.sh(bad)
+        self.assertIn('byte', str(c.exception))
+        real = subprocess.run
+        side = lvc.Side('head', '.', 'x', '/tmp', 'postgresql://a:b@localhost/postgres', 1)
+        side.env = dict(os.environ)
+        lvc.subprocess.run = lambda args, **kw: real(bad, **{**kw, 'cwd': None})
+        try:
+            self.assertIn('byte', side.persist('s', 'RHP', {'id': 'd', 'sha': 's'}, 'x.json'))
+            self.assertIn('byte', side.walk('1'))
+        finally:
+            lvc.subprocess.run = real
+
+    def test_walk_files_count_as_run_and_network_fetchers_do_not(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = {'scraper/scripts/lvc-walk.ts': "await import('../src/services/field-plan-walk-deps.js');",
+                     'scraper/src/services/field-plan-walk-deps.ts': "import './field-plan-walk-doc-fetcher.js';\n"
+                     "import './field-plan-walk-nse-fetcher.js';\nimport '../scrapers/nse-api-client.js';",
+                     'scraper/src/services/field-plan-walk-doc-fetcher.ts': '', 'scraper/src/services/field-plan-walk-nse-fetcher.ts': '',
+                     'scraper/src/scrapers/nse-api-client.ts': ''}
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                with open(os.path.join(d, rel), 'w') as fh:
+                    fh.write(text)
+            ran = lvc.import_closure(d, 'scraper/scripts/lvc-walk.ts', lvc.WALK_NOT_RUN)
+        self.assertEqual(lvc.unexercised_files([f for f in files if '/src/' in f], ran),
+                         ['scraper/src/scrapers/nse-api-client.ts', 'scraper/src/services/field-plan-walk-nse-fetcher.ts'])
+
+    def test_a_walk_that_fails_only_on_the_change_blocks(self):
+        findings = []
+        self.assertIsNone(lvc.walk_errors(findings, 's', [None, 'boom'], 'document walk'))
+        self.assertEqual(findings[0]['verdict'], 'FAIL')
+        self.assertIn('boom', lvc.walk_errors([], 's', ['boom', None], 'document walk'))
+
+    def test_the_same_finding_from_two_runs_is_listed_once(self):
+        first = judge((5,), (5,), (6,))
+        findings = list(first)
+        lvc.merge(findings, first, 'walk after the save step')
+        lvc.merge(findings, judge((5,), (5,), (7,)), 'document walk')
+        self.assertEqual([(f['head'], f['at'].endswith('[document walk]')) for f in findings], [(6, False), (7, True)])
 
 
 class Snapshot(unittest.TestCase):
