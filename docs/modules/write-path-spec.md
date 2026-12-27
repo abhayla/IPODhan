@@ -66,6 +66,7 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 | D35: a source row is rejected without an IPO match, source type, link, date or "date unknown", file fingerprint for documents, and read time | A | Built in the contract |
 | D37: only limits verified from primary regulation text may reject a value; others only flag; limits live in the `regulatory_limits` table | A | Shadow |
 | D24: three locks against bypass: database permission, a CI check on direct writes, a nightly mismatch flag | A | CI check live; permission built, not applied; nightly recompute flag not checked |
+| OD-391: a scanned (OCR or mixed) reading never replaces a compliance officer name, email or phone a text page gave; it may fill an empty one under OD-307; a newer text reading replaces it | Coord | Filing persister (`filing-persister-scanned-contact.test.ts`) |
 
 ## 3. Admin edits (A: D13, D31)
 
@@ -153,5 +154,6 @@ Each line is a rule with its proof: the expected result holds for every IPO. Sta
 | Crystal Crop, Qualiance, allotment, refund and credit dates | Blank on a listed IPO (staging has them) | Not proven | A listed IPO's printed timetable dates are filled with no tool run | no test for the listed case | released, not working | E-W9-allotment-reader |
 | Eco Fuel, Registered Office | Blank although the RHP is read (staging has it); 92 IPOs blank | Not proven | An address printed in a read document is stored | no test yet for this case | released, not working | A53 |
 | Qualiance, lead managers | Page blank; 60 records name NSE as source and hold no name | Not proven | A source record is written only for a value that is stored | `consolidation-lead-manager-provenance.test.ts` | live, not working | E-fl-lm |
+| Ujin, Travelstack, compliance contacts | Scanned price band advert's misread replaced the contact (cs@ujinpharma.com became cs@ujinphama.com) | A scan was allowed to replace a text-read contact | A scanned reading never replaces a text-read contact | `filing-persister-scanned-contact.test.ts`: keeps Travelstack's officer, email and phone against a MIXED reading | this PR | E-offer-doc-overwrites-final-amount |
 
 Already stated in this spec, so not repeated: E-status-lock-ignored (§3).

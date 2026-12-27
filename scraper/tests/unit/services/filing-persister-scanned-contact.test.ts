@@ -21,7 +21,7 @@ const RHP = { id: 'rhp', docType: 'RHP', filingDate: '2026-12-10', sha256: 'a'.r
 type Contacts = Partial<Record<'complianceOfficer' | 'complianceOfficerEmail' | 'complianceOfficerPhone', string | null>>;
 const NAMES = { complianceOfficer: 'compliance_officer', complianceOfficerEmail: 'compliance_officer_email', complianceOfficerPhone: 'compliance_officer_phone' } as const;
 
-async function run({ stored, read, mark = 'OCR', textRead = true }: { stored: Contacts; read: Contacts; mark?: 'OCR' | 'MIXED' | 'TEXT'; textRead?: boolean }) {
+async function run({ stored, read, mark = 'OCR', printed }: { stored: Contacts; read: Contacts; mark?: 'OCR' | 'MIXED' | 'TEXT'; printed?: Contacts }) {
   const details = vi.fn(async (_id: string, _values: Record<string, unknown>) => undefined);
   const deps = {
     ipoRepository: {
@@ -37,7 +37,7 @@ async function run({ stored, read, mark = 'OCR', textRead = true }: { stored: Co
     fieldSources: {
       findByField: vi.fn(async (_i: string, table: string, column: string) =>
         table === 'ipo_details' && stored[column as keyof Contacts]
-          ? { source: 'DRHP', dataLineage: { docType: 'RHP', documentId: RHP.id, ...(textRead ? { ocr: { sourceText: 'TEXT' } } : {}) } }
+          ? { source: 'DRHP', dataLineage: { docType: 'RHP', documentId: RHP.id, ocr: { sourceText: 'TEXT' } } }
           : null
       ),
       trackFieldUpdate: vi.fn(async () => ({})),
@@ -49,8 +49,8 @@ async function run({ stored, read, mark = 'OCR', textRead = true }: { stored: Co
       corrigendumOnFile: vi.fn(async () => false),
       ocrDocument: vi.fn(async () => ({ filingDate: '2026-12-15' })),
       textReceipts: vi.fn(async (_i: string, _t: string, column: string) => {
-        const value = stored[column as keyof Contacts];
-        return textRead && value ? [{ value, document: RHP }] : [];
+        const value = (printed ?? stored)[column as keyof Contacts];
+        return value ? [{ value, document: RHP }] : [];
       }),
     },
   } as unknown as FilingPersisterDeps;
@@ -83,9 +83,14 @@ describe('filing-persister: a scanned reading never replaces a text-read complia
     for (const column of Object.keys(TRAVELSTACK)) expect(written).not.toHaveProperty(column);
   });
 
-  it('a scanned reading still fills an empty contact', async () => {
-    const written = await run({ stored: { complianceOfficerEmail: null }, read: { complianceOfficerEmail: 'cs@ujinpharma.com' } });
+  it('a scanned reading still fills an empty contact that a text page printed (OD-307)', async () => {
+    const written = await run({ stored: { complianceOfficerEmail: null }, read: UJIN, printed: UJIN });
     expect(written.complianceOfficerEmail).toBe('cs@ujinpharma.com');
+  });
+
+  it('a scanned reading no text page printed leaves an empty contact empty (OD-307)', async () => {
+    const written = await run({ stored: { complianceOfficerEmail: null }, read: UJIN });
+    expect(written).not.toHaveProperty('complianceOfficerEmail');
   });
 
   it('a text reading from a newer document still replaces an older one', async () => {
