@@ -89,7 +89,7 @@ export function statusReading(statuses = []) {
 
 // Row E-live-values-before-review (D179): a change that reads or saves values shows scripts/ci/live-value-check.py
 // passed on this exact head. PR 2290 wrote 200.00 cr over Travelstack's right 198.71 cr and only the release proof saw it.
-const READ_SAVE_PATH = /^(scraper\/src\/|scraper\/scripts\/persist-filing\.ts$|scraper\/scripts\/(?:.*\/)?(?!test_)[^/]+\.py$|packages\/shared\/src\/(write-path|repositories)\/)/;
+const READ_SAVE_PATH = /^(scraper\/src\/|scraper\/scripts\/persist-filing\.ts$|scraper\/scripts\/(?:.*\/)?(?!test_)[^/]+\.py$|packages\/shared\/src\/)/;
 
 export function liveValueErrors({ lines, filenames, headSha }) {
   if (!filenames.some((f) => READ_SAVE_PATH.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f))) return [];

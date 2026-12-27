@@ -74,6 +74,32 @@ class Verdict(unittest.TestCase):
         self.assertEqual(lvc.overall([], ['a'], {}, [], False), ('PASS', 0))
 
 
+class ReviewFindings(unittest.TestCase):
+    """PR 2382 review record R-1: each of these read as PASS before the fix."""
+
+    def test_a_changed_value_that_cannot_be_judged_is_never_a_pass(self):
+        f = judge((None,), (1987100000,), (2000000000,))
+        self.assertEqual(lvc.overall(f, ['travelstack'], {}, [], False), ('CANNOT-JUDGE', 3))
+
+    def test_the_author_cannot_accept_an_unjudged_ipo_away(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            lvc.main(['run', '--head', 'HEAD', '--snapshot', '.', '--accept-unjudged', 'a=b'])
+
+    def test_values_the_page_computes_or_hides_are_not_known_stored_values(self):
+        self.assertEqual(lvc.known_fields('financial_data', {'eps': 1}), set())
+        self.assertEqual(lvc.known_fields('ipo_details', {'fresh_issue': 1, 'net_offer_shares': None}), {('ipo_details', 'fresh_issue')})
+
+    def test_a_reader_file_no_reader_imports_is_named(self):
+        changed = ['scraper/scripts/extract_filing.py', 'scraper/scripts/fresh_issue_amount.py', 'scraper/scripts/read_cover_ocr.py']
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, 'scraper/scripts'))
+            for name, text in (('extract_filing.py', 'import os\nfrom fresh_issue_amount import x\n'), ('fresh_issue_amount.py', '')):
+                with open(os.path.join(d, 'scraper/scripts', name), 'w') as fh:
+                    fh.write(text)
+            closure = lvc.python_closure(d, 'scraper/scripts/extract_filing.py')
+        self.assertEqual(lvc.unexercised_files(changed, closure), ['scraper/scripts/read_cover_ocr.py'])
+
+
 class Refusals(unittest.TestCase):
     def refused(self, fn, *args, text):
         with self.assertRaises(lvc.Refused) as c:
@@ -83,6 +109,8 @@ class Refusals(unittest.TestCase):
     def test_database_must_be_local(self):
         self.refused(lvc.local_db_url, 'postgresql://u:p@103.118.16.189:5432/ipodhan', text='not this machine')
         lvc.local_db_url('postgresql://aq:aq@localhost:5432/postgres')
+        for q in ('host=103.118.16.189', 'hostaddr=10.0.0.1'):
+            self.refused(lvc.local_db_url, f'postgresql://u:p@localhost/postgres?{q}', text='query parameter')
 
     def test_stale_snapshot(self):
         now = dt.datetime(2026, 12, 27, 12, tzinfo=dt.timezone.utc)
@@ -167,7 +195,7 @@ class Snapshot(unittest.TestCase):
     def test_changed_file_outside_the_save_step_is_named(self):
         changed = ['scraper/src/scrapers/nse-scraper.ts', 'scraper/src/services/filing-persister.ts', 'scraper/scripts/extract_filing.py',
                    'scraper/src/a.test.ts', 'docs/x.md']
-        self.assertEqual(lvc.unexercised_files(changed, {'scraper/src/services/filing-persister.ts'}), ['scraper/src/scrapers/nse-scraper.ts'])
+        self.assertEqual(lvc.unexercised_files(changed, {'scraper/src/services/filing-persister.ts', 'scraper/scripts/extract_filing.py'}), ['scraper/src/scrapers/nse-scraper.ts'])
 
     def test_import_closure_follows_relative_and_shared_imports(self):
         with tempfile.TemporaryDirectory() as d:

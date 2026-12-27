@@ -138,10 +138,10 @@ def judge(slug, live, base, head, known, corrections):
 
 
 def overall(findings, judged, unjudged, unexercised, partial_scope):
-    """unjudged: {slug: reason} not accepted by the caller. Returns (word, exit code)."""
+    """unjudged: {slug: reason}. Returns (word, exit code)."""
     if any(f['verdict'] == 'FAIL' for f in findings):
         return 'FAIL', 1
-    if not judged or unjudged or unexercised:
+    if not judged or unjudged or unexercised or any(f['verdict'] == 'CANNOT' for f in findings):
         return 'CANNOT-JUDGE', 3
     return ('PARTIAL-PASS', 3) if partial_scope else ('PASS', 0)
 
@@ -155,6 +155,8 @@ def check_corrections(items):
 
 def local_db_url(url):
     u = urllib.parse.urlparse(url)
+    if {k.lower() for k in urllib.parse.parse_qs(u.query, keep_blank_values=True)} & {'host', 'hostaddr'}:
+        raise Refused('database URL has a host or hostaddr query parameter, which overrides the host: refused')
     if u.hostname not in ('localhost', '127.0.0.1'):
         raise Refused(f'database host {u.hostname} is not this machine: this check only writes a local scratch database')
     return u
@@ -292,6 +294,15 @@ def cmd_snapshot(a):
     return 0
 
 
+# The page shows these gated, computed or filtered, so what it shows is not what is stored.
+NOT_STORED_VALUES = {'financial_data': None, 'ipo_details': {'net_offer_shares'}}
+
+
+def known_fields(table, row):
+    hidden = NOT_STORED_VALUES.get(table, set())
+    return set() if hidden is None else {(table, k) for k in row if k not in hidden}
+
+
 # ---------- the run ----------
 
 def quote(s):
@@ -377,7 +388,7 @@ class Side:
             if not src:
                 continue
             row = {snake(k): v for k, v in src.items()}
-            known |= {(table, k) for k in row}
+            known |= known_fields(table, row)
             row['ipo_id'] = ipo['id']
             row.setdefault('id', str(uuid.uuid4()))
             if table == 'ipo_details':
@@ -498,13 +509,30 @@ def import_closure(root, entry):
     return seen
 
 
+def python_closure(root, entry):
+    """Reader modules the run reader reaches by import (they sit beside it)."""
+    seen, todo = set(), [entry]
+    while todo:
+        rel = todo.pop()
+        if rel in seen or not os.path.isfile(os.path.join(root, rel)):
+            continue
+        seen.add(rel)
+        with open(os.path.join(root, rel), encoding='utf-8') as fh:
+            text = fh.read()
+        for a, b in re.findall(r'^\s*(?:from\s+(\w+)\s+import|import\s+([\w, ]+))', text, re.M):
+            for name in (a or b).split(','):
+                if name.strip():
+                    todo.append(os.path.join(os.path.dirname(rel), name.split()[0] + '.py'))
+    return seen
+
+
 READ_SAVE_PATH = re.compile(r'^(scraper/src/|scraper/scripts/.*\.py$|scraper/scripts/persist-filing\.ts$|packages/shared/src/)')
 
 
 def unexercised_files(changed, closure):
     return sorted(f for f in changed
                   if READ_SAVE_PATH.match(f) and not re.search(r'(\.(test|spec)\.ts|(^|/)test_[^/]*\.py)$', f)
-                  and not (f.startswith('scraper/scripts/') and f.endswith('.py')) and f not in closure)
+                  and f not in closure)
 
 
 def read_flags(path):
@@ -547,7 +575,6 @@ def cmd_run(a):
         raise Refused('no IPO to check: the snapshot has no current list and --slugs was not given')
     # A narrowed IPO list or a hand-picked base is a try-out, never the PASS a review asks for.
     partial = (bool(named) and not set(meta.get('current') or [None]) <= set(named)) or bool(a.base)
-    accepted = dict(x.split('=', 1) for x in a.accept_unjudged)
     changed = sh(['git', '-C', repo, 'diff', '--name-only', f'{base}...{head}' if base != head else f'{base}..{head}']).split()
     reader_changed = any(f.startswith('scraper/scripts/') and f.endswith('.py') and '/test_' not in f for f in changed)
 
@@ -561,8 +588,12 @@ def cmd_run(a):
         flags = read_flags(a.flags)
         for side in sides:
             side.prepare(flags)
-        unexercised = unexercised_files(changed, import_closure(sides[1].dir, 'scraper/scripts/persist-filing.ts')
-                                        | import_closure(sides[0].dir, 'scraper/scripts/persist-filing.ts'))
+        closure = set()
+        for side in sides:
+            closure |= import_closure(side.dir, 'scraper/scripts/persist-filing.ts')
+            if a.read_documents or reader_changed:
+                closure |= python_closure(side.dir, 'scraper/scripts/extract_filing.py')
+        unexercised = unexercised_files(changed, closure)
         for slug in slugs:
             prov, api_path = provs.get(slug), os.path.join(a.snapshot, f'api-{slug}.json')
             if not prov or not prov['ipos'] or not os.path.isfile(api_path):
@@ -619,12 +650,11 @@ def cmd_run(a):
             subprocess.run(['git', '-C', repo, 'worktree', 'remove', '--force', side.dir], capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
 
-    report(findings, judged, unjudged, notes, unexercised, accepted)
-    open_unjudged = {s: r for s, r in unjudged.items() if s not in accepted}
-    word, code = overall(findings, judged, open_unjudged, unexercised, partial)
+    report(findings, judged, unjudged, notes, unexercised)
+    word, code = overall(findings, judged, unjudged, unexercised, partial)
     cannot = sum(f['verdict'] == 'CANNOT' for f in findings)
     print(f"\nLive values: {word} @ {head[:12]} (base {base[:12]}; judged {len(judged)} of {len(slugs)} IPOs; "
-          f"{cannot} changed values cannot be judged{'; accepted unjudged: ' + ','.join(accepted) if accepted else ''})")
+          f"{cannot} changed values cannot be judged)")
     if a.report:
         with open(a.report, 'w') as fh:
             json.dump({'head': head, 'base': base, 'verdict': word, 'judged': judged, 'unjudged': unjudged,
@@ -632,7 +662,7 @@ def cmd_run(a):
     return code
 
 
-def report(findings, judged, unjudged, notes, unexercised, accepted):
+def report(findings, judged, unjudged, notes, unexercised):
     def show(v):
         return json.dumps(v, default=str)[:80]
     for verdict, title in (('FAIL', 'RIGHT VALUES THAT CHANGE'), ('CANNOT', 'CHANGED, CANNOT JUDGE'),
@@ -647,7 +677,7 @@ def report(findings, judged, unjudged, notes, unexercised, accepted):
     for n in notes:
         print('  ' + n)
     for s, r in unjudged.items():
-        print(f"  NOT JUDGED {s}: {r}{' (accepted: ' + accepted[s] + ')' if s in accepted else ''}")
+        print(f"  NOT JUDGED {s}: {r}")
     for f in unexercised:
         print(f'  NOT EXERCISED {f}: the filing save step never imports it, so this run says nothing about it')
 
@@ -666,7 +696,6 @@ def main(argv=None):
     r.add_argument('--slugs')
     r.add_argument('--read-documents', action='store_true')
     r.add_argument('--corrections', help='JSON list of {slug, table, field, to, proof}')
-    r.add_argument('--accept-unjudged', action='append', default=[], metavar='SLUG=REASON')
     r.add_argument('--flags', default=FLAGS_FILE)
     r.add_argument('--db-admin', default=os.environ.get('LVC_DB_ADMIN', 'postgresql://aq:aq@localhost:5432/postgres'))
     r.add_argument('--max-age-hours', type=float, default=24)

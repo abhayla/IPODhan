@@ -164,7 +164,7 @@ test('each paperwork fault is named', () => {
 test('a read or save path change needs the live values line on the exact head', () => {
   const bad = (body, filenames) => reading({ pr: { body }, filenames }).bad.join('; ');
   const without = good.replace('\nLive values: PASS @ bbbbbbbbbbbb', '');
-  for (const f of ['scraper/src/services/filing-persister.ts', 'scraper/scripts/extract_filing.py', 'scraper/scripts/persist-filing.ts', 'packages/shared/src/repositories/r.ts']) {
+  for (const f of ['scraper/src/services/filing-persister.ts', 'scraper/scripts/extract_filing.py', 'scraper/scripts/persist-filing.ts', 'packages/shared/src/repositories/r.ts', 'packages/shared/src/utils/s.ts']) {
     assert.match(bad(without, [f]), /live-value-check/, f);
   }
   assert.doesNotMatch(bad(without, ['web/app/page.tsx', 'scraper/src/a.test.ts', 'scraper/scripts/test_x.py']), /live-value/);

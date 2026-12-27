@@ -31,8 +31,7 @@ A file the map does not claim runs everything and fails that job until it is add
 
 ## Live values before review (row E-live-values-before-review, D179)
 
-A PR touching the read or save path (`scraper/src`, reader scripts, `persist-filing.ts`, shared write path and
-repositories) carries `Live values: PASS @ <head>`; `review-mechanical.mjs dispatch` refuses without it. Run on this
+A PR touching the read or save path (`scraper/src`, reader scripts, `persist-filing.ts`, `packages/shared/src`) carries `Live values: PASS @ <head>`; `review-mechanical.mjs dispatch` refuses without it. Run on this
 machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the OCR packages installed:
 
 1. `python3 scripts/ci/live-value-check.py snapshot --out <dir> --dispatch` (read-only Actions reads of production).
