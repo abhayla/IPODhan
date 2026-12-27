@@ -125,11 +125,15 @@ def same_answer(got, value):
 
 
 def exchange_proof(witnesses, table, field, value, live):
-    """The NSE/BSE answer stored on the live site, when every such answer is the new value and the live value is not one."""
+    """The NSE/BSE answer stored on the live site, when every such answer is the new value, the live value is not one,
+    and each was given after the live value was written: an answer the live write already had proves no change."""
     if value is None or field not in EXCHANGE_PROVEN:
         return None
-    answers = [w for t, f, w in witnesses if t == table and snake(f) == field and w.get('source') in ('NSE', 'BSE')
-               and w.get('outcome') == 'SUPPLIED' and w.get('value') is not None]
+    heard = [(w, written) for t, f, w, written in witnesses if t == table and snake(f) == field
+             and w.get('source') in ('NSE', 'BSE') and w.get('outcome') == 'SUPPLIED' and w.get('value') is not None]
+    answers = [w for w, _ in heard]
+    if any(not w.get('at') or written in (None, 'null') or w['at'] <= written for w, written in heard):
+        return None
     if not answers or not all(same_answer(w['value'], value) for w in answers) or (live is not None and same_answer(live, value)):
         return None
     w = answers[-1]
@@ -169,7 +173,7 @@ def judge_child(slug, table, key, base, head, public, sources):
         if shown:
             return {**item, 'verdict': 'FAIL', 'why': 'the public page or API shows this row'}
         return {**item, 'verdict': 'UNSEEN', 'why': 'the public page and API do not show this row'}
-    if shown and not all(words(head[(table, key, f)]) in public for f in diff if (table, key, f) in head):
+    if shown:  # a value found elsewhere on the page says nothing about this row, so no search can call it blank
         return {**item, 'verdict': 'CANNOT', 'why': 'not checked: readers see this row and the script cannot tell the field was blank'}
     src = ', '.join(sorted({source_of(sources, head, table, key, f) for f in diff}))
     return {**item, 'verdict': 'FILLED', 'why': f'source {src}'}
@@ -341,10 +345,10 @@ def blank_fields(api, columns):
 
 def stored_witnesses(prov):
     out = []
-    for t, f, *_, witnesses in prov['sources']:
+    for t, f, _src, _conf, written, *_, witnesses in prov['sources']:
         if witnesses != 'null':
             try:
-                out += [(t, f, w) for w in json.loads(witnesses)]
+                out += [(t, f, w, written) for w in json.loads(witnesses)]
             except ValueError:
                 pass
     return out

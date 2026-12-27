@@ -48,22 +48,24 @@ class Judging(unittest.TestCase):
         f = judge((None,), (None,), (7,), known=set(), blank={('ipo_details', 'fresh_issue')})
         self.assertEqual(f[0]['verdict'], 'FILLED')
 
-    def exchange(self, field, live, new, *answers):
+    def exchange(self, field, live, new, *answers, written='2026-12-20T00:00:00Z', at='2026-12-21T00:00:00Z'):
         def cells(v):
             return lvc.cells({'ipos': [{'id': 'x', field: v}]})
-        witnesses = [('ipos', field, {'source': src, 'outcome': 'SUPPLIED', 'value': v}) for src, v in answers]
+        witnesses = [('ipos', field, {'source': src, 'outcome': 'SUPPLIED', 'value': v, 'at': at}, written) for src, v in answers]
         return lvc.judge('t', cells(live), cells(live), cells(new), {('ipos', field)}, witnesses=witnesses)[0]['verdict']
 
-    def test_a_date_every_exchange_answer_matches_does_not_block(self):
+    def test_a_date_every_later_exchange_answer_matches_does_not_block(self):
         self.assertEqual(self.exchange('close_date', '2026-12-28', '2026-12-30', ('NSE', '2026-12-30')), 'PROVEN')
         self.assertEqual(self.exchange('close_date', '2026-12-28', '2026-12-31', ('NSE', '2026-12-30')), 'FAIL')
 
     def test_document_first_fields_are_never_proven_by_an_exchange(self):
         self.assertEqual(self.exchange('face_value', 2, 10, ('NSE', 10)), 'FAIL')
 
-    def test_an_older_or_disagreeing_exchange_answer_proves_nothing(self):
-        for answers in ((('NSE', '2026-12-29'), ('BSE', '2026-12-30')), (('NSE', '2026-12-29'), ('BSE', '2026-12-29'))):
-            self.assertEqual(self.exchange('close_date', '2026-12-30', '2026-12-29', *answers), 'FAIL' if answers[0][1] != answers[1][1] else 'PROVEN')
+    def test_disagreeing_exchange_answers_prove_nothing(self):
+        self.assertEqual(self.exchange('close_date', '2026-12-30', '2026-12-29', ('NSE', '2026-12-29'), ('BSE', '2026-12-30')), 'FAIL')
+
+    def test_an_answer_older_than_the_live_value_proves_nothing(self):
+        self.assertEqual(self.exchange('close_date', '2026-12-30', '2026-12-29', ('NSE', '2026-12-29'), at='2026-12-19T00:00:00Z'), 'FAIL')
 
     def test_field_not_read_cannot_be_judged(self):
         f = judge((5,), (5,), (6,), known=set())
@@ -115,6 +117,8 @@ class ChildRows(unittest.TestCase):
             return lvc.cells({'peer_companies': [{'company_name': 'Thomas Cook', 'pe_ratio': pe}]})
         public = lvc.words('Thomas Cook P/E 62.40')
         self.assertEqual(self.child(peer(None), peer(26.4), public)[0]['verdict'], 'CANNOT')
+        lot = lvc.words('Thomas Cook P/E 62.40 Lot 26 shares')
+        self.assertEqual(self.child(peer(None), peer(26), lot)[0]['verdict'], 'CANNOT')
         self.assertEqual(self.child({}, peer(26.4), public)[0]['verdict'], 'CANNOT')
         self.assertEqual(self.child({}, peer(26.4), None)[0]['verdict'], 'CANNOT')
 
