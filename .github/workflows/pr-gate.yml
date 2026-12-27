@@ -153,6 +153,9 @@ jobs:
       - name: "Start gate plugin (row E-approach-start-gate)"
         run: node --test scripts/tests/start-gate.test.mjs
 
+      - name: "Scheduled-check scripts: opening-day pages and promise list (row E-findings-deadlines)"
+        run: node --test scripts/tests/opening-day-check.test.mjs scripts/tests/promises.test.mjs
+
       - name: "Review mechanical checks (rule independent-review.md R3)"
         run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs
 
