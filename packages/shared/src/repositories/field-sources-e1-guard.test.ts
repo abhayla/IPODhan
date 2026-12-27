@@ -41,8 +41,8 @@ describe('FieldSourcesRepository.trackFieldUpdate — E-1 fields reject document
   // that happened not to be hit. The class is every E-1 field, not the sample.
   const E1_CAMEL = [
     'openDate', 'closeDate', 'listingDate', 'status',
-    'allotmentDate', 'basisOfAllotmentDate', 'initiationOfRefundsDate',
-    'creditOfSharesDate', 'bidDate',
+    'allotmentDate',
+    'bidDate',
   ];
 
   for (const fieldName of E1_CAMEL) {

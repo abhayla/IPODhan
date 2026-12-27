@@ -78,11 +78,11 @@ export async function clearDocumentDatesOfAnOldSchedule(
 }
 
 /** A Chittorgarh date that differs from the document's is flagged; the document's stays (coordinator ruling, 28 Dec). */
-export async function flagChittorgarhDate(db: unknown, ipoId: string, field: string, documentValue: unknown, cgValue: unknown): Promise<void> {
+export async function flagChittorgarhDate(db: object, ipoId: string, field: string, documentValue: unknown, cgValue: unknown): Promise<void> {
   const a = documentValue ? toUtcEpochDay(documentValue as string | Date) : null;
   const b = cgValue ? toUtcEpochDay(cgValue as string | Date) : null;
   if (a === null || b === null || a === b) return;
-  await new DataConflictsRepository(db as never, getRedisClient()).upsertConflict({
+  await new DataConflictsRepository(db as ConstructorParameters<typeof DataConflictsRepository>[0], getRedisClient()).upsertConflict({
     ipoId, tableName: 'ipo_details', rowKey: '', fieldName: field,
     source1: 'DRHP', value1: String(documentValue),
     source2: 'CHITTORGARH', value2: String(cgValue),
