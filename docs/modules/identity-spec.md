@@ -10,7 +10,7 @@ Words: **Live** decides today. **Shadow** logs only. **Off** built, switched off
 
 | Rule | Spec | Today |
 |---|---|---|
-| D12: match by CIN, then exchange symbol or code, then name plus open date. No match, or two, is held, never guessed. A document whose CIN belongs to another IPO is refused | OD-248, OD-177 | The live matcher is `scraper/src/utils/match-ipo.ts`; whether it follows this order: not checked. The shared `matchIpo` has no live caller |
+| D12: match by CIN, then exchange symbol or code, then name plus open date. No match, or two, is held, never guessed. A document whose CIN belongs to another IPO is refused | OD-248, OD-177 | The live matcher is `packages/shared/src/repositories/ipo-identity.ts` (section 1A). `scraper/src/utils/match-ipo.ts` and the shared `matchIpo` have no live caller |
 | D38: a doubtful claim looks up its own proof (exchange page and offer-document cover together) and binds only when both official sources agree; a web search never binds alone | OD-248 | Shadow (daily key lookup); BSE code and ISIN fill is live and writes blanks only |
 | D40: if the two disagree, a third official source decides 2 of 3; with no majority the fields stay awaited and are re-checked daily. Upcoming and open IPOs reach the admin the same day, listed ones after 3 days | OD-249 | Shadow |
 | D47: a held claim is a durable record with reason, candidates and first-seen time, re-checked every cycle, shown with its age on an admin screen; closed after 30 days of silence from its source | OD-256 | Live |

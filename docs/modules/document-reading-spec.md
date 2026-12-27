@@ -33,7 +33,7 @@ Marks: **[Abhay]** he decided. **[Coord]** the coordinator decided under owner m
 
 ## 2A. Where a value comes from, and its label
 
-The order of sources (offer document, calculation, NSE or BSE, Chittorgarh, blank; D146, D147) is in [module 1 spec, section 1.3](write-path-spec.md#13-offer-document-calculation-exchange-chittorgarh-a-d146-d147-26-dec-2026). What module 3 owns here: **our reader** takes every possible value from the offer document; a fault is fixed by its cause for all IPOs, never for one; no change breaks what already worked; read the existing code before changing it; no page value comes from Claude or any paid service [Abhay D146]. A value that had to come from Chittorgarh or stayed blank is logged as a reader fault and repeated faults are fixed first [coordinator's addition in the approved post].
+Which source wins (NSE or BSE, then offer documents, then Chittorgarh; D202) is in [module 1 spec, section 1](write-path-spec.md#1-source-order). What module 3 owns here: **our reader** takes every possible value from the offer document; a fault is fixed by its cause for all IPOs, never for one; no change breaks what already worked; read the existing code before changing it; no page value comes from Claude or any paid service [Abhay D146]. A value that had to come from Chittorgarh or stayed blank is logged as a reader fault and repeated faults are fixed first [coordinator's addition in the approved post].
 
 **Source labels [Abhay D145, approved with the coordinator's additions 11:24 IST]:**
 - From the document: "From the offer document". Calculated: "Calculated by IPODhan from the offer document". CG: "From public sources", never the site's name. Exchange: "From NSE" or "From BSE".
@@ -395,7 +395,7 @@ Which source wins: [module 1 spec, section 1](write-path-spec.md#1-source-order)
 #### `refundDate` Refund date
 - **Means:** Day refunds start.
 - **Printed or calculated:** Printed, never derived (D60).
-- **Read from; first known:** RHP/prospectus timetable or advert. Whether the document may fill this date is open: OD-269 says no ([module 1 spec, section 1.5](write-path-spec.md#15-open-for-the-coordinator-not-settled-here)). First known: advert.
+- **Read from; first known:** RHP/prospectus timetable or advert. The document comes after the exchanges ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)); the code does not yet save it. First known: advert.
 - **Backup:** CG (actual, replaces tentative; D60).
 - **Checks:** After close, in order with allotment and listing; never derived.
 - **Edge cases:** No date anywhere → 'date awaited'.
@@ -407,7 +407,7 @@ Which source wins: [module 1 spec, section 1](write-path-spec.md#1-source-order)
 #### `creditDate` Shares credited date
 - **Means:** Day shares reach demat accounts.
 - **Printed or calculated:** Printed, never derived (D60).
-- **Read from; first known:** RHP/prospectus timetable or advert. Whether the document may fill this date is open: OD-269 says no ([module 1 spec, section 1.5](write-path-spec.md#15-open-for-the-coordinator-not-settled-here)). First known: advert.
+- **Read from; first known:** RHP/prospectus timetable or advert. The document comes after the exchanges ([module 1 spec, section 1.1](write-path-spec.md#1-source-order)); the code does not yet save it. First known: advert.
 - **Backup:** CG (actual, replaces tentative; D60).
 - **Checks:** After close, in order with allotment and listing; never derived.
 - **Edge cases:** No date anywhere → 'date awaited'.
@@ -1006,7 +1006,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 - D82 (23 Dec): how that week's document PRs were stacked, split and merged. Work process, not module behaviour.
 - D110 (24 Dec): finish dates told to Abhay. A forecast.
 - D114 (24 Dec): release-by-release plan up to 28 Dec. A dated schedule.
-- D118 (24 Dec): the 25 Dec MVP promise. A dated deliverable; the source order it gave is replaced by D146 (§2A).
+- D118 (24 Dec): the 25 Dec MVP promise. A dated deliverable; the source order it gave is replaced by D202 (module 1 spec, section 1).
 - D120 (25 Dec): speeding up the MVP release C37. A one-release priority.
 - D122 (25 Dec): MVP release C37 before all other releases. A one-release priority.
 - D144 (26 Dec): no source line on a Chittorgarh value. Replaced by D145 (§2A).
@@ -1019,7 +1019,7 @@ Edge cases, tests and source order for these are to be written in this file befo
 
 | # | Between | Recommendation |
 |---|---|---|
-| C1 | D63 (own exchange first for every field) and the running order, which is still document first for price, lot, face value, issue type, registrar, lead managers and more. | Module 1 owns this: open for six fields ([module 1 spec, section 1.4](write-path-spec.md#14-waiting-for-abhay-six-fields)). |
+| C1 | D63 (own exchange first for every field) and the running order, which is still document first for price, lot, face value, issue type, registrar, lead managers and more. | Settled by D202: exchange first ([module 1 spec, section 1](write-path-spec.md#1-source-order)). The running code differs (section 1.2 there). |
 | C2 | D71 (5 values checked by hand per PR) and production switches already on. | Settled by D143: the release comparison replaces the hand check. |
 | C3 | D101 (no blank while another site shows a correct value) and D103, OD-332 (CG figures withheld). | Settled by D147: CG may show as the last step under the check. The withholds in code still apply until that check is built. |
 | C4 | D109 (apply corrections automatically) and D128 (review queue). | D128. `main` already writes nothing automatically; PR 2279 builds the queue. |
