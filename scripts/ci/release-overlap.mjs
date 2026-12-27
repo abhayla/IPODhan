@@ -101,7 +101,7 @@ export function attributeFiles(units, pulls, cwd = process.cwd()) {
     const restFiles = rest.length ? filesOf(rest, cwd) : [];
     restFiles.forEach((f) => received.add(f));
     const own = [...new Set([...restFiles, ...inMerges, ...(unit.files ?? []).filter((f) => !received.has(f))])];
-    if (own.length) out.push({ pr: unit.pr, files: own, commits: rest });
+    if (own.length) out.push({ pr: unit.pr, sha: unit.sha, files: own, commits: rest });
   }
   return out;
 }

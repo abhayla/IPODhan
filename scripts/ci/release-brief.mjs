@@ -138,15 +138,16 @@ const isShipped = (f) => !(isDocPath(f) || isTestPath(f) || /^(\.github|\.claude
  * A fix = a pull request (or a commit without one) that changes running code which still differs from production.
  * A group PR is read through its members. A pull request whose files cannot be told is counted, never skipped.
  */
-export function judgeReleaseSize({ pulls, parts, changed }) {
+export function judgeReleaseSize({ pulls, parts, changed, gone = new Set() }) {
   const differs = new Set(changed);
   const inRelease = new Set(pulls.map((p) => p.number));
   const groups = pulls.filter((p) => groupMembers(p.body).length);
   const groupNumbers = new Set(groups.map((p) => p.number));
   const files = new Map(pulls.filter((p) => !groupNumbers.has(p.number)).map((p) => [`#${p.number}`, []]));
-  for (const n of groups.flatMap((p) => groupMembers(p.body))) if (!inRelease.has(n)) files.set(`#${n}`, []);
+  for (const n of groups.flatMap((p) => groupMembers(p.body))) if (!inRelease.has(n) && !gone.has(n)) files.set(`#${n}`, []);
   for (const e of parts) {
-    if (groupNumbers.has(e.pr)) continue;
+    // A merge's own conflict fix is not a fix; a commit that no pull request brought is.
+    if (groupNumbers.has(e.pr) || gone.has(e.pr) || (e.pr === null && !e.commits?.length)) continue;
     const id = e.pr === null ? `commit ${e.sha.slice(0, 12)}` : `#${e.pr}`;
     files.set(id, [...(files.get(id) ?? []), ...e.files]);
   }
@@ -162,6 +163,13 @@ export function judgeReleaseSize({ pulls, parts, changed }) {
   if (count > MAX_FIXES) problems.push(`${count} fixes, at most ${MAX_FIXES} per release: ${capped([...reader, ...other], 40).join(' ')}`);
   if (reader.length && other.length) problems.push(`document reader changes ${reader.join(' ')} ship with other fixes ${capped(other).join(' ')}: reader changes need their own release`);
   return { ok: !problems.length, lines: problems.length ? problems : [`${count} fixes (at most ${MAX_FIXES}), ${reader.length} of them document reader changes`] };
+}
+
+/** The size check of a release, read from git: every unit on the line counts, with or without a PR number. */
+export function sizeOfRelease({ prodSha, candidate, pulls, gone = new Set(), cwd = process.cwd() }) {
+  const parts = attributeFiles(readCommits(prodSha, candidate, cwd), pulls, cwd);
+  const diff = execFileSync('git', ['diff', '--name-only', '--no-renames', prodSha, candidate], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return judgeReleaseSize({ pulls: pulls.filter((p) => !gone.has(p.number)), parts, changed: diff.split('\n').filter(Boolean), gone });
 }
 
 export const reviewLine = (body) => /^\s*Review:\s*(.+)$/im.exec(body ?? '')?.[1]?.trim() ?? null;
@@ -331,7 +339,7 @@ async function changes(candidate, prodSha, reviewFiles) {
   const revertedCheck = check('Reverted: in the history, not in the release', reverted.length ? 'LISTED' : 'PASS', reverted.map((p) => `#${p.number} ${p.title}: a commit in the range takes it out and none of its added lines is left`));
   const overlapCheck = check('Overlapping files', 'LISTED', overlapLines(overlaps(parts.filter((e) => !gone.has(e.pr)))));
 
-  const sized = judgeReleaseSize({ pulls: live, parts: parts.filter((e) => !gone.has(e.pr)), changed: git(['diff', '--name-only', '--no-renames', prodSha, candidate]).split('\n').filter(Boolean) });
+  const sized = sizeOfRelease({ prodSha, candidate, pulls, gone });
   const sizeCheck = check('Release size and reader split (D180)', sized.ok ? 'PASS' : 'FAIL', sized.lines);
 
   const trunk = git(['log', '--first-parent', '--format=%H', `${prodSha}..${candidate}`]).split('\n').filter(Boolean).reverse();
