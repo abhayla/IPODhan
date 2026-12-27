@@ -169,6 +169,8 @@ class Advert:
         """(day, month) of the first date printed after each occurrence of a label."""
         out = set()
         for m in re.finditer(label, self.tight):
+            if "ANCHOR" in self.tight[max(0, m.start() - 25):m.start()]:
+                continue  # the anchor investors' day, not the public's
             window = self.tight[m.end():m.end() + 70]
             next_label = NEXT_LABEL.search(window)
             window = window[:next_label.start()] if next_label else window
@@ -238,7 +240,7 @@ def check(page, advert_source):
             unchecked("lot size", lot, "no lot size read from the advert")
 
     # "Opens Mon 28 Dec" lines of the timetable
-    for field, prefix, label in (("open date", "Opens", r"(?<!AND)OPENSON"), ("close date", "Closes", r"(?<!AND)CLOSESON"),
+    for field, prefix, label in (("open date", "Opens", r"(?:BID|OFFER|ISSUE)OPENSON"), ("close date", "Closes", r"(?:BID|OFFER|ISSUE)CLOSESON"),
                                  ("allotment date", "Allotment", r"BASISOFALLOTMENT"), ("refund date", "Refunds", r"REFUNDS"),
                                  ("credit date", "Shares credited", r"CREDITOF"),
                                  ("listing date", "Listing", r"COMMENCEMENTOFTRADING")):
@@ -291,19 +293,20 @@ def check(page, advert_source):
         add("employee reservation", re.search(r"employee", reservation, re.I), "listed" if re.search(r"employee", reservation, re.I) else "not listed",
             "the advert has an employee reservation portion")
 
-    ratios = {}  # page figure -> the ends of the price band the page gives it for
-    for pattern in (r"Price-to-Earnings \(P/E\)[^\n]*\n([^\n]*x[^\n]*)", r"\nP/E ratio, FY\d{4}[^\n]*?((?:[\d.]+x\*?\s*)+)",
-                    r"is priced at ([\d.]+x) earnings"):
+    ratios = {}  # (page figure, the ends of the price band it may be for), in page order
+    for pattern, lone in ((r"Price-to-Earnings \(P/E\)[^\n]*\n([^\n]*x[^\n]*)", ("floor", "cap")),
+                          (r"\nP/E ratio, FY\d{4}[^\n]*?((?:[\d.]+x\*?\s*)+)", ("floor", "cap")),
+                          (r"is priced at ([\d.]+x) earnings", ("cap",))):
         for found in re.findall(pattern, joined):
-            shown = sorted(re.findall(r"(\d+(?:\.\d+)?)x", found), key=float)
-            # of two figures side by side the lower is the floor price's; a lone one may be either end's
+            shown = re.findall(r"(\d+(?:\.\d+)?)x", found)
+            # two figures side by side are floor then cap, as the page prints the price band
             for i, r in enumerate(shown):
-                ratios.setdefault(r, set()).update([("floor", "cap")[i]] if len(shown) == 2 else ["floor", "cap"])
+                ratios[r, (("floor", "cap")[i],) if len(shown) == 2 else lone] = None
     if not ratios:
         unchecked("P/E", None, "no P/E on the page")
     by_end = a.pe()
-    for r in sorted(ratios, key=float):
-        labelled("P/E", float(r), sorted(set().union(*(by_end[e] for e in ratios[r]))), r + "x")
+    for r, ends in ratios:
+        labelled("P/E", float(r), sorted(set().union(*(by_end[e] for e in ends))), r + "x")
 
     registrar = value("registrar", "Registrar to the issue")
     registrar = registrar and re.sub(r"^M/s\.? *| · SEBI reg.*$", "", registrar)

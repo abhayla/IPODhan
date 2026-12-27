@@ -94,8 +94,11 @@ test('an amount is right only against its own labelled figure', () => {
 test('a P/E is right only against the advert figure for that end of the price band', () => {
   assert.match(run(pe('36.15x'), OSWAL_PE), /DIFFERS\s+P\/E: page shows 36\.15x/); // the industry average
   assert.match(run(pe('21.20x'), OSWAL_PE), /DIFFERS\s+P\/E: page shows 21\.20x/); // times the face value
-  assert.match(run(pe('69.25x to 65.33x'), OSWAL_PE), /OK: price band, P\/E/);
-  assert.match(run(pe('69.25x to 69.25x'), OSWAL_PE), /OK: price band, P\/E/);
+  assert.match(run(pe('65.33x to 69.25x'), OSWAL_PE), /OK: price band, P\/E/);
+  for (const wrong of ['69.25x to 65.33x', '69.25x to 69.25x', '65.33x to 65.33x']) {
+    assert.match(run(pe(wrong), OSWAL_PE), /DIFFERS\s+P\/E/, wrong);
+  }
+  assert.match(run(page(['Acme is priced at 65.33x earnings.']), OSWAL_PE), /DIFFERS\s+P\/E: page shows 65\.33x \(advert prints 69\.25\)/);
   assert.match(run(page(['Price-to-Earnings (P/E), FY2026, restated', '69.25x to 70.00x']), OSWAL_PE), /DIFFERS\s+P\/E: page shows 69\.25x \(advert prints 65\.33\)/);
   assert.match(run(pe('69.25x'), OSWAL_PE), /OK: price band, P\/E/); // a lone figure may be either end's
   assert.match(run(pe('64.00x to 69.25x'), OSWAL_PE), /DIFFERS\s+P\/E: page shows 64\.00x \(advert prints 65\.33\)/);
@@ -107,4 +110,15 @@ test('a labelled figure far off is DIFFERS; a label that is not found is NOT CHE
     'PRICE BAND: 100 TO 106. SOME TABLE (IN LAKHS) 12,079.00 69.25 TIMES');
   assert.match(unlabelled, /NOT CHECKED\s+fresh issue/);
   assert.match(unlabelled, /NOT CHECKED\s+P\/E/);
+});
+
+test('the anchor day is never read as the opening or closing date', () => {
+  // as OCR read the Conceptia and Transline adverts
+  for (const anchor of ['ANCHOR PORTION ISSUE OPENS/CLOSES ON: DECEMBER 24, 2026', 'ANCHOR BID OPENS AND I CLOSES ON: DECEMBER 24, 2026',
+    'ANCHOR PORTION ISSUE OPENS ON: DECEMBER 24, 2026']) {
+    const out = run(page(['Opens Thu 24 Dec', 'Closes Thu 24 Dec']),
+      `${anchor}\nBID/ISSUE OPENS ON: DECEMBER 28, 2026\nBID/OFFER CLOSES ON: DECEMBER 30, 2026`);
+    assert.match(out, /DIFFERS\s+open date: page shows 24 Dec \(advert prints 28 Dec\)/, anchor);
+    assert.match(out, /DIFFERS\s+close date: page shows 24 Dec \(advert prints 30 Dec\)/, anchor);
+  }
 });
