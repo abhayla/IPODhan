@@ -132,6 +132,7 @@ export type AnchorRefusalKind =
   | 'no_report'
   | 'arithmetic'
   | 'blank_names'
+  | 'not_a_name'
   | 'name_quality'
   | 'protected_field'
   | 'field_check';
@@ -604,7 +605,7 @@ export async function persistAnchorReport(
   if (notNames.length > 0) {
     const reason = `anchor write refused: not investor names: ${notNames.map((n) => JSON.stringify(n)).join(', ')}`;
     logger.warn({ ipoId, notNames }, '[AnchorPersister] name check failed - writing NOTHING');
-    return { ...empty, checks, notCheckable, lowConfidenceNames, skippedBlankNames, refusedReason: reason, refusedKind: 'blank_names' };
+    return { ...empty, checks, notCheckable, lowConfidenceNames, skippedBlankNames, refusedReason: reason, refusedKind: 'not_a_name' };
   }
 
   // Admin field protection. Whole-row semantics: createAnchorInvestors rewrites

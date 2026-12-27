@@ -74,3 +74,19 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
     }
   }
 });
+
+// A junk read of a final document must not clear the good value a draft stored (ruling W6, D15).
+describe('a junk RHP after a good DRHP', () => {
+  const cases = [
+    { key: 'lm', field: 'lead_managers', good: [FIRM], junk: [FIRM, 'and'] },
+    { key: 'registrar', field: 'registrar_name', good: 'Bigshare Services Private Limited', junk: '022-2262 1234' },
+  ] as const;
+  for (const c of cases) {
+    it(`keeps the stored ${c.field}`, async () => {
+      const ipo = await H.seedIpo(env, 'MB', 'CLOSED');
+      await H.docSource(env, ipo, { ...BAND, [c.field]: c.good }, 'DRHP');
+      await H.docSource(env, ipo, { ...BAND, [c.field]: c.junk }, 'RHP');
+      expect((await H.stored(env, ipo))[c.key]).toEqual(c.good);
+    });
+  }
+});

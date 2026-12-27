@@ -2921,7 +2921,11 @@ export async function persistFilingExtraction(
   mark('upiCutoffTime', str(extraction, mappedField('ipo_details', 'upiCutoffTime')));
   mark('designatedExchange', str(extraction, mappedField('ipo_details', 'designatedExchange')));
   if (listingExchangesClaimed) mark('exchanges', [...listingExchangesClaimed]);
-  mark('complianceOfficer', nameOrNull(str(extraction, mappedField('ipo_details', 'complianceOfficer'))));
+  const readOfficer = str(extraction, mappedField('ipo_details', 'complianceOfficer'));
+  mark('complianceOfficer', nameOrNull(readOfficer));
+  if (readOfficer && cannotBeName(readOfficer)) {
+    refusals.push({ tableName: 'ipo_details', fieldName: 'complianceOfficer', ruleId: 'DOC_HOLD:OFFICER_NAME', value: readOfficer, cause: 'the value is not a name' });
+  }
   mark('complianceOfficerPhone', str(extraction, mappedField('ipo_details', 'complianceOfficerPhone')));
   mark('complianceOfficerEmail', str(extraction, mappedField('ipo_details', 'complianceOfficerEmail')));
   // E3 (OD-96, OD-154): the issuer's registered office and contact, one column each, written only by an

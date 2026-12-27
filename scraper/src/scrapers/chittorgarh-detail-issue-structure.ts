@@ -4,6 +4,7 @@
  * tables (reservation, "Reserved for Market Maker"). Chittorgarh is the last-ranked source, so every part
  * that does not add up is left out: absent is blank, never a guess. No prose is read here.
  */
+import { nameOrNull } from '@ipodhan/shared/utils/name-check';
 import { parseTimelineDate, extractObjectivesFromDetailHtml } from './chittorgarh-detail-fields.js';
 
 export interface CgReservationRow {
@@ -131,7 +132,8 @@ function marketMakerName(text: string): string | null {
   const names = new Set<string>();
   for (const m of text.matchAll(/Reserved for[\s\S]{0,300}?title="Market Maker"[\s\S]{0,600}?<\/tr>/gi)) {
     const link = m[0].match(/<a title="([^"]+)" href="\/report\/ipo-market-maker[^"]*"/i);
-    if (link) names.add(cellText(link[1]));
+    const name = link && nameOrNull(cellText(link[1]));
+    if (name) names.add(name);
   }
   const name = names.size === 1 ? [...names][0] : '';
   return name.length >= 3 && name.length <= 255 ? name : null;

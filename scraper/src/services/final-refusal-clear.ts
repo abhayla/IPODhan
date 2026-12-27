@@ -11,6 +11,7 @@ import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/serv
 import { clearIpoColumnsForRereadAnswer } from './data-persister.js';
 import { FILING_CLEARABLE_COLUMNS } from './filing-clearable-columns.js';
 import { refusedByFinalDocument } from './final-document-refusals.js';
+import { nameFieldRefusal } from '@ipodhan/shared/utils/name-check';
 import { isOlderReadOfSameDocument, type RereadExecutor } from './reread-answer-clear.js';
 import logger from '../utils/logger.js';
 
@@ -29,6 +30,9 @@ const COMBINED_SQL_COLUMNS: Readonly<Record<string, string>> = {
 
 /** Read per call: the map's SQL names come from the schema, which is not read at import time. */
 const oneToOne = (id: string) => FILING_CLEARABLE_COLUMNS.find((c) => `${c.tableName}.${c.column}` === id);
+
+/** Refusals that say only "what was read is not a name": nothing is learnt about a stored value that is one. */
+const NAME_SHAPE_RULES: ReadonlySet<string> = new Set(['DOC_HOLD:LEAD_MANAGER_NAMES', 'DOC_HOLD:REGISTRAR_NAME', 'DOC_HOLD:OFFICER_NAME']);
 
 const EXCHANGES: ReadonlySet<string> = new Set(['NSE', 'BSE']);
 
@@ -102,8 +106,17 @@ export async function clearDraftValuesFinalRefused(
     const refused = refusedByFinalDocument(
       open.map((r) => ({ tableName: r.table_name, fieldName: r.field_name, ruleId: r.rule_id, cause: r.cause }))
     );
+    const otherRefusals = refusedByFinalDocument(
+      open
+        .filter((r) => !NAME_SHAPE_RULES.has(r.rule_id))
+        .map((r) => ({ tableName: r.table_name, fieldName: r.field_name, ruleId: r.rule_id, cause: r.cause }))
+    );
     await clearColumns(tx, input, refused, result, {
       keep: (prov, stored, id) =>
+        // Ruling W6 / D15: a garbled name list never blanks a good one.
+        !otherRefusals.has(id) && nameFieldRefusal(id.split('.')[0], id.split('.')[1], stored) === null
+          ? 'a misread name does not clear a stored one'
+          :
         // OD-345: a refused or ambiguous read proves nothing against a split from another read
         // (Ecofuel's 50/15/35, set by corrigendum); only a clear split replaces that one.
         id === 'ipo_details.allocationPct' && !newerReadRefusesItsOwn(prov, id, input)

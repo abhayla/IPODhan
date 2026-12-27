@@ -162,7 +162,7 @@ export function classifyAnchorAutoOutcome(input: {
   // would show garbled investors. That is a scan-quality problem no retry
   // fixes — MANUAL_REVIEW with the persister's own reason, never a silent
   // FAILED that looks like a transient error.
-  if (summary.refusedKind === 'name_quality' || summary.refusedKind === 'blank_names') {
+  if (summary.refusedKind === 'name_quality' || summary.refusedKind === 'blank_names' || summary.refusedKind === 'not_a_name') {
     return { kind: 'manual_review', reason: `anchor: ${summary.refusedReason}`, summary };
   }
   // W-168b: this refusal reached the catch-all because it is neither

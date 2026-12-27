@@ -11,7 +11,7 @@ import { coverLeadManagers, coverRegistrar } from '../../../src/services/filing-
 
 const BAD = [
   '022-2262 1234', '+91 22 6630 3030', 'and', '&', 'info@example.com', 'E-mail: ipo@example.com',
-  'INM000012345', '022-22621234/35', 'www.example.com', 'https://example.com/ipo', 'example.co.in', '12345', 'N.A.', 'Not Applicable',
+  'INM000012345', '022-22621234/35', 'Tel 022 2262 1234', 'www.example.com', 'https://example.com/ipo', 'example.co.in', '12345', 'N.A.', 'Not Applicable',
   'Registrar to the Issue', 'Advisors Private Limited', '-',
 ];
 const GOOD = [
@@ -64,6 +64,14 @@ describe.each(GOOD)('%j passes', (good) => {
 describe('name check edges', () => {
   it('keeps an investor name that prints a fund code inside it', () => {
     expect(nameListOrNull(LIVE_INVESTORS)).toEqual(LIVE_INVESTORS);
+  });
+  it('judges the column name the field plan uses, not only the property name', () => {
+    for (const [table, column] of [['ipos', 'lead_managers'], ['ipo_details', 'compliance_officer'], ['ipo_details', 'market_maker_name']]) {
+      expect(nameFieldRefusal(table, column, ['and'])).toContain('not a name');
+    }
+  });
+  it('keeps a numbered company and an alias written with @', () => {
+    expect(nameListOrNull(['2726247 Ontario Inc.', 'Mohan Lal @ Mohan'])).toHaveLength(2);
   });
   it('judges only name columns', () => {
     expect(nameFieldRefusal('ipos', 'companyWebsite', 'www.example.com')).toBeNull();

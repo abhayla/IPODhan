@@ -6,13 +6,14 @@
  * cannot be a name fails the whole list it came in, so a partial list is never shown as complete.
  */
 
-const EMAIL_OR_WEB = /@|\bwww\.|https?:\/\//i;
+// An address needs a dotted domain: "Mohan Lal @ Mohan" is an alias, not an e-mail.
+const EMAIL_OR_WEB = /[^\s@]+@[^\s@]+\.[^\s@]+|\bwww\.|https?:\/\//i;
 const BARE_DOMAIN = /^[\w-]+(?:\.[\w-]+)*\.(?:com|in|net|org|info|biz)\/?$/i;
 /**
- * Seven or more digits standing on their own, however they are spaced: a telephone or registration number.
- * Digits glued to letters are left alone: insurers print fund codes inside an investor's name ("A/C ULGF00117/04/06...").
+ * Ten or more digits standing on their own, however they are spaced: a telephone number. Shorter runs sit in real
+ * names ("2726247 Ontario Inc."), and digits glued to letters are fund codes ("A/C ULGF00117/04/06...").
  */
-const LONG_NUMBER = /(?<![\p{L}\d/])\d(?:[\s().+-]*\d){6,}(?![\p{L}\d])/u;
+const LONG_NUMBER = /(?<![\p{L}\d/])\d(?:[\s().+-]*\d){9,}(?![\p{L}\d])/u;
 /** The whole value is one code ("INM000012345"). */
 const LONE_CODE = /^\S*\d{7,}\S*$/;
 const JOINING_WORDS = new Set('a an and at by for in of on or the to with'.split(' '));
@@ -72,8 +73,10 @@ const NAME_FIELDS = new Set([
 ]);
 
 /** Why a fetched answer for a name column cannot be saved; null for other columns and for good values. */
+// The field plan names a column ("lead_managers"); the write path names a property ("leadManagers").
 export function nameFieldRefusal(table: string, field: string, value: unknown): string | null {
-  if (!NAME_FIELDS.has(`${table}.${field}`) || value === null || value === undefined) return null;
+  const property = field.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
+  if (!NAME_FIELDS.has(`${table}.${property}`) || value === null || value === undefined) return null;
   const entries = Array.isArray(value) ? value : [value];
   for (const entry of entries) {
     const why = notANameReason(entry);
