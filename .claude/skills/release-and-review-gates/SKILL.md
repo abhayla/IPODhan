@@ -28,3 +28,21 @@ skips website lint, type-check, unit tests, build and deploy tests. Unit tests t
 still run. Shared code, database, settings, workflows, scripts and release groups (`Group members:`) run everything.
 A file the map does not claim runs everything and fails that job until it is added to the map.
 
+
+## Live values before review (row E-live-values-before-review, D179)
+
+A PR touching the read or save path (`scraper/src`, reader scripts, `persist-filing.ts`, `packages/shared/src`) carries `Live values: PASS @ <head>`; `review-mechanical.mjs dispatch` refuses without it. Run on this
+machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the OCR packages installed:
+
+1. `python3 scripts/ci/live-value-check.py snapshot --out <dir> --dispatch` (read-only Actions reads of production).
+2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head>` and paste its last line.
+
+What blocks: a value readers see that changes or goes blank, a child row the public page or API shows that changes or goes,
+and anything the script could not read ("not checked", which includes a field added to a row readers already see, and a
+row with no name to look for). What does not block, and is listed for the reviewer: a blank that becomes filled, a new date,
+ISIN or symbol that every stored NSE/BSE answer matches, and a child row readers do not see.
+
+Fix a `FAIL` in the PR. A value that is right to change, or cannot be judged, needs the coordinator. The PR body then carries,
+all for the current head: the script's `Live values run:` line; `Live values: WAIVED @ <head> - <N> values, <reason>
+coordinator (owner) <HH:MM> IST` on one line; and one line per value,
+`Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only.
