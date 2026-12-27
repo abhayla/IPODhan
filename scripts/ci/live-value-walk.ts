@@ -9,8 +9,9 @@
 process.env.CONSOLIDATION_PERCENTAGE = '100';
 
 const ipoId = process.argv[2];
-const database = new URL(process.env.DATABASE_URL ?? 'postgresql://x/none').pathname.slice(1);
-const host = new URL(process.env.DATABASE_URL ?? 'postgresql://x/none').hostname;
+const target = URL.canParse(process.env.DATABASE_URL ?? '') ? new URL(process.env.DATABASE_URL as string) : null;
+const database = target?.pathname.slice(1) ?? '';
+const host = target?.hostname ?? '';
 if (!ipoId || !database.startsWith('lvcheck_') || !['localhost', '127.0.0.1'].includes(host)) {
   console.error(`refused: needs an IPO id and a local lvcheck_ database, got ${host}/${database}`);
   process.exit(2);
