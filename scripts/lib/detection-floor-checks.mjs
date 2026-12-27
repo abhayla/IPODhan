@@ -3,7 +3,7 @@ import { BANK_ROLES, bankNameGarbleViolation, bankNameRegisterViolation, bankNam
 import { istDayIso } from './ist-day.mjs';
 import { pickListingSentenceDocument } from '../../scraper/config/listing-sentence-precedence.mjs';
 import { inferSegmentFromLotValue, SME_INFERENCE_MIN_LOT_VALUE } from './substance-checks.mjs';
-import { fieldNameToColumn } from './column-camel-case.mjs';
+import { fieldNameToColumn, columnToCamelCase } from './column-camel-case.mjs';
 // Pure predicates for the T-335 "detection floor" — the round-7 fresh-review
 // coverage floor promoted into FAIL-level nightly-audit checks (see
 // docs/reviews/round-7-detection-rca.md and evidence/2026-08-26-T-322/DETECTION-RCA.md).
@@ -2141,4 +2141,19 @@ export async function readIdentityTables({ q, tableExists }) {
 /** The slug GET /api/ipos/<slug> resolved to: the route answers `{ ipo, ... }` with no `data` wrapper. */
 export function detailBodySlug(body) {
   return body?.ipo?.slug ?? null;
+}
+
+/** Dates after the close that an offer document may supply while its schedule still holds (D203 fix 1);
+ *  mirrors DOCUMENT_TENTATIVE_DATE_FIELDS in the shared write guard. */
+const DOCUMENT_TENTATIVE_DATES = new Set(['basisOfAllotmentDate', 'initiationOfRefundsDate', 'creditOfSharesDate']);
+
+/** The manifest's class-T fields a document-path source may never carry. */
+export function e1FieldsBarredFromDocuments(manifest) {
+  return Object.entries(manifest.fields)
+    .filter(([, v]) => v.class === 'T')
+    .map(([k]) => {
+      const [table, ...rest] = k.split('.');
+      return { table, column: columnToCamelCase(rest.join('.')) };
+    })
+    .filter((f) => !(f.table === 'ipo_details' && DOCUMENT_TENTATIVE_DATES.has(f.column)));
 }

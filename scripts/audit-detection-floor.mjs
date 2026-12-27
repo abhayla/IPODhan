@@ -39,7 +39,7 @@ import { resolveDiscreteDbParams } from './lib/pg-connection-params.mjs';
 import { istDayIso } from './lib/ist-day.mjs';
 import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-holiday-calendar.mjs';
 import { stuckReclaimCutoff, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS, classifyStuckReclaimRow } from './lib/field-plan-slot.mjs';
-import { columnToCamelCase, DIGIT_AFTER_UNDERSCORE_COLUMNS } from './lib/column-camel-case.mjs';
+import { DIGIT_AFTER_UNDERSCORE_COLUMNS } from './lib/column-camel-case.mjs';
 const DIGIT_COLUMN_CASE_SQL = Object.entries(DIGIT_AFTER_UNDERSCORE_COLUMNS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ');
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
 import { classifyNoopWrites, evaluatePullWrite } from './lib/pull-write-noop-checks.mjs';
@@ -114,6 +114,7 @@ import {
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
   detailBodySlug,
+  e1FieldsBarredFromDocuments,
 } from './lib/detection-floor-checks.mjs';
 import { evaluateOrphanAdminOverrideRows } from './lib/orphan-admin-override-rows.mjs';
 import { evaluateClosedRowReconcileFreshness } from './lib/closed-row-reconcile-freshness.mjs';
@@ -4283,7 +4284,7 @@ async function checkS_pullNoop() {
 }
 
 
-// E1-SOURCE: the nine E-1 (class T) fields are the exchange's to state -- open,
+// E1-SOURCE: the E-1 (class T) fields (except the tentative dates, D26) are the exchange's to state -- open,
 // close, listing, allotment, refund and credit dates, status, exchanges. A
 // document may PRINT an intended date; only the exchange's own page says what
 // it IS. So no E-1 field may ever carry a document-path source.
@@ -4306,13 +4307,7 @@ async function checkS_e1Source() {
       `field-manifest.json not readable: ${e.message}`);
     return;
   }
-  const toCamel = columnToCamelCase;
-  const e1 = Object.entries(manifest.fields)
-    .filter(([, v]) => v.class === 'T')
-    .map(([k]) => {
-      const [table, ...rest] = k.split('.');
-      return { table, column: toCamel(rest.join('.')) };
-    });
+  const e1 = e1FieldsBarredFromDocuments(manifest);
   if (e1.length === 0) {
     record('e1_source', 'no E-1 (exchange-stated) field is written by the document path', 'UNVERIFIABLE',
       'the manifest declares no class-T field — the population this check guards is empty, which is not a pass');

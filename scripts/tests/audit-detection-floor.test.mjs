@@ -5,6 +5,7 @@
 // Each check has (1) a fixture matching the round-7 defect SHAPE that MUST
 // fail, and (2) a clean fixture that MUST pass. Run: node --test scripts/tests/audit-detection-floor.test.mjs
 
+import { e1FieldsBarredFromDocuments } from '../lib/detection-floor-checks.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -3222,4 +3223,27 @@ test('d_intermediary_bank_names: a refused name is listed while the rule still r
   // Once the register holds it (or for a non-bank role) there is nothing to look at.
   assert.equal(checkRefusedBankName({ role: 'SPONSOR_BANK', value: 'HDFC Bank Limited' }), null);
   assert.equal(checkRefusedBankName({ role: 'BRLM', value: 'ICICE Bank Limited' }), null);
+});
+
+const e1Manifest = JSON.parse(readFileSync(new URL('../../scraper/config/field-manifest.json', import.meta.url), 'utf8'));
+const e1Names = e1FieldsBarredFromDocuments(e1Manifest).map((f) => `${f.table}.${f.column}`);
+
+test('e1_source allows a document to supply the three tentative dates', () => {
+  for (const f of ['basisOfAllotmentDate', 'initiationOfRefundsDate', 'creditOfSharesDate']) {
+    assert.ok(!e1Names.includes(`ipo_details.${f}`), f);
+  }
+});
+
+test('e1_source still bars documents from the other exchange-stated fields', () => {
+  for (const f of ['ipos.openDate', 'ipos.closeDate', 'ipos.listingDate', 'ipos.allotmentDate', 'ipos.status']) {
+    assert.ok(e1Names.includes(f), f);
+  }
+});
+
+test('the audit list matches the shared write guard', () => {
+  const src = readFileSync(new URL('../../packages/shared/src/repositories/field-sources-repository.ts', import.meta.url), 'utf8');
+  const block = src.match(/DOCUMENT_TENTATIVE_DATE_FIELDS[^=]*= new Set\(\[([^\]]*)\]/)[1];
+  const shared = [...block.matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.equal(shared.length, 3);
+  for (const f of shared) assert.ok(!e1Names.includes(`ipo_details.${f}`), f);
 });
