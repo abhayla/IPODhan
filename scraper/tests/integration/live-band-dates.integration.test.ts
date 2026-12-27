@@ -83,3 +83,19 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
     expect({ close: after.close, refund: after.refund }).toEqual({ close: H.day(5), refund: null });
   });
 });
+
+// A pair must stay in order when only one of the two incoming dates wins over its holder (D203 fix 1).
+describe('open and close dates held by different sources', () => {
+  for (const closeHolder of ['NSE', 'ADMIN'] as const) {
+    it(`a lower source cannot move the open date past a close date held by ${closeHolder}`, async () => {
+      const ipo = await H.seedIpo(env, 'MB', 'OPEN', { openDate: H.day(-5), closeDate: H.day(-2) });
+      const { FieldSourcesRepository } = await import('@ipodhan/shared');
+      const repo = new FieldSourcesRepository(env.db, env.redis as never);
+      await repo.trackFieldUpdate({ ipoId: ipo.id, tableName: 'ipos', fieldName: 'openDate', source: 'CHITTORGARH' as never });
+      await repo.trackFieldUpdate({ ipoId: ipo.id, tableName: 'ipos', fieldName: 'closeDate', source: closeHolder as never });
+      await (closeHolder === 'ADMIN' ? H.nseSource : H.bseSource)(env, ipo, { open: H.day(-1), close: H.day(3) });
+      const s = await H.stored(env, ipo);
+      expect({ open: s.open, close: s.close }).toEqual({ open: H.day(-5), close: H.day(-2) });
+    });
+  }
+});

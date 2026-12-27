@@ -492,14 +492,15 @@ export function breaksTimetable(
   fieldName: string,
   incomingValue: any,
   held: HeldDateSet | undefined,
-  incoming: IncomingDateSet | undefined
+  incoming: IncomingDateSet | undefined,
+  /** Whether the other date's incoming value will be stored too. If not, the held one is judged. */
+  otherWins: boolean
 ): boolean {
   if (!held || (fieldName !== 'openDate' && fieldName !== 'closeDate')) return false;
   if (!datesSatisfyOrderInvariant(held.openDate, held.closeDate, null, held.segment)) return false;
-  const next = {
-    openDate: incoming?.openDate ?? (fieldName === 'openDate' ? incomingValue : held.openDate),
-    closeDate: incoming?.closeDate ?? (fieldName === 'closeDate' ? incomingValue : held.closeDate),
-  };
+  const pick = (name: 'openDate' | 'closeDate') =>
+    name === fieldName ? incomingValue : otherWins ? (incoming?.[name] ?? held[name]) : held[name];
+  const next = { openDate: pick('openDate'), closeDate: pick('closeDate') };
   return !datesSatisfyOrderInvariant(next.openDate, next.closeDate, null, held.segment);
 }
 
@@ -2915,6 +2916,8 @@ export class DataConsolidationService {
     fieldName: string;
     incomingValue: any;
     incomingSource: ScraperSource;
+    /** Who holds the stored value now. */
+    existingSource: ScraperSource;
     rules: FieldRules;
     // W-160 round 2 (CRITICAL-1): the HELD triple is the STORED row (what's
     // published today); the INCOMING triple is this cycle's full incoming
@@ -2986,6 +2989,9 @@ export class DataConsolidationService {
             // the SAME source repeating itself (NSE proposing X twice is not
             // consensus — it's one source, unchanged).
             row.source2 === otherExchange &&
+            // An exchange that revises its own band replaces it at once, so its older
+            // proposal no longer speaks for it once it holds the stored value (D203 fix 1).
+            !(params.existingSource === otherExchange && (PRICE_BAND_FIELDS as readonly string[]).includes(fieldName)) &&
             row.value2 !== null &&
             areEquivalent(normalize(fieldName, row.value2, rules), normalizedIncoming) &&
             row.detectedAt !== undefined &&
@@ -3253,11 +3259,19 @@ export class DataConsolidationService {
       EXCHANGE_SOURCES.has(incomingSource);
     const holderRank = getSourcePriority(fieldName, existingSource, tableName, ipoType, params.listingExchanges);
     const incomingRank = getSourcePriority(fieldName, incomingSource, tableName, ipoType, params.listingExchanges);
+    const otherDate = fieldName === 'openDate' ? 'closeDate' : 'openDate';
+    const otherHolder = fieldName === 'openDate' ? params.heldDates?.closeSource : params.heldDates?.openSource;
+    const otherHolderRank = otherHolder
+      ? getSourcePriority(otherDate, otherHolder, tableName, ipoType, params.listingExchanges)
+      : -1;
+    const otherIncomingRank = getSourcePriority(otherDate, incomingSource, tableName, ipoType, params.listingExchanges);
+    const otherWins =
+      otherIncomingRank !== -1 && otherHolder != null && (otherHolderRank === -1 || otherIncomingRank < otherHolderRank);
     const betterSourceReplaces =
       exchangeBandRevision ||
       (incomingRank !== -1 &&
         (holderRank === -1 || incomingRank < holderRank) &&
-        !breaksTimetable(fieldName, incomingValue, params.heldDates, params.incomingDates));
+        !breaksTimetable(fieldName, incomingValue, params.heldDates, params.incomingDates, otherWins));
     if (exchangeBandRevision && ipoStatus !== undefined && LIVE_STATUSES.has(ipoStatus) && !this.currentShadowMode) {
       // Flagged whatever ENABLE_CONFLICT_DETECTION says: a revised band on a live IPO must be visible.
       try {
@@ -3309,6 +3323,7 @@ export class DataConsolidationService {
         fieldName,
         incomingValue,
         incomingSource,
+        existingSource,
         rules,
         heldDates,
         incomingDates,

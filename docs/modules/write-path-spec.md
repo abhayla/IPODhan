@@ -206,7 +206,7 @@ Already stated in this spec, so not repeated: E-status-lock-ignored (§3).
 
 ## 10. Faults proven by running the live code (D197)
 
-The production code (`561e1ed73`) was run on a separate database on 28 Dec 2026 IST with fed source records, 10 fields, all three types (project files `field-map/proof-by-test/RESULTS.md`). The offer-document reader was replaced by a fed object and the save step was real. Lot size, P/E, profit, promoter holding and retail reserved shares showed no fault. **No test below is written yet, and none of these is fixed.**
+The production code (`561e1ed73`) was run on a separate database on 28 Dec 2026 IST with fed source records, 10 fields, all three types (project files `field-map/proof-by-test/RESULTS.md`). The offer-document reader was replaced by a fed object and the save step was real. Lot size, P/E, profit, promoter holding and retail reserved shares showed no fault. Cases 1, 2 and 5 are fixed and tested on main (D203 fix 1, `live-band-dates` and `tentative-document-dates` integration tests; not yet live). **The others have no test and are not fixed.**
 
 | # | What happens | Cause | Expected for every IPO | Test to write |
 |---|---|---|---|---|

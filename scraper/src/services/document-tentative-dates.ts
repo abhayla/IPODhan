@@ -41,40 +41,55 @@ const COLUMN: Record<string, string> = {
   creditOfSharesDate: 'credit_of_shares_date',
 };
 
-/** Same, from a repository whose update has just run: the change is what the write carried, less what it dropped. */
-export async function clearDocumentDatesAfterWrite(
-  repository: unknown,
-  ipoId: string,
-  before: Schedule,
-  written: Record<string, unknown>,
-  dropped: readonly string[]
-): Promise<void> {
-  const db = (repository as { db?: { execute(q: unknown): Promise<unknown> } }).db;
-  if (!db) return;
-  const after = Object.fromEntries(Object.entries(written).filter(([k]) => !dropped.includes(k))) as Schedule;
-  const cleared = await clearDocumentDatesOfAnOldSchedule(db, ipoId, before, after);
-  if (cleared.length > 0) logger.warn({ ipoId, cleared }, 'schedule moved: dates a document printed for the old one were removed');
+/** Same, through a repository that has just written the IPO: its cached page data is dropped with the date. */
+export async function clearDocumentDatesAfterWrite(repository: unknown, ipo: { id: string; slug?: string | null }): Promise<void> {
+  const repo = repository as { db?: Db; invalidateIpoCache?: (id: string, slug: string) => Promise<void> };
+  if (!repo.db) return;
+  const cleared = await clearDocumentDatesOfAnOldSchedule(repo.db, ipo.id);
+  if (cleared.length > 0) await repo.invalidateIpoCache?.(ipo.id, ipo.slug ?? '');
 }
 
+type Db = { execute(q: unknown): Promise<unknown> };
+
 /**
- * The close or allotment date has just moved: a date taken from a document for the old schedule is
- * removed, so the page shows awaited until a source states the new one. Exchange and admin values stay.
+ * A date taken from a document for a schedule the IPO no longer has is removed, so the page shows awaited
+ * until a source states the new one. Judged from what is stored (the document's schedule rides in the
+ * value's provenance), so a missed run is repaired by the next one. Exchange and admin values stay.
+ * Never throws: the write it follows has already committed.
  */
-export async function clearDocumentDatesOfAnOldSchedule(
-  db: { execute(q: unknown): Promise<unknown> },
-  ipoId: string,
-  before: Schedule,
-  after: Schedule
-): Promise<string[]> {
-  const moved = (['closeDate', 'allotmentDate'] as const).some((k) => {
-    const a = before[k] ? toUtcEpochDay(before[k] as string | Date) : null;
-    const b = after[k] ? toUtcEpochDay(after[k] as string | Date) : null;
-    return a !== null && b !== null && a !== b;
-  });
-  if (!moved) return [];
-  return removeDocumentSuppliedDates(
-    db as unknown as Parameters<typeof removeDocumentSuppliedDates>[0], ipoId, [...DOCUMENT_TENTATIVE_DATE_FIELDS] as Parameters<typeof removeDocumentSuppliedDates>[2], [...DOCUMENT_PATH_SOURCES]
-  );
+export async function clearDocumentDatesOfAnOldSchedule(db: Db, ipoId: string): Promise<string[]> {
+  try {
+    const res = (await db.execute(sql`
+      select f.field_name as field, f.source::text as source, f.data_lineage->'schedule' as schedule,
+             i.close_date::text as "closeDate", i.allotment_date::text as "allotmentDate",
+             d.basis_of_allotment_date::text as "basisDate"
+        from field_sources f
+        join ipos i on i.id = f.ipo_id
+        left join ipo_details d on d.ipo_id = f.ipo_id
+       where f.ipo_id = ${ipoId}::uuid and f.table_name = 'ipo_details' and f.data_lineage ? 'schedule'`)) as {
+      rows?: Array<Schedule & { field: string; source: string; schedule: Schedule }>;
+    };
+    const old = (res.rows ?? []).filter(
+      (r) =>
+        DOCUMENT_TENTATIVE_DATE_FIELDS.has(r.field) &&
+        DOCUMENT_PATH_SOURCES.has(r.source as never) &&
+        tentativeDateRefusal(r.schedule, {
+          closeDate: r.closeDate,
+          allotmentDate: r.allotmentDate,
+          basisDate: r.field === 'basisOfAllotmentDate' ? null : r.basisDate,
+        }) !== null
+    );
+    if (old.length === 0) return [];
+    const cleared = await removeDocumentSuppliedDates(
+      db as unknown as Parameters<typeof removeDocumentSuppliedDates>[0], ipoId,
+      old.map((r) => r.field) as unknown as Parameters<typeof removeDocumentSuppliedDates>[2], [...DOCUMENT_PATH_SOURCES]
+    );
+    if (cleared.length > 0) logger.warn({ ipoId, cleared }, 'schedule moved: dates a document printed for the old one were removed');
+    return cleared;
+  } catch (error) {
+    logger.warn({ ipoId, error: (error as Error).message, cause: (error as { cause?: { message?: string } }).cause?.message }, 'document dates of an old schedule: not checked, retried on the next write');
+    return [];
+  }
 }
 
 /** A Chittorgarh date that differs from the document's is flagged; the document's stays (coordinator ruling, 28 Dec). */

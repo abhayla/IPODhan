@@ -17,13 +17,16 @@ describe('breaksTimetable', () => {
   const held = { openDate: '2026-09-01', closeDate: '2026-09-03', listingDate: null, segment: 'SME' };
   const none = { openDate: undefined, closeDate: undefined, listingDate: null, segment: 'SME' };
   it('refuses a close date before the held open date', () => {
-    expect(breaksTimetable('closeDate', '2026-08-30', held, none)).toBe(true);
+    expect(breaksTimetable('closeDate', '2026-08-30', held, none, false)).toBe(true);
   });
   it('allows both dates moving together', () => {
-    expect(breaksTimetable('openDate', '2026-09-08', held, { ...none, openDate: '2026-09-08', closeDate: '2026-09-10' })).toBe(false);
+    expect(breaksTimetable('openDate', '2026-09-08', held, { ...none, openDate: '2026-09-08', closeDate: '2026-09-10' }, true)).toBe(false);
+  });
+  it('judges the held close date when the incoming one will not be stored', () => {
+    expect(breaksTimetable('openDate', '2026-09-08', held, { ...none, openDate: '2026-09-08', closeDate: '2026-09-10' }, false)).toBe(true);
   });
   it('allows any repair of a timetable that is already impossible', () => {
-    expect(breaksTimetable('closeDate', '2026-08-30', { ...held, closeDate: '2026-08-31' }, none)).toBe(false);
+    expect(breaksTimetable('closeDate', '2026-08-30', { ...held, closeDate: '2026-08-31' }, none, false)).toBe(false);
   });
 });
 

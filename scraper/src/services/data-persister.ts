@@ -2211,7 +2211,7 @@ async function upsertIPOInScope(
                 { source, evidence: options?.evidence },
                 keptValuesOmitter(existingIPO as never)
               );
-              await clearDocumentDatesAfterWrite(ipoRepository, existingIPO.id, existingIPO as any, finalData, heldDropped);
+              await clearDocumentDatesAfterWrite(ipoRepository, existingIPO);
             }
 
             // OD-131 ("Rejected = never set"): write provenance only for values this door

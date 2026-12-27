@@ -72,4 +72,13 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
     await doc(ipo);
     expect((await H.stored(env, ipo)).refund).toBe('2026-09-04');
   });
+  it('[L52] dates saved while the allotment date was blank are removed when a different one is stated later', async () => {
+    const ipo = await H.seedCg(env, t);
+    await doc(ipo);
+    expect((await H.stored(env, ipo)).basis).toBe(D.allotment);
+    await env.db.execute(sql`update ipos set allotment_date = '2026-09-04' where id = ${ipo.id}::uuid`);
+    await H.nseSource(env, ipo, { open: D.open, close: D.close });
+    const s = await H.stored(env, ipo);
+    expect({ refund: s.refund, credit: s.credit, basis: s.basis }).toEqual({ refund: null, credit: null, basis: null });
+  });
 });

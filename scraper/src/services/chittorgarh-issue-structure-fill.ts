@@ -4,7 +4,7 @@
  * upcoming issues and those closed in the last month; rows are read again daily so a changed page is followed.
  * Older issues are postponed (owner, 24 Dec 2026).
  */
-import { flagChittorgarhPageDates } from './document-tentative-dates.js';
+import { flagChittorgarhPageDates, clearDocumentDatesOfAnOldSchedule } from './document-tentative-dates.js';
 import type { Redis } from 'ioredis';
 import { sql, eq } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -295,7 +295,11 @@ export function makeIssueStructureFillDeps(args: {
     async markTried(id, at) { await redis.set(tried(id), String(at), 'EX', TRIED_MEMO_SECONDS); },
     fetchHtml: args.fetchHtml,
     pageIsOwn: makePageJudge(db, args.listPages),
-    flagDates: (ipoId, page) => flagChittorgarhPageDates(db, ipoId, page),
+    // The daily pass also removes a document date whose schedule has moved, should a write have missed it.
+    flagDates: async (ipoId, page) => {
+      await clearDocumentDatesOfAnOldSchedule(db, ipoId);
+      await flagChittorgarhPageDates(db, ipoId, page);
+    },
 
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),

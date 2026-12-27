@@ -32,7 +32,7 @@ import { gateWrite, gateStoredNewFields, gateStoredChildColumns, WriteGateRefuse
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { IPORepository } from '@ipodhan/shared';
 import { DOCUMENT_TENTATIVE_DATE_FIELDS } from '@ipodhan/shared/repositories/field-sources-repository';
-import { flagChittorgarhDate, tentativeDateRefusal } from './document-tentative-dates.js';
+import { flagChittorgarhDate, tentativeDateRefusal, clearDocumentDatesAfterWrite } from './document-tentative-dates.js';
 import { readListingSentence, toScrapedListingExchange, type DocumentListingExchange } from './listing-sentence.js';
 import { listingClaimOutranked, type ListingDocumentRef } from '../../config/listing-sentence-precedence.mjs';
 import { compareDocumentsForField, isThirdPartyCopy } from '../../config/document-field-order.mjs';
@@ -2151,6 +2151,14 @@ export async function persistFilingExtraction(
       dataLineage: {
         ...lineage,
         ...(ocrMark ? { ocr: ocrMark } : {}),
+        // The document's own schedule: the date stays only while the IPO's still matches it.
+        ...(tableName === 'ipo_details' && DOCUMENT_TENTATIVE_DATE_FIELDS.has(fieldName)
+          ? { schedule: {
+              closeDate: str(extraction, mappedField('ipos', 'closeDate')),
+              allotmentDate: str(extraction, mappedField('ipos', 'allotmentDate')),
+              basisDate: str(extraction, mappedField('ipo_details', 'basisOfAllotmentDate')),
+            } }
+          : {}),
         // The page shows a promoter holding only when its basis is known (web/lib/ipo-detail/promoter-holding-basis).
         ...(tableName === 'financial_data' && fieldName.startsWith('promoterHolding') ? { basis: 'PROMOTER_AND_GROUP' } : {}),
       },
@@ -3203,6 +3211,11 @@ export async function persistFilingExtraction(
 
   // A tentative date counts only while the IPO's schedule still matches this document, and never over
   // an exchange or admin value (or one with no recorded source).
+  // Re-read: this document's own `ipos` write may just have set the close or allotment date.
+  // A close date the IPO did not have before this document stays unknown here: it cannot vouch for itself.
+  const scheduleNow = existing.closeDate && [...DOCUMENT_TENTATIVE_DATE_FIELDS].some((c) => c in details)
+    ? ((await deps.ipoRepository.findById(ipoId)) ?? existing)
+    : existing;
   for (const col of DOCUMENT_TENTATIVE_DATE_FIELDS) {
     if (!(col in details)) continue;
     const stored = await loadStoredDetails();
@@ -3210,7 +3223,7 @@ export async function persistFilingExtraction(
       ? 'the stored row is unreadable'
       : tentativeDateRefusal(
           { closeDate, allotmentDate: str(extraction, mappedField('ipos', 'allotmentDate')), basisDate: str(extraction, mappedField('ipo_details', 'basisOfAllotmentDate')) },
-          { closeDate: existing.closeDate, allotmentDate: existing.allotmentDate, basisDate: col === 'basisOfAllotmentDate' ? null : stored.row?.basisOfAllotmentDate }
+          { closeDate: scheduleNow.closeDate, allotmentDate: scheduleNow.allotmentDate, basisDate: col === 'basisOfAllotmentDate' ? null : stored.row?.basisOfAllotmentDate }
         );
     if (!why && stored.row?.[col] !== null && stored.row?.[col] !== undefined) {
       const by = (await deps.fieldSources.findByField(ipoId, 'ipo_details', col).catch(() => null))?.source as string | undefined;
