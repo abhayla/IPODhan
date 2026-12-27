@@ -1,6 +1,7 @@
 """Tests for scripts/ci/live-value-check.py (row E-live-values-before-review). Stdlib only: no database, no network."""
 import contextlib
 import datetime as dt
+import hashlib
 import importlib.util
 import io
 import json
@@ -134,6 +135,17 @@ class Inputs(unittest.TestCase):
             for side in ('base', 'head'):
                 open(os.path.join(d, 's', f'RHP.{side}.json'), 'w').close()
             self.assertEqual(len(lvc.inputs_for(d, 's', 'RHP', True)[0]), 2)
+
+
+class Download(unittest.TestCase):
+    def test_a_cut_off_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, out = os.path.join(d, 'src'), os.path.join(d, 'out')
+            with open(src, 'wb') as fh:
+                fh.write(b'whole document')
+            url = 'file://' + src
+            self.assertIsNone(lvc.download(url, hashlib.sha256(b'whole document').hexdigest(), out))
+            self.assertIn('fingerprint differs', lvc.download(url, hashlib.sha256(b'another').hexdigest(), out))
 
 
 class Snapshot(unittest.TestCase):

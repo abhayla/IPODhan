@@ -18,6 +18,8 @@ import argparse
 import datetime as dt
 import glob
 import gzip
+import hashlib
+import http.client
 import importlib.util
 import json
 import os
@@ -434,6 +436,25 @@ def newest_documents(prov):
     return out
 
 
+def download(url, sha256, path, attempts=3):
+    """A cut-off download opens as a broken PDF, so the file must match the fingerprint the live page stores."""
+    why = None
+    for _ in range(attempts):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+            with urllib.request.urlopen(req, timeout=300) as r, open(path, 'wb') as fh:
+                shutil.copyfileobj(r, fh)
+        except (OSError, http.client.HTTPException) as e:
+            why = f'download failed: {e}'
+            continue
+        with open(path, 'rb') as fh:
+            got = hashlib.file_digest(fh, 'sha256').hexdigest()
+        if not sha256 or got == sha256:
+            return None
+        why = 'the downloaded file is not the one the live site read (fingerprint differs)'
+    return why
+
+
 def read_document(sides, reader_changed, api, doc, doc_type, sme, out_dir):
     """Run each side's own reader on the same PDF (once when the reader did not change)."""
     meta = next((d for d in api.get('documents', []) if d['id'] == doc['id']), None)
@@ -441,12 +462,9 @@ def read_document(sides, reader_changed, api, doc, doc_type, sme, out_dir):
         return 'the live page does not link this document'
     os.makedirs(out_dir, exist_ok=True)
     pdf = os.path.join(out_dir, f'{doc_type}.pdf')
-    try:
-        req = urllib.request.Request(meta['url'], headers={'User-Agent': 'Mozilla/5.0'})
-        with urllib.request.urlopen(req, timeout=300) as r, open(pdf, 'wb') as fh:
-            shutil.copyfileobj(r, fh)
-    except OSError as e:
-        return f'download failed: {e}'
+    why = download(meta['url'], meta.get('sha256'), pdf)
+    if why:
+        return why
     for side in (sides if reader_changed else sides[:1]):
         cmd = [sys.executable, os.path.join(side.dir, 'scraper', 'scripts', 'extract_filing.py'), pdf, '--doc-type', doc_type]
         p = subprocess.run(cmd + (['--sme'] if sme else []), capture_output=True, text=True, env=side.env, timeout=3600)
