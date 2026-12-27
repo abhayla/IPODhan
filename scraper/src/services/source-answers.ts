@@ -132,6 +132,7 @@ export async function recordWebAnswers(
   await recordWebCells(db, input.ipoId, input.source, input.link, fields);
 }
 
+const snake = (name: string): string => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const camel = (key: string): string => key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 
 /**
@@ -147,12 +148,18 @@ export async function recordFieldWinners(db: unknown, ipoId: string): Promise<vo
        WHERE ipo_id = ${ipoId} AND field_name IN (${sql.join(names.map((n) => sql`${n}`), sql`, `)})`)) as {
       rows: Array<{ table_name: string; row_key: string | null; field_name: string; source: string; doc_type: string | null }>;
     };
+    // A value that was cleared has no winner.
+    await run.execute(sql`
+      DELETE FROM ipo_field_winners w WHERE w.ipo_id = ${ipoId} AND w.field_name IN (${sql.join(names.map((n) => sql`${n}`), sql`, `)})
+         AND NOT EXISTS (SELECT 1 FROM field_sources f WHERE f.ipo_id = w.ipo_id AND f.table_name = w.table_name
+                          AND COALESCE(f.row_key, '') = w.row_key AND f.field_name = w.field_name)`);
     for (const f of stored.rows) {
       const type = sourceTypeForWrite(f.source, f.doc_type) ?? f.source;
       await run.execute(sql`
         INSERT INTO ipo_field_winners (ipo_id, table_name, row_key, field_name, winner_source_row_id, reason_code)
         VALUES (${ipoId}, ${f.table_name}, ${f.row_key ?? ''}, ${f.field_name},
-          (SELECT id FROM ipo_source_rows WHERE ipo_id = ${ipoId} AND source_type = ${type} ORDER BY read_at DESC LIMIT 1),
+          (SELECT id FROM ipo_source_rows WHERE ipo_id = ${ipoId} AND source_type = ${type}
+             AND fields -> ${snake(f.field_name)} ->> 'status' = 'STATED' ORDER BY read_at DESC LIMIT 1),
           ${type === 'ADMIN' ? 'ADMIN' : 'RANK'})
         ON CONFLICT (ipo_id, table_name, row_key, field_name) DO UPDATE
           SET winner_source_row_id = EXCLUDED.winner_source_row_id, reason_code = EXCLUDED.reason_code, decided_at = now()`);

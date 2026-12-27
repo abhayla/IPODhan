@@ -164,5 +164,6 @@ export function priceBandFailsCheck(floor: unknown, cap: unknown): boolean {
   const min = Number(floor);
   const max = Number(cap);
   if (!(min > 0) || !(max > 0)) return false;
-  return max < min || max * 100 > min * 120;
+  // Compared in paise: 14.25 to 17.10 is exactly 120% and must not fail on a float.
+  return max < min || Math.round(max * 100) * 100 > Math.round(min * 100) * 120;
 }

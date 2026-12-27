@@ -2661,7 +2661,9 @@ export async function persistFilingExtraction(
     if (storedEmpty) continue;
     const same = normalizeReceiptValue(stored) === normalizeReceiptValue(iposCandidate[col]);
     if (!same && (await supersedesStored(col, stored))) continue;
-    if (!same && (await ownersOrderPrefersDocument({ ipoId, column: col, incomingDocType: options.docType, priorOf: () => deps.fieldSources.findByField(ipoId, 'ipos', col) }))) continue;
+    // A list shorter than the stored one may be a cut read, so it never replaces it (cover-column-supersede).
+    const cut = Array.isArray(stored) && (!Array.isArray(iposCandidate[col]) || (iposCandidate[col] as unknown[]).length < stored.length);
+    if (!same && !cut && (await ownersOrderPrefersDocument({ ipoId, column: col, incomingDocType: options.docType, priorOf: () => deps.fieldSources.findByField(ipoId, 'ipos', col) }))) continue;
     delete iposCandidate[col];
     skippedLowerPriority.push(
       same

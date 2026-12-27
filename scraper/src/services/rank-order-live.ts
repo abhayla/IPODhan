@@ -10,6 +10,7 @@ import {
   HOLDING_DOCUMENT_TYPES,
   isHeldField,
   orderPlanSources,
+  priceBandFailsCheck,
   rankOrderHoldEnabled,
   rankOrderMode,
   type OrderContext,
@@ -223,4 +224,40 @@ export async function ownersOrderPrefersDocument(
     logger.error({ ipoId: input.ipoId, field: input.column, cause: error instanceof Error ? error.message : String(error) }, '[rank-order] cannot read the stored source; keeping the shown value');
     return false;
   }
+}
+
+/**
+ * D14, D202 for the field-by-field walk: an answer that cannot be true beside what is stored is a failed check, so
+ * the next source in the order is asked. A band end is judged against the other end, a refund or credit date
+ * against the close date.
+ */
+export function failingWalkAnswer(
+  fieldName: string,
+  value: unknown,
+  stored: { floor?: unknown; cap?: unknown; closeDate?: unknown },
+): string | null {
+  const name = fieldName.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+  if (name === 'price_range_min' && priceBandFailsCheck(value, stored.cap)) return 'the floor does not fit the stored cap';
+  if (name === 'price_range_max' && priceBandFailsCheck(stored.floor, value)) return 'the cap does not fit the stored floor';
+  const close = String(stored.closeDate ?? '').slice(0, 10);
+  if ((name === 'initiation_of_refunds_date' || name === 'credit_of_shares_date') && close && String(value).slice(0, 10) <= close) {
+    return 'the date is on or before the close date';
+  }
+  return null;
+}
+
+export function checkingFetchers<F extends (...args: any[]) => Promise<any>>(
+  dbx: { execute: (q: any) => Promise<any> },
+  fetchers: Record<string, F>,
+  env: Record<string, string | undefined> = process.env,
+): Record<string, F> {
+  return Object.fromEntries(Object.entries(fetchers).map(([source, fetch]) => [source, (async (...args: Parameters<F>) => {
+    const answer = await fetch(...args);
+    if (rankOrderMode(env) !== 'on' || source === 'DOC' || answer?.outcome !== 'SUPPLIED' || answer.credited) return answer;
+    const [ipoId, , , fieldName] = args as unknown as string[];
+    if (!/price_?[rR]ange|refunds|credit_?[oO]f/.test(fieldName)) return answer;
+    const res = await dbx.execute(sql`SELECT price_range_min AS floor, price_range_max AS cap, close_date::text AS "closeDate" FROM ipos WHERE id = ${ipoId}`);
+    const reason = failingWalkAnswer(fieldName, answer.value, (Array.isArray(res) ? res : res.rows)?.[0] ?? {});
+    return reason ? { outcome: 'CHECK_FAILED', reason } : answer;
+  }) as F]));
 }

@@ -353,7 +353,15 @@ export function planIssueStructureFill(
   const close = String(stored.ipos.closeDate ?? '').slice(0, 10);
   const impossible = (g: Group) => rankOrderMode() === 'on' && close !== '' && (g.name === 'refund date' || g.name === 'credit date')
     && typeof g.columns[0].value === 'string' && g.columns[0].value.slice(0, 10) <= close;
-  for (const group of groups) if (!impossible(group)) planGroup(group, stored, last, plan);
+  for (const group of groups) {
+    if (!impossible(group)) { planGroup(group, stored, last, plan); continue; }
+    // This job's own impossible date, saved earlier, is cleared.
+    const column = group.columns[0].column;
+    const held = stored.details?.[column];
+    if (String(held ?? '').slice(0, 10) !== '' && String(held).slice(0, 10) <= close && isMine(stored, last, group.table, column, held)) {
+      plan.ipo_details[column] = null;
+    }
+  }
 
   const website = pickCompanyWebsite(page.websites, stored.ipos.companyName);
   const held = stored.ipos.companyWebsite;
