@@ -22,6 +22,14 @@ on:
         description: 'Database name the tool must see when apply=true (staging: ipodhan_staging)'
         type: string
         default: ipodhan_staging
+      latest_only:
+        description: 'Only the latest reading of each IPO (the one readers see)'
+        type: boolean
+        default: false
+      slugs:
+        description: 'Only these IPOs (comma-separated slugs; empty = all)'
+        type: string
+        default: ''
 
 concurrency:
   group: deploy-linux-${{ inputs.slot }}
@@ -55,6 +63,9 @@ jobs:
           APPLY: ${{ inputs.apply }}
           EXPECT_DB: ${{ inputs.expect_db }}
           ROOT: /var/www/ipodhan
+          LATEST_ONLY: ${{ inputs.latest_only }}
+          SLUGS: ${{ inputs.slugs }}
+          OUT: ${{ runner.temp }}/unread-category-zero-${{ inputs.slot }}-${{ github.run_id }}.csv
         run: |
           set -euo pipefail
           if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
@@ -63,7 +74,13 @@ jobs:
             || { echo "REFUSED: served release has no repair-unread-category-zero.ts (deploy it to this slot first)"; exit 1; }
           ENV_FILE="$RELEASE/web/.env.local"
           [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
-          echo "slot=$SLOT release=$RELEASE apply=$APPLY"
+          echo "slot=$SLOT release=$RELEASE apply=$APPLY latest_only=$LATEST_ONLY slugs=$SLUGS"
+          [[ "$SLUGS" =~ ^[a-z0-9,-]*$ ]] || { echo "REFUSED: slugs may hold only a-z, 0-9, hyphen and comma"; exit 1; }
+          grep -q -- "--latest-only" "$RELEASE/scraper/scripts/repair-unread-category-zero.ts" \
+            || { echo "REFUSED: the served release has the old tool, which cannot prove a zero false (deploy first)"; exit 1; }
+          EXTRA=(--out="$OUT")
+          if [ "$LATEST_ONLY" = "true" ]; then EXTRA+=(--latest-only); fi
+          if [ -n "$SLUGS" ]; then EXTRA+=(--slugs="$SLUGS"); fi
           cd "$RELEASE/scraper"
           (
             set -a
@@ -72,9 +89,18 @@ jobs:
             [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
             if [ "$APPLY" = "true" ]; then
               ALLOW=""; [ "$SLOT" = "prod" ] && ALLOW="--allow-prod"
-              npx tsx scripts/repair-unread-category-zero.ts --apply --expect-db "$EXPECT_DB" $ALLOW
+              npx tsx scripts/repair-unread-category-zero.ts --apply --expect-db "$EXPECT_DB" $ALLOW "${EXTRA[@]}"
             else
               DRY_DB="ipodhan_staging"; [ "$SLOT" = "prod" ] && DRY_DB="ipodhan"
-              npx tsx scripts/repair-unread-category-zero.ts --expect-db "$DRY_DB"
+              npx tsx scripts/repair-unread-category-zero.ts --expect-db "$DRY_DB" "${EXTRA[@]}"
             fi
           )
+
+      - name: Keep the full cell list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unread-category-zero-${{ inputs.slot }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/unread-category-zero-${{ inputs.slot }}-${{ github.run_id }}.csv
+          if-no-files-found: warn
+          retention-days: 30
