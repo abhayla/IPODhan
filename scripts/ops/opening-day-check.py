@@ -8,9 +8,13 @@ The advert is read independently of the site's own reader: pdftotext, and script
 (beside this file, or --ocr) when the newspaper PDF has no readable text. OCR needs rapidocr-onnxruntime and
 pypdfium2 in the Python that runs this.
 
-A line says one of: OK; DIFFERS (the advert prints a close but different figure, another name or date, or something
+An amount or a P/E is compared only with the figure the advert prints for it: the fresh issue, offer for sale or total
+row of the offer table (or the '(the "Fresh Issue")' definition), and the P/E at the lower or upper end of the price
+band; a date only with the first date after its own label.
+
+A line says one of: OK; DIFFERS (the advert prints another figure for that label, another name or date, or something
 the page lacks: read the advert before correcting anything, OCR can drop digits); BLANK (the page shows nothing though
-the advert prints it); NOT CHECKED (with the reason; a figure the advert does not print at all lands here). The last line is the count:
+the advert prints it); NOT CHECKED (with the reason; a figure whose label is not found lands here). The last line is the count:
     OPENING_DAY ipos=N differs=N blank=N not_checked=N
 """
 import argparse, datetime, difflib, html, io, json, os, re, subprocess, sys, tempfile, urllib.parse, urllib.request, zipfile
@@ -20,6 +24,17 @@ SITE = "https://ipodhan.com"
 MONTHS = "JANUARY FEBRUARY MARCH APRIL MAY JUNE JULY AUGUST SEPTEMBER OCTOBER NOVEMBER DECEMBER".split()
 REGIONAL = re.compile(r"jansatta|hindi|navshakti|marathi|gujarati|sandesh|loksatta|navakal|mumbai.?lakshadeep", re.I)
 ENGLISH = re.compile(r"express|standard|mint|english|times", re.I)
+# the next timetable entry: a date printed after it belongs to it, not to the label before
+NEXT_LABEL = re.compile(r"OPENSON|CLOSESON|OPENINGDATE|CLOSINGDATE|BASISOFALLOTMENT|REFUNDS|CREDITOF|COMMENCEMENT")
+AMOUNT_LABELS = {"fresh issue": r"FRESH ?ISSUE", "offer for sale": r"OFFER ?FOR ?SALE",
+                 "issue size": r"TOTAL ?(?:OFFER|ISSUE)(?: ?SIZE)?"}
+DEFINED_AS = {"fresh issue": r"FRESH ?ISSUE", "offer for sale": r"OFFER ?FOR ?SALE", "issue size": r"(?:OFFER|ISSUE)"}
+UNITS = {"CRORE": 1, "LAKH": 100, "LAC": 100, "MILLION": 10}  # printed units in one crore
+UNIT = r"(CRORE|LAKH|LAC|MILLION)S?"
+ENDS = {"FLOORPRICE": "floor", "LOWEREND": "floor", "CAPPRICE": "cap", "UPPEREND": "cap"}
+END = "|".join(ENDS)
+# a price is also quoted as "N times the face value" or "N times the weighted average cost": neither is a P/E
+NOT_PE = r"(?!(?:OF{0,2})?THE(?:FACE|WEIGHTED|WACA))"
 
 
 def fetch(url):
@@ -102,15 +117,40 @@ class Advert:
                         re.finditer(r"(?<![\d.])(\d[\d,]*(?:\.\d+)?)(\s*CRORE)?", self.text)
                         if "," in m[1] or "." in m[1] or m[2]]
 
-    def crores(self):
-        """Every printed number read as a rupee crore amount: as crore, lakh or million."""
-        return [n / scale for n, crore in self.numbers for scale in ((1,) if crore else (10, 100))]
+    def amounts(self, field):
+        """Rupee crore figures the advert prints for this label: its row of the offer table, or the sum it defines."""
+        out = []
+        for m in re.finditer(AMOUNT_LABELS[field] + r"(?: ?SIZE)?(?![A-Z])([^A-Z]{0,90})", self.text):
+            row = re.findall(r"(?<![\d,.])\d[\d,]*\.\d{2}(?![\d.])", m[1])
+            units = re.findall(UNIT, self.text[max(0, m.start() - 400):m.start()])
+            # floor then cap: the page shows the figure at the cap price; a row read with one figure proves neither
+            if len(row) >= 2 and units:
+                out.append(float(row[-1].replace(",", "")) / UNITS[units[-1]])
+        definition = (r"(\d[\d,]*(?:\.\d+)?) ?" + UNIT + r"[^()]{0,40}\( ?(?:THE ?)?[\"'\u201c]? ?" + DEFINED_AS[field]
+                      + r"[\"'\u201d]? ?\)")
+        out += [float(n.replace(",", "")) / UNITS[unit] for n, unit in re.findall(definition, self.text)]
+        return out
 
-    def size_crores(self):
-        """The crore readings printed beside the words for the offer's size: only these can be a near miss."""
-        near = " ".join(self.text[max(0, m.start() - 100):m.end() + 400] for m in
-                        re.finditer(r"FRESH ?ISSUE|OFFER ?FOR ?SALE|(?:ISSUE|OFFER) ?SIZE", self.text))
-        return Advert(near).crores() if near and near != self.text else []
+    def pe(self):
+        """{'floor': {..}, 'cap': {..}}: the P/E printed for each end of the price band."""
+        out, text = {"floor": set(), "cap": set()}, self.tight
+        both = (rf"(UPPER|LOWER)END(?:OFTHEPRICEBAND)?AND(?:THE)?(?:UPPER|LOWER)END[^\d]{{0,30}}?IS"
+                rf"(\d+(?:\.\d+)?)TIMESAND(\d+(?:\.\d+)?)TIMES{NOT_PE}")
+        single = (rf"({END})((?:(?!TIMES|{END}).){{0,80}}?)(?:IS|ASHIGHAS)(\d+(?:\.\d+)?)TIMES{NOT_PE}")
+
+        def about_earnings(m):
+            return re.search(r"PRICE(?:TO|/|-)?(?:TO)?EARNING|P/E", text[max(0, m.start() - 500):m.end() + 500])
+
+        for m in re.finditer(both, text):
+            if about_earnings(m):
+                first, second = ("cap", "floor") if m[1] == "UPPER" else ("floor", "cap")
+                out[first].add(float(m[2]))
+                out[second].add(float(m[3]))
+        text_left = re.sub(both, lambda m: "#" * len(m[0]), text)  # its second half would read as the wrong end
+        for m in re.finditer(single, text_left):
+            if about_earnings(m):
+                out[ENDS[m[1]]].add(float(m[3]))
+        return out
 
     def printed(self):
         return [n for n, _ in self.numbers]
@@ -126,13 +166,20 @@ class Advert:
                    for m in re.finditer(re.escape(core[:6]), letters))
 
     def dates_after(self, label):
-        """(day, month) pairs printed shortly after a label."""
+        """(day, month) of the first date printed after each occurrence of a label."""
         out = set()
         for m in re.finditer(label, self.tight):
+            if "ANCHOR" in self.tight[max(0, m.start() - 25):m.start()]:
+                continue  # the anchor investors' day, not the public's
             window = self.tight[m.end():m.end() + 70]
-            for month_number, month in enumerate(MONTHS, 1):
-                out |= {(int(d), month_number) for d in re.findall(month + r"(\d{1,2})(?!\d)", window)}
-                out |= {(int(d), month_number) for d in re.findall(r"(?<!\d)(\d{1,2})(?:ST|ND|RD|TH)?" + month, window)}
+            next_label = NEXT_LABEL.search(window)
+            window = window[:next_label.start()] if next_label else window
+            found = [(hit.start(), int(hit[1]), month_number)
+                     for month_number, month in enumerate(MONTHS, 1)
+                     for pattern in (month + r"(\d{1,2})(?!\d)", r"(?<!\d)(\d{1,2})(?:ST|ND|RD|TH)?" + month)
+                     for hit in re.finditer(pattern, window)]
+            if found:
+                out.add(min(found)[1:])
         return out
 
 
@@ -155,18 +202,13 @@ def check(page, advert_source):
     def unchecked(field, shown, why):
         out.append((field, "NOT CHECKED", shown or "-", why))
 
-    def figure(field, value, candidates, shown, exact=0.0, close=None, within=0.02):
-        """OK on an exact match; DIFFERS on a near miss among `close`, which is what a wrong value looks like."""
-        if any(abs(c - value) <= exact + 1e-9 for c in candidates):
-            add(field, True, shown)
-            return
-        near = sorted({round(c, 2) for c in (candidates if close is None else close)
-                       if value and abs(c - value) <= abs(value) * within},
-                      key=lambda c: abs(c - value))
-        if near:
-            add(field, False, shown, "advert prints " + ", ".join(f"{c:g}" for c in near[:3]))
+    def labelled(field, value, candidates, shown):
+        """OK or DIFFERS against the figures printed for this label alone; NOT CHECKED when none was found."""
+        if not candidates:
+            unchecked(field, shown, "no figure found beside its label in the advert")
         else:
-            unchecked(field, shown, "the advert does not print this figure")
+            add(field, any(abs(c - value) <= 0.005 + 1e-9 for c in candidates), shown,
+                "advert prints " + ", ".join(f"{c:g}" for c in sorted({round(c, 2) for c in candidates})[:3]))
 
     def value(field, label, printed=None):
         """The page line under a label; records BLANK or NOT CHECKED itself and returns None then."""
@@ -198,7 +240,7 @@ def check(page, advert_source):
             unchecked("lot size", lot, "no lot size read from the advert")
 
     # "Opens Mon 28 Dec" lines of the timetable
-    for field, prefix, label in (("open date", "Opens", r"(?<!AND)OPENSON"), ("close date", "Closes", r"(?<!AND)CLOSESON"),
+    for field, prefix, label in (("open date", "Opens", r"(?:BID|OFFER|ISSUE)OPENSON"), ("close date", "Closes", r"(?:BID|OFFER|ISSUE)CLOSESON"),
                                  ("allotment date", "Allotment", r"BASISOFALLOTMENT"), ("refund date", "Refunds", r"REFUNDS"),
                                  ("credit date", "Shares credited", r"CREDITOF"),
                                  ("listing date", "Listing", r"COMMENCEMENTOFTRADING")):
@@ -223,13 +265,16 @@ def check(page, advert_source):
                 unchecked(field, shown, "not a crore amount")
             continue
         v = amounts[field] = float(m[1].replace(",", ""))
-        crores = a.crores()
-        parts = [amounts.get(k) for k in ("fresh issue", "offer for sale")]
-        if field == "issue size" and None not in parts and abs(sum(parts) - v) < 0.011 \
-                and all(any(abs(c - p) <= 0.005 + 1e-9 for c in crores) for p in parts):
-            add(field, True, shown)  # the advert prints both parts, and they add up
-        else:
-            figure(field, v, crores, shown, exact=0.005, close=a.size_crores(), within=0.005)
+        printed = a.amounts(field)
+        if field == "issue size" and not printed:
+            # no total row: the whole issue is its one part, or the sum of the two
+            if re.search(r"NOFRESHISSUE", a.tight):
+                printed = a.amounts("offer for sale")
+            elif re.search(r"NOOFFERFORSALE|ENTIRE(?:ISSUE|OFFER)CONSTITUTESFRESHISSUE", a.tight):
+                printed = a.amounts("fresh issue")
+            else:
+                printed = [f + o for f in a.amounts("fresh issue") for o in a.amounts("offer for sale")]
+        labelled(field, v, printed, shown)
 
     reservation = re.search(r"\nIssue reservation\n(.*?)\nIPO lot size(?:\n|$)", joined, re.S)
     reservation = reservation[1] if reservation else ""
@@ -248,15 +293,20 @@ def check(page, advert_source):
         add("employee reservation", re.search(r"employee", reservation, re.I), "listed" if re.search(r"employee", reservation, re.I) else "not listed",
             "the advert has an employee reservation portion")
 
-    ratios = set()
-    for pattern in (r"Price-to-Earnings \(P/E\)[^\n]*\n([^\n]*x[^\n]*)", r"\nP/E ratio, FY\d{4}[^\n]*?((?:[\d.]+x\*?\s*)+)",
-                    r"is priced at ([\d.]+x) earnings"):
+    ratios = {}  # (page figure, the ends of the price band it may be for), in page order
+    for pattern, lone in ((r"Price-to-Earnings \(P/E\)[^\n]*\n([^\n]*x[^\n]*)", ("floor", "cap")),
+                          (r"\nP/E ratio, FY\d{4}[^\n]*?((?:[\d.]+x\*?\s*)+)", ("floor", "cap")),
+                          (r"is priced at ([\d.]+x) earnings", ("cap",))):
         for found in re.findall(pattern, joined):
-            ratios |= set(re.findall(r"(\d+(?:\.\d+)?)x", found))
+            shown = re.findall(r"(\d+(?:\.\d+)?)x", found)
+            # two figures side by side are floor then cap, as the page prints the price band
+            for i, r in enumerate(shown):
+                ratios[r, (("floor", "cap")[i],) if len(shown) == 2 else lone] = None
     if not ratios:
         unchecked("P/E", None, "no P/E on the page")
-    for r in sorted(ratios, key=float):
-        figure("P/E", float(r), a.printed(), r + "x")
+    by_end = a.pe()
+    for r, ends in ratios:
+        labelled("P/E", float(r), sorted(set().union(*(by_end[e] for e in ends))), r + "x")
 
     registrar = value("registrar", "Registrar to the issue")
     registrar = registrar and re.sub(r"^M/s\.? *| · SEBI reg.*$", "", registrar)
@@ -274,8 +324,11 @@ def check(page, advert_source):
         shown = value(field, label, printed=r"POST-?(OFFER|ISSUE)SHAREHOLDING")
         m = shown and re.match(r"([\d.]+) ?%", shown)
         if m:
-            # an advert is full of percentages, so a close one proves nothing about this one
-            figure(field, float(m[1]), a.printed(), shown, close=[])
+            # an advert is full of percentages, so a different one proves nothing about this one
+            if any(abs(n - float(m[1])) <= 1e-9 for n in a.printed()):
+                add(field, True, shown)
+            else:
+                unchecked(field, shown, "the advert does not print this figure")
     value("market cap", "Market cap", printed=r"MARKETCAPITALI[SZ]ATION")
     return out
 
