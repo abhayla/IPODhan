@@ -1,0 +1,12 @@
+{
+  "class_id": "a stored reading with totals is treated as complete although its category parts were never read",
+  "feature": "subscription table of every IPO (mainboard, NSE SME, BSE SME), open, closed and listed",
+  "symptom": "26 of 56 current IPOs show blank shares offered or bid by category (26 Dec 2026): rows stored before the count columns kept, because the final pass compared totals only; NSE SME bids read from a table that states 0 offered and omits individual investors",
+  "first_seen": "2026-12-26 -- check-and-fix loop round 1 (D125), cause 8",
+  "fix_prs": "claude/subscription-share-counts",
+  "detection_check": "nightly page check lists blank subscription count cells per IPO; no dedicated id-level check yet",
+  "status": "fixed-unproven",
+  "spec_ref": [
+    "§2.1"
+  ]
+}

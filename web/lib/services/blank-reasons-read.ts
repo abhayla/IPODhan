@@ -25,11 +25,15 @@ import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/ex
 
 const STATED_ABSENCE: ReadonlySet<string> = new Set(staged.reasons.map((r) => r.reason));
 
+// scraper/scripts/anchor_portion_statement.py.
+const NO_ANCHOR_REASON = 'offer_has_no_anchor_portion';
+
 /** Stated reasons that mean there is nothing to state, rather than something left out. */
 const NOTHING_TO_STATE: ReadonlySet<string> = new Set([
   'no_fresh_issue_pure_offer_for_sale',
   'not_ascertainable_loss',
   'promoters_issuer_states_no_identifiable_promoter',
+  NO_ANCHOR_REASON,
 ]);
 
 const OFFER_TERMS: ReadonlySet<string> = new Set(['PRICE_BAND_AD', 'RHP', 'PROSPECTUS']);
@@ -43,6 +47,7 @@ const FEEDS: Readonly<Record<string, readonly BlankFieldKey[]>> = {
   'ipos.lotSize': ['ipos.lotSize', 'ipos.minInvestment'],
   'ipos.listingExchange': ['ipos.listingExchanges'],
   'ipo_details.leadManagers': ['ipos.leadManagers'],
+  'ipo_details.anchorSharesOffered': ['anchor'],
   'peer_companies.companyName': ['peers'],
   'promoters.name': ['promoters', 'promoterHolding'],
   'ipo_risk_factors.heading': ['riskFactors'],
@@ -72,6 +77,7 @@ export function blankEvidence(rows: EvidenceRows) {
   const valueNotApplicable = new Set<string>();
   const unconfirmed = new Set<string>();
   const filingDisagrees = new Map<string, number>();
+  let noAnchorStated = false;
   const usable = rows.documents.filter(
     (d) => FINAL_DOCUMENTS.has(d.type) && d.extractionStatus === 'COMPLETED' && d.isActive !== false
   );
@@ -101,6 +107,7 @@ export function blankEvidence(rows: EvidenceRows) {
     if (!STATED_ABSENCE.has(reason) || !readByCurrentReader(f.documentId)) continue;
     const target = NOTHING_TO_STATE.has(reason) ? valueNotApplicable : statedAbsent;
     for (const k of fieldsFor(column)) target.add(k);
+    if (reason === NO_ANCHOR_REASON) noAnchorStated = true;
   }
 
   for (const p of rows.plan) {
@@ -113,7 +120,7 @@ export function blankEvidence(rows: EvidenceRows) {
   for (const f of rows.failures) {
     if (refusedColumns([f]).size > 0) for (const k of fieldsFor(`${f.tableName}.${f.fieldName}`)) if (unconfirmed.has(k)) refused.add(k);
   }
-  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees };
+  return { statedAbsent, valueNotApplicable, unconfirmed, refused, filingDisagrees, noAnchorStated };
 }
 
 /**
@@ -138,10 +145,12 @@ export function valueRules(i: {
 const EXCHANGES: ReadonlySet<string> = new Set(['NSE', 'BSE']);
 
 /**
- * A fixed-price issue has no anchor round. Said only when an exchange gave the type and nothing casts
- * doubt on it: no exchange says otherwise and the stored prices are not a band.
+ * A fixed-price issue has no anchor round. Said only when an exchange gave the type, or an offer document did
+ * and the RHP or prospectus is on file, and nothing casts doubt on it: no exchange says otherwise and the
+ * stored prices are not a band.
  */
-export function fixedPriceByExchange(i: {
+export function fixedPriceStated(i: {
+  finalDocumentFiled?: boolean;
   issueType: string | null;
   priceMin: number | null;
   priceMax: number | null;
@@ -152,7 +161,23 @@ export function fixedPriceByExchange(i: {
   const witnesses = (Array.isArray(i.provenance.witnesses) ? i.provenance.witnesses : []) as Array<{ source?: string; value?: unknown } | null>;
   const answers = witnesses.filter((w) => w && EXCHANGES.has(String(w.source)) && w.value !== null && w.value !== undefined);
   if (answers.some((w) => !String(w?.value).includes('FIXED_PRICE'))) return false;
-  return EXCHANGES.has(i.provenance.source) || answers.length > 0;
+  if (EXCHANGES.has(i.provenance.source) || answers.length > 0) return true;
+  // 'DRHP' is the source every offer document writes under (scraperSourceForDocType).
+  return i.provenance.source === 'DRHP' && i.finalDocumentFiled === true;
+}
+
+/**
+ * No shares are set aside for employees, so there is no discount. Proven only by a category reading
+ * whose QIB, NII and retail shares add up to everything offered: an employee quota would be short.
+ */
+export function noEmployeePortionByExchange(subscriptions: ReadonlyArray<unknown>): boolean {
+  const readings = subscriptions.map((reading) => (reading ?? {}) as Record<string, unknown>);
+  // One reading with an employee figure is doubt enough, whatever the others add up to.
+  if (readings.some((r) => Number(r.employeeSharesOffered) > 0 || r.employeeSubscription != null)) return false;
+  return readings.some((r) => {
+    const [qib, nii, retail, total] = [r.qibSharesOffered, r.niiSharesOffered, r.retailSharesOffered, r.sharesOffered].map(Number);
+    return qib > 0 && nii > 0 && retail > 0 && qib + nii + retail === total;
+  });
 }
 
 export function typeNotApplicableFields(ipo: ApplicabilityIpo): Set<string> {
@@ -331,7 +356,8 @@ export async function loadBlankReasons(
     if (!evidence.refused.has(k)) evidence.unconfirmed.delete(k);
   }
   if (
-    fixedPriceByExchange({
+    fixedPriceStated({
+      finalDocumentFiled: (ipo.documents ?? []).some((doc) => FINAL_DOCUMENTS.has(String((doc as Row).type))),
       issueType: (d.issueType as string | null) ?? null,
       priceMin: num(row.priceRangeMin),
       priceMax: num(row.priceRangeMax),
@@ -339,6 +365,12 @@ export async function loadBlankReasons(
     })
   ) {
     evidence.valueNotApplicable.add('anchor');
+  }
+  if (
+    !filled(num(d.employeeSharesOffered)) && !filled(num(d.maxEmployeeSubscription)) &&
+    noEmployeePortionByExchange(ipo.subscriptions ?? [])
+  ) {
+    evidence.valueNotApplicable.add('ipo_details.employeeDiscount');
   }
   const day = (v: unknown): string | null => (v ? String(v instanceof Date ? istDayIso(v) : v).slice(0, 10) : null);
   if (evidenceUnread) for (const k of Object.keys(has)) evidence.unconfirmed.add(k);

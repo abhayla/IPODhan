@@ -804,15 +804,15 @@ Per field: meaning, source order, document and first known time, backup and limi
 #### `pe` P/E
 - **Means:** Upper price / latest full-year diluted EPS, computed at read time.
 - **Printed or calculated:** Calculable: upper price / diluted EPS of the latest full year (same basis as the statements), on the filing's weighted diluted count. Loss or missing EPS → not shown. Code: `valuation.ts:187-197`; after-issue version `valuation.ts:140-153` uses shares after the issue.
-- **Order:** Worked out; else the printed P/E (OD-331)
+- **Order:** The printed P/E when our calculation agrees with it within 1% (OD-391); our calculation when nothing is printed; the printed one alone when there is no diluted EPS (OD-331).
 - **Read from; first known:** Computed; backup is the P/E the advert or RHP prints at the upper price, on diluted EPS.
 - **Backup:** CG P/E is never shown (PR 2268).
 - **Checks:** No P/E on loss, on diluted EPS under Rs 1 (OD-343), above 1,000, or when it disagrees with the printed one.
-- **Edge cases:** Loss → blank with reason. Two different figures on one page (Oswal 65.36 vs 65.33) → one must win.
+- **Edge cases:** Loss → blank with reason. EPS is printed to two decimals, so our division can differ from the printed P/E: Oswal Cables prints 69.25x at Rs 106 and 65.33x at Rs 100, and 106 / 1.53 gives 69.28x. Expected: the page shows 69.25x and 65.33x everywhere, with no "calculated" mark. Test: `valuation.test.ts`, "a printed P/E that agrees is the figure served".
 - **Blank means:** Not applicable for loss; else our failure.
 - **By type:** Same on all three.
 - **State:** Live on prod. Blank without proof: Main 8/32, NSE SME 5/13, BSE SME 7/11.
-- **Left:** Fix the double P/E on Oswal.
+- **Left:** Nothing for Oswal after OD-391 is live.
 
 #### `debtToEquity` Debt to equity (page tile; not in the page check list)
 - **Means:** Borrowings / equity, as printed.

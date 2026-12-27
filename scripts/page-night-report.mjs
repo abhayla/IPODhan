@@ -39,6 +39,8 @@ const values = a['value-outcome'] === 'failure' ? valueCheck(null) : valueCheck(
 const pageProblems = problems(previous, current);
 if (a['baseline-lost']) pageProblems.push(a['baseline-lost']);
 const bad = [...pageProblems];
+const anchorProblems = (current?.results ?? []).flatMap((r) => (r.anchorList ?? []).map((p) => `${r.slug}: ${p}`));
+if (anchorProblems.length) bad.push(`${anchorProblems.length} anchor table problem(s)`);
 if (a['value-outcome'] === 'failure') bad.push('the value comparison did not finish cleanly');
 else if (a['value-outcome'] && values.state !== 'checked') bad.push(`values were not checked: ${values.why}`);
 const diff = current ? compare(previous, current) : null;
@@ -57,6 +59,7 @@ const result = {
   // Carried across a night the value check failed, so a value that went wrong then still gets its row.
   seenFlags: values.state === 'checked' ? values.flagged : (before?.seenFlags ?? null),
   values,
+  anchorProblems,
   notLive: notLive(a['prod-sha']),
   switches,
 };
@@ -73,6 +76,7 @@ const md = [
   '', '## Filled', ...list(diff?.filled, (c) => `${c.slug}: ${c.field}`),
   '', '## Stored values that changed', ...list(diff?.changed, (c) => `${c.slug}: ${c.key} ${c.from.slice(0, 60)} -> ${String(c.to).slice(0, 60)}`),
   '', '## New failures (tracker rows)', ...list(result.newRows, (r) => `${r.id}: ${r.title}: ${r.newIpos.join(', ')}`),
+  '', '## Anchor investor tables', ...list(result.anchorProblems, (p) => p),
   '', '## Values against exchange and filing',
   ...(values.state === 'checked'
     ? [`- ${Object.entries(values.verdicts).map(([k, v]) => `${k} ${v}`).join(', ')}. Only "matches" is confirmed. No readable offer document for ${values.ipoWithoutDocument} IPOs; ${values.secondOpinionPages} comparison pages read.`, ...list(values.flagged, (r) => `${r.slug}: ${r.key} ${r.verdict}, shows ${r.shown} (${r.source}: ${r.note})`)]

@@ -31,7 +31,8 @@ describe('calculated fields and sellers source', () => {
 
   it('names Chittorgarh for its rows and the offer document otherwise', () => {
     const cg = render(<SellingShareholders sellers={sellers} fromChittorgarh />);
-    expect(cg.getByText('Names and figures from Chittorgarh.')).toBeTruthy();
+    expect(cg.getByText('These names and figures are not from the offer document.')).toBeTruthy();
+    expect(cg.queryByText(/Chittorgarh/)).toBeNull();
     cg.unmount();
     expect(render(<SellingShareholders sellers={sellers} />).getByText('From the offer document.')).toBeTruthy();
   });

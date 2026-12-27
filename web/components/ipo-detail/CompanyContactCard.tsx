@@ -6,6 +6,7 @@
 'use client';
 
 import React from 'react';
+import { formatCompanyAddress } from '@/lib/ipo-detail/company-address';
 import { Phone, Mail, MapPin, ExternalLink } from 'lucide-react';
 import type { IpoDetails } from '@/lib/db/types';
 
@@ -56,15 +57,7 @@ export function CompanyContactCard({
     );
   }
 
-  // Format full address
-  const addressParts = [
-    ipoDetails.companyAddress,
-    ipoDetails.companyCity,
-    ipoDetails.companyState,
-    ipoDetails.companyPincode,
-  ].filter(Boolean);
-
-  const fullAddress = addressParts.join(', ');
+  const fullAddress = formatCompanyAddress(ipoDetails) ?? '';
 
   return (
     <div className="rounded-lg border border-border bg-card p-6 shadow-sm">

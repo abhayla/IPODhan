@@ -68,6 +68,8 @@ export interface SubscriptionDashboardProps {
   finality?: SubscriptionFinality;
   /** Categories of the latest snapshot that no exchange gave (OD-319), as the table names them. */
   chittorgarhCategories?: string[];
+  /** A fixed-price offer: individual and other investors, no QIB/sNII/bNII parts. */
+  fixedPrice?: boolean;
   /** The issue's price band; two different prices mean the exchange's shares on offer are counted at the lower one. */
   priceBand?: { min: number; max: number } | null;
   /** Historical subscription data */
@@ -110,6 +112,7 @@ export interface OverallSubscriptionChartProps {
   className?: string;
   /** What the individual category is called (SME two-lot issues: "Individual"). */
   individualLabel?: string;
+  otherLabel?: string;
 }
 
 /**

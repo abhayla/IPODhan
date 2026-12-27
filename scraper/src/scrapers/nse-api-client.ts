@@ -24,6 +24,9 @@ import { canonicalNseSeries } from '../utils/nse-series.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { scrapeSecurityTypeFromWebsite, batchScrapeSecurityTypes } from './nse-security-type-scraper.js';
 import {
+  isSmeActiveCategory,
+  transformSmeBidDetails,
+  type NSESmeDetailPayload,
   transformActiveCategorySubscription,
   transformCurrentIssueSubscription,
 } from './nse-subscription-parser.js';
@@ -1045,6 +1048,14 @@ export async function fetchConsolidatedSubscription(
         coverage: consolidated.coverage,
       }, 'NSE consolidated subscription fetched from /api/ipo-active-category (T-266)');
       return consolidated;
+    }
+    if (isSmeActiveCategory(payload)) {
+      const sme = transformSmeBidDetails(
+        (await fetchNSEIPODetailPayload(sym, 'SME')) as NSESmeDetailPayload,
+        sym,
+        companyName
+      );
+      if (sme) return sme;
     }
     logger.warn(
       { symbol: sym, companyName },

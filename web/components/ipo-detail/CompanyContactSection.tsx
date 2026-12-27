@@ -15,6 +15,7 @@ import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Building, Phone, Mail, MapPin, User, Globe } from 'lucide-react';
 import { publicCompanyWebsite } from '@/lib/registrars/sebi-registrar-contacts';
+import { formatCompanyAddress } from '@/lib/ipo-detail/company-address';
 
 interface CompanyContactData {
   companyAddress: string | null;
@@ -34,20 +35,6 @@ interface CompanyContactData {
 
 interface CompanyContactSectionProps {
   contactData: CompanyContactData | null;
-}
-
-/**
- * Format complete address from individual components
- */
-function formatAddress(data: CompanyContactData): string | null {
-  const parts = [
-    data.companyAddress,
-    data.companyCity,
-    data.companyState,
-    data.companyPincode,
-  ].filter(Boolean);
-
-  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 export function CompanyContactSection({ contactData }: CompanyContactSectionProps) {
@@ -81,7 +68,7 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
     return null;
   }
 
-  const fullAddress = formatAddress(contactData);
+  const fullAddress = formatCompanyAddress(contactData);
 
   return (
     <Card>

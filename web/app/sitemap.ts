@@ -4,23 +4,14 @@ import { MetadataRoute } from 'next';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { discoverStaticRoutes } from '@/lib/seo/route-discovery';
 import * as schema from '@ipodhan/shared/db/schema';
-import { CacheTTL } from '@/lib/cache/cache-keys';
 import { GUIDES } from '@/lib/guides/guides-registry';
 
-// F2 (T-302C checker finding): this route has no `revalidate`, so Next.js
-// generates it ONCE at build time and serves that snapshot from cache
-// (`x-nextjs-cache: HIT`) until the next deploy. A slug retired between
-// deploys (merged/renamed IPO) keeps 308-ing from the sitemap for the whole
-// gap — the `redirectedOldSlugs` filter below only ever runs against the data
-// available at the build that produced the cached snapshot, so it can't
-// remove a slug retired AFTER that build. Revalidating on the same cadence as
-// the underlying IPO-list cache (`CacheTTL.IPO_LIST`, used by
-// `ipoRepository.findAll` below) means a slug retired in prod drops out of
-// the sitemap within one cache window instead of waiting for a redeploy.
-// Next.js requires route-segment config exports to be static literals, not
-// member expressions — CacheTTL.IPO_LIST is 900s; keep this literal in sync
-// with that constant (see cache-key-and-ttl-ssot.md).
-export const revalidate = 900;
+// Built on request, never at build time: the deploy runs `next build` BEFORE the database migrations, so
+// a prerendered copy read the old schema, failed, and was served with no IPO page (C34, C37). Built on
+// request it also drops a retired slug without a redeploy (F2); the IPO list itself stays cached in Redis
+// for CacheTTL.IPO_LIST by the repository. A failed or empty read throws: a 500 makes a crawler come
+// back, while a valid XML without IPO pages tells it they are gone.
+export const dynamic = 'force-dynamic';
 
 /**
  * Dynamic sitemap generation for SEO
@@ -65,19 +56,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { getRedisClient } = await import('@/lib/redis-client');
   const redis = getRedisClient();
   const ipoRepository = new IPORepository(db, redis);
-  let allIPOs: Array<{ id: string; slug: string; updatedAt: Date | null }> = [];
-
-  try {
-    const response = await ipoRepository.findAll({ limit: 1000 });
-    allIPOs = response.data.map((ipo) => ({
-      id: ipo.id,
-      slug: ipo.slug,
-      updatedAt: ipo.updatedAt,
-    }));
-  } catch (error) {
-    console.error('Error fetching IPOs for sitemap:', error);
-    // Continue with empty array if database fetch fails
-  }
+  const response = await ipoRepository.findAll({ limit: 1000 });
+  let allIPOs = response.data.map((ipo) => ({
+    id: ipo.id,
+    slug: ipo.slug,
+    updatedAt: ipo.updatedAt,
+  }));
 
   // P3-14: a retired/redirected old slug (e.g. `ic-electricals-co-ltd` -> 308)
   // must never appear as a sitemap URL — crawling it just bounces through a
@@ -98,6 +82,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // Continue with an empty exclusion set if the redirects table can't be read
   }
   allIPOs = allIPOs.filter((ipo) => !isRetiredSlug(ipo, redirectTargetByOldSlug));
+  if (allIPOs.length === 0) {
+    throw new Error('Sitemap: the IPO read gave no IPO pages; refusing to publish a sitemap without them');
+  }
 
   const now = new Date();
   const staticRoutes = discoverStaticRoutes(path.join(process.cwd(), 'app'));
