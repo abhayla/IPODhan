@@ -108,10 +108,18 @@ export function parseBody(body) {
   return { lines, errors };
 }
 
-// One line per waived value: 'Live value waived: <as the script printed it> :: <evidence> coordinator (owner) HH:MM IST'.
-export function waivedValues(body) {
-  const re = /^\s{0,3}live value waived\s*:\s*(.+?)\s+::\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/i;
-  return new Set((cleanBody(body).text ?? '').split('\n').map((l) => re.exec(l)?.[1]).filter(Boolean));
+// The script's count for a head, and one waiver line per value on that head:
+// 'Live values run: @ <sha> <N> values need a waiver'
+// 'Live value waived @ <sha>: <as the script printed it> :: <evidence> coordinator (owner) HH:MM IST'
+export function waivedValues(body, headSha) {
+  const text = cleanBody(body).text ?? '';
+  const onHead = (sha) => headSha.toLowerCase().startsWith(sha.toLowerCase());
+  const run = [...text.matchAll(/^\s{0,3}live values run\s*:\s*@\s*([0-9a-f]{7,40})\s+(\d+) values? need a waiver\b/gim)].filter((m) => onHead(m[1]));
+  const lines = [...text.matchAll(/^\s{0,3}live value waived\s*@\s*([0-9a-f]{7,40})\s*:\s*(.+?)\s+::\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/gim)];
+  return {
+    needed: run.length ? Math.max(...run.map((m) => Number(m[2]))) : null,
+    given: new Set(lines.filter((m) => onHead(m[1])).map((m) => m[2].toLowerCase().replace(/\s+/g, ' '))).size,
+  };
 }
 
 function parseValue(key, v) {

@@ -48,17 +48,22 @@ class Judging(unittest.TestCase):
         f = judge((None,), (None,), (7,), known=set(), blank={('ipo_details', 'fresh_issue')})
         self.assertEqual(f[0]['verdict'], 'FILLED')
 
-    def test_a_filled_value_the_exchange_answer_matches_does_not_block(self):
-        def lot(n):
-            return lvc.cells({'ipos': [{'id': 'x', 'lot_size': n}]})
-        witnesses = [('ipos', 'lotSize', {'source': 'NSE', 'outcome': 'SUPPLIED', 'value': 6})]
-        for new, verdict in ((6, 'PROVEN'), (7, 'FAIL')):
-            f = lvc.judge('t', lot(5), lot(5), lot(new), {('ipos', 'lot_size')}, witnesses=witnesses)
-            self.assertEqual(f[0]['verdict'], verdict)
+    def exchange(self, field, live, new, *answers):
+        def cells(v):
+            return lvc.cells({'ipos': [{'id': 'x', field: v}]})
+        witnesses = [('ipos', field, {'source': src, 'outcome': 'SUPPLIED', 'value': v}) for src, v in answers]
+        return lvc.judge('t', cells(live), cells(live), cells(new), {('ipos', field)}, witnesses=witnesses)[0]['verdict']
 
-    def test_exchange_answer_never_proves_an_issue_size(self):
-        witnesses = [('ipo_details', 'freshIssue', {'source': 'NSE', 'outcome': 'SUPPLIED', 'value': 9})]
-        self.assertEqual(judge((5,), (5,), (9,), witnesses=witnesses)[0]['verdict'], 'FAIL')
+    def test_a_date_every_exchange_answer_matches_does_not_block(self):
+        self.assertEqual(self.exchange('close_date', '2026-12-28', '2026-12-30', ('NSE', '2026-12-30')), 'PROVEN')
+        self.assertEqual(self.exchange('close_date', '2026-12-28', '2026-12-31', ('NSE', '2026-12-30')), 'FAIL')
+
+    def test_document_first_fields_are_never_proven_by_an_exchange(self):
+        self.assertEqual(self.exchange('face_value', 2, 10, ('NSE', 10)), 'FAIL')
+
+    def test_an_older_or_disagreeing_exchange_answer_proves_nothing(self):
+        for answers in ((('NSE', '2026-12-29'), ('BSE', '2026-12-30')), (('NSE', '2026-12-29'), ('BSE', '2026-12-29'))):
+            self.assertEqual(self.exchange('close_date', '2026-12-30', '2026-12-29', *answers), 'FAIL' if answers[0][1] != answers[1][1] else 'PROVEN')
 
     def test_field_not_read_cannot_be_judged(self):
         f = judge((5,), (5,), (6,), known=set())
@@ -102,8 +107,20 @@ class ChildRows(unittest.TestCase):
         head = lvc.cells({'financial_statements': [{'fiscal_year': 2026, 'revenue': 6}]})
         self.assertEqual(self.child(base, head)[0]['verdict'], 'CANNOT')
 
-    def test_added_row_is_a_blank_filled(self):
+    def test_added_row_readers_do_not_see_is_a_blank_filled(self):
         self.assertEqual(self.child(rows(), rows('New Bank'))[0]['verdict'], 'FILLED')
+
+    def test_a_new_value_on_a_row_readers_see_or_unread_page_blocks(self):
+        def peer(pe):
+            return lvc.cells({'peer_companies': [{'company_name': 'Thomas Cook', 'pe_ratio': pe}]})
+        public = lvc.words('Thomas Cook P/E 62.40')
+        self.assertEqual(self.child(peer(None), peer(26.4), public)[0]['verdict'], 'CANNOT')
+        self.assertEqual(self.child({}, peer(26.4), public)[0]['verdict'], 'CANNOT')
+        self.assertEqual(self.child({}, peer(26.4), None)[0]['verdict'], 'CANNOT')
+
+    def test_short_and_long_company_forms_match(self):
+        public = lvc.words('Acme Company Limited')
+        self.assertEqual(self.child(rows('Acme Co Ltd'), rows(), public)[0]['verdict'], 'FAIL')
 
     def test_public_read_is_all_or_nothing(self):
         with tempfile.TemporaryDirectory() as d:

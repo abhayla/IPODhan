@@ -108,28 +108,32 @@ def cells(state):
 
 
 NAME_KEYS = ('normalized_name', 'name', 'company_name', 'investor_name', 'shareholder_name', 'purpose')
-# NSE/BSE prove a value only for exchange-first fields; their issue size is a different figure.
-NOT_EXCHANGE_PROVEN = {'issue_size', 'fresh_issue', 'ofs_issue'}
+# NSE/BSE prove a value only where the exchange outranks the offer document (not price, lot, face value or sizes).
+EXCHANGE_PROVEN = {'open_date', 'close_date', 'listing_date', 'isin', 'symbol'}
+LONG_FORMS = {'ltd': 'limited', 'pvt': 'private', 'co': 'company'}
 
 
 def words(text):
     """Page text or a name as space-separated lowercase words, so markup, case and punctuation do not matter."""
     text = re.sub(r'\\+u([0-9a-fA-F]{4})', lambda m: chr(int(m[1], 16)), html.unescape(str(text)))
-    return ' ' + ' '.join(re.findall(r'[^\W_]+', text.lower())) + ' '
+    return ' ' + ' '.join(LONG_FORMS.get(w, w) for w in re.findall(r'[^\W_]+', text.lower())) + ' '
 
 
-def exchange_proof(witnesses, table, field, value):
-    """The NSE/BSE answer stored on the live site, when it equals the new value."""
-    if value is None or field in NOT_EXCHANGE_PROVEN:
+def same_answer(got, value):
+    date = isinstance(got, str) and isinstance(value, str) and re.match(r'\d{4}-\d\d-\d\d', got) and got[:10] == value[:10]
+    return bool(date) or same(got, value)
+
+
+def exchange_proof(witnesses, table, field, value, live):
+    """The NSE/BSE answer stored on the live site, when every such answer is the new value and the live value is not one."""
+    if value is None or field not in EXCHANGE_PROVEN:
         return None
-    for t, f, w in witnesses:
-        if t != table or snake(f) != field or w.get('source') not in ('NSE', 'BSE') or w.get('outcome') != 'SUPPLIED':
-            continue
-        got = w.get('value')
-        date = isinstance(got, str) and isinstance(value, str) and re.match(r'\d{4}-\d\d-\d\d', got) and got[:10] == value[:10]
-        if date or same(got, value):
-            return f"{w['source']} gave {got} ({w.get('at', '')[:10]})"
-    return None
+    answers = [w for t, f, w in witnesses if t == table and snake(f) == field and w.get('source') in ('NSE', 'BSE')
+               and w.get('outcome') == 'SUPPLIED' and w.get('value') is not None]
+    if not answers or not all(same_answer(w['value'], value) for w in answers) or (live is not None and same_answer(live, value)):
+        return None
+    w = answers[-1]
+    return f"{w['source']} gave {w['value']} ({w.get('at', '')[:10]})"
 
 
 def names_of(cells_, table, key):
@@ -155,17 +159,20 @@ def judge_child(slug, table, key, base, head, public, sources):
     lost = [f for f in diff if base.get((table, key, f)) is not None]
     item = {'slug': slug, 'table': table, 'at': label, 'live': 'not read', 'base': {f: base.get((table, key, f)) for f in diff},
             'head': {f: head.get((table, key, f)) for f in diff}}
-    if not lost:
-        src = source_of(sources, head, table, key, diff[0])
-        return {**item, 'verdict': 'FILLED', 'why': f'source {src}'}
-    names = names_of(base, table, key)
+    names = names_of(base, table, key) or names_of(head, table, key)
     if public is None:
         return {**item, 'verdict': 'CANNOT', 'why': 'not checked: the public page or API could not be read'}
     if not names:
         return {**item, 'verdict': 'CANNOT', 'why': 'not checked: the row has no name to look for on the public page'}
-    if any(words(n) in public for n in names):
-        return {**item, 'verdict': 'FAIL', 'why': 'the public page or API shows this row'}
-    return {**item, 'verdict': 'UNSEEN', 'why': 'the public page and API do not show this row'}
+    shown = any(words(n) in public for n in names)
+    if lost:
+        if shown:
+            return {**item, 'verdict': 'FAIL', 'why': 'the public page or API shows this row'}
+        return {**item, 'verdict': 'UNSEEN', 'why': 'the public page and API do not show this row'}
+    if shown and not all(words(head[(table, key, f)]) in public for f in diff if (table, key, f) in head):
+        return {**item, 'verdict': 'CANNOT', 'why': 'not checked: readers see this row and the script cannot tell the field was blank'}
+    src = ', '.join(sorted({source_of(sources, head, table, key, f) for f in diff}))
+    return {**item, 'verdict': 'FILLED', 'why': f'source {src}'}
 
 
 def judge(slug, live, base, head, known, public=None, blank=frozenset(), witnesses=(), sources=None):
@@ -187,12 +194,14 @@ def judge(slug, live, base, head, known, public=None, blank=frozenset(), witness
             if is_known and not same(l, h):
                 found.append({**item, 'verdict': 'BOTH'})
             continue
-        proof = exchange_proof(witnesses, table, field, h)
+        proof = exchange_proof(witnesses, table, field, h, l) if is_known else None
         was_blank = (is_known and l is None) or (not is_known and b is None and (table, field) in blank)
         if is_known and same(h, l):
             verdict, why = 'KEPT', 'changed code keeps the live value'
         elif was_blank and h is not None:
             verdict, why = 'FILLED', f'source {source_of(sources, head, table, key, field)}'
+            if b is not None:
+                why += f'; the base code fills {b} instead'
         elif proof:
             verdict, why = 'PROVEN', proof
         elif is_known and l is not None and same(b, l):
@@ -770,7 +779,8 @@ def cmd_run(a):
 
     report(findings, judged, unjudged, notes, unexercised)
     word, code = overall(findings, judged, unjudged, unexercised, partial)
-    print('\n' + result_line(word, head, base, judged, slugs, findings))
+    print('\n' + run_line(head, findings))
+    print(result_line(word, head, base, judged, slugs, findings))
     if a.report:
         with open(a.report, 'w') as fh:
             json.dump({'head': head, 'base': base, 'verdict': word, 'judged': judged, 'unjudged': unjudged,
@@ -798,6 +808,11 @@ def report(findings, judged, unjudged, notes, unexercised):
         print(f"  NOT JUDGED {s}: {r}")
     for f in unexercised:
         print(f'  NOT EXERCISED {f}: the filing save step never imports it, so this run says nothing about it')
+
+
+def run_line(head, findings):
+    """The count a waiver is checked against; pasted into the PR body beside the waiver."""
+    return f"Live values run: @ {head[:12]} {sum(f['verdict'] in ('FAIL', 'CANNOT') for f in findings)} values need a waiver"
 
 
 def result_line(word, head, base, judged, slugs, findings):

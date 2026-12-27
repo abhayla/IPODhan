@@ -38,9 +38,11 @@ machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the
 2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head>` and paste its last line.
 
 What blocks: a value readers see that changes or goes blank, a child row the public page or API shows that changes or goes,
-and anything the script could not read ("not checked"). What does not block, and is listed for the reviewer: a blank that
-becomes filled, a new value the stored NSE/BSE answer matches, and a child row readers do not see.
+and anything the script could not read ("not checked", which includes a field added to a row readers already see, and a
+row with no name to look for). What does not block, and is listed for the reviewer: a blank that becomes filled, a new date,
+ISIN or symbol that every stored NSE/BSE answer matches, and a child row readers do not see.
 
-Fix a `FAIL` in the PR. A value that is right to change, or cannot be judged, needs the coordinator: the line
-`Live values: WAIVED @ <head> - <N> values, <reason> coordinator (owner) <HH:MM> IST` plus one line per value,
-`Live value waived: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only.
+Fix a `FAIL` in the PR. A value that is right to change, or cannot be judged, needs the coordinator. The PR body then carries,
+all for the current head: the script's `Live values run:` line; `Live values: WAIVED @ <head> - <N> values, <reason>
+coordinator (owner) <HH:MM> IST` on one line; and one line per value,
+`Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only.
