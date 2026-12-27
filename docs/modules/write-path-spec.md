@@ -34,7 +34,7 @@ Abhay, 28 Dec 2026 IST: NSE and BSE for all fields wherever they can give a valu
 
 | Field group | 1st | 2nd | 3rd | 4th |
 |---|---|---|---|---|
-| Open, close, allotment, listing dates (D26; OD-342 open, section 1.4) | own exchange | other exchange | offer documents (advert, corrigendum, RHP) | Chittorgarh |
+| Open, close, allotment, listing dates (D26; document rule in section 1.4) | own exchange | other exchange | offer documents (advert, corrigendum, RHP) | Chittorgarh |
 | Refund, shares-credited, basis-of-allotment dates (never calculated) | own exchange | other exchange | offer documents (C for refund and credit) | Chittorgarh |
 | Subscription (D59) | own exchange | other exchange | none | Chittorgarh, never after an exchange reading; freezes on the final table |
 | Listing price | own exchange | other exchange | none | Chittorgarh |
@@ -81,9 +81,14 @@ The admin screen for rank tables (D31) edits the tables that the switch reads. *
 - A value we calculate comes from figures in the same document ([module 3 spec](document-reading-spec.md) section 3A).
 - Chittorgarh is labelled "From public sources". For profit, reserves, net worth, borrowings and ratios it is used only if the figure contradicts nothing we hold and, for a ratio, can be reproduced from its own inputs (profit divided by net worth gives the printed return on equity). Otherwise blank with a reason. **Not built:** this check (only a P/E reproduction check exists, `readChittorgarhBackupPe`).
 
-### 1.4 Open for the coordinator (not settled here)
+### 1.4 Coordinator rulings (C, 28 Dec 2026) and what stays open
 
-- **OD-342:** a document never replaces a stored open, close, allotment or listing date that another source holds, Chittorgarh included (it may fill a blank, and an advert stating a later date is heard). D202 ranks offer documents above Chittorgarh.
+- **A changed price band from the same exchange replaces the old band (changes OD-85):** it no longer holds the whole record when the record comes from the exchange that gave the stored band, and it is proven to be the same IPO by that exchange's own number or symbol together with a matching company name or CIN. It replaces the old band and is flagged. Any other record with a different band is still held.
+- **Documents and stored dates (answers OD-342 against D202):** an offer document may replace a stored open, close, allotment or listing date only when no exchange value passes its check.
+- **Refund and shares-credited dates from documents:** every such date taken from an offer document counts as tentative.
+
+Still open:
+
 - **OD-129:** listing exchanges and board come from the offer document's listing sentence first. They are not ordered (OD-263), and the exchange feeds are used only before a document is read.
 - **Equal rank:** OD-73 lets only a higher-ranked source change a set value; D15 lets an equal or higher source replace it with an explicit newer value (D19 covers two filings of equal rank).
 
