@@ -33,7 +33,7 @@
  *     second copy of it.
  */
 
-import { isPreFinalAmountColumn, istToday, storedFinalAmountStands } from './final-amount-guard.js';
+import { isPreFinalAmountColumn, istToday, otherIssueLeg, preFinalLegContradictsFinal, storedFinalAmountStands } from './final-amount-guard.js';
 import { isFirmNameFragment } from '../utils/validators.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing, FieldFetcher, FieldFetcherAnswer, FieldFetcherContext } from './field-plan-walk.js';
@@ -917,6 +917,27 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
   const tooLarge = await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, checked.value);
   if (tooLarge) {
     return { outcome: 'CHECK_FAILED', reason: tooLarge, transient: true, gap: 'NO_DOCUMENT_PROVENANCE' };
+  }
+  const otherLeg = a.tableName === 'ipo_details' ? otherIssueLeg(a.camelFieldName) : null;
+  if (otherLeg) {
+    const issue = (await deps.ipoRepository.findById(a.ipoId)) as unknown as Record<string, unknown> | null;
+    const other = await readColumnValue(deps, a.ipoId, 'ipo_details', otherLeg);
+    const [totalSource, otherSource] = await Promise.all([
+      deps.fieldSources.findByField(a.ipoId, 'ipos', 'issueSize'),
+      deps.fieldSources.findByField(a.ipoId, 'ipo_details', otherLeg),
+    ]);
+    if (!issue || preFinalLegContradictsFinal({
+      docType: best.type, column: a.camelFieldName, value: checked.value, issue, today: istToday(),
+      total: { value: issue.issueSize, source: totalSource?.source },
+      other: { value: other.status === 'ok' ? other.value : null, source: otherSource?.source },
+    })) {
+      return {
+        outcome: 'CHECK_FAILED',
+        reason: `the ${best.type} amount of empty ${a.camelFieldName} does not add up to the final figure of the closed issue — kept empty until the prospectus, OD-391`,
+        transient: true,
+        gap: 'NO_DOCUMENT_PROVENANCE',
+      };
+    }
   }
   return { outcome: 'SUPPLIED', value: checked.value, documentId: best.id, documentType: best.type, sha256: best.sha256 ?? undefined };
 }

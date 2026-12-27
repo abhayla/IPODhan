@@ -48,3 +48,38 @@ export function storedFinalAmountStands(a: StoredAmount): boolean {
   if (!a.storedSource || a.storedSource === 'DRHP') return false;
   return isIssueClosed(a.issue, a.today);
 }
+
+const OTHER_LEG: Readonly<Record<string, string>> = { freshIssue: 'ofsIssue', ofsIssue: 'freshIssue' };
+
+export function otherIssueLeg(column: string): string | null {
+  return OTHER_LEG[column] ?? null;
+}
+
+/** Rupees. Two legs rounded to Rs 0.01 crore each can miss their rounded total by this much. */
+const RECONCILE_TOLERANCE = 200_000;
+
+export interface EmptyLegFill {
+  docType: string;
+  column: string;
+  value: unknown;
+  issue: StoredAmount['issue'];
+  today: string;
+  total: { value: unknown; source: string | null | undefined };
+  other: { value: unknown; source: string | null | undefined };
+}
+
+/**
+ * OD-391: an EMPTY fresh or offer-for-sale leg of a closed issue takes an earlier document's amount only when it
+ * adds up to the kept final total. Beside a final total or a final other leg, anything else is an "up to" ceiling.
+ */
+export function preFinalLegContradictsFinal(a: EmptyLegFill): boolean {
+  if (a.docType === 'PROSPECTUS' || !otherIssueLeg(a.column) || !isIssueClosed(a.issue, a.today)) return false;
+  const amount = (v: unknown): number | null =>
+    v === null || v === undefined || String(v).trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+  const isFinal = (x: { value: unknown; source: string | null | undefined }): boolean =>
+    amount(x.value) !== null && !!x.source && x.source !== 'DRHP';
+  if (!isFinal(a.total) && !isFinal(a.other)) return false;
+  if (!isFinal(a.total)) return true;
+  const leg = amount(a.value);
+  return leg === null || Math.abs(leg + (amount(a.other.value) ?? 0) - amount(a.total.value)!) > RECONCILE_TOLERANCE;
+}

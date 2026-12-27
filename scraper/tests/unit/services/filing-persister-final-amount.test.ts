@@ -142,4 +142,40 @@ describe('filing-persister: a stored final amount after close (OD-391)', () => {
     const { details } = await run({ stored: { freshIssue: null, ofsIssue: null }, records: {} });
     expect(details.freshIssue).toBe('2000000000');
   });
+
+  // Production values of Swara Baby Products on 27 Dec 2026 (public API). Its RHP prints "up to" Rs 5,000
+  // million fresh and Rs 3,000 million offer for sale; the final prospectus prints 4,500.00 and 1,816.88.
+  const SWARA = { status: 'LISTED', closeDate: '2026-12-04', issueSize: '6317100000.00' };
+  const SWARA_RHP = { fresh_issue_amount: 5000, ofs_amount: 3000, total_offer_amount_at_cap: 8000 };
+  const SWARA_STORED = { freshIssue: '4500500000.00', ofsIssue: '1816600000.00' };
+
+  it("keeps Swara's final amounts when its RHP is read again", async () => {
+    const { details, ipos } = await run({ ...SWARA, values: SWARA_RHP, stored: SWARA_STORED });
+    expect(details).not.toHaveProperty('freshIssue');
+    expect(details).not.toHaveProperty('ofsIssue');
+    expect(ipos.issueSize).not.toBe(8_000_000_000);
+  });
+
+  it("W1: does not put the RHP's 'up to' amount into an empty leg beside a final leg", async () => {
+    const { details } = await run({
+      ...SWARA, values: { fresh_issue_amount: 5000 }, stored: { freshIssue: null, ofsIssue: '1816600000.00' },
+    });
+    expect(details).not.toHaveProperty('freshIssue');
+  });
+
+  it("W1: does not put 'up to' legs beside a final issue size", async () => {
+    const { details } = await run({
+      ...SWARA, values: SWARA_RHP, stored: { freshIssue: null, ofsIssue: null }, records: { 'ipos.issueSize': CG },
+    });
+    expect(details).not.toHaveProperty('freshIssue');
+    expect(details).not.toHaveProperty('ofsIssue');
+  });
+
+  it('fills an empty leg that adds up to the final issue size (a pure fresh issue)', async () => {
+    const { details } = await run({
+      issueSize: '2000000000.00', values: { fresh_issue_amount: 2000 },
+      stored: { freshIssue: null, ofsIssue: null }, records: { 'ipos.issueSize': CG },
+    });
+    expect(details.freshIssue).toBe('2000000000');
+  });
 });

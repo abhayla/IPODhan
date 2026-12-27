@@ -13,6 +13,7 @@ import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
 import { buildDocFetcher, decodeReceiptForColumn, type DocFetcherDeps } from '../../../src/services/field-plan-walk-doc-fetcher.js';
 import { walkFieldPlanForIPO, isCreditedAnswer, type FieldPlanWalkDeps } from '../../../src/services/field-plan-walk.js';
 import { computeVerdict } from '../../../src/services/witness-verdict.js';
+import { EXTRACTOR_VERSION } from '../../../src/services/filing-auto-persist.js';
 
 const IPO_ID = '00000000-0000-4000-8000-000000000041';
 const RHP_ID = '00000000-0000-4000-8000-0000000041a1';
@@ -201,6 +202,24 @@ describe('OD-391: after the close a final amount is not replaced by an earlier d
 
   it('OPEN: the RHP amount is supplied', async () => {
     expect(await fresh('OPEN', 'RHP')).toMatchObject({ outcome: 'SUPPLIED', value: '2000000000' });
+  });
+});
+
+describe("OD-391: an empty leg of a closed issue beside a kept final amount (Swara Baby)", () => {
+  const fill = (value: string, type: string) => {
+    const d = deps({ owner: null, manifestDocType: type, docs: [{ ...DOCS[0], type }], receipts: [[RHP_ID, 'ipo_details||freshIssue', value]], stored: { status: 'LISTED', closeDate: '2026-12-04', issueSize: '6317100000.00' } });
+    d.ipoDetailsReader = { findByIpoId: vi.fn().mockResolvedValue({ freshIssue: null, ofsIssue: '1816600000.00', issueType: 'BOOK_BUILDING' }) } as any;
+    d.recordedVersionReader = vi.fn(async () => new Map([[RHP_ID, EXTRACTOR_VERSION]]));
+    d.fieldSources = { findByField: vi.fn(async (_i: string, _t: string, column: string) => (column === 'freshIssue' ? null : { source: 'CHITTORGARH', dataLineage: {} })) } as any;
+    return buildDocFetcher(d)(IPO_ID, 'ipo_details', '', 'fresh_issue', { ranks: ['DOC', 'CHITTORGARH'] }) as Promise<any>;
+  };
+
+  it("the RHP's 'up to' amount is not supplied", async () => {
+    expect(await fill('5000000000', 'RHP')).toMatchObject({ outcome: 'CHECK_FAILED', reason: expect.stringContaining('OD-391') });
+  });
+
+  it('the final prospectus fills it', async () => {
+    expect(await fill('4500000000', 'PROSPECTUS')).toMatchObject({ outcome: 'SUPPLIED', value: '4500000000' });
   });
 });
 

@@ -38,7 +38,7 @@ import { compareDocumentsForField, isThirdPartyCopy } from '../../config/documen
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { PageTextCarrier } from './document-page-text.js';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
-import { isIssueClosed, isPreFinalAmountColumn, istToday, storedFinalAmountStands } from './final-amount-guard.js';
+import { isIssueClosed, isPreFinalAmountColumn, istToday, otherIssueLeg, preFinalLegContradictsFinal, storedFinalAmountStands } from './final-amount-guard.js';
 import { isFixedPriceIssue, normalizeReceiptValue, type RuleDocumentRef } from '../../config/plan-supersession-rule.mjs';
 import {
   columnMark,
@@ -1840,6 +1840,18 @@ export async function persistFilingExtraction(
           normalizeReceiptValue(storedValue) !== normalizeReceiptValue(candidate[col]) &&
           storedFinalAmountStands({ tableName, column: col, docType: options.docType, storedValue, storedSource, issue, today })
         ) why = `the issue has closed; the ${storedSource} figure stands until the prospectus`;
+        const otherLeg = tableName === 'ipo_details' ? otherIssueLeg(col) : null;
+        if (why === null && otherLeg && normalizeReceiptValue(storedValue) === null) {
+          const [total, other] = await Promise.all([
+            deps.fieldSources.findByField(ipoId, 'ipos', 'issueSize'),
+            deps.fieldSources.findByField(ipoId, 'ipo_details', otherLeg),
+          ]);
+          if (preFinalLegContradictsFinal({
+            docType: options.docType, column: col, value: candidate[col], issue, today,
+            total: { value: (existing as unknown as Record<string, unknown>).issueSize, source: total?.source },
+            other: { value: stored.row?.[otherLeg] ?? candidate[otherLeg], source: other?.source },
+          })) why = 'the issue has closed; this amount does not add up to the final figure';
+        }
       } catch {
         why = 'provenance unreadable';
       }
