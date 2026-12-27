@@ -184,6 +184,26 @@ function walkSetup(fetchers: Record<string, unknown>, ranks: string[], field = '
   return { walkDeps, recorded, orchestrator, trackWitnessVerdict, listDocDifferenceForAdmin };
 }
 
+describe('OD-391: after the close a final amount is not replaced by an earlier document (Travelstack)', () => {
+  const fresh = (status: string, type: string) => {
+    const d = deps({ owner: 'CHITTORGARH', manifestDocType: type, docs: [{ ...DOCS[0], type }], receipts: [[RHP_ID, 'ipo_details||freshIssue', '2000000000']], stored: { status, closeDate: status === 'OPEN' ? '2099-01-10' : '2026-12-08', issueSize: '6463700000.00' } });
+    d.ipoDetailsReader = { findByIpoId: vi.fn().mockResolvedValue({ freshIssue: '1987100000.00', issueType: 'BOOK_BUILDING' }) } as any;
+    return buildDocFetcher(d)(IPO_ID, 'ipo_details', '', 'fresh_issue', { ranks: ['DOC', 'CHITTORGARH'] }) as Promise<any>;
+  };
+
+  it("LISTED: the RHP's 'up to' amount is not supplied", async () => {
+    expect(await fresh('LISTED', 'RHP')).toMatchObject({ outcome: 'CHECK_FAILED', transient: true });
+  });
+
+  it('LISTED: the final prospectus is supplied', async () => {
+    expect(await fresh('LISTED', 'PROSPECTUS')).toMatchObject({ outcome: 'SUPPLIED', value: '2000000000' });
+  });
+
+  it('OPEN: the RHP amount is supplied', async () => {
+    expect(await fresh('OPEN', 'RHP')).toMatchObject({ outcome: 'SUPPLIED', value: '2000000000' });
+  });
+});
+
 describe('item 41 the real walk over the real DOC fetcher', () => {
   afterEach(() => {
     FEATURE_FLAGS.ENABLE_VERDICT_WRITER = false;

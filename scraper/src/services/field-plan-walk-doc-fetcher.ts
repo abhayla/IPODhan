@@ -33,6 +33,7 @@
  *     second copy of it.
  */
 
+import { isPreFinalAmountColumn, istToday, storedFinalAmountStands } from './final-amount-guard.js';
 import { isFirmNameFragment } from '../utils/validators.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing, FieldFetcher, FieldFetcherAnswer, FieldFetcherContext } from './field-plan-walk.js';
@@ -559,14 +560,6 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
     return { outcome: 'SUPPLIED', value: null, ...evidence, credited: 'DOCUMENT_VALUE_STORED' };
   }
 
-  // D94: a value the Chittorgarh blank fill wrote owns nothing; the document replaces it whatever its rank or mark.
-  if (a.owner === 'CHITTORGARH' && a.ownerLineage?.method === CHITTORGARH_FILL_METHOD && normalizeReceiptValue(a.ownerLineage.value) === normalizeReceiptValue(read.value)) {
-    const filled = decodeReceiptForColumn(receipted, read.value);
-    if (filled && !(await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, filled.value))) {
-      return { outcome: 'SUPPLIED', value: filled.value, ...evidence };
-    }
-  }
-
   const kept = (why: string, adminListing?: DocAdminListing): FieldFetcherAnswer => ({
     outcome: 'CHECK_FAILED',
     reason: `OD-161 kept the ${a.owner} value of ${a.camelFieldName}; the ${best.type} prints a different value (${why})`,
@@ -574,6 +567,24 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
     gap: 'NO_DOCUMENT_PROVENANCE',
     ...(adminListing ? { adminListing } : {}),
   });
+
+  // OD-391: before the D94 and rank rules, since a Chittorgarh figure of a closed issue is the final one.
+  if (isPreFinalAmountColumn(a.tableName, a.camelFieldName)) {
+    const issue = await deps.ipoRepository.findById(a.ipoId);
+    const stands = !issue || storedFinalAmountStands({
+      tableName: a.tableName, column: a.camelFieldName, docType: best.type,
+      storedValue: read.value, storedSource: a.owner, issue, today: istToday(),
+    });
+    if (stands) return kept('the issue has closed; the stored figure stands until the prospectus, OD-391');
+  }
+
+  // D94: a value the Chittorgarh blank fill wrote owns nothing; the document replaces it whatever its rank or mark.
+  if (a.owner === 'CHITTORGARH' && a.ownerLineage?.method === CHITTORGARH_FILL_METHOD && normalizeReceiptValue(a.ownerLineage.value) === normalizeReceiptValue(read.value)) {
+    const filled = decodeReceiptForColumn(receipted, read.value);
+    if (filled && !(await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, filled.value))) {
+      return { outcome: 'SUPPLIED', value: filled.value, ...evidence };
+    }
+  }
 
   const ranks = a.ranks;
   const docIdx = ranks ? ranks.indexOf('DOC') : -1;

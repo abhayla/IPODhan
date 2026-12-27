@@ -38,6 +38,7 @@ import { compareDocumentsForField, isThirdPartyCopy } from '../../config/documen
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { PageTextCarrier } from './document-page-text.js';
 import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
+import { isIssueClosed, isPreFinalAmountColumn, istToday, storedFinalAmountStands } from './final-amount-guard.js';
 import { isFixedPriceIssue, normalizeReceiptValue, type RuleDocumentRef } from '../../config/plan-supersession-rule.mjs';
 import {
   columnMark,
@@ -1821,6 +1822,38 @@ export async function persistFilingExtraction(
       }
     }
   };
+  // OD-391: after the close a final amount is not replaced by a document that predates it.
+  const dropPreFinalAmounts = async (tableName: 'ipos' | 'ipo_details', candidate: Record<string, unknown>): Promise<void> => {
+    const issue = existing as unknown as { status?: string | null; closeDate?: string | Date | null };
+    const today = istToday();
+    if (options.docType === 'PROSPECTUS' || !isIssueClosed(issue, today)) return;
+    const kept: string[] = [];
+    for (const col of Object.keys(candidate).filter((c) => isPreFinalAmountColumn(tableName, c))) {
+      let why: string | null = null;
+      try {
+        const stored = tableName === 'ipos' ? { ok: true, row: existing as unknown as Record<string, unknown> } : await loadStoredDetails();
+        const prior = await deps.fieldSources.findByField(ipoId, tableName, col);
+        const storedValue = stored.row?.[col];
+        const storedSource = prior?.source as string | undefined;
+        if (!stored.ok) why = 'stored row unreadable';
+        else if (
+          normalizeReceiptValue(storedValue) !== normalizeReceiptValue(candidate[col]) &&
+          storedFinalAmountStands({ tableName, column: col, docType: options.docType, storedValue, storedSource, issue, today })
+        ) why = `the issue has closed; the ${storedSource} figure stands until the prospectus`;
+      } catch {
+        why = 'provenance unreadable';
+      }
+      if (why === null) continue;
+      kept.push(col);
+      delete candidate[col];
+      skippedLowerPriority.push(`${tableName}.${col} (${why}; kept the stored value, OD-391)`);
+    }
+    // F-51: never a final leg beside an "up to" leg.
+    if (kept.includes('freshIssue') || kept.includes('ofsIssue')) {
+      delete candidate.freshIssue;
+      delete candidate.ofsIssue;
+    }
+  };
   const dropOutranked = async (
     tableName: string,
     candidate: Record<string, unknown>,
@@ -2663,6 +2696,8 @@ export async function persistFilingExtraction(
     'faceValue',
   ]);
 
+  await dropPreFinalAmounts('ipos', iposCandidate);
+
   // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved. Judged
   // after the OCR, advert and cover drops, so a value that was never going to be written cannot refuse another.
   const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
@@ -3285,6 +3320,7 @@ export async function persistFilingExtraction(
     const by = prior?.source as string | undefined;
     if (!stored.ok || (filled && by !== 'DRHP' && by !== 'CHITTORGARH')) delete details[col];
   }
+  await dropPreFinalAmounts('ipo_details', details);
   // The reservation rows and the offered-share columns come from the same table of one document.
   const reservationOutranked = proposed.some((col) => col.endsWith('SharesOffered') && !(col in details));
   // The owner's source order (D63): this table is written without the merge step, so an exchange value that
