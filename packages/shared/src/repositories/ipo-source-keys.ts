@@ -368,7 +368,7 @@ export async function setSourceKeyState(
 
 export type SourceKeyResolution =
   | { kind: 'miss' }
-  | { kind: 'bound'; ipoId: string; keyIds: string[] }
+  | { kind: 'bound'; ipoId: string; keyIds: string[]; revisionProven?: boolean }
   | { kind: 'superseded'; ipoId: string; keyIds: string[] }
   // §9.2 item 26: every hit is a key an ADMIN removed from the row. The caller must corroborate
   // the record against the row (OD-68) before it binds; otherwise it is held.
@@ -450,7 +450,8 @@ export async function resolveBySourceKeys(
   if (liveHits.some((h) => h.state === 'SUPERSEDED')) {
     return { kind: 'superseded', ipoId: row.id, keyIds: liveHits.map((h) => h.id) };
   }
-  return { kind: 'bound', ipoId: row.id, keyIds: liveHits.map((h) => h.id) };
+  const revisionProven = exchangeRevisedItsBand(identity, row, liveHits);
+  return { kind: 'bound', ipoId: row.id, keyIds: liveHits.map((h) => h.id), revisionProven };
 }
 
 /**

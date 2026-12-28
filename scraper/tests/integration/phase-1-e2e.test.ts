@@ -43,6 +43,7 @@ const SLUG = 'phase1-e2e-fixture-ltd';
 const PERF_NAMES = ['Alpha Fixture Holdings', 'Bravo Fixture Industries', 'Charlie Fixture Retail', 'Delta Fixture Logistics', 'Echo Fixture Energy'];
 const PERF_SLUGS = PERF_NAMES.map((name) => `${name.toLowerCase().replace(/\s+/g, '-')}-ltd`);
 
+const { withSourceKeyLineage, noteExchangeRevisionProof } = await import('@ipodhan/shared/repositories/source-key-lineage');
 const nseIPOData: ScrapedIPO = {
   companyName: 'Phase1 E2E Fixture Ltd.',
   segment: 'MAINBOARD',
@@ -201,11 +202,15 @@ describe.skipIf(!DATABASE_URL)('Phase 1: E2E consolidation pipeline (ipodhan_tes
     const first = await orchestrator!.consolidatedUpsertIPO(nseIPOData, 'NSE', 95);
     expect(first.isNew).toBe(true);
 
-    const second = await orchestrator!.consolidatedUpsertIPO(
+    // Ruling 4: a live lot changes only for a record proven to be this IPO's (own key and name or CIN).
+    const second = await withSourceKeyLineage(async () => {
+      noteExchangeRevisionProof(first.ipoId);
+      return orchestrator!.consolidatedUpsertIPO(
       { ...nseIPOData, lotSize: 130 },
       'NSE',
       95
     );
+    });
     expect(second.isNew).toBe(false);
     expect(second.ipoId).toBe(first.ipoId);
 

@@ -71,6 +71,32 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
     expect(flags.rows.length).toBeGreaterThan(0);
   });
 
+  // Rulings 1 and 4: without the own key AND a matching name or CIN, the exchange's new value is not a revision.
+  it(`[OD-85] ${exch}: a record under another company name, bound by symbol alone, cannot replace the live band`, async () => {
+    const ipo = await H.seedIpo(env, t, 'OPEN', { priceRangeMin: 100, priceRangeMax: 105 });
+    const { FieldSourcesRepository } = await import('@ipodhan/shared');
+    const repo = new FieldSourcesRepository(env.db, env.redis as never);
+    for (const fieldName of ['priceRangeMin', 'priceRangeMax']) await repo.trackFieldUpdate({ ipoId: ipo.id, tableName: 'ipos', fieldName, source: exch as never });
+    await feed({ ...ipo, name: 'Marrow Foods Limited' }, exch, 'price band', [200, 210]);
+    expect((await H.stored(env, ipo)).band).toEqual([100, 105]);
+  });
+
+  it(`[OD-85] ${exch}: a key hit under another company name cannot replace the lot`, async () => {
+    const ipo = await H.seedIpo(env, t, 'UPCOMING');
+    const lot = H.base(t).lot;
+    await feed(ipo, exch, 'lot size', lot);
+    await feed({ ...ipo, name: 'Marrow Foods Limited' }, exch, 'lot size', values('lot size', t, 'UPCOMING').lo as number);
+    expect((await H.stored(env, ipo)).lot).toBe(lot);
+  });
+
+  it(`[OD-85] ${exch}: its own lot revision under the same name replaces the lot`, async () => {
+    const ipo = await H.seedIpo(env, t, 'UPCOMING');
+    const lot = H.base(t).lot;
+    const next = values('lot size', t, 'UPCOMING').lo as number;
+    const reports = [await feed(ipo, exch, 'lot size', lot), await feed(ipo, exch, 'lot size', next)];
+    expect((await H.stored(env, ipo)).lot, H.held(reports)).toBe(next);
+  });
+
   it(`[D203] a document refund date is removed when ${exch} then moves the close date`, async () => {
     const ipo = await H.seedIpo(env, t, 'OPEN');
     const w = H.window('OPEN');

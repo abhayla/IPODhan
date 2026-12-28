@@ -27,6 +27,7 @@ import type {
   FieldRules,
 } from '../config/field-priority-matrix';
 import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
+import { exchangeRevisionProvenFor } from '@ipodhan/shared/repositories/source-key-lineage';
 import { judgeByOwnersOrder } from './rank-order-live.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 import {
@@ -3253,10 +3254,9 @@ export class DataConsolidationService {
     // D203 fix 1: the HOLD below protects a live value from an equal or lower source only. A better
     // source replaces it (by priority, further down), and so does the exchange that stated a price
     // band when it states a new one.
-    const exchangeBandRevision =
-      (PRICE_BAND_FIELDS as readonly string[]).includes(fieldName) &&
-      existingSource === incomingSource &&
-      EXCHANGE_SOURCES.has(incomingSource);
+    const sameExchange = existingSource === incomingSource && EXCHANGE_SOURCES.has(incomingSource);
+    const proven = sameExchange && exchangeRevisionProvenFor(ipoId);
+    const exchangeBandRevision = proven && (PRICE_BAND_FIELDS as readonly string[]).includes(fieldName);
     const holderRank = getSourcePriority(fieldName, existingSource, tableName, ipoType, params.listingExchanges);
     const incomingRank = getSourcePriority(fieldName, incomingSource, tableName, ipoType, params.listingExchanges);
     const otherDate = fieldName === 'openDate' ? 'closeDate' : 'openDate';
@@ -3273,7 +3273,7 @@ export class DataConsolidationService {
         (holderRank === -1 || incomingRank < holderRank) &&
         !breaksTimetable(fieldName, incomingValue, params.heldDates, params.incomingDates, otherWins));
     // An exchange changing its own lot replaces it too (sameSourceRefresh) and is listed the same way.
-    const exchangeLotRevision = fieldName === 'lotSize' && existingSource === incomingSource && EXCHANGE_SOURCES.has(incomingSource);
+    const exchangeLotRevision = proven && fieldName === 'lotSize';
     if ((exchangeBandRevision || exchangeLotRevision) && ipoStatus !== undefined && LIVE_STATUSES.has(ipoStatus) && !this.currentShadowMode) {
       // Flagged whatever ENABLE_CONFLICT_DETECTION says: a revised band on a live IPO must be visible.
       try {
@@ -3612,6 +3612,9 @@ export class DataConsolidationService {
       }
     } else if (
       existingSource === incomingSource &&
+      // OD-85 ruling 4: an exchange's new lot replaces the old only when the record proves it is this IPO's.
+      !(fieldName === 'lotSize' && EXCHANGE_SOURCES.has(incomingSource) && ipoStatus !== undefined &&
+        LIVE_STATUSES.has(ipoStatus) && !exchangeRevisionProvenFor(ipoId)) &&
       (allowsSameSourceRefresh(fieldName, incomingSource, tableName, ipoType) ||
         // OD-180: a website's own final money total replaces its early one until the IPO lists.
         allowsWebsiteSelfCorrection(fieldName, incomingSource, ipoStatus))

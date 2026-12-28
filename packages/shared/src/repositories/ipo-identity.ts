@@ -69,7 +69,7 @@ import {
   IpoHiddenError,
   type SourceKeyRef,
 } from './ipo-source-keys';
-import { noteSourceKeyBind } from './source-key-lineage';
+import { noteExchangeRevisionProof, noteSourceKeyBind } from './source-key-lineage';
 
 /**
  * LIGHT normalization for boundary-kind classification only (T-403 item 2)
@@ -720,6 +720,7 @@ async function resolveIpoRowVisibleOrHidden(
       if (row) {
         logger.info({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug }, '[OD-85] bound by source key');
         noteSourceKeyBind(row.id, byKey.keyIds);
+        if (byKey.revisionProven) noteExchangeRevisionProof(row.id);
         return row;
       }
       break;

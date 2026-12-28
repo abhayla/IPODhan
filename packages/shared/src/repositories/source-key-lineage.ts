@@ -11,6 +11,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 interface LineageHolder {
   ipoId: string | null;
   keyIds: string[];
+  /** The row whose live value this record's exchange may revise (OD-85 rulings 1 and 4). */
+  revisionIpoId?: string;
 }
 
 const store = new AsyncLocalStorage<LineageHolder>();
@@ -37,4 +39,15 @@ export function sourceKeyLineageFor(ipoId: string | null | undefined): { sourceK
   const holder = store.getStore();
   if (!holder || !ipoId || holder.ipoId !== ipoId || holder.keyIds.length === 0) return null;
   return { sourceKeyIds: [...holder.keyIds] };
+}
+
+/** Notes that this record carries the exchange's own key for `ipoId` and a matching name or CIN. */
+export function noteExchangeRevisionProof(ipoId: string): void {
+  const holder = store.getStore();
+  if (holder) holder.revisionIpoId = ipoId;
+}
+
+/** False outside a record scope: an unproven record never revises a live price band or lot. */
+export function exchangeRevisionProvenFor(ipoId: string): boolean {
+  return store.getStore()?.revisionIpoId === ipoId;
 }
