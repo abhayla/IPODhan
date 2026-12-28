@@ -2998,3 +2998,44 @@ describe('held-field witnesses merge per source (Tier A MAJOR-2)', () => {
     expect(merged).toEqual([legacy[0], { source: 'BSE', outcome: 'FAILED', value: null, at: later, cause: 'x' }]);
   });
 });
+
+describe('W1-16: a value whose one-row table has no row is recorded, never re-queued for ever', () => {
+  const noRow = () =>
+    makeOrchestrator(undefined, {
+      rowsProcessed: 1,
+      rowsUpdated: 0,
+      rowsSkipped: 1,
+      conflictsDetected: 0,
+      rows: [{ rowKey: '', consolidatedData: {}, fieldsProcessed: 0, fieldsUpdated: 0, conflictsDetected: 0, skipped: true, skipReason: 'CHILD_ROW_NOT_CREATABLE' }],
+    });
+  const bidDate = () =>
+    makeRepo([planRow({ tableName: 'anchor_investors', rowKey: '', fieldName: 'bid_date', rank1Source: 'NSE' })]);
+  const nse = async () => ({ outcome: 'SUPPLIED' as const, value: '2026-12-01' });
+  const run = async (existing: Record<string, unknown>) => {
+    const repo = bidDate();
+    const result = await walkFieldPlanForIPO(
+      IPO_ID,
+      deps({ fieldPlanRepository: repo as any, orchestrator: noRow() as any, ipoRepository: makeIpoRepository(makeExistingIpo(existing)) as any, sourceFetchers: { NSE: nse } as any }),
+      openBudget()
+    );
+    return { repo, result };
+  };
+
+  it.each([
+    ['MAINBOARD', ['NSE', 'BSE']],
+    ['SME', ['NSE']],
+    ['SME', ['BSE']],
+  ])('closed %s %j: closed with its reason, not counted as filled, not a dropped write', async (segment, listingExchanges) => {
+    const { repo, result } = await run({ segment, listingExchanges, closeDate: '2026-09-03' });
+    expect(repo.recorded[0]).toMatchObject({ writeHappened: true, state: 'EXHAUSTED', reasonCode: 'COVERAGE_GAP' });
+    expect(repo.recorded[0].cause).toContain('WRITE_REFUSED:CHILD_ROW_NOT_CREATABLE no anchor_investors row');
+    expect(repo.recorded[0].chosen).toBeUndefined();
+    expect(result).toMatchObject({ fieldsSupplied: 0, fieldsWriteSkipped: 0, fieldsExhausted: 1, fieldsClosedNoRow: 1, droppedWrites: [] });
+  });
+
+  it('an IPO that has not closed keeps the ask open (the row can still arrive)', async () => {
+    const { repo, result } = await run({ closeDate: '2999-01-01' });
+    expect(repo.recorded[0]).toMatchObject({ state: 'NOT_AVAILABLE_YET' });
+    expect(result).toMatchObject({ fieldsNotAvailableYet: 1, fieldsWriteSkipped: 0, fieldsExhausted: 0 });
+  });
+});
