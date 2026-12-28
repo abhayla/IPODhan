@@ -17,7 +17,10 @@ const BAD = [
   'Tel: 2262 1234', 'Tel.: 2262-1234', 'Tel No. 2262 1234', 'Tel.No.: (022) 226212', 'Telephone : 022 226212',
   'Phone: 2262 1234', 'Ph: 2262 1234', 'Mobile: 98200 12345', 'Mob. No. 98200 123', 'Fax: 2262 1234',
   'Telefax - 2262 1234', 'Tel/Fax: 2262 1234', 'Contact No.: 2262 1234', 'Toll Free: 1800 222 333', 'T: 2262 1234',
-  'Email: ipo[at]example[dot]com', 'E-mail ID : ipo at example',
+  'Email: ipo[at]example[dot]com', 'E-mail ID : ipo at example', 'Email Address: ipo[at]example', 'E-mail - ipo[at]example',
+  // Printed dashes inside the number, and office, plural, landline and "#" spellings.
+  'Tel: 022\u20132262 1234', 'Tel: +91\u201322\u20132262 1234', 'Tel: 2262\u20141234', 'Tel: 022\u20112262\u20111234', '022\u20132262 1234',
+  'Tel (O): 2262 1234', 'Tel: (+91) 2262 123', 'Tel # 2262 1234', 'Phones: 2262 1234', 'Landline: 2262 1234',
 ];
 const GOOD = [
   '360 ONE WAM Limited', 'Bigshare', 'J. M. Financial Limited', '3P Capital Advisors Limited', 'BNP Paribas',
