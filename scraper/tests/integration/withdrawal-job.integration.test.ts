@@ -58,4 +58,17 @@ describe.skipIf(!process.env.DATABASE_URL)('automatic withdrawal on real Postgre
     expect(lifted.lifted.sort()).toEqual(scoped);
     expect(await status('xwd-mainboard')).toEqual([{ status: 'CLOSED' }]);
   });
+
+  it('leaves a row whose status changed while its page was being read', async () => {
+    await seed('xwd-race', 'CLOSED', 'SME', '["NSE"]', 2);
+    const result = await runWithdrawalJob({
+      ...deps(),
+      fetchHtml: async () => {
+        await q(sql`UPDATE ipos SET status = 'LISTED' WHERE slug = 'xwd-race'`);
+        return '"issue_withdraw":1 "flags":{"withdrawn":true';
+      },
+    });
+    expect(result.withdrawn).not.toContain('xwd-race');
+    expect(await status('xwd-race')).toEqual([{ status: 'LISTED' }]);
+  });
 });

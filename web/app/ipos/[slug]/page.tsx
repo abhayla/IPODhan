@@ -28,7 +28,7 @@ import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders
 import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
 import { computedUpiCutoff, netOfferShares, shownPrintedNetOffer } from '@/lib/ipo-detail/derived-fields';
-import { isPulledStatus } from '@/lib/ipo-detail/pulled-status';
+import { isPulledStatus, listingDateForReader } from '@/lib/ipo-detail/pulled-status';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
@@ -362,7 +362,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     }
   }
   // OD-234: shown in place of the Listed chip and the listing facts.
-  const listingDateShown = listingNotConfirmed ? null : ipo.listingDate;
+  const listingDateShown = listingNotConfirmed ? null : listingDateForReader(ipo.status, ipo.listingDate);
 
   const issuePriceForHistory = listingPerformance?.issuePrice ??
     (ipo.priceRangeMin === ipo.priceRangeMax ? ipo.priceRangeMax ?? null : null);
@@ -743,7 +743,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         </div>
 
         {/* Tier 1: Above Fold Content (SSR) */}
-        <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null }} listingNotConfirmed={listingNotConfirmed} />
+        <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null, listingDate: listingDateShown }} listingNotConfirmed={listingNotConfirmed} />
 
         {/* Main Content */}
         <div className="container mx-auto px-4 py-8">
@@ -1285,7 +1285,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               ) : null}
               reference={(
                 <>
-                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} blank={blank} category={applicationCategory} />
+                  <InfoSection ipo={{ ...ipo, listingDate: listingDateShown }} ipoDetails={ipoDetails || null} blank={blank} category={applicationCategory} />
                   {hasDocuments && (
                     <section id="documents" className="scroll-mt-28">
                       <div className="ds-card">

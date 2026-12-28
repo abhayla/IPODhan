@@ -67,7 +67,7 @@ export interface WithdrawalJobDeps {
   fetchHtml?: (url: string) => Promise<string>;
   pageIsOwn?: PageJudge;
   pageUrlByName?: (companyName: string) => Promise<string | null>;
-  /** Returns false when an admin hold keeps the status. */
+  /** Returns false when an admin hold keeps the status, or the row's status changed after it was read. */
   writeStatus?: (c: WithdrawalCandidate, status: 'WITHDRAWN' | 'CLOSED', lineage: Record<string, unknown>, claim: WriteClaim) => Promise<boolean>;
   today?: string;
 }
@@ -94,6 +94,13 @@ async function pageUrlFromList(companyName: string): Promise<string | null> {
 
 async function writeStatusToDb(c: WithdrawalCandidate, status: 'WITHDRAWN' | 'CLOSED', lineage: Record<string, unknown>, claim: WriteClaim): Promise<boolean> {
   const written = await db.transaction(async (tx) => {
+    // The page and list reads take seconds; a row the listing steps moved meanwhile must not be overwritten.
+    const locked: any = await tx.execute(sql`SELECT status::text AS status FROM ipos WHERE id = ${c.id} FOR UPDATE`);
+    const current = (locked.rows ?? locked)[0]?.status;
+    if (current !== c.status) {
+      logger.warn({ slug: c.slug, read: c.status, current }, '[withdrawal] status changed while being read; not written');
+      return false;
+    }
     const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(c.id, { status }, { honourProtection: { source: 'withdrawal-job' }, door: 'ipo-repository.update:status', claim });
     if (dropped.includes('status')) return false;
     await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
