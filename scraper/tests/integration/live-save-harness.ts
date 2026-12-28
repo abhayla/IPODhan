@@ -58,7 +58,7 @@ export const base = (t: Type, p: Phase = 'OPEN') => ({
   shares: t === 'MB' ? 50_000_000 : 3_000_000,
   ...window(p),
 });
-export type Vals = ReturnType<typeof base> & { lm?: string[]; registrar?: string; phase: Phase };
+export type Vals = ReturnType<typeof base> & { lm?: string[]; registrar?: string; issueType?: string; phase: Phase };
 
 let seq = 0;
 const nseDate = (iso: string) => {
@@ -97,7 +97,7 @@ export async function nseSource(env: Env, ipo: Ipo, v: Partial<Vals>) {
   const b = { ...base(ipo.type, ipo.phase), ...v };
   const raw = {
     companyName: ipo.name, symbol: ipo.symbol, series: ipo.type === 'MB' ? 'EQ' : 'SME', platform: ipo.type === 'MB' ? 'MAINBOARD' : 'SME',
-    issuePrice: `Rs.${b.floor} to Rs.${b.cap}`, issueStartDate: nseDate(b.open), issueEndDate: nseDate(b.close), status: ipo.phase === 'CLOSED' ? 'Closed' : ipo.phase === 'UPCOMING' ? 'Forthcoming' : 'Active',
+    issuePrice: `Rs.${b.floor} to Rs.${b.cap}`, issueStartDate: nseDate(b.open), issueEndDate: b.close ? nseDate(b.close) : undefined, issueType: v.issueType, status: ipo.phase === 'CLOSED' ? 'Closed' : ipo.phase === 'UPCOMING' ? 'Forthcoming' : 'Active',
     noOfSharesOffered: String(b.shares), lotSize: String(b.lot), faceValue: '10',
   };
   return runOrchestrator(env.nseO.NSEScraperOrchestratorV2 as never, env.nse.transformIPOData(raw, 'ipo'));

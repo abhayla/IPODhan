@@ -125,3 +125,49 @@ describe('open and close dates held by different sources', () => {
     });
   }
 });
+
+// Warnings W1, W2 and W4 on PR 2398 (coordinator rulings of 28 Dec 2026).
+describe('same-IPO proof and date pairs, two exchanges', () => {
+  const t: H.Type = 'MB';
+  const stranger = (ipo: H.Ipo): H.Ipo => ({ ...ipo, name: H.inventName().name });
+  const openFlags = async (ipo: H.Ipo, field: string) =>
+    (await env.db.execute(sql`select 1 from data_conflicts where ipo_id = ${ipo.id}::uuid and field_name = ${field}`)).rows.length;
+  const bseHolds = async (phase: H.Phase) => {
+    const ipo = await H.seedIpo(env, t, phase);
+    await H.bseSource(env, ipo, {});
+    return ipo;
+  };
+
+  for (const p of PHASES) {
+    it(`[W4] ${p}: NSE without proof cannot replace BSE's band, lot or dates; the difference is flagged`, async () => {
+      const ipo = await bseHolds(p);
+      const before = await H.stored(env, ipo);
+      const w = H.window(p);
+      // Twice: the second cycle hits the key the first one recorded, and must still find no proof.
+      const other = stranger(ipo);
+      for (let cycle = 0; cycle < 2; cycle++) await H.nseSource(env, other, { floor: 200, cap: 210, lot: 70, open: H.day(p === 'UPCOMING' ? 9 : -2), close: H.day(p === 'UPCOMING' ? 12 : 5) });
+      const after = await H.stored(env, ipo);
+      expect([after.band, after.lot, after.open, after.close]).toEqual([before.band, before.lot, w.open, w.close]);
+      expect(await openFlags(ipo, 'priceRangeMin')).toBeGreaterThan(0);
+    });
+
+    it(`[W1] ${p}: an FPO record with the same name and symbol cannot replace BSE's band, lot or dates`, async () => {
+      const ipo = await bseHolds(p);
+      const before = await H.stored(env, ipo);
+      // Twice: the first must not turn the row into one the second can prove itself against.
+      for (let cycle = 0; cycle < 2; cycle++) await H.nseSource(env, ipo, { issueType: 'FPO', floor: 101, cap: 106, lot: 141, open: H.day(p === 'UPCOMING' ? 9 : -2), close: H.day(p === 'UPCOMING' ? 12 : 5) });
+      const after = await H.stored(env, ipo);
+      expect([after.band, after.lot, after.open, after.close]).toEqual([before.band, before.lot, before.open, before.close]);
+      const kind = await env.db.execute(sql`select offering_type from ipos where id = ${ipo.id}::uuid`);
+      expect(kind.rows[0].offering_type).toBe('IPO');
+    });
+
+    it(`[W2] ${p}: a record with only an open date does not take that one date from another source's pair`, async () => {
+      const ipo = await bseHolds(p);
+      await H.nseSource(env, ipo, { open: H.day(p === 'UPCOMING' ? 9 : -2), close: '' });
+      const after = await H.stored(env, ipo);
+      expect([after.open, after.close]).toEqual([H.window(p).open, H.window(p).close]);
+    });
+  }
+
+});

@@ -12,6 +12,14 @@ import { DataConsolidationService } from '../../../../scraper/src/services/data-
 import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';
 import { getRedisClient } from '@/lib/cache/redis-client';
+import { noteExchangeRevisionProof, withSourceKeyLineage } from '@ipodhan/shared/repositories/source-key-lineage';
+
+/** The scraper reaches this door inside a record scope that carries the same-IPO proof (exchange key and name). */
+const asProvenRecord = <T>(ipoId: string, run: () => Promise<T>) =>
+  withSourceKeyLineage(() => {
+    noteExchangeRevisionProof(ipoId);
+    return run();
+  });
 
 describe('Category 4.3: NSE Wins for Lot Size', () => {
   let consolidationService: DataConsolidationService;
@@ -104,7 +112,7 @@ describe('Category 4.3: NSE Wins for Lot Size', () => {
     console.log('Step 2: NSE provides DIFFERENT lot size (should win - specialist)');
 
     // NSE provides DIFFERENT lot size (should win - specialist) - shadow mode
-    const nseResultShadow = await consolidationService.consolidateIPOData({
+    const nseResultShadow = await asProvenRecord(testIPO[0].id, () => consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: {
@@ -117,7 +125,7 @@ describe('Category 4.3: NSE Wins for Lot Size', () => {
       },
       shadowMode: true,
       confidence: 90,
-    });
+    }));
 
     // NSE MUST win (lot size specialist)
     expect(nseResultShadow.consolidatedData).toBeDefined();
@@ -204,7 +212,7 @@ describe('Category 4.3: NSE Wins for Lot Size', () => {
     console.log('Step 1: NSE sets lot size = 200');
 
     // NSE sets initial lot size
-    const firstUpdate = await consolidationService.consolidateIPOData({
+    const firstUpdate = await asProvenRecord(testIPO[0].id, () => consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: { lotSize: 200 },
@@ -212,7 +220,7 @@ describe('Category 4.3: NSE Wins for Lot Size', () => {
       existingData: testIPO[0],
       shadowMode: true,
       confidence: 90,
-    });
+    }));
 
     expect(firstUpdate.consolidatedData.lotSize).toBe(200);
 
@@ -341,7 +349,7 @@ describe('Category 4.3: NSE Wins for Lot Size', () => {
     expect(adminFieldSource[0].source).toBe('ADMIN');
 
     // NSE tries to overwrite (should fail)
-    const nseResult = await consolidationService.consolidateIPOData({
+    const nseResult = await asProvenRecord(testIPO[0].id, () => consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: { lotSize: 220 },
@@ -352,7 +360,7 @@ describe('Category 4.3: NSE Wins for Lot Size', () => {
       },
       shadowMode: true,
       confidence: 90,
-    });
+    }));
 
     // Admin value should remain in consolidation result
     expect(nseResult.consolidatedData.lotSize).toBe(250); // Admin value stays

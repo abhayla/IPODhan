@@ -21,6 +21,14 @@ import { FieldSourcesRepository } from '@/lib/repositories/field-sources-reposit
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { getRedisClient } from '@/lib/cache/redis-client';
+import { noteExchangeRevisionProof, withSourceKeyLineage } from '@ipodhan/shared/repositories/source-key-lineage';
+
+/** The scraper reaches this door inside a record scope that carries the same-IPO proof (exchange key and name). */
+const asProvenRecord = <T>(ipoId: string, run: () => Promise<T>) =>
+  withSourceKeyLineage(() => {
+    noteExchangeRevisionProof(ipoId);
+    return run();
+  });
 
 describe('Category 7.1: Shadow Mode Logging', () => {
   let consolidationService: DataConsolidationService;
@@ -202,14 +210,14 @@ describe('Category 7.1: Shadow Mode Logging', () => {
     const nseValue = 150;
 
     console.log('\n  Step 1: Test NSE priority in shadow mode...');
-    const nseShadowResult = await consolidationService.consolidateIPOData({
+    const nseShadowResult = await asProvenRecord(testIPO[0].id, () => consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: { lotSize: nseValue },
       source: 'NSE',
       existingData: freshIPO[0],
       shadowMode: true, // SHADOW MODE
-    });
+    }));
 
     // Shadow mode should show NSE wins (higher priority)
     expect(nseShadowResult.consolidatedData.lotSize).toBe(nseValue);
@@ -227,14 +235,14 @@ describe('Category 7.1: Shadow Mode Logging', () => {
 
     // Now apply NSE update for real
     console.log('\n  Step 2: Apply NSE update for real...');
-    const nseRealResult = await consolidationService.consolidateIPOData({
+    const nseRealResult = await asProvenRecord(testIPO[0].id, () => consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: { lotSize: nseValue },
       source: 'NSE',
       existingData: stillBSEValue[0],
       shadowMode: false, // REAL MODE
-    });
+    }));
 
     // Persist NSE value
     await ipoRepository.update(testIPO[0].id, {

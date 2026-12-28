@@ -194,6 +194,8 @@ function knownNumber(value: unknown): number | null {
 
 export interface KeyRecheckIdentity {
   offeringType?: string | null;
+  /** What the source's payload looked like, explicit or not. Only ever refuses a proof, never a bind. */
+  detectedOfferingType?: string | null;
   segment?: string | null;
   openDate?: string | Date | null;
   priceRangeMin?: number | null;
@@ -266,11 +268,30 @@ export function recheckKeyBind(identity: KeyRecheckIdentity, row: KeyRecheckRow)
  * record carries the exchange's own number or symbol for this row and a matching name or CIN.
  */
 export function exchangeRevisedItsBand(
-  identity: { companyName?: string; cin?: string | null },
-  row: { companyName?: string | null; cin?: string | null },
+  identity: ProofIdentity,
+  row: ProofRow,
   hits: ReadonlyArray<{ keyType: string }>
 ): boolean {
   if (!hits.some((h) => h.keyType === 'NSE_ISSUE' || h.keyType === 'BSE_IPO_NO')) return false;
+  return sameOfferingByNameOrCin(identity, row);
+}
+
+/** The same proof for a record bound without a key hit: the row's own symbol and a matching name or CIN. */
+export function sameIpoBySymbol(
+  identity: ProofIdentity & { symbol?: string | null },
+  row: ProofRow & { symbol?: string | null }
+): boolean {
+  const inSymbol = normalizeSourceKeyValue(identity.symbol);
+  if (!inSymbol || inSymbol !== normalizeSourceKeyValue(row.symbol)) return false;
+  return sameOfferingByNameOrCin(identity, row);
+}
+
+type ProofIdentity = { companyName?: string; cin?: string | null; detectedOfferingType?: string | null };
+type ProofRow = { companyName?: string | null; cin?: string | null; offeringType?: unknown };
+
+function sameOfferingByNameOrCin(identity: ProofIdentity, row: ProofRow): boolean {
+  // An FPO is a different offering of the same company: same symbol and name, never the IPO's record.
+  if (identity.detectedOfferingType === 'FPO' && row.offeringType !== 'FPO') return false;
   const inCin = normalizeCin(identity.cin ?? null);
   const rowCin = normalizeCin(row.cin ?? null);
   if (inCin && rowCin) return inCin === rowCin;

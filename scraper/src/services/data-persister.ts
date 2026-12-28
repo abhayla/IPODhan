@@ -1774,6 +1774,7 @@ async function upsertIPOInScope(
             // T-478 round 3: explicit-only, same rationale as
             // BaseScraperOrchestrator.ts.
             offeringType: offeringTypeExplicit ? scrapedIPO.offeringType : undefined,
+            detectedOfferingType: scrapedIPO.offeringType ?? null,
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,
           }) as IPO | null;

@@ -608,6 +608,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       // (legacy behavior), instead of declining every tier and colliding on
       // create.
       offeringType: (validatedIPO as any).offeringTypeExplicit ? validatedIPO.offeringType : undefined,
+      detectedOfferingType: validatedIPO.offeringType ?? null,
       // OD-85 (§2.3.3.2): the record's own source numbers, tried before every other step.
       sourceKeys,
     }) as IPO | null;

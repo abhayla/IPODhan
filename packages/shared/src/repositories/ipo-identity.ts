@@ -67,6 +67,7 @@ import {
   SourceKeyDuplicateError,
   SourceKeySupersededError,
   IpoHiddenError,
+  sameIpoBySymbol,
   type SourceKeyRef,
 } from './ipo-source-keys';
 import { noteExchangeRevisionProof, noteSourceKeyBind } from './source-key-lineage';
@@ -132,6 +133,8 @@ export interface IpoIdentity {
    * identically.
    */
   isin?: string | null;
+  /** The payload's offering type even when not explicit; see `KeyRecheckIdentity`. */
+  detectedOfferingType?: string | null;
   /**
    * Raw (un-normalized) NSE/BSE ticker symbol, when the caller has one.
    * Optional/nullable, same reasoning as `isin`. This is deliberately the
@@ -693,6 +696,8 @@ export async function resolveIpoRow(
   rawIdentity: IpoIdentity
 ): Promise<IPO | IPOWithRelations | null> {
   const row = await resolveIpoRowVisibleOrHidden(ipoRepository, rawIdentity);
+  // A first record from an exchange has no key to hit yet: its symbol and name or CIN are the proof.
+  if (row && sameIpoBySymbol(rawIdentity, row)) noteExchangeRevisionProof(row.id);
   // §9.2 item 23 (OD-116/OD-118): a hidden row is still BOUND (every tier above can find it, so
   // the record is never recreated as a duplicate) but the record writes nothing to it.
   if (row && isHiddenIpo(row as ScraperWriteBlockFacts)) {

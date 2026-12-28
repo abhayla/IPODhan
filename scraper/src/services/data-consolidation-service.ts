@@ -29,6 +29,7 @@ import type {
 import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
 import { exchangeRevisionProvenFor } from '@ipodhan/shared/repositories/source-key-lineage';
 import { judgeByOwnersOrder } from './rank-order-live.js';
+import { DATE_PAIR, datePairRefused, unprovenExchangeSwap } from './live-same-ipo-rules.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 import {
   allowsSameSourceRefresh,
@@ -412,6 +413,13 @@ function isExchangePostponement(fieldName: string, existingSource: ScraperSource
 /** IPO lifecycle states in which a HIGH_VALUE field dispute must HOLD rather than assert one-sided. */
 const LIVE_STATUSES = new Set<string>(['UPCOMING', 'OPEN']);
 
+/** The `ipos` values one exchange may take from the other on a live IPO only with the same-IPO proof. */
+const SAME_IPO_PROOF_FIELDS = new Set<string>([
+  'priceRangeMin', 'priceRangeMax', 'lotSize', 'openDate', 'closeDate', 'allotmentDate', 'listingDate',
+  // The proof compares names: an unproven record that renamed the row would prove itself next cycle.
+  'companyName',
+]);
+
 /**
  * W-160: the two primary exchanges. Consensus BETWEEN these two (regardless
  * of which aggregator source is currently held) is the strongest possible
@@ -468,6 +476,8 @@ type HeldDateSet = {
 };
 type IncomingDateSet = {
   openDate: any; closeDate: any; listingDate: any; segment: any;
+  /** Which dates this record itself carries; the rest above are the stored ones. */
+  carried?: readonly string[];
 };
 
 /** Websites allowed to correct a self-contradicting held pair (runnable website sources only). */
@@ -1706,6 +1716,7 @@ export class DataConsolidationService {
         closeDate: 'closeDate' in input.incomingData ? input.incomingData.closeDate : heldDates.closeDate,
         listingDate: 'listingDate' in input.incomingData ? input.incomingData.listingDate : heldDates.listingDate,
         segment: heldDates.segment,
+        carried: ['openDate', 'closeDate'].filter((n) => input.incomingData[n] !== null && input.incomingData[n] !== undefined),
       };
 
       // #1256: the field_sources rows the forward-only status rule reads (spec row 8, OD-83),
@@ -1765,6 +1776,25 @@ export class DataConsolidationService {
           : input.storedDocumentRefs?.[fieldName];
       };
 
+      // Open and close come as a pair from one source: decided once per record, before either is resolved.
+      const claimed = (name: 'openDate' | 'closeDate') => (contextFields.has(name) ? undefined : input.incomingData[name]);
+      const pairRefused =
+        input.tableName === 'ipos' &&
+        LIVE_STATUSES.has(String(input.existingData?.status)) &&
+        datePairRefused({
+          source: input.source,
+          held: heldDates,
+          incoming: {
+            openDate: claimed('openDate'),
+            closeDate: claimed('closeDate'),
+            listingDate: input.incomingData.listingDate ?? heldDates.listingDate,
+          },
+          proven: exchangeRevisionProvenFor(input.ipoId),
+          rank: (field, source) =>
+            getSourcePriority(field, source, input.tableName, ipoTypeForPolicy, storedExchanges ?? input.incomingData?.listingExchanges ?? null),
+          inOrder: (open, close, listing) => datesSatisfyOrderInvariant(open, close, listing, heldDates.segment),
+        });
+
       // Process each field in incoming data
       for (const [fieldName, incomingValue] of Object.entries(
         input.incomingData
@@ -1787,6 +1817,48 @@ export class DataConsolidationService {
             chosenSource: input.source,
             hadConflict: false,
           });
+          continue;
+        }
+
+        // An FPO record may not re-type a live IPO's row: once re-typed, its next cycle would pass the proof.
+        if (
+          fieldName === 'offeringType' &&
+          input.tableName === 'ipos' &&
+          input.incomingData[fieldName] === 'FPO' &&
+          input.existingData?.offeringType === 'IPO' &&
+          (input.source === 'NSE' || input.source === 'BSE') &&
+          LIVE_STATUSES.has(String(input.existingData?.status))
+        ) {
+          const held = await this.holdLiveValue({
+            ipoId: input.ipoId, tableName: input.tableName, rowKey: input.rowKey ?? '', fieldName,
+            existingSource: existingSourceMap.get(fieldName)?.source ?? input.source, existingValue: 'IPO',
+            incomingSource: input.source, incomingValue: 'FPO', flag: true,
+          });
+          result.fieldResults.push(held);
+          result.conflictsDetected++;
+          result.conflictsBySeverity.CRITICAL++;
+          continue;
+        }
+
+        if (pairRefused && (DATE_PAIR as readonly string[]).includes(fieldName)) {
+          const heldValue = heldDates[fieldName as 'openDate' | 'closeDate'];
+          const holder = existingSourceMap.get(fieldName)?.source;
+          const incomingValue = input.incomingData[fieldName];
+          const differs =
+            incomingValue != null && (heldValue == null || toEpochDay(heldValue) !== toEpochDay(incomingValue));
+          const splitPair = !unprovenExchangeSwap(holder, input.source, exchangeRevisionProvenFor(input.ipoId));
+          const held = await this.holdLiveValue({
+            ipoId: input.ipoId, tableName: input.tableName, rowKey: input.rowKey ?? '', fieldName,
+            existingSource: holder ?? input.source, existingValue: heldValue,
+            incomingSource: input.source, incomingValue, flag: differs, splitPair,
+          });
+          // A blank stays blank: nothing here may write it back.
+          if (heldValue == null) held.notAWrite = true;
+          result.fieldResults.push(held);
+          if (held.hadConflict) {
+            result.conflictsDetected++;
+            result.conflictsBySeverity.CRITICAL++;
+          }
           continue;
         }
 
@@ -2963,6 +3035,15 @@ export class DataConsolidationService {
       }
     }
 
+    // Neither escape may move one date of a pair whose other date stays with a different source.
+    if (fieldName === 'openDate' || fieldName === 'closeDate') {
+      const other = fieldName === 'openDate' ? 'closeDate' : 'openDate';
+      const otherHolder = other === 'openDate' ? heldDates.openSource : heldDates.closeSource;
+      if (otherHolder && otherHolder !== incomingSource && incomingDates.carried && !incomingDates.carried.includes(other)) {
+        return null;
+      }
+    }
+
     // (a) Exchange consensus: the OTHER exchange already disagreed with the
     // held value in exactly this way — recorded as an open `data_conflicts`
     // row by a prior HOLD, no older than HOLD_CONFLICT_MAX_AGE_MS. Two
@@ -3101,6 +3182,18 @@ export class DataConsolidationService {
     params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]
   ): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, incomingSource, existingValue, incomingValue } = params;
+    // One exchange replaces the other's live value only for a record proven to be that IPO. Ahead of
+    // every order, escape and plan rank below, so none of them can carry an unproven record through.
+    if (
+      params.tableName === 'ipos' &&
+      SAME_IPO_PROOF_FIELDS.has(fieldName) &&
+      LIVE_STATUSES.has(String(params.ipoStatus)) &&
+      unprovenExchangeSwap(existingSource, incomingSource, exchangeRevisionProvenFor(ipoId))
+    ) {
+      return this.holdLiveValue({
+        ...params, rowKey: params.rowKey ?? '', flag: true,
+      });
+    }
     if (exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType)) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
     const judged = await judgeByOwnersOrder({
       ipoId,
@@ -3808,6 +3901,53 @@ export class DataConsolidationService {
       conflictReason: reason,
       rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.HELD_EXCHANGE_DISAGREES_WITH_DOCUMENT }],
     };
+  }
+
+  /** Keeps the stored value of a live IPO and records the difference for the admin. */
+  private async holdLiveValue(params: {
+    ipoId: string;
+    tableName: string;
+    rowKey: string;
+    fieldName: string;
+    existingSource: ScraperSource;
+    existingValue: any;
+    incomingSource: ScraperSource;
+    incomingValue: any;
+    flag: boolean;
+    /** Held because the other date of the pair cannot move with it, not for want of proof. */
+    splitPair?: boolean;
+  }): Promise<FieldConsolidationResult> {
+    const { ipoId, tableName, rowKey, fieldName, existingSource, existingValue, incomingSource, incomingValue, flag } = params;
+    const reason = params.splitPair ? OUTCOME_CODE.HELD_SPLIT_DATE_PAIR : OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO;
+    if (flag && !this.currentShadowMode) {
+      try {
+        await this.dataConflictsRepository.upsertConflict({
+          ipoId, tableName, rowKey, fieldName,
+          source1: existingSource,
+          value1: existingValue === null || existingValue === undefined ? null : serializeFieldValue(existingValue),
+          source2: incomingSource,
+          value2: incomingValue === null || incomingValue === undefined ? null : serializeFieldValue(incomingValue),
+          resolvedSource: existingSource,
+          resolutionReason: reason,
+          severity: 'CRITICAL',
+        });
+      } catch (error) {
+        logger.error({ ipoId, fieldName, cause: error instanceof Error ? error.message : String(error) }, '[live hold] could not record the difference');
+      }
+    }
+    const held = {
+      fieldName,
+      finalValue: existingValue,
+      chosenSource: existingSource,
+      hadConflict: flag,
+      conflictSeverity: flag ? ('CRITICAL' as const) : undefined,
+      conflictReason: flag ? reason : undefined,
+    };
+    const source = incomingSource;
+    const value = incomingValue;
+    return params.splitPair
+      ? { ...held, rejectedSources: [{ source, value, reason: OUTCOME_CODE.HELD_SPLIT_DATE_PAIR }] }
+      : { ...held, rejectedSources: [{ source, value, reason: OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO }] };
   }
 
   /**

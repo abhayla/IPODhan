@@ -1,6 +1,7 @@
 /** D203 fix 1: the decisions behind "a better source replaces a live value". */
 import { describe, it, expect } from 'vitest';
-import { exchangeRevisedItsBand } from '../../../../packages/shared/src/repositories/ipo-source-keys';
+import { exchangeRevisedItsBand, sameIpoBySymbol } from '../../../../packages/shared/src/repositories/ipo-source-keys';
+import { datePairRefused } from '../../../src/services/live-same-ipo-rules.js';
 import { breaksTimetable } from '../../../src/services/data-consolidation-service.js';
 import { tentativeDateRefusal } from '../../../src/services/document-tentative-dates.js';
 import { getSourcePriority } from '../../../src/config/field-priority-matrix.js';
@@ -51,5 +52,46 @@ describe('tentativeDateRefusal', () => {
     expect(tentativeDateRefusal(doc, { closeDate: '2026-09-05' })).toMatch(/moved/);
     expect(tentativeDateRefusal(doc, { closeDate: null })).toMatch(/not known/);
     expect(tentativeDateRefusal(doc, { closeDate: '2026-09-03', allotmentDate: '2026-09-07' })).toMatch(/allotment/);
+  });
+});
+
+describe('an FPO record never passes the proof for an IPO (W1)', () => {
+  const key = [{ keyType: 'NSE_ISSUE' }];
+  const record = { companyName: 'Quillon Tools Ltd', symbol: 'QUILL', detectedOfferingType: 'FPO' };
+  const row = { companyName: 'Quillon Tools Limited', cin: null, symbol: 'QUILL', offeringType: 'IPO' };
+  it('by key or by symbol', () => {
+    expect(exchangeRevisedItsBand(record, row, key)).toBe(false);
+    expect(sameIpoBySymbol(record, row)).toBe(false);
+    expect(sameIpoBySymbol({ ...record, detectedOfferingType: 'IPO' }, row)).toBe(true);
+  });
+  it('still proves a row that is itself an FPO', () => {
+    expect(exchangeRevisedItsBand(record, { ...row, offeringType: 'FPO' }, key)).toBe(true);
+  });
+});
+
+describe('datePairRefused (W2)', () => {
+  const held = { openDate: '2026-09-01', closeDate: '2026-09-03', listingDate: null, openSource: 'BSE' as const, closeSource: 'BSE' as const };
+  const judge = (incoming: { openDate?: string; closeDate?: string }, over: Partial<Parameters<typeof datePairRefused>[0]> = {}) =>
+    datePairRefused({
+      source: 'NSE', held, proven: true, incoming: { openDate: undefined, closeDate: undefined, listingDate: null, ...incoming },
+      rank: (_field, source) => ['NSE', 'BSE', 'DRHP'].indexOf(source),
+      inOrder: (open, close) => String(open) < String(close),
+      ...over,
+    });
+  it('refuses one date from a better source', () => {
+    expect(judge({ openDate: '2026-09-02' })).toBe(true);
+  });
+  it('allows the pair, and one date from the source that gave both', () => {
+    expect(judge({ openDate: '2026-09-02', closeDate: '2026-09-04' })).toBe(false);
+    expect(judge({ closeDate: '2026-09-04' }, { source: 'BSE' })).toBe(false);
+  });
+  it('leaves a record that can move neither date to the resolution rules', () => {
+    expect(judge({ openDate: '2026-09-02', closeDate: '2026-09-04' }, { proven: false })).toBe(false);
+  });
+  it('refuses a pair when only one of its dates could move', () => {
+    expect(judge({ openDate: '2026-09-02', closeDate: '2026-09-04' }, { held: { ...held, closeSource: 'NSE' }, proven: false })).toBe(true);
+  });
+  it('does not bind an admin', () => {
+    expect(judge({ openDate: '2026-09-02' }, { source: 'ADMIN' })).toBe(false);
   });
 });
