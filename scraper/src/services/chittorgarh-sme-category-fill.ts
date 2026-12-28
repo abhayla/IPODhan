@@ -3,6 +3,8 @@
  * categories from the bid book on its own Chittorgarh page. NSE answers an SME's category table with no shares
  * offered, so no exchange reading carries the multiples. The total stays the exchange's; only blank cells are written,
  * and each records Chittorgarh. A newer exchange reading is a new snapshot, so it replaces them.
+ * NSE counts a rupee-sized offer at the band floor and the page at the offer price: the totals then differ on the
+ * same bids, and only the times and shares bid are written (the page's offered counts are on the other base).
  * Behind `ENABLE_CHITTORGARH_VALUE_FILL`.
  */
 import { sql } from 'drizzle-orm';
@@ -10,7 +12,7 @@ import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { FieldSourcesRepository, SubscriptionRepository } from '@ipodhan/shared/repositories';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { compactCompanyNameKey } from '@ipodhan/shared/utils/company-name-normalizer';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
@@ -20,6 +22,7 @@ import { readChittorgarhIssueStructure } from '../scrapers/chittorgarh-detail-is
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { readChittorgarhFinalSubscription } from '../scrapers/chittorgarh-detail-offer.js';
 import type { ScrapedSubscription } from '../utils/validators.js';
+import { identicalBids } from './final-subscription-repair.js';
 import { makePageJudge } from './page-link-gate.js';
 import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import { invalidateIPOCaches } from './cache-invalidator.js';
@@ -56,6 +59,12 @@ export type SmeCategoryPlan = { categories: CategoryField[]; values: Record<stri
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+export type PriceBand = { min: number | null; max: number | null };
+
+/** Whether the page's smaller shares-offered count is what pricing inside the band explains. */
+const explainedByBand = (offered: number, pageWithMaker: number, { min, max }: PriceBand) =>
+  !!min && !!max && min < max && pageWithMaker < offered && pageWithMaker >= ((offered * min) / max) * 0.999;
+
 export function planSmeCategoryFill(input: {
   closeDate: string;
   today: string;
@@ -63,8 +72,9 @@ export function planSmeCategoryFill(input: {
   page: ScrapedSubscription | null;
   stored: StoredSmeSnapshot;
   marketMakerShares: number | null;
+  priceBand: PriceBand;
 }): SmeCategoryPlan {
-  const { closeDate, today, page, stored, marketMakerShares: mm } = input;
+  const { closeDate, today, page, stored, marketMakerShares: mm, priceBand } = input;
   if (!(today > closeDate)) return { reason: 'bidding has not closed' };
   if (!page) return { reason: 'the page has no bid book whose categories add up to its total' };
   if (Date.parse(page.timestamp as string) < biddingCutoffMs(closeDate)) return { reason: 'the page bid book is from before bidding closed' };
@@ -72,7 +82,10 @@ export function planSmeCategoryFill(input: {
   const { sharesOffered: offered, totalSharesBid: bid } = stored;
   if (!offered || !bid || offered <= mm || bid < mm) return { reason: 'our reading has no share counts to remove the market maker from' };
   const ours = round2((bid - mm) / (offered - mm));
-  if (ours !== round2(page.totalSubscription)) return { reason: `total differs: ours ${ours} without the market maker, page ${page.totalSubscription}` };
+  const sameBase = ours === round2(page.totalSubscription);
+  const sameBook = sameBase || (!!page.sharesOffered && explainedByBand(offered, page.sharesOffered + mm, priceBand)
+    && identicalBids({ total: ours, sharesBid: bid - mm }, { total: page.totalSubscription, bid: page.totalSharesBid }));
+  if (!sameBook) return { reason: `total differs: ours ${ours} without the market maker, page ${page.totalSubscription}` };
 
   const read = page as unknown as Record<string, number | undefined>;
   const values: Record<string, number> = {};
@@ -80,9 +93,11 @@ export function planSmeCategoryFill(input: {
   for (const [times, offeredKey, bidKey] of CATEGORIES) {
     if (stored[times] !== null || read[times] === undefined) continue;
     // A share count the exchange did give must agree, or the row would mix two books.
-    if ([offeredKey, bidKey].some((key) => stored[key] != null && Number(stored[key]) !== read[key])) continue;
+    const agrees = (key: CountField) => stored[key] == null || Number(stored[key]) === read[key]
+      || (!sameBase && key === bidKey && identicalBids({ total: 0, sharesBid: Number(stored[key]) }, { total: 0, bid: read[key] }));
+    if (![offeredKey, bidKey].every(agrees)) continue;
     categories.push(times);
-    for (const key of [times, offeredKey, bidKey]) if (read[key] !== undefined) values[key] = read[key]!;
+    for (const key of sameBase ? [times, offeredKey, bidKey] : [times, bidKey]) if (read[key] !== undefined) values[key] = read[key]!;
   }
   return categories.length ? { categories, values } : { reason: 'no blank category the page can fill' };
 }
@@ -97,7 +112,7 @@ function onlyCategories(plan: { categories: CategoryField[]; values: Record<stri
 /** The filled categories in the shape the subscription check reads. */
 export function categoryRows(plan: { categories: CategoryField[]; values: Record<string, number> }) {
   return CATEGORIES.filter(([times]) => plan.categories.includes(times)).map(([times, offered, bid]) => ({
-    category: times.replace('Subscription', ''), times: plan.values[times], sharesOffered: plan.values[offered], sharesBid: plan.values[bid],
+    category: times.replace('Subscription', '').toUpperCase(), times: plan.values[times], sharesOffered: plan.values[offered], sharesBid: plan.values[bid],
   }));
 }
 
@@ -109,6 +124,7 @@ export interface SmeCategoryCandidate {
   closeDate: string;
   snapshotId: string;
   marketMakerShares: number | null;
+  priceBand: PriceBand;
 }
 
 export interface SmeCategoryDeps {
@@ -137,7 +153,8 @@ export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pages
       const fetchedAt = new Date();
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+      // Spacing alone is not another company ("Eco Fuel" / "Ecofuel"); the page judge still has to pass.
+      const own = !!name && compactCompanyNameKey(name) === compactCompanyNameKey(c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       let seconds = REREAD_SECONDS;
       if (!own) {
@@ -146,7 +163,7 @@ export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pages
         const page = readChittorgarhFinalSubscription(html);
         const marketMakerShares = readChittorgarhIssueStructure(html).marketMakerShares ?? c.marketMakerShares;
         const plan = await deps.fill(c, (stored) => planSmeCategoryFill({
-          closeDate: c.closeDate, today: today(), page, stored, marketMakerShares,
+          closeDate: c.closeDate, today: today(), page, stored, marketMakerShares, priceBand: c.priceBand,
         }), fetchedAt);
         if ('reason' in plan) {
           s.blank.push(`${c.slug}: ${plan.reason}`);
@@ -187,7 +204,8 @@ export function makeChittorgarhSmeCategoryDeps(args: {
       // The reading the page shows (newest, any book) with a main category blank.
       const res = await db.execute(sql`
         select i.id::text as "ipoId", i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
-               i.close_date::text as "closeDate", s.id::text as "snapshotId", d.market_maker_shares::bigint as "marketMakerShares"
+               i.close_date::text as "closeDate", s.id::text as "snapshotId", d.market_maker_shares::bigint as "marketMakerShares",
+               i.price_range_min::float8 as "priceMin", i.price_range_max::float8 as "priceMax"
           from ${schema.ipos} i
           join lateral (select * from subscriptions where ipo_id = i.id
                         order by "timestamp" desc, total_subscription desc limit 1) s on true
@@ -199,6 +217,7 @@ export function makeChittorgarhSmeCategoryDeps(args: {
          order by i.close_date desc`);
       return (res.rows as Array<Record<string, unknown>>).map((r) => ({
         ...(r as unknown as SmeCategoryCandidate),
+        priceBand: { min: r.priceMin as number | null, max: r.priceMax as number | null },
         marketMakerShares: r.marketMakerShares == null ? null : Number(r.marketMakerShares),
       }));
     },

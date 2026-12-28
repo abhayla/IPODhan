@@ -154,7 +154,7 @@ describe('NSE SME category bids (ipo-detail bidDetails)', () => {
     };
     const blank = { qibSubscription: null, niiSubscription: null, retailSubscription: null, employeeSubscription: null, bNIISubscription: null, sNIISubscription: null };
     const plan = planSmeCategoryFill({
-      closeDate: '2026-10-01', today: '2026-10-03', page, marketMakerShares: 162000,
+      closeDate: '2026-10-01', today: '2026-10-03', page, marketMakerShares: 162000, priceBand: { min: null, max: null },
       stored: { ...blank, ...stored, ...blank, totalSubscription: stored.totalSubscription, sharesOffered: stored.sharesOffered!, totalSharesBid: stored.totalSharesBid! },
     });
     expect(plan).toMatchObject({ categories: expect.arrayContaining(['niiSubscription', 'bNIISubscription']) });

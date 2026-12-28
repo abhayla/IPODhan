@@ -71,6 +71,16 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh SME category fill on real Postgres',
     expect(cells[0].dataLineage).toMatchObject({ method: 'chittorgarh-sme-category', snapshotId: row.id, url: URL });
   });
 
+  it('same bids on the band-floor base: writes times and shares bid, never the page offered counts', async () => {
+    await db.update(schema.ipos).set({ priceRangeMin: 114, priceRangeMax: 120 } as never).where(eq(schema.ipos.id, IPO_ID));
+    await db.update(schema.subscriptions).set({ totalSubscription: '19.41', sharesOffered: 3626526 }).where(eq(schema.subscriptions.ipoId, IPO_ID));
+    const s = await run(page(70160400));
+    expect(s.failed).toEqual([]);
+    expect(s.filled).toBe(1);
+    const [row] = await rows();
+    expect(row).toMatchObject({ totalSubscription: '19.41', sharesOffered: 3626526, qibSubscription: '24.72', qibSharesBid: 22633200, qibSharesOffered: null, retailSharesOffered: null });
+  });
+
   it('writes nothing when the page total differs', async () => {
     const s = await run(page(70160400 + 3_000_000).replace('24216000', '27216000'));
     expect(s.filled).toBe(0);
