@@ -57,6 +57,8 @@ const storedOld = (over: Partial<StoredReading> = {}): StoredReading => ({
 
 function deps(over: Partial<FinalPassDeps> = {}) {
   const d: FinalPassDeps = {
+    heldCorrection: vi.fn().mockResolvedValue(null),
+    holdCorrection: vi.fn().mockResolvedValue(undefined),
     loadCandidates: vi.fn().mockResolvedValue([UJIN]),
     isDone: vi.fn().mockResolvedValue(false),
     claimAttempt: vi.fn().mockResolvedValue(1),
