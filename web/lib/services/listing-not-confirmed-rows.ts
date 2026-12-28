@@ -7,6 +7,7 @@
 import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { computeListingNotConfirmed } from './listing-not-confirmed';
+import { listingDateForReader } from '@/lib/ipo-detail/pulled-status';
 import { logger } from '@/lib/logger';
 
 interface Executor {
@@ -77,8 +78,16 @@ export async function loadListingNotConfirmedIds(
   }
 }
 
-/** The row stays, without its listing date, flagged so status chips read "Listing not confirmed". */
-export function markListingNotConfirmed<T extends { id: string }>(rows: T[], ids: ReadonlySet<string>): T[] {
-  if (ids.size === 0) return rows;
-  return rows.map((r) => (ids.has(r.id) ? { ...r, listingDate: null, listingNotConfirmed: true } : r));
+/**
+ * The row stays, without its listing date, when it is not confirmed as listed (OD-234, flagged so status chips read
+ * "Listing not confirmed") or the offer was withdrawn (OD-388).
+ */
+export function markListingNotConfirmed<T extends { id: string; status?: string | null; listingDate?: unknown }>(
+  rows: T[],
+  ids: ReadonlySet<string>
+): T[] {
+  return rows.map((r) => {
+    if (ids.has(r.id)) return { ...r, listingDate: null, listingNotConfirmed: true };
+    return r.listingDate && listingDateForReader(r.status, r.listingDate) === null ? { ...r, listingDate: null } : r;
+  });
 }

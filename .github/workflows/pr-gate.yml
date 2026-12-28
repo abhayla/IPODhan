@@ -1620,6 +1620,7 @@ jobs:
           tests/integration/repair-listing-venues.integration.test.ts
           tests/integration/repair-details-exchanges.integration.test.ts
           tests/integration/correct-field.integration.test.ts
+          tests/integration/withdrawal-job.integration.test.ts
           tests/integration/listed-exchange-sync.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
@@ -1719,6 +1720,7 @@ jobs:
           tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
           tests/integration/promoter-holding-check.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts
+          tests/integration/one-day-exchange-window.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child
       # consolidation ON (the file's default). Production runs it OFF, so run it OFF too.
       - name: Document peer persist proof with child consolidation OFF (production mode, #1166)

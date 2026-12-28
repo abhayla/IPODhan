@@ -12,3 +12,8 @@ export function isPulledStatus(status: string | null | undefined): boolean {
 export function hasCalendarEvents(status: string | null | undefined): boolean {
   return (status || '').toUpperCase() === 'DELISTED' || !isPulledStatus(status);
 }
+
+/** OD-388: a withdrawn offer never lists, so a stored listing date is not shown to a reader. */
+export function listingDateForReader<T>(status: string | null | undefined, listingDate: T): T | null {
+  return (status || '').toUpperCase() === 'WITHDRAWN' ? null : listingDate;
+}
