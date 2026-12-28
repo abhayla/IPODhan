@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { exchangeRevisedItsBand, sameIpoBySymbol } from '../../../../packages/shared/src/repositories/ipo-source-keys';
 import { datePairRefused } from '../../../src/services/live-same-ipo-rules.js';
-import { breaksTimetable } from '../../../src/services/data-consolidation-service.js';
+import { breaksTimetable, fallbackDoorMayReplaceStoredValue } from '../../../src/services/data-consolidation-service.js';
+import { noteExchangeRevisionProof, withSourceKeyLineage } from '@ipodhan/shared/repositories/source-key-lineage';
 import { tentativeDateRefusal } from '../../../src/services/document-tentative-dates.js';
 import { getSourcePriority } from '../../../src/config/field-priority-matrix.js';
 
@@ -93,5 +94,34 @@ describe('datePairRefused (W2)', () => {
   });
   it('does not bind an admin', () => {
     expect(judge({ openDate: '2026-09-02' }, { source: 'ADMIN' })).toBe(false);
+  });
+});
+
+describe('the fallback write door refuses what the main door holds', () => {
+  const door = (over: Record<string, unknown>) =>
+    fallbackDoorMayReplaceStoredValue({
+      fieldName: 'lotSize', holderSource: 'BSE', incomingSource: 'NSE', ipoId: 'ipo-1', segment: 'MAINBOARD',
+      listingExchanges: ['NSE', 'BSE'], ipoStatus: 'UPCOMING', storedValue: 140, incomingValue: 70, ...over,
+    } as never).allowed;
+  it.each([
+    ['lotSize', 140, 70],
+    ['listingDate', '2026-09-10', '2026-09-11'],
+    ['allotmentDate', '2026-09-05', '2026-09-06'],
+    ['companyName', 'Quillon Tools Limited', 'Marrow Foods Limited'],
+    ['offeringType', 'IPO', 'FPO'],
+  ])('%s from an unproven exchange record', (fieldName, storedValue, incomingValue) => {
+    expect(door({ fieldName, storedValue, incomingValue })).toBe(false);
+  });
+  it('a company name held by a website, or by no one, is not replaced either', () => {
+    for (const holderSource of ['CHITTORGARH', null]) {
+      expect(door({ fieldName: 'companyName', holderSource, storedValue: 'Quillon Tools Limited', incomingValue: 'Marrow Foods Limited' })).toBe(false);
+    }
+  });
+  it('lets a proven record through', async () => {
+    const allowed = await withSourceKeyLineage(async () => {
+      noteExchangeRevisionProof('ipo-1');
+      return door({});
+    });
+    expect(allowed).toBe(true);
   });
 });

@@ -170,4 +170,20 @@ describe('same-IPO proof and date pairs, two exchanges', () => {
     });
   }
 
+
+  // The proof compares names, so an unproven record must not rename the row, whoever holds the name.
+  for (const holder of ['CHITTORGARH', null]) {
+    it(`[W4] a name held by ${holder ?? 'no source'} is not replaced, so the second cycle still finds no proof`, async () => {
+      const ipo = await H.seedIpo(env, t, 'UPCOMING', { priceRangeMin: 100, priceRangeMax: 105 });
+      const { FieldSourcesRepository } = await import('@ipodhan/shared');
+      const repo = new FieldSourcesRepository(env.db, env.redis as never);
+      for (const fieldName of ['priceRangeMin', 'priceRangeMax']) await repo.trackFieldUpdate({ ipoId: ipo.id, tableName: 'ipos', fieldName, source: 'BSE' as never });
+      if (holder) await repo.trackFieldUpdate({ ipoId: ipo.id, tableName: 'ipos', fieldName: 'companyName', source: holder as never });
+      const other = stranger(ipo);
+      for (let cycle = 0; cycle < 2; cycle++) await H.nseSource(env, other, { floor: 120, cap: 126, lot: 115 });
+      expect((await H.stored(env, ipo)).band).toEqual([100, 105]);
+      const row = await env.db.execute(sql`select company_name from ipos where id = ${ipo.id}::uuid`);
+      expect(row.rows[0].company_name).toBe(ipo.name);
+    });
+  }
 });

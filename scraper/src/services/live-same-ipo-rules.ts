@@ -3,6 +3,7 @@
  * one exchange replaces the other's value only for a record proven to be that IPO, and the open and close
  * dates come as a pair from one source, never one from each.
  */
+import { strictIdentityCompanyName } from '@ipodhan/shared/utils/identity-decoration';
 import type { ScraperSource } from '../config/field-priority-matrix';
 
 export const DATE_PAIR = ['openDate', 'closeDate'] as const;
@@ -66,4 +67,34 @@ export function datePairRefused(input: {
   // Only a record that could move one date and not the other would split the pair. One that can move
   // neither is left to the resolution rules, which keep both or (by their escapes) flip both.
   return gains && !movable.every(Boolean);
+}
+
+/** The `ipos` values one exchange may take from the other on a live IPO only with the same-IPO proof. */
+export const SAME_IPO_PROOF_FIELDS: ReadonlySet<string> = new Set([
+  'priceRangeMin', 'priceRangeMax', 'lotSize', 'openDate', 'closeDate', 'allotmentDate', 'listingDate',
+]);
+
+/**
+ * True when an exchange record may not change what the proof rests on: the name and CIN it compares
+ * (whoever holds them), and the offering type. An unproven record that changed one would prove itself
+ * on its next cycle. Both write doors ask this.
+ */
+export function refusesLiveIdentityChange(input: {
+  field: string;
+  incoming: ScraperSource;
+  storedValue: unknown;
+  incomingValue: unknown;
+  storedName: unknown;
+  incomingName: unknown;
+  proven: boolean;
+}): boolean {
+  const { field, storedValue, incomingValue } = input;
+  if (!isExchange(input.incoming) || incomingValue === null || incomingValue === undefined) return false;
+  // An FPO is a different offering: it never re-types an IPO, whatever else it proves.
+  if (field === 'offeringType') return storedValue === 'IPO' && incomingValue === 'FPO';
+  if (input.proven) return false;
+  const name = (v: unknown) => (typeof v === 'string' ? strictIdentityCompanyName(v) : '');
+  if (field === 'companyName') return name(storedValue) !== '' && name(incomingValue) !== name(storedValue);
+  if (field === 'cin') return name(input.incomingName) !== name(input.storedName);
+  return false;
 }

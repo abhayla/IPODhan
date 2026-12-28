@@ -29,7 +29,9 @@ import type {
 import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
 import { exchangeRevisionProvenFor } from '@ipodhan/shared/repositories/source-key-lineage';
 import { judgeByOwnersOrder } from './rank-order-live.js';
-import { DATE_PAIR, datePairRefused, unprovenExchangeSwap } from './live-same-ipo-rules.js';
+import {
+  DATE_PAIR, SAME_IPO_PROOF_FIELDS, datePairRefused, refusesLiveIdentityChange, unprovenExchangeSwap,
+} from './live-same-ipo-rules.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 import {
   allowsSameSourceRefresh,
@@ -413,12 +415,6 @@ function isExchangePostponement(fieldName: string, existingSource: ScraperSource
 /** IPO lifecycle states in which a HIGH_VALUE field dispute must HOLD rather than assert one-sided. */
 const LIVE_STATUSES = new Set<string>(['UPCOMING', 'OPEN']);
 
-/** The `ipos` values one exchange may take from the other on a live IPO only with the same-IPO proof. */
-const SAME_IPO_PROOF_FIELDS = new Set<string>([
-  'priceRangeMin', 'priceRangeMax', 'lotSize', 'openDate', 'closeDate', 'allotmentDate', 'listingDate',
-  // The proof compares names: an unproven record that renamed the row would prove itself next cycle.
-  'companyName',
-]);
 
 /**
  * W-160: the two primary exchanges. Consensus BETWEEN these two (regardless
@@ -714,8 +710,21 @@ export function fallbackDoorMayReplaceStoredValue(params: {
   ipoStatus: string | null | undefined;
   storedValue: unknown;
   incomingValue: unknown;
+  storedName?: unknown;
+  incomingName?: unknown;
 }): { allowed: boolean; reason: string } {
   const { fieldName, holderSource, incomingSource } = params;
+  if (params.ipoStatus != null && LIVE_STATUSES.has(String(params.ipoStatus))) {
+    const proven = exchangeRevisionProvenFor(params.ipoId);
+    const identity = refusesLiveIdentityChange({
+      field: fieldName, incoming: incomingSource, proven,
+      storedValue: params.storedValue, incomingValue: params.incomingValue,
+      storedName: params.storedName, incomingName: params.incomingName,
+    });
+    if (identity || (SAME_IPO_PROOF_FIELDS.has(fieldName) && unprovenExchangeSwap(holderSource, incomingSource, proven))) {
+      return { allowed: false, reason: OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO };
+    }
+  }
   if (fieldName === 'status' && incomingSource !== 'ADMIN' && isBackwardMove(params.storedValue, params.incomingValue)) {
     return { allowed: false, reason: 'BACKWARD_STATUS_NEEDS_EVIDENCE' };
   }
@@ -1820,20 +1829,28 @@ export class DataConsolidationService {
           continue;
         }
 
-        // An FPO record may not re-type a live IPO's row: once re-typed, its next cycle would pass the proof.
+        // Ahead of every branch, the untracked one included: what the proof rests on is not an unproven record's to change.
         if (
-          fieldName === 'offeringType' &&
           input.tableName === 'ipos' &&
-          input.incomingData[fieldName] === 'FPO' &&
-          input.existingData?.offeringType === 'IPO' &&
-          (input.source === 'NSE' || input.source === 'BSE') &&
-          LIVE_STATUSES.has(String(input.existingData?.status))
+          LIVE_STATUSES.has(String(input.existingData?.status)) &&
+          refusesLiveIdentityChange({
+            field: fieldName,
+            incoming: input.source,
+            storedValue: input.existingData?.[fieldName],
+            incomingValue: input.incomingData[fieldName],
+            storedName: input.existingData?.companyName,
+            incomingName: input.incomingData.companyName,
+            proven: exchangeRevisionProvenFor(input.ipoId),
+          })
         ) {
           const held = await this.holdLiveValue({
             ipoId: input.ipoId, tableName: input.tableName, rowKey: input.rowKey ?? '', fieldName,
-            existingSource: existingSourceMap.get(fieldName)?.source ?? input.source, existingValue: 'IPO',
-            incomingSource: input.source, incomingValue: 'FPO', flag: true,
+            existingSource: existingSourceMap.get(fieldName)?.source ?? input.source,
+            existingValue: input.existingData?.[fieldName],
+            incomingSource: input.source, incomingValue: input.incomingData[fieldName], flag: true,
           });
+          // A blank stays blank: nothing here may write it back.
+          if (input.existingData?.[fieldName] === null || input.existingData?.[fieldName] === undefined) held.notAWrite = true;
           result.fieldResults.push(held);
           result.conflictsDetected++;
           result.conflictsBySeverity.CRITICAL++;
