@@ -3052,8 +3052,10 @@ preflight_scraper_wake() {
 # this line needs no TZ prefix and no IST translation.
 # THE CLOSED-IPO WAKE (item 7 S3, spec section 2.1 job table row "Closed-IPO
 # job", section 6.1, OD-19/OD-22): a THIRD line, `scraper-wake.sh closed`,
-# around 22:00 IST with a same-night retry -- prod `10,40 22,23 * * *`;
-# staging `25,55 22,23 * * *`.
+# due at 22:00 IST -- prod `10,40 0-7,14-23 * * *`; staging
+# `25,55 0-7,14-23 * * *`. A missed 22:00 run is made up at the next of these
+# wakes. None from 08:00 to 14:00, so this job never holds the lock near the
+# 09:45 opening-day check.
 # ROUND 1 FIX (Tier A finding 1): the ORIGINAL lines here were `0 22 * * *`
 # (prod) and `15 22 * * *` (staging) -- exactly the prod DATA wake's :00
 # minute and the staging DATA wake's :15 minute (SCRAPER_CRON = `*/30` / `15,45`
@@ -3065,16 +3067,17 @@ preflight_scraper_wake() {
 # The new minutes sit clear of EVERY existing wake on the box: prod data is
 # :00/:30, prod live (item 7 S1) is :05/:35 -- closed uses :10/:40. Staging
 # data is :15/:45, staging live is :20/:50 -- closed uses :25/:55.
-# SAME-NIGHT RETRY: the line now fires at both 22:xx and 23:xx. This is safe
+# LATER WAKES: the line fires well beyond 22:xx. This is safe
 # because `isClosedIpoJobDue` (scheduler/closed-ipo-job.ts) is a boundary
 # check, not a per-wake trigger -- once `markCatchUpCadenceRan` stamps the
 # 22:00-IST boundary as served, every later wake that same night (including
 # the 23:xx retry) logs "22:00 IST boundary already served" and exits 0
-# without touching `scraper:cycle`; see
+# without touching `scraper:cycle`; the ten-a-night limit is read from the
+# database, so a run that died half way is not given a fresh ten. See
 # scraper/tests/unit/index-closed-job-wiring.test.ts and
-# scripts/tests/scraper-wake.test.sh for the once-per-night proof. The retry
-# only ever helps the ONE night the first wake lost a lock race or found the
-# box unreachable -- it never runs the job twice.
+# scripts/tests/scraper-wake.test.sh for the once-per-night proof. A later
+# wake only helps the night whose run was lost to a lock race, a deploy or a
+# box that was down -- it never runs the job twice.
 # The box's crontab runs in IST (see the TIMEZONE note on
 # install_staging_window_cron below), so these lines carry no TZ prefix or
 # translation, same as the data and live lines. `scripts/scraper-wake.sh
@@ -3138,14 +3141,14 @@ install_scraper_cron() {
   [ "${DEPLOY_SCRAPER_LIVE_JOB:-1}" = "0" ] && live_enabled=0
 
   local closed_marker="${SCRAPER_CLOSED_CRON_MARKER:-# ipodhan-scraper-closed:$SLOT}"
-  # Closed-IPO minutes (round 1 fix, Tier A finding 1): 22:xx + a 23:xx
-  # same-night retry, offset clear of every data/live minute on this slot
+  # Closed-IPO minutes (round 1 fix, Tier A finding 1): offset clear of every
+  # data/live minute on this slot
   # (prod data :00/:30, live :05/:35 -> closed :10/:40; staging data :15/:45,
   # live :20/:50 -> closed :25/:55). See the section comment above for why the
-  # retry never double-runs the job.
+  # later wakes never double-run the job. No hour from 8 to 13 (09:45 check).
   local closed_cron="${SCRAPER_CLOSED_CRON:-}"
   if [ -z "$closed_cron" ]; then
-    if [ "$SLOT" = "prod" ]; then closed_cron='10,40 22,23 * * *'; else closed_cron='25,55 22,23 * * *'; fi
+    if [ "$SLOT" = "prod" ]; then closed_cron='10,40 0-7,14-23 * * *'; else closed_cron='25,55 0-7,14-23 * * *'; fi
   fi
   local closed_line="$closed_cron $wake_cmd closed >> $SCRAPER_WAKE_LOG 2>&1 $closed_marker"
   local closed_enabled=1

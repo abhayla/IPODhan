@@ -63,3 +63,9 @@ export function consolidatedWriterCapability(path: 'ipo' | 'child', tableName: s
     SINGLETON_ROW_CHILD_TABLES.has(tableName) ? 1 : 0
   }`;
 }
+
+/**
+ * The writer's answer when a table has no row yet and one value cannot create it (an insert needs other
+ * columns too). On a one-row-per-IPO table this repeats until another writer creates the row.
+ */
+export const CHILD_ROW_MISSING_REASON = 'CHILD_ROW_NOT_CREATABLE';

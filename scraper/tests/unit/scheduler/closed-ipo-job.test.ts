@@ -120,7 +120,7 @@ describe('closedIpoCandidatesQuery — OD-81 FIELDS_PENDING events', () => {
     const q = renderedSelection();
     expect(norm(q.sql)).toBe(norm(CLOSED_IPO_CANDIDATES_SQL));
     // answersRound defaults to false: no answers-only pick unless the caller can run the round.
-    expect(q.params).toEqual(['v-now', JSON.stringify(FIELD_READER_LOGIC_SINCE), false, 10]);
+    expect(q.params).toEqual(['v-now', JSON.stringify(FIELD_READER_LOGIC_SINCE), false, null, null, 10]);
   });
 
   it('event (1) stage change (#932): the FORWARD step recorded CLOSED -> LISTED now', () => {
@@ -179,12 +179,12 @@ describe('closedIpoCandidatesQuery — OD-163(b) answers-only picks', () => {
         OR (upper(i.status::text) IN ('CLOSED', 'UPCOMING') AND i.offering_type::text NOT IN ('IPO', 'OFS'))
       ) )`)
     );
-    expect(new PgDialect().sqlToQuery(closedIpoCandidatesQuery('v', 10, true)).params).toEqual(["v", JSON.stringify(FIELD_READER_LOGIC_SINCE), true, 10]);
+    expect(new PgDialect().sqlToQuery(closedIpoCandidatesQuery('v', 10, true)).params).toEqual(["v", JSON.stringify(FIELD_READER_LOGIC_SINCE), true, null, null, 10]);
   });
 
   it('is the LOWEST priority: never-walked first, then due re-picks, then answers-only -- inside the same LIMIT', () => {
     const t = norm(CLOSED_IPO_CANDIDATES_SQL);
-    expect(t).toMatch(/ORDER BY \(NOT w\.walk\), \(r\.ipo_id IS NOT NULL\), i\.close_date DESC, i\.id LIMIT \$4$/);
+    expect(t).toMatch(/ORDER BY \(NOT w\.walk\), \(r\.ipo_id IS NOT NULL\), i\.close_date DESC, i\.id LIMIT \$6$/);
     // #1493: answersOnly is "not a walk pick", not "not due": a never-walked UPCOMING non-IPO row is
     // due by the LEFT JOIN rule yet must only run the round.
     expect(t).toContain('NOT w.walk AS "answersOnly"');
@@ -196,7 +196,7 @@ describe('closedIpoCandidatesQuery — OD-163(b) answers-only picks', () => {
     // The executed template carries the same branch (bound params only: version, answersRound, cap).
     const q = new PgDialect().sqlToQuery(closedIpoCandidatesQuery('v', 10, true));
     expect(norm(q.sql)).toContain(norm(`(upper(i.status::text) IN ('CLOSED', 'UPCOMING') AND i.offering_type::text NOT IN ('IPO', 'OFS'))`));
-    expect(q.params).toEqual(["v", JSON.stringify(FIELD_READER_LOGIC_SINCE), true, 10]);
+    expect(q.params).toEqual(["v", JSON.stringify(FIELD_READER_LOGIC_SINCE), true, null, null, 10]);
   });
 
   it('a NULL re-pick test is "not due", never unknown (coalesce), so an answers-only row is labelled answersOnly=true', () => {
@@ -223,7 +223,7 @@ describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-popula
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(order).toEqual(['reconcile', 'select', 'select']); // main picks, then the reader-change lane
+    expect(order).toEqual(['reconcile', 'select', 'select', 'select', 'select']); // reopen, night count, main picks, reader lane
   });
 
   it('a throwing reconcile is non-fatal: selection still runs', async () => {
@@ -238,7 +238,7 @@ describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-popula
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(stub.execute).toHaveBeenCalledTimes(2);
+    expect(stub.execute).toHaveBeenCalledTimes(4);
   });
 
   it('walks an IPO returned by both the main query and the reader lane once', async () => {
@@ -282,8 +282,8 @@ describe('runClosedIpoJob — OD-163(b) answers-only picks', () => {
     expect(stub.values.mock.calls.map((c) => c[0].ipoId)).toEqual(['ipo-due']);
     expect(summary).toMatchObject({ attempted: 1, answersRoundOnly: 1 });
     // The selection was asked to include answers-only picks.
-    const q = new PgDialect().sqlToQuery(stub.execute.mock.calls[0][0]);
-    expect(q.params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), true, 10]);
+    const q = new PgDialect().sqlToQuery(stub.execute.mock.calls[2][0]);
+    expect(q.params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), true, expect.any(String), expect.any(String), 10]);
   });
 
   it('#1493: counts answers-only picks by status/offering type in the summary (the run log line)', async () => {
@@ -315,7 +315,7 @@ describe('runClosedIpoJob — OD-163(b) answers-only picks', () => {
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(new PgDialect().sqlToQuery(stub.execute.mock.calls[0][0]).params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), false, 10]);
+    expect(new PgDialect().sqlToQuery(stub.execute.mock.calls[2][0]).params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), false, expect.any(String), expect.any(String), 10]);
   });
 
   it('a throwing answers round is non-fatal: the next pick still runs and nothing is written for it', async () => {
@@ -636,10 +636,11 @@ describe('runClosedIpoJob — reader-change lane stop (OD-245 ruling)', () => {
   it('keeps walking when the reopened rows were answered, though other fields of the IPO failed (prod 22 Dec: lane stopped after 4)', async () => {
     const lane = Array.from({ length: 8 }, (_, i) => ({ id: `lane-${i}`, closeDate: '2026-12-09', status: 'LISTED', offeringType: 'IPO' }));
     const stub = makeStubDb([]);
-    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: false }] });
+    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: false }] });
     const walked: string[] = [];
     await runClosedIpoJob({
       db: stub.db,
+      now: new Date('2026-12-12T17:00:00Z'),
       isCycleLockHeld: async () => false,
       // prod log 2026-12-22T16:41Z, ipo f13cf884: 128 fields failed transiently, 3 written.
       resourceIpo: async (id: string) => {
@@ -653,12 +654,13 @@ describe('runClosedIpoJob — reader-change lane stop (OD-245 ruling)', () => {
   });
 
   it('stops the lane for the night once more than half its walks were source-unreachable', async () => {
-    const lane = Array.from({ length: 8 }, (_, i) => ({ id: `lane-${i}`, closeDate: '2026-12-01', status: 'LISTED', offeringType: 'IPO' }));
+    const lane = Array.from({ length: 8 }, (_, i) => ({ id: `lane-${i}`, closeDate: '2026-12-09', status: 'LISTED', offeringType: 'IPO' }));
     const stub = makeStubDb([]);
-    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: true }] });
+    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: true }] });
     const walked: string[] = [];
     await runClosedIpoJob({
       db: stub.db,
+      now: new Date('2026-12-12T17:00:00Z'),
       isCycleLockHeld: async () => false,
       resourceIpo: async (id: string) => {
         walked.push(id);
@@ -681,6 +683,8 @@ describe('runClosedIpoJob — writer-refused picks (OD-290)', () => {
       const lane = Array.from({ length: 8 }, (_, i) => pick(`lane-${i}`));
       const stub = makeStubDb([]);
       stub.execute
+        .mockResolvedValueOnce({ rows: [] }) // reopen
+        .mockResolvedValueOnce({ rows: [] }) // this night's count
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: refused })
         .mockResolvedValueOnce({ rows: lane })
@@ -688,6 +692,8 @@ describe('runClosedIpoJob — writer-refused picks (OD-290)', () => {
       const walked: string[] = [];
       await runClosedIpoJob({
         db: stub.db,
+        now: new Date('2026-12-12T17:00:00Z'),
+      now: new Date('2026-12-12T17:00:00Z'),
         isCycleLockHeld: async () => false,
         resourceIpo: async (id: string) => {
           walked.push(id);
