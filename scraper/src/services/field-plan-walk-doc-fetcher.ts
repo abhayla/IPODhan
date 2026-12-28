@@ -33,7 +33,7 @@
  *     second copy of it.
  */
 
-import { isFirmNameFragment } from '../utils/validators.js';
+import { cannotBeName } from '@ipodhan/shared/utils/name-check';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing, FieldFetcher, FieldFetcherAnswer, FieldFetcherContext } from './field-plan-walk.js';
 import type { FieldSourcesRepository } from '@ipodhan/shared';
@@ -668,7 +668,7 @@ const JSONB_SHAPES: Readonly<Record<string, (v: unknown) => boolean>> = {
           (typeof (o as Record<string, unknown>).amount === 'number' && Number.isFinite((o as Record<string, unknown>).amount) && ((o as Record<string, unknown>).amount as number) >= 0)) &&
         ((o as Record<string, unknown>).sno === undefined || (Number.isInteger((o as Record<string, unknown>).sno) && ((o as Record<string, unknown>).sno as number) > 0))
     ),
-  'ipos.lead_managers': (v) => Array.isArray(v) && v.length > 0 && v.every((x) => nonEmptyString(x) && !isFirmNameFragment(x as string)),
+  'ipos.lead_managers': (v) => Array.isArray(v) && v.length > 0 && v.every((x) => !cannotBeName(x)),
   'ipos.listing_exchanges': (v) => Array.isArray(v) && v.length > 0 && v.every((x) => x === 'NSE' || x === 'BSE'),
 };
 

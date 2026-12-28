@@ -48,16 +48,17 @@ describe('sanitizeLeadManagers (T-299 P2-8 — strip a tab-split contact block, 
     expect(sanitizeLeadManagers(['360 ONE WAM Limited', 'BNP Paribas'])).toEqual(['360 ONE WAM Limited', 'BNP Paribas']);
   });
 
-  it('drops a lone-token fragment and an e-mail-like standalone entry', () => {
-    expect(sanitizeLeadManagers(['Batlivala', 'ipo@x.com', 'Karani Securities India Private Limited'])).toEqual(['Karani Securities India Private Limited']);
+  it('fails the whole list on an e-mail standalone entry; a one-word name is not junk (ruling W6, D18)', () => {
+    expect(sanitizeLeadManagers(['ipo@x.com', 'Karani Securities India Private Limited'])).toBeNull();
+    expect(sanitizeLeadManagers(['Bigshare'])).toEqual(['Bigshare']);
   });
 
   it('still drops a contact row while keeping a keyword-less standalone manager beside it', () => {
     expect(sanitizeLeadManagers(['BNP Paribas', 'Rahul Sharma\tTel: +91 22 6807 7100E-mail: x@y.com'])).toEqual(['BNP Paribas']);
   });
 
-  it('drops a standalone entry that is only contact detail', () => {
-    expect(sanitizeLeadManagers(['ICICI Securities Limited', 'Tel: +91 22 6807 7100'])).toEqual(['ICICI Securities Limited']);
+  it('fails the whole list on a standalone entry that is only contact detail (ruling W6)', () => {
+    expect(sanitizeLeadManagers(['ICICI Securities Limited', 'Tel: +91 22 6807 7100'])).toBeNull();
   });
 
   it('returns null when nothing survives the company-keyword filter', () => {

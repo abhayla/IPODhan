@@ -30,6 +30,7 @@ import { createAnchorInvestors } from './data-persister.js';
 import { recordLiveStep } from './step-ledger-recorders.js';
 import logger from '../utils/logger.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import { cannotBeName } from '@ipodhan/shared/utils/name-check';
 import { anchorInvestorsRowKey } from './child-row-keys.js';
 import {
   createChildRowNoter,
@@ -131,6 +132,7 @@ export type AnchorRefusalKind =
   | 'no_report'
   | 'arithmetic'
   | 'blank_names'
+  | 'not_a_name'
   | 'name_quality'
   | 'protected_field'
   | 'field_check';
@@ -595,6 +597,15 @@ export async function persistAnchorReport(
   if (newFieldGate.refused.length > 0) {
     const reason = `anchor write refused: ${newFieldGate.findings.map((f) => f.message).join('; ')}`;
     return { ...empty, checks, notCheckable, lowConfidenceNames, skippedBlankNames, refusedReason: reason, refusedKind: 'field_check' };
+  }
+
+  // A phone number, address or joining word where an investor should be means the name column was
+  // misread: nothing is written, so a partial list is never shown as the whole one (ruling W6).
+  const notNames = publishableRows.map((r) => r.name).filter((n) => cannotBeName(n));
+  if (notNames.length > 0) {
+    const reason = `anchor write refused: not investor names: ${notNames.map((n) => JSON.stringify(n)).join(', ')}`;
+    logger.warn({ ipoId, notNames }, '[AnchorPersister] name check failed - writing NOTHING');
+    return { ...empty, checks, notCheckable, lowConfidenceNames, skippedBlankNames, refusedReason: reason, refusedKind: 'not_a_name' };
   }
 
   // Admin field protection. Whole-row semantics: createAnchorInvestors rewrites

@@ -48,6 +48,7 @@
  * calls a writer when it HAS a value).
  */
 
+import { nameFieldRefusal } from '@ipodhan/shared/utils/name-check';
 import { isDocumentOnlyField } from './document-only-fields.js';
 import { createHash } from 'node:crypto';
 import { logger } from '../utils/logger.js';
@@ -146,6 +147,13 @@ function suppliedRankAnswer(
     docType: answer.documentType,
     ...(answer.cause ? { cause: answer.cause } : {}),
   });
+}
+
+/** A name column's answer that cannot be a name is a failed check, so the next source in the order is asked. */
+function checkedName(plan: { tableName: string; fieldName: string }, answer: FieldFetcherAnswer): FieldFetcherAnswer {
+  if (answer.outcome !== 'SUPPLIED' || isCreditedAnswer(answer)) return answer;
+  const why = nameFieldRefusal(plan.tableName, plan.fieldName, answer.value);
+  return why ? { outcome: 'CHECK_FAILED', reason: why } : answer;
 }
 
 /** The stored shape of one answer (plan row or witness): credited answers carry their marker, never a value. */
@@ -1042,7 +1050,7 @@ export async function askEveryListedRank(
     }
     let answer: FieldFetcherAnswer;
     try {
-      answer = await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, context);
+      answer = checkedName(plan, await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, context));
       stampFetchTime(answer);
     } catch (error) {
       answers.push(rankAnswer(rank, source, 'FAILED', { cause: `rank${rank}:${source}:THROWN:${causeOf(error)}` }));
@@ -1481,7 +1489,7 @@ async function attemptOneField(
 
     let answer: FieldFetcherAnswer;
     try {
-      answer = await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, { ranks: policy.ranks });
+      answer = checkedName(plan, await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, { ranks: policy.ranks }));
       stampFetchTime(answer);
     } catch (error) {
       // TRANSIENT: a throw is a socket, a timeout, a 503 -- this minute's
@@ -2127,7 +2135,7 @@ async function tryProvisional(
     }
     let answer: FieldFetcherAnswer;
     try {
-      answer = await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, { ranks: policy.ranks });
+      answer = checkedName(plan, await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, { ranks: policy.ranks }));
       stampFetchTime(answer);
     } catch (error) {
       // TAGGED `:THROWN:` like the main loop's catch (#785 review): a throw here

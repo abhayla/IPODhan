@@ -1,3 +1,5 @@
+import { cannotBeName, nameListOrNull, nameOrNull } from '@ipodhan/shared/utils/name-check';
+export { isFirmNameFragment } from '@ipodhan/shared/utils/name-check';
 import { z } from 'zod';
 import { isVerifierUrl } from '../services/company-host-source.js';
 import { generateIPOSlug } from '@ipodhan/shared/utils/slug';
@@ -567,7 +569,7 @@ export function sanitizeRegistrar(value: string | null | undefined): string | nu
   s = s.split(/\s*(?:Tel\.?:|E-?mail:|Phone:|,\s*\d)/i)[0].trim();
   // Re-insert a space where a legal suffix got glued to the name ("TechnologiesLimited").
   s = s.replace(/([a-z])(Limited|Ltd\.?|Private\b)/g, '$1 $2').replace(/\s+/g, ' ').trim();
-  return s || null;
+  return nameOrNull(s);
 }
 
 // A cell/segment that reads like a company (vs a bare person name or a
@@ -575,27 +577,18 @@ export function sanitizeRegistrar(value: string | null | undefined): string | nu
 const CONTACT_MARKER = /\s*(?:Tel\.?:|E-?mail:|Phone:)/i;
 const COMPANY_ENTITY_KEYWORDS = /(securities|capital|finance|financial|bank|services|advisors?|advisory|partners|corp\.?|inc\.?|limited|ltd\.?|llp|pvt\.?)/i;
 
-const GENERIC_FIRM_WORDS = new Set(
-  'advisor advisors advisory private pvt limited ltd llp service services capital financial finance securities management markets market company co the and'.split(' ')
-);
-
-/** A name made only of generic words is the tail of a wrapped or cut name ("Advisors Private Limited"), never a firm. */
-export function isFirmNameFragment(name: string): boolean {
-  const words = name.toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z0-9]+/).filter(Boolean);
-  return words.every((w) => GENERIC_FIRM_WORDS.has(w));
-}
-
 /**
  * Sanitize a scraped lead_managers array (#T-299 P2-8). Some sources capture a
  * two-column contact table (e.g. compliance-officer name + phone/email) instead
  * of, or glued alongside, the actual Book Running Lead Manager row, joining the
  * two table cells with a literal tab inside one array entry — e.g.
  * `["ICICI Securities Limited\tKishan Rastogi", "Rahul Sharma\tTel: ...E-mail: ..."]`.
- * Every entry is split on tabs into its cells; a cell is kept only if it reads
- * like a company name (legal-entity keyword) and has any trailing contact info
- * (Tel:/E-mail:/Phone:) cut off. The keyword test applies only to those contact-table
- * shapes; a standalone entry without keyword ("BNP Paribas") is kept. Returns null for an empty/absent value or when
- * nothing survives the filter (never invents a manager name).
+ * Every entry is split on tabs into its cells; in that contact-table shape a cell
+ * is kept only if it reads like a company name (legal-entity keyword) and has any
+ * trailing contact info (Tel:/E-mail:/Phone:) cut off. Every name then passes the
+ * shared name check: one entry that cannot be a name fails the WHOLE list (ruling
+ * W6), so the next source is used and a stored list stays. Returns null for an
+ * empty/absent value or a failed list (never invents or shortens a list).
  */
 export function sanitizeLeadManagers(value: string[] | null | undefined): string[] | null {
   if (!value || value.length === 0) return null;
@@ -606,25 +599,38 @@ export function sanitizeLeadManagers(value: string[] | null | undefined): string
     for (let cell of cells) {
       const hadContact = CONTACT_MARKER.test(cell);
       cell = cell.split(CONTACT_MARKER)[0].trim();
-      if (!cell || isFirmNameFragment(cell)) continue;
-      // Only a contact-table shape (tab-joined cells, or trailing Tel:/E-mail:) needs the
-      // company-keyword test. A standalone entry is a list item in its own right, and many real
-      // lead managers carry no legal keyword ("BNP Paribas", "JP Morgan India", "Nuvama Wealth").
-      const pollutionShape = cells.length > 1 || hadContact;
-      const hasKeyword = COMPANY_ENTITY_KEYWORDS.test(cell);
-      if (pollutionShape && !hasKeyword) continue;
-      if (!hasKeyword) {
-        // A keyword-less standalone entry must still read like a firm: at least two words (a
-        // lone token is a split fragment such as "Batlivala" from "Batlivala & Karani"), no
-        // e-mail or phone digits.
-        if (cell.split(/\s+/).length < 2 || /@|\d{3,}/.test(cell)) continue;
-      }
+      // An entry that is nothing but a telephone or e-mail line is not a table column: the list is unread.
+      if (!cell && cells.length === 1) return null;
+      if (!cell) continue;
+      // The other column of a contact table (a person, a number) is not a list entry.
+      if ((cells.length > 1 || hadContact) && !COMPANY_ENTITY_KEYWORDS.test(cell)) continue;
+      if (cannotBeName(cell)) return null;
       kept.push(cell);
     }
   }
 
-  const deduped = Array.from(new Set(kept));
-  return deduped.length > 0 ? deduped : null;
+  return nameListOrNull(kept);
+}
+
+/**
+ * A scraped record with its name fields checked BEFORE it is compared with anything: a source whose
+ * value fails the check makes no claim at all, so the next source wins and the stored value stays.
+ * Only keys present on the record are touched; an explicit null is left as it is.
+ */
+export function withCheckedNames<T extends { registrar?: unknown; leadManagers?: unknown }>(record: T): T {
+  const out: Record<string, unknown> = { ...record };
+  if (out.registrar != null) {
+    const registrar = sanitizeRegistrar(out.registrar as string);
+    if (registrar === null) delete out.registrar;
+    else out.registrar = registrar;
+  }
+  // An empty list is no name to judge; the write gate downstream refuses it on its own.
+  if (out.leadManagers != null && (out.leadManagers as string[]).length > 0) {
+    const leadManagers = sanitizeLeadManagers(out.leadManagers as string[]);
+    if (leadManagers === null) delete out.leadManagers;
+    else out.leadManagers = leadManagers;
+  }
+  return out as T;
 }
 
 /**
@@ -645,16 +651,11 @@ export function sanitizeIpoWriteFields<T extends Record<string, any>>(
   record: T,
   storedRow?: Record<string, any> | null
 ): T {
-  const out: Record<string, any> = { ...record };
+  const out: Record<string, any> = withCheckedNames(record);
+  if (Array.isArray(out.leadManagers) && out.leadManagers.length === 0) out.leadManagers = null;
 
   if (typeof out.companyName === 'string' && out.companyName) {
     out.companyName = sanitizeCompanyName(out.companyName);
-  }
-  if ('registrar' in out) {
-    out.registrar = sanitizeRegistrar(out.registrar);
-  }
-  if ('leadManagers' in out) {
-    out.leadManagers = sanitizeLeadManagers(out.leadManagers);
   }
   if ('sector' in out && typeof out.sector === 'string') {
     // '' passes z.string().optional() and plants a blank that both renders as empty

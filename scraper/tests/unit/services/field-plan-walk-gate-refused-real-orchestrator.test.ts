@@ -65,4 +65,41 @@ describe('walk + real orchestrator: the one claimed field is refused', () => {
     expect(JSON.stringify(recorded)).toContain(`${GATE_REFUSED_REASON}: leadManagers`);
     expect(bse).toHaveBeenCalled();
   });
+
+  it('a lead manager list holding a non-name is a failed check: nothing is written and the next source is asked', async () => {
+    const ipoRepository = { findById: vi.fn(async () => stored), findByIdUncached: vi.fn(async () => stored), update: vi.fn(), create: vi.fn() };
+    const orchestrator = new DataConsolidationOrchestrator(
+      ipoRepository as any, { findByField: vi.fn(async () => null) } as any, {} as any, null, undefined,
+      { recordFailure: vi.fn(async () => ({})), markResolved: vi.fn(async () => 0) } as any
+    );
+    const consolidate = vi.spyOn((orchestrator as any).consolidationService, 'consolidateIPOData');
+    const recorded: unknown[] = [];
+    const queue: unknown[] = [{
+      id: 'plan-2027', ipoId: IPO_ID, tableName: 'ipos', rowKey: '', fieldName: 'lead_managers', rank1Source: 'CHITTORGARH', rank2Source: 'BSE',
+      rank3Source: null, state: 'PENDING', chosenSource: null, chosenRank: null, attempts: 0, claimToken: 'tok', manifestVersion: 2,
+      policyOrigin: 'registry:2', reopenedUnderPolicy: null,
+    }];
+    const bse = vi.fn(async () => ({ outcome: 'NOT_AVAILABLE_YET' }));
+    const deps = {
+      fieldPlanRepository: {
+        claimNextDueField: vi.fn(async () => queue.shift() ?? null),
+        recordOutcome: vi.fn(async (p: unknown) => { recorded.push(p); return { written: true }; }),
+        releaseClaimUnrecorded: vi.fn(async () => ({ released: true })),
+        restoreSettledAfterReopen: vi.fn(async () => ({ restored: true })),
+      },
+      orchestrator,
+      sourceFetchers: { CHITTORGARH: vi.fn(async () => ({ outcome: 'SUPPLIED', value: ['Good Capital Limited', 'and'] })) as FieldFetcher, BSE: bse as unknown as FieldFetcher },
+      ipoRepository,
+      resolvePolicy: () => ({ ranks: ['CHITTORGARH', 'BSE'], documentType: undefined, origin: { kind: 'registry', version: 2 }, na: false, incapable: {} }),
+      logAdminConflict: vi.fn(async () => undefined),
+    } as unknown as FieldPlanWalkDeps;
+
+    await walkFieldPlanForIPO(IPO_ID, deps, { deadlineMs: 1_000_000, now: () => 0 });
+
+    expect(consolidate).not.toHaveBeenCalled();
+    expect(ipoRepository.update).not.toHaveBeenCalled();
+    // The higher source's list never reached the orchestrator: the walk moved on to the next rank.
+    expect(recorded).toHaveLength(1);
+    expect(bse).toHaveBeenCalled();
+  });
 });

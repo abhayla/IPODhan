@@ -232,7 +232,8 @@ function trimmedCells(raw: string): string[] {
  * - STALE_COUNT: the payload lists no more distinct names than are stored but the recorded count is higher.
  */
 export function classifyPartialLeadManagers(payloadNames: string[], stored: string[]): PartialReading {
-  const survivors = new Set((sanitizeLeadManagers(payloadNames) ?? []).map(leadManagerKey));
+  // One name at a time: the list door fails a whole list, which would hide WHICH name it refuses.
+  const survivors = new Set(payloadNames.flatMap((n) => sanitizeLeadManagers([n]) ?? []).map(leadManagerKey));
   const have = new Set(stored.map(leadManagerKey));
   const sanitizerDropped = payloadNames.filter((n) => !trimmedCells(n).some((c) => survivors.has(leadManagerKey(c))));
   const notStored = payloadNames.filter((n) => {

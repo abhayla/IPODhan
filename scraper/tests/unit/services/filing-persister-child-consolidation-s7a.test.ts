@@ -356,11 +356,7 @@ describe('s7a — flag ON routes each table through the consolidator', () => {
     expect(named[0]).toContain('ECONNREFUSED');
   });
 
-  it('a punctuation-only promoter is keyed by rowKeyForName, not the bare normaliser', async () => {
-    // `normalizeCompanyNameForMatching('...')` is '' — the reserved SINGLETON
-    // sentinel. Keying on the inner function would file this row's provenance
-    // under a key the audit cannot match, and collide it with every other junk
-    // name on the IPO. `rowKeyForName` mints `junk:<sha1>` instead.
+  it('a punctuation-only promoter fails the whole list: no promoter row is written (ruling W6)', async () => {
     const consolidate = echoConsolidator();
     const m = makeDeps({ childRowConsolidator: { consolidatedUpsertChildRows: consolidate } as never });
     await persistFilingExtraction(
@@ -370,12 +366,8 @@ describe('s7a — flag ON routes each table through the consolidator', () => {
       m.deps
     );
 
-    const keys = (consolidate.mock.calls.find((c) => c[1] === 'promoters')?.[2] as {
-      rowKey: string;
-    }[]).map((r) => r.rowKey);
-    expect(keys[0]).toBe(rowKeyForName('...'));
-    expect(keys[0]).toMatch(/^junk:/);
-    expect(keys[0]).not.toBe('');
+    expect(consolidate.mock.calls.find((c) => c[1] === 'promoters')).toBeUndefined();
+    expect(repoRows(m).promoters ?? []).toHaveLength(0);
   });
 
   it('a no-identity name is dropped before the consolidator ever sees it', async () => {

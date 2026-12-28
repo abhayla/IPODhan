@@ -31,7 +31,7 @@ import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuati
 import logger from '../utils/logger.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import type { ScrapedIPO } from '../utils/validators.js';
-import { incomingDatesRefusedOnMergedRecord } from '../utils/validators.js';
+import { incomingDatesRefusedOnMergedRecord, withCheckedNames } from '../utils/validators.js';
 import { computeIpoIdentitySlug, isProvenanceValueStoredAsDecided } from './data-persister.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { resolveOfferingTypeKeepingClassification, guardSmeOfferingTypeAgainstFpo } from '../utils/detect-offering-type.js';
@@ -775,8 +775,7 @@ export class DataConsolidationOrchestrator {
       allotmentDate: scrapedIPO.allotmentDate,
       listingDate: scrapedIPO.listingDate,
       companyDescription: scrapedIPO.companyDescription,
-      registrar: scrapedIPO.registrar,
-      leadManagers: scrapedIPO.leadManagers,
+      ...withCheckedNames({ registrar: scrapedIPO.registrar, leadManagers: scrapedIPO.leadManagers }),
       ...(listingExchanges ? { listingExchanges } : {}),
       symbol: scrapedIPO.symbol,
       isin: scrapedIPO.isin,
