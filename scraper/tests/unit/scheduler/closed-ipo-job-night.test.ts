@@ -57,6 +57,14 @@ describe('closed-IPO job: the night a run belongs to', () => {
   });
 });
 
+describe('closed-IPO job: a run made up after midnight counts 7 days from the evening it stands for', () => {
+  it('takes an IPO closed 7 days before that evening and leaves one closed 8 days before it', async () => {
+    const db = stubDb({ main: [ipo('seven-days', '2026-12-21'), ipo('eight-days', '2026-12-20')] });
+    // 29 Dec 2026 02:10 IST, standing for the 28 Dec 22:00 run.
+    expect(await walkedBy(db, '2026-12-28T20:40:00Z')).toEqual(['seven-days']);
+  });
+});
+
 describe('closed-IPO job: at most 10 IPOs a night, all lists and all wakes together', () => {
   it('12 waiting across the three lists: 10 are done, ordinary picks first', async () => {
     const walked = await walkedBy(stubDb({ main: many(6, 'main'), refused: many(3, 'refused'), reader: many(3, 'reader') }), NIGHT);
