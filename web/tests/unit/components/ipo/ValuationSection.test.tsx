@@ -116,7 +116,7 @@ describe('ValuationSection', () => {
       Array.from(screen.getByText(label).closest('tr')!.querySelectorAll('td')).map((td) => td.textContent);
 
     it('marks the calculated cap figures, leaves the printed floor ones, and says what each comes from', () => {
-      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, peFiscalYear: 2026 }, 98, null);
+      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, printedPeFloor: 19.5, peFiscalYear: 2026 }, 98, null);
       const { container } = render(<ValuationSection valuation={shown} faceValue={2} peFiscalYear={2026} />);
 
       expect(cells(/^Market capitalisation/)).toEqual(['Market capitalisation', '₹465 Cr', '₹490 Cr*']);
@@ -126,6 +126,30 @@ describe('ValuationSection', () => {
       expect(container.textContent).toContain('* Calculated by us, at ₹98, the top of the price band.');
       expect(container.textContent).toContain('Market cap: shares after the issue × ₹98.');
       expect(container.textContent).toContain('P/E: ₹98 ÷ diluted earnings per share for FY2026.');
+    });
+
+    it('does not mark a printed cap P/E as ours (OD-391)', () => {
+      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, pePrinted: true, printedPeFloor: 19.5, peFiscalYear: 2026 }, 98, null);
+      const { container } = render(<ValuationSection valuation={shown} faceValue={2} peFiscalYear={2026} />);
+
+      expect(cells(/^P\/E ratio/)).toEqual(['P/E ratio, FY2026', '19.5x', '20.55x']);
+      expect(cells(/^Market capitalisation/)).toEqual(['Market capitalisation', '₹465 Cr', '₹490 Cr*']);
+      expect(container.textContent).not.toContain('P/E: ₹98');
+    });
+
+    it('names the advert for a printed P/E without saying only the floor is printed (OD-391)', () => {
+      const fromAdvert = { ...printed, pricingEvent: 'PROSPECTUS', peFrom: 'PRICE_BAND_AD', mcapFrom: 'PROSPECTUS' } as typeof printed;
+      const shown = shownValuation(fromAdvert, { marketCapCr: 490, peRatio: 20.55, pePrinted: true, printedPeFloor: 19.5, peFiscalYear: 2026 }, 98, null);
+      const { container } = render(<ValuationSection valuation={shown} faceValue={2} />);
+
+      expect(container.textContent).toContain('P/E is from the price band advertisement');
+      expect(container.textContent).not.toContain('P/E at the floor price');
+    });
+
+    it('leaves the floor P/E blank when the calculation refused the printed floor (OD-391)', () => {
+      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, pePrinted: true }, 98, null);
+
+      expect(shown.peAtFloor).toBeNull();
     });
 
     it('drops a printed floor market cap below the issue size', () => {
@@ -168,7 +192,7 @@ describe('ValuationSection caption names the document of each figure', () => {
   };
   const caption = (
     rows: Array<typeof prospectus | typeof advert>,
-    computed = { marketCapCr: 490 as number | null, peRatio: 17.75 as number | null }
+    computed: { marketCapCr: number | null; peRatio: number | null; printedPeFloor?: number } = { marketCapCr: 490, peRatio: 17.75, printedPeFloor: 16.84 }
   ) => {
     const shown = shownValuation(printedValuation(rows)!, computed, 98);
     const { container } = render(<ValuationSection valuation={shown} faceValue={2} />);
