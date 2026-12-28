@@ -14,6 +14,15 @@ const BARE_DOMAIN = /^[\w-]+(?:\.[\w-]+)*\.(?:com|in|net|org|info|biz)\/?$/i;
  * names ("2726247 Ontario Inc."), and digits glued to letters are fund codes ("A/C ULGF00117/04/06...").
  */
 const LONG_NUMBER = /(?<![\p{L}\d/])\d(?:[\s().+-]*\d){9,}(?![\p{L}\d])/u;
+/**
+ * A telephone, fax or mobile label followed by a number, anywhere in the value ("Tel: 2262 1234"): the label shows
+ * a short run is a phone number. Six digits or more, so "Mobile 2000 Ventures" stays a name. A one-letter label
+ * ("T:", "M:", "F:") counts only at the start of a part.
+ */
+const LABELLED_NUMBER =
+  /(?:(?<![\p{L}\p{N}])(?:tele?(?:phone|fax)?|ph(?:one)?|mob(?:ile)?|cell|fax|toll[\s-]*free|contact(?=\s*(?:no\b|number\b|:)))(?:\s*[/&]\s*(?:tele?|fax|mob(?:ile)?))?\.?(?:\s*(?:no|number)s?\b)?|(?:^|[,;|])\s*[tmf]\s*(?=:))[\s.:\u2013\u2014-]*\+?\(?\s*\d(?:[\s().+/-]*\d){5,}/iu;
+/** An e-mail label and its colon, however the address after it is written ("Email: ipo[at]example[dot]com"). */
+const LABELLED_EMAIL = /(?<![\p{L}\p{N}])e[\s-]?mail(?:\s*id)?\s*:\s*\S/iu;
 /** The whole value is one code ("INM000012345"). */
 const LONE_CODE = /^\S*\d{7,}\S*$/;
 const JOINING_WORDS = new Set('a an and at by for in of on or the to with'.split(' '));
@@ -37,8 +46,8 @@ export function notANameReason(value: unknown): string | null {
   if (typeof value !== 'string') return 'not text';
   const name = value.trim();
   if (!name) return 'blank';
-  if (EMAIL_OR_WEB.test(name) || BARE_DOMAIN.test(name)) return 'email or web address';
-  if (LONG_NUMBER.test(name) || LONE_CODE.test(name)) return 'phone or registration number';
+  if (EMAIL_OR_WEB.test(name) || BARE_DOMAIN.test(name) || LABELLED_EMAIL.test(name)) return 'email or web address';
+  if (LONG_NUMBER.test(name) || LABELLED_NUMBER.test(name) || LONE_CODE.test(name)) return 'phone or registration number';
   if ((name.match(/\p{L}/gu)?.length ?? 0) < 2) return 'no letters';
   if (PLACEHOLDER.test(name)) return 'placeholder';
   if (LABEL_ONLY.test(name)) return 'label';
