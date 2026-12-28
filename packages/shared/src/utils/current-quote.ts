@@ -97,6 +97,24 @@ export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined,
 }
 
 /**
+ * A listing_performance row as an API may return it: every current-quote column carries what
+ * `servedCurrentQuotes` serves, never the stored figure (OD-246, OD-282).
+ */
+export function withServedQuotes<T extends StoredCurrentQuotes>(row: T | null, now: Date) {
+  if (!row) return null;
+  const q = servedCurrentQuotes(row, now);
+  return {
+    ...row,
+    currentPrice: q.price,
+    currentPriceBse: q.priceBse,
+    currentPriceNse: q.priceNse,
+    currentPriceBseAsOf: q.priceBseAsOf,
+    currentPriceNseAsOf: q.priceNseAsOf,
+    currentGainPercent: q.gainPercent,
+  };
+}
+
+/**
  * OD-246: the columns only the post-listing price job writes. A report-25 value, a manual script
  * or any other caller going through `upsert` must not set them: a stored price would then be served
  * under the job's fresh exchange time.
