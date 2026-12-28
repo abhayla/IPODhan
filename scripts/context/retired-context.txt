@@ -1,0 +1,26 @@
+# Retired skills, agents and commands (other stacks or dead docs). Archived under docs/archived-*; the gate
+# fails if one comes back under .claude/. Removing a line needs `Lean-gate change: retired <reason>`.
+skills/fastapi-db-migrate/
+skills/fastapi-deploy/
+skills/fastapi-run-backend-tests/
+skills/bun-elysia-test/
+skills/vue-dev/
+skills/vue-test/
+skills/nuxt-dev/
+skills/hono-backend/
+skills/prisma-orm/
+skills/jest-dev/
+skills/pytest-dev/
+skills/windows-deployment-expert/
+skills/websocket-patterns/
+skills/d3-viz/
+skills/mcp-server-builder/
+skills/project-scaffold/
+skills/prd-parser/
+agents/fastapi-api-tester-agent.md
+agents/fastapi-database-admin-agent.md
+agents/workflow-master-template.md
+commands/BMad/
+commands/bmadInfraDevOps/
+commands/UPDATE_SUMMARY.md
+commands/VALIDATION_REPORT.md

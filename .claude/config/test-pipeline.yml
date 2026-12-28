@@ -3,7 +3,7 @@
 # Read by:
 #   - /test-pipeline (skill-at-T0, spec v2.2) — full orchestrator lifecycle
 #   - /e2e-visual-run (skill-at-T0) — lanes.ui.* keys only (baselines, use_checkpoint)
-#   - test-scout-agent / tester-agent / fastapi-api-tester-agent /
+#   - test-scout-agent / tester-agent /
 #     visual-inspector-agent / test-failure-analyzer-agent /
 #     github-issue-manager-agent — per-worker config lookups (auto_heal,
 #     track_detection, capture_proof, concurrency caps)

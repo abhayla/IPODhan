@@ -46,6 +46,10 @@ COLUMN_SHIFT_PT = 8
 PALE_RULE_COVER = 0.25
 # Ink over this share of a crop's height (width) is a ruled line, not a letter.
 RULE_COVER = 0.9
+# A leftover of the cell border is at most this many pixels thick, touches a
+# side of the crop, and reaches this share of a line's height past that line.
+SLIVER_PX = 6
+LINE_OVERSHOOT = 0.4
 # How alike the line reads and the whole-cell read of one name must be.
 MIN_LIKENESS = 0.85
 # Fewer dark pixels than this and a cell holds no character.
@@ -307,6 +311,11 @@ def spaced_as_printed(exact, words):
             if seen in breaks and out and out[-1] != " " and (not digits or seen in own):
                 # A gap before "(I)" belongs outside the bracket.
                 at = len(out)
+                # So does one before a lone series letter, "FUND -I", when the
+                # line read spaces it so.
+                lone = i + 1 == len(exact) or exact[i + 1] == " "
+                if lone and i > 1 and exact[i - 2:i] == " -" and out[-1] == "-":
+                    at -= 1
                 while at and out[at - 1] in "([":
                     at -= 1
                 if not at or out[at - 1] != " ":
@@ -351,6 +360,52 @@ def printed_words(line):
             for a, b in zip(starts, ends)]
 
 
+def _spans(ink):
+    """(top, bottom) pixel rows of each run of inked rows taller than a speck."""
+    spans, start = [], None
+    for y, inked in enumerate(list(ink.any(axis=1)) + [False]):
+        if inked and start is None:
+            start = y
+        elif not inked and start is not None:
+            if y - start > MIN_LINE_PX:
+                spans.append((start, y))
+            start = None
+    return spans
+
+
+def _edge_slivers(ink):
+    """Mask of the leftovers of a cell border along the crop's sides.
+
+    A column rule that is not quite upright is left in the crop as a sliver
+    slanting across several pixel columns, none of them full enough to count
+    as a rule, yet together inking every row. A thin piece at a side that
+    stays within one printed line is left alone: it may be a letter ("I").
+    """
+    import cv2
+    import numpy as np
+
+    count, labels, stats, _c = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
+    width = ink.shape[1]
+    thin = np.zeros(count, dtype=bool)
+    for i in range(1, count):
+        x, _y, w, _h = stats[i][:4]
+        thin[i] = w <= SLIVER_PX and (x == 0 or x + w == width)
+    lines = _spans(ink & ~thin[labels])
+    sliver = np.zeros(count, dtype=bool)
+    for i in np.flatnonzero(thin):
+        top, height = stats[i][1], stats[i][3]
+        sliver[i] = not any(
+            top >= a - LINE_OVERSHOOT * (b - a) and top + height <= b + LINE_OVERSHOOT * (b - a)
+            for a, b in lines)
+    # Along the top and bottom only a flat piece goes: no letter is this low.
+    height = ink.shape[0]
+    for i in range(1, count):
+        _x, y, _w, h = stats[i][:4]
+        if h <= SLIVER_PX and (y == 0 or y + h == height):
+            sliver[i] = True
+    return sliver[labels]
+
+
 def _unruled(crop):
     """The crop with any ruled line inside it painted out, and its ink mask."""
     import numpy as np
@@ -361,21 +416,15 @@ def _unruled(crop):
     ink = gray < 150
     gray[:, ink.mean(axis=0) > RULE_COVER] = 255
     gray[ink.mean(axis=1) > RULE_COVER, :] = 255
+    if gray.size:
+        gray[_edge_slivers(gray < 150)] = 255
     return gray, gray < 150
 
 
 def line_spans(crop):
     """(top, bottom) pixel rows of each printed line of the crop."""
     _gray, ink = _unruled(crop)
-    spans, start = [], None
-    for y, inked in enumerate(list(ink.any(axis=1)) + [False]):
-        if inked and start is None:
-            start = y
-        elif not inked and start is not None:
-            if y - start > MIN_LINE_PX:
-                spans.append((start, y))
-            start = None
-    return spans
+    return _spans(ink)
 
 
 def text_lines(crop):
@@ -433,6 +482,12 @@ def agreed_name(sharp, small, engine, deadline=None):
     name = read_name(sharp, engine, plain, deadline)
     if name and _letters(name) == _letters(plain):
         return name
+    # A word read on its own can fail on narrow glyphs ("IIIB" read "HB")
+    # though both renders read the whole line alike: accept that, when the
+    # plain render's printed gaps give the very same spaces.
+    again = read_name(small, engine, plain, deadline)
+    if again and again == read_value(sharp, engine):
+        return again
     cell_text = read_cell(small, engine)
     for crop in (sharp, small):
         if deadline is not None and time.monotonic() > deadline:

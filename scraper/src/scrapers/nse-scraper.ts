@@ -1,6 +1,7 @@
 import { parseNSESubscriptionTableRows } from './nse-subscription-parser.js';
 import type { Browser } from 'puppeteer';
 import { launchBrowser, createPage, closeBrowser, navigateToUrl, waitForSelector } from '../utils/browser.js';
+import { assertNseUrl } from './nse-host-guard.js';
 import logger from '../utils/logger.js';
 import { config } from '../config.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
@@ -15,6 +16,8 @@ export interface NSEScrapeResult {
   ipos: ScrapedIPO[];
   subscriptions: ScrapedSubscription[];
   source?: 'api' | 'browser' | 'fallback';
+  /** Why this cycle's list read failed. Rows that did arrive are still written. */
+  readFailures?: string[];
 }
 
 /**
@@ -78,6 +81,7 @@ async function scrapeNSEWithBrowser(): Promise<NSEScrapeResult> {
     });
 
     await navigateToUrl(page, NSE_URL);
+    assertLandedOnNse(page);
 
     // Wait for the page to load completely
     await new Promise(resolve => setTimeout(resolve, 3000));
@@ -409,6 +413,12 @@ async function scrapeNSEWithBrowser(): Promise<NSEScrapeResult> {
   }
 }
 
+/** The browser follows redirects by itself; refuse to read a page outside NSE. */
+function assertLandedOnNse(page: { url?: () => string }): void {
+  const landed = page.url?.();
+  if (landed?.startsWith('http')) assertNseUrl(landed);
+}
+
 // Track consecutive API failures for fallback trigger (Task 11, AC2, AC5)
 let consecutiveAPIFailures = 0;
 const MAX_CONSECUTIVE_FAILURES = 3;
@@ -421,6 +431,7 @@ const MAX_CONSECUTIVE_FAILURES = 3;
  */
 export async function scrapeNSEIPOs(): Promise<NSEScrapeResult> {
   const startTime = Date.now();
+  const apiFailures: string[] = [];
 
   try {
     // Task 11: Check if browser fallback should be triggered (AC2, AC5)
@@ -490,10 +501,13 @@ export async function scrapeNSEIPOs(): Promise<NSEScrapeResult> {
           return {
             ipos: apiResult.ipos,
             subscriptions: apiResult.subscriptions,
-            source: 'api'
+            source: 'api',
+            ...(apiResult.readFailures && { readFailures: apiResult.readFailures }),
           };
         }
+        apiFailures.push(...(apiResult.readFailures ?? []));
       } catch (apiError) {
+        apiFailures.push(apiError instanceof Error ? apiError.message : String(apiError));
         // Increment failure counter (Task 11, AC2, AC5)
         consecutiveAPIFailures++;
 
@@ -510,6 +524,7 @@ export async function scrapeNSEIPOs(): Promise<NSEScrapeResult> {
     } else {
       // Increment failure counter if API not available
       consecutiveAPIFailures++;
+      apiFailures.push('NSE API connection test failed');
       logger.warn({
         consecutiveFailures: consecutiveAPIFailures,
         maxFailures: MAX_CONSECUTIVE_FAILURES
@@ -538,7 +553,10 @@ export async function scrapeNSEIPOs(): Promise<NSEScrapeResult> {
     );
 
     reportSubscriptionYield(browserResult, 'browser');
-    return browserResult;
+    // The browser rescuing the cycle with rows is a successful read.
+    return browserResult.ipos.length === 0 && apiFailures.length > 0
+      ? { ...browserResult, readFailures: apiFailures }
+      : browserResult;
 
   } catch (error) {
     // Increment failure counter on complete failure
@@ -558,7 +576,8 @@ export async function scrapeNSEIPOs(): Promise<NSEScrapeResult> {
     return {
       ipos: [],
       subscriptions: [],
-      source: undefined
+      source: undefined,
+      readFailures: [...apiFailures, error instanceof Error ? error.message : String(error)],
     };
   }
 }
@@ -652,6 +671,7 @@ async function scrapeNSESubscriptions(
     // Navigate to NSE IPO detail page
     const detailUrl = `https://www.nseindia.com/companies-listing/corporate-filings-ipo-detail?symbol=${symbol}`;
     await navigateToUrl(page, detailUrl);
+    assertLandedOnNse(page);
 
     // Wait for subscription table to load
     await new Promise(resolve => setTimeout(resolve, 3000));

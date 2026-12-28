@@ -1,0 +1,13 @@
+# Real lines from ipodhan.com/ipos/conceptia-technologies, pageText, captured 2026-12-26 IST
+Category | Reservation % | Shares Offered | Max Allottees | 
+Qualified Institutional Buyers (QIB)
+Institutional investors like mutual funds, insurance companies, banks
+ | 49.74% | 12,28,800 | No fixed number | 
+Non-Institutional Investors (NII)
+Applications for more than 2 lots
+ | 15.16% | 3,74,400 | sNII 26*bNII 52* | 
+Individual Investors
+Applications for exactly 2 lots, above ₹2 lakh
+ | 35.10% | 8,67,200 | 271* | 
+Total | 100.00% | 24,70,400 | | 
+* Worked out by us: shares reserved divided by the smallest application, rounded down. The offer document gives this rule and prints no number. sNII and bNII are the smaller and larger parts of the non-institutional portion.

@@ -773,3 +773,83 @@ describe('anchor-persister with the new-field switch on: a bad row never publish
     expect(persist).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * E-anchor-reports-never-reread: a stored report read again replaces the figures, but never an investor name
+ * already stored: the same letters read today give different names on 104 of 747 stored rows, some cut short
+ * ("LIMITED A/C AXIS MUTUAL FUND" for "... A/C AXIS INNOVATION FUND"). Decided from the stored row, so a
+ * retried or interrupted re-read keeps them too.
+ */
+describe('a re-read keeps the stored investor names', () => {
+  type Stored = Array<{ name: string; type: string; shares: number }>;
+  const run = async (stored: Stored | null, read = deepaAnchorFixture()) => {
+    const persist = vi.fn(async () => 'anchor-row-id');
+    const result = await persistAnchorReport(IPO_ID, { companyName: COMPANY, apply: true }, {
+      scrapeAnchorReport: async () => read,
+      anchorInvestorRepository: { findByIPOId: async () => (stored ? { investorList: stored } : null) },
+      ipoRepository: { findById: async () => ({ companyName: COMPANY }) },
+      persist: persist as never,
+    });
+    return { written: (persist.mock.calls[0] as any)?.[2].investorList, read: read.investorList!, result };
+  };
+  const storedRows = () => deepaAnchorFixture().investorList!.map((r, i) => ({ name: `Stored Name ${i}`, type: 'FII', shares: r.shares }));
+
+  it('keeps each stored name and type where the row holds the same shares, and takes the new figures', async () => {
+    const { written, read } = await run(storedRows());
+    expect(written[0]).toEqual({ ...read[0], name: 'Stored Name 0', type: 'FII' });
+    expect(written).toHaveLength(read.length);
+  });
+
+  it('takes the new name when the shares of a row differ, or nothing is stored', async () => {
+    const moved = storedRows();
+    moved[0].shares += 1;
+    const one = await run(moved);
+    expect(one.written[0].name).toBe(one.read[0].name);
+    const first = await run(null);
+    expect(first.written[0].name).toBe(first.read[0].name);
+  });
+
+  it('fills a name read blank from the stored row, so no stored investor is dropped', async () => {
+    const data = deepaAnchorFixture();
+    data.investorList![0].name = '  ';
+    const { written } = await run(storedRows(), data);
+    expect(written).toHaveLength(data.investorList!.length);
+    expect(written[0].name).toBe('Stored Name 0');
+    expect(written[1].name).toBe('Stored Name 1');
+  });
+
+  it('writes nothing when a blank name would leave fewer investors than are stored', async () => {
+    const data = deepaAnchorFixture();
+    data.investorList![0].name = '';
+    const moved = storedRows();
+    moved[0].shares += 1;
+    const { written, result } = await run(moved, data);
+    expect(written).toBeUndefined();
+    expect(result.refusedKind).toBe('blank_names');
+  });
+});
+
+describe('a re-read never moves the stored bid date back', () => {
+  // gujarat-victory-forgings-ltd: the letter is undated and the only date printed in it is the advert's (2 Dec);
+  // the stored bid date is 4 Dec. A misread is always an earlier date (advert, RHP), never a later one.
+  const run = async (storedDate: string | null, ) => {
+    const persist = vi.fn(async () => 'anchor-row-id');
+    const data = deepaAnchorFixture();
+    await persistAnchorReport(IPO_ID, { companyName: COMPANY, apply: true }, {
+      scrapeAnchorReport: async () => data,
+      anchorInvestorRepository: { findByIPOId: async () => ({ bidDate: storedDate, investorList: [] }) },
+      ipoRepository: { findById: async () => ({ companyName: COMPANY }) },
+      persist: persist as never,
+    });
+    return { written: (persist.mock.calls[0] as any)[2].bidDate as Date, read: data.bidDate! };
+  };
+  const shift = (d: Date, days: number) => new Date(d.getTime() + days * 86400000).toISOString().slice(0, 10);
+
+  it('keeps a later stored date, takes a later read date, and takes the read date when none is stored', async () => {
+    const read = deepaAnchorFixture().bidDate!;
+    const later = shift(read, 2);
+    expect((await run(later)).written.toISOString().slice(0, 10)).toBe(later);
+    expect((await run(shift(read, -2))).written).toEqual(read);
+    expect((await run(null)).written).toEqual(read);
+  });
+});

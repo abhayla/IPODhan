@@ -100,8 +100,8 @@ describe('AnchorInvestorsSection - Lock-in Dates', () => {
   it('should display lock-in period explanation text', () => {
     render(<AnchorInvestorsSection {...mockAnchorData} />);
 
-    expect(screen.getByText(/30 days from allotment/)).toBeInTheDocument();
-    expect(screen.getByText(/90 days from allotment/)).toBeInTheDocument();
+    expect(screen.getByText(/30 days, counting the allotment day/)).toBeInTheDocument();
+    expect(screen.getByText(/90 days, counting the allotment day/)).toBeInTheDocument();
   });
 
   it('should display lock-in period details section title', () => {
@@ -127,7 +127,7 @@ describe('AnchorInvestorsSection - Investor List Table', () => {
     expect(screen.getByText('Type')).toBeInTheDocument();
     expect(screen.getByText('Shares Allocated')).toBeInTheDocument();
     expect(screen.getByText(/Amount \(₹ Cr\)/)).toBeInTheDocument();
-    expect(screen.getByText('% of Issue')).toBeInTheDocument();
+    expect(screen.getByText('% of anchor portion')).toBeInTheDocument();
   });
 
   it('should display all investor names', () => {
@@ -258,7 +258,8 @@ describe('AnchorInvestorsSection - Empty State', () => {
     );
 
     expect(screen.queryByText('Total Investors')).not.toBeInTheDocument();
-    expect(screen.getByText('Source: Chittorgarh IPO page')).toBeInTheDocument();
+    expect(screen.getByText(/not from the exchange allotment report/)).toBeInTheDocument();
+    expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
     expect(screen.queryByText(/published by stock exchanges/)).not.toBeInTheDocument();
   });
 
@@ -474,7 +475,8 @@ describe('AnchorInvestorsSection - source line', () => {
   });
   it('a count typed by an admin does not move Chittorgarh figures to the exchange report', () => {
     render(<AnchorInvestorsSection {...figures} anchorInvestorsCount={12} fromSecondSite />);
-    expect(screen.getByText('Source: Chittorgarh IPO page')).toBeInTheDocument();
+    expect(screen.getByText(/not from the exchange allotment report/)).toBeInTheDocument();
+    expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
   });
 });
 
@@ -495,5 +497,40 @@ describe('AnchorInvestorsSection - withheld amount', () => {
     expect(screen.getByText('₹250.00 Cr')).toBeInTheDocument();
     expect(screen.getByText(/Amounts per investor are not shown/)).toBeInTheDocument();
     expect(screen.queryByText(/Amount \(/)).toBeNull();
+  });
+});
+
+describe('AnchorInvestorsSection investor type and percentage heading', () => {
+  const props = {
+    bidDate: '2026-12-22',
+    totalSharesOffered: 736000,
+    totalAmountRaised: 5.96,
+    anchorInvestorsCount: 1,
+    lockIn50PercentDate: null,
+    lockInRemainingDate: null,
+  };
+  const row = { name: 'SB Opportunities Fund II', shares: 236800, amount: 1.92, percentOfIssue: 32.17 };
+
+  it('heads the percentage as a share of the anchor portion', () => {
+    render(<AnchorInvestorsSection {...props} investorList={[{ ...row, type: 'Unknown' }]} />);
+    expect(screen.getByText('% of anchor portion')).toBeInTheDocument();
+    expect(screen.queryByText('% of Issue')).not.toBeInTheDocument();
+  });
+
+  it('leaves the type column out when no investor has a known type', () => {
+    render(<AnchorInvestorsSection {...props} investorList={[{ ...row, type: 'Unknown' }]} />);
+    expect(screen.queryByText('Type')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
+  });
+
+  it('keeps the column for known types and leaves unknown cells empty', () => {
+    render(
+      <AnchorInvestorsSection
+        {...props}
+        investorList={[{ ...row, type: 'Unknown' }, { ...row, name: 'Some Mutual Fund', type: 'Mutual Fund' }]}
+      />
+    );
+    expect(screen.getByText('Type')).toBeInTheDocument();
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   });
 });

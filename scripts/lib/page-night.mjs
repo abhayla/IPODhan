@@ -100,7 +100,7 @@ export function valueRows(seenFlags, current) {
   const seen = new Set(seenFlags.map(id));
   const rows = new Map();
   for (const f of current.flagged.filter((x) => !seen.has(id(x)))) {
-    if (!rows.has(rowId(f))) rows.set(rowId(f), { id: rowId(f), field: f.key, cause: `shown value judged ${f.verdict} (${f.source})`, ipos: [] });
+    if (!rows.has(rowId(f))) rows.set(rowId(f), { id: rowId(f), field: f.key, cause: f.verdict === 'failed' ? 'rule failed to run' : `shown value judged ${f.verdict} (${f.source})`, ipos: [] });
     rows.get(rowId(f)).ipos.push(f.slug);
   }
   return [...rows.values()].map((r) => finish(r, current.flagged.filter((f) => rowId(f) === r.id).map((f) => f.slug)));
@@ -119,7 +119,15 @@ export function valueCheck(report) {
   const verdicts = {};
   report.rows.forEach((r) => { verdicts[r.verdict] = (verdicts[r.verdict] ?? 0) + 1; });
   const flagged = report.rows.filter((r) => r.verdict === 'wrong' || r.verdict === 'disputed').map((r) => ({ slug: r.slug, key: r.key, verdict: r.verdict, source: r.source, shown: r.after, note: r.note }));
-  return { state: 'checked', verdicts, ipoWithoutDocument, secondOpinionPages, unread: report.unread ?? [], flagged };
+  // Page rules (row E-nightly-page-rules): a 'wrong' or 'failed' one is flagged like a wrong value, so it gets a row.
+  const pageRules = {};
+  for (const f of report.pageRules ?? []) {
+    if (f.verdict === 'ok') continue;
+    pageRules[f.rule] ??= { wrong: 0, cannot_tell: 0, failed: 0 };
+    pageRules[f.rule][f.verdict] += 1;
+    if (f.verdict !== 'cannot_tell') flagged.push({ slug: f.slug, key: `rule.${f.rule}`, verdict: f.verdict, source: 'page rule', shown: f.shown, note: f.note });
+  }
+  return { state: 'checked', verdicts, ipoWithoutDocument, secondOpinionPages, unread: report.unread ?? [], flagged, pageRules };
 }
 
 /** Reasons this night cannot be trusted. An empty list is the only pass. */

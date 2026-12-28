@@ -70,6 +70,11 @@ describe('DocumentList (W-87)', () => {
     expect(screen.getByText('NSE')).toBeInTheDocument();
   });
 
+  it("captions BSE's SME site as BSE", () => {
+    render(<DocumentList documents={[doc({ id: '1', type: 'DRHP', title: 'x.zip', url: 'https://www.bsesme.com/download/1/x.zip' })]} />);
+    expect(screen.getByText('BSE')).toBeInTheDocument();
+  });
+
   it('disambiguates two documents of the same type with the stored title', () => {
     render(
       <DocumentList

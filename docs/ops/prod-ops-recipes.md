@@ -1263,3 +1263,27 @@ routed to `[]`; its key `NOTIFIER_KEY_IPODHAN_ALERT_DRILL` is in `/root/notifier
 **Read back (read-only):** `ssh -o BatchMode=yes rfp-vps 'grep -n "ipodhan-alert-drill" -A6 /root/notifier/config.yaml; curl -s http://127.0.0.1:3300/health'`
 
 **Undo:** restore both backups and `pm2 restart notifier --update-env`. Note: config.yaml has no trailing newline; append with a leading newline.
+
+## 18. Release brief: every release check in one run (D150, 2026-12-26)
+
+```bash
+# candidate = the full sha staging serves; ref = a branch whose head is that sha
+gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
+```
+
+- About 20 to 40 minutes (my estimate until the first real run). It starts the pre-flight (only if no pass under 24 h
+  exists), the reference comparison (production, then staging) and both audit readings, then runs audit:prod and the
+  value check, and prints the brief ending in GO-READY or the failing checks. It never deploys.
+- The brief that can say GO-READY is run by the release thread, not by the workflow (a runner cannot read the
+  tracker): export every page of the tracker's `reviews` collection (`db_query`, `as_file`), then
+  `GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> --ref <branch> --reviews page1.txt --reviews page2.txt`.
+  A change counts as reviewed only when a record there covers its final head; with no export, or one whose newest
+  record is over 24 h old, the review check fails.
+- Red items that were there before (D175): export the tracker row `issues/E-release-script-known-worse` (`db_get` with `as_file`) and pass `--known-red <file>`. A red comparison or worse audit passes only when each red item is in its `known_red` list with `check`, `item`, `cause`, `row` and `owner`; anything the run does not name one item at a time stays a NO-GO. A differing or invariant item, and every audit item, also needs `site` set to the value shown now (printed as `[site: "..."]`, after `now` on a `CHANGED` line, or after the dash on an audit offender line). A run from a release older than this prints no value on NEW and WORSE items: the brief marks them `VALUE NOT CHECKED` and the release reviewer compares them by hand (OD-390).
+- If `--ref` is not a `release/*` branch, pass `--planned-cut <ISO time with zone>` (the 2 h review rule is read from
+  it). A live brief also starts `provenance-readings.yml` on staging, one run per 8 current IPOs, when the candidate
+  takes a new reader version; those runs use the staging deploy queue.
+- While it runs, start no deploy: the audit readings share each slot's deploy queue, where a newer waiting run cancels
+  an older waiting one.
+- `-f shadow=true` starts nothing: it reads the pre-flight, comparison and audit runs the release already made and
+  says "would be GO-READY / NOT-READY". Use it to compare with a release run by hand.

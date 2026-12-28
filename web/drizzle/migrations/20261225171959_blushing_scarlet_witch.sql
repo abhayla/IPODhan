@@ -1,0 +1,1 @@
+ALTER TABLE "ipo_details" ADD COLUMN "net_offer_shares" bigint;

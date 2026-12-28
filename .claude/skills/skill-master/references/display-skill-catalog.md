@@ -32,7 +32,7 @@ Discovered {N} skills across {M} categories.
   /contribute-practice  — <description from frontmatter>
 
 --- Stack-Specific ---
-  /fastapi-db-migrate   — <description from frontmatter>
+  /nextjs-dev           — <description from frontmatter>
   /android-run-tests    — <description from frontmatter>
   /flutter-dev          — <description from frontmatter>
   ... (all stack-prefixed skills)

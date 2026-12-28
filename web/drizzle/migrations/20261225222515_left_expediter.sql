@@ -1,0 +1,1 @@
+ALTER TABLE "scraper_logs" ADD COLUMN "records_returned" integer;

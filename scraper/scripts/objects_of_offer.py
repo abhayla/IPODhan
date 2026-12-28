@@ -69,6 +69,16 @@ GCP_MAX_SHARE_OF_GROSS = 0.25
 F4_TOLERANCE = 0.01
 
 
+def _mentions_fresh_issue(text):
+    """Whether a page speaks of a fresh issue. Two printings in a pure offer for sale do not: the boilerplate
+    "fresh offer document", and the cover's column heading above an "Offer for Sale / Not applicable" row."""
+    s = re.sub(r"\s+", " ", text or "")
+    s = re.sub(r"fresh\s+offer\s+documents?", "", s, flags=re.I)
+    if re.search(r"offer\s+for\s+sale\s+not\s+applicable", s, re.I):
+        s = re.sub(r"\btype\s+fresh\s+issue\b", "", s, count=1, flags=re.I)
+    return bool(_FRESH_ISSUE_RX.search(s))
+
+
 def _num(tok):
     return float(tok.replace(",", ""))
 
@@ -152,6 +162,10 @@ def _parse_table(lines):
         if _NESTED_RX.match(s) and not _SERIAL_RX.match(s):
             nested = True
             break
+        # The column headings repeated at the top of the next page are not part of the row above them.
+        if rows and _HEADER_RX.match(s) and re.search(r"particulars\b.*\bamount\b", s, re.I) \
+                and _split_amount(s)[1] is None:
+            continue
         sm = _SERIAL_RX.match(s)
         if serial_mode is None and not rows and (sm or _split_amount(s)[1] is not None):
             serial_mode = bool(sm)
@@ -322,7 +336,7 @@ def read_objects_of_offer(page_texts):
     # A stated absence clears a stored value (OD-160), so "no fresh issue" needs the whole offer, not one
     # page: any page that mentions a fresh issue (cover, "The Offer", the objects chapter) means the offer
     # may be mixed and the answer is a miss.
-    fresh_anywhere = any(_FRESH_ISSUE_RX.search(t or "") for _i, t in page_texts)
+    fresh_anywhere = any(_mentions_fresh_issue(t) for _i, t in page_texts)
     for pos, (idx, text) in enumerate(page_texts):
         if not any(_OBJECTS_HEAD_RX.match(ln) for ln in (text or "").split("\n")):
             continue

@@ -28,7 +28,7 @@ export function issuePriceOf(stored: unknown, floor: number | null, cap: number 
   return floor !== null && floor === cap ? cap : null;
 }
 
-/** A median of one or two figures says nothing about an industry, so it needs as many as the block itself. */
+/** A median of one or two figures says nothing about an industry; the rows themselves are facts and show from one (OD-352). */
 function medianOf(values: Array<number | null>): PeerMedian | null {
   const v = values.filter((x): x is number => x !== null && Number.isFinite(x)).sort((a, b) => a - b);
   if (v.length < MIN_PEERS) return null;
@@ -38,7 +38,7 @@ function medianOf(values: Array<number | null>): PeerMedian | null {
 }
 
 export function summarizeIndustryPeers(peers: readonly IndustryPeer[]) {
-  if (peers.length < MIN_PEERS) return null;
+  if (peers.length === 0) return null;
   return {
     count: peers.length,
     peRatio: medianOf(peers.map((p) => p.peRatio)),
