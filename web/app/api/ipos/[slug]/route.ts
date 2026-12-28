@@ -8,9 +8,13 @@
  * @returns {IPODetailResponse} Comprehensive IPO data with relationships
  */
 
+import { shownPrintedNetOffer } from '@/lib/ipo-detail/derived-fields';
+import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 import { statementsOf } from '@/lib/services/financial-statements-read';
+import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
+import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
@@ -184,17 +188,8 @@ export async function GET(
       hideNotApplicableRows(ipoWithRelations, 'financial_statements', await statementsOf(ipoWithRelations.id, evidence.adminHeld)),
       evidence
     );
-    const response: IPODetailResponse = {
-      ipo: {
-        ...shownIpo,
-        registrarRelation,
-      },
-      // The figures behind the computed valuation tiles (already printed in the page's statement table), so the
-      // daily check can recompute them.
-      valuationFigures: statements.map(({ fiscalYear, basis, periodEnd, unit, pat, nav, epsDiluted }) => ({
-        fiscalYear, basis, periodEnd, unit, pat, nav, epsDiluted,
-      })),
-      financialData: withReadTimeValuation(
+    const valuation = await readTimeValuationFor(ipoWithRelations);
+    const financialData = withReadTimeValuation(
         withPromoterHoldingBasis(
           printableFinancials(
             gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence),
@@ -207,10 +202,42 @@ export async function GET(
             requestLogger
           )
         ),
-        await readTimeValuationFor(ipoWithRelations)
-      ),
+        valuation
+      );
+    const response: IPODetailResponse = {
+      ipo: {
+        ...shownIpo,
+        registrarRelation,
+      },
+      // The figures behind the computed valuation tiles (already printed in the page's statement table), so the
+      // daily check can recompute them.
+      valuationFigures: statements.map(({ fiscalYear, basis, periodEnd, unit, pat, nav, epsDiluted }) => ({
+        fiscalYear, basis, periodEnd, unit, pat, nav, epsDiluted,
+      })),
+      financialData,
+      // OD-312: a reason code for every field with no value; UNCONFIRMED counts as our failure.
+      blankReasons: await loadBlankReasons(ipoWithRelations, {
+        financialData,
+        listingNotConfirmed: (shownIpo as { listingNotConfirmed?: boolean }).listingNotConfirmed,
+        priceToBook: valuation.priceToBook,
+        // An unproven ROE is blank on the page, so it is blank here too.
+        statements: withProvenReturns(
+          statements,
+          await new FinancialStatementsRepository(db, redis).listReturnProofs(ipoWithRelations.id).catch(() => []),
+          evidence.adminHeld
+        ),
+      }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
-      ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
+      // The printed net offer is withheld here exactly as on the page.
+      ipoDetails: ipoWithRelations.ipoDetails
+        ? {
+            ...ipoWithRelations.ipoDetails,
+            netOfferShares: shownPrintedNetOffer({
+              stored: ipoWithRelations.ipoDetails.netOfferShares,
+              documents: ipoWithRelations.documents,
+            }),
+          }
+        : null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
       listingPerformance: servedListingDay(ipoWithRelations.listingPerformance ?? null),

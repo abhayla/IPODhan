@@ -13,6 +13,13 @@ import { fiscalYearEnded, isFullYearRow } from './statement-period';
  */
 export const PERIOD_FIELDS = ['roe', 'ronw', 'debtToEquity', 'preIpoEps', 'postIpoEps', 'eps', 'peRatio'] as const;
 export type PeriodField = (typeof PERIOD_FIELDS)[number];
+/**
+ * Columns whose year is named when a stamp proves it, but whose value is never blanked without one: the API keeps
+ * what it holds, and a page that must label a year shows the figure only when `periodYears` names it.
+ */
+export const YEAR_NAMED_FIELDS = ['currentRatio', 'inventoryTurnover', 'netWorth'] as const;
+export const STAMP_FIELDS = [...PERIOD_FIELDS, ...YEAR_NAMED_FIELDS] as const;
+export type StampField = (typeof STAMP_FIELDS)[number];
 
 export interface KpiStamp {
   /** null: an admin saved the value (OD-102, final), so it is shown with no year named. */
@@ -20,9 +27,9 @@ export interface KpiStamp {
   v: number;
 }
 /** `checkedAt` (epoch ms) is when the page was last read for this row. */
-export type PeriodStamps = Partial<Record<PeriodField, KpiStamp>>;
+export type PeriodStamps = Partial<Record<StampField, KpiStamp>>;
 export type KpiPeriods = PeriodStamps & { checkedAt?: number };
-export type PeriodYears = Partial<Record<PeriodField, number>>;
+export type PeriodYears = Partial<Record<StampField, number>>;
 
 export interface PeriodStatementRow {
   fiscalYear: number;
@@ -42,7 +49,7 @@ const num = (v: unknown): number | null => {
 
 export const sameFigure = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
 
-const STATEMENT_COLUMNS: Partial<Record<PeriodField, readonly (keyof PeriodStatementRow)[]>> = {
+const STATEMENT_COLUMNS: Partial<Record<StampField, readonly (keyof PeriodStatementRow)[]>> = {
   roe: ['roe'],
   ronw: ['ronw'],
   debtToEquity: ['debtToEquity'],
@@ -52,7 +59,7 @@ const STATEMENT_COLUMNS: Partial<Record<PeriodField, readonly (keyof PeriodState
 
 /** The year the figure is proven for, or null. */
 export function provenYear(
-  field: PeriodField,
+  field: StampField,
   value: number,
   periods: KpiPeriods | null | undefined,
   statements: readonly PeriodStatementRow[] = []
@@ -73,7 +80,7 @@ export function provenYear(
 }
 
 /** True when the stored value is the one an admin saved (OD-102): it is final and needs no year. */
-export function isAdminFinal(field: PeriodField, value: number, periods: KpiPeriods | null | undefined): boolean {
+export function isAdminFinal(field: StampField, value: number, periods: KpiPeriods | null | undefined): boolean {
   const stamp = periods?.[field];
   return !!stamp && stamp.fy === null && sameFigure(stamp.v, value);
 }
@@ -94,6 +101,12 @@ export function hideUnprovenPeriodFigures<T extends object>(
     const year = provenYear(field, value, periods, statements);
     if (year !== null) periodYears[field] = year;
     else if (!isAdminFinal(field, value, periods)) clean[field] = null;
+  }
+  for (const field of YEAR_NAMED_FIELDS) {
+    const value = num(row[field]);
+    if (value === null) continue;
+    const year = provenYear(field, value, row.kpiPeriods as KpiPeriods | null, statements);
+    if (year !== null) periodYears[field] = year;
   }
   delete clean.kpiPeriods;
   return { ...clean, periodYears } as T & { periodYears: PeriodYears };

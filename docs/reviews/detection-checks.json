@@ -848,6 +848,14 @@
       "unverifiableWhen": "scraper_logs table not present"
     },
     {
+      "id": "j_listed_sector_missing",
+      "findingClass": "a listed IPO has no industry, so it silently drops out of the same-industry block on other IPO pages",
+      "round7Findings": [],
+      "failThreshold": "any IPO listed 3 to 365 days ago with a blank sector",
+      "severity": "P2",
+      "unverifiableWhen": "never — always runs against the ipos table"
+    },
+    {
       "id": "j_live_row_without_provenance",
       "findingClass": "a live (UPCOMING/OPEN) ipos row with zero field_sources rows at all — created outside consolidation, invisible to every per-field provenance check, never repaired",
       "round7Findings": [],
@@ -972,6 +980,15 @@
       "failThreshold": "EXISTS a field_sources row (table_name='ipos', field_name='leadManagers', source='NSE') for which ipos.lead_managers is null or an empty array",
       "severity": "P2",
       "unverifiableWhen": "never emitted UNVERIFIABLE — a population of zero NSE-sourced provenance rows is a clean PASS (0 candidates, 0 offenders), same convention as d_segment_provenance"
+    },
+    {
+      "id": "m_bse_number_never_asked",
+      "findingClass": "a LISTED IPO holds its BSE issue number but BSE's detail record was never asked with it, so its filings are never stored (OD-313)",
+      "round7Findings": [],
+      "sourceTask": "E-current-filings-missing",
+      "failThreshold": "an open RHP or PROSPECTUS document_fetch_state row of a LISTED IPO with bse_ipo_no set whose last visit logged BSE not_on_board or board_unavailable more than 48h ago",
+      "severity": "P2",
+      "unverifiableWhen": "document_fetch_state table not present"
     },
     {
       "id": "m_cycle_overrun",

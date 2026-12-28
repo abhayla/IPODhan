@@ -13,6 +13,7 @@ export const SPEC_FILE = 'docs/design/data-sourcing-pull-model.md';
 export const GATE_FILES = [
   '.github/workflows/review-gate.yml',
   'scripts/ci/check-od-unique.mjs',
+  'scripts/ci/checks-by-file.mjs',
   'scripts/ci/check-generated-not-committed.mjs',
   'scripts/ci/check-group-merge.mjs',
   'scripts/ci/require-review-lines.mjs',

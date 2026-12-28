@@ -39,6 +39,8 @@ export interface FinancialData {
   /** P/E at the bottom of the price band; absent for a single price. */
   peRatioFloor?: number;
   peBasis?: string;
+  /** OD-331: set when the P/E is a printed figure, not our calculation; says where it is printed. */
+  peNote?: string;
   /** Computed at read time from one full year's figures (OD-297); absent when blank. */
   epsAfterIssue?: number;
   peAfterIssue?: number;
@@ -83,6 +85,8 @@ export interface KPIHighlightSectionProps {
   stated?: StatedReturns | null;
   /** Customer / product / geography concentration, from the risk factors. */
   concentrationKpis?: ConcentrationKpiView[];
+  /** A fixed-price offer has one price: tooltips name it, not a band. */
+  fixedPrice?: boolean;
 }
 
 function toNumberOrNull(v: string | null): number | null {
@@ -100,7 +104,9 @@ export function KPIHighlightSection({
   statements: allStatements = [],
   concentrationKpis = [],
   stated = null,
+  fixedPrice = false,
 }: KPIHighlightSectionProps) {
+  const priceWord = fixedPrice ? 'issue price' : 'upper price';
   const statements = allStatements.filter(hasStatementFigure);
   const statementExtras = (
     <StatementAndConcentrationKpis
@@ -145,6 +151,7 @@ export function KPIHighlightSection({
     periodYears = {},
     peRatioFloor,
     peBasis,
+    peNote,
     epsAfterIssue,
     peAfterIssue,
     earningsYear,
@@ -180,7 +187,7 @@ export function KPIHighlightSection({
   const showPb = num(priceToBook) !== null;
   const hasAnyData = showMarketCap || showRoe || showRonw || showEps || showPe || showEpsAfter || showPeAfter || showPb;
   const range = (low: number | undefined, high: number) =>
-    low === undefined ? formatRatio(high) : `${formatRatio(low)} to ${formatRatio(high)}`;
+    low === undefined || low === high ? formatRatio(high) : `${formatRatio(low)} to ${formatRatio(high)}`;
 
   if (!hasAnyData && !hasExtras) {
     return (
@@ -264,7 +271,12 @@ export function KPIHighlightSection({
               icon={BarChart}
               title={named('Price-to-Earnings (P/E)', periodYears.peRatio, peBasis)}
               value={range(peRatioFloor, num(peRatio)!)}
-              tooltip="Price divided by the diluted earnings per share of the latest full financial year, from the bottom to the top of the price band. Not shown for a loss."
+              note={peNote}
+              tooltip={
+                peNote
+                  ? `Price-to-earnings at the ${priceWord}, as published by the source named below the figure.`
+                  : `Price divided by the diluted earnings per share of the latest full financial year${fixedPrice ? '' : ', from the bottom to the top of the price band'}. Not shown for a loss.`
+              }
             />
           )}
 
@@ -282,7 +294,7 @@ export function KPIHighlightSection({
               icon={BarChart}
               title={named('P/E after the issue', earningsYear, earningsBasis)}
               value={formatPE(num(peAfterIssue))}
-              tooltip="Worked out by us: the upper price divided by the named year's profit per share after the issue (the same as market cap divided by that profit)."
+              tooltip={`Worked out by us: the ${priceWord} divided by the named year's profit per share after the issue (the same as market cap divided by that profit).`}
             />
           )}
 

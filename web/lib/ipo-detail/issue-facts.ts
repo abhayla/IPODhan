@@ -14,6 +14,14 @@ export function priceLabel(fixed: boolean): 'Issue price' | 'Price band' {
   return fixed ? 'Issue price' : 'Price band';
 }
 
+/** What happens to an individual bid above the individual limit. A fixed-price offer has no NII category: its
+ * offer document has two parts, individuals at the minimum application size and everyone else. */
+export function largerBidNote(fixed: boolean): string {
+  return fixed
+    ? 'is counted in the other investors\u2019 part of the offer, with companies and institutions'
+    : 'is counted as non-institutional (NII)';
+}
+
 export type SaleType = 'Fresh capital only' | 'Offer for sale only' | 'Fresh capital and offer for sale';
 
 /** Sale type is claimed only when the sizes prove it; an unknown split returns null (row hidden). */
@@ -66,4 +74,26 @@ export function listingAtLabel(exchanges: string[] | null | undefined, segment: 
   const list = (exchanges ?? []).map((e) => e.trim().toUpperCase()).filter(Boolean);
   if (list.length === 0) return null;
   return segment === 'SME' ? list.map((e) => `${e} SME`).join(' + ') : list.join(' + ');
+}
+
+type ShareLegs = {
+  sharesAtFloor?: unknown;
+  sharesAtCap?: unknown;
+  freshSharesAtFloor?: unknown;
+  freshSharesAtCap?: unknown;
+  ofsShares?: unknown;
+};
+
+/**
+ * A valuation row whose fresh or offer for sale share counts contradict the sale type the sizes prove is
+ * not shown: which figure is wrong is unknown here, so both legs are blank (E-ofs-labelled-fresh).
+ */
+export function shareSplitForSale<T extends ShareLegs>(row: T, sale: SaleType | null): T {
+  const held = (...values: unknown[]) => values.some((v) => Number(v) > 0);
+  const contradicts =
+    (sale === 'Offer for sale only' &&
+      held(row.sharesAtFloor, row.sharesAtCap, row.freshSharesAtFloor, row.freshSharesAtCap)) ||
+    (sale === 'Fresh capital only' && held(row.ofsShares));
+  if (!contradicts) return row;
+  return { ...row, sharesAtFloor: null, sharesAtCap: null, freshSharesAtFloor: null, freshSharesAtCap: null, ofsShares: null };
 }

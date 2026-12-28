@@ -1,7 +1,7 @@
 /**
  * OD-308: a stored promoter holding the documents have not proven is kept only when Chittorgarh's figure for the same
- * column is within 0.5 points. Chittorgarh's figure is never shown or stored as ours. Runs in every slot: it decides
- * only whether to keep our own figure.
+ * column is within 0.5 points. A proven one is never blanked: a difference raises an alarm (OD-324). Chittorgarh's
+ * figure is never shown or stored as ours. Runs in every slot: it decides only about our own figure.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -40,32 +40,34 @@ export interface HoldingCandidate {
   columns: Record<HoldingColumn, StoredHolding>;
 }
 
-/** Columns still waiting for a verdict: stored, unproven, not an admin's, not already judged on this value. */
+/** Columns still to be compared: stored, not an admin's, not already judged on this value. */
 export function pendingHoldingColumns(c: HoldingCandidate): HoldingColumn[] {
   return HOLDING_COLUMNS.filter((column) => {
     const s = c.columns[column];
-    if (s.value === null || s.source === 'ADMIN' || isHoldingProven(s.lineage)) return false;
+    if (s.value === null || s.source === 'ADMIN') return false;
     const mark = holdingMarkFor(s.lineage, s.value);
     return !mark || mark.verdict === 'PENDING';
   });
 }
 
-/**
- * Pure. `page` is Chittorgarh's two figures, or null when its page could not be found. An unproven holding before
- * the issue decides both columns (one table gave both); a holding after the issue left alone is compared with its own.
- */
+const isProven = (c: HoldingCandidate, column: HoldingColumn) => isHoldingProven(c.columns[column].lineage);
+
+/** Whose figure decides `column`: its own when proven, else the first unproven one (before the issue decides both). */
+function judgedBy(c: HoldingCandidate, column: HoldingColumn): HoldingColumn {
+  return isProven(c, column) ? column : pendingHoldingColumns(c).find((p) => !isProven(c, p))!;
+}
+
+/** Pure. `page` is Chittorgarh's two figures, or null when its page could not be found. */
 export function decideHoldingCheck(
   c: HoldingCandidate,
   page: { url: string; figures: Partial<Record<HoldingColumn, number>> } | null,
   at: string
 ): Array<{ column: HoldingColumn; mark: HoldingCheckMark }> {
-  const pending = pendingHoldingColumns(c);
-  if (pending.length === 0) return [];
-  const judge = pending[0];
-  const compared = page?.figures[judge] ?? null;
-  const agrees =
-    compared !== null && Math.abs(Number(c.columns[judge].value) - compared) <= HOLDING_TOLERANCE_POINTS + 1e-9;
-  return pending.map((column) => {
+  return pendingHoldingColumns(c).map((column) => {
+    const judge = judgedBy(c, column);
+    const compared = page?.figures[judge] ?? null;
+    const agrees =
+      compared !== null && Math.abs(Number(c.columns[judge].value) - compared) <= HOLDING_TOLERANCE_POINTS + 1e-9;
     const value = c.columns[column].value as string;
     const tries = (holdingMarkFor(c.columns[column].lineage, value)?.tries ?? 0) + 1;
     const verdict =
@@ -86,15 +88,24 @@ export interface HoldingCheckDeps {
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
 }
 
+/** A 404 or 410 says the page is not there; any other failure says nothing. */
+const isGone = (err: unknown) => err instanceof Error && /HTTP (404|410)$/.test(err.message);
+
 /**
- * The IPO's own page: its stored link first, then the list. A page naming another company is not found. An answer
- * with no issuer name (a block page, a redesign) says nothing about the IPO: it is a failed read, never a miss.
+ * The IPO's own page: its stored link first, then the list. A page naming another company, or a link that is gone,
+ * is not found. An answer with no issuer name (a block page, a redesign) says nothing: it is a failed read.
  */
 async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
   const want = normalizeCompanyNameForMatching(c.companyName);
   const own = async (url: string | null) => {
     if (!url?.startsWith('https://www.chittorgarh.com/ipo/')) return null;
-    const html = await deps.fetchHtml(url);
+    let html: string;
+    try {
+      html = await deps.fetchHtml(url);
+    } catch (err) {
+      if (isGone(err)) return null;
+      throw err;
+    }
     const name = readChittorgarhIssuerPageName(html);
     if (!name) throw new Error(`chittorgarh page ${url} answered with no issuer name`);
     if (normalizeCompanyNameForMatching(name) !== want) return null;
@@ -119,10 +130,69 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
   return null;
 }
 
+const PROOF_PAGES = 3;
+
+const storedCompared = (c: HoldingCandidate, column: HoldingColumn): number | null =>
+  (c.columns[column].lineage as { holdingCheck?: { compared?: number | null } } | null)?.holdingCheck?.compared ?? null;
+
+/** A page printing one holding before and after cannot show which column is being read. */
+function showsWhichColumn(figures: Partial<Record<HoldingColumn, number>>): boolean {
+  const { promoterHoldingPreIssue: pre, promoterHoldingPostIssue: post } = figures;
+  return pre === undefined || post === undefined || Math.abs(pre - post) > HOLDING_TOLERANCE_POINTS;
+}
+
+/**
+ * A missing or differing figure may be the site's new layout, not the IPO. It is believed only while a page already
+ * compared is still found in the list and still reads, in that column, the figure it gave before.
+ */
+async function siteStillReads(deps: HoldingCheckDeps, known: HoldingCandidate[], column: HoldingColumn): Promise<boolean> {
+  // A figure after the issue equal to the one before may be a copy of it (one table judged both).
+  const own = (k: HoldingCandidate): number | null => {
+    const compared = storedCompared(k, column);
+    const copy = column === 'promoterHoldingPostIssue' && compared === storedCompared(k, 'promoterHoldingPreIssue');
+    return copy ? null : compared;
+  };
+  const usable = known.filter((k) => k.openDate && own(k) !== null);
+  for (const c of usable.slice(0, PROOF_PAGES)) {
+    try {
+      const page = await findPage(deps, { ...c, verifierUrl: null });
+      const read = page?.figures[column];
+      if (read === undefined || !showsWhichColumn(page!.figures)) continue;
+      if (Math.abs(read - own(c)!) < 0.005) return true;
+    } catch (err) {
+      deps.logger.warn({ slug: c.slug, err }, 'promoter holding check: proof page not read');
+    }
+  }
+  return false;
+}
+
+type Marks = ReturnType<typeof decideHoldingCheck>;
+
 export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCycle = HOLDING_PAGES_PER_CYCLE) {
-  const summary = { waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[] };
-  for (const c of await deps.loadCandidates()) {
-    if (pendingHoldingColumns(c).length === 0) continue;
+  const summary = {
+    waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[], alarms: [] as string[],
+  };
+  const candidates = await deps.loadCandidates();
+  const unproven = (c: HoldingCandidate) => pendingHoldingColumns(c).some((column) => !isProven(c, column));
+  const waiting = candidates.filter((c) => pendingHoldingColumns(c).length > 0);
+  // A holding that can still be blanked is read before one that can only raise an alarm.
+  waiting.sort((a, b) => Number(unproven(b)) - Number(unproven(a)));
+  /** Columns the site was seen to read in this cycle: one of our own figures agreed. */
+  const read = new Set<HoldingColumn>();
+  const unseen: Array<{ c: HoldingCandidate; marks: Marks }> = [];
+  const record = async (c: HoldingCandidate, marks: Marks) => {
+    await deps.write(c, marks);
+    const { verdict } = marks[0].mark;
+    summary[verdict === 'AGREES' ? 'agrees' : verdict === 'DIFFERS' ? 'differs' : verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
+    for (const { column, mark } of marks) {
+      if (mark.verdict === 'DIFFERS' && isProven(c, column)) {
+        summary.alarms.push(
+          `${c.slug}: ${column.slice('promoterHolding'.length)} ours ${mark.value}, second site ${mark.compared}; ours kept, our filing proves it`
+        );
+      }
+    }
+  };
+  for (const c of waiting) {
     summary.waiting++;
     if (summary.checked >= pagesPerCycle || (await deps.triedRecently(c.ipoId))) continue;
     summary.checked++;
@@ -137,18 +207,49 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
       continue;
     }
     const marks = decideHoldingCheck(c, page, deps.now());
-    const { verdict } = marks[0].mark;
-    if (verdict === 'PENDING' || verdict === 'NO_PAGE') await deps.markTried(c.ipoId);
-    await deps.write(c, marks);
-    summary[verdict === 'AGREES' ? 'agrees' : verdict === 'DIFFERS' ? 'differs' : verdict === 'NO_PAGE' ? 'noPage' : 'pending']++;
+    for (const m of marks) {
+      if (m.mark.verdict === 'AGREES' && showsWhichColumn(page!.figures)) read.add(judgedBy(c, m.column));
+    }
+    // Recorded at once: an agreement, and a proven value the page gives no figure for (nothing can blank it).
+    const needsNoProof = ({ column, mark }: Marks[number]) =>
+      mark.verdict === 'AGREES' || (mark.compared === null && isProven(c, column));
+    const sure = marks.filter(needsNoProof);
+    const doubted = marks.filter((m) => !needsNoProof(m));
+    if (marks.some((m) => m.mark.verdict !== 'AGREES')) await deps.markTried(c.ipoId);
+    if (sure.length > 0) await record(c, sure);
+    if (doubted.length > 0) unseen.push({ c, marks: doubted });
+  }
+  const known = candidates.filter((c) => HOLDING_COLUMNS.some((column) => storedCompared(c, column) !== null));
+  const proofs = new Map<HoldingColumn, boolean>();
+  const proven = async (column: HoldingColumn) => {
+    if (read.has(column)) return true;
+    if (!proofs.has(column)) proofs.set(column, await siteStillReads(deps, known, column));
+    return proofs.get(column)!;
+  };
+  const uncounted: string[] = [];
+  for (const { c, marks } of unseen) {
+    const believed: Marks = [];
+    for (const m of marks) if (await proven(judgedBy(c, m.column))) believed.push(m);
+    if (believed.length > 0) await record(c, believed);
+    if (believed.length < marks.length) uncounted.push(c.slug);
+  }
+  if (uncounted.length > 0) {
+    summary.failed.push(
+      `${uncounted.length} with a missing or differing figure not counted, no compared page still reads: ${uncounted.join(', ')}`
+    );
   }
   deps.logger.info(summary, 'promoter holding check complete');
   return summary;
 }
 
-export function holdingCheckStepResult(summary: { checked: number; failed: string[] }): { success: boolean; errors?: string[] } {
-  if (summary.failed.length === 0) return { success: true };
-  return { success: false, errors: [`promoter holding check: ${summary.failed.length} of ${summary.checked} reads failed`, ...summary.failed] };
+export function holdingCheckStepResult(summary: {
+  checked: number;
+  failed: string[];
+  alarms?: string[];
+}): { success: boolean; errors?: string[] } {
+  const problems = [...summary.failed, ...(summary.alarms ?? [])];
+  if (problems.length === 0) return { success: true };
+  return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...problems] };
 }
 
 const LIST_URL = 'https://webnodejs.chittorgarh.com/cloud/report/data-read/118';
@@ -175,10 +276,12 @@ export function makePromoterHoldingCheckDeps(args: {
       if (!res.ok) throw new Error(`chittorgarh IPO list ${year} answered ${res.status}`);
       const rows = ((await res.json()) as { reportTableData?: Array<Record<string, unknown>> }).reportTableData ?? [];
       if (page === 1 && rows.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no rows`);
+      const usable = rows.filter((r) => r.Company && r['~urlrewrite_folder_name'] && r['~id']);
+      if (rows.length > 0 && usable.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no usable rows`);
       const before = urls.size;
-      for (const r of rows) {
+      for (const r of usable) {
         urls.set(
-          normalizeCompanyNameForMatching(String(r.Company ?? '')),
+          normalizeCompanyNameForMatching(String(r.Company)),
           `https://www.chittorgarh.com/ipo/${String(r['~urlrewrite_folder_name'])}/${String(r['~id'])}/`
         );
       }

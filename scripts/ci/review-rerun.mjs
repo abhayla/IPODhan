@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { SELF, evaluate, fetchHeadRuns } from './wait-for-pr-checks.mjs';
+import { aloneAt } from './check-group-merge.mjs';
 
 const POLL_MS = 20_000;
 const MAX_POLLS = 15;
@@ -33,10 +34,48 @@ export async function rerunGate({ fetchRuns, fetchOpenPrHeads, rerun, sha, sleep
   throw new Error('the Review gate run is still running; re-run "Review lines" by hand if it ends red');
 }
 
+// Row E-paperwork-before-review: nothing fires when a PR's hour ends, so a schedule re-runs a red gate that last ran
+// before that moment. Once it has run after it, it is left alone. The re-run job decides; this never passes anything.
+export function sweepPlan(pr, runs, now) {
+  const at = aloneAt(pr);
+  if (at === null || now < at) return null;
+  const step = plan(runs, [pr.head.sha], pr.head.sha);
+  const gate = runs.find((r) => r.id === step.id);
+  return step.action === 'rerun' && Date.parse(gate.updated_at) < at ? step.id : null;
+}
+
+// One PR that cannot be read or re-run does not stop the others; the run still ends red.
+export async function sweep({ openPrs, fetchRuns, rerun, now, log }) {
+  const failed = [];
+  for (const pr of await openPrs()) {
+    if (aloneAt(pr) === null || now < aloneAt(pr)) continue;
+    try {
+      const id = sweepPlan(pr, await fetchRuns(pr.head.sha), now);
+      if (id === null) continue;
+      log(`re-run "Review lines" for #${pr.number}: an hour has passed since it last changed`);
+      await rerun(id);
+    } catch (err) {
+      log(`::error::#${pr.number}: ${String(err.message).split('\n')[0]}`);
+      failed.push(`#${pr.number}`);
+    }
+  }
+  if (failed.length) throw new Error(`sweep failed for ${failed.join(', ')}`);
+}
+
 async function main() {
   const { REPO, HEAD_SHA } = process.env;
-  if (!REPO || !HEAD_SHA) throw new Error('REPO and HEAD_SHA are required');
   const gh = (args) => execFileSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (REPO && process.argv[2] === 'sweep') {
+    await sweep({
+      openPrs: async () => JSON.parse(gh([`repos/${REPO}/pulls?state=open&base=main&per_page=100`])),
+      fetchRuns: async (sha) => fetchHeadRuns(REPO, sha),
+      rerun: async (id) => { gh(['-X', 'POST', `repos/${REPO}/actions/runs/${id}/rerun`]); },
+      now: Date.now(),
+      log: console.log,
+    });
+    return;
+  }
+  if (!REPO || !HEAD_SHA) throw new Error('REPO and HEAD_SHA are required');
   await rerunGate({
     sha: HEAD_SHA,
     fetchRuns: async () => fetchHeadRuns(REPO, HEAD_SHA),

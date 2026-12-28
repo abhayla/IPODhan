@@ -1,0 +1,12 @@
+{
+ "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1797933083646.PDF",
+ "capturedAt": "2026-12-24",
+ "company": "Oswal Cables",
+ "member": "1797933083646.PDF",
+ "documentType": "RHP",
+ "extractor": "pdfplumber page text, captured 24 Dec 2026",
+ "pages1Based": [
+  2,
+  468
+ ]
+}

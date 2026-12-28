@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, kpiCoverageShortfall, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, kpiCoverageShortfall, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode, siteValueSuffixes } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -241,6 +241,8 @@ async function main() {
   let baselineNew = 0;
   let worseCount = 0;
   const baselinePath = arg('baseline', null);
+  const shown = siteValueSuffixes(report);
+  console.log('SITE VALUES: printed with each NEW and WORSE item');
   if (baselinePath) {
     const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
     const shrank = coverageShrank(report, baseline);
@@ -250,7 +252,7 @@ async function main() {
     }
     const d = diffAgainstBaseline(report, baseline);
     console.log(`\nAgainst baseline ${baselinePath}: ${d.added.length} NEW, ${d.newIpos.length} NEW IPO(s) first compared after the baseline, ${d.fixed.length} FIXED, ${d.notCompared.length} no longer compared, ${d.changed.length} CHANGED, ${d.same} SAME`);
-    for (const k of d.added) console.log(`  NEW  ${k}`);
+    for (const k of d.added) console.log(`  NEW  ${k}${shown.get(k) ?? ''}`);
     // A new IPO is listed under its own label, not as a worsened field, but its failures still fail the run (OD-187); the baseline is stored only when they are fixed or accepted.
     for (const n of d.newIpos) console.log(`  NEW-IPO ${n.ipo} (${n.label}): ${n.items.length} failing item(s): ${n.items.join(', ')}`);
     for (const k of d.changed) console.log(`  CHANGED ${k}`);
@@ -268,7 +270,7 @@ async function main() {
     const other = JSON.parse(readFileSync(otherPath, 'utf8'));
     const worse = worseThan(report, other);
     console.log(`\nAgainst ${other.base ?? otherPath} (measured ${other.measuredAt ?? 'unknown'}): ${worse.length} item(s) worse`);
-    for (const w of worse) console.log(`  WORSE ${w}`);
+    for (const w of worse) console.log(`  WORSE ${w}${shown.get(w) ?? ''}`);
     worseCount = worse.length;
     if (worseCount > 0) console.error(`NO-WORSE FAIL: ${base} fails on ${worseCount} item(s) that ${other.base ?? otherPath} does not (each named above)`);
   }

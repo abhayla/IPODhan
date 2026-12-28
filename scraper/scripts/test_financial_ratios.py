@@ -426,3 +426,21 @@ def test_review_r1_label_rows_are_never_prose(printed):
     pg = pages("vishal-nirmiti-rhp-current-ratio-prose-only.txt") + [(500, printed)]
     read = read_ratio(pg, "current_ratio", (2026, 3, 31))
     assert read["reason"] == "ratio_row_not_in_note", (printed, read)
+
+
+def test_amount_columns_before_the_ratios_are_set_aside_when_they_divide_to_the_ratio():
+    # Supreet Chemicals p299: the amounts were skipped only while a padding space broke "2 ,345.68".
+    page = ("Analytical ratios\n"
+            "Sr. Ratio Numerator Denominator Measurement Numerator Denominator As at As at Variance\n"
+            "No (Rs.) (Rs.) 31 March 2026 31 March 2025 %\n"
+            "1 Current ratio Total current assets Total current liabilities Times 3,518.05 2,345.68 1.50 1.44 4.45% NA\n"
+            "4 Inventory turnover ratio Cost of goods sold Average inventory Times 2,517.70 1,165.58 2.16 2.41 -10.48% NA")
+    for key, want in (("current_ratio", 1.50), ("inventory_turnover", 2.16)):
+        assert read_ratio([(0, page)], key, (2026, 3, 31))["value"] == want, key
+
+
+def test_amounts_that_do_not_divide_to_the_ratio_still_refuse_the_row():
+    page = ("Analytical ratios\n"
+            "No (Rs.) (Rs.) 31 March 2026 31 March 2025 %\n"
+            "1 Current ratio Times 3,518.05 2,345.68 9.90 1.44 4.45% NA")
+    assert read_ratio([(0, page)], "current_ratio", (2026, 3, 31))["value"] is None

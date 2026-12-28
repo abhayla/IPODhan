@@ -96,7 +96,43 @@ export function decideRereadAnswer(field: RereadEnvelopeField | undefined, heldB
   }
 }
 
+/** Extractor reasons meaning the objects table was found and read, and its list is refused. */
+const OBJECTS_LIST_REFUSED: ReadonlySet<string> = new Set([
+  'objects_tables_disagree',
+  'objects_issue_column_unreadable',
+  'objects_figures_differ_between_pages',
+  'objects_text_has_broken_words',
+]);
+const PURE_OFFER_FOR_SALE = 'no_fresh_issue_pure_offer_for_sale';
+
+/**
+ * E-objects-ofs-stale-list: the objects list's answer for the re-read table. The reader reports its
+ * refusals and a pure offer for sale as plain misses, which keep the stored list; this names the two
+ * that are a complete read: a refused list, and a filing that raises no fresh money. Anything else
+ * (table not found, fresh issue unread, extraction error) is returned unchanged, so the list is kept.
+ */
+export function objectsListAnswer(
+  fields: Record<string, RereadEnvelopeField | undefined>,
+  persisterRefusedRows: boolean
+): RereadEnvelopeField | undefined {
+  const table = fields.objects_table;
+  if (!table || table.check?.name === 'ocr_confidence_floor') return table;
+  const hasList = Array.isArray(table.value) && table.value.length > 0;
+  const detail = typeof table.check?.detail === 'string' ? table.check.detail : '';
+  if (hasList) {
+    return persisterRefusedRows ? { value: null, state: 'REFUSED', check: { name: 'objects_rows', passed: false, detail: 'the save step refused the list' } } : table;
+  }
+  // Only the objects chapter's own statement proves a pure offer for sale: a fresh amount of 0 can be a
+  // misread cover table. An amount above 0 anywhere contradicts the statement, so the list is kept.
+  const fresh = fields.fresh_issue_amount?.value;
+  if (fields.objects_of_offer?.check?.detail === PURE_OFFER_FOR_SALE && !(typeof fresh === 'number' && fresh > 0)) {
+    return { value: null, state: 'STATED_NOT_PRINTED', check: { name: 'not_extractable', passed: true, detail: PURE_OFFER_FOR_SALE } };
+  }
+  return OBJECTS_LIST_REFUSED.has(detail) ? { value: null, state: 'REFUSED', check: { name: 'objects_table', passed: false, detail } } : table;
+}
+
 interface Lineage {
+  docType?: unknown;
   documentId?: unknown;
   sourceSha?: unknown;
   extractorVersion?: unknown;
@@ -268,7 +304,8 @@ export async function clearRereadAnswers(db: RereadExecutor, input: RereadClearI
         result.notOlderRead.push(id);
         continue;
       }
-      if (!isOlderReadOfSameDocument(p ? { source: p.source, dataLineage: p.data_lineage } : null, input)) {
+      const laterFinal = f.column === 'objectives' && p?.source === 'DRHP' && input.docType === 'PROSPECTUS' && (p.data_lineage as Lineage | null)?.docType === 'RHP';
+      if (!laterFinal && !isOlderReadOfSameDocument(p ? { source: p.source, dataLineage: p.data_lineage } : null, input)) {
         result.notOlderRead.push(id);
         continue;
       }

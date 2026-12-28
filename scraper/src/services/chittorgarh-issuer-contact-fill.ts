@@ -15,7 +15,6 @@ import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import {
   readChittorgarhIssuerContact,
   readChittorgarhIssuerPageName,
@@ -26,6 +25,7 @@ import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared/repositor
 import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { webClaim } from './write-source-claims.js';
+import { isSameCompanyPageName } from './chittorgarh-page-name.js';
 
 export const ISSUER_CONTACT_COLUMNS: readonly IssuerContactColumn[] = [
   'companyAddress', 'companyCity', 'companyState', 'companyPincode', 'companyPhone', 'companyEmail',
@@ -95,6 +95,20 @@ const rereadAfter = (c: IssuerContactCandidate): number =>
   c.live || c.sectorBlank || c.blank.includes('companyAddress') ? REREAD_AFTER_MS : MINOR_REREAD_AFTER_MS;
 
 /**
+ * A blank industry hides a reader-visible block on other IPOs' pages; a blank phone does not. So four of every
+ * five other-issue reads go to rows with no industry, and contact-only rows keep the fifth.
+ */
+function industryFirst(rows: IssuerContactCandidate[]): IssuerContactCandidate[] {
+  const noSector = rows.filter((c) => c.sectorBlank);
+  const rest = rows.filter((c) => !c.sectorBlank);
+  const out: IssuerContactCandidate[] = [];
+  for (let i = 0, j = 0; i < noSector.length || j < rest.length; i += 4, j++) {
+    out.push(...noSector.slice(i, i + 4), ...rest.slice(j, j + 1));
+  }
+  return out;
+}
+
+/**
  * Least recently tried first (never tried counts as oldest; ties keep the query's order). Open and upcoming issues
  * lead, but part of the cap is left for the others. Rows read within the last 20 h are left out.
  */
@@ -105,7 +119,7 @@ async function inReadOrder(all: IssuerContactCandidate[], deps: IssuerContactFil
     .sort((a, b) => a.last - b.last)
     .map((r) => r.c);
   const live = due.filter((c) => c.live);
-  const others = due.filter((c) => !c.live);
+  const others = industryFirst(due.filter((c) => !c.live));
   const reserved = Math.floor(cap * OTHER_ISSUES_SHARE);
   const lead = cap - reserved;
   return [...live.slice(0, lead), ...others.slice(0, reserved), ...live.slice(lead), ...others.slice(reserved)];
@@ -142,7 +156,7 @@ export async function runIssuerContactFillJob(
       // Before anything else can throw, so a write that fails still goes to the back of the queue.
       await deps.markTried(c.id, (deps.now ?? Date.now)());
       const pageName = readChittorgarhIssuerPageName(html);
-      if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName)) {
+      if (!isSameCompanyPageName(pageName, c.companyName)) {
         s.identityMismatch.push({ slug: c.slug, pageName });
         continue;
       }

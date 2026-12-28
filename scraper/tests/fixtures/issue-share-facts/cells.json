@@ -178,5 +178,91 @@
     "passed": true
    }
   }
+ },
+ "maharaja-polyfab-prospectus": {
+  "offer_shares_ofs": {
+   "value": 1120000,
+   "page": 71,
+   "source_doc": "maharaja.pdf",
+   "check": {
+    "name": "issue_table_arithmetic",
+    "passed": true,
+    "detail": "figures add up"
+   },
+   "state": "VALUE",
+   "quote": "Offer for Sale (3) 11,20,000 Equity Shares aggregating to ₹ 940.80 Lakhs"
+  },
+  "offer_shares_total": {
+   "value": 5651200,
+   "page": 71,
+   "source_doc": "maharaja.pdf",
+   "check": {
+    "name": "issue_table_arithmetic",
+    "passed": true,
+    "detail": "figures add up"
+   },
+   "state": "VALUE",
+   "quote": "Equity Shares Offered (1)(2) 56,51,200* Equity Shares of face value of ₹10/- each fully paid for"
+  },
+  "rsv_retail": {
+   "value": 2560000,
+   "page": 71,
+   "source_doc": "maharaja.pdf",
+   "check": {
+    "name": "issue_table_arithmetic",
+    "passed": true,
+    "detail": "figures add up"
+   },
+   "state": "VALUE",
+   "quote": "25,60,000 Equity Shares of having face value of ₹10/- each fully"
+  },
+  "rsv_nii": {
+   "value": 2547200,
+   "page": 71,
+   "source_doc": "maharaja.pdf",
+   "check": {
+    "name": "issue_table_arithmetic",
+    "passed": true,
+    "detail": "figures add up"
+   },
+   "state": "VALUE",
+   "quote": "25,47,200 Equity Shares of having face value of ₹10/- each fully"
+  },
+  "market_maker_shares": {
+   "value": 544000,
+   "page": 71,
+   "source_doc": "maharaja.pdf",
+   "check": {
+    "name": "issue_table_arithmetic",
+    "passed": true,
+    "detail": "figures add up"
+   },
+   "state": "VALUE",
+   "quote": "Offer Reserved for the Market Maker 5,44,000 Equity Shares of face value of ₹10/- each fully-paid up for"
+  },
+  "shares_pre_issue": {
+   "value": 14300000,
+   "page": 71,
+   "source_doc": "maharaja.pdf",
+   "check": {
+    "name": "issue_table_arithmetic",
+    "passed": true,
+    "detail": "figures add up"
+   },
+   "state": "VALUE",
+   "quote": "Equity shares outstanding prior to the 1,43,00,000 Equity Shares of face value of ₹10/- each fully paid-"
+  },
+  "shares_post_issue": {
+   "value": 18831200,
+   "page": 71,
+   "source_doc": "maharaja.pdf",
+   "check": {
+    "name": "issue_table_arithmetic",
+    "passed": true,
+    "detail": "figures add up"
+   },
+   "state": "VALUE",
+   "quote": "Equity shares outstanding after the Offer 1,88,31,200 Equity Shares of face value of ₹10/- each fully paid-"
+  }
  }
 }

@@ -11,6 +11,7 @@
  * @note Lead managers data comes from ipoDetails.leadManagers (text array)
  */
 
+import { syndicateMemberNames } from '@ipodhan/shared/utils/syndicate-member-name';
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Building2, Users } from 'lucide-react';
@@ -19,6 +20,8 @@ import {
   SEBI_RTA_LIST_AS_ON,
   SEBI_RTA_LIST_URL,
   type RegistrarContact,
+  type ShownRegistrarContact,
+  firstPhoneHref,
 } from '@/lib/registrars/sebi-registrar-contacts';
 
 /** One appointed intermediary (`ipo_intermediaries`). */
@@ -53,7 +56,7 @@ interface LeadManagerSectionProps {
   /** Shown only when no listed manager has a figure of its own. */
   combinedRecord?: unknown;
   /** SEBI's published telephone and e-mail for this IPO's registrar. */
-  registrarContact?: RegistrarContact | null;
+  registrarContact?: (Pick<RegistrarContact, 'phone' | 'email'> & Partial<ShownRegistrarContact>) | null;
   registrarName?: string | null;
 }
 
@@ -78,6 +81,18 @@ const ROLE_ORDER = [
   'PUBLIC_ISSUE_BANK',
 ];
 
+/** Syndicate entries read from an advert can carry signature or body text; show the firm names only. */
+function shownMembers(role: string, members: IntermediaryView[]): IntermediaryView[] {
+  if (role !== 'SYNDICATE' && role !== 'SUB_SYNDICATE') return members;
+  const byName = new Map<string, IntermediaryView>();
+  for (const member of members) {
+    for (const name of syndicateMemberNames(member.name)) {
+      byName.set(name.toLowerCase(), { ...member, name });
+    }
+  }
+  return [...byName.values()];
+}
+
 export function LeadManagerSection({
   leadManagers,
   intermediaries = [],
@@ -101,7 +116,7 @@ export function LeadManagerSection({
 
   const otherRoles = ROLE_ORDER.map((role) => ({
     role,
-    members: intermediaries.filter((i) => i.role === role),
+    members: shownMembers(role, intermediaries.filter((i) => i.role === role)),
   })).filter((g) => g.members.length > 0);
 
   // Don't render if there is nothing at all to show
@@ -186,7 +201,7 @@ export function LeadManagerSection({
               {registrarContact.phone && (
                 <p>
                   Phone:{' '}
-                  <a href={`tel:${registrarContact.phone.replace(/\s/g, '')}`} className={LINK_CLASS}>
+                  <a href={firstPhoneHref(registrarContact.phone)} className={LINK_CLASS}>
                     {registrarContact.phone}
                   </a>
                 </p>
@@ -199,12 +214,29 @@ export function LeadManagerSection({
                   </a>
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">
-                As on {SEBI_RTA_LIST_AS_ON}, from the{' '}
-                <a href={SEBI_RTA_LIST_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
-                  SEBI list of registrars
-                </a>
-              </p>
+              {(registrarContact.phoneFromDocument || registrarContact.emailFromDocument) && (
+                <p className="text-xs text-muted-foreground">
+                  {[registrarContact.phoneFromDocument && 'Phone', registrarContact.emailFromDocument && 'Email']
+                    .filter(Boolean)
+                    .join(' and ')}{' '}
+                  from the offer document
+                </p>
+              )}
+              {((registrarContact.phone && !registrarContact.phoneFromDocument) ||
+                (registrarContact.email && !registrarContact.emailFromDocument)) && (
+                <p className="text-xs text-muted-foreground">
+                  {[
+                    registrarContact.phone && !registrarContact.phoneFromDocument && 'Phone',
+                    registrarContact.email && !registrarContact.emailFromDocument && 'Email',
+                  ]
+                    .filter(Boolean)
+                    .join(' and ')}
+                  : the registrar&apos;s general contact, not one for this IPO. As on {SEBI_RTA_LIST_AS_ON}, from the{' '}
+                  <a href={SEBI_RTA_LIST_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
+                    SEBI list of registrars
+                  </a>
+                </p>
+              )}
             </div>
           </div>
         )}

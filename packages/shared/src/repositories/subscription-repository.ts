@@ -54,6 +54,11 @@ export class SubscriptionRepository
     super(db, redis);
   }
 
+  /** This repository bound to an open transaction, so a read and the write it decides share one view. */
+  withDb(tx: unknown): SubscriptionRepository {
+    return new SubscriptionRepository(tx as NodePgDatabase<typeof schema>, this.redis);
+  }
+
   /**
    * Builds the scope predicate for the subscriptions.scope column.
    * - 'ALL' -> no predicate (every row, any scope, including null).

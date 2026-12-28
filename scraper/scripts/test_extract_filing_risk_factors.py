@@ -200,3 +200,135 @@ def test_body_drops_page_numbers_and_category_banners():
     ])
     assert rows[0]["body"] == "Body starts and continues."
     assert rows[1]["body"] == "Body."
+
+
+# ---- E-risk-factors-missing: chapter headings and preamble notes seen on real RHPs ----
+
+@pytest.mark.parametrize("head,next_head", [
+    ("SECTION - II - RISK FACTORS", "SECTION - III - INTRODUCTION"),  # Eco Fuel RHP
+    ("SECTION II - RISK FACTOR", "SECTION III - INTRODUCTION"),  # Matangi Rubber RHP
+])
+def test_chapter_heading_variants_are_read_and_end_at_the_next_section(head, next_head):
+    rows, page = extract_risk_factors([
+        (3, "\n".join([head, "1. First risk heading. Body.", "2. Second risk heading. Body."])),
+        (4, "\n".join([next_head, "3. Not a risk factor. Body."])),
+    ])
+    assert page == 3
+    assert [r["heading"] for r in rows] == ["First risk heading.", "Second risk heading."]
+
+
+def test_materiality_notes_before_internal_risk_factors_are_not_risk_factors():
+    rows = run([
+        "The following factors have been considered for determining the materiality:",
+        "1. Some events may not be material individually but may be found material collectively.",
+        "2. Some events may have material impact qualitatively instead of quantitatively.",
+        "3. Some events may not be material at present.",
+        "INTERNAL RISK FACTORS",
+        "1. First risk heading. Body.",
+        "2. Second risk heading. Body.",
+        "3. Third risk heading. Body.",
+        "4. Fourth risk heading. Body.",
+    ])
+    assert [(r["n"], r["heading"]) for r in rows] == [
+        (1, "First risk heading."), (2, "Second risk heading."),
+        (3, "Third risk heading."), (4, "Fourth risk heading.")]
+
+
+def test_factors_before_an_internal_banner_are_kept_when_numbering_continues():
+    rows = run([
+        "1. First risk heading. Body.",
+        "INTERNAL RISKS",
+        "2. Second risk heading. Body.",
+    ])
+    assert [r["heading"] for r in rows] == ["First risk heading.", "Second risk heading."]
+
+
+def test_the_singular_internal_risk_banner_also_ends_the_notes():
+    # Alps Digital Devices RHP prints "INTERNAL RISK" with no "S" and no "FACTORS".
+    rows = run([
+        "1. Some events may not be material individually but may be found material collectively.",
+        "2. Some events may have material impact qualitatively instead of quantitatively.",
+        "INTERNAL RISK",
+        "1. First risk heading. Body.",
+        "2. Second risk heading. Body.",
+    ])
+    assert [r["heading"] for r in rows] == ["First risk heading.", "Second risk heading."]
+
+
+def test_a_summary_subheading_is_not_the_chapter_when_a_section_heading_exists():
+    # K K Silk Mills and Physicswallah: the offer summary prints a bare "RISK FACTORS" subheading,
+    # and the numbered table rows under it were published as risk factors.
+    rows, page = extract_risk_factors([
+        (1, "SECTION II - OFFER DOCUMENT SUMMARY\nRISK FACTORS\n1. Share Capital 1493.94 1493.94\n2. Net worth 4123.80 4123.80"),
+        (2, "SECTION III - RISK FACTOR\n1. We depend on a few customers for our revenue. Body."),
+    ])
+    assert page == 2
+    assert [r["heading"] for r in rows] == ["We depend on a few customers for our revenue."]
+
+
+def test_a_contents_page_listing_the_section_is_not_the_chapter():
+    rows, page = extract_risk_factors([
+        (1, "SECTION I - GENERAL\nSECTION II - RISK FACTORS\nSECTION III - INTRODUCTION"),
+        (2, "SECTION II - RISK FACTORS\n1. We depend on a few customers for our revenue. Body."),
+    ])
+    assert page == 2 and len(rows) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Significant differences exist between Ind AS and other accounting principles, such as U.S. GAAP and IFRS.",
+    "A relative of one of our Directors, Mr. Atul Bhansali, operates a similar business.",
+])
+def test_an_abbreviation_does_not_end_a_heading(text):
+    rows = run(["1. " + text + " More body."])
+    assert rows[0]["heading"] == text
+
+
+def test_numbered_table_rows_that_continue_the_chapter_numbering_are_not_factors():
+    # Social Worth Technologies: an approvals table's serial column continues 2, 3, ...
+    rows = run([
+        "1. First risk heading. Body.",
+        "2. 35 September 16, 2026 Ready for FIBE MIND",
+        "3. 36 September 16, 2026 Ready for FIBE MIND",
+        "2. Second risk heading. Body.",
+        "3. Third risk heading. Body.",
+    ])
+    assert [r["heading"] for r in rows] == [
+        "First risk heading.", "Second risk heading.", "Third risk heading."]
+
+
+@pytest.mark.parametrize("second", [
+    "43 FIRs have been filed against our Promoters.",
+    "Our project cost may rise between ₹ 1,200.50 - 1,300.00 million.",
+])
+def test_a_factor_that_looks_like_a_table_row_does_not_cut_the_list(second):
+    rows = run(["1. First risk heading. Body.", "2. " + second,
+                "3. Third risk heading. Body.", "4. Fourth risk heading. Body."])
+    assert [r["n"] for r in rows] == [1, 2, 3, 4]
+    assert rows[1]["heading"] == second
+
+
+ROW_LIKE = "43 FIRs have been filed against our Promoters."
+
+
+@pytest.mark.parametrize("list_in", [1, 4])
+def test_a_row_like_factor_is_kept_when_a_list_elsewhere_reuses_its_number(list_in):
+    lines = []
+    for n in range(1, 7):
+        lines.append("%d. %s" % (n, ROW_LIKE if n == 2 else "Risk heading %d. Body." % n))
+        if n == list_in:
+            lines += ["1. list item one", "2. list item two"]
+    rows = run(lines)
+    assert [r["n"] for r in rows] == [1, 2, 3, 4, 5, 6]
+    assert rows[1]["heading"] == ROW_LIKE
+
+
+def test_two_row_like_factors_in_a_row_are_both_kept():
+    rows = run(["1. First risk heading. Body.", "2. " + ROW_LIKE, "3. " + ROW_LIKE.replace("43", "44"),
+                "4. Fourth risk heading. Body."])
+    assert [r["n"] for r in rows] == [1, 2, 3, 4]
+
+
+def test_table_rows_running_on_after_the_last_factor_are_not_factors():
+    rows = run(["1. First risk heading. Body.", "2. Second risk heading. Body.",
+                "3. 3,500 Anushree Amol Prabhu", "4. 5,250 Mugdha Aditya Modak"])
+    assert [r["n"] for r in rows] == [1, 2]

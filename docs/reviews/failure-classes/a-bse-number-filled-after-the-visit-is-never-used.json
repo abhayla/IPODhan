@@ -1,0 +1,12 @@
+{
+  "class_id": "a BSE issue number filled after the document visit is never used",
+  "feature": "offer documents of listed BSE issues",
+  "symptom": "a LISTED BSE IPO holds no RHP or prospectus although it now holds its BSE issue number: the last visit had no number and the once-per-stage rule never asked again.",
+  "first_seen": "2026-12-24 -- E-current-filings-missing, prod provenance run 51550723384 (cloud-interiors-ltd, mother-agri-food-ltd).",
+  "fix_prs": "PR 2187 (live path, OD-313). No stored-row repair: the data job reopens the rows itself.",
+  "detection_check": "m_bse_number_never_asked",
+  "status": "partly-guarded",
+  "spec_ref": [
+    "\u00a70.0.1"
+  ]
+}

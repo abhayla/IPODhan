@@ -222,11 +222,38 @@ def read_upi_cutoff(text, offsets, emit):
     _emit(emit, "upi_cutoff_time", value, page, reason, "upi_cutoff_consensus")
 
 
+# An SME offer document prints the regulation's limits and, beside them, the split it actually made:
+# "we have allocated ... not more than 1% of the Net Issue to QIB".
+_ALLOCATED_RX = re.compile(r"\bwe\s+have\s+allocated\b", re.I)
+_ALLOCATED_PCT_RX = re.compile(r"not\s+(?:more|less)\s+than\s+(\d+(?:\.\d+)?)\s*%\s*of\s+the\s+Net\s+(?:Offer|Issue)", re.I)
+_REG_LIMITS = {"qib_pct": 50.0, "nii_pct": 15.0, "retail_pct": 35.0}
+_ALLOCATED_REACH = 320
+
+
+def _split_allocated(text):
+    """(values, page position) when the document's own "we have allocated" sentences settle a split its
+    statements of the limits leave ambiguous, else None."""
+    allocated, first = set(), None
+    for m in _ALLOCATED_RX.finditer(text):
+        for pct in _ALLOCATED_PCT_RX.finditer(text, m.end(), m.end() + _ALLOCATED_REACH):
+            allocated.add(float(pct.group(1)))
+            first = m.start() if first is None else first
+    found = {}
+    for name, rx in ALLOCATION_RX.items():
+        stated = {float(m.group(1)) for m in rx.finditer(text)}
+        own = stated - {_REG_LIMITS[name]}
+        if len(own) != 1 or not own <= allocated:
+            return None
+        found[name] = own.pop()
+    return found, first
+
+
 def read_allocation(text, offsets, emit, check_allocation):
     """QIB / NII / retail portions of the Net Offer. Written only as a set of three that passes the
     advert's own allocation check (the whole Net Offer, inside the Reg 6(1) or 6(2) bounds); any category missing, ambiguous or a set
     that fails the check leaves all three MISSED."""
     found, page, reason = {}, None, None
+    check_name = "allocation_sums_and_qib_floor"
     for name, rx in ALLOCATION_RX.items():
         readings = [(float(m.group(1)), _page_at(offsets, m.start())) for m in rx.finditer(text)]
         value, p, r = _consensus(readings)
@@ -244,9 +271,16 @@ def read_allocation(text, offsets, emit, check_allocation):
             # mis-read (a sentence about another portion), never a value.
             reason = "allocation_not_whole_net_offer: sum %s" % (
                 found["qib_pct"] + found["nii_pct"] + found["retail_pct"])
+    if reason is not None:
+        other = _split_allocated(text)
+        if other and check_allocation(*(other[0][n] for n in ALLOCATION_RX))[0] \
+                and abs(sum(other[0].values()) - 100) <= 0.5:
+            found, page, reason = other[0], _page_at(offsets, other[1]), None
+            # The persister holds this one while a corrigendum is on file: it can revise the split.
+            check_name = "allocation_split_as_made"
     for name in ALLOCATION_RX:
         if reason is None:
-            emit.put(name, found[name], page, "allocation_sums_and_qib_floor",
+            emit.put(name, found[name], page, check_name,
                      (True, "QIB %s + NII %s + Retail %s" % (
                          found["qib_pct"], found["nii_pct"], found["retail_pct"])))
         else:

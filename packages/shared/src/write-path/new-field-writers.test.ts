@@ -52,6 +52,8 @@ const WRITERS: Record<string, Listed> = {
   'packages/shared/src/services/admin-list-write.ts': { writers: ['writeList > anchorInvestors'], check: 'packages/shared/src/services/admin-list-write.ts' },
   // D94: the plan is gated (`gatePlan`) before `apply` writes it.
   [`${S}/chittorgarh-offer-fill.ts`]: { writers: ['makeChittorgarhOfferFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-offer-fill.ts` },
+  // OD-319: blank categories only, each through the subscription check.
+  [`${S}/chittorgarh-sme-category-fill.ts`]: { writers: ['makeChittorgarhSmeCategoryDeps > subscriptions'], check: `${S}/chittorgarh-sme-category-fill.ts` },
   // The anchor row holds totals only (no investor list): `planAnchorFill` checks shares times price.
   [`${S}/chittorgarh-issue-structure-fill.ts`]: { writers: ['makeIssueStructureFillDeps > anchorInvestors', 'makeIssueStructureFillDeps > ipoReservation', 'makeIssueStructureFillDeps > ipoSellingShareholders', 'makeIssueStructureFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-issue-structure-fill.ts` },
   [`${S}/chittorgarh-issuer-contact-fill.ts`]: { writers: ['makeIssuerContactJobDeps > ipoDetails'], check: `${S}/chittorgarh-issuer-contact-fill.ts` },

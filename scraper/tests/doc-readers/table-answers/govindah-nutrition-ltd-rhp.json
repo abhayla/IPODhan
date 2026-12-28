@@ -3,9 +3,9 @@
  "awaitingHumanSpotCheck": true,
  "shareholding": {
   "promoter_pct_pre": {
-   "value": 88.21,
-   "page": 108,
-   "quote": "99,16,596 88.21%"
+   "value": 88.22,
+   "page": 105,
+   "quote": "(A) Promoter and 99,16,596 99,16,596 88.22%"
   },
   "promoter_shares_pre": {
    "value": 9916596,
@@ -13,9 +13,9 @@
    "quote": "(A) Promoter and 99,16,596 99,16,596 88.22%"
   },
   "public_pct_pre": {
-   "value": 11.79,
-   "page": 108,
-   "quote": "complement of 88.21"
+   "value": 11.78,
+   "page": 105,
+   "quote": "(B) Public 10 13,24,502 - - 13,24,502 11.78%"
   },
   "public_shares_pre": {
    "value": 1324502,
@@ -33,5 +33,5 @@
    "quote": "Total Promoters & Promoters Group 99,16,596 88.21% 99,16,596 64.85%"
   }
  },
- "shareholdingNotes": "Capital Structure table (p.105): (A) Promoter and Promoter Group 99,16,596 / 88.22%; (B) Public (10) 13,24,502 / 11.78%; total 1,12,41,098. Pre/post table (p.108) prints the promoter subtotal (Total Promoters Shareholding (A)) 87,08,646 / 77.47% pre and 56.95% post, the Promoters Group 12,07,950 / 10.75% pre and 7.90% post, and the combined Total Promoters & Promoters Group 99,16,596 / 88.21% pre and 64.85% post. The combined row is printed, so it is used directly and not added. Pre-issue combined is 88.21% on p.108 and 88.22% on p.105 (rounding difference; the capital table value is used for the pre field). Post-issue is one column (no band printed). | corrected after page check by the builder"
+ "shareholdingNotes": "Capital Structure table (p.105): (A) Promoter and Promoter Group 99,16,596 / 88.22%; (B) Public (10) 13,24,502 / 11.78%; total 1,12,41,098. Pre/post table (p.108) prints the promoter subtotal (Total Promoters Shareholding (A)) 87,08,646 / 77.47% pre and 56.95% post, the Promoters Group 12,07,950 / 10.75% pre and 7.90% post, and the combined Total Promoters & Promoters Group 99,16,596 / 88.21% pre and 64.85% post. The combined row is printed, so it is used directly and not added. Pre-issue combined is 88.21% on p.108 and 88.22% on p.105 (rounding difference; the capital table (SEBI pattern) value is used for both pre fields, 25 Dec 2026: the holding before the issue is that table's own percentage column). Post-issue is one column (no band printed). | corrected after page check by the builder"
 }

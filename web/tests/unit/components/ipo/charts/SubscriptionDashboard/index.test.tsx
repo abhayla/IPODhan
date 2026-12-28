@@ -128,10 +128,11 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
     expect(screen.getByText(/leaves out the market maker/)).toBeInTheDocument();
   });
 
-  it("names Chittorgarh and its date, and does not claim the exchange's count", () => {
+  it("dates a second-site figure without naming the site or claiming the exchange's count", () => {
     render(<SubscriptionDashboard {...listed} isSme finality={{ state: 'chittorgarh', asOn: '2025-08-14T12:24:00.000Z' }} />);
 
-    expect(screen.getByText(/Source: Chittorgarh/)).toHaveTextContent('14 Aug 2025, 5:54 PM IST');
+    expect(screen.getByText(/^Final figures/)).toHaveTextContent('14 Aug 2025, 5:54 PM IST');
+    expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
     expect(screen.getByText(/leaves out the market maker/)).toBeInTheDocument();
     expect(screen.queryByText(/As the exchange counts/)).not.toBeInTheDocument();
   });
@@ -180,5 +181,23 @@ describe('SubscriptionDashboard: which shares-on-offer count the total uses (E-f
     unmount();
     show({ isSme: true, finality: { state: 'chittorgarh', asOn: null } });
     expect(screen.queryByText(SME)).not.toBeInTheDocument();
+  });
+});
+
+describe('SubscriptionDashboard: categories no exchange gave (OD-319)', () => {
+  const show = (chittorgarhCategories?: string[]) =>
+    render(<SubscriptionDashboard subscriptions={subscriptions} latestSubscription={subscriptions[0]} companyName="Test Co Ltd" status="LISTED" isSme chittorgarhCategories={chittorgarhCategories} />);
+
+  it('names the figures that did not come from the exchange, without naming the site (OD-258)', () => {
+    show(['QIB', 'NII', 'Retail']);
+    expect(screen.getByText('QIB, NII and Retail figures are not from the exchange.')).toBeInTheDocument();
+  });
+
+  it('names one figure in the singular and says nothing when none did', () => {
+    const { unmount } = show(['QIB']);
+    expect(screen.getByText('The QIB figure is not from the exchange.')).toBeInTheDocument();
+    unmount();
+    show([]);
+    expect(screen.queryByText(/not from the exchange/)).not.toBeInTheDocument();
   });
 });

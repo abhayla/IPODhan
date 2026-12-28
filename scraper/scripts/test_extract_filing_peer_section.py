@@ -175,3 +175,13 @@ def test_a_spaced_footnote_reference_is_dropped_from_a_name_only():
     from peer_companies import drop_footnote_refs
     got = drop_footnote_refs({"name": "Infosys Limited (1)", "alias": "Foo (India)", "pe": "(2)", "eps": "12 (3)"})
     assert got == {"name": "Infosys Limited", "alias": "Foo (India)", "pe": "(2)", "eps": "12 (3)"}
+
+
+def test_a_peer_name_loses_footnote_marks_and_column_wrap_splits():
+    # Watrana RHP p108 and Appl Containers: the marks and the split "s" reached the page.
+    from peer_companies import drop_footnote_refs
+    for printed, clean in [("Seemax Resource s Limited#", "Seemax Resources Limited"),
+                           ("Kalyani Cast- Tech Ltd**", "Kalyani Cast-Tech Ltd"),
+                           ("Waaree Energies*", "Waaree Energies"),
+                           ("B. L. Kashyap & Sons Ltd.**", "B. L. Kashyap & Sons Ltd.")]:
+        assert drop_footnote_refs({"name": printed})["name"] == clean

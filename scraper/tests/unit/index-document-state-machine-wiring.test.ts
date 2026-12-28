@@ -336,6 +336,34 @@ describe('item 7 S2 — the document cycle runs only when the data job is due', 
     }
   });
 
+  it.each([
+    ['only listed IPOs are left over', ['listed_deferred'], 1],
+    ['extraction ran out of time too', ['extraction', 'listed_deferred'], 0],
+    ['discovery ran out of time', ['discovery', 'listed_deferred'], 0],
+    ['a first-touch row was deferred', ['first_touch_deferred'], 0],
+  ])('OD-320: after a cycle that left the slot open because %s', async (_why, incompletePasses, drains) => {
+    const { triggerPrimarySourceDiscovery, DOCUMENT_CYCLE_LAST_RUN_KEY } = await import('../../src/index.js');
+    const { FEATURE_FLAGS } = await import('../../src/config/feature-flags.js');
+    const flags = FEATURE_FLAGS as { ENABLE_FILING_AUTO_PERSIST: boolean };
+    const before = flags.ENABLE_FILING_AUTO_PERSIST;
+    flags.ENABLE_FILING_AUTO_PERSIST = true;
+    const redis = fakeRedis({ [DOCUMENT_CYCLE_LAST_RUN_KEY]: ist('2026-09-23', 0, 0).toISOString() });
+    runDocumentCycleMock.mockResolvedValueOnce({
+      ipos: 9, skipped: 0, found: 0, notYetFiled: 0, blocked: 0, networkCalls: 9, extractionBlocked: 0, extractionFailed: 0,
+      durationMs: 1, budgetExhausted: false, listedDeferred: 2,
+      slotComplete: false, incompletePasses,
+    });
+    try {
+      const result = await triggerPrimarySourceDiscovery({ now: ist('2026-09-23', 8, 30), dueStepScheduler: true, redis });
+      expect(runCurrentRereadDrainMock).toHaveBeenCalledTimes(drains);
+      expect(result.status).toBe('ok');
+      // The slot stays open either way: the next wake still continues the listed IPOs.
+      expect(redis.set).not.toHaveBeenCalled();
+    } finally {
+      flags.ENABLE_FILING_AUTO_PERSIST = before;
+    }
+  });
+
   it('the 08:00 wake runs the document cycle and stamps the slot finished', async () => {
     const { triggerPrimarySourceDiscovery, DOCUMENT_CYCLE_LAST_RUN_KEY } = await import('../../src/index.js');
     const redis = fakeRedis({ [DOCUMENT_CYCLE_LAST_RUN_KEY]: ist('2026-09-23', 0, 0).toISOString() });

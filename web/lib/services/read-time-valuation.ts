@@ -35,6 +35,7 @@ export async function readTimeValuationFor(
     return computeValuation({
       priceCap: ipo.priceRangeMax,
       issueSize: ipo.issueSize,
+      sharesPreIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPreIssue,
       sharesPostIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPostIssue,
       printed: printedValuation(hideNotApplicableRows(ipo, 'ipo_valuation', valuationRows)),
       // EPS and PAT pass the same final-figure rule as the printed table (OD-281, OD-287).
@@ -58,8 +59,10 @@ export function withReadTimeValuation<T extends object>(
 ): (T & { marketCap: string | null; peRatio: string | null }) | null {
   if (!financialData) return null;
   const years = (financialData as { periodYears?: Record<string, number | undefined> }).periodYears;
+  // The Chittorgarh P/E is never shown (OD-331), so no served row carries it.
+  const { backupPe: _pe, backupPeYear: _year, backupPeCap: _cap, ...served } = financialData as T & Record<string, unknown>;
   return {
-    ...financialData,
+    ...(served as T),
     // The P/E is the computed one, so its year is the computed one too.
     ...(years ? { periodYears: { ...years, peRatio: valuation.peFiscalYear } } : {}),
     marketCap: valuation.marketCapCr === null ? null : valuation.marketCapCr.toFixed(2),

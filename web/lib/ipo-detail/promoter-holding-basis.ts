@@ -2,6 +2,9 @@
  * "Promoter holding" means promoter plus promoter group. A stored percentage is blanked only when its own comparison
  * failed (OD-308); an unchecked one stays, so a release never blanks every page at once. When the verdicts cannot
  * be read at all, a refused figure cannot be told apart, so the holding is blank.
+ *
+ * OD-316: the post-issue figure is stricter. It comes from offer documents only, and an unproven stored one (often
+ * a website's own calculation) is not shown.
  */
 import { isHoldingProven, isHoldingRefuted } from '@ipodhan/shared/utils/promoter-holding-check';
 
@@ -43,7 +46,11 @@ export function withPromoterHoldingBasis<T extends object>(
       continue;
     }
     const row = provenance.find((p) => p.fieldName === column);
-    if (row && row.source !== 'ADMIN' && isHoldingRefuted(row.dataLineage, next[column])) next[column] = null;
+    if (row?.source === 'ADMIN') continue;
+    // OD-308: a website's figure is never shown, even before the offer document is read again.
+    if (row?.source === 'CHITTORGARH' && column in next) next[column] = null;
+    const unprovenPost = column === 'promoterHoldingPostIssue' && !isHoldingProven(row?.dataLineage);
+    if (column in next && (unprovenPost || (row && isHoldingRefuted(row.dataLineage, next[column])))) next[column] = null;
   }
   return next as T;
 }
@@ -53,4 +60,9 @@ export function provenHolding(provenance: readonly HoldingProvenance[] | null) {
   const proven = (column: (typeof COLUMNS)[number]) =>
     isHoldingProven(provenance?.find((p) => p.fieldName === column && p.source !== 'ADMIN')?.dataLineage);
   return { preIssueProven: proven('promoterHoldingPreIssue'), postIssueProven: proven('promoterHoldingPostIssue') };
+}
+
+export function hasAnyHolding(financialData: object | null): boolean {
+  const row = financialData as Record<string, unknown> | null;
+  return COLUMNS.some((column) => Boolean(row?.[column]));
 }

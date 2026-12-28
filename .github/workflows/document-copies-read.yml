@@ -1,0 +1,63 @@
+name: Stored document copies (read-only)
+
+# READ-ONLY. Prints the server's stored copy of named offer documents, base64, into the job log, for
+# scripts/ci/live-value-check.py, which cannot download some of them from a cloud session (row
+# E-live-check-document-access). A document is named only by its full sha256; the copy is printed only
+# when its bytes have that fingerprint. No database, no write, no env value or server path printed.
+# The files are public offer documents. The caller deletes the run's logs after reading them.
+# (The log carries the files because a cloud session cannot download Actions artifacts.)
+on:
+  workflow_dispatch:
+    inputs:
+      shas:
+        description: '1 to 8 document sha256 fingerprints (64 hex characters each), comma separated'
+        type: string
+        required: true
+      request:
+        description: 'Caller id shown in the run name (8 to 32 hex characters)'
+        type: string
+        required: true
+
+run-name: Document copies ${{ inputs.request }}
+
+permissions: {}
+
+jobs:
+  copies:
+    name: Read stored document copies
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Print the stored copies (read only)
+        shell: bash
+        env:
+          SHAS: ${{ inputs.shas }}
+          ROOT: /var/www/ipodhan
+          MAX_TOTAL_MB: '100'
+        run: |
+          set -uo pipefail
+          printf '%s' "$SHAS" | grep -Eq '^[0-9a-f]{64}(,[0-9a-f]{64}){0,7}$' || { echo "REFUSED: shas must be 1 to 8 sha256 fingerprints"; exit 1; }
+          # The stores: the shared default, plus each slot's configured one. Only that one line of an env file is read.
+          STORES=("$ROOT/shared/prospectus" "$ROOT/prospectus")
+          for slot in prod staging; do
+            S="$(grep -E '^PROSPECTUS_STORE_DIR=' "$ROOT/shared/env/$slot/scraper.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"'"'" || true)"
+            [ -z "$S" ] || STORES+=("$S")
+          done
+          total=0
+          IFS=',' read -r -a WANT <<< "$SHAS"
+          for sha in "${WANT[@]}"; do
+            found=''
+            for store in "${STORES[@]}"; do
+              [ -d "$store" ] || continue
+              while IFS= read -r -d '' f; do
+                if [ "$(sha256sum -- "$f" 2>/dev/null | cut -c1-64)" = "$sha" ]; then found="$f"; break; fi
+              done < <(find "$store" -type f -name "*-${sha:0:8}.pdf" -print0 2>/dev/null)
+              [ -z "$found" ] || break
+            done
+            if [ -z "$found" ]; then echo "DOCMISSING $sha"; continue; fi
+            total=$(( total + $(stat -c %s -- "$found") ))
+            if [ "$total" -gt $(( MAX_TOTAL_MB * 1048576 )) ]; then echo "DOCTOOBIG $sha"; continue; fi
+            echo "DOCBEGIN $sha"
+            base64 -w 4000 < "$found"
+            echo "DOCEND $sha"
+          done

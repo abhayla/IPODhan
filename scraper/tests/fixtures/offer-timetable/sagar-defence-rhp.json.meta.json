@@ -1,0 +1,14 @@
+{
+ "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_SDE.zip",
+ "capturedAt": "2026-12-24",
+ "company": "Sagar Defence Engineering",
+ "member": "RHP_SDE/RHP.pdf",
+ "documentType": "RHP",
+ "extractor": "pdfplumber page text, captured 24 Dec 2026",
+ "pages1Based": [
+  2,
+  11,
+  12,
+  462
+ ]
+}

@@ -454,6 +454,69 @@ export function readChittorgarhKpiPeriods(html: string): KpiPeriodRead | null {
   return { fiscalYear: columns.full.fiscalYear, full, partYear, yearRatios };
 }
 
+// OD-331: the page's pre-issue P/E, accepted only when its own figures show the basis.
+const BACKUP_PE_BOUNDS: Bound = { min: 2, max: 1000 };
+const EPS_FIT = 0.02;
+const PE_FIT = 0.01;
+
+export type BackupPeRead = { pe: number; fiscalYear: number; priceCap: number } | { refused: string } | { absent: true };
+
+/** Profit after tax of one 31 March year, from every "Period Ended" table that prints it; two answers is none. */
+function yearProfit(html: string, fiscalYear: number): number | null {
+  const found = new Set<number>();
+  for (const rows of tablesWithHeader(html, /^Period Ended \|/i)) {
+    const col = rows[0].findIndex((h) => {
+      const p = parsePeriod(h);
+      return !!p && fiscalYearOf(p) === fiscalYear;
+    });
+    if (col < 0) continue;
+    const row = oneRow(rows.slice(1), /^profit after tax$/i);
+    if (row === 'ambiguous') return null;
+    if (row === 'none') continue;
+    const n = parseNumber(row[col] ?? '');
+    if (n !== null) found.add(n);
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
+/**
+ * Chittorgarh's P/E at the offer price on the shares held BEFORE the issue, for the latest full year. It is taken
+ * only when the page's own market cap gives the share count, that count turns the year's profit into the printed EPS,
+ * and the upper price over that EPS is the printed P/E. A loss, or any figure that does not fit, gives nothing.
+ */
+export function readChittorgarhBackupPe(html: string, priceCap: number | null): BackupPeRead {
+  if (!html || priceCap === null || !(priceCap > 0)) return { absent: true };
+  const kpi = readChittorgarhKpiPeriods(html);
+  if (!kpi) return { absent: true };
+  const tables = tablesWithHeader(html, /^Valuation Metric \| /i);
+  if (tables.length !== 1) return tables.length === 0 ? { absent: true } : { refused: 'two valuation tables' };
+  // A consolidated profit can include the minority share and the page does not say how much (Hotel
+  // Polo: 9%), so the owners' share is not shown: no backup where any figures are labelled so.
+  if (/Company Financials\s*\([^)<]*consolidated/i.test(html)) return { refused: "consolidated figures: owners' share of the profit not shown" };
+  const rows = tables[0];
+  const pre = headerCol(rows, /^pre ipo$/i);
+  if (pre < 0) return { refused: 'valuation table has no single Pre IPO header' };
+  const cellOf = (label: RegExp): number | null => {
+    const row = oneRow(rows.slice(1), label);
+    if (row === 'none' || row === 'ambiguous') return null;
+    // A label cell split in two shifts the figures right; count the columns from the end.
+    return parseNumber(row[row.length - (rows[0].length - pre)] ?? '');
+  };
+  const eps = cellOf(/^eps\b/i);
+  const pe = cellOf(/^p\/e\b/i);
+  if (eps === null || pe === null) return { absent: true };
+  const mcapCr = cellOf(/^market cap\b/i);
+  const profitCr = yearProfit(html, kpi.fiscalYear);
+  if (mcapCr === null || mcapCr <= 0) return { refused: 'no pre-issue market cap to give the share count' };
+  if (profitCr === null) return { refused: `no single profit after tax for FY${kpi.fiscalYear}` };
+  if (eps <= 0 || profitCr <= 0) return { refused: 'loss: no P/E' };
+  const epsFromProfit = profitCr / (mcapCr / priceCap);
+  if (Math.abs(epsFromProfit / eps - 1) > EPS_FIT) return { refused: `EPS ${eps} is not FY${kpi.fiscalYear} profit over the pre-issue shares` };
+  if (Math.abs(priceCap / eps / pe - 1) > PE_FIT) return { refused: `P/E ${pe} is not the upper price over EPS ${eps}` };
+  if (pe < BACKUP_PE_BOUNDS.min || pe > BACKUP_PE_BOUNDS.max) return { refused: `P/E ${pe} outside [${BACKUP_PE_BOUNDS.min}, ${BACKUP_PE_BOUNDS.max}]` };
+  return { pe, fiscalYear: kpi.fiscalYear, priceCap };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Timetable and anchor bid date
 // ---------------------------------------------------------------------------------------------

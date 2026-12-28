@@ -8,7 +8,7 @@
 import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
 import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
-import { toPublicIpo } from '@/lib/db/public-ipo-view';
+import { toPublicIpo, toPublicIpoDetails } from '@/lib/db/public-ipo-view';
 import { eq, and, or, gte, lte, sql, desc, asc, inArray, like, notInArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
@@ -873,7 +873,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Transform results to include ipoDetails as property
       return results.map(row => ({
         ...row.ipo,
-        ipoDetails: row.ipoDetails || null,
+        ipoDetails: row.ipoDetails ? toPublicIpoDetails(row.ipo.segment, row.ipoDetails) : null,
       }));
     } catch (error) {
       throw new DatabaseError(

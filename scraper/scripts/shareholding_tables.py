@@ -141,6 +141,74 @@ def parse_pattern_table(table):
             "public": (found["B"][0] + other[0], round(found["B"][1] + other[1], 2))}
 
 
+# Each letter must carry its own class: "B Promoter Group" is not the public.
+_TEXT_CATEGORY = re.compile(
+    r"^[ \t]*\(?(?:(A)\)?[ \t]+promoter|(B)\)?[ \t]+public|(C)\)?[ \t]+non[ \t-]*promoter)(.*)$", re.I | re.M)
+_TEXT_TOTAL = re.compile(r"^[ \t]*total\b(.*)$", re.I | re.M)
+# The parts of class (C), for a print whose own (C) line wraps before its figures.
+_TEXT_SUB_C = re.compile(r"^[ \t]*\(C[12]\)[ \t]+shares\b(.*)$", re.I | re.M)
+
+
+def _nil_row(tokens):
+    """A class that holds nothing is printed as dashes in every column."""
+    return (sum(1 for token in tokens if _ZERO_CELL.match(token)) >= 3
+            and not any(re.search(r"\d", token) for token in tokens))
+
+
+def _count_before(tokens, accepts):
+    """(count, pct) of the first figure in `tokens` that is a whole share count followed by a
+    percentage `accepts` agrees with."""
+    for count, pct in zip(tokens, tokens[1:]):
+        shares, value = number(count), number(pct)
+        if shares and value is not None and value <= 100 and "." not in count and accepts(shares, value):
+            return shares, value
+    return None
+
+
+def parse_pattern_text(text):
+    """The SEBI pattern read from the page's lines, for a table that lost its rows or cut a figure
+    at a column edge. Same result as `parse_pattern_table`, or None: the classes must add to the
+    total share for share."""
+    rows = {}
+    for match in _TEXT_CATEGORY.finditer(text):
+        letter = (match.group(1) or match.group(2) or match.group(3)).upper()
+        rows.setdefault(letter, match.group(4).split())
+    if "A" not in rows or "B" not in rows:
+        return None
+    for total_line in _TEXT_TOTAL.finditer(text):
+        whole = _count_before(total_line.group(1).split(), lambda shares, pct: pct == 100.0 and _total_count(shares))
+        if not whole:
+            continue
+        total = whole[0]
+        def figure(tokens):
+            return (0.0, 0.0) if _nil_row(tokens) else _count_before(tokens, lambda s, p: _agrees(s, p, total))
+
+        parts = {key: figure(tokens) for key, tokens in rows.items()}
+        if parts["A"] is None or parts["B"] is None or not parts["A"][0]:
+            continue
+        other = parts.get("C")
+        if "C" not in rows:
+            held = [figure(m.group(1).split()) for m in _TEXT_SUB_C.finditer(text)]
+            held = [part for part in held if part]
+            other = (sum(p[0] for p in held), round(sum(p[1] for p in held), 2))
+        other = other or (0.0, 0.0)
+        if parts["A"][0] + parts["B"][0] + other[0] != total:
+            continue
+        return {"promoter": parts["A"],
+                "public": (parts["B"][0] + other[0], round(parts["B"][1] + other[1], 2))}
+    return None
+
+
+def _without_unconfirmed_counts(pattern, pages, own_page):
+    """A print that cuts every column at the same place still adds up, with every count a digit
+    short. The counts are kept only when another page states the same total."""
+    total = int(pattern["promoter"][0] + pattern["public"][0])
+    whole = re.compile(r"(?<!\d)%d(?!\d)" % total)
+    if any(i != own_page and whole.search((t or "").replace(",", "")) for i, t in pages):
+        return pattern
+    return {key: (None, value[1]) for key, value in pattern.items()}
+
+
 # ---------------------------------------------------------------- pre and post issue
 
 _PRE_POST_HEADER = re.compile(
@@ -367,6 +435,11 @@ def extract_shareholding(page_texts, tables_for_page):
                     elif parsed:
                         pattern, pattern_page = parsed, index
                         break
+                if pattern is None:
+                    pattern = parse_pattern_text(text)
+                    if pattern:
+                        pattern = _without_unconfirmed_counts(pattern, page_texts, index)
+                        pattern_page = index
             if (pre_post is None or pre_post["post"] is None) and _pre_post_page(text):
                 tables, parsed = [], None
                 for follow in range(index, index + _FOLLOW_PAGES + 1):
@@ -403,6 +476,9 @@ def extract_shareholding(page_texts, tables_for_page):
         # The two tables count on different bases (one fully diluted): the pattern is the
         # holding before the issue, and nothing is said about after it.
         pre_post = None
+    # A pattern that kept only its percentages must not replace a table that also states the counts.
+    if pattern and pattern["promoter"][0] is None and pre_post and pre_post["pre"][0] is not None:
+        pattern, pattern_page = None, None
     page = pattern_page if pattern_page is not None else pre_post_page
     if pre_post and pre_post["post"]:
         post_page, matched = pre_post_page, None

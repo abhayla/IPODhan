@@ -15,6 +15,8 @@ import io
 import json
 import os
 
+from peer_table_section import find_peer_table_section
+from peer_companies import parse_peer_table
 from peer_companies import (
     check_against_printed_summary,
     NOT_IN_DOCUMENT,
@@ -185,3 +187,30 @@ def test_a_table_that_runs_onto_the_next_page_keeps_every_peer():
         ("KEI Industries Limited", "38.56"),
     ]
     assert check_against_printed_summary(result["peers"], pages)[0] is True
+
+
+def test_the_heading_without_the_word_listed_is_the_peer_section():
+    # Conceptia Technologies RHP p97.
+    lines = ["6. Comparison of Accounting Ratios with Industry Peers", "Name of the Company CMP*"]
+    assert find_peer_table_section(lines)[0] == 0
+
+
+def test_a_row_called_our_company_is_never_a_peer():
+    # Conceptia prints the issuer below the "Peer Group" divider, and its cover name is not read.
+    table = [["Name of the Company", "CMP", "Basic EPS", "Face Value", "P/E Ratio"],
+             ["Peer Group", "", "", "", ""],
+             ["ASM Technologies Limited", "6,768.45", "51.06", "10", "132.56"],
+             ["Our Company**", "[●]", "8.57", "10", "[●]"]]
+    got = parse_peer_table(table)
+    assert [p["name"] for p in got["peers"]] == ["ASM Technologies Limited"]
+    assert got["issuer"]["name"] == "Our Company**"
+
+
+def test_every_own_row_and_an_average_row_stay_out_of_the_peers():
+    table = [["Name of the Company", "CMP", "Basic EPS", "Face Value", "P/E Ratio"],
+             ["Our Company (Standalone)", "[●]", "8.57", "10", "[●]"],
+             ["Our Company (Consolidated)", "[●]", "8.60", "10", "[●]"],
+             ["Peer Group", "", "", "", ""],
+             ["ASM Technologies Limited", "6,768.45", "51.06", "10", "132.56"],
+             ["Peer Average", "", "34.00", "", "119.86"]]
+    assert [p["name"] for p in parse_peer_table(table)["peers"]] == ["ASM Technologies Limited"]

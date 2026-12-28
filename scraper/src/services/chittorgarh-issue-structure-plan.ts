@@ -13,6 +13,9 @@ import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from
 import type { CgSeller, CgSellers } from '../scrapers/chittorgarh-detail-sellers.js';
 import { planSellersFill, type StoredSellerRow } from './chittorgarh-sellers-plan.js';
 import { wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
+import { shareCountProven, type FilingPages } from './chittorgarh-filing-proof.js';
+import { proveDotsReservation, type DotsContext } from './chittorgarh-dots-reservation.js';
+import { proveShareCounts } from './chittorgarh-share-count-proof.js';
 
 export interface Objective {
   serial?: number;
@@ -111,9 +114,11 @@ function planGroup(group: Group, stored: StoredStructure, last: LastWritten, pla
 }
 
 /**
- * D103: the page's share counts are estimates until allotment and can contradict the RHP (Apar), and the site has no
- * "expected" label for them, so none is written; this job's own earlier counts are taken back. One line per column.
- * The reservation rows are share counts too; max applicants on another writer's rows are not.
+ * D103: the page's share counts are estimates until allotment and can contradict the RHP (Apar). D104: one is written
+ * only when the IPO's own filing prints the same number on that field's row; otherwise this job's earlier count is
+ * taken back. One line per column. The reservation rows are share counts too and stay withheld; max applicants on
+ * another writer's rows are not share counts. D106: a category count the filing prints as [●] passes on the
+ * checks in `proveDotsReservation` instead.
  */
 const WITHHELD_SHARE_COUNTS = [
   ['ipo_valuation', 'totalSharesAtCap'],
@@ -128,11 +133,24 @@ const WITHHELD_SHARE_COUNTS = [
   ['ipo_details', 'marketMakerShares'],
 ] as const;
 
-function withholdShareCounts(stored: StoredStructure, last: LastWritten, plan: ColumnPlan): void {
+function withholdShareCounts(
+  stored: StoredStructure,
+  last: LastWritten,
+  plan: ColumnPlan,
+  pages: FilingPages,
+  dots: ReadonlyMap<string, number>
+): void {
   for (const [table, column] of WITHHELD_SHARE_COUNTS) {
-    delete plan[table][column];
+    const next = plan[table][column];
     const own = (table === 'ipo_details' ? stored.details : stored.valuation)?.[column];
-    if (isMine(stored, last, table, column, own)) plan[table][column] = null;
+    const mine = isMine(stored, last, table, column, own);
+    const proven = (value: unknown) =>
+      !blank(value) && (dots.get(column) === Number(value) || shareCountProven(pages, column, Number(value)));
+    // The page stopped printing our own count: it still goes, as before.
+    if (next === null && mine) continue;
+    if (next !== null && proven(next)) continue;
+    delete plan[table][column];
+    if (mine && !proven(own)) plan[table][column] = null;
   }
   const ownRows = stored.reservation.length > 0 && last('ipo_reservation', 'rows') === reservationFingerprint(stored.reservation);
   plan.reservationSet = ownRows ? [] : null;
@@ -263,11 +281,31 @@ function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): nu
   return printed.some((v) => Math.abs(v - page.totalShares!) <= OFFER_SLACK) ? null : printed[0];
 }
 
+/** The first share count another writer stored that is not the page's, else null. */
+function otherWritersCount(page: CgIssueStructure, stored: StoredStructure, last: LastWritten): string | null {
+  const counts: Array<[table: 'ipo_details' | 'ipo_valuation', column: string, value: number, olderColumn?: string]> = [
+    ['ipo_details', 'sharesPreIssue', page.sharesPreIssue ?? 0],
+    ['ipo_details', 'sharesPostIssue', page.sharesPostIssue ?? 0],
+    ['ipo_valuation', 'totalSharesAtCap', page.totalShares ?? 0],
+    ['ipo_valuation', 'freshSharesAtCap', page.freshShares ?? 0, 'sharesAtCap'],
+    ['ipo_valuation', 'ofsShares', page.ofsShares ?? 0],
+  ];
+  for (const [table, column, value, olderColumn] of counts) {
+    const row = table === 'ipo_details' ? stored.details : stored.valuation;
+    const own = row?.[column];
+    const held = blank(own) && olderColumn ? row?.[olderColumn] : own;
+    if (!blank(held) && Number(held) !== value && !isMine(stored, last, table, column, own)) return `${column} ${String(held)}`;
+  }
+  return null;
+}
+
 export function planIssueStructureFill(
   source: CgIssueStructure,
   stored: StoredStructure,
   last: LastWritten,
-  sellers: CgSellers = { sellers: [], refused: [] }
+  sellers: CgSellers = { sellers: [], refused: [] },
+  filingPages: FilingPages = [],
+  dots: DotsContext | null = null
 ): ColumnPlan {
   const pricingEvent = stored.valuation?.pricingEvent ?? 'PRICE_BAND_AD';
   const plan: ColumnPlan = {
@@ -320,7 +358,23 @@ export function planIssueStructureFill(
   else if (held !== next && isMine(stored, last, 'ipos', 'companyWebsite', held)) plan.ipos.companyWebsite = next;
   planObjectives(page, stored, stored.details?.freshIssue, last, plan);
   planReservation(page, stored, last, plan);
-  withholdShareCounts(stored, last, plan);
+  const proof = dots?.printedBlank ? proveDotsReservation(page, dots, filingPages) : null;
+  if (proof && 'refused' in proof) plan.disagreements.push(`share counts the filing leaves blank: ${proof.refused}`);
+  // A corrigendum can revise any count the filing prints, so neither the filing's number (D104) nor the dots
+  // checks prove one while it is unchecked.
+  const revised = dots?.uncheckedCorrigendum === true;
+  if (revised) plan.disagreements.push('share counts: a corrigendum is on file and not checked');
+  // D108: counts the filing does not print, where the page's figures prove each other.
+  const filedSize = (stored.receipts ?? [])
+    .filter((r) => r.table === 'ipos' && r.field === 'issueSize' && r.docType !== 'DRHP' && Number(r.value) > 0)
+    .map((r) => Number(r.value));
+  let counts = dots && clash === null && !revised ? proveShareCounts(source, dots, filingPages, filedSize) : null;
+  // The five counts are one set: a stored one from another writer that differs leaves none for the page to prove.
+  const other = counts && 'columns' in counts ? otherWritersCount(source, stored, last) : null;
+  if (other) counts = { refused: `stored ${other} differs from the page` };
+  if (counts && 'refused' in counts && source.totalShares !== null) plan.disagreements.push(`share counts without a printed number: ${counts.refused}`);
+  const tied = new Map([...(proof && 'columns' in proof ? proof.columns : []), ...(counts && 'columns' in counts ? counts.columns : [])]);
+  withholdShareCounts(stored, last, plan, revised ? [] : filingPages, tied);
   const ofs = planSellersFill(
     sellers,
     {

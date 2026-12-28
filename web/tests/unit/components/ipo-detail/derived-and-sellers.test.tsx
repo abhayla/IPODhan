@@ -31,7 +31,8 @@ describe('calculated fields and sellers source', () => {
 
   it('names Chittorgarh for its rows and the offer document otherwise', () => {
     const cg = render(<SellingShareholders sellers={sellers} fromChittorgarh />);
-    expect(cg.getByText('Names and figures from Chittorgarh.')).toBeTruthy();
+    expect(cg.getByText('These names and figures are not from the offer document.')).toBeTruthy();
+    expect(cg.queryByText(/Chittorgarh/)).toBeNull();
     cg.unmount();
     expect(render(<SellingShareholders sellers={sellers} />).getByText('From the offer document.')).toBeTruthy();
   });
@@ -61,5 +62,21 @@ describe('calculated fields and sellers source', () => {
     );
     expect(container.textContent).toContain('1,88,31,200');
     expect(container.textContent).not.toContain('At the upper price');
+  });
+});
+
+
+describe('worked-out share counts (D105)', () => {
+  it('marks them as expected at the upper price', () => {
+    const { getByText, getAllByText } = render(
+      <IssueFactsCards
+        segment="MAINBOARD" issueSize={4_750_000_000} issueType={null} faceValue={10} freshIssueSize={4_750_000_000}
+        offerForSaleSize={null} employeeDiscount={null} exchanges={['NSE']} isin={null}
+        expected={{ fresh: 14_843_750, afterIssue: 64_843_750, price: 320 }}
+      />
+    );
+    expect(getByText('about 1.48 crore')).toBeTruthy();
+    expect(getByText('about 6.48 crore')).toBeTruthy();
+    expect(getAllByText('Expected at the upper price of ₹320')).toHaveLength(2);
   });
 });

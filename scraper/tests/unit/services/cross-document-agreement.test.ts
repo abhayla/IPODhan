@@ -30,6 +30,9 @@ import {
   type FilingPersisterDeps,
 } from '../../../src/services/filing-persister';
 
+import { noteThirdPartyCopy } from '../../../config/document-field-order.mjs';
+import { financialStatementsRowKey } from '../../../src/services/child-row-keys';
+
 const IPO_ID = '0b7e81cd-3426-4376-9bc8-1b3b07fa9a93';
 
 const AD_SERIES = {
@@ -354,5 +357,36 @@ describe('paired-run decision (MAJOR-1)', () => {
     );
     const d = decidePairedPersist(agreement);
     expect(d).toEqual({ proceed: true, exitCode: 0, reason: null, withhold: [] });
+  });
+});
+
+describe('a figure stored from a third-party copy never withholds the official read (OD-375)', () => {
+  const COPY_ID = 'doc-third-party-copy';
+  const stored = { '2026': 15000, '2025': 13970.1, '2024': 10245.68 };
+
+  it.each(['PROSPECTUS', 'RHP'])('writes the official figures over a copy %s that disagrees', async (copyType) => {
+    noteThirdPartyCopy(COPY_ID);
+    const first = makeDeps();
+    await persistFilingExtraction(IPO_ID, extractionFrom(AD_SERIES), { docType: 'PROSPECTUS', apply: true }, first.deps);
+    const rows = first.finStmt.mock.calls.map((c) => c[0] as { fiscalYear: number; basis: string });
+
+    const { deps, finStmt } = makeDeps();
+    const storedRows = rows.map((r) => ({ ...r, revenue: String(stored[String(r.fiscalYear) as keyof typeof stored]), unit: 'MILLION' }));
+    Object.assign(deps.financialStatements, { listByIpo: vi.fn(async () => storedRows) });
+    Object.assign(deps, {
+      ocrPrecedence: {
+        documentRef: vi.fn(async () => null),
+        tableReceipts: vi.fn(async (_ipo: string, table: string) =>
+          table !== 'financial_statements' ? [] : rows.map((r) => ({
+            rowKey: financialStatementsRowKey(r.fiscalYear, r.basis),
+            fieldName: 'revenue',
+            value: String(stored[String(r.fiscalYear) as keyof typeof stored]),
+            document: { docType: copyType, documentId: COPY_ID, filingDate: '2026-12-21' },
+          }))),
+      },
+    });
+    await persistFilingExtraction(IPO_ID, extractionFrom(AD_SERIES), { docType: 'PROSPECTUS', documentId: 'doc-official', apply: true }, deps);
+    const fy2026 = finStmt.mock.calls.map((c) => c[0] as Record<string, unknown>).find((r) => r.fiscalYear === 2026);
+    expect(fy2026?.revenue).toBe('19266.76');
   });
 });

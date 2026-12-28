@@ -28,6 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import box_lock  # noqa: E402 - light, safe to import first (W-178c)
+from pdf_text import without_padding_spaces  # noqa: E402
 
 # Same env knob and default as extract_filing.py's _extractor_lock_wait_s.
 DEFAULT_EXTRACTOR_LOCK_WAIT_S = 90
@@ -52,7 +53,7 @@ def read_pages(pdf_path, ocr=True):
     texts = []
     with pdfplumber.open(pdf_path) as pdf:
         for i, p in enumerate(pdf.pages):
-            texts.append(p.extract_text() or "")
+            texts.append(without_padding_spaces(p).extract_text() or "")
             p.close()
 
     pages = [{"page": i + 1, "text": t, "ocr": False, "confidence": None} for i, t in enumerate(texts)]

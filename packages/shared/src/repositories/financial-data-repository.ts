@@ -4,7 +4,7 @@
  * Handles financial data access with upsert operations.
  * Implements caching for frequently accessed financial metrics.
  */
-import type { KpiStamp, PeriodField, PeriodStamps } from '../utils/kpi-period';
+import type { KpiStamp, PeriodStamps, StampField } from '../utils/kpi-period';
 
 import { filterPatchUnderHold } from '../services/field-hold';
 import { logger } from '../logger';
@@ -67,7 +67,7 @@ export class FinancialDataRepository
    * or names a later year: either would hide or relabel a correct figure (E-kpi-persister-stamp-blanks).
    */
   async stampKpiPeriods(ipoId: string, periods: PeriodStamps): Promise<void> {
-    const entries = Object.entries(periods) as Array<[PeriodField, KpiStamp]>;
+    const entries = Object.entries(periods) as Array<[StampField, KpiStamp]>;
     if (entries.length === 0) return;
     const current = sql`coalesce(${financialData.kpiPeriods}, '{}'::jsonb)`;
     const merged = entries.reduce((acc, [field, stamp]) => {

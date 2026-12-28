@@ -63,7 +63,7 @@ import {
   type ExchangeBaselineOrigin,
   type ExchangeOverrideSource,
 } from './exchange-override-rule';
-import { PERIOD_FIELDS } from '../utils/kpi-period';
+import { STAMP_FIELDS } from '../utils/kpi-period';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -887,7 +887,7 @@ export async function writeAdminFieldValue(
           await tx.insert(t).values(values as never);
         }
         // OD-102 + OD-285: the admin's return or earnings figure is final, so it is shown without a proven year.
-        if (tableName === 'financial_data' && (PERIOD_FIELDS as readonly string[]).includes(fieldName) && newValue !== null) {
+        if (tableName === 'financial_data' && (STAMP_FIELDS as readonly string[]).includes(fieldName) && newValue !== null) {
           const stamp = JSON.stringify({ [fieldName]: { fy: null, v: Number(newValue) } });
           await tx
             .update(financialData)

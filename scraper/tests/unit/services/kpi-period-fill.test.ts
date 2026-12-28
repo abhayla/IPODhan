@@ -110,10 +110,26 @@ describe('a stored ratio with no source record (OD-304)', () => {
     expect(accord.fiscalYear).toBe(2025);
   });
 
-  it('is replaced by the page’s full-year figure, debt to equity included', () => {
+  it('is replaced by the page’s full-year figure, debt to equity excepted', () => {
     const out = decideKpiPeriods({ roe: stored(12.67, null), ronw: stored(11.91, null), debtToEquity: stored(0.18, null) }, null, accord);
-    expect(out.replace).toEqual(full);
-    expect(out.stamps.debtToEquity).toEqual({ fy: 2025, v: 0.55 });
+    expect(out.replace).toEqual({ roe: full.roe, ronw: full.ronw });
+    expect(out.stamps).not.toHaveProperty('debtToEquity');
+  });
+
+  // Chittorgarh's "Debt/Equity" holds Net Debt to Equity on some pages (TMC Transformers: 0.13 for 0.66), OD-334.
+  it.each([null, 'CHITTORGARH', 'DRHP'])('takes no debt to equity from the page, stored source %s', (source) => {
+    expect(decideKpiPeriods({ debtToEquity: stored(0.66, source) }, null, accord)).toEqual({ stamps: {}, replace: {} });
+  });
+
+  it('claims no year for a stored debt to equity that equals the page figure', () => {
+    expect(decideKpiPeriods({ debtToEquity: stored(0.55, 'CHITTORGARH') }, null, accord)).toEqual({ stamps: {}, replace: {} });
+  });
+
+  it('never replaces a figure a filing receipt carries, whatever source is recorded', () => {
+    for (const source of [null, 'CHITTORGARH']) {
+      const out = decideKpiPeriods({ roe: { ...stored(12.67, source), filed: true } }, null, accord);
+      expect(out).toEqual({ stamps: {}, replace: {} });
+    }
   });
 
   it('is replaced even when it matches no column of the page', () => {

@@ -70,6 +70,8 @@ import { reserveDailyAttempt, clearAttemptGap } from './scheduler/daily-attempt-
 import { runListingExistenceJob } from './scheduler/jobs/listing-existence-job.js';
 import { runClosedListedWitnessJob } from './scheduler/jobs/closed-listed-witness-job.js';
 import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
+import { runLinkedFinalDocWake, linkedFinalDocStallDeps } from './services/linked-final-doc-wake.js';
+import { checkLinkedFinalDocStall } from './services/linked-final-doc-stall-monitor.js';
 import {
   isDiscoveryDue,
   isBiddingHoursIST,
@@ -143,7 +145,9 @@ import { confirmReading, isSettled, markReading } from './services/final-subscri
 import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
 import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
 import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
-import { createSubscriptionSnapshot } from './services/data-persister.js';
+import { createSubscriptionSnapshot, resolveSubscriptionScope } from './services/data-persister.js';
+import { applySubscriptionReadingRules } from './services/subscription-reading-rules.js';
+import { hasMissingCategoryCounts } from './services/subscription-count-gaps.js';
 import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
@@ -153,6 +157,7 @@ import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
 import { makeChittorgarhValueFillDeps, runChittorgarhValueFill } from './services/chittorgarh-value-fill.js';
 import { makeChittorgarhOfferFillDeps, runChittorgarhOfferFill } from './services/chittorgarh-offer-fill.js';
+import { makeChittorgarhSmeCategoryDeps, runChittorgarhSmeCategoryFill } from './services/chittorgarh-sme-category-fill.js';
 import { sweepIntermediaryWebsites } from './services/company-website-sweep.js';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
@@ -506,7 +511,7 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
       if (!latest || !Number.isFinite(total)) return null;
       const finality = subscriptionFinality(await fieldSources.findByField(c.id, 'subscriptions', 'totalSubscription'), latest.id);
-      return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null, confirmed: isSettled(finality) };
+      return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null && !hasMissingCategoryCounts(latest), counts: latest, confirmed: isSettled(finality), chittorgarhFill: finality.state === 'chittorgarh' };
     },
     confirm: (c, snapshotId) => confirmReading(fieldSources, c.id, c.bseIpoNo ? 'BSE' : 'NSE', snapshotId),
     persist: async (ipoId, subscription) => {
@@ -517,6 +522,12 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       const id = await createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source, redis, mustBeShown: true });
       if (id !== null) await markReading(fieldSources, ipoId, source, id, validated.data!.timestamp);
       return id;
+    },
+    asStored: async (c, fetched) => {
+      const context = await subscriptionRepository.findIssueContext(c.id);
+      if (!context) return fetched;
+      const ruled = applySubscriptionReadingRules(fetched, resolveSubscriptionScope(fetched, { source: fetched.coverage ? 'NSE' : 'BSE' }), context);
+      return 'store' in ruled ? ruled.store : fetched;
     },
     isProtected: (ipoId) => isSubscriptionWriteProtected(fieldProtection, ipoId),
   });
@@ -1511,6 +1522,14 @@ async function runDueStepCycle(
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh offer fill: ${f}`) };
       return { success: true };
     });
+    // OD-319: a closed SME issue's blank categories, which no exchange answer carries.
+    await runCycleStep('aggregator:CHITTORGARH_SME_CATEGORIES', async () => {
+      const summary = await runChittorgarhSmeCategoryFill(
+        makeChittorgarhSmeCategoryDeps({ db, redis, fetchHtml: cgPages.fetchHtml, logger })
+      );
+      if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `chittorgarh sme category fill: ${f}`) };
+      return { success: true };
+    });
   }
 
   // E-kpi-part-year-return: prove the fiscal year behind each stored ROE, RoNW, EPS and P/E. Every cycle, capped per
@@ -1824,6 +1843,7 @@ export async function main() {
     // steps or post-steps (the closedIpoJob post-step below is gone, item 2).
     if (job === 'closed') {
       const closedExitCode = await runClosedIpoWake();
+      await runLinkedFinalDocWake(); // OD-344, after scraper:cycle is released
       await finishRun();
       process.exit(closedExitCode);
       return;
@@ -2476,9 +2496,12 @@ const PRIMARY_SOURCE_DISCOVERY_INTERVAL_MINUTES = 24 * 60;
 export const DOCUMENT_CYCLE_LAST_RUN_KEY = 'due-step:last-document-cycle';
 
 
-/** OD-320: a wake between data slots reads current IPOs' re-opened final documents, nothing else. */
-async function runDrainBetweenSlots(slot: string): Promise<StepResult> {
-  const notDue = `data job not due: slot ${slot} already finished`;
+/**
+ * OD-320: reads current IPOs' re-opened final documents, nothing else — on a wake between data slots, and
+ * after a cycle whose only leftover is LISTED IPOs beyond its cap (that leftover can last all day, so
+ * waiting for the slot stamp would mean the drain never runs).
+ */
+async function runCurrentRereads(notDue: string): Promise<StepResult> {
   if (!FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST) return { status: 'skipped', reason: notDue };
   try {
     const drain = await runCurrentRereadDrain();
@@ -2556,7 +2579,7 @@ export async function triggerPrimarySourceDiscovery(options: PrimarySourceDiscov
           { slot, lastRun: lastRun?.toISOString() ?? null },
           'Data job not due at this wake — document cycle skipped (OD-19 slots 00:00/08:00/14:00 IST)'
         );
-        return runDrainBetweenSlots(slot);
+        return runCurrentRereads(`data job not due: slot ${slot} already finished`);
       }
     }
     try {
@@ -2590,7 +2613,11 @@ export async function triggerPrimarySourceDiscovery(options: PrimarySourceDiscov
           }
         }
       }
-      return { status: 'ok', reason: formatCycleReason(summary) };
+      // Same wake, so the cycle lock still holds and no second read pass can run beside this one.
+      const onlyListedLeft = redis !== null && !summary.slotComplete && summary.incompletePasses.every((p) => p === 'listed_deferred');
+      if (!onlyListedLeft) return { status: 'ok', reason: formatCycleReason(summary) };
+      const drain = await runCurrentRereads('no re-read drain');
+      return { status: 'ok', reason: `${formatCycleReason(summary)}; ${drain.reason}` };
     } catch (error) {
       logger.error(
         { error: error instanceof Error ? error.message : String(error) },
@@ -2712,6 +2739,14 @@ async function triggerDataQualityWatchdog(): Promise<StepResult> {
     const reason = error instanceof Error ? error.message : String(error);
     logger.error({ error: reason }, 'Price-job stall check failed (non-fatal)');
     failures.push(`price-job-stall: ${reason}`);
+  }
+
+  try {
+    await checkLinkedFinalDocStall(linkedFinalDocStallDeps(new Date()));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    logger.error({ error: reason }, 'Linked final document stall check failed (non-fatal)');
+    failures.push(`linked-final-doc-stall: ${reason}`);
   }
 
   try {

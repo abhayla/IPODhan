@@ -14,10 +14,12 @@
  * field-protection filter.
  */
 
+import { hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
 import { shareFactSwitches } from './filing-share-facts.js';
 import { ReservationRepository } from '../repositories/reservation-repository.js';
 import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
 import { textFactSwitches } from './filing-text-facts.js';
+import { STALE_RECEIPT_MARK } from './document-table-rank.js';
 import { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
 import { ShareholdingRepository } from '@ipodhan/shared/repositories/shareholding-repository';
 import { filterPatchUnderHold, lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
@@ -433,10 +435,12 @@ export function makeListingPrecedenceReader(
  */
 export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persister.js').FilingPersisterDeps['ocrPrecedence']> {
   const rowsOf = (res: unknown) => ((res as { rows?: unknown[] }).rows ?? (res as unknown as unknown[])) as Array<Record<string, unknown>>;
+  // A ratios row with receipts was read as the price band advert (nse-ratios-advert.ts): rank it as one.
+  const asAdvert = sql.raw("CASE d.type::text WHEN 'RATIOS_BASIS_ISSUE_PRICE' THEN 'PRICE_BAND_AD' ELSE d.type::text END");
   return {
     async textReceipts(ipoId: string, tableName: string, fieldName: string) {
       const res = await db.execute(sql`
-        SELECT r.value, d.id::text AS id, d.type::text AS doc_type, d.filing_date::text AS filing_date, d.sha256
+        SELECT r.value, d.id::text AS id, ${asAdvert} AS doc_type, d.filing_date::text AS filing_date, d.sha256
           FROM document_field_receipts r
           JOIN documents d ON d.id = r.document_id
          WHERE d.ipo_id = ${ipoId}::uuid
@@ -458,7 +462,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
     },
     async tableReceipts(ipoId: string, tableName: string) {
       const res = await db.execute(sql`
-        SELECT r.row_key, r.field_name, r.value, d.id::text AS id, d.type::text AS doc_type, d.filing_date::text AS filing_date
+        SELECT r.row_key, r.field_name, r.value, r.source_text, d.id::text AS id, ${asAdvert} AS doc_type, d.filing_date::text AS filing_date
           FROM document_field_receipts r
           JOIN documents d ON d.id = r.document_id
          WHERE d.ipo_id = ${ipoId}::uuid
@@ -469,8 +473,18 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
         rowKey: String(r.row_key ?? ''),
         fieldName: String(r.field_name),
         value: (r.value as string | null) ?? null,
+        sourceText: (r.source_text as string | null) ?? null,
         document: { documentId: String(r.id), docType: String(r.doc_type), filingDate: (r.filing_date as string | null) ?? null },
       }));
+    },
+    corrigendumOnFile: (ipoId: string) => hasUncheckedCorrigendum(db, ipoId),
+    async markReceiptsStale(documentId: string, tableName: string) {
+      // Never reset the RHP's reader version to queue it again: its stated ROE and RoNW are shown only while
+      // that version proves them. The mark lets the RHP's list replace this one at its next normal read.
+      await db.execute(sql`
+        UPDATE document_field_receipts SET source_text = ${STALE_RECEIPT_MARK}
+         WHERE document_id = ${documentId}::uuid AND table_name = ${tableName}
+           AND source_text IS DISTINCT FROM ${STALE_RECEIPT_MARK}`);
     },
     async finalDocumentRead(ipoId: string): Promise<boolean> {
       const res = await db.execute(sql`
@@ -484,7 +498,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
     },
     async documentRef(documentId: string) {
       const res = await db.execute(sql`
-        SELECT d.id::text AS id, d.type::text AS doc_type, d.filing_date::text AS filing_date, d.sha256
+        SELECT d.id::text AS id, ${asAdvert} AS doc_type, d.filing_date::text AS filing_date, d.sha256
           FROM documents d WHERE d.id = ${documentId}::uuid`);
       const [r] = rowsOf(res);
       return r

@@ -161,6 +161,8 @@ export interface IPODetailResponse {
     registrarRelation?: Registrar | null;
   };
   financialData: FinancialData | null;
+  /** OD-312: a reason code per field with no value, keyed `table.column` or a section name. */
+  blankReasons?: import('@/lib/ipo-detail/blank-reason').BlankReasons;
   ipoFinancials: IpoFinancials | null; // Story 4.10: Enhanced financial metrics
   ipoDetails: IpoDetails | null; // Story 4.11: Issue structure details
   documents: Document[];

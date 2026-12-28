@@ -76,3 +76,25 @@ describe('readTimeValuationFor: EPS passes the final-figure rule (OD-281, OD-287
     expect((await readTimeValuationFor(ipo)).peRatio).toBe(10);
   });
 });
+
+// Sagar Defence Engineering: 98 / 0.49 gave 200.00, the advert prints 201.52 (C37).
+describe('no calculated P/E on a diluted EPS under ₹1', () => {
+  const run = (epsDiluted: string) =>
+    computeValuation({
+      priceCap: 98,
+      priceFloor: 93,
+      issueSize: null,
+      sharesPostIssue: null,
+      printed: null,
+      statements: [{ fiscalYear: 2026, basis: 'RESTATED', periodEnd: null, epsDiluted, pat: '100' }],
+      todayIst: '2026-12-25',
+    });
+
+  it('leaves the P/E and its floor blank', () => {
+    expect(run('0.49')).toEqual({ marketCapCr: null, peRatio: null });
+  });
+
+  it('still calculates it from ₹1 upwards', () => {
+    expect(run('1.00')).toMatchObject({ peRatio: 98, peRatioFloor: 93, peFiscalYear: 2026 });
+  });
+});

@@ -132,3 +132,24 @@ describe('a later partial document over a full year still under a stale part-yea
   });
 });
 
+
+describe('the year stamped beside figures the snapshot holds (E-ratio-cards-hidden-one-year)', () => {
+  const ratio = (value: number, period: string | null) => ({ ...f(value), ratio_read: { period } });
+
+  it('stamps each ratio with its own column year, and net worth with the latest full year', async () => {
+    const h = harness();
+    await read(h.deps, { ...fields, current_ratio: ratio(1.45, '2026-03-31'), inventory_turnover: ratio(3.2, '2025-03-31') });
+    expect(h.stampKpiPeriods.mock.calls[0][1]).toMatchObject({
+      netWorth: { fy: 2026, v: 137.45 },
+      currentRatio: { fy: 2026, v: 1.45 },
+      inventoryTurnover: { fy: 2025, v: 3.2 },
+    });
+  });
+
+  it('stamps no year on a ratio whose period was not read', async () => {
+    const h = harness();
+    await read(h.deps, { ...fields, current_ratio: ratio(1.45, null), inventory_turnover: f(3.2) });
+    expect(h.stampKpiPeriods.mock.calls[0][1]).not.toHaveProperty('currentRatio');
+    expect(h.stampKpiPeriods.mock.calls[0][1]).not.toHaveProperty('inventoryTurnover');
+  });
+});

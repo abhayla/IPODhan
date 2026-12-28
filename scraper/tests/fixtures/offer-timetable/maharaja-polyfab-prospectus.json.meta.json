@@ -1,0 +1,15 @@
+{
+ "sourceUrl": "https://www.bseindia.com/downloads/ipo/PROSPECTUS&GID_211220261953.zip",
+ "capturedAt": "2026-12-24",
+ "company": "Maharaja Polyfab",
+ "member": "PROSPECTUS.pdf",
+ "documentType": "PROSPECTUS",
+ "extractor": "pdfplumber page text, captured 24 Dec 2026",
+ "pages1Based": [
+  1,
+  2,
+  3,
+  363,
+  365
+ ]
+}

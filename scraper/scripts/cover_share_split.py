@@ -61,3 +61,34 @@ def read_split(blob, total_shares, states_no_ofs):
     if maker is not None and not 0 < maker < total_shares:
         return None, "market maker reservation %d is not inside the total %d" % (maker, total_shares)
     return {"fresh": n_fresh, "ofs": n_ofs, "market_maker": maker}, None
+
+
+_AMOUNT_RX = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{2,3})*\.\d{2})\s*(LAKHS?|LACS|CRORES?|MILLION)?\b", re.I)
+_RUPEES_PER = {"lakh": 100_000, "lac": 100_000, "crore": 10_000_000, "million": 1_000_000}
+
+
+def read_fixed_price_amounts(blob, split, price):
+    """({"fresh": n, "ofs": n, "total": n}, unit) printed on a fixed price cover, or None.
+
+    An amount is taken only when the cover prints it and it is the leg's shares x the one price, to the
+    rounding of its own two decimals. Each leg must carry its unit; the total (a table cell whose unit
+    can sit a column away) must be printed as that same leg unit's figure.
+    """
+    printed = [(float(m.group(1).replace(",", "")), (m.group(2) or "").lower().rstrip("s"))
+               for m in _AMOUNT_RX.finditer(re.sub(r"\s+", " ", blob))]
+    units = {}
+    for unit, per in _RUPEES_PER.items():
+        found = {}
+        for leg, shares in (("fresh", split["fresh"]), ("ofs", split["ofs"]),
+                            ("total", split["fresh"] + split["ofs"])):
+            hits = {value for value, own in printed
+                    if (own == unit or (leg == "total" and not own))
+                    and abs(value * per - shares * price) <= per * 0.005 + 0.5}
+            if len(hits) == 1:
+                found[leg] = hits.pop()
+        if len(found) == 3:
+            units[unit] = found
+    if len(units) != 1:
+        return None
+    unit, found = units.popitem()
+    return found, unit

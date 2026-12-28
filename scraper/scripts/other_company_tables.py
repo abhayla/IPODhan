@@ -36,6 +36,12 @@ _OWN = re.compile(r"\bof\s+(?:our|the)\s+company\b|\brestated\s+(?:consolidated\
 _LEADS = re.compile(r"\b(?:below|following|as\s+under|as\s+follows|set\s+(?:out|forth))\b|:\s*$", re.I)
 _HEADING = 90
 _NUMBER = re.compile(r"\(?-?\d[\d,]*(?:\.\d+)?\)?%?")
+# The fiscal years and period-end days a lead-in names are words of the sentence, never a table's figures.
+_DATE_WORDS = re.compile(
+    r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}\b"
+    r"|\b(?:19|20)\d{2}\b(?![.,]\d)")
+# A table's column header: it opens with "Particulars", or holds nothing but its dates. No lead-in runs into it.
+_HEADER_WORDS = re.compile(r"\b(?:fiscals?|financial|year|period|ended|as|at|on|fy|and)\b|[^A-Za-z]", re.I)
 _MAX_GAP = 100
 _TABLE_STARTS_WITHIN = 14
 _TABLE_REACH = 45
@@ -182,13 +188,35 @@ def another_company_s_pattern(text, own):
             return True
     # The name may stand alone on the line above a heading that names nobody.
     return any(
-        len(heading) < _HEADING and _BARE_HEADING.match(heading) and _names_other(_NAME_LINE.fullmatch(above), own)
-        for above, heading in zip(lines, lines[1:])
+        len(heading) < _HEADING and _BARE_HEADING.match(heading)
+        and _names_other(name := _NAME_LINE.fullmatch(lines[at - 1]), own)
+        and not _ends_the_issuers_name(lines[:at - 1], name, own)
+        for at, heading in enumerate(lines) if at
+    )
+
+
+def _ends_the_issuers_name(before, name, own):
+    """True when the name line is the tail of the issuer's name, wrapped over one or two lines above it."""
+    return any(
+        (_key(" ".join(before[-n:]) + " " + name.group(1)) + " " + _suffix_kind(name.group(2))).endswith(f"{k} {s}")
+        for n in (1, 2) if len(before) >= n for k, s in own
     )
 
 
 def _numbers(line):
     return len(_NUMBER.findall(line))
+
+
+def _column_header(line):
+    if line.lstrip().lower().startswith("particulars"):
+        return True
+    dates = _DATE_WORDS.findall(line)
+    return len(dates) >= 2 and not _HEADER_WORDS.sub("", _DATE_WORDS.sub(" ", line))
+
+
+def _figures(line):
+    """How many numbers on the line are not dates."""
+    return _numbers(_DATE_WORDS.sub(" ", line))
 
 
 def _table_end(lines, start):
@@ -217,7 +245,7 @@ def other_company_spans(flat, names, own):
         sentence = line
         last = at
         while (last + 1 < len(flat) and last - at < 2 and not re.search(r"[:.]\s*$", sentence)
-               and _numbers(flat[last + 1]) < 2):
+               and _figures(flat[last + 1]) < 2 and not _column_header(flat[last + 1])):
             last += 1
             sentence += " " + flat[last]
         if at and not re.search(r"[:.]\s*$", flat[at - 1]) and _numbers(flat[at - 1]) < 2:

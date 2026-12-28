@@ -9,6 +9,7 @@ import {
   type HoldingCheckDeps,
   type StoredHolding,
 } from '../../../src/services/promoter-holding-check.js';
+import { isHoldingRefuted } from '@ipodhan/shared/utils/promoter-holding-check';
 
 const held = (value: string | null, lineage: unknown = {}, source = 'DRHP'): StoredHolding => ({ value, source, lineage });
 const candidate = (pre: StoredHolding, post: StoredHolding, slug = 'x'): HoldingCandidate => ({
@@ -29,7 +30,7 @@ describe('promoter holding check (OD-308)', () => {
 
   it('compares a holding after the issue on its own once the one before is proven', () => {
     const c = candidate(held('84.04', { basis: 'PROMOTER_AND_GROUP' }), held('16.94'));
-    expect(verdicts(c, page(83.5, 66.81))).toEqual(['PostIssue:DIFFERS']);
+    expect(verdicts(c, page(83.5, 66.81))).toEqual(['PreIssue:DIFFERS', 'PostIssue:DIFFERS']);
   });
 
   it('gives a missing page three tries before blanking', () => {
@@ -40,8 +41,8 @@ describe('promoter holding check (OD-308)', () => {
     expect(verdicts(candidate(tried(2), held(null)), page())).toEqual(['PreIssue:NO_PAGE']);
   });
 
-  it('asks nothing about a proven, admin or already judged value, and asks again about a new one', () => {
-    expect(pendingHoldingColumns(candidate(held('50', { basis: 'PROMOTER_AND_GROUP' }), held('40', {}, 'ADMIN')))).toEqual([]);
+  it('asks nothing about an admin or already judged value, and asks again about a new one', () => {
+    expect(pendingHoldingColumns(candidate(held('50', { basis: 'PROMOTER_AND_GROUP' }, 'ADMIN'), held('40', {}, 'ADMIN')))).toEqual([]);
     const judged = held('50', { holdingCheck: { verdict: 'AGREES', value: '50', tries: 1 } });
     expect(pendingHoldingColumns(candidate(judged, held(null)))).toEqual([]);
     expect(pendingHoldingColumns(candidate({ ...judged, value: '60' }, held(null)))).toEqual(['promoterHoldingPreIssue']);
@@ -80,16 +81,85 @@ describe('promoter holding check (OD-308)', () => {
     }
   );
 
-  it('still counts a try for a page that reads and names another company', async () => {
-    const { summary, write } = await cycle(async () => pageNaming('Another Limited'));
+  const table = (pre: number) =>
+    `<table><tr><td>Category</td><td>Pre IPO</td><td>Post IPO</td></tr><tr><td>Promoter &amp; Promoter Group</td><td>${pre}%</td><td>40%</td></tr></table>`;
+  const KNOWN_URL = 'https://www.chittorgarh.com/ipo/x/9/';
+  const known = candidate(held('50', { holdingCheck: { verdict: 'AGREES', value: '50', tries: 1, compared: 50 } }), held(null), 'known');
+  /** A cycle with one already compared IPO the site can be tested against. */
+  const withKnown = (other: string | Error, knownHtml = pageNaming('X Limited') + table(50), knownListed: string | null = KNOWN_URL, pending = held('50')) => {
+    return cycle(
+      async (url) => {
+        if (url === KNOWN_URL) return knownHtml;
+        if (other instanceof Error) throw other;
+        return other;
+      },
+      ['a'],
+      {
+        loadCandidates: async () => [candidate(pending, held(null), 'a'), { ...known, companyName: 'X Limited', slug: 'known', verifierUrl: null }],
+        listedUrl: async (c) => (c.slug === 'known' ? knownListed : null),
+      }
+    );
+  };
+
+  it.each([
+    ['names another company', pageNaming('Another Limited')],
+    ['names the issuer and has no holding table', pageNaming('X Limited')],
+  ])('counts a try for a page that %s when a known page still reads', async (_n, html) => {
+    const { summary, write } = await withKnown(html);
+    expect([summary.pending, summary.failed.length, write.mock.calls.length]).toEqual([1, 0, 1]);
+  });
+
+  it.each([
+    ['has no holding figure either', pageNaming('X Limited'), KNOWN_URL],
+    ['is no longer found in the list', pageNaming('X Limited') + table(50), null],
+  ])('counts no try when the known page %s, so a layout change blanks nothing', async (_n, knownHtml, listed) => {
+    const due = held('50', { holdingCheck: { verdict: 'PENDING', value: '50', tries: 2 } });
+    const { summary, write } = await withKnown(pageNaming('X Limited'), knownHtml, listed, due);
+    expect(write).not.toHaveBeenCalled();
+    expect([summary.noPage, summary.pending]).toEqual([0, 0]);
+    expect(holdingCheckStepResult(summary).errors?.join(' ')).toContain('not counted');
+  });
+
+  it('counts no try for a missing figure when nothing has ever been compared', async () => {
+    const { summary, write } = await cycle(async () => pageNaming('X Limited'));
+    expect(write).not.toHaveBeenCalled();
+    expect(holdingCheckStepResult(summary).success).toBe(false);
+  });
+
+  it('takes a figure read in the same cycle as the proof', async () => {
+    const good = 'https://www.chittorgarh.com/ipo/x/1/';
+    const bare = 'https://www.chittorgarh.com/ipo/x/3/';
+    const { summary } = await cycle(
+      async (url) => pageNaming('X Limited') + (url === good ? table(50) : ''),
+      ['a'],
+      {
+        loadCandidates: async () => [{ ...candidate(held('50'), held(null), 'bare'), verifierUrl: bare }, candidate(held('50'), held(null), 'good')],
+        listedUrl: async (c) => (c.slug === 'good' ? good : bare),
+      }
+    );
+    expect([summary.agrees, summary.pending, summary.failed.length]).toEqual([1, 1, 0]);
+  });
+
+  it.each([404, 410])('treats a stored link answering %i as no page, not a failed read', async (status) => {
+    const { summary, write } = await withKnown(new Error(`Chittorgarh detail https://www.chittorgarh.com/ipo/x/1/ HTTP ${status}`));
     expect([summary.pending, summary.failed.length, write.mock.calls.length]).toEqual([1, 0, 1]);
     expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('reads list rows with no company or link as a failed read', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ reportTableData: [{ Issuer: 'X Limited', '~id': 1 }] }))));
+    try {
+      const deps = makePromoterHoldingCheckDeps({ db: {} as never, redis: {} as never, fetchHtml: async () => '', logger: { info: () => {}, warn: () => {} } });
+      await expect(deps.listedUrl(candidate(held('50'), held(null)))).rejects.toThrow('no usable rows');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('counts no try for one failed read in a cycle where the other reads answer', async () => {
     let calls = 0;
     const { summary, write } = await cycle(
-      async () => { if (calls++ === 0) throw new Error('503'); return pageNaming('Another Limited'); },
+      async () => { if (calls++ === 0) throw new Error('503'); return pageNaming('X Limited') + table(50); },
       ['a', 'b', 'c', 'd']
     );
     expect([summary.failed.length, write.mock.calls.length]).toEqual([1, 3]);
@@ -99,11 +169,11 @@ describe('promoter holding check (OD-308)', () => {
   it('asks the list when the stored link does not read', async () => {
     const listed = 'https://www.chittorgarh.com/ipo/x/2/';
     const { summary } = await cycle(
-      async (url) => (url === listed ? pageNaming('X Limited') : '<html></html>'),
+      async (url) => (url === listed ? pageNaming('X Limited') + table(50) : '<html></html>'),
       ['a'],
       { listedUrl: async () => listed }
     );
-    expect([summary.pending, summary.failed.length]).toEqual([1, 0]);
+    expect([summary.agrees, summary.failed.length]).toEqual([1, 0]);
   });
 
   it('reads a first list page with no rows as a failed read', async () => {
@@ -114,5 +184,110 @@ describe('promoter holding check (OD-308)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  const PROVEN = { basis: 'PROMOTER_AND_GROUP' };
+  const bothColumns = (pre: number, post: number) =>
+    `<table><tr><td>Category</td><td>Pre IPO</td><td>Post IPO</td></tr><tr><td>Promoter &amp; Promoter Group</td><td>${pre}%</td><td>${post}%</td></tr></table>`;
+  const onlyPost = `<table><tr><td>Category</td><td>Pre IPO</td><td>Post IPO</td></tr><tr><td>Promoter &amp; Promoter Group</td><td>-</td><td>40%</td></tr></table>`;
+  /** The IPO's own link answers `own`; the already compared IPO's listed page answers `knownHtml`. */
+  const against = async (pending: StoredHolding, own: string, knownHtml: string) => {
+    const { summary, write } = await cycle(
+      async (url) => pageNaming('X Limited') + (url === KNOWN_URL ? knownHtml : own),
+      ['a'],
+      {
+        loadCandidates: async () => [candidate(pending, held(null), 'a'), { ...known, companyName: 'X Limited', slug: 'known', verifierUrl: null }],
+        listedUrl: async (c) => (c.slug === 'known' ? KNOWN_URL : null),
+      }
+    );
+    const marks = write.mock.calls.flatMap(([, m]) => m.map((x) => `${x.column.slice(15)}:${x.mark.verdict}`));
+    return { summary, marks, errors: holdingCheckStepResult(summary).errors?.join(' ') ?? '' };
+  };
+
+  it('keeps a holding the filing proves (Integris 84.04 beside 83.5) and raises an alarm', async () => {
+    const { marks, errors } = await against(held('84.04', PROVEN), table(83.5), table(50));
+    expect(marks).toEqual(['PreIssue:DIFFERS']);
+    expect(isHoldingRefuted({ ...PROVEN, holdingCheck: { verdict: 'DIFFERS', value: '84.04' } }, '84.04')).toBe(false);
+    expect(errors).toContain('a: PreIssue ours 84.04, second site 83.5');
+  });
+
+  it('judges a proven and an unproven column each on its own figure', () => {
+    const c = candidate(held('84.04', PROVEN), held('66.81'));
+    expect(verdicts(c, page(83.5, 66.81))).toEqual(['PreIssue:DIFFERS', 'PostIssue:AGREES']);
+  });
+
+  it('compares unproven holdings before proven ones when the budget is short', async () => {
+    const asked: string[] = [];
+    await cycle(async () => pageNaming('X Limited') + table(50), ['p', 'u'], {
+      loadCandidates: async () => [candidate(held('50', PROVEN), held(null), 'p'), candidate(held('50'), held(null), 'u')],
+      write: async (c) => { asked.push(c.slug); },
+    });
+    expect(asked).toEqual(['u', 'p']);
+  });
+
+  it('blanks a differing unproven holding while a compared page still reads the figure it gave', async () => {
+    const { marks, errors } = await against(held('28.79'), table(83.5), table(50));
+    expect(marks).toEqual(['PreIssue:DIFFERS']);
+    expect(errors).toBe('');
+  });
+
+  it('blanks nothing on a difference when the compared page now gives another figure', async () => {
+    const { marks, errors } = await against(held('72'), table(40), bothColumns(45, 30));
+    expect(marks).toEqual([]);
+    expect(errors).toContain('not counted');
+  });
+
+  it('takes no proof from a page that gives only the other column', async () => {
+    const due = held('50', { holdingCheck: { verdict: 'PENDING', value: '50', tries: 2 } });
+    const { marks, errors } = await against(due, onlyPost, onlyPost);
+    expect(marks).toEqual([]);
+    expect(errors).toContain('not counted');
+  });
+
+  it('takes a same-cycle agreement as proof for a difference in the same column', async () => {
+    const { summary } = await cycle(
+      async (url) => pageNaming('X Limited') + bothColumns(url.endsWith('/2/') ? 50 : 80, 40),
+      ['a'],
+      {
+        loadCandidates: async () => [
+          candidate(held('28.79'), held(null), 'differs'),
+          { ...candidate(held('50'), held(null), 'agrees'), verifierUrl: 'https://www.chittorgarh.com/ipo/x/2/' },
+        ],
+      }
+    );
+    expect([summary.agrees, summary.differs, summary.failed.length]).toEqual([1, 1, 0]);
+  });
+
+  it('records a try, with no failure, for a proven holding the second site does not give', async () => {
+    const { summary, write } = await cycle(async () => pageNaming('X Limited'), ['a'], {
+      loadCandidates: async () => [candidate(held('50', PROVEN), held(null), 'a')],
+    });
+    expect([summary.pending, summary.failed.length, write.mock.calls.length]).toEqual([1, 0, 1]);
+    expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('takes no proof from a page that prints the same holding before and after', async () => {
+    const { marks, errors } = await against(held('72'), bothColumns(40, 40), bothColumns(50, 50));
+    expect(marks).toEqual([]);
+    expect(errors).toContain('not counted');
+  });
+
+  it.each([
+    ['blanks nothing when the compared page changed only its after-issue figure', 33, []],
+    ['blanks a differing after-issue holding while the compared page still reads its own figure', 40, ['PostIssue:DIFFERS']],
+  ])('%s', async (_n, knownPost, expected) => {
+    const seen = held('40', { holdingCheck: { verdict: 'AGREES', value: '40', tries: 1, compared: 40 } });
+    const { write } = await cycle(
+      async (url) => pageNaming('X Limited') + (url === KNOWN_URL ? bothColumns(50, knownPost) : bothColumns(84, 66)),
+      ['a'],
+      {
+        loadCandidates: async () => [
+          candidate(held(null), held('55'), 'a'),
+          { ...candidate(held('50', { holdingCheck: { verdict: 'AGREES', value: '50', tries: 1, compared: 50 } }), seen, 'known'), verifierUrl: null },
+        ],
+        listedUrl: async (c) => (c.slug === 'known' ? KNOWN_URL : null),
+      }
+    );
+    expect(write.mock.calls.flatMap(([, m]) => m.map((x) => `${x.column.slice(15)}:${x.mark.verdict}`))).toEqual(expected);
   });
 });

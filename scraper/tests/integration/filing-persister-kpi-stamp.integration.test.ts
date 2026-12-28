@@ -115,3 +115,15 @@ describe('year fill order (OD-304 condition)', () => {
     expect(live).toMatchObject({ 'just-listed-fixture': true, 'old-listed-fixture': false });
   });
 });
+
+describe('a ratio year on the real columns (E-ratio-cards-hidden-one-year)', () => {
+  beforeEach(() => seed(PROVEN));
+
+  it('stamps current ratio, inventory turnover and net worth, and blanks none that has no stamp', async () => {
+    await db.update(schema.financialData).set({ currentRatio: '1.45', inventoryTurnover: '3.20', netWorth: '21.06' })
+      .where(eq(schema.financialData.ipoId, IPO_ID));
+    expect(await shown()).toMatchObject({ currentRatio: '1.45', inventoryTurnover: '3.20', netWorth: '21.06' });
+    await repo.stampKpiPeriods(IPO_ID, { currentRatio: { fy: 2026, v: 1.45 }, inventoryTurnover: { fy: 2025, v: 9 }, netWorth: { fy: 2026, v: 21.06 } });
+    expect((await shown()).periodYears).toEqual({ ronw: 2026, eps: 2026, currentRatio: 2026, netWorth: 2026 });
+  });
+});

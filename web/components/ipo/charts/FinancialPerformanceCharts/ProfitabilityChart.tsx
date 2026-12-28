@@ -129,15 +129,10 @@ export function ProfitabilityChart({
     );
   };
 
-  // Tooltip formatter for legend
+  // Tooltip formatter: the chart passes each series' label as its name
   const tooltipFormatter = (value: number, name: string): [string, string] => {
-    if (name === 'profit') {
-      return [formatFinancialValue(Math.abs(value), 2), value >= 0 ? 'Profit' : 'Loss'];
-    }
-    if (name === 'profitMargin') {
-      return [`${value.toFixed(2)}%`, 'Profit Margin'];
-    }
-    return [String(value), name];
+    if (name === 'Profit Margin %') return [`${value.toFixed(2)}%`, 'Profit Margin'];
+    return [formatFinancialValue(Math.abs(value), 2), value >= 0 ? 'Profit' : 'Loss'];
   };
 
   // Y-axis formatters
@@ -183,7 +178,6 @@ export function ProfitabilityChart({
   const yAxes: any[] = [
     {
       id: 'left' as const,
-      label: hasLosses ? 'Profit/Loss (₹ Cr)' : 'Profit (₹ Cr)',
       formatter: leftAxisFormatter,
       orientation: 'left' as const,
     },
@@ -192,7 +186,6 @@ export function ProfitabilityChart({
   if (showMargin) {
     yAxes.push({
       id: 'right' as const,
-      label: 'Margin (%)',
       formatter: rightAxisFormatter,
       orientation: 'right' as const,
     });
@@ -215,7 +208,7 @@ export function ProfitabilityChart({
         showLegend={true}
         enableAnimations={true}
         animationDuration={1500}
-        margin={{ top: 10, right: 60, left: 60, bottom: 10 }}
+        margin={{ top: 10, right: 0, left: 0, bottom: 10 }}
       />
     </ChartContainer>
   );

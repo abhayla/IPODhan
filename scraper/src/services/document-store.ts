@@ -412,6 +412,8 @@ export interface IpoPurgeInputs {
   eligible?: boolean;
   /** A stored document is waiting for a re-read (OD-279). */
   rereadPending?: boolean;
+  /** When the newest file on disk was written; a purged filing downloaded again is new (OD-317). */
+  newestFileStoredAt?: Date | null;
 }
 
 export type IpoPurgeDecision =
@@ -442,6 +444,15 @@ export function decideIpoPurge(
     now,
   });
   if (!decision.purge) return decision;
+  // OD-317: the hard cap counts from the last read, so a filing downloaded again for a re-read would
+  // be purged before that read and fetched again, for ever. It is held until the cap from its download.
+  const maxDays = opts.maxRetentionDays ?? DEFAULT_MAX_RETENTION_DAYS;
+  if (
+    decision.reason === 'hard_cap' && inputs.rereadPending && inputs.newestFileStoredAt &&
+    now.getTime() - inputs.newestFileStoredAt.getTime() <= maxDays * 24 * 60 * 60 * 1000
+  ) {
+    return { purge: false, reason: 'reread_pending' };
+  }
   // `latestExtractedAt` is the newest successful extraction, so if IT is past the window every
   // earlier one is too; an unextracted document has no clock and holds the directory.
   const perDocument = inputs.unextractedCount > 0

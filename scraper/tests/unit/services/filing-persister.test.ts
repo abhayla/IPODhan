@@ -243,8 +243,9 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     expect(scraped.faceValue).toBe(2);
     expect(scraped.openDate).toBe('2026-09-01');
     expect(scraped.closeDate).toBe('2026-09-03');
-    expect(scraped.allotmentDate).toBe('2026-09-04');
-    expect(scraped.listingDate).toBe('2026-09-08');
+    // E-1: allotment and listing are recorded against the document, never claimed on `ipos`.
+    expect('allotmentDate' in scraped).toBe(false);
+    expect('listingDate' in scraped).toBe(false);
   });
 
   it('writes ipo_details timeline, category split, UPI cut-off and fresh/OFS in rupees', async () => {
@@ -448,6 +449,27 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     expect(
       summary.skipped_no_column.some((x) => x.startsWith('syndicate_members'))
     ).toBe(false);
+  });
+
+  it('writes only firm names when the advert lines carry the signature block', async () => {
+    const s = makeDeps();
+    const extraction = extractionFromOracle('PRICE_BAND_AD');
+    extraction.fields.syndicate_members = {
+      ...extraction.fields.syndicate_members,
+      value: [
+        { role: 'SYNDICATE', name: 'Choice Equity Broking Private Limited' },
+        { role: 'SUB_SYNDICATE', name: 'Anand Rathi Share & Stock Brokers Limited HDFC Securities Limited. Date: December 21' },
+        { role: 'SUB_SYNDICATE', name: '2026 Company Secretary and Compliance Officer' },
+        { role: 'SUB_SYNDICATE', name: 'HDFC Securities Limited' },
+      ],
+    };
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const rows = s.replaceIntermediaries.mock.calls[0][1] as Array<Record<string, unknown>>;
+    expect(rows.filter((r) => r.role === 'SYNDICATE').map((r) => r.name)).toEqual(['Choice Equity Broking Private Limited']);
+    expect(rows.filter((r) => r.role === 'SUB_SYNDICATE').map((r) => r.name)).toEqual([
+      'Anand Rathi Share & Stock Brokers Limited',
+      'HDFC Securities Limited',
+    ]);
   });
 
   // W-88 E6: sponsor / escrow / public-issue banks reach ipo_intermediaries

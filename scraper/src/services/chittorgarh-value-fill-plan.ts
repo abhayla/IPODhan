@@ -7,8 +7,10 @@
  */
 import { checkFinancials } from '@ipodhan/shared/write-path';
 import type { FigureReceipt } from '@ipodhan/shared/utils/final-figures';
-import type { DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
+import type { BackupPeRead, DetailRead, KpiPeriodRead, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
+import { profitProven, type FilingPages } from './chittorgarh-filing-proof.js';
+import { readingProves, type FilingReading } from './chittorgarh-filing-readings.js';
 import { AMOUNT_UNIT_FACTORS, wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
 import { isPartYearCopy, PART_YEAR_BALANCE_COLUMNS } from './part-year-copy.js';
 
@@ -19,7 +21,9 @@ const COMPARED_AMOUNTS = [
 /*
  * D103 (24 Dec 2026, 38 to 42 filings checked): one line per field, so one is taken out by moving its line to the
  * withheld list, which only clears what the fill itself wrote. Profit, reserves, ROE, RoNW, ROCE and NAV were wrong
- * against filings. Profit needs the figure found in the filing text, which this step does not hold.
+ * against filings. Debt to equity too: the KPI row "Debt/Equity" holds Net Debt to Total Equity on some pages (TMC
+ * Transformers printed 0.13 for 0.66) under the same label, so it cannot be told apart. Profit is filled only when
+ * the filing text shows it (D104).
  * What is filled follows the checked error rates (row E-cg-coverage, 24 Dec 2026): borrowings need the figure to be in
  * the filing, which this step cannot check; pre and post issue EPS and the post-issue promoter holding are computed by
  * the source; its pre-issue holding includes the promoter group, which our column is not defined to. Those stay blank.
@@ -30,15 +34,17 @@ export const STATEMENT_FILL_COLUMNS = [
   'netWorth',
   'totalAssets',
 ] as const;
-const STATEMENT_WITHHELD_COLUMNS = [
+/** Filled only when the IPO's filing prints the same number on that row and year (D104). */
+const STATEMENT_PROVEN_COLUMNS = [
   'pat',
-  'reserves',
 ] as const;
-/** Ratios written only into the row of the KPI table's latest 31 March year. */
-export const STATEMENT_RATIO_COLUMNS = [
+/** Never filled from this source; a value the fill wrote earlier is taken back. */
+const WITHHELD_RATIO_COLUMNS = [
   'debtToEquity',
 ] as const;
-const WITHHELD_RATIO_COLUMNS = [
+/** Filled only when the filing prints the same figure once for that period (D104, `readingProves`). */
+const READING_PROVEN_COLUMNS = [
+  'reserves',
   'roe',
   'ronw',
   'roce',
@@ -52,7 +58,7 @@ const SNAPSHOT_FILL = {
 const SNAPSHOT_WITHHELD = {
   reservesAndSurplus: 'reserves',
 } as const;
-const FINANCIAL_DATA_WITHHELD = [...Object.keys(SNAPSHOT_WITHHELD), 'roe', 'ronw', 'profitFy2022', 'profitFy2023', 'profitFy2024'] as const;
+const FINANCIAL_DATA_WITHHELD = [...Object.keys(SNAPSHOT_WITHHELD), 'debtToEquity', 'roe', 'ronw', 'profitFy2022', 'profitFy2023', 'profitFy2024'] as const;
 /** `financial_data` per-year columns -> the statement metric of that 31 March year. */
 const PER_YEAR_COLUMNS = Object.entries({ totalIncomeFy: 'totalIncome', ebitdaFy: 'ebitda' } as const).flatMap(
   ([prefix, metric]) => [2022, 2023, 2024].map((year) => ({ column: `${prefix}${year}`, year, metric }))
@@ -62,13 +68,13 @@ export const REPROVE_COLUMNS: readonly string[] = [...Object.keys(PART_YEAR_BALA
 /** A refused figure is refused wherever the fill would print it, under either table's column name. */
 const REFUSAL_ALIASES: Readonly<Record<string, readonly string[]>> = { reserves: ['reservesAndSurplus'], reservesAndSurplus: ['reserves'] };
 const REFUSAL_TABLES = ['financial_data', 'financial_statements'] as const;
-const RATIOS: ReadonlySet<string> = new Set(STATEMENT_RATIO_COLUMNS);
+const RATIOS: ReadonlySet<string> = new Set([...WITHHELD_RATIO_COLUMNS, 'roe', 'ronw', 'roce', 'nav']);
 /** Statement row keys that are not a figure; every other one says which basis the row is on. */
 const NOT_A_FIGURE: ReadonlySet<string> = new Set(['id', 'ipoId', 'fiscalYear', 'basis', 'unit', 'isConsolidated', 'periodEnd', 'createdAt', 'updatedAt']);
 const BALANCE_PAIR = ['netWorth', 'totalAssets'] as const;
 
 type StatementColumn = (typeof COMPARED_AMOUNTS)[number];
-type RatioColumn = (typeof STATEMENT_RATIO_COLUMNS)[number] | (typeof WITHHELD_RATIO_COLUMNS)[number];
+type RatioColumn = (typeof WITHHELD_RATIO_COLUMNS)[number] | Exclude<(typeof READING_PROVEN_COLUMNS)[number], 'reserves'>;
 type Unit = 'CRORE' | 'LAKH' | 'MILLION';
 type Basis = 'RESTATED' | 'STANDALONE';
 
@@ -98,6 +104,8 @@ export interface FillPlanInput {
   provenance: ReadonlyMap<string, StoredProvenance>;
   receipts: readonly FigureReceipt[];
   finalDocumentFiled: boolean;
+  /** No DRHP, RHP or prospectus is held. The page heads statement rows "from the offer document", so none is written. */
+  noOfferDocument?: boolean;
   /** `table.column` or `financial_statements.*` an admin holds. */
   adminHeld: ReadonlySet<string>;
   /** Figures a document check refused and no later read accepted. */
@@ -107,15 +115,25 @@ export interface FillPlanInput {
    * final-document, exchange or admin value is never among them (OD-306).
    */
   hiddenDrafts?: ReadonlySet<string>;
+  /** D104: the IPO's own RHP or prospectus text. Absent, no profit is filled. */
+  filingPages?: FilingPages;
+  /** D104: what the filing prints once. Absent, no ratio, net asset value or reserves is filled. */
+  filingReadings?: readonly FilingReading[];
   /** OD-309: an IPO outside the fill's window. Only its older copies are corrected; nothing is filled. */
   reproveOnly?: boolean;
+  /** OD-331: the page's proven pre-issue P/E. Left out, the stored one is not touched. */
+  backupPe?: BackupPeRead;
 }
 
-/** `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim. */
+/**
+ * `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim.
+ * `document`: the value is that filing's own figure, which the page rounds; it is recorded as the document's.
+ */
 export interface FillCell {
   column: string;
   value: string | null;
   same?: boolean;
+  document?: string;
 }
 
 export interface StatementFill {
@@ -147,6 +165,19 @@ const fiscalYearOf = (end: string): number => Number(end.slice(0, 4)) + (Number(
 const endOf = (row: StoredStatement): string => row.periodEnd?.slice(0, 10) ?? `${row.fiscalYear}-03-31`;
 /** The larger of 0.5% and ₹0.05 crore, the second-site check's tolerance. */
 const agrees = (a: number, b: number): boolean => Math.abs(a - b) <= Math.max(Math.abs(b) * 0.005, 0.05) + 1e-9;
+/**
+ * The page prints crore to 2 decimals and a filing its own unit to 2 decimals, so a document figure within half of
+ * the page's last digit is the same figure (554.19 million against 55.42 crore). Ratios are printed to 2 decimals.
+ */
+const samePrinted = (document: unknown, page: unknown, halfStep: number): boolean =>
+  present(document) && present(page) && Math.abs(Number(document) - Number(page)) <= halfStep + 1e-9;
+const HALF_PAGE_DIGIT = 0.005;
+/** The latest filing's figure is shown where several round to the page's. */
+const DOCUMENT_ORDER = ['PROSPECTUS', 'RHP'];
+const documentRank = (docType: string): number => {
+  const i = DOCUMENT_ORDER.indexOf(docType);
+  return i === -1 ? DOCUMENT_ORDER.length : i;
+};
 /** A figure ten times away from a document's figure for the same cell is a unit or scale error. */
 const tenfold = (a: number, b: number): boolean => a !== 0 && b !== 0 && Math.max(Math.abs(a / b), Math.abs(b / a)) >= 10;
 
@@ -174,7 +205,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   const hidden = (t: string, rowKey: string, column: string) => !!input.hiddenDrafts?.has(provenanceKey(t, rowKey, column));
 
   /** The cell to write for one column, or null to leave it as it is. */
-  const cell = (t: 'financial_statements' | 'financial_data', rowKey: string, column: string, stored: unknown, next: string | null): FillCell | null => {
+  const cell = (t: 'financial_statements' | 'financial_data', rowKey: string, column: string, stored: unknown, next: string | null, unit: Unit = 'CRORE'): FillCell | null => {
     if (input.adminHeld.has(`${t}.${column}`) || input.adminHeld.has(`${t}.*`)) return null;
     const mine = present(stored) && owns(t, rowKey, column, stored);
     if (present(stored) && !mine && !hidden(t, rowKey, column)) return null;
@@ -187,14 +218,18 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const receipts = receiptsOf(t, rowKey, column);
     // A later document holding another number settles it: the page's figure is not a second source for it.
     const finals = receipts.filter((r) => r.docType !== 'DRHP');
-    if (finals.length > 0 && !finals.some((r) => same(r.value, next))) {
+    const halfStep = HALF_PAGE_DIGIT * (RATIOS.has(column) ? 1 : FROM_CRORE[unit]);
+    const [agreed] = finals
+      .filter((r) => samePrinted(r.value, next, halfStep))
+      .sort((a, b) => documentRank(a.docType) - documentRank(b.docType));
+    if (finals.length > 0 && !agreed) {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: a document record holds a different number`);
       return mine ? { column, value: null } : null;
     }
     const supersededDraft =
       input.finalDocumentFiled &&
-      receipts.some((r) => r.docType === 'DRHP' && same(r.value, next)) &&
-      !receipts.some((r) => r.docType !== 'DRHP' && same(r.value, next));
+      !agreed &&
+      receipts.some((r) => r.docType === 'DRHP' && same(r.value, next));
     if (supersededDraft) {
       // OD-306: the page prints the hidden draft's own number and no other document printed this cell:
       // record Chittorgarh as the second source, which shows it.
@@ -205,9 +240,16 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: equals a superseded draft figure`);
       return mine ? { column, value: null } : null;
     }
-    if (receipts.some((r) => tenfold(Number(r.value), Number(next)))) {
+    // Once a final document is filed the draft is superseded and no scale witness (Ujin, -6.04 against 132.29). Not
+    // decided by what is stored: after the fill writes, the cell is no longer the hidden draft's.
+    const witnesses = receipts.filter((r) => !(input.finalDocumentFiled && r.docType === 'DRHP'));
+    if (witnesses.some((r) => tenfold(Number(r.value), Number(next)))) {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: ten times away from a document figure`);
       return mine ? { column, value: null } : null;
+    }
+    if (agreed && !same(agreed.value, next)) {
+      const value = Number(agreed.value).toFixed(2);
+      return same(stored, value) ? null : { column, value, document: agreed.docType };
     }
     if (mine && same(stored, next)) {
       return input.provenance.get(provenanceKey(t, rowKey, column))?.marked ? null : { column, value: next, same: true };
@@ -243,6 +285,8 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       columns.set(financialStatementsRowKey(fiscalYearOf(p.end), 'RESTATED') ?? '', { end: p.end, values });
     }
   }
+  // Every profit the page prints, which a row with an unreadable column head is checked against as a whole.
+  const series = [...columns.values()].flatMap((c) => (c.values.pat === undefined ? [] : [{ periodEnd: c.end, crore: c.values.pat }]));
   const storedByKey = new Map(input.statements.map((r) => [financialStatementsRowKey(r.fiscalYear, r.basis) ?? '', r]));
   for (const key of new Set([...columns.keys(), ...storedByKey.keys()])) {
     const column = columns.get(key);
@@ -255,23 +299,39 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     let cells = !fillable ? [] : STATEMENT_FILL_COLUMNS.flatMap((c) => {
       const crore = column?.values[c];
       // A column the page no longer prints for a period it still shows is cleared if the fill wrote it.
-      const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit));
+      const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit), unit);
       return written ? [written] : [];
     });
-    for (const c of [...STATEMENT_WITHHELD_COLUMNS, ...WITHHELD_RATIO_COLUMNS]) {
-      const taken = withdraw('financial_statements', key, c, prior?.[c]);
-      if (taken) cells.push(taken);
+    for (const c of STATEMENT_PROVEN_COLUMNS) {
+      const crore = column?.values[c];
+      const proven = (end: string, value: number) => profitProven(input.filingPages ?? [], end, value, series);
+      if (fillable && crore !== undefined && proven(column!.end, crore)) {
+        const written = cell('financial_statements', key, c, prior?.[c], inUnit(crore, unit), unit);
+        if (written) cells.push(written);
+      } else if (!(prior && present(prior[c]) && proven(endOf(prior), Number(prior[c]) / FROM_CRORE[prior.unit]))) {
+        const taken = withdraw('financial_statements', key, c, prior?.[c]);
+        if (taken) cells.push(taken);
+      }
     }
     const year = prior?.fiscalYear ?? (column ? fiscalYearOf(column.end) : null);
     const ratiosOfYear =
       usable && column?.end.endsWith('-03-31') && input.kpi?.fiscalYear === year ? input.kpi.yearRatios : null;
-    for (const c of fillable ? STATEMENT_RATIO_COLUMNS : []) {
-      const n = ratiosOfYear?.[c];
-      // Another year's ratio the fill wrote earlier stays; this KPI year's goes once the page stops printing it.
-      if (n === undefined && !gone && !ratiosOfYear) continue;
-      const next = n === undefined || (c === 'debtToEquity' && offScale(n, column!.values)) ? null : n.toFixed(2);
-      const written = cell('financial_statements', key, c, prior?.[c], next);
-      if (written) cells.push(written);
+    for (const c of READING_PROVEN_COLUMNS) {
+      // Reserves come with the period's column; the ratios only for the KPI table's year.
+      const page = c === 'reserves' ? column?.values.reserves : ratiosOfYear?.[c];
+      const proven = (end: string, value: number) =>
+        readingProves(input.filingReadings ?? [], c, end, usable?.consolidated ?? prior?.isConsolidated ?? null, value);
+      if (fillable && page !== undefined && proven(column!.end, page)) {
+        const written = cell('financial_statements', key, c, prior?.[c], c === 'reserves' ? inUnit(page, unit) : page.toFixed(2), unit);
+        if (written) cells.push(written);
+      } else if (!(prior && present(prior[c]) && proven(endOf(prior), c === 'reserves' ? Number(prior[c]) / FROM_CRORE[prior.unit] : Number(prior[c])))) {
+        const taken = withdraw('financial_statements', key, c, prior?.[c]);
+        if (taken) cells.push(taken);
+      }
+    }
+    for (const c of WITHHELD_RATIO_COLUMNS) {
+      const taken = withdraw('financial_statements', key, c, prior?.[c]);
+      if (taken) cells.push(taken);
     }
     if (cells.length === 0) continue;
     const fiscalYear = prior?.fiscalYear ?? fiscalYearOf(column!.end);
@@ -356,25 +416,13 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       for (const column of BALANCE_PAIR) push(column, null);
     }
   }
-  const read = (column: string): string | null => {
-    const r = input.reads.get(column);
-    if (!r) return null;
-    if ('refused' in r) plan.skipped.push(`financial_data.${column}: ${r.refused}`);
-    return 'value' in r ? Number(r.value).toFixed(2) : null;
-  };
-  // Ratios are worked on a basis too: an unclear or clashing one leaves them blank.
-  const printedRatio = usable ? read('debtToEquity') : null;
-  const wrongScale = printedRatio !== null && !!latestFull && offScale(Number(printedRatio), latestFull.values);
-  if (wrongScale) plan.skipped.push('financial_data.debtToEquity: ten times away from the printed borrowings over net worth');
-  const debtToEquity = wrongScale ? null : printedRatio;
-  if (debtToEquity !== null) {
-    push('debtToEquity', debtToEquity);
-    const written = plan.financialData.find((c) => c.column === 'debtToEquity');
-    if (input.kpi && (written ? written.value === debtToEquity : same(stored.debtToEquity, debtToEquity)) &&
-      !wasRefused(input.refusals, REFUSAL_TABLES, ['debtToEquity'], debtToEquity)) {
-      plan.kpiStamps.debtToEquity = { fy: input.kpi.fiscalYear, v: Number(debtToEquity) };
-    }
-  } else if (gone || wrongScale || (usable && 'absent' in (input.reads.get('debtToEquity') ?? {}))) push('debtToEquity', null);
+  if (input.backupPe) {
+    const proven = 'pe' in input.backupPe ? input.backupPe : null;
+    if ('refused' in input.backupPe) plan.skipped.push(`financial_data.backupPe: ${input.backupPe.refused}`);
+    push('backupPe', proven ? proven.pe.toFixed(2) : null);
+    push('backupPeYear', proven ? String(proven.fiscalYear) : null);
+    push('backupPeCap', proven ? proven.priceCap.toFixed(2) : null);
+  }
   for (const column of FINANCIAL_DATA_WITHHELD) {
     const taken = withdraw('financial_data', '', column, stored[column]);
     if (taken) plan.financialData.push(taken);
@@ -383,6 +431,10 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     plan.statements = [];
     plan.kpiStamps = {};
     plan.financialData = plan.financialData.filter((c) => older.has(c.column));
+  }
+  if (input.noOfferDocument && plan.statements.length > 0) {
+    plan.statements = [];
+    plan.skipped.push('statement rows left blank: no offer document on file');
   }
   return plan;
 }
@@ -402,11 +454,6 @@ function onePerYear(periods: readonly Period[]): Period[] {
   });
 }
 
-/** A debt to equity ten times away from the same column's borrowings over net worth is a percentage or a misprint. */
-function offScale(ratio: number, values: Partial<Record<StatementColumn, number>>): boolean {
-  const { totalBorrowing, netWorth } = values;
-  return totalBorrowing !== undefined && netWorth !== undefined && netWorth > 0 && tenfold(ratio, totalBorrowing / netWorth);
-}
 
 const unconfirmedYear = (year: number): string => `FY${year} holds document figures whose basis nothing confirms`;
 

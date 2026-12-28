@@ -101,8 +101,6 @@ const CHITTORGARH_FINANCIAL_DATA_FIELDS: readonly string[] = [
   'debtToEquity',
   'preIpoEps',
   'postIpoEps',
-  'promoterHoldingPreIssue',
-  'promoterHoldingPostIssue',
 ];
 
 /** Single-entry memo: one parse of a detail page serves every financial_data field of that IPO. */

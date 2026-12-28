@@ -2,7 +2,7 @@
 name: production-deployment
 description: >
   Holds IPODhan's production and deployment facts: release rules and their amendments, serving target, deploy workflow, branching, CI coverage, database host, retired paths, commit and local PR gates.
-paths: [".github/**", "scripts/**", "docs/ops/**", "docs/09-deployment/**", "docs/OPERATIONS_RUNBOOK.md", ".claude/skills/windows-deployment-expert/**", "web/drizzle/**", "packages/shared/src/db/**", "packages/shared/package.json"]
+paths: [".github/**", "scripts/**", "docs/ops/**", "docs/09-deployment/**", "docs/OPERATIONS_RUNBOOK.md", "web/drizzle/**", "packages/shared/src/db/**", "packages/shared/package.json"]
 version: "1.0.0"
 ---
 
@@ -45,7 +45,7 @@ version: "1.0.0"
 - **Retired:** the Windows deploy path. `deploy.yml` and the four `vps-*.yml` workflows now live
   in `.github/workflows-disabled/` (inert — GitHub only reads `.github/workflows/`); the Windows
   runner `windows-vps-ipodhan` is stopped. Windows-era runbooks under `docs/` and
-  `.claude/skills/windows-deployment-expert/` describe that retired path — read them as history.
+  `docs/archived-skills/windows-deployment-expert/` describe that retired path — read them as history.
 - **Commit gate (husky pre-commit):** staged-secret scan → workflow-file ASCII check → lint-staged
   (`tsc --noEmit` on `web/**` only). Nothing type-checks `scraper/` or `packages/shared/` at commit time.
 - **Local PR gate (`npm run gate:local`, run-discipline B3):** runs `pr-gate.yml`'s own steps, read from the

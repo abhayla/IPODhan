@@ -109,11 +109,49 @@
  *
  * '@2026-12-24s': a day-count footnote is not read as revenue, a repeated year above a table's own header
  * no longer refuses it, and a peer table carried onto the next page is refused (E-doc-peer-guard-limits).
+ * The same '@2026-12-24s' also reads basic EPS from the Basis for Issue Price table when the statement page
+ * gives no EPS row (E-eps-borrowings-revenue-read). Offer documents only.
  *
  * E-upcoming-28dec-complete takes '@2026-12-24t': the category split is judged by the spec 1.3 field 50
  * bounds, so a QIB portion under 50 is read instead of leaving the draft's split on the page.
+ *
+ * Merge group 22 takes '@2026-12-24u' so stored offer documents are read once with all its readers: basic EPS
+ * from the Basis for Issue Price table (E-eps-borrowings-revenue-read), the RISK FACTORS chapter
+ * (E-risk-factors-missing), ratio and balance columns beside a part-year column (E-ratio-reserves-read),
+ * offer-for-sale shares no longer read as fresh, the strengths reader (E-turn-on-doc-sections), the objects of the
+ * issue from the ruled table (OD-325, E-objects-peers), and figures the
+ * page text splits after their first digit. Price band adverts are not listed: none of the 9 current adverts
+ * that could be fetched on 24 Dec 2026 has that spacing.
+ * E-reservation-counts-dots takes '@2026-12-24u': a filing that prints [●] for its category share counts is
+ * recorded as doing so (D106).
+ * '@2026-12-24u' (E-post-issue-holding): the holding after the issue is read from the combined row or a sentence,
+ * worked out from a prospectus's own share counts, or reported as awaiting the price.
+ *
+ * E-ratio-reserves-read takes '@2026-12-24v': ratio and balance sheet columns that stand beside a June or
+ * September column, or under split month headings, are dated and read, so stored offer documents are read again.
+ * The same step reads "SECTION - II" and singular "RISK FACTOR" chapter headings and stops storing numbered
+ * materiality notes as risk factors (E-risk-factors-missing).
+ * '@2026-12-24u': the risk factor chapter starts at its "SECTION ... RISK FACTORS" heading, not at the offer
+ * summary's subheading, numbered table rows are not factors, and an abbreviation does not end a heading
+ * (E-risk-factor-wrong-text).
+ *
+ * The C37 release (25 Dec 2026, D117) takes '@2026-12-24v' once for all its merge groups: ratio and reserves
+ * columns (E-ratio-reserves-read), total borrowings, wrapped six-month headings, share counts and selling
+ * shareholders, promoter holding, printed-blank category counts, the Chittorgarh filing gate, risk factor
+ * location, the SME market maker name and split digits on pages read by word position. Price band adverts are
+ * read again for the lines the advert reader missed.
+ *
+ * The 26 December release (row C38, D117) takes '@2026-12-26a' once for all its merge groups: strengths and
+ * About headings and inline lists, wrapped part-year P&L columns, diluted EPS proven by the printed P/E,
+ * fresh issue from Definitions and The Offer, objects and listed peers, and the promoter lists on covers
+ * and price band adverts.
+ *
+ * '@2026-12-26b' (E-anchor-scanned-reports): scanned anchor reports whose header or names were not read.
+ *
+ * The 27 December release (row C39) takes one step, '@2026-12-27a', for every document type: its readers
+ * changed offer documents, price band adverts and anchor reports, so each is read once again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24t';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-27a';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -212,6 +250,19 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24s': ['RHP', 'DRHP', 'PROSPECTUS'],
   // The category split judged by the Reg 6(1)/6(2) bounds (E-upcoming-28dec-complete).
   'extract_filing.py@2026-12-24t': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  'extract_filing.py@2026-12-24u': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-ratio-reserves-read: column headings of the prospectus family's ratio and balance tables.
+  // Price band adverts too: the advert reader's missed lines (E-advert-reader-missed-lines) and the SME
+  // market maker name.
+  'extract_filing.py@2026-12-24v': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // 26 December release (row C38): strengths, About, P&L columns, EPS, fresh issue, objects, peers and the
+  // promoter lists of covers and price band adverts.
+  'extract_filing.py@2026-12-26a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Scanned anchor reports: a tilted cell border merged the header lines; names with a narrow word; a
+  // sub-table repeating a generically named fund.
+  'extract_filing.py@2026-12-26b': ['ANCHOR_ALLOCATION_REPORT'],
+  // 27 December release (row C39): the one step for all of its reader changes.
+  'extract_filing.py@2026-12-27a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

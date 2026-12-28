@@ -33,6 +33,7 @@
  *     second copy of it.
  */
 
+import { isPreFinalAmountColumn, istToday, lineageDocType, otherIssueLeg, preFinalLegContradictsFinal, storedFinalAmountStands } from './final-amount-guard.js';
 import { isFirmNameFragment } from '../utils/validators.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing, FieldFetcher, FieldFetcherAnswer, FieldFetcherContext } from './field-plan-walk.js';
@@ -183,7 +184,7 @@ export function bestReceiptedDocument(
       receipted.push({ ...d, docType: d.type, filingDate: fd });
     }
   }
-  return bestPlanDocument(receipted, { family, fixedPrice });
+  return bestPlanDocument(receipted, { family, fixedPrice, column: key.split('|')[2] });
 }
 
 function hasCompletedDocument(
@@ -559,14 +560,6 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
     return { outcome: 'SUPPLIED', value: null, ...evidence, credited: 'DOCUMENT_VALUE_STORED' };
   }
 
-  // D94: a value the Chittorgarh blank fill wrote owns nothing; the document replaces it whatever its rank or mark.
-  if (a.owner === 'CHITTORGARH' && a.ownerLineage?.method === CHITTORGARH_FILL_METHOD && normalizeReceiptValue(a.ownerLineage.value) === normalizeReceiptValue(read.value)) {
-    const filled = decodeReceiptForColumn(receipted, read.value);
-    if (filled && !(await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, filled.value))) {
-      return { outcome: 'SUPPLIED', value: filled.value, ...evidence };
-    }
-  }
-
   const kept = (why: string, adminListing?: DocAdminListing): FieldFetcherAnswer => ({
     outcome: 'CHECK_FAILED',
     reason: `OD-161 kept the ${a.owner} value of ${a.camelFieldName}; the ${best.type} prints a different value (${why})`,
@@ -574,6 +567,25 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
     gap: 'NO_DOCUMENT_PROVENANCE',
     ...(adminListing ? { adminListing } : {}),
   });
+
+  // OD-391: before the D94 and rank rules, since a Chittorgarh figure of a closed issue is the final one.
+  if (isPreFinalAmountColumn(a.tableName, a.camelFieldName)) {
+    const issue = await deps.ipoRepository.findById(a.ipoId);
+    const stands = !issue || storedFinalAmountStands({
+      tableName: a.tableName, column: a.camelFieldName, docType: best.type,
+      storedValue: read.value, storedSource: a.owner, storedDocType: lineageDocType({ dataLineage: a.ownerLineage }),
+      issue, today: istToday(),
+    });
+    if (stands) return kept('the issue has closed; the stored figure stands until the prospectus, OD-391');
+  }
+
+  // D94: a value the Chittorgarh blank fill wrote owns nothing; the document replaces it whatever its rank or mark.
+  if (a.owner === 'CHITTORGARH' && a.ownerLineage?.method === CHITTORGARH_FILL_METHOD && normalizeReceiptValue(a.ownerLineage.value) === normalizeReceiptValue(read.value)) {
+    const filled = decodeReceiptForColumn(receipted, read.value);
+    if (filled && !(await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, filled.value))) {
+      return { outcome: 'SUPPLIED', value: filled.value, ...evidence };
+    }
+  }
 
   const ranks = a.ranks;
   const docIdx = ranks ? ranks.indexOf('DOC') : -1;
@@ -653,6 +665,7 @@ const nonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.t
  * column is refused (fail closed): its shape is not known here.
  */
 const JSONB_SHAPES: Readonly<Record<string, (v: unknown) => boolean>> = {
+  // OD-325: a stored receipt can hold the unverified text-read table; only a ruled-table line (`basis`) is written.
   'ipos.objectives': (v) =>
     Array.isArray(v) &&
     v.length > 0 &&
@@ -661,6 +674,7 @@ const JSONB_SHAPES: Readonly<Record<string, (v: unknown) => boolean>> = {
         o !== null &&
         typeof o === 'object' &&
         !Array.isArray(o) &&
+        (o as Record<string, unknown>).basis === 'table' &&
         nonEmptyString((o as Record<string, unknown>).description) &&
         ((o as Record<string, unknown>).amount === null ||
           (typeof (o as Record<string, unknown>).amount === 'number' && Number.isFinite((o as Record<string, unknown>).amount) && ((o as Record<string, unknown>).amount as number) >= 0)) &&
@@ -868,7 +882,7 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
     if (d.id === best.id || !a.family.includes(d.type) || d.extractionStatus !== 'COMPLETED' || d.isActive === false) continue;
     const other = current.get(d.id)?.get(key);
     if (other === undefined || other === value) continue;
-    if (!decidePlanRowSupersession(asRef(d), asRef(best), { family: a.family, fixedPrice }).supersede) {
+    if (!decidePlanRowSupersession(asRef(d), asRef(best), { family: a.family, fixedPrice, column: a.camelFieldName }).supersede) {
       return {
         outcome: 'CHECK_FAILED',
         reason: `AMBIGUOUS: ${best.type} ${best.id} and ${d.type} ${d.id} print different values for ${a.camelFieldName} and cannot be ordered — not written`,
@@ -904,6 +918,30 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
   const tooLarge = await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, checked.value);
   if (tooLarge) {
     return { outcome: 'CHECK_FAILED', reason: tooLarge, transient: true, gap: 'NO_DOCUMENT_PROVENANCE' };
+  }
+  const otherLeg = a.tableName === 'ipo_details' ? otherIssueLeg(a.camelFieldName) : null;
+  if (otherLeg) {
+    const issue = (await deps.ipoRepository.findById(a.ipoId)) as unknown as Record<string, unknown> | null;
+    const other = await readColumnValue(deps, a.ipoId, 'ipo_details', otherLeg);
+    const [totalSource, otherSource] = await Promise.all([
+      deps.fieldSources.findByField(a.ipoId, 'ipos', 'issueSize'),
+      deps.fieldSources.findByField(a.ipoId, 'ipo_details', otherLeg),
+    ]);
+    if (!issue || preFinalLegContradictsFinal({
+      docType: best.type, column: a.camelFieldName, value: checked.value, issue, today: istToday(),
+      total: { value: issue.issueSize, source: totalSource?.source, docType: lineageDocType(totalSource) },
+      // Both legs empty: the same document's figure for the other one, as the filing persister does.
+      other: other.status === 'ok' && other.value != null
+        ? { value: other.value, source: otherSource?.source, docType: lineageDocType(otherSource) }
+        : { value: receipts.get(best.id)?.get(`ipo_details||${otherLeg}`), source: 'DRHP' },
+    })) {
+      return {
+        outcome: 'CHECK_FAILED',
+        reason: `the ${best.type} amount of empty ${a.camelFieldName} does not add up to the final figure of the closed issue — kept empty until the prospectus, OD-391`,
+        transient: true,
+        gap: 'NO_DOCUMENT_PROVENANCE',
+      };
+    }
   }
   return { outcome: 'SUPPLIED', value: checked.value, documentId: best.id, documentType: best.type, sha256: best.sha256 ?? undefined };
 }

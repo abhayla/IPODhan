@@ -88,3 +88,32 @@ describe('SubscriptionCategoryTable', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+// NSE SME (GREENASIA, 1 Oct 2026): NSE publishes bids per category and the issue's offered total only.
+const smeBidsOnly = {
+  id: 'g', timestamp: '2026-10-01T13:30:00.000Z', scope: 'NSE_ONLY',
+  qibSharesBid: 3907200, niiSharesBid: 1774400, bNiiSharesBid: 1427200, sNiiSharesBid: 347200, retailSharesBid: 1241600,
+  totalSubscription: '0.98', sharesOffered: 7057600, totalSharesBid: 6923200,
+};
+
+describe('SubscriptionCategoryTable, category bids without offered shares', () => {
+  it('shows every category the exchange gave bids for, and says why offered is blank', () => {
+    render(<SubscriptionCategoryTable snapshots={[smeBidsOnly]} bothExchanges={false} isSme individualLabel="Individual" />);
+    expect(cells('QIB')).toEqual(['QIB (ex anchor)', '–', '–', '39,07,200']);
+    expect(cells('Individual')).toEqual(['Individual', '–', '–', '12,41,600']);
+    expect(cells('sNII')).toEqual(['sNII', '–', '–', '3,47,200']);
+    expect(cells('Total')).toEqual(['Total', '0.98x', '70,57,600', '69,23,200']);
+    expect(screen.getByText(/NSE does not publish shares offered by category/)).toBeInTheDocument();
+  });
+  it('keeps a blank NII row above sNII where the market maker could not be taken out', () => {
+    const { niiSharesBid: _n, bNiiSharesBid: _b, ...noNii } = smeBidsOnly;
+    render(<SubscriptionCategoryTable snapshots={[noNii]} bothExchanges={false} isSme individualLabel="Individual" />);
+    expect(cells('NII')).toEqual(['NII', '–', '–', '–']);
+    expect(screen.queryByRole('row', { name: /^bNII/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/can include the market maker's own bid, which we cannot tell apart/)).toBeInTheDocument();
+  });
+  it('says nothing of the kind where offered shares are there', () => {
+    render(<SubscriptionCategoryTable snapshots={[sagar]} bothExchanges={false} isSme />);
+    expect(screen.queryByText(/does not publish/)).not.toBeInTheDocument();
+  });
+});

@@ -8,11 +8,14 @@ import { TEXT_FACT_SWITCHES } from './filing-text-facts.js';
 import { COMBINED_RECORD_SWITCH } from './filing-lm-combined.js';
 
 const OFFER_DOCS = ['RHP', 'DRHP', 'PROSPECTUS'];
+const FINAL_DOCS = ['RHP', 'PROSPECTUS'];
+/** A draft writes neither (OD-322), so reading a stored draft again for them is waste. */
+const NOT_FROM_A_DRAFT = new Set<string>([SHARE_FACT_SWITCHES.shareCounts, SHARE_FACT_SWITCHES.issueSizeShares, TEXT_FACT_SWITCHES.sellingShareholders]);
 
 /** Each reader switch and the document types its reader takes. A new reader switch is added here. */
 const READER_SWITCHES: ReadonlyArray<[name: string, types: readonly string[]]> = [
   ...[...Object.values(SHARE_FACT_SWITCHES), ...Object.values(TEXT_FACT_SWITCHES)].map(
-    (name): [string, readonly string[]] => [name, OFFER_DOCS]
+    (name): [string, readonly string[]] => [name, NOT_FROM_A_DRAFT.has(name) ? FINAL_DOCS : OFFER_DOCS]
   ),
   ['ENABLE_DOC_PRE_IPO_PLACEMENT', ['RHP', 'PROSPECTUS']],
   [COMBINED_RECORD_SWITCH, ['PRICE_BAND_AD']],

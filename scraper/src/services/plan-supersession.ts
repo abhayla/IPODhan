@@ -186,6 +186,7 @@ export function evaluateSupersession(
     const result = findPlanRowSupersessor(row.chosen, candidates, {
       family: familyFor(row, docTypeOf),
       fixedPrice: row.fixedPrice,
+      column: row.fieldName,
     });
     if (result.supersededBy) reopen.push({ row, supersededBy: result.supersededBy, reason: result.reason });
     else if (result.unordered.length > 0) unordered.push({ row, documentIds: result.unordered.map((d) => d.id) });
@@ -213,7 +214,7 @@ export async function reopenPlanRowsForCompletedDocument(
   const unordered: string[] = [];
   for (const row of rows) {
     if (!keys.has(receiptKey(row.tableName, row.rowKey, row.fieldName))) continue;
-    const d = decidePlanRowSupersession(row.chosen, document, { family: familyFor(row, docTypeOf), fixedPrice: row.fixedPrice });
+    const d = decidePlanRowSupersession(row.chosen, document, { family: familyFor(row, docTypeOf), fixedPrice: row.fixedPrice, column: row.fieldName });
     if (d.supersede) {
       toReopen.push({
         planRowId: row.planRowId,

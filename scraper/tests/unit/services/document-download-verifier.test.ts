@@ -366,6 +366,45 @@ describe('multi-member zips — the wrong-document defect the acceptance run cau
     expect(chosen!.name).toBe('main.pdf');
   });
 
+  // RATIOS_SHREESIDHI.zip (live, 2026-11-19): the largest member is a regional-language corrigendum.
+  it('takes the English advert from a ratios zip, never a corrigendum', () => {
+    const chosen = selectZipMemberForType(
+      [
+        { name: 'R/Corrigendum.pdf', content: fakePdf(6_000_000) },
+        { name: 'R/Corrigendum_Financial Express.pdf', content: fakePdf(560_000) },
+        { name: 'R/Financial Express.pdf', content: fakePdf(650_000) },
+        { name: 'R/Jansatta.pdf', content: fakePdf(690_000) },
+        { name: 'R/Mumbai Lakshadeep.pdf', content: fakePdf(1_200_000) },
+      ],
+      'RATIOS_BASIS_ISSUE_PRICE'
+    );
+    expect(chosen!.name).toBe('R/Financial Express.pdf');
+  });
+
+  // RATIOS_SFIL.zip (live, 2026-12-25): the Hindi page is the largest and was the one stored.
+  it('takes the English Business Standard page over a larger Hindi one', () => {
+    const chosen = selectZipMemberForType(
+      [
+        { name: 'R/Business Standard Mumbai 22 Dec 2026.pdf', content: fakePdf(800_000) },
+        { name: 'R/Mahasagar Nagpur 22.12.26.pdf', content: fakePdf(420_000) },
+        { name: 'R/\u092c\u093f\u091c\u093c\u0928\u0947\u0938_\u0938\u094d\u091f\u0948\u0902\u0921\u0930\u094d\u0921_22.pdf', content: fakePdf(1_200_000) },
+      ],
+      'RATIOS_BASIS_ISSUE_PRICE'
+    );
+    expect(chosen!.name).toBe('R/Business Standard Mumbai 22 Dec 2026.pdf');
+  });
+
+  it('keeps the largest non-corrigendum member of a ratios zip with no Financial Express page', () => {
+    const chosen = selectZipMemberForType(
+      [
+        { name: 'R/Corrigendum.pdf', content: fakePdf(900_000) },
+        { name: 'R/Advert.pdf', content: fakePdf(400_000) },
+      ],
+      'RATIOS_BASIS_ISSUE_PRICE'
+    );
+    expect(chosen!.name).toBe('R/Advert.pdf');
+  });
+
   it('T34d needs no choosing for a single-member zip, and reports its name', () => {
     const r = verifyDownload(makeMultiZip([rhp]), ZIP_META, { wantedType: 'RHP' });
     expect(r.ok).toBe(true);

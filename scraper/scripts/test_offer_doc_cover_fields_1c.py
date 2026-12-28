@@ -184,3 +184,55 @@ def test_a_past_tense_header_row_never_gives_the_anchor_day_as_the_closing_date(
 @pytest.mark.parametrize("label", ["ANCHOR INVESTOR* ", "ANCHOR INVESTORS: ", "ANCHOR INVESTOR PORTION "])
 def test_an_anchor_label_with_marks_or_more_words_is_not_the_opening_date(label):
     assert _dates(label + "BID/OFFER OPENS ON: WEDNESDAY, DECEMBER 2, 2026")[0] is None
+
+
+# The cover text of two real red herring prospectuses whose offer table the reader cannot resolve:
+# Tonbo wraps the type cell ("Offer for Not ... / Sale applicable"), Hexagon titles it "PUBLIC OFFER".
+_UNREADABLE_TABLES = {
+    "tonbo": (12174046, (
+        "DETAILS OF THE OFFER TO PUBLIC \nFRESH \nOFFER FOR SALE \nTYPE ISSUE TOTAL OFFER SIZE ELIGIBILITY AND "
+        "SHARE RESERVATION \nSIZE \nSIZE \nOffer for Not Up to 12,174,046 Equity Up to 12,174,046 The Offer is being made \n"
+        "Sale applicable Shares of face value of 2 Equity Shares of face \n"
+        "INITIAL PUBLIC OFFER OF UP TO 12,174,046 EQUITY SHARES OF FACE VALUE OF 2 EACH OF TONBO IMAGING INDIA "
+        "LIMITED FOR CASH AT A PRICE OF [●] PER EQUITY SHARE AGGREGATING TO [●] MILLION THROUGH AN OFFER FOR SALE "
+        "(THE OFFER) OF UP TO 1,150,000 EQUITY SHARES")),
+    "hexagon": (30859704, (
+        "DETAILS OF THE PUBLIC OFFER \nTYPE FRESH ISSUE OFFER FOR TOTAL OFFER ELIGIBILITY \nSIZE SALE SIZE SIZE \n"
+        "Up to 30,859,704 Up to 30,859,704 \nOffer for sale Not Applicable value of 1 each face value of 1 \n"
+        "INITIAL PUBLIC OFFERING OF UP TO 30,859,704 EQUITY SHARES OF FACE VALUE OF 1 EACH OF HEXAGON NUTRITION "
+        "LIMITED FOR CASH AT A PRICE OF [●] PER EQUITY SHARE AGGREGATING UP TO [●] MILLION THROUGH AN OFFER FOR SALE "
+        "(THE OFFER), COMPRISING UP TO 1,536,477 EQUITY SHARES")),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_UNREADABLE_TABLES))
+def test_the_offer_sentence_alone_proves_an_offer_for_sale_only(name):
+    shares, cover = _UNREADABLE_TABLES[name]
+    f = ef.run([(0, cover)], "RHP", name)["fields"]
+    assert (_value(f, "issue_structure"), _value(f, "shares_at_cap"), _value(f, "ofs_shares")) == (
+        "OFS_ONLY", 0, shares)
+
+
+def test_an_offer_sentence_that_also_names_a_fresh_issue_is_not_offer_for_sale_only():
+    cover = (
+        "INITIAL PUBLIC OFFER OF UP TO 10,000,000 EQUITY SHARES OF FACE VALUE OF 2 EACH FOR CASH AT A PRICE OF [●] "
+        "THROUGH AN OFFER FOR SALE OF UP TO 4,000,000 EQUITY SHARES AND A FRESH ISSUE OF UP TO 6,000,000 EQUITY "
+        "SHARES. Offer for Sale: see below. Not applicable.")
+    f = ef.run([(0, cover)], "RHP", "mixed")["fields"]
+    assert (_value(f, "issue_structure"), _value(f, "shares_at_cap"), _value(f, "ofs_shares")) == (None, None, None)
+
+
+@pytest.mark.parametrize("cover", [
+    # The sentence is cut at "OF WHICH" before it reaches the fresh issue.
+    "INITIAL PUBLIC OFFER OF UP TO 10,000,000 EQUITY SHARES OF FACE VALUE OF 2 EACH FOR CASH THROUGH AN OFFER "
+    "FOR SALE OF UP TO 4,000,000 EQUITY SHARES, OF WHICH 100,000 BY X, AND A FRESH ISSUE OF UP TO 6,000,000 "
+    "EQUITY SHARES.",
+    # The offer table says fresh, the sentence says offer for sale: neither is taken.
+    "DETAILS OF THE OFFER TO PUBLIC \nTYPE FRESH ISSUE TOTAL ELIGIBILITY \nFresh Issue Up to 10,000,000 Not applicable \n"
+    "INITIAL PUBLIC OFFER OF UP TO 10,000,000 EQUITY SHARES OF FACE VALUE OF 2 EACH FOR CASH THROUGH AN OFFER "
+    "FOR SALE.",
+])
+def test_an_offer_sentence_is_not_trusted_against_other_cover_evidence(cover):
+    f = ef.run([(0, cover)], "RHP", "x")["fields"]
+    assert _value(f, "issue_structure") != "OFS_ONLY"
+    assert _value(f, "ofs_shares") is None

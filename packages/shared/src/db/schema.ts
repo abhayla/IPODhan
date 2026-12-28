@@ -656,6 +656,11 @@ export const financialData = pgTable('financial_data', {
   // E-kpi-part-year-return: the full fiscal year each period figure was proven for, with the proven value
   // (`utils/kpi-period.ts`). A figure with no matching stamp is not shown.
   kpiPeriods: jsonb('kpi_periods'),
+  // OD-331: Chittorgarh's P/E on the shares before the issue, and the full year of the profit it divides. Written
+  // only by the checked fill; never shown (it can differ from the printed P/E), only used to refuse a misread one.
+  backupPe: numeric('backup_pe', { precision: 10, scale: 2 }),
+  backupPeYear: integer('backup_pe_year'),
+  backupPeCap: numeric('backup_pe_cap', { precision: 10, scale: 2 }),
 
   // Enhanced Financial Metrics (Story 11.12)
   ebitdaFy2022: numeric('ebitda_fy2022', { precision: 12, scale: 2 }), // EBITDA for FY2022 in ₹ crores
@@ -926,6 +931,19 @@ export const documentPages = pgTable(
 );
 
 // ==================== TABLE 5b: DOCUMENT_FETCH_STATE (T-403 WP B) ====================
+
+/**
+ * OD-358: the reader's answer for every field at the last completed read of a document. Its own table,
+ * not a `documents` column, because the public API returns `documents` rows whole.
+ */
+export const documentFieldStates = pgTable('document_field_states', {
+  documentId: uuid('document_id')
+    .primaryKey()
+    .references(() => documents.id, { onDelete: 'cascade' }),
+  readerVersion: varchar('reader_version', { length: 50 }).notNull(),
+  answers: jsonb('answers').$type<Record<string, { s: string; r?: string; p?: number }>>().notNull(),
+  readAt: timestamp('read_at').defaultNow().notNull(),
+});
 
 /**
  * One row per (ipo_id, doc_type): what we WANT, what we have, and what happened.
@@ -1255,6 +1273,7 @@ export const scraperLogs = pgTable(
     source: text('source').notNull(), // 'NSE' | 'BSE' | 'API_FALLBACK'
     status: text('status').notNull(), // 'SUCCESS' | 'FAILURE' | 'PARTIAL'
     recordsProcessed: integer('records_processed').default(0),
+    recordsReturned: integer('records_returned'), // rows the source sent back; NULL when the read threw
     recordsFailed: integer('records_failed').default(0),
     durationMs: integer('duration_ms').notNull(),
     errorMessage: text('error_message'),
@@ -1544,6 +1563,8 @@ export const ipoDetails = pgTable(
     creditDateIsActual: boolean('credit_date_is_actual'),
     sharesPreIssue: bigint('shares_pre_issue', { mode: 'number' }),
     sharesPostIssue: bigint('shares_post_issue', { mode: 'number' }),
+    // The "Net Offer" row the offer document prints (OD-364).
+    netOfferShares: bigint('net_offer_shares', { mode: 'number' }),
     marketMakerName: varchar('market_maker_name', { length: 255 }),
     marketMakerShares: bigint('market_maker_shares', { mode: 'number' }),
     competitiveStrengths: jsonb('competitive_strengths').$type<string[]>(),
@@ -1669,6 +1690,7 @@ export interface IPOObjective {
   sno: number;                  // Serial number (1, 2, 3...)
   description: string;          // Objective description
   amount: number | null;        // Amount in crores (null for unallocated)
+  basis?: 'table';              // OD-325: read from the offer document's ruled objects table
 }
 
 // ==================== TABLE 20: AUDIT_LOGS ====================

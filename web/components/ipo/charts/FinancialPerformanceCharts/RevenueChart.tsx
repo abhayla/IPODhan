@@ -147,7 +147,6 @@ export function RevenueChart({
         ]}
         xAxisKey="year"
         xAxisLabel="Fiscal Year"
-        yAxisLabel={`${metricLabel} (₹ Crores)`}
         yAxisFormatter={yAxisFormatter}
         tooltipFormatter={tooltipFormatter}
         height={height}
