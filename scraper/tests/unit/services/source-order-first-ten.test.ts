@@ -49,6 +49,15 @@ describe('D202 source order: first ten fields', () => {
     expect(await ask(revised, 'priceRangeMin')).toMatchObject({ value: 120, pairedBandValue: 126 });
   });
 
+  it('pairs an end the document already stores (credited) with its stored value', async () => {
+    const dbx = { execute: async () => [{ floor: 100, cap: 105, closeDate: '2026-08-31' }] };
+    const doc = checkingFetchers(dbx, {
+      DOC: async (_ipo: string, _table: string, _row: string, field: string) =>
+        field === 'priceRangeMin' ? { outcome: 'SUPPLIED', value: null, credited: 'DOCUMENT_VALUE_STORED' } : { outcome: 'SUPPLIED', value: 106 },
+    }, ON).DOC;
+    expect(await doc('ipo-1', 'ipos', '', 'priceRangeMax')).toMatchObject({ value: 106, pairedBandValue: 100 });
+  });
+
   it('refuses a walk answer that cannot be true beside what is stored', () => {
     const stored = { floor: 100, cap: 105, closeDate: '2026-08-31' };
     expect(failingWalkAnswer('price_range_max', 150, stored)).not.toBeNull();

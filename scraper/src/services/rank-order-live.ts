@@ -256,6 +256,10 @@ export function checkingFetchers<F extends (...args: any[]) => Promise<any>>(
     if (rankOrderMode(env) !== 'on' || answer?.outcome !== 'SUPPLIED' || answer.credited) return answer;
     const [ipoId, , , fieldName] = args as unknown as string[];
     if (!/price_?[rR]ange|refunds|credit_?[oO]f/.test(fieldName)) return answer;
+    const storedRow = async (): Promise<Record<string, unknown>> => {
+      const res = await dbx.execute(sql`SELECT price_range_min AS floor, price_range_max AS cap, close_date::text AS "closeDate" FROM ipos WHERE id = ${ipoId}`);
+      return (Array.isArray(res) ? res : res.rows)?.[0] ?? {};
+    };
     // A revised band moves both ends, so one source answer states both (D203); they are written together.
     const end = /price_?range_?(min|max)/i.exec(fieldName)?.[1].toLowerCase();
     let pairedBandValue: unknown;
@@ -265,12 +269,13 @@ export function checkingFetchers<F extends (...args: any[]) => Promise<any>>(
       const other = await fetch(...otherArgs);
       if (other?.outcome !== 'SUPPLIED') return { outcome: 'CHECK_FAILED', reason: 'the source states only one end of the band', value: answer.value };
       pairedBandValue = other.value;
+      // A credited end is the value already stored, so the answer states that one.
+      if (other.credited) pairedBandValue = (await storedRow())[end === 'min' ? 'cap' : 'floor'];
     }
     const paired = end ? { ...answer, pairedBandValue } : answer;
     // The document reader checks its own values.
     if (source === 'DOC') return paired;
-    const res = await dbx.execute(sql`SELECT price_range_min AS floor, price_range_max AS cap, close_date::text AS "closeDate" FROM ipos WHERE id = ${ipoId}`);
-    const stored = (Array.isArray(res) ? res : res.rows)?.[0] ?? {};
+    const stored = await storedRow();
     if (end) stored[end === 'min' ? 'cap' : 'floor'] = pairedBandValue;
     const reason = failingWalkAnswer(fieldName, answer.value, stored);
     return reason ? { outcome: 'CHECK_FAILED', reason, value: answer.value } : paired;

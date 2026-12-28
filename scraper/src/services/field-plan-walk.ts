@@ -2384,7 +2384,7 @@ async function runWriteInner(
     const pairedEnd = answer.pairedBandValue === undefined ? null
       : camelFieldName === 'priceRangeMin' ? 'priceRangeMax' : 'priceRangeMin';
     const claim = { [camelFieldName]: answer.value, ...(pairedEnd ? { [pairedEnd]: answer.pairedBandValue } : {}) };
-    const writeOptions = planRankWins ? { planRankWinnerFields: Object.keys(claim) } : undefined;
+    const writeOptions = planRankWins ? { planRankWinnerFields: [camelFieldName] } : undefined;
     const ipoWriteOptions = answer.proof ? { ...writeOptions, evidence: { [camelFieldName]: answer.proof } } : writeOptions;
     // The manifest's `source` vocabulary (DOC, RHP, PRICE_BAND_AD, ...) is wider than the
     // writer's `ScraperSource` enum — every filing document-type code collapses to DRHP
