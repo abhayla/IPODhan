@@ -129,4 +129,13 @@ describe.skipIf(!DATABASE_URL)('a one-day exchange window never replaces a longe
     await orchestrator.consolidatedUpsertIPO(bseRecord('2026-12-29', '2026-12-31'), 'BSE', 100, (await repo().findByIdUncached(IPO)) as never);
     expect(await stored()).toMatchObject({ openDate: '2026-12-29', closeDate: '2026-12-31' });
   });
+
+  // Workflow 9: a real extension by one day is a new exchange date and replaces the old one.
+  it('a one-day extension from the exchange moves the close date', async () => {
+    await sourcedBy('BSE');
+    const { createConsolidationOrchestrator, buildConsolidationDeps } = await import('../../src/services/consolidation-factory');
+    const orchestrator = createConsolidationOrchestrator(repo(), buildConsolidationDeps(db, noRedis), noRedis as never);
+    await orchestrator.consolidatedUpsertIPO(bseRecord('2026-12-28', '2026-12-31'), 'BSE', 100, (await repo().findByIdUncached(IPO)) as never);
+    expect(await stored()).toMatchObject({ openDate: '2026-12-28', closeDate: '2026-12-31' });
+  });
 });

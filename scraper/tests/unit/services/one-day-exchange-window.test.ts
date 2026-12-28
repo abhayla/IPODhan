@@ -29,6 +29,10 @@ describe('one-day exchange window decision (E-utazzo-dates-conflict)', () => {
     expect(refusesOneDayWindow('BSE', { openDate: '2026-12-28', closeDate: '2027-01-01' }, stored)).toBe(false);
   });
 
+  it.each(['NSE', 'BSE'])('accepts a real one-day extension from %s: the close moves a day later', (source) => {
+    expect(refusesOneDayWindow(source, { openDate: '2026-12-28', closeDate: '2026-12-31' }, stored)).toBe(false);
+  });
+
   it('drops the dates and the status read off them, and keeps a status that is not read off dates', () => {
     expect(withoutRefusedWindow({ ...oneDay, status: 'CLOSED', lotSize: 2000 })).toEqual({ lotSize: 2000 });
     expect(withoutRefusedWindow({ ...oneDay, status: 'WITHDRAWN' })).toEqual({ status: 'WITHDRAWN' });

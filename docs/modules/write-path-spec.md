@@ -40,6 +40,12 @@ On the page: <https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1#3-admin-edits-a-
 
 On the page: <https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1#4-locks-and-older-ipos-workflow-11>
 
+### Withdrawn (OD-388, 26 Dec 2026, narrowed 28 Dec)
+
+| Case | Cause | Expected result | Test |
+|---|---|---|---|
+| Withdrawn after bidding, gone from both boards | The board readers cannot see it | WITHDRAWN set by itself on the OD-388 facts, only for IPOs closed within 7 days; lifted if an exchange record appears | `withdrawal.test.ts`, `withdrawal-job.integration.test.ts` |
+
 ## 5. New page fields (D51 to D59, D62)
 
 On the page: <https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1#5-new-page-fields-d51-to-d59-d62-workflows-4-6-11>
