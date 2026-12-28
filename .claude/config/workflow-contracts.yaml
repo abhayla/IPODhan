@@ -85,7 +85,7 @@ workflows:
     entry_skill: test-pipeline
     state_file: ".workflows/testing-pipeline/state.json"
     # sub_orchestrators is intentionally empty per spec v2.2 §7 Q2. The flat
-    # worker agents (test-scout-agent, tester-agent, fastapi-api-tester-agent,
+    # worker agents (test-scout-agent, tester-agent,
     # visual-inspector-agent, test-failure-analyzer-agent,
     # github-issue-manager-agent, fixer agents) are dispatched directly from
     # T0 by the /test-pipeline skill — they are NOT sub-orchestrators because

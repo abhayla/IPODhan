@@ -2,7 +2,7 @@
 // Nightly IPO page check (row E-nightly-page-check): compares tonight's page completeness report with the night
 // before, lists what is built but not live, and writes one result file. Reads only; writes nothing but --out.
 //
-//   node scripts/page-night-report.mjs --current dir [--previous file] [--prod-sha sha] [--preflight-log file]
+//   node scripts/page-night-report.mjs --current dir [--previous file] [--prod-sha sha] [--staging-sha sha] [--preflight-log file]
 //     [--preflight-at ISO] [--values file] [--value-outcome success|failure]
 //     [--baseline-lost reason] --out dir
 //
@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { compare, counts, flagLines, mergedPrs, problems, rowsFor, valueCheck, valueRows } from './lib/page-night.mjs';
 
 const { values: a } = parseArgs({
-  options: Object.fromEntries(['current', 'previous', 'baseline-lost', 'value-outcome', 'prod-sha', 'preflight-log', 'preflight-at', 'values', 'out'].map((k) => [k, { type: 'string' }])),
+  options: Object.fromEntries(['current', 'previous', 'baseline-lost', 'value-outcome', 'prod-sha', 'staging-sha', 'preflight-log', 'preflight-at', 'values', 'out'].map((k) => [k, { type: 'string' }])),
 });
 const file = (p) => (p && existsSync(p) ? readFileSync(p, 'utf8') : null);
 const json = (p) => { const t = file(p); return t ? JSON.parse(t) : null; };
@@ -39,6 +39,8 @@ const values = a['value-outcome'] === 'failure' ? valueCheck(null) : valueCheck(
 const pageProblems = problems(previous, current);
 if (a['baseline-lost']) pageProblems.push(a['baseline-lost']);
 const bad = [...pageProblems];
+const anchorProblems = (current?.results ?? []).flatMap((r) => (r.anchorList ?? []).map((p) => `${r.slug}: ${p}`));
+if (anchorProblems.length) bad.push(`${anchorProblems.length} anchor table problem(s)`);
 if (a['value-outcome'] === 'failure') bad.push('the value comparison did not finish cleanly');
 else if (a['value-outcome'] && values.state !== 'checked') bad.push(`values were not checked: ${values.why}`);
 const diff = current ? compare(previous, current) : null;
@@ -57,6 +59,9 @@ const result = {
   // Carried across a night the value check failed, so a value that went wrong then still gets its row.
   seenFlags: values.state === 'checked' ? values.flagged : (before?.seenFlags ?? null),
   values,
+  // The workflow cannot read the tracker: the 07:30 IST routine compares these with state/current.
+  versions: { prod: a['prod-sha'] || null, staging: a['staging-sha'] || null },
+  anchorProblems,
   notLive: notLive(a['prod-sha']),
   switches,
 };
@@ -73,10 +78,12 @@ const md = [
   '', '## Filled', ...list(diff?.filled, (c) => `${c.slug}: ${c.field}`),
   '', '## Stored values that changed', ...list(diff?.changed, (c) => `${c.slug}: ${c.key} ${c.from.slice(0, 60)} -> ${String(c.to).slice(0, 60)}`),
   '', '## New failures (tracker rows)', ...list(result.newRows, (r) => `${r.id}: ${r.title}: ${r.newIpos.join(', ')}`),
+  '', '## Anchor investor tables', ...list(result.anchorProblems, (p) => p),
   '', '## Values against exchange and filing',
   ...(values.state === 'checked'
     ? [`- ${Object.entries(values.verdicts).map(([k, v]) => `${k} ${v}`).join(', ')}. Only "matches" is confirmed. No readable offer document for ${values.ipoWithoutDocument} IPOs; ${values.secondOpinionPages} comparison pages read.`, ...list(values.flagged, (r) => `${r.slug}: ${r.key} ${r.verdict}, shows ${r.shown} (${r.source}: ${r.note})`)]
     : [`- NOT CHECKED: ${values.why}`]),
+  ...(values.state === 'checked' ? ['', '## Page rules', ...list(Object.entries(values.pageRules), ([rule, n]) => `${rule}: wrong ${n.wrong}, cannot tell ${n.cannot_tell}${n.failed ? `, RULE FAILED TO RUN on ${n.failed}` : ''}`)] : []),
   '', '## Built but not live',
   result.notLive.state === 'read' ? `- Merged to main, not on production (${result.notLive.prodSha}): ${result.notLive.mergedNotOnProd.map((n) => `#${n}`).join(', ') || 'none'}. Release row ${result.notLive.releaseRow}.` : `- NOT READ: ${result.notLive.why}`,
   ...(switches.state === 'read' ? [`- Switches that differ on production, as of the pre-flight of ${switches.asOf}:`, ...list(switches.differsFromStaging, (l) => l)] : [`- Switches NOT READ: ${switches.why}`]),

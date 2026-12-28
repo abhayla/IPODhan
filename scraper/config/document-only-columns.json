@@ -39,6 +39,7 @@
     "ipo_details.leadmanagerscombinedrecord",
     "ipo_details.marketmakername",
     "ipo_details.marketmakershares",
+    "ipo_details.netoffershares",
     "ipo_details.niisharesoffered",
     "ipo_details.qibsharesoffered",
     "ipo_details.retailmaxallottees",

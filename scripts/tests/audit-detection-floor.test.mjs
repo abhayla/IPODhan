@@ -42,6 +42,7 @@ import {
   pm2ProcessInTzScope,
   findUnreferencedDefinitions,
   checkSectorPopulatedPct,
+  checkListedSectorMissing,
   checkCronScriptExecutable,
   checkDeadSourceHasRetireBy,
   isSourceDead,
@@ -677,6 +678,13 @@ test('(i) PASSES when every definition is referenced', () => {
 
 test('(j) FAILS on 0% sector population (round-7 shape)', () => {
   assert.ok(checkSectorPopulatedPct(0, 251) !== null);
+});
+
+test('(j) NAMES every listed IPO with no industry, and passes when there is none', () => {
+  assert.equal(checkListedSectorMissing([]), null);
+  const msg = checkListedSectorMissing([{ slug: 'digilogic-systems-ltd' }, { slug: 'apsis-aerocom-ltd' }]);
+  assert.match(msg, /^2 IPO/);
+  assert.match(msg, /digilogic-systems-ltd, apsis-aerocom-ltd/);
 });
 
 test('(j) PASSES healthy sector population', () => {

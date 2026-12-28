@@ -125,11 +125,15 @@ export interface FillPlanInput {
   backupPe?: BackupPeRead;
 }
 
-/** `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim. */
+/**
+ * `value: null` clears a cell the fill owns. `mark: true` with `same` only records the fill's claim.
+ * `document`: the value is that filing's own figure, which the page rounds; it is recorded as the document's.
+ */
 export interface FillCell {
   column: string;
   value: string | null;
   same?: boolean;
+  document?: string;
 }
 
 export interface StatementFill {
@@ -161,6 +165,19 @@ const fiscalYearOf = (end: string): number => Number(end.slice(0, 4)) + (Number(
 const endOf = (row: StoredStatement): string => row.periodEnd?.slice(0, 10) ?? `${row.fiscalYear}-03-31`;
 /** The larger of 0.5% and ₹0.05 crore, the second-site check's tolerance. */
 const agrees = (a: number, b: number): boolean => Math.abs(a - b) <= Math.max(Math.abs(b) * 0.005, 0.05) + 1e-9;
+/**
+ * The page prints crore to 2 decimals and a filing its own unit to 2 decimals, so a document figure within half of
+ * the page's last digit is the same figure (554.19 million against 55.42 crore). Ratios are printed to 2 decimals.
+ */
+const samePrinted = (document: unknown, page: unknown, halfStep: number): boolean =>
+  present(document) && present(page) && Math.abs(Number(document) - Number(page)) <= halfStep + 1e-9;
+const HALF_PAGE_DIGIT = 0.005;
+/** The latest filing's figure is shown where several round to the page's. */
+const DOCUMENT_ORDER = ['PROSPECTUS', 'RHP'];
+const documentRank = (docType: string): number => {
+  const i = DOCUMENT_ORDER.indexOf(docType);
+  return i === -1 ? DOCUMENT_ORDER.length : i;
+};
 /** A figure ten times away from a document's figure for the same cell is a unit or scale error. */
 const tenfold = (a: number, b: number): boolean => a !== 0 && b !== 0 && Math.max(Math.abs(a / b), Math.abs(b / a)) >= 10;
 
@@ -188,7 +205,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
   const hidden = (t: string, rowKey: string, column: string) => !!input.hiddenDrafts?.has(provenanceKey(t, rowKey, column));
 
   /** The cell to write for one column, or null to leave it as it is. */
-  const cell = (t: 'financial_statements' | 'financial_data', rowKey: string, column: string, stored: unknown, next: string | null): FillCell | null => {
+  const cell = (t: 'financial_statements' | 'financial_data', rowKey: string, column: string, stored: unknown, next: string | null, unit: Unit = 'CRORE'): FillCell | null => {
     if (input.adminHeld.has(`${t}.${column}`) || input.adminHeld.has(`${t}.*`)) return null;
     const mine = present(stored) && owns(t, rowKey, column, stored);
     if (present(stored) && !mine && !hidden(t, rowKey, column)) return null;
@@ -201,14 +218,18 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     const receipts = receiptsOf(t, rowKey, column);
     // A later document holding another number settles it: the page's figure is not a second source for it.
     const finals = receipts.filter((r) => r.docType !== 'DRHP');
-    if (finals.length > 0 && !finals.some((r) => same(r.value, next))) {
+    const halfStep = HALF_PAGE_DIGIT * (RATIOS.has(column) ? 1 : FROM_CRORE[unit]);
+    const [agreed] = finals
+      .filter((r) => samePrinted(r.value, next, halfStep))
+      .sort((a, b) => documentRank(a.docType) - documentRank(b.docType));
+    if (finals.length > 0 && !agreed) {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: a document record holds a different number`);
       return mine ? { column, value: null } : null;
     }
     const supersededDraft =
       input.finalDocumentFiled &&
-      receipts.some((r) => r.docType === 'DRHP' && same(r.value, next)) &&
-      !receipts.some((r) => r.docType !== 'DRHP' && same(r.value, next));
+      !agreed &&
+      receipts.some((r) => r.docType === 'DRHP' && same(r.value, next));
     if (supersededDraft) {
       // OD-306: the page prints the hidden draft's own number and no other document printed this cell:
       // record Chittorgarh as the second source, which shows it.
@@ -225,6 +246,10 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     if (witnesses.some((r) => tenfold(Number(r.value), Number(next)))) {
       plan.skipped.push(`${t}.${column}${rowKey ? ` ${rowKey}` : ''}: ten times away from a document figure`);
       return mine ? { column, value: null } : null;
+    }
+    if (agreed && !same(agreed.value, next)) {
+      const value = Number(agreed.value).toFixed(2);
+      return same(stored, value) ? null : { column, value, document: agreed.docType };
     }
     if (mine && same(stored, next)) {
       return input.provenance.get(provenanceKey(t, rowKey, column))?.marked ? null : { column, value: next, same: true };
@@ -274,14 +299,14 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
     let cells = !fillable ? [] : STATEMENT_FILL_COLUMNS.flatMap((c) => {
       const crore = column?.values[c];
       // A column the page no longer prints for a period it still shows is cleared if the fill wrote it.
-      const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit));
+      const written = cell('financial_statements', key, c, prior?.[c], crore === undefined ? null : inUnit(crore, unit), unit);
       return written ? [written] : [];
     });
     for (const c of STATEMENT_PROVEN_COLUMNS) {
       const crore = column?.values[c];
       const proven = (end: string, value: number) => profitProven(input.filingPages ?? [], end, value, series);
       if (fillable && crore !== undefined && proven(column!.end, crore)) {
-        const written = cell('financial_statements', key, c, prior?.[c], inUnit(crore, unit));
+        const written = cell('financial_statements', key, c, prior?.[c], inUnit(crore, unit), unit);
         if (written) cells.push(written);
       } else if (!(prior && present(prior[c]) && proven(endOf(prior), Number(prior[c]) / FROM_CRORE[prior.unit]))) {
         const taken = withdraw('financial_statements', key, c, prior?.[c]);
@@ -297,7 +322,7 @@ export function planChittorgarhFill(input: FillPlanInput): FillPlan {
       const proven = (end: string, value: number) =>
         readingProves(input.filingReadings ?? [], c, end, usable?.consolidated ?? prior?.isConsolidated ?? null, value);
       if (fillable && page !== undefined && proven(column!.end, page)) {
-        const written = cell('financial_statements', key, c, prior?.[c], c === 'reserves' ? inUnit(page, unit) : page.toFixed(2));
+        const written = cell('financial_statements', key, c, prior?.[c], c === 'reserves' ? inUnit(page, unit) : page.toFixed(2), unit);
         if (written) cells.push(written);
       } else if (!(prior && present(prior[c]) && proven(endOf(prior), c === 'reserves' ? Number(prior[c]) / FROM_CRORE[prior.unit] : Number(prior[c])))) {
         const taken = withdraw('financial_statements', key, c, prior?.[c]);

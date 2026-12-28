@@ -929,6 +929,15 @@ export function checkSectorPopulatedPct(populatedCount, totalCount) {
   return null;
 }
 
+/**
+ * A listed IPO with no industry drops out of the "Recently listed in <industry>" block on other IPOs' pages.
+ * Takes the rows already filtered to blank industry and past the fill's grace days; names each one.
+ */
+export function checkListedSectorMissing(rows) {
+  if (rows.length === 0) return null;
+  return `${rows.length} IPO(s) listed in the past 12 months have no industry: ${rows.map((r) => r.slug).join(', ')}`;
+}
+
 export function checkCronScriptExecutable(scriptPath, mode) {
   // POSIX mode bits: owner-execute is 0o100. `mode` is the numeric st_mode
   // (or a bare permission int like 0o644/0o755) from fs.statSync().

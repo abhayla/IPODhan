@@ -6,6 +6,7 @@
  */
 import { describeShareAction } from '@ipodhan/shared/utils/share-action';
 import { unzipMember } from './exchange-daily-file.js';
+import { guardedFetch } from './nse-host-guard.js';
 import type { Exchange } from '../services/listing-day-price.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
@@ -82,7 +83,7 @@ export async function fetchBseActions(fromDay: string, toDay: string, get: Get =
   }
 }
 
-export async function fetchNseActions(isoDay: string, get: Get = fetch): Promise<ActionRead> {
+export async function fetchNseActions(isoDay: string, get: Get = guardedFetch): Promise<ActionRead> {
   const url = nsePrUrl(isoDay);
   try {
     const res = await get(url, { headers: { 'User-Agent': UA, Referer: 'https://www.nseindia.com/' }, signal: AbortSignal.timeout(60_000) });

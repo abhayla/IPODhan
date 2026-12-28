@@ -81,6 +81,15 @@ describe('share facts from the offer document', () => {
     expect(got.refused.join()).toContain('market_maker_shares');
   });
 
+  it('takes the printed net offer from a final document and never from a draft', () => {
+    const fields = JSON.parse(JSON.stringify(cells['paptech-corp-ltd-rhp']));
+    fields.net_offer_shares = { ...fields.offer_shares_total };
+    expect(run('paptech-corp-ltd-rhp', { fields }).details.netOfferShares).toBe(fields.offer_shares_total.value);
+    expect(run('paptech-corp-ltd-rhp', { fields, docType: 'DRHP' }).details.netOfferShares).toBeUndefined();
+    fields.net_offer_shares.value = fields.offer_shares_total.value + 1;
+    expect(run('paptech-corp-ltd-rhp', { fields }).details.netOfferShares).toBeUndefined();
+  });
+
   it('refuses post-issue shares that are not pre plus fresh', () => {
     // HD Fire is an offer for sale only, so the count after the issue cannot differ from before.
     const bad = JSON.parse(JSON.stringify(cells['hd-fire-protect-ltd-prospectus']));

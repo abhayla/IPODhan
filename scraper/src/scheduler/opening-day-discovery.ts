@@ -23,7 +23,8 @@ import { logger } from '../utils/logger.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 import { validateIPOData } from '../utils/validators.js';
 import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
-import { bseSourceKeys, deriveBSEStatus, parseBSEDate } from '../scrapers/bse-api-scraper.js';
+import { bseSourceKeys, deriveBSEStatus } from '../scrapers/bse-api-scraper.js';
+import { bseBiddingWindow } from '../services/bse-bidding-window.js';
 import { writeOpeningDayIpoFields } from '../services/data-persister.js';
 import { recordDeferredFailures, logUndeliveredFailures, type FailureRecorder } from '../services/new-ipo-failure-records.js';
 import type { DeferredFailureRecord } from '../services/data-consolidation-service.js';
@@ -99,9 +100,9 @@ function narrowNse(row: ScrapedIPO): OpeningDayPayload | null {
 
 function narrowBse(row: BSEListRow, todayIso: string): OpeningDayPayload | null {
   const companyName = (row.Scrip_name || '').trim();
-  const openDate = parseBSEDate(row.Start_Dt);
-  const closeDate = parseBSEDate(row.End_Dt);
-  if (!companyName || !openDate || !closeDate) return null;
+  const window = bseBiddingWindow(row);
+  if (!companyName || window.kind !== 'OK') return null;
+  const { open: openDate, close: closeDate } = window;
   // The board row carries no share count, band or notes; the OD-85 key records only what it said.
   const detailShape = { IPO_NO: String(row.IPO_NO ?? ''), ScripCode: String(row.Scrip_cd ?? ''), ScripName: companyName } as any;
   return {

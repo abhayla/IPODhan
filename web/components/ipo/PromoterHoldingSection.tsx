@@ -29,6 +29,7 @@ export interface PromoterAcquisitionRangeView {
 }
 
 interface PromoterHoldingSectionProps {
+  fixedPrice?: boolean;
   promoterHoldingPreIssue: number | null;
   promoterHoldingPostIssue: number | null;
   /** True only where the documents prove the figure is promoter plus promoter group (OD-308). */
@@ -83,6 +84,7 @@ export function PromoterHoldingSection({
   preIpoPlacement = null,
   promoterSharesHeld = null,
   promoterGroupTransactionsSinceDrhp = null,
+  fixedPrice = false,
 }: PromoterHoldingSectionProps) {
   const hasPromoterRows = promoters.length > 0;
   const hasRanges = acquisitionRanges.length > 0;
@@ -281,7 +283,7 @@ export function PromoterHoldingSection({
                       Weighted average cost
                     </th>
                     <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
-                      Cap price as a multiple
+                      {fixedPrice ? 'Issue' : 'Cap'} price as a multiple
                     </th>
                   </tr>
                 </thead>

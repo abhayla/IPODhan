@@ -12,6 +12,8 @@ interface IssueFactsCardsProps {
   /** SME only: shares reserved for the market maker, and the price the split is valued at. */
   marketMakerShares?: number | null;
   capPrice?: number | null;
+  /** The page's own answer (issue type, else one stored price). */
+  fixedPrice?: boolean;
   /** Mainboard-only rows; null hides the row. */
   employeeDiscount: number | null;
   exchanges: string[] | null;
@@ -21,8 +23,8 @@ interface IssueFactsCardsProps {
   expected?: ExpectedShares | null;
   /** Worked out from the reserved portions; null leaves the row out. */
   netOfferShares?: number | null;
-  /** The offer document prints [●] for the category counts, so no net offer can be worked out yet. */
-  netOfferBlankInFiling?: boolean;
+  /** The figure is the offer document's own "Net Offer" row, not our subtraction. */
+  netOfferPrinted?: boolean;
   /** Shown for a LISTED issue only. */
   isin: string | null;
 }
@@ -89,12 +91,13 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     if (n) structure.push({ label, value: `${n.toLocaleString('en-IN')}${suffix}`, note });
   };
   // Where the offer is a rupee amount, these two counts move with the price the issue settles at.
-  const priceNote = isFixedPriceIssue(p.issueType, null, null) ? undefined : 'At the upper price';
+  const fixed = p.fixedPrice ?? isFixedPriceIssue(p.issueType, null, null);
+  const priceNote = fixed ? undefined : 'At the upper price';
   countRow('Issue size in shares', p.shareCounts?.issue, ' shares', priceNote);
   countRow('Shares before the issue', p.shareCounts?.preIssue);
   countRow('Shares after the issue', p.shareCounts?.postIssue, '', priceNote);
   if (p.expected) {
-    const note = `Expected at the upper price of ₹${p.expected.price.toLocaleString('en-IN')}`;
+    const note = `Expected at the ${fixed ? 'issue' : 'upper'} price of ₹${p.expected.price.toLocaleString('en-IN')}`;
     structure.push({ label: 'Fresh issue shares', value: aboutShares(p.expected.fresh), note });
     if (p.expected.afterIssue) structure.push({ label: 'Shares after the issue', value: aboutShares(p.expected.afterIssue), note });
   }
@@ -102,13 +105,7 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     structure.push({
       label: 'Net offer to public',
       value: `${p.netOfferShares.toLocaleString('en-IN')} shares`,
-      note: 'Calculated by us: issue shares less reserved portions',
-    });
-  } else if (p.netOfferBlankInFiling) {
-    structure.push({
-      label: 'Net offer to public',
-      value: 'Not printed yet',
-      note: 'The offer document leaves the share counts blank until the price is fixed',
+      note: p.netOfferPrinted ? 'Printed in the offer document' : 'Calculated by us: issue shares less reserved portions',
     });
   }
   if (issue.length === 0 && structure.length === 0) return null;

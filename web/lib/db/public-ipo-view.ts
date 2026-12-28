@@ -1,5 +1,6 @@
 import { anchorAmountContradictsBand } from '@ipodhan/shared/utils/anchor-amount';
 import { anchorLockInDates } from '@ipodhan/shared/utils/anchor-lock-in';
+import { personNameShown } from '@ipodhan/shared/utils/person-name';
 import { servedIpoDetails } from '@ipodhan/shared/utils/sebi-regulation';
 import { INTERNAL_IPO_COLUMNS } from './internal-ipo-columns';
 import { publicDocuments } from './public-documents';
@@ -21,10 +22,12 @@ export function withoutDataSource<T extends object>(row: T): T {
  */
 const MIN_PROMOTER_SHARES = 10_000;
 
-const plausibleDetails = (details: Record<string, any>) =>
-  typeof details.promoterSharesHeld === 'number' && details.promoterSharesHeld < MIN_PROMOTER_SHARES
-    ? { ...details, promoterSharesHeld: null }
-    : details;
+const plausibleDetails = (details: Record<string, any>): Record<string, any> => ({
+  ...details,
+  ...(typeof details.promoterSharesHeld === 'number' &&
+    details.promoterSharesHeld < MIN_PROMOTER_SHARES && { promoterSharesHeld: null }),
+  ...(typeof details.complianceOfficer === 'string' && { complianceOfficer: personNameShown(details.complianceOfficer) }),
+});
 
 /** The `ipo_details` row as a reader may see it, for every read that serves one. */
 export function toPublicIpoDetails<T extends object>(segment: string | null | undefined, details: T): T {

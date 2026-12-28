@@ -74,7 +74,7 @@ export function DocumentList({ documents }: DocumentListProps) {
       return null;
     }
     if (host.endsWith('sebi.gov.in')) return 'SEBI';
-    if (host.endsWith('bseindia.com')) return 'BSE';
+    if (host.endsWith('bseindia.com') || host === 'bsesme.com' || host.endsWith('.bsesme.com')) return 'BSE';
     if (host.endsWith('nseindia.com')) return 'NSE';
     return null;
   };

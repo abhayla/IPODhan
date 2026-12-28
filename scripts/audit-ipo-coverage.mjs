@@ -475,7 +475,7 @@ async function main() {
   const substanceLines = [`  evaluated ${subRows.length} rows`];
   for (const check of SUBSTANCE_CHECKS) {
     let count = 0; const offenders = [];
-    for (const row of subRows) { const r = check.predicate(row); if (r !== null) { count++; if (offenders.length < 5) offenders.push(`"${row.company_name}" — ${r}`); } }
+    for (const row of subRows) { const r = check.predicate(row); if (r !== null) { count++; if (offenders.length < 100) offenders.push(`"${row.company_name}" — ${r}`); } }
     if (count > 0) substanceFail++;
     substanceLines.push(`  [${count === 0 ? 'PASS' : 'FAIL'}] ${check.name.padEnd(48)} violations: ${count}`);
     for (const o of offenders) substanceLines.push(`         - ${o}`);

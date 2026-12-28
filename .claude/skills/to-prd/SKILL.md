@@ -4,8 +4,7 @@ description: >
   Generate a PRD by synthesizing the current conversation context and codebase
   understanding — no interview, just write up what is already known. Optionally
   publish to the project issue tracker with a ready-for-agent label. Use when
-  the user wants to convert the running conversation into a tracked PRD, or
-  needs the inverse direction of /prd-parser (which parses an existing PRD).
+  the user wants to convert the running conversation into a tracked PRD.
 type: workflow
 allowed-tools: "Bash Read Grep Glob Write Edit"
 argument-hint: "[optional: issue tracker target, e.g. github | linear | local-file]"
@@ -20,7 +19,7 @@ Turn the current conversation context into a PRD.
 
 **Do NOT interview the user** — synthesize what you already know from the conversation and the codebase. If genuinely critical information is missing, ask ONE consolidated question at the end, not a stream of clarifiers.
 
-For the inverse direction (parsing an existing PRD into structured form), use `/prd-parser`. For breaking the resulting PRD into tracked issues, use `/plan-to-issues` after this skill completes.
+For breaking the resulting PRD into tracked issues, use `/plan-to-issues` after this skill completes.
 
 ---
 

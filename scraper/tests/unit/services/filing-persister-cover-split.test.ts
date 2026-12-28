@@ -38,11 +38,15 @@ function extraction(fresh: number | null, ofs: number | null, extra: Record<stri
 
 async function details(
   ex: FilingExtraction,
-  row: { issueSize: string | null; priceRangeMax: number | null }
+  row: { issueSize: string | null; priceRangeMax: number | null },
+  storedDiscount: string | null = null,
+  prior: unknown = null
 ): Promise<Record<string, unknown>> {
   const upsert = vi.fn(async () => undefined);
+  const chain = { from: () => chain, where: () => chain, limit: async () => [{ discount: storedDiscount }] };
   const deps = {
     ipoRepository: {
+      db: { select: () => chain },
       findById: vi.fn(async () => ({
         id: 'i', companyName: 'X Limited', slug: 'x', segment: 'SME', offeringType: 'IPO', status: 'UPCOMING',
         listingExchanges: ['BSE'], ...row,
@@ -55,7 +59,7 @@ async function details(
     brlmTrackRecord: { upsert: vi.fn(async (r: unknown) => r) },
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
-    fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn(async () => ({})) },
+    fieldSources: { findByField: vi.fn(async () => prior), trackFieldUpdate: vi.fn(async () => ({})) },
     ipoDetailsWriter: { upsert },
   } as unknown as FilingPersisterDeps;
   await persistFilingExtraction('i', ex, { docType: 'RHP', apply: true }, deps);
@@ -97,5 +101,60 @@ describe('filing-persister — fresh / offer for sale split from cover share cou
   it('stores neither leg when only one count was read', async () => {
     const d = await details(extraction(3705600, null), { issueSize: '266800000.00', priceRangeMax: 72 });
     expect(d).not.toHaveProperty('freshIssue');
+  });
+
+  // E-fresh-issue-discount-shriram: shares x price ignores an employee discount.
+  // Shriram Food (RHP cover counts, advert prints fresh 12,079 lakhs) and Svatantra Microfin (13,650 million).
+  it.each([
+    ['Shriram Food', 21200000, 5200000, '1504300000.00', 57, '5.00'],
+    ['Svatantra Microfin', 124200909, 68181816, '21150000000.00', 110, '10.00'],
+  ])('%s: with a stored discount and both legs, computes neither leg', async (_n, f, o, issueSize, cap, discount) => {
+    const d = await details(extraction(f, o), { issueSize, priceRangeMax: cap }, discount);
+    expect(d).not.toHaveProperty('freshIssue');
+    expect(d).not.toHaveProperty('ofsIssue');
+  });
+
+  it('honours a discount the document itself states', async () => {
+    const d = await details(extraction(21200000, 5200000, { employee_discount: 5 }), { issueSize: '1504300000.00', priceRangeMax: 57 });
+    expect(d).not.toHaveProperty('freshIssue');
+    expect(d).not.toHaveProperty('ofsIssue');
+  });
+
+  it('keeps shares x price when there is no discount (Shriram numbers)', async () => {
+    const d = await details(extraction(21200000, 5200000), { issueSize: '1504300000.00', priceRangeMax: 57 }, null);
+    expect(d.freshIssue).toBe('1208400000');
+    expect(d.ofsIssue).toBe('296400000');
+  });
+
+  it.each([
+    ['fresh', 1000000, 0, 'freshIssue', 'ofsIssue'],
+    ['offer for sale', 0, 1000000, 'ofsIssue', 'freshIssue'],
+  ])('with a discount and only a %s leg, that leg is the printed issue size', async (_l, f, o, whole, nil) => {
+    const d = await details(extraction(f, o), { issueSize: '99900000.00', priceRangeMax: 100 }, '10.00');
+    expect(d[whole]).toBe('99900000');
+    expect(d[nil]).toBe('0');
+  });
+
+  it('does not write an offer for sale worked out from its share count when there is a discount', async () => {
+    const d = await details(extraction(null, null, { ofs_shares: 5200000 }), { issueSize: '1504300000.00', priceRangeMax: 57 }, '5.00');
+    expect(d).not.toHaveProperty('ofsIssue');
+  });
+
+  it('takes the total the document prints over the stored size for a single discounted leg', async () => {
+    const d = await details(extraction(1000000, 0, { total_offer_amount_at_cap: 995 }), { issueSize: '99900000.00', priceRangeMax: 100 }, '10.00');
+    expect(d.freshIssue).toBe('99500000');
+  });
+
+  it('writes no leg when the only size is shares x price and there is a discount', async () => {
+    const d = await details(extraction(1000000, 0), { issueSize: '100000000.00', priceRangeMax: 100 }, '10.00');
+    expect(d).not.toHaveProperty('freshIssue');
+    expect(d).not.toHaveProperty('ofsIssue');
+  });
+
+  it('never replaces the amounts a prospectus stated with worked-out ones from the RHP', async () => {
+    const prior = { source: 'DRHP', dataLineage: { docType: 'PROSPECTUS', documentId: 'p1' } };
+    const d = await details(extraction(3705600, 902400), { issueSize: '331800000.00', priceRangeMax: 72 }, null, prior);
+    expect(d).not.toHaveProperty('freshIssue');
+    expect(d).not.toHaveProperty('ofsIssue');
   });
 });

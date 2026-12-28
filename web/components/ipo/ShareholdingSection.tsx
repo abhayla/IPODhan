@@ -37,7 +37,7 @@ export function showPromoterSection(input: {
   return input.hasPromoterHolding && !isCompleteShareholding(input.shareholding);
 }
 
-export function ShareholdingSection({ rows }: { rows: ShareholdingRowView[] }) {
+export function ShareholdingSection({ rows, fixedPrice = false }: { rows: ShareholdingRowView[]; fixedPrice?: boolean }) {
   if (!isCompleteShareholding(rows)) return null;
   const ordered = [...rows].sort((a, b) => Number(a.holderClass.startsWith('Public')) - Number(b.holderClass.startsWith('Public')));
   return (
@@ -65,7 +65,7 @@ export function ShareholdingSection({ rows }: { rows: ShareholdingRowView[] }) {
           </tbody>
         </table>
         <p className="mt-3 text-xs text-muted-foreground">
-          From the offer document. &quot;After&quot; assumes the issue is priced at the top of the band.
+          From the offer document.{fixedPrice ? '' : ' "After" assumes the issue is priced at the top of the band.'}
         </p>
       </CardContent>
     </Card>
