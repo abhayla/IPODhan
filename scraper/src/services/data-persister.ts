@@ -1381,7 +1381,7 @@ export interface PostListingPriceWriteRepo {
 
 /** The price write also needs the dropped-field report (§9.2 item 19, OD-131). */
 export interface PostListingPriceHoldRepo extends PostListingPriceWriteRepo {
-  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: RepositoryDoorOption & { claim?: WriteClaim }) => Promise<{ dropped: string[] }>;
+  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: RepositoryDoorOption & { claim?: WriteClaim; writeTogether?: readonly string[] }) => Promise<{ dropped: string[] }>;
 }
 
 /**
@@ -1493,6 +1493,7 @@ export function storedAsOfInstant(value: unknown): Date | null {
  *   confirmed — same price, newer as-of: only `currentPriceUpdatedAt` moves, because §2.1
  *               "Label" shows the price "with the timestamp it was read at"; one provenance row.
  *   updated   — a new price: both columns, one provenance row each.
+ * An admin hold on either column keeps both (`writeTogether`): the time always belongs to the price shown.
  */
 export async function writePostListingPrice(params: {
   ipoRepository: PostListingPriceHoldRepo;
@@ -1521,7 +1522,7 @@ export async function writePostListingPrice(params: {
   const set: Record<string, unknown> = samePrice ? { currentPriceUpdatedAt: asOf } : { currentPrice: rounded, currentPriceUpdatedAt: asOf };
   // OD-131 + §9.2 item 19: an admin-held price column was not written; it gets no NSE/BSE provenance row.
   // D48: the price is the exchange's own answer; the gate wants its page and the exchange's own as-of instant.
-  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { door: 'ipo-repository.update:fill', claim: webClaim(source, exchangeSiteUrl(source), asOf) });
+  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { door: 'ipo-repository.update:fill', claim: webClaim(source, exchangeSiteUrl(source), asOf), writeTogether: POST_LISTING_PRICE_COLUMNS });
   const writtenFields = Object.keys(set).filter((f) => !dropped.includes(f));
   if (writtenFields.length === 0) return { outcome: 'unchanged', written: [], fieldSources: [] };
   const tracked: string[] = [];
