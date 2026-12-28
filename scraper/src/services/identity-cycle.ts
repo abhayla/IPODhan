@@ -4,6 +4,7 @@ import { extractCoverText } from './pdf-cover-text.js';
 import { coverNamesCompany } from './document-download-verifier.js';
 import { collectReportPagesFor, type IdentityCycleDeps } from './identity-cycle-types.js';
 import { recheckHolds, syncHolds } from './identity-holds-job.js';
+import { runListingDebutKeyFill } from './listing-debut-key.js';
 import { keyFillReportLookbackDays, runBseKeyFill, runEarlyRowRecorder, runKeyLookupShadow } from './identity-daily.js';
 import { loadIdentityRules, sqlRows, type IdentityDb } from './identity-db.js';
 import { sql } from 'drizzle-orm';
@@ -71,6 +72,11 @@ export async function runIdentityCycle(deps: IdentityCycleDeps): Promise<Identit
     ok = (await part('bse-key-fill', async () => {
       const result = await runBseKeyFill(deps.db, deps.redis, rules, scrips, pages, deps.today, deps.fetchTrustUnits, nseRows);
       if (result.sourceError) { errors.push(`identity bse-key-fill: ${result.sourceError}`); ok = false; }
+      return result;
+    })) && ok;
+    ok = (await part('debut-key-fill', async () => {
+      const result = await runListingDebutKeyFill(deps.db, deps.redis, { master: scrips, nseRows }, deps.today, deps.fetchDailyFile);
+      if (result.sourceError) { errors.push(`identity debut-key-fill: ${result.sourceError}`); ok = false; }
       return result;
     })) && ok;
     ok = (await part('key-lookup-shadow', () => runKeyLookupShadow(deps.db, rules, deps.today, {
