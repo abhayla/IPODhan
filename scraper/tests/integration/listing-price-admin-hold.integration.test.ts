@@ -6,6 +6,24 @@ import { listingDayWriter, loadListingDayRows } from '../../src/services/listing
 import { runListingDayPrices, selectListingDayCandidates } from '../../src/scrapers/listing-day-price-step';
 import type { DailyFileRead, DailyRow, Exchange } from '../../src/services/listing-day-price';
 import { createNoopRedisClient } from '../../scripts/lib/repair-tool';
+import { updateListingPerformance } from '../../src/scrapers/listing-performance-updater';
+
+const net = vi.hoisted(() => ({ rows: [] as unknown[], file: 'absent' as 'absent' | unknown[], sent: [] as string[] }));
+vi.mock('../../src/scrapers/chittorgarh-listing-scraper.js', () => ({ fetchChittorgarhListingRows: async () => net.rows }));
+vi.mock('../../src/scrapers/chittorgarh-detail-sector.js', () => ({ fetchChittorgarhDetailHtml: async () => { throw new Error('no network in tests'); } }));
+vi.mock('../../src/scrapers/exchange-daily-file.js', () => ({
+  fetchDailyFile: async (exchange: string) =>
+    net.file === 'absent'
+      ? { state: 'absent' }
+      : { state: 'ok', url: 'https://example.test/file.csv', rows: (net.file as Array<{ exchange: string }>).filter((r) => r.exchange === exchange) },
+}));
+vi.mock('../../src/scrapers/share-action-step.js', () => ({ runShareActions: async () => ({ skippedDays: [], errors: [] }) }));
+vi.mock('../../src/services/owner-notify.js', () => ({ sendOwnerAlert: async (_s: string, title: string) => { net.sent.push(title); return { sent: true }; } }));
+vi.mock('@ipodhan/shared/cache/redis-client', async () => {
+  const { createNoopRedisClient: noop } = await import('../../scripts/lib/repair-tool');
+  const client = noop();
+  return { getRedisClient: () => client };
+});
 
 /** Row W1-10, D233: the exchange's listing price wins over an admin's; a closing price an admin holds stays. */
 let db: Awaited<ReturnType<typeof getTestDb>>;
@@ -216,5 +234,107 @@ describe.skipIf(!process.env.DATABASE_URL)('the exchange listing price wins over
     await run('d233-noopen');
     expect(await stored('d233-noopen')).toMatchObject({ price: 63, open: 63 });
     expect(alerts).toHaveLength(0);
+  });
+
+  // The whole listing job: the daily-file step, then the report step that has the day-1 close (tester case, 29 Dec).
+  const report = (slug: string) => [{
+    companyName: slug, slug: null, isin: 'INE1OFO01027', bseScripCode: null, nseSymbol: 'HARITIND', listingDate: DAY,
+    issuePrice: 60, listingClose: 90, listingGainPct: null, currentBse: null, currentNse: null, currentGainPct: null,
+  }];
+  const job = async (slug: string, file: 'absent' | DailyRow[]) => {
+    net.rows = report(slug);
+    net.file = file;
+    const result = await updateListingPerformance();
+    expect(result.failures).toBe(0);
+  };
+  const audits = async (slug: string) =>
+    q(sql`SELECT a.old_value AS old, a.new_value AS new FROM audit_logs a JOIN ipos i ON i.id = a.ipo_id WHERE i.slug = ${slug}`);
+  const price = async (slug: string) => (await stored(slug))?.price ?? null;
+  const blankPrice = (slug: string) =>
+    q(sql`UPDATE listing_performance SET listing_price = NULL WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = ${slug})`);
+
+  it.each([
+    ['locked, row with a blank price', { locked: true }],
+    ['price field held blank', { held: ['listingPrice', 'listingOpenPrice'] }],
+  ])('file late then there, %s: the report step writes no price', async (_n, how) => {
+    net.sent.length = 0;
+    await seed({ slug: 'd233-late', price: null, close: null, ...how });
+    await blankPrice('d233-late');
+    await job('d233-late', 'absent');
+    expect(await price('d233-late')).toBeNull();
+    expect(net.sent).toEqual([]);
+  });
+
+  it('file late then there, locked blank: filled from the file, no alert, no audit row', async () => {
+    net.sent.length = 0;
+    await seed({ slug: 'd233-late2', locked: true, price: null, close: null });
+    await blankPrice('d233-late2');
+    await job('d233-late2', 'absent');
+    await job('d233-late2', [fileRow()]);
+    expect(await stored('d233-late2')).toMatchObject({ price: 63, open: 63, close: 59.85 });
+    expect(net.sent).toEqual([]);
+    expect(await audits('d233-late2')).toEqual([]);
+  });
+
+  it('file late, locked IPO with no row: the report step creates none', async () => {
+    await seed({ slug: 'd233-latenorow', locked: true });
+    await q(sql`DELETE FROM listing_performance WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-latenorow')`);
+    await job('d233-latenorow', 'absent');
+    expect(await stored('d233-latenorow')).toBeUndefined();
+  });
+
+  it('does not overwrite a locked IPO stored price with the report close while the file is late', async () => {
+    await seed({ slug: 'd233-oravel', locked: true, price: null, close: null });
+    await q(sql`UPDATE listing_performance SET listing_price = 70 WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-oravel')`);
+    await job('d233-oravel', 'absent');
+    expect(await price('d233-oravel')).toBe(70);
+  });
+
+  it('leaves the report step as it was for an IPO with no lock and no hold', async () => {
+    await seed({ slug: 'd233-freelate', price: null, close: null });
+    await blankPrice('d233-freelate');
+    await job('d233-freelate', 'absent');
+    expect(await price('d233-freelate')).toBe(90);
+  });
+
+  // A row the report step wrote before this fix: a price, no open price, nothing an admin ever saved.
+  it('replaces a report-step value on a locked IPO without naming an admin', async () => {
+    net.sent.length = 0;
+    await seed({ slug: 'd233-old', locked: true, price: null, close: null });
+    await q(sql`UPDATE listing_performance SET listing_price = 970.8 WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-old')`);
+    await run('d233-old');
+    expect(await stored('d233-old')).toMatchObject({ price: 63, open: 63, gain: 5 });
+    expect(alerts).toHaveLength(0);
+    expect(await audits('d233-old')).toEqual([]);
+  });
+
+  it.each([
+    ['an admin field record', sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence)
+        SELECT id, 'listing_performance', 'listingPrice', 'ADMIN'::scraper_source, 100 FROM ipos WHERE slug = 'd233-typed'`],
+    ['a hand-entered row', sql`UPDATE listing_performance SET data_source = 'MANUAL' WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-typed')`],
+  ])('still alerts when %s shows an admin typed the price of a locked IPO', async (_n, mark) => {
+    await seed({ slug: 'd233-typed', locked: true, price: null, close: null });
+    await q(sql`UPDATE listing_performance SET listing_price = 70 WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-typed')`);
+    await q(mark);
+    await run('d233-typed');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].body).toContain('70');
+  });
+
+  it.each([
+    ['a held price', { held: ['listingPrice', 'listingOpenPrice'] }],
+    ['a locked IPO', { locked: true }],
+  ])('marks %s that equals the file as confirmed, so it is not rewritten', async (_n, how) => {
+    await seed({ slug: 'd233-same', price: 63, ...how });
+    await run('d233-same');
+    expect(selectListingDayCandidates(await loadListingDayRows(), '2026-12-28', 45).map((r) => r.slug)).not.toContain('d233-same');
+    expect(await stored('d233-same')).toMatchObject({ price: 63, open: 63 });
+    expect(alerts).toHaveLength(0);
+    expect(await audits('d233-same')).toEqual([]);
+    const holds = await q(sql`SELECT 1 FROM field_protection_metadata p JOIN ipos i ON i.id = p.ipo_id WHERE i.slug = 'd233-same' AND p.is_protected`);
+    expect(holds).toHaveLength('held' in how ? 2 : 0);
+    // An admin who then saves another price is read again.
+    await q(sql`UPDATE listing_performance SET listing_price = 80, listing_open_price = 80 WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-same')`);
+    expect(selectListingDayCandidates(await loadListingDayRows(), '2026-12-28', 45).map((r) => r.slug)).toContain('d233-same');
   });
 });

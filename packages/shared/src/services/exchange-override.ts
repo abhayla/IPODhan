@@ -390,12 +390,44 @@ const DAY_FIGURES = [
   ['close', 'listingClosePrice'],
 ] as const;
 
+/** An admin field record, a hold (released ones too) or an admin's audit row on the listing price. */
+async function adminTouchedListingPrice(db: Db, ipoId: string): Promise<boolean> {
+  const found = await db.execute(sql`
+    SELECT 1 FROM field_sources WHERE ipo_id = ${ipoId}::uuid AND table_name = 'listing_performance'
+       AND field_name IN ('listingPrice', 'listingOpenPrice') AND source = 'ADMIN'
+    UNION ALL SELECT 1 FROM field_protection_metadata WHERE ipo_id = ${ipoId}::uuid AND table_name = 'listing_performance'
+       AND field_name IN ('listingPrice', 'listingOpenPrice')
+    UNION ALL SELECT 1 FROM audit_logs WHERE ipo_id = ${ipoId}::uuid AND table_name IN ('listing_performance', 'listingPerformance')
+       AND (field_name IS NULL OR field_name IN ('listingPrice', 'listingOpenPrice')) AND admin_user <> ${EXCHANGE_OVERRIDE_ACTOR}
+    LIMIT 1`);
+  return found.rows.length > 0;
+}
+
+/**
+ * The daily file agrees with the stored price: recorded on the price's field record without changing who set it.
+ * The value is stored with the mark, so a price saved later is read again.
+ */
+async function confirmListingPrice(db: Db, ipoId: string, source: ExchangeOverrideSource, price: number, tool: string, url: string): Promise<void> {
+  const mark = JSON.stringify({ confirmedBy: source, confirmedValue: price.toFixed(2), confirmedUrl: url });
+  await db
+    .insert(fieldSources)
+    .values({ ipoId, tableName: 'listing_performance', rowKey: '', fieldName: 'listingPrice', source, confidence: 95, dataLineage: JSON.parse(mark), updatedBy: tool } as never)
+    .onConflictDoUpdate({
+      target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName],
+      set: { dataLineage: sql`COALESCE(${fieldSources.dataLineage}, '{}'::jsonb) || ${mark}::jsonb` },
+    });
+}
+
 /**
  * D136 / D233 (OD-384): the exchange's listing price replaces an admin's, whether the admin holds the field or locked
  * the IPO. In one transaction under the `ipos` row lock: release the field holds, then write (the write comes after the
  * release so the database guard sees an unheld value), record the exchange as the source and audit it. The IPO lock
  * stays, and so does every stored value. A lock protects values, not blanks: a locked IPO's blank price, high, low or
  * close is filled here. With no admin hold or lock this does nothing: the normal write path applies.
+ *
+ * On a locked IPO a price with no open price and no trace of an admin is one the report step wrote (the day-1 close):
+ * it is filled over like a blank, so no alert or audit row names an admin who never typed it. A held or locked price
+ * that already equals the file is marked as confirmed, so the daily file is not read for it again.
  */
 export async function applyExchangeListingPrice(db: Db, input: ExchangeListingPriceInput): Promise<ExchangeListingPriceResult> {
   const { ipoId, open, gainPercent, source, url, tool, day } = input;
@@ -417,13 +449,19 @@ export async function applyExchangeListingPrice(db: Db, input: ExchangeListingPr
 
     const found = await tx.execute(sql`
       SELECT listing_price::float8 AS price, listing_open_price::float8 AS open, listing_high_price::float8 AS high,
-             listing_low_price::float8 AS low, listing_close_price::float8 AS close
+             listing_low_price::float8 AS low, listing_close_price::float8 AS close, data_source::text AS data_source
         FROM listing_performance WHERE ipo_id = ${ipoId}::uuid FOR UPDATE`);
-    const stored = found.rows[0] as Record<'price' | 'open' | 'high' | 'low' | 'close', number | null> | undefined;
+    const stored = found.rows[0] as
+      | (Record<'price' | 'open' | 'high' | 'low' | 'close', number | null> & { data_source: string | null })
+      | undefined;
     if (!stored && !state.ipoLocked) return none;
     const oldPrice = Number(stored?.open) > 0 ? Number(stored?.open) : Number(stored?.price) > 0 ? Number(stored?.price) : null;
+    // Every admin save leaves a hand-entered row, a field record, a hold or an audit row.
+    const reportWritten =
+      !!stored && state.ipoLocked && !state.fieldHeld && !(Number(stored.open) > 0) && stored.data_source !== 'MANUAL' &&
+      !(await adminTouchedListingPrice(tx, ipoId));
     // A held blank is an admin's value and is replaced like any other; a blank under a lock alone is only filled.
-    const fillPrice = state.ipoLocked && (!stored || (oldPrice === null && !state.fieldHeld));
+    const fillPrice = state.ipoLocked && (!stored || reportWritten || (oldPrice === null && !state.fieldHeld));
     const replacePrice =
       !fillPrice && !!stored && (oldPrice !== null || state.fieldHeld) && !(Number(stored.price) === open && Number(stored.open) === open);
     const figures: Partial<Record<'listingHighPrice' | 'listingLowPrice' | 'listingClosePrice', string>> = {};
@@ -435,6 +473,9 @@ export async function applyExchangeListingPrice(db: Db, input: ExchangeListingPr
       }
     }
     filled.price = fillPrice;
+    if (!fillPrice && !replacePrice && !!stored && Number(stored.price) === open && Number(stored.open) === open) {
+      await confirmListingPrice(tx, ipoId, source, open, tool, url);
+    }
     if (!fillPrice && !replacePrice && Object.keys(figures).length === 0) return none;
 
     const now = await readDatabaseNow(tx as never);

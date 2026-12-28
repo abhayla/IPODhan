@@ -46,6 +46,16 @@ async function alertReplacedPrice(deps: ListingPriceAlertDeps, ipoId: string, so
 
 export const LISTING_DAY_TOOL = 'listing-day-price';
 
+/** IPOs an admin locked, or whose listing price an admin holds: the report step writes no price on them. */
+export async function loadListingPriceBlockedIds(): Promise<Set<string>> {
+  const rows = sqlRows<{ id: string; held: boolean } & Parameters<typeof scraperWriteBlockedRaw>[0]>(await db.execute(sql`
+    SELECT i.id::text AS id, ${scraperWriteBlockSqlColumns()},
+           EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
+             AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS held
+      FROM ipos i`));
+  return new Set(rows.filter((r) => r.held === true || scraperWriteBlockedRaw(r).locked).map((r) => r.id));
+}
+
 export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
   const rows = sqlRows<Record<string, unknown>>(await db.execute(sql`
     SELECT i.id::text AS id, i.slug, i.company_name AS "companyName", i.offering_type::text AS "offeringType",
@@ -57,6 +67,7 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
            EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
              AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS "adminHeld",
            os.source::text AS "openSource", os.data_lineage->>'tool' AS "openTool",
+           os.data_lineage->>'confirmedBy' AS "confirmedBy", os.data_lineage->>'confirmedValue' AS "confirmedValue",
            cs.source::text AS "closeSource", cs.data_lineage->>'tool' AS "closeTool",
            i.close_date::text AS "closeDate",
            ${scraperWriteBlockSqlColumns()},
@@ -78,7 +89,10 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
     ...r,
     ipoLocked: scraperWriteBlockedRaw(r).locked,
     dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked,
-    fileConfirmedBy: r.openTool === LISTING_DAY_TOOL ? r.openSource : null,
+    fileConfirmedBy:
+      r.openTool === LISTING_DAY_TOOL
+        ? r.openSource
+        : Number(r.confirmedValue) === Number(r.storedListingPrice) ? r.confirmedBy : null,
     closeUnconfirmed: !!r.closeSource && r.closeSource !== 'ADMIN' && r.closeTool !== LISTING_DAY_TOOL,
   })) as unknown as ListingDayCandidate[];
 }

@@ -51,7 +51,7 @@ import { invalidateHistoryCache } from '../services/cache-invalidator.js';
 import { describeDbCause } from '@ipodhan/shared/errors/db-cause';
 import { fetchChittorgarhListingRows } from './chittorgarh-listing-scraper.js';
 import type { StuckIpo } from '../services/listing-reconciliation.js';
-import { planListingPerformanceUpdates } from './listing-performance-plan.js';
+import { planListingPerformanceUpdates, withoutBlockedListingPrices } from './listing-performance-plan.js';
 import { makePageJudge } from '../services/page-link-gate.js';
 import { REPORT_GAP_REASONS, runListingPageFallback, selectPageCandidates, storedRowsWithoutPrice, type PageCandidate } from './listing-page-fallback.js';
 import { fetchChittorgarhDetailHtml } from './chittorgarh-detail-sector.js';
@@ -59,7 +59,7 @@ import logger from '../utils/logger.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { fetchDailyFile } from './exchange-daily-file.js';
 import { LIVE_WINDOW_DAYS, runListingDayPrices, selectListingDayCandidates } from './listing-day-price-step.js';
-import { listingDayWriter, loadListingDayRows } from '../services/listing-day-price-store.js';
+import { listingDayWriter, loadListingDayRows, loadListingPriceBlockedIds } from '../services/listing-day-price-store.js';
 import { runDailyCloses } from './daily-close-step.js';
 import { dailyCloseWriter, loadDailyCloseCandidates } from '../services/daily-close-store.js';
 import { runShareActions } from './share-action-step.js';
@@ -192,7 +192,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     existingRecords = existingPerformanceRecords.length;
 
     // Step 4: decide what to write (pure, unit-tested).
-    const plan = planListingPerformanceUpdates(ipos, listingRows, storedByIpo);
+    let plan = planListingPerformanceUpdates(ipos, listingRows, storedByIpo);
 
     // E-listed-no-price: report 25 no longer reaches IPOs listed before 17 Dec 2025 and never carried some
     // SME rows. An IPO it has no row for, with no price stored anywhere, is read from its own Chittorgarh page.
@@ -212,6 +212,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     plan.records.push(...pageFallback.records);
     const pricedByPage = new Set(pageFallback.records.map((r) => r.ipo.id));
     plan.skipped = plan.skipped.filter((x) => !pricedByPage.has(x.ipoId));
+    plan = withoutBlockedListingPrices(plan, await loadListingPriceBlockedIds(), storedByIpo);
     logger.info(
       {
         candidates: pageCandidates.length,
