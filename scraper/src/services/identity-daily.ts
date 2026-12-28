@@ -33,13 +33,14 @@ export interface KeyRowLite {
 }
 
 /** One exchange's own record of a security. An NSE-only issue has no BSE scrip code (OD-283). */
-export type KeyScrip = Pick<BseScripRow, 'scripCode' | 'name' | 'isin' | 'sourceUrl'> & { exchange?: 'NSE' };
+export type KeyScrip = Pick<BseScripRow, 'scripCode' | 'name' | 'isin' | 'sourceUrl'> & { exchange?: 'NSE'; od?: string };
 
 const NSE_LIST_URL = {
   MAIN: 'https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv',
   SME: 'https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv',
   TRUST: undefined,
 } as const;
+export const nseListUrl = (board: NseMasterRow['board']): string | undefined => NSE_LIST_URL[board];
 
 /** NSE's listed security with the list page's ISIN. Never by name: the ISIN is what the two readings share. */
 export function nseScripFor(rows: readonly NseMasterRow[], listIsin: string | null): KeyScrip | null {
@@ -181,42 +182,50 @@ export async function runBseKeyFill(
       }
       continue;
     }
-    try {
-      const written = await db.transaction(async (tx) => {
-        // Blank means blank at write time, and one ISIN or scrip code belongs to one IPO row.
-        const cur = sqlRows<{ isin: string | null; code: string | null; taken: boolean }>(await tx.execute(sql`
-          SELECT isin, bse_scrip_code AS code,
-                 EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${scrip!.isin || null} OR o.bse_scrip_code = ${scrip!.scripCode || null})) AS taken
-            FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
-        if (!cur) return [];
-        if (cur.taken) { out.refused.push(row.slug); return []; }
-        const blank: Record<string, string> = {};
-        if (patch.bseScripCode && !cur.code) blank.bseScripCode = patch.bseScripCode;
-        if (patch.isin && !cur.isin) blank.isin = patch.isin;
-        if (Object.keys(blank).length === 0) return [];
-        const exchange = scrip!.exchange ?? 'BSE';
-        const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, exchangeKeyFillWriteOptions(BSE_FILL_TOOL, exchange, scrip!.sourceUrl, readAt));
-        const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
-        for (const fieldName of stored) {
-          const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
-            ipoId: row.id, tableName: 'ipos', fieldName, source: exchange, confidence: 95, previousValue: null, incomingValue: blank[fieldName],
-            dataLineage: { tool: BSE_FILL_TOOL, method: exchange === 'NSE' ? 'NSE_EQUITY_LIST' : scrip!.sourceUrl ? 'BSE_BHAVCOPY' : 'BSE_SCRIP_MASTER', scripName: scrip!.name, od: exchange === 'NSE' ? 'OD-283' : 'OD-248' }, updatedBy: BSE_FILL_TOOL,
-          });
-          if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
-        }
-        return stored;
-      });
-      if (written.length === 0) continue;
-      out.filled.push({ slug: row.slug, fields: written });
-      if (redis) {
-        await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
-        await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
-      }
-    } catch (error) {
-      out.failed.push(`${row.slug}: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    await writeExchangeKeys(db, redis, row, scrip!, patch, readAt, out);
   }
   return out;
+}
+
+/** Writes the blank keys one exchange record proves, with provenance, under the row lock; admin holds win. */
+export async function writeExchangeKeys(
+  db: IdentityDb, redis: Redis | null, row: KeyRowLite, scrip: KeyScrip,
+  patch: { bseScripCode?: string; isin?: string }, readAt: Date, out: KeyFillResult
+): Promise<void> {
+  try {
+    const written = await db.transaction(async (tx) => {
+      // Blank means blank at write time, and one ISIN or scrip code belongs to one IPO row.
+      const cur = sqlRows<{ isin: string | null; code: string | null; taken: boolean }>(await tx.execute(sql`
+        SELECT isin, bse_scrip_code AS code,
+               EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${scrip.isin || null} OR o.bse_scrip_code = ${scrip.scripCode || null})) AS taken
+          FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
+      if (!cur) return [];
+      if (cur.taken) { out.refused.push(row.slug); return []; }
+      const blank: Record<string, string> = {};
+      if (patch.bseScripCode && !cur.code) blank.bseScripCode = patch.bseScripCode;
+      if (patch.isin && !cur.isin) blank.isin = patch.isin;
+      if (Object.keys(blank).length === 0) return [];
+      const exchange = scrip.exchange ?? 'BSE';
+      const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, exchangeKeyFillWriteOptions(BSE_FILL_TOOL, exchange, scrip.sourceUrl, readAt));
+      const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
+      for (const fieldName of stored) {
+        const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
+          ipoId: row.id, tableName: 'ipos', fieldName, source: exchange, confidence: 95, previousValue: null, incomingValue: blank[fieldName],
+          dataLineage: { tool: BSE_FILL_TOOL, method: exchange === 'NSE' ? 'NSE_EQUITY_LIST' : scrip.sourceUrl ? 'BSE_BHAVCOPY' : 'BSE_SCRIP_MASTER', scripName: scrip.name, od: scrip.od ?? (exchange === 'NSE' ? 'OD-283' : 'OD-248') }, updatedBy: BSE_FILL_TOOL,
+        });
+        if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
+      }
+      return stored;
+    });
+    if (written.length === 0) return;
+    out.filled.push({ slug: row.slug, fields: written });
+    if (redis) {
+      await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
+      await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
+    }
+  } catch (error) {
+    out.failed.push(`${row.slug}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 export interface LookupReaders {

@@ -62,7 +62,7 @@ export type ListingDayDecision =
 /** Block and institutional windows trade the same ISIN outside the market's open. */
 const NOT_THE_MARKET = new Set(['BL', 'IL']);
 /** As the identity fill: an exchange name proves a key only when it is the same name. */
-const SAME_NAME = 0.97;
+export const SAME_NAME = 0.97;
 const COLUMNS = ['TradDt', 'FinInstrmTp', 'FinInstrmId', 'ISIN', 'TckrSymb', 'SctySrs', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'PrvsClsgPric', 'TtlTradgVol'];
 
 /** "31-Dec-21" (BSE) and "31-DEC-2021" (NSE) of the old files, as an ISO day. */

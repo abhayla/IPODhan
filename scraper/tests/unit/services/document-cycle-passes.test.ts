@@ -1903,7 +1903,8 @@ describe('PR #1472 r1 — item 45 re-read order inside runDocumentCycle', () => 
     }
   };
   const rereadRow = (id: string) => ({
-    id, companyName: id, slug: id, segment: 'MAINBOARD', closeDate: null,
+    // Closed two days ago: inside the D177 re-read window, whether or not the cycle lists it.
+    id, companyName: id, slug: id, segment: 'MAINBOARD', status: 'CLOSED', closeDate: daysAgo(2),
     documentId: `doc-${id}`, type: 'RHP', sha256: `${id}`.padEnd(64, '0'), recordedVersion: null,
   });
   const purgeRow = (id: string, latestExtractedAt: string) => ({
@@ -1950,7 +1951,7 @@ describe('PR #1472 r1 — item 45 re-read order inside runDocumentCycle', () => 
 
   it('never-read live documents keep their slots; the reservation goes to the soonest-purged re-read; out-of-window never joins the fresh pass', async () => {
     // ipo-1 is live (in the cycle) with 2 never-read docs + 1 re-read, files kept until 09-22;
-    // out-1 is outside the window, its files purge NOW (last read 2026-09-01, no close date).
+    // out-1 is outside the live window, its files purge NOW (last read 2026-09-01).
     wire(['ipo-1'], ['ipo-1', 'out-1'], { 'ipo-1': '2026-09-15T00:00:00Z', 'out-1': '2026-09-01T00:00:00Z' });
     const calls: Array<{ id: string; phase?: string }> = [];
     const spawnedBy = phaseAwareMock({ 'ipo-1': { fresh: 2, rereads: 1 }, 'out-1': { fresh: 0, rereads: 2 } }, calls);
@@ -2019,11 +2020,39 @@ describe('E-rhp-missing-upcoming: the cycle offers final documents before the re
   });
 });
 
+describe('D177: the cycle re-reads nothing for an IPO closed over 7 days ago', () => {
+  it('gives it no visit, neither for a filing nor for an anchor report', async () => {
+    storedFileStateMock.mockReturnValue({ kind: 'present' });
+    const old = (id: string, type: string) => ({
+      id, companyName: id, slug: id, segment: 'MAINBOARD', status: 'LISTED', closeDate: daysAgo(8),
+      documentId: `doc-${id}`, type, sha256: id.padEnd(64, '0'), recordedVersion: 'extract_filing.py@2026-09-01', stampable: true,
+    });
+    dbExecuteMock.mockImplementation(async (query: unknown) =>
+      JSON.stringify(query).includes('recordedVersion')
+        ? { rows: [old('oldfiling', 'RHP'), old('oldanchor', 'ANCHOR_ALLOCATION_REPORT')] }
+        : { rows: [candidateRow('ipo-1')] }
+    );
+    const visited: string[] = [];
+    processPendingFilingsMock.mockImplementation(async (ipo: { id: string }) => {
+      visited.push(ipo.id);
+      return {
+        ipoId: ipo.id, considered: 0, extracted: 0, persisted: 0, failed: 0, skipped: [], spawned: 0, skippedBudget: 0,
+        anchorsConsidered: 0, anchorsSpawned: 0, anchorsPersisted: 0, anchorsManualReview: 0, anchorsFailed: 0,
+      };
+    });
+
+    await runDocumentCycle({ budgetMs: 999_999, extractionBudgetMs: 999_999 });
+
+    expect(visited).not.toContain('oldfiling');
+    expect(visited).not.toContain('oldanchor');
+  });
+});
+
 describe('E-anchor-reports-never-reread: a stored anchor report outside the live window is read again', () => {
   it('offers it after the filing passes, on the anchor budget only, with no filing read', async () => {
     const stale = {
       id: 'anc', companyName: 'Anchor Co', slug: 'anc', segment: 'MAINBOARD', status: 'LISTED',
-      openDate: '2026-09-01', closeDate: '2026-09-03', listingDate: '2026-09-08',
+      openDate: daysAgo(12), closeDate: daysAgo(6), listingDate: daysAgo(3),
       documentId: 'doc-anc', type: 'ANCHOR_ALLOCATION_REPORT', sha256: 'a'.repeat(64),
       recordedVersion: 'extract_filing.py@2026-09-01', stampable: true,
     };
