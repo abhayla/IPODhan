@@ -3205,7 +3205,9 @@ export class DataConsolidationService {
       params.tableName === 'ipos' &&
       SAME_IPO_PROOF_FIELDS.has(fieldName) &&
       LIVE_STATUSES.has(String(params.ipoStatus)) &&
-      unprovenExchangeSwap(existingSource, incomingSource, exchangeRevisionProvenFor(ipoId))
+      unprovenExchangeSwap(existingSource, incomingSource, exchangeRevisionProvenFor(ipoId)) &&
+      // OD-144: the plan's rank still replaces a value kept from an exchange that does not list this IPO.
+      !(params.planRankWins && params.listingExchanges?.length && !params.listingExchanges.includes(existingSource))
     ) {
       return this.holdLiveValue({
         ...params, rowKey: params.rowKey ?? '', flag: true,
