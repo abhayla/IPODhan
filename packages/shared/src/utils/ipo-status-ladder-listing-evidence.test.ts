@@ -130,3 +130,19 @@ describe('OD-259 the exchange scrip list holding the issue is evidence once the 
     expect(hasListingEvidence({ ...sobo, listingDateWitnesses: [{ source: 'CHITTORGARH', value: null, outcome: 'LISTED_ON_EXCHANGE' }] })).toBe(false);
   });
 });
+
+// W1-05: inside the re-check window (closed within 7 days) a website date never reads as listed.
+describe.each([
+  ['mainboard', ['NSE', 'BSE']],
+  ['NSE SME', ['NSE']],
+  ['BSE SME', ['BSE']],
+])('listed needs an exchange record, %s', (_segment, exchanges) => {
+  const facts = { listingDate: '2026-12-24', listingDateWitnesses: null, listingPrice: null, openDate: '2026-12-17', closeDate: '2026-12-21', status: 'CLOSED', today: '2026-12-28' };
+  it('a website listing date alone is not a listing', () => {
+    expect(hasListingEvidence({ ...facts, listingDateSource: 'CHITTORGARH' })).toBe(false);
+  });
+  it.each(exchanges)('a %s date or a listing price is', (exchange) => {
+    expect(hasListingEvidence({ ...facts, listingDateSource: exchange })).toBe(true);
+    expect(hasListingEvidence({ ...facts, listingDateSource: 'CHITTORGARH', listingPrice: '101.00' })).toBe(true);
+  });
+});

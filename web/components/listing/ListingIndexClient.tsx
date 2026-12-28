@@ -345,10 +345,12 @@ export function ListingIndexClient({
     searchable: false,
     align: 'right',
     className: 'tabular-nums',
-    render: (v, row) =>
-      (row as IPO & { listingNotConfirmed?: boolean }).listingNotConfirmed
-        ? <span className="text-amber-800">Not confirmed</span>
-        : dateCell(v),
+    render: (v, row) => {
+      if ((row as IPO & { listingNotConfirmed?: boolean }).listingNotConfirmed) return <span className="text-amber-800">Not confirmed</span>;
+      // OD-388: the listed section has no status column, so this cell says why there is no date.
+      if (row.status === 'WITHDRAWN') return <span className="text-amber-800">Withdrawn</span>;
+      return dateCell(v);
+    },
   };
 
   // Column ORDER = value-first (R22 #1): the money column the persona came for
