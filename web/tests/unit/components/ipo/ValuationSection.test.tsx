@@ -128,7 +128,7 @@ describe('ValuationSection', () => {
       expect(container.textContent).toContain('P/E: ₹98 ÷ diluted earnings per share for FY2026.');
     });
 
-    it('does not mark a printed cap P/E as ours (OD-391)', () => {
+    it('does not mark a printed cap P/E as ours (OD-392)', () => {
       const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, pePrinted: true, printedPeFloor: 19.5, peFiscalYear: 2026 }, 98, null);
       const { container } = render(<ValuationSection valuation={shown} faceValue={2} peFiscalYear={2026} />);
 
@@ -137,7 +137,7 @@ describe('ValuationSection', () => {
       expect(container.textContent).not.toContain('P/E: ₹98');
     });
 
-    it('names the advert for a printed P/E without saying only the floor is printed (OD-391)', () => {
+    it('names the advert for a printed P/E without saying only the floor is printed (OD-392)', () => {
       const fromAdvert = { ...printed, pricingEvent: 'PROSPECTUS', peFrom: 'PRICE_BAND_AD', mcapFrom: 'PROSPECTUS' } as typeof printed;
       const shown = shownValuation(fromAdvert, { marketCapCr: 490, peRatio: 20.55, pePrinted: true, printedPeFloor: 19.5, peFiscalYear: 2026 }, 98, null);
       const { container } = render(<ValuationSection valuation={shown} faceValue={2} />);
@@ -146,7 +146,7 @@ describe('ValuationSection', () => {
       expect(container.textContent).not.toContain('P/E at the floor price');
     });
 
-    it('leaves the floor P/E blank when the calculation refused the printed floor (OD-391)', () => {
+    it('leaves the floor P/E blank when the calculation refused the printed floor (OD-392)', () => {
       const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, pePrinted: true }, 98, null);
 
       expect(shown.peAtFloor).toBeNull();

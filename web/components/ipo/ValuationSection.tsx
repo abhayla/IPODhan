@@ -26,7 +26,7 @@ export interface IssueValuation {
   faceValueMultipleCap: string | null;
   /** Set when `mcapAtCap` and `peAtCap` are our calculation at this price, not printed figures. */
   capCalculated?: { priceCap: number | null };
-  /** OD-391: the P/E at the cap is the printed figure, so it is not marked as ours. */
+  /** OD-392: the P/E at the cap is the printed figure, so it is not marked as ours. */
   peCapPrinted?: boolean;
   /** Set when the market cap or P/E row differs from `pricingEvent`'s row. */
   mcapFrom?: string;
