@@ -10,7 +10,7 @@ import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { FieldSourcesRepository, SubscriptionRepository } from '@ipodhan/shared/repositories';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { compactCompanyNameKey } from '@ipodhan/shared/utils/company-name-normalizer';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
@@ -97,7 +97,7 @@ function onlyCategories(plan: { categories: CategoryField[]; values: Record<stri
 /** The filled categories in the shape the subscription check reads. */
 export function categoryRows(plan: { categories: CategoryField[]; values: Record<string, number> }) {
   return CATEGORIES.filter(([times]) => plan.categories.includes(times)).map(([times, offered, bid]) => ({
-    category: times.replace('Subscription', ''), times: plan.values[times], sharesOffered: plan.values[offered], sharesBid: plan.values[bid],
+    category: times.replace('Subscription', '').toUpperCase(), times: plan.values[times], sharesOffered: plan.values[offered], sharesBid: plan.values[bid],
   }));
 }
 
@@ -137,7 +137,8 @@ export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pages
       const fetchedAt = new Date();
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+      // Spacing alone is not another company ("Eco Fuel" / "Ecofuel"); the page judge still has to pass.
+      const own = !!name && compactCompanyNameKey(name) === compactCompanyNameKey(c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       let seconds = REREAD_SECONDS;
       if (!own) {
