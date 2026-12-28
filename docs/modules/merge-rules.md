@@ -1,5 +1,5 @@
 # Merge rules (M-MERGE)
-Brief for threads. Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P4. Read this first, then open only the ranges you need.
+Brief for threads. The module spec (rules, status, pending items) is [on its page](https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1). Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P4. Read this first, then open only the ranges you need.
 
 ## Purpose
 Chooses which source's value wins per field: rank tables per rule set (NSE/BSE x mainboard/SME), linked-field groups, admin overrides and holds.
@@ -16,7 +16,7 @@ D2 D3 D6 D9 D13 D15 D16 D17 D18 D19 D22 D26 D27 D28 D29 D30 D31 D52 D59. Product
 
 ### Added 22-23 Dec
 - D59 (OD-268): subscription by category takes own exchange, other exchange (mainboard), Chittorgarh; freezes on the final table; never falls back to Chittorgarh after an exchange reading. Not built in full.
-- D63 (OD-263): one order per IPO for every field, own exchange first; document-only fields come from RHP then DRHP. Built in PR 2041 behind `ENABLE_RANK_TABLE_ORDER`, off by default.
+- Source order: [module 1 spec, section 1](https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1#1-source-order). The rank tables (D63, OD-263) are built in PR 2041 behind `ENABLE_RANK_TABLE_ORDER`, off by default.
 
 ## Gotchas
 - In composeHeldFieldHooks the exchange hook must run first; the newer-document suggestion runs only while the hold stands (ordering was untested).

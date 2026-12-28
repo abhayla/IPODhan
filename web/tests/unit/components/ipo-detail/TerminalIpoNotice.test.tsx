@@ -35,4 +35,10 @@ describe('TerminalIpoNotice', () => {
     render(<TerminalIpoNotice status="DELISTED" delistedAt="2026-09-20T18:30:00.000Z" />);
     expect(screen.getByRole('status')).toBeInTheDocument();
   });
+
+  it('tells the reader a POSTPONED IPO is not open for applications', () => {
+    render(<TerminalIpoNotice status="POSTPONED" delistedAt={null} />);
+    expect(screen.getByRole('status')).toHaveTextContent(/postponed/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/not open for applications/i);
+  });
 });

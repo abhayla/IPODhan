@@ -263,9 +263,12 @@ export function makeChittorgarhValueFillDeps(args: {
 
   const mark = async (sources: FieldSourcesRepository, c: ValueFillCandidate, tableName: string, rowKey: string, cell: FillCell, fetchedAt: string) => {
     if (cell.value === null) return;
+    // A filing's own figure is recorded as the document's, so the fill never owns or clears it.
     await sources.trackFieldUpdate({
-      ipoId: c.ipoId, tableName, rowKey, fieldName: cell.column, source: 'CHITTORGARH', confidence: 60,
-      dataLineage: { method: CHITTORGARH_FILL_METHOD, value: cell.value, url: c.verifierUrl, fetchedAt },
+      ipoId: c.ipoId, tableName, rowKey, fieldName: cell.column,
+      ...(cell.document
+        ? { source: 'DRHP', confidence: 95, dataLineage: { method: 'FILING_EXTRACTION', docType: cell.document, value: cell.value, fetchedAt } }
+        : { source: 'CHITTORGARH', confidence: 60, dataLineage: { method: CHITTORGARH_FILL_METHOD, value: cell.value, url: c.verifierUrl, fetchedAt } }),
       updatedBy: 'CHITTORGARH_VALUE_FILL',
     } as never);
   };

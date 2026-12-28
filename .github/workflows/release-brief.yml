@@ -1,0 +1,70 @@
+name: Release brief (all release checks, one page)
+run-name: Release brief ${{ inputs.candidate }}
+
+# Runs every check a release needs for one candidate and writes one brief that says GO-READY or names the failing
+# check; the release review (REL) reads that brief. It starts release-preflight.yml, reference-diff-guard.yml and
+# audit-readings.yml and reads their results. It never deploys: deploy-linux.yml stays the only door, with its own gates.
+# A runner cannot read the tracker, so this workflow has no review records and its review check fails: the brief
+# that can say GO-READY is run by the release thread with --reviews (docs/ops/prod-ops-recipes.md).
+# Dispatch with candidate = the sha staging serves and ref = a branch whose head is that sha.
+# It waits on runs of the self-hosted runner, so it runs on a GitHub-hosted runner (waiting there blocks nothing).
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Full sha of the release candidate (staging serves it)'
+        type: string
+        required: true
+      ref:
+        description: 'Branch whose head is the candidate (main or release/prod-<date>)'
+        type: string
+        default: main
+      shadow:
+        description: 'Shadow a release: start no other run; read the runs it made; verdict says "would be"'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-brief
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: write # starts the pre-flight, comparison and audit runs
+
+jobs:
+  brief:
+    name: Release brief
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the change list is read from history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Tools for reading offer documents
+        run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils unzip
+      - name: Build the brief
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate }}
+          REF: ${{ inputs.ref }}
+          SHADOW: ${{ inputs.shadow }}
+        run: |
+          set -uo pipefail
+          args=(--candidate "$CANDIDATE" --ref "$REF" --out release-brief)
+          [ "$SHADOW" = "true" ] && args+=(--shadow)
+          code=0
+          node scripts/ci/release-brief.mjs "${args[@]}" || code=$?
+          [ -f release-brief/brief.md ] && head -c 900000 release-brief/brief.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-brief-${{ inputs.candidate }}
+          path: release-brief/
+          if-no-files-found: ignore
+          retention-days: 30

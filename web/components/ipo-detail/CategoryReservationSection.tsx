@@ -39,6 +39,12 @@ interface CategoryReservationSectionProps {
   designatedExchange?: string | null;
   /** The reader recorded that the offer document prints [●] where the category share counts go. */
   countsBlankInFiling?: boolean;
+  /** The offer document says this offer has no anchor investor portion. */
+  noAnchorPortion?: boolean;
+  /** A fixed-price offer: the book-built anchor sentence does not apply. */
+  fixedPrice?: boolean;
+  /** The anchor block is "not applicable" (OD-356): only then is it said that there is no anchor round. */
+  anchorNotApplicable?: boolean;
   /** SME only: the portion the categories below do not include. */
   marketMakerShares?: number | null;
   /** Which application rule this issue follows (board and issue date). */
@@ -125,6 +131,9 @@ export function CategoryReservationSection({
   allocationPct = null,
   designatedExchange = null,
   countsBlankInFiling = false,
+  noAnchorPortion = false,
+  fixedPrice = false,
+  anchorNotApplicable = false,
   marketMakerShares = null,
   category: applicationCategory = 'retail',
   niiMaxAllottees = null,
@@ -135,6 +144,13 @@ export function CategoryReservationSection({
   const allocationEntries = allocationPct
     ? Object.entries(allocationPct).filter(([, v]) => Number.isFinite(v))
     : [];
+  // A fixed-price offer splits into individual and other investors. Where a QIB figure is printed, the
+  // categories are shown as printed instead.
+  const twoWaySplit =
+    fixedPrice &&
+    !((reservationData?.qibSharesOffered ?? 0) > 0) &&
+    !allocationEntries.some(([key]) => key.toLowerCase() === 'qib');
+  const otherName = twoWaySplit ? 'Other Investors' : ALLOCATION_LABELS.nii;
 
   // Don't render if there is nothing at all to show. W-151: `reservationData`
   // is now an object of nulls for every IPO whose filing was persisted without
@@ -162,14 +178,16 @@ export function CategoryReservationSection({
 
   if (reservationData && reservationData.niiSharesOffered !== null && reservationData.niiSharesOffered > 0) {
     categories.push({
-      name: 'Non-Institutional Investors (NII)',
+      name: otherName,
       sharesOffered: reservationData.niiSharesOffered,
       allotteesText: niiMaxAllottees
         ? [`sNII ${formatNumber(niiMaxAllottees.small)}*`, `bNII ${formatNumber(niiMaxAllottees.big)}*`]
         : niiAllotteesUnconfirmed
           ? ['Not confirmed yet']
           : undefined,
-      description: wording.niiNote,
+      description: twoWaySplit
+        ? 'Individuals applying for more than the minimum, companies, institutions and other investors'
+        : wording.niiNote,
     });
   }
 
@@ -249,7 +267,11 @@ export function CategoryReservationSection({
                   {allocationEntries.map(([key, value]) => (
                     <tr key={key} className="border-b last:border-0">
                       <td className="px-1.5 py-[7px] font-medium">
-                        {key.toLowerCase() === 'retail' ? wording.individual : ALLOCATION_LABELS[key.toLowerCase()] ?? key.toUpperCase()}
+                        {key.toLowerCase() === 'retail'
+                          ? wording.individual
+                          : key.toLowerCase() === 'nii'
+                            ? otherName
+                            : ALLOCATION_LABELS[key.toLowerCase()] ?? key.toUpperCase()}
                       </td>
                       <td className="px-1.5 py-[7px] text-right font-semibold text-primary">
                         {`${allocationBound(allocationPct ?? {}, key)}${Number(value).toFixed(2)}%`}
@@ -264,7 +286,7 @@ export function CategoryReservationSection({
           {allocationEntries.length > 0 && categories.length === 0 && (
             <p className="text-xs text-muted-foreground">
               {countsBlankInFiling
-                ? 'The offer document leaves the share counts for institutional and non-institutional investors blank, to be filled in after the issue price is fixed.'
+                ? `The offer document leaves the share counts for ${twoWaySplit ? 'each category' : 'institutional and non-institutional investors'} blank, to be filled in after the issue price is fixed. Maximum allottees are worked out from those counts, so they are blank until then.`
                 : 'Share counts for each category are not available yet.'}{' '}
               The split above is the percentage of the net offer printed in the offer document or price band advertisement.
             </p>
@@ -380,8 +402,15 @@ export function CategoryReservationSection({
           {/* Information Note */}
           <div className="text-xs text-muted-foreground border-t pt-4">
             <p>
-              <strong>Note:</strong> Category-wise reservation is as per SEBI guidelines. QIB portion includes
-              anchor investor allocation. Actual allotment may vary based on subscription demand.
+              <strong>Note:</strong> Category-wise reservation is as per SEBI guidelines.{' '}
+              {noAnchorPortion
+                ? 'The offer document says this offer has no anchor investor portion.'
+                : !fixedPrice
+                  ? 'QIB portion includes anchor investor allocation.'
+                  : anchorNotApplicable
+                    ? 'A fixed-price offer has no anchor investor round.'
+                    : ''}{' '}
+              Actual allotment may vary based on subscription demand.
             </p>
           </div>
         </div>

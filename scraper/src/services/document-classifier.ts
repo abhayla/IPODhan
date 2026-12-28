@@ -73,6 +73,16 @@ function isRedHerring(t: string): boolean {
 }
 
 /**
+ * True when a file name marks the ABRIDGED prospectus, a summary that is never the offer document
+ * (F-159 / item 44). A name that joins the filing to it (BSE SME site: `..._DP_and_Abridged_...`)
+ * is the bundle that holds the filing, not the summary.
+ */
+export function isAbridgedSummaryName(fileName: string): boolean {
+  if (!/abridged/i.test(fileName)) return false;
+  return !/(?<![a-z])(dp|drhp|rhp|fp|prospectus)[_ -]*(and|&)[_ -]*abridged/i.test(fileName);
+}
+
+/**
  * Classify a free-text document TITLE or FILE NAME into a `DocumentType`.
  * Returns null when the text names nothing we track (NSE's dataList carries
  * ~35 rows, only ~8 of which are documents).
@@ -161,6 +171,8 @@ export function classifyOfferDocumentCover(coverText: string | null | undefined)
   if (typeof coverText !== 'string') return null;
   const lines = coverText
     .replace(/\([^)]*\)/g, ' ')
+    // SEBI covers print a QR note naming the abridged prospectus; it says nothing about which document this is.
+    .replace(/scan\s+(?:this\s+|the\s+)?qr\s*code\s+to\s+view\s+(?:the\s+)?prospectus\s*(?:&|and)\s*(?:the\s+)?abridged\s+prospectus/gi, ' ')
     .split(/\r?\n/)
     .map((l) => l.toLowerCase().replace(/[_\-.:]+/g, ' ').replace(/\s+/g, ' ').trim())
     .filter((l) => l !== '')

@@ -63,6 +63,7 @@ const RKFAL_FIELDS = {
 
 function makeDeps(stored: { leadManagers?: string[]; registrar?: string } = {}) {
   const replaceForIpo = vi.fn(async () => []);
+  const fillRegistrarContact = vi.fn(async () => undefined);
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({
@@ -79,7 +80,7 @@ function makeDeps(stored: { leadManagers?: string[]; registrar?: string } = {}) 
     financialStatements: { upsert: vi.fn(async (r: unknown) => r), listByIpo: vi.fn(async () => []) },
     ipoValuation: { upsert: vi.fn(async (r: unknown) => r) },
     promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },
-    intermediaries: { replaceForIpo },
+    intermediaries: { replaceForIpo, fillRegistrarContact },
     brlmTrackRecord: { upsert: vi.fn(async (r: unknown) => r) },
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
@@ -97,7 +98,7 @@ function makeDeps(stored: { leadManagers?: string[]; registrar?: string } = {}) 
       ),
     },
   } as unknown as FilingPersisterDeps;
-  return { deps, replaceForIpo };
+  return { deps, replaceForIpo, fillRegistrarContact };
 }
 
 function intermediaryRows(replaceForIpo: ReturnType<typeof vi.fn>): Array<Record<string, unknown>> {
@@ -395,5 +396,60 @@ describe('filing-persister — item 39 cover block', () => {
     expect(listForAdmin).toHaveBeenCalledTimes(1);
     expect((listForAdmin.mock.calls[0] as unknown[])[1]).toBe('tx-1');
     expect(listForAdmin.mock.calls[0][0]).toMatchObject({ source: 'DRHP' });
+  });
+});
+
+describe('filing-persister — the registrar contact of the IPO own document (E-registrar-contact-own-document)', () => {
+  beforeEach(() => upsertIPOMock.mockClear());
+
+  it.each([
+    ['MUFG Intime India Private Limited', 'MUFG Intime India Pvt. Ltd.'],
+    ['MUFG Intime Private Limited', 'MUFG Intime India Private Limited'],
+    ['KFIN TECHNOLOGIES LIMITED', 'KFin Technologies Ltd'],
+  ])('files the contact when the document writes the firm as %s and the column holds %s', async (printed, held) => {
+    const h = makeDeps({ registrar: held });
+    // A price band advert may not write the column (OD-96), so the held spelling stands.
+    const fields = { ...RKFAL_FIELDS, registrar_name: value(printed, 0) };
+    await persistFilingExtraction(IPO_ID, extraction('PRICE_BAND_AD', fields), { docType: 'PRICE_BAND_AD', apply: true }, h.deps);
+    const registrar = intermediaryRows(h.replaceForIpo).find((r) => r.role === 'REGISTRAR');
+    expect(registrar).toMatchObject({ phone: '+91 44 2846 0390', email: 'investor@cameoindia.com' });
+  });
+
+  const receipt = (docType: string, documentId: string, rowKey: string, fieldName: string, v: string) => ({
+    rowKey,
+    fieldName,
+    value: v,
+    document: { documentId, docType, filingDate: null },
+  });
+  const KEY = 'REGISTRAR:cameo corporate services';
+  // The advert printed a list this document does not, so the list is kept and only the contact is filled.
+  const advertList = receipt('PRICE_BAND_AD', 'ad', 'SPONSOR_BANK:other bank', 'name', 'other bank');
+
+  async function filled(docType: string, documentId: string, receipts: unknown[]) {
+    const h = makeDeps({ registrar: 'Cameo Corporate Services Limited' });
+    (h.deps as unknown as { ocrPrecedence: unknown }).ocrPrecedence = {
+      tableReceipts: vi.fn(async () => receipts),
+      documentRef: vi.fn(async () => ({ docType, filingDate: null })),
+    };
+    await persistFilingExtraction(IPO_ID, extraction(docType, RKFAL_FIELDS), { docType, documentId, apply: true }, h.deps);
+    expect(h.replaceForIpo).not.toHaveBeenCalled();
+    return h.fillRegistrarContact;
+  }
+  const contactWritten = (fill: ReturnType<typeof vi.fn>) => (fill.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+
+  it('lets the RHP replace a contact only a DRHP printed, though an advert keeps the list', async () => {
+    const fill = await filled('RHP', 'rhp', [advertList, receipt('DRHP', 'drhp', KEY, 'phone', '+91 44 0000 0000')]);
+    expect(contactWritten(fill)).toMatchObject({ phone: '+91 44 2846 0390', email: 'investor@cameoindia.com' });
+  });
+
+  it('does not let a DRHP write over what the RHP printed', async () => {
+    const fill = await filled('DRHP', 'drhp', [advertList, receipt('RHP', 'rhp', KEY, 'phone', '+91 44 0000 0000')]);
+    expect(contactWritten(fill)).not.toHaveProperty('phone');
+    expect(contactWritten(fill)).toMatchObject({ email: 'investor@cameoindia.com' });
+  });
+
+  it('lets a re-read of the same RHP correct its own number', async () => {
+    const fill = await filled('RHP', 'rhp', [advertList, receipt('RHP', 'rhp', KEY, 'phone', '+91 44 0000 0000')]);
+    expect(contactWritten(fill)).toMatchObject({ phone: '+91 44 2846 0390' });
   });
 });

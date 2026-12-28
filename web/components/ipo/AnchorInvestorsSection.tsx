@@ -72,6 +72,8 @@ function formatAmount(amount: number): string {
   }).format(amount);
 }
 
+const hasType = (investor: IndividualInvestor) => Boolean(investor.type) && investor.type !== 'Unknown';
+
 /**
  * Empty State Component
  */
@@ -125,6 +127,8 @@ export function AnchorInvestorsSection({
   }
 
   const hasInvestorList = investorList && investorList.length > 0;
+  // The exchange letter states a type only for mutual funds; with none known the column is left out.
+  const hasKnownType = Boolean(investorList?.some(hasType));
 
   return (
     <Card>
@@ -218,7 +222,7 @@ export function AnchorInvestorsSection({
                           {lockIn50PercentDate ? formatDate(lockIn50PercentDate) : 'Awaited'}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          (30 days from allotment)
+                          (30 days, counting the allotment day)
                         </p>
                       </div>
                       <div className="space-y-1">
@@ -229,15 +233,15 @@ export function AnchorInvestorsSection({
                           {lockInRemainingDate ? formatDate(lockInRemainingDate) : 'Awaited'}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          (90 days from allotment)
+                          (90 days, counting the allotment day)
                         </p>
                       </div>
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Anchor investors are subject to a lock-in period where 50% of shares
-                    can be sold after 30 days and the remaining 50% after 90 days from
-                    the date of allotment.
+                    is locked for 30 days and the remaining 50% for 90 days, counting
+                    the date of allotment as the first day.
                   </p>
                 </div>
               </div>
@@ -266,7 +270,7 @@ export function AnchorInvestorsSection({
                     <TableHeader>
                       <TableRow>
                         <TableHead className="min-w-[200px]">Investor Name</TableHead>
-                        <TableHead className="min-w-[120px]">Type</TableHead>
+                        {hasKnownType && <TableHead className="min-w-[120px]">Type</TableHead>}
                         <TableHead className="text-right min-w-[120px]">
                           Shares Allocated
                         </TableHead>
@@ -276,7 +280,7 @@ export function AnchorInvestorsSection({
                           </TableHead>
                         )}
                         <TableHead className="text-right min-w-[100px]">
-                          % of Issue
+                          % of anchor portion
                         </TableHead>
                       </TableRow>
                     </TableHeader>
@@ -286,11 +290,15 @@ export function AnchorInvestorsSection({
                           <TableCell className="font-medium">
                             {investor.name}
                           </TableCell>
-                          <TableCell>
-                            <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-primary/10 text-primary">
-                              {investor.type}
-                            </span>
-                          </TableCell>
+                          {hasKnownType && (
+                            <TableCell>
+                              {hasType(investor) && (
+                                <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-primary/10 text-primary">
+                                  {investor.type}
+                                </span>
+                              )}
+                            </TableCell>
+                          )}
                           <TableCell className="text-right font-mono">
                             {formatNumber(investor.shares)}
                           </TableCell>
@@ -335,10 +343,10 @@ export function AnchorInvestorsSection({
               <strong>Note:</strong>{' '}
               {fromExchangeReport
                 ? "Anchor investor data is sourced from the company's anchor allotment details published by stock exchanges."
-                : 'Anchor investor data is from the IPO page on Chittorgarh.'}{' '}
+                : 'These anchor figures are not from the exchange allotment report.'}{' '}
               Anchor allocation helps assess institutional confidence in the IPO.
             </p>
-            <p>Source: {fromExchangeReport ? 'exchange anchor allocation report' : 'Chittorgarh IPO page'}</p>
+            {fromExchangeReport && <p>Source: exchange anchor allocation report</p>}
           </div>
         </div>
       </CardContent>

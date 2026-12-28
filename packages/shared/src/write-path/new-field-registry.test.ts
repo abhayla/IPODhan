@@ -33,11 +33,13 @@ const FIRST_CHECKED = '20261222181438';
 /** Tables added since then that hold no page field, each with why. A new table is listed here or claimed above. */
 const NOT_PAGE_FIELDS: Readonly<Record<string, string>> = {
   document_field_receipts: "what each document printed, with its quote and page; proof for the write check, never shown",
+  document_field_states: "the reader's answer for every field of a document (OD-358), never shown",
   identity_holds: 'identity matching bookkeeping, never shown',
   identity_link_verdicts: 'identity matching bookkeeping, never shown',
   identity_observations: 'identity matching bookkeeping, never shown',
   identity_rules: 'identity matching settings, never shown',
   listing_daily_closes: 'raw daily exchange price rows; the figures shown from them are the price_block field',
+  scraper_logs: 'the scraper run record, monitoring only, never shown',
 };
 
 const unowned = (cols: readonly string[]): string[] =>

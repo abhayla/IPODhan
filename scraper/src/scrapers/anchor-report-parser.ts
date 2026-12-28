@@ -723,6 +723,9 @@ export function namesShareAWord(a: string, b: string): boolean {
         .split(/[^A-Z0-9]+/)
         .filter((w) => w.length >= 4 && !GENERIC_NAME_WORDS.has(w))
     );
+  // The same name, word for word, needs no distinctive word: "ITI MID CAP FUND" has none.
+  const whole = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (whole(a) !== '' && whole(a) === whole(b)) return true;
   const wa = words(a);
   for (const w of words(b)) if (wa.has(w)) return true;
   return false;
