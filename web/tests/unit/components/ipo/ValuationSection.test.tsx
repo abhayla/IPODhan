@@ -206,4 +206,18 @@ describe('ValuationSection caption names the document of each figure', () => {
     const { container } = render(<ValuationSection valuation={shown} faceValue={2} />);
     expect(container.querySelector('p')?.textContent).toBe('As published by the issuer · face value ₹2');
   });
+
+  it('names the advert for the price and the return only it prints', () => {
+    const counts = { ...prospectus, priceFloor: null, priceCap: null };
+    expect(caption([counts, { ...advert, ronwWeighted3y: '46.17' as never }])).toBe(
+      'As published by the issuer in the prospectus; price per share, market cap and P/E at the floor price and weighted average RoNW are from the price band advertisement, except figures marked * · face value ₹2'
+    );
+  });
+
+  it('names only the advert when nothing shown comes from the prospectus', () => {
+    const empty = { ...prospectus, priceFloor: null, priceCap: null, sharesAtFloor: null, sharesAtCap: null };
+    expect(caption([empty, { ...advert, sharesAtCap: '1000000' as never }])).toBe(
+      'As published by the issuer in the price band advertisement, except figures marked * · face value ₹2'
+    );
+  });
 });

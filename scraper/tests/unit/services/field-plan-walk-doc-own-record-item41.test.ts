@@ -13,6 +13,7 @@ import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
 import { buildDocFetcher, decodeReceiptForColumn, type DocFetcherDeps } from '../../../src/services/field-plan-walk-doc-fetcher.js';
 import { walkFieldPlanForIPO, isCreditedAnswer, type FieldPlanWalkDeps } from '../../../src/services/field-plan-walk.js';
 import { computeVerdict } from '../../../src/services/witness-verdict.js';
+import { EXTRACTOR_VERSION } from '../../../src/services/filing-auto-persist.js';
 
 const IPO_ID = '00000000-0000-4000-8000-000000000041';
 const RHP_ID = '00000000-0000-4000-8000-0000000041a1';
@@ -183,6 +184,62 @@ function walkSetup(fetchers: Record<string, unknown>, ranks: string[], field = '
   } as unknown as FieldPlanWalkDeps;
   return { walkDeps, recorded, orchestrator, trackWitnessVerdict, listDocDifferenceForAdmin };
 }
+
+describe('OD-391: after the close a final amount is not replaced by an earlier document (Travelstack)', () => {
+  const fresh = (status: string, type: string) => {
+    const d = deps({ owner: 'CHITTORGARH', manifestDocType: type, docs: [{ ...DOCS[0], type }], receipts: [[RHP_ID, 'ipo_details||freshIssue', '2000000000']], stored: { status, closeDate: status === 'OPEN' ? '2099-01-10' : '2026-12-08', issueSize: '6463700000.00' } });
+    d.ipoDetailsReader = { findByIpoId: vi.fn().mockResolvedValue({ freshIssue: '1987100000.00', issueType: 'BOOK_BUILDING' }) } as any;
+    return buildDocFetcher(d)(IPO_ID, 'ipo_details', '', 'fresh_issue', { ranks: ['DOC', 'CHITTORGARH'] }) as Promise<any>;
+  };
+
+  it("LISTED: the RHP's 'up to' amount is not supplied", async () => {
+    expect(await fresh('LISTED', 'RHP')).toMatchObject({ outcome: 'CHECK_FAILED', transient: true });
+  });
+
+  it('LISTED: the final prospectus is supplied', async () => {
+    expect(await fresh('LISTED', 'PROSPECTUS')).toMatchObject({ outcome: 'SUPPLIED', value: '2000000000' });
+  });
+
+  it('OPEN: the RHP amount is supplied', async () => {
+    expect(await fresh('OPEN', 'RHP')).toMatchObject({ outcome: 'SUPPLIED', value: '2000000000' });
+  });
+});
+
+describe("OD-391: an empty leg of a closed issue beside a kept final amount (Swara Baby)", () => {
+  const fill = (value: string, type: string) => {
+    const d = deps({ owner: null, manifestDocType: type, docs: [{ ...DOCS[0], type }], receipts: [[RHP_ID, 'ipo_details||freshIssue', value]], stored: { status: 'LISTED', closeDate: '2026-12-04', issueSize: '6317100000.00' } });
+    d.ipoDetailsReader = { findByIpoId: vi.fn().mockResolvedValue({ freshIssue: null, ofsIssue: '1816600000.00', issueType: 'BOOK_BUILDING' }) } as any;
+    d.recordedVersionReader = vi.fn(async () => new Map([[RHP_ID, EXTRACTOR_VERSION]]));
+    d.fieldSources = { findByField: vi.fn(async (_i: string, _t: string, column: string) => (column === 'freshIssue' ? null : { source: 'CHITTORGARH', dataLineage: {} })) } as any;
+    return buildDocFetcher(d)(IPO_ID, 'ipo_details', '', 'fresh_issue', { ranks: ['DOC', 'CHITTORGARH'] }) as Promise<any>;
+  };
+
+  it("the RHP's 'up to' amount is not supplied", async () => {
+    expect(await fill('5000000000', 'RHP')).toMatchObject({ outcome: 'CHECK_FAILED', reason: expect.stringContaining('OD-391') });
+  });
+
+  it('the final prospectus fills it', async () => {
+    expect(await fill('4500000000', 'PROSPECTUS')).toMatchObject({ outcome: 'SUPPLIED', value: '4500000000' });
+  });
+});
+
+describe('OD-391: both legs empty beside a final issue size', () => {
+  const fill = (ofs: string) => {
+    const d = deps({ owner: null, manifestDocType: 'RHP', receipts: [[RHP_ID, 'ipo_details||freshIssue', '600000000'], [RHP_ID, 'ipo_details||ofsIssue', ofs]], stored: { status: 'LISTED', closeDate: '2026-12-04', issueSize: '1000000000.00' } });
+    d.ipoDetailsReader = { findByIpoId: vi.fn().mockResolvedValue({ freshIssue: null, ofsIssue: null, issueType: 'BOOK_BUILDING' }) } as any;
+    d.recordedVersionReader = vi.fn(async () => new Map([[RHP_ID, EXTRACTOR_VERSION]]));
+    d.fieldSources = { findByField: vi.fn(async (_i: string, table: string) => (table === 'ipos' ? { source: 'CHITTORGARH', dataLineage: {} } : null)) } as any;
+    return buildDocFetcher(d)(IPO_ID, 'ipo_details', '', 'fresh_issue', { ranks: ['DOC', 'CHITTORGARH'] }) as Promise<any>;
+  };
+
+  it('supplies a leg whose two legs add up to it', async () => {
+    expect(await fill('400000000')).toMatchObject({ outcome: 'SUPPLIED', value: '600000000' });
+  });
+
+  it('keeps it empty when they do not add up', async () => {
+    expect(await fill('900000000')).toMatchObject({ outcome: 'CHECK_FAILED', reason: expect.stringContaining('OD-391') });
+  });
+});
 
 describe('item 41 the real walk over the real DOC fetcher', () => {
   afterEach(() => {

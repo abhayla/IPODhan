@@ -318,11 +318,58 @@ export function ocrValueStaysBlank(args: {
   const kind = args.incomingMark?.sourceText;
   if (kind !== 'OCR' && kind !== 'MIXED') return false;
   if (args.incomingNormalized === null) return false;
-  const opts = { family: args.family, fixedPrice: args.fixedPrice };
-  const best = args.textReceipts.filter(
-    (r) => !args.textReceipts.some((o) => o !== r && decidePlanRowSupersession(r.document, o.document, opts).supersede)
-  );
+  const best = bestTextReceipts(args.textReceipts, { family: args.family, fixedPrice: args.fixedPrice });
   return best.length === 0 || best.some((r) => normalizeReceiptValue(r.value) !== args.incomingNormalized);
+}
+
+/** The text reads no other text read supersedes under the plan-row comparator. */
+function bestTextReceipts(
+  receipts: readonly TextReceipt[],
+  opts: { family: readonly string[]; fixedPrice: boolean }
+): TextReceipt[] {
+  return receipts.filter((r) => !receipts.some((o) => o !== r && decidePlanRowSupersession(r.document, o.document, opts).supersede));
+}
+
+const OFFER_DOCUMENT_TYPES: ReadonlySet<string> = new Set(['RHP', 'PROSPECTUS']);
+/** A market cap is printed to two decimals of the document's unit. */
+const PRINTED_HALF_STEP = 0.005;
+
+export interface PostIssueShareProof {
+  /** Shares after the issue as the OCR page reads them. */
+  sharesPostIssue: number;
+  /** The upper price the IPO row holds, and the one the OCR document itself prints. */
+  priceCap: number | null;
+  documentPriceCap: number | null;
+  /** The market cap the OCR document prints, in rupees, and one unit of the document in rupees. */
+  printedMarketCapRupees: number | null;
+  rupeesPerDocumentUnit: number | null;
+  preIssueReceipts: readonly TextReceipt[];
+  freshIssueReceipts: readonly TextReceipt[];
+  preIssueFamily: readonly string[];
+  freshIssueFamily: readonly string[];
+  fixedPrice: boolean;
+}
+
+/**
+ * OD-383: an OCR-read share count after the issue is proven, to the single share, by the offer document's
+ * text-layer count before the issue plus its fresh issue amount at the upper price, and by the printed
+ * market cap. Any missing input or any difference answers false, so OD-307 keeps holding the value.
+ */
+export function ocrPostIssueSharesProven(args: PostIssueShareProof): boolean {
+  const { sharesPostIssue, priceCap, documentPriceCap, printedMarketCapRupees, rupeesPerDocumentUnit } = args;
+  if (priceCap === null || !(priceCap > 0) || documentPriceCap !== priceCap) return false;
+  if (printedMarketCapRupees === null || rupeesPerDocumentUnit === null) return false;
+  if (Math.abs(sharesPostIssue * priceCap - printedMarketCapRupees) > PRINTED_HALF_STEP * rupeesPerDocumentUnit) return false;
+  const agreed = (receipts: readonly TextReceipt[], family: readonly string[]): number | null => {
+    const offer = receipts.filter((r) => OFFER_DOCUMENT_TYPES.has(r.document.docType));
+    const values = new Set(bestTextReceipts(offer, { family, fixedPrice: args.fixedPrice }).map((r) => Number(r.value)));
+    const [only] = [...values];
+    return values.size === 1 && only > 0 ? only : null;
+  };
+  const before = agreed(args.preIssueReceipts, args.preIssueFamily);
+  const freshRupees = agreed(args.freshIssueReceipts, args.freshIssueFamily);
+  if (before === null || freshRupees === null) return false;
+  return before + Math.floor(freshRupees / priceCap) === sharesPostIssue;
 }
 
 /** One text-layer receipt for a field, with the document that wrote it. */

@@ -22,6 +22,7 @@ export function OverallSubscriptionChart({
   afterClose = false,
   className,
   individualLabel = 'Retail',
+  otherLabel = 'NII',
 }: OverallSubscriptionChartProps) {
   // P3-15 (T-302): "Current ... closes {date}" is present/future-tense framing
   // that is honest only while bidding is genuinely ongoing. Once the IPO has
@@ -71,7 +72,7 @@ export function OverallSubscriptionChart({
       fill: 'var(--chart-2)',
       fillOpacity: 0.08,
       stroke: 'var(--chart-2)',
-      name: 'NII',
+      name: otherLabel,
     });
   }
   if (hasQIB) {
@@ -120,7 +121,7 @@ export function OverallSubscriptionChart({
             <div className="flex items-center justify-between gap-4 text-xs">
               <div className="flex items-center gap-2">
                 <div className="h-2 w-2 rounded-full bg-chart-2" />
-                <span>NII:</span>
+                <span>{otherLabel}:</span>
               </div>
               <span className="font-medium">{formatSubscription(data.NII)}</span>
             </div>

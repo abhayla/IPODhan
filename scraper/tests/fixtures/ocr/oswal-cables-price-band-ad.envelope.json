@@ -1,0 +1,1380 @@
+{
+ "doc_type": "PRICE_BAND_AD",
+ "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+ "pages": 4,
+ "extraction_status": "PARTIAL_OCR",
+ "unit": "millions",
+ "fiscal_years": [
+  2026,
+  2025,
+  2024
+ ],
+ "ocr_pages": [
+  0,
+  1,
+  2,
+  3
+ ],
+ "ocr_render": [
+  {
+   "page": 0,
+   "long_edge_px": 3601,
+   "full_long_edge_px": 3601,
+   "downscaled": false
+  },
+  {
+   "page": 1,
+   "long_edge_px": 3601,
+   "full_long_edge_px": 3601,
+   "downscaled": false
+  },
+  {
+   "page": 2,
+   "long_edge_px": 3601,
+   "full_long_edge_px": 3601,
+   "downscaled": false
+  },
+  {
+   "page": 3,
+   "long_edge_px": 3601,
+   "full_long_edge_px": 3601,
+   "downscaled": false
+  }
+ ],
+ "fields": {
+  "price_band_floor": {
+   "value": 100.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "price_band_ordering",
+    "passed": true,
+    "detail": "100.0 < 106.0 <= 1.2x floor"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "price_band_cap": {
+   "value": 106.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "price_band_ordering",
+    "passed": true,
+    "detail": "100.0 < 106.0 <= 1.2x floor"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "face_value": {
+   "value": 5.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "face_value_positive",
+    "passed": true,
+    "detail": "5.0"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "lot_size": {
+   "value": 141.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "lot_min_application_value",
+    "passed": true,
+    "detail": "lot value 14100.0"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "lot_multiple": {
+   "value": 141.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "lot_multiple_matches_lot",
+    "passed": true,
+    "detail": "141.0 == lot 141.0"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "floor_multiple_of_face": {
+   "value": 20.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "floor_multiple_recomputed",
+    "passed": true,
+    "detail": "100.0/5.0 = 20.0 == 20.0"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "cap_multiple_of_face": {
+   "value": 21.2,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "cap_multiple_recomputed",
+    "passed": true,
+    "detail": "106.0/5.0 = 21.2 == 21.2"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "shares_at_floor": {
+   "value": 30000000.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "shares_x_price_equals_amount",
+    "passed": true,
+    "detail": "3000.00mn ~= 3000.0 (0.0000%)"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "shares_at_cap": {
+   "value": 28301886.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "shares_x_price_equals_amount",
+    "passed": true,
+    "detail": "3000.00mn ~= 3000.0 (0.0000%)"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "fresh_issue_amount": {
+   "value": 3000.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "fresh_issue_amount_consistent",
+    "passed": true,
+    "detail": "3000.0 at both prices"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "ofs_shares": {
+   "value": 12736000.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "ofs_shares_x_price_equals_amount",
+    "passed": true,
+    "detail": "1273.60mn ~= 1273.6 (0.0000%); 1350.02mn ~= 1350.02 (0.0003%)"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "ofs_amount": {
+   "value": 1273.6,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "ofs_shares_x_price_equals_amount",
+    "passed": true,
+    "detail": "1273.60mn ~= 1273.6 (0.0000%); 1350.02mn ~= 1350.02 (0.0003%)"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "ofs_amount_at_cap": {
+   "value": 1350.02,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "ofs_shares_x_price_equals_amount",
+    "passed": true,
+    "detail": "1273.60mn ~= 1273.6 (0.0000%); 1350.02mn ~= 1350.02 (0.0003%)"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "total_offer_shares_at_floor": {
+   "value": 42736000.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "total_offer_size_reconciles",
+    "passed": true,
+    "detail": "fresh + OFS shares at floor: 42736000.0 == 42736000.0; fresh + OFS amount at floor: 4273.6 == 4273.6"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "total_offer_amount_at_floor": {
+   "value": 4273.6,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "total_offer_size_reconciles",
+    "passed": true,
+    "detail": "fresh + OFS shares at floor: 42736000.0 == 42736000.0; fresh + OFS amount at floor: 4273.6 == 4273.6"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "total_offer_shares_at_cap": {
+   "value": 41037886.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "total_offer_size_reconciles",
+    "passed": true,
+    "detail": "fresh + OFS shares at cap: 41037886.0 == 41037886.0"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "shares_monotonic": {
+   "value": true,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "more_shares_at_floor_than_cap",
+    "passed": true,
+    "detail": "30000000.0 > 28301886.0"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "market_cap_at_floor": {
+   "value": 21900.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "post_offer_shares_x_price_equals_market_cap",
+    "passed": true,
+    "detail": "219000000 x band price == 21900.0 million"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "post_offer_shares_at_floor": {
+   "value": 219000000,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "post_offer_shares_x_price_equals_market_cap",
+    "passed": true,
+    "detail": "219000000 x band price == 21900.0 million"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "market_cap_at_cap": {
+   "value": 23034.0,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "post_offer_shares_x_price_equals_market_cap",
+    "passed": true,
+    "detail": "217301886 x band price == 23034.0 million"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "post_offer_shares_at_cap": {
+   "value": 217301886,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "post_offer_shares_x_price_equals_market_cap",
+    "passed": true,
+    "detail": "217301886 x band price == 23034.0 million"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "issue_structure": {
+   "value": "FRESH_AND_OFS",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "issue_structure_from_ofs_row",
+    "passed": true,
+    "detail": "ofs=1273.6"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "weighted_average_ronw": {
+   "value": 25.31,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "ronw_within_plausible_range",
+    "passed": true,
+    "detail": "25.31"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "book_building_regulation": {
+   "value": "6(1)",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "regulation_cited",
+    "passed": true,
+    "detail": "6(1)"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "qib_pct": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "allocation_sums_and_qib_floor",
+    "passed": false,
+    "detail": "check_failed: one or more allocation percentages missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "nii_pct": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "allocation_sums_and_qib_floor",
+    "passed": false,
+    "detail": "check_failed: one or more allocation percentages missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "retail_pct": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "allocation_sums_and_qib_floor",
+    "passed": false,
+    "detail": "check_failed: one or more allocation percentages missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "designated_stock_exchange": {
+   "value": "NSE",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "designated_exchange_known",
+    "passed": true,
+    "detail": "NSE"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "anchor_bid_date": {
+   "value": "2026-12-24",
+   "page": 3,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "timeline_ordering",
+    "passed": true,
+    "detail": "anchor_bid_date=2026-12-24 < open_date=2026-12-28 < close_date=2026-12-30 < refund_date=2027-01-01 < credit_date=2027-01-01"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7687
+  },
+  "open_date": {
+   "value": "2026-12-28",
+   "page": 3,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "timeline_ordering",
+    "passed": true,
+    "detail": "anchor_bid_date=2026-12-24 < open_date=2026-12-28 < close_date=2026-12-30 < refund_date=2027-01-01 < credit_date=2027-01-01"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7687
+  },
+  "close_date": {
+   "value": "2026-12-30",
+   "page": 3,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "timeline_ordering",
+    "passed": true,
+    "detail": "anchor_bid_date=2026-12-24 < open_date=2026-12-28 < close_date=2026-12-30 < refund_date=2027-01-01 < credit_date=2027-01-01"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7687
+  },
+  "basis_of_allotment_date": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "timeline_ordering",
+    "passed": true,
+    "detail": "anchor_bid_date=2026-12-24 < open_date=2026-12-28 < close_date=2026-12-30 < refund_date=2027-01-01 < credit_date=2027-01-01"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "refund_date": {
+   "value": "2027-01-01",
+   "page": 3,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "timeline_ordering",
+    "passed": true,
+    "detail": "anchor_bid_date=2026-12-24 < open_date=2026-12-28 < close_date=2026-12-30 < refund_date=2027-01-01 < credit_date=2027-01-01"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7687
+  },
+  "credit_date": {
+   "value": "2027-01-01",
+   "page": 3,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "timeline_ordering",
+    "passed": true,
+    "detail": "anchor_bid_date=2026-12-24 < open_date=2026-12-28 < close_date=2026-12-30 < refund_date=2027-01-01 < credit_date=2027-01-01"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7687
+  },
+  "listing_date": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "timeline_ordering",
+    "passed": true,
+    "detail": "anchor_bid_date=2026-12-24 < open_date=2026-12-28 < close_date=2026-12-30 < refund_date=2027-01-01 < credit_date=2027-01-01"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "upi_cutoff_time": {
+   "value": "17:00",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "upi_cutoff_parsed",
+    "passed": true,
+    "detail": "17:00"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "rhp_filing_date": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "rhp_filed_before_open",
+    "passed": false,
+    "detail": "check_failed: missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "fiscal_years": {
+   "value": [
+    2026,
+    2025,
+    2024
+   ],
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "fiscal_years_consecutive",
+    "passed": true,
+    "detail": "3 years [2024, 2025, 2026]"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "unit": {
+   "value": "millions",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "unit_not_stated",
+    "passed": true,
+    "detail": "millions"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "pat_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "pat_year_series",
+    "passed": false,
+    "detail": "check_failed: no values"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "dscr_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "row_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "rent_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "row_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "revenue_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "row_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "ebitda_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "row_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "op_cash_flow_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "op_cash_flow_year_series",
+    "passed": false,
+    "detail": "check_failed: no values"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "financial_plausibility_pat_not_above_revenue": {
+   "value": true,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "pat_not_above_revenue",
+    "passed": true,
+    "detail": "not applicable (revenue or PAT missing)"
+   },
+   "state": "VALUE",
+   "source_text": "TEXT"
+  },
+  "financial_plausibility_ebitda_at_least_pat": {
+   "value": true,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "ebitda_at_least_pat",
+    "passed": true,
+    "detail": "not applicable (no profitable year with EBITDA)"
+   },
+   "state": "VALUE",
+   "source_text": "TEXT"
+  },
+  "financial_plausibility_yoy_ratio_within_bounds": {
+   "value": true,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "yoy_ratio_within_bounds",
+    "passed": true,
+    "detail": "MAINBOARD band 0.2x..5.0x \u2014 0 steps within band"
+   },
+   "state": "VALUE",
+   "source_text": "TEXT"
+  },
+  "eps_basic_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "eps_year_series",
+    "passed": false,
+    "detail": "check_failed: no values"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "eps_diluted_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "eps_year_series",
+    "passed": false,
+    "detail": "check_failed: no values"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "eps_sign_matches_pat": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "eps_sign_matches_pat",
+    "passed": false,
+    "detail": "check_failed: no shared years"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "eps_weighted_average": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "weighted_eps_matches_year_series",
+    "passed": false,
+    "detail": "check_failed: weighted EPS: missing series, weights or printed average"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "ronw_by_fy": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "ronw_year_table_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "pe_at_floor": {
+   "value": 65.33,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "pe_ratio_matches_price_band",
+    "passed": true,
+    "detail": "69.25 / 65.33 == 106.0 / 100.0, diluted EPS"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "pe_at_cap": {
+   "value": 69.25,
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "pe_ratio_matches_price_band",
+    "passed": true,
+    "detail": "69.25 / 65.33 == 106.0 / 100.0, diluted EPS"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "financial_basis": {
+   "value": "restated_standalone",
+   "page": 2,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "financial_basis_stated",
+    "passed": true,
+    "detail": "restated_standalone"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7753
+  },
+  "promoter_name": {
+   "value": "Puneet Talera",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "promoter_name_present",
+    "passed": true,
+    "detail": "Puneet Talera"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "promoter_names": {
+   "value": [
+    "Puneet Talera",
+    "Gaurav Talera"
+   ],
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "promoter_names_present",
+    "passed": true,
+    "detail": "['Puneet Talera', 'Gaurav Talera']"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "promoter_selling_shareholders": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "no_promoter_selling_shareholder_table"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "promoter_shares_held": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "one_row_is_not_the_promoters_holding",
+    "passed": false,
+    "detail": "more_than_one_promoter_named"
+   },
+   "state": "REFUSED",
+   "refused_value": 57404226.0,
+   "refused_page": 2,
+   "source_text": "OCR",
+   "ocr_confidence": 0.7753
+  },
+  "promoter_holding_pre_pct": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "one_row_is_not_the_promoters_holding",
+    "passed": false,
+    "detail": "more_than_one_promoter_named"
+   },
+   "state": "REFUSED",
+   "refused_value": 30.37,
+   "refused_page": 2,
+   "source_text": "OCR",
+   "ocr_confidence": 0.7753
+  },
+  "promoter_holding_post_pct_at_cap": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "one_row_is_not_the_promoters_holding",
+    "passed": false,
+    "detail": "more_than_one_promoter_named"
+   },
+   "state": "REFUSED",
+   "refused_value": 26.42,
+   "refused_page": 2,
+   "source_text": "OCR",
+   "ocr_confidence": 0.7753
+  },
+  "promoter_waca": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "promoter_waca_positive",
+    "passed": false,
+    "detail": "check_failed: None"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "waca_last_3y": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "cap_over_waca_equals_printed_multiple",
+    "passed": false,
+    "detail": "check_failed: cap price, WACA or printed multiple missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "cap_multiple_last_3y": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "cap_over_waca_equals_printed_multiple",
+    "passed": false,
+    "detail": "check_failed: cap price, WACA or printed multiple missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "waca_secondary_transactions": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "secondary_transaction_waca_row_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "floor_multiple_of_waca_secondary": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "secondary_transaction_waca_row_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "cap_multiple_of_waca_secondary": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "secondary_transaction_waca_row_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "pre_ipo_placement": {
+   "value": false,
+   "page": 2,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "pre_ipo_placement_stated",
+    "passed": true,
+    "detail": "explicitly stated as none"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7753
+  },
+  "brlm_sebi_regs": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "brlm_reg_numbers_found",
+    "passed": false,
+    "detail": "check_failed: []"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "registrar_sebi_reg": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "registrar_reg_number_found",
+    "passed": false,
+    "detail": "check_failed: None"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "brlm_track_record": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "brlm_rows_reconcile_with_total",
+    "passed": false,
+    "detail": "check_failed: no readable track record"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "brlm_issues_3y_total": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "closed_below_le_total",
+    "passed": false,
+    "detail": "check_failed: missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "brlm_closed_below_total": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "closed_below_le_total",
+    "passed": false,
+    "detail": "check_failed: missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "brlm_sole_manager_sentence": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "brlm_sentence_names_one_manager",
+    "passed": true,
+    "detail": "not stated"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "brlm_combined_record": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "brlm_sentence_names_several_managers",
+    "passed": true,
+    "detail": "no combined figure"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "peer_companies": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "peer_comparison_table_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "industry_peer_pe_average": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "peer_comparison_table_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "compliance_officer": {
+   "value": "Prachi i Saxena",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "compliance_officer_present",
+    "passed": true,
+    "detail": "Prachi i Saxena"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "compliance_officer_phone": {
+   "value": "0141 236 9420",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "phone_fits_column_and_has_enough_digits",
+    "passed": true,
+    "detail": "0141 236 9420"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "compliance_officer_email": {
+   "value": "cs@oswalcables.com",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "email_fits_column_and_is_addressable",
+    "passed": true,
+    "detail": "cs@oswalcables.com"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "cin": {
+   "value": "U31300RJ1971PLC001375",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "cin_matches_mca_pattern",
+    "passed": true,
+    "detail": "U31300RJ1971PLC001375"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "business_description": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "description_within_length",
+    "passed": false,
+    "detail": "check_failed: missing"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "objects_of_offer": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "objects_section_not_in_document"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "concentration_kpis": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "no_concentration_sentence_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "syndicate_members": {
+   "value": [
+    {
+     "name": "Asit C. Mehta Investment Interrmediates Limited and the select locations of the Sub-syndicate Members (as given below)",
+     "role": "SYNDICATE"
+    },
+    {
+     "name": "Anand Rathi Share & Stock Brokers Ltd.",
+     "role": "SUB_SYNDICATE"
+    },
+    {
+     "name": "Asit C. Mehta Investment Interrmediates Ltd.",
+     "role": "SUB_SYNDICATE"
+    },
+    {
+     "name": "Axis Capital Limited",
+     "role": "SUB_SYNDICATE"
+    },
+    {
+     "name": "Centrum Broking",
+     "role": "SUB_SYNDICATE"
+    }
+   ],
+   "page": 3,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "syndicate_member_names_storable",
+    "passed": true,
+    "detail": "5 members"
+   },
+   "state": "VALUE",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7687
+  },
+  "issue_banks": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "no_sponsor_escrow_or_public_issue_bank_line"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "bid_windows": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "submission_of_bids_heading_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "promoter_group_transactions_since_drhp": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "statement_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "litigation_notices": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "section_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "lead_managers": {
+   "value": null,
+   "page": 3,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "lead_managers_block_unresolved"
+   },
+   "state": "MISSED",
+   "source_text": "OCR",
+   "ocr_confidence": 0.7687
+  },
+  "registrar_name": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "registrar_block_unresolved"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "registrar_email": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "registrar_block_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "registrar_phone": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "registrar_block_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "registrar_website": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "registrar_block_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "registrar_contact_person": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "registrar_block_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "company_website": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "company_website_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "company_phone": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "company_phone_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "company_email": {
+   "value": null,
+   "page": null,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "not_extractable",
+    "passed": true,
+    "detail": "company_email_not_found"
+   },
+   "state": "MISSED",
+   "source_text": "TEXT"
+  },
+  "company_address": {
+   "value": "G-8, First and Second Floor, Janpath, Shyam Nagar, Jaipur 302 019, Rajasthan, India",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "address_has_pin",
+    "passed": true,
+    "detail": "registered office with a PIN"
+   },
+   "state": "VALUE",
+   "pages": [
+    0
+   ],
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "company_pincode": {
+   "value": "302019",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "pincode_six_digits",
+    "passed": true,
+    "detail": "302019"
+   },
+   "state": "VALUE",
+   "pages": [
+    0
+   ],
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "company_state": {
+   "value": "Rajasthan",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "state_is_indian",
+    "passed": true,
+    "detail": "Rajasthan"
+   },
+   "state": "VALUE",
+   "pages": [
+    0
+   ],
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  },
+  "company_city": {
+   "value": "Jaipur",
+   "page": 0,
+   "source_doc": "Financial_Express_22.12,.2026_Oswal_Price_Band_ad.pdf",
+   "check": {
+    "name": "city_is_a_place_name",
+    "passed": true,
+    "detail": "Jaipur"
+   },
+   "state": "VALUE",
+   "pages": [
+    0
+   ],
+   "source_text": "OCR",
+   "ocr_confidence": 0.7701
+  }
+ }
+}

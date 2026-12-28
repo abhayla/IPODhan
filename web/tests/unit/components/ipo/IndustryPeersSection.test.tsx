@@ -37,10 +37,12 @@ describe('issuePriceOf', () => {
 });
 
 describe('summarizeIndustryPeers', () => {
-  it('hides under 3 peers', () => {
+  it('shows rows from one peer, medians from three', () => {
     expect(MIN_PEERS).toBe(3);
-    expect(summarizeIndustryPeers(MOCKUP.slice(0, 2))).toBeNull();
-    expect(summarizeIndustryPeers(MOCKUP.slice(0, 3))).not.toBeNull();
+    // OD-352: one or two peers still show as rows, with no median.
+    expect(summarizeIndustryPeers([])).toBeNull();
+    expect(summarizeIndustryPeers(MOCKUP.slice(0, 1))).toMatchObject({ count: 1, peRatio: null, listingDayGain: null });
+    expect(summarizeIndustryPeers(MOCKUP.slice(0, 2))).toMatchObject({ count: 2, peRatio: null, listingDayGain: null });
   });
 
   it('leaves a peer without a verified price or P/E out of that median only', () => {
@@ -70,9 +72,15 @@ describe('summarizeIndustryPeers', () => {
 describe('IndustryPeersSection', () => {
   const props = { sector: 'Other Textile Products', companyName: 'Harit', peRatio: 12.62, listed: false };
 
-  it('renders nothing under 3 peers', () => {
-    const { container } = render(<IndustryPeersSection {...props} peers={MOCKUP.slice(0, 2)} />);
+  it('renders nothing with no peer', () => {
+    const { container } = render(<IndustryPeersSection {...props} peers={[]} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows one peer as a row, counted in the singular, with no median', () => {
+    const { container } = render(<IndustryPeersSection {...props} peers={MOCKUP.slice(0, 1)} />);
+    expect(container.textContent).toContain('1 IPO in this industry listed in the past 12 months.');
+    expect(container.textContent).not.toContain('Median');
   });
 
   it('states the count, the medians and this IPO beside them', () => {
@@ -98,4 +106,14 @@ describe('IndustryPeersSection', () => {
     expect(container.textContent).not.toContain('Median');
     expect(container.textContent).not.toContain('Harit is priced');
   });
+
+  it('says which price the listing-day gain uses and why a current gain can be blank', () => {
+    const { container } = render(
+      <IndustryPeersSection sector="Textiles" companyName="Acme" peRatio={null} listed={false}
+        peers={[{ id: '1', slug: 'a', companyName: 'A', issueSize: null, issuePrice: 100, listingDate: '2026-09-01', peRatio: null, listingDayGain: 5, currentGain: null }]} />
+    );
+    expect(container.textContent).toContain("Listing day is the gain at that day's opening price");
+    expect(container.textContent).toContain('keep for 90 days after listing');
+  });
 });
+

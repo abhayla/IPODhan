@@ -94,7 +94,7 @@ import {
   checkLotBandSebiWindow, checkCorporateActionShape,
   classifyRouteResponse, classifyVerdictLeak, classifyConflictNoiseRatio, checkFreshnessPerType,
   checkPm2EnvHasTz, checkPm2LogSize, pm2ProcessInTzScope, findUnreferencedDefinitions,
-  checkSectorPopulatedPct, checkCronScriptExecutable, checkDeadSourceHasRetireBy, isSourceDead,
+  checkSectorPopulatedPct, checkListedSectorMissing, checkCronScriptExecutable, checkDeadSourceHasRetireBy, isSourceDead,
   checkSegmentPopulatedForIpo, checkSegmentHasProvenance, checkSegmentMatchesDocumentBoard, pickDecidingBoardReceipt, DEAD_SOURCE_MAX_DEGRADED_CYCLES,
   findLiveCrossSourceDisagreements, ORACLE_COMPARABLE_FIELDS, normalizeCompanyKey,
   findLotDisagreements, findMinApplicationDisagreements,
@@ -3178,6 +3178,17 @@ async function checkJ() {
   record('j_sector_populated', 'sector populated for a healthy fraction of real IPOs', sectorViolation ? 'FAIL' : 'PASS',
     sectorViolation || `${populated}/${total}`);
 
+  // Named, not counted: a listed IPO with no industry, after three days for the fill to reach it.
+  const noSector = await q(
+    `SELECT slug FROM ipos WHERE hidden_at IS NULL AND ${REAL_IPO} AND status = 'LISTED' AND (sector IS NULL OR sector = '')
+        AND listing_date BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date - 365 AND (now() AT TIME ZONE 'Asia/Kolkata')::date - 3
+      ORDER BY listing_date DESC, slug`
+  );
+  for (const r of noSector) notify('j_listed_sector_missing', 'P2', r.slug, 'listed IPO with no industry', `"${r.slug}" has no industry, so it is missing from its industry's "Recently listed" block`);
+  const noSectorDetail = checkListedSectorMissing(noSector.slice(0, MAX_OFFENDERS));
+  record('j_listed_sector_missing', 'every IPO listed in the past 12 months has an industry', noSector.length ? 'FAIL' : 'PASS',
+    noSector.length ? `${noSector.length} in all; ${noSectorDetail}` : 'all have one');
+
   // segment NOT NULL for offering_type=IPO — enumerated from the DB, not a hand list
   // Empty string counts, not just NULL — the round-7 P3-7 shape (checker finding).
   const nullSegRows = await q(`SELECT id, company_name, segment FROM ipos WHERE hidden_at IS NULL AND offering_type = 'IPO' AND (segment IS NULL OR btrim(segment::text) = '')`);
@@ -5134,7 +5145,7 @@ async function main() {
   await runCheck(checkK, ['k_step_ledger_silence', 'k_step_consecutive_failures']);
   await runCheck(checkCycleOverrunAudit, ['m_cycle_overrun']);
   await runCheck(checkL, ['l_nse_status_crosscheck']);
-  await runCheck(checkJ, ['j_sector_populated', 'j_segment_not_null', 'j_cron_executable', 'j_dead_source_retire_by']);
+  await runCheck(checkJ, ['j_sector_populated', 'j_listed_sector_missing', 'j_segment_not_null', 'j_cron_executable', 'j_dead_source_retire_by']);
   await runCheck(checkM, ['m_document_state', 'm_blocked_all_age', 'm_outage_stamped_early', 'm_bse_number_never_asked', 'm_found_not_extracted', 'm_not_yet_filed_age', 'm_upcoming_missing_price_band_tracking', 'm_absence_without_evidence', 'm_extract_failed', 'm_extraction_stuck', 'm_live_ipo_has_state', 'j_live_row_without_provenance', 'listed_rotation_stall', 'issuer_ratio_yield', 'prospectus_promoters_peers_yield', 'm_brlm_count', 'm_brlm_nse_provenance', 'm_brlm_children_have_column', 'm_document_type_classifier']);
   await runCheck(checkN, ['m_fix_merged_not_served']);
   await runCheck(checkO, ['m_deploy_failure_open']);

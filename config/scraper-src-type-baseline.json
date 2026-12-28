@@ -32,17 +32,17 @@
   {
     "file": "scraper/src/jobs/financial-data-job.ts",
     "code": "TS2353",
-    "message": "Object literal may only specify known properties, and 'scraperName' does not exist in type '{ status: string; source: string; durationMs: number; id?: string; createdAt?: Date; recordsProcessed?: number; recordsFailed?: number; errorMessage?: string; errorStack?: string; }'."
+    "message": "Object literal may only specify known properties, and 'scraperName' does not exist in type '{ status: string; source: string; durationMs: number; id?: string; createdAt?: Date; recordsProcessed?: number; recordsReturned?: number; recordsFailed?: number; errorMessage?: string; errorStack?: string; }'."
   },
   {
     "file": "scraper/src/jobs/financial-data-job.ts",
     "code": "TS2353",
-    "message": "Object literal may only specify known properties, and 'scraperName' does not exist in type '{ status: string; source: string; durationMs: number; id?: string; createdAt?: Date; recordsProcessed?: number; recordsFailed?: number; errorMessage?: string; errorStack?: string; }'."
+    "message": "Object literal may only specify known properties, and 'scraperName' does not exist in type '{ status: string; source: string; durationMs: number; id?: string; createdAt?: Date; recordsProcessed?: number; recordsReturned?: number; recordsFailed?: number; errorMessage?: string; errorStack?: string; }'."
   },
   {
     "file": "scraper/src/jobs/financial-data-job.ts",
     "code": "TS2353",
-    "message": "Object literal may only specify known properties, and 'scraperName' does not exist in type '{ status: string; source: string; durationMs: number; id?: string; createdAt?: Date; recordsProcessed?: number; recordsFailed?: number; errorMessage?: string; errorStack?: string; }'."
+    "message": "Object literal may only specify known properties, and 'scraperName' does not exist in type '{ status: string; source: string; durationMs: number; id?: string; createdAt?: Date; recordsProcessed?: number; recordsReturned?: number; recordsFailed?: number; errorMessage?: string; errorStack?: string; }'."
   },
   {
     "file": "scraper/src/jobs/objectives-job.ts",

@@ -27,6 +27,12 @@ const getStatusConfig = (status: IPOStatus) => {
       return { color: 'bg-gray-100 text-gray-600', label: 'Closed' };
     case 'LISTED':
       return { color: 'bg-emerald-50 text-emerald-700', label: 'Listed' };
+    case 'WITHDRAWN':
+      return { color: 'bg-red-50 text-red-700', label: 'Withdrawn' };
+    case 'POSTPONED':
+      return { color: 'bg-amber-50 text-amber-800', label: 'Postponed' };
+    case 'DELISTED':
+      return { color: 'bg-red-50 text-red-700', label: 'Delisted' };
     default:
       return { color: 'bg-gray-100 text-gray-600', label: status };
   }

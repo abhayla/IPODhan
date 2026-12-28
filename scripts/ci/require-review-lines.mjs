@@ -10,7 +10,11 @@ import { RANK, TIER_OF_RANK, classifyFiles, safePath } from './review-tiers.mjs'
 
 export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: older PRs pass with a note
 
-const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix'];
+// Row E-paperwork-before-review (D150). The merge gate asks for these only from PRs opened from this moment, so no PR
+// already queued for the 26 or 27 Dec release is blocked. The pre-review script asks for them at once.
+export const PAPERWORK_FROM = '2026-12-28T00:00:00+05:30';
+
+const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix', 'live values'];
 
 // Strips CR, HTML comments and fenced code. Returns {text} or {error} when a comment or fence is left open.
 export function cleanBody(body) {
@@ -29,6 +33,56 @@ export function cleanBody(body) {
   }
   if (fence !== null) return { error: 'unclosed code fence hides the lines after it' };
   return { text: kept.join('\n') };
+}
+
+// A "Self-check" heading or "Self-check:" line with something under or after it (rule R9).
+export function hasSelfCheck(body) {
+  const lines = (cleanBody(body).text ?? '').split('\n');
+  const start = lines.findIndex((l) => /^\s{0,3}(#{1,6}\s*)?(\*\*)?self-check\b/i.test(l));
+  if (start < 0) return false;
+  if (/self-check(\*\*)?\s*:(\*\*)?\s*[^\s*]/i.test(lines[start])) return true;
+  const level = /^\s{0,3}(#{1,6})/.exec(lines[start])?.[1].length ?? 6;
+  for (const line of lines.slice(start + 1)) {
+    const heading = /^\s{0,3}(#{1,6})\s/.exec(line);
+    if (heading && heading[1].length <= level) return false;
+    if (!heading && line.trim()) return true;
+  }
+  return false;
+}
+
+// A data fix states how it fixes (root-cause-first.md): a "fix" title that changes scraper or shared non-test code.
+export function needsFixKind(title, filenames = []) {
+  return /^fix(\(|!|:)/i.test(title ?? '')
+    && filenames.some((f) => /^(scraper\/(src|scripts)|packages\/shared\/src)\//.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
+}
+
+// A data fault once fixed must not return unnoticed (D164, row E-findings-into-specs): a PR that changes the scraper,
+// the write path or a document reader records the case in its module spec, or says why not. The specs are pages
+// (D214), which a diff cannot show, so the PR body names the page it was recorded on.
+export const SPEC_CASE_SINCE = '2026-12-26T12:00:00Z';
+const SPEC_CASE_CODE = /^(scraper\/src\/|scraper\/scripts\/(?:.*\/)?(?!test_)[^/]+\.py$|packages\/shared\/src\/(write-path|repositories)\/)/;
+
+export function needsSpecCase({ body, filenames = [], createdAt }) {
+  const code = filenames.some((f) => SPEC_CASE_CODE.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
+  if (!code) return false;
+  const text = cleanBody(body).text ?? '';
+  if (/^\s{0,3}spec case[ \t]*:[ \t]*(?:none|module [123] page)\b[ \t.,:;\u2013\u2014-]+[A-Za-z0-9]/im.test(text)) return false;
+  // A group PR carries members that each passed this check or were exempt from it.
+  if (/^\s{0,3}group members\s*:/im.test(text)) return false;
+  // PRs already open with a review PASS when the rule arrived are not held back.
+  return !(createdAt && Date.parse(createdAt) < Date.parse(SPEC_CASE_SINCE) && /^\s{0,3}review\s*:\s*PASS\b/im.test(text));
+}
+
+export function paperworkErrors({ body, title, filenames, createdAt }, computed) {
+  const errors = [];
+  if (computed.rank === 2 && !hasSelfCheck(body)) errors.push("tier 1 needs a 'Self-check' section in the PR body (rule R9)");
+  if (needsFixKind(title, filenames) && !/^\s{0,3}fix kind\s*:\s*(LIVE-PATH|REPAIR|BOTH)\b/im.test(cleanBody(body).text ?? '')) {
+    errors.push("a data fix needs the line 'Fix kind: LIVE-PATH | REPAIR | BOTH'");
+  }
+  if (needsSpecCase({ body, filenames, createdAt })) {
+    errors.push("record the case under 'Faults found' on the module's spec page and add 'Spec case: module <1|2|3> page - <case>', or 'Spec case: none - <why>'");
+  }
+  return errors;
 }
 
 // Key must start a line (up to 3 spaces); trailing text after the value is allowed.
@@ -54,6 +108,20 @@ export function parseBody(body) {
   return { lines, errors };
 }
 
+// The script's count for a head, and one waiver line per value on that head:
+// 'Live values run: @ <sha> <N> values need a waiver'
+// 'Live value waived @ <sha>: <as the script printed it> :: <evidence> coordinator (owner) HH:MM IST'
+export function waivedValues(body, headSha) {
+  const text = cleanBody(body).text ?? '';
+  const onHead = (sha) => headSha.toLowerCase().startsWith(sha.toLowerCase());
+  const run = [...text.matchAll(/^\s{0,3}live values run\s*:\s*@\s*([0-9a-f]{7,40})\s+(\d+) values? need a waiver\b/gim)].filter((m) => onHead(m[1]));
+  const lines = [...text.matchAll(/^\s{0,3}live value waived\s*@\s*([0-9a-f]{7,40})\s*:\s*(.+?)\s+::\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/gim)];
+  return {
+    needed: run.length ? Math.max(...run.map((m) => Number(m[2]))) : null,
+    given: new Set(lines.filter((m) => onHead(m[1])).map((m) => m[2].toLowerCase().replace(/\s+/g, ' '))).size,
+  };
+}
+
 function parseValue(key, v) {
   if (key === 'review tier') {
     const m = /^(1|2|exempt)\b/i.exec(v);
@@ -72,10 +140,16 @@ function parseValue(key, v) {
     const m = /^(PASS|SCRIPT)\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
     return m ? { sha: m[2].toLowerCase(), script: m[1].toUpperCase() === 'SCRIPT' } : { bad: v };
   }
+  if (key === 'live values') {
+    const pass = /^PASS\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
+    if (pass) return { sha: pass[1].toLowerCase() };
+    const waived = /^WAIVED\s*@\s*([0-9a-f]{7,40})\s+-\s+(\d+) values?\b.{12,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/i.exec(v);
+    return waived ? { sha: waived[1].toLowerCase(), waived: true, values: Number(waived[2]) } : { bad: v };
+  }
   return v.length >= 20 ? { text: v } : { bad: v };
 }
 
-// computed: {tier, rank}; pr: {body, headSha, createdAt}. Returns {ok, errors, warnings, notes}.
+// computed: {tier, rank}; pr: {body, headSha, createdAt, title, filenames}. Returns {ok, errors, warnings, notes}.
 export function checkBody(pr, computed) {
   const errors = []; const warnings = []; const notes = [];
   if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
@@ -124,6 +198,7 @@ export function checkBody(pr, computed) {
       }
     }
   }
+  if (Date.parse(pr.createdAt) >= Date.parse(PAPERWORK_FROM)) errors.push(...paperworkErrors(pr, computed));
   return { ok: errors.length === 0, errors, warnings, notes };
 }
 
@@ -163,7 +238,7 @@ async function main() {
     files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
     io, { changedFiles: pr.changed_files },
   );
-  const res = checkBody({ body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at }, computed);
+  const res = checkBody({ body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename) }, computed);
   console.log(`Computed review tier: ${computed.tier} (${files.length} files)`);
   const raising = computed.reasons.filter((r) => r.rank === computed.rank && r.rank > 0).slice(0, 20);
   for (const r of raising) console.log(`  ${safePath(r.path)}: ${r.why}`);

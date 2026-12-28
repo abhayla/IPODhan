@@ -7,7 +7,7 @@ Skills live in `core/.claude/skills/<name>/SKILL.md` (or `.claude/skills/<name>/
 | Type | Naming Rule | Example |
 |------|------------|---------|
 | Universal skill | Descriptive kebab-case | `systematic-debugging`, `writing-plans` |
-| Stack-specific skill | Stack prefix + descriptive name | `fastapi-db-migrate`, `android-run-tests` |
+| Stack-specific skill | Stack prefix + descriptive name | `nextjs-dev`, `android-run-tests` |
 | Compound skill | Primary-action + object | `fix-loop`, `request-code-review` |
 
 #### Stack Prefixes

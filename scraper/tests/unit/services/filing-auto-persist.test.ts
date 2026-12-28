@@ -226,6 +226,14 @@ describe('selectPendingFilings — what still needs extracting', () => {
   ];
   const exists = () => true;
 
+  it('never reads a switched-off anchor report (another company\'s, set aside by the repair)', () => {
+    const off = doc({ id: 'off', type: 'ANCHOR_ALLOCATION_REPORT', isActive: false });
+    const on = doc({ id: 'on', type: 'ANCHOR_ALLOCATION_REPORT' });
+    const { pending, skipped } = selectPendingFilings('ipo-1', [off, on], [], { fileExists: exists });
+    expect(pending.map((d) => d.id)).toEqual(['on']);
+    expect(skipped[0]).toContain('switched off');
+  });
+
   it('picks up a stored, never-extracted document', () => {
     const { pending } = selectPendingFilings('ipo-1', [doc()], states, { fileExists: exists });
     expect(pending.map((d) => d.type)).toEqual(['RHP']);
@@ -3167,5 +3175,33 @@ describe('selectPendingFilings — a field switch turned on since the read (OD-3
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+// OD-358: the reader's per-field answers are saved with a completed read, and only then.
+describe('processPendingFilings keeps the reader answers (OD-358)', () => {
+  const answered = (): FilingExtraction => ({
+    ...extraction(),
+    fields: {
+      borrowings: { value: null, state: 'MISSED', check: { passed: true, detail: 'borrowings_not_in_document' } },
+    } as never,
+  });
+
+  it('passes the answers and the reader version with the COMPLETED write', async () => {
+    process.env.ENABLE_FILING_AUTO_PERSIST = 'true';
+    MOCK_FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST = true;
+    const d = deps({ runExtractor: vi.fn(() => ({ ok: true as const, extraction: answered() })) });
+
+    await processPendingFilings(IPO, d);
+
+    expect(d.setDocumentExtractionState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'COMPLETED',
+        fieldAnswers: {
+          readerVersion: EXTRACTOR_VERSION,
+          answers: { borrowings: { s: 'MISSED', r: 'borrowings_not_in_document' } },
+        },
+      })
+    );
   });
 });

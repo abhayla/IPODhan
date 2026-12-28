@@ -848,6 +848,14 @@
       "unverifiableWhen": "scraper_logs table not present"
     },
     {
+      "id": "j_listed_sector_missing",
+      "findingClass": "a listed IPO has no industry, so it silently drops out of the same-industry block on other IPO pages",
+      "round7Findings": [],
+      "failThreshold": "any IPO listed 3 to 365 days ago with a blank sector",
+      "severity": "P2",
+      "unverifiableWhen": "never — always runs against the ipos table"
+    },
+    {
       "id": "j_live_row_without_provenance",
       "findingClass": "a live (UPCOMING/OPEN) ipos row with zero field_sources rows at all — created outside consolidation, invisible to every per-field provenance check, never repaired",
       "round7Findings": [],

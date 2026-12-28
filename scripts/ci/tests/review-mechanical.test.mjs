@@ -1,7 +1,7 @@
 // Self-test of scripts/ci/review-mechanical.mjs (rule independent-review.md R10). Builtins only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prGateRuns, prGatePatterns, ciReading, shaMatches, cutTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages } from '../review-mechanical.mjs';
+import { prGateRuns, prGatePatterns, ciReading, shaMatches, cutTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages, paperworkReading } from '../review-mechanical.mjs';
 
 test('ciReading names every non-green check and every missing required check', () => {
   const r = ciReading([
@@ -130,4 +130,93 @@ test('ciReading: Review lines red on a live draft is expected (row B24); on a re
   assert.deepEqual(ciReading(runs, ['lint', 'Review lines']).bad, ['Review lines: failure']);
   const other = [{ ...runs[0], conclusion: 'failure' }, runs[1]];
   assert.deepEqual(ciReading(other, [], { draft: true }).bad, ['lint: failure']);
+});
+
+const head = 'b'.repeat(40);
+const good = 'Review tier: 1\nTracker row: E-x\n\n## Self-check\n- clock: IST\n\nFix kind: LIVE-PATH\nSpec case: none - no new case\nLive values: PASS @ bbbbbbbbbbbb';
+const reading = (over = {}) => paperworkReading({
+  pr: { body: good, title: 'fix(scraper): x', mergeable: true, head: { sha: head }, ...over.pr },
+  filenames: over.filenames ?? ['scraper/src/a.ts'],
+  computed: { tier: '1', rank: 2, scriptOnly: false, ...over.computed },
+  row: over.row === undefined ? { data: { id: 'E-x', author_model: 'claude-sonnet-5-6' } } : over.row,
+  checkRuns: over.checkRuns ?? [{ name: 'unit', status: 'completed', conclusion: 'success' }, { name: 'Review lines', status: 'completed', conclusion: 'failure' }],
+  statuses: [],
+  required: ['unit'],
+});
+
+test('paperwork passes with a red Review lines check, which cannot be green before the review', () => {
+  assert.deepEqual(reading().bad, []);
+});
+
+test('each paperwork fault is named', () => {
+  const bad = (over) => reading(over).bad.join('; ');
+  assert.match(bad({ pr: { body: good.replace('## Self-check\n- clock: IST\n', '## Self-check\n\n## Other\ntext') } }), /Self-check/);
+  assert.match(bad({ pr: { body: good.replace('Fix kind: LIVE-PATH', '') } }), /Fix kind/);
+  assert.match(bad({ pr: { body: good.replace('Tracker row: E-x', '') } }), /Tracker row/);
+  assert.match(bad({ pr: { body: good.replace('tier: 1', 'tier: 2') } }), /less strict/);
+  assert.match(bad({ row: null }), /tracker row not read/);
+  assert.match(bad({ row: { id: 'E-x' } }), /no author_model/);
+  assert.match(bad({ row: { id: 'E-y', author_model: 'm' } }), /row file is E-y/);
+  assert.match(bad({ pr: { mergeable: false } }), /merge conflict/);
+  assert.match(bad({ checkRuns: [{ name: 'unit', status: 'in_progress', conclusion: null }] }), /unit: in_progress/);
+});
+
+test('a live values waiver needs the run line and one line per value on this head', () => {
+  const by = 'coordinator (owner) 10:00 IST';
+  const sha = 'bbbbbbbbbbbb';
+  const waiver = (n, run, ...values) => `${good.replace(`PASS @ ${sha}`, `WAIVED @ ${sha} - ${n} values, read in the RHP ${by}`)}\n${run}\n`
+    + values.map(([v, at = sha]) => `Live value waived @ ${at}: ${v} :: RHP page 12, offer table row ${by}`).join('\n');
+  const bad = (body) => reading({ pr: { body } }).bad.join('; ');
+  const run = `Live values run: @ ${sha} 2 values need a waiver`;
+  assert.equal(bad(waiver(2, run, ['a ipos.x'], ['a ipos.y'])), '');
+  assert.match(bad(waiver(0, '')), /needs the script's line/);
+  assert.match(bad(waiver(0, run)), /needs 2 values waived/);
+  assert.match(bad(waiver(2, run, ['a ipos.x'], ['A  ipos.X'])), /carries 1/);
+  assert.match(bad(waiver(2, run, ['a ipos.x'], ['a ipos.y', 'aaaaaaaaaaaa'])), /carries 1/);
+});
+
+test('a read or save path change needs the live values line on the exact head', () => {
+  const bad = (body, filenames) => reading({ pr: { body }, filenames }).bad.join('; ');
+  const without = good.replace('\nLive values: PASS @ bbbbbbbbbbbb', '');
+  for (const f of ['scraper/src/services/filing-persister.ts', 'scraper/scripts/extract_filing.py', 'scraper/scripts/persist-filing.ts', 'packages/shared/src/repositories/r.ts', 'packages/shared/src/utils/s.ts']) {
+    assert.match(bad(without, [f]), /live-value-check/, f);
+  }
+  assert.doesNotMatch(bad(without, ['web/app/page.tsx', 'scraper/src/a.test.ts', 'scraper/scripts/test_x.py']), /live-value/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'PASS @ aaaaaaaaaaaa'), undefined), /is not the head/);
+  assert.match(bad(good.replace('PASS @', 'PARTIAL-PASS @'), undefined), /live-value-check/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'CANNOT-JUDGE @ bbbbbbbbbbbb'), undefined), /live-value-check/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - looks fine'), undefined), /live-value-check/);
+  assert.equal(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - 0 values, exchange scraper only, the save step is not reached coordinator (owner) 10:30 IST\nLive values run: @ bbbbbbbbbbbb 0 values need a waiver'), undefined), '');
+});
+
+test('exempt and script-only PRs are not sent to a reviewer', () => {
+  assert.equal(reading({ computed: { tier: 'exempt', rank: 0 } }).review, false);
+  assert.match(reading({ computed: { tier: '2', rank: 1, scriptOnly: true } }).why, /Review: SCRIPT/);
+});
+
+test('a cancelled unexpanded matrix job is superseded only by a green expanded one', () => {
+  const ghost = { name: 'Read (${{ matrix.shard }}/2)', status: 'completed', conclusion: 'cancelled' };
+  assert.equal(ciReading([ghost, { name: 'Read (1/2)', status: 'completed', conclusion: 'success' }]).ok, true);
+  assert.equal(ciReading([ghost, { name: 'unit', status: 'completed', conclusion: 'success' }]).ok, false);
+});
+
+test('a scraper, write path or reader change records its case in a module spec or says why not', () => {
+  const bare = good.replace('\nSpec case: none - no new case', '');
+  const bad = (body, filenames, pr = {}) => reading({ pr: { body, ...pr }, filenames }).bad.join('; ');
+  for (const f of ['scraper/src/a.ts', 'scraper/scripts/extract_filing.py', 'packages/shared/src/write-path/x.ts']) {
+    assert.match(bad(bare, [f]), /Spec case/, f);
+    assert.equal(bad(good, [f]), '', f);
+    assert.equal(bad(`${bare}\nSpec case: module 3 page - Oswal P/E range`, [f]), '', f);
+    assert.match(bad(bare, [f, 'docs/modules/document-reading-spec.md']), /Spec case/, 'the pointer file records nothing');
+  }
+  assert.match(bad(`${bare}\nSpec case: none`, ['scraper/src/a.ts']), /Spec case/, 'a reason is required');
+  assert.match(bad(`${bare}\nSpec case: module 3 page`, ['scraper/src/a.ts']), /Spec case/, 'the case must be named');
+  for (const empty of ['none', 'module 3 page']) assert.match(bad(`${bare}\nSpec case: ${empty}\nReview tier: 1`, ['scraper/src/a.ts']), /Spec case/, `${empty}: the next line is not the reason`);
+  assert.match(bad(`${bare}\n<!-- Spec case: none - hidden -->`, ['scraper/src/a.ts']), /Spec case/);
+  for (const f of ['scraper/tests/a.test.ts', 'scraper/scripts/test_extract.py', 'web/app/page.tsx']) assert.equal(bad(bare, [f]), '', f);
+  assert.equal(bad(`${bare}\nGroup members: #1, #2`, ['scraper/src/a.ts']), '');
+  const passed = `${bare}\nReview: PASS @ ${head.slice(0, 12)}`;
+  assert.equal(bad(passed, ['scraper/src/a.ts'], { created_at: '2026-12-26T08:00:00Z' }), '', 'already open with a PASS');
+  assert.match(bad(passed, ['scraper/src/a.ts'], { created_at: '2026-12-27T08:00:00Z' }), /Spec case/);
+  assert.match(bad(bare, ['scraper/src/a.ts'], { created_at: '2026-12-26T08:00:00Z' }), /Spec case/, 'open without a PASS');
 });

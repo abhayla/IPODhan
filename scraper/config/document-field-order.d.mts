@@ -4,6 +4,8 @@ export interface FieldDocumentRef {
   documentId?: string | null;
   filingDate?: string | Date | null;
 }
+export function noteThirdPartyCopy(documentId: string | null | undefined): void;
+export function isThirdPartyCopy(ref: FieldDocumentRef | null | undefined): boolean;
 export const PRICE_DEPENDENT_ORDER: Readonly<Record<string, number>>;
 export const FINAL_POST_ISSUE_ORDER: Readonly<Record<string, number>>;
 export const FINAL_FILING_ORDER: Readonly<Record<string, number>>;

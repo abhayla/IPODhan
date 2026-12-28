@@ -196,6 +196,9 @@ def _sold_by_promoters(sellers, offer):
     if ofs:
         if not sellers or any(s.get("sharesOffered") is None for s in sellers):
             return None
+        # A type cell that reads "Selling Shareholder" alone does not say the holder is outside the promoter group.
+        if any(s.get("classStated") is False for s in sellers):
+            return None
         # A partial list would leave a promoter's sale out.
         if sum(s["sharesOffered"] for s in sellers) != ofs:
             return None
