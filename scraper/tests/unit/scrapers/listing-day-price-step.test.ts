@@ -27,13 +27,23 @@ describe('selectListingDayCandidates', () => {
       at({ id: 'future', listingDate: '2026-12-30' }),
       at({ id: 'rights', offeringType: 'RIGHTS' }),
       at({ id: 'admin', storedSource: 'MANUAL' }),
-      at({ id: 'admin-held-with-its-day-read', adminHeld: true, storedClose: '193.00' }),
+      at({ id: 'admin-held-confirmed-by-the-file', adminHeld: true, storedOpen: '175.10', storedClose: '193.00', fileConfirmedBy: 'BSE' }),
+      at({ id: 'locked-with-no-price', ipoLocked: true, storedListingPrice: null }),
+      at({ id: 'locked-confirmed', ipoLocked: true, storedOpen: '175.10', fileConfirmedBy: 'BSE' }),
       at({ id: 'confirmed-with-no-exchange-stated', storedOpen: '175.10', fileConfirmedBy: 'NSE', listingExchanges: null }),
     ];
     expect(selectListingDayCandidates(list, '2026-12-23', 45).map((c) => c.id)).toEqual(['due']);
   });
   it('still reads an admin-held row that has no day close, for high, low and close', () => {
     expect(selectListingDayCandidates([at({ id: 'held', adminHeld: true, storedOpen: '200.00' })], '2026-12-23', 45)).toHaveLength(1);
+  });
+  it('reads an admin-held or locked price until the file has confirmed it, so it can replace it (D233)', () => {
+    const list = [
+      at({ id: 'held', adminHeld: true, storedOpen: '200.00', storedClose: '193.00' }),
+      at({ id: 'locked', ipoLocked: true, storedOpen: '200.00' }),
+      at({ id: 'locked-manual', ipoLocked: true, storedSource: 'MANUAL' }),
+    ];
+    expect(selectListingDayCandidates(list, '2026-12-23', 45).map((c) => c.id)).toEqual(['held', 'locked', 'locked-manual']);
   });
   it('the repair (no window) takes the older ones too', () => {
     expect(selectListingDayCandidates([at({ id: 'old', listingDate: '2026-10-01' })], '2026-12-23', null)).toHaveLength(1);

@@ -4,10 +4,45 @@ import type Redis from 'ioredis';
 import { db } from '@ipodhan/shared/db';
 import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
+import { applyExchangeListingPrice, type ExchangeListingPriceResult } from '@ipodhan/shared/services/exchange-override';
+import { getListingPerformanceKey } from '@ipodhan/shared/cache/cache-keys';
+import { listingGain } from '@ipodhan/shared/utils/listing-day';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
-import type { ListingDayCandidate, ListingDayPrice } from '../scrapers/listing-day-price-step.js';
+import type { ListingDayCandidate, ListingDayPrice, ListingDayWritten } from '../scrapers/listing-day-price-step.js';
 import { sqlRows } from './identity-db.js';
 import { webClaim } from './write-source-claims.js';
+import { sendOwnerAlert, type OwnerAlertResult } from './owner-notify.js';
+import { redisClaims } from './live-slot-miss-monitor.js';
+import { logger } from '../utils/logger.js';
+
+export interface ListingPriceAlertDeps {
+  send: (severity: 'P2', title: string, opts: { body?: string; type?: string; dedupeKey?: string }) => Promise<OwnerAlertResult>;
+  isClaimed: (key: string) => Promise<boolean>;
+  claim: (key: string) => Promise<void>;
+}
+
+/** One alert per IPO and pair of values. Never fails the write: the replacement is committed and audited. */
+async function alertReplacedPrice(deps: ListingPriceAlertDeps, ipoId: string, source: string, result: ExchangeListingPriceResult): Promise<void> {
+  const r = result.replaced!;
+  const env = process.env.DEPLOY_SLOT ?? 'unknown-env';
+  const was = r.oldPrice === null ? 'empty' : String(r.oldPrice);
+  const key = `admin-listing-price:${env}:${ipoId}:${was}->${r.newPrice}`;
+  try {
+    if (await deps.isClaimed(key)) return;
+    const out = await deps.send('P2', `[${env}] ${r.companyName}: ${source} replaced the admin's listing price`, {
+      body: `${r.companyName} (${r.slug}): the ${source} daily file says the listing price is ${r.newPrice}; the admin had ${was}. The exchange value is live${result.ipoLocked ? ' and the IPO stays locked' : ''} (D233). Audit row ${r.auditId}.`,
+      type: 'admin-listing-price',
+      dedupeKey: key,
+    });
+    if (!out.sent) {
+      logger.warn({ key, reason: out.reason }, 'D233: admin alert NOT sent; the audit row keeps the change');
+      return;
+    }
+    await deps.claim(key);
+  } catch (error) {
+    logger.warn({ key, error: error instanceof Error ? error.message : String(error) }, 'D233: admin alert step failed; the audit row keeps the change');
+  }
+}
 
 export const LISTING_DAY_TOOL = 'listing-day-price';
 
@@ -41,6 +76,7 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
   // An admin's lock or hide holds the date as well as a hand-set value (OD-102, §9.2 item 23).
   return rows.map((r) => ({
     ...r,
+    ipoLocked: scraperWriteBlockedRaw(r).locked,
     dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked,
     fileConfirmedBy: r.openTool === LISTING_DAY_TOOL ? r.openSource : null,
     closeUnconfirmed: !!r.closeSource && r.closeSource !== 'ADMIN' && r.closeTool !== LISTING_DAY_TOOL,
@@ -48,8 +84,15 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
 }
 
 /** Writes the open (as the listing price), high, low, close and gain; fills a blank ISIN from the same file row. */
-export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Date()) {
-  return async (c: ListingDayCandidate, price: ListingDayPrice): Promise<void> => {
+export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Date(), alerts?: ListingPriceAlertDeps) {
+  const alertDeps = alerts ?? { send: sendOwnerAlert, ...redisClaims(redis as never) };
+  const dropCaches = async (c: ListingDayCandidate): Promise<void> => {
+    await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
+    await redis.del(getListingPerformanceKey(c.id)).catch(() => undefined);
+    await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
+  };
+  return async (c: ListingDayCandidate, price: ListingDayPrice): Promise<ListingDayWritten> => {
+    const nothing = { open: false, close: false };
     const at = readAt();
     const stamp = (repo: FieldSourcesRepository, tableName: string, fieldName: string, value: string, previous: string | null) =>
       repo.trackFieldUpdate({
@@ -78,9 +121,22 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
         return false;
       });
       // An admin hold placed since the read: the price belongs to the day that was not accepted, so nothing is written.
-      if (held) return;
+      if (held) return nothing;
     }
-    if (c.adminHeld) {
+    // D233: an admin's hold or lock does not keep the exchange's listing price out. The gain is worked from the
+    // stored issue price, which is never written here.
+    const released = await applyExchangeListingPrice(db as never, {
+      ipoId: c.id, open: price.open, source: price.exchange, url: price.url, tool: LISTING_DAY_TOOL,
+      gainPercent: Number(c.issuePrice) > 0 ? listingGain(price.open, Number(c.issuePrice)) : price.gainPercent,
+    });
+    if (released.hidden) return nothing;
+    if (released.replaced) await alertReplacedPrice(alertDeps, c.id, price.exchange, released);
+    // A locked IPO keeps every other figure, the close included.
+    if (released.ipoLocked) {
+      if (released.replaced) await dropCaches(c);
+      return { open: !!released.replaced, close: false };
+    }
+    if (released.fieldHeld) {
       const kept = await new ListingPerformanceRepository(db, redis).upsert({
         ipoId: c.id,
         listingHighPrice: price.high.toFixed(2),
@@ -90,9 +146,8 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
         ...(c.movedFrom ? { listingDate: c.listingDate } : {}),
       });
       await confirm('listingClosePrice', price.close, c.storedClose, c.closeSource, kept?.listingClosePrice);
-      await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
-      await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
-      return;
+      await dropCaches(c);
+      return { open: !!released.replaced, close: Number(kept?.listingClosePrice) === price.close };
     }
     const saved = await new ListingPerformanceRepository(db, redis).upsert({
       ipoId: c.id,
@@ -125,7 +180,7 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
         if (!dropped.includes('isin')) await stamp(new FieldSourcesRepository(tx, redis), 'ipos', 'isin', price.isin, null);
       });
     }
-    await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
-    await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
+    await dropCaches(c);
+    return { open: Number(saved?.listingPrice) === price.open, close: Number(saved?.listingClosePrice) === price.close };
   };
 }

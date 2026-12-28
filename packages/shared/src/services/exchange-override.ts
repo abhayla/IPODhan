@@ -26,11 +26,11 @@
  * The alert is NOT sent here: a rolled-back release must not alert. The caller sends it after
  * commit from the returned facts (`scraper/src/services/exchange-override-hook.ts`).
  */
-import { and, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import * as schema from '../db/schema';
-import { auditLogs, fieldProtectionMetadata, fieldSources, ipoDetails } from '../db/schema';
+import { auditLogs, fieldProtectionMetadata, fieldSources, ipoDetails, listingPerformance } from '../db/schema';
 import { createHash } from 'node:crypto';
 import { readDatabaseNow } from '../db/database-clock';
 import { protectionTableName } from './field-hold';
@@ -45,6 +45,7 @@ import {
   type ExchangeBaselineOrigin,
   type ExchangeOverrideSource,
 } from './exchange-override-rule';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from './scraper-write-block';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -353,5 +354,116 @@ export async function applyExchangeOverride(db: Db, input: ExchangeOverrideInput
       exchangeAtSave,
       auditId: audit.id,
     } as const;
+  });
+}
+
+/** The listing price fields an exchange takes back together: the price, its twin and the gain worked from it. */
+const LISTING_PRICE_FIELDS = ['listingPrice', 'listingOpenPrice', 'listingGainPercent'];
+
+export interface ExchangeListingPriceInput {
+  ipoId: string;
+  /** The daily file's opening price on listing day. */
+  open: number;
+  gainPercent: number | null;
+  source: ExchangeOverrideSource;
+  url: string;
+  tool: string;
+}
+
+export interface ExchangeListingPriceResult {
+  /** An admin hid the IPO: nothing may be written. */
+  hidden: boolean;
+  /** An admin locked the IPO: nothing but the listing price may be written. */
+  ipoLocked: boolean;
+  /** An admin holds the listing price field. */
+  fieldHeld: boolean;
+  replaced: { slug: string; companyName: string; oldPrice: number | null; newPrice: number; auditId: string } | null;
+}
+
+/**
+ * D136 / D233 (OD-384): the exchange's listing price replaces an admin's, whether the admin holds the field or locked
+ * the IPO. In one transaction under the `ipos` row lock: release the field holds, then write (the write comes after the
+ * release so the database guard sees an unheld value), record the exchange as the source and audit it. The IPO lock
+ * stays, and so does every other field. With no admin hold or lock this does nothing: the normal write path applies.
+ */
+export async function applyExchangeListingPrice(db: Db, input: ExchangeListingPriceInput): Promise<ExchangeListingPriceResult> {
+  const { ipoId, open, gainPercent, source, url, tool } = input;
+  return db.transaction(async (txRaw) => {
+    const tx = txRaw as unknown as Db;
+    const locked = await tx.execute(
+      sql`SELECT slug, company_name, ${scraperWriteBlockSqlColumns()} FROM ipos WHERE id = ${ipoId}::uuid FOR NO KEY UPDATE`
+    );
+    const ipo = locked.rows[0] as unknown as ({ slug: string; company_name: string } & Parameters<typeof scraperWriteBlockedRaw>[0]) | undefined;
+    const block = scraperWriteBlockedRaw(ipo);
+    const holds = await tx.execute(sql`
+      SELECT field_name FROM field_protection_metadata
+       WHERE ipo_id = ${ipoId}::uuid AND table_name = 'listing_performance' AND is_protected = true`);
+    const held = new Set((holds.rows as Array<{ field_name: string }>).map((r) => r.field_name));
+    const state = { hidden: block.hidden, ipoLocked: block.locked, fieldHeld: held.has('listingPrice') || held.has('listingOpenPrice') };
+    const none = { ...state, replaced: null };
+    if (!ipo || state.hidden || !(state.fieldHeld || state.ipoLocked) || !(open > 0)) return none;
+
+    const found = await tx.execute(sql`
+      SELECT listing_price::float8 AS price, listing_open_price::float8 AS open FROM listing_performance
+       WHERE ipo_id = ${ipoId}::uuid FOR UPDATE`);
+    const stored = found.rows[0] as { price: number | null; open: number | null } | undefined;
+    if (!stored) return none;
+    const oldPrice = Number(stored.open) > 0 ? Number(stored.open) : Number(stored.price) > 0 ? Number(stored.price) : null;
+    // A lock alone keeps a blank blank; a held blank is an admin's value and is replaced like any other.
+    if (oldPrice === null && !state.fieldHeld) return none;
+    if (Number(stored.price) === open && Number(stored.open) === open) return none;
+
+    const now = await readDatabaseNow(tx as never);
+    const newText = open.toFixed(2);
+    const oldText = oldPrice === null ? null : oldPrice.toFixed(2);
+    await tx
+      .update(fieldProtectionMetadata)
+      .set({ isProtected: false, autoProtected: false, editNote: `Released by D233: ${source} listing price is ${newText} (admin had ${oldText ?? 'empty'})`, updatedAt: now })
+      .where(
+        and(
+          eq(fieldProtectionMetadata.ipoId, ipoId),
+          eq(fieldProtectionMetadata.tableName, 'listing_performance'),
+          inArray(fieldProtectionMetadata.fieldName, LISTING_PRICE_FIELDS),
+          eq(fieldProtectionMetadata.isProtected, true)
+        )
+      );
+    await tx
+      .update(listingPerformance)
+      .set({ listingPrice: open, listingOpenPrice: newText, listingGainPercent: gainPercent === null ? null : gainPercent.toFixed(2), lastUpdated: now })
+      .where(eq(listingPerformance.ipoId, ipoId));
+
+    const lineage = { tool, url, method: 'EXCHANGE_OVERRIDE', rule: 'D233', adminValue: oldText, exchangeValue: newText };
+    for (const fieldName of ['listingPrice', 'listingOpenPrice']) {
+      const set = {
+        source,
+        confidence: 100,
+        previousValue: oldText,
+        previousSource: sql`${fieldSources.source}`,
+        dataLineage: sql`COALESCE(${fieldSources.dataLineage}, '{}'::jsonb) || ${JSON.stringify(lineage)}::jsonb`,
+        updatedBy: EXCHANGE_OVERRIDE_ACTOR,
+        updatedAt: now,
+      };
+      await tx
+        .insert(fieldSources)
+        .values({ ipoId, tableName: 'listing_performance', rowKey: '', fieldName, ...set, previousSource: null, dataLineage: lineage, createdAt: now } as never)
+        .onConflictDoUpdate({ target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName], set: set as never });
+    }
+    const [audit] = await tx
+      .insert(auditLogs)
+      .values({
+        timestamp: now,
+        adminUser: EXCHANGE_OVERRIDE_ACTOR,
+        actionType: EXCHANGE_OVERRIDE_AUDIT_ACTION,
+        ipoId,
+        tableName: 'listing_performance',
+        fieldName: 'listingPrice',
+        oldValue: oldText,
+        newValue: newText,
+        details: { reason: 'D233', ...lineage, ipoLocked: state.ipoLocked, releasedFieldHold: state.fieldHeld },
+        success: true,
+        createdAt: now,
+      })
+      .returning({ id: auditLogs.id });
+    return { ...state, replaced: { slug: ipo.slug, companyName: ipo.company_name, oldPrice, newPrice: open, auditId: audit.id } };
   });
 }
