@@ -111,7 +111,16 @@ export class NSEScraperOrchestratorV2 extends BaseScraperOrchestrator<ScrapedIPO
    * @returns Promise<ScrapedData> - IPOs and subscriptions
    */
   protected async scrapeData(): Promise<ScrapedData<ScrapedIPO, ScrapedSubscription>> {
-    const { ipos, subscriptions } = await scrapeNSEIPOs();
+    const { ipos, subscriptions, readFailures = [] } = await scrapeNSEIPOs();
+
+    // A list that suddenly has no rows is a failed read. "Suddenly" means a run in
+    // the last 24 hours had rows; after a day of empty runs, empty is accepted.
+    if (ipos.length === 0 && readFailures.length === 0) {
+      const recent = await this.scraperLogRepository.getRecentLogs('NSE', 24);
+      if (recent.some((log) => (log.recordsReturned ?? 0) > 0)) {
+        readFailures.push('NSE returned no IPO rows, though a run in the last 24 hours returned some');
+      }
+    }
 
     // T-478 (issue #225): one extra NSE API call, only on the discovery run
     // that opted in via enableOFS(). Writes through the exact same
@@ -141,7 +150,8 @@ export class NSEScraperOrchestratorV2 extends BaseScraperOrchestrator<ScrapedIPO
 
     return {
       ipos: allIpos,
-      subscriptions
+      subscriptions,
+      readFailures,
     };
   }
 

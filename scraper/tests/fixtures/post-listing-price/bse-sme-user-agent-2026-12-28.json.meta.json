@@ -1,0 +1,6 @@
+{
+ "sourceUrl": "https://api.bseindia.com/BseIndiaAPI/api/getScripHeaderData/w?Debtflag=&scripcode=545072&seriesid=",
+ "capturedAt": "2026-12-28",
+ "company": "Paptech Corp Ltd",
+ "note": "Node fetch from a cloud host, not our server. The request headers of each answer are stored with it. Full Chrome User-Agent without Origin: 403. Short User-Agent with Origin: 200. A full Chrome User-Agent WITH Origin was answered 403 at some times (15:03-15:06 IST, 12 of 12) and 200 at others (15:09 and 15:13 IST), so the User-Agent decides and BSE's filter varies."
+}

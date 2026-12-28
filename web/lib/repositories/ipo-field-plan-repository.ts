@@ -224,7 +224,10 @@ export function summariseFieldGroup(
     tableName: unanimous ? present[0].tableName : '',
     fieldName: unanimous ? present[0].fieldName : '',
     chosenSource: unanimous ? present[0].chosenSource : MULTIPLE_SOURCES,
-    chosenDocumentType: unanimous ? present[0].chosenDocumentType : null,
+    // One draft value makes the block a draft block (the weakest-member rule above).
+    chosenDocumentType: !unanimous
+      ? null
+      : present.some((p) => p.chosenDocumentType === 'DRHP') ? 'DRHP' : present[0].chosenDocumentType,
     confirmedAt: oldest,
   };
 }

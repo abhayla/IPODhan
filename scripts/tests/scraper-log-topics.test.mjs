@@ -21,6 +21,7 @@ const SAMPLES = [
   ['slug-rename', 'scraper/src/services/slug-rename.ts', '[slug-rename] plan'],
   ['od-131', 'scraper/src/services/data-persister.ts', 'OD-131 - refused value(s) not stored'],
   ['holiday-list', 'scraper/src/index.ts', 'reference:HOLIDAY_LIST'],
+  ['value-fill', 'scraper/src/services/chittorgarh-value-fill.ts', 'chittorgarh value fill complete'],
 ];
 
 test('every offered topic has a case', () => {

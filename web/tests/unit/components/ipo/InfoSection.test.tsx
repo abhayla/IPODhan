@@ -90,27 +90,22 @@ describe('InfoSection — unknown dates use the timetable wording', () => {
   });
 });
 
-describe('InfoSection — Category Details never shows raw JSON', () => {
+describe('InfoSection — who can apply never shows codes or raw JSON', () => {
   const render1 = (categoryDetails: unknown) =>
     render(<InfoSection ipo={buildListedIPO()} ipoDetails={{ categoryDetails } as never} />);
 
-  it('renders the stored { codes, original } object as a plain list', () => {
+  it('renders the stored { codes, original } object as plain names', () => {
     const { container } = render1({ codes: ['FI', 'IC', 'MF'], original: 'FI, IC, MF' });
-    expect(screen.getByText('Category Details')).toBeInTheDocument();
-    expect(screen.getByText('FI, IC, MF')).toBeInTheDocument();
+    expect(screen.getByText('Who can apply')).toBeInTheDocument();
+    expect(screen.getByText('Banks and financial institutions, Insurance companies, Mutual funds')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('FI, IC');
     expect(container.textContent).not.toContain('{');
     expect(container.textContent).not.toContain('"codes"');
   });
 
-  it('falls back to original, accepts a plain string, and hides an unknown shape', () => {
-    const a = render1({ original: 'IND and NOH' });
-    expect(screen.getByText('IND and NOH')).toBeInTheDocument();
-    a.unmount();
-    const b = render1('QIB, NII');
-    expect(screen.getByText('QIB, NII')).toBeInTheDocument();
-    b.unmount();
+  it('hides the row when no code is known', () => {
     const c = render1({ foo: 1 });
-    expect(screen.queryByText('Category Details')).not.toBeInTheDocument();
+    expect(screen.queryByText('Who can apply')).not.toBeInTheDocument();
     expect(c.container.textContent).not.toContain('foo');
   });
 });

@@ -7,6 +7,7 @@
  *     proves the company was already listed — corp-action pollution evidence).
  */
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { guardedFetch } from './nse-host-guard.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 
@@ -103,7 +104,7 @@ async function fetchMasterRows(sources: MasterSource[]): Promise<NseMasterRow[]>
   const parsed: NseMasterRow[] = [];
   for (const s of sources) {
     try {
-      const r = await fetch(s.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) });
+      const r = await guardedFetch(s.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const rows = (await r.text()).split(/\r?\n/).filter(Boolean).map((line) => line.split(',').map((c) => c.trim()));
       const header = rows[0].map((h) => h.replace(/\s+/g, '_').toUpperCase());
