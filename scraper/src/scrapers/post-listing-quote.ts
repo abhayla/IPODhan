@@ -9,7 +9,7 @@
  *     by itself: only "no series answers" is a no-such-symbol read.
  *   - BSE `getScripHeaderData` by scrip code (F-150), the scrip code taken from the BSE
  *     active-scrip list by ISIN (F-155: `ipos.bse_scrip_code` is NULL on every row).
- *     Akamai can answer "Access Denied" to a full browser User-Agent: see `BSE_BROWSER_HEADERS`.
+ *     Both BSE calls return an Akamai "Access Denied" page without an `Origin` of BSE's own site.
  *
  * Every read returns one of three outcomes, never a thrown error for an exchange answer:
  *   price     — a positive last traded price with the exchange's own as-of time

@@ -1917,7 +1917,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const patch = filtered.patch as Record<string, unknown>;
         // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all.
         const together = doorOption?.writeTogether ?? [];
-        if (together.some((c) => filtered.hold.protectedFields.has(c))) {
+        const heldFields = filtered.hold.protectedFields;
+        if (together.some((c) => heldFields.has(c))) {
           for (const column of together) {
             if (!(column in patch)) continue;
             delete patch[column];
