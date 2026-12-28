@@ -496,7 +496,12 @@ export async function applyExchangeListingPrice(db: Db, input: ExchangeListingPr
     }
     const priceValues =
       fillPrice || replacePrice
-        ? { listingPrice: open, listingOpenPrice: newText, listingGainPercent: gainPercent === null ? null : gainPercent.toFixed(2) }
+        ? {
+            listingPrice: open,
+            listingOpenPrice: newText,
+            // A gain an admin holds stays when the price is only filled; a replaced price releases it (D233).
+            ...(fillPrice && held.has('listingGainPercent') ? {} : { listingGainPercent: gainPercent === null ? null : gainPercent.toFixed(2) }),
+          }
         : {};
     if (stored) {
       await tx

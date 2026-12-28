@@ -337,4 +337,27 @@ describe.skipIf(!process.env.DATABASE_URL)('the exchange listing price wins over
     await q(sql`UPDATE listing_performance SET listing_price = 80, listing_open_price = 80 WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-same')`);
     expect(selectListingDayCandidates(await loadListingDayRows(), '2026-12-28', 45).map((r) => r.slug)).toContain('d233-same');
   });
+
+  // The usual order: the daily file wrote the price first, then an admin saved. The record keeps the file's tool.
+  it.each([
+    ['the same price', 63, ['NSE'], false],
+    ['another price, no exchange stored', 70, null, true],
+  ])('reads an admin save made after the file: %s', async (_n, typed, exchanges, replaced) => {
+    await seed({ slug: 'd233-after', price: typed, held: ['listingPrice', 'listingOpenPrice'] });
+    if (!exchanges) await q(sql`UPDATE ipos SET listing_exchanges = NULL WHERE slug = 'd233-after'`);
+    await q(sql`UPDATE field_sources SET data_lineage = '{"tool":"listing-day-price"}'::jsonb
+      WHERE field_name = 'listingPrice' AND ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-after')`);
+    await run('d233-after');
+    expect(await stored('d233-after')).toMatchObject({ price: 63, open: 63 });
+    expect(alerts).toHaveLength(replaced ? 1 : 0);
+    expect(selectListingDayCandidates(await loadListingDayRows(), '2026-12-28', 45).map((r) => r.slug)).not.toContain('d233-after');
+  });
+
+  it('keeps a held gain when a report-step value on a locked IPO is filled over', async () => {
+    await seed({ slug: 'd233-gain', locked: true, held: ['listingGainPercent'], price: null, close: null });
+    await q(sql`DELETE FROM field_sources WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-gain')`);
+    await q(sql`UPDATE listing_performance SET listing_price = 90, listing_gain_percent = 9 WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-gain')`);
+    await run('d233-gain');
+    expect(await stored('d233-gain')).toMatchObject({ price: 63, gain: 9 });
+  });
 });

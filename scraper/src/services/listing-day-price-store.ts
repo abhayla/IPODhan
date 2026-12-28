@@ -90,7 +90,8 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
     ipoLocked: scraperWriteBlockedRaw(r).locked,
     dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked,
     fileConfirmedBy:
-      r.openTool === LISTING_DAY_TOOL
+      // An admin save keeps the file's tool on the record: only the value-matched mark below confirms an admin's price.
+      r.openTool === LISTING_DAY_TOOL && r.openSource !== 'ADMIN'
         ? r.openSource
         : Number(r.confirmedValue) === Number(r.storedListingPrice) ? r.confirmedBy : null,
     closeUnconfirmed: !!r.closeSource && r.closeSource !== 'ADMIN' && r.closeTool !== LISTING_DAY_TOOL,
