@@ -74,7 +74,12 @@ import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { StoredValueReader } from './field-plan-walk-stored-values.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { orderWalkRanks, reportWalkValues, type RankOrderDeps } from './rank-order-live.js';
-import { STRUCTURAL_WRITE_SKIP_REASONS, consolidatedWriterCapability } from './consolidated-writer-capability.js';
+import {
+  CHILD_ROW_MISSING_REASON,
+  SINGLETON_ROW_CHILD_TABLES,
+  STRUCTURAL_WRITE_SKIP_REASONS,
+  consolidatedWriterCapability, NO_ANCHOR_ROW_CAUSE } from './consolidated-writer-capability.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import {
   fieldPlanGapCodeOf,
   fieldPlanGapToken,
@@ -214,6 +219,8 @@ export interface FieldPlanWalkResult {
   fieldsSupplied: number;
   /** Retired: every rank gave a DEFINITIVE no. Terminal. */
   fieldsExhausted: number;
+  /** Of `fieldsExhausted`, fields closed only because their table has no row yet (absent = none). */
+  fieldsClosedNoRow?: number;
   /** Not retired: at least one rank failed transiently (re-asked next data slot) or every rank hit a structural gap (re-asked when its gap key changes, F-152). */
   fieldsCheckFailed: number;
   fieldsSkippedProtected: number;
@@ -592,6 +599,8 @@ export interface FieldPlanWalkDeps {
    * existing row and falls into a CREATE that throws on NOT NULL columns.
    */
   ipoRepository: FieldPlanWalkIPORepository;
+  /** Closed-IPO run only: true when the IPO has closed with no anchor row and no anchor report to read. */
+  hasNoAnchorToRead?: (ipoId: string) => Promise<boolean>;
   /**
    * The one resolver (item 3 slice S1a). Both `attemptOneField` and
    * `tryProvisional` build their ask order from ONE call to this per field
@@ -1740,6 +1749,36 @@ async function attemptOneField(
       });
     }
 
+    // The same refusal on every wake, so it is recorded, never re-queued (the OD-99 rule). Nothing is
+    // filled. While the IPO is open the row can still arrive on its own, so the ask stays open; once it
+    // has closed the field is closed with this reason, and reopened by the closed-IPO job if the row comes.
+    if (
+      verdict.happened === false &&
+      verdict.skipReason.endsWith(CHILD_ROW_MISSING_REASON) &&
+      SINGLETON_ROW_CHILD_TABLES.has(plan.tableName)
+    ) {
+      const closed = hasClosed((await deps.ipoRepository.findById(ipoId))?.closeDate);
+      const params = {
+        planRowId: plan.id,
+        claimToken: plan.claimToken,
+        policyOrigin,
+        writeHappened: true,
+        state: closed ? ('EXHAUSTED' as const) : ('NOT_AVAILABLE_YET' as const),
+        reasonCode: 'COVERAGE_GAP',
+        cause: withRefusals(`rank${rank}:${source}:WRITE_REFUSED:${CHILD_ROW_MISSING_REASON} no ${plan.tableName} row`),
+        ...planRowAnswers(answers),
+      };
+      if (closed) {
+        result.fieldsExhausted += 1;
+        result.exhaustedFields.push({ tableName: plan.tableName, rowKey: plan.rowKey, fieldName: plan.fieldName });
+      } else {
+        result.fieldsNotAvailableYet += 1;
+      }
+      const recorded = await recordAndClassify(deps, result, params);
+      if (closed && recorded === 'SETTLED') result.fieldsClosedNoRow = (result.fieldsClosedNoRow ?? 0) + 1;
+      return recorded;
+    }
+
     if (verdict.happened === false) {
       // THE FALSE-CLEAN-STATE GUARD. The write was dropped, so NOTHING about
       // the ask changed: PENDING, `attempts` untouched, claim released, and
@@ -1919,9 +1958,32 @@ async function attemptOneField(
     //  - at least one genuine failure (throw, timeout, 5xx, an unflagged
     //    CHECK_FAILED): re-asked in the next OD-19 data slot, never on an
     //    elapsed-time backoff (OD-21, §2.5 "never on a backoff timer").
-    result.fieldsCheckFailed += 1;
     const classified = classifyWalkFailures(failures);
     const structural = classified?.allGaps === true;
+    // Only a document can answer these anchor fields and none is named for them, so for a closed IPO with
+    // no anchor row and no anchor report the gap never closes and would keep the IPO from ever being DONE.
+    if (
+      structural &&
+      plan.tableName === 'anchor_investors' &&
+      classified.gapCodes.every((c) => c === 'NO_DOCUMENT_TYPE') &&
+      (await deps.hasNoAnchorToRead?.(ipoId))
+    ) {
+      result.fieldsExhausted += 1;
+      result.exhaustedFields.push({ tableName: plan.tableName, rowKey: plan.rowKey, fieldName: plan.fieldName });
+      const recorded = await recordAndClassify(deps, result, {
+        planRowId: plan.id,
+        claimToken: plan.claimToken,
+        policyOrigin,
+        writeHappened: true,
+        state: 'EXHAUSTED',
+        reasonCode: 'COVERAGE_GAP',
+        cause: NO_ANCHOR_ROW_CAUSE,
+        ...planRowAnswers(answers),
+      });
+      if (recorded === 'SETTLED') result.fieldsClosedNoRow = (result.fieldsClosedNoRow ?? 0) + 1;
+      return recorded;
+    }
+    result.fieldsCheckFailed += 1;
     const gapKey =
       classified?.allGaps && ipoGapKeys
         ? fieldPlanGapKeyFor(ipoGapKeys, plan.tableName, plan.fieldName, classified.gapCodes)
@@ -2610,6 +2672,13 @@ async function releaseQuietly(
       'PASS 3: could not release the claim after a failed settle — the row stays claimed until the staleness window reclaims it'
     );
   }
+}
+
+/** True when the close date is before today in IST. An unread date counts as not closed. */
+function hasClosed(closeDate: unknown, now: Date = new Date()): boolean {
+  if (!closeDate) return false;
+  const day = closeDate instanceof Date ? istDayIso(closeDate) : String(closeDate).slice(0, 10);
+  return day < istDayIso(now);
 }
 
 /** A refused write means the counter that was just incremented is fiction. */
