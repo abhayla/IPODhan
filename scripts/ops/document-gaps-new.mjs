@@ -23,7 +23,7 @@ const LIVE = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
 
 // One `kind=count` per kind the list writer knows; the entries read must add up to them.
 const HEADER = /^DOCUMENT_GAPS ipos=\d+((?: [a-z_]+=\d+)+)\s*$/;
-const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread|mismatch|newer_missing|unwitnessed|reread) (.+?): (.*)$/;
+const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread|mismatch|newer_missing|unwitnessed|reread|reread_older) (.+?): (.*)$/;
 // Added to every line by the Actions log download.
 const stripLogPrefix = (line) => line.replace(/^\uFEFF?(\d{4}-\d\d-\d\dT[\d:.]+Z )?/, '').replace(/\r$/, '');
 
@@ -52,8 +52,8 @@ export function newOrGrown(latest, previous) {
   const before = count(previous);
   const now = count(latest);
   const seen = new Set();
-  // A waiting re-read is normal for a day; `overdueRereads` names the ones that stay.
-  return latest.filter((e) => e.kind !== 'reread' && LIVE.has(e.status)).flatMap((e) => {
+  // A waiting re-read is normal for a day; `overdueRereads` names the ones that stay. reread_older waits by rule (D177).
+  return latest.filter((e) => !e.kind.startsWith('reread') && LIVE.has(e.status)).flatMap((e) => {
     const key = keyOf(e);
     if (seen.has(key) || now.get(key) <= (before.get(key) ?? 0)) return [];
     seen.add(key);

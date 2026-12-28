@@ -6,6 +6,7 @@ import { judgeLinkedChecks } from '../../src/services/page-link-judge';
 import { makePageJudge } from '../../src/services/page-link-gate';
 import { loadPageVerdicts, savePageVerdict, type IdentityDb } from '../../src/services/identity-db';
 import type { BseScripRow } from '../../src/scrapers/bse-scrip-master';
+import { parseDailyFile } from '../../src/services/listing-day-price';
 
 /**
  * M-ID on real Postgres (ipodhan_test): held claims, the stored-link verdict, the BSE key fill, the lookup shadow
@@ -46,6 +47,7 @@ const deps = (over: Partial<Parameters<typeof runIdentityCycle>[0]> = {}): Param
     { Company: '<a href="/ipo/midt-zeta-ipo/939007/">Midt Zeta Solar Infrastructure Technologies IPO</a>', '~Issue_Open_Date': '2025-05-26T00:00:00', '~IssueCloseDate': '2025-05-29T00:00:00', '~isin': OTHER.isin }]),
   fetchNseMaster: async () => ({ rows: [NSE_ONLY, { ...NSE_ONLY, symbol: 'MIDTMAIN', isin: 'INE939M01019', name: 'Midt Mainco Limited', board: 'MAIN' as const }], bySymbol: new Map(), byName: new Map(), ambiguousNames: new Map() }),
   fetchScripMaster: async () => ({ rows: [SCRIP, NAME_ONLY, OTHER, OLD], byIsin: new Map([[SCRIP.isin, SCRIP], [NAME_ONLY.isin, NAME_ONLY], [OTHER.isin, OTHER], [OLD.isin, OLD]]), byName: new Map(), ambiguousNames: new Map() }),
+  fetchDailyFile: async () => ({ state: 'absent' }),
   ...over,
 });
 const run = () => runIdentityCycle(deps());
@@ -117,6 +119,61 @@ describe('identity cycle on Postgres', () => {
     expect(result.errors.join(' ')).toContain('2025');
     expect(done).toBe(false);
     expect(rows(await db.execute(sql`SELECT 1 FROM ipos WHERE id = ${ids['midt-nseco']} AND isin = ${NSE_ONLY.isin}`))).toHaveLength(1);
+  });
+
+  // OD-393: a BSE daily file that fails is retried by itself at later wakes; the rest of the day's work runs once.
+  it('retries only the code fill of the IPO whose daily file failed, on each later wake, until it is read', async () => {
+    const listed = day(-3);
+    const header = 'TradDt,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,FinInstrmNm,OpnPric,HghPric,LwPric,ClsPric,PrvsClsgPric,TtlTradgVol';
+    const line = `${listed},STK,939021,INE1NXX01015,MIDTD,MT,Midt Debutco Films Limited,79,79,79,79,0.00,1600`;
+    const id = rows<{ id: string }>(await db.execute(sql`
+      INSERT INTO ipos (slug, company_name, status, segment, offering_type, listing_date)
+      VALUES ('midt-debutco', 'Midt Debutco Films Limited', 'LISTED', 'SME', 'IPO', ${listed}) RETURNING id::text AS id`))[0].id;
+    let down = true;
+    let due = true;
+    const read: string[] = [];
+    let reports = 0;
+    const wake = () => runIdentityCycle(deps({
+      dailyDue: async () => due,
+      markDailyRan: async () => { due = false; },
+      fetchReport: async (days) => { reports++; return deps().fetchReport(days); },
+      fetchDailyFile: async (_e, d) => {
+        // Other rows of this file list on another date and simply have no file.
+        if (d !== listed) return { state: 'absent' };
+        read.push(d);
+        return down ? { state: 'failed', reason: 'HTTP 503' } : { state: 'ok', url: 'https://www.bseindia.com/x.csv', rows: parseDailyFile(`${header}\n${line}`, 'BSE')! };
+      },
+    }));
+    await wake();
+    // A retry wake reads only the failed file, so its failure is now the whole read and is reported.
+    for (let i = 0; i < 2; i++) expect((await wake()).errors.join(' ')).toContain('HTTP 503');
+    expect({ reports, read }).toEqual({ reports: 1, read: [listed, listed, listed] });
+    down = false;
+    expect(await wake()).toEqual({ success: true, errors: [] });
+    expect(rows(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${id}`))).toEqual([{ isin: 'INE1NXX01015', code: '939021' }]);
+    // Nothing is left pending: the next wake reads no file.
+    await wake();
+    expect(read).toHaveLength(4);
+    expect(reports).toBe(1);
+  });
+
+  it('fills a just-listed NSE-only IPO when the BSE scrip master is down', async () => {
+    const listed = day(-3);
+    const id = rows<{ id: string }>(await db.execute(sql`
+      INSERT INTO ipos (slug, company_name, status, segment, offering_type, listing_date)
+      VALUES ('midt-emerge', 'Midt Emergeco Limited', 'LISTED', 'SME', 'IPO', ${listed}) RETURNING id::text AS id`))[0].id;
+    let done = false;
+    const result = await runIdentityCycle(deps({
+      markDailyRan: async () => { done = true; },
+      fetchScripMaster: async () => { throw new Error('scrip master HTTP 500'); },
+      fetchNseMaster: async () => {
+        const master = await deps().fetchNseMaster();
+        return { ...master, rows: [...master.rows, { symbol: 'MIDTEMRG', name: 'Midt Emergeco Limited', isin: 'INE000D01990', board: 'SME' as const, listingIso: listed }] };
+      },
+    }));
+    expect(result.errors.join(' ')).toContain('scrip master');
+    expect(done).toBe(false);
+    expect(rows(await db.execute(sql`SELECT isin FROM ipos WHERE id = ${id}`))).toEqual([{ isin: 'INE000D01990' }]);
   });
 
   it('closes a hold a person overrode', async () => {

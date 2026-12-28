@@ -231,3 +231,17 @@ test('OD-317: the list reads the switches the scraper reads, not the web app val
   useScraperSwitches(env, { ENABLE_DOC_A: 'true', DATABASE_URL: 'other' });
   assert.deepEqual(env, { SLOT: 'staging', DEPLOY_SLOT: 'staging', DATABASE_URL: 'db', ENABLE_DOC_A: 'true' });
 });
+
+test('D177: a re-read left for the consolidated scan is counted apart and is never overdue', () => {
+  const rows = [
+    { slug: 'current', status: 'OPEN', doc_type: 'RHP', version: 'old' },
+    { slug: 'older', status: 'LISTED', doc_type: 'RHP', version: 'old' },
+  ];
+  const gaps = rereadGaps(rows, { needsReread: () => true, hasFile: () => true, inWindow: (r) => r.slug === 'current' });
+  const list = formatGaps(gaps);
+  assert.match(list, / reread=1 reread_older=1\n/);
+  const { entries, problem } = parseList(list);
+  assert.equal(problem, undefined);
+  assert.deepEqual(overdueRereads(entries, entries).map((e) => e.slug), ['current']);
+  assert.deepEqual(newOrGrown(entries, []), []);
+});
