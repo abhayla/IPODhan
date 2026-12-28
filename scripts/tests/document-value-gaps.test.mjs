@@ -259,3 +259,17 @@ esac
     assert.match(res.stdout, /DOCUMENT GAPS: 1 new or grown/);
   });
 }
+
+test('D177: a re-read left for the consolidated scan is counted apart and is never overdue', () => {
+  const rows = [
+    { slug: 'current', status: 'OPEN', doc_type: 'RHP', version: 'old' },
+    { slug: 'older', status: 'LISTED', doc_type: 'RHP', version: 'old' },
+  ];
+  const gaps = rereadGaps(rows, { needsReread: () => true, hasFile: () => true, inWindow: (r) => r.slug === 'current' });
+  const list = formatGaps(gaps);
+  assert.match(list, / reread=1 reread_older=1\n/);
+  const { entries, problem } = parseList(list);
+  assert.equal(problem, undefined);
+  assert.deepEqual(overdueRereads(entries, entries).map((e) => e.slug), ['current']);
+  assert.deepEqual(newOrGrown(entries, []), []);
+});

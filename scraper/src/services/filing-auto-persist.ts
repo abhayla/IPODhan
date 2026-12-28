@@ -105,6 +105,7 @@ import { eq, sql } from 'drizzle-orm';
 import { db, getRedisClient, DocumentRepository } from '@ipodhan/shared';
 import {
   documents as documentsTable,
+  ipos as iposTable,
   documentPages as documentPagesTable,
   documentFieldStates as documentFieldStatesTable,
   documentExtractionAttempts as documentExtractionAttemptsTable,
@@ -158,6 +159,8 @@ export {
   versionAtLeast,
 } from './extractor-version-floors.js';
 import { readCoversSwitches, switchesReadWith } from './document-read-switches.js';
+import { FINAL_FILING_TYPES } from './reread-pending.js';
+import { inRereadWindow, loadRequestedRereads, settleRereadRequest } from './reread-window.js';
 import { EXTRACTOR_VERSION, REREAD_SINCE_DEFAULT, rereadSinceFor, versionAtLeast } from './extractor-version-floors.js';
 
 /**
@@ -958,6 +961,12 @@ export interface AutoPersistResult {
   skippedBudget: number;
   /** #771 r3 review: version re-reads held back by the 'fresh' pass, for the cycle's second pass. */
   rereadsDeferred?: number;
+  /** D177: already read documents left alone because the IPO is outside the re-read window. */
+  rereadsOutsideWindow?: number;
+  /** D177: already read documents this call set out to read again, and every document it finished. */
+  rereadTargets?: string[];
+  completedDocumentIds?: string[];
+  rereadAwaitingFile?: string[];
   /**
    * W-168: anchor allocation report counts for this call, kept separate from
    * the filing-doc-type counters above (`extracted`/`persisted`/`failed`
@@ -1210,6 +1219,8 @@ export function selectPendingFilings(
   skipped: string[];
   /** #959: unfinished reads at their count cap, to be parked FAILED + BLOCKED by the caller (0 reads). */
   parked: ParkedUnfinished[];
+  /** D177: already read final filings on an old reader whose stored file is gone, so they are not pending. */
+  awaitingFile: string[];
 } {
   const storeDir = options.storeDir ?? getStoreDir();
   const version = options.version ?? EXTRACTOR_VERSION;
@@ -1231,6 +1242,7 @@ export function selectPendingFilings(
   const pending: CandidateDocument[] = [];
   const skipped: string[] = [];
   const parked: ParkedUnfinished[] = [];
+  const awaitingFile: string[] = [];
   const pairReadmit = w45PairReadmissions(docs);
 
   for (const doc of docs) {
@@ -1248,10 +1260,6 @@ export function selectPendingFilings(
       skipped.push(`${type}: no sha256 on the document row`);
       continue;
     }
-    if (!fileExists(documentPath(ipoId, doc.storedType ?? type, doc.sha256, storeDir))) {
-      skipped.push(`${type}: no stored file for ${doc.sha256.slice(0, 8)}`);
-      continue;
-    }
     // The read stamps the row of the document's own type, so that row is asked first: a row of
     // another type still pointing at this document would keep it pending after every read.
     const recordedVersion =
@@ -1264,6 +1272,11 @@ export function selectPendingFilings(
       (type === CORRIGENDUM_DOC_TYPE ||
         ((recordedVersion === version || versionAtLeast(recordedVersion, rereadSinceFor(type, version))) &&
           readCoversSwitches(switchesByDocType.get(type) ?? switchesByDocumentId.get(doc.id) ?? switchesByDocType.get(storeType(doc)), type)));
+    if (!fileExists(documentPath(ipoId, doc.storedType ?? type, doc.sha256, storeDir))) {
+      skipped.push(`${type}: no stored file for ${doc.sha256.slice(0, 8)}`);
+      if (!alreadyDone && !isNeverRead(doc) && doc.isActive !== false && FINAL_FILING_TYPES.has(type)) awaitingFile.push(doc.id);
+      continue;
+    }
     if (alreadyDone) {
       skipped.push(`${type}: already extracted by ${version}`);
       continue;
@@ -1301,7 +1314,7 @@ export function selectPendingFilings(
     pending.push({ ...doc, type });
   }
 
-  return { pending, skipped, parked };
+  return { pending, skipped, parked, awaitingFile };
 }
 
 export interface ParkedUnfinished {
@@ -1667,6 +1680,10 @@ export const defaultExtractorRunner: ExtractorRunner = ({ pdfPath, docType, sme,
 };
 
 export interface AutoPersistDeps {
+  /** D177: may this IPO's already read documents be read again? Absent: yes (tests, one-off tools). */
+  rereadAllowed?: (ipoId: string) => Promise<boolean>;
+  /** D177: a named request is done after one finished read (`settleRereadRequest`). */
+  settleRereadRequest?: (ipoId: string, targets: string[], completed: string[], reasons: () => Promise<Map<string, string>>) => Promise<void>;
   /** Documents for the IPO. Injected so the whole flow is testable without a DB. */
   loadDocuments: (ipoId: string) => Promise<CandidateDocument[]>;
   loadStates: (
@@ -1996,6 +2013,17 @@ export function buildAutoPersistDeps(
         extractionError: (r as { extractionError?: string | null }).extractionError ?? null,
       }));
     },
+    async rereadAllowed(ipoId) {
+      if ((await loadRequestedRereads(redis)).has(ipoId)) return true;
+      const [row] = await db
+        .select({ status: iposTable.status, closeDate: iposTable.closeDate })
+        .from(iposTable)
+        .where(eq(iposTable.id, ipoId));
+      return !!row && inRereadWindow(row, new Date());
+    },
+    async settleRereadRequest(ipoId, targets, completed, reasons) {
+      await settleRereadRequest(redis, ipoId, targets, completed, reasons);
+    },
     async loadStates(ipoId) {
       const { DocumentFetchStateRepository } = await import('@ipodhan/shared');
       const store = new DocumentFetchStateRepository(db, redis);
@@ -2235,6 +2263,7 @@ async function runAnchorDocument(
     result.extracted++;
     result.persisted++;
     result.anchorsPersisted++;
+    (result.completedDocumentIds ??= []).push(doc.id);
     await deps
       .setDocumentExtractionState({ documentId: doc.id, status: 'COMPLETED', error: null, retryCount: 0 })
       .catch(logStatusWriteFailure(doc.id, 'COMPLETED'));
@@ -2467,12 +2496,76 @@ async function runCorrigendumPass(
 }
 
 /**
+ * D177: an IPO outside the re-read window keeps its already read documents as they are (not read, not
+ * stamped), on every path. One fetch-state row holds the reader version of all documents of a type, so the
+ * held types are returned too: a first read of that type must not stamp the row. First reads are untouched, and so is a W-45 pair, which is read both or
+ * neither (OD-155): dropping its read half would hold back the new half.
+ */
+async function withoutRereadsOutsideWindow(
+  ipoId: string,
+  pending: CandidateDocument[],
+  docs: CandidateDocument[],
+  deps: AutoPersistDeps,
+  result: AutoPersistResult
+): Promise<{ pending: CandidateDocument[]; heldTypes: Set<string> }> {
+  const unheld = { pending, heldTypes: new Set<string>() };
+  if (!deps.rereadAllowed) return unheld;
+  const pair = w45PairGroup(docs);
+  const paired = new Set([...pair.changed, ...pair.counterparts]);
+  const isReread = (d: CandidateDocument) => !isNeverRead(d) && !paired.has(d.id);
+  // All read copies, not only the pending ones: a copy whose file was purged is held on its old version too.
+  const readCopies = docs.filter(isReread);
+  if (pending.length === 0 || readCopies.length === 0) return unheld;
+  let allowed = false;
+  try {
+    allowed = await deps.rereadAllowed(ipoId);
+  } catch (error) {
+    logger.warn(
+      { ipoId, cause: error instanceof Error ? error.message : String(error) },
+      'Re-read window could not be checked: re-reads are left for a later run, first reads continue'
+    );
+  }
+  if (allowed) return unheld;
+  result.rereadsOutsideWindow = pending.filter(isReread).length;
+  return { pending: pending.filter((d) => !isReread(d)), heldTypes: new Set(readCopies.map((d) => String(d.type))) };
+}
+
+/**
  * Extract and persist every outstanding filing for ONE IPO.
  *
  * Returns a summary; never throws. The caller (the document cycle) treats this
  * as a best-effort post-write side effect (`non-fatal-side-effects.md`).
  */
 export async function processPendingFilings(
+  ipo: AutoPersistIpo,
+  deps: AutoPersistDeps
+): Promise<AutoPersistResult> {
+  const result = await readPendingFilings(ipo, deps);
+  await settleNamedReread(ipo.id, result, deps);
+  return result;
+}
+
+async function settleNamedReread(ipoId: string, result: AutoPersistResult, deps: AutoPersistDeps): Promise<void> {
+  const awaitingFile = result.rereadAwaitingFile ?? [];
+  const targets = [...(result.rereadTargets ?? []), ...awaitingFile];
+  const completed = result.completedDocumentIds ?? [];
+  if (!deps.settleRereadRequest || (targets.length === 0 && completed.length === 0)) return;
+  try {
+    await deps.settleRereadRequest(ipoId, targets, completed, async () =>
+      new Map([
+        ...(await deps.loadDocuments(ipoId)).flatMap((d) => (d.extractionError ? [[d.id, d.extractionError] as [string, string]] : [])),
+        ...awaitingFile.map((id) => [id, 'no stored file yet'] as [string, string]),
+      ])
+    );
+  } catch (error) {
+    logger.warn(
+      { ipoId, cause: error instanceof Error ? error.message : String(error) },
+      'Named re-read request could not be updated (non-fatal): it stays and expires on its own'
+    );
+  }
+}
+
+async function readPendingFilings(
   ipo: AutoPersistIpo,
   deps: AutoPersistDeps
 ): Promise<AutoPersistResult> {
@@ -2577,13 +2670,17 @@ export async function processPendingFilings(
     return result;
   }
 
-  const { pending, skipped, parked } = selectPendingFilings(ipo.id, docs, states, {
+  const { pending: selected, skipped, parked, awaitingFile } = selectPendingFilings(ipo.id, docs, states, {
     storeDir: deps.storeDir,
     version,
     fileExists: deps.fileExists,
   });
+  const { pending, heldTypes } = await withoutRereadsOutsideWindow(ipo.id, selected, docs, deps, result);
   result.considered = docs.length;
   result.skipped = skipped;
+  const targets = pending.filter((d) => !isNeverRead(d) && d.type !== CORRIGENDUM_DOC_TYPE).map((d) => d.id);
+  if (targets.length > 0) result.rereadTargets = targets;
+  if (awaitingFile.length > 0) result.rereadAwaitingFile = awaitingFile;
   await parkExhaustedUnfinishedReads(ipo.id, parked, deps, version);
 
   // W-168: the anchor allocation report is split OUT of the filing pending
@@ -2821,7 +2918,7 @@ export async function processPendingFilings(
         previousStatus,
         previousUpdatedAt,
         ...(resumeError !== undefined ? { previousError } : {}),
-        stateId: stateIdByDocType.get(ANCHOR_DOC_TYPE),
+        stateId: heldTypes.has(ANCHOR_DOC_TYPE) ? undefined : stateIdByDocType.get(ANCHOR_DOC_TYPE),
       });
       if (outcome.persisted) anyPersisted = true;
       // Round 3 (MAJOR-2): a busy box is a signal about the WHOLE box, not
@@ -3405,6 +3502,7 @@ export async function processPendingFilings(
     // must not carry that history into its next unrelated extraction attempt
     // (e.g. after a future EXTRACTOR_VERSION bump).
     const answers = fieldAnswersFromExtraction(extraction as never);
+    (result.completedDocumentIds ??= []).push(doc.id);
     await deps
       .setDocumentExtractionState({
         documentId: doc.id,
@@ -3421,7 +3519,7 @@ export async function processPendingFilings(
       })
       .catch(logStatusWriteFailure(doc.id, 'COMPLETED'));
     const stateId = stateIdByDocType.get(docType) ?? stateIdByDocType.get(storeType(doc));
-    if (stateId) {
+    if (stateId && !heldTypes.has(docType)) {
       await deps
         .setFetchStateExtracted({ stateId, extractedAt: now, extractorVersion: version, readSwitches: switchesReadWith(docType) })
         .catch(() => undefined);
