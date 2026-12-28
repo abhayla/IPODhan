@@ -212,14 +212,9 @@ def page_counts():
 
 
 def spec_numbers():
-    names = [e["name"] for e in api("contents/docs/modules?ref=main") if e["name"].endswith(".md")]
-    found = {}
-    for name in names:
-        for n in re.findall(r"(?<![A-Za-z-])D(\d{3})\b", api(f"contents/docs/modules/{name}?ref=main", raw=True)):
-            found.setdefault(int(n), set()).add(name)
-    seen = sorted(n for n in found if n >= 130)
-    print(f"{len(names)} files in docs/modules on main. D130+ named there: "
-          + ("; ".join(f"D{n} ({', '.join(sorted(found[n]))})" for n in seen) or "none"))
+    # The module specs are private pages (D214); docs/modules/*-spec.md only point to them. A script cannot open the
+    # pages, so it must not report a count: the check saves the pages and counts the D numbers there.
+    print("D numbers: NOT COUNTED by this script. The module specs are pages; count on the saved pages.")
 
 
 def contains(clone, commit, head):

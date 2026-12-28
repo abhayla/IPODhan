@@ -206,9 +206,12 @@ test('a scraper, write path or reader change records its case in a module spec o
   for (const f of ['scraper/src/a.ts', 'scraper/scripts/extract_filing.py', 'packages/shared/src/write-path/x.ts']) {
     assert.match(bad(bare, [f]), /Spec case/, f);
     assert.equal(bad(good, [f]), '', f);
-    assert.equal(bad(bare, [f, 'docs/modules/document-reading-spec.md']), '', f);
+    assert.equal(bad(`${bare}\nSpec case: module 3 page - Oswal P/E range`, [f]), '', f);
+    assert.match(bad(bare, [f, 'docs/modules/document-reading-spec.md']), /Spec case/, 'the pointer file records nothing');
   }
   assert.match(bad(`${bare}\nSpec case: none`, ['scraper/src/a.ts']), /Spec case/, 'a reason is required');
+  assert.match(bad(`${bare}\nSpec case: module 3 page`, ['scraper/src/a.ts']), /Spec case/, 'the case must be named');
+  for (const empty of ['none', 'module 3 page']) assert.match(bad(`${bare}\nSpec case: ${empty}\nReview tier: 1`, ['scraper/src/a.ts']), /Spec case/, `${empty}: the next line is not the reason`);
   assert.match(bad(`${bare}\n<!-- Spec case: none - hidden -->`, ['scraper/src/a.ts']), /Spec case/);
   for (const f of ['scraper/tests/a.test.ts', 'scraper/scripts/test_extract.py', 'web/app/page.tsx']) assert.equal(bad(bare, [f]), '', f);
   assert.equal(bad(`${bare}\nGroup members: #1, #2`, ['scraper/src/a.ts']), '');

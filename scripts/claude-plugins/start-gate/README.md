@@ -1,7 +1,7 @@
 # start-gate
 
 A Claude plugin that refuses `start_thread` and `message_thread` calls that break the approach document
-(https://claude.ai/artifact/G7E9idMZGw2UrZLuzpYvPc), row E-approach-start-gate, decision D171.
+(https://claude.ai/artifact/HSSR2zRQLrMRreMiE39nsn), row E-approach-start-gate, decision D171.
 
 It is a plugin because a project cloud thread does not run hooks from `.claude/settings.json`, but loads the plugins
 enabled on the claude.ai account (https://code.claude.com/docs/en/claude-projects). It uses a `PreToolUse` command
