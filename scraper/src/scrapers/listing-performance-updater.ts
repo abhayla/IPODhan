@@ -334,7 +334,6 @@ async function readListingDayPrices(redis: ReturnType<typeof getRedisClient>): P
     const candidates = selectListingDayCandidates(await loadListingDayRows(), istDayIso(), LIVE_WINDOW_DAYS);
     const summary = await runListingDayPrices(candidates, { fetchFile: fetchDailyFile, write: listingDayWriter(redis) });
     logger.info({ ...summary }, 'Listing day prices read from the exchange daily files');
-    if (summary.changed.length > 0) logger.warn({ changed: summary.changed }, 'Daily file replaced stored listing day prices');
     if (summary.failed.length > 0) logger.error({ failed: summary.failed }, 'Listing day price writes failed (non-fatal)');
     if (summary.fileErrors.length > 0) logger.warn({ fileErrors: summary.fileErrors }, 'Exchange daily file reads failed (retried next cycle)');
     return summary.written.length;

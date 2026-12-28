@@ -65,8 +65,6 @@ async function main(): Promise<number> {
   });
   if (redis && !cacheBlocked && planned.length > 0) await invalidateHistoryCache(redis);
 
-  for (const line of summary.changed) console.log(`changed ${line}`);
-  if (summary.otherExchange.length > 0) console.log(`kept, only the other exchange had a row (${summary.otherExchange.length}): ${summary.otherExchange.join(', ')}`);
   for (const [reason, slugs] of Object.entries(summary.none)) console.log(`blank ${reason} (${slugs.length}): ${slugs.join(', ')}`);
   console.log(`counts=${JSON.stringify(listingDayCounts(rows, planned))} failed=${summary.failed.length} fileErrors=${summary.fileErrors.length}`);
   for (const line of [...summary.failed, ...summary.fileErrors]) console.error(line);

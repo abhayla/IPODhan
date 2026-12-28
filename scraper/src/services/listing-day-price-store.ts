@@ -21,8 +21,6 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
            p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen", p.listing_close_price::text AS "storedClose",
            EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
              AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS "adminHeld",
-           os.source::text AS "openSource", os.data_lineage->>'tool' AS "openTool",
-           cs.source::text AS "closeSource", cs.data_lineage->>'tool' AS "closeTool",
            i.close_date::text AS "closeDate",
            ${scraperWriteBlockSqlColumns()},
            (EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'ipos'
@@ -32,19 +30,10 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
       FROM ipos i
       LEFT JOIN ipo_details d ON d.ipo_id = i.id
       LEFT JOIN listing_performance p ON p.ipo_id = i.id
-      LEFT JOIN field_sources os ON os.ipo_id = i.id AND os.table_name = 'listing_performance' AND os.row_key = ''
-        AND os.field_name = 'listingPrice'
-      LEFT JOIN field_sources cs ON cs.ipo_id = i.id AND cs.table_name = 'listing_performance' AND cs.row_key = ''
-        AND cs.field_name = 'listingClosePrice'
      WHERE i.listing_date IS NOT NULL AND i.status IN ('LISTED', 'CLOSED')
      ORDER BY i.listing_date DESC, i.id`));
   // An admin's lock or hide holds the date as well as a hand-set value (OD-102, §9.2 item 23).
-  return rows.map((r) => ({
-    ...r,
-    dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked,
-    fileConfirmedBy: r.openTool === LISTING_DAY_TOOL ? r.openSource : null,
-    closeUnconfirmed: !!r.closeSource && r.closeSource !== 'ADMIN' && r.closeTool !== LISTING_DAY_TOOL,
-  })) as unknown as ListingDayCandidate[];
+  return rows.map((r) => ({ ...r, dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked })) as unknown as ListingDayCandidate[];
 }
 
 /** Writes the open (as the listing price), high, low, close and gain; fills a blank ISIN from the same file row. */
@@ -56,18 +45,6 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
         ipoId: c.id, tableName, fieldName, source: price.exchange, confidence: 95, previousValue: previous, incomingValue: value,
         dataLineage: { tool: LISTING_DAY_TOOL, url: price.url }, updatedBy: LISTING_DAY_TOOL,
       });
-    // The mark that the daily file confirmed a figure. An unchanged figure carries no previous value: with one,
-    // `trackFieldUpdate` keeps the earlier source and the row would never read as confirmed.
-    const confirm = async (fieldName: 'listingPrice' | 'listingClosePrice', value: number, stored: string | number | null | undefined, storedSource: string | null | undefined, saved: unknown) => {
-      if (Number(saved) !== value) return;
-      const changed = Number(stored) > 0 && Number(stored) !== value;
-      await new FieldSourcesRepository(db, redis).trackFieldUpdate({
-        ipoId: c.id, tableName: 'listing_performance', fieldName, source: price.exchange, confidence: 95, incomingValue: value.toFixed(2),
-        previousValue: changed ? Number(stored).toFixed(2) : null,
-        previousSource: changed ? ((storedSource ?? undefined) as never) : undefined,
-        dataLineage: { tool: LISTING_DAY_TOOL, url: price.url }, updatedBy: LISTING_DAY_TOOL,
-      });
-    };
     if (c.movedFrom) {
       const held = await db.transaction(async (tx) => {
         const { dropped } = await new IPORepository(tx, redis).updateReportingHolds(c.id, { listingDate: c.listingDate }, {
@@ -81,7 +58,7 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
       if (held) return;
     }
     if (c.adminHeld) {
-      const kept = await new ListingPerformanceRepository(db, redis).upsert({
+      await new ListingPerformanceRepository(db, redis).upsert({
         ipoId: c.id,
         listingHighPrice: price.high.toFixed(2),
         listingLowPrice: price.low.toFixed(2),
@@ -89,12 +66,11 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
         // The admin holds the price, not the day it traded on.
         ...(c.movedFrom ? { listingDate: c.listingDate } : {}),
       });
-      await confirm('listingClosePrice', price.close, c.storedClose, c.closeSource, kept?.listingClosePrice);
       await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
       await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
       return;
     }
-    const saved = await new ListingPerformanceRepository(db, redis).upsert({
+    await new ListingPerformanceRepository(db, redis).upsert({
       ipoId: c.id,
       symbol: c.symbol,
       companyName: c.companyName,
@@ -109,8 +85,8 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
       listingClosePrice: price.close.toFixed(2),
       dataSource: 'SCRAPER',
     });
-    await confirm('listingPrice', price.open, c.storedListingPrice, c.openSource, saved?.listingPrice);
-    await confirm('listingClosePrice', price.close, c.storedClose, c.closeSource, saved?.listingClosePrice);
+    await stamp(new FieldSourcesRepository(db, redis), 'listing_performance', 'listingPrice', price.open.toFixed(2),
+      c.storedListingPrice === null ? null : String(c.storedListingPrice));
     if (!c.isin) {
       await db.transaction(async (tx) => {
         // Blank at write time, and one ISIN belongs to one IPO row (as the identity key fill).
