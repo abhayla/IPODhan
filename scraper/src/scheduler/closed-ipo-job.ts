@@ -720,6 +720,7 @@ export interface ClosedIpoWalkCounters {
   fieldsSupplied: number;
   fieldsExhausted: number;
   fieldsCheckFailed: number;
+  fieldsSourceUnreached: number;
   fieldsWriteSkipped: number;
   fieldsNotAvailableYet: number;
   /** Of `fieldsExhausted`, those closed only because their table has no row yet. */
@@ -858,11 +859,12 @@ export async function resourceClosedIpo(ipoId: string, deps: ResourceClosedIpoDe
       fieldsLeftEmpty,
     };
   }
-  if (walk.fieldsCheckFailed > 0) {
+  // Only a source that did not answer. Other failed checks fall through and are counted by state below.
+  if (walk.fieldsSourceUnreached > 0) {
     return {
       outcome: 'PARTIAL',
       causeClass: 'SOURCE_UNREACHABLE',
-      causeDetail: `${walk.fieldsCheckFailed} field(s) failed transiently; re-asked after backoff`,
+      causeDetail: `${walk.fieldsSourceUnreached} field(s) failed because a source did not answer; re-asked after backoff`,
       fieldsWritten,
       fieldsLeftEmpty,
     };

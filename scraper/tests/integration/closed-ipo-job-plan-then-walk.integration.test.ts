@@ -186,8 +186,9 @@ describe.skipIf(!DATABASE_URL)(`OD-76: closed-IPO job plans, then walks (${RUN_L
     // field", transient). So the walk's own counters make it PARTIAL -- the
     // outcome is the walk's verdict, not the pre-OD-76 "nothing due -> DONE".
     expect(r.outcome).toBe('PARTIAL');
-    expect(r.causeClass).toBe('SOURCE_UNREACHABLE');
-    expect(r.causeDetail).toMatch(/failed transiently/);
+    // No source failed to answer: those 4 rows have no document type to ask (OD-80).
+    expect(r.causeClass).toBe('FIELDS_PENDING');
+    expect(r.causeDetail).toContain('CHECK_FAILED 4');
     expect(r.causeDetail).not.toMatch(/asked nothing/);
     // The walk's DOC step was consulted and, the RHP being unread, said "not yet" --
     // it answers from provenance, never by re-reading the bytes (OD-33).
