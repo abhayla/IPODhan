@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
+import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { listingDayWriter, loadListingDayRows } from '../../src/services/listing-day-price-store';
 import { runListingDayPrices, selectListingDayCandidates } from '../../src/scrapers/listing-day-price-step';
@@ -53,12 +54,12 @@ async function seed({ slug, locked = false, held = [], price = 70, close = 71 }:
 
 async function stored(slug: string) {
   const [r] = await q(sql`SELECT p.listing_price::float8 AS price, p.listing_open_price::float8 AS open, p.listing_close_price::float8 AS close,
-      p.listing_high_price::float8 AS high, p.listing_gain_percent::float8 AS gain, p.issue_price::float8 AS issue, i.scraper_locked AS locked
+      p.listing_high_price::float8 AS high, p.listing_low_price::float8 AS low, p.listing_gain_percent::float8 AS gain, p.issue_price::float8 AS issue, i.scraper_locked AS locked
     FROM ipos i JOIN listing_performance p ON p.ipo_id = i.id WHERE i.slug = ${slug}`);
   return r;
 }
 
-async function run(slug: string, rows: DailyRow[] | 'absent' | 'failed' = [fileRow()]) {
+async function run(slug: string, rows: DailyRow[] | 'absent' | 'failed' = [fileRow()], redis: unknown = createNoopRedisClient()) {
   const all = (await loadListingDayRows()).filter((r) => r.slug === slug);
   const fetchFile = async (exchange: Exchange): Promise<DailyFileRead> => {
     if (rows === 'absent') return { state: 'absent' };
@@ -68,7 +69,7 @@ async function run(slug: string, rows: DailyRow[] | 'absent' | 'failed' = [fileR
   return runListingDayPrices(selectListingDayCandidates(all, '2026-12-28', 45), {
     today: '2026-12-28',
     fetchFile,
-    write: listingDayWriter(createNoopRedisClient() as never, () => new Date(), alertDeps),
+    write: listingDayWriter(redis as never, () => new Date(), alertDeps),
   });
 }
 
@@ -107,7 +108,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the exchange listing price wins over
   it('replaces the listing price of a locked IPO and leaves its close and the lock', async () => {
     await seed({ slug: 'd233-locked', locked: true });
     const summary = await run('d233-locked');
-    expect(await stored('d233-locked')).toMatchObject({ price: 63, open: 63, close: 71, high: null, gain: 5, issue: 60, locked: true });
+    expect(await stored('d233-locked')).toMatchObject({ price: 63, open: 63, close: 71, high: 66, gain: 5, issue: 60, locked: true });
     expect(alerts).toHaveLength(1);
     expect(summary.changed).toEqual(['d233-locked open 70 -> 63 (NSE)']);
     await run('d233-locked');
@@ -157,5 +158,63 @@ describe.skipIf(!process.env.DATABASE_URL)('the exchange listing price wins over
     expect(alerts).toHaveLength(0);
     expect(summary.changed).toEqual([]);
     expect(summary.written).toEqual([]);
+  });
+
+  it('fills the blank price, high, low and close of a locked IPO from the file, with no alert', async () => {
+    await seed({ slug: 'd233-lockblank', locked: true, price: null, close: null });
+    const summary = await run('d233-lockblank');
+    expect(await stored('d233-lockblank')).toMatchObject({ price: 63, open: 63, close: 59.85, high: 66, low: 59, gain: 5, issue: 60, locked: true });
+    expect(alerts).toHaveLength(0);
+    expect(summary.changed).toEqual([]);
+    expect(summary.written).toEqual(['d233-lockblank']);
+  });
+
+  it('creates the row of a locked IPO that has none', async () => {
+    await seed({ slug: 'd233-locknorow', locked: true });
+    await q(sql`DELETE FROM listing_performance WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-locknorow')`);
+    // With no row the issue price comes from a single-price band.
+    await q(sql`UPDATE ipos SET price_range_min = 60, price_range_max = 60 WHERE slug = 'd233-locknorow'`);
+    const s = await run('d233-locknorow');
+    expect(s.failed).toEqual([]);
+    expect(await stored('d233-locknorow')).toMatchObject({ price: 63, open: 63, close: 59.85, high: 66, low: 59, locked: true });
+    expect(alerts).toHaveLength(0);
+  });
+
+  it('keeps an admin-emptied close of a locked IPO blank', async () => {
+    await seed({ slug: 'd233-lockheldclose', locked: true, held: ['listingClosePrice'], close: null });
+    await run('d233-lockheldclose');
+    expect(await stored('d233-lockheldclose')).toMatchObject({ price: 63, close: null, high: 66 });
+  });
+
+  it('reads the row again when the write after the release failed, with the caches already dropped', async () => {
+    await seed({ slug: 'd233-retry', held: ['listingPrice', 'listingOpenPrice'], close: null });
+    const dropped: string[] = [];
+    const redis = createNoopRedisClient() as unknown as { del: (...keys: string[]) => Promise<number> };
+    redis.del = async (...keys: string[]) => { dropped.push(...keys); return keys.length; };
+    const upsert = vi.spyOn(ListingPerformanceRepository.prototype, 'upsert').mockRejectedValueOnce(new Error('write failed'));
+    const first = await run('d233-retry', [fileRow()], redis);
+    upsert.mockRestore();
+    expect(first.failed).toHaveLength(1);
+    expect(dropped).toContain('ipo:detail:d233-retry');
+    await run('d233-retry');
+    expect(await stored('d233-retry')).toMatchObject({ price: 63, close: 59.85, high: 66 });
+  });
+
+  it('reads a blank close again after an unlock, also on a row an admin had typed', async () => {
+    await seed({ slug: 'd233-unlocked', locked: true, held: ['listingClosePrice'], close: null });
+    await q(sql`UPDATE listing_performance SET data_source = 'MANUAL' WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-unlocked')`);
+    await run('d233-unlocked');
+    await q(sql`UPDATE ipos SET scraper_locked = false WHERE slug = 'd233-unlocked'`);
+    await q(sql`UPDATE field_protection_metadata SET is_protected = false WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-unlocked')`);
+    await run('d233-unlocked');
+    expect(await stored('d233-unlocked')).toMatchObject({ price: 63, close: 59.85 });
+  });
+
+  it('gives no alert when the old and new price are equal and only the open was blank', async () => {
+    await seed({ slug: 'd233-noopen', held: ['listingPrice'], price: 63 });
+    await q(sql`UPDATE listing_performance SET listing_open_price = NULL WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-noopen')`);
+    await run('d233-noopen');
+    expect(await stored('d233-noopen')).toMatchObject({ price: 63, open: 63 });
+    expect(alerts).toHaveLength(0);
   });
 });

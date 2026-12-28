@@ -22,17 +22,25 @@ describe('selectListingDayCandidates', () => {
   it('the live step reads recent listings that have no exchange price yet, and nothing else', () => {
     const list = [
       at({ id: 'due' }),
-      at({ id: 'done', storedOpen: '175.10', fileConfirmedBy: 'BSE' }),
+      at({ id: 'done', storedOpen: '175.10', storedClose: '193.00', fileConfirmedBy: 'BSE' }),
       at({ id: 'old', listingDate: '2026-10-01' }),
       at({ id: 'future', listingDate: '2026-12-30' }),
       at({ id: 'rights', offeringType: 'RIGHTS' }),
       at({ id: 'admin', storedSource: 'MANUAL' }),
       at({ id: 'admin-held-confirmed-by-the-file', adminHeld: true, storedOpen: '175.10', storedClose: '193.00', fileConfirmedBy: 'BSE' }),
-      at({ id: 'locked-with-no-price', ipoLocked: true, storedListingPrice: null }),
-      at({ id: 'locked-confirmed', ipoLocked: true, storedOpen: '175.10', fileConfirmedBy: 'BSE' }),
-      at({ id: 'confirmed-with-no-exchange-stated', storedOpen: '175.10', fileConfirmedBy: 'NSE', listingExchanges: null }),
+            at({ id: 'locked-confirmed', ipoLocked: true, storedOpen: '175.10', storedClose: '193.00', storedHigh: '200.00', storedLow: '170.00', fileConfirmedBy: 'BSE' }),
+      at({ id: 'confirmed-with-no-exchange-stated', storedOpen: '175.10', storedClose: '193.00', fileConfirmedBy: 'NSE', listingExchanges: null }),
     ];
     expect(selectListingDayCandidates(list, '2026-12-23', 45).map((c) => c.id)).toEqual(['due']);
+  });
+  it('reads a confirmed price again while the close is blank, and a locked row with any blank figure (W1, W2)', () => {
+    const list = [
+      at({ id: 'close-blank', storedOpen: '175.10', fileConfirmedBy: 'BSE' }),
+      at({ id: 'manual-file-confirmed', storedSource: 'MANUAL', storedListingPrice: 175.1, storedOpen: '175.10', fileConfirmedBy: 'BSE' }),
+      at({ id: 'locked-with-no-price', ipoLocked: true, storedListingPrice: null }),
+      at({ id: 'locked-high-blank', ipoLocked: true, storedOpen: '175.10', storedClose: '193.00', storedLow: '170.00', fileConfirmedBy: 'BSE' }),
+    ];
+    expect(selectListingDayCandidates(list, '2026-12-23', 45).map((c) => c.id)).toEqual(['close-blank', 'manual-file-confirmed', 'locked-with-no-price', 'locked-high-blank']);
   });
   it('still reads an admin-held row that has no day close, for high, low and close', () => {
     expect(selectListingDayCandidates([at({ id: 'held', adminHeld: true, storedOpen: '200.00' })], '2026-12-23', 45)).toHaveLength(1);
@@ -104,7 +112,7 @@ describe('confirmation by the daily file of the own exchange', () => {
     expect(ids([appl, nseSme, bseSme])).toEqual(['appl', 'harit', 'paptech']);
   });
   it('drops it once its own exchange file has confirmed open and close', () => {
-    expect(ids([{ ...appl, fileConfirmedBy: 'BSE' }, { ...nseSme, fileConfirmedBy: 'NSE' }, { ...bseSme, fileConfirmedBy: 'BSE' }])).toEqual([]);
+    expect(ids([{ ...appl, fileConfirmedBy: 'BSE' }, { ...nseSme, fileConfirmedBy: 'NSE', storedClose: '109.50' }, { ...bseSme, fileConfirmedBy: 'BSE' }])).toEqual([]);
   });
   it('the other exchange confirming does not count, and neither does a close read after the file', () => {
     expect(ids([{ ...appl, fileConfirmedBy: 'NSE' }])).toEqual(['appl']);

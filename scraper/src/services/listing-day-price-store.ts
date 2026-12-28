@@ -53,7 +53,7 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
            NULLIF(i.symbol, '') AS symbol, COALESCE(p.issue_price,
              CASE WHEN i.price_range_min = i.price_range_max THEN i.price_range_max END)::float8 AS "issuePrice",
            i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
-           p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen", p.listing_close_price::text AS "storedClose",
+           p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen", p.listing_close_price::text AS "storedClose", p.listing_high_price::text AS "storedHigh", p.listing_low_price::text AS "storedLow",
            EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
              AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS "adminHeld",
            os.source::text AS "openSource", os.data_lineage->>'tool' AS "openTool",
@@ -128,14 +128,15 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
     const released = await applyExchangeListingPrice(db as never, {
       ipoId: c.id, open: price.open, source: price.exchange, url: price.url, tool: LISTING_DAY_TOOL,
       gainPercent: Number(c.issuePrice) > 0 ? listingGain(price.open, Number(c.issuePrice)) : price.gainPercent,
+      day: { symbol: c.symbol, listingDate: c.listingDate, issuePrice: price.issuePrice, high: price.high, low: price.low, close: price.close },
     });
     if (released.hidden) return nothing;
-    if (released.replaced) await alertReplacedPrice(alertDeps, c.id, price.exchange, released);
-    // A locked IPO keeps every other figure, the close included.
-    if (released.ipoLocked) {
-      if (released.replaced) await dropCaches(c);
-      return { open: !!released.replaced, close: false };
-    }
+    // Now, not at the end: a later write that fails must not leave readers on the old cached price.
+    const { replaced, filled } = released;
+    if (replaced || Object.values(filled).some(Boolean)) await dropCaches(c);
+    if (replaced && replaced.oldPrice !== replaced.newPrice) await alertReplacedPrice(alertDeps, c.id, price.exchange, released);
+    // A locked IPO keeps every stored figure; its blanks were filled above.
+    if (released.ipoLocked) return { open: !!replaced || filled.price, close: filled.close };
     if (released.fieldHeld) {
       const kept = await new ListingPerformanceRepository(db, redis).upsert({
         ipoId: c.id,

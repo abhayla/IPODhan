@@ -24,9 +24,11 @@ export interface ListingDayCandidate extends ListingDayIpo {
   storedOpen: string | null;
   /** An admin set or emptied the listing price: only the own exchange's daily file replaces it (D233). */
   adminHeld?: boolean;
-  /** An admin locked the IPO: the daily file writes its listing price and nothing else (D233). */
+  /** An admin locked the IPO: the daily file writes its listing price and its blank day figures, nothing else (D233). */
   ipoLocked?: boolean;
   storedClose?: string | null;
+  storedHigh?: string | null;
+  storedLow?: string | null;
   /** The exchange whose daily file wrote the stored listing price; null when no daily file has. */
   fileConfirmedBy?: string | null;
   /** The stored close was saved by a read other than a daily file (or an admin). */
@@ -78,17 +80,20 @@ const statedOwnExchange = (c: ListingDayCandidate): Exchange | null =>
 function awaitsDailyFile(c: ListingDayCandidate): boolean {
   const own = statedOwnExchange(c);
   const priceConfirmed = !!c.fileConfirmedBy && (!own || c.fileConfirmedBy === own) && Number(c.storedOpen) > 0;
-  // A lock keeps everything but a listing price already stored (or held) as it is.
-  if (c.ipoLocked) return !priceConfirmed && (!!c.adminHeld || Number(c.storedOpen) > 0 || Number(c.storedListingPrice) > 0);
-  if (c.adminHeld) return !priceConfirmed || !(Number(c.storedClose) > 0) || !!c.closeUnconfirmed;
-  if (c.storedSource === 'MANUAL' && Number(c.storedListingPrice) > 0) return false;
-  return !priceConfirmed || !!c.closeUnconfirmed;
+  // A blank close is read again: a write may have failed after the price was saved.
+  const closeBlank = !(Number(c.storedClose) > 0);
+  // A lock protects stored values, not blanks.
+  if (c.ipoLocked) return !priceConfirmed || closeBlank || !(Number(c.storedHigh) > 0) || !(Number(c.storedLow) > 0);
+  if (c.adminHeld) return !priceConfirmed || closeBlank || !!c.closeUnconfirmed;
+  if (c.storedSource === 'MANUAL' && Number(c.storedListingPrice) > 0 && !c.fileConfirmedBy) return false;
+  return !priceConfirmed || closeBlank || !!c.closeUnconfirmed;
 }
 
 /** A stored figure is replaced only by the own exchange's file; a blank one may be filled from either. */
 function replacesFromOtherExchange(c: ListingDayCandidate, price: ListingDayPrice): boolean {
   const own = statedOwnExchange(c);
-  return !!own && price.exchange !== own && (!!c.adminHeld || !!c.ipoLocked || Number(c.storedOpen) > 0);
+  const storedPrice = Number(c.storedOpen) > 0 || (!!c.ipoLocked && Number(c.storedListingPrice) > 0);
+  return !!own && price.exchange !== own && (!!c.adminHeld || storedPrice);
 }
 
 function changeLine(c: ListingDayCandidate, price: ListingDayPrice, written: ListingDayWritten): string | null {
