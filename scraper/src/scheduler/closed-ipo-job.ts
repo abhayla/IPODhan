@@ -32,7 +32,8 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { logger } from '../utils/logger.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { FIELD_READER_LOGIC_SINCE } from '../services/extractor-version-floors.js';
-import { CHILD_ROW_MISSING_REASON, SINGLETON_ROW_CHILD_TABLES } from '../services/consolidated-writer-capability.js';
+import { CHILD_ROW_MISSING_REASON, SINGLETON_ROW_CHILD_TABLES, NO_ANCHOR_ROW_CAUSE } from '../services/consolidated-writer-capability.js';
+import { fieldPlanGapToken } from '@ipodhan/shared/utils/field-plan-config-gap';
 
 export type ClosedIpoOutcome = 'DONE' | 'PARTIAL' | 'FAILED';
 
@@ -154,6 +155,48 @@ function dayOf(value: Date | string | null): string | null {
 }
 
 /**
+ * Closed, no anchor row, and no anchor report on file: nothing can fill the anchor fields. A held report
+ * with no row is a report not yet read into the table, so the fields stay open. `i` is `ipos`.
+ */
+function noAnchorToRead(now: Date) {
+  return sql`i.close_date < ${istDayIso(now)}::date
+    AND NOT EXISTS (SELECT 1 FROM anchor_investors a WHERE a.ipo_id = i.id)
+    AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.ipo_id = i.id AND d.type = 'ANCHOR_ALLOCATION_REPORT')`;
+}
+
+export async function hasNoAnchorToRead(
+  db: Pick<NodePgDatabase<typeof schema>, 'execute'>,
+  ipoId: string,
+  now: Date
+): Promise<boolean> {
+  const result = await db.execute(sql`SELECT 1 FROM ipos i WHERE i.id = ${ipoId}::uuid AND ${noAnchorToRead(now)}`);
+  return ((result.rows ?? result) as unknown as unknown[]).length > 0;
+}
+
+/**
+ * Anchor fields only a document can answer were parked as a configuration gap before the walk could close
+ * them, and a gap row is never re-asked under the same key. Queue them once so the walk settles them.
+ */
+export async function requeueNoAnchorFields(
+  db: Pick<NodePgDatabase<typeof schema>, 'execute'>,
+  closedSince: string,
+  now: Date
+): Promise<number> {
+  const at = sql`(${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+  const result = await db.execute(sql`
+    UPDATE ipo_field_plan p
+       SET state = 'PENDING', next_due_at = ${at}, reason_code = NULL, updated_at = ${at}
+      FROM ipos i
+     WHERE i.id = p.ipo_id AND p.table_name = 'anchor_investors' AND p.state = 'CHECK_FAILED'
+       AND p.cause LIKE ${`%${fieldPlanGapToken('NO_DOCUMENT_TYPE')}%`}
+       AND i.close_date >= ${closedSince}::date
+       AND ${noAnchorToRead(now)}
+    RETURNING p.ipo_id
+  `);
+  return ((result.rows ?? result) as unknown as unknown[]).length;
+}
+
+/**
  * A field closed because its one-row-per-IPO table had no row (the walk cannot create it from one value)
  * is asked again once the row exists, while the IPO is still inside the window. `next_due_at` after the
  * last attempt is the reopen event the selection already reads.
@@ -175,7 +218,7 @@ export async function reopenNoRowFields(
        SET state = 'PENDING', next_due_at = ${at}, reason_code = NULL, updated_at = ${at}
       FROM ipos i
      WHERE i.id = p.ipo_id AND p.state = 'EXHAUSTED'
-       AND p.cause LIKE ${`%:WRITE_REFUSED:${CHILD_ROW_MISSING_REASON}%`}
+       AND (p.cause LIKE ${`%:WRITE_REFUSED:${CHILD_ROW_MISSING_REASON}%`} OR p.cause = ${NO_ANCHOR_ROW_CAUSE})
        AND i.close_date >= ${closedSince}::date
        AND (${rowArrived})
     RETURNING p.ipo_id
@@ -488,6 +531,16 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
     logger.warn(
       { error: error instanceof Error ? error.message : String(error) },
       'closed-IPO job: reopening fields whose row arrived FAILED (non-fatal); selection continues'
+    );
+  }
+
+  try {
+    const requeued = await requeueNoAnchorFields(deps.db, night.closedSince, now);
+    if (requeued > 0) logger.info({ requeued }, 'closed-IPO job: anchor fields queued again, no anchor report to read');
+  } catch (error) {
+    logger.warn(
+      { error: error instanceof Error ? error.message : String(error) },
+      'closed-IPO job: queueing anchor fields with no report FAILED (non-fatal); selection continues'
     );
   }
 

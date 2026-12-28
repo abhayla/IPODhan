@@ -223,7 +223,7 @@ describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-popula
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(order).toEqual(['reconcile', 'select', 'select', 'select', 'select']); // reopen, night count, main picks, reader lane
+    expect(order).toEqual(['reconcile', 'select', 'select', 'select', 'select', 'select']); // reopen, requeue, night count, main picks, reader lane
   });
 
   it('a throwing reconcile is non-fatal: selection still runs', async () => {
@@ -238,7 +238,7 @@ describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-popula
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(stub.execute).toHaveBeenCalledTimes(4);
+    expect(stub.execute).toHaveBeenCalledTimes(5);
   });
 
   it('walks an IPO returned by both the main query and the reader lane once', async () => {
@@ -282,7 +282,7 @@ describe('runClosedIpoJob — OD-163(b) answers-only picks', () => {
     expect(stub.values.mock.calls.map((c) => c[0].ipoId)).toEqual(['ipo-due']);
     expect(summary).toMatchObject({ attempted: 1, answersRoundOnly: 1 });
     // The selection was asked to include answers-only picks.
-    const q = new PgDialect().sqlToQuery(stub.execute.mock.calls[2][0]);
+    const q = new PgDialect().sqlToQuery(stub.execute.mock.calls[3][0]);
     expect(q.params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), true, expect.any(String), expect.any(String), 10]);
   });
 
@@ -315,7 +315,7 @@ describe('runClosedIpoJob — OD-163(b) answers-only picks', () => {
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(new PgDialect().sqlToQuery(stub.execute.mock.calls[2][0]).params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), false, expect.any(String), expect.any(String), 10]);
+    expect(new PgDialect().sqlToQuery(stub.execute.mock.calls[3][0]).params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), false, expect.any(String), expect.any(String), 10]);
   });
 
   it('a throwing answers round is non-fatal: the next pick still runs and nothing is written for it', async () => {
@@ -636,7 +636,7 @@ describe('runClosedIpoJob — reader-change lane stop (OD-245 ruling)', () => {
   it('keeps walking when the reopened rows were answered, though other fields of the IPO failed (prod 22 Dec: lane stopped after 4)', async () => {
     const lane = Array.from({ length: 8 }, (_, i) => ({ id: `lane-${i}`, closeDate: '2026-12-09', status: 'LISTED', offeringType: 'IPO' }));
     const stub = makeStubDb([]);
-    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: false }] });
+    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: false }] });
     const walked: string[] = [];
     await runClosedIpoJob({
       db: stub.db,
@@ -656,7 +656,7 @@ describe('runClosedIpoJob — reader-change lane stop (OD-245 ruling)', () => {
   it('stops the lane for the night once more than half its walks were source-unreachable', async () => {
     const lane = Array.from({ length: 8 }, (_, i) => ({ id: `lane-${i}`, closeDate: '2026-12-09', status: 'LISTED', offeringType: 'IPO' }));
     const stub = makeStubDb([]);
-    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: true }] });
+    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: true }] });
     const walked: string[] = [];
     await runClosedIpoJob({
       db: stub.db,
@@ -684,6 +684,7 @@ describe('runClosedIpoJob — writer-refused picks (OD-290)', () => {
       const stub = makeStubDb([]);
       stub.execute
         .mockResolvedValueOnce({ rows: [] }) // reopen
+        .mockResolvedValueOnce({ rows: [] }) // requeue
         .mockResolvedValueOnce({ rows: [] }) // this night's count
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: refused })

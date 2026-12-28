@@ -78,8 +78,7 @@ import {
   CHILD_ROW_MISSING_REASON,
   SINGLETON_ROW_CHILD_TABLES,
   STRUCTURAL_WRITE_SKIP_REASONS,
-  consolidatedWriterCapability,
-} from './consolidated-writer-capability.js';
+  consolidatedWriterCapability, NO_ANCHOR_ROW_CAUSE } from './consolidated-writer-capability.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import {
   fieldPlanGapCodeOf,
@@ -600,6 +599,8 @@ export interface FieldPlanWalkDeps {
    * existing row and falls into a CREATE that throws on NOT NULL columns.
    */
   ipoRepository: FieldPlanWalkIPORepository;
+  /** Closed-IPO run only: true when the IPO has closed with no anchor row and no anchor report to read. */
+  hasNoAnchorToRead?: (ipoId: string) => Promise<boolean>;
   /**
    * The one resolver (item 3 slice S1a). Both `attemptOneField` and
    * `tryProvisional` build their ask order from ONE call to this per field
@@ -1957,9 +1958,32 @@ async function attemptOneField(
     //  - at least one genuine failure (throw, timeout, 5xx, an unflagged
     //    CHECK_FAILED): re-asked in the next OD-19 data slot, never on an
     //    elapsed-time backoff (OD-21, §2.5 "never on a backoff timer").
-    result.fieldsCheckFailed += 1;
     const classified = classifyWalkFailures(failures);
     const structural = classified?.allGaps === true;
+    // Only a document can answer these anchor fields and none is named for them, so for a closed IPO with
+    // no anchor row and no anchor report the gap never closes and would keep the IPO from ever being DONE.
+    if (
+      structural &&
+      plan.tableName === 'anchor_investors' &&
+      classified.gapCodes.every((c) => c === 'NO_DOCUMENT_TYPE') &&
+      (await deps.hasNoAnchorToRead?.(ipoId))
+    ) {
+      result.fieldsExhausted += 1;
+      result.exhaustedFields.push({ tableName: plan.tableName, rowKey: plan.rowKey, fieldName: plan.fieldName });
+      const recorded = await recordAndClassify(deps, result, {
+        planRowId: plan.id,
+        claimToken: plan.claimToken,
+        policyOrigin,
+        writeHappened: true,
+        state: 'EXHAUSTED',
+        reasonCode: 'COVERAGE_GAP',
+        cause: NO_ANCHOR_ROW_CAUSE,
+        ...planRowAnswers(answers),
+      });
+      if (recorded === 'SETTLED') result.fieldsClosedNoRow = (result.fieldsClosedNoRow ?? 0) + 1;
+      return recorded;
+    }
+    result.fieldsCheckFailed += 1;
     const gapKey =
       classified?.allGaps && ipoGapKeys
         ? fieldPlanGapKeyFor(ipoGapKeys, plan.tableName, plan.fieldName, classified.gapCodes)

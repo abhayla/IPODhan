@@ -89,6 +89,7 @@ import {
   resourceClosedIpo,
   closedIpoResourcingVersion,
   CLOSED_IPO_JOB_SLOT_IST_MINUTES,
+  hasNoAnchorToRead,
 } from './scheduler/closed-ipo-job.js';
 import { writeFieldSourcesSnapshot } from './scheduler/closed-ipo-snapshot.js';
 import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './scheduler/opening-day-check.js';
@@ -2918,6 +2919,7 @@ function buildClosedIpoWalkDeps() {
     ...buildFieldPlanWalkReopenDeps(),
     // §2.4 clarification: an admin-held field is asked (witnesses) and never written.
     ...holdDeps,
+    hasNoAnchorToRead: (id: string) => hasNoAnchorToRead(db as never, id, new Date()),
   };
   return { walkDeps, holdDeps };
 }

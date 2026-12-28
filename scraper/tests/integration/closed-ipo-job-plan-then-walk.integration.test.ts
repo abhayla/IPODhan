@@ -195,6 +195,74 @@ describe.skipIf(!DATABASE_URL)(`OD-76: closed-IPO job plans, then walks (${RUN_L
     expect(doc.extractionStatus).toBe('PENDING');
   });
 
+  describe('W1-16: a closed IPO with no anchor_investors row', () => {
+    async function seedClosedNoAnchor(state: 'PENDING' | 'CHECK_FAILED') {
+      await db.execute(sql`
+        INSERT INTO ipos (id, company_name, slug, category, segment, listing_exchanges, status, open_date, close_date)
+        VALUES (${IPO_ID}::uuid, 'W1-16 No Anchor Ltd.', ${SLUG}, 'SME', 'SME', '["BSE"]'::jsonb,
+                'CLOSED', CURRENT_DATE - 6, CURRENT_DATE - 3)`);
+      const planRepo = new IpoFieldPlanRepository(db as never, redis as never);
+      await liveDeps(planRepo).plantPlan(IPO_ID);
+      await db.execute(sql`UPDATE ipo_field_plan SET state = 'NOT_PRINTED', next_due_at = NULL
+                            WHERE ipo_id = ${IPO_ID}::uuid AND NOT (table_name = 'anchor_investors' AND field_name <> 'bid_date')`);
+      if (state === 'CHECK_FAILED') {
+        await db.execute(sql`UPDATE ipo_field_plan SET state = 'CHECK_FAILED', attempts = 0, last_attempt_at = now() - interval '2 days',
+                              next_due_at = NULL, cause = 'rank1:DOC:CHECK_FAILED:no documentType in manifest for this field [gap:NO_DOCUMENT_TYPE]'
+                              WHERE ipo_id = ${IPO_ID}::uuid AND table_name = 'anchor_investors' AND field_name <> 'bid_date'`);
+      }
+      return planRepo;
+    }
+    function depsWithAnchorCheck(planRepo: IpoFieldPlanRepository) {
+      return {
+        ...liveDeps(planRepo),
+        walk: (id: string) =>
+          walkMod.walkFieldPlanForIPO(
+            id,
+            {
+              fieldPlanRepository: planRepo as never,
+              orchestrator: refusingOrchestrator,
+              sourceFetchers: { DOC: docFetcher, NSE: notYet, BSE: notYet, CHITTORGARH: notYet },
+              ipoRepository: new IPORepository(db as never, redis as never) as never,
+              hasNoAnchorToRead: (ipoId: string) => mod.hasNoAnchorToRead(db as never, ipoId, new Date()),
+            },
+            { deadlineMs: Number.MAX_SAFE_INTEGER, now: () => 0 }
+          ),
+      };
+    }
+    const anchorStates = async () =>
+      (
+        await db.execute(sql`SELECT DISTINCT state::text AS state FROM ipo_field_plan
+                              WHERE ipo_id = ${IPO_ID}::uuid AND table_name = 'anchor_investors' AND field_name <> 'bid_date'`)
+      ).rows.map((r) => (r as { state: string }).state);
+
+    it('the four document-only anchor fields are closed by the walk and the IPO ends DONE', async () => {
+      const planRepo = await seedClosedNoAnchor('PENDING');
+      const r = await mod.resourceClosedIpo(IPO_ID, depsWithAnchorCheck(planRepo));
+      expect(await anchorStates()).toEqual(['EXHAUSTED']);
+      expect(r.outcome).toBe('DONE');
+    });
+
+    it('rows parked earlier as a configuration gap are queued again and end DONE', async () => {
+      const planRepo = await seedClosedNoAnchor('CHECK_FAILED');
+      const since = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+      expect(await mod.requeueNoAnchorFields(db as never, since, new Date())).toBe(4);
+      const r = await mod.resourceClosedIpo(IPO_ID, depsWithAnchorCheck(planRepo));
+      expect(r.outcome).toBe('DONE');
+    });
+
+    it('a held anchor report that has not produced a row keeps the fields open: not DONE', async () => {
+      const planRepo = await seedClosedNoAnchor('PENDING');
+      await db.execute(sql`
+        INSERT INTO documents (id, ipo_id, type, title, url, extraction_status)
+        VALUES (${DOC_ID}::uuid, ${IPO_ID}::uuid, 'ANCHOR_ALLOCATION_REPORT', 'anchor report', 'fixture://anchor', 'PENDING')`);
+      const r = await mod.resourceClosedIpo(IPO_ID, depsWithAnchorCheck(planRepo));
+      expect(await anchorStates()).toEqual(['CHECK_FAILED']);
+      expect(r.outcome).toBe('PARTIAL');
+      const since = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+      expect(await mod.requeueNoAnchorFields(db as never, since, new Date())).toBe(0);
+    });
+  });
+
   it('an IPO whose plan generation yields 0 rows ends FAILED with a cause, never DONE, and writes no plan', async () => {
     await seedListedIpoWithPendingRhp();
     const planRepo = new IpoFieldPlanRepository(db as never, redis as never);
