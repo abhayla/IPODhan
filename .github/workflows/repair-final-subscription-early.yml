@@ -3,7 +3,8 @@ name: Repair subscription figures read before close (manual)
 # Runs scraper/scripts/repair-final-subscription-early.ts (row E-final-subscription-early) inside the release a slot
 # is serving, on the VPS runner, against that slot's own database. Manual only. Run only after the fix is live there.
 #
-# apply=false (default) is a dry run: lists old and new figures per IPO and writes nothing.
+# apply=false (default) is a dry run: lists old and new figures per IPO and each reading it would mark confirmed.
+# only (optional): comma-separated slugs; the run reads and writes only those IPOs.
 # apply=true needs expect_db to equal current_database(). For slot=prod, apply=true is refused unless this run is on
 # a release/prod-* branch.
 on:
@@ -22,6 +23,10 @@ on:
         description: 'Database name the tool must see when apply=true (staging: ipodhan_staging)'
         type: string
         default: ipodhan_staging
+      only:
+        description: 'Comma-separated IPO slugs to limit the run to (blank = all)'
+        type: string
+        default: ''
 
 concurrency:
   group: deploy-linux-${{ inputs.slot }}
@@ -54,6 +59,7 @@ jobs:
           SLOT: ${{ inputs.slot }}
           APPLY: ${{ inputs.apply }}
           EXPECT_DB: ${{ inputs.expect_db }}
+          ONLY: ${{ inputs.only }}
           ROOT: /var/www/ipodhan
         run: |
           set -euo pipefail
@@ -63,7 +69,7 @@ jobs:
             || { echo "REFUSED: served release has no repair-final-subscription-early.ts (deploy it to this slot first)"; exit 1; }
           ENV_FILE="$RELEASE/web/.env.local"
           [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
-          echo "slot=$SLOT release=$RELEASE apply=$APPLY"
+          echo "slot=$SLOT release=$RELEASE apply=$APPLY only=${ONLY:-all}"
           cd "$RELEASE/scraper"
           (
             set -a
@@ -72,8 +78,8 @@ jobs:
             [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
             if [ "$APPLY" = "true" ]; then
               ALLOW=""; [ "$SLOT" = "prod" ] && ALLOW="--allow-prod"
-              npx tsx scripts/repair-final-subscription-early.ts --apply --expect-db "$EXPECT_DB" $ALLOW
+              npx tsx scripts/repair-final-subscription-early.ts --apply --expect-db "$EXPECT_DB" $ALLOW ${ONLY:+--only "$ONLY"}
             else
-              npx tsx scripts/repair-final-subscription-early.ts
+              npx tsx scripts/repair-final-subscription-early.ts ${ONLY:+--only "$ONLY"}
             fi
           )

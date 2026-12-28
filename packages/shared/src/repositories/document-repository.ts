@@ -6,7 +6,8 @@
  */
 
 import { notHiddenIpoSql } from '../services/scraper-write-block';
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, notInArray } from 'drizzle-orm';
+import { lockAndReadFieldHolds, lockAndReadRowHolds, protectionTableName } from '../services/field-hold';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
@@ -296,21 +297,37 @@ export class DocumentRepository
   ): Promise<void> {
     try {
       const { sql } = await import('drizzle-orm');
-      const [row] = await this.db
+      const [doc] = await this.db.select({ ipoId: documents.ipoId }).from(documents).where(eq(documents.id, documentId)).limit(1);
+      if (!doc) return;
+      const [row] = await this.db.transaction(async (tx) => tx
         .update(documents)
-        .set({
+        .set(await this.dropAdminHeld(tx, doc.ipoId, documentId, {
           zipMembersCheckedAt: patch.at ?? new Date(),
           updatedAt: new Date(),
           zipUnresolvedReason: patch.unresolvedReason ?? null,
           ...(patch.sha256 ? { sha256: sql`COALESCE(${documents.sha256}, ${patch.sha256})` as never } : {}),
           ...(patch.partNumber != null ? { partNumber: patch.partNumber } : {}),
-        })
+        }) as never)
         .where(eq(documents.id, documentId))
-        .returning({ ipoId: documents.ipoId });
+        .returning({ ipoId: documents.ipoId }));
       if (row) await this.deleteCache(getDocumentsKey(row.ipoId));
     } catch (error) {
       throw new DatabaseError(`Failed to mark zip members checked for document: ${documentId}`, undefined, error);
     }
+  }
+
+  /**
+   * The patch minus what an admin holds on this one document (`documents:<id>`), read inside the
+   * caller's transaction under the `ipos` row lock, so an admin save is never overwritten.
+   */
+  private async dropAdminHeld(
+    tx: unknown,
+    ipoId: string,
+    documentId: string,
+    patch: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    const hold = (await lockAndReadFieldHolds(tx as never, [ipoId], protectionTableName('documents', documentId))).get(ipoId);
+    return Object.fromEntries(Object.entries(patch).filter(([k]) => k === 'updatedAt' || !hold?.protectedFields.has(k)));
   }
 
   /**
@@ -344,9 +361,8 @@ export class DocumentRepository
         const incomingType = String(data.type);
         const shouldRetype = isMoreSpecificDocumentType(currentType, incomingType);
 
-        const [updated] = await this.db
-          .update(documents)
-          .set({
+        const updated = await this.db.transaction(async (tx) => {
+          const patch = await this.dropAdminHeld(tx, existing[0].ipoId, existing[0].id, {
             updatedAt: new Date(),
             isActive: true,
             ...(shouldRetype ? { type: data.type } : {}),
@@ -359,9 +375,10 @@ export class DocumentRepository
             // before part_number was written. Never cleared by a caller that
             // does not know it.
             ...(data.partNumber != null ? { partNumber: data.partNumber } : {}),
-          })
-          .where(eq(documents.url, data.url))
-          .returning();
+          });
+          const [row] = await tx.update(documents).set(patch as never).where(eq(documents.url, data.url)).returning();
+          return row;
+        });
 
         // Invalidate cache
         await this.deleteCache(getDocumentsKey(data.ipoId));
@@ -426,17 +443,21 @@ export class DocumentRepository
   ): Promise<number> {
     try {
       const { and } = await import('drizzle-orm');
-      const updated = await this.db
-        .update(documents)
-        .set({ filingDate, updatedAt: sql`now()` })
-        .where(
-          and(
-            eq(documents.id, documentId),
-            eq(documents.ipoId, ipoId),
-            eq(documents.type, docType as (typeof documents.type.enumValues)[number])
+      const updated = await this.db.transaction(async (tx) => {
+        const patch = await this.dropAdminHeld(tx, ipoId, documentId, { filingDate, updatedAt: sql`now()` });
+        if (!('filingDate' in patch)) return [];
+        return tx
+          .update(documents)
+          .set(patch as never)
+          .where(
+            and(
+              eq(documents.id, documentId),
+              eq(documents.ipoId, ipoId),
+              eq(documents.type, docType as (typeof documents.type.enumValues)[number])
+            )
           )
-        )
-        .returning({ id: documents.id });
+          .returning({ id: documents.id });
+      });
       if (updated.length > 0) await this.deleteCache(getDocumentsKey(ipoId));
       return updated.length;
     } catch (error) {
@@ -448,11 +469,16 @@ export class DocumentRepository
     try {
       const { and } = await import('drizzle-orm');
 
-      const updated = await this.db
-        .update(documents)
-        .set({ filingDate, updatedAt: new Date() })
-        .where(and(eq(documents.ipoId, ipoId), eq(documents.type, 'RHP')))
-        .returning({ id: documents.id });
+      const updated = await this.db.transaction(async (tx) => {
+        const holds = await lockAndReadRowHolds(tx as never, ipoId, 'documents');
+        if (holds.hidden) return [];
+        const held = [...holds.rows].filter(([, fields]) => fields.has('filingDate')).map(([id]) => id);
+        return tx
+          .update(documents)
+          .set({ filingDate, updatedAt: sql`now()` })
+          .where(and(eq(documents.ipoId, ipoId), eq(documents.type, 'RHP'), ...(held.length > 0 ? [notInArray(documents.id, held)] : [])))
+          .returning({ id: documents.id });
+      });
 
       if (updated.length > 0) {
         await this.deleteCache(getDocumentsKey(ipoId));
