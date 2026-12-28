@@ -66,7 +66,7 @@ export function needsSpecCase({ body, filenames = [], createdAt }) {
   const code = filenames.some((f) => SPEC_CASE_CODE.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
   if (!code) return false;
   const text = cleanBody(body).text ?? '';
-  if (/^\s{0,3}spec case\s*:\s*(?:none|module [123] page)\b[\s.,:;\u2013\u2014-]+[A-Za-z0-9]/im.test(text)) return false;
+  if (/^\s{0,3}spec case[ \t]*:[ \t]*(?:none|module [123] page)\b[ \t.,:;\u2013\u2014-]+[A-Za-z0-9]/im.test(text)) return false;
   // A group PR carries members that each passed this check or were exempt from it.
   if (/^\s{0,3}group members\s*:/im.test(text)) return false;
   // PRs already open with a review PASS when the rule arrived are not held back.

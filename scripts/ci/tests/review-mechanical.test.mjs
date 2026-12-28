@@ -211,6 +211,7 @@ test('a scraper, write path or reader change records its case in a module spec o
   }
   assert.match(bad(`${bare}\nSpec case: none`, ['scraper/src/a.ts']), /Spec case/, 'a reason is required');
   assert.match(bad(`${bare}\nSpec case: module 3 page`, ['scraper/src/a.ts']), /Spec case/, 'the case must be named');
+  for (const empty of ['none', 'module 3 page']) assert.match(bad(`${bare}\nSpec case: ${empty}\nReview tier: 1`, ['scraper/src/a.ts']), /Spec case/, `${empty}: the next line is not the reason`);
   assert.match(bad(`${bare}\n<!-- Spec case: none - hidden -->`, ['scraper/src/a.ts']), /Spec case/);
   for (const f of ['scraper/tests/a.test.ts', 'scraper/scripts/test_extract.py', 'web/app/page.tsx']) assert.equal(bad(bare, [f]), '', f);
   assert.equal(bad(`${bare}\nGroup members: #1, #2`, ['scraper/src/a.ts']), '');
