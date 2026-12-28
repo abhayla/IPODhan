@@ -32,7 +32,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import type { ScrapedSubscription } from '../utils/validators.js';
 import logger from '../utils/logger.js';
-import { readingGainsCounts, type SubscriptionCounts } from '../services/subscription-count-gaps.js';
+import { readingCorrectsCategory, readingGainsCounts, type SubscriptionCounts } from '../services/subscription-count-gaps.js';
 
 /** An IPO is read for its final figure on its close day (after 18:30 IST) and for this many days after. */
 export const FINAL_PASS_WINDOW_DAYS = 2;
@@ -233,11 +233,10 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: doubt });
         continue;
       }
-      const sharesMissing = !!stored?.counts
-        ? readingGainsCounts(deps.asStored ? await deps.asStored(c, fetched) : fetched, stored.counts)
-        : !!fetched.sharesOffered && !stored?.hasShares;
+      const ruled = stored?.counts ? (deps.asStored ? await deps.asStored(c, fetched) : fetched) : null;
+      const sharesMissing = ruled ? readingGainsCounts(ruled, stored!.counts!) : !!fetched.sharesOffered && !stored?.hasShares;
       const sameTotal = !!stored && takenAfterClose(stored.at) && Math.abs(stored.total - fetched.totalSubscription) < SAME_FIGURE_EPSILON;
-      const agrees = sameTotal && !sharesMissing;
+      const agrees = sameTotal && !sharesMissing && !(ruled && readingCorrectsCategory(ruled, stored!.counts!));
       if (agrees) {
         // An answer with no time of its own cannot show it is the closed book (R-PR2171 W3): ask again.
         if (stage !== 'close-day' && fetched.fetchTimed) {

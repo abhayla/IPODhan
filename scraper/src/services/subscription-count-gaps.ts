@@ -19,6 +19,25 @@ export function hasMissingCategoryCounts(row: object): boolean {
 
 const COUNT_KEYS = ['sharesOffered', 'totalSharesBid', ...SUBSCRIPTION_CATEGORY_KEYS.flatMap(([, offered, bid]) => [offered, bid])];
 
+const dropsCategory = (next: SubscriptionCounts, last: SubscriptionCounts): boolean =>
+  SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !SUB_CATEGORIES.has(times) && Number(last[times] ?? 0) > 0 && absent(next[times]));
+
+const hundredths = (v: unknown): number => Math.round(Number(v) * 100);
+
+/**
+ * True when `reading` states another multiple for a category the stored row also states, and takes no
+ * category off the page. An equal total does not make the categories equal (row
+ * E-nii-includes-market-maker-stored: a stored NII with the market maker inside).
+ */
+export function readingCorrectsCategory(reading: object, stored: object): boolean {
+  const next = reading as SubscriptionCounts;
+  const last = stored as SubscriptionCounts;
+  if (dropsCategory(next, last)) return false;
+  return SUBSCRIPTION_CATEGORY_KEYS.some(
+    ([times]) => !SUB_CATEGORIES.has(times) && !absent(last[times]) && !absent(next[times]) && hundredths(last[times]) !== hundredths(next[times])
+  );
+}
+
 /**
  * True when storing `reading` over `stored` adds a share count and takes no category multiple off the
  * page. A stored 0.00 is a category never read, so losing it takes nothing away, and bNII and sNII are
@@ -27,6 +46,6 @@ const COUNT_KEYS = ['sharesOffered', 'totalSharesBid', ...SUBSCRIPTION_CATEGORY_
 export function readingGainsCounts(reading: object, stored: object): boolean {
   const next = reading as SubscriptionCounts;
   const last = stored as SubscriptionCounts;
-  if (SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !SUB_CATEGORIES.has(times) && Number(last[times] ?? 0) > 0 && absent(next[times]))) return false;
+  if (dropsCategory(next, last)) return false;
   return COUNT_KEYS.some((key) => !absent(next[key]) && absent(last[key]));
 }

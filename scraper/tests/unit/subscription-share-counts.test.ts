@@ -186,3 +186,31 @@ describe('the NSE client on an SME symbol', () => {
     expect(asked.some((u) => u.includes('ipo-detail?symbol=GREENASIA&series=SME'))).toBe(true);
   }, 30000);
 });
+
+// Row E-nii-includes-market-maker-stored. Neptune Holidays, prod 28 Dec 2026: stored NII 2.98 counted the
+// market maker's 3,68,000 shares; the after-close read said 3.66 on the same total and nothing was rewritten.
+describe('a stored category that the reading corrects on an unchanged total', () => {
+  const stored = { qibSubscription: '2.46', niiSubscription: '2.98', retailSubscription: '0.24', qibSharesBid: 110400, niiSharesBid: 4246400, retailSharesBid: 764800, qibSharesOffered: 44800, niiSharesOffered: 1427200, retailSharesOffered: 3136000, sharesOffered: 4608000, totalSharesBid: 5121600 };
+  const ruled: ScrapedSubscription = { ipoCompanyName: 'Neptune Holidays', totalSubscription: 1.11, sharesOffered: 4608000, totalSharesBid: 5121600, qibSubscription: 2.46, qibSharesOffered: 44800, qibSharesBid: 110400, niiSubscription: 3.66, niiSharesOffered: 1059200, niiSharesBid: 3878400, retailSubscription: 0.24, retailSharesOffered: 3136000, retailSharesBid: 764800, timestamp: '2026-12-21T13:35:00.000Z' };
+  const run = async (reading: ScrapedSubscription) => {
+    const d = deps({ latest: vi.fn().mockResolvedValue(storedOld({ total: 1.11, hasShares: true, confirmed: false, counts: stored })), fetchFinal: vi.fn().mockResolvedValue(reading) });
+    const r = await runFinalSubscriptionPass(d, new Date('2026-12-22T05:00:00Z'));
+    return { d, outcome: r.items[0].outcome };
+  };
+
+  it('writes the corrected NII', async () => {
+    const { d, outcome } = await run(ruled);
+    expect(outcome).toBe('WRITTEN');
+    expect(d.persist).toHaveBeenCalledWith('ipo-ujin', expect.objectContaining({ niiSubscription: 3.66 }));
+    expect(d.confirm).not.toHaveBeenCalled();
+  });
+  it('keeps the stored row when every category agrees to two decimals', async () => {
+    const { d, outcome } = await run({ ...ruled, niiSubscription: 2.975 });
+    expect(outcome).toBe('ALREADY_FINAL');
+    expect(d.persist).not.toHaveBeenCalled();
+  });
+  it('keeps the stored row when the reading would take a category off the page', async () => {
+    const { d } = await run({ ...ruled, retailSubscription: undefined });
+    expect(d.persist).not.toHaveBeenCalled();
+  });
+});
