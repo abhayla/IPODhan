@@ -128,7 +128,12 @@ describe('F-245: a document cover date lands on that document row, by id', () =>
     });
     const a = makeDeps();
     await persist(a.deps, 'PRICE_BAND_AD', 'the-ad-document-id');
-    expect(a.setFilingDate).toHaveBeenCalledWith({ ipoId: IPO_ID, docType: 'RHP', filingDate: '2026-06-17' });
+    expect(a.setFilingDate).toHaveBeenCalledWith({
+      ipoId: IPO_ID,
+      docType: 'RHP',
+      filingDate: '2026-06-17',
+      onlyIfBlank: true,
+    });
   });
 
   it('the writer updates by id when given one, and never the RHP rows for a DRHP', async () => {
@@ -143,6 +148,8 @@ describe('F-245: a document cover date lands on that document row, by id', () =>
     expect(repo.setFilingDateById).toHaveBeenCalledWith(IPO_ID, DRHP_DOC_ID, 'DRHP', '2026-06-17');
     expect(await w.setFilingDate({ ipoId: IPO_ID, docType: 'DRHP', filingDate: '2026-06-17' })).toBe(0);
     expect(repo.setFilingDateForRhp).not.toHaveBeenCalled();
+    await w.setFilingDate({ ipoId: IPO_ID, docType: 'RHP', filingDate: '2026-06-17', onlyIfBlank: true });
+    expect(repo.setFilingDateForRhp).toHaveBeenCalledWith(IPO_ID, '2026-06-17', { onlyIfBlank: true });
   });
 });
 

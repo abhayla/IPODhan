@@ -240,10 +240,10 @@ export function makeDocumentFilingDateWriter(
   documentRepository: DocumentRepository
 ): DocumentFilingDateWriter {
   return {
-    async setFilingDate({ ipoId, docType, filingDate, documentId }) {
+    async setFilingDate({ ipoId, docType, filingDate, documentId, onlyIfBlank }) {
       if (documentId) return documentRepository.setFilingDateById(ipoId, documentId, docType, filingDate);
       if (docType !== 'RHP') return 0;
-      return documentRepository.setFilingDateForRhp(ipoId, filingDate);
+      return documentRepository.setFilingDateForRhp(ipoId, filingDate, { onlyIfBlank });
     },
   };
 }
