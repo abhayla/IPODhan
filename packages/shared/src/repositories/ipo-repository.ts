@@ -1830,7 +1830,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean; omitKept?: OmitKeptValues } & RepositoryDoorOption & { claim?: WriteClaim }
+    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean; omitKept?: OmitKeptValues; writeTogether?: readonly string[] } & RepositoryDoorOption & { claim?: WriteClaim }
   ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options);
   }
@@ -1852,7 +1852,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     inTx?: IposWriteTxHook,
     onIdentifierRefused?: OnIdentifierRefused,
     skipWinnerCompare?: boolean,
-    doorOption?: RepositoryDoorOption & { claim?: WriteClaim; omitKept?: OmitKeptValues }
+    doorOption?: RepositoryDoorOption & { claim?: WriteClaim; omitKept?: OmitKeptValues; writeTogether?: readonly string[] }
   ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
     // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
@@ -1915,6 +1915,16 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           });
         }
         const patch = filtered.patch as Record<string, unknown>;
+        // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all.
+        const together = doorOption?.writeTogether ?? [];
+        const heldFields = filtered.hold.protectedFields;
+        if (together.some((c) => heldFields.has(c))) {
+          for (const column of together) {
+            if (!(column in patch)) continue;
+            delete patch[column];
+            dropped.push(column);
+          }
+        }
         // OD-254: a spelling a standing merge proved wrong is not a reading of this IPO's name, whoever sends it.
         // Source order is untouched: any other name still ranks as before.
         if (typeof patch.companyName === 'string' && patch.companyName) {
