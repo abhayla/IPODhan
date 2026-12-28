@@ -1,0 +1,79 @@
+name: Run records reading (read-only)
+
+# READ-ONLY (tracker rows W1-01, W1-03). Prints what the scheduled scraper jobs really did over the last days: the wake start
+# and end lines and job messages of the slot's wake log, the run ledger (scraper_steps), the closed-IPO job outcomes and the
+# early Chittorgarh page records (identity_observations EARLY_ROW / EARLY_BIND). The database part is one READ ONLY
+# transaction, rolled back. There is no free-text input: the log pattern is fixed here. Manual only. Nothing writes.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot that is read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: prod
+      part:
+        description: 'log = wake log, db = database records'
+        type: choice
+        options: [log, db]
+        default: log
+      days:
+        description: 'IST days to read, today included'
+        type: choice
+        options: ['7', '2', '14']
+        default: '7'
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reading:
+    name: Run records (${{ inputs.slot }}, ${{ inputs.part }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read the records (no writes)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          PART: ${{ inputs.part }}
+          DAYS: ${{ inputs.days }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          export DAYS
+          if [ "$PART" = "log" ]; then
+            LOG="/var/log/ipodhan-scraper-wake-$SLOT.log"
+            [ -r "$LOG" ] || { echo "REFUSED: $LOG missing or unreadable"; exit 1; }
+            echo "slot=$SLOT log_bytes=$(stat -c %s "$LOG")"
+            PATTERN='scraper-wake: (wake-|ceiling-)|pening-day check|closed-IPO (job|plan)|"msg":"(Final-subscription pass|Listing day prices|post-listing price)'
+            grep -aE "$PATTERN" "$LOG" | node scripts/ops/run-records-reading.mjs log
+            exit $?
+          fi
+          [ "$PART" = "db" ] || { echo "REFUSED: unknown part"; exit 1; }
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/scraper" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB"
+          export EXPECT_DB PG_FROM="$RELEASE/scraper/package.json"
+          # The env file is sourced in a subshell only; the URL is never printed.
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            node scripts/ops/run-records-reading.mjs db
+          )
