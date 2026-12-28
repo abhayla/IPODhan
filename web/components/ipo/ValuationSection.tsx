@@ -26,6 +26,8 @@ export interface IssueValuation {
   faceValueMultipleCap: string | null;
   /** Set when `mcapAtCap` and `peAtCap` are our calculation at this price, not printed figures. */
   capCalculated?: { priceCap: number | null };
+  /** OD-392: the P/E at the cap is the printed figure, so it is not marked as ours. */
+  peCapPrinted?: boolean;
   /** Set when the market cap or P/E row differs from `pricingEvent`'s row. */
   mcapFrom?: string;
   peFrom?: string;
@@ -55,7 +57,7 @@ function sourceCaption(valuation: IssueValuation, floorMcap: boolean, floorPe: b
     ['offer for sale shares', sourceOf('ofsShares')],
     ['total offer shares', sourceOf('totalSharesAtFloor', 'totalSharesAtCap')],
     ['market cap', floorMcap ? valuation.mcapFrom ?? main : null],
-    ['P/E', floorPe ? valuation.peFrom ?? main : null],
+    ['P/E', floorPe || valuation.peCapPrinted ? valuation.peFrom ?? main : null],
     ['the face value multiple', sourceOf('faceValueMultipleFloor', 'faceValueMultipleCap')],
     ['weighted average RoNW', sourceOf('ronwWeighted3y')],
   ].filter((f): f is [string, string] => f[1] !== null);
@@ -68,8 +70,8 @@ function sourceCaption(valuation: IssueValuation, floorMcap: boolean, floorPe: b
     if (!name) return '';
     const named = others.filter((f) => f[1] === from).map(([label]) => label);
     const count = named.length;
-    // Market cap and P/E show a printed figure only at the floor: their cap column is ours.
-    const floorOnly = named.filter((l) => l === 'market cap' || l === 'P/E');
+    // Market cap, and a P/E we calculated, are printed only at the floor: their cap column is ours.
+    const floorOnly = named.filter((l) => l === 'market cap' || (l === 'P/E' && !valuation.peCapPrinted));
     if (floorOnly.length > 0 && !fixedPrice) {
       const at = named.indexOf(floorOnly[0]);
       named.splice(at, floorOnly.length, `${floorOnly.join(' and ')} at the floor price`);
@@ -133,7 +135,7 @@ export function ValuationSection({
 
   const calculatedAt = num(valuation.capCalculated?.priceCap);
   const mcapCalculated = calculatedAt !== null && num(valuation.mcapAtCap) !== null;
-  const peCalculated = calculatedAt !== null && num(valuation.peAtCap) !== null;
+  const peCalculated = calculatedAt !== null && !valuation.peCapPrinted && num(valuation.peAtCap) !== null;
   const mark = (v: string | null, calculated: boolean) => (v !== null && calculated ? `${v}*` : v);
 
   const rows: Array<{ label: string; floor: string | null; cap: string | null }> = [

@@ -80,17 +80,20 @@ export function shownValuation<T extends { mcapAtFloor: string | null; mcapAtCap
   computed: ReadTimeValuation,
   priceCap: number | null,
   issueSize: string | null
-): T & { capCalculated: { priceCap: number | null } } {
+): T & { capCalculated: { priceCap: number | null }; peCapPrinted?: true } {
   const { marketCapCr, peRatio } = computed;
   return {
     ...printed,
     capCalculated: { priceCap },
+    ...(computed.pePrinted ? { peCapPrinted: true as const } : {}),
     mcapAtCap: marketCapCr === null ? null : String(Math.round(marketCapCr * 10_000_000)),
     mcapAtFloor:
       marketCapCr === null || printed.mcapAtCap === null || isBelowIssueSize(Number(printed.mcapAtFloor), issueSize)
         ? null
         : printed.mcapAtFloor,
     peAtCap: peRatio === null ? null : String(peRatio),
-    peAtFloor: peRatio === null || printed.peAtCap === null ? null : printed.peAtFloor,
+    // One decision, taken in `computeValuation`: a floor figure it refused is not shown here either.
+    peAtFloor: computed.printedPeFloor === undefined ? null : String(computed.printedPeFloor),
+    ...(computed.printedPeFrom ? { peFrom: computed.printedPeFrom } : {}),
   };
 }
