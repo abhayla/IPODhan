@@ -1,6 +1,0 @@
-{
- "sourceUrl": "https://api.bseindia.com/BseIndiaAPI/api/getScripHeaderData/w?Debtflag=&scripcode=545072&seriesid= and .../ListofScripData/w?...&segment=Equity&status=Active (the Paptech row)",
- "capturedAt": "2026-12-28",
- "company": "Paptech Corp Ltd",
- "note": "Node fetch from one host, same minute: with Origin https://www.bseindia.com HTTP 200; with User-Agent and Referer only HTTP 403 Access Denied. Production log 2026-12-28 13:15 IST showed the same 403 for 21 of 21 BSE scrips asked."
-}

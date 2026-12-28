@@ -239,10 +239,10 @@ export async function readNsePrice(
   return { kind: 'no-symbol', exchange: 'NSE', detail: `every series answered no-such-symbol for ${symbol}`, calls };
 }
 
-// BSE answers 403 "Access Denied" without its own site as `Origin` (measured 2026-12-28: same host,
-// same minute, 200 with it and 403 without; production had been refused for every BSE-only stock).
+// BSE answers 403 "Access Denied" to a full browser User-Agent: always without `Origin` and at some
+// times with it too (measured 2026-12-28); the short one is answered either way.
 export const BSE_BROWSER_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
   Accept: 'application/json, text/plain, */*',
   Origin: 'https://www.bseindia.com',
   Referer: 'https://www.bseindia.com/',
@@ -310,6 +310,16 @@ export const defaultBseRawFetch: BseRawFetch = async (url) => {
   return { status: res.status, body: await res.text() };
 };
 
+/**
+ * True when a getScripHeaderData answer names `scripCode`. A delisted answer carries EquityScrips "0"
+ * (measured: HDFC 500010), so there the code at the end of its page link is compared instead.
+ */
+function bseAnswerIsFor(body: string, scripCode: string, kind: 'price' | 'delisted'): boolean {
+  const cmp = JSON.parse(body).Cmpname;
+  if (String(cmp.EquityScrips ?? '') === scripCode) return true;
+  return kind === 'delisted' && String(cmp.EquityScrips) === '0' && String(cmp.SEOUrlEQ ?? '').endsWith(`/${scripCode}/`);
+}
+
 export async function readBsePrice(scripCode: string, opts: { fetchRaw?: BseRawFetch } = {}): Promise<QuoteOutcome> {
   const fetchRaw = opts.fetchRaw ?? defaultBseRawFetch;
   let res: { status: number; body: string };
@@ -320,6 +330,10 @@ export async function readBsePrice(scripCode: string, opts: { fetchRaw?: BseRawF
   }
   if (res.status !== 200) return { kind: 'refused', exchange: 'BSE', detail: `HTTP ${res.status}: ${res.body.slice(0, 120)}`, calls: 1 };
   const parsed = parseBseScripHeader(res.body);
+  if ((parsed.kind === 'price' || parsed.kind === 'delisted') && !bseAnswerIsFor(res.body, scripCode, parsed.kind)) {
+    const named = JSON.parse(res.body).Cmpname.EquityScrips;
+    return { kind: 'refused', exchange: 'BSE', detail: `answer names scrip ${JSON.stringify(named)}, asked ${scripCode}`, calls: 1 };
+  }
   if (parsed.kind === 'price') {
     return { kind: 'price', exchange: 'BSE', price: parsed.price, asOf: parsed.asOf, asOfText: parsed.asOfText, calls: 1 };
   }
