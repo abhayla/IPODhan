@@ -1,0 +1,24 @@
+{
+ "scripCode": "545072",
+ "url": "https://api.bseindia.com/BseIndiaAPI/api/getScripHeaderData/w?Debtflag=&scripcode=545072&seriesid=",
+ "capturedAt": "2026-12-28T09:44:41.153Z",
+ "fullChromeUserAgent": {
+  "requestHeaders": {
+   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+   "Accept": "application/json, text/plain, */*",
+   "Referer": "https://www.bseindia.com/"
+  },
+  "status": 403,
+  "body": "<HTML><HEAD>\n<TITLE>Access Denied</TITLE>\n</HEAD><BODY>\n<H1>Access Denied</H1>\n \nYou don't have permission to access \"http&#58;&#47;&#47;api&#46;bseindia&#46;com&#47;BseIndiaAPI&#47;api&#47;getScripHeaderData&#47;w&#63;\" on this server.<P>\nReference&#32;&#35;18&#46;971c2117&#46;1798451078&#46;527d7470\n<P>https&#58;&#47;&#47;errors&#46;edgesuite&#46;net&#47;18&#46;971c2117&#46;1798451078&#46;527d7470</P>\n</BODY>\n</HTML>\n"
+ },
+ "shortUserAgent": {
+  "requestHeaders": {
+   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+   "Accept": "application/json, text/plain, */*",
+   "Origin": "https://www.bseindia.com",
+   "Referer": "https://www.bseindia.com/"
+  },
+  "status": 200,
+  "body": "{\"CurrRate\":{\"LTP\":\"102.60\",\"Chg\":\"0.00\",\"PcChg\":\"0.00\",\"D_Cpricelink\":\"\",\"IssueChgVal\":\"\",\"IssueChgPC\":\"\"},\"Cmpname\":{\"FullN\":\"Paptech Corp Ltd\",\"ShortN\":\"paptech\",\"SeriesN\":\"Paptech Corp Ltd\",\"SEOUrlEQ\":\"/stock-share-price/paptech-corp-ltd/paptech/545072/\",\"SEOUrlDR\":\"/stock-share-price/future-options/derivatives/545072/\",\"IsNotPropernFIT\":\"0\",\"Category\":\"Listed\",\"EquityScrips\":\"545072\"},\"Header\":{\"Noticecnt\":\"10\",\"PrevClose\":\"102.60\",\"Open\":\"101.00\",\"High\":\"104.00\",\"Low\":\"101.00\",\"LTP\":\"102.60\",\"DisplayText\":\"\",\"Category\":\"Listed\",\"PRE_OPEN_NO_BIDS\":null,\"PRE_OPEN_NO_I_PRICE\":null,\"PRE_OPEN_I_PRICE\":null,\"PRE_OPEN_I_PRICE_QTY\":null,\"PCAS_NO_BIDS\":null,\"PCAS_INDICATIVE_PRICE\":null,\"PCAS_INDICATIVE_QTY\":null,\"PERODIC_CALL_AUCTION\":null,\"GSMURL\":\"\",\"GSMText\":\"\",\"Invit\":\"0\",\"Ason\":\"28 Dec 26 | 14:35\",\"NAVRate\":\"\",\"NAVdttm\":\"\",\"ASMText\":\"\",\"SMSText\":\"\",\"IRPText\":\"\",\"ASMURL\":\"\",\"SMSURL\":\"https://www.bseindia.com/attention_investors.aspx\",\"IRPURL\":\"https://www.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20230210-55\",\"IDB_DisplayText\":\"\",\"IsALF\":\"0\",\"EMSText\":\"\",\"EMSURL\":\"\"},\"CompResp\":{\"compRes\":null,\"texturl\":null}}"
+ }
+}
