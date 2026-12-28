@@ -31,6 +31,8 @@ import { normalizeCompanyName, type BseScrip } from './exchange-segment-oracle.j
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 const REFERER = 'https://www.bseindia.com/';
+// api.bseindia.com refuses a request without it (403 "Access Denied", measured 2026-12-28).
+const ORIGIN = 'https://www.bseindia.com';
 
 /** The endpoint the probe proved returns 5155 rows with a GROUP. */
 export const BSE_SCRIP_LIST_URL =
@@ -159,7 +161,7 @@ export async function fetchBseScripMaster(
   opts: { timeoutMs?: number } = {},
 ): Promise<BseScripMaster> {
   const res = await fetch(BSE_SCRIP_LIST_URL, {
-    headers: { 'User-Agent': UA, Referer: REFERER, Accept: 'application/json' },
+    headers: { 'User-Agent': UA, Origin: ORIGIN, Referer: REFERER, Accept: 'application/json' },
     signal: AbortSignal.timeout(opts.timeoutMs ?? 45_000),
   });
   if (!res.ok) {

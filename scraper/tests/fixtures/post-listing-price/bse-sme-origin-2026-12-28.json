@@ -1,0 +1,69 @@
+{
+ "scripCode": "545072",
+ "withOrigin": {
+  "status": 200,
+  "body": "{\"CurrRate\":{\"LTP\":\"102.60\",\"Chg\":\"0.00\",\"PcChg\":\"0.00\",\"D_Cpricelink\":\"\",\"IssueChgVal\":\"\",\"IssueChgPC\":\"\"},\"Cmpname\":{\"FullN\":\"Paptech Corp Ltd\",\"ShortN\":\"paptech\",\"SeriesN\":\"Paptech Corp Ltd\",\"SEOUrlEQ\":\"/stock-share-price/paptech-corp-ltd/paptech/545072/\",\"SEOUrlDR\":\"/stock-share-price/future-options/derivatives/545072/\",\"IsNotPropernFIT\":\"0\",\"Category\":\"Listed\",\"EquityScrips\":\"545072\"},\"Header\":{\"Noticecnt\":\"10\",\"PrevClose\":\"102.60\",\"Open\":\"101.00\",\"High\":\"104.00\",\"Low\":\"101.00\",\"LTP\":\"102.60\",\"DisplayText\":\"\",\"Category\":\"Listed\",\"PRE_OPEN_NO_BIDS\":null,\"PRE_OPEN_NO_I_PRICE\":null,\"PRE_OPEN_I_PRICE\":null,\"PRE_OPEN_I_PRICE_QTY\":null,\"PCAS_NO_BIDS\":null,\"PCAS_INDICATIVE_PRICE\":null,\"PCAS_INDICATIVE_QTY\":null,\"PERODIC_CALL_AUCTION\":null,\"GSMURL\":\"\",\"GSMText\":\"\",\"Invit\":\"0\",\"Ason\":\"28 Dec 26 | 12:41\",\"NAVRate\":\"\",\"NAVdttm\":\"\",\"ASMText\":\"\",\"SMSText\":\"\",\"IRPText\":\"\",\"ASMURL\":\"\",\"SMSURL\":\"https://www.bseindia.com/attention_investors.aspx\",\"IRPURL\":\"https://www.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20230210-55\",\"IDB_DisplayText\":\"\",\"IsALF\":\"0\",\"EMSText\":\"\",\"EMSURL\":\"\"},\"CompResp\":{\"compRes\":null,\"texturl\":null}}"
+ },
+ "withoutOrigin": {
+  "status": 403,
+  "body": "<HTML><HEAD>\n<TITLE>Access Denied</TITLE>\n</HEAD><BODY>\n<H1>Access Denied</H1>\n \nYou don't have permission to access \"http&#58;&#47;&#47;api&#46;bseindia&#46;com&#47;BseIndiaAPI&#47;api&#47;getScripHeaderData&#47;w&#63;\" on this server.<P>\nReference&#32;&#35;18&#46;8c1c2117&#46;1798444806&#46;9d864b70\n<P>https&#58;&#47;&#47;errors&#46;edgesuite&#46;net&#47;18&#46;8c1c2117&#46;1798444806&#46;9d864b70</P>\n</BODY>\n</HTML>\n"
+ },
+ "scripListRows": [
+  {
+   "SCRIP_CD": "545072",
+   "Scrip_Name": "Paptech Corp Ltd",
+   "Status": "Active",
+   "GROUP": "MT",
+   "FACE_VALUE": "10.00",
+   "ISIN_NUMBER": "INE2WC201013",
+   "INDUSTRY": null,
+   "scrip_id": "PAPTECH",
+   "Segment": "Equity",
+   "NSURL": "https://www.bseindia.com/stock-share-price/paptech-corp-ltd/paptech/545072/",
+   "Issuer_Name": "Paptech Corp Limited",
+   "Mktcap": "144.62"
+  },
+  {
+   "SCRIP_CD": "544958",
+   "Scrip_Name": "Sai Urja Indo Ventures Ltd",
+   "Status": "Active",
+   "GROUP": "MT",
+   "FACE_VALUE": "10.00",
+   "ISIN_NUMBER": "INE1LLG01019",
+   "INDUSTRY": null,
+   "scrip_id": "SAIURJA",
+   "Segment": "Equity",
+   "NSURL": "https://www.bseindia.com/stock-share-price/sai-urja-indo-ventures-ltd/saiurja/544958/",
+   "Issuer_Name": "SAI URJA INDO VENTURES LIMITED",
+   "Mktcap": "71.84"
+  },
+  {
+   "SCRIP_CD": "545045",
+   "Scrip_Name": "Monomark Engineering (India) Ltd",
+   "Status": "Active",
+   "GROUP": "B",
+   "FACE_VALUE": "10.00",
+   "ISIN_NUMBER": "INE1WHW01011",
+   "INDUSTRY": null,
+   "scrip_id": "MONOMARK",
+   "Segment": "Equity",
+   "NSURL": "https://www.bseindia.com/stock-share-price/monomark-engineering-(india)-ltd/monomark/545045/",
+   "Issuer_Name": "Monomark Engineering (India) Limited",
+   "Mktcap": "932.56"
+  },
+  {
+   "SCRIP_CD": "545048",
+   "Scrip_Name": "Vishwas Refoils & Consumer Ltd",
+   "Status": "Active",
+   "GROUP": "M",
+   "FACE_VALUE": "10.00",
+   "ISIN_NUMBER": "INE0Q8001010",
+   "INDUSTRY": null,
+   "scrip_id": "VRCL",
+   "Segment": "Equity",
+   "NSURL": "https://www.bseindia.com/stock-share-price/vishwas-refoils--consumer-ltd/vrcl/545048/",
+   "Issuer_Name": "VISHWAS REFOILS & CONSUMER LIMITED",
+   "Mktcap": "124.66"
+  }
+ ]
+}

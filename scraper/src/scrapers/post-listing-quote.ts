@@ -9,7 +9,7 @@
  *     by itself: only "no series answers" is a no-such-symbol read.
  *   - BSE `getScripHeaderData` by scrip code (F-150), the scrip code taken from the BSE
  *     active-scrip list by ISIN (F-155: `ipos.bse_scrip_code` is NULL on every row).
- *     Both BSE calls return an Akamai "Access Denied" page to a bare User-Agent.
+ *     Both BSE calls return an Akamai "Access Denied" page without an `Origin` of BSE's own site.
  *
  * Every read returns one of three outcomes, never a thrown error for an exchange answer:
  *   price     — a positive last traded price with the exchange's own as-of time
@@ -239,9 +239,12 @@ export async function readNsePrice(
   return { kind: 'no-symbol', exchange: 'NSE', detail: `every series answered no-such-symbol for ${symbol}`, calls };
 }
 
+// BSE answers 403 "Access Denied" without its own site as `Origin` (measured 2026-12-28: same host,
+// same minute, 200 with it and 403 without; production had been refused for every BSE-only stock).
 export const BSE_BROWSER_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
   Accept: 'application/json, text/plain, */*',
+  Origin: 'https://www.bseindia.com',
   Referer: 'https://www.bseindia.com/',
 };
 
