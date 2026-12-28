@@ -43,6 +43,7 @@ import {
 // Own subpath on purpose: a record scope is plumbing, not a collaborator, so unit tests that
 // vi.mock('@ipodhan/shared') still run each record inside a real (empty) lineage scope.
 import { withSourceKeyLineage } from '@ipodhan/shared/repositories';
+import { priceBandFailsCheck, rankOrderMode } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import { upsertIPO, createSubscriptionSnapshot, normalizeCompanyNameForMatching, computeIpoIdentitySlug } from '../services/data-persister.js';
 import { ROW_REREAD_FAILED } from '../services/fresh-ipo-row.js';
@@ -62,6 +63,7 @@ import { count, inArray } from 'drizzle-orm';
 import { ipos } from '@ipodhan/shared/db/schema';
 import type Redis from 'ioredis';
 import { withFetchProvenance } from '@ipodhan/shared/write-path';
+import { recordScrapedAnswers, recordFieldWinners, sourceRowsEnabled } from '../services/source-answers.js';
 import { defaultSourceUrl } from './source-urls.js';
 
 /**
@@ -636,6 +638,11 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     }
     const ipoId = existingIPO?.id;
 
+    // Before any lock, filter or hold, so a record the save then refuses is still kept as this source's answer.
+    if (ipoId && !this.liveFiguresOnly && sourceRowsEnabled()) {
+      await recordScrapedAnswers(this.ipoRepository.sourceKeyDb(), ipoId, scraperName, { ...(scrapedIPO as object), ...(validatedIPO as object) });
+    }
+
     // Item 7 S1 round 1: the live-figures job writes the subscription snapshot
     // and nothing else — it returns here, before the status gate that may
     // create a row and before every `ipos` write and document hint below.
@@ -757,6 +764,13 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       }
     }
 
+    // D14, D202: a band that fails its check is not a reading, so the next source in the order can fill it.
+    if (rankOrderMode() === 'on' && priceBandFailsCheck(filteredIPOData.priceRangeMin, filteredIPOData.priceRangeMax)) {
+      logger.warn({ source: scraperName, company: filteredIPOData.companyName, floor: filteredIPOData.priceRangeMin, cap: filteredIPOData.priceRangeMax }, '[rank-order] price band fails its check; not saved');
+      const { priceRangeMin: _floor, priceRangeMax: _cap, ...rest } = filteredIPOData;
+      filteredIPOData = rest as typeof filteredIPOData;
+    }
+
     // Step 5: Upsert filtered IPO data with Phase 1 consolidation (if enabled)
     let upsertedIPOId: string;
 
@@ -861,6 +875,13 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
         { scraperName, slug, companyName: validatedIPO.companyName, status: (validatedIPO as any).status },
         'created new live IPO under a status-restricted run'
       );
+    }
+
+    if (!ipoId && sourceRowsEnabled()) {
+      await recordScrapedAnswers(this.ipoRepository.sourceKeyDb(), upsertedIPOId, scraperName, { ...(scrapedIPO as object), ...(validatedIPO as object) });
+    } else if (sourceRowsEnabled()) {
+      // An IPO we already held filed its answer before the write; the winner is known only now.
+      await recordFieldWinners(this.ipoRepository.sourceKeyDb(), upsertedIPOId);
     }
 
     processResult.processed = true;

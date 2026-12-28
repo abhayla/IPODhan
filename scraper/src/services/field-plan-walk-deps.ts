@@ -43,6 +43,8 @@
  * `tests/unit/services/document-cycle-pass3-guard.test.ts`.
  */
 
+import { recordingFetchers } from './source-answers.js';
+import { checkingFetchers } from './rank-order-live.js';
 import { makeNamedPageCheck, makePageJudge } from './page-link-gate.js';
 import { db, getRedisClient } from '@ipodhan/shared';
 import {
@@ -278,7 +280,8 @@ export function buildFieldPlanWalkFetchers(
     chittorgarhState
   );
 
-  return {
+  // Checked first, recorded second: an answer is saved as stated only after its check passes (D203).
+  return recordingFetchers(db, checkingFetchers(db, {
     // #705/#759: 57 manifest fields rank NSE, including the six E-1 fields
     // only the exchange may state. Without this entry every one of them
     // answered NO_FETCHER_REGISTERED on every wake.
@@ -288,7 +291,7 @@ export function buildFieldPlanWalkFetchers(
     CHITTORGARH: chittorgarhFetcher,
     // INVESTORGAIN_GMP retired under OD-100 (#1022): gmp_records.gmp is
     // job-owned and carries no manifest row, so no fetcher is registered here.
-  };
+  }));
 }
 
 /**

@@ -6,6 +6,7 @@
  */
 import { flagChittorgarhPageDates, clearDocumentDatesOfAnOldSchedule } from './document-tentative-dates.js';
 import type { Redis } from 'ioredis';
+import { recordWebAnswers } from './source-answers.js';
 import { sql, eq } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
@@ -66,6 +67,8 @@ export interface StructureFillDeps {
   markTried(ipoId: string, at: number): Promise<void>;
   now?: () => number;
   fetchHtml(url: string): Promise<string>;
+  /** What this page itself prints, kept as Chittorgarh's own answer (source-answers.ts). Never throws. */
+  recordAnswers?(ipoId: string, link: string, values: Record<string, unknown>): Promise<void>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   /** Flags a page date that differs from the one an offer document supplied. */
   flagDates?(ipoId: string, page: { refundDate?: unknown; creditDate?: unknown }): Promise<void>;
@@ -142,6 +145,10 @@ export async function runIssueStructureFillJob(
         continue;
       }
       const page = readChittorgarhIssueStructure(html);
+      await deps.recordAnswers?.(c.id, c.verifierUrl, {
+        initiation_of_refunds_date: page.refundDate,
+        retail_shares_offered: page.reservation.find((r) => r.category === 'RETAIL')?.shares,
+      });
       const { stored, last, anchor, dots, snapshot } = await deps.loadStored(c.id);
       await deps.flagDates?.(c.id, page);
       const sellers = readChittorgarhSellers(html);
@@ -220,7 +227,7 @@ async function readStored(dbx: any, ipoId: string) {
   );
   const stored: StoredStructure = {
     receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,
-    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
+    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite, closeDate: ipo.closeDate },
     details: details ?? null,
     valuation,
     reservation,
@@ -294,6 +301,7 @@ export function makeIssueStructureFillDeps(args: {
     async lastTriedAt(id) { return Number(await redis.get(tried(id))) || null; },
     async markTried(id, at) { await redis.set(tried(id), String(at), 'EX', TRIED_MEMO_SECONDS); },
     fetchHtml: args.fetchHtml,
+    recordAnswers: (ipoId, link, values) => recordWebAnswers(db, { ipoId, source: 'CHITTORGARH', link, values }),
     pageIsOwn: makePageJudge(db, args.listPages),
     // The daily pass also removes a document date whose schedule has moved, should a write have missed it.
     flagDates: async (ipoId, page) => {

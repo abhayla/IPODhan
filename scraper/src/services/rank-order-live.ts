@@ -10,6 +10,7 @@ import {
   HOLDING_DOCUMENT_TYPES,
   isHeldField,
   orderPlanSources,
+  priceBandFailsCheck,
   rankOrderHoldEnabled,
   rankOrderMode,
   type OrderContext,
@@ -198,4 +199,85 @@ export async function columnsTheOwnersOrderKeeps(
     else logger.info({ ipoId: input.ipoId, field: column, stored: source, document: input.incomingDocType }, '[rank-order report] a document would not replace this exchange value');
   }
   return kept;
+}
+
+/**
+ * D202: a document that ranks above the website that wrote a cover value replaces it. Only with the switch on;
+ * a value another document wrote is left to the document-order rules (A13).
+ */
+export async function ownersOrderPrefersDocument(
+  input: { ipoId: string; column: string; incomingDocType: string; priorOf: () => Promise<{ source?: unknown } | null | undefined> },
+  deps: RankOrderDeps = liveRankOrderDeps,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  if (rankOrderMode(env) !== 'on') return false;
+  try {
+    const source = String((await input.priorOf())?.source ?? '');
+    if (!source || source === 'DRHP') return false;
+    const judged = await judgeByOwnersOrder(
+      { ipoId: input.ipoId, fieldName: input.column, existingSource: source, incomingSource: 'DRHP', incomingDocType: input.incomingDocType },
+      deps,
+      env,
+    );
+    return 'verdict' in judged && judged.verdict?.winner === 'INCOMING';
+  } catch (error) {
+    logger.error({ ipoId: input.ipoId, field: input.column, cause: error instanceof Error ? error.message : String(error) }, '[rank-order] cannot read the stored source; keeping the shown value');
+    return false;
+  }
+}
+
+/**
+ * D14, D202 for the field-by-field walk: an answer that cannot be true beside what is stored is a failed check, so
+ * the next source in the order is asked. A band end is judged against the other end, a refund or credit date
+ * against the close date.
+ */
+export function failingWalkAnswer(
+  fieldName: string,
+  value: unknown,
+  stored: { floor?: unknown; cap?: unknown; closeDate?: unknown },
+): string | null {
+  const name = fieldName.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+  if (name === 'price_range_min' && priceBandFailsCheck(value, stored.cap)) return 'the floor does not fit the stored cap';
+  if (name === 'price_range_max' && priceBandFailsCheck(stored.floor, value)) return 'the cap does not fit the stored floor';
+  const close = String(stored.closeDate ?? '').slice(0, 10);
+  if ((name === 'initiation_of_refunds_date' || name === 'credit_of_shares_date') && close && String(value).slice(0, 10) <= close) {
+    return 'the date is on or before the close date';
+  }
+  return null;
+}
+
+export function checkingFetchers<F extends (...args: any[]) => Promise<any>>(
+  dbx: { execute: (q: any) => Promise<any> },
+  fetchers: Record<string, F>,
+  env: Record<string, string | undefined> = process.env,
+): Record<string, F> {
+  return Object.fromEntries(Object.entries(fetchers).map(([source, fetch]) => [source, (async (...args: Parameters<F>) => {
+    const answer = await fetch(...args);
+    if (rankOrderMode(env) !== 'on' || answer?.outcome !== 'SUPPLIED' || answer.credited) return answer;
+    const [ipoId, , , fieldName] = args as unknown as string[];
+    if (!/price_?[rR]ange|refunds|credit_?[oO]f/.test(fieldName)) return answer;
+    const storedRow = async (): Promise<Record<string, unknown>> => {
+      const res = await dbx.execute(sql`SELECT price_range_min AS floor, price_range_max AS cap, close_date::text AS "closeDate" FROM ipos WHERE id = ${ipoId}`);
+      return (Array.isArray(res) ? res : res.rows)?.[0] ?? {};
+    };
+    // A revised band moves both ends, so one source answer states both (D203); they are written together.
+    const end = /price_?range_?(min|max)/i.exec(fieldName)?.[1].toLowerCase();
+    let pairedBandValue: unknown;
+    if (end) {
+      const otherName = fieldName.replace(/(min|max)$/i, (m) => ({ min: 'max', Min: 'Max', max: 'min', Max: 'Min' })[m] ?? m);
+      const otherArgs = args.map((a, i) => (i === 3 ? otherName : a)) as Parameters<F>;
+      const other = await fetch(...otherArgs);
+      if (other?.outcome !== 'SUPPLIED') return { outcome: 'CHECK_FAILED', reason: 'the source states only one end of the band', value: answer.value };
+      pairedBandValue = other.value;
+      // A credited end is the value already stored, so the answer states that one.
+      if (other.credited) pairedBandValue = (await storedRow())[end === 'min' ? 'cap' : 'floor'];
+    }
+    const paired = end ? { ...answer, pairedBandValue } : answer;
+    // The document reader checks its own values.
+    if (source === 'DOC') return paired;
+    const stored = await storedRow();
+    if (end) stored[end === 'min' ? 'cap' : 'floor'] = pairedBandValue;
+    const reason = failingWalkAnswer(fieldName, answer.value, stored);
+    return reason ? { outcome: 'CHECK_FAILED', reason, value: answer.value } : paired;
+  }) as F]));
 }

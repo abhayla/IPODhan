@@ -9,6 +9,7 @@
  * cleared, so two sources are never shown as figures that do not add up. A value this job wrote is cleared when the
  * page stops printing it, and a number a document was refused is never written.
  */
+import { rankOrderMode } from '@ipodhan/shared/write-path';
 import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import type { CgSeller, CgSellers } from '../scrapers/chittorgarh-detail-sellers.js';
 import { planSellersFill, type StoredSellerRow } from './chittorgarh-sellers-plan.js';
@@ -32,7 +33,7 @@ export interface StoredReservationRow {
 }
 
 export interface StoredStructure {
-  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null };
+  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null; closeDate?: string | null };
   details: Record<string, unknown> | null;
   /** The valuation row the IPO page reads (PROSPECTUS first), if any. */
   valuation: ({ pricingEvent: string } & Record<string, unknown>) | null;
@@ -348,7 +349,19 @@ export function planIssueStructureFill(
     { name: 'refund date', table: 'ipo_details', row: stored.details, columns: [text('initiationOfRefundsDate', page.refundDate)] },
     { name: 'credit date', table: 'ipo_details', row: stored.details, columns: [text('creditOfSharesDate', page.creditDate)] },
   ];
-  for (const group of groups) planGroup(group, stored, last, plan);
+  // D14, D202: a refund or credit date on or before the close date is not a reading; the held value stays.
+  const close = String(stored.ipos.closeDate ?? '').slice(0, 10);
+  const impossible = (g: Group) => rankOrderMode() === 'on' && close !== '' && (g.name === 'refund date' || g.name === 'credit date')
+    && typeof g.columns[0].value === 'string' && g.columns[0].value.slice(0, 10) <= close;
+  for (const group of groups) {
+    if (!impossible(group)) { planGroup(group, stored, last, plan); continue; }
+    // This job's own impossible date, saved earlier, is cleared.
+    const column = group.columns[0].column;
+    const held = stored.details?.[column];
+    if (String(held ?? '').slice(0, 10) !== '' && String(held).slice(0, 10) <= close && isMine(stored, last, group.table, column, held)) {
+      plan.ipo_details[column] = null;
+    }
+  }
 
   const website = pickCompanyWebsite(page.websites, stored.ipos.companyName);
   const held = stored.ipos.companyWebsite;

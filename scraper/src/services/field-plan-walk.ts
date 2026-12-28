@@ -267,6 +267,8 @@ export type FieldFetcherAnswer =
   | {
       outcome: 'SUPPLIED';
       value: unknown;
+      /** D203: a price band end carries the same source's other end; the two are written together. */
+      pairedBandValue?: unknown;
       documentId?: string;
       documentType?: string;
       sha256?: string;
@@ -298,6 +300,8 @@ export type FieldFetcherAnswer =
   | {
       outcome: 'CHECK_FAILED';
       reason: string;
+      /** The refused answer itself, kept with its failed state (D203). */
+      value?: unknown;
       /**
        * Is this failure a fact about THIS MINUTE rather than about the field?
        *
@@ -2376,6 +2380,10 @@ async function runWriteInner(
   if (isCreditedAnswer(answer)) return { happened: true, accepted: true };
   try {
     const camelFieldName = columnToCamelCase(plan.fieldName);
+    // D203: a band end is written with the same source's other end, or not at all.
+    const pairedEnd = answer.pairedBandValue === undefined ? null
+      : camelFieldName === 'priceRangeMin' ? 'priceRangeMax' : 'priceRangeMin';
+    const claim = { [camelFieldName]: answer.value, ...(pairedEnd ? { [pairedEnd]: answer.pairedBandValue } : {}) };
     const writeOptions = planRankWins ? { planRankWinnerFields: [camelFieldName] } : undefined;
     const ipoWriteOptions = answer.proof ? { ...writeOptions, evidence: { [camelFieldName]: answer.proof } } : writeOptions;
     // The manifest's `source` vocabulary (DOC, RHP, PRICE_BAND_AD, ...) is wider than the
@@ -2406,14 +2414,14 @@ async function runWriteInner(
       // loss -- the scraper writes nothing to it, so no rank (1, 2, ...) is written and nothing moves on.
       if (isHiddenIpo(existing)) return { happened: false, skipReason: IPO_HIDDEN_SKIP_REASON };
       const r = await deps.orchestrator.consolidatedUpsertIPO(
-        { id: ipoId, ...identityFieldsFor(existing), [camelFieldName]: answer.value },
+        { id: ipoId, ...identityFieldsFor(existing), ...claim },
         writerSource as any,
         100,
         existing,
         // Review round 3 (MAJOR): the identity fields above are for the lock
         // slug / resolveIpoRow ONLY, never a claim this write is making —
-        // consolidate exactly the one field this write actually supplied.
-        [camelFieldName],
+        // consolidate exactly what this write actually supplied.
+        Object.keys(claim),
         ipoWriteOptions
       );
       if (r?.skipped) return { happened: false, skipReason: r.skipReason ?? 'SKIPPED' };

@@ -115,7 +115,9 @@ export function rankUnderOrder(
   // Outside the D30 size exception the final prospectus ranks with the RHP it completes.
   if (type === 'PROSPECTUS' && !(bookBuilt && fieldGroupOf(ranked) === 'size')) type = 'RHP';
   if (type === 'DRHP' && newField(name)?.sources.includes('DRHP') === false) return null;
-  return rankOf(snapshot, key, ranked, type, { bookBuilt });
+  const rank = rankOf(snapshot, key, ranked, type, { bookBuilt });
+  // D202: the price band advert is an offer document. The SME date rows name only the RHP, so it ranks with it there.
+  return rank === null && type === 'ADVERT' ? rankOf(snapshot, key, ranked, 'RHP', { bookBuilt }) : rank;
 }
 
 export function isOrderedField(field: string): boolean {

@@ -92,8 +92,9 @@ import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
 import type { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
-import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
+import { columnsTheOwnersOrderKeeps, ownersOrderPrefersDocument, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
+import { recordDocumentAnswers, recordFieldWinners } from './source-answers.js';
 import { documentRefusals, recordDocumentRefusals, targetsOf, type DocumentRefusal } from './document-refusals.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import {
@@ -1677,6 +1678,11 @@ export async function persistFilingExtraction(
     }
   }
 
+  // Before the lock and the ranking below, so what this document prints is kept even when it is not used.
+  if (apply && checkDb) {
+    await recordDocumentAnswers(checkDb, { ipoId, documentId: options.documentId, sourceType: winnerSourceForDocType(options.docType), unit: extraction.unit, readings: extraction.fields ?? {} });
+  }
+
   // `ipos.scraper_locked` is an ADMIN "hands off this row" flag. upsertIPO
   // honours it, but this module also writes ipo_details and eight child tables
   // through repositories and a raw upsert that never see it — so a locked IPO
@@ -2655,6 +2661,11 @@ export async function persistFilingExtraction(
     if (storedEmpty) continue;
     const same = normalizeReceiptValue(stored) === normalizeReceiptValue(iposCandidate[col]);
     if (!same && (await supersedesStored(col, stored))) continue;
+    // A list the reader returns is whole (a cut one is a miss); only an OCR read may still be short, so only that
+    // one never shortens a website's list. A higher source's shorter list otherwise wins (D202, D203).
+    const cut = Array.isArray(stored) && (!Array.isArray(iposCandidate[col])
+      || ((iposCandidate[col] as unknown[]).length < stored.length && columnMark(extraction, 'ipos', col)?.sourceText === 'OCR'));
+    if (!same && !cut && (await ownersOrderPrefersDocument({ ipoId, column: col, incomingDocType: options.docType, priorOf: () => deps.fieldSources.findByField(ipoId, 'ipos', col) }))) continue;
     delete iposCandidate[col];
     skippedLowerPriority.push(
       same
@@ -5780,6 +5791,7 @@ export async function persistFilingExtraction(
       );
     }
   }
+  if (apply && checkDb) await recordFieldWinners(checkDb, ipoId);
   logger.info(
     { ipoId, docType: options.docType, apply, written },
     '[FilingPersister] filing extraction persisted'
