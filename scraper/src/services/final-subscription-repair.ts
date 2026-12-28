@@ -96,7 +96,7 @@ const sameShares = (a: number, b: number) => Math.abs(a - b) <= b * 0.01;
 export type ChittorgarhBasis = 'SAME' | 'MARKET_MAKER' | 'SAME_BIDS';
 
 /** The two sides' shares bid. A count we did not store is the multiple times the shares offered, so it carries that rounding. */
-export function identicalBids(stored: StoredFigures, cg: CgFinal): boolean {
+function identicalBids(stored: StoredFigures, cg: CgFinal): boolean {
   const ours = stored.sharesBid ?? (stored.sharesOffered ? stored.total * stored.sharesOffered : null);
   const theirs = cg.bid ?? (cg.offered ? cg.total * cg.offered : null);
   if (!ours || !theirs) return false;

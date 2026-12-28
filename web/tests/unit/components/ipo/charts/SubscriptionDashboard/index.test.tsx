@@ -200,16 +200,4 @@ describe('SubscriptionDashboard: categories no exchange gave (OD-319)', () => {
     show([]);
     expect(screen.queryByText(/not from the exchange/)).not.toBeInTheDocument();
   });
-
-  it('says the filled figures do not combine into the total when they came with no shares offered', () => {
-    const read = { ...subscriptions[0], retailSubscription: '0.70', retailSharesOffered: null };
-    render(<SubscriptionDashboard subscriptions={[read]} latestSubscription={read} companyName="Test Co Ltd" status="LISTED" isSme chittorgarhCategories={['Retail']} />);
-    expect(screen.getByText(/The Retail figure is not from the exchange\. They use a smaller number of shares on offer/)).toBeInTheDocument();
-  });
-
-  it('says nothing about another share count when the shares offered are there', () => {
-    const read = { ...subscriptions[0], retailSubscription: '0.70', retailSharesOffered: 4101600, qibSharesOffered: 52800 };
-    render(<SubscriptionDashboard subscriptions={[read]} latestSubscription={read} companyName="Test Co Ltd" status="LISTED" isSme chittorgarhCategories={['Retail']} />);
-    expect(screen.queryByText(/smaller number of shares/)).not.toBeInTheDocument();
-  });
 });

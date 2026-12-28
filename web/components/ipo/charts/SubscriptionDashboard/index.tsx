@@ -92,9 +92,6 @@ export function SubscriptionDashboard({
   const notFromExchange = chittorgarhCategories
     .filter((name) => !(fixedPrice && (name === 'bNII' || name === 'sNII')))
     .map((name) => (name === 'NII' ? otherLabel : name === 'Retail' ? individualLabel : name));
-  // Filled times with no shares offered: they are on a smaller offered count than the exchange's total.
-  const otherBase = notFromExchange.length > 0 && subscriptions.some((s) =>
-    (s.qibSubscription != null && s.qibSharesOffered == null) || (s.retailSubscription != null && s.retailSharesOffered == null));
   const heatmapData = transformToHeatmapData(subscriptions);
 
   // Calculate data completeness
@@ -197,7 +194,6 @@ export function SubscriptionDashboard({
             {notFromExchange.length === 1
               ? `The ${notFromExchange[0]} figure is not from the exchange.`
               : `${notFromExchange.slice(0, -1).join(', ')} and ${notFromExchange.at(-1)} figures are not from the exchange.`}
-            {otherBase && ' They use a smaller number of shares on offer than the total does, so they do not combine into the total.'}
           </p>
         )}
 
