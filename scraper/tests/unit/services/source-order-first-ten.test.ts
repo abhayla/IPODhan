@@ -42,9 +42,11 @@ describe('D202 source order: first ten fields', () => {
     expect((await ask(impossible, 'priceRangeMin')).outcome).toBe('CHECK_FAILED');
     expect((await ask(impossible, 'priceRangeMax')).outcome).toBe('CHECK_FAILED');
 
-    // One end only: it would sit beside the stored other end, so it must still fit it.
+    // One end only: both ends come from the same source answer or neither is written (D203).
     expect((await ask(source({ priceRangeMin: 120 }), 'priceRangeMin')).outcome).toBe('CHECK_FAILED');
-    expect((await ask(source({ priceRangeMax: 106 }), 'priceRangeMax')).outcome).toBe('SUPPLIED');
+    expect((await ask(source({ priceRangeMax: 106 }), 'priceRangeMax')).outcome).toBe('CHECK_FAILED');
+    // A good end carries the other one, so the walk writes both together.
+    expect(await ask(revised, 'priceRangeMin')).toMatchObject({ value: 120, pairedBandValue: 126 });
   });
 
   it('refuses a walk answer that cannot be true beside what is stored', () => {

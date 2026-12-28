@@ -129,6 +129,13 @@ export async function recordWebAnswers(
     const unit = input.units?.[key] ?? (TRACKED_FIELDS.find((f) => f.key === key)?.money ? 'RUPEE' : undefined);
     fields[key] = answerCell(key, value, (unit ? { unit } : {}) as Partial<FieldCell>);
   }
+  // A band whose floor is above its cap fails as one (D203): neither end is a stated answer.
+  const { price_range_min: floor, price_range_max: cap } = input.values;
+  if (present(floor) && present(cap) && num(cap) < num(floor)) {
+    for (const key of ['price_range_min', 'price_range_max']) {
+      fields[key] = { status: 'FAILED', value: input.values[key], errorCode: 'WRITE_CHECK', reason: 'the floor is above the cap' } as FieldCell;
+    }
+  }
   await recordWebCells(db, input.ipoId, input.source, input.link, fields);
 }
 
@@ -229,7 +236,7 @@ export function recordingFetchers(db: unknown, fetchers: Record<string, FieldFet
       if (answer.outcome === 'SUPPLIED' && !answer.credited) {
         await recordWebAnswers(db, { ipoId, source, values: { [fieldName]: answer.value } });
       } else if (answer.outcome === 'CHECK_FAILED') {
-        await recordWebCells(db, ipoId, source, null, { [fieldName]: { status: 'FAILED', value: null, errorCode: 'WRITE_CHECK', reason: answer.reason } });
+        await recordWebCells(db, ipoId, source, null, { [fieldName]: { status: 'FAILED', value: answer.value ?? null, errorCode: 'WRITE_CHECK', reason: answer.reason } });
       }
       return answer;
     };

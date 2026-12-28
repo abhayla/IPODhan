@@ -253,20 +253,26 @@ export function checkingFetchers<F extends (...args: any[]) => Promise<any>>(
 ): Record<string, F> {
   return Object.fromEntries(Object.entries(fetchers).map(([source, fetch]) => [source, (async (...args: Parameters<F>) => {
     const answer = await fetch(...args);
-    if (rankOrderMode(env) !== 'on' || source === 'DOC' || answer?.outcome !== 'SUPPLIED' || answer.credited) return answer;
+    if (rankOrderMode(env) !== 'on' || answer?.outcome !== 'SUPPLIED' || answer.credited) return answer;
     const [ipoId, , , fieldName] = args as unknown as string[];
     if (!/price_?[rR]ange|refunds|credit_?[oO]f/.test(fieldName)) return answer;
-    const res = await dbx.execute(sql`SELECT price_range_min AS floor, price_range_max AS cap, close_date::text AS "closeDate" FROM ipos WHERE id = ${ipoId}`);
-    const stored = (Array.isArray(res) ? res : res.rows)?.[0] ?? {};
-    // A revised band moves both ends, so the source's own other end decides; the stored one only when it states one end.
+    // A revised band moves both ends, so one source answer states both (D203); they are written together.
     const end = /price_?range_?(min|max)/i.exec(fieldName)?.[1].toLowerCase();
+    let pairedBandValue: unknown;
     if (end) {
       const otherName = fieldName.replace(/(min|max)$/i, (m) => ({ min: 'max', Min: 'Max', max: 'min', Max: 'Min' })[m] ?? m);
       const otherArgs = args.map((a, i) => (i === 3 ? otherName : a)) as Parameters<F>;
       const other = await fetch(...otherArgs);
-      if (other?.outcome === 'SUPPLIED' && !other.credited) stored[end === 'min' ? 'cap' : 'floor'] = other.value;
+      if (other?.outcome !== 'SUPPLIED') return { outcome: 'CHECK_FAILED', reason: 'the source states only one end of the band', value: answer.value };
+      pairedBandValue = other.value;
     }
+    const paired = end ? { ...answer, pairedBandValue } : answer;
+    // The document reader checks its own values.
+    if (source === 'DOC') return paired;
+    const res = await dbx.execute(sql`SELECT price_range_min AS floor, price_range_max AS cap, close_date::text AS "closeDate" FROM ipos WHERE id = ${ipoId}`);
+    const stored = (Array.isArray(res) ? res : res.rows)?.[0] ?? {};
+    if (end) stored[end === 'min' ? 'cap' : 'floor'] = pairedBandValue;
     const reason = failingWalkAnswer(fieldName, answer.value, stored);
-    return reason ? { outcome: 'CHECK_FAILED', reason } : answer;
+    return reason ? { outcome: 'CHECK_FAILED', reason, value: answer.value } : paired;
   }) as F]));
 }

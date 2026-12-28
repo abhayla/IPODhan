@@ -2661,8 +2661,10 @@ export async function persistFilingExtraction(
     if (storedEmpty) continue;
     const same = normalizeReceiptValue(stored) === normalizeReceiptValue(iposCandidate[col]);
     if (!same && (await supersedesStored(col, stored))) continue;
-    // A list shorter than the stored one may be a cut read, so it never replaces it (cover-column-supersede).
-    const cut = Array.isArray(stored) && (!Array.isArray(iposCandidate[col]) || (iposCandidate[col] as unknown[]).length < stored.length);
+    // A list the reader returns is whole (a cut one is a miss); only an OCR read may still be short, so only that
+    // one never shortens a website's list. A higher source's shorter list otherwise wins (D202, D203).
+    const cut = Array.isArray(stored) && (!Array.isArray(iposCandidate[col])
+      || ((iposCandidate[col] as unknown[]).length < stored.length && columnMark(extraction, 'ipos', col)?.sourceText === 'OCR'));
     if (!same && !cut && (await ownersOrderPrefersDocument({ ipoId, column: col, incomingDocType: options.docType, priorOf: () => deps.fieldSources.findByField(ipoId, 'ipos', col) }))) continue;
     delete iposCandidate[col];
     skippedLowerPriority.push(

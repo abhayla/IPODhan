@@ -167,3 +167,28 @@ export function priceBandFailsCheck(floor: unknown, cap: unknown): boolean {
   // Compared in paise: 14.25 to 17.10 is exactly 120% and must not fail on a float.
   return max < min || Math.round(max * 100) * 100 > Math.round(min * 100) * 120;
 }
+
+export const PRICE_BAND_ENDS = ['priceRangeMin', 'priceRangeMax'] as const;
+export type PriceBandEnd = (typeof PRICE_BAND_ENDS)[number];
+
+/**
+ * D203: a price band is one unit. `claimed` is what one source answer states, `after` what the write would leave.
+ * Returns the ends the write must give back: every end it would change, when an end the answer states is not taken,
+ * when a changing answer states only one end (`bothEnds`), or when the floor would end up above the cap.
+ */
+export function priceBandEndsToKeep(input: {
+  stored: Partial<Record<PriceBandEnd, unknown>>;
+  claimed: Partial<Record<PriceBandEnd, unknown>>;
+  after: Partial<Record<PriceBandEnd, unknown>>;
+  bothEnds?: boolean;
+}): PriceBandEnd[] {
+  const num = (v: unknown): number | null => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const changes = PRICE_BAND_ENDS.filter((end) => num(input.after[end]) !== num(input.stored[end]));
+  if (changes.length === 0) return [];
+  const stated = PRICE_BAND_ENDS.filter((end) => num(input.claimed[end]) !== null);
+  const notTaken = stated.some((end) => num(input.after[end]) !== num(input.claimed[end]));
+  const half = input.bothEnds === true && stated.length === 1;
+  const floor = num(input.after.priceRangeMin);
+  const cap = num(input.after.priceRangeMax);
+  return notTaken || half || (floor !== null && cap !== null && cap < floor) ? changes : [];
+}

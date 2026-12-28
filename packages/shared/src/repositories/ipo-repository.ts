@@ -53,6 +53,8 @@ import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
 import { gateWrite, WriteGateRefusedError } from '../write-path/write-gate';
+import { PRICE_BAND_ENDS, priceBandEndsToKeep } from '../write-path/field-rules';
+import { rankOrderMode } from '../write-path/rank-rules/source-order';
 import { withoutRefused } from '../write-path/new-field-write';
 import type { FieldEvidence } from '../write-path/write-gate';
 import type { FetchProvenance } from '../write-path/fetch-provenance';
@@ -1915,6 +1917,24 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           });
         }
         const patch = filtered.patch as Record<string, unknown>;
+        // D203: an end an admin holds keeps the other end too, and a floor above the cap is never stored.
+        if (PRICE_BAND_ENDS.some((end) => patch[end] !== undefined) && rankOrderMode() === 'on') {
+          const [band] = await tx
+            .select({ priceRangeMin: ipos.priceRangeMin, priceRangeMax: ipos.priceRangeMax })
+            .from(ipos)
+            .where(eq(ipos.id, id))
+            .limit(1);
+          const back = priceBandEndsToKeep({
+            stored: band ?? {},
+            claimed: incoming,
+            after: { priceRangeMin: patch.priceRangeMin ?? band?.priceRangeMin, priceRangeMax: patch.priceRangeMax ?? band?.priceRangeMax },
+          });
+          if (back.length > 0) {
+            for (const end of back) delete patch[end];
+            dropped = [...dropped, ...back];
+            logger.warn({ ipoId: id, source, kept: band, offered: PRICE_BAND_ENDS.map((end) => incoming[end]) }, '[D203] price band not written: both ends move together or neither');
+          }
+        }
         // OD-254: a spelling a standing merge proved wrong is not a reading of this IPO's name, whoever sends it.
         // Source order is untouched: any other name still ranks as before.
         if (typeof patch.companyName === 'string' && patch.companyName) {
@@ -4251,6 +4271,8 @@ export async function removeDocumentSuppliedDates(
         .returning({ id: fieldSources.id });
       if (gone.length === 0) return;
       await tx.update(ipoDetails).set({ [field]: null, updatedAt: sql`now()` } as never).where(eq(ipoDetails.ipoId, ipoId));
+      // A cleared date has no winner any more (D7).
+      await tx.execute(sql`DELETE FROM ipo_field_winners WHERE ipo_id = ${ipoId} AND table_name = 'ipo_details' AND field_name = ${field}`);
       cleared.push(field);
     });
   }

@@ -26,7 +26,7 @@ import type {
   ScraperSource,
   FieldRules,
 } from '../config/field-priority-matrix';
-import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
+import { exchangeHasNoValue, isOrderedField, priceBandEndsToKeep, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
 import { judgeByOwnersOrder } from './rank-order-live.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 import {
@@ -1764,6 +1764,10 @@ export class DataConsolidationService {
           : input.storedDocumentRefs?.[fieldName];
       };
 
+      // D203: the two band ends are judged together after the loop, so their provenance waits for that.
+      const bandAsOneUnit = input.tableName === 'ipos' && input.source !== 'ADMIN' && rankOrderMode() === 'on';
+      const bandSink: DeferredProvenanceWrite[] = [];
+
       // Process each field in incoming data
       for (const [fieldName, incomingValue] of Object.entries(
         input.incomingData
@@ -1792,7 +1796,7 @@ export class DataConsolidationService {
         try {
           const fieldResult = await this.consolidateField({
             incoming,
-            provenanceSink,
+            provenanceSink: bandAsOneUnit && (PRICE_BAND_FIELDS as readonly string[]).includes(fieldName) ? bandSink : provenanceSink,
             failureSink,
             ipoId: input.ipoId,
             tableName: input.tableName,
@@ -1901,6 +1905,10 @@ export class DataConsolidationService {
         }
       }
 
+      if (bandAsOneUnit) {
+        await this.keepPriceBandWhole(input, existingSourceMap, result, bandSink, provenanceSink);
+      }
+
       // Build consolidated data object from field results
       result.consolidatedData = {};
       for (const fieldResult of result.fieldResults) {
@@ -1941,6 +1949,60 @@ export class DataConsolidationService {
     }
 
     return result;
+  }
+
+  /**
+   * D203: both ends of a price band come from the same source answer, or neither is written. When one end loses
+   * (a higher source, a check, a missing end, a floor above the cap) the stored band stays and the difference is
+   * filed. `bandSink` holds the two ends' provenance until this is decided.
+   */
+  private async keepPriceBandWhole(
+    input: ConsolidateIPODataInput,
+    existing: Map<string, { value: any; source: ScraperSource }>,
+    result: ConsolidationResult,
+    bandSink: DeferredProvenanceWrite[],
+    provenanceSink: DeferredProvenanceWrite[] | undefined
+  ): Promise<void> {
+    const storedOf = (end: string) => existing.get(end)?.value ?? input.existingData?.[end];
+    const resultOf = (end: string) => result.fieldResults.find((r) => r.fieldName === end && !r.notAWrite);
+    const pair = (read: (end: string) => unknown) => ({ priceRangeMin: read('priceRangeMin'), priceRangeMax: read('priceRangeMax') });
+    const back = priceBandEndsToKeep({
+      stored: pair(storedOf),
+      claimed: input.incomingData,
+      after: pair((end) => (resultOf(end) ? resultOf(end)!.finalValue : storedOf(end))),
+      bothEnds: true,
+    });
+    for (const fieldName of back) {
+      const fieldResult = resultOf(fieldName)!;
+      const storedValue = storedOf(fieldName);
+      const storedSource = existing.get(fieldName)?.source ?? input.source;
+      const offered = input.incomingData[fieldName] ?? fieldResult.finalValue;
+      fieldResult.finalValue = storedValue;
+      fieldResult.chosenSource = storedSource;
+      fieldResult.rejectedSources ??= [];
+      fieldResult.rejectedSources.push({ source: input.source, value: offered, reason: OUTCOME_CODE.PRICE_BAND_KEPT_WHOLE });
+      result.fieldsUpdated = Math.max(0, result.fieldsUpdated - 1);
+      await this.logConflict({
+        ipoId: input.ipoId,
+        tableName: input.tableName,
+        rowKey: '',
+        fieldName,
+        existingValue: storedValue,
+        existingSource: storedSource,
+        incomingValue: offered,
+        incomingSource: input.source,
+        normalizedExisting: storedValue,
+        normalizedIncoming: offered,
+        severity: 'WARNING',
+        reason: OUTCOME_CODE.PRICE_BAND_KEPT_WHOLE,
+        chosenSource: storedSource,
+      });
+    }
+    for (const write of bandSink) {
+      if (back.includes(write.fieldName as (typeof back)[number])) continue;
+      if (provenanceSink) provenanceSink.push(write);
+      else await this.trackFieldSource(write);
+    }
   }
 
   /**
