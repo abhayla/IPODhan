@@ -131,7 +131,7 @@ export function closedIpoNight(now: Date): { startsAt: Date; closedSince: string
   let boundaryIstMs = Math.floor(istMs / dayMs) * dayMs + CLOSED_IPO_JOB_SLOT_IST_MINUTES * 60_000;
   if (boundaryIstMs > istMs) boundaryIstMs -= dayMs;
   return {
-    startsAt: new Date(boundaryIstMs - IST_OFFSET_MINUTES * 60_000),
+    startsAt: new Date(boundaryIstMs - IST_OFFSET_MINUTES * 60_000), // app-clock-ok: compared only with closed_ipo_resourcing.last_attempt_at, which this job writes from the same clock
     closedSince: istDayIso(new Date(boundaryIstMs - IST_OFFSET_MINUTES * 60_000 - CLOSED_IPO_JOB_WINDOW_DAYS * dayMs)),
   };
 }
