@@ -38,7 +38,7 @@ const {
 });
 
 vi.mock('@ipodhan/shared', () => ({
-  db: { update: updateMock, insert: insertMock },
+  db: { update: updateMock, insert: insertMock, execute: vi.fn(async () => undefined) },
   getRedisClient: vi.fn(() => ({})),
   DocumentRepository: vi.fn().mockImplementation(() => ({
     findByIPO: findByIPOMock,

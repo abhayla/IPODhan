@@ -61,6 +61,7 @@
     "./utils/sebi-regulation": "./src/utils/sebi-regulation.ts",
     "./repositories/final-figure-evidence": "./src/repositories/final-figure-evidence.ts",
     "./utils/ist-day": "./src/utils/ist-day.ts",
+    "./utils/reread-window": "./src/utils/reread-window.ts",
     "./utils/statement-period": "./src/utils/statement-period.ts",
     "./utils/listing-day": "./src/utils/listing-day.ts",
     "./utils/current-quote": "./src/utils/current-quote.ts",
