@@ -1,7 +1,7 @@
 ---
 name: review-diff-agent
 description: >
-  The ONE independent review of a PR (design and diff together: bugs, tests, rule breaks, mobile proof, tier) before it is marked ready. Dispatch with a PR number and row id only, after review-mechanical.mjs reads clean.
+  The ONE independent review of a PR (design and diff together: bugs, tests, rule breaks, mobile proof, tier) after PR Gate is green on the ready PR. Dispatch with a PR number and row id only, after review-mechanical.mjs reads clean.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: red
@@ -49,7 +49,7 @@ CHECKLIST: 1,1b,2..12
 FINDINGS: [BLOCKER|WARN] <id> <file:line> <what> <required change>
 NEW-IPO ANSWER: yes|no + code path | n/a (non-data)
 ```
-A PASS covers only that sha. BLOCK keeps the PR draft. Post a PR comment ending with the Claude Code footer only on a BLOCK.
+A PASS covers only that sha. BLOCK: the PR goes back to draft. Post a PR comment ending with the Claude Code footer only on a BLOCK.
 Return to the dispatcher ONLY: `VERDICT: <PASS|BLOCK> <sha12> record reviews/<id>` (rule R4); everything else is on the tracker.
 
 Verdict protocol (rule `independent-review.md` R2, R4, R5, R8): `ok: <evidence>` or `FAIL: <reason>` on every line; pin the
