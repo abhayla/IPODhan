@@ -218,20 +218,37 @@ export function classifyWithdrawalText(
   return readPullStatement(text, recordNames).status;
 }
 
-/** True when the text words a pull as the rules know it, but hangs it on a condition: no status, the admin looks. */
-export function hasConditionedPullStatement(text: string): boolean {
-  return readPullStatement(text, []).conditioned;
+/** True when the text words a pull as the rules know it, but goes on in a way they do not: no status, the admin looks. */
+export function hasUnclearPullStatement(text: string): boolean {
+  return readPullStatement(text, []).unclear;
 }
 
 /** Anywhere in the statement's own sentence, one of these means the issue is not stated as pulled. */
 const CONDITION =
-  /\b(?:if|in\s+case|in\s+the\s+event|unless|when(?:ever)?|where(?!as\b)|should|subject\s+to|provided\s+(?:that|there|no|the\s+(?:minimum|exchange|company))|conditional|on\s+(?:the\s+)?condition|(?:as|so)\s+long\s+as|in\s+such\s+(?:an?\s+)?(?:cases?|events?))\b|,\s*provided\b/i;
+  /\b(?:if|in\s+case|in\s+the\s+event|unless|subject\s+to|provided\s+(?:that|there|no|the\s+(?:minimum|exchange|company))|conditional|on\s+(?:the\s+)?condition|(?:as|so)\s+long\s+as|in\s+such\s+(?:an?\s+)?(?:cases?|events?))\b|,\s*provided\b/i;
+
+/**
+ * The only ways a statement may go on after "withdrawn" / "postponed". Conditions come in endless words ("once ...",
+ * "on non-receipt of ..."), so the rules list the endings that are safe, not the ones that are not.
+ */
+const KNOWN_ENDING = new RegExp(
+  String.raw`^\s*(?:$|,?\s*(?:` +
+    String.raw`(?:due|owing)\s+to\b|on\s+account\s+of\b|because\s+of\b|in\s+view\s+of\b|following\b|by\s+(?:the\s+)?(?:company|issuer|management|board)\b|` +
+    String.raw`(?:until|till)\s+further\s+notice\b|for\s+(?:now|the\s+time\s+being)\b|temporarily\b|with\s+immediate\s+effect\b|as\s+(?:per\s+(?:the\s+)?(?:information|intimation)|informed)\b|` +
+    String.raw`(?:on|from|with\s+effect\s+from|w\s?e\s?f)\s+(?:the\s+)?(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d)|` +
+    String.raw`(?:and|&)\s+(?:(?:later|subsequently|has\s+been)\s+)*(?:withdrawn|cancelled)\b|` +
+    String.raw`and\s+(?:the\s+)?(?:applicants?|investors?|bidders?|applications?|bids?|all|refunds?|money|funds|new|revised|fresh)\b))`,
+  'i',
+);
+
+/** A reason or an actor can still carry a condition ("by the company once ..."). Not read after "and ...". */
+const LATER_CONDITION = /^(?!\s*,?\s*(?:and|&)\b).*\b(?:once|upon|when(?:ever)?|should|where|on\s+non)\b/i;
 
 function readPullStatement(
   text: string | null | undefined,
   recordNames: readonly (string | null | undefined)[],
-): { status: 'WITHDRAWN' | 'POSTPONED' | null; conditioned: boolean } {
-  if (!text) return { status: null, conditioned: false };
+): { status: 'WITHDRAWN' | 'POSTPONED' | null; unclear: boolean } {
+  if (!text) return { status: null, unclear: false };
   const t = text.replace(/\s+/g, ' ');
   // "the issues has been postponed" is BSE's own wording (IPO_NO 7698).
   const subject = String.raw`(?:public\s+)?(?:issue|(?<=\bthe\s)issues|ipo|offer|offering)`;
@@ -266,21 +283,23 @@ function readPullStatement(
   );
   const own = recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0);
   // Same length as `t`, so a match index holds: an abbreviation's dot does not end a sentence.
-  const flat = t.replace(/\b(Ltd|Pvt|Co|No|Rs|Re)\./gi, '$1 ');
-  let conditioned = false;
-  const isConditioned = (from: number, to: number): boolean => {
+  const flat = t.replace(/\b(Ltd|Pvt|Co|No|Rs|Re)\./gi, '$1 ').replace(/\bw\.e\.f\./gi, 'w e f ');
+  let unclear = false;
+  const isUnclear = (from: number, to: number): boolean => {
     const before = flat.slice(0, from).split(/[.;|]/);
     const after = flat.slice(to).split(/[.;|](?=\s|$)/)[0];
     // A condition in the sentence before ("If ... . The issue is withdrawn in such cases.") counts too.
     return (
+      !KNOWN_ENDING.test(after) ||
+      LATER_CONDITION.test(after) ||
       /\b(?:if|in\s+case|in\s+the\s+event|unless)\b/i.test(before.at(-2) ?? '') ||
       CONDITION.test(`${before.at(-1)}${flat.slice(from, to)}${after}`)
     );
   };
   const fires = (re: RegExp): boolean => {
     for (const m of t.matchAll(re)) {
-      if (isConditioned(m.index, m.index + m[0].length)) {
-        conditioned = true;
+      if (isUnclear(m.index, m.index + m[0].length)) {
+        unclear = true;
         continue;
       }
       const named = m[1];
@@ -292,7 +311,7 @@ function readPullStatement(
   };
   // Withdrawn wins: an issue that is both postponed and later withdrawn is dead.
   const status = fires(withdrawn) ? 'WITHDRAWN' : fires(postponed) ? 'POSTPONED' : null;
-  return { status, conditioned };
+  return { status, unclear };
 }
 
 /**

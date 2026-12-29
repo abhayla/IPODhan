@@ -174,3 +174,36 @@ describe('every conditional wording of cases_from_tester changes no status and a
     ['Due to market conditions, the issue has been postponed. New dates will be announced when decided.', 'POSTPONED'],
   ])('a condition elsewhere or no condition: %s', (note, status) => expect(classifyWithdrawalText(note)).toBe(status));
 });
+
+describe('only a known ending after "withdrawn" / "postponed" states the pull (review of PR 2450, constructed)', () => {
+  it.each([
+    'Kindly note that the issue is withdrawn once minimum subscription fails',
+    'Notice: the issue is withdrawn on non-receipt of minimum subscription',
+    'The issue is withdrawn once minimum subscription fails.',
+    'The issue stands withdrawn upon failure to receive minimum subscription.',
+    'The issue is withdrawn after the board so decides.',
+    'The issue is withdrawn where minimum subscription is not received.',
+    'The issue is withdrawn should minimum subscription fail.',
+    'The issue is withdrawn on receipt of a direction.',
+    'The issue is postponed until approval is received.',
+    'The issue is withdrawn by the company once minimum subscription fails.',
+    'The issue is withdrawn due to any failure upon which the board so decides.',
+    'The issue is withdrawn as per regulation 45 on non-receipt of minimum subscription.',
+  ])('not understood: no status, one alert: %s', (note) => {
+    expect(classifyWithdrawalText(note)).toBeNull();
+    expect(unreadPullSentences([note])).toHaveLength(1);
+  });
+
+  it.each([
+    ['The issue has been withdrawn and applicants should contact the registrar', 'WITHDRAWN'],
+    ['The issue has been withdrawn and all bids shall be cancelled.', 'WITHDRAWN'],
+    ['The issue has been postponed and new dates will be announced when finalised.', 'POSTPONED'],
+    ['The issue has been withdrawn due to market conditions.', 'WITHDRAWN'],
+    ['The issue has been withdrawn by the company.', 'WITHDRAWN'],
+    ['The issue has been postponed until further notice.', 'POSTPONED'],
+    ['The issue has been withdrawn with effect from 5 May 2026.', 'WITHDRAWN'],
+    ['The issue has been withdrawn w.e.f. May 5, 2026', 'WITHDRAWN'],
+    ['The issue has been postponed on 5 May and withdrawn', 'POSTPONED'],
+    ['The issue has been withdrawn on account of low demand', 'WITHDRAWN'],
+  ])('%s -> %s', (note, status) => expect(classifyWithdrawalText(note)).toBe(status));
+});

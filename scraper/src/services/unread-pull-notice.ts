@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { sendOwnerAlert } from './owner-notify.js';
-import { hasConditionedPullStatement } from '../scrapers/bse-api-scraper.js';
+import { hasUnclearPullStatement } from '../scrapers/bse-api-scraper.js';
 
 const PULL = /\b(?:postpon\w*|defer(?:s|red|ral|ment)?|reschedul\w*|withdr[ae]w\w*|cancel\w*|call(?:ed|ing)\s+off|abandon\w*)\b/i;
 const SUBJECT = /\b(?:issues?|ipo|offer(?:ing)?)\b/i;
@@ -45,8 +45,8 @@ export function unreadPullSentences(texts: readonly (string | null | undefined)[
     for (const raw of sentences) {
       const sentence = raw.trim();
       if (!sentence) continue;
-      // Boilerplate with a condition is silent; a statement of the pull that hangs on one is not.
-      if (CONDITIONAL.test(sentence) && !STATED_THEN_CONDITION.test(sentence) && !hasConditionedPullStatement(sentence)) continue;
+      // Boilerplate with a condition is silent; a statement of the pull that the rules cannot take is not.
+      if (CONDITIONAL.test(sentence) && !STATED_THEN_CONDITION.test(sentence) && !hasUnclearPullStatement(sentence)) continue;
       const rest = NOT_THE_ISSUE.reduce((s, re) => s.replace(re, ' '), sentence);
       if (PULL.test(rest) && SUBJECT.test(sentence)) found.push(sentence);
     }
