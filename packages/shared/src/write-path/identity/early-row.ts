@@ -23,15 +23,25 @@ const SLIP_MIN_LENGTH = 5;
 const singular = (w: string) =>
   w.length > 4 && w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
 
-const nameWords = (name: string, expand = true) =>
-  name.toLowerCase().replace(/\(\s*india\s*\)/g, ' ').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+const plainWords = (name: string, expand: boolean) =>
+  name.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
     .flatMap((w) => (expand ? SHORT_FORMS[w] ?? w : w).split(' '))
     .filter((w) => w && !IGNORED_WORDS.has(w));
 
-/** Every spacing-free reading of a name: with and without a bracketed alias, short forms written out or not. */
+/** Words in brackets are words of the name; only (India), and a bracket repeating the name's own words, add nothing. */
+const nameWords = (name: string, expand = true) => {
+  const text = name.replace(/\(\s*india\s*\)/gi, ' ');
+  const outside = new Set(plainWords(text.replace(/\([^)]*\)/g, ' '), expand).map(singular));
+  const kept = text.replace(/\(([^)]*)\)/g, (all, inner: string) =>
+    plainWords(inner, expand).every((w) => outside.has(singular(w))) ? ' ' : all);
+  return plainWords(kept, expand);
+};
+
+/** Every spacing-free reading of a name: short forms written out or not, "(India)" also read as a plain word. */
 const readings = (name: string) =>
-  [name.replace(/[()]/g, ' '), name.replace(/\([^)]*\)/g, ' ')]
-    .flatMap((v) => [true, false].map((expand) => nameWords(v, expand).map(singular).join('')))
+  [true, false]
+    .flatMap((expand) => [plainWords(name.replace(/[()]/g, ' '), expand), nameWords(name, expand)])
+    .map((words) => words.map(singular).join(''))
     .filter(Boolean);
 
 /** One letter added, dropped or changed, or two neighbours swapped. */
@@ -48,9 +58,8 @@ export type NameRelation = 'SAME' | 'SHORT' | 'SLIP' | 'DIFFERENT';
 export function companyNameRelation(a: string, b: string): NameRelation {
   const other = new Set(readings(b));
   if (readings(a).some((r) => other.has(r))) return 'SAME';
-  const withoutAlias = (n: string) => n.replace(/\((?!\s*india\s*\))[^)]*\)/gi, ' ');
-  const x = nameWords(withoutAlias(a));
-  const y = nameWords(withoutAlias(b));
+  const x = nameWords(a);
+  const y = nameWords(b);
   const [short, full] = x.length < y.length ? [x, y] : [y, x];
   // The short name's last word must be exactly the same word: 'Oswal Cables' does not start 'Oswal Cable Industries'.
   const starts = short.length > 0 && short.length < full.length

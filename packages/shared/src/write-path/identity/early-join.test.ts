@@ -22,7 +22,8 @@ describe('same name', () => {
     ['Kamal Polyplast (India)', 'Kamal Polyplast Limited'],
     ['Transline Technologies', 'Transline Technology Limited'],
     ['Hi-Tech Pipes Coating', 'Hitech Pipes Coating Limited'],
-    ['Pine Labs', 'Pine Labs (Pine Labs One) Limited'],
+    ['Zetwerk Manufacturing Businesses Ltd. (Zetwerk)', 'ZETWERK MANUFACTURING BUSINESSES LIMITED'],
+    ['Kwality Pharma (Exports)', 'Kwality Pharma (Exports) Limited'],
     ['ICICI Prudential AMC', 'ICICI Prudential Asset Management Company Limited'],
   ])('%s / %s', (page, name) => {
     expect(companyNameRelation(page, name)).toBe('SAME');
@@ -69,6 +70,30 @@ describe.each([
     const held = { verdict: 'HOLD', reason: 'DATA_MISSING', ids: ['p'] };
     expect(decide({ [key]: null }, rows)).toEqual(held);
     expect(decide({}, [row('p', page, { [key]: null })])).toEqual(held);
+  });
+});
+
+// 1.18: words in brackets are words of the name. Only (India), and a bracket that repeats the name, add nothing.
+describe('words in brackets', () => {
+  it.each([
+    ['Kwality Pharma (Agra)', 'Kwality Pharma (Delhi) Limited'],
+    ['Sunrise Industries (Unit Two)', 'Sunrise Industries (Unit Five) Limited'],
+    ['Kwality Pharma (Agra)', 'Kwalty Pharma (Delhi) Limited'],
+  ])('%s / %s is another company', (page, name) => {
+    expect(companyNameRelation(page, name)).toBe('DIFFERENT');
+    expect(decide({ name }, [row('p', page)])).toEqual(NONE);
+  });
+
+  it.each([
+    ['Kwality Pharma', 'Kwality Pharma (Exports) Limited'],
+    ['Kwality Pharma (Exports)', 'Kwality Pharma Limited'],
+    ['Pine Labs', 'Pine Labs (Pine Labs One) Limited'],
+    ['Fashnear (Meesho)', 'Fashnear Limited'],
+  ])('%s / %s joins only as a short name does', (page, name) => {
+    expect(companyNameRelation(page, name)).toBe('SHORT');
+    expect(decide({ name }, [row('p', page)])).toEqual(BIND);
+    expect(decide({ name, priceMax: 110 }, [row('p', page)])).toEqual(NONE);
+    expect(decide({ name, priceMin: null }, [row('p', page)])).toMatchObject({ verdict: 'HOLD', reason: 'DATA_MISSING' });
   });
 });
 
@@ -119,9 +144,16 @@ describe('270 real BSE records with their Chittorgarh page names', () => {
     return d.verdict === 'BIND' ? (d.id === String(i) ? 'right' : `wrong ${name} -> ${pages[Number(d.id)].name}`) : d.verdict;
   });
 
-  it('joins each to its own page', () => {
+  it('joins each to its own page, and holds only those whose bracket words the exchange does not state', () => {
     expect(lines).toHaveLength(270);
-    expect(run(true).filter((v) => v !== 'right')).toEqual([]);
+    const verdicts = run(true);
+    expect(verdicts.filter((v) => v.startsWith('wrong') || v === 'NONE')).toEqual([]);
+    expect(lines.filter((_, i) => verdicts[i] === 'HOLD').map((l) => l[0])).toEqual([
+      'Acevector Ltd. (Snapdeal)',
+      'National Stock Exchange of India Ltd. (NSE)',
+      'Shree Balaji (Mala) Textiles Ltd. (Mala Saree)',
+      'OnEMI Technology Solutions Ltd. (Kissht)',
+    ]);
   });
 
   it('joins none to another page when its own page is missing', () => {
