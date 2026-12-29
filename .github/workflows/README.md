@@ -36,6 +36,15 @@ document, base64, into the job log, only when the file's bytes have that fingerp
 `scripts/ci/live-value-check.py` for documents a cloud session cannot download; the script deletes the
 run's logs after reading them. No database, no write.
 
+### Subscription exchange readings (`subscription-exchange-readings.yml`)
+
+Manual, read-only (`slot=staging|prod`, default prod). For every OPEN IPO it reads the live
+subscription at NSE and BSE from the VPS runner, with the served release's own readers, and prints
+total and each category beside what the slot's public API shows, with both times. NSE is the
+reference (both books). BSE's table is its own book only, so it judges only a BSE-only figure. For an
+NSE SME it also prints NSE's raw category rows and which part of the market-maker rule (OD-277)
+held. No database, no secret, no write.
+
 ### Listing existence readings (`listing-existence-readings.yml`)
 
 Manual, read-only (`slot=staging|prod`, default prod). Lists every LISTED IPO that rests on the 30-day
