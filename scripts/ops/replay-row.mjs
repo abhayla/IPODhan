@@ -26,7 +26,7 @@ const writeJson = (file, value) => {
 export function readEnvFile(text) {
   const env = {};
   for (const line of text.split('\n')) {
-    const m = /^(DATABASE_URL|DATABASE_HOST|DATABASE_PORT|DATABASE_USER|DATABASE_PASSWORD|DATABASE_NAME|REDIS_URL)=(.*)$/.exec(line.trim());
+    const m = /^(DATABASE_URL|DATABASE_HOST|DATABASE_PORT|DATABASE_USER|DATABASE_PASSWORD|DATABASE_NAME)=(.*)$/.exec(line.trim());
     if (m) env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2');
   }
   return env;
@@ -120,27 +120,7 @@ async function connect(env) {
   });
   await client.connect();
   await assertTestDatabase(client);
-  return { client, redisUrl: get('REDIS_URL') };
-}
-
-/** Best effort: the restored row should not wait for a cache to expire. Keys carry the test slot's prefix. */
-async function clearCaches(env, redisUrl, ipoId, slug) {
-  if (!redisUrl) return;
-  let redis;
-  try {
-    const Redis = createRequire(env.PG_FROM)('ioredis');
-    redis = new Redis(redisUrl, { maxRetriesPerRequest: 1, lazyConnect: true });
-    await redis.connect();
-    const patterns = [`ipo:id:${ipoId}`, `ipo:slug:${slug}`, `ipo:detail:${slug}`, 'ipo:list:*', 'ipo:search:*', `subscription:*:${ipoId}*`, `field-sources:*${ipoId}*`];
-    for (const pattern of patterns) {
-      const keys = await redis.keys(`staging:${pattern}`);
-      if (keys.length) await redis.del(...keys);
-    }
-  } catch (error) {
-    console.error(`cache not cleared (${error.message}); it expires by itself`);
-  } finally {
-    redis?.disconnect();
-  }
+  return client;
 }
 
 export async function main(argv, env = process.env) {
@@ -158,7 +138,8 @@ export async function main(argv, env = process.env) {
     }
     if (b === '--due' && JSON.parse(readFileSync(a, 'utf8')).restoreAfter > nowSeconds()) return 0;
   }
-  const { client, redisUrl } = await connect(env);
+  // Caches are left to expire: only the app's own factories may open Redis (#151).
+  const client = await connect(env);
   try {
     if (command === 'plan') {
       const cases = JSON.parse(readFileSync(new URL('./replay-cases.json', import.meta.url), 'utf8'));
@@ -177,7 +158,6 @@ export async function main(argv, env = process.env) {
       const saved = JSON.parse(readFileSync(a, 'utf8'));
       const before = await snapshot(client, saved.ipoId);
       const changed = await restore(client, saved.ipoId, saved.rows);
-      await clearCaches(env, redisUrl, saved.ipoId, saved.slug);
       rmSync(a);
       console.log(`restored ${saved.slug} after '${saved.case}': the replay left ${describe(before)}; now ${describe(saved.rows)}; tables put back: ${changed.join(', ') || 'none'}`);
     } else throw new Error(`REFUSED: unknown command '${command}'`);

@@ -1310,4 +1310,4 @@ Workflow `staging-test-fault.yml` (manual, test site only; requirements 1.7, 1.1
   only when it is seen on two days, so plant it on two days, outside 10:00-18:30 IST).
 - The IPO's rows are saved before the run. A failed run is put back at once; a finished run stays visible for 20
   minutes and the next wake puts it back. `action=restore` does it now; `action=hold` does it too.
-- `action=status` shows what the last replay did.
+- `action=status` shows what the last replay did. Page caches are not cleared: a restored value shows when they expire.
