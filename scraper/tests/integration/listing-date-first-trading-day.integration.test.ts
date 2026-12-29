@@ -55,14 +55,14 @@ describe.skipIf(!process.env.DATABASE_URL)('listing date from the first trading 
     expect(after).toEqual({ d: '2026-02-01', n: 0 });
   });
 
-  it('moves the listing record date when an admin holds the price, and leaves that price alone', async () => {
+  it('moves the listing record date when an admin holds the price, and replaces that price with the file (D233)', async () => {
     const c = await row('ld1-price-held');
     expect(c.adminHeld).toBe(true);
     await listingDayWriter(createNoopRedisClient() as never)({ ...c, listingDate: '2026-02-02', movedFrom: c.listingDate }, price);
     const [after] = await q(sql`SELECT i.listing_date::text AS d, p.listing_date::text AS pd, p.listing_price::float8 AS price, p.issue_price::float8 AS issue, p.data_source::text AS source
       FROM ipos i JOIN listing_performance p ON p.ipo_id = i.id WHERE i.slug = 'ld1-price-held'`);
     expect(after.pd.slice(0, 10)).toBe('2026-02-02');
-    expect(after).toMatchObject({ d: '2026-02-02', price: 99, issue: 70, source: 'MANUAL' });
+    expect(after).toMatchObject({ d: '2026-02-02', price: 65, issue: 70, source: 'MANUAL' });
   });
 });
 
