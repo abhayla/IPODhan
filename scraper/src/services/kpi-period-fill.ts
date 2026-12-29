@@ -1,7 +1,8 @@
 /**
  * E-kpi-part-year-return: name the full fiscal year behind each stored period figure, from the IPO's own Chittorgarh
  * page, and replace a stored part-year figure with the full year the page prints. Runs every scraper cycle, a few
- * pages at a time, open, upcoming and just-listed (closed in the last 30 days) issues first; a figure it cannot prove stays unstamped and is not shown.
+ * pages at a time, only for open, upcoming and closed-in-the-last-7-days issues (requirement 1.17); older ones wait
+ * for the one combined scan. A figure it cannot prove stays unstamped and is not shown.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -15,6 +16,7 @@ import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-is
 import { makePageJudge } from './page-link-gate.js';
 import { ChittorgarhPageNotAsked } from './chittorgarh-page-reader.js';
 import { isSameCompanyPageName } from './chittorgarh-page-name.js';
+import { inRereadWindow } from './reread-window.js';
 
 export const KPI_PERIOD_PAGES_PER_CYCLE = 25;
 export const KPI_PERIOD_REREAD_MS = 20 * 60 * 60 * 1000;
@@ -87,7 +89,8 @@ export interface KpiPeriodCandidate {
   slug: string;
   companyName: string;
   verifierUrl: string;
-  live: boolean;
+  status: string;
+  closeDate: string | null;
   stored: StoredKpi;
   periods: KpiPeriods | null;
   statements?: readonly PeriodStatementRow[];
@@ -126,12 +129,12 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
   // app-clock-ok: the re-read memo and its age are both this clock; never ordered against a database time
   const now = (deps.now ?? Date.now)();
   const s: KpiPeriodFillSummary = { candidates: 0, read: 0, stamped: 0, replaced: [], unproven: [], failed: [], deferred: 0, systemicFailure: false };
-  const all = (await deps.loadCandidates()).filter(unprovenRow);
+  const all = (await deps.loadCandidates()).filter((c) => inRereadWindow(c, new Date(now))).filter(unprovenRow);
   s.candidates = all.length;
   const due = all
     .filter((c) => now - (c.periods?.checkedAt ?? 0) >= KPI_PERIOD_REREAD_MS)
-    // Stable: never-checked rows first, open, upcoming and just-listed ahead of the rest, else the loader's order (most recently listed first).
-    .sort((a, b) => Number(b.live) - Number(a.live) || (a.periods?.checkedAt ?? 0) - (b.periods?.checkedAt ?? 0));
+    // Stable: never-checked rows first, else the loader's order (most recently listed first).
+    .sort((a, b) => (a.periods?.checkedAt ?? 0) - (b.periods?.checkedAt ?? 0));
   for (const c of due) {
     if (s.read >= pagesPerCycle) {
       s.deferred++;
@@ -184,7 +187,7 @@ export function makeKpiPeriodFillDeps(args: {
     async loadCandidates() {
       const res = await db.execute(
         sql`select i.id::text as id, i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
-                   (i.status::text in ('OPEN','UPCOMING') or i.close_date >= (now() at time zone 'Asia/Kolkata')::date - 30) as "live",
+                   i.status::text as "status", i.close_date::text as "closeDate",
                    f.kpi_periods as "periods",
                    f.roe, f.ronw, f.debt_to_equity as "debtToEquity", f.pre_ipo_eps as "preIpoEps", f.post_ipo_eps as "postIpoEps", f.eps, f.pe_ratio as "peRatio",
                    (select jsonb_object_agg(s.field_name, s.source) from field_sources s
@@ -209,7 +212,7 @@ export function makeKpiPeriodFillDeps(args: {
         const filed = new Set((r.filed ?? []) as string[]);
         return {
           ipoId: String(r.id), slug: String(r.slug), companyName: String(r.companyName), verifierUrl: String(r.verifierUrl),
-          live: r.live === true, periods: (r.periods ?? null) as KpiPeriods | null,
+          status: String(r.status), closeDate: (r.closeDate ?? null) as string | null, periods: (r.periods ?? null) as KpiPeriods | null,
           statements: (r.statements ?? []) as PeriodStatementRow[],
           stored: Object.fromEntries(
             PERIOD_FIELDS.map((f) => [f, { value: r[f] === null || r[f] === undefined ? null : Number(r[f]), source: sources[f] ?? sources[COLUMN[f]] ?? null, filed: filed.has(f) }])
