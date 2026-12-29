@@ -81,6 +81,7 @@ import {
   LADDER_EVIDENCE_FIELDS,
   type StatusEvidence,
 } from '@ipodhan/shared/utils/ipo-status-ladder';
+import { statusRunsAheadOfWindow, type StoredBiddingDates } from './website-status-guard.js';
 import { toUtcEpochDay, toUtcEpochMs } from '../utils/date-string-parsing.js';
 import { documentBidDateRefused } from './document-bid-date-guard.js';
 import { validateFieldValue, type ValidationRule } from './field-extraction-validation.js';
@@ -729,10 +730,14 @@ export function fallbackDoorMayReplaceStoredValue(params: {
   ipoStatus: string | null | undefined;
   storedValue: unknown;
   incomingValue: unknown;
+  storedDates?: StoredBiddingDates;
 }): { allowed: boolean; reason: string } {
   const { fieldName, holderSource, incomingSource } = params;
   if (fieldName === 'status' && incomingSource !== 'ADMIN' && isBackwardMove(params.storedValue, params.incomingValue)) {
     return { allowed: false, reason: 'BACKWARD_STATUS_NEEDS_EVIDENCE' };
+  }
+  if (fieldName === 'status' && statusRunsAheadOfWindow(incomingSource, params.incomingValue, params.storedDates ?? {})) {
+    return { allowed: false, reason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES };
   }
   // This door does not know the document type, so it refuses even a later advertisement date; the next consolidated write decides.
   if (
@@ -2768,6 +2773,24 @@ export class DataConsolidationService {
         evidence: params.ladderEvidence ?? [],
       });
       if (refused) return refused;
+
+      const stored = {
+        openDate: params.heldDates?.openDate ?? params.incomingDates?.openDate,
+        closeDate: params.heldDates?.closeDate ?? params.incomingDates?.closeDate,
+      };
+      if (statusRunsAheadOfWindow(incomingSource, incomingValue, stored)) {
+        logger.warn(
+          { counter: 'website_status_ahead_of_dates', ipoId, from: storedValue, to: incomingValue, source: incomingSource, ...stored },
+          'website status refused: the bidding window does not support it'
+        );
+        return {
+          fieldName,
+          finalValue: storedValue,
+          chosenSource: existingSource ?? incomingSource,
+          hadConflict: false,
+          rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES }],
+        };
+      }
     }
 
     // Case 3: Conflict detected - resolve based on priority
