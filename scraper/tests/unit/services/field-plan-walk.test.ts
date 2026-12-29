@@ -2325,7 +2325,7 @@ describe('field-plan walk -- OD-137: a pass that stores NO value records every r
     ]);
     expect(answers[0].cause).toBe('rank1:NSE:CHECK_FAILED:regex did not match');
     expect(answers[1].cause).toBeUndefined();
-    expect(answers[2].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET; [no-answer]');
+    expect(answers[2].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET');
     expect(answers.every((a: any) => typeof a.at === 'string' && !Number.isNaN(Date.parse(a.at)))).toBe(true);
     // Witness shape: no `rank` key leaks onto the stored row (order IS the rank).
     expect(answers.every((a: any) => !('rank' in a))).toBe(true);
