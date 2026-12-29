@@ -3,7 +3,7 @@ import { and, eq, exists, gte, inArray, isNull, notLike, or } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { documentFetchState, documentFieldReceipts, documents } from '../db/schema';
 import type * as schema from '../db/schema';
-import { RETURNS_READER_SINCE, type ReturnProof } from '../utils/stated-returns';
+import { REPLACED_BYTES_MARK, RETURNS_READER_SINCE, type ReturnProof } from '../utils/stated-returns';
 
 /**
  * E-reread-blanks-ratios: receipts are written only by a passed read, so a later read that fails or is
@@ -32,7 +32,11 @@ export async function loadReturnProofs(
       and(
         inArray(documents.ipoId, [...ipoIds]),
         eq(documents.isActive, true),
-        inArray(documents.extractionStatus, [...READ_HAS_BEEN_TRIED]),
+        or(
+          inArray(documents.extractionStatus, [...READ_HAS_BEEN_TRIED]),
+          // Queued again only because the file was replaced: the older figure stays until it is read.
+          and(eq(documents.extractionStatus, 'PENDING'), eq(documentFieldReceipts.sourceText, REPLACED_BYTES_MARK))
+        ),
         or(isNull(documents.extractionError), notLike(documents.extractionError, ANOTHER_IPOS_DOCUMENT)),
         eq(documentFieldReceipts.tableName, 'financial_statements'),
         inArray(documentFieldReceipts.fieldName, ['roe', 'ronw']),

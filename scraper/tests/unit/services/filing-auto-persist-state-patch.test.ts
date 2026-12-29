@@ -36,7 +36,7 @@ const { setMock, dbUpdateMock, insertValuesMock, transactionMock, db, invalidate
     dbUpdateMock,
     insertValuesMock,
     transactionMock,
-    db: { update: dbUpdateMock, insert: insertMock, transaction: transactionMock },
+    db: { update: dbUpdateMock, insert: insertMock, transaction: transactionMock, execute: vi.fn(async () => undefined) },
     invalidateForIpoMock,
   };
 });
