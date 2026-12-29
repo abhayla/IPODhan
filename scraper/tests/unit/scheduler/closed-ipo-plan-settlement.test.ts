@@ -89,7 +89,7 @@ describe('heldRowClose: does a held value close an open row of a closed IPO (req
   // The four exits that left 402 rows open on 13 IPOs (29 Dec 2026), with their stored cause shapes.
   it.each([
     ['a parked structural gap', row({})],
-    ['a refused write', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD [gap:WRITER_CANNOT_ACCEPT]' })],
+    ['a refused write', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD [gap:WRITER_CANNOT_ACCEPT]', answers: [{ source: 'DOC', outcome: 'NOT_PRINTED' }] })],
     ['a lost priority comparison', row({ reasonCode: 'LOST_TO_HIGHER_PRIORITY', cause: 'consolidator kept CHITTORGARH value "x" over NSE "x"' })],
     ['a write with no field result', row({ reasonCode: 'FAILED_VALIDATION', cause: 'no field result returned' })],
     ['a lower source saying not yet', row({ state: 'NOT_AVAILABLE_YET', reasonCode: 'NOT_PUBLISHED_YET', cause: 'rank2:CHITTORGARH:NOT_AVAILABLE_YET' })],
@@ -110,6 +110,10 @@ describe('heldRowClose: does a held value close an open row of a closed IPO (req
     ['a provisional source above the holder was refused', row({ cause: '[gap-key:a|b] provisional-rank1:DOC:VALIDATION_REFUSED:out of range' }), { present: true, source: 'CHITTORGARH' }],
     ['a higher source says not yet', row({ state: 'NOT_AVAILABLE_YET', cause: 'rank1:DOC:NOT_AVAILABLE_YET' }), { present: true, source: 'CHITTORGARH' }],
     ['the row is still pending', row({ state: 'PENDING' }), held],
+    // Rows written before the walk carried its refusals onto this cause: only `answers` can tell.
+    ['a refused write whose answers show a rank 1 refusal', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD', answers: [{ source: 'DOC', outcome: 'CHECK_FAILED', cause: 'rank1:DOC:VALIDATION_REFUSED:out of range' }] }), held],
+    ['a refused write with no recorded answers', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD', answers: null }), held],
+    ['a refused write with no answer from the holder rank or above', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD', answers: [{ source: 'CHITTORGARH', outcome: 'CHECK_FAILED' }] }), held],
   ])('leaves it open when %s', (_name, r, stored) => {
     expect(heldRowClose(r, stored)).toBeNull();
   });

@@ -1728,7 +1728,7 @@ async function attemptOneField(
       result.fieldsCheckFailed += 1;
       if (sourceDidNotAnswer(failures)) result.fieldsSourceUnreached += 1;
       const gap: FieldPlanGapCode = 'WRITER_CANNOT_ACCEPT';
-      const cause = `rank${rank}:${source}:WRITE_REFUSED:${verdict.skipReason} ${fieldPlanGapToken(gap)}`;
+      const cause = withRefusals(`rank${rank}:${source}:WRITE_REFUSED:${verdict.skipReason} ${fieldPlanGapToken(gap)}`)!;
       // No per-field key (no keys this cycle, or the field left the manifest):
       // park it under the writer's capability alone. The next cycle that has
       // keys reads that as a changed key, asks once, and re-parks it under the

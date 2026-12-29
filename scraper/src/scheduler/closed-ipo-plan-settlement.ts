@@ -103,6 +103,8 @@ export interface HeldPlanRow {
   cause: string | null;
   /** The row's ranked sources, rank 1 first. */
   ranks: ReadonlyArray<string | null>;
+  /** The per-rank answers of the last pass that stored nothing; null when none were recorded. */
+  answers?: ReadonlyArray<{ source: string; outcome: string; cause?: string }> | null;
 }
 
 /**
@@ -118,8 +120,14 @@ export function heldRowClose(row: HeldPlanRow, stored: StoredValue): { source: s
   const cause = row.cause ?? '';
   // A refused value at or above the holder is still a question for that source, whatever prefix or
   // reason the row carries: `recordAllRefused` parks under the same gap-key prefix as a structural gap.
-  const refused = [...cause.matchAll(/rank(\d):[A-Z_]+:VALIDATION_REFUSED:/g)].map((m) => Number(m[1]));
+  const answers = row.answers ?? [];
+  const texts = [cause, ...answers.map((a) => a.cause ?? '')].join(' ');
+  const refused = [...texts.matchAll(/rank(\d):[A-Z_]+:VALIDATION_REFUSED:/g)].map((m) => Number(m[1]));
   if (refused.some((r) => r <= rank)) return null;
+  // Older structural write refusals dropped the pass's refusals from the cause, so the row closes only
+  // when the answers show what the holder and every source above it said.
+  const answered = new Set(answers.map((a) => a.source));
+  if (cause.includes(':WRITE_REFUSED:') && row.ranks.slice(0, rank).some((s) => s !== null && !answered.has(s))) return null;
   if (row.state === 'CHECK_FAILED') {
     const settledFact =
       cause.startsWith('[gap-key:') || row.reasonCode === 'LOST_TO_HIGHER_PRIORITY' || cause === 'no field result returned';
@@ -165,6 +173,7 @@ interface OpenPlanRow {
   rank1_source: string | null;
   rank2_source: string | null;
   rank3_source: string | null;
+  answers: HeldPlanRow['answers'];
 }
 
 const rowsOf = <T>(result: unknown): T[] => ((result as { rows?: T[] }).rows ?? (result as T[])) as T[];
@@ -199,7 +208,7 @@ export async function closeHeldPlanRows(
   const open = rowsOf<OpenPlanRow>(
     await db.execute(sql`
       SELECT p.id, p.ipo_id, p.table_name, p.field_name, p.state::text AS state, p.reason_code, p.cause,
-             p.rank1_source, p.rank2_source, p.rank3_source
+             p.rank1_source, p.rank2_source, p.rank3_source, p.answers
         FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
        WHERE ${inWindow} AND p.row_key = '' AND p.state IN ('CHECK_FAILED', 'NOT_AVAILABLE_YET')
          AND p.claimed_at IS NULL AND p.reopened_under_policy IS NULL`)
@@ -216,7 +225,7 @@ export async function closeHeldPlanRows(
       continue;
     }
     const held = heldRowClose(
-      { state: row.state, reasonCode: row.reason_code, cause: row.cause, ranks: [row.rank1_source, row.rank2_source, row.rank3_source] },
+      { state: row.state, reasonCode: row.reason_code, cause: row.cause, ranks: [row.rank1_source, row.rank2_source, row.rank3_source], answers: row.answers },
       stored
     );
     if (!held) continue;

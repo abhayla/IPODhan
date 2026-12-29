@@ -22,6 +22,7 @@ import {
   type OutcomeCodeName,
 } from '../../../src/services/consolidation-outcome-codes.js';
 import { IPO_HIDDEN_SKIP_REASON } from '../../../src/services/field-plan-walk.js';
+import { heldRowClose } from '../../../src/scheduler/closed-ipo-plan-settlement.js';
 
 const IPO_ID = '00000000-0000-4000-8000-000000001379';
 const RULE = 'face_value_equity_enum';
@@ -144,6 +145,19 @@ describe('#1379 a value refused at the write moves to rank 2 in the same pass (Â
     expect(recorded[0]).toMatchObject({ state: 'SUPPLIED', chosen: { source: 'BSE', rank: 2 } });
     expect(result.fieldsSupplied).toBe(1);
     expect(result.fieldsCheckFailed).toBe(0);
+  });
+
+  it('a structural write refusal at rank 2 keeps the rank 1 refusal, so the closed-IPO pass leaves the row open', async () => {
+    const { d, recorded, orchestrator } = setup({ answers: { NSE: supplied(3), BSE: supplied(10) } });
+    const refuse = orchestrator.consolidatedUpsertIPO.getMockImplementation()!;
+    orchestrator.consolidatedUpsertIPO.mockImplementation(async (scraped: any, source: any) =>
+      source === 'BSE' ? ({ skipped: true, skipReason: 'CONSOLIDATION_DISABLED' } as any) : refuse(scraped, source)
+    );
+    await walkFieldPlanForIPO(IPO_ID, d, budget());
+    expect(recorded[0].cause).toContain('rank2:BSE:WRITE_REFUSED:CONSOLIDATION_DISABLED');
+    expect(recorded[0].cause).toContain(`rank1:NSE:VALIDATION_REFUSED:VALIDATION_RULE_FAILED:${RULE}`);
+    const row = { state: recorded[0].state, reasonCode: recorded[0].reasonCode, cause: `[gap-key:${recorded[0].gapKey}] ${recorded[0].cause}`, ranks: ['NSE', 'BSE'] };
+    expect(heldRowClose(row, { present: true, source: 'BSE' })).toBeNull();
   });
 
   it('state 2: rank 2 is refused too -> CHECK_FAILED / FAILED_VALIDATION, both refusals in the cause, parked under the validation key (no slot re-ask)', async () => {

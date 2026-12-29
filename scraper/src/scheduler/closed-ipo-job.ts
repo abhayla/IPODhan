@@ -558,8 +558,9 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
         logger.info(held, 'closed-IPO job: fields closed because their value is held');
       }
     } catch (error) {
+      const err = error as Error & { cause?: { message?: string; code?: string } };
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error: err.message ?? String(error), cause: err.cause?.message, code: err.cause?.code },
         'closed-IPO job: closing fields that hold a value FAILED (non-fatal); they stay open'
       );
     }
