@@ -256,7 +256,7 @@ jobs:
           STAGING_GUARD_TOKEN: ${{ github.token }}
           SLOT: ${{ inputs.slot }}
           DEPLOY_REF: ${{ inputs.ref }}
-        run: node scripts/deploy/staging-auto.mjs hold before
+        run: node scripts/deploy/staging-auto.mjs hold
 
       - name: Decide whether a window staging deploy is needed
         id: gate
@@ -675,30 +675,3 @@ jobs:
           if [ "$RESPONSE" != "202" ]; then
             echo "WARNING: Notifier did not return 202 - owner alert may not have been delivered (the $OUTCOME_WORD deploy is already reflected by this job's status)." >&2
           fi
-
-  # Ends the automatic staging hold: the candidate went live, main went back on the test site, or its deploy failed.
-  settle-hold:
-    name: Settle the test-site hold
-    needs: [decide, deploy]
-    if: always() && needs.decide.result == 'success' && needs.deploy.result != 'skipped' && inputs.mode != 'window'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    permissions:
-      contents: read
-      issues: write
-      actions: write # closing with the workflow token starts nothing, so the test-site update is started here
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Settle
-        env:
-          STAGING_GUARD_TOKEN: ${{ github.token }}
-          SLOT: ${{ inputs.slot }}
-          DEPLOY_REF: ${{ inputs.ref }}
-          DEPLOY_RESULT: ${{ needs.deploy.result }}
-        run: node scripts/deploy/staging-auto.mjs hold after

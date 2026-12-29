@@ -94,7 +94,7 @@ export async function api(path, { method = 'GET', body } = {}) {
 }
 
 /** The sha and build time a site reports on /api/version, or null. */
-async function version(urls) {
+export async function version(urls) {
   for (const url of urls) {
     try {
       const res = await fetch(url, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(10_000) });
