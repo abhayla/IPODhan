@@ -42,6 +42,7 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
+import { decideEarlyJoin } from '../write-path/identity/early-row';
 import { foldCompanyIdentity } from '../utils/company-identity-fold';
 import {
   stripIdentityNameDecoration,
@@ -488,6 +489,62 @@ function currentIdentifier(candidate: { [k: string]: unknown }, column: 'cin' | 
   if (typeof c !== 'string') return null;
   const v = column === 'cin' ? normalizeCin(c) : c.trim().toUpperCase();
   return v ? v : null;
+}
+
+/**
+ * OD-255 / OD-256: an exchange record that nothing else binds is judged against the early pages made
+ * from the Chittorgarh list. Behind ENABLE_EARLY_PAGE_JOIN (off unless 'true'). A failed lookup
+ * fails the record, never creates: creating blind is how a page gets doubled.
+ */
+async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, cin: string | null): Promise<IPO | null> {
+  if (process.env.ENABLE_EARLY_PAGE_JOIN !== 'true') return null;
+  const sources = new Set((identity.sourceKeys ?? []).map((k) => k.source));
+  const exchange = sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
+  if (!exchange || (identity.offeringType && identity.offeringType !== 'IPO')) return null;
+  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold' | 'closeEarlyJoinHolds'>> & IPORepository;
+  if (typeof repo.loadEarlyJoinInput !== 'function') return null;
+
+  const { rows, rules } = await repo.loadEarlyJoinInput(exchange);
+  const candidates = rows.filter((r) => !cinContradiction(cin, r.cin));
+  const decision = decideEarlyJoin(
+    {
+      name: identity.companyName,
+      segment: identity.segment ?? null,
+      openDate: toCalendarDateString(identity.openDate ?? null),
+      priceMin: Number(identity.priceRangeMin) || null,
+      priceMax: Number(identity.priceRangeMax) || null,
+      // The exchanges' issue figure is shares offered x floor price, not the issue size: never compared.
+      issueSize: null,
+    },
+    candidates,
+    rules
+  );
+  if (decision.verdict === 'NONE') return null;
+  if (decision.verdict === 'BIND') {
+    const row = await ipoRepository.findByIdUncached(decision.id);
+    if (!row) return null;
+    logger.info({ companyName: identity.companyName, exchange, ipoId: row.id, slug: row.slug }, '[OD-255] exchange record joined the early page');
+    await repo.closeEarlyJoinHolds?.(identity.slug);
+    return row as IPO;
+  }
+
+  const held = decision.ids.map((id) => candidates.find((c) => c.id === id)!).map((c) => ({
+    id: c.id, slug: c.slug, companyName: c.name, openDate: c.openDate ?? null, priceRangeMin: c.priceMin ?? null, status: c.status,
+  }));
+  const incoming = {
+    companyName: identity.companyName,
+    slug: identity.slug,
+    openDate: toCalendarDateString(identity.openDate ?? null),
+    priceRangeMin: identity.priceRangeMin ?? null,
+  };
+  const reason = `${exchange} record may be the early page ${held[0].slug}: ${decision.reason}`;
+  logger.warn({ incoming, exchange, candidates: held.map((c) => c.slug), reason: decision.reason }, '[OD-256] exchange record held, not joined to an early page and not created');
+  await repo.recordEarlyJoinHold?.(incoming, held, reason, identity.holdOrigin);
+  throw new IdentityHeldForReviewError(
+    `resolveIpoRow: "${identity.companyName}" held for review (OD-256) - ${reason}; nothing written`,
+    incoming,
+    held
+  );
 }
 
 /** An alias-only match the rule refused to bind: the record is held for review (OD-68). */
@@ -1211,6 +1268,12 @@ async function resolveIpoRowByOrderWithTier(
         error: foldError instanceof Error ? foldError.message : String(foldError),
       }, '[OD-68] identity-fold tier failed (non-fatal) - continuing without it');
     }
+  }
+
+  if (!nameMatch && !keyMatch && !aliasHold) {
+    const joined = await joinEarlyPage(ipoRepository, identity, cin);
+    // A name-tier bind: a row an admin created still needs one of its identifiers (OD-111).
+    if (joined) return { row: joined, tier: 'name' };
   }
 
   if (!keyMatch) {

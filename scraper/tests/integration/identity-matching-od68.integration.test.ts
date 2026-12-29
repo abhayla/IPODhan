@@ -264,3 +264,102 @@ describe.skipIf(!DATABASE_URL)('OD-69 merge refusal on the real mergeDuplicateIn
 });
 
 it.skipIf(!!DATABASE_URL)(SKIP_REASON, () => {});
+
+/**
+ * OD-255 / OD-256 (requirement 1.18): a later exchange record joins the early page made from the
+ * Chittorgarh list, is held when unsure, and never makes a second page. Names are the real early
+ * pages the recorder judged on production on 28 Dec 2026.
+ */
+describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipodhan_test)', () => {
+  const PREFIX = '00000000-0000-4000-9255-';
+  const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  const moved = new Date(Date.now() + 11 * 86_400_000).toISOString().slice(0, 10);
+  const seed = (n: number, name: string, segment: 'MAINBOARD' | 'SME', over: { symbol?: string; min?: number; max?: number } = {}) =>
+    db!.execute(sql`INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date, price_range_min, price_range_max, symbol)
+      VALUES (${PREFIX + String(n).padStart(12, '0')}::uuid, ${name}, ${'early-' + generateIPOSlug(name)}, 'IPO', ${segment}, 'UPCOMING', ${soon}, ${over.min ?? 100}, ${over.max ?? 105}, ${over.symbol ?? null})`);
+
+  const arrive = (companyName: string, over: { source?: 'NSE' | 'BSE'; segment?: 'MAINBOARD' | 'SME'; min?: number; max?: number; openDate?: string } = {}) =>
+    resolveIpoRow(repo!, {
+      companyName,
+      normalizedName: normalizeCompanyNameForMatching(companyName),
+      slug: generateIPOSlug(companyName),
+      openDate: over.openDate ?? soon,
+      priceRangeMin: over.min ?? 100,
+      priceRangeMax: over.max ?? 105,
+      segment: over.segment ?? 'SME',
+      sourceKeys: [{ source: over.source ?? 'NSE', keyType: (over.source ?? 'NSE') === 'NSE' ? 'NSE_ISSUE' : 'BSE_IPO_NO', keyValue: `T255${companyName.length}` }],
+    });
+  const outcome = async (p: Promise<unknown>) => {
+    try {
+      const row = (await p) as { companyName: string } | null;
+      return row ? `joined ${row.companyName}` : 'not joined';
+    } catch (e) {
+      if (e instanceof IdentityHeldForReviewError) return 'held';
+      throw e;
+    }
+  };
+  const clear = async () => {
+    await db!.execute(sql`DELETE FROM identity_holds WHERE claim_key LIKE '%t255%' OR reason LIKE '% may be the early page %'`);
+    await db!.execute(sql`DELETE FROM audit_logs WHERE action_type = 'IDENTITY_HELD_FOR_REVIEW'`);
+    await db!.execute(sql`DELETE FROM ipos WHERE id::text LIKE ${PREFIX + '%'}`);
+  };
+  let flag: string | undefined;
+  beforeAll(() => { flag = process.env.ENABLE_EARLY_PAGE_JOIN; });
+  beforeEach(async () => { await clear(); process.env.ENABLE_EARLY_PAGE_JOIN = 'true'; });
+  afterAll(async () => {
+    if (flag === undefined) delete process.env.ENABLE_EARLY_PAGE_JOIN; else process.env.ENABLE_EARLY_PAGE_JOIN = flag;
+    if (db) await clear();
+  });
+
+  // An exchange prints a legal name the list page shortens: 'Shriram Food Industry' vs the list's 'Shriram Food'.
+  const cases: Array<[string, 'MAINBOARD' | 'SME', string]> = [
+    ['Shriram Food Industry', 'SME', 'Shriram Foods Industry Limited'],
+    ['Transline Technologies', 'MAINBOARD', 'Transline Technology Limited'],
+    ['Oswal Cables', 'SME', 'Oswal Cable Industries Limited'],
+  ];
+  it.each(cases)('joins %s when the %s record arrives as %s', async (page, segment, exchangeName) => {
+    await seed(1, page, segment);
+    expect(await outcome(arrive(exchangeName, { segment, openDate: moved }))).toBe(`joined ${page}`);
+  });
+
+  it('is off without the switch', async () => {
+    delete process.env.ENABLE_EARLY_PAGE_JOIN;
+    await seed(1, 'Shriram Food Industry', 'SME');
+    expect(await outcome(arrive('Shriram Foods Industry Limited', { openDate: moved }))).toBe('not joined');
+  });
+
+  it("does not take another company's record that only shares a common word", async () => {
+    await seed(1, 'Transline Technologies', 'MAINBOARD');
+    await seed(2, 'Conceptia Technologies', 'SME');
+    expect(await outcome(arrive('Aegeus Technologies Limited', { segment: 'MAINBOARD', min: 200, max: 210 }))).toBe('not joined');
+    expect(await outcome(arrive('Oneindig Technologies Limited', { min: 70, max: 74 }))).toBe('not joined');
+    expect(await outcome(arrive('Transline Technologies Limited', { segment: 'MAINBOARD' }))).toBe('joined Transline Technologies');
+  });
+
+  it.each([
+    ['a different price band', { max: 140, min: 130 }],
+    ['the other segment', { segment: 'MAINBOARD' as const }],
+  ])('holds on %s and lists it for the admin', async (_why, over) => {
+    await seed(1, 'Shriram Food', 'SME');
+    expect(await outcome(arrive('Shriram Food Industry Limited', over))).toBe('held');
+    const logged = await db!.execute(sql`SELECT count(*)::int AS n FROM audit_logs WHERE action_type = 'IDENTITY_HELD_FOR_REVIEW' AND details->>'rule' = 'OD-255 / OD-256'`);
+    expect((logged as unknown as { rows: { n: number }[] }).rows[0].n).toBe(1);
+  });
+
+  it('holds when two early pages are equally close', async () => {
+    await seed(1, 'Oswal Cables', 'SME');
+    await seed(2, 'Oswal Cables Ltd', 'SME');
+    expect(await outcome(arrive('Oswal Cables Products Limited'))).toBe('held');
+  });
+
+  it('holds a record with another name but the same segment, open date and band, never a second page', async () => {
+    await seed(1, 'Kamal Foods', 'SME');
+    expect(await outcome(arrive('Zenith Agro Processing Limited'))).toBe('held');
+    expect(await outcome(arrive('Zenith Agro Processing Limited', { min: 200, max: 210 }))).toBe('not joined');
+  });
+
+  it('joins the BSE record to a page the NSE record already joined', async () => {
+    await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE' }))).toBe('joined Shriram Food');
+  });
+});

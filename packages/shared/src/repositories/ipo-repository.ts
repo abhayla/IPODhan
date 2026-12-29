@@ -9,6 +9,8 @@ import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns, isNo
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { readerVisibleSubscription } from '../utils/subscription-book';
 import type Redis from 'ioredis';
+import { identityRulesFrom, type IdentityRules } from '../write-path/identity/rules';
+import type { JoinRow } from '../write-path/identity/early-row';
 import { BaseRepository } from './base-repository';
 import {
   ipos,
@@ -1076,6 +1078,44 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       view,
       [row]
     );
+  }
+
+  /** OD-255: the rows an arriving exchange record is judged against, and the admin-editable limits. */
+  async loadEarlyJoinInput(exchange: 'NSE' | 'BSE'): Promise<{ rows: Array<JoinRow & { slug: string; cin: string | null; status: string }>; rules: IdentityRules }> {
+    const stored = await this.db.execute(sql`SELECT rule_key AS "ruleKey", value FROM identity_rules`);
+    const rules = identityRulesFrom((stored as unknown as { rows: Array<{ ruleKey: string; value: string }> }).rows);
+    const found = await this.db.execute(sql`
+      SELECT id::text AS id, slug, company_name AS name, segment::text AS segment, status::text AS status, cin,
+             open_date::text AS "openDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
+             COALESCE(symbol, '') <> '' AS "nseKey",
+             (bse_ipo_no IS NOT NULL OR COALESCE(bse_scrip_code, '') <> '') AS "bseKey"
+        FROM ipos
+       WHERE offering_type = 'IPO' AND hidden_at IS NULL AND status <> 'WITHDRAWN'
+         AND (open_date IS NULL OR open_date >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
+    type Stored = JoinRow & { slug: string; cin: string | null; status: string; nseKey: boolean; bseKey: boolean };
+    const rows = (found as unknown as { rows: Stored[] }).rows.map(({ nseKey, bseKey, ...row }) => ({
+      ...row,
+      early: exchange === 'NSE' ? !nseKey : !bseKey,
+      unkeyed: !nseKey && !bseKey,
+    }));
+    return { rows, rules };
+  }
+
+  /** OD-256: the durable half of an early-page hold; the identity cycle copies it to the admin list. */
+  async recordEarlyJoinHold(
+    incoming: { companyName: string; slug: string; openDate: string | null; priceRangeMin: unknown },
+    candidates: { id: string; slug: string; companyName: string; openDate: unknown; priceRangeMin: unknown; status: unknown }[],
+    reason: string,
+    origin?: 'admin-create'
+  ): Promise<void> {
+    await this.recordIdentityHold(incoming, strictIdentityCompanyName(incoming.companyName) ?? '', candidates, { rule: 'OD-255 / OD-256', reason, origin });
+  }
+
+  /** A record that now joins its page is no longer waiting for a decision. */
+  async closeEarlyJoinHolds(slug: string): Promise<void> {
+    await this.db.execute(sql`
+      UPDATE identity_holds SET state = 'RESOLVED', closed_at = now()
+       WHERE state = 'OPEN' AND incoming_slug = ${slug} AND reason LIKE '% may be the early page %'`);
   }
 
   async findByCin(cin: string | null | undefined): Promise<IPO[]> {
