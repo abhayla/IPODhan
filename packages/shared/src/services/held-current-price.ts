@@ -25,7 +25,8 @@ interface HeldRow {
 function venues(row: HeldRow): string[] {
   const listed = (row.listing_exchanges ?? []).filter((e) => e === 'NSE' || e === 'BSE');
   if (listed.length > 0) return listed;
-  return row.bse !== null && row.nse === null ? ['BSE'] : ['NSE'];
+  const quoted = [...(row.nse === null ? [] : ['NSE']), ...(row.bse === null ? [] : ['BSE'])];
+  return quoted.length > 0 ? quoted : ['NSE'];
 }
 
 export async function loadHeldCurrentPrices(db: HoldExecutor, ipoIds: readonly string[]): Promise<Map<string, HeldCurrentPrice>> {
