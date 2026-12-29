@@ -192,3 +192,27 @@ describe('text after the legal form is title text, a dash inside a name is not',
     expect(companyNameRelation('Sunrise Foods - Unit Two', 'Sunrise Foods - Unit Five')).toBe('DIFFERENT');
   });
 });
+
+// The cases required before the switch goes on (row E-late-record-closed-page-slip), with the dates as tested.
+describe('required before the join switch: a late record beside a listed page', () => {
+  const listed = { status: 'LISTED', openDate: '2026-12-09', closeDate: '2026-12-11', priceRangeMin: 100, priceRangeMax: 105 };
+  const nse = [{ source: 'NSE' as const, keyType: 'NSE_ISSUE' as const, keyValue: 'T|EQ' }];
+  const bse = [{ source: 'BSE' as const, keyType: 'BSE_IPO_NO' as const, keyValue: '118' }];
+
+  it.each([['BSE', { bseKey: true }, nse], ['NSE', { nseKey: true }, bse]] as const)(
+    'title text: the page keyed by %s takes the other exchange, one day apart on closing',
+    async (_e, keys, sourceKeys) => {
+      const p = page('p', 'Rays of Belief Limited- For Profit Social Enterprise', { ...listed, ...keys });
+      expect(await arrive(repository([p]), 'Rays of Belief Limited', { openDate: '2026-12-09', closeDate: '2026-12-12', sourceKeys })).toBe('p');
+    }
+  );
+
+  it.each([['BSE', { bseKey: true }, nse], ['NSE', { nseKey: true }, bse]] as const)(
+    'same name, later dates and another band: the page keyed by %s is left alone',
+    async (_e, keys, sourceKeys) => {
+      const p = page('p', 'Kamal Polyplast', { ...listed, ...keys });
+      const later = { openDate: '2027-01-28', closeDate: '2027-01-31', priceRangeMin: 210, priceRangeMax: 221, sourceKeys };
+      for (const step of STEPS) expect(await arrive(repository([p], p, step), 'Kamal Polyplast Limited', later)).toBe('held');
+    }
+  );
+});

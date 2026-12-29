@@ -422,6 +422,25 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE', openDate: moved }))).toBe('not joined');
   });
 
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const listedPage = async (name: string) => {
+    await seed(1, name, 'SME', { symbol: 'LATE' });
+    await db!.execute(sql`UPDATE ipos SET status = 'LISTED', open_date = ${day(-20)}, close_date = ${day(-18)} WHERE id::text LIKE ${PREFIX + '%'}`);
+  };
+
+  it('joins a late record to a listed page whose stored name carries title text', async () => {
+    const name = 'Rays of Belief Limited- For Profit Social Enterprise';
+    await listedPage(name);
+    const late = { source: 'BSE' as const, openDate: day(-20), closeDate: day(-17) };
+    expect(await outcome(arrive('Rays of Belief Limited', late))).toBe(`joined ${name}`);
+  });
+
+  it('holds a late record with the same name, later dates and another band beside a listed page', async () => {
+    await listedPage('Kamal Polyplast');
+    const late = { source: 'BSE' as const, openDate: day(30), closeDate: day(33), min: 210, max: 221 };
+    expect(await outcome(arrive('Kamal Polyplast Limited', late))).toBe('held');
+  });
+
   it('leaves alone a listed page long past the window whose opening date was never stored', async () => {
     await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
     await db!.execute(sql`UPDATE ipos SET status = 'LISTED', open_date = NULL, close_date = NULL, listing_date = current_date - 900 WHERE id::text LIKE ${PREFIX + '%'}`);
