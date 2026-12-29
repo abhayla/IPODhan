@@ -22,6 +22,7 @@
  * - Redis caching for frequently accessed data
  */
 
+import { statedNoticeBeatsList } from './stated-pull-notice.js';
 import type {
   ScraperSource,
   FieldRules,
@@ -245,6 +246,8 @@ export interface ConsolidateIPODataInput {
   planRankWinnerFields?: readonly string[];
   /** Requirement 1.8: set only by the live dates step, for a record it matched to the IPO. */
   exchangeDatesReplaceWebsite?: boolean;
+  /** Requirement 1.9: set only by the pull-notice check (see `stated-pull-notice.ts`). */
+  statedPullNotice?: boolean;
   /** Set with it when the record is from the IPO's own exchange: it outranks the other exchange too. */
   exchangeDatesFromOwnExchange?: boolean;
   /**
@@ -1880,6 +1883,7 @@ export class DataConsolidationService {
             listingExchanges: storedExchanges ?? input.incomingData?.listingExchanges ?? null,
             planRankWins: input.planRankWinnerFields?.includes(fieldName) ?? false,
             exchangeDatesReplaceWebsite: input.exchangeDatesReplaceWebsite ?? false,
+            statedPullNotice: input.statedPullNotice ?? false,
             exchangeDatesFromOwnExchange: input.exchangeDatesFromOwnExchange ?? false,
             keepUntrackedStoredValue: input.keepUntrackedStoredValue ?? false,
           });
@@ -2030,6 +2034,7 @@ export class DataConsolidationService {
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
     exchangeDatesReplaceWebsite?: boolean;
+    statedPullNotice?: boolean;
     exchangeDatesFromOwnExchange?: boolean;
     /** F-233: see `ConsolidateIPODataInput.keepUntrackedStoredValue`. */
     keepUntrackedStoredValue?: boolean;
@@ -2835,6 +2840,7 @@ export class DataConsolidationService {
     const conflict = await this.resolveConflict({
       planRankWins: params.planRankWins,
       exchangeDatesReplaceWebsite: params.exchangeDatesReplaceWebsite,
+      statedPullNotice: params.statedPullNotice,
       exchangeDatesFromOwnExchange: params.exchangeDatesFromOwnExchange,
       incoming: params.incoming,
       provenanceSink: params.provenanceSink,
@@ -3204,6 +3210,7 @@ export class DataConsolidationService {
     params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]
   ): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, incomingSource, existingValue, incomingValue } = params;
+    if (statedNoticeBeatsList(params)) return this.resolveConflictByRules({ ...params, ownersWinner: 'INCOMING' });
     if (exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType)) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
     const judged = await judgeByOwnersOrder({
       ipoId,
@@ -3258,6 +3265,7 @@ export class DataConsolidationService {
     ownersWinner?: OrderWinner;
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
+    statedPullNotice?: boolean;
     exchangeDatesReplaceWebsite?: boolean;
     exchangeDatesFromOwnExchange?: boolean;
     /** #993: the incoming caller's lineage (see `ConsolidateIPODataInput.incomingLineage`). */

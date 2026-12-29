@@ -1869,6 +1869,8 @@ export async function main() {
     if (job === 'live') {
       const liveExitCode = await runLiveFiguresJob();
       await endJobRun(liveExitCode);
+      // Requirement 1.15: the live wake also looks, so a dead data job is noticed.
+      await raceWithTimeout(() => sweepFailedJobs(), { timeoutMs: 20_000, label: 'job sweep from the live wake' });
       await finishRun();
       process.exit(liveExitCode);
       return;

@@ -33,6 +33,8 @@ import { recordDiscoverySteps } from '../services/step-ledger-recorders.js';
 import { invalidateIPOCaches } from '../services/cache-invalidator.js';
 import { fetchCurrentIssueList } from '../scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, parsePriceBand } from '../scrapers/bse-api-scraper.js';
+import { checkPullNotice, type PullNoticeDeps } from '../services/exchange-pull-notice.js';
+import { alertUnwrittenNotice } from '../services/stated-pull-notice.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 import { createOpeningDayWriter, createProvenanceRecorder, openingDayIdentity, type OpeningDayPayload } from './opening-day-discovery.js';
@@ -131,8 +133,25 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
     ...redisClaims(redis as never),
     invalidateCaches: (ipoId, slug, field) => invalidateIPOCaches(redis as never, ipoId, slug, field),
   });
+  const pullNotice: PullNoticeDeps = {
+    storedKeys: async (ipoId) =>
+      (await db.select({ bseIpoNo: ipos.bseIpoNo, symbol: ipos.symbol }).from(ipos).where(eq(ipos.id, ipoId)))[0] ?? { bseIpoNo: null, symbol: null },
+    readBseDetail: fetchBSEDetail,
+    writeStatus: (source, payload, ipoId) =>
+      write(source, payload, { fields: ['status'], mayWrite: (row) => row.id === ipoId, statedPullNotice: true }),
+    alertUnwritten: (notice) => alertUnwrittenNotice(notice, {
+      send: sendOwnerAlert,
+      isClaimed: redisClaims(redis as never).isClaimed,
+      // Longer than any issue stays open, so one unsaved notice alerts once.
+      claim: async (key) => void (await redis.set(key, '1', 'EX', 2_592_000)),
+    }),
+  };
   return {
     loadTargets: loadOpenTargets,
+    // Requirement 1.9: postponed and withdrawn.
+    onTarget: async (target, reading) => {
+      await checkPullNotice(target, reading, pullNotice);
+    },
     fetchNseList: fetchCurrentIssueList,
     fetchBseList: fetchBSEBoard,
     resolveId: async (payload) => {
