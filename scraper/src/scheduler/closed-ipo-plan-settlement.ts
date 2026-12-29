@@ -19,7 +19,17 @@
  * TypeScript; a unit test pins its literal list to the same constant.
  */
 import { sql, type SQL } from 'drizzle-orm';
-import { FIELD_PLAN_TERMINAL_STATES } from '@ipodhan/shared/repositories';
+import { FIELD_PLAN_TERMINAL_STATES, FieldSourcesRepository } from '@ipodhan/shared/repositories';
+import { loadFieldManifest } from '../config/field-manifest-loader.js';
+import {
+  columnProvenance,
+  makeColumnValuesRead,
+  makeStoredDocumentsRead,
+  makeStoredValueReader,
+  STORED_VALUE_TABLES,
+  type StoredValue,
+  type StoredValueReader,
+} from '../services/field-plan-walk-stored-values.js';
 
 export { FIELD_PLAN_TERMINAL_STATES };
 
@@ -73,4 +83,61 @@ export async function readPlanSettlement(db: ExecDb, ipoId: string): Promise<Pla
      GROUP BY p.state`);
   const rows = ((result as { rows?: SettlementRow[] }).rows ?? (result as SettlementRow[])) as SettlementRow[];
   return summarisePlanSettlement(rows);
+}
+
+/** Every table a closed IPO's plan row can hold a value in. */
+export const CLOSED_IPO_HELD_TABLES: readonly string[] = [
+  ...STORED_VALUE_TABLES,
+  'ipos',
+  'ipo_details',
+  'ipo_intermediaries',
+  'promoters',
+];
+
+export interface HeldPlanRow {
+  state: string;
+  reasonCode: string | null;
+  cause: string | null;
+  /** The row's ranked sources, rank 1 first. */
+  ranks: ReadonlyArray<string | null>;
+}
+
+/**
+ * Does the stored value close this open row of a CLOSED IPO? Only when the field ranks the source that
+ * stored it, and what left the row open cannot change by itself: a structural gap, a lost priority
+ * comparison, a writer that returned no result, or a "not yet" from a source ranked BELOW the holder.
+ * A timeout, a refused value or a "not yet" from a higher source leaves the row open (OD-311).
+ */
+export function heldRowClose(row: HeldPlanRow, stored: StoredValue): { source: string; rank: number } | null {
+  if (!stored.present || !stored.source) return null;
+  const rank = row.ranks.indexOf(stored.source) + 1;
+  if (rank === 0) return null;
+  const cause = row.cause ?? '';
+  if (row.state === 'CHECK_FAILED') {
+    const settledFact =
+      cause.startsWith('[gap-key:') || row.reasonCode === 'LOST_TO_HIGHER_PRIORITY' || cause === 'no field result returned';
+    return settledFact ? { source: stored.source, rank } : null;
+  }
+  if (row.state === 'NOT_AVAILABLE_YET') {
+    const asked = [...cause.matchAll(/rank(\d):/g)].map((m) => Number(m[1]));
+    return asked.length > 0 && asked.every((r) => r > rank) ? { source: stored.source, rank } : null;
+  }
+  return null;
+}
+
+type HeldDb = Parameters<typeof makeColumnValuesRead>[0] & ExecDb;
+
+/** The stored-value read of the walk (OD-311), over every table a closed IPO's plan names. */
+export function makeClosedIpoHeldReader(db: HeldDb): StoredValueReader {
+  const fieldSources = new FieldSourcesRepository(db as never, undefined as never);
+  return makeStoredValueReader(
+    {
+      columnValues: makeColumnValuesRead(db),
+      provenance: async (ipoId, tableName, camelFieldName) =>
+        columnProvenance(await fieldSources.findByTable(ipoId, tableName), camelFieldName),
+      documents: makeStoredDocumentsRead(db),
+      manifestDocumentType: (tableName, fieldName) => loadFieldManifest().fields[`${tableName}.${fieldName}`]?.documentType,
+    },
+    CLOSED_IPO_HELD_TABLES
+  );
 }

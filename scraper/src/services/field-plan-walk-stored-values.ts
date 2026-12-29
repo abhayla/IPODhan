@@ -27,6 +27,42 @@ export interface StoredProvenance {
   documentId: string | null;
 }
 
+export interface FieldSourceRow {
+  fieldName: string;
+  rowKey?: string | null;
+  source: string;
+  dataLineage?: unknown;
+  updatedAt?: Date | string | null;
+}
+
+/** Records of one write land within this many milliseconds of each other. */
+const SAME_WRITE_MS = 60_000;
+
+const documentIdOf = (r: FieldSourceRow): string | null => (r.dataLineage as { documentId?: string } | null)?.documentId ?? null;
+
+/**
+ * The provenance of one column. A row table's per-column filing record carries no document id: the
+ * document is on the record the SAME write left for the whole row (`ipo_valuation.PROSPECTUS`) or for
+ * the table (`ipo_intermediaries.rows`), so it is read from there.
+ */
+export function columnProvenance(records: readonly FieldSourceRow[], camelFieldName: string): StoredProvenance[] {
+  const at = (r: FieldSourceRow) => new Date(r.updatedAt ?? 0).getTime();
+  return records
+    .filter((r) => r.fieldName === camelFieldName)
+    .map((r) => {
+      let documentId = documentIdOf(r);
+      if (!documentId && r.source === 'DRHP' && r.rowKey) {
+        const whole = records.find(
+          (w) =>
+            !w.rowKey && w.source === 'DRHP' && (w.fieldName === r.rowKey || w.fieldName === 'rows') &&
+            documentIdOf(w) !== null && Math.abs(at(w) - at(r)) <= SAME_WRITE_MS
+        );
+        if (whole) documentId = documentIdOf(whole);
+      }
+      return { source: r.source, documentId };
+    });
+}
+
 export interface StoredDocument {
   id: string;
   type: string;
@@ -64,10 +100,13 @@ export interface StoredValueReads {
 
 const isStored = (v: unknown): boolean => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0);
 
-export function makeStoredValueReader(reads: StoredValueReads): StoredValueReader {
+export function makeStoredValueReader(
+  reads: StoredValueReads,
+  tables: readonly string[] = STORED_VALUE_TABLES
+): StoredValueReader {
   return async (ipoId, tableName, camelFieldName, fieldName) => {
     const none: StoredValue = { present: false, source: null };
-    if (!STORED_VALUE_TABLES.includes(tableName)) return none;
+    if (!tables.includes(tableName)) return none;
     if (!(await reads.columnValues(ipoId, tableName, camelFieldName)).some(isStored)) return none;
 
     const manifestType = reads.manifestDocumentType(tableName, fieldName);
@@ -110,6 +149,11 @@ const SCHEMA_OF: Readonly<Record<string, { exportName: string; ipoColumn: string
   anchor_investors: { exportName: 'anchorInvestors', ipoColumn: 'ipoId' },
   documents: { exportName: 'documents', ipoColumn: 'ipoId' },
   listing_performance: { exportName: 'listingPerformance', ipoColumn: 'ipoId' },
+  // Outside STORED_VALUE_TABLES (the walk reads these itself); the closed-IPO settlement names them.
+  ipos: { exportName: 'ipos', ipoColumn: 'id' },
+  ipo_details: { exportName: 'ipoDetails', ipoColumn: 'ipoId' },
+  ipo_intermediaries: { exportName: 'ipoIntermediaries', ipoColumn: 'ipoId' },
+  promoters: { exportName: 'promoters', ipoColumn: 'ipoId' },
 };
 
 type Database = { select: (...args: any[]) => any };
