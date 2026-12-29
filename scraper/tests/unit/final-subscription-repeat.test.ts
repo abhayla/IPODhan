@@ -129,6 +129,38 @@ describe('two readings of one day never make a figure final', () => {
   });
 });
 
+// Review finding B1 on PR 2417: A, B, A must not confirm A, on one day or with B on the first of two.
+describe('a different reading in between restarts the wait for the stored figure too', () => {
+  const a = answer(9.44, { sharesOffered: undefined, totalSharesBid: undefined });
+  const b = answer(9.42);
+  const written = async (second: Date, third: Date) => {
+    const { deps, run } = setup(row(9.0), [a, b, a, a]);
+    await run(day(1, 3));
+    deps.latest = async () => row(9.44);
+    await run(second, third);
+    return { deps, run };
+  };
+
+  it('does not confirm A, B, A on one day, and does on the next', async () => {
+    const { deps, run } = await written(day(1, 5), day(1, 7));
+    expect(deps.confirm).not.toHaveBeenCalled();
+    expect(await run(day(2))).toEqual(['ALREADY_FINAL']);
+  });
+
+  it('does not confirm A day 1, B day 1, A day 2', async () => {
+    const { deps, run } = await written(day(1, 5), day(2));
+    expect(deps.confirm).not.toHaveBeenCalled();
+    expect(await run(day(3))).toEqual(['ALREADY_FINAL']);
+  });
+
+  it('a refused different reading restarts the wait for a lower total', async () => {
+    const low = answer(9.4248);
+    const { deps, run } = setup(row(9.44), [low, answer(9.3, { niiSubscription: undefined }), low]);
+    await run(day(1, 3), day(1, 5), day(2));
+    expect(deps.persist).not.toHaveBeenCalled();
+  });
+});
+
 describe('an IPO whose tries are used up', () => {
   const claims = async (at: Date) => {
     const { deps, run } = setup(row(9.44), [answer(9.44)]);

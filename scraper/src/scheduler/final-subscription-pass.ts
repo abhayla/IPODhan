@@ -21,6 +21,9 @@
  * A stored total is replaced by a LOWER one, and a confirmed figure gets another or a newly filled category
  * multiple, only when the same reading (total and categories) comes on two different IST days after the close
  * with no different reading between them (requirement 1.28). Two readings on one day never confirm anything.
+ * A reading refused for what it says (a category gone, a zero lower total, no exchange time) still counts as
+ * a different one; an answer timed before the close, or one a source held to strict checks cannot vouch for,
+ * is not a reading of the closed book and counts for nothing.
  *
  * SOURCE: NSE `/api/ipo-active-category`, whole-market (CONSOLIDATED), the only exchange
  * endpoint carrying both books. A BSE-only IPO has one book, so BSE's answer is its final
@@ -133,7 +136,7 @@ export interface FinalPassDeps {
   latest(candidate: FinalPassCandidate): Promise<StoredReading | null>;
   /** Records that this snapshot is the confirmed final figure. */
   confirm(candidate: FinalPassCandidate, snapshotId: string): Promise<void>;
-  /** The last reading waiting for a later day to repeat it ("<IST day>|<total and category figures>"), or null. */
+  /** The last reading and the IST day it was first seen in a row ("<day>|<total and category figures>"), or null. */
   heldCorrection(ipoId: string): Promise<string | null>;
   holdCorrection(ipoId: string, figures: string | null): Promise<void>;
   /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
@@ -276,6 +279,11 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       // A Chittorgarh fill is a stand-in, so the exchange's own figure replaces it at once, lower or not.
       const lower = !!stored && !stored.chittorgarhFill && storedHundredths(fetched.totalSubscription) < storedHundredths(stored.total);
       const needsLaterDay = lower || (sameTotal && stored!.confirmed && (corrected || fillsBlank));
+      const readFigures = `${storedHundredths(fetched.totalSubscription)};${categoryFigures(read)}`;
+      const held = parseHeld(await deps.heldCorrection(c.id));
+      const repeats = held?.figures === readFigures;
+      // Every different reading starts a new run. One with no exchange time is never the first of the two.
+      if (!repeats) await deps.holdCorrection(c.id, `${today}|${fetched.fetchTimed ? 'untimed' : readFigures}`);
       // An answer with no time of its own cannot show it is the closed book (R-PR2171 W3): ask again.
       if (fetched.fetchTimed && (needsLaterDay || (agrees && stage !== 'close-day'))) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the answer carries no exchange time, so it confirms nothing' });
@@ -285,14 +293,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: `the lower total ${fetched.totalSubscription} is zero or lacks a category the stored figure shows` });
         continue;
       }
-      const readFigures = `${storedHundredths(fetched.totalSubscription)};${categoryFigures(read)}`;
-      const held = parseHeld(await deps.heldCorrection(c.id));
-      const repeats = held?.figures === readFigures;
-      // A different reading in between drops the one that was waiting.
-      if (held && !repeats) await deps.holdCorrection(c.id, null);
-      const hold = () => deps.holdCorrection(c.id, `${today}|${readFigures}`);
-      if (needsLaterDay && !(repeats && held!.day < today)) {
-        if (!repeats) await hold();
+      const repeatedFromEarlierDay = repeats && held!.day < today;
+      if (needsLaterDay && !repeatedFromEarlierDay) {
         if (stage === 'close-day') await deps.markDone(c.id, stage);
         const what = lower ? `the total is below the stored ${previous}` : 'a category differs from the confirmed figure';
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: `${what}; a reading on a later day must repeat it` });
@@ -300,8 +302,9 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       }
       if (agrees) {
         if (stage !== 'close-day') {
-          if (repeats && held!.day === today && !stored!.confirmed) {
-            items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'read twice on one day; a reading on a later day must repeat it' });
+          // Nothing remembered means the stored reading predates this memory, and this one agrees with it.
+          if (held && !repeatedFromEarlierDay && !stored!.confirmed) {
+            items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'not yet repeated from an earlier day with nothing different between' });
             continue;
           }
           await deps.confirm(c, stored!.id);
@@ -316,8 +319,6 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         if (attempt === FINAL_PASS_MAX_ATTEMPTS && !quiet) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
         continue;
       }
-      // Remembered with its day, so a second read the same day cannot confirm it.
-      if (!needsLaterDay && !(sameTotal && stored!.confirmed)) await hold();
       // A newly written figure is not final until a later read agrees with it. The close-day mark only
       // stops a second read the same evening.
       if (stage === 'close-day') await deps.markDone(c.id, stage);
