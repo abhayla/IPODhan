@@ -2684,6 +2684,11 @@ export async function createSubscriptionSnapshot(
     replacesEarlyReading?: boolean;
     /** The final pass and the repair replace what the page shows, even when the source timed its answer earlier. */
     mustBeShown?: boolean;
+    /**
+     * Set only by the final pass, when two IST days after the close stated this same lower total
+     * (requirement 1.28): the never-reduce guard does not stop it.
+     */
+    lowerRepeatedAfterClose?: boolean;
     /** Where a computed total is recorded; the persister's own provenance repository unless a test passes one. */
     fieldSources?: Pick<FieldSourcesRepository, 'trackFieldUpdate'> & Partial<Pick<FieldSourcesRepository, 'findByField'>>;
   } = {}
@@ -2739,9 +2744,12 @@ export async function createSubscriptionSnapshot(
     }
   );
 
+  const lowerRuledByFinalPass =
+    !!options.lowerRepeatedAfterClose && normalizedPersistedTotal !== null && scrapedSubscription.totalSubscription < normalizedPersistedTotal;
+
   // T-306 F4 follow-up: fire-and-forget, non-fatal streak tracking + owner
   // alert (see non-fatal-side-effects.md) — never delays or blocks the write.
-  void recordSuppressionOutcome(options.redis, ipoId, !allowed, {
+  void recordSuppressionOutcome(options.redis, ipoId, !allowed && !lowerRuledByFinalPass, {
     companyName: scrapedSubscription.ipoCompanyName,
     persistedTotal: normalizedPersistedTotal,
     candidateTotal: scrapedSubscription.totalSubscription,
@@ -2749,7 +2757,7 @@ export async function createSubscriptionSnapshot(
     // recordSuppressionOutcome already catches internally; this is a final backstop.
   });
 
-  if (!allowed && !options.replacesEarlyReading) {
+  if (!allowed && !options.replacesEarlyReading && !lowerRuledByFinalPass) {
     return null;
   }
 
