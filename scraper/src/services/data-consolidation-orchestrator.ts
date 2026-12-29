@@ -325,8 +325,8 @@ export class DataConsolidationOrchestrator {
       const existingIPO = await freshIpoRow(this.ipoRepository, resolvedIPO);
       const isNew = !existingIPO;
       if (refusesOneDayWindow(source, scrapedIPO, existingIPO)) {
-        reportRefusedWindow(source as 'NSE' | 'BSE', scrapedIPO, existingIPO!);
-        scrapedIPO = withoutRefusedWindow(scrapedIPO);
+        reportRefusedWindow(source, scrapedIPO, existingIPO);
+        scrapedIPO = withoutRefusedWindow(scrapedIPO, existingIPO);
       }
 
       if (FEATURE_FLAGS.DEBUG_DATA_FLOW) {
