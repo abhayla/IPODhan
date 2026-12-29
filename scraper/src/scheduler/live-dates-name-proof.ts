@@ -62,19 +62,21 @@ function band(f: RecordFacts): [number, number] | null {
   return lo === null || hi === null ? null : [lo, hi];
 }
 
-export function recordCounts(input: {
+export async function recordCounts(input: {
+  /** Price and lot of a record whose list row states none; read only when the code does not match. */
+  readFacts?: () => Promise<RecordFacts | null>;
   payload: NamedRecord;
   storedSymbol: string | null;
   keys: ReadonlyArray<StoredKey>;
   row: StoredFacts;
   /** How many IPO pages carry this record's cleaned company name. */
   sameNamePages: number;
-}): boolean {
+}): Promise<boolean> {
   const { payload, row } = input;
   if (isMatchedByCode(payload, input.storedSymbol, input.keys)) return true;
   const name = strictIdentityCompanyName(payload.companyName);
   if (!name || name !== strictIdentityCompanyName(row.companyName) || input.sameNamePages !== 1) return false;
-  const facts = payload.listFacts ?? {};
+  const facts = payload.listFacts ?? (await input.readFacts?.()) ?? {};
   const a = band(facts);
   const b = band(row);
   if (!a || !b || a[0] !== b[0] || a[1] !== b[1]) return false;

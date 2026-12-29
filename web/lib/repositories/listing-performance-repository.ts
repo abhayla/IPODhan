@@ -10,6 +10,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import { listingPerformance } from '../db';
+import { attachHeldCurrentPrices } from '@ipodhan/shared/services/held-current-price';
 import * as schema from '@ipodhan/shared/db/schema';
 import { CacheTTL, getListingPerformanceKey } from '../cache/cache-keys';
 import { DatabaseError } from '../errors/repository-errors';
@@ -33,7 +34,7 @@ export class ListingPerformanceRepository
   async findByIPO(ipoId: string): Promise<ListingPerformance | null> {
     const cacheKey = getListingPerformanceKey(ipoId);
 
-    return this.getFromCache(
+    const stored = await this.getFromCache(
       cacheKey,
       async () => {
         try {
@@ -54,6 +55,10 @@ export class ListingPerformanceRepository
       },
       CacheTTL.LISTING_PERFORMANCE
     );
+    // Requirement 1.29: read outside the cache, so an admin save shows at once.
+    if (!stored) return stored;
+    const [row] = await attachHeldCurrentPrices(this.db, [stored], (r) => r.ipoId);
+    return row;
   }
 
   /**
@@ -66,10 +71,11 @@ export class ListingPerformanceRepository
     if (ipoIds.length === 0) return [];
 
     try {
-      return await this.db
+      const rows = await this.db
         .select()
         .from(listingPerformance)
         .where(inArray(listingPerformance.ipoId, ipoIds));
+      return await attachHeldCurrentPrices(this.db, rows, (r) => r.ipoId);
     } catch (error) {
       throw new DatabaseError(
         'Failed to batch-fetch listing performance',
