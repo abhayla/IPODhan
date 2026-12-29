@@ -25,6 +25,17 @@ const SAMPLES = [
   ['release-proof', 'scraper/src/scheduler/jobs/withdrawal-job.ts', '[withdrawal] read complete'],
   ['release-proof', 'scraper/src/index.ts', 'Withdrawal read failed (non-fatal)'],
   ['release-proof', 'scraper/src/services/chittorgarh-sme-category-fill.ts', 'chittorgarh sme category fill complete'],
+  ['release-proof', 'scraper/src/scheduler/live-dates-status.ts', 'live dates: run complete'],
+  ['release-proof', 'scraper/src/services/exchange-pull-notice.ts', 'exchange states the issue is pulled'],
+  ['release-proof', 'scraper/src/services/stated-pull-notice.ts', 'pull notice alert not sent'],
+  ['release-proof', 'scraper/src/services/admin-alerts.ts', 'Admin wrong-close alert NOT sent'],
+  ['release-proof', 'scraper/src/services/admin-alerts.ts', 'Admin wrong-close alert failed'],
+  ['release-proof', 'scraper/src/services/job-failure-alerts.ts', 'Job failure alert sent'],
+  ['release-proof', 'scraper/src/services/job-failure-alerts.ts', 'Job failure alert NOT sent'],
+  ['release-proof', 'scraper/src/services/job-failure-alerts.ts', 'Job failure alert failed'],
+  ['release-proof', 'scraper/src/services/job-failure-alerts.ts', 'Job failure sweep failed'],
+  ['release-proof', 'scraper/src/services/job-failure-alerts.ts', 'Job failures for the digest not read'],
+  ['release-proof', 'scraper/src/services/job-failure-alerts.ts', 'Jobs that never started not checked'],
 ];
 
 test('every offered topic has a case', () => {

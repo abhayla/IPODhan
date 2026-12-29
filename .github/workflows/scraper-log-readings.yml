@@ -83,7 +83,7 @@ jobs:
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
             outage-visit) PATTERN='outage visit left the row due|E1688' ;;
             closed-ipo) PATTERN='closed-IPO job|closed-IPO plan' ;;
-            release-proof) PATTERN='\[withdrawal\]|Withdrawal read failed|chittorgarh sme category fill' ;;
+            release-proof) PATTERN='\[withdrawal\]|Withdrawal read failed|chittorgarh sme category fill|live dates: run complete|exchange states the issue is pulled|pull notice alert not sent|Admin wrong-close alert|Job failure alert|Job failure sweep failed|Job failures for the digest|Jobs that never started' ;;
             tail) PATTERN='' ;;
             python-env) PATTERN='' ;;
             *) echo "REFUSED: unknown topic"; exit 1 ;;
