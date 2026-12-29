@@ -42,7 +42,7 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
-import { decideEarlyJoin, EARLY_HOLD_MARK } from '../write-path/identity/early-row';
+import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK } from '../write-path/identity/early-row';
 import { foldCompanyIdentity } from '../utils/company-identity-fold';
 import {
   stripIdentityNameDecoration,
@@ -493,12 +493,25 @@ function currentIdentifier(candidate: { [k: string]: unknown }, column: 'cin' | 
   return v ? v : null;
 }
 
-/** The exchange whose record the early-page rule judges, or null: switch off, not an exchange record, not an IPO. */
-function earlyJoinExchange(identity: IpoIdentity): 'NSE' | 'BSE' | null {
-  if (process.env.ENABLE_EARLY_PAGE_JOIN !== 'true') return null;
-  if (identity.offeringType && identity.offeringType !== 'IPO') return null;
+const earlyPageJoinOn = () => process.env.ENABLE_EARLY_PAGE_JOIN === 'true';
+
+/**
+ * The exchange whose record the early-page rule judges. UNKNOWN: no source key at all, so it may be an exchange's.
+ * Null: switch off, another source's record (the list), or a type that is never a new listing (OFS, rights).
+ */
+function earlyJoinExchange(identity: IpoIdentity): 'NSE' | 'BSE' | 'UNKNOWN' | null {
+  if (!earlyPageJoinOn()) return null;
+  // An exchange types some new issues FPO: they are judged like any other.
+  if (identity.offeringType && identity.offeringType !== 'IPO' && identity.offeringType !== 'FPO') return null;
   const sources = new Set((identity.sourceKeys ?? []).map((k) => k.source));
+  if (sources.size === 0) return 'UNKNOWN';
   return sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
+}
+
+/** For an UNKNOWN record the early pages are the ones with no exchange key at all. */
+async function loadEarlyPages(repo: Pick<IPORepository, 'loadEarlyJoinInput'>, exchange: 'NSE' | 'BSE' | 'UNKNOWN') {
+  const input = await repo.loadEarlyJoinInput(exchange === 'UNKNOWN' ? 'NSE' : exchange);
+  return exchange === 'UNKNOWN' ? { ...input, rows: input.rows.map((r) => ({ ...r, early: r.unkeyed })) } : input;
 }
 
 /** An early page is joined only by the early-page rule or by an identifier: no name tier may take it on its own. */
@@ -506,7 +519,7 @@ async function isEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, 
   const exchange = earlyJoinExchange(identity);
   const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput'>>;
   if (!exchange || typeof repo.loadEarlyJoinInput !== 'function') return false;
-  return (await repo.loadEarlyJoinInput(exchange)).rows.some((r) => r.id === id && r.early);
+  return (await loadEarlyPages(repo as Pick<IPORepository, 'loadEarlyJoinInput'>, exchange)).rows.some((r) => r.id === id && r.early);
 }
 
 /**
@@ -520,7 +533,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
   const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
   if (typeof repo.loadEarlyJoinInput !== 'function') return null;
 
-  const { rows, rules } = await repo.loadEarlyJoinInput(exchange);
+  const { rows, rules } = await loadEarlyPages(repo as Pick<IPORepository, 'loadEarlyJoinInput'>, exchange);
   const candidates = rows.filter((r) => !cinContradiction(cin, r.cin));
   const decision = decideEarlyJoin(
     {
@@ -551,7 +564,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
     openDate: toCalendarDateString(identity.openDate ?? null),
     priceRangeMin: identity.priceRangeMin ?? null,
   };
-  const reason = `${exchange} record${EARLY_HOLD_MARK}${held[0].slug}: ${decision.reason}`;
+  const reason = `${exchange === 'UNKNOWN' ? 'Keyless' : exchange} record${EARLY_HOLD_MARK}${held[0].slug}: ${decision.reason}`;
   logger.warn({ incoming, exchange, candidates: held.map((c) => c.slug), reason: decision.reason }, '[OD-256] exchange record held, not joined to an early page and not created');
   await repo.recordEarlyJoinHold?.(incoming, held, reason, identity.holdOrigin);
   throw new IdentityHeldForReviewError(
@@ -865,7 +878,7 @@ async function resolveIpoRowVisibleOrHidden(
 
 /** Any tier may settle a held exchange record (the prefix-name step too), not only the early join. */
 async function closingJoinHold<T>(ipoRepository: IPORepository, identity: IpoIdentity, joinedSlug: string | undefined, row: T): Promise<T> {
-  const exchangeRecord = process.env.ENABLE_EARLY_PAGE_JOIN === 'true'
+  const exchangeRecord = earlyPageJoinOn()
     && (identity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE');
   const slug = joinedSlug ?? (exchangeRecord && row ? identity.slug : undefined);
   if (slug) await (ipoRepository as { closeEarlyJoinHolds?: (slug: string) => Promise<void> }).closeEarlyJoinHolds?.(slug);
@@ -1339,7 +1352,11 @@ async function resolveIpoRowByOrderWithTier(
   // hit — when tier 3b is what produced `nameMatch`, the higher-confidence
   // key match wins instead. Either way, the disagreement is always logged so
   // it stays visible for a future merge_candidates surface.
-  const resolution = nameMatchIsTier3b ? keyMatch : nameMatch;
+  // Requirement 1.18 (switch on): an equal ISIN or symbol also beats a similar name, and an equal ISIN the same
+  // name. A symbol is reused across time (OD-69), so it does not outrank the same name.
+  const keyOutranksName = nameMatchIsTier3b || (earlyPageJoinOn()
+    && (keyTier === 'isin' || (keyTier === 'symbol' && companyNameRelation(nameMatch.companyName, companyName) !== 'SAME')));
+  const resolution = keyOutranksName ? keyMatch : nameMatch;
   logger.warn({
     companyName,
     normalizedName,
@@ -1350,8 +1367,8 @@ async function resolveIpoRowByOrderWithTier(
     nameMatchId: nameMatch.id,
     nameMatchCompanyName: nameMatch.companyName,
     nameMatchTier: nameMatchIsTier3b ? '3b' : 'exact-or-slug-or-fuzzy',
-    resolution: nameMatchIsTier3b ? 'key-match' : 'name-match',
+    resolution: keyOutranksName ? 'key-match' : 'name-match',
   }, 'identity_conflict: natural-key match and name match disagree on which row this is — falling back to the higher-confidence tier');
 
-  return { row: resolution, tier: nameMatchIsTier3b ? keyTier : 'name' };
+  return { row: resolution, tier: keyOutranksName ? keyTier : 'name' };
 }

@@ -11,6 +11,7 @@ export interface EarlyRow {
   closeDate?: string | null;
   priceMin?: number | null;
   priceMax?: number | null;
+  status?: string | null;
 }
 
 const SHORT_FORMS: Record<string, string> = {
@@ -70,22 +71,35 @@ export function companyNameRelation(a: string, b: string): NameRelation {
   return unlike.length === 1 && oneSlip(unlike[0][0], unlike[0][1]) ? 'SLIP' : 'DIFFERENT';
 }
 
-/** JOIN: it is this page. WAIT: cannot be told yet, so nothing is created. NO: another company. */
-export interface PageJudgement { relation: NameRelation; verdict: 'JOIN' | 'WAIT' | 'NO' }
+/** A closed or listed page: its dates and band are settled, so a record that disagrees is doubted, not believed. */
+const SETTLED = new Set(['CLOSED', 'LISTED']);
+export const isSettledPage = (page: { status?: string | null }) => SETTLED.has(page.status ?? '');
+
+const differs = (a: unknown, b: unknown) => Boolean(a && b && a !== b);
+
+/**
+ * JOIN: it is this page. WAIT: cannot be told yet, so nothing is created. HELD: it disagrees with a settled page,
+ * so it joins nothing, makes nothing and changes nothing (OD-68). NO: another company.
+ */
+export interface PageJudgement { relation: NameRelation; verdict: 'JOIN' | 'WAIT' | 'HELD' | 'NO' }
 
 export function judgeEarlyPage(record: Omit<EarlyRow, 'id'>, page: Omit<EarlyRow, 'id'>, r: IdentityRules): PageJudgement {
   const relation = companyNameRelation(page.name, record.name);
   const no: PageJudgement = { relation, verdict: 'NO' };
   if (relation === 'DIFFERENT' || (record.segment && page.segment && record.segment !== page.segment)) return no;
+  const bandDiffers = differs(record.priceMin, page.priceMin) || differs(record.priceMax, page.priceMax);
   if (relation === 'SAME') {
     const shift = daysBetweenIso(record.openDate, page.openDate);
-    return shift !== null && Math.abs(shift) > r['early.window_days'] ? no : { relation, verdict: 'JOIN' };
+    if (shift !== null && Math.abs(shift) > r['early.window_days']) return no;
+    return { relation, verdict: isSettledPage(page) && bandDiffers ? 'HELD' : 'JOIN' };
   }
+  const oneDate = differs(record.openDate, page.openDate) !== differs(record.closeDate, page.closeDate);
+  if (relation === 'SLIP' && isSettledPage(page) && oneDate && !bandDiffers) return { relation, verdict: 'HELD' };
   const terms = [
     [record.openDate, page.openDate], [record.closeDate, page.closeDate],
     [record.priceMin, page.priceMin], [record.priceMax, page.priceMax],
   ];
-  if (terms.some(([a, b]) => a && b && a !== b)) return no;
+  if (terms.some(([a, b]) => differs(a, b))) return no;
   return { relation, verdict: terms.every(([a, b]) => a && b) ? 'JOIN' : 'WAIT' };
 }
 
@@ -99,7 +113,7 @@ export interface JoinRow extends EarlyRow {
 export type EarlyJoin =
   | { verdict: 'NONE' }
   | { verdict: 'BIND'; id: string }
-  | { verdict: 'HOLD'; reason: 'TWO_PAGES' | 'DATA_MISSING'; ids: string[] };
+  | { verdict: 'HOLD'; reason: 'TWO_PAGES' | 'DATA_MISSING' | 'SETTLED_PAGE'; ids: string[] };
 
 /** Written into the reason of every early-page hold, so a later join by any step can close it. */
 export const EARLY_HOLD_MARK = ' may be the early page ';
@@ -111,6 +125,9 @@ export function decideEarlyJoin(record: Omit<EarlyRow, 'id'>, rows: readonly Joi
   // A page of the same name outranks pages whose name only starts it or is one slip away.
   const sameName = joins.filter((j) => j.relation === 'SAME');
   const best = sameName.length ? sameName : joins;
+  // A settled page that disagrees outranks a weaker name's join, and holds whether or not it has this exchange's key.
+  const held = judged.filter((j) => j.verdict === 'HELD');
+  if (!sameName.length && held.length) return { verdict: 'HOLD', reason: 'SETTLED_PAGE', ids: held.map((j) => j.row.id) };
   if (best.length === 1) return best[0].row.early ? { verdict: 'BIND', id: best[0].row.id } : { verdict: 'NONE' };
   const open = best.length ? best : judged.filter((j) => j.verdict === 'WAIT');
   if (!open.some((j) => j.row.early)) return { verdict: 'NONE' };
