@@ -1735,6 +1735,7 @@ jobs:
           tests/integration/newer-document-suggestions.integration.test.ts
           tests/integration/admin-write-database-clock.integration.test.ts
           tests/integration/admin-alerts-loaders.integration.test.ts
+          tests/integration/job-failure-alerts.integration.test.ts
           tests/integration/identifier-aliases-item26.integration.test.ts
           tests/integration/status-forward-only.integration.test.ts
           tests/integration/hide-row-scraper-writes.integration.test.ts
