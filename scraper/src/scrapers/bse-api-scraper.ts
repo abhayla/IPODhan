@@ -184,20 +184,22 @@ const KNOWN_BSE_STATUS_CODES = new Set(['L', 'F']);
 const loggedUnknownBSEStatusCodes = new Set<string>();
 
 /**
- * One wrong, missing, extra or swapped letter, on a long name only. BSE's record 7794 is named "Dhanwel Hybird
- * Seeds" while its own note says "Hybrid".
+ * The same words, but for two neighbouring letters swapped in ONE word of 5 or more. BSE's record 7794 is named
+ * "Dhanwel Hybird Seeds" while its own note says "Hybrid". A changed, added or dropped letter is NOT accepted:
+ * "Rajesh"/"Ramesh" and "II"/"III" are different companies.
  */
-function isOneTypoApart(a: string, b: string): boolean {
-  if (Math.min(a.length, b.length) < 10 || Math.abs(a.length - b.length) > 1) return false;
+function isSameNameWithOneSwap(a: string, b: string): boolean {
+  const words = (s: string) => s.split(/\s+/).map((w) => foldCompanyIdentity(w)).filter(Boolean);
+  const x = words(a);
+  const y = words(b);
+  if (x.length !== y.length) return false;
+  const differing = x.map((w, i) => [w, y[i]]).filter(([w, v]) => w !== v);
+  if (differing.length !== 1) return false;
+  const [w, v] = differing[0];
+  if (w.length < 5 || w.length !== v.length) return false;
   let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  const rest = (s: string, from: number) => s.slice(from);
-  return (
-    rest(a, i + 1) === rest(b, i + 1) ||
-    rest(a, i + 1) === rest(b, i) ||
-    rest(a, i) === rest(b, i + 1) ||
-    (a[i] === b[i + 1] && a[i + 1] === b[i] && rest(a, i + 2) === rest(b, i + 2))
-  );
+  while (w[i] === v[i]) i++;
+  return w[i] === v[i + 1] && w[i + 1] === v[i] && w.slice(i + 2) === v.slice(i + 2);
 }
 
 /**
@@ -224,14 +226,21 @@ export function classifyWithdrawalText(
   const ofCompany = String.raw`(?:\s+of\s+([^.;|,]{1,120}?\b(?:ltd|limited)\.?))?`;
   // "The issue of X Limited, which was postponed, has been withdrawn" -> WITHDRAWN.
   const priorClause = String.raw`(?:\s*,\s*which\s+(?:was|had\s+been)\s+(?:postponed|deferred|rescheduled)\s*,)?`;
+  // The statement must OPEN its sentence, after known lead-in words only: "in case the issue is withdrawn", "refund
+  // for the issue has been postponed" and "the NCD issue" are about something else.
+  const lead = String.raw`(?<=(?:^|[.;|]|\b(?:postponed|deferred)(?:\s+on\s+[^.;|,]{1,20})?\s+and)\s*` +
+    String.raw`(?:(?:public\s+notice|note)\s*[:-]\s*)?(?:as\s+informed\s+by\s+(?:the\s+)?company\s*,?\s*)?` +
+    String.raw`(?:mentioned\s+|the\s+)?(?:initial\s+)?)`;
+  const unconditional = String.raw`(?!\s+(?:if|in\s+case|in\s+the\s+event|unless)\b)`;
+  const nounEnds = String.raw`(?=\s*(?:[.;|]|$))`;
   const withdrawn = new RegExp(
-    String.raw`(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+been\s+|is\s+|stands\s+)?withdrawn)` +
-      String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject})`,
+    String.raw`${lead}(?:(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+been\s+|is\s+|stands\s+)?withdrawn${unconditional})` +
+      String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject}${nounEnds}))`,
     'gi',
   );
   const postponed = new RegExp(
-    String.raw`(?:${subject}${ofCompany}\s+(?:has\s+been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled))` +
-      String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject})`,
+    String.raw`${lead}(?:(?:${subject}${ofCompany}\s+(?:has\s+been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled)${unconditional})` +
+      String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject}${nounEnds}))`,
     'gi',
   );
   const own = recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0);
@@ -240,7 +249,7 @@ export function classifyWithdrawalText(
       const named = m[1];
       if (named === undefined) return true;
       const folded = foldCompanyIdentity(named);
-      if (own.some((n) => n === folded || isOneTypoApart(n, folded))) return true;
+      if (own.includes(folded) || recordNames.some((n) => isSameNameWithOneSwap(n ?? '', named))) return true;
     }
     return false;
   };
