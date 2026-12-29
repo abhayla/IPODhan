@@ -475,6 +475,9 @@ function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | 
 /** A writer's filter for the values it only kept from the row it read, run just before the SET. */
 export type OmitKeptValues = (patch: Record<string, unknown>) => Record<string, unknown>;
 
+/** The `ipos` price and the time it was read at: one reading. */
+const CURRENT_PRICE_WITH_TIME: readonly string[] = ['currentPrice', 'currentPriceUpdatedAt'];
+
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
     super(db, redis);
@@ -1961,10 +1964,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           });
         }
         const patch = filtered.patch as Record<string, unknown>;
-        // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all.
-        const together = doorOption?.writeTogether ?? [];
+        // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all,
+        // whichever save path sends them (requirement 1.29).
         const heldFields = filtered.hold.protectedFields;
-        if (together.some((c) => heldFields.has(c))) {
+        for (const together of [CURRENT_PRICE_WITH_TIME, doorOption?.writeTogether ?? []]) {
+          if (!together.some((c) => heldFields.has(c))) continue;
           for (const column of together) {
             if (!(column in patch)) continue;
             delete patch[column];

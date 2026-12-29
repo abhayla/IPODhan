@@ -18,6 +18,7 @@ import { SLUG_FALLBACK_MIN_SIMILARITY } from '../config/search';
 import { BaseRepository } from './base-repository';
 import { withEffectiveAllotmentCheckUrl } from '@ipodhan/shared/utils/registrar-display';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { attachHeldCurrentPrices } from '@ipodhan/shared/services/held-current-price';
 import { isSecondSiteAnchor } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { servedGainSql, servedListingGainSql } from './served-gain-sql';
@@ -502,7 +503,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             ipoDetails: details, // Story 4.11
             documents: docs,
             subscriptions: subs,
-            listingPerformance: listing,
+            listingPerformance: listing && (await attachHeldCurrentPrices(this.db, [listing], (r) => r.ipoId))[0],
             peerCompanies: peers,
             // Graceful degrade (T-300): hide the allotment-check CTA when the
             // registrar is inactive or its URL is currently known-dead —
@@ -2027,7 +2028,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           // Combine data
           const now = new Date();
-          const data = ipoListings.map((raw) => {
+          const data = (await attachHeldCurrentPrices(this.db, ipoListings, (r) => r.id)).map((raw) => {
             const ipo = servedListingDay(raw);
             const subscription = subscriptionMap.get(ipo.id);
             const quotes = servedCurrentQuotes(
@@ -2038,6 +2039,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
                 currentPriceNseAsOf: ipo.currentPriceNseAsOf,
                 currentGainPercent: ipo.currentGainPercent,
                 shareActionExDate: ipo.shareActionExDate,
+                heldPrice: ipo.heldPrice,
               },
               now,
             );

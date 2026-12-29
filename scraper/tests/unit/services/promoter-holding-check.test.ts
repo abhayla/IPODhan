@@ -201,14 +201,15 @@ describe('promoter holding check (OD-308)', () => {
       }
     );
     const marks = write.mock.calls.flatMap(([, m]) => m.map((x) => `${x.column.slice(15)}:${x.mark.verdict}`));
-    return { summary, marks, errors: holdingCheckStepResult(summary).errors?.join(' ') ?? '' };
+    return { summary, marks, errors: holdingCheckStepResult(summary).errors?.join(' ') ?? '', result: holdingCheckStepResult(summary) };
   };
 
   it('keeps a holding the filing proves (Integris 84.04 beside 83.5) and raises an alarm', async () => {
-    const { marks, errors } = await against(held('84.04', PROVEN), table(83.5), table(50));
+    const { marks, result, summary } = await against(held('84.04', PROVEN), table(83.5), table(50));
     expect(marks).toEqual(['PreIssue:DIFFERS']);
     expect(isHoldingRefuted({ ...PROVEN, holdingCheck: { verdict: 'DIFFERS', value: '84.04' } }, '84.04')).toBe(false);
-    expect(errors).toContain('a: PreIssue ours 84.04, second site 83.5');
+    expect(summary.alarms.join(' ')).toContain('a: PreIssue ours 84.04, second site 83.5');
+    expect(result).toEqual({ success: true });
   });
 
   it('judges a proven and an unproven column each on its own figure', () => {

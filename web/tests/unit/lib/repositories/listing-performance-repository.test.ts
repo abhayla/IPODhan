@@ -4,6 +4,7 @@ import type Redis from 'ioredis';
 
 const mockDb = {
   select: vi.fn(),
+  execute: vi.fn(async () => ({ rows: [] })),
   insert: vi.fn(),
   delete: vi.fn(),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
