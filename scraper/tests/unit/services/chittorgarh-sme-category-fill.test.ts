@@ -1,6 +1,7 @@
 // implements: E-final-sub-base-difference (OD-319): Chittorgarh fills a blank category of a closed SME issue.
 import { describe, it, expect } from 'vitest';
-import { planSmeCategoryFill, runChittorgarhSmeCategoryFill, type StoredSmeSnapshot } from '../../../src/services/chittorgarh-sme-category-fill.js';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { makeChittorgarhSmeCategoryDeps, planSmeCategoryFill, runChittorgarhSmeCategoryFill, type StoredSmeSnapshot } from '../../../src/services/chittorgarh-sme-category-fill.js';
 import type { ScrapedSubscription } from '../../../src/utils/validators.js';
 
 // Alps Digital (close 17 Dec 2026): the page's bid book, and the stored NSE reading, both read 24 Dec 2026.
@@ -95,5 +96,16 @@ describe('runChittorgarhSmeCategoryFill: how soon a blank is read again', () => 
       logger: { info: () => {}, warn: () => {} },
     });
     expect(marks).toEqual([seconds]);
+  });
+});
+
+describe('SME category fill candidates: closed at most 30 days ago (requirement 1.17, lock rule)', () => {
+  it('asks only for issues closed inside 30 days of the India date it is given', async () => {
+    const asked: Array<{ sql: string; params: unknown[] }> = [];
+    const db = { execute: async (q: never) => { asked.push(new PgDialect().sqlToQuery(q)); return { rows: [] }; } };
+    const deps = makeChittorgarhSmeCategoryDeps({ db: db as never, redis: {} as never, fetchHtml: async () => '', logger: { info: () => {}, warn: () => {} } });
+    await deps.loadCandidates('2026-12-24');
+    expect(asked[0].sql).toMatch(/i\.close_date < \$\d+::date\s+and i\.close_date >= \$\d+::date - \$\d+::int/);
+    expect(asked[0].params).toEqual(['2026-12-24', '2026-12-24', 30]);
   });
 });

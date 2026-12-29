@@ -85,6 +85,14 @@ describe('closed-IPO job: only IPOs closed in the last 7 days (D218)', () => {
   });
 });
 
+describe('closed-IPO job: nothing older than 7 days is read, never-walked IPOs included (requirement 1.17)', () => {
+  it.each(['main', 'refused', 'reader'] as const)('%s list: closed 7 days ago is read; 8 days ago and no closing date are not', async (list) => {
+    const rows = [ipo('seven-days', '2026-12-21'), ipo('eight-days', '2026-12-20'), ipo('no-date', null as never)];
+    // The main stub compares dates as SQL would; a null date never matches `>=`.
+    expect(await walkedBy(stubDb({ main: [], [list]: rows }), NIGHT)).toEqual(['seven-days']);
+  });
+});
+
 describe('closed-IPO job: a complete IPO is recorded as completed', () => {
   const walk = {
     fieldsAttempted: 1, fieldsSupplied: 0, fieldsExhausted: 1, fieldsClosedNoRow: 1, fieldsCheckFailed: 0, fieldsWriteSkipped: 0,
