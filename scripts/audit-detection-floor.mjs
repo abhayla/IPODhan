@@ -2703,6 +2703,7 @@ async function checkK() {
     `SELECT step, status, created_at
        FROM scraper_steps
       WHERE created_at > now() - interval '${STEP_LEDGER_WINDOW_HOURS} hours'
+        AND step NOT LIKE 'job:%'
       ORDER BY created_at DESC`
   );
 

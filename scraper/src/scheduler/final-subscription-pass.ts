@@ -38,7 +38,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import type { ScrapedSubscription } from '../utils/validators.js';
 import logger from '../utils/logger.js';
-import { categoryFigures, readingCorrectsCategory, readingGainsCounts, storedHundredths, type SubscriptionCounts } from '../services/subscription-count-gaps.js';
+import { categoryFigures, changesSharesBid, fillsBidOnlyCategory, lacksStoredFigure, readingCorrectsCategory, readingGainsCounts, storedHundredths, type SubscriptionCounts } from '../services/subscription-count-gaps.js';
 import { SUBSCRIPTION_CATEGORY_KEYS } from '../services/subscription-reading-rules.js';
 
 /** An IPO is read for its final figure on its close day (after 18:30 IST) and for this many days after. */
@@ -187,13 +187,15 @@ export function exchangeAnswerDoubt(fetched: ScrapedSubscription, closeDate: str
 }
 
 /**
- * A category the reading states a multiple for while the stored row shows none (a stored 0.00 was never read).
+ * A category the reading states while the stored row shows none (a stored 0.00 was never read).
  * bNII and sNII count too; where they are blank on purpose (OD-277) the write rules take them off the reading.
  */
 function fillsBlankCategory(reading: object, stored: object): boolean {
   const next = reading as SubscriptionCounts;
   const last = stored as SubscriptionCounts;
-  return SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !(Number(last[times] ?? 0) > 0) && Number(next[times] ?? 0) > 0);
+  return SUBSCRIPTION_CATEGORY_KEYS.some(
+    ([times, , bid]) => (!(Number(last[times] ?? 0) > 0) && Number(next[times] ?? 0) > 0) || fillsBidOnlyCategory(next, last, times, bid)
+  );
 }
 
 const isSubCategory = (times: string): boolean => times === 'bNIISubscription' || times === 'sNIISubscription';
@@ -205,7 +207,7 @@ const isSubCategory = (times: string): boolean => times === 'bNIISubscription' |
 function takesCategoryOff(reading: object, stored: object, subCategories = false): boolean {
   const next = reading as SubscriptionCounts;
   const last = stored as SubscriptionCounts;
-  return SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => isSubCategory(times) === subCategories && Number(last[times] ?? 0) > 0 && (next[times] ?? '') === '');
+  return SUBSCRIPTION_CATEGORY_KEYS.some(([times, , bid]) => isSubCategory(times) === subCategories && lacksStoredFigure(next, last, times, bid));
 }
 
 /** bNII or sNII stated by both with another figure. */
@@ -213,7 +215,10 @@ function changesSubCategory(reading: object, stored: object): boolean {
   const next = reading as SubscriptionCounts;
   const last = stored as SubscriptionCounts;
   return SUBSCRIPTION_CATEGORY_KEYS.some(
-    ([times]) => isSubCategory(times) && Number(last[times] ?? 0) > 0 && (next[times] ?? '') !== '' && storedHundredths(next[times]) !== storedHundredths(last[times])
+    ([times, , bid]) =>
+      isSubCategory(times) &&
+      ((Number(last[times] ?? 0) > 0 && (next[times] ?? '') !== '' && storedHundredths(next[times]) !== storedHundredths(last[times])) ||
+        changesSharesBid(next, last, bid))
   );
 }
 

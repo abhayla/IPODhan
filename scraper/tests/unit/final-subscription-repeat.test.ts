@@ -259,3 +259,60 @@ describe('an IPO whose tries are used up', () => {
     expect(finalPassAttemptsKey('ipo-a', '2026-12-14')).not.toBe(finalPassAttemptsKey('ipo-a'));
   });
 });
+
+// NSE SME: the exchange states share counts per category and no multiples (row E-held-reading-not-cleared).
+describe('a category stated by shares bid alone, without a multiple (requirement 1.28)', () => {
+  const bids = { qibSharesBid: 100, niiSharesBid: 200, bNiiSharesBid: 150, sNiiSharesBid: 50, retailSharesBid: 300 };
+  const noNII = { niiSharesBid: undefined, bNiiSharesBid: undefined, sNiiSharesBid: undefined };
+  const countsOnly = { qibSubscription: undefined, niiSubscription: undefined, retailSubscription: undefined };
+  const sme = (total: number, over: Partial<ScrapedSubscription> = {}) => answer(total, { ...countsOnly, ...bids, ...over });
+  const stored = (over: Record<string, unknown> = {}) =>
+    row(9.44, { confirmed: true, hasShares: true, counts: { sharesOffered: 1000, totalSharesBid: 9425, ...bids, ...over } });
+  const noStoredNII = () => stored({ niiSharesBid: null, bNiiSharesBid: null, sNiiSharesBid: null });
+
+  it('does not fill a blank one from one reading', async () => {
+    const { deps, run } = setup(noStoredNII(), [sme(9.44)]);
+    await run(day(3));
+    expect(deps.persist).not.toHaveBeenCalled();
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+
+  it('fills it as final when a later day repeats it', async () => {
+    const { deps, run } = setup(noStoredNII(), [sme(9.44), sme(9.44)]);
+    expect(await run(day(3), day(4))).toEqual(['SUPPRESSED', 'WRITTEN']);
+    expect(deps.confirm).toHaveBeenCalledWith(SME, 'snap-1');
+  });
+
+  it('waits again when the later reading states other shares for it', async () => {
+    const { deps, run } = setup(noStoredNII(), [sme(9.44), sme(9.44, { niiSharesBid: 210 })]);
+    await run(day(3), day(4));
+    expect(deps.persist).not.toHaveBeenCalled();
+  });
+
+  it('never blanks a stored one for a lower total, however often repeated', async () => {
+    const low = sme(9.4248, noNII);
+    const { deps, run } = setup(stored(), [low, low]);
+    await run(day(1), day(2));
+    expect(deps.persist).not.toHaveBeenCalled();
+  });
+
+  it('never blanks a stored one for another category that changed', async () => {
+    const a = sme(9.44, { ...noNII, retailSharesBid: 310 });
+    const { deps, run } = setup({ ...stored(), confirmed: false }, [a, a]);
+    await run(day(1), day(2));
+    expect(deps.persist).not.toHaveBeenCalled();
+  });
+
+  it.each(['retailSharesBid', 'sNiiSharesBid'] as const)('replaces a changed %s only when a later day repeats it', async (key) => {
+    const a = sme(9.44, { [key]: 999 });
+    const { deps, run } = setup(stored(), [a, a]);
+    expect(await run(day(3), day(4))).toEqual(['SUPPRESSED', 'WRITTEN']);
+    expect(deps.persist).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the stored figure when the changed reading is followed by the stored one', async () => {
+    const { deps, run } = setup(stored(), [sme(9.44, { retailSharesBid: 999 }), sme(9.44)]);
+    await run(day(3), day(4));
+    expect(deps.persist).not.toHaveBeenCalled();
+  });
+});

@@ -30,6 +30,7 @@ import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import * as schema from '@ipodhan/shared/db/schema';
 import { logger } from '../utils/logger.js';
+import { closeHeldPlanRows, makeClosedIpoHeldReader } from './closed-ipo-plan-settlement.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { FIELD_READER_LOGIC_SINCE } from '../services/extractor-version-floors.js';
 import { CHILD_ROW_MISSING_REASON, SINGLETON_ROW_CHILD_TABLES, NO_ANCHOR_ROW_CAUSE } from '../services/consolidated-writer-capability.js';
@@ -544,8 +545,30 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
     );
   }
 
+  // Run after the walks, and on a night that has no room left to walk.
+  const closeHeld = async () => {
+    try {
+      const held = await closeHeldPlanRows(deps.db, {
+        closedSince: night.closedSince,
+        today: istDayIso(now),
+        now,
+        reader: makeClosedIpoHeldReader(deps.db as never),
+      });
+      if (held.closed > 0 || held.completed.length > 0 || held.unreadable > 0) {
+        logger.info(held, 'closed-IPO job: fields closed because their value is held');
+      }
+    } catch (error) {
+      const err = error as Error & { cause?: { message?: string; code?: string } };
+      logger.warn(
+        { error: err.message ?? String(error), cause: err.cause?.message, code: err.cause?.code },
+        'closed-IPO job: closing fields that hold a value FAILED (non-fatal); they stay open'
+      );
+    }
+  };
+
   const room = cap - (await walkedThisNight(deps.db, night.startsAt));
   if (room <= 0) {
+    await closeHeld();
     logger.info({ cap, nightStartedAt: night.startsAt.toISOString() }, 'closed-IPO job: this night already took its limit of IPOs');
     return summary;
   }
@@ -696,6 +719,8 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
       'closed-IPO job: IPO resourced'
     );
   }
+
+  await closeHeld();
 
   logger.info(
     {

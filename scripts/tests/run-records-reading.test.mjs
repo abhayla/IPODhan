@@ -1,7 +1,11 @@
 // The run records reader (rows W1-01, W1-03): the log summary and the join counts, and the messages it depends on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createLogSummary, joinCounts, parseDays, sinceMs, cut } from '../ops/run-records-reading.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -70,8 +74,11 @@ test('join counts separate right, wrong, held and double pages', () => {
     { verdict: 'BIND a', correct: true, twins: 0 },
     { verdict: 'BIND b', correct: false, twins: 1 },
     { verdict: 'HOLD two_candidates', correct: false, twins: 0 },
+    { verdict: 'BIND c', correct: null, twins: 0 },
+    { verdict: 'OWN_PAGE', correct: false, twins: 0 },
+    { verdict: 'OWN_PAGE', correct: null, twins: 0 },
   ]);
-  assert.deepEqual(counts, { total: 3, right: 1, wrong: 1, held: 1, double: 1 });
+  assert.deepEqual(counts, { total: 6, right: 1, wrong: 1, unproven: 1, held: 3, double: 2 });
 });
 
 test('a connection string in an error is not printed', () => {
@@ -86,4 +93,35 @@ test('every message the workflow greps for is still logged by the code', () => {
   for (const m of ['wake-starting: job=', 'wake-skipped: job=', 'wake-complete:', 'wake-failed:', 'ceiling-tripped:']) assert.ok(read('scripts/scraper-wake.sh').includes(`log "${m}`), m);
   const recorder = read('scraper/src/services/identity-daily.ts');
   for (const m of ["kind: 'EARLY_ROW'", "kind: 'EARLY_BIND'", 'correct:', 'twins']) assert.ok(recorder.includes(m), m);
+});
+
+test('the database reading prints one RUN line per discovery and job run, oldest first (W1-21 judges J1, J4, J14, 1.13)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'run-records-'));
+  mkdirSync(join(dir, 'node_modules/pg'), { recursive: true });
+  writeFileSync(join(dir, 'package.json'), '{}');
+  // A stand-in pg: rows only for the run query, newest first as the SQL orders them.
+  writeFileSync(join(dir, 'node_modules/pg/index.js'), `
+    exports.Client = class {
+      async connect() {} async end() {}
+      async query(sql) {
+        if (sql.includes('current_database')) return { rows: [{ db: 'ipodhan_staging' }] };
+        if (sql.includes("step LIKE 'job:%'")) return { rows: [
+          { at: '2026-12-29 14:00:05', step: 'job:data', status: 'ok', duration_ms: 900, reason: '' },
+          { at: '2026-12-29 08:00:04', step: 'primarySourceDiscovery', status: 'failed', duration_ms: 12, reason: 'BSE did not answer' },
+        ] };
+        return { rows: [] };
+      }
+    };`);
+  try {
+    const out = execFileSync(process.execPath, [fileURLToPath(new URL('../ops/run-records-reading.mjs', import.meta.url)), 'db'], {
+      encoding: 'utf8',
+      env: { ...process.env, PG_FROM: join(dir, 'package.json'), EXPECT_DB: 'ipodhan_staging', DATABASE_URL: 'postgresql://x/y', DAYS: '2' },
+    });
+    assert.deepEqual(out.split('\n').filter((l) => l.startsWith('RUN ')), [
+      'RUN 2026-12-29 08:00:04 primarySourceDiscovery failed 12 BSE did not answer',
+      'RUN 2026-12-29 14:00:05 job:data ok 900 ',
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

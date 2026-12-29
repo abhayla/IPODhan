@@ -19,7 +19,20 @@ describe('one-day exchange window decision (E-utazzo-dates-conflict)', () => {
   it("refuses a website's one-day window for any stored row", () => {
     expect(refusesOneDayWindow('CHITTORGARH', oneDay, stored)).toBe(true);
     expect(refusesOneDayWindow('CHITTORGARH', oneDay, { ...stored, openDate: '2026-12-28', closeDate: null })).toBe(true);
-    expect(refusesOneDayWindow('CHITTORGARH', oneDay, null)).toBe(false);
+  });
+
+  // E-one-day-window-on-create
+  it("refuses a website's one-day window on a new row of an IPO or FPO, keeps a Closed label and starts any other as UPCOMING", () => {
+    for (const offeringType of ['IPO', 'FPO', undefined]) expect(refusesOneDayWindow('CHITTORGARH', { ...oneDay, offeringType } as never, null)).toBe(true);
+    expect(refusesOneDayWindow('CHITTORGARH', { ...oneDay, offeringType: 'OFS' } as never, null)).toBe(false);
+    expect(withoutRefusedWindow({ ...oneDay, status: 'CLOSED' }, null)).toEqual({ status: 'CLOSED' });
+    for (const status of ['UPCOMING', 'OPEN']) expect(withoutRefusedWindow({ ...oneDay, status }, null)).toEqual({ status: 'UPCOMING' });
+  });
+
+  // E-exchange-one-day-closes-early
+  it('refuses an exchange one-day window when the stored row holds only one of its two dates', () => {
+    expect(refusesOneDayWindow('BSE', oneDay, { ...stored, openDate: null })).toBe(true);
+    expect(refusesOneDayWindow('NSE', oneDay, { ...stored, closeDate: null })).toBe(true);
   });
 
   it('a real one-day window is accepted when nothing longer is stored', () => {
