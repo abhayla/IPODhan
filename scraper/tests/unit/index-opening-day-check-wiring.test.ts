@@ -308,4 +308,26 @@ describe('item 7 S4 - the opening-day check runs as its own --job=opening wake u
     expect(lockReleaseMock).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
+
+  it('requirement 1.7: a repeat wake after success takes no lock and reads no list', async () => {
+    redisGetMock.mockImplementation(async (key: string) => (key === 'scraper:opening-day:done:2026-09-03' ? 'x' : null));
+    await runWith(['--source=all', '--job=opening'], THURSDAY_0945_IST);
+
+    expect(lockAcquireMock).not.toHaveBeenCalled();
+    expect(runOpeningDayDiscoveryMock).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(jobRows).toEqual([expect.objectContaining({ step: 'job:opening', status: 'skipped', reason: 'already-done' })]);
+  });
+
+  it('requirement 1.7: a successful run marks the day done; a failed list does not', async () => {
+    const done = { todayIso: '2026-09-03', nseRowsChecked: 1, bseRowsChecked: 1, written: [], skippedNonIpo: [], storedOpeningToday: [], failures: [] };
+    runOpeningDayDiscoveryMock.mockResolvedValueOnce({ ...done, failures: ['NSE list: 503'] });
+    await runWith(['--source=all', '--job=opening'], THURSDAY_0945_IST);
+    expect(redisSetMock.mock.calls.map((c) => c[0])).not.toContain('scraper:opening-day:done:2026-09-03');
+
+    vi.resetModules();
+    runOpeningDayDiscoveryMock.mockResolvedValueOnce(done);
+    await runWith(['--source=all', '--job=opening'], THURSDAY_0945_IST);
+    expect(redisSetMock.mock.calls.map((c) => c[0])).toContain('scraper:opening-day:done:2026-09-03');
+  });
 });
