@@ -166,9 +166,14 @@ describe.skipIf(!DATABASE_URL)('a one-day exchange window never replaces a longe
     }
   }
 
-  // E-one-day-window-on-create: a row Chittorgarh creates takes neither a one-day window nor its label.
-  for (const door of ['upsertIPO', 'consolidatedUpsertIPO'] as const) {
-    it(`${door}: a new row from a website one-day window keeps no dates and stays open to a later window`, async () => {
+  // E-one-day-window-on-create: a row Chittorgarh creates takes no one-day window.
+  // E-one-day-create-shows-upcoming: its Closed label is kept, so a finished issue never shows as upcoming.
+  for (const [door, label, createdAs] of (['upsertIPO', 'consolidatedUpsertIPO'] as const).flatMap((d) => [
+    [d, 'OPEN', 'UPCOMING'] as const,
+    [d, 'UPCOMING', 'UPCOMING'] as const,
+    [d, 'CLOSED', 'CLOSED'] as const,
+  ])) {
+    it(`${door}: a new row from a website one-day ${label} record keeps no dates, is ${createdAs} and takes a later window`, async () => {
       await db.delete(schema.ipos).where(eq(schema.ipos.id, IPO));
       const write = async (record: ReturnType<typeof bseRecord>, current: unknown) => {
         if (door === 'upsertIPO') {
@@ -179,14 +184,15 @@ describe.skipIf(!DATABASE_URL)('a one-day exchange window never replaces a longe
         const orchestrator = createConsolidationOrchestrator(repo(), buildConsolidationDeps(db, noRedis), noRedis as never);
         return (await orchestrator.consolidatedUpsertIPO(record, 'CHITTORGARH', 100, current as never)).ipoId;
       };
-      const id = await write({ ...websiteRecord(), offeringType: 'IPO', segment: 'SME' }, null);
+      const id = await write({ ...websiteRecord(), status: label, offeringType: 'IPO', segment: 'SME' }, null);
       try {
         const [created] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, id));
-        expect({ openDate: created.openDate, closeDate: created.closeDate, status: created.status }).toEqual({ openDate: null, closeDate: null, status: 'UPCOMING' });
+        expect({ openDate: created.openDate, closeDate: created.closeDate, status: created.status }).toEqual({ openDate: null, closeDate: null, status: createdAs });
         const later = { ...bseRecord(istDay(2), istDay(4)), offeringType: 'IPO' as const, segment: 'SME' as const, status: 'UPCOMING' as const };
         for (let i = 0; i < 2; i += 1) await write(later, await repo().findByIdUncached(id));
         const [after] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, id));
         expect({ openDate: after.openDate, closeDate: after.closeDate }).toEqual({ openDate: istDay(2), closeDate: istDay(4) });
+        console.log('AFTER_LATER_WINDOW', door, label, after.status);
       } finally {
         await db.delete(schema.ipos).where(eq(schema.ipos.id, id));
       }

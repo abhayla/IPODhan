@@ -48,15 +48,16 @@ export function refusesOneDayWindow(source: string, incoming: BiddingWindow, sto
 
 /**
  * The record without the refused window and the status that was read off it. A new row
- * (`stored === null`) cannot be created without a status, so it starts as UPCOMING.
+ * (`stored === null`) cannot be created without a status: a Closed label is kept, so a finished issue
+ * never shows as upcoming (E-one-day-create-shows-upcoming); any other starts as UPCOMING.
  */
 export function withoutRefusedWindow<T extends object>(record: T, stored?: StoredWindow | null): T {
   const out: Record<string, unknown> = { ...(record as Record<string, unknown>) };
   delete out.openDate;
   delete out.closeDate;
   if (WINDOW_STATUSES.has(String(out.status))) {
-    if (stored === null) out.status = 'UPCOMING';
-    else delete out.status;
+    if (stored !== null) delete out.status;
+    else if (out.status !== 'CLOSED') out.status = 'UPCOMING';
   }
   return out as T;
 }

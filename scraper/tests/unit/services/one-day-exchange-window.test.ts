@@ -22,10 +22,11 @@ describe('one-day exchange window decision (E-utazzo-dates-conflict)', () => {
   });
 
   // E-one-day-window-on-create
-  it("refuses a website's one-day window on a new row of an IPO or FPO, and starts it as UPCOMING", () => {
+  it("refuses a website's one-day window on a new row of an IPO or FPO, keeps a Closed label and starts any other as UPCOMING", () => {
     for (const offeringType of ['IPO', 'FPO', undefined]) expect(refusesOneDayWindow('CHITTORGARH', { ...oneDay, offeringType } as never, null)).toBe(true);
     expect(refusesOneDayWindow('CHITTORGARH', { ...oneDay, offeringType: 'OFS' } as never, null)).toBe(false);
-    expect(withoutRefusedWindow({ ...oneDay, status: 'CLOSED' }, null)).toEqual({ status: 'UPCOMING' });
+    expect(withoutRefusedWindow({ ...oneDay, status: 'CLOSED' }, null)).toEqual({ status: 'CLOSED' });
+    for (const status of ['UPCOMING', 'OPEN']) expect(withoutRefusedWindow({ ...oneDay, status }, null)).toEqual({ status: 'UPCOMING' });
   });
 
   // E-exchange-one-day-closes-early
