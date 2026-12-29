@@ -93,7 +93,7 @@
  * ceiling can answer "the same fault ten times, or ten different faults?".
  */
 
-import { dropUnprovenReturns, refusedReturns, writeReturnReceipts, type ReturnReceipt } from './return-receipt-settle.js';
+import { dropForeignReturns, refusedReturns, writeReturnReceipts, type ReturnReceipt } from './return-receipt-settle.js';
 import { isThirdPartySiteUrl } from '@ipodhan/shared/utils/third-party-hosts';
 import { noteThirdPartyCopy } from '../../config/document-field-order.mjs';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
@@ -2094,10 +2094,7 @@ export function buildAutoPersistDeps(
       // after the write (counted at the IN_PROGRESS stamp), read back with RETURNING.
       const recordsAttempt = buildExtractionAttemptRow(documentId, status as ExtractionStatus, error, 0) !== null;
       let relaunchCleared: RelaunchClearSummary | null = null;
-      if (status !== 'COMPLETED') {
-        const failedRead = (status === 'FAILED' || status === 'MANUAL_REVIEW') && updatedAt === undefined;
-        await dropUnprovenReturns(db as never, documentId, error, failedRead);
-      }
+      if (status !== 'COMPLETED') await dropForeignReturns(db as never, documentId, error);
       if (savedRead) {
         await db.transaction(async (tx) => {
           if (savedRead.whole) await dropReturnReceipts(tx as never, documentId);

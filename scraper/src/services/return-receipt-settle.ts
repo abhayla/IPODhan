@@ -3,7 +3,6 @@
  * beside a receipt of a passed read, and keeps it through a plain failure).
  */
 import { sql } from 'drizzle-orm';
-import { REPLACED_BYTES_MARK } from '@ipodhan/shared/utils/stated-returns';
 
 type Executor = { execute: (q: any) => Promise<any> };
 export interface ReturnReceipt {
@@ -32,19 +31,10 @@ export async function writeReturnReceipts(tx: Executor, documentId: string, fiel
 
 /**
  * Run before the status of an unpassed read is written, while the stored error is still the old one.
- *
- * - A file refused as another IPO's printed nothing about this one, whatever later failure overwrites
- *   the refusal text.
- * - A file replaced at its address and then not read: the old file's figures are not the new file's.
- *   `failedRead` is false for a status that is not the verdict of a read (queued, started, or a
- *   busy-box revert to what was there before).
+ * A file refused as another IPO's printed nothing about this one, whatever later failure overwrites
+ * the refusal text.
  */
-export async function dropUnprovenReturns(
-  db: Executor,
-  documentId: string,
-  error: string | null | undefined,
-  failedRead: boolean
-): Promise<void> {
+export async function dropForeignReturns(db: Executor, documentId: string, error: string | null | undefined): Promise<void> {
   const another = '%document_belongs_to_another_ipo%';
   await db.execute(sql`
     DELETE FROM document_field_receipts
@@ -53,13 +43,5 @@ export async function dropUnprovenReturns(
         SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
          WHERE r.id = ${documentId}::uuid AND (d.id = r.id OR d.sha256 = r.sha256)
            AND (${error ?? ''} LIKE ${another} OR r.extraction_error LIKE ${another}))
-  `);
-  if (!failedRead) return;
-  await db.execute(sql`
-    DELETE FROM document_field_receipts
-    WHERE table_name = 'financial_statements' AND field_name IN ('roe', 'ronw') AND source_text = ${REPLACED_BYTES_MARK}
-      AND document_id IN (
-        SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
-         WHERE r.id = ${documentId}::uuid)
   `);
 }

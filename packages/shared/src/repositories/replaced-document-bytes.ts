@@ -1,15 +1,14 @@
 /**
- * A file replaced at its address (new bytes, same URL). The ROE and RoNW the old bytes printed are
- * marked, so a read of the new bytes that does not pass removes them (they were never proven for this
- * file). A finished read of a current IPO is queued again, because new bytes are read again (OD-33).
- * An older IPO is not read again (D177): its file stays COMPLETED and its figures stay as they were.
+ * A file replaced at its address (new bytes, same URL). The ROE and RoNW the old bytes printed prove
+ * nothing about the new ones, so their receipts go, whatever the document's status is. A finished read
+ * of a current IPO is also queued again, because new bytes are read again (OD-33); an older IPO is not
+ * (D177).
  */
 import { eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { ipos } from '../db/schema';
 import type * as schema from '../db/schema';
 import { inRereadWindow } from '../utils/reread-window';
-import { REPLACED_BYTES_MARK } from '../utils/stated-returns';
 
 export interface StoredDocumentBytes {
   id: string;
@@ -19,8 +18,8 @@ export interface StoredDocumentBytes {
   extractionStatus: string | null;
 }
 
-/** Returns the patch for the document row itself. */
-export async function markReturnsOfReplacedFile(
+/** Returns the patch that queues the document again, empty when it is not to be queued. */
+export async function dropReturnsOfReplacedFile(
   tx: NodePgDatabase<typeof schema>,
   stored: StoredDocumentBytes,
   incomingSha: string,
@@ -29,7 +28,7 @@ export async function markReturnsOfReplacedFile(
   if (!stored.sha256 || stored.sha256.trim() === incomingSha) return {};
   // The stored row and any identical copy of the type: a copy with other bytes still vouches for its own.
   await tx.execute(sql`
-    UPDATE document_field_receipts SET source_text = ${REPLACED_BYTES_MARK}
+    DELETE FROM document_field_receipts
     WHERE table_name = 'financial_statements' AND field_name IN ('roe', 'ronw')
       AND document_id IN (
         SELECT id FROM documents

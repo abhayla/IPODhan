@@ -79,41 +79,55 @@ describe.skipIf(!DATABASE_URL)('outdated returns (ipodhan_test)', () => {
     expect(await proofs()).toEqual([]);
   });
 
-  it('a replaced file of a current IPO is queued, keeps the older figures until read, and loses them when the read fails', async () => {
+  // A replaced file: the old bytes prove nothing about the new ones, whatever the document's status.
+  it.each([
+    ['PENDING', null, 'PENDING'],
+    ['IN_PROGRESS', null, 'IN_PROGRESS'],
+    ['COMPLETED', null, 'PENDING'],
+    ['FAILED', 'extractor: timed out', 'FAILED'],
+    ['MANUAL_REVIEW', 'extractor: timed out', 'MANUAL_REVIEW'],
+    ['FAILED', ANOTHER, 'FAILED'],
+  ])('a replaced file of a current IPO stored as %s (%s) shows no old return and ends %s', async (from, error, to) => {
+    await db.execute(sql`UPDATE documents SET extraction_status = ${from}, extraction_error = ${error} WHERE id = ${DOC}::uuid`);
     await replace(NEW);
-    expect(await status()).toBe('PENDING');
-    expect(await proofs()).toEqual(['roe=3.46', 'ronw=3.35']);
-    await write({ status: 'IN_PROGRESS' });
-    expect(await proofs()).toEqual(['roe=3.46', 'ronw=3.35']);
+    expect(await proofs()).toEqual([]);
+    expect(await status()).toBe(to);
     await write({ status: 'FAILED', error: 'extractor: timed out' });
     expect(await proofs()).toEqual([]);
   });
 
-  it('a busy-box revert to the queued state is not a failed read', async () => {
+  it('an admin hold on the document status wins: nothing is queued and the old return still goes', async () => {
+    await db.execute(sql`
+      INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
+      VALUES (${IPO}::uuid, ${'documents:' + DOC}, 'extractionStatus', true)`);
     await replace(NEW);
-    await write({ status: 'FAILED', error: 'earlier', updatedAt: new Date() });
-    expect(await proofs()).toEqual(['roe=3.46', 'ronw=3.35']);
+    expect(await status()).toBe('COMPLETED');
+    expect(await proofs()).toEqual([]);
   });
 
-  it('an older IPO is not queued again and its page keeps what it had', async () => {
+  it('an older IPO is not queued again, and its replaced file shows no old return', async () => {
     await db.execute(sql`UPDATE ipos SET status = 'LISTED', close_date = '2020-01-10' WHERE id = ${IPO}::uuid`);
     await replace(NEW);
     expect(await status()).toBe('COMPLETED');
+    expect(await proofs()).toEqual([]);
+  });
+
+  it('the same bytes change nothing', async () => {
+    await replace(OLD);
+    expect(await status()).toBe('COMPLETED');
     expect(await proofs()).toEqual(['roe=3.46', 'ronw=3.35']);
   });
 
-  it('the same bytes, or another document type resolving to the URL, queues nothing', async () => {
-    await replace(OLD);
-    expect(await status()).toBe('COMPLETED');
+  it('another document type resolving to the URL with new bytes queues nothing and drops the old return', async () => {
     await replace(NEW, 'DRHP');
     expect(await status()).toBe('COMPLETED');
+    expect(await proofs()).toEqual([]);
   });
 
   it('a copy with other bytes still vouches for its own figures', async () => {
     await copy('c'.repeat(64));
     await receipt(COPY, ROE);
     await replace(NEW);
-    await write({ status: 'FAILED', error: 'extractor: timed out' });
     expect(await proofs()).toEqual(['roe=3.46']);
   });
 

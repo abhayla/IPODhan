@@ -11,8 +11,8 @@ import { lockAndReadFieldHolds, lockAndReadRowHolds, protectionTableName } from 
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
-import { documents, ipos } from '../db/schema';
-import { markReturnsOfReplacedFile } from './replaced-document-bytes';
+import { documents } from '../db/schema';
+import { dropReturnsOfReplacedFile } from './replaced-document-bytes';
 import type * as schema from '../db/schema';
 import { CacheTTL, getDocumentsKey } from '../cache/cache-keys';
 import { isMoreSpecificDocumentType } from '../db/document-type-refinement';
@@ -377,8 +377,13 @@ export class DocumentRepository
             // does not know it.
             ...(data.partNumber != null ? { partNumber: data.partNumber } : {}),
           });
-          if ('sha256' in patch && (incomingType === currentType || shouldRetype)) {
-            Object.assign(patch, await markReturnsOfReplacedFile(tx as never, existing[0], data.sha256 as string));
+          if ('sha256' in patch) {
+            const requeue = await dropReturnsOfReplacedFile(tx as never, existing[0], data.sha256 as string);
+            // Queued only under the type that asked: another type resolving to this URL is not settled
+            // by it, and would be downloaded and queued again on every pass.
+            if (incomingType === currentType || shouldRetype) {
+              Object.assign(patch, await this.dropAdminHeld(tx, existing[0].ipoId, existing[0].id, requeue));
+            }
           }
           const [row] = await tx.update(documents).set(patch as never).where(eq(documents.url, data.url)).returning();
           return row;

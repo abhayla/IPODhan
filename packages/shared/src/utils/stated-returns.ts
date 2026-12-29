@@ -5,13 +5,6 @@
  */
 export const RETURNS_READER_SINCE = 'extract_filing.py@2026-12-24j';
 
-/**
- * A return receipt whose file has since been replaced at its address, and whose new bytes are not yet
- * read (`document_field_receipts.source_text`, 8 characters). The older figure stays until then; a
- * read of the new bytes that does not pass removes it.
- */
-export const REPLACED_BYTES_MARK = 'replaced';
-
 export interface ReturnProof {
   rowKey: string;
   fieldName: string;
