@@ -42,7 +42,7 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
-import { decideEarlyJoin } from '../write-path/identity/early-row';
+import { decideEarlyJoin, EARLY_HOLD_MARK } from '../write-path/identity/early-row';
 import { foldCompanyIdentity } from '../utils/company-identity-fold';
 import {
   stripIdentityNameDecoration,
@@ -148,6 +148,8 @@ export interface IpoIdentity {
    * corroborate) — see `resolveIpoRow`.
    */
   openDate?: string | Date | null;
+  /** Incoming close_date. Read only by the early-page join (requirement 1.18). */
+  closeDate?: string | Date | null;
   /**
    * Incoming price_range_min (integer, whole rupees), when the caller has
    * one. Same role as `openDate`: a corroborating key for tier 3b only.
@@ -491,16 +493,30 @@ function currentIdentifier(candidate: { [k: string]: unknown }, column: 'cin' | 
   return v ? v : null;
 }
 
+/** The exchange whose record the early-page rule judges, or null: switch off, not an exchange record, not an IPO. */
+function earlyJoinExchange(identity: IpoIdentity): 'NSE' | 'BSE' | null {
+  if (process.env.ENABLE_EARLY_PAGE_JOIN !== 'true') return null;
+  if (identity.offeringType && identity.offeringType !== 'IPO') return null;
+  const sources = new Set((identity.sourceKeys ?? []).map((k) => k.source));
+  return sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
+}
+
+/** An early page is joined only by the early-page rule or by an identifier: no name tier may take it on its own. */
+async function isEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, id: string): Promise<boolean> {
+  const exchange = earlyJoinExchange(identity);
+  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput'>>;
+  if (!exchange || typeof repo.loadEarlyJoinInput !== 'function') return false;
+  return (await repo.loadEarlyJoinInput(exchange)).rows.some((r) => r.id === id && r.early);
+}
+
 /**
  * OD-255 / OD-256: an exchange record that nothing else binds is judged against the early pages made
  * from the Chittorgarh list. Behind ENABLE_EARLY_PAGE_JOIN (off unless 'true'). A failed lookup
  * fails the record, never creates: creating blind is how a page gets doubled.
  */
 async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, cin: string | null): Promise<IPO | null> {
-  if (process.env.ENABLE_EARLY_PAGE_JOIN !== 'true') return null;
-  const sources = new Set((identity.sourceKeys ?? []).map((k) => k.source));
-  const exchange = sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
-  if (!exchange || (identity.offeringType && identity.offeringType !== 'IPO')) return null;
+  const exchange = earlyJoinExchange(identity);
+  if (!exchange) return null;
   const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
   if (typeof repo.loadEarlyJoinInput !== 'function') return null;
 
@@ -511,10 +527,9 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
       name: identity.companyName,
       segment: identity.segment ?? null,
       openDate: toCalendarDateString(identity.openDate ?? null),
+      closeDate: toCalendarDateString(identity.closeDate ?? null),
       priceMin: Number(identity.priceRangeMin) || null,
       priceMax: Number(identity.priceRangeMax) || null,
-      // The exchanges' issue figure is shares offered x floor price, not the issue size: never compared.
-      issueSize: null,
     },
     candidates,
     rules
@@ -536,7 +551,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
     openDate: toCalendarDateString(identity.openDate ?? null),
     priceRangeMin: identity.priceRangeMin ?? null,
   };
-  const reason = `${exchange} record may be the early page ${held[0].slug}: ${decision.reason}`;
+  const reason = `${exchange} record${EARLY_HOLD_MARK}${held[0].slug}: ${decision.reason}`;
   logger.warn({ incoming, exchange, candidates: held.map((c) => c.slug), reason: decision.reason }, '[OD-256] exchange record held, not joined to an early page and not created');
   await repo.recordEarlyJoinHold?.(incoming, held, reason, identity.holdOrigin);
   throw new IdentityHeldForReviewError(
@@ -769,7 +784,7 @@ async function resolveIpoRowVisibleOrHidden(
   const db = keys.length > 0 ? sourceKeyDb(ipoRepository) : null;
   if (!db) {
     const ordered = await resolveIpoRowByOrderWithTier(ipoRepository, rawIdentity);
-    return closingJoinHold(ipoRepository, ordered.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, ordered));
+    return closingJoinHold(ipoRepository, rawIdentity, ordered.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, ordered));
   }
 
   const byKey = await resolveBySourceKeys(db, rawIdentity, keys);
@@ -845,11 +860,15 @@ async function resolveIpoRowVisibleOrHidden(
       throw heldError(rawIdentity, row, plan.reason ?? 'key_contradiction on a fallback bind');
     }
   }
-  return closingJoinHold(ipoRepository, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
+  return closingJoinHold(ipoRepository, rawIdentity, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
 }
 
-async function closingJoinHold<T>(ipoRepository: IPORepository, joinedSlug: string | undefined, row: T): Promise<T> {
-  if (joinedSlug) await (ipoRepository as { closeEarlyJoinHolds?: (slug: string) => Promise<void> }).closeEarlyJoinHolds?.(joinedSlug);
+/** Any tier may settle a held exchange record (the prefix-name step too), not only the early join. */
+async function closingJoinHold<T>(ipoRepository: IPORepository, identity: IpoIdentity, joinedSlug: string | undefined, row: T): Promise<T> {
+  const exchangeRecord = process.env.ENABLE_EARLY_PAGE_JOIN === 'true'
+    && (identity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE');
+  const slug = joinedSlug ?? (exchangeRecord && row ? identity.slug : undefined);
+  if (slug) await (ipoRepository as { closeEarlyJoinHolds?: (slug: string) => Promise<void> }).closeEarlyJoinHolds?.(slug);
   return row;
 }
 
@@ -1277,6 +1296,12 @@ async function resolveIpoRowByOrderWithTier(
         error: foldError instanceof Error ? foldError.message : String(foldError),
       }, '[OD-68] identity-fold tier failed (non-fatal) - continuing without it');
     }
+  }
+
+  // Every name tier above ends here: a new one must stay above this line, or it joins unjudged.
+  if (nameMatch && nameMatch.id !== keyMatch?.id && await isEarlyPage(ipoRepository, identity, nameMatch.id)) {
+    nameMatch = null;
+    nameMatchIsTier3b = false;
   }
 
   if (!nameMatch && !keyMatch && !aliasHold) {

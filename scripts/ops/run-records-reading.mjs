@@ -208,9 +208,11 @@ export function joinCounts(binds) {
   return {
     total: binds.length,
     right: bound.filter((b) => b.correct === true).length,
-    wrong: bound.filter((b) => b.correct !== true).length,
+    wrong: bound.filter((b) => b.correct !== true && b.correct !== null).length,
+    unproven: bound.filter((b) => b.correct === null).length,
     held: binds.length - bound.length,
-    double: binds.filter((b) => Number(b.twins) > 0).length,
+    // A record the rule sends to its own page, though the list page is its own, is a second page.
+    double: binds.filter((b) => Number(b.twins) > 0 || (b.verdict === 'OWN_PAGE' && b.correct === false)).length,
   };
 }
 
