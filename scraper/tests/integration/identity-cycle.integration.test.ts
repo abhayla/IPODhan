@@ -2,6 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { runIdentityCycle } from '../../src/services/identity-cycle';
+import { runEarlyRowRecorder } from '../../src/services/identity-daily';
+import { DEFAULT_IDENTITY_RULES } from '@ipodhan/shared/write-path';
 import { judgeLinkedChecks } from '../../src/services/page-link-judge';
 import { makePageJudge } from '../../src/services/page-link-gate';
 import { loadPageVerdicts, savePageVerdict, type IdentityDb } from '../../src/services/identity-db';
@@ -239,5 +241,29 @@ describe('identity cycle on Postgres', () => {
     expect((await read())?.judgedRow).toBe(first?.judgedRow);
     await savePageVerdict(db, id, '939999', null, null, 'other');
     expect(await read()).toMatchObject({ pageId: '939999', pageVerdict: null, judgedRow: null });
+  });
+});
+
+describe('early-row recorder judges the right company (requirement 1.18)', () => {
+  const PAGE_URL = 'https://www.chittorgarh.com/ipo/midt-transline-ipo/939777/';
+  const clear = async () => {
+    await db.execute(sql`DELETE FROM identity_observations WHERE kind IN ('EARLY_ROW', 'EARLY_BIND') AND claim_key = '939777'`);
+    await db.execute(sql`DELETE FROM ipos WHERE slug LIKE 'midt-e18-%'`);
+  };
+  const add = (slug: string, name: string, symbol: string | null) => db.execute(sql`
+    INSERT INTO ipos (company_name, slug, offering_type, segment, status, open_date, symbol)
+    VALUES (${name}, ${slug}, 'IPO', 'SME', 'UPCOMING', ${day(3)}, ${symbol})`);
+  const run = () => runEarlyRowRecorder(db, { ...DEFAULT_IDENTITY_RULES, 'early.sample_size': 1000 }, day(0), [
+    { pageId: '939777', url: PAGE_URL, name: 'Midtransline Technologies', openDate: day(3), closeDate: day(5) } as never,
+  ]);
+  beforeAll(async () => { db ??= (await getTestDb()) as never; await clear(); });
+  afterAll(clear);
+
+  it("never judges a page against another company's record, and judges it again when its own appears", async () => {
+    await add('midt-e18-page', 'Midtransline Technologies', null);
+    await add('midt-e18-other', 'Midaegeus Technologies Ltd', 'MIDTAEG');
+    expect((await run()).binds.filter((b) => b.pageId === '939777')).toEqual([]);
+    await add('midt-e18-own', 'Midtransline Technologies Limited', 'MIDTTRAN');
+    expect((await run()).binds.filter((b) => b.pageId === '939777')).toMatchObject([{ slug: 'midt-e18-own' }]);
   });
 });

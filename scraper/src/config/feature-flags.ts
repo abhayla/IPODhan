@@ -107,6 +107,12 @@ export const FEATURE_FLAGS = {
   ENABLE_SECOND_SITE_HOLD: process.env.ENABLE_SECOND_SITE_HOLD === 'true',
 
   /**
+   * OD-255 / OD-256 (requirement 1.18): an exchange record joins the early Chittorgarh page, or is
+   * held. Read by `resolveIpoRow` in @ipodhan/shared. OFF on production until requirement 1.20 is right.
+   */
+  ENABLE_EARLY_PAGE_JOIN: process.env.ENABLE_EARLY_PAGE_JOIN === 'true',
+
+  /**
    * D94 / OD-296: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
    * gave one. Unset means ON in staging and production (OD-321) and off with no known slot; set the server value
    * to `false` to switch it off.
@@ -774,6 +780,7 @@ export function getFeatureStatus(): Record<string, boolean | number | string[]> 
     // which of the three gates a quiet cycle came from.
     CHILD_TABLE_CONSOLIDATION: FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION,
     SECOND_SITE_HOLD: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
+    EARLY_PAGE_JOIN: FEATURE_FLAGS.ENABLE_EARLY_PAGE_JOIN,
     FILING_AUTO_PERSIST: FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST,
     LINKED_DOC_FETCH: FEATURE_FLAGS.ENABLE_LINKED_DOC_FETCH,
     SME_FILING_AUTO_PERSIST: FEATURE_FLAGS.ENABLE_SME_FILING_AUTO_PERSIST,
