@@ -2680,7 +2680,11 @@ export async function createSubscriptionSnapshot(
      * before the close, so the never-reduce, exchange-only (D59) and age guards do not protect it.
      */
     replacesEarlyReading?: boolean;
-    /** The final pass and the repair replace what the page shows, even when the source timed its answer earlier. */
+    /**
+     * The final pass and the repair replace what the page shows, even when the source timed its answer earlier.
+     * The final pass has also ruled on a lower total (two days must repeat it, requirement 1.28), so the
+     * never-reduce guard does not stop it here.
+     */
     mustBeShown?: boolean;
     /** Where a computed total is recorded; the persister's own provenance repository unless a test passes one. */
     fieldSources?: Pick<FieldSourcesRepository, 'trackFieldUpdate'> & Partial<Pick<FieldSourcesRepository, 'findByField'>>;
@@ -2737,9 +2741,12 @@ export async function createSubscriptionSnapshot(
     }
   );
 
+  const lowerRuledByFinalPass =
+    !!options.mustBeShown && normalizedPersistedTotal !== null && scrapedSubscription.totalSubscription < normalizedPersistedTotal;
+
   // T-306 F4 follow-up: fire-and-forget, non-fatal streak tracking + owner
   // alert (see non-fatal-side-effects.md) — never delays or blocks the write.
-  void recordSuppressionOutcome(options.redis, ipoId, !allowed, {
+  void recordSuppressionOutcome(options.redis, ipoId, !allowed && !lowerRuledByFinalPass, {
     companyName: scrapedSubscription.ipoCompanyName,
     persistedTotal: normalizedPersistedTotal,
     candidateTotal: scrapedSubscription.totalSubscription,
@@ -2747,7 +2754,7 @@ export async function createSubscriptionSnapshot(
     // recordSuppressionOutcome already catches internally; this is a final backstop.
   });
 
-  if (!allowed && !options.replacesEarlyReading) {
+  if (!allowed && !options.replacesEarlyReading && !lowerRuledByFinalPass) {
     return null;
   }
 
