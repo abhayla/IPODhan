@@ -1773,6 +1773,7 @@ async function upsertIPOInScope(
             isin: scrapedIPO.isin,
             symbol: scrapedIPO.symbol,
             openDate: scrapedIPO.openDate ?? null,
+            closeDate: scrapedIPO.closeDate ?? null,
             priceRangeMin: scrapedIPO.priceRangeMin ?? null,
             priceRangeMax: scrapedIPO.priceRangeMax ?? null,
             segment: scrapedIPO.segment ?? null,
