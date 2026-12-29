@@ -93,6 +93,7 @@ describe('heldRowClose: does a held value close an open row of a closed IPO (req
     ['a lost priority comparison', row({ reasonCode: 'LOST_TO_HIGHER_PRIORITY', cause: 'consolidator kept CHITTORGARH value "x" over NSE "x"' })],
     ['a write with no field result', row({ reasonCode: 'FAILED_VALIDATION', cause: 'no field result returned' })],
     ['a lower source saying not yet', row({ state: 'NOT_AVAILABLE_YET', reasonCode: 'NOT_PUBLISHED_YET', cause: 'rank2:CHITTORGARH:NOT_AVAILABLE_YET' })],
+    ['a refused value from a source below the holder', row({ reasonCode: 'FAILED_VALIDATION', cause: '[gap-key:a|b] rank2:CHITTORGARH:VALIDATION_REFUSED:out of range [refused:0123456789ab]' })],
   ])('closes it after %s', (_name, r) => {
     expect(heldRowClose(r, held)).toEqual({ source: 'DOC', rank: 1 });
   });
@@ -101,7 +102,12 @@ describe('heldRowClose: does a held value close an open row of a closed IPO (req
     ['nothing is stored', row({}), { present: false, source: null }],
     ['the field does not rank the source that stored it', row({}), { present: true, source: 'NSE' }],
     ['a rank timed out', row({ reasonCode: null, cause: 'rank1:DOC:THROWN:timeout' }), held],
-    ['a value was refused', row({ reasonCode: 'FAILED_VALIDATION', cause: 'rank1:DOC:VALIDATION_FAILED [refused-v:abc]' }), held],
+    ['a value was refused', row({ reasonCode: 'FAILED_VALIDATION', cause: 'rank1:DOC:VALIDATION_REFUSED:out of range [refused:0123456789ab]' }), held],
+    // recordAllRefused parks under the same gap-key prefix as a structural gap.
+    ['the refused value of rank 1 is parked under a gap key', row({ reasonCode: 'FAILED_VALIDATION', cause: '[gap-key:a|b] rank1:DOC:VALIDATION_REFUSED:out of range [refused:0123456789ab]' }), held],
+    ['a source above the holder was refused', row({ reasonCode: 'FAILED_VALIDATION', cause: '[gap-key:a|b] rank1:DOC:VALIDATION_REFUSED:out of range' }), { present: true, source: 'CHITTORGARH' }],
+    ['a lost priority comparison follows a rank 1 refusal', row({ reasonCode: 'LOST_TO_HIGHER_PRIORITY', cause: 'rank1:DOC:VALIDATION_REFUSED:out of range (unchanged since refused; not re-written) [refused:0123456789ab]; consolidator kept CHITTORGARH value' }), { present: true, source: 'CHITTORGARH' }],
+    ['a provisional source above the holder was refused', row({ cause: '[gap-key:a|b] provisional-rank1:DOC:VALIDATION_REFUSED:out of range' }), { present: true, source: 'CHITTORGARH' }],
     ['a higher source says not yet', row({ state: 'NOT_AVAILABLE_YET', cause: 'rank1:DOC:NOT_AVAILABLE_YET' }), { present: true, source: 'CHITTORGARH' }],
     ['the row is still pending', row({ state: 'PENDING' }), held],
   ])('leaves it open when %s', (_name, r, stored) => {

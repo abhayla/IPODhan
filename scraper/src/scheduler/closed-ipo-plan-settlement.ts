@@ -116,6 +116,10 @@ export function heldRowClose(row: HeldPlanRow, stored: StoredValue): { source: s
   const rank = row.ranks.indexOf(stored.source) + 1;
   if (rank === 0) return null;
   const cause = row.cause ?? '';
+  // A refused value at or above the holder is still a question for that source, whatever prefix or
+  // reason the row carries: `recordAllRefused` parks under the same gap-key prefix as a structural gap.
+  const refused = [...cause.matchAll(/rank(\d):[A-Z_]+:VALIDATION_REFUSED:/g)].map((m) => Number(m[1]));
+  if (refused.some((r) => r <= rank)) return null;
   if (row.state === 'CHECK_FAILED') {
     const settledFact =
       cause.startsWith('[gap-key:') || row.reasonCode === 'LOST_TO_HIGHER_PRIORITY' || cause === 'no field result returned';
@@ -173,6 +177,8 @@ export interface HeldCloseSummary {
   completed: string[];
   /** Rows whose stored value could not be read; they stay open. */
   unreadable: number;
+  /** The cause of the first such failure. */
+  unreadableCause?: string;
 }
 
 /**
@@ -203,8 +209,10 @@ export async function closeHeldPlanRows(
     let stored: StoredValue;
     try {
       stored = await params.reader(row.ipo_id, row.table_name, columnToCamelCase(row.field_name), row.field_name);
-    } catch {
+    } catch (error) {
       summary.unreadable += 1;
+      const err = error as Error & { cause?: { message?: string; code?: string } };
+      summary.unreadableCause ??= [err.message, err.cause?.message, err.cause?.code].filter(Boolean).join(' / ');
       continue;
     }
     const held = heldRowClose(
