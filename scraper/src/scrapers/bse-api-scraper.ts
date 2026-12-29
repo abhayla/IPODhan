@@ -617,7 +617,13 @@ export function isBseIpoBoardRow(r: Pick<BSEListRow, 'IR_flag' | 'IR_FLAG_FULL'>
  */
 export async function fetchBSEBoard(): Promise<BSEListRow[]> {
   const listJson = await retryWithExponentialBackoff(
-    () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
+    async () => {
+      const json = await fetchBSEJson<unknown>('IPO_HomePageDetail/w');
+      // An answer with no list is a failed read, never "no IPOs": `asArray` would turn it into [].
+      const hasList = Array.isArray(json) || (!!json && typeof json === 'object' && Object.values(json).some(Array.isArray));
+      if (!hasList) throw new Error('BSE board answered with no list');
+      return json;
+    },
     3,
     1000
   );

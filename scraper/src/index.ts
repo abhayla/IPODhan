@@ -95,6 +95,7 @@ import {
 } from './scheduler/closed-ipo-job.js';
 import { writeFieldSourcesSnapshot } from './scheduler/closed-ipo-snapshot.js';
 import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './scheduler/opening-day-check.js';
+import { openingDaySkipReason, markOpeningDayDone } from './scheduler/opening-day-repeat.js';
 import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorder } from './scheduler/opening-day-discovery.js';
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
 import { isLiveDatesWindowIST } from './scheduler/live-dates-status.js';
@@ -157,6 +158,7 @@ import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
+import { sweepFailedJobs, jobFailureDigestLines } from './services/job-failure-alerts.js';
 import { startJobRun, endJobRun, noteJobSkipped, noteJobFailure, recordJobRun } from './services/job-run-record.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
@@ -928,6 +930,13 @@ async function runClosedIpoWake(): Promise<number> {
 async function runOpeningDayCheckWake(): Promise<number> {
   const now = new Date();
   const redis = getRedisClient();
+  // Requirement 1.7: a repeat wake after success, or at/after 14:00, takes no lock.
+  const skip = await openingDaySkipReason(redis, istDayIso(now), now);
+  if (skip) {
+    logger.info({ reason: skip }, 'Opening-day check: nothing to do');
+    noteJobSkipped(skip);
+    return 0;
+  }
   const lock = new DistributedLock(redis);
   const lockResult = await lock.acquire(CYCLE_LOCK_RESOURCE, { ttl: CYCLE_LOCK_TTL_MS });
 
@@ -1063,6 +1072,7 @@ async function runOpeningDayCheckWake(): Promise<number> {
       noteJobFailure(JSON.stringify(failures));
       exitCode = 1;
     }
+    if (await markOpeningDayDone(redis, summary)) logger.info({ todayIst: summary.todayIso }, 'Opening-day check: done for the day');
   } catch (error) {
     logger.error(
       { error: error instanceof Error ? error.message : String(error) },
@@ -2846,7 +2856,9 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const loadAudit = dbAuditEventsLoader(db as unknown as Parameters<typeof dbAuditEventsLoader>[0]);
   const lastSent = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], digestLastSentKey(env));
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
+  await sweepFailedJobs();
   const r = await runAdminDigest({
+    loadJobFailureLines: jobFailureDigestLines,
     lastSentAt: lastSent.get,
     markSent: lastSent.set,
     env,

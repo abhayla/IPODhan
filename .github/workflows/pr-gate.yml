@@ -196,6 +196,8 @@ jobs:
         run: node --test scripts/tests/field-trace-reading.test.mjs
       - name: "Run records reading self-test (rows W1-01, W1-03)"
         run: node --test scripts/tests/run-records-reading.test.mjs
+      - name: "Full-day test tools: planted-fault network block (row E-full-day-test-tools)"
+        run: node --test scripts/tests/job-fault-block-network.test.mjs scripts/tests/staging-test-tools.test.mjs
       - name: Subscription exchange comparison self-test (row E-sub-compare-exchange)
         run: node --test scripts/tests/subscription-exchange-reading.test.mjs
       - name: Provenance clear reading classifier and read-only guard (E-fl-lm-repair)
@@ -1735,6 +1737,7 @@ jobs:
           tests/integration/newer-document-suggestions.integration.test.ts
           tests/integration/admin-write-database-clock.integration.test.ts
           tests/integration/admin-alerts-loaders.integration.test.ts
+          tests/integration/job-failure-alerts.integration.test.ts
           tests/integration/identifier-aliases-item26.integration.test.ts
           tests/integration/status-forward-only.integration.test.ts
           tests/integration/hide-row-scraper-writes.integration.test.ts
@@ -2042,6 +2045,8 @@ jobs:
       # once, and all seven turned this suite red.
       - name: Run scraper wake-wrapper test suite (lock-skip + 2h ceiling)
         run: bash scripts/tests/scraper-wake.test.sh
+      - name: "Planted job faults are honoured only on the test site, once (row E-full-day-test-tools)"
+        run: bash scripts/tests/test-fault.test.sh
 
   # Recurrence loop, part 1 (2026-09-06): the "share count stored as issue
   # size" class was fixed on one write path in August and recurred on

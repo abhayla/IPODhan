@@ -26,6 +26,7 @@ import { validateIPOData } from '../utils/validators.js';
 import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
 import { bseSourceKeys, deriveBSEStatus } from '../scrapers/bse-api-scraper.js';
 import { bseBiddingWindow } from '../services/bse-bidding-window.js';
+import { boundedListRead } from './opening-day-repeat.js';
 import { writeOpeningDayIpoFields } from '../services/data-persister.js';
 import { recordDeferredFailures, logUndeliveredFailures, type FailureRecorder } from '../services/new-ipo-failure-records.js';
 import type { DeferredFailureRecord } from '../services/data-consolidation-service.js';
@@ -170,7 +171,7 @@ export function selectOpeningToday(
 export async function runOpeningDayDiscovery(deps: OpeningDayDeps, now: Date = new Date()): Promise<OpeningDaySummary> {
   const todayIso = istDayIso(now);
   const failures: string[] = [];
-  const [nse, bse] = await Promise.allSettled([deps.fetchNseList(), deps.fetchBseList()]);
+  const [nse, bse] = await Promise.allSettled([boundedListRead(deps.fetchNseList), boundedListRead(deps.fetchBseList)]);
   const nseRows = nse.status === 'fulfilled' ? nse.value : [];
   const bseRows = bse.status === 'fulfilled' ? bse.value : [];
   if (nse.status === 'rejected') failures.push(`NSE list: ${nse.reason instanceof Error ? nse.reason.message : String(nse.reason)}`);
