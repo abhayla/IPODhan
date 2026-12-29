@@ -560,6 +560,7 @@ async function runLiveFiguresJob(): Promise<number> {
     // cycle still fetches every source on every wake. A second
     // job doing the same would double every live fetch, so this one stands down.
     logger.info('Live-figures job: ENABLE_DUE_STEP_SCHEDULER is off — the legacy data cycle owns every source; nothing to do');
+    noteJobSkipped('switched off (ENABLE_DUE_STEP_SCHEDULER)');
     return 0;
   }
 
@@ -570,6 +571,7 @@ async function runLiveFiguresJob(): Promise<number> {
       { lockResource: LIVE_LOCK_RESOURCE },
       'Live-figures job: previous live run still holds scraper:live (a live run is a few HTTP reads, so it is stuck) — skipping this occurrence, exit 0'
     );
+    noteJobSkipped('scraper:live held');
     return 0;
   }
   logger.info(
