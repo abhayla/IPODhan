@@ -465,6 +465,8 @@ export interface RecordOutcomeParams {
   /** The state the attempt concluded in. Ignored entirely when skipped. */
   state?: FieldPlanState;
   chosen?: ChosenEvidence;
+  /** Requirement 1.16: the chosen value is shown although the row stays open, so its read date is stamped. */
+  chosenShown?: boolean;
   /**
    * 'registry:<version>' | 'override:<id>' — which configuration produced
    * the ranks this attempt walked (S1a review CRITICAL-1). Provided on
@@ -1630,7 +1632,7 @@ export class IpoFieldPlanRepository extends BaseRepository {
       // updated_at does, and a row that names no source carries no date.
       // OD-311: crediting a value another writer saved reads no source.
       const sourceWasRead = !params.cause?.startsWith('STORED_BY_WRITER:');
-      const stampRead = sourceWasRead && state === 'SUPPLIED' && hasChosen && typeof chosen.source === 'string' && chosen.source.length > 0;
+      const stampRead = sourceWasRead && (state === 'SUPPLIED' || params.chosenShown === true) && hasChosen && typeof chosen.source === 'string' && chosen.source.length > 0;
       const result = await this.db.execute(sql`
         UPDATE ipo_field_plan
         SET state = ${state}::field_plan_state,

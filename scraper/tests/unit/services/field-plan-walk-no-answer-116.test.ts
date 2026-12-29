@@ -84,9 +84,11 @@ describe('requirement 1.16: a silent first source keeps the row open whatever th
       expect(r.reasonCode).toBe('SOURCE_UNREACHABLE');
       expect(r.cause).toMatch(/rank1:NSE:(THROWN|CHECK_FAILED)/);
       expect(r.cause).toContain('[no-answer]');
-      // Charged and due next slot, never parked under a gap key, never stamped with closing evidence.
+      // Charged and due next slot, never parked under a gap key. A written value keeps its source, so
+      // the page still names where the shown value came from.
       expect(r.gapKey).toBeUndefined();
-      expect(r.chosen).toBeUndefined();
+      if (write === 'accepted') expect(r).toMatchObject({ chosen: { source: 'BSE', rank: 2 }, chosenShown: true });
+      else expect(r.chosen).toBeUndefined();
       expect(closesFromRank2(r)).toBeNull();
     }
   });
@@ -102,6 +104,12 @@ describe('requirement 1.16: a silent first source keeps the row open whatever th
     const { r } = await walk({ answers: { NSE: timeout, BSE: { outcome: 'NOT_AVAILABLE_YET' } as Answer } });
     expect(r.state).toBe('NOT_AVAILABLE_YET');
     expect(r.cause).toContain('rank1:NSE:THROWN:ETIMEDOUT');
+  });
+
+  it('every ranked source silent: the row is marked so the closed-IPO job asks it again', async () => {
+    const { r } = await walk({ answers: { NSE: timeout, BSE: timeout } });
+    expect(r.state).toBe('CHECK_FAILED');
+    expect(r.cause).toContain('[no-answer]');
   });
 
   it.each([

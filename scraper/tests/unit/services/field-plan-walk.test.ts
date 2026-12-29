@@ -2209,7 +2209,7 @@ describe('field-plan walk -- OD-103: every ranked answer is a witness, not only 
     expect(result.fieldsCheckFailed).toBe(1);
     expect(repo.recorded[0].state).toBe('CHECK_FAILED');
     // The plan row's cause is the LAST failure (classifyFailure), unchanged by this slice.
-    expect(repo.recorded[0].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET');
+    expect(repo.recorded[0].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET; [no-answer]');
     expect(orchestrator.consolidatedUpsertIPO).not.toHaveBeenCalled();
     expect(trackWitnessVerdict).not.toHaveBeenCalled();
   });
@@ -2325,7 +2325,7 @@ describe('field-plan walk -- OD-137: a pass that stores NO value records every r
     ]);
     expect(answers[0].cause).toBe('rank1:NSE:CHECK_FAILED:regex did not match');
     expect(answers[1].cause).toBeUndefined();
-    expect(answers[2].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET');
+    expect(answers[2].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET; [no-answer]');
     expect(answers.every((a: any) => typeof a.at === 'string' && !Number.isNaN(Date.parse(a.at)))).toBe(true);
     // Witness shape: no `rank` key leaks onto the stored row (order IS the rank).
     expect(answers.every((a: any) => !('rank' in a))).toBe(true);

@@ -451,6 +451,8 @@ export interface RecordOutcomeCallParams {
     sha256?: string | null;
     page?: number | null;
   };
+  /** Requirement 1.16: the chosen value is shown although the row stays open — see `RecordOutcomeParams`. */
+  chosenShown?: boolean;
   /** 'registry:<version>' | 'override:<id>' — see `RecordOutcomeParams` in the shared repository. */
   policyOrigin?: string | null;
   /** S4 (#779): the classification of why this attempt did not end SUPPLIED — see `classifyFailure`. */
@@ -2033,7 +2035,8 @@ async function attemptOneField(
       writeHappened: true,
       state: 'CHECK_FAILED',
       reasonCode: classified?.reasonCode ?? null,
-      cause: classified?.cause ?? null,
+      // Requirement 1.16: a source that did not answer is asked again, by the closed-IPO job too.
+      cause: [classified?.cause, sourceDidNotAnswer(failures) ? NO_ANSWER_MARKER : null].filter(Boolean).join('; ') || null,
       ...(gapKey ? { gapKey } : {}),
       ...planRowAnswers(answers),
     });

@@ -79,6 +79,7 @@ export interface HoldableOutcome {
   cause?: string | null;
   gapKey?: string | null;
   chosen?: unknown;
+  chosenShown?: boolean;
 }
 
 /**
@@ -90,6 +91,7 @@ export function holdOpenForUnanswered<T extends HoldableOutcome>(outcome: T, una
   const state = outcome.state === 'NOT_AVAILABLE_YET' ? outcome.state : ('CHECK_FAILED' as const);
   const known = outcome.cause ?? '';
   const cause = [known, ...unanswered.filter((f) => !known.includes(f)), NO_ANSWER_MARKER].filter(Boolean).join('; ');
-  const { chosen: _chosen, gapKey: _gapKey, ...rest } = outcome;
-  return { ...rest, state, cause, ...(state === 'CHECK_FAILED' ? { reasonCode: 'SOURCE_UNREACHABLE' } : {}) } as T;
+  // `chosen` stays: the value is on the page, so its source line must still name where it came from.
+  const { gapKey: _gapKey, ...rest } = outcome;
+  return { ...rest, ...(rest.chosen !== undefined ? { chosenShown: true } : {}), state, cause, ...(state === 'CHECK_FAILED' ? { reasonCode: 'SOURCE_UNREACHABLE' } : {}) } as T;
 }
