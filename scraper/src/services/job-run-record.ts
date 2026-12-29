@@ -114,7 +114,8 @@ export async function endJobRun(exitCode: number): Promise<void> {
   if (!run) return;
   if (exitCode === 0) return close(run, run.skipped ? 'skipped' : 'ok', run.skipped ?? run.remark ?? null);
   const fallback = exitCode === SIGNAL_EXIT_CODE ? 'stopped by a signal' : `exit code ${exitCode}`;
-  return close(run, 'failed', run.failure || fallback);
+  // The remark is raised once, so a run that fails for another reason must still carry it.
+  return close(run, 'failed', [run.failure || fallback, run.remark].filter(Boolean).join('; '));
 }
 
 /** A job that runs inside another one (the daily withdrawal read). `failureOf` returns why the result is a failure. */

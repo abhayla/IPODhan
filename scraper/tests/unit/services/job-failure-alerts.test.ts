@@ -106,6 +106,12 @@ describe('job failure alerts (requirement 1.14)', () => {
     expect(await alertJobFailure(failure('data'), d)).toBe('sent');
   });
 
+  it('Redis down still alerts', async () => {
+    const down = async () => { throw new Error('redis down'); };
+    expect(await alertJobFailure(failure('data'), deps([], { isClaimed: down, claim: down }))).toBe('sent');
+    expect(sends).toHaveLength(1);
+  });
+
   it('a Notifier outage leaves no claim: the next sweep sends it once', async () => {
     notifierUp = false;
     expect(await alertJobFailure(failure('data'), deps())).toBe('unsent');

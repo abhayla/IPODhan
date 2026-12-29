@@ -120,7 +120,12 @@ async function defaultDeps(): Promise<JobFailureDeps> {
 export async function alertJobFailure(failure: JobFailure, deps: JobFailureDeps): Promise<JobFailureOutcome> {
   if (!CURRENT_IPO_JOBS.has(failure.job)) return 'digest';
   const key = jobFailureKey(deps.env, failure.job, failure.at);
-  if (await deps.isClaimed(key)) return 'already-sent';
+  try {
+    if (await deps.isClaimed(key)) return 'already-sent';
+  } catch (error) {
+    // Redis down must not silence the alert; the Notifier dedupeKey guards a repeat.
+    logger.warn({ key, reason: errorText(error) }, 'Job failure alert: claim not read - alerting');
+  }
   let affected = true;
   try {
     affected = await deps.hasCurrentIpos();
@@ -138,7 +143,11 @@ export async function alertJobFailure(failure: JobFailure, deps: JobFailureDeps)
     logger.warn({ key, reason: out.reason }, 'Job failure alert NOT sent - retried on the next data wake');
     return 'unsent';
   }
-  await deps.claim(key);
+  try {
+    await deps.claim(key);
+  } catch (error) {
+    logger.warn({ key, reason: errorText(error) }, 'Job failure alert sent, but its claim write failed');
+  }
   logger.info({ key }, 'Job failure alert sent');
   return 'sent';
 }
