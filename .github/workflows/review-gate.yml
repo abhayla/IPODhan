@@ -66,6 +66,24 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/ci/require-review-lines.mjs
 
+      # Row E-live-check-too-slow: a file the live values check cannot execute needs a tester line naming it, on this
+      # head. Main's script decides which files those are from the PR's imports; it reads the PR's code and never runs it.
+      - name: Files the live values check cannot run were run by a tester
+        if: steps.kind.outputs.kind != 'documents'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: origin/${{ github.event.repository.default_branch }}
+        run: |
+          if ! grep -q "'tester-gate'" scripts/ci/live-value-check.py; then
+            echo "::warning::main has no tester-gate in scripts/ci/live-value-check.py yet"
+            exit 0
+          fi
+          gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .body > "$RUNNER_TEMP/pr-body.md"
+          python3 scripts/ci/live-value-check.py tester-gate --base "$BASE" --head "$HEAD_SHA" --body-file "$RUNNER_TEMP/pr-body.md"
+
       # Row E-proc-required-checks: this job is the only required check on main, so it passes only when every other
       # pull_request workflow on this head has finished green. It does not wait (row E-ci-runner-queue): an unfinished
       # check fails it, and review-rerun.yml runs it again when they finish. The file test is only for the PR that adds
