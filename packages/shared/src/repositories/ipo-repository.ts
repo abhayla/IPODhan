@@ -1091,12 +1091,13 @@ export class IPORepository extends BaseRepository implements IIPORepository {
              (bse_ipo_no IS NOT NULL OR COALESCE(bse_scrip_code, '') <> '') AS "bseKey"
         FROM ipos
        WHERE offering_type = 'IPO' AND hidden_at IS NULL AND status <> 'WITHDRAWN'
-         AND (open_date IS NULL OR open_date >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
+         AND (COALESCE(open_date, close_date, listing_date) IS NULL
+              OR COALESCE(open_date, close_date, listing_date) >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
     type Stored = JoinRow & { slug: string; cin: string | null; status: string; nseKey: boolean; bseKey: boolean };
     const rows = (found as unknown as { rows: Stored[] }).rows.map(({ nseKey, bseKey, ...row }) => ({
       ...row,
-      // A page the other exchange already keys is joinable only while it is still upcoming or open.
-      early: !(exchange === 'NSE' ? nseKey : bseKey) && row.status !== 'LISTED' && ((!nseKey && !bseKey) || row.status === 'UPCOMING' || row.status === 'OPEN'),
+      // Any status: the second exchange may send its record after the page has closed or listed.
+      early: !(exchange === 'NSE' ? nseKey : bseKey),
       unkeyed: !nseKey && !bseKey,
     }));
     return { rows, rules };
