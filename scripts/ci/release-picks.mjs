@@ -51,7 +51,9 @@ export async function resolvePicks(units, picks, { pulls, closed, pullsOfCommit,
     resolved.push({ ...pick, pr: pull?.number ?? null, pull });
   }
   const bySha = new Map(resolved.map((p) => [p.sha, p.pr]));
-  return { picks: resolved, pulls: all.sort((a, b) => a.number - b.number), units: units.map((u) => (bySha.has(u.sha) ? { ...u, pr: bySha.get(u.sha) } : u)) };
+  // Any other commit is a pull request's only when GitHub says that request merged it: a subject can claim any number.
+  const own = (u) => (all.some((p) => p.number === u.pr && p.merged_at && p.merge_commit_sha === u.sha) ? u.pr : null);
+  return { picks: resolved, pulls: all.sort((a, b) => a.number - b.number), units: units.map((u) => ({ ...u, pr: bySha.has(u.sha) ? bySha.get(u.sha) : own(u) })) };
 }
 
 // What git itself makes of applying base -> theirs onto ours: the tree, and the files it could not settle.
@@ -116,6 +118,7 @@ export function cancelledByRevert(units, cwd = process.cwd()) {
 /** The record that says someone read a pick that is not the reviewed change: on this candidate, naming the PR. */
 export function pickReviewRecord(records, { pr, shas }) {
   const on = (r) => typeof r.sha === 'string' && r.sha.length >= 9 && shas.some((s) => s.startsWith(r.sha)) && numbersIn(r.pr).includes(pr);
-  const best = latest(records.filter((r) => /^(R|REL)($|\W)/.test(r.stage ?? '') && on(r)));
-  return best && /^(PASS|GO)\b/.test(String(best.verdict)) ? best : null;
+  // Code reviews and release reviews count their rounds separately, so the newest of each series must agree.
+  const newest = [/^R($|\W)/, /^REL($|\W)/].map((series) => latest(records.filter((r) => series.test(r.stage ?? '') && on(r)))).filter(Boolean);
+  return newest.length && newest.every((r) => /^(PASS|GO)\b/.test(String(r.verdict))) ? newest.at(-1) : null;
 }

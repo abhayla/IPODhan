@@ -50,7 +50,7 @@ export const inputMissing = (name, lines) => check(name, 'INPUT MISSING', lines)
 
 const KNOWN_RED_MISSING = 'input missing: --known-red <file> (the exported row of accepted red items); without it no red item can be matched';
 
-/** A red run without the accepted list cannot be judged; anything new or larger on staging is a fault either way. */
+/** A red run without the accepted list cannot be judged. An audit failure new or larger on staging is a fault either way. */
 export function knownRedStatus(ok, { knownRedGiven, worse = 0 }) {
   if (ok) return 'PASS';
   return !knownRedGiven && !worse ? 'INPUT MISSING' : 'FAIL';
@@ -452,9 +452,10 @@ async function changes(candidate, prodSha, reviewFiles) {
     const judged = judgeSecretScan(read, ownScan(beforeLanding(trunk)));
     // What a pick added beyond its reviewed change was scanned by no PR run.
     const picked = picks.filter((p) => !cancelled.has(p.sha));
-    const dirty = picked.filter((p) => !scanRange(`${p.sha}^...${p.sha}`));
+    const byHand = units.filter((u) => u.pr === null && !picked.some((p) => p.sha === u.sha));
+    const dirty = [...picked, ...byHand].filter((p) => !scanRange(`${p.sha}^...${p.sha}`));
     const ok = judged.ok && !dirty.length;
-    return check('Secret scan', ok ? 'PASS' : 'FAIL', [...judged.lines, ...dirty.map((p) => `the scan of cherry-picked commit ${p.sha.slice(0, 12)} did not pass`)]);
+    return check('Secret scan', ok ? 'PASS' : 'FAIL', [...judged.lines, ...dirty.map((p) => `the scan of commit ${p.sha.slice(0, 12)} did not pass`)]);
   });
 
   const migrations = git(['diff', '--name-only', '--diff-filter=A', prodSha, candidate, '--', 'web/drizzle']).split('\n').filter((f) => f.endsWith('.sql'));

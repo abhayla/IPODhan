@@ -164,3 +164,19 @@ test('a read is tried again once when the connection dropped, a write never', as
   await assert.rejects(getWithRetry('u', { method: 'POST' }, once), /fetch failed/);
   assert.equal(calls, 1);
 });
+
+test('a hand commit that borrows a picked pull request number has no pull request', async () => {
+  const { dir, git, commit, live, p2 } = repo();
+  git('cherry-pick', '-x', p2.merge_commit_sha);
+  const hand = commit('extra.ts', 'unreviewed\n', 'fix: adjust for the release (#2)');
+  const units = readCommits(live, 'HEAD', dir);
+  const got = await resolvePicks(units, findPicks(units, [], dir), { pulls: [], closed: [p2], pullsOfCommit: async () => [] });
+  assert.deepEqual(got.units.map((u) => [u.sha === hand, u.pr]), [[true, null], [false, 2]]);
+});
+
+test('a later round of one review series does not hide a refusal in the other', () => {
+  const candidate = 'c'.repeat(40);
+  const rec = (id, stage, verdict) => ({ id, stage, verdict, sha: candidate, pr: '2410' });
+  const records = [rec('20261229-R-X-3', 'R', 'PASS'), rec('20261229-REL-X-1', 'REL', 'NO-GO')];
+  assert.equal(pickReviewRecord(records, { pr: 2410, shas: [candidate] }), null);
+});
