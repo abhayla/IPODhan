@@ -154,4 +154,53 @@ describe.skipIf(!process.env.DATABASE_URL)('open and close date follow the sourc
     }
     expect({ failed: failures.length, first: failures.slice(0, 15) }).toEqual({ failed: 0, first: [] });
   }, 600_000);
+
+  async function fresh() {
+    await db.execute(sql`DELETE FROM ipos WHERE company_name LIKE 'Qzorder%'`);
+    const n = companies++;
+    const code = [...String(n).padStart(4, '0')].map((d) => 'bcdfghjklm'[Number(d)]).join('');
+    const name = `Qzorder ${code}${code} ${code} Limited`;
+    const stored = async () => {
+      const [row] = await rowsOf(sql`SELECT open_date::text AS o, close_date::text AS c FROM ipos WHERE company_name = ${name}`);
+      return `${row.o}..${row.c}`;
+    };
+    const says = (source: Source, o: number, c: number) =>
+      read(source, {
+        companyName: name, segment: 'MAINBOARD', lotSize: 150, status: 'UPCOMING',
+        listingExchange: source === 'CHITTORGARH' ? 'BOTH' : source, openDate: day(o), closeDate: day(c),
+      });
+    return { name, stored, says };
+  }
+
+  it('a document read again does not put its older date back over the exchange', async () => {
+    const { upsertIPO } = await import('../../src/services/data-persister');
+    const { IPORepository } = await import('@ipodhan/shared/repositories/ipo-repository');
+    const repository = new IPORepository(db as any, noRedis as any);
+    const { name, stored, says } = await fresh();
+    const document = () =>
+      upsertIPO(repository, {
+        companyName: name, segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING', listingExchange: 'BOTH',
+        openDate: day(20), closeDate: day(31),
+      } as never, 'DRHP');
+    await says('CHITTORGARH', 20, 31);
+    await document();
+    await says('NSE', 20, 33);
+    expect(await stored()).toBe(`${day(20)}..${day(33)}`);
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await document();
+      expect(await stored()).toBe(`${day(20)}..${day(33)}`);
+    }
+  });
+
+  it.each([
+    { wrong: 'both dates past on an upcoming IPO', o: -10, c: -3 },
+    { wrong: 'close before open', o: 20, c: 18 },
+    { wrong: 'an open date before today on an upcoming IPO', o: -2, c: 31 },
+    { wrong: 'a window longer than 21 days', o: 20, c: 60 },
+  ])('a one-off implausible website date is held: $wrong', async ({ o, c }) => {
+    const { stored, says } = await fresh();
+    await says('CHITTORGARH', 20, 31);
+    await says('CHITTORGARH', o, c);
+    expect(await stored()).toBe(`${day(20)}..${day(31)}`);
+  });
 });

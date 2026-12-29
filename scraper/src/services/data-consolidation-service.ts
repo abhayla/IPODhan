@@ -69,6 +69,8 @@ import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import { OUTCOME_CODE, outcomeCategoryOf, outcomeCodeNameOf } from './consolidation-outcome-codes.js';
 import { sql } from 'drizzle-orm';
 import { decideHardDate, exchangeOrder, hardDatePlace, type Exchange } from '../utils/hard-date-order.js';
+import { hardDatesToKeepOnCreate } from '../utils/hard-date-source-trust.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import {
   DATE_DIFFERS_SOURCE_ORDER,
   SOURCE_CHANGED_OWN_VALUE,
@@ -2894,8 +2896,27 @@ export class DataConsolidationService {
     const possible = (d?: { openDate: any; closeDate: any; listingDate: any; segment: any }) =>
       !d || datesSatisfyOrderInvariant(d.openDate, d.closeDate, d.listingDate, d.segment);
     if (verdict === 'REPLACE' && !possible(params.incomingDates)) return null;
+    // A website's one-off odd window stays held: the same test a new row's dates pass (OD-202).
+    if (verdict === 'REPLACE' && hardDatePlace(params.incomingSource, order.own, order.listed) === 3 && !this.websiteDateIsPlausible(params)) {
+      return null;
+    }
     if (!possible(params.heldDates) && possible(params.incomingDates)) return null;
     return verdict;
+  }
+
+  private websiteDateIsPlausible(params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]): boolean {
+    // The day of the reading itself, so the answer does not depend on when it is judged.
+    const today = istDayIso(params.scrapedAt);
+    const { openDate, closeDate } = params.incomingDates ?? { openDate: undefined, closeDate: undefined };
+    // With one date unknown there is no window to judge, only the offered day.
+    const keep = hardDatesToKeepOnCreate(
+      params.incomingSource,
+      { status: params.ipoStatus, openDate: openDate || closeDate, closeDate: closeDate || openDate },
+      today
+    );
+    if (!keep[params.fieldName as 'openDate' | 'closeDate']) return false;
+    const offered = toEpochDay(params.incomingValue);
+    return !(params.fieldName === 'openDate' && params.ipoStatus === 'UPCOMING' && offered !== null && offered < toEpochDay(today)!);
   }
 
   /**
