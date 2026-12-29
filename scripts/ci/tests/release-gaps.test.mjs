@@ -8,25 +8,32 @@ import test from 'node:test';
 
 import { check, judgeReleaseSize, reviewGaps, sizeOfRelease, verdict } from '../release-brief.mjs';
 import { judgeSecretScan } from '../release-d178.mjs';
-import { handEditedFrom, handEditedSince, inRereadScope, judgeReread, judgeReviewTiming, parseReadings, versionSteps } from '../release-gaps.mjs';
+import { handEditedFrom, handEditedSince, inRereadScope, judgeReread, judgeReleaseGo, parseReadings, versionSteps } from '../release-gaps.mjs';
 
 const C39 = '1bc0fb36598bcabb1b686fb2f0565932468e3fb9';
-const rel = (started, sha = C39) => ({ id: '20261227-REL-C39-1', stage: 'REL', sha, started });
+const rel = (over = {}) => ({
+  id: '20261227-REL-C39-1', stage: 'REL', sha: C39.slice(0, 12), verdict: 'GO', blockers: 'none',
+  proof_done: '2026-12-27T01:00:00+05:30', audit_done: '2026-12-27T01:10:00+05:30', go_at: '2026-12-27T01:12:00+05:30', ...over,
+});
+const judge = (...records) => judgeReleaseGo({ records, candidate: C39 });
 
-test('C39 F1: a review that started 00:15 on a branch cut at 00:14 is not 2 h before the cut', () => {
-  const got = judgeReviewTiming({ records: [rel('2026-12-27T00:15:35+05:30')], candidate: C39, branchCreated: '2026-12-26T18:44:46Z', plannedCut: undefined });
-  assert.equal(got.ok, false);
-  assert.match(got.why, /need 120/);
+test('D260: a GO after the proofs and audits passes at once, whenever the branch was cut', () => {
+  assert.equal(judge(rel()).ok, true, judge(rel()).why);
 });
 
-test('C39: the same review passes on the branch cut again at 02:16', () => {
-  const got = judgeReviewTiming({ records: [rel('2026-12-27T00:15:35+05:30')], candidate: C39, branchCreated: '2026-12-26T20:46:00Z' });
-  assert.equal(got.ok, true);
+test('no release review of this sha is never a pass', () => {
+  assert.equal(judge().ok, false);
+  assert.equal(judge(rel({ sha: 'a'.repeat(40) })).ok, false);
 });
 
-test('no release review of this sha, or no cut time, is never a pass', () => {
-  assert.equal(judgeReviewTiming({ records: [rel('2026-12-26T12:00:00+05:30', 'a'.repeat(40))], candidate: C39, branchCreated: '2026-12-26T20:46:00Z' }).ok, false);
-  assert.equal(judgeReviewTiming({ records: [rel('2026-12-27T00:15:35+05:30')], candidate: C39 }).ok, false);
+test('a GO record without the proof, audit or blocker fields is never a pass', () => {
+  for (const key of ['go_at', 'proof_done', 'audit_done', 'blockers']) assert.equal(judge(rel({ [key]: undefined })).ok, false, key);
+});
+
+test('the newest release review decides: a later NO-GO or a GO with items removed refuses', () => {
+  const later = (verdict) => rel({ id: '20261227-REL-C39-2', verdict });
+  assert.match(judge(rel(), later('NO-GO')).why, /says NO-GO/);
+  assert.equal(judge(rel(), later('GO WITH ITEMS REMOVED')).ok, false);
 });
 
 const floors = (entries) => entries.map(([v, types]) => `  '${v}': [${types.map((t) => `'${t}'`).join(', ')}],`).join('\n');

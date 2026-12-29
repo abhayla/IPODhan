@@ -4,7 +4,7 @@
  * above every other source for dates, and a repeated exchange value releases the live-IPO hold, so the
  * record is judged here, as a whole, before any of it can be weighed: a one-day window never replaces a
  * stored window of more than one day. A correction notice arrives as a document and is not judged.
- * The BSE board walk and BSE opening-day job already take only a close-after-open pair
+ * A website's one-day window is refused for any stored row. The BSE board walk and BSE opening-day job already take only a close-after-open pair
  * (`bse-bidding-window.ts`); this covers the record write doors and every NSE reading.
  */
 import { logger } from '../utils/logger.js';
@@ -30,10 +30,14 @@ const day = (v: unknown): string | null => {
 };
 
 export function refusesOneDayWindow(source: string, incoming: BiddingWindow, stored: StoredWindow | null | undefined): boolean {
-  if (source !== 'NSE' && source !== 'BSE') return false;
+  const website = source === 'CHITTORGARH';
+  if (source !== 'NSE' && source !== 'BSE' && !website) return false;
   if (!stored || (stored.offeringType != null && !MULTI_DAY_OFFERINGS.has(String(stored.offeringType)))) return false;
   const open = day(incoming.openDate);
   if (!open || open !== day(incoming.closeDate)) return false;
+  // E-one-day-window-sets-closed: a website's one-day window is never taken for a stored row, whatever
+  // that row holds; with a blank close date it would otherwise close an IPO from its own label.
+  if (website) return true;
   const storedOpen = day(stored.openDate);
   const storedClose = day(stored.closeDate);
   return !!storedOpen && !!storedClose && storedClose > storedOpen;
@@ -53,9 +57,9 @@ export function withoutRefusedWindow<T extends object>(record: T): T {
  * closeDate makes the status updater hold UPCOMING -> OPEN and OPEN -> CLOSED, which would freeze the
  * IPO this guard protects. The daily BSE reference read reports the difference.
  */
-export function reportRefusedWindow(source: 'NSE' | 'BSE', incoming: BiddingWindow, stored: StoredWindow): void {
+export function reportRefusedWindow(source: string, incoming: BiddingWindow, stored: StoredWindow): void {
   logger.warn(
     { counter: 'one_day_window_refused', ipoId: stored.id, slug: stored.slug ?? null, source, incoming: day(incoming.openDate), storedOpen: day(stored.openDate), storedClose: day(stored.closeDate) },
-    'one-day exchange window refused: stored dates and status kept'
+    'one-day window refused: stored dates and status kept'
   );
 }

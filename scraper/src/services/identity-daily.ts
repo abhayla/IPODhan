@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { IPORepository, FieldSourcesRepository } from '@ipodhan/shared';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
-import { DEFAULT_IDENTITY_RULES, decideEarlyBind, nameSimilarity, proveKeys, type EarlyRow, type IdentityRules, type ProofReading } from '@ipodhan/shared/write-path';
+import { DEFAULT_IDENTITY_RULES, decideEarlyBind, nameSimilarity, proveKeys, sameCompanySimilarity, type EarlyRow, type IdentityRules, type ProofReading } from '@ipodhan/shared/write-path';
 import { indexBseScrips, type BseScripMaster, type BseScripRow } from '../scrapers/bse-scrip-master.js';
 import { fetchBseTrustUnits } from '../scrapers/bse-trust-units.js';
 import type { NseMasterRow } from '../scrapers/nse-equity-master.js';
@@ -296,13 +296,19 @@ export async function runEarlyRowRecorder(db: IdentityDb, rules: IdentityRules, 
     known.add(p.pageId);
     out.recorded.push(`${p.pageId}:${p.name}:${p.openDate}`);
   }
-  const bound = new Set(sqlRows<{ key: string }>(await db.execute(sql`SELECT claim_key AS key FROM identity_observations WHERE kind = 'EARLY_BIND'`)).map((r) => r.key));
+  const judged = new Map(sqlRows<{ key: string; ipoId: string | null; verdict: string | null }>(await db.execute(sql`
+    SELECT claim_key AS key, ipo_id::text AS "ipoId", payload->>'verdict' AS verdict FROM identity_observations WHERE kind = 'EARLY_BIND'`)).map((r) => [r.key, r]));
   const early: EarlyRow[] = seen.map((s) => ({ id: s.key, name: String(s.payload.name), openDate: s.payload.openDate as string, issueSize: (s.payload.issueSize as number | null) ?? null }));
   for (const e of early) {
-    if (bound.has(e.id)) continue;
-    // The exchange record of this issue: an exchange-identified row of the same name (or the row holding the page).
-    const record = rows.find((r) => r.fromExchange === true && (pageIdOfLink(r.verifierUrl as string | null) === e.id || nameSimilarity(String(r.name), e.name) >= rules['early.name_min']));
-    if (!record) continue;
+    const before = judged.get(e.id);
+    if (before && !before.verdict?.startsWith('HOLD')) continue;
+    // The exchange record of this issue: the row holding the page, else the exchange row of the closest name.
+    const exchangeRows = rows.filter((r) => r.fromExchange === true);
+    const record = exchangeRows.find((r) => pageIdOfLink(r.verifierUrl as string | null) === e.id)
+      ?? exchangeRows.map((row) => ({ row, name: sameCompanySimilarity(String(row.name), e.name) }))
+        .filter((c) => c.name >= rules['early.name_min']).sort((a, b) => b.name - a.name)[0]?.row;
+    // A held page is judged again when a different record appears.
+    if (!record || before?.ipoId === String(record.id)) continue;
     const others: EarlyRow[] = rows.filter((r) => r.id !== record.id && pageIdOfLink(r.verifierUrl as string | null) !== e.id)
       .map((r) => ({ id: `row:${String(r.id)}`, name: String(r.name), segment: r.segment as string | null, openDate: r.openDate as string | null }));
     const bind = decideEarlyBind(
@@ -310,6 +316,7 @@ export async function runEarlyRowRecorder(db: IdentityDb, rules: IdentityRules, 
       [...early, ...others], rules
     );
     const twins = rows.filter((r) => r.id !== record.id && nameSimilarity(String(r.name), String(record.name)) >= SAME_NAME).length;
+    if (before) await db.execute(sql`DELETE FROM identity_observations WHERE kind = 'EARLY_BIND' AND claim_key = ${e.id}`);
     const result = { pageId: e.id, slug: String(record.slug), verdict: bind.verdict === 'BIND' ? `BIND ${bind.id}` : `HOLD ${bind.reason}`, correct: bind.verdict === 'BIND' && bind.id === e.id, twins };
     await saveObservation(db, { kind: 'EARLY_BIND', claimKey: e.id, ipoId: String(record.id), observedOn: today, payload: { ...result, pageName: e.name } });
     out.binds.push(result);

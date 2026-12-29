@@ -138,4 +138,31 @@ describe.skipIf(!DATABASE_URL)('a one-day exchange window never replaces a longe
     await orchestrator.consolidatedUpsertIPO(bseRecord('2026-12-28', '2026-12-31'), 'BSE', 100, (await repo().findByIdUncached(IPO)) as never);
     expect(await stored()).toMatchObject({ openDate: '2026-12-28', closeDate: '2026-12-31' });
   });
+
+  // E-one-day-window-sets-closed: a website's one-day window labelled CLOSED, over a row whose close date is blank.
+  const istDay = (offset: number) => new Date(Date.now() + 330 * 60_000 + offset * 86_400_000).toISOString().slice(0, 10);
+  const websiteRecord = () => ({ ...bseRecord(istDay(-5), istDay(-5)), status: 'CLOSED' as const });
+
+  for (const [name, openDate, status] of [
+    ['two days before it opens', istDay(2), 'UPCOMING'],
+    ['while it is bidding', istDay(-1), 'OPEN'],
+  ] as const) {
+    for (const door of ['upsertIPO', 'consolidatedUpsertIPO'] as const) {
+      it(`${door}: a website one-day window does not close an IPO ${name}`, async () => {
+        await db.update(schema.ipos).set({ status, openDate, closeDate: null } as never).where(eq(schema.ipos.id, IPO));
+        for (let i = 0; i < 2; i += 1) {
+          const current = (await repo().findByIdUncached(IPO)) as never;
+          if (door === 'upsertIPO') {
+            const { upsertIPO } = await import('../../src/services/data-persister');
+            await upsertIPO(repo(), websiteRecord(), 'CHITTORGARH', current);
+          } else {
+            const { createConsolidationOrchestrator, buildConsolidationDeps } = await import('../../src/services/consolidation-factory');
+            const orchestrator = createConsolidationOrchestrator(repo(), buildConsolidationDeps(db, noRedis), noRedis as never);
+            await orchestrator.consolidatedUpsertIPO(websiteRecord(), 'CHITTORGARH', 100, current);
+          }
+        }
+        expect(await stored()).toEqual({ openDate, closeDate: null, status });
+      });
+    }
+  }
 });

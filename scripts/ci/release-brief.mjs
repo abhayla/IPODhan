@@ -5,7 +5,6 @@
 //
 //   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
 //       [--shadow] [--since <iso>] [--out dir] [--known-red <file>] --reviews <file> [--reviews <file> ...]
-//       [--planned-cut <ISO time with zone>] (needed when --ref is not a release/* branch)
 //       --tests-prod <file> --tests-candidate <file> [--last-old-tests <file>|none]
 // --tests-* the two test result lists, one per sha (D178, release-d178.mjs): {sha, listed, declared_skipped,
 //           results: [{size: desktop|phone, name, status: passed|failed|flaky|skipped|not-run}]}.
@@ -28,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExemptBody, isReverted, overlaps, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
 import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
-import { handEditedFrom, inRereadScope, judgeReread, judgeReviewTiming, parseReadings, versionSteps } from './release-gaps.mjs';
+import { handEditedFrom, inRereadScope, judgeReread, judgeReleaseGo, parseReadings, versionSteps } from './release-gaps.mjs';
 import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from './release-d178.mjs';
 import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks } from './release-picks.mjs';
 import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
@@ -233,13 +232,13 @@ export async function getWithRetry(url, options = {}, send = fetch) {
   }
 }
 
-async function api(path, { method = 'GET', body, text = false } = {}) {
+export async function api(path, { method = 'GET', body, text = false } = {}, send = fetch) {
   const res = await getWithRetry(`https://api.github.com/repos/${REPO}/${path}`, {
     method,
-    headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+    headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(120_000),
-  });
+  }, send);
   if (!res.ok) throw new Error(`GitHub ${method} ${path}: ${res.status} ${(await res.text()).slice(0, 200)}`);
   if (res.status === 204) return null;
   return text ? res.text() : res.json();
@@ -499,17 +498,12 @@ const present = (sha) => {
   }
 };
 
-async function reviewTiming(candidate, args) {
-  const name = 'Release review 2 h before the cut';
-  if (!args.reviews.length) return inputMissing(name, ['input missing: --reviews <file> (the exported review records)']);
-  // The release branch is found by its head when the caller did not name it.
-  const ref = args.ref.startsWith('release/')
-    ? args.ref
-    : (await api('git/matching-refs/heads/release/prod-')).find((r) => r.object.sha === candidate)?.ref.replace('refs/heads/', '');
-  const created = ref ? (await api(`activity?ref=refs/heads/${ref}&activity_type=branch_creation`))[0]?.timestamp : undefined;
-  if (!created && !args['planned-cut']) return inputMissing(name, [`input missing: --planned-cut <ISO time with zone> (no release/prod-* branch with a known creation time points at the candidate; --ref is ${args.ref})`]);
-  const got = judgeReviewTiming({ records: readReviews(args.reviews), candidate, branchCreated: created, plannedCut: args['planned-cut'] });
-  return check(name, got.ok ? 'PASS' : 'FAIL', [got.why]);
+const REVIEW_GO = 'Release review GO after the last proof and audit';
+
+function reviewGo(candidate, args) {
+  if (!args.reviews.length) return inputMissing(REVIEW_GO, ['input missing: --reviews <file> (the exported review records)']);
+  const got = judgeReleaseGo({ records: readReviews(args.reviews), candidate });
+  return check(REVIEW_GO, got.ok ? 'PASS' : 'FAIL', [got.why]);
 }
 
 async function currentIpos(now) {
@@ -720,7 +714,7 @@ async function main() {
       shadow: { type: 'boolean', default: false }, since: { type: 'string' }, out: { type: 'string', default: 'release-brief' },
       reviews: { type: 'string', multiple: true, default: [] }, 'known-red': { type: 'string' },
       'tests-prod': { type: 'string' }, 'tests-candidate': { type: 'string' }, 'last-old-tests': { type: 'string' },
-      'planned-cut': { type: 'string' },
+      'planned-cut': { type: 'string' }, // unused since D260; still accepted so a running release's command does not fail
     },
   });
   if (!args.candidate || !process.env.GH_TOKEN) {
@@ -755,7 +749,7 @@ async function main() {
   checks.push(await guarded('Public-site audit (audit:prod)', () => auditProd(mode.knownRed, mode.knownRedGiven)));
   checks.push(await guarded('Code tests on production and the candidate (D178)', () => codeTests(args, mode)));
   checks.push(await guarded('Rollback', () => rollback(candidate, prodSha)));
-  checks.push(await guarded('Release review 2 h before the cut', () => reviewTiming(candidate, args)));
+  checks.push(await guarded(REVIEW_GO, () => reviewGo(candidate, args)));
   checks.push(await guarded('Current IPO documents read by the new reader (D177)', () => rereads(candidate, prodSha, mode)));
   checks.push(await guarded('Value check of every value the release changes (D143)', () => values(args.out)));
   checks.push(await noGmp());
