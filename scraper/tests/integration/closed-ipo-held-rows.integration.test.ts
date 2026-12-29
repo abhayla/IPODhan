@@ -120,7 +120,10 @@ describe.skipIf(!DATABASE_URL)('closed-IPO job closes rows that hold a value', (
     await planRow('ipos', 'isin', 'SUPPLIED', 'x', 'x', ['DOC']);
     const before = await rows();
     const report = (await runJob()).wrongCloses!;
-    const mine = report.rows.filter((r) => r.slug === 'e-closed-job-held-row-fixture');
+    // The report's order follows the database collation, which differs between machines: sort here too.
+    const mine = report.rows
+      .filter((r) => r.slug === 'e-closed-job-held-row-fixture')
+      .sort((a, b) => a.field.localeCompare(b.field));
     expect(mine).toEqual([
       { slug: 'e-closed-job-held-row-fixture', field: 'ipo_valuation.price_cap', reason: 'BETTER_SOURCE_DID_NOT_ANSWER' },
       { slug: 'e-closed-job-held-row-fixture', field: 'ipos.isin', reason: 'VALUE_EMPTY' },
