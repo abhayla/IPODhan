@@ -25,6 +25,27 @@ export interface StoredCurrentQuotes {
   currentGainPercent?: number | string | null;
   /** Ex-date of a bonus or split since listing. Required, so a reader that forgets to select it fails the build. */
   shareActionExDate: string | null | undefined;
+  /** Set by `attachHeldCurrentPrices` when an admin holds the current price (requirement 1.29). */
+  heldPrice?: HeldCurrentPrice | null;
+}
+
+export interface HeldCurrentPrice {
+  price: number | string | null;
+  /** Null when the admin gave no time. */
+  asOf: Instant;
+  issuePrice: number | string | null;
+}
+
+/** An admin's price is not a quote: it has no age limit and may have no time. */
+function servedHeld(held: HeldCurrentPrice): ServedCurrentQuotes {
+  const price = num(held.price);
+  const issue = num(held.issuePrice);
+  return {
+    ...NOTHING_SERVED,
+    price,
+    asOf: price === null ? null : (toInstant(held.asOf)?.toISOString() ?? null),
+    gainPercent: price !== null && issue !== null ? Number((((price - issue) / issue) * 100).toFixed(2)) : null,
+  };
 }
 
 export interface ServedCurrentQuotes {
@@ -72,6 +93,7 @@ const NOTHING_SERVED: ServedCurrentQuotes = {
 export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined, now: Date): ServedCurrentQuotes {
   // Every reader shows the current price beside the issue price; on a new share basis that reads as a fall.
   if (shareActionInForce(row?.shareActionExDate, istDayIso(now))) return { ...NOTHING_SERVED };
+  if (row?.heldPrice) return servedHeld(row.heldPrice);
   const bseAt = row ? fresh(row.currentPriceBseAsOf, now) : null;
   const nseAt = row ? fresh(row.currentPriceNseAsOf, now) : null;
   const priceBse = bseAt ? num(row?.currentPriceBse) : null;
@@ -103,8 +125,9 @@ export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined,
 export function withServedQuotes<T extends StoredCurrentQuotes>(row: T | null, now: Date) {
   if (!row) return null;
   const q = servedCurrentQuotes(row, now);
+  const { heldPrice: _held, ...stored } = row;
   return {
-    ...row,
+    ...(stored as T),
     currentPrice: q.price,
     currentPriceBse: q.priceBse,
     currentPriceNse: q.priceNse,

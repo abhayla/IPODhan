@@ -3,6 +3,7 @@ import { BaseRepository } from '@ipodhan/shared/repositories';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { attachHeldCurrentPrices } from '@ipodhan/shared/services/held-current-price';
 import { db, ipos, listingPerformance } from '@/lib/db';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { logger } from '@/lib/logger';
@@ -46,13 +47,14 @@ async function queryIndustryPeers(sector: string, now: Date): Promise<IndustryPe
       .orderBy(desc(ipos.listingDate)),
     loadListingNotConfirmedIds(db, now, true),
   ]);
-  const rows = all.filter(({ ipo }) => !notConfirmed.has(ipo.id));
+  const listed = all.filter(({ ipo }) => !notConfirmed.has(ipo.id));
+  const rows = await attachHeldCurrentPrices(db, listed, ({ ipo }) => ipo.id);
   // One evidence read for all of them: per peer it is four queries in a row.
   const evidence = await figureEvidenceFor(db, rows.map(({ ipo }) => ipo.id));
   // Throwing keeps a list with blanked figures out of the cache.
   if ([...evidence.values()].some((e) => e.unreadable)) throw new Error('figure evidence unreadable');
   return Promise.all(
-    rows.map(async ({ ipo, listing }): Promise<IndustryPeer> => {
+    rows.map(async ({ ipo, listing, heldPrice }): Promise<IndustryPeer> => {
       const { peRatio } = await readTimeValuationFor(ipo, evidence.get(ipo.id), true);
       return {
         id: ipo.id,
@@ -63,7 +65,7 @@ async function queryIndustryPeers(sector: string, now: Date): Promise<IndustryPe
         listingDate: ipo.listingDate as string,
         peRatio,
         listingDayGain: numberOrNull(servedListingDay(listing)?.listingGainPercent),
-        currentGain: numberOrNull(servedCurrentQuotes(listing, now).gainPercent),
+        currentGain: numberOrNull(servedCurrentQuotes(listing && { ...listing, heldPrice }, now).gainPercent),
       };
     })
   );
