@@ -15,6 +15,7 @@ import {
 } from '../scrapers/bse-api-scraper.js';
 import type { LiveExchangeReading, LiveIpoTarget } from '../scheduler/live-dates-status.js';
 import type { OpeningDayPayload, OpeningDaySource, OpeningDayWriteOutcome } from '../scheduler/opening-day-discovery.js';
+import type { UnwrittenNotice } from './stated-pull-notice.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '../utils/logger.js';
 
@@ -26,6 +27,8 @@ export interface PullNoticeDeps {
   readBseDetail: (ipoNo: number) => Promise<BSEDetailRow | null>;
   /** SET status on exactly this stored row, through the OD-87 writer (admin hold, IPO lock, consolidation). */
   writeStatus: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
+  /** A stated notice that no write stored: tell the admin (once), never only a log line. */
+  alertUnwritten?: (notice: UnwrittenNotice) => Promise<void>;
   readTimeoutMs?: number;
 }
 
@@ -113,11 +116,16 @@ export async function checkPullNotice(
   const boardKey = reading.rows.BSE?.sourceKeys[0]?.keyValue;
   const ipoNo = boardKey ? Number(boardKey) : stored.bseIpoNo;
   let bseError: unknown = null;
+  let unstored: PullNoticeResult | null = null;
   if (ipoNo) {
     try {
       const detail = await withDeadline(deps.readBseDetail(ipoNo), deps.readTimeoutMs ?? 10_000);
       const stated = detail ? bseStatement(own, detail) : null;
-      if (stated) return await write('BSE', stated.status, stated.payload);
+      if (stated) {
+        const result = await write('BSE', stated.status, stated.payload);
+        if (result.outcome === 'updated') return result;
+        unstored = result;
+      }
     } catch (error) {
       bseError = error;
     }
@@ -126,13 +134,19 @@ export async function checkPullNotice(
   const nse = reading.rows.NSE;
   const status = nse ? nseNotice(nse) : null;
   if (nse && status) {
-    return write('NSE', status, {
+    const result = await write('NSE', status, {
       ...nse,
       companyName: target.companyName,
       status,
       openDate: target.openDate,
       closeDate: target.closeDate,
     });
+    if (result.outcome === 'updated') return result;
+    unstored ??= result;
+  }
+  if (unstored) {
+    await deps.alertUnwritten?.({ ipoId: target.id, companyName: target.companyName, ...unstored });
+    return unstored;
   }
   // A failed BSE read is never silent: the job's exit code carries it.
   if (bseError) throw new Error(`BSE record ${ipoNo} not read: ${errorText(bseError)}`, { cause: bseError });

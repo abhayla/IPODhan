@@ -10,13 +10,16 @@ import { asArray, type BSEDetailRow } from '../../src/scrapers/bse-api-scraper';
 import { runLiveDates } from '../../src/scheduler/live-dates-status';
 import { buildLiveDatesDeps } from '../../src/scheduler/live-dates-wiring';
 import { computeIpoIdentitySlug } from '../../src/services/data-persister';
+import { createConsolidationService } from '../../src/services/consolidation-factory';
+import { FieldSourcesRepository, getRedisClient } from '@ipodhan/shared';
+import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 
 /**
  * W1-09 (requirement 1.9) on Postgres: the live dates step with its production collaborators. BSE's recorded answers
  * change a stored OPEN IPO that has left the board to POSTPONED / WITHDRAWN; an admin-held status is kept.
  */
 // Production writes a source row for every saved value; the flag is read at import, so it is set first.
-vi.hoisted(() => { process.env.ENABLE_SOURCE_TRACKING = 'true'; });
+vi.hoisted(() => { Object.assign(process.env, { ENABLE_SOURCE_TRACKING: 'true', ENABLE_DATA_CONSOLIDATION: 'true', CONSOLIDATION_PERCENTAGE: '100' }); });
 const DATABASE_URL = process.env.DATABASE_URL;
 
 const CASES = [
@@ -56,12 +59,12 @@ async function seedOpen(c: (typeof CASES)[number]): Promise<string> {
 }
 
 /** 11:00 IST on the day the issues were to open; the BSE board no longer lists them. */
-const run = () => {
+const run = (nseList: unknown[] = []) => {
   vi.stubGlobal('fetch', vi.fn(async (u: string) => {
     const no = /GetMkt_ISSUE_BBS_IPO\/w\?IPO_NO=(\d+)/.exec(String(u))?.[1];
     return new Response(JSON.stringify(no ? { IPONO_0: [recorded(Number(no))] } : {}), { status: 200 });
   }));
-  return runLiveDates({ ...buildLiveDatesDeps(), fetchNseList: async () => [], fetchBseList: async () => [] }, new Date('2026-06-23T05:30:00Z'));
+  return runLiveDates({ ...buildLiveDatesDeps(), fetchNseList: async () => nseList as never, fetchBseList: async () => [] }, new Date('2026-06-23T05:30:00Z'));
 };
 
 const stored = async (id: string) => (await db!.select().from(schema.ipos).where(eq(schema.ipos.id, id)))[0];
@@ -86,6 +89,37 @@ describe.skipIf(!DATABASE_URL)('exchange pull notice in the live dates step (W1-
     expect([row.openDate, row.closeDate, row.companyName]).toEqual([c.open, '2026-07-02', c.name]);
     const prov = await db!.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, id));
     expect(prov.filter((p) => p.fieldName === 'status').map((p) => p.source)).toEqual(['BSE']);
+  });
+
+  // The normal opening-day path: a dual-listed mainboard row whose OPEN came from the NSE list, which ranks above BSE.
+  const nseRow = (c: (typeof CASES)[number], suffix = '') => ({
+    companyName: c.name + suffix, status: 'OPEN', openDate: c.open, closeDate: '2026-07-02', symbol: c.symbol,
+    segment: 'MAINBOARD', listingExchange: 'NSE', offeringType: 'IPO', sourceKeys: [],
+  });
+  async function seedNseOpen(c: (typeof CASES)[number]): Promise<string> {
+    const id = await seedOpen(c);
+    await db!.update(schema.ipos).set({ segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'] }).where(eq(schema.ipos.id, id));
+    await db!.insert(schema.fieldSources).values({ ipoId: id, tableName: 'ipos', fieldName: 'status', source: 'NSE' } as never);
+    return id;
+  }
+  const statusSource = async (id: string) =>
+    (await db!.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, id))).filter((p) => p.fieldName === 'status').map((p) => p.source);
+
+  it.each([CASES[0], CASES[2]])('$ipoNo: BSE states $status, the NSE list still shows it: $status, and stays so', async (c) => {
+    const id = await seedNseOpen(c);
+    expect((await run([nseRow(c)])).failures.join(' | ')).toBe('');
+    expect((await stored(id)).status).toBe(c.status);
+    expect(await statusSource(id)).toEqual(['BSE']);
+    // A later ordinary job consolidating the NSE list's OPEN keeps the stated status.
+    const consolidation = createConsolidationService({
+      fieldSourcesRepository: new FieldSourcesRepository(db as never, getRedisClient()),
+      dataConflictsRepository: new DataConflictsRepository(db as never, getRedisClient()),
+    } as never);
+    const later = await consolidation.consolidateIPOData({
+      ipoId: id, tableName: 'ipos', source: 'NSE', confidence: 100, offeringType: 'IPO',
+      incomingData: { status: 'OPEN' }, existingData: await stored(id),
+    } as never);
+    expect(later.fieldResults.find((r) => r.fieldName === 'status')?.finalValue).toBe(c.status);
   });
 
   it('an admin-held status is kept', async () => {

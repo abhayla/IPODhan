@@ -33,6 +33,7 @@ import { invalidateIPOCaches } from '../services/cache-invalidator.js';
 import { fetchCurrentIssueList } from '../scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail } from '../scrapers/bse-api-scraper.js';
 import { checkPullNotice, type PullNoticeDeps } from '../services/exchange-pull-notice.js';
+import { alertUnwrittenNotice } from '../services/stated-pull-notice.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 import { createOpeningDayWriter, createProvenanceRecorder, openingDayIdentity } from './opening-day-discovery.js';
@@ -108,7 +109,9 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
     storedKeys: async (ipoId) =>
       (await db.select({ bseIpoNo: ipos.bseIpoNo, symbol: ipos.symbol }).from(ipos).where(eq(ipos.id, ipoId)))[0] ?? { bseIpoNo: null, symbol: null },
     readBseDetail: fetchBSEDetail,
-    writeStatus: (source, payload, ipoId) => write(source, payload, { fields: ['status'], mayWrite: (row) => row.id === ipoId }),
+    writeStatus: (source, payload, ipoId) =>
+      write(source, payload, { fields: ['status'], mayWrite: (row) => row.id === ipoId, statedPullNotice: true }),
+    alertUnwritten: (notice) => alertUnwrittenNotice(notice, { send: sendOwnerAlert, ...redisClaims(redis as never) }),
   };
   return {
     loadTargets: loadOpenTargets,

@@ -316,6 +316,8 @@ export interface OpeningDayWriteOptions {
   mayWrite?: (existing: { id: string }) => boolean;
   /** Requirement 1.8: the record matched by exchange code, so it outranks a Chittorgarh date on an open IPO. */
   exchangeDatesReplaceWebsite?: boolean;
+  /** Requirement 1.9: the status is one an exchange states in its own notice about this IPO. */
+  statedPullNotice?: boolean;
 }
 
 /** The identity claim one list row makes, as handed to `resolveIpoRow`. */
@@ -429,6 +431,7 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         incomingData: Object.fromEntries(fields.map((f) => [f, (payload as any)[f]])),
         source,
         ...(options.exchangeDatesReplaceWebsite ? { exchangeDatesReplaceWebsite: true } : {}),
+        ...(options.statedPullNotice ? { statedPullNotice: true } : {}),
         existingData: existing
           ? Object.fromEntries([...OPENING_DAY_FIELDS, 'offeringType', 'segment'].map((f) => [f, existing[f]]))
           : undefined,
