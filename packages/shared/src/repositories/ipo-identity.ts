@@ -42,7 +42,7 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
-import { decideEarlyJoin } from '../write-path/identity/early-row';
+import { decideEarlyJoin, EARLY_HOLD_MARK } from '../write-path/identity/early-row';
 import { foldCompanyIdentity } from '../utils/company-identity-fold';
 import {
   stripIdentityNameDecoration,
@@ -504,7 +504,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
   const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
   if (typeof repo.loadEarlyJoinInput !== 'function') return null;
 
-  const { rows, rules } = await repo.loadEarlyJoinInput(exchange);
+  const { rows, rules, decided } = await repo.loadEarlyJoinInput(exchange, identity.slug);
   const candidates = rows.filter((r) => !cinContradiction(cin, r.cin));
   const decision = decideEarlyJoin(
     {
@@ -517,7 +517,8 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
       issueSize: null,
     },
     candidates,
-    rules
+    rules,
+    decided
   );
   if (decision.verdict === 'NONE') return null;
   if (decision.verdict === 'BIND') {
@@ -536,7 +537,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
     openDate: toCalendarDateString(identity.openDate ?? null),
     priceRangeMin: identity.priceRangeMin ?? null,
   };
-  const reason = `${exchange} record may be the early page ${held[0].slug}: ${decision.reason}`;
+  const reason = `${exchange} record${EARLY_HOLD_MARK}${held[0].slug}: ${decision.reason}`;
   logger.warn({ incoming, exchange, candidates: held.map((c) => c.slug), reason: decision.reason }, '[OD-256] exchange record held, not joined to an early page and not created');
   await repo.recordEarlyJoinHold?.(incoming, held, reason, identity.holdOrigin);
   throw new IdentityHeldForReviewError(
@@ -769,7 +770,7 @@ async function resolveIpoRowVisibleOrHidden(
   const db = keys.length > 0 ? sourceKeyDb(ipoRepository) : null;
   if (!db) {
     const ordered = await resolveIpoRowByOrderWithTier(ipoRepository, rawIdentity);
-    return closingJoinHold(ipoRepository, ordered.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, ordered));
+    return closingJoinHold(ipoRepository, rawIdentity, ordered.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, ordered));
   }
 
   const byKey = await resolveBySourceKeys(db, rawIdentity, keys);
@@ -845,11 +846,15 @@ async function resolveIpoRowVisibleOrHidden(
       throw heldError(rawIdentity, row, plan.reason ?? 'key_contradiction on a fallback bind');
     }
   }
-  return closingJoinHold(ipoRepository, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
+  return closingJoinHold(ipoRepository, rawIdentity, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
 }
 
-async function closingJoinHold<T>(ipoRepository: IPORepository, joinedSlug: string | undefined, row: T): Promise<T> {
-  if (joinedSlug) await (ipoRepository as { closeEarlyJoinHolds?: (slug: string) => Promise<void> }).closeEarlyJoinHolds?.(joinedSlug);
+/** Any tier may settle a held exchange record (the prefix-name step too), not only the early join. */
+async function closingJoinHold<T>(ipoRepository: IPORepository, identity: IpoIdentity, joinedSlug: string | undefined, row: T): Promise<T> {
+  const exchangeRecord = process.env.ENABLE_EARLY_PAGE_JOIN === 'true'
+    && (identity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE');
+  const slug = joinedSlug ?? (exchangeRecord && row ? identity.slug : undefined);
+  if (slug) await (ipoRepository as { closeEarlyJoinHolds?: (slug: string) => Promise<void> }).closeEarlyJoinHolds?.(slug);
   return row;
 }
 

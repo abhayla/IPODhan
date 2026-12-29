@@ -63,10 +63,19 @@ export type EarlyJoin =
   | { verdict: 'BIND'; id: string }
   | { verdict: 'HOLD'; reason: string; ids: string[] };
 
+/** Written into the reason of every early-page hold; the admin screen and the join read it back. */
+export const EARLY_HOLD_MARK = ' may be the early page ';
+
+/** What the admin said about a held record: it IS that page, and / or it is NOT these pages. */
+export interface EarlyDecision { sameAs: string | null; notIds: readonly string[] }
+
 const equalKnown = (a: unknown, b: unknown) => a != null && a !== '' && a === b;
 
 /** OD-255 / OD-256: join the early row, hold for review, or leave the record to the ordinary path. */
-export function decideEarlyJoin(record: Omit<EarlyRow, 'id'>, rows: readonly JoinRow[], r: IdentityRules): EarlyJoin {
+export function decideEarlyJoin(record: Omit<EarlyRow, 'id'>, all: readonly JoinRow[], r: IdentityRules, decided?: EarlyDecision): EarlyJoin {
+  // The person's answer outranks the name, band and date tests; a page no longer joinable is judged as usual.
+  if (decided?.sameAs && all.some((row) => row.id === decided.sameAs)) return { verdict: 'BIND', id: decided.sameAs };
+  const rows = decided ? all.filter((row) => !decided.notIds.includes(row.id)) : all;
   const ranked = rows
     .map((row) => ({ row, name: sameCompanySimilarity(record.name, row.name) }))
     .filter((c) => c.name >= r['early.name_min'])

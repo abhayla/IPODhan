@@ -38,4 +38,14 @@ describe('early page join decision (OD-255 / OD-256)', () => {
     expect(sameCompanySimilarity(balaji.name, 'Shri Ram Foods')).toBeLessThan(R['early.name_min']);
     expect(decideEarlyJoin(balaji, rows, R)).toMatchObject({ verdict: 'HOLD', reason: 'NOT_AHEAD' });
   });
+
+  it('follows the admin answer: same company joins that page, different company never does (row E-early-join-hold-release)', () => {
+    const other = { ...record, priceMax: 140 };
+    const pages = [row('t', 'Transline Technologies')];
+    expect(decideEarlyJoin(other, pages, R, { sameAs: 't', notIds: [] })).toEqual({ verdict: 'BIND', id: 't' });
+    expect(decideEarlyJoin(other, pages, R, { sameAs: null, notIds: ['t'] })).toEqual({ verdict: 'NONE' });
+    expect(decideEarlyJoin(record, [row('k', 'Kamal Foods')], R, { sameAs: null, notIds: ['k'] })).toEqual({ verdict: 'NONE' });
+    // A page that is no longer joinable (hidden, withdrawn) is judged as before.
+    expect(decideEarlyJoin(other, pages, R, { sameAs: 'gone', notIds: [] })).toMatchObject({ verdict: 'HOLD' });
+  });
 });

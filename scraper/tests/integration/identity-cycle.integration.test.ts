@@ -266,4 +266,13 @@ describe('early-row recorder judges the right company (requirement 1.18)', () =>
     await add('midt-e18-own', 'Midtransline Technologies Limited', 'MIDTTRAN');
     expect((await run()).binds.filter((b) => b.pageId === '939777')).toMatchObject([{ slug: 'midt-e18-own' }]);
   });
+
+  it('does not count a look-alike as correct, and judges again when the right record arrives (row E-early-join-hold-release)', async () => {
+    await clear();
+    await add('midt-e18-like', 'Midtransline Technologies Exports', 'MIDTLIKE');
+    const mine = async () => (await run()).binds.filter((b) => b.pageId === '939777');
+    expect(await mine()).toMatchObject([{ slug: 'midt-e18-like', correct: null }]);
+    await add('midt-e18-own', 'Midtransline Technologies Limited', 'MIDTTRAN');
+    expect(await mine()).toMatchObject([{ slug: 'midt-e18-own', correct: true }]);
+  });
 });

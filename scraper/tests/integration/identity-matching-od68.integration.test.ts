@@ -6,6 +6,8 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository, resolveIpoRow, IdentityHeldForReviewError } from '@ipodhan/shared';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { generateIPOSlug } from '@ipodhan/shared/utils/slug';
+import { DEFAULT_IDENTITY_RULES } from '@ipodhan/shared/write-path';
+import { syncHolds } from '../../src/services/identity-holds-job.js';
 import { normalizeIdentityCompanyName } from '../../../packages/shared/src/utils/identity-decoration';
 
 /**
@@ -362,6 +364,31 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
     await db!.execute(sql`UPDATE ipos SET status = 'LISTED' WHERE id::text LIKE ${PREFIX + '%'}`);
     expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE', openDate: moved }))).toBe('not joined');
+  });
+
+  const holdState = async () => ((await db!.execute(sql`SELECT DISTINCT state FROM identity_holds WHERE reason LIKE '% may be the early page %'`)) as unknown as { rows: { state: string }[] }).rows.map((r) => r.state);
+  const listHeld = () => syncHolds(db as never, DEFAULT_IDENTITY_RULES);
+  const decide = (outcome: 'same' | 'different') => db!.execute(sql`
+    UPDATE identity_holds SET state = 'DECIDED', closed_at = now(),
+           claim = claim || jsonb_build_object('decision', jsonb_build_object('outcome', ${outcome}::text, 'ipoId', ${PREFIX + '000000000001'}::text))
+     WHERE state = 'OPEN' AND reason LIKE '% may be the early page %'`);
+
+  it.each([['same', 'joined Shriram Food'], ['different', 'not joined']] as const)('follows an admin answer of %s company on the next run', async (answer, expected) => {
+    await seed(1, 'Shriram Food', 'SME');
+    const next = () => arrive('Shriram Food Industry Limited', { min: 130, max: 140, openDate: moved });
+    expect(await outcome(next())).toBe('held');
+    await listHeld();
+    await decide(answer);
+    expect(await outcome(next())).toBe(expected);
+  });
+
+  it('closes the hold when the record later joins through the older prefix-name step', async () => {
+    await seed(1, 'Shriram Food', 'SME');
+    expect(await outcome(arrive('Shriram Food Industry Limited', { min: 130, max: 140, openDate: moved }))).toBe('held');
+    await listHeld();
+    expect(await holdState()).toEqual(['OPEN']);
+    expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('joined Shriram Food');
+    expect(await holdState()).toEqual(['RESOLVED']);
   });
 
   it('joins the BSE record to a page the NSE record already joined', async () => {

@@ -70,8 +70,9 @@ test('join counts separate right, wrong, held and double pages', () => {
     { verdict: 'BIND a', correct: true, twins: 0 },
     { verdict: 'BIND b', correct: false, twins: 1 },
     { verdict: 'HOLD two_candidates', correct: false, twins: 0 },
+    { verdict: 'BIND c', correct: null, twins: 0 },
   ]);
-  assert.deepEqual(counts, { total: 3, right: 1, wrong: 1, held: 1, double: 1 });
+  assert.deepEqual(counts, { total: 4, right: 1, wrong: 1, unproven: 1, held: 1, double: 1 });
 });
 
 test('a connection string in an error is not printed', () => {

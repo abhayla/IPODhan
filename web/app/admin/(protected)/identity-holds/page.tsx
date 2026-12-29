@@ -2,7 +2,8 @@
 
 /**
  * /admin/identity-holds (OD-256): every record the system could not tie to one IPO, with its age, until a person
- * decides it or it resolves itself. Deciding closes the claim; it changes no IPO value.
+ * decides it or it resolves itself. Deciding closes the claim; it changes no IPO value. An early-page claim is
+ * answered with "same company" or "different company", which the next run follows.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { adminFetch, adminGet } from '@/lib/admin/admin-api-client';
@@ -80,8 +81,22 @@ export default function AdminIdentityHoldsPage() {
             <p className="text-gray-400 text-xs">First seen {IST.format(new Date(h.firstSeenAt))} IST · last seen {IST.format(new Date(h.lastSeenAt))} IST{h.escalated ? ' · announced' : ''}</p>
             <textarea aria-label={`Decision note for ${h.company}`} className={`${input} py-2 min-h-20`} placeholder={`What you decided (at least ${noteMin} characters)`}
               value={notes[h.id] ?? ''} onChange={(e) => setNotes({ ...notes, [h.id]: e.target.value })} />
-            <button type="button" disabled={busy || (notes[h.id] ?? '').trim().length < noteMin} className={`${btn} w-full sm:w-auto bg-green-600 text-white disabled:opacity-40`}
-              onClick={() => void post({ action: 'decide', id: h.id, note: notes[h.id] }, `Closed the claim for ${h.company}.`)}>Mark decided</button>
+            {h.earlyPages ? (
+              <div className="space-y-2">
+                <p className="text-gray-400">Same company: the record joins that page on the next run. Different company: it is never joined to these pages.</p>
+                <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                  {h.earlyPages.map((p) => (
+                    <button key={p.id} type="button" disabled={busy || (notes[h.id] ?? '').trim().length < noteMin} className={`${btn} py-2 w-full sm:w-auto break-words bg-green-600 text-white disabled:opacity-40`}
+                      onClick={() => void post({ action: 'decide', id: h.id, note: notes[h.id], outcome: 'same', ipoId: p.id }, `${h.company} will join ${p.name}.`)}>Same company as {p.name}</button>
+                  ))}
+                  <button type="button" disabled={busy || (notes[h.id] ?? '').trim().length < noteMin} className={`${btn} py-2 w-full sm:w-auto bg-blue-600 text-white disabled:opacity-40`}
+                    onClick={() => void post({ action: 'decide', id: h.id, note: notes[h.id], outcome: 'different' }, `${h.company} is kept apart from ${h.earlyPages!.length === 1 ? 'that page' : 'those pages'}.`)}>Different company</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" disabled={busy || (notes[h.id] ?? '').trim().length < noteMin} className={`${btn} w-full sm:w-auto bg-green-600 text-white disabled:opacity-40`}
+                onClick={() => void post({ action: 'decide', id: h.id, note: notes[h.id] }, `Closed the claim for ${h.company}.`)}>Mark decided</button>
+            )}
           </article>
         ))}
       </section>
