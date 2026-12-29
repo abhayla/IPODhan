@@ -22,9 +22,13 @@ export interface ListingDayCandidate extends ListingDayIpo {
   storedSource: string | null;
   storedListingPrice: number | null;
   storedOpen: string | null;
-  /** An admin set or emptied the listing price: the daily files never write over it. */
+  /** An admin set or emptied the listing price: only the own exchange's daily file replaces it (D233). */
   adminHeld?: boolean;
+  /** An admin locked the IPO: the daily file writes its listing price and its blank day figures, nothing else (D233). */
+  ipoLocked?: boolean;
   storedClose?: string | null;
+  storedHigh?: string | null;
+  storedLow?: string | null;
   /** The exchange whose daily file wrote the stored listing price; null when no daily file has. */
   fileConfirmedBy?: string | null;
   /** The stored close was saved by a read other than a daily file (or an admin). */
@@ -38,11 +42,17 @@ export interface ListingDayCandidate extends ListingDayIpo {
   movedFrom?: string;
 }
 
+export interface ListingDayWritten {
+  open: boolean;
+  close: boolean;
+}
+
 export type ListingDayPrice = Extract<ListingDayDecision, { kind: 'price' }>;
 
 export interface ListingDayStepDeps {
   fetchFile: (exchange: Exchange, isoDay: string) => Promise<DailyFileRead>;
-  write: (candidate: ListingDayCandidate, price: ListingDayPrice) => Promise<void>;
+  /** Says which figures now hold the file's values; nothing returned means both (a dry run). */
+  write: (candidate: ListingDayCandidate, price: ListingDayPrice) => Promise<ListingDayWritten | void>;
   /** IST calendar day; no first trading day is looked for after it. */
   today?: string;
 }
@@ -68,29 +78,35 @@ const statedOwnExchange = (c: ListingDayCandidate): Exchange | null =>
   c.designatedExchange || c.listingExchanges?.length ? exchangeOrder(c)[0] : null;
 
 function awaitsDailyFile(c: ListingDayCandidate): boolean {
-  if (c.adminHeld) return !(Number(c.storedClose) > 0) || !!c.closeUnconfirmed;
-  if (c.storedSource === 'MANUAL' && Number(c.storedListingPrice) > 0) return false;
   const own = statedOwnExchange(c);
-  const confirmed = !!c.fileConfirmedBy && (!own || c.fileConfirmedBy === own) && !c.closeUnconfirmed;
-  return !(Number(c.storedOpen) > 0) || !confirmed;
+  const priceConfirmed = !!c.fileConfirmedBy && (!own || c.fileConfirmedBy === own) && Number(c.storedOpen) > 0;
+  // A blank close is read again: a write may have failed after the price was saved.
+  const closeBlank = !(Number(c.storedClose) > 0);
+  // A lock protects stored values, not blanks.
+  if (c.ipoLocked) return !priceConfirmed || closeBlank || !(Number(c.storedHigh) > 0) || !(Number(c.storedLow) > 0);
+  if (c.adminHeld) return !priceConfirmed || closeBlank || !!c.closeUnconfirmed;
+  if (c.storedSource === 'MANUAL' && Number(c.storedListingPrice) > 0 && !c.fileConfirmedBy) return false;
+  return !priceConfirmed || closeBlank || !!c.closeUnconfirmed;
 }
 
 /** A stored figure is replaced only by the own exchange's file; a blank one may be filled from either. */
 function replacesFromOtherExchange(c: ListingDayCandidate, price: ListingDayPrice): boolean {
   const own = statedOwnExchange(c);
-  return !!own && price.exchange !== own && Number(c.adminHeld ? c.storedClose : c.storedOpen) > 0;
+  const storedPrice = Number(c.storedOpen) > 0 || (!!c.ipoLocked && Number(c.storedListingPrice) > 0);
+  return !!own && price.exchange !== own && (!!c.adminHeld || storedPrice);
 }
 
-function changeLine(c: ListingDayCandidate, price: ListingDayPrice): string | null {
-  const parts = ([['open', c.adminHeld ? null : c.storedOpen, price.open], ['close', c.storedClose, price.close]] as const)
-    .filter(([, stored, value]) => Number(stored) > 0 && Number(stored) !== value)
+function changeLine(c: ListingDayCandidate, price: ListingDayPrice, written: ListingDayWritten): string | null {
+  const storedPrice = Number(c.storedOpen) > 0 ? c.storedOpen : c.adminHeld || c.ipoLocked ? c.storedListingPrice : null;
+  const parts = ([['open', storedPrice, price.open, written.open], ['close', c.storedClose, price.close, written.close]] as const)
+    .filter(([, stored, value, saved]) => saved && Number(stored) > 0 && Number(stored) !== value)
     .map(([name, stored, value]) => `${name} ${Number(stored)} -> ${value}`);
   return parts.length > 0 ? `${c.slug} ${parts.join(', ')} (${price.exchange})` : null;
 }
 
 /**
- * `windowDays` null = every listed date (repair). An admin's price is never read over; an admin-held row is read
- * only for the day's high, low and close.
+ * `windowDays` null = every listed date (repair). A row an admin holds or locked is read until its own exchange's file
+ * has confirmed the listing price (D233).
  */
 export function selectListingDayCandidates(rows: ListingDayCandidate[], today: string, windowDays: number | null): ListingDayCandidate[] {
   const from = windowDays === null ? '' : new Date(Date.parse(`${today}T00:00:00Z`) - windowDays * 86_400_000).toISOString().slice(0, 10);
@@ -149,9 +165,10 @@ export async function runListingDayPrices(candidates: ListingDayCandidate[], dep
       summary.otherExchange.push(c.slug);
       return false;
     }
-    await deps.write(c, price);
+    const written = ((await deps.write(c, price)) as ListingDayWritten | undefined) ?? { open: true, close: true };
+    if (!written.open && !written.close) return true;
     summary.written.push(c.slug);
-    const change = changeLine(c, price);
+    const change = changeLine(c, price, written);
     if (change) summary.changed.push(change);
     return true;
   };
