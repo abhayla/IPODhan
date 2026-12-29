@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
-# Fires one staging window deploy from the VPS's own root crontab.
+# Asks, from the VPS's own root crontab every 10 minutes, whether staging should
+# deploy main now, and dispatches deploy-linux.yml if it should (D163, rule
+# .claude/rules/staging-deploy-cadence.md).
 #
-# Why this exists (owner standing rule 2026-09-16, "staging deploys in
-# windows, not per merge"): GitHub's `schedule` trigger was measured
-# unreliable on this repo's Actions setup (see .github/workflows/
-# deploy-linux.yml header, slice s17 -> s20 history) - it never fired.
-# The reliable timer is the box's own crontab, already used for
-# scripts/scraper-wake.sh (item 7 slice 1, #660) and the vps-*-cron.sh
-# family. This script is that timer's payload: it asks GitHub to run
-# deploy-linux.yml with mode=window, then gets out of the way. It never
-# waits for the run - the workflow's own decide/deploy jobs, Notifier
-# alert-on-failure step and DEPLOYED_SHA file are the source of truth for
-# whether the deploy actually happened.
+# The answer comes from scripts/deploy/staging-due.mjs: main quiet for 20
+# minutes, no release proof running or held, no live data run, no deploy queued
+# or running, box not loaded. The timer is the box's crontab because GitHub's
+# `schedule` trigger was measured never to fire on this repo (see the header of
+# .github/workflows/deploy-linux.yml). It never waits for the dispatched run.
 #
-# Runs as root on the VPS via cron. Requires `gh` on PATH, already
-# authenticated as abhayla (the same identity the deploy runner itself
-# uses to talk to GitHub).
+# Runs as root on the VPS via cron. Requires `gh` (authenticated) and `node`.
 #
 # Usage:
-#   staging-window-deploy.sh            # dispatch for real
+#   staging-window-deploy.sh            # decide, and dispatch if due
 #   staging-window-deploy.sh --dry-run  # print the exact gh command, exit 0
 
 set -euo pipefail
 
+# Cron runs with a minimal PATH and none of the notifier variables (same as scraper-wake.sh).
+PATH="${PATH:-/usr/bin:/bin}:/usr/local/bin:/usr/local/sbin:/snap/bin"
+export PATH
+
 LOG_FILE="${STAGING_WINDOW_LOG:-/var/log/ipodhan-staging-window.log}"
 REPO="${STAGING_WINDOW_REPO:-abhayla/IPODhan}"
 GH_BIN="${GH_BIN:-gh}"
+DUE_SCRIPT="${STAGING_DUE_SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deploy/staging-due.mjs}"
 
 DRY_RUN=0
 for arg in "$@"; do
@@ -53,7 +52,21 @@ log() {
 
 notify_failure() {
   local reason="$1"
-  if [ -z "${NOTIFIER_URL:-}" ] || [ -z "${NOTIFIER_KEY:-}" ]; then
+  if [ -z "${NOTIFIER_KEY:-}" ]; then
+    local env_file="${NOTIFIER_ENV:-/root/notifier/.env}"
+    [ -f "$env_file" ] || env_file="${DEPLOY_GLOBAL_ENV:-/root/Abhay/GLOBAL.env}"
+    if [ -f "$env_file" ]; then
+      set +u
+      set -a
+      # shellcheck disable=SC1090
+      . "$env_file" || log "WARNING: could not read $env_file"
+      set +a
+      set -u
+    fi
+    NOTIFIER_KEY="${NOTIFIER_KEY_IPODHAN:-}"
+  fi
+  NOTIFIER_URL="${NOTIFIER_URL:-http://127.0.0.1:3300}"
+  if [ -z "${NOTIFIER_KEY:-}" ]; then
     log "WARNING: NOTIFIER_URL/NOTIFIER_KEY not set - cannot page the owner about a failed window dispatch (see runner .env setup in GLOBAL.md section 2)."
     return 0
   fi
@@ -68,9 +81,22 @@ notify_failure() {
     -H 'Content-Type: application/json' \
     -H "X-Api-Key: ${NOTIFIER_KEY}" \
     --max-time 5 \
-    -d "{\"project\":\"ipodhan\",\"severity\":\"P2\",\"title\":\"staging window dispatch failed\",\"body\":${body},\"type\":\"deploy\",\"dedupeKey\":\"staging-window-deploy-failed-$(date -u '+%Y-%m-%dT%H:%M')\"}" 2>/dev/null || echo "curl-failed")"
+    -d "{\"project\":\"ipodhan\",\"severity\":\"P2\",\"title\":\"staging window dispatch failed\",\"body\":${body},\"type\":\"deploy\",\"dedupeKey\":\"staging-window-deploy-failed-$(date -u '+%Y-%m-%dT%H')\"}" 2>/dev/null || echo "curl-failed")"
   log "Notifier /notify HTTP status: $response"
 }
+
+# Exit 0 with a "DUE:" line = due, exit 1 with a "NOT DUE:" line = not due. Anything else, including a
+# silent or crashed check, could not decide: held, and the owner is told once an hour.
+due_rc=0
+due_out="$(node "$DUE_SCRIPT" 2>&1)" || due_rc=$?
+log "${due_out:-no output from the due check}"
+if [ "$due_rc" -eq 1 ] && grep -q '^NOT DUE:' <<<"$due_out"; then
+  exit 0
+elif [ "$due_rc" -ne 0 ] || ! grep -q '^DUE:' <<<"$due_out"; then
+  notify_failure "the staging due check could not decide (exit $due_rc) - see $LOG_FILE"
+  [ "$due_rc" -gt 1 ] || due_rc=2
+  exit "$due_rc"
+fi
 
 log "dispatching: ${GH_CMD[*]}"
 if "${GH_CMD[@]}" >>"$LOG_FILE" 2>&1; then

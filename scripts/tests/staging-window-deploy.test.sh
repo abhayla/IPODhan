@@ -71,6 +71,64 @@ STUB
 chmod +x "$TMP/bin/gh"
 
 STUB_LOG="$TMP/stub-gh-calls.log"
+# The due check is stubbed here; its own rules are tested in staging-due.test.mjs.
+cat > "$TMP/due.mjs" <<'DUE'
+const rc = process.env.STUB_DUE_RC ?? '0';
+if (!process.env.STUB_DUE_SILENT) console.log(`${rc === '0' ? 'DUE' : 'NOT DUE'}: STUB-DUE rc=${rc}`);
+process.exit(Number(process.env.STUB_DUE_RC ?? '0'));
+DUE
+export STAGING_DUE_SCRIPT="$TMP/due.mjs"
+
+# --- not due: exit 0, nothing dispatched, the reason logged ---
+: > "$STUB_LOG"
+if PATH="$TMP/bin:$PATH" STUB_GH_LOG="$STUB_LOG" STUB_DUE_RC=1 STAGING_WINDOW_LOG="$TMP/notdue.log" bash "$SCRIPT" \
+  && [ ! -s "$STUB_LOG" ] && grep -qF "STUB-DUE rc=1" "$TMP/notdue.log"; then
+  echo "PASS: not due dispatches nothing and logs the reason"
+else
+  echo "FAIL: not due still dispatched, failed, or logged no reason" >&2
+  FAILED=1
+fi
+
+# --- exit 0 or 1 without a verdict line is not an answer (a silent or crashed check) ---
+for rc in 0 1; do
+  : > "$STUB_LOG"
+  if PATH="$TMP/bin:$PATH" STUB_GH_LOG="$STUB_LOG" STUB_DUE_RC="$rc" STUB_DUE_SILENT=1 STAGING_WINDOW_LOG="$TMP/silent$rc.log" bash "$SCRIPT"; then
+    echo "FAIL: a due check that exits $rc with no verdict must exit non-zero" >&2
+    FAILED=1
+  elif [ -s "$STUB_LOG" ]; then
+    echo "FAIL: dispatched on a due check that exited $rc with no verdict" >&2
+    FAILED=1
+  else
+    echo "PASS: exit $rc with no verdict holds the deploy"
+  fi
+done
+
+# --- the real due check, run the way cron runs it: through the current-staging symlink ---
+ln -s "$REPO_ROOT" "$TMP/current-staging"
+: > "$STUB_LOG"
+env -u STAGING_DUE_SCRIPT PATH="$TMP/bin:$PATH" STUB_GH_LOG="$STUB_LOG" STUB_GH_FAIL=1 STAGING_WINDOW_LOG="$TMP/symlink.log" \
+  bash "$TMP/current-staging/scripts/ops/staging-window-deploy.sh"
+if grep -qF "cannot decide" "$TMP/symlink.log" && ! grep -qF "workflow run" "$STUB_LOG"; then
+  echo "PASS: through a symlink the real due check runs and nothing is dispatched when it cannot read"
+else
+  echo "FAIL: through a symlink the real due check did not decide" >&2
+  cat "$TMP/symlink.log" >&2
+  FAILED=1
+fi
+
+# --- cannot decide: held, non-zero ---
+: > "$STUB_LOG"
+if PATH="$TMP/bin:$PATH" STUB_GH_LOG="$STUB_LOG" STUB_DUE_RC=2 STAGING_WINDOW_LOG="$TMP/undecided.log" bash "$SCRIPT"; then
+  echo "FAIL: a due check that could not decide must exit non-zero" >&2
+  FAILED=1
+elif [ -s "$STUB_LOG" ]; then
+  echo "FAIL: dispatched although the due check could not decide" >&2
+  FAILED=1
+else
+  echo "PASS: cannot decide holds the deploy and exits non-zero"
+fi
+
+: > "$STUB_LOG"
 REAL_LOG="$TMP/real-window.log"
 : > "$STUB_LOG"
 if PATH="$TMP/bin:$PATH" STUB_GH_LOG="$STUB_LOG" STAGING_WINDOW_LOG="$REAL_LOG" bash "$SCRIPT"; then
