@@ -131,7 +131,8 @@ export function listingDayQuoteWriter(redis: Redis) {
       const gain = q.issuePrice ? listingGain(price, q.issuePrice) : null;
       const figures = {
         ...(open
-          ? { listingPrice: price, listingOpenPrice: price.toFixed(2), listingGainPercent: gain === null ? null : gain.toFixed(2), ...(q.issuePrice ? { issuePrice: q.issuePrice } : {}) }
+          // A MANUAL row with no price (the admin typed only an issue price) must not turn this quote into an admin's price.
+          ? { dataSource: 'SCRAPER' as const, listingPrice: price, listingOpenPrice: price.toFixed(2), listingGainPercent: gain === null ? null : gain.toFixed(2), ...(q.issuePrice ? { issuePrice: q.issuePrice } : {}) }
           : {}),
         ...(close ? { listingClosePrice: q.close!.toFixed(2) } : {}),
       };

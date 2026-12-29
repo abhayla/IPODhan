@@ -58,4 +58,12 @@ describe.skipIf(!process.env.DATABASE_URL)('listing-day quote writes', () => {
     for (const slug of ['ldq-locked', 'ldq-held', 'ldq-manual']) expect(await writer()(await candidate(slug), quote)).toEqual({ open: false, close: false });
     expect(await stored('ldq-manual')).toMatchObject({ price: 99, open: null });
   });
+
+  it('leaves the price for the daily file to confirm when the admin had typed only the issue price', async () => {
+    await seed('ldq-issue');
+    await q(sql`INSERT INTO listing_performance (ipo_id, company_name, listing_date, issue_price, data_source) SELECT id, company_name, listing_date, 108, 'MANUAL' FROM ipos WHERE slug = 'ldq-issue'`);
+    expect(await writer()(await candidate('ldq-issue'), quote)).toEqual({ open: true, close: false });
+    expect(await stored('ldq-issue')).toMatchObject({ price: 90, open: 90, issue: 108 });
+    expect(selectListingDayCandidates([await candidate('ldq-issue')], DAY, 0).map((r) => r.slug)).toEqual(['ldq-issue']);
+  });
 });
