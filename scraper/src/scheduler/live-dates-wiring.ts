@@ -130,15 +130,6 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
     },
     writeDates: (source, payload, ipoId, byCode) =>
       write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId, exchangeDatesReplaceWebsite: byCode }),
-    storedSources: async (ipoId) =>
-      Object.fromEntries(
-        (await fieldSources.findByIPOId(ipoId))
-          .filter((r) => r.tableName === 'ipos' && (LIVE_DATE_FIELDS as readonly string[]).includes(r.fieldName))
-          .map((r) => [r.fieldName, r.source])
-      ),
-    recordSource: async (ipoId, fieldName, source) => {
-      await fieldSources.trackFieldUpdate({ ipoId, tableName: 'ipos', fieldName, source, confidence: 95 } as never);
-    },
     releaseHeld: async (ipoId, field, answers) => {
       if (await fieldProtection.isIPOLocked(ipoId)) return { holdReleased: false };
       const outcome = await override(ipoId, 'ipos', '', field, answers);

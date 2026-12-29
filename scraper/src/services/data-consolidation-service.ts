@@ -2983,6 +2983,26 @@ export class DataConsolidationService {
    * itself still applies. Returns null when neither escape fires (the
    * caller falls through to the ordinary HOLD).
    */
+  private async resolveOpenHoldRows(ipoId: string, tableName: string, rowKey: string, fieldName: string, winner: ScraperSource): Promise<void> {
+    if (this.currentShadowMode) return;
+    try {
+      const open = ((await this.dataConflictsRepository.findUnresolvedForIPO(ipoId)) ?? []).filter(
+        (row: any) =>
+          row.tableName === tableName && (row.rowKey ?? '') === rowKey && row.fieldName === fieldName &&
+          row.resolutionReason === 'HELD_DISPUTED_HIGH_VALUE_LIVE'
+      );
+      for (const row of open) {
+        await this.dataConflictsRepository.resolveConflict(row.id, {
+          resolvedSource: winner,
+          resolutionReason: OUTCOME_CODE.SOURCE_PRIORITY,
+          resolvedBy: 'SYSTEM',
+        });
+      }
+    } catch (error) {
+      console.error('[DataConsolidation] Failed to resolve hold rows (non-fatal):', error);
+    }
+  }
+
   private async resolveHighValueHoldEscape(params: {
     ipoId: string;
     tableName: string;
@@ -3412,6 +3432,8 @@ export class DataConsolidationService {
         chosenValue = incomingValue;
         resolutionReason = OUTCOME_CODE.SOURCE_PRIORITY;
         tiebreakResolved = true;
+        // An open hold row would keep the status updater from closing the IPO.
+        await this.resolveOpenHoldRows(ipoId, tableName, rowKey, fieldName, incomingSource);
       } else {
         // HOLD: keep the previously-published value, never assert either
         // side. `hold_status_transition` naming mirrors the status-updater's
