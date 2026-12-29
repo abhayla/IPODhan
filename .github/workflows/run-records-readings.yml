@@ -58,7 +58,7 @@ jobs:
             LOG="/var/log/ipodhan-scraper-wake-$SLOT.log"
             [ -r "$LOG" ] || { echo "REFUSED: $LOG missing or unreadable"; exit 1; }
             echo "slot=$SLOT log_bytes=$(stat -c %s "$LOG")"
-            PATTERN='scraper-wake: (wake-|ceiling-)|pening-day check|closed-IPO (job|plan)|"msg":"(Final-subscription pass|Listing day prices|post-listing price)'
+            PATTERN='scraper-wake: (wake-|ceiling-)|pening-day check|closed-IPO (job|plan)|"msg":"(Final-subscription pass|Listing day prices|post-listing price|kpi period fill complete)|"counter":"(one_day_window_refused|website_close_before_stored_open|website_status_ahead_of_dates)"'
             grep -aE "$PATTERN" "$LOG" | node scripts/ops/run-records-reading.mjs log
             exit $?
           fi
