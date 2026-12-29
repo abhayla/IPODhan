@@ -1618,6 +1618,7 @@ jobs:
           tests/integration/closed-ipo-reader-change-selection.integration.test.ts
           tests/integration/closed-ipo-plan-reconcile.integration.test.ts
           tests/integration/closed-ipo-window-and-reopen.integration.test.ts
+          tests/integration/closed-ipo-held-rows.integration.test.ts
           tests/integration/consolidation-dedup.integration.test.ts
           tests/integration/normalizer-sql-agreement.integration.test.ts
           tests/integration/derived-key-recompute-guard.integration.test.ts

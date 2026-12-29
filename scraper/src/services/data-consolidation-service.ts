@@ -22,6 +22,7 @@
  * - Redis caching for frequently accessed data
  */
 
+import { statedNoticeBeatsList } from './stated-pull-notice.js';
 import type {
   ScraperSource,
   FieldRules,
@@ -243,8 +244,12 @@ export interface ConsolidateIPODataInput {
    * Only the field-plan walk sets it, and only after reading the open queue item.
    */
   planRankWinnerFields?: readonly string[];
-  /** Requirement 1.8: set only by the live dates step, for an IPO it matched by exchange code. */
+  /** Requirement 1.8: set only by the live dates step, for a record it matched to the IPO. */
   exchangeDatesReplaceWebsite?: boolean;
+  /** Requirement 1.9: set only by the pull-notice check (see `stated-pull-notice.ts`). */
+  statedPullNotice?: boolean;
+  /** Set with it when the record is from the IPO's own exchange: it outranks the other exchange too. */
+  exchangeDatesFromOwnExchange?: boolean;
   /**
    * F-233: a stored value with NO field_sources row has an unknown owner. When set, such a value is KEPT
    * (an equal value is still confirmed) -- the field-plan walk sets it for an answer that is not the
@@ -1869,6 +1874,8 @@ export class DataConsolidationService {
             listingExchanges: storedExchanges ?? input.incomingData?.listingExchanges ?? null,
             planRankWins: input.planRankWinnerFields?.includes(fieldName) ?? false,
             exchangeDatesReplaceWebsite: input.exchangeDatesReplaceWebsite ?? false,
+            statedPullNotice: input.statedPullNotice ?? false,
+            exchangeDatesFromOwnExchange: input.exchangeDatesFromOwnExchange ?? false,
             keepUntrackedStoredValue: input.keepUntrackedStoredValue ?? false,
           });
 
@@ -2018,6 +2025,8 @@ export class DataConsolidationService {
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
     exchangeDatesReplaceWebsite?: boolean;
+    statedPullNotice?: boolean;
+    exchangeDatesFromOwnExchange?: boolean;
     /** F-233: see `ConsolidateIPODataInput.keepUntrackedStoredValue`. */
     keepUntrackedStoredValue?: boolean;
     /** #993: the incoming caller's lineage (see `ConsolidateIPODataInput.incomingLineage`). */
@@ -2822,6 +2831,8 @@ export class DataConsolidationService {
     const conflict = await this.resolveConflict({
       planRankWins: params.planRankWins,
       exchangeDatesReplaceWebsite: params.exchangeDatesReplaceWebsite,
+      statedPullNotice: params.statedPullNotice,
+      exchangeDatesFromOwnExchange: params.exchangeDatesFromOwnExchange,
       incoming: params.incoming,
       provenanceSink: params.provenanceSink,
       ipoId,
@@ -3190,6 +3201,7 @@ export class DataConsolidationService {
     params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]
   ): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, incomingSource, existingValue, incomingValue } = params;
+    if (statedNoticeBeatsList(params)) return this.resolveConflictByRules({ ...params, ownersWinner: 'INCOMING' });
     if (exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType)) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
     const judged = await judgeByOwnersOrder({
       ipoId,
@@ -3244,7 +3256,9 @@ export class DataConsolidationService {
     ownersWinner?: OrderWinner;
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
+    statedPullNotice?: boolean;
     exchangeDatesReplaceWebsite?: boolean;
+    exchangeDatesFromOwnExchange?: boolean;
     /** #993: the incoming caller's lineage (see `ConsolidateIPODataInput.incomingLineage`). */
     incoming?: IncomingLineage;
     /** OD-131: collect provenance writes here instead of writing them (`deferProvenance`). */
@@ -3350,14 +3364,6 @@ export class DataConsolidationService {
       existingSource !== 'ADMIN' &&
       incomingSource !== 'ADMIN'
     ) {
-      const tiebreak = resolveTzSignatureTiebreak(
-        fieldName,
-        existingValue,
-        existingSource,
-        incomingValue,
-        incomingSource
-      );
-
       // W-160: the HOLD below is right to protect a published value against
       // ONE disagreeing source, but must yield when either (a) NSE and BSE —
       // the two primary exchanges — independently agree with each other on
@@ -3378,7 +3384,22 @@ export class DataConsolidationService {
         segment: undefined,
       };
 
-      const holdEscape = tiebreak
+      // Requirement 1.8 (D208, D202): for an open IPO the live job matched, an exchange's open or close
+      // date replaces one Chittorgarh stored (and the own exchange also the other exchange's), on the
+      // first reading and for a change of one day too. A date from an offer document is still held.
+      const liveDatesReplace =
+        params.exchangeDatesReplaceWebsite === true &&
+        ipoStatus === 'OPEN' &&
+        (fieldName === 'openDate' || fieldName === 'closeDate') &&
+        EXCHANGE_SOURCES.has(incomingSource) &&
+        (existingSource === 'CHITTORGARH' || (params.exchangeDatesFromOwnExchange === true && EXCHANGE_SOURCES.has(existingSource))) &&
+        datesSatisfyOrderInvariant(incomingDates.openDate, incomingDates.closeDate, incomingDates.listingDate, incomingDates.segment);
+
+      const tiebreak = liveDatesReplace
+        ? null
+        : resolveTzSignatureTiebreak(fieldName, existingValue, existingSource, incomingValue, incomingSource);
+
+      const holdEscape = tiebreak || liveDatesReplace
         ? null
         : await this.resolveHighValueHoldEscape({
             ipoId,
@@ -3417,17 +3438,7 @@ export class DataConsolidationService {
           },
           'hold_status_transition: overridden — exchange consensus / invariant violation'
         );
-      } else if (
-        // Requirement 1.8 (D208, D202): for an open IPO the live job matched by exchange code, an
-        // exchange's open or close date replaces one Chittorgarh stored, on the first reading too.
-        // A date from an offer document, or from the other exchange, is still held below.
-        params.exchangeDatesReplaceWebsite &&
-        ipoStatus === 'OPEN' &&
-        (fieldName === 'openDate' || fieldName === 'closeDate') &&
-        EXCHANGE_SOURCES.has(incomingSource) &&
-        existingSource === 'CHITTORGARH' &&
-        datesSatisfyOrderInvariant(incomingDates.openDate, incomingDates.closeDate, incomingDates.listingDate, incomingDates.segment)
-      ) {
+      } else if (liveDatesReplace) {
         chosenSource = incomingSource;
         chosenValue = incomingValue;
         resolutionReason = OUTCOME_CODE.SOURCE_PRIORITY;

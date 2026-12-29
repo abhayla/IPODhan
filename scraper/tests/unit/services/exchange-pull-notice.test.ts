@@ -150,6 +150,38 @@ describe('the full BSE scrape reads the same recorded answers', () => {
   });
 });
 
+// Tester fault 1 (29 Dec): a BSE write that changes nothing must not end the check, and a notice never fails silently.
+describe('checkPullNotice: a stated notice that the BSE write did not store', () => {
+  const nseSays = nsePayload({ companyName: 'Dhanwel Hybrid Seeds Limited-Issue postponed' });
+
+  it('tries the NSE notice', async () => {
+    const writeStatus = vi.fn().mockResolvedValueOnce('unchanged').mockResolvedValueOnce('updated');
+    const alertUnwritten = vi.fn();
+    const { d } = deps(7794, { writeStatus, alertUnwritten });
+    const out = await checkPullNotice(target(), { rows: { NSE: nseSays } }, d);
+    expect(out).toEqual({ source: 'NSE', status: 'POSTPONED', outcome: 'updated' });
+    expect(writeStatus).toHaveBeenCalledTimes(2);
+    expect(alertUnwritten).not.toHaveBeenCalled();
+  });
+
+  it.each(['unchanged', 'skipped'])('alerts once when no write stores it (%s), NSE silent', async (outcome) => {
+    const alertUnwritten = vi.fn();
+    const { d } = deps(7794, { writeStatus: vi.fn().mockResolvedValue(outcome), alertUnwritten });
+    await checkPullNotice(target(), { rows: {} }, d);
+    expect(alertUnwritten).toHaveBeenCalledTimes(1);
+    expect(alertUnwritten).toHaveBeenCalledWith({
+      ipoId: 'ipo-1', companyName: 'Dhanwel Hybrid Seeds Limited', source: 'BSE', status: 'POSTPONED', outcome,
+    });
+  });
+
+  it('alerts once when neither write stores it', async () => {
+    const alertUnwritten = vi.fn();
+    const { d } = deps(7794, { writeStatus: vi.fn().mockResolvedValue('unchanged'), alertUnwritten });
+    await checkPullNotice(target(), { rows: { NSE: nseSays } }, d);
+    expect(alertUnwritten).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('checkPullNotice: a notice it does not understand (requirement 1.9 safety net)', () => {
   const unread = () => {
     const send = vi.fn().mockResolvedValue({ sent: true });
