@@ -8,6 +8,7 @@ vi.mock('@ipodhan/shared', () => ({ getRedisClient: () => ({}), db: {} }));
 import {
   findMissedRuns,
   isJobEnabled,
+  JOB_REPEAT_SLOTS,
   JOB_TIMETABLE,
   type JobAbsenceInput,
   type JobRunRow,
@@ -88,6 +89,27 @@ describe('a job that never started (requirement 1.15)', () => {
     expect(await missedJobs(input(before, healthy(before, stopped)))).toEqual([]);
     const after = ist('2026-12-30', '09:50');
     expect(await missedJobs(input(after, healthy(after, stopped)))).toEqual(['opening']);
+  });
+
+  it('opening-day repeat wakes (requirement 1.7) not needed, or the only one that ran, are not a miss', async () => {
+    const now = ist('2026-12-30', '14:07');
+    const rows = healthy(now).filter((r) => r.job !== 'opening');
+    const first = ['2026-12-29', '2026-12-30'].map((d) => run('opening', ist(d, '09:45')));
+    expect(await missedJobs(input(now, [...rows, ...first]))).toEqual([]);
+    const lastRepeatOnly = ['2026-12-29', '2026-12-30'].map((d) => run('opening', ist(d, '13:52')));
+    expect(await missedJobs(input(now, [...rows, ...lastRepeatOnly]))).toEqual([]);
+  });
+
+  it('an opening day whose every wake found the lock held is one miss', async () => {
+    const now = ist('2026-12-30', '10:00');
+    const rows = healthy(now, { opening: ist('2026-12-29', '09:00') });
+    const held = JOB_REPEAT_SLOTS.prod.opening!.map((m) =>
+      run('opening', new Date(ist('2026-12-29', '00:00').getTime() + m * 60_000), {
+        status: 'skipped',
+        reason: 'previous cycle still holds scraper:cycle',
+      })
+    );
+    expect(await missedJobs(input(now, [...rows, ...held]))).toEqual(['opening']);
   });
 
   it.each(['opening', 'closed'] as const)('%s lost on one day stays a miss although the next day runs as usual', async (job) => {
@@ -209,13 +231,19 @@ describe('the timetable is the one deploy-linux.sh installs', () => {
     expect(found.map(minutes)).toEqual([JOB_TIMETABLE.prod.data, JOB_TIMETABLE.staging.data]);
   });
 
-  it.each([
-    ['live', 'live_cron'],
-    ['opening', 'opening_cron'],
-  ] as const)('%s', (job, name) => {
-    const [prod, staging] = crons(name);
-    expect(minutes(prod)).toEqual(JOB_TIMETABLE.prod[job]);
-    expect(minutes(staging)).toEqual(JOB_TIMETABLE.staging[job]);
+  it('live', () => {
+    const [prod, staging] = crons('live_cron');
+    expect(minutes(prod)).toEqual(JOB_TIMETABLE.prod.live);
+    expect(minutes(staging)).toEqual(JOB_TIMETABLE.staging.live);
+  });
+
+  it('opening: the first wake is the due slot, every later wake is a repeat of it', () => {
+    const first = crons('opening_cron');
+    const repeat = crons('opening_repeat_cron');
+    (['prod', 'staging'] as const).forEach((env, i) => {
+      const installed = [...minutes(first[i]), ...minutes(repeat[i])];
+      expect(installed).toEqual([...JOB_TIMETABLE[env].opening, ...JOB_REPEAT_SLOTS[env].opening!]);
+    });
   });
 
   it('closed wakes include the 22:00 hour it is judged on', () => {

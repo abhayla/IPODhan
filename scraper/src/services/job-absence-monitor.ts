@@ -58,6 +58,15 @@ export const JOB_TIMETABLE: Record<'prod' | 'staging', Record<TimedJob, number[]
   },
 };
 
+/**
+ * Later wakes of the same day's job (requirement 1.7: every 15 minutes until it works, last before 14:00).
+ * Never a due time of their own, so one that was not needed is never a miss; a run on any of them does the day.
+ */
+export const JOB_REPEAT_SLOTS: Record<'prod' | 'staging', Partial<Record<TimedJob, number[]>>> = {
+  prod: { opening: [at(9, 52), ...every(10, 13, 7, 22, 37, 52)] },
+  staging: { opening: [at(9, 55), ...every(10, 13, 2, 17, 32, 47)] },
+};
+
 /** No work on weekends and NSE holidays, so no alert then. */
 const TRADING_DAY_JOBS: ReadonlySet<TimedJob> = new Set(['opening', 'price']);
 /**
