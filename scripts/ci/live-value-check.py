@@ -909,6 +909,16 @@ def cache_copy(src, dst):
         print(f'reader cache not written: {e}')
 
 
+def whole_reading(path):
+    """A reading that stopped before every page is this machine's fault of the moment: never kept for a later run."""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            d = json.load(fh)
+        return d.get('extraction_status') in ('OK', 'OK_OCR', 'PARTIAL', 'PARTIAL_OCR') and not d.get('unread_pages')
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def read_document(side, doc_type, sme, pdf, out):
     """Run that side's own reader on the PDF. None, or why it failed."""
     cmd = [sys.executable, os.path.join(side.dir, 'scraper', 'scripts', 'extract_filing.py'), pdf, '--doc-type', doc_type]
@@ -955,7 +965,7 @@ def read_all(sides, reader_changed, wanted, sme_of, cache, fetch=obtain_document
             failed = read(side, doc_type, sme_of[slug], pdf, out)
         except (OSError, subprocess.SubprocessError) as e:
             failed = f'{side.name} reader failed: {e}'
-        if not failed and stored:
+        if not failed and stored and whole_reading(out):
             cache_copy(out, stored)
         print(f'read {slug} {doc_type} ({side.name}): {failed or "ok"}', flush=True)
         return job[0], failed
@@ -1017,9 +1027,16 @@ def python_closure(root, entry):
 READ_SAVE_PATH = re.compile(r'^(scraper/src/|scraper/scripts/.*\.py$|scraper/scripts/persist-filing\.ts$|packages/shared/src/)')
 
 
+def present(repo, sha, files):
+    """The files a tester can run: a deleted source file is left out (its importers changed, and are judged themselves)."""
+    there = set(sh(['git', '-C', repo, 'ls-tree', '-r', '--name-only', sha]).splitlines())
+    return [f for f in files if f in there or not f.endswith(('.ts', '.py'))]
+
+
 def unexercised_files(changed, closure):
     return sorted(f for f in changed
                   if READ_SAVE_PATH.match(f) and not re.search(r'(\.(test|spec)\.ts|(^|/)test_[^/]*\.py)$', f)
+                  and not re.search(r'(^|/)(__fixtures__|fixtures)/', f)
                   and f not in closure)
 
 
@@ -1085,16 +1102,21 @@ def carry(repo, report, head_ref, main_ref='origin/main', flags=FLAGS_FILE, body
     if touched:
         raise Refused(f"these changed since that run and the check may run them: {', '.join(touched[:8])}" + again)
     changed = sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', f'{base}...{head}']).split()
-    tester = unexercised_files(changed, set(report['exercised']))
+    tester = present(repo, head, unexercised_files(changed, set(report['exercised'])))
     findings = report['findings']
     out = [run_line(head, findings)]
     out += tester_lines(head, tester)
     # A waiver names a value the run printed; the values are unchanged, so the same lines are restamped for this commit.
-    for m in re.finditer(r'^\s{0,3}(live value waived\s*@\s*)([0-9a-f]{7,40})(\s*:.*)$', body, re.I | re.M):
+    waived = False
+    for m in re.finditer(r'^\s{0,3}(live values\s*:\s*waived\s*@\s*|live value waived\s*@\s*)([0-9a-f]{7,40})\b(.*)$',
+                         body.replace('\r', ''), re.I | re.M):
         if old.startswith(m[2].lower()):
             out.append(m[1] + head[:12] + m[3].rstrip())
-    out.append(result_line(report['verdict'], head, base, report['judged'], report['slugs'], findings, tester)[:-1]
-               + f'; carried from {old[:12]})')
+            waived = waived or m[1].lower().startswith('live values')
+    result = result_line(report['verdict'], head, base, report['judged'], report['slugs'], findings, tester)[:-1] \
+        + f'; carried from {old[:12]})'
+    # The PR body takes one 'Live values:' line: the waiver when there is one, else the run's result.
+    out.append(f'carried run result, not for the PR body: {result}' if waived else result)
     return out
 
 
@@ -1102,7 +1124,7 @@ def tester_lines(head, files):
     return [f'Live values tester must run @ {head[:12]}: {f}' for f in files]
 
 
-TESTER_RAN = re.compile(r'^\s{0,3}tester ran\s*@\s*([0-9a-f]{7,40})\s*:\s*(\S+)\s+::\s+\S.{19,}$', re.I | re.M)
+TESTER_RAN = re.compile(r'^\s{0,3}tester ran\s*@\s*([0-9a-f]{7,40})\s*:\s*(\S+)\s+::\s+(?!<)\S.{19,}$', re.I | re.M)
 
 
 def tester_errors(repo, base_ref, head_ref, body):
@@ -1119,7 +1141,7 @@ def tester_errors(repo, base_ref, head_ref, body):
             for name, sha in (('base', base), ('head', head)):
                 roots[name] = os.path.join(tmp, name)
                 sh(['git', '-C', repo, 'worktree', 'add', '--detach', '--force', roots[name], sha])
-            files = unexercised_files(changed, exercised_files(roots['base']) | exercised_files(roots['head']))
+            files = present(repo, head, unexercised_files(changed, exercised_files(roots['base']) | exercised_files(roots['head'])))
             reach = reach_files(roots['head']) if files else set()
             imports = {f: import_closure(roots['head'], f) | {f} for f in files}
         finally:
@@ -1195,7 +1217,7 @@ def cmd_run(a):
             closure |= import_closure(side.dir, 'scraper/scripts/persist-filing.ts')
             if a.read_documents or reader_changed:
                 closure |= python_closure(side.dir, 'scraper/scripts/extract_filing.py')
-        unexercised = unexercised_files(changed, closure | walk_closure)
+        unexercised = present(repo, head, unexercised_files(changed, closure | walk_closure))
         walk_changed = bool(set(changed) & walk_closure)
         reach = sorted(reach_files(sides[0].dir) | reach_files(sides[1].dir))
         exercised = sorted(exercised_files(sides[0].dir) | exercised_files(sides[1].dir))

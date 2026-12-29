@@ -600,5 +600,48 @@ class TesterMustRun(Repo):
         self.assertEqual(self.gate(self.commit({'scraper/src/services/saver.ts': 'export const a = 2;\n'}), ''), [])
 
 
+class ReviewWarnings(Repo):
+    """The five warnings of the review of PR 2428."""
+
+    def test_the_gates_own_placeholder_is_not_a_tester_line(self):
+        head = self.commit({'scraper/src/services/night-job.ts': 'export const n = 2;\n'})
+        copied = f'Tester ran @ {head[:12]}: scraper/src/services/night-job.ts :: <what was run and what it showed>'
+        self.assertTrue(lvc.tester_errors(self.repo, self.base, head, copied))
+        ran = f'Tester ran @ {head[:12]}: scraper/src/services/night-job.ts :: ran it, 3 rows in <5 s as expected'
+        self.assertEqual(lvc.tester_errors(self.repo, self.base, head, ran), [])
+
+    def test_a_fixture_or_a_deleted_file_needs_no_tester(self):
+        head = self.commit({'packages/shared/src/write-path/__fixtures__/replay.ts': 'export const r = 1;\n'})
+        os.remove(os.path.join(self.repo, 'scraper/src/services/night-job.ts'))
+        head = self.commit({})
+        self.assertEqual(lvc.tester_errors(self.repo, self.base, head, ''), [])
+
+    def test_carry_restamps_the_waiver_summary_line_too(self):
+        head = self.commit({'scraper/src/services/saver.ts': 'export const a = 2;\n'})
+        report = {'head': head, 'base': self.base, 'verdict': 'FAIL', 'judged': ['x'], 'unjudged': {}, 'findings': [],
+                  'slugs': ['x'], 'partial': False, 'check': lvc.check_digest(lvc.FLAGS_FILE),
+                  'takenAt': dt.datetime.now(dt.timezone.utc).isoformat(), 'reach': ['scraper/src/services/saver.ts'],
+                  'exercised': ['scraper/src/services/saver.ts']}
+        later = self.commit({'docs/x.md': 'x'})
+        body = (f'Live values: WAIVED @ {head[:12]} - 1 values, the change is meant coordinator (owner) 10:00 IST\n'
+                f'Live value waived @ {head[:12]}: x ipos.lot_size :: page 4 of the advert coordinator (owner) 10:00 IST\n')
+        out = lvc.carry(self.repo, report, later, 'main', body=body)
+        self.assertIn(f'Live values: WAIVED @ {later[:12]} - 1 values, the change is meant coordinator (owner) 10:00 IST', out)
+        self.assertEqual(sum(x.startswith('Live values:') for x in out), 1)  # two different ones conflict in the PR body
+
+    def test_a_reading_with_unread_pages_is_not_cached(self):
+        for reading, kept in (({'extraction_status': 'OK'}, True), ({'extraction_status': 'PARTIAL_OCR'}, True),
+                              ({'extraction_status': 'INCOMPLETE_PAGES', 'unread_pages': [[1, 'x']]}, False),
+                              ({'extraction_status': 'PARTIAL', 'unread_pages': [[1, 'x']]}, False),
+                              ({'extraction_status': 'NEEDS_OCR'}, False)):
+            path = os.path.join(self.repo, 'r.json')
+            with open(path, 'w') as fh:
+                json.dump(reading, fh)
+            self.assertEqual(lvc.whole_reading(path), kept, reading)
+        with open(path, 'w') as fh:
+            fh.write('not json')
+        self.assertFalse(lvc.whole_reading(path))
+
+
 if __name__ == '__main__':
     unittest.main()
