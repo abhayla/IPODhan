@@ -184,6 +184,23 @@ const KNOWN_BSE_STATUS_CODES = new Set(['L', 'F']);
 const loggedUnknownBSEStatusCodes = new Set<string>();
 
 /**
+ * One wrong, missing, extra or swapped letter, on a long name only. BSE's record 7794 is named "Dhanwel Hybird
+ * Seeds" while its own note says "Hybrid".
+ */
+function isOneTypoApart(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) < 10 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const rest = (s: string, from: number) => s.slice(from);
+  return (
+    rest(a, i + 1) === rest(b, i + 1) ||
+    rest(a, i + 1) === rest(b, i) ||
+    rest(a, i) === rest(b, i + 1) ||
+    (a[i] === b[i + 1] && a[i + 1] === b[i] && rest(a, i + 2) === rest(b, i + 2))
+  );
+}
+
+/**
  * Conservative free-text classifier for BSE's `Notes` / `Remarks` /
  * `Public_Notices`. It deliberately requires the wording to attach to the ISSUE
  * — "the issue has been withdrawn" — and never fires on the many benign uses of
@@ -197,7 +214,8 @@ export function classifyWithdrawalText(
 ): 'WITHDRAWN' | 'POSTPONED' | null {
   if (!text) return null;
   const t = text.replace(/\s+/g, ' ');
-  const subject = String.raw`(?:public\s+)?(?:issue|ipo|offer|offering)`;
+  // "the issues has been postponed" is BSE's own wording (IPO_NO 7698).
+  const subject = String.raw`(?:public\s+)?(?:issue|(?<=\bthe\s)issues|ipo|offer|offering)`;
   // BSE names the company between the noun and the verb (IPO_NO 7794, verbatim: "As informed by
   // company mentioned issue of Dhanwel Hybrid Seeds Limited has been postponed", F-127 / OD-83).
   // The "of <...> Ltd|Limited" phrase is CAPTURED and must fold to THIS record's own company name
@@ -216,12 +234,13 @@ export function classifyWithdrawalText(
       String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject})`,
     'gi',
   );
-  const own = new Set(recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0));
+  const own = recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0);
   const fires = (re: RegExp): boolean => {
     for (const m of t.matchAll(re)) {
       const named = m[1];
       if (named === undefined) return true;
-      if (own.has(foldCompanyIdentity(named))) return true;
+      const folded = foldCompanyIdentity(named);
+      if (own.some((n) => n === folded || isOneTypoApart(n, folded))) return true;
     }
     return false;
   };
