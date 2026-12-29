@@ -30,7 +30,11 @@ import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import * as schema from '@ipodhan/shared/db/schema';
 import { logger } from '../utils/logger.js';
+import { FIELD_PLAN_RECLAIM_MAX_ATTEMPTS } from '@ipodhan/shared/repositories';
 import { closeHeldPlanRows, makeClosedIpoHeldReader } from './closed-ipo-plan-settlement.js';
+import { reportWrongCloses, type WrongCloseReport } from './closed-ipo-wrong-close.js';
+import { makeColumnValuesRead } from '../services/field-plan-walk-stored-values.js';
+import { NO_ANSWER_MARKER } from '../services/field-plan-unsettled.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { FIELD_READER_LOGIC_SINCE } from '../services/extractor-version-floors.js';
 import { CHILD_ROW_MISSING_REASON, SINGLETON_ROW_CHILD_TABLES, NO_ANCHOR_ROW_CAUSE } from '../services/consolidated-writer-capability.js';
@@ -113,6 +117,8 @@ export interface ClosedIpoJobSummary {
   answersRoundOnly: number;
   /** #1493: answers-only picks by `<status>/<offering type>` (signal-ownership R1: a count with its identities). */
   answersRoundOnlyByType: Record<string, number>;
+  /** Requirement 1.16: rows marked as filled that should not be; null when the check did not run. */
+  wrongCloses?: WrongCloseReport | null;
   /** Where the F-31 snapshot for this run was written; null when nothing was selected. */
   snapshot: { path: string; rows: number } | null;
 }
@@ -302,6 +308,8 @@ export async function reopenNoRowFields(
  *       reader changed (`FIELD_READER_LOGIC_SINCE`) after BOTH that row's last attempt and the job's last attempt on
  *       the IPO. Whatever the last outcome. The walk's claim leg `reader_changed` then re-asks the row once; the job's
  *       new `last_attempt_at` is later than the instant, so the event fires once per reader change. Never a timer.
+ *   (7) requirement 1.16: a row of an IPO inside the 7 days is held open because a better source did not
+ *       answer (`NO_ANSWER_MARKER`), with attempts left. Asked at the job's next run.
  * Other PARTIAL/FAILED causes keep OD-78 unchanged. Never-walked IPOs still take
  * the slots first (ORDER BY), at most `cap` (ten) a night.
  *
@@ -354,6 +362,13 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
            WHERE p.ipo_id = i.id AND p.state IN ('EXHAUSTED', 'CHECK_FAILED', 'NOT_AVAILABLE_YET') AND p.last_attempt_at IS NOT NULL
              AND (p.last_attempt_at AT TIME ZONE 'UTC') < rc.at AND r.last_attempt_at < rc.at
         )
+        OR (
+          i.close_date >= $3::date AND EXISTS (
+            SELECT 1 FROM ipo_field_plan p
+             WHERE p.ipo_id = i.id AND p.state IN ('CHECK_FAILED', 'NOT_AVAILABLE_YET')
+               AND p.attempts < $4 AND strpos(p.cause, $5) > 0
+          )
+        )
       ), false) AS due
     ) c
     CROSS JOIN LATERAL (
@@ -363,15 +378,15 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
      AND (
        w.walk
        OR (
-         $3 AND i.answers_round_at IS NULL AND (
+         $6 AND i.answers_round_at IS NULL AND (
            (upper(i.status::text) = 'LISTED' AND i.close_date < CURRENT_DATE)
            OR (upper(i.status::text) IN ('CLOSED', 'UPCOMING') AND i.offering_type::text NOT IN ('IPO', 'OFS'))
          )
        )
      )
-     AND ($4::date IS NULL OR i.close_date IS NULL OR i.close_date >= $5::date)
+     AND ($7::date IS NULL OR i.close_date IS NULL OR i.close_date >= $8::date)
    ORDER BY (NOT w.walk), (r.ipo_id IS NOT NULL), i.close_date DESC, i.id
-   LIMIT $6
+   LIMIT $9
 `;
 
 /**
@@ -455,6 +470,13 @@ export function closedIpoCandidatesQuery(
             CROSS JOIN LATERAL (SELECT ((${readerChangesJson}::jsonb) ->> (p.table_name || '.' || p.field_name))::timestamptz AS at) rc
            WHERE p.ipo_id = i.id AND p.state IN ('EXHAUSTED', 'CHECK_FAILED', 'NOT_AVAILABLE_YET') AND p.last_attempt_at IS NOT NULL
              AND (p.last_attempt_at AT TIME ZONE 'UTC') < rc.at AND r.last_attempt_at < rc.at
+        )
+        OR (
+          i.close_date >= ${closedSince}::date AND EXISTS (
+            SELECT 1 FROM ipo_field_plan p
+             WHERE p.ipo_id = i.id AND p.state IN ('CHECK_FAILED', 'NOT_AVAILABLE_YET')
+               AND p.attempts < ${FIELD_PLAN_RECLAIM_MAX_ATTEMPTS} AND strpos(p.cause, ${NO_ANSWER_MARKER}) > 0
+          )
         )
       ), false) AS due
     ) c
@@ -546,6 +568,24 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
   }
 
   // Run after the walks, and on a night that has no room left to walk.
+  const checkCloses = async () => {
+    try {
+      const report = await reportWrongCloses(deps.db, {
+        closedSince: night.closedSince,
+        columnValues: makeColumnValuesRead(deps.db as never),
+      });
+      summary.wrongCloses = report;
+      const log = report.wrong > 0 || report.unreadable > 0 ? 'warn' : 'info';
+      logger[log](report, 'closed-IPO job: fields marked as filled that should not be');
+    } catch (error) {
+      const err = error as Error & { cause?: { message?: string; code?: string } };
+      summary.wrongCloses = null;
+      logger.warn(
+        { error: err.message ?? String(error), cause: err.cause?.message, code: err.cause?.code },
+        'closed-IPO job: checking filled fields FAILED (non-fatal)'
+      );
+    }
+  };
   const closeHeld = async () => {
     try {
       const held = await closeHeldPlanRows(deps.db, {
@@ -569,6 +609,7 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
   const room = cap - (await walkedThisNight(deps.db, night.startsAt));
   if (room <= 0) {
     await closeHeld();
+    await checkCloses();
     logger.info({ cap, nightStartedAt: night.startsAt.toISOString() }, 'closed-IPO job: this night already took its limit of IPOs');
     return summary;
   }
@@ -721,6 +762,7 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
   }
 
   await closeHeld();
+  await checkCloses();
 
   logger.info(
     {

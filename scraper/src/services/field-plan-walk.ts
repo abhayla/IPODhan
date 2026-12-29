@@ -72,7 +72,15 @@ import { narrowRanksForReopen } from '@ipodhan/shared/utils/settled-field-overri
 import { OVERRIDE_SOURCE_LOST_TO_PRIORITY } from '@ipodhan/shared/utils/conflict-reasons';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { StoredValueReader } from './field-plan-walk-stored-values.js';
-import { DEFINITIVE_SUFFIX, isUnsettledAnswer } from './field-plan-unsettled.js';
+import {
+  DEFINITIVE_SUFFIX,
+  holdOpenForUnanswered,
+  isUnsettledAnswer,
+  NO_ANSWER_MARKER,
+  sourceDidNotAnswer,
+  unansweredAbove,
+} from './field-plan-unsettled.js';
+export { sourceDidNotAnswer };
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { orderWalkRanks, reportWalkValues, type RankOrderDeps } from './rank-order-live.js';
 import {
@@ -1599,18 +1607,25 @@ async function attemptOneField(
           'PASS 3: authoritative source has not published this field yet and no lower rank supplied a provisional value; the ask stays open'
         );
       }
-      return recordAndClassify(deps, result, {
-        planRowId: plan.id,
-        claimToken: plan.claimToken,
-        policyOrigin,
-        writeHappened: true,
-        state: 'NOT_AVAILABLE_YET',
-        reasonCode: 'NOT_PUBLISHED_YET',
-        cause: [`rank${rank}:${source}:NOT_AVAILABLE_YET`, ...provisionalRefusals].join('; '),
-        // A provisional value was stored -> its witnesses hold the answers; none (or a credited one, which
-        // writes no witness) -> the plan row does (OD-137, item 38).
-        ...planRowAnswers(provisional && !provisional.credited ? null : answers),
-      });
+      return recordAndClassify(
+        deps,
+        result,
+        holdOpenForUnanswered(
+          {
+            planRowId: plan.id,
+            claimToken: plan.claimToken,
+            policyOrigin,
+            writeHappened: true,
+            state: 'NOT_AVAILABLE_YET' as const,
+            reasonCode: 'NOT_PUBLISHED_YET' as const,
+            cause: [`rank${rank}:${source}:NOT_AVAILABLE_YET`, ...provisionalRefusals].join('; '),
+            // A provisional value was stored -> its witnesses hold the answers; none (or a credited one,
+            // which writes no witness) -> the plan row does (OD-137, item 38).
+            ...planRowAnswers(provisional && !provisional.credited ? null : answers),
+          },
+          unansweredAbove(failures, rank)
+        )
+      );
     }
 
     // SUPPLIED. The §1 per-field check already ran INSIDE the fetcher (the
@@ -1714,6 +1729,9 @@ async function attemptOneField(
     // A refusal earlier in this pass rides on every outcome's cause, so its token is remembered.
     const withRefusals = (cause: string | null | undefined): string | null =>
       refusals.length === 0 ? cause ?? null : [...refusals, ...(cause ? [cause] : [])].join('; ');
+    // Every ending below goes through this: a source above the writer that did not answer keeps the row open.
+    const unanswered = unansweredAbove(failures, rank);
+    const record = (params: RecordOutcomeCallParams) => recordAndClassify(deps, result, holdOpenForUnanswered(params, unanswered));
 
     if (verdict.happened === false && STRUCTURAL_WRITE_SKIP_REASONS.has(verdict.skipReason)) {
       // OD-99: the writer refused for a STRUCTURAL reason -- it will refuse
@@ -1741,7 +1759,7 @@ async function attemptOneField(
         { ipoId, table: plan.tableName, rowKey: plan.rowKey, field: plan.fieldName, source, rank, skipReason: verdict.skipReason, gapKey },
         'PASS 3: the writer REFUSED this write structurally — CHECK_FAILED under its writer gap key, not charged, re-asked when the key changes (OD-99)'
       );
-      return recordAndClassify(deps, result, {
+      return record({
         planRowId: plan.id,
         claimToken: plan.claimToken,
         policyOrigin,
@@ -1762,7 +1780,7 @@ async function attemptOneField(
       verdict.skipReason.endsWith(CHILD_ROW_MISSING_REASON) &&
       SINGLETON_ROW_CHILD_TABLES.has(plan.tableName)
     ) {
-      const closed = hasClosed((await deps.ipoRepository.findById(ipoId))?.closeDate);
+      const closed = unanswered.length === 0 && hasClosed((await deps.ipoRepository.findById(ipoId))?.closeDate);
       const params = {
         planRowId: plan.id,
         claimToken: plan.claimToken,
@@ -1779,7 +1797,7 @@ async function attemptOneField(
       } else {
         result.fieldsNotAvailableYet += 1;
       }
-      const recorded = await recordAndClassify(deps, result, params);
+      const recorded = await record(params);
       if (closed && recorded === 'SETTLED') result.fieldsClosedNoRow = (result.fieldsClosedNoRow ?? 0) + 1;
       return recorded;
     }
@@ -1823,7 +1841,7 @@ async function attemptOneField(
         result.outcomesRefused += 1;
         return 'SUPERSEDED';
       }
-      return recordAndClassify(deps, result, {
+      return record({
         planRowId: plan.id,
         claimToken: plan.claimToken,
         policyOrigin,
@@ -1835,6 +1853,7 @@ async function attemptOneField(
     if (
       verdict.accepted === false &&
       reopenedUnder &&
+      unanswered.length === 0 &&
       verdict.reason !== NO_FIELD_RESULT_REASON &&
       verdict.refused !== true && // #1379: a validation refusal is not a priority loss
       !verdict.reason.startsWith(DATE_REFUSED_REASON) // #1229: a refusal, not a priority loss
@@ -1896,7 +1915,7 @@ async function attemptOneField(
         'PASS 3: the write reached the consolidator but LOST to a higher-priority source — CHECK_FAILED, re-asked next data slot, NOT recorded as SUPPLIED'
       );
       const rejection = classifyValidationRejection(verdict.reason);
-      return recordAndClassify(deps, result, {
+      return record({
         planRowId: plan.id,
         claimToken: plan.claimToken,
         policyOrigin,
@@ -1913,7 +1932,7 @@ async function attemptOneField(
     if (!isCreditedAnswer(answer)) await writeWitnessVerdict(ipoId, plan, source, answers, policy, deps);
 
     result.fieldsSupplied += 1;
-    return recordAndClassify(deps, result, {
+    return record({
       planRowId: plan.id,
       claimToken: plan.claimToken,
       policyOrigin,
@@ -2076,7 +2095,12 @@ async function recordAllRefused(
   if (sourceDidNotAnswer(ctx.failures)) result.fieldsSourceUnreached += 1;
   const classified = classifyWalkFailures(ctx.failures);
   const genuineTransient = ctx.sawTransientFailure && (classified === null || !classified.allGaps);
-  const cause = [...ctx.refusals, ...(genuineTransient && classified ? [classified.cause] : [])].join('; ');
+  const cause = [
+    ...ctx.refusals,
+    ...(genuineTransient && classified ? [classified.cause] : []),
+    // Requirement 1.16: a source that did not answer is asked again, by the closed-IPO job too.
+    ...(sourceDidNotAnswer(ctx.failures) ? [NO_ANSWER_MARKER] : []),
+  ].join('; ');
   const gapKey = genuineTransient ? null : ctx.validationKey;
   logger.warn(
     { ipoId, table: plan.tableName, rowKey: plan.rowKey, field: plan.fieldName, refusals: ctx.refusals, gapKey, answers: answerLog(ctx.answers) },
@@ -2943,22 +2967,6 @@ export function classifyFailure(failures: readonly string[]): { reasonCode: Fiel
   // invisible forever; UNCLASSIFIED keeps the raw cause and makes the gap
   // countable (#785 defect 2's "visible gap" fix).
   return { reasonCode: 'UNCLASSIFIED', cause };
-}
-
-/**
- * Did any rank fail because its source could not be read (OD-80: never report a site down otherwise)?
- * A gap (no mapping, no document type, no fetcher), a definitive or a refused value means it answered.
- * A source page that is down answers CHECK_FAILED without a throw, so an unflagged one counts.
- */
-export function sourceDidNotAnswer(failures: readonly string[]): boolean {
-  return failures.some(
-    (f) =>
-      f.includes(':THROWN:') ||
-      (f.includes(':CHECK_FAILED:') &&
-        !f.includes('[gap:') &&
-        !f.endsWith(' (definitive)') &&
-        !f.includes(':CHECK_FAILED:FAILED_VALIDATION:'))
-  );
 }
 
 /**

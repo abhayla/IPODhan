@@ -1869,10 +1869,10 @@ describe('field-plan walk -- S3a behaviour-neutrality (A3, table-driven over out
       expect: { state: 'SUPPLIED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0, chosenSource: 'NSE' },
     },
     {
-      name: 'rank1 CHECK_FAILED (transient), rank2 SUPPLIED -> rank2 wins, SUPPLIED',
+      name: 'rank1 CHECK_FAILED (transient), rank2 SUPPLIED -> rank2 is written, the row stays open (requirement 1.16)',
       rank1: { kind: 'CHECK_FAILED_TRANSIENT' },
       rank2: { kind: 'SUPPLIED', value: 2 },
-      expect: { state: 'SUPPLIED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0, chosenSource: 'BSE' },
+      expect: { state: 'CHECK_FAILED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0 },
     },
     {
       name: 'rank1 NOT_PRINTED, rank2 NOT_PRINTED -> EXHAUSTED',

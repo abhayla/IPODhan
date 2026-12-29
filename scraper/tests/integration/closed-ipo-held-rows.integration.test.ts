@@ -48,7 +48,7 @@ describe.skipIf(!DATABASE_URL)('closed-IPO job closes rows that hold a value', (
 
   const runJob = async () => {
     const { runClosedIpoJob } = await import('../../src/scheduler/closed-ipo-job.js');
-    await runClosedIpoJob({
+    return runClosedIpoJob({
       db: db as never,
       isCycleLockHeld: async () => false,
       resourceIpo: async () => ({ outcome: 'PARTIAL', causeClass: 'FIELDS_PENDING', fieldsWritten: 0, fieldsLeftEmpty: 1 }),
@@ -107,5 +107,40 @@ describe.skipIf(!DATABASE_URL)('closed-IPO job closes rows that hold a value', (
     await runJob();
     expect((await rows()).price_cap).toMatchObject({ state: 'SUPPLIED' });
     expect(await outcome()).toBe('DONE');
+  });
+
+  it('reports a planted wrongly closed field, not a rightly closed one, and changes nothing (requirement 1.16)', async () => {
+    // Planted: closed from rank 2 although the witnesses of the value show rank 1 timed out.
+    await db.execute(sql`
+      UPDATE ipo_field_plan SET rank1_source = 'NSE', rank2_source = 'DOC', chosen_source = 'DOC', cause = NULL, answers = NULL
+       WHERE ipo_id = ${IPO_ID}::uuid AND field_name = 'price_cap'`);
+    await db.execute(sql`
+      UPDATE field_sources SET witnesses = ${JSON.stringify([{ source: 'NSE', outcome: 'FAILED', value: null, cause: 'rank1:NSE:THROWN:ETIMEDOUT' }])}::jsonb
+       WHERE ipo_id = ${IPO_ID}::uuid AND table_name = 'ipo_valuation' AND field_name = 'priceCap'`);
+    await planRow('ipos', 'isin', 'SUPPLIED', 'x', 'x', ['DOC']);
+    const before = await rows();
+    const report = (await runJob()).wrongCloses!;
+    const mine = report.rows.filter((r) => r.slug === 'e-closed-job-held-row-fixture');
+    expect(mine).toEqual([
+      { slug: 'e-closed-job-held-row-fixture', field: 'ipo_valuation.price_cap', reason: 'BETTER_SOURCE_DID_NOT_ANSWER' },
+      { slug: 'e-closed-job-held-row-fixture', field: 'ipos.isin', reason: 'VALUE_EMPTY' },
+    ].sort((a, b) => a.field.localeCompare(b.field)));
+    expect(report.unreadable).toBe(0);
+    expect(await rows()).toEqual(before);
+  });
+
+  it('takes an IPO again at the next run while a row waits for a source that did not answer', async () => {
+    const { selectClosedIpoCandidates } = await import('../../src/scheduler/closed-ipo-job.js');
+    const picked = async () =>
+      (await selectClosedIpoCandidates(db as never, 'v1', 100, false, {}, '2026-12-22')).some((c) => c.id === IPO_ID);
+    await db.execute(sql`UPDATE ipo_field_plan SET state = 'SUPPLIED', cause = NULL WHERE ipo_id = ${IPO_ID}::uuid`);
+    await db.execute(sql`UPDATE closed_ipo_resourcing SET outcome = 'PARTIAL', cause_class = 'FIELDS_PENDING', status_at_attempt = 'CLOSED' WHERE ipo_id = ${IPO_ID}::uuid`);
+    expect(await picked()).toBe(false);
+    await db.execute(sql`
+      UPDATE ipo_field_plan SET state = 'CHECK_FAILED', attempts = 1, cause = 'rank1:NSE:THROWN:ETIMEDOUT; [no-answer]'
+       WHERE ipo_id = ${IPO_ID}::uuid AND field_name = 'price_cap'`);
+    expect(await picked()).toBe(true);
+    await db.execute(sql`UPDATE ipo_field_plan SET attempts = 5 WHERE ipo_id = ${IPO_ID}::uuid AND field_name = 'price_cap'`);
+    expect(await picked()).toBe(false);
   });
 });
