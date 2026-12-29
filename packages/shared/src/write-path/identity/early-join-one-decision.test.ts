@@ -71,7 +71,13 @@ describe('an equal ISIN or exchange symbol beats a similar name', () => {
   it.each(STEPS)('ISIN and symbol against the page found by %s', async (step) => {
     const repo = () => repository([coded, alike], alike, step);
     expect(await arrive(repo(), 'Shriram Food Industry', { isin: coded.isin })).toBe('coded');
-    expect(await arrive(repo(), 'Shriram Food Industry', { symbol: coded.symbol })).toBe('coded');
+    // A symbol alone never takes a record to another company's page, however weak the name it competes with.
+    expect(await arrive(repo(), 'Shriram Food Industry', { symbol: coded.symbol })).not.toBe('coded');
+  });
+
+  it.each(STEPS)('a symbol on a page the rule joins beats the page found by %s', async (step) => {
+    const short = page('short', 'Shriram Food', { symbol: 'SHRI', nseKey: true, bseKey: true });
+    expect(await arrive(repository([short, alike], alike, step), 'Shriram Food Industry', { symbol: 'SHRI' })).toBe('short');
   });
 
   it('an ISIN beats the same name too; a reused symbol does not', async () => {

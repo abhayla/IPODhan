@@ -104,6 +104,52 @@ describe('with the join switch on', () => {
     });
   });
 
+  // Requirement 1.18: the rule reads no page status for the symbol - an upcoming or open holder is no more trusted.
+  describe('a symbol held by another page, whatever its status', () => {
+    const STATUSES = ['UPCOMING', 'OPEN', 'CLOSED', 'LISTED', 'POSTPONED', 'WITHDRAWN'];
+    const otherTerms = { openDate: '2026-11-02', closeDate: '2026-11-04', priceRangeMin: 40, priceRangeMax: 42 };
+    const OWN = [
+      ['same name', 'Kamal Polyplast', 'Kamal Polyplast Limited'],
+      ['short name', 'Sona Metals', 'Sona Metals Industries Limited'],
+      ['one spelling slip', 'Vertex Securities Holdings', 'Vertex Securitees Holdings Limited'],
+      ['none', null, 'Kamal Polyplast Limited'],
+    ] as const;
+    const table = STATUSES.flatMap((status) => OWN.flatMap(([kind, ownName, recordName]) =>
+      (['NSE', 'BSE'] as const).map((source) => [status, kind, source, ownName, recordName] as const)));
+
+    it.each(table)('other page %s, own page %s, %s record', async (status, _kind, source, ownName, recordName) => {
+      const other = page('other', 'Zeta Widgets', { status, symbol: 'KWAL', ...otherTerms });
+      const record = { symbol: 'KWAL', sourceKeys: [{ source, keyType: 'NSE_ISSUE', keyValue: 'T118' }] } as Partial<IpoIdentity>;
+      for (const nameFinders of [true, false]) {
+        const pages = ownName ? [other, page('own', ownName)] : [other];
+        expect(await arrive(repository(pages, nameFinders).repo, recordName, record)).toBe(ownName ? 'own' : 'create');
+      }
+    });
+
+    it.each(STATUSES)('takes its own page of the very same name over a short-name page that holds the symbol (%s)', async (status) => {
+      const holder = page('holder', 'Sona Metals', { status, symbol: 'KWAL' });
+      const own = page('own', 'Sona Metals Industries');
+      expect(await arrive(repository([holder, own], false).repo, 'Sona Metals Industries Limited', { symbol: 'KWAL' })).toBe('own');
+    });
+
+    it.each(STATUSES)('keeps the symbol page the rule joins when no page has the very same name (%s)', async (status) => {
+      const holder = page('holder', 'Sona Metals', { status, symbol: 'KWAL' });
+      const another = page('another', 'Sona Metals Industries India Holdings');
+      expect(await arrive(repository([holder, another], false).repo, 'Sona Metals Industries Limited', { symbol: 'KWAL' })).toBe('holder');
+    });
+
+    it.each(STATUSES)('still joins the page of the same company that carries the symbol (%s)', async (status) => {
+      const keyed = page('keyed', NAME, { status, symbol: 'KWAL', nseKey: true });
+      expect(await arrive(repository([keyed]).repo, NAME, { symbol: 'KWAL' })).toBe('keyed');
+    });
+
+    it.each(STATUSES)('leaves the switch-off join as it was (%s)', async (status) => {
+      process.env.ENABLE_EARLY_PAGE_JOIN = 'false';
+      const other = page('other', 'Zeta Widgets', { status, symbol: 'KWAL', ...otherTerms });
+      expect(await arrive(repository([other], false).repo, NAME, { symbol: 'KWAL' })).toBe('other');
+    });
+  });
+
   describe("a symbol held by another company's closed or listed page", () => {
     it.each(['CLOSED', 'LISTED'])('does not take the record from its own page (%s)', async (status) => {
       const other = page('other', 'Old Holdings Limited', { status, symbol: 'KWAL', openDate: '2026-11-02' });

@@ -42,7 +42,7 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
-import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK, isSettledPage, judgeEarlyPage } from '../write-path/identity/early-row';
+import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK, judgeEarlyPage } from '../write-path/identity/early-row';
 import { keyPageIsDoubtful } from '../write-path/identity/early-join-wrong-key';
 import { DEFAULT_IDENTITY_RULES } from '../write-path/identity/rules';
 import { foldCompanyIdentity } from '../utils/company-identity-fold';
@@ -596,8 +596,8 @@ interface KeyRefused { refusedPageId: string }
 /**
  * Requirement 1.18, when the page an ISIN or symbol points to is doubtful:
  * - the record has its own page (whatever the one rule would join): it goes there, or is held as that rule says;
- * - it has none, and only a symbol points to a closed or listed page of another company: the symbol is not
- *   used (held where the rule cannot tell yet);
+ * - it has none, and only a symbol points to a page the rule would not join, whatever its status: the symbol
+ *   is not used (held where the rule cannot tell yet);
  * - otherwise null: the identifier keeps its usual meaning (an ISIN names the company).
  */
 async function ownPageOverKey(
@@ -630,7 +630,10 @@ async function ownPageOverKey(
   const others = rows
     .filter((r) => r.id !== keyPage.id && !cinContradiction(cin, r.cin) && !(isin && r.isin && normalizeSourceKeyValue(r.isin) !== isin))
     .map((r) => ({ ...r, early: true }));
-  const decision = decideEarlyJoin(record, others, rules);
+  // A symbol page the rule joins is itself the record's own: only a page of the very same name outranks it.
+  const symbolJoins = key === 'symbol' && judgeEarlyPage(record, page, rules).verdict === 'JOIN';
+  const rivals = symbolJoins ? others.filter((r) => companyNameRelation(r.name, record.name) === 'SAME') : others;
+  const decision = decideEarlyJoin(record, rivals, rules);
   if (decision.verdict === 'HOLD') {
     return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', decision.ids.map((id) => others.find((r) => r.id === id)!), decision.reason);
   }
@@ -642,9 +645,8 @@ async function ownPageOverKey(
     return { row: row as IPO, tier: 'name', joinedSlug: exchange ? identity.slug : undefined };
   }
 
-  if (key !== 'symbol' || !isSettledPage(page)) return null;
+  if (key !== 'symbol' || symbolJoins) return null;
   const { verdict } = judgeEarlyPage(record, page, rules);
-  if (verdict === 'JOIN') return null;
   if (verdict !== 'NO') {
     const held = {
       id: keyPage.id, slug: keyPage.slug, name: keyPage.companyName, openDate: page.openDate, priceMin: page.priceMin, status: page.status,
@@ -652,7 +654,7 @@ async function ownPageOverKey(
     return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', [held], verdict === 'HELD' ? 'SETTLED_PAGE' : 'DATA_MISSING');
   }
   logger.warn({ companyName: identity.companyName, keyPageId: keyPage.id, slug: keyPage.slug },
-    '[1.18] symbol points to a closed or listed page of another company - not used');
+    '[1.18] symbol points to a page of another company - not used');
   return { refusedPageId: keyPage.id };
 }
 
