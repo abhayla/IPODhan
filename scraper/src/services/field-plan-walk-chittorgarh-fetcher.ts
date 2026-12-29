@@ -31,6 +31,7 @@ import {
   readChittorgarhIsin,
   readChittorgarhTimetableDate,
   type DetailRead,
+  isYearOlderThanChittorgarhTable,
 } from '../scrapers/chittorgarh-detail-financials.js';
 import { readChittorgarhIssuerContact, type IssuerContactColumn } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import type { ChittorgarhIPO } from '../utils/validators.js';
@@ -348,7 +349,8 @@ export function buildChittorgarhFetcher(
       }
       const read = detailRead(html);
       if ('refused' in read) return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: ${read.refused}` };
-      if ('absent' in read) return { outcome: 'NOT_AVAILABLE_YET' };
+      // A year the page has moved past is a "never", so the field stops being asked from this source (1.16).
+      if ('absent' in read) return { outcome: isYearOlderThanChittorgarhTable(html, camelFieldName) ? 'NOT_PRINTED' : 'NOT_AVAILABLE_YET' };
       // A provenance note (e.g. OD-167 "RoNW used for ROE") travels as the answer's cause.
       return { outcome: 'SUPPLIED', value: read.value, ...(read.note ? { cause: read.note } : {}) };
     }
