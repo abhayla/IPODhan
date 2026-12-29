@@ -2,11 +2,11 @@
 // word, one plan has an end time, only a fitting IPO of the TEST database is accepted, and the saved rows come back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { namedAddress, editAnswer, install } from '../ops/job-replay-exchange.mjs';
-import { buildPlan, assertTestDatabase, readEnvFile, restore, main } from '../ops/replay-row.mjs';
+import { buildPlan, assertTestDatabase, readEnvFile, restore, assertOwnCopy, CHILD_TABLES, main } from '../ops/replay-row.mjs';
 
 const BSE = 'https://api.bseindia.com/BseIndiaAPI/api/';
 const cases = JSON.parse(readFileSync(new URL('../ops/replay-cases.json', import.meta.url), 'utf8'));
@@ -114,4 +114,55 @@ test('a row is not due before its time, and a failed run is due at once', async 
   assert.ok(existsSync(file));
   await main(['mark', file, 'failed']);
   assert.ok(JSON.parse(readFileSync(file, 'utf8')).restoreAfter <= Date.now() / 1000);
+});
+
+test('a database that is not named as the test one is refused, also a blank or missing name', async () => {
+  for (const rows of [[{ db: 'ipodhan' }], [{ db: 'postgres' }], [{ db: '' }], [{}], []]) {
+    await assert.rejects(assertTestDatabase({ query: async () => ({ rows }) }), /REFUSED/);
+  }
+});
+
+test('on another database nothing is read or written past the name check', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'replay-'));
+  mkdirSync(join(dir, 'node_modules/pg'), { recursive: true });
+  mkdirSync(join(dir, 'scraper'));
+  writeFileSync(join(dir, 'scraper/.env'), 'DATABASE_URL=postgresql://u@h/x\n');
+  writeFileSync(join(dir, 'package.json'), '{}');
+  writeFileSync(join(dir, 'node_modules/pg/index.js'), `
+    const fs = require('node:fs');
+    exports.Client = class {
+      async connect() {} async end() {}
+      async query(sql) { fs.appendFileSync(__dirname + '/sql.log', sql + '\\n'); return { rows: [{ db: 'ipodhan' }] }; }
+    };`);
+  const plan = join(dir, 'plan.json');
+  writeFileSync(plan, JSON.stringify({ ipoId: 'id-1', slug: 'x-ltd' }));
+  await assert.rejects(main(['save', plan, join(dir, 'saved.json')], { PG_FROM: join(dir, 'package.json'), ROOT_DIR: dir }), /REFUSED/);
+  assert.equal(readFileSync(join(dir, 'node_modules/pg/sql.log'), 'utf8'), 'SELECT current_database() AS db\n');
+  assert.ok(!existsSync(join(dir, 'saved.json')));
+});
+
+test('without a saved copy nothing happens, and only a whole copy of one IPO is put back', async () => {
+  assert.equal(await main(['restore', join(tmpdir(), 'no-such-replay-copy.json')], {}), 0); // no database is asked
+  const rows = Object.fromEntries(CHILD_TABLES.map((t) => [t, ['{"ipo_id":"id-1"}']]));
+  const copy = { ipoId: 'id-1', rows: { ...rows, ipos: ['{"id":"id-1"}'] } };
+  assertOwnCopy(copy);
+  for (const bad of [
+    {}, { ipoId: 'id-1' }, { ...copy, rows: { ...copy.rows, ipos: [] } }, { ...copy, rows: { ...copy.rows, ipos: ['{"id":"id-2"}'] } },
+    { ...copy, rows: { ...copy.rows, ipo_details: ['{"ipo_id":"id-2"}'] } }, { ...copy, rows: { ...copy.rows, subscriptions: undefined } },
+  ]) assert.throws(() => assertOwnCopy(bad), /REFUSED/);
+});
+
+test('only the test-site wake and the manual test-site workflow call the row tool, which holds three row writes', () => {
+  const root = new URL('../../', import.meta.url);
+  const files = ['scripts', '.github'].flatMap((top) => readdirSync(new URL(`${top}/`, root), { recursive: true })
+    .map((f) => `${top}/${String(f).replaceAll('\\', '/')}`))
+    .filter((f) => /\.(sh|mjs|js|ts|yml|yaml)$/.test(f) && !f.includes('/tests/') && !f.includes('node_modules'));
+  const callers = (needle) => files.filter((f) => !f.endsWith(needle) && readFileSync(new URL(f, root), 'utf8').replace(/^\s*(#|\/\/).*$/gm, '').includes(needle)).sort();
+  assert.deepEqual(callers('replay-row.mjs'), ['scripts/ops/staging-test-tools.sh', 'scripts/scraper-wake.sh']);
+  assert.deepEqual(callers('staging-test-tools.sh'), ['.github/workflows/staging-test-fault.yml']);
+  const workflow = readFileSync(new URL('.github/workflows/staging-test-fault.yml', root), 'utf8');
+  assert.doesNotMatch(workflow, /^\s*(schedule|push|pull_request|workflow_run|workflow_call):/m);
+  assert.match(readFileSync(new URL('scripts/scraper-wake.sh', root), 'utf8'), /REPLAY_DIR="\$\(test_replay_dir /);
+  const tool = readFileSync(new URL('scripts/ops/replay-row.mjs', root), 'utf8');
+  assert.equal(tool.match(/\b(INSERT INTO|UPDATE|DELETE FROM) (\$\{table\}|\w+)/g).filter((w) => !w.startsWith('SELECT')).length, 3);
 });

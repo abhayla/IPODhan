@@ -73,6 +73,14 @@ export async function snapshot(client, ipoId) {
   return saved;
 }
 
+/** Only a whole copy that `save` made of this one IPO is put back: every row in it must belong to the IPO it names. */
+export function assertOwnCopy(copy) {
+  const own = (rows, key) => Array.isArray(rows) && rows.every((r) => JSON.parse(r)[key] === copy.ipoId);
+  const whole = copy?.ipoId && copy.rows?.ipos?.length === 1 && own(copy.rows.ipos, 'id')
+    && CHILD_TABLES.every((t) => own(copy.rows[t], 'ipo_id'));
+  if (!whole) throw new Error('REFUSED: the saved copy is not a whole copy of one IPO; nothing is written');
+}
+
 /** Puts changed tables back in one transaction. The IPO row is updated in place, never deleted. */
 export async function restore(client, ipoId, saved) {
   const changed = [];
@@ -156,6 +164,7 @@ export async function main(argv, env = process.env) {
       console.log(`saved ${plan.slug}: ${describe(rows)}`);
     } else if (command === 'restore') {
       const saved = JSON.parse(readFileSync(a, 'utf8'));
+      assertOwnCopy(saved);
       const before = await snapshot(client, saved.ipoId);
       const changed = await restore(client, saved.ipoId, saved.rows);
       rmSync(a);

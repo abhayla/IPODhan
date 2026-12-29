@@ -74,5 +74,11 @@ refused "live folder with DEPLOY_SLOT=staging" current staging ipodhan_staging
 refused "test folder on the live database" current-staging staging ipodhan
 refused "test folder with slot prod" current-staging prod ipodhan
 
+# Nothing armed on the test site: the row tool is not called, nothing is preloaded, no replay line is written.
+rm -f "$DIR/replay-saved.json" "$DIR/staging/live" "$DIR/staging/live.replay.json"
+out="$(wake current-staging staging ipodhan_staging schedule)"
+if [ ! -s "$TMP/calls" ] && grep -q '^STUB-RAN NODE_OPTIONS=$' <<<"$out" && grep -q 'wake-complete:' <<<"$out" && ! grep -qi 'replay' <<<"$out"; then
+  pass "test site with nothing armed: a normal wake"; else fail "nothing armed: $(calls) $out"; fi
+
 [ "$FAILED" = 0 ] && echo "ALL PASS" || echo "FAILURES"
 exit "$FAILED"
