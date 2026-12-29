@@ -138,7 +138,12 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
     readBseDetail: fetchBSEDetail,
     writeStatus: (source, payload, ipoId) =>
       write(source, payload, { fields: ['status'], mayWrite: (row) => row.id === ipoId, statedPullNotice: true }),
-    alertUnwritten: (notice) => alertUnwrittenNotice(notice, { send: sendOwnerAlert, ...redisClaims(redis as never) }),
+    alertUnwritten: (notice) => alertUnwrittenNotice(notice, {
+      send: sendOwnerAlert,
+      isClaimed: redisClaims(redis as never).isClaimed,
+      // Longer than any issue stays open, so one unsaved notice alerts once.
+      claim: async (key) => void (await redis.set(key, '1', 'EX', 2_592_000)),
+    }),
   };
   return {
     loadTargets: loadOpenTargets,

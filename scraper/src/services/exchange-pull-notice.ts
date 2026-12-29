@@ -144,11 +144,8 @@ export async function checkPullNotice(
     if (result.outcome === 'updated') return result;
     unstored ??= result;
   }
-  if (unstored) {
-    await deps.alertUnwritten?.({ ipoId: target.id, companyName: target.companyName, ...unstored });
-    return unstored;
-  }
+  if (unstored) await deps.alertUnwritten?.({ ipoId: target.id, companyName: target.companyName, ...unstored });
   // A failed BSE read is never silent: the job's exit code carries it.
   if (bseError) throw new Error(`BSE record ${ipoNo} not read: ${errorText(bseError)}`, { cause: bseError });
-  return null;
+  return unstored;
 }

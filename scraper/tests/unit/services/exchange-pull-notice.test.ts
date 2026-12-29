@@ -180,4 +180,15 @@ describe('checkPullNotice: a stated notice that the BSE write did not store', ()
     await checkPullNotice(target(), { rows: { NSE: nseSays } }, d);
     expect(alertUnwritten).toHaveBeenCalledTimes(1);
   });
+
+  it('still reports a failed BSE read when the NSE notice is not stored either', async () => {
+    const alertUnwritten = vi.fn();
+    const { d } = deps(7794, {
+      readBseDetail: vi.fn().mockRejectedValue(new Error('HTTP 500')),
+      writeStatus: vi.fn().mockResolvedValue('unchanged'),
+      alertUnwritten,
+    });
+    await expect(checkPullNotice(target(), { rows: { NSE: nseSays } }, d)).rejects.toThrow(/7794 not read: HTTP 500/);
+    expect(alertUnwritten).toHaveBeenCalledTimes(1);
+  });
 });
