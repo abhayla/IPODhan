@@ -285,7 +285,7 @@ function rightJoin(join: EarlyJoin, record: Record<string, unknown>, page: Early
 
 const earlyFacts = (r: Record<string, unknown>): Omit<EarlyRow, 'id'> => ({
   name: String(r.name), segment: (r.segment as string | null) ?? null, openDate: (r.openDate as string | null) ?? null,
-  closeDate: (r.closeDate as string | null) ?? null, priceMin: (r.priceMin as number | null) ?? null, priceMax: (r.priceMax as number | null) ?? null,
+  closeDate: (r.closeDate as string | null) ?? null, priceMin: (r.priceMin as number | null) ?? null, priceMax: (r.priceMax as number | null) ?? null, status: (r.status as string | null) ?? null,
 });
 
 /** The requirement whose rule a stored verdict was judged by. */
@@ -302,7 +302,7 @@ export async function runEarlyRowRecorder(db: IdentityDb, rules: IdentityRules, 
   const out: EarlyRecorderResult = { recorded: [], binds: [] };
   const rows = sqlRows<Record<string, unknown>>(await db.execute(sql`
     SELECT i.id::text AS id, i.slug, i.company_name AS name, i.segment::text AS segment, i.open_date::text AS "openDate",
-           i.close_date::text AS "closeDate", i.price_range_min::float8 AS "priceMin", i.price_range_max::float8 AS "priceMax",
+           i.close_date::text AS "closeDate", i.price_range_min::float8 AS "priceMin", i.price_range_max::float8 AS "priceMax", i.status::text AS status,
            i.verifier_url AS "verifierUrl", (COALESCE(i.symbol, '') <> '' OR i.bse_ipo_no IS NOT NULL) AS "fromExchange"
       FROM ipos i WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL AND (i.open_date IS NULL OR i.open_date >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`));
   const known = new Set(seen.map((s) => s.key));

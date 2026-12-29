@@ -72,6 +72,8 @@ vi.mock('../../src/scheduler/final-subscription-pass.js', () => ({
   buildFinalSubscriptionPassDeps: vi.fn().mockReturnValue({}),
   isSubscriptionWriteProtected: vi.fn().mockResolvedValue(false),
 }));
+const runLiveDatesStepMock = vi.fn().mockResolvedValue({ success: true, errors: [] as string[] });
+vi.mock('../../src/scheduler/live-dates-wiring.js', () => ({ runLiveDatesStep: runLiveDatesStepMock }));
 vi.mock('../../src/scrapers/nse-scraper-orchestrator-v2.js', () => ({ runNSEScraper: runNSEScraperMock }));
 vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScraper: runBSEScraperMock }));
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: runMoneycontrolScraperMock }));
@@ -222,6 +224,7 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     // It never even asks for the heavy lock - asking would make it depend on it.
     expect(lockAcquireMock).not.toHaveBeenCalledWith('scraper:cycle', expect.anything());
     expect(runNSEScraperMock).toHaveBeenCalledWith({ allowedStatuses: ['OPEN'], liveFiguresOnly: true });
+    expect(runLiveDatesStepMock).toHaveBeenCalledTimes(1);
     expect(lockReleaseMock).toHaveBeenCalledWith('scraper:live', 'live-tok');
     expect(exitSpy).toHaveBeenCalledWith(0);
   });

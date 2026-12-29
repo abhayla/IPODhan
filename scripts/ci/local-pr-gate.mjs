@@ -152,6 +152,13 @@ export const KNOWN_JOB_IFS = {
   "${{ !cancelled() && needs.changes.outputs.web != 'false' }}": true,
   "${{ !cancelled() && needs.changes.outputs.reader != 'false' }}": true,
   "${{ !cancelled() && needs.changes.outputs.deploy != 'false' }}": true,
+  // Row E-github-checks-queued: the heavy jobs skip a draft PR on GitHub. A local run proves the head itself,
+  // so the draft part changes nothing here.
+  '${{ !cancelled() && !github.event.pull_request.draft }}': true,
+  "${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.web != 'false' }}": true,
+  "${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.reader != 'false' }}": true,
+  "${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.deploy != 'false' }}": true,
+  '${{ !github.event.pull_request.draft }}': true,
 };
 
 // ---- ${{ }} expressions ------------------------------------------------------
