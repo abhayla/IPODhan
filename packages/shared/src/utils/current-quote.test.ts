@@ -90,7 +90,12 @@ describe('a price an admin holds (requirement 1.29)', () => {
 
   it('wins over a fresh exchange quote, with no time when the admin gave none', () => {
     const r = servedCurrentQuotes({ ...quote, heldPrice: { price: '111.00', asOf: null, issuePrice: '80' } }, now);
-    expect(r).toMatchObject({ price: 111, asOf: null, gainPercent: 38.75, priceNse: null, priceBse: null });
+    expect(r).toMatchObject({ price: 111, asOf: null, gainPercent: 38.75 });
+  });
+
+  it('replaces only the exchange column it holds', () => {
+    const r = servedCurrentQuotes({ ...quote, heldPrice: { price: 111, asOf: null, issuePrice: 80, bse: { price: 111, asOf: null } } }, now);
+    expect(r).toMatchObject({ priceBse: 111, priceBseAsOf: null, priceNse: 100 });
   });
 
   it('never reaches an API row as a field of its own', () => {

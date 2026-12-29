@@ -69,6 +69,16 @@ async function shown(id: string, now = NOW) {
   return { price: s.price, asOf: s.asOf, gain: s.gainPercent };
 }
 
+/** The two columns the listings pages print. */
+async function columns(id: string) {
+  const rows = await q(sql`SELECT ipo_id AS "ipoId", current_price_nse AS "currentPriceNse", current_price_nse_as_of::text AS "currentPriceNseAsOf",
+      current_price_bse AS "currentPriceBse", current_price_bse_as_of::text AS "currentPriceBseAsOf", share_action_ex_date::text AS "shareActionExDate"
+    FROM listing_performance WHERE ipo_id = ${id}::uuid`);
+  const [row] = await attachHeldCurrentPrices(db as never, rows as never, (r: any) => r.ipoId);
+  const s = servedCurrentQuotes(row as never, NOW);
+  return { nse: s.priceNse, bse: s.priceBse };
+}
+
 beforeAll(async () => { db = await getTestDb(); });
 beforeEach(async () => { await clear(); });
 afterAll(async () => { await clear(); await cleanupTestDb(); });
@@ -103,6 +113,32 @@ describe.each(VENUES)('requirement 1.29 on Postgres: $name', (v) => {
     expect(await shown(id)).toEqual({ price: 120, asOf: null, gain: 50 });
   });
 
+  it('T13 a held price is in the column of every exchange the IPO lists on', async () => {
+    const id = await seed(v);
+    await adminSave(id, 'ipos', 'currentPrice', '111');
+    expect(await columns(id)).toEqual({ nse: v.exchanges.includes('NSE') ? 111 : 90, bse: v.exchanges.includes('BSE') ? 111 : 89 });
+  });
+
+  it('T14 a held quote of one exchange leaves the other exchange its own quote', async () => {
+    const id = await seed(v);
+    await adminSave(id, 'listing_performance', 'currentPriceBse', '120');
+    expect(await columns(id)).toEqual({ nse: 90, bse: 120 });
+  });
+
+  it('T15 price then time, both opened before either was saved, saves both', async () => {
+    const id = await seed(v);
+    const price = await readAdminFieldVersion(db as never, id, 'ipos', 'currentPrice');
+    const time = await readAdminFieldVersion(db as never, id, 'ipos', 'currentPriceUpdatedAt');
+    for (const [fieldName, value, version] of [['currentPrice', '111', price!.version], ['currentPriceUpdatedAt', '2026-12-29T05:30:00.000Z', time!.version]]) {
+      const r = await writeAdminFieldValue(db as never, {
+        ipoId: id, tableName: 'ipos', fieldName, value, mode: { kind: 'typed', sourceNote: 'exchange page' },
+        expectedVersion: version, actor: { name: 'r129-admin', adminId: 'admin-it' }, entryPoint: 'test',
+      } as never);
+      expect(r.kind).toBe('OK');
+    }
+    expect(await text(id)).toMatchObject({ price: 111, at: '2026-12-29 05:30:00' });
+  });
+
   it('T5 a held price gets no exchange price and no exchange time', async () => {
     const id = await seed(v, { held: [['ipos', 'currentPrice']] });
     const r = await ipoRepo().updateReportingHolds(id, { currentPrice: '95.00', currentPriceUpdatedAt: NEW } as never);
@@ -129,7 +165,9 @@ describe.each(VENUES)('requirement 1.29 on Postgres: $name', (v) => {
     const id = await seed(v, { locked: true });
     await ipoRepo().updateReportingHolds(id, { currentPrice: '95.00', currentPriceUpdatedAt: NEW } as never);
     await jobWritesQuotes(id, 100);
+    await lpRepo().writeDayPrices(id, { exchange: 'NSE', close: 100, previousClose: 99, dayLow: 98, dayHigh: 101, volume: 10, sinceListing: null } as never);
     expect(await text(id)).toEqual({ price: 90, at: '2026-12-28 10:00:00', nse: 90, nseAt: '2026-12-28 10:00:00', bse: 89, bseAt: '2026-12-28 09:00:00', headline: 90 });
+    expect((await q(sql`SELECT last_traded_price FROM listing_performance WHERE ipo_id = ${id}::uuid`))[0].last_traded_price).toBeNull();
   });
 
   it('T9 a held price is still shown after the 7 days an exchange quote lasts', async () => {

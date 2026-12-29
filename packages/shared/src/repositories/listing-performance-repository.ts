@@ -120,7 +120,7 @@ export class ListingPerformanceRepository
         dayVolume: view.volume,
         sinceListingLowPrice: view.sinceListing?.low.toFixed(2) ?? null,
         sinceListingHighPrice: view.sinceListing?.high.toFixed(2) ?? null,
-      }, refused.length > 0 ? Object.keys(block) : []));
+      }, refused.length > 0 ? Object.keys(block) : []), { honourScraperLock: true });
       if (hold?.hidden || Object.keys(patch).length === 0) return;
       await tx
         .update(listingPerformance)
