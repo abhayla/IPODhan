@@ -25,6 +25,21 @@ export interface StoredCurrentQuotes {
   currentGainPercent?: number | string | null;
   /** Ex-date of a bonus or split since listing. Required, so a reader that forgets to select it fails the build. */
   shareActionExDate: string | null | undefined;
+  /** Set by `attachHeldCurrentPrices` when an admin holds the current price (requirement 1.29). */
+  heldPrice?: HeldCurrentPrice | null;
+}
+
+export interface HeldQuote {
+  price: number | string | null;
+  /** Null when the admin gave no time. */
+  asOf: Instant;
+}
+
+/** The held headline price; `nse` / `bse` are set on the exchange columns the hold replaces. */
+export interface HeldCurrentPrice extends HeldQuote {
+  issuePrice: number | string | null;
+  nse?: HeldQuote;
+  bse?: HeldQuote;
 }
 
 export interface ServedCurrentQuotes {
@@ -69,6 +84,28 @@ const NOTHING_SERVED: ServedCurrentQuotes = {
   priceBse: null, priceNse: null, priceBseAsOf: null, priceNseAsOf: null, price: null, asOf: null, gainPercent: null,
 };
 
+/** An admin's price is not a quote: it has no age limit and may have no time. */
+function servedHeldQuote(held: HeldQuote): { price: number | null; asOf: string | null } {
+  const price = num(held.price);
+  return { price, asOf: price === null ? null : (toInstant(held.asOf)?.toISOString() ?? null) };
+}
+
+/** A column the hold does not replace keeps what the exchange quote serves. */
+function withHeld(quotes: ServedCurrentQuotes, held: HeldCurrentPrice): ServedCurrentQuotes {
+  const headline = servedHeldQuote(held);
+  const nse = held.nse ? servedHeldQuote(held.nse) : { price: quotes.priceNse, asOf: quotes.priceNseAsOf };
+  const bse = held.bse ? servedHeldQuote(held.bse) : { price: quotes.priceBse, asOf: quotes.priceBseAsOf };
+  const issue = num(held.issuePrice);
+  return {
+    priceNse: nse.price,
+    priceNseAsOf: nse.asOf,
+    priceBse: bse.price,
+    priceBseAsOf: bse.asOf,
+    ...headline,
+    gainPercent: headline.price !== null && issue !== null ? Number((((headline.price - issue) / issue) * 100).toFixed(2)) : null,
+  };
+}
+
 export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined, now: Date): ServedCurrentQuotes {
   // Every reader shows the current price beside the issue price; on a new share basis that reads as a fall.
   if (shareActionInForce(row?.shareActionExDate, istDayIso(now))) return { ...NOTHING_SERVED };
@@ -85,7 +122,7 @@ export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined,
   const headlineAt = useNse ? nseAt : priceBse !== null ? bseAt : null;
   const price = useNse ? priceNse : priceBse;
   const gain = price === null ? null : row?.currentGainPercent;
-  return {
+  const quotes: ServedCurrentQuotes = {
     priceBse,
     priceNse,
     priceBseAsOf: priceBse !== null && bseAt ? bseAt.toISOString() : null,
@@ -94,6 +131,7 @@ export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined,
     asOf: headlineAt ? headlineAt.toISOString() : null,
     gainPercent: gain === null || gain === undefined || gain === '' ? null : Number.isFinite(Number(gain)) ? Number(gain) : null,
   };
+  return row?.heldPrice ? withHeld(quotes, row.heldPrice) : quotes;
 }
 
 /**
@@ -103,8 +141,9 @@ export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined,
 export function withServedQuotes<T extends StoredCurrentQuotes>(row: T | null, now: Date) {
   if (!row) return null;
   const q = servedCurrentQuotes(row, now);
+  const { heldPrice: _held, ...stored } = row;
   return {
-    ...row,
+    ...(stored as T),
     currentPrice: q.price,
     currentPriceBse: q.priceBse,
     currentPriceNse: q.priceNse,

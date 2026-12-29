@@ -165,4 +165,81 @@ describe.skipIf(!DATABASE_URL)('a one-day exchange window never replaces a longe
       });
     }
   }
+
+  // E-one-day-window-on-create: a row Chittorgarh creates takes no one-day window.
+  // E-one-day-create-shows-upcoming: its Closed label is kept, so a finished issue never shows as upcoming.
+  for (const [door, label, createdAs] of (['upsertIPO', 'consolidatedUpsertIPO'] as const).flatMap((d) => [
+    [d, 'OPEN', 'UPCOMING'] as const,
+    [d, 'UPCOMING', 'UPCOMING'] as const,
+    [d, 'CLOSED', 'CLOSED'] as const,
+  ])) {
+    it(`${door}: a new row from a website one-day ${label} record keeps no dates, is ${createdAs} and takes a later window`, async () => {
+      await db.delete(schema.ipos).where(eq(schema.ipos.id, IPO));
+      const write = async (record: ReturnType<typeof bseRecord>, current: unknown) => {
+        if (door === 'upsertIPO') {
+          const { upsertIPO } = await import('../../src/services/data-persister');
+          return upsertIPO(repo(), record, 'CHITTORGARH', current as never);
+        }
+        const { createConsolidationOrchestrator, buildConsolidationDeps } = await import('../../src/services/consolidation-factory');
+        const orchestrator = createConsolidationOrchestrator(repo(), buildConsolidationDeps(db, noRedis), noRedis as never);
+        return (await orchestrator.consolidatedUpsertIPO(record, 'CHITTORGARH', 100, current as never)).ipoId;
+      };
+      const id = await write({ ...websiteRecord(), status: label, offeringType: 'IPO', segment: 'SME' }, null);
+      try {
+        const [created] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, id));
+        expect({ openDate: created.openDate, closeDate: created.closeDate, status: created.status }).toEqual({ openDate: null, closeDate: null, status: createdAs });
+        const later = { ...bseRecord(istDay(2), istDay(4)), offeringType: 'IPO' as const, segment: 'SME' as const, status: 'UPCOMING' as const };
+        for (let i = 0; i < 2; i += 1) await write(later, await repo().findByIdUncached(id));
+        const [after] = await db.select().from(schema.ipos).where(eq(schema.ipos.id, id));
+        expect({ openDate: after.openDate, closeDate: after.closeDate }).toEqual({ openDate: istDay(2), closeDate: istDay(4) });
+        console.log('AFTER_LATER_WINDOW', door, label, after.status);
+      } finally {
+        await db.delete(schema.ipos).where(eq(schema.ipos.id, id));
+      }
+    });
+  }
+
+  const persist = async (record: ReturnType<typeof bseRecord>, source: 'NSE' | 'BSE' | 'CHITTORGARH', times = 1) => {
+    const { upsertIPO } = await import('../../src/services/data-persister');
+    for (let i = 0; i < times; i += 1) await upsertIPO(repo(), record, source, (await repo().findByIdUncached(IPO)) as never);
+  };
+
+  // E-persister-blanks-open-date
+  it('a website window that ends before the document open date leaves that date alone (persister door)', async () => {
+    await sourcedBy('DRHP');
+    await db.update(schema.ipos).set({ openDate: istDay(2), closeDate: null } as never).where(eq(schema.ipos.id, IPO));
+    await persist({ ...bseRecord(istDay(-7), istDay(-5)), status: 'CLOSED' }, 'CHITTORGARH', 2);
+    expect(await stored()).toMatchObject({ openDate: istDay(2), closeDate: null });
+  });
+
+  it('a later ordinary website window is saved after an earlier website record with no dates (persister door)', async () => {
+    await db.update(schema.ipos).set({ openDate: null, closeDate: null } as never).where(eq(schema.ipos.id, IPO));
+    // Tracked row, but no source has ever stated its dates: what an earlier dateless website record leaves.
+    await db.delete(schema.fieldSources).where(eq(schema.fieldSources.ipoId, IPO));
+    await db.insert(schema.fieldSources).values({ ipoId: IPO, tableName: 'ipos', rowKey: '', fieldName: 'lotSize', source: 'CHITTORGARH', confidence: 100 } as never);
+    await persist({ ...bseRecord(istDay(2), istDay(4)), status: 'UPCOMING' }, 'CHITTORGARH');
+    expect(await stored()).toMatchObject({ openDate: istDay(2), closeDate: istDay(4) });
+  });
+
+  // E-exchange-one-day-closes-early: the stored row holds one date that the record contradicts.
+  for (const [name, openOffset, closeOffset, recordOffset] of [
+    ['close held, open blank', null, 4, -3],
+    ['open ahead, close blank', 2, null, 0],
+  ] as const) {
+    for (const door of ['upsertIPO', 'consolidatedUpsertIPO'] as const) {
+      it(`${door}: an exchange one-day Closed record does not close an IPO (${name})`, async () => {
+        const openDate = openOffset === null ? null : istDay(openOffset);
+        const closeDate = closeOffset === null ? null : istDay(closeOffset);
+        await db.update(schema.ipos).set({ openDate, closeDate } as never).where(eq(schema.ipos.id, IPO));
+        const record = { ...bseRecord(istDay(recordOffset), istDay(recordOffset)), status: 'CLOSED' as const };
+        if (door === 'upsertIPO') await persist(record, 'BSE', 2);
+        else {
+          const { createConsolidationOrchestrator, buildConsolidationDeps } = await import('../../src/services/consolidation-factory');
+          const orchestrator = createConsolidationOrchestrator(repo(), buildConsolidationDeps(db, noRedis), noRedis as never);
+          await orchestrator.consolidatedUpsertIPO(record, 'BSE', 100, (await repo().findByIdUncached(IPO)) as never);
+        }
+        expect(await stored()).toEqual({ openDate, closeDate, status: 'UPCOMING' });
+      });
+    }
+  }
 });
