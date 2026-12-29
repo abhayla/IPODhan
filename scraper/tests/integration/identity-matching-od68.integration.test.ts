@@ -281,7 +281,7 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     db!.execute(sql`INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date, close_date, price_range_min, price_range_max, symbol)
       VALUES (${PREFIX + String(n).padStart(12, '0')}::uuid, ${name}, ${'early-' + generateIPOSlug(name)}, 'IPO', ${segment}, 'UPCOMING', ${soon}, ${over.close === undefined ? closes : over.close}, ${over.min ?? 100}, ${over.max ?? 105}, ${over.symbol ?? null})`);
 
-  const arrive = (companyName: string, over: { source?: 'NSE' | 'BSE'; segment?: 'MAINBOARD' | 'SME'; min?: number; max?: number; openDate?: string; closeDate?: string | null } = {}) =>
+  const arrive = (companyName: string, over: { source?: 'NSE' | 'BSE'; segment?: 'MAINBOARD' | 'SME'; min?: number; max?: number | null; openDate?: string; closeDate?: string | null } = {}) =>
     resolveIpoRow(repo!, {
       companyName,
       normalizedName: normalizeCompanyNameForMatching(companyName),
@@ -289,7 +289,7 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
       openDate: over.openDate ?? soon,
       closeDate: over.closeDate === undefined ? closes : over.closeDate,
       priceRangeMin: over.min ?? 100,
-      priceRangeMax: over.max ?? 105,
+      priceRangeMax: over.max === undefined ? 105 : over.max,
       segment: over.segment ?? 'SME',
       sourceKeys: [{ source: over.source ?? 'NSE', keyType: (over.source ?? 'NSE') === 'NSE' ? 'NSE_ISSUE' : 'BSE_IPO_NO', keyValue: `T255${companyName.length}` }],
     });
@@ -392,6 +392,23 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     expect(await holdState()).toEqual(['OPEN']);
     expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('joined Shriram Food');
     expect(await holdState()).toEqual(['RESOLVED']);
+  });
+
+  // Requirement 1.18: bracket words are words of the name in every name step, on the same opening date too.
+  it.each([
+    ['Kwality Pharma (Delhi)', 'Kwality Pharma (Agra) Limited', 130, 'not joined'],
+    ['Kwality Pharma (Delhi)', 'Kwality Pharma (Agra) Limited', null, 'not joined'],
+    ['Kwality Pharma (Unit Two)', 'Kwality Pharma (Unit Five) Limited', 130, 'not joined'],
+    ['Kwality Pharma (Unit Two)', 'Kwality Pharma (Unit Five) Limited', null, 'not joined'],
+    ['Kwality Pharma (Delhi) Limited', 'Kwality Pharma (Agra) Limited', null, 'not joined'],
+    ['Kwality Pharma (Unit Two) Limited', 'Kwality Pharma (Unit Five) Limited', null, 'not joined'],
+    ['Kwality Pharma', 'Kwality Pharma (Exports) Limited', 130, 'not joined'],
+    ['Kwality Pharma', 'Kwality Pharma (Exports) Limited', null, 'held'],
+    ['Kwality Pharma (Exports)', 'Kwality Pharma Limited', 130, 'not joined'],
+    ['Kwality Pharma (Exports)', 'Kwality Pharma Limited', null, 'held'],
+  ] as const)('page %s, record %s with cap %s on the same opening date: %s', async (page, record, max, expected) => {
+    await seed(1, page, 'SME');
+    expect(await outcome(arrive(record, { max }))).toBe(expected);
   });
 
   it('joins the BSE record to a page the NSE record already joined', async () => {
