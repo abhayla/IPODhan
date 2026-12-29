@@ -111,14 +111,25 @@ describe("a website's status may not run ahead of the bidding window", () => {
     expect(r.value('status')).toBe('CLOSED');
   });
 
-  it('no exchange reading and no stored dates: the website record is taken as before', async () => {
+  it('no exchange reading and no stored dates: a website label alone does not close the IPO', async () => {
     const r = await run({
       source: 'CHITTORGARH', holder: 'CHITTORGARH',
       stored: { status: 'UPCOMING', openDate: null, closeDate: null },
-      incoming: { status: 'CLOSED' },
+      incoming: { openDate: day(-5), closeDate: day(-5), status: 'CLOSED' },
     });
-    expect(r.value('status')).toBe('CLOSED');
+    expect(r.value('status')).toBe('UPCOMING');
   });
+
+  for (const [name, openDate] of [['two days before it opens', day(2)], ['while it is bidding', day(-1)]] as const) {
+    it(`blank stored close date: the record's own window does not close the IPO ${name}`, async () => {
+      const r = await run({
+        source: 'CHITTORGARH', holder: 'DRHP',
+        stored: { status: openDate > day(0) ? 'UPCOMING' : 'OPEN', openDate, closeDate: null },
+        incoming: { openDate: day(-5), closeDate: day(-5), status: 'CLOSED' },
+      });
+      expect(r.value('status')).not.toBe('CLOSED');
+    });
+  }
 
   it('the exchange says CLOSED while the stored dates say open: the exchange is followed', async () => {
     const r = await run({

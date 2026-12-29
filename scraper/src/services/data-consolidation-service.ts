@@ -2774,19 +2774,40 @@ export class DataConsolidationService {
       });
       if (refused) return refused;
 
-      const stored = {
-        openDate: params.heldDates?.openDate ?? params.incomingDates?.openDate,
-        closeDate: params.heldDates?.closeDate ?? params.incomingDates?.closeDate,
-      };
+      const stored = { openDate: params.heldDates?.openDate, closeDate: params.heldDates?.closeDate };
       if (statusRunsAheadOfWindow(incomingSource, incomingValue, stored)) {
         logger.warn(
           { counter: 'website_status_ahead_of_dates', ipoId, from: storedValue, to: incomingValue, source: incomingSource, ...stored },
-          'website status refused: the bidding window does not support it'
+          'website status refused: the stored bidding dates do not support it'
         );
+        const keptSource = existingSource ?? incomingSource;
+        // Spec row 8: a status that contradicts the dates is a conflict (same shape as BACKWARD_STATUS_KEPT).
+        if (FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION && !this.currentShadowMode && keptSource !== incomingSource) {
+          try {
+            await this.dataConflictsRepository.upsertConflict({
+              ipoId,
+              tableName,
+              rowKey,
+              fieldName,
+              source1: keptSource,
+              value1: String(storedValue),
+              source2: incomingSource,
+              value2: String(incomingValue),
+              resolvedSource: keptSource,
+              resolutionReason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES,
+              severity: 'WARNING',
+            });
+          } catch (error) {
+            logger.warn(
+              { ipoId, error: error instanceof Error ? error.message : String(error) },
+              'STATUS_AHEAD_OF_DATES conflict row not written (non-fatal)'
+            );
+          }
+        }
         return {
           fieldName,
           finalValue: storedValue,
-          chosenSource: existingSource ?? incomingSource,
+          chosenSource: keptSource,
           hadConflict: false,
           rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES }],
         };
