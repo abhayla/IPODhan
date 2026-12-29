@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CURRENT_QUOTE_MAX_AGE_MS, servedCurrentQuotes } from './current-quote';
+import { CURRENT_QUOTE_MAX_AGE_MS, servedCurrentQuotes, withServedQuotes } from './current-quote';
 
 const now = new Date('2026-12-18T09:00:00Z');
 const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000);
@@ -82,5 +82,25 @@ describe('headline price picks the newer as-of (W2)', () => {
 
   it('on a tie takes NSE', () => {
     expect(servedCurrentQuotes(row(2, 2), now).price).toBe(100);
+  });
+});
+
+describe('a price an admin holds (requirement 1.29)', () => {
+  const quote = { currentPriceNse: 100, currentPriceNseAsOf: hoursAgo(1), currentGainPercent: '25.00', shareActionExDate: null };
+
+  it('wins over a fresh exchange quote, with no time when the admin gave none', () => {
+    const r = servedCurrentQuotes({ ...quote, heldPrice: { price: '111.00', asOf: null, issuePrice: '80' } }, now);
+    expect(r).toMatchObject({ price: 111, asOf: null, gainPercent: 38.75 });
+  });
+
+  it('replaces only the exchange column it holds', () => {
+    const r = servedCurrentQuotes({ ...quote, heldPrice: { price: 111, asOf: null, issuePrice: 80, bse: { price: 111, asOf: null } } }, now);
+    expect(r).toMatchObject({ priceBse: 111, priceBseAsOf: null, priceNse: 100 });
+  });
+
+  it('never reaches an API row as a field of its own', () => {
+    const r = withServedQuotes({ ...quote, heldPrice: { price: 111, asOf: null, issuePrice: 80 } }, now);
+    expect(r).not.toHaveProperty('heldPrice');
+    expect(r?.currentPrice).toBe(111);
   });
 });

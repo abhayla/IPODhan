@@ -26,6 +26,7 @@ import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { defaultHolidayLookup } from '../services/document-cycle-calendar-gate.js';
 import { writeDelistingState, writePostListingAttempt, writePostListingPrice, writePostListingState } from '../services/data-persister.js';
 import { recordLiveStep } from '../services/step-ledger-recorders.js';
+import { endJobRun, noteJobFailure, noteJobSkipped } from '../services/job-run-record.js';
 import {
   createPacer,
   defaultBseRawFetch,
@@ -47,11 +48,13 @@ export const PRICE_JOB_DEADLINE_MS = 3 * 60 * 1000;
 export async function runPostListingPriceWake(now: Date = new Date()): Promise<number> {
   if (!isPriceJobWindowIST(now)) {
     logger.info({ now: now.toISOString() }, 'Post-listing price job: outside market hours (09:15-15:30 IST, Mon-Fri) — ZERO network calls');
+    noteJobSkipped('outside market hours');
     return 0;
   }
   try {
     if (await defaultHolidayLookup.isHoliday(istDayIso(now))) {
       logger.info({ date: istDayIso(now) }, 'Post-listing price job: NSE holiday — ZERO network calls');
+      noteJobSkipped('NSE holiday');
       return 0;
     }
   } catch (error) {
@@ -66,6 +69,7 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
       { lockResource: PRICE_LOCK_RESOURCE },
       'Post-listing price job: scraper:live is held (the live-figures job or a previous price run; single HTTP reads, so a holder past its deadline is stuck) — skipping this occurrence, exit 0'
     );
+    noteJobSkipped('scraper:live held');
     return 0;
   }
   logger.info({ lockResource: PRICE_LOCK_RESOURCE, ttlMs: PRICE_LOCK_TTL_MS }, 'Post-listing price job: took scraper:live (the §2.1 live lock class)');
@@ -82,7 +86,7 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
   };
   const onSignal = (signal: NodeJS.Signals) => {
     logger.warn({ signal }, 'Post-listing price job: signal received — releasing scraper:live before exit');
-    void release().finally(() => process.exit(130));
+    void release().then(() => endJobRun(130)).finally(() => process.exit(130));
   };
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);
@@ -185,6 +189,7 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
     const priced = summary.updated.length + summary.confirmed.length + summary.unchanged.length + summary.stale.length;
     const decision = decidePriceJobExit({ refused: summary.refused.length, priced, notReached: summary.notReached.length });
     if (decision.code === 1) {
+      noteJobFailure(decision.reason ?? 'price run failed');
       logger.warn(
         { refused: summary.refused.length, candidates: summary.candidates, reason: decision.reason },
         `Post-listing price job: exiting 1 — ${decision.reason}`
@@ -198,6 +203,7 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
     return decision.code;
   } catch (error) {
     logger.error({ error: error instanceof Error ? error.message : String(error) }, 'Post-listing price job failed');
+    noteJobFailure(error instanceof Error ? error.message : String(error));
     return 1;
   } finally {
     process.removeListener('SIGTERM', onSignal);

@@ -599,6 +599,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       isin: validatedIPO.isin,
       symbol: validatedIPO.symbol,
       openDate: validatedIPO.openDate ?? null,
+      closeDate: validatedIPO.closeDate ?? null,
       priceRangeMin: validatedIPO.priceRangeMin ?? null,
       priceRangeMax: validatedIPO.priceRangeMax ?? null,
       segment: validatedIPO.segment ?? null,

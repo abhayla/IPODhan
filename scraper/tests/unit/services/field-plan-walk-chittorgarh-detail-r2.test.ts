@@ -97,9 +97,9 @@ describe('financial_data from the live detail pages (crore table, stored as prin
     expect(await ask('dove', 'financial_data', 'ronw', DOVE)).toEqual(ABSENT);
   });
 
-  it('a fiscal year the table does not print (FY2022, FY2023 on these pages) -> absent, never 0', async () => {
+  it('a fiscal year older than the table (FY2022, FY2023 on these pages) -> NOT_PRINTED, never 0 (1.16)', async () => {
     for (const f of ['total_income_fy2022', 'total_income_fy2023', 'profit_fy2023', 'ebitda_fy2022']) {
-      expect(await ask('runwal', 'financial_data', f, RUNWAL)).toEqual(ABSENT);
+      expect(await ask('runwal', 'financial_data', f, RUNWAL)).toEqual({ outcome: 'NOT_PRINTED' });
     }
   });
 

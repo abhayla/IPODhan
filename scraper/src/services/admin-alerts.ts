@@ -282,6 +282,41 @@ export async function sendAdminInstant(
   }
 }
 
+/** Rows named in a wrong-close alert; the job's log line holds the full list. */
+export const WRONG_CLOSE_ALERT_MAX_ROWS = 10;
+
+/**
+ * Requirement 1.16: the closed-IPO job found fields marked as filled that should not be. One alert with
+ * the count per environment and job night, claimed only once accepted (OD-93). Never throws.
+ */
+export async function sendAdminWrongCloses(
+  report: { wrong: number; rows: ReadonlyArray<{ slug: string; field: string; reason: string }> },
+  night: string,
+  deps?: Pick<AdminAlertDeps, 'env' | 'isClaimed' | 'claim' | 'send'>
+): Promise<void> {
+  if (report.wrong <= 0) return;
+  try {
+    const d = deps ?? (await defaultDeps());
+    const env = d.env ?? process.env.DEPLOY_SLOT ?? 'unknown-env';
+    const key = `admin-wrong-close:${env}:${night}`;
+    if (await d.isClaimed(key)) return;
+    const lines = report.rows.slice(0, WRONG_CLOSE_ALERT_MAX_ROWS).map((r) => `${r.slug} ${r.field} ${r.reason} ${editorLink(r.slug)}`);
+    const rest = report.wrong - lines.length;
+    const out = await d.send('P2', `[${env}] Closed IPO fields wrongly marked as filled: ${report.wrong}`, {
+      body: [...lines, ...(rest > 0 ? [`and ${rest} more (closed-IPO job log)`] : [])].join('\n'),
+      type: 'admin-wrong-close',
+      dedupeKey: key,
+    });
+    if (!out.sent) {
+      logger.warn({ key, reason: out.reason ?? 'unknown' }, 'Admin wrong-close alert NOT sent - will retry on the next job run');
+      return;
+    }
+    await d.claim(key);
+  } catch (err) {
+    logger.warn({ reason: err instanceof Error ? err.message : String(err) }, 'Admin wrong-close alert failed (non-fatal)');
+  }
+}
+
 // ---------------------------------------------------------------- digest
 
 /** One IPO's open admin-queue counts. */
@@ -320,6 +355,8 @@ export interface AdminDigestDeps {
   sentAuditIds?(): Promise<Set<string>>;
   /** Records the audit ids this digest listed, after the Notifier accepted it. */
   markSentAuditIds?(ids: string[]): Promise<void>;
+  /** Requirement 1.14: job failures since `since` that raised no alert. Listed first, so never cut off. */
+  loadJobFailureLines?(since: Date): Promise<string[]>;
   /** When the last digest was accepted by the Notifier (null: never). The window starts there. */
   lastSentAt?(): Promise<Date | null>;
   markSent?(at: Date): Promise<void>;
@@ -474,7 +511,10 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     day,
     windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
   });
-  const out = await deps.send('P2', digest.title, { body: digest.body, type: 'admin-digest', dedupeKey: key });
+  const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
+  const body = jobLines.length === 0 ? digest.body : ['Jobs that failed:', ...jobLines, digest.body].join('\n');
+  const title = jobLines.length === 0 ? digest.title : `${digest.title}, ${jobLines.length} job(s) failed`;
+  const out = await deps.send('P2', title, { body, type: 'admin-digest', dedupeKey: key });
   if (!out.sent) {
     logger.warn({ key, reason: out.reason }, 'Admin digest NOT sent - will retry on the next data wake');
     return { ...base, due: true, ipos: digest.ipos, reason: out.reason ?? 'unknown' };

@@ -12,6 +12,7 @@ const DAY_MS = 86_400_000;
 // The job can only be read off a start, skip, signal or ceiling line; "complete" and "failed" carry just the elapsed seconds.
 const MATCH_SLACK_S = 8;
 const DATA_SLOTS_IST = ['00:00', '08:00', '14:00'];
+const GUARD_COUNTERS = ['one_day_window_refused', 'website_close_before_stored_open', 'website_status_ahead_of_dates'];
 
 export const cut = (v, n = 200) => {
   const s = String(v ?? '')
@@ -42,6 +43,8 @@ export function createLogSummary(since) {
   const closed = [];
   const counted = new Map();
   const finalItems = new Map();
+  const guards = new Map();
+  const kpi = [];
   let first = null;
   let last = null;
   let read = 0;
@@ -86,6 +89,15 @@ export function createLogSummary(since) {
       return;
     }
 
+    if (GUARD_COUNTERS.includes(json.counter)) {
+      count(`counter ${json.counter}`, ms);
+      const what = {
+        ipoId: json.ipoId, slug: json.slug, source: json.source, from: json.from, to: json.to, incoming: json.incoming,
+        refusedClose: json.refusedClose, storedOpen: json.storedOpen, openDate: json.openDate, closeDate: json.closeDate,
+      };
+      guards.set(`${json.counter} ${JSON.stringify(what)}`, ms);
+      return;
+    }
     const msg = String(json.msg ?? '');
     if (/opening-day check/i.test(msg)) {
       opening.push({
@@ -96,6 +108,8 @@ export function createLogSummary(since) {
         failures: json.failures ?? [],
         error: json.error,
       });
+    } else if (msg === 'kpi period fill complete') {
+      kpi.push({ ms, json });
     } else if (/^closed-IPO (job|plan)/.test(msg)) {
       if (/plan-then-walk complete/.test(msg)) count('closed: one IPO walked', ms);
       else closed.push({ ms, msg, detail: { ...json, level: undefined, time: undefined, pid: undefined, hostname: undefined, msg: undefined } });
@@ -180,6 +194,12 @@ export function createLogSummary(since) {
       out.push(`OPENING ${istStamp(o.ms)} ${cut(o.msg, 160)}${extra ? ` ${cut(extra, 700)}` : ''}`);
     }
 
+    out.push('== KPI PERIOD FILL runs (newest last)');
+    for (const { ms, json: k } of kpi.slice(-20)) {
+      const failed = k.failed ?? [];
+      out.push(`KPI_FILL ${istStamp(ms)} candidates=${k.candidates} read=${k.read} stamped=${k.stamped} replaced=${(k.replaced ?? []).length} unproven=${k.unproven} failed=${failed.length} deferred=${k.deferred} systemic=${k.systemicFailure}${failed.length ? ` failures=${cut(JSON.stringify(failed), 400)}` : ''}`);
+    }
+
     out.push('== CLOSED-IPO JOB lines');
     const closedSeen = new Map();
     for (const c of closed) {
@@ -190,6 +210,9 @@ export function createLogSummary(since) {
       closedSeen.set(key, row);
     }
     for (const { n, c } of closedSeen.values()) out.push(`CLOSED_LOG ${istStamp(c.ms)} x${n} ${cut(c.msg, 90)} ${cut(JSON.stringify(c.detail), 300)}`);
+
+    out.push('== REFUSED DATES AND STATUS per IPO (distinct, newest last)');
+    for (const [item, ms] of [...guards].sort((a, b) => a[1] - b[1]).slice(-40)) out.push(`GUARD ${istStamp(ms)} ${cut(item, 260)}`);
 
     out.push('== COUNTS per IST day');
     for (const [key, row] of [...counted].sort((a, b) => a[0].localeCompare(b[0]))) out.push(`COUNT ${key} n=${row.n} first=${istTime(row.first)} last=${istTime(row.last)}`);
@@ -208,9 +231,11 @@ export function joinCounts(binds) {
   return {
     total: binds.length,
     right: bound.filter((b) => b.correct === true).length,
-    wrong: bound.filter((b) => b.correct !== true).length,
+    wrong: bound.filter((b) => b.correct !== true && b.correct !== null).length,
+    unproven: bound.filter((b) => b.correct === null).length,
     held: binds.length - bound.length,
-    double: binds.filter((b) => Number(b.twins) > 0).length,
+    // A record the rule sends to its own page, though the list page is its own, is a second page.
+    double: binds.filter((b) => Number(b.twins) > 0 || (b.verdict === 'OWN_PAGE' && b.correct === false)).length,
   };
 }
 
@@ -225,6 +250,13 @@ const REASONS_SQL = `
   SELECT step, status, left(reason, 160) AS reason, count(*)::int AS n,
          to_char(max((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'), 'MM-DD HH24:MI') AS last
     FROM scraper_steps WHERE created_at >= $1 AND status <> 'ok' GROUP BY 1, 2, 3 ORDER BY n DESC LIMIT 40`;
+// W1-21: one line per run of the data job's discovery step and of every job (W1-13), with its time, so the full-day
+// test can tell a slot run from a run between slots, and two jobs at once from one after the other.
+const RUNS_SQL = `
+  SELECT to_char((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS') AS at, step, status,
+         duration_ms, left(coalesce(reason, ''), 160) AS reason
+    FROM scraper_steps WHERE created_at >= $1 AND (step = 'primarySourceDiscovery' OR step LIKE 'job:%')
+   ORDER BY created_at DESC LIMIT 1500`;
 const CLOSED_SQL = `
   SELECT i.slug, i.status::text AS status, i.close_date::text AS close_date, r.outcome::text AS outcome, r.cause_class::text AS cause,
          left(r.cause_detail, 140) AS detail, r.attempts, r.fields_written, r.fields_left_empty,
@@ -261,6 +293,7 @@ async function readDb(env) {
       console.log(`STEP ${r.day} ${r.step} ok=${r.ok} failed=${r.failed} skipped=${r.skipped} by_deploy=${r.by_deploy} first=${r.first} last=${r.last}`);
     }
     for (const r of (await client.query(REASONS_SQL, [sinceNaive])).rows) console.log(`STEP_REASON ${r.step} ${r.status} n=${r.n} last=${r.last} ${cut(r.reason, 160)}`);
+    for (const r of (await client.query(RUNS_SQL, [sinceNaive])).rows.reverse()) console.log(`RUN ${r.at} ${r.step} ${r.status} ${r.duration_ms} ${cut(r.reason, 160)}`);
     const closed = (await client.query(CLOSED_SQL, [since.toISOString()])).rows;
     const tally = {};
     for (const r of closed) {

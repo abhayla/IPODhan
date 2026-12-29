@@ -3,6 +3,7 @@
  * column is within 0.5 points. A proven one is never blanked: a difference raises an alarm (OD-324). Chittorgarh's
  * figure is never shown or stored as ours. Runs in every slot: it decides only about our own figure.
  */
+import { noteJobRemark } from './job-run-record.js';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -247,8 +248,11 @@ export function holdingCheckStepResult(summary: {
   failed: string[];
   alarms?: string[];
 }): { success: boolean; errors?: string[] } {
-  const problems = [...summary.failed, ...(summary.alarms ?? [])];
-  if (problems.length === 0) return { success: true };
+  // A kept value is our own, proven by the filing: a remark on a completed run, never a failed one (1.14).
+  const alarms = summary.alarms ?? [];
+  if (alarms.length > 0) noteJobRemark(`promoter holding check kept our value: ${alarms.join('; ')}`);
+  if (summary.failed.length === 0) return { success: true };
+  const problems = [...summary.failed, ...alarms];
   return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...problems] };
 }
 

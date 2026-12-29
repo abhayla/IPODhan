@@ -184,6 +184,25 @@ const KNOWN_BSE_STATUS_CODES = new Set(['L', 'F']);
 const loggedUnknownBSEStatusCodes = new Set<string>();
 
 /**
+ * The same words, but for two neighbouring letters swapped in ONE word of 5 or more. BSE's record 7794 is named
+ * "Dhanwel Hybird Seeds" while its own note says "Hybrid". A changed, added or dropped letter is NOT accepted:
+ * "Rajesh"/"Ramesh" and "II"/"III" are different companies.
+ */
+function isSameNameWithOneSwap(a: string, b: string): boolean {
+  const words = (s: string) => s.split(/\s+/).map((w) => foldCompanyIdentity(w)).filter(Boolean);
+  const x = words(a);
+  const y = words(b);
+  if (x.length !== y.length) return false;
+  const differing = x.map((w, i) => [w, y[i]]).filter(([w, v]) => w !== v);
+  if (differing.length !== 1) return false;
+  const [w, v] = differing[0];
+  if (w.length < 5 || w.length !== v.length) return false;
+  let i = 0;
+  while (w[i] === v[i]) i++;
+  return w[i] === v[i + 1] && w[i + 1] === v[i] && w.slice(i + 2) === v.slice(i + 2);
+}
+
+/**
  * Conservative free-text classifier for BSE's `Notes` / `Remarks` /
  * `Public_Notices`. It deliberately requires the wording to attach to the ISSUE
  * — "the issue has been withdrawn" — and never fires on the many benign uses of
@@ -197,7 +216,8 @@ export function classifyWithdrawalText(
 ): 'WITHDRAWN' | 'POSTPONED' | null {
   if (!text) return null;
   const t = text.replace(/\s+/g, ' ');
-  const subject = String.raw`(?:public\s+)?(?:issue|ipo|offer|offering)`;
+  // "the issues has been postponed" is BSE's own wording (IPO_NO 7698).
+  const subject = String.raw`(?:public\s+)?(?:issue|(?<=\bthe\s)issues|ipo|offer|offering)`;
   // BSE names the company between the noun and the verb (IPO_NO 7794, verbatim: "As informed by
   // company mentioned issue of Dhanwel Hybrid Seeds Limited has been postponed", F-127 / OD-83).
   // The "of <...> Ltd|Limited" phrase is CAPTURED and must fold to THIS record's own company name
@@ -206,22 +226,30 @@ export function classifyWithdrawalText(
   const ofCompany = String.raw`(?:\s+of\s+([^.;|,]{1,120}?\b(?:ltd|limited)\.?))?`;
   // "The issue of X Limited, which was postponed, has been withdrawn" -> WITHDRAWN.
   const priorClause = String.raw`(?:\s*,\s*which\s+(?:was|had\s+been)\s+(?:postponed|deferred|rescheduled)\s*,)?`;
+  // The statement must OPEN its sentence, after known lead-in words only: "in case the issue is withdrawn", "refund
+  // for the issue has been postponed" and "the NCD issue" are about something else.
+  const lead = String.raw`(?<=(?:^|[.;|]|\b(?:postponed|deferred)(?:\s+on\s+[^.;|,]{1,20})?\s+and)\s*` +
+    String.raw`(?:(?:public\s+notice|note)\s*[:-]\s*)?(?:as\s+informed\s+by\s+(?:the\s+)?company\s*,?\s*)?` +
+    String.raw`(?:mentioned\s+|the\s+)?(?:initial\s+)?)`;
+  const unconditional = String.raw`(?!\s+(?:if|in\s+case|in\s+the\s+event|unless)\b)`;
+  const nounEnds = String.raw`(?=\s*(?:[.;|]|$))`;
   const withdrawn = new RegExp(
-    String.raw`(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+been\s+|is\s+|stands\s+)?withdrawn)` +
-      String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject})`,
+    String.raw`${lead}(?:(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+been\s+|is\s+|stands\s+)?withdrawn${unconditional})` +
+      String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject}${nounEnds}))`,
     'gi',
   );
   const postponed = new RegExp(
-    String.raw`(?:${subject}${ofCompany}\s+(?:has\s+been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled))` +
-      String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject})`,
+    String.raw`${lead}(?:(?:${subject}${ofCompany}\s+(?:has\s+been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled)${unconditional})` +
+      String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject}${nounEnds}))`,
     'gi',
   );
-  const own = new Set(recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0));
+  const own = recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0);
   const fires = (re: RegExp): boolean => {
     for (const m of t.matchAll(re)) {
       const named = m[1];
       if (named === undefined) return true;
-      if (own.has(foldCompanyIdentity(named))) return true;
+      const folded = foldCompanyIdentity(named);
+      if (own.includes(folded) || recordNames.some((n) => isSameNameWithOneSwap(n ?? '', named))) return true;
     }
     return false;
   };
@@ -589,7 +617,13 @@ export function isBseIpoBoardRow(r: Pick<BSEListRow, 'IR_flag' | 'IR_FLAG_FULL'>
  */
 export async function fetchBSEBoard(): Promise<BSEListRow[]> {
   const listJson = await retryWithExponentialBackoff(
-    () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
+    async () => {
+      const json = await fetchBSEJson<unknown>('IPO_HomePageDetail/w');
+      // An answer with no list is a failed read, never "no IPOs": `asArray` would turn it into [].
+      const hasList = Array.isArray(json) || (!!json && typeof json === 'object' && Object.values(json).some(Array.isArray));
+      if (!hasList) throw new Error('BSE board answered with no list');
+      return json;
+    },
     3,
     1000
   );
