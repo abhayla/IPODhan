@@ -2026,7 +2026,7 @@ async function upsertIPOInScope(
       // consolidation's existing field-priority/conflict logic, which already
       // has prior field_sources history to arbitrate against.
       if (!existingIPO) {
-        // OD-202: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
+        // OD-202: a CHITTORGARH row with a whole, plausible date window keeps its open and close date.
         const keep = hardDatesToKeepOnCreate(source, ipoData as any, istDayIso(new Date()));
         if (!keep.openDate) delete (ipoData as any).openDate;
         if (!keep.closeDate) delete (ipoData as any).closeDate;

@@ -141,8 +141,8 @@ function harness(board: Board, o: Opts = {}) {
             row: { companyName: row.companyName, openDate: row.openDate, closeDate: row.closeDate, priceRangeMin: 100, priceRangeMax: 105, lotSize: 140, issueSize: null, ...o.match.facts },
           })
         : (o.byCode ?? true),
-    writeDates: (source, payload, ipoId, ownExchange) =>
-      write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (r) => r.id === ipoId, exchangeDatesReplaceWebsite: true, exchangeDatesFromOwnExchange: ownExchange }),
+    writeDates: (source, payload, ipoId) =>
+      write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (r) => r.id === ipoId }),
     followStatus: createStatusFollower({
       readRow: async () => ({ ...row }) as never,
       isLocked: async () => false,
@@ -286,13 +286,16 @@ describe('T-328: the first exchange reading already differs from the stored date
     expect(h.sets).toEqual([{ closeDate: '2026-09-30' }]);
   });
 
-  it.each([
-    ['a name-only match', { sourceOfStored: 'CHITTORGARH', byCode: false }],
-    ['a date from the offer document', { sourceOfStored: 'DRHP' }],
-  ])('keeps holding for %s', async (_label, extra) => {
-    const h = harness('NSE_SME', { ...changed, ...(extra as object) });
+  it('keeps holding for a name-only match', async () => {
+    const h = harness('NSE_SME', { ...changed, sourceOfStored: 'CHITTORGARH' as never, byCode: false });
     await runLiveDates(h.deps, NOW);
     expect(h.sets).toEqual([]);
+  });
+
+  it('replaces a date from the offer document: the exchange is higher in the order', async () => {
+    const h = harness('NSE_SME', { ...changed, sourceOfStored: 'DRHP' as never });
+    await runLiveDates(h.deps, NOW);
+    expect(h.sets).toEqual([{ closeDate: '2026-09-30' }]);
   });
 
   it('closes the open hold row for the date it replaces', async () => {
@@ -359,10 +362,10 @@ describe('a change of exactly one day (the T-328 tie-break does not win)', () =>
     expect(h.row()).toMatchObject({ openDate: open, closeDate: close });
   });
 
-  it('a date from the offer document is still held', async () => {
+  it('a date from the offer document gives way to the exchange', async () => {
     const h = harness('NSE_SME', { nse: [nseRow('2026-09-24', '2026-09-29')], sourceOfStored: 'DRHP' as never });
     await runLiveDates(h.deps, NOW);
-    expect(h.sets).toEqual([]);
+    expect(h.sets).toEqual([{ closeDate: '2026-09-29' }]);
   });
 });
 

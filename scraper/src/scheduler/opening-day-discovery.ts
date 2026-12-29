@@ -237,8 +237,6 @@ export interface OpeningDayWriterCollaborators {
     existingData?: Record<string, unknown>;
     confidence: number;
     offeringType?: string;
-    exchangeDatesReplaceWebsite?: boolean;
-    exchangeDatesFromOwnExchange?: boolean;
   }) => Promise<{
     fieldResults: Array<{ fieldName: string; finalValue: any; rejectedSources?: Array<{ source: string }> }>;
     /** E-A36b: gate refusals for an IPO with no row yet, recorded with the created id after the create. */
@@ -322,12 +320,8 @@ export interface OpeningDayWriteOptions {
   fields?: readonly (typeof OPENING_DAY_FIELDS)[number][];
   /** When given: only an existing row it accepts is touched. Nothing is created or bound otherwise. */
   mayWrite?: (existing: { id: string }) => boolean;
-  /** Requirement 1.8: a matched record of the live dates step outranks a Chittorgarh date on an open IPO. */
-  exchangeDatesReplaceWebsite?: boolean;
   /** Requirement 1.9: the status is one an exchange states in its own notice about this IPO. */
   statedPullNotice?: boolean;
-  /** The record is from the IPO's own exchange, so it also outranks the other exchange's date. */
-  exchangeDatesFromOwnExchange?: boolean;
 }
 
 /** The identity claim one list row makes, as handed to `resolveIpoRow`. */
@@ -440,9 +434,7 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         tableName: 'ipos',
         incomingData: Object.fromEntries(fields.map((f) => [f, (payload as any)[f]])),
         source,
-        ...(options.exchangeDatesReplaceWebsite ? { exchangeDatesReplaceWebsite: true } : {}),
         ...(options.statedPullNotice ? { statedPullNotice: true } : {}),
-        ...(options.exchangeDatesFromOwnExchange ? { exchangeDatesFromOwnExchange: true } : {}),
         existingData: existing
           ? Object.fromEntries([...OPENING_DAY_FIELDS, 'offeringType', 'segment'].map((f) => [f, existing[f]]))
           : undefined,
