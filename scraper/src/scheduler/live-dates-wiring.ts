@@ -16,6 +16,7 @@ import {
   DataConflictsRepository,
   FieldExtractionFailuresRepository,
   withSourceKeyLineage,
+  findSourceKeysForIpo,
 } from '@ipodhan/shared/repositories';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { ipos, ipoDetails } from '@ipodhan/shared/db/schema';
@@ -35,7 +36,7 @@ import { checkPullNotice, type PullNoticeDeps } from '../services/exchange-pull-
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 import { createOpeningDayWriter, createProvenanceRecorder, openingDayIdentity } from './opening-day-discovery.js';
-import { LIVE_DATE_FIELDS, runLiveDates, type LiveDatesDeps, type LiveDatesSummary, type LiveIpoTarget } from './live-dates-status.js';
+import { LIVE_DATE_FIELDS, isMatchedByCode, runLiveDates, type LiveDatesDeps, type LiveDatesSummary, type LiveIpoTarget } from './live-dates-status.js';
 
 async function loadOpenTargets(todayIso: string): Promise<LiveIpoTarget[]> {
   const rows = await db
@@ -134,16 +135,12 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
         throw error;
       }
     },
-    writeDates: (source, payload, ipoId) => write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId }),
-    storedSources: async (ipoId) =>
-      Object.fromEntries(
-        (await fieldSources.findByIPOId(ipoId))
-          .filter((r) => r.tableName === 'ipos' && (LIVE_DATE_FIELDS as readonly string[]).includes(r.fieldName))
-          .map((r) => [r.fieldName, r.source])
-      ),
-    recordSource: async (ipoId, fieldName, source) => {
-      await fieldSources.trackFieldUpdate({ ipoId, tableName: 'ipos', fieldName, source, confidence: 95 } as never);
+    matchedByCode: async (ipoId, payload) => {
+      const [row] = await db.select({ symbol: ipos.symbol }).from(ipos).where(eq(ipos.id, ipoId));
+      return isMatchedByCode(payload, row?.symbol ?? null, await findSourceKeysForIpo(db as never, ipoId));
     },
+    writeDates: (source, payload, ipoId, byCode) =>
+      write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId, exchangeDatesReplaceWebsite: byCode }),
     releaseHeld: async (ipoId, field, answers) => {
       if (await fieldProtection.isIPOLocked(ipoId)) return { holdReleased: false };
       const outcome = await override(ipoId, 'ipos', '', field, answers);
