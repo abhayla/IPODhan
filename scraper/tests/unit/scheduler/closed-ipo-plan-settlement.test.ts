@@ -110,6 +110,7 @@ describe('heldRowClose: does a held value close an open row of a closed IPO (req
     ['a provisional source above the holder was refused', row({ cause: '[gap-key:a|b] provisional-rank1:DOC:VALIDATION_REFUSED:out of range' }), { present: true, source: 'CHITTORGARH' }],
     ['a higher source says not yet', row({ state: 'NOT_AVAILABLE_YET', cause: 'rank1:DOC:NOT_AVAILABLE_YET' }), { present: true, source: 'CHITTORGARH' }],
     ['the row is still pending', row({ state: 'PENDING' }), held],
+    ['a refused row carrying a held-read stamp', row({ reasonCode: 'FAILED_VALIDATION', cause: '[held-read:k] [gap-key:a|b] rank1:DOC:VALIDATION_REFUSED:out of range' }), held],
     // Rows written before the walk carried its refusals onto this cause: only `answers` can tell.
     ['a refused write whose answers show a rank 1 refusal', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD', answers: [{ source: 'DOC', outcome: 'CHECK_FAILED', cause: 'rank1:DOC:VALIDATION_REFUSED:out of range' }] }), held],
     ['a refused write with no recorded answers', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD', answers: null }), held],

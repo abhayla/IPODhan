@@ -160,6 +160,32 @@ describe('#1379 a value refused at the write moves to rank 2 in the same pass (Â
     expect(heldRowClose(row, { present: true, source: 'BSE' })).toBeNull();
   });
 
+  // Every outcome after a refusal that the closed-IPO pass could close (requirement 1.16): the row the walk
+  // really records must stay open when the refused source ranks at or above the holder of the stored value.
+  it.each([
+    ['every rank refused (parked under the validation key)', { NSE: supplied(3), BSE: supplied(4) }, undefined],
+    ['a priority loss after a refusal', { NSE: supplied(3), BSE: supplied(10) }, 'lost'],
+    ['no field result after a refusal', { NSE: supplied(3), BSE: supplied(10) }, 'empty'],
+    ['rank 1 not published yet and a refused provisional value', { NSE: { outcome: 'NOT_AVAILABLE_YET' } as Answer, BSE: supplied(3) }, undefined],
+  ])('after %s the closed-IPO pass leaves the row open', async (_name, answers, bse) => {
+    const { d, recorded, orchestrator } = setup({ answers });
+    const refuse = orchestrator.consolidatedUpsertIPO.getMockImplementation()!;
+    orchestrator.consolidatedUpsertIPO.mockImplementation(async (scraped: any, source: any) => {
+      if (source !== 'BSE' || !bse) return refuse(scraped, source);
+      return consolidatedUpsertResultFixture({
+        ipoId: IPO_ID,
+        fieldResults: bse === 'empty' ? [] : [fieldResult('faceValue', 2, 'NSE', { rejectedSources: [{ source: 'BSE', value: 10, reason: 'lower priority than NSE' }] })],
+      });
+    });
+    await walkFieldPlanForIPO(IPO_ID, d, budget());
+    const r = recorded[0];
+    const cause = r.gapKey ? `[gap-key:${r.gapKey}] ${r.cause}` : r.cause;
+    expect(cause).toContain('VALIDATION_REFUSED');
+    const row = { state: r.state, reasonCode: r.reasonCode ?? null, cause, ranks: ['NSE', 'BSE'] };
+    expect(heldRowClose(row, { present: true, source: 'BSE' })).toBeNull();
+    expect(heldRowClose(row, { present: true, source: 'NSE' })).toBeNull();
+  });
+
   it('state 2: rank 2 is refused too -> CHECK_FAILED / FAILED_VALIDATION, both refusals in the cause, parked under the validation key (no slot re-ask)', async () => {
     const { d, recorded, orchestrator } = setup({ answers: { NSE: supplied(3), BSE: supplied(4) } });
     await walkFieldPlanForIPO(IPO_ID, d, budget());
