@@ -204,118 +204,59 @@ function isSameNameWithOneSwap(a: string, b: string): boolean {
 }
 
 /**
- * Conservative free-text classifier for BSE's `Notes` / `Remarks` /
- * `Public_Notices`. It deliberately requires the wording to attach to the ISSUE
- * — "the issue has been withdrawn" — and never fires on the many benign uses of
- * the same verbs in IPO notes ("withdrawal of bids by retail investors is
- * permitted until…"), which would wrongly kill a live IPO.
- * Returns null when nothing clearly says the issue was pulled.
+ * Requirement 1.9, whole-note rule (coordinator ruling on row E-notice-wording-missed): BSE's `Notes` / `Remarks` /
+ * `Public_Notices` state a pull only when the WHOLE note is one of the sentences below. Any other wording, a condition
+ * included, changes no status; `unread-pull-notice.ts` shows it to the admin. Add a sentence here only as a whole one.
  */
+const LEAD_IN = String.raw`(?:(?:kindly|please) note that,? |due to market conditions, )?`;
+const NAME = String.raw`(?<name>.{1,120}? (?:ltd\.?|limited))`;
+const VERB = String.raw`(?<verb>withdrawn|postponed)`;
+const IS = String.raw`(?:has been|is|stands)`;
+const BY_COMPANY = String.raw`(?: by the company)?`;
+const LISTED_SENTENCES: RegExp[] = [
+  // BSE's own wording, recorded 29 Dec 2026 (IPO_NO 7698, 7794, 7799).
+  String.raw`as informed by company the issues? has been ${VERB}`,
+  String.raw`as informed by company (?:mentioned )?issue of ${NAME} has been ${VERB}`,
+  // Plain statements.
+  String.raw`the (?:public )?(?:issue|ipo) ${IS} ${VERB}${BY_COMPANY}`,
+  String.raw`the (?:issue|ipo) of ${NAME} ${IS} ${VERB}${BY_COMPANY}`,
+].map((sentence) => new RegExp(`^${LEAD_IN}${sentence}$`));
+
+/** Letter case, double spaces and a final full stop are not part of a note's wording. Nothing else is trimmed. */
+export function normalizeNoticeText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().replace(/\.$/, '').toLowerCase();
+}
+
+/** True when `named` is one of this record's own company names. */
+export function isRecordName(named: string, recordNames: readonly (string | null | undefined)[]): boolean {
+  const folded = foldCompanyIdentity(named);
+  return recordNames.some((n) => !!n && (foldCompanyIdentity(n) === folded || isSameNameWithOneSwap(n, named)));
+}
+
 export function classifyWithdrawalText(
   text: string | null | undefined,
   recordNames: readonly (string | null | undefined)[] = [],
 ): 'WITHDRAWN' | 'POSTPONED' | null {
-  return readPullStatement(text, recordNames).status;
+  if (!text) return null;
+  const note = normalizeNoticeText(text);
+  for (const sentence of LISTED_SENTENCES) {
+    const groups = sentence.exec(note)?.groups;
+    if (!groups) continue;
+    if (groups.name !== undefined && !isRecordName(groups.name, recordNames)) continue;
+    return groups.verb === 'withdrawn' ? 'WITHDRAWN' : 'POSTPONED';
+  }
+  return null;
 }
 
-/** True when the text words a pull as the rules know it, but goes on in a way they do not: no status, the admin looks. */
-export function hasUnclearPullStatement(text: string): boolean {
-  return readPullStatement(text, []).unclear;
-}
-
-/** Anywhere in the statement's own sentence, one of these means the issue is not stated as pulled. */
-const CONDITION =
-  /\b(?:if|in\s+case|in\s+the\s+event|unless|subject\s+to|provided\s+(?:that|there|no|the\s+(?:minimum|exchange|company))|conditional|on\s+(?:the\s+)?condition|(?:as|so)\s+long\s+as|in\s+such\s+(?:an?\s+)?(?:cases?|events?))\b|,\s*provided\b/i;
-
 /**
- * The only ways a statement may go on after "withdrawn" / "postponed". Conditions come in endless words ("once ...",
- * "on non-receipt of ..."), so the rules list the endings that are safe, not the ones that are not.
+ * Withdrawn wins across a record's three note fields: an issue that is both postponed and later withdrawn is dead.
  */
-const KNOWN_ENDING = new RegExp(
-  String.raw`^\s*(?:$|,?\s*(?:` +
-    String.raw`(?:due|owing)\s+to\b|on\s+account\s+of\b|because\s+of\b|in\s+view\s+of\b|following\b|by\s+(?:the\s+)?(?:company|issuer|management|board)\b|` +
-    String.raw`(?:until|till)\s+further\s+notice\b|for\s+(?:now|the\s+time\s+being)\b|temporarily\b|with\s+immediate\s+effect\b|as\s+(?:per\s+(?:the\s+)?(?:information|intimation)|informed)\b|` +
-    String.raw`(?:on|from|with\s+effect\s+from|w\s?e\s?f)\s+(?:the\s+)?(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d)|` +
-    String.raw`(?:and|&)\s+(?:(?:later|subsequently|has\s+been)\s+)*(?:withdrawn|cancelled)\b|` +
-    String.raw`and\s+(?:the\s+)?(?:applicants?|investors?|bidders?|applications?|bids?|all|refunds?|money|funds|new|revised|fresh)\b))`,
-  'i',
-);
-
-/**
- * A safe ending can still carry a condition later ("by the company once ...", "and money refunded after ...").
- * "when finalised" and "should contact" do not govern the pull.
- */
-const LATER_CONDITION =
-  /\b(?:once|upon|after|failing|where|whenever|in\s+the\s+absence\s+of|on\s+(?:non|failure|receipt)|when(?!\s+(?:finali[sz]ed|decided|available|announced))|should(?!\s+(?:contact|note|approach)))\b/i;
-
-function readPullStatement(
-  text: string | null | undefined,
+export function classifyRecordNotes(
+  notes: readonly (string | null | undefined)[],
   recordNames: readonly (string | null | undefined)[],
-): { status: 'WITHDRAWN' | 'POSTPONED' | null; unclear: boolean } {
-  if (!text) return { status: null, unclear: false };
-  const t = text.replace(/\s+/g, ' ');
-  // "the issues has been postponed" is BSE's own wording (IPO_NO 7698).
-  const subject = String.raw`(?:public\s+)?(?:issue|(?<=\bthe\s)issues|ipo|offer|offering)`;
-  // BSE names the company between the noun and the verb (IPO_NO 7794, verbatim: "As informed by
-  // company mentioned issue of Dhanwel Hybrid Seeds Limited has been postponed", F-127 / OD-83).
-  // The "of <...> Ltd|Limited" phrase is CAPTURED and must fold to THIS record's own company name
-  // (foldCompanyIdentity: Ltd/Limited/punctuation ignored). "The issue of bonus shares by XYZ
-  // Limited has been postponed" names a different object, so it does not fire.
-  const ofCompany = String.raw`(?:\s+of\s+([^.;|,]{1,120}?\b(?:ltd|limited)\.?))?`;
-  // "The issue of X Limited, which was postponed, has been withdrawn" -> WITHDRAWN.
-  const priorClause = String.raw`(?:\s*,\s*which\s+(?:was|had\s+been)\s+(?:postponed|deferred|rescheduled)\s*,)?`;
-  // The statement must OPEN its sentence, after known lead-in words only: "in case the issue is withdrawn", "refund
-  // for the issue has been postponed" and "the NCD issue" are about something else.
-  const lead = String.raw`(?<=(?:^|[.;|]|\b(?:postponed|deferred)(?:\s+on\s+[^.;|,]{1,20})?\s+and)\s*` +
-    String.raw`(?:(?:public\s+notice|notice|note)\s*(?:[:-]|for\b)\s*)?(?:(?:kindly|please)\s+note\s+that\s*,?\s*)?` +
-    String.raw`(?:due\s+to\s+[^.;|,]{1,60},\s*)?(?:(?:the\s+)?company\s+has\s+informed\s+(?:the\s+(?:exchange|bse)\s+)?that\s*,?\s*)?` +
-    String.raw`(?:as\s+informed\s+by\s+(?:the\s+)?company\s*,?\s*)?(?:mentioned\s+|the\s+(?:above\s+(?:mentioned\s+)?)?)?(?:initial\s+)?(?:sme\s+)?)`;
-  // "the issue withdrawn bids" is about bids.
-  const notBids = String.raw`(?!\s+(?:bids?|applications?)\b)`;
-  const nounEnds = String.raw`(?=\s*(?:[.;|]|$))`;
-  const decided = String.raw`company\s+has\s+decided\s+to\s+`;
-  const theIssue = String.raw`\s+(?:the\s+)?${subject}(?=\s*(?:[.;|]|$)|\s+due\s+to\b)`;
-  const withdrawn = new RegExp(
-    String.raw`${lead}(?:(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+(?:now\s+)?been\s+|is\s+|stands\s+)?withdrawn${notBids})` +
-      String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject}${nounEnds})|(?:${decided}withdraw${theIssue}))`,
-    'gi',
-  );
-  const postponed = new RegExp(
-    String.raw`${lead}(?:(?:${subject}${ofCompany}\s+(?:has\s+(?:now\s+)?been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled)${notBids})` +
-      String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject}${nounEnds})|(?:${decided}(?:postpone|defer)${theIssue}))`,
-    'gi',
-  );
-  const own = recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0);
-  // Same length as `t`, so a match index holds: an abbreviation's dot does not end a sentence.
-  const flat = t.replace(/\b(Ltd|Pvt|Co|No|Rs|Re)\./gi, '$1 ').replace(/\bw\.e\.f\./gi, 'w e f ');
-  let unclear = false;
-  const isUnclear = (from: number, to: number): boolean => {
-    const before = flat.slice(0, from).split(/[.;|]/);
-    const after = flat.slice(to).split(/[.;|](?=\s|$)/)[0];
-    // A condition in the sentence before ("If ... . The issue is withdrawn in such cases.") counts too.
-    return (
-      !KNOWN_ENDING.test(after) ||
-      LATER_CONDITION.test(after) ||
-      /\b(?:if|in\s+case|in\s+the\s+event|unless)\b/i.test(before.at(-2) ?? '') ||
-      CONDITION.test(`${before.at(-1)}${flat.slice(from, to)}${after}`)
-    );
-  };
-  const fires = (re: RegExp): boolean => {
-    for (const m of t.matchAll(re)) {
-      if (isUnclear(m.index, m.index + m[0].length)) {
-        unclear = true;
-        continue;
-      }
-      const named = m[1];
-      if (named === undefined) return true;
-      const folded = foldCompanyIdentity(named);
-      if (own.includes(folded) || recordNames.some((n) => isSameNameWithOneSwap(n ?? '', named))) return true;
-    }
-    return false;
-  };
-  // Withdrawn wins: an issue that is both postponed and later withdrawn is dead.
-  const status = fires(withdrawn) ? 'WITHDRAWN' : fires(postponed) ? 'POSTPONED' : null;
-  return { status, unclear };
+): 'WITHDRAWN' | 'POSTPONED' | null {
+  const stated = notes.map((n) => classifyWithdrawalText(n, recordNames));
+  return stated.includes('WITHDRAWN') ? 'WITHDRAWN' : stated.includes('POSTPONED') ? 'POSTPONED' : null;
 }
 
 /**
@@ -337,10 +278,8 @@ export function deriveBSEStatus(
   },
 ): BSEDerivedStatus {
   if (signal) {
-    for (const note of signal.notes ?? []) {
-      const terminal = classifyWithdrawalText(note, signal.companyNames ?? []);
-      if (terminal) return terminal;
-    }
+    const terminal = classifyRecordNotes(signal.notes ?? [], signal.companyNames ?? []);
+    if (terminal) return terminal;
     const code = (signal.statusCode || '').trim().toUpperCase();
     if (code && !KNOWN_BSE_STATUS_CODES.has(code) && !loggedUnknownBSEStatusCodes.has(code)) {
       loggedUnknownBSEStatusCodes.add(code);

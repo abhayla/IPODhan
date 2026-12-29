@@ -8,7 +8,7 @@
  */
 import {
   bseSourceKeys,
-  classifyWithdrawalText,
+  classifyRecordNotes,
   parseIssuePeriod,
   parsePriceBand,
   type BSEDetailRow,
@@ -62,9 +62,7 @@ function bseStatement(
   detail: BSEDetailRow,
 ): { status: PulledStatus; payload: OpeningDayPayload } | null {
   const names = [c.companyName, detail.ScripName];
-  const notes = [detail.Notes, detail.Remarks, detail.Public_Notices].map((n) => classifyWithdrawalText(n, names));
-  // Withdrawn wins: an issue that is both postponed and later withdrawn is dead.
-  const status = notes.includes('WITHDRAWN') ? 'WITHDRAWN' : notes.includes('POSTPONED') ? 'POSTPONED' : null;
+  const status = classifyRecordNotes([detail.Notes, detail.Remarks, detail.Public_Notices], names);
   if (!status) return null;
   if (isEarlierAttempt(detail, c.openDate)) return null;
   const shares = parseInt(String(detail.Issue_Size_No_of_shares || '0').replace(/[,\s]/g, ''), 10);
@@ -134,7 +132,12 @@ export async function checkPullNotice(
         if (result.outcome === 'updated') return result;
         unstored = result;
       } else if (detail && !isEarlierAttempt(detail, own.openDate)) {
-        unread.push({ companyName: own.companyName, source: 'BSE', texts: [detail.Notes, detail.Remarks, detail.Public_Notices] });
+        unread.push({
+          companyName: own.companyName,
+          recordNames: [detail.ScripName],
+          source: 'BSE',
+          texts: [detail.Notes, detail.Remarks, detail.Public_Notices],
+        });
       }
     } catch (error) {
       bseError = error;
