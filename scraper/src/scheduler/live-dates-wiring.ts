@@ -16,6 +16,7 @@ import {
   DataConflictsRepository,
   FieldExtractionFailuresRepository,
   withSourceKeyLineage,
+  findSourceKeysForIpo,
 } from '@ipodhan/shared/repositories';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { ipos, ipoDetails } from '@ipodhan/shared/db/schema';
@@ -34,7 +35,7 @@ import { fetchBSEBoard } from '../scrapers/bse-api-scraper.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 import { createOpeningDayWriter, createProvenanceRecorder, openingDayIdentity } from './opening-day-discovery.js';
-import { LIVE_DATE_FIELDS, runLiveDates, type LiveDatesDeps, type LiveDatesSummary, type LiveIpoTarget } from './live-dates-status.js';
+import { LIVE_DATE_FIELDS, isMatchedByCode, runLiveDates, type LiveDatesDeps, type LiveDatesSummary, type LiveIpoTarget } from './live-dates-status.js';
 
 async function loadOpenTargets(todayIso: string): Promise<LiveIpoTarget[]> {
   const rows = await db
@@ -123,7 +124,12 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
         throw error;
       }
     },
-    writeDates: (source, payload, ipoId) => write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId }),
+    matchedByCode: async (ipoId, payload) => {
+      const [row] = await db.select({ symbol: ipos.symbol }).from(ipos).where(eq(ipos.id, ipoId));
+      return isMatchedByCode(payload, row?.symbol ?? null, await findSourceKeysForIpo(db as never, ipoId));
+    },
+    writeDates: (source, payload, ipoId, byCode) =>
+      write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId, exchangeDatesReplaceWebsite: byCode }),
     storedSources: async (ipoId) =>
       Object.fromEntries(
         (await fieldSources.findByIPOId(ipoId))

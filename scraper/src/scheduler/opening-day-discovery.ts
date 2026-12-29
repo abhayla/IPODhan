@@ -230,6 +230,7 @@ export interface OpeningDayWriterCollaborators {
     existingData?: Record<string, unknown>;
     confidence: number;
     offeringType?: string;
+    exchangeDatesReplaceWebsite?: boolean;
   }) => Promise<{
     fieldResults: Array<{ fieldName: string; finalValue: any; rejectedSources?: Array<{ source: string }> }>;
     /** E-A36b: gate refusals for an IPO with no row yet, recorded with the created id after the create. */
@@ -313,6 +314,8 @@ export interface OpeningDayWriteOptions {
   fields?: readonly (typeof OPENING_DAY_FIELDS)[number][];
   /** When given: only an existing row it accepts is touched. Nothing is created or bound otherwise. */
   mayWrite?: (existing: { id: string }) => boolean;
+  /** Requirement 1.8: the record matched by exchange code, so it outranks a Chittorgarh date on an open IPO. */
+  exchangeDatesReplaceWebsite?: boolean;
 }
 
 /** The identity claim one list row makes, as handed to `resolveIpoRow`. */
@@ -376,7 +379,8 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         if (options.mayWrite && (!existing || !options.mayWrite(existing))) return 'skipped';
         if (existing) {
           if (await c.fieldProtection.isIPOLocked(existing.id)) return 'skipped';
-          if (keys) {
+          // A narrower write (mayWrite) binds nothing: a name-only match must not become a code match.
+          if (keys && !options.mayWrite) {
             // OD-83 + OD-120: a bind that supersedes an older key is a relaunch; it clears admin values.
             const { bindSourceKeysClearingOnRelaunch } = await import('../services/relaunch-clear.js');
             await bindSourceKeysClearingOnRelaunch(c.ipoRepository as never, existing.id, keys, {
@@ -424,6 +428,7 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         tableName: 'ipos',
         incomingData: Object.fromEntries(fields.map((f) => [f, (payload as any)[f]])),
         source,
+        ...(options.exchangeDatesReplaceWebsite ? { exchangeDatesReplaceWebsite: true } : {}),
         existingData: existing
           ? Object.fromEntries([...OPENING_DAY_FIELDS, 'offeringType', 'segment'].map((f) => [f, existing[f]]))
           : undefined,

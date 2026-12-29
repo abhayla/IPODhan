@@ -243,6 +243,8 @@ export interface ConsolidateIPODataInput {
    * Only the field-plan walk sets it, and only after reading the open queue item.
    */
   planRankWinnerFields?: readonly string[];
+  /** Requirement 1.8: set only by the live dates step, for an IPO it matched by exchange code. */
+  exchangeDatesReplaceWebsite?: boolean;
   /**
    * F-233: a stored value with NO field_sources row has an unknown owner. When set, such a value is KEPT
    * (an equal value is still confirmed) -- the field-plan walk sets it for an answer that is not the
@@ -1866,6 +1868,7 @@ export class DataConsolidationService {
             // ipoType resolution above already uses.
             listingExchanges: storedExchanges ?? input.incomingData?.listingExchanges ?? null,
             planRankWins: input.planRankWinnerFields?.includes(fieldName) ?? false,
+            exchangeDatesReplaceWebsite: input.exchangeDatesReplaceWebsite ?? false,
             keepUntrackedStoredValue: input.keepUntrackedStoredValue ?? false,
           });
 
@@ -2014,6 +2017,7 @@ export class DataConsolidationService {
   private async consolidateField(params: {
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
+    exchangeDatesReplaceWebsite?: boolean;
     /** F-233: see `ConsolidateIPODataInput.keepUntrackedStoredValue`. */
     keepUntrackedStoredValue?: boolean;
     /** #993: the incoming caller's lineage (see `ConsolidateIPODataInput.incomingLineage`). */
@@ -2817,6 +2821,7 @@ export class DataConsolidationService {
     // Case 3: Conflict detected - resolve based on priority
     const conflict = await this.resolveConflict({
       planRankWins: params.planRankWins,
+      exchangeDatesReplaceWebsite: params.exchangeDatesReplaceWebsite,
       incoming: params.incoming,
       provenanceSink: params.provenanceSink,
       ipoId,
@@ -3219,6 +3224,7 @@ export class DataConsolidationService {
     ownersWinner?: OrderWinner;
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
+    exchangeDatesReplaceWebsite?: boolean;
     /** #993: the incoming caller's lineage (see `ConsolidateIPODataInput.incomingLineage`). */
     incoming?: IncomingLineage;
     /** OD-131: collect provenance writes here instead of writing them (`deferProvenance`). */
@@ -3391,6 +3397,21 @@ export class DataConsolidationService {
           },
           'hold_status_transition: overridden — exchange consensus / invariant violation'
         );
+      } else if (
+        // Requirement 1.8 (D208, D202): for an open IPO the live job matched by exchange code, an
+        // exchange's open or close date replaces one Chittorgarh stored, on the first reading too.
+        // A date from an offer document, or from the other exchange, is still held below.
+        params.exchangeDatesReplaceWebsite &&
+        ipoStatus === 'OPEN' &&
+        (fieldName === 'openDate' || fieldName === 'closeDate') &&
+        EXCHANGE_SOURCES.has(incomingSource) &&
+        existingSource === 'CHITTORGARH' &&
+        datesSatisfyOrderInvariant(incomingDates.openDate, incomingDates.closeDate, incomingDates.listingDate, incomingDates.segment)
+      ) {
+        chosenSource = incomingSource;
+        chosenValue = incomingValue;
+        resolutionReason = OUTCOME_CODE.SOURCE_PRIORITY;
+        tiebreakResolved = true;
       } else {
         // HOLD: keep the previously-published value, never assert either
         // side. `hold_status_transition` naming mirrors the status-updater's

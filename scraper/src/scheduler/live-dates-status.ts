@@ -68,14 +68,29 @@ export function exchangeOrder(t: Pick<LiveIpoTarget, 'segment' | 'listingExchang
   return listed.length === 0 ? all : all.filter((e) => listed.includes(e));
 }
 
+/** A symbol the row stores, or a key already bound to it. Pure. */
+export function isMatchedByCode(
+  payload: Pick<OpeningDayPayload, 'symbol' | 'sourceKeys'>,
+  storedSymbol: string | null,
+  storedKeys: ReadonlyArray<{ source: string; keyType: string; keyValue: string; state?: string | null }>
+): boolean {
+  const same = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
+  if (payload.symbol && storedSymbol && same(payload.symbol, storedSymbol)) return true;
+  return payload.sourceKeys.some((k) =>
+    storedKeys.some((s) => (s.state ?? 'ACTIVE') === 'ACTIVE' && s.source === k.source && s.keyType === k.keyType && same(s.keyValue, String(k.keyValue)))
+  );
+}
+
 export interface LiveDatesDeps {
   loadTargets: (todayIso: string) => Promise<LiveIpoTarget[]>;
   fetchNseList: () => Promise<ScrapedIPO[]>;
   fetchBseList: () => Promise<BSEListRow[]>;
   /** The stored id a list row binds to, or null (no row, held for review, hidden). Throws on a real error. */
   resolveId: (payload: OpeningDayPayload) => Promise<string | null>;
+  /** Is this list record tied to the row by an exchange code (symbol or a stored source key), not by name alone? */
+  matchedByCode: (ipoId: string, payload: OpeningDayPayload) => Promise<boolean>;
   /** SET openDate/closeDate on exactly this stored row. */
-  writeDates: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
+  writeDates: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string, byCode: boolean) => Promise<OpeningDayWriteOutcome>;
   /** OD-106: judge an admin-held date; answers are in the IPO's exchange order. No hold, nothing happens. */
   releaseHeld: (ipoId: string, field: LiveDateField, answers: HeldFieldAnswers) => Promise<{ holdReleased: boolean }>;
   /** `field_sources.source` of each stored date. */
@@ -169,13 +184,14 @@ export async function runLiveDates(deps: LiveDatesDeps, now: Date = new Date(), 
       if (source && payload) {
         const changed = LIVE_DATE_FIELDS.some((f) => payload[f] !== t[f]);
         const stored = await deps.storedSources(t.id);
+        const byCode = await deps.matchedByCode(t.id, payload);
         for (const f of LIVE_DATE_FIELDS) {
           // A date a website or document stored, which the exchange now states too, becomes the
           // exchange's. Its later extension is then that exchange moving its own date, not a dispute
           // between two sources, which the live hold would keep for a person.
-          if (payload[f] === t[f] && stored[f] !== 'ADMIN' && !isExchange(stored[f])) await deps.recordSource(t.id, f, source);
+          if (byCode && payload[f] === t[f] && stored[f] !== 'ADMIN' && !isExchange(stored[f])) await deps.recordSource(t.id, f, source);
         }
-        if (changed && (await deps.writeDates(source, payload, t.id)) === 'updated') {
+        if (changed && (await deps.writeDates(source, payload, t.id, byCode)) === 'updated') {
           summary.written.push({
             companyName: t.companyName,
             source,
