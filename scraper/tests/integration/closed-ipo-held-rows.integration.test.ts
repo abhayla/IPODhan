@@ -78,7 +78,7 @@ describe.skipIf(!DATABASE_URL)('closed-IPO job closes rows that hold a value', (
     await planRow('ipo_valuation', 'fresh_shares_at_cap', 'CHECK_FAILED', 'COVERAGE_GAP',
       '[gap-key:a|b] rank1:DOC:CHECK_FAILED:no document provenance for freshSharesAtCap on PRICE_BAND_AD [gap:NO_DOCUMENT_PROVENANCE]', ['DOC']);
     await planRow('ipos', 'company_name', 'CHECK_FAILED', 'LOST_TO_HIGHER_PRIORITY', 'consolidator kept DRHP value "x" over BSE "X"', ['BSE', 'DOC']);
-    await planRow('ipo_valuation', 'price_cap', 'CHECK_FAILED', 'COVERAGE_GAP', '[gap-key:a|b] rank1:DOC:CHECK_FAILED:no documentType', ['DOC']);
+    await planRow('ipo_valuation', 'price_cap', 'CHECK_FAILED', 'COVERAGE_GAP', '[gap-key:a|b] rank1:DOC:CHECK_FAILED:no documentType [gap:NO_DOCUMENT_TYPE]', ['DOC']);
     await db.insert(schema.closedIpoResourcing).values({
       ipoId: IPO_ID, firstAttemptAt: NOW, lastAttemptAt: NOW, outcome: 'PARTIAL', causeClass: 'FIELDS_PENDING', resourcedAtVersion: 'v1',
     });

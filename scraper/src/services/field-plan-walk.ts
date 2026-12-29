@@ -72,6 +72,7 @@ import { narrowRanksForReopen } from '@ipodhan/shared/utils/settled-field-overri
 import { OVERRIDE_SOURCE_LOST_TO_PRIORITY } from '@ipodhan/shared/utils/conflict-reasons';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { StoredValueReader } from './field-plan-walk-stored-values.js';
+import { DEFINITIVE_SUFFIX, isUnsettledAnswer } from './field-plan-unsettled.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { orderWalkRanks, reportWalkValues, type RankOrderDeps } from './rank-order-live.js';
 import {
@@ -1524,13 +1525,13 @@ async function attemptOneField(
       // instance is unambiguously distinguishable from a thrown error above
       // (#785) — both otherwise share the same `rank<N>:<source>:...` shape.
       failures.push(
-        `rank${rank}:${source}:CHECK_FAILED:${answer.reason}${isTransient ? '' : ' (definitive)'}${
+        `rank${rank}:${source}:CHECK_FAILED:${answer.reason}${isTransient ? '' : DEFINITIVE_SUFFIX}${
           answer.gap ? ` ${fieldPlanGapToken(answer.gap)}` : ''
         }`
       );
       answers.push(rankAnswer(rank, source, 'CHECK_FAILED', { cause: failures[failures.length - 1] }));
       if (isTransient) sawTransientFailure = true;
-      if (isTransient && !answer.gap) unsettledRanks.push(rank);
+      if (isUnsettledAnswer('CHECK_FAILED', failures[failures.length - 1])) unsettledRanks.push(rank);
       if (answer.adminListing) await listDocDifference(deps, answer.adminListing);
       continue;
     }

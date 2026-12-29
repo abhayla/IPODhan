@@ -115,6 +115,10 @@ describe('heldRowClose: does a held value close an open row of a closed IPO (req
     ['a refused write whose answers show a rank 1 refusal', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD', answers: [{ source: 'DOC', outcome: 'CHECK_FAILED', cause: 'rank1:DOC:VALIDATION_REFUSED:out of range' }] }), held],
     ['a refused write with no recorded answers', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD', answers: null }), held],
     ['a refused write with no answer from the holder rank or above', row({ cause: '[gap-key:a|b] rank2:CHITTORGARH:WRITE_REFUSED:DOCUMENT_ONLY_FIELD', answers: [{ source: 'CHITTORGARH', outcome: 'CHECK_FAILED' }] }), held],
+    ['a recorded answer has an outcome this rule does not know', row({ answers: [{ source: 'DOC', outcome: 'SOMETHING_NEW' }] }), held],
+    ['a cause names a failure kind this rule does not know', row({ cause: '[gap-key:a|b] rank1:DOC:SOMETHING_NEW:text' }), held],
+    // W5: the number in an old cause is the rank of that day; the source name is what counts.
+    ['a refusing source has since moved above the holder', row({ reasonCode: 'FAILED_VALIDATION', cause: '[gap-key:a|b] rank3:BSE:VALIDATION_REFUSED:out of range', ranks: ['BSE', 'CHITTORGARH', 'DOC'] }), { present: true, source: 'CHITTORGARH' }],
   ])('leaves it open when %s', (_name, r, stored) => {
     expect(heldRowClose(r, stored)).toBeNull();
   });

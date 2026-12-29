@@ -23,6 +23,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { FIELD_PLAN_TERMINAL_STATES } from '@ipodhan/shared/repositories';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { columnToCamelCase } from '../config/field-name-case.js';
+import { causeSegments, isUnsettledAnswer } from '../services/field-plan-unsettled.js';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import {
   columnProvenance,
@@ -111,19 +112,22 @@ export interface HeldPlanRow {
  * Does the stored value close this open row of a CLOSED IPO? Only when the field ranks the source that
  * stored it, and what left the row open cannot change by itself: a structural gap, a lost priority
  * comparison, a writer that returned no result, or a "not yet" from a source ranked BELOW the holder.
- * A timeout, a refused value or a "not yet" from a higher source leaves the row open (OD-311).
+ * A timeout, a refused value or a "not yet" from a higher source leaves the row open (OD-311), by the walk's
+ * own rule (`field-plan-unsettled.ts`).
  */
 export function heldRowClose(row: HeldPlanRow, stored: StoredValue): { source: string; rank: number } | null {
   if (!stored.present || !stored.source) return null;
   const rank = row.ranks.indexOf(stored.source) + 1;
   if (rank === 0) return null;
   const cause = row.cause ?? '';
-  // A refused value at or above the holder is still a question for that source, whatever prefix or
-  // reason the row carries: `recordAllRefused` parks under the same gap-key prefix as a structural gap.
+  // A source at or above the holder that may still answer (a timeout, a refused value) keeps the row open,
+  // whether the row's cause or only its recorded answers say so.
+  const rankOf = (source: string) => row.ranks.indexOf(source) + 1;
+  const atOrAboveHolder = (source: string) => rankOf(source) > 0 && rankOf(source) <= rank;
   const answers = row.answers ?? [];
-  const texts = [cause, ...answers.map((a) => a.cause ?? '')].join(' ');
-  const refused = [...texts.matchAll(/rank(\d):[A-Z_]+:VALIDATION_REFUSED:/g)].map((m) => Number(m[1]));
-  if (refused.some((r) => r <= rank)) return null;
+  const segments = causeSegments(cause);
+  if (segments.some((s) => s.unsettled && atOrAboveHolder(s.source))) return null;
+  if (answers.some((a) => atOrAboveHolder(a.source) && isUnsettledAnswer(a.outcome, a.cause))) return null;
   // Older structural write refusals dropped the pass's refusals from the cause, so the row closes only
   // when the answers show what the holder and every source above it said.
   const answered = new Set(answers.map((a) => a.source));
@@ -134,8 +138,7 @@ export function heldRowClose(row: HeldPlanRow, stored: StoredValue): { source: s
     return settledFact ? { source: stored.source, rank } : null;
   }
   if (row.state === 'NOT_AVAILABLE_YET') {
-    const asked = [...cause.matchAll(/rank(\d):/g)].map((m) => Number(m[1]));
-    return asked.length > 0 && asked.every((r) => r > rank) ? { source: stored.source, rank } : null;
+    return segments.length > 0 && segments.every((s) => rankOf(s.source) > rank) ? { source: stored.source, rank } : null;
   }
   return null;
 }

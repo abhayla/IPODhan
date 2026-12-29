@@ -23,6 +23,7 @@ import {
 } from '../../../src/services/consolidation-outcome-codes.js';
 import { IPO_HIDDEN_SKIP_REASON } from '../../../src/services/field-plan-walk.js';
 import { heldRowClose } from '../../../src/scheduler/closed-ipo-plan-settlement.js';
+import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
 
 const IPO_ID = '00000000-0000-4000-8000-000000001379';
 const RULE = 'face_value_equity_enum';
@@ -184,6 +185,38 @@ describe('#1379 a value refused at the write moves to rank 2 in the same pass (Â
     const row = { state: r.state, reasonCode: r.reasonCode ?? null, cause, ranks: ['NSE', 'BSE'] };
     expect(heldRowClose(row, { present: true, source: 'BSE' })).toBeNull();
     expect(heldRowClose(row, { present: true, source: 'NSE' })).toBeNull();
+  });
+
+  // A source that reads a value and refuses it ITSELF answers CHECK_FAILED: the same question stays open
+  // for it, whatever a lower rank then does.
+  const selfRefused = { outcome: 'CHECK_FAILED', reason: 'FAILED_VALIDATION: face value 3 is not one of 1/2/5/10' } as Answer;
+  it.each([
+    ['the lower rank is not published yet', selfRefused, { outcome: 'NOT_AVAILABLE_YET' } as Answer, undefined, 'BSE', false],
+    ['the lower rank value gets no field result', selfRefused, supplied(10), 'empty', 'CHITTORGARH', false],
+    ['the lower rank write is refused structurally', selfRefused, supplied(10), 'skipped', 'BSE', false],
+    ['(may close) rank 1 does not print the field and no field result returns', { outcome: 'NOT_PRINTED' } as Answer, supplied(10), 'empty', 'CHITTORGARH', true],
+  ])('a fetcher refusal, %s', async (_name, first, second, write, holder, closes) => {
+    const verdictWriter = FEATURE_FLAGS.ENABLE_VERDICT_WRITER;
+    FEATURE_FLAGS.ENABLE_VERDICT_WRITER = true;
+    try {
+      const ranks = ['BSE', 'CHITTORGARH'];
+      const { d, recorded, orchestrator } = setup({ ranks, answers: { BSE: first, CHITTORGARH: second } });
+      if (write) {
+        orchestrator.consolidatedUpsertIPO.mockImplementation(async () =>
+          write === 'skipped'
+            ? ({ skipped: true, skipReason: 'CONSOLIDATION_DISABLED' } as any)
+            : consolidatedUpsertResultFixture({ ipoId: IPO_ID, fieldResults: [] })
+        );
+      }
+      await walkFieldPlanForIPO(IPO_ID, d, budget());
+      const r = recorded[0];
+      const cause = r.gapKey ? `[gap-key:${r.gapKey}] ${r.cause}` : r.cause;
+      const row = { state: r.state, reasonCode: r.reasonCode ?? null, cause, ranks, answers: r.answers };
+      const held = heldRowClose(row, { present: true, source: holder });
+      expect(held).toEqual(closes ? { source: holder, rank: 2 } : null);
+    } finally {
+      FEATURE_FLAGS.ENABLE_VERDICT_WRITER = verdictWriter;
+    }
   });
 
   it('state 2: rank 2 is refused too -> CHECK_FAILED / FAILED_VALIDATION, both refusals in the cause, parked under the validation key (no slot re-ask)', async () => {
