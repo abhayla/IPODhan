@@ -120,7 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)('an exchange date replaces a Chittorg
   };
 
   it.each(EXCHANGE_CASES)('$board $status $kind after $cgReads Chittorgarh read(s)', async (c) => {
-    const base = { companyName: c.name, segment: c.segment, lotSize: c.lot, listingExchanges: [...c.exchanges], offeringType: 'IPO', status: c.status };
+    const base = { companyName: c.name, segment: c.segment, lotSize: c.lot, listingExchange: c.exchanges.length > 1 ? 'BOTH' : c.exchanges[0], offeringType: 'IPO', status: c.status };
     const website = { ...base, openDate: day(c.from[0]), closeDate: day(c.from[1]) };
     const exchange = { ...base, openDate: day(c.to[0]), closeDate: day(c.to[1]) };
     for (let i = 0; i < c.cgReads; i++) await read('CHITTORGARH', website);
@@ -150,7 +150,7 @@ describe.skipIf(!process.env.DATABASE_URL)('an exchange date replaces a Chittorg
     { exchange: 'BSE', exchanges: ['BSE'], segment: 'SME', cgClose: 3, word: 'Zinc' },
   ] as const)('$exchange $segment closes on its date while Chittorgarh still differs', async (c) => {
     const name = await extra(`${c.word} Zzqxdt Closing Limited`);
-    const base = { companyName: name, segment: c.segment, lotSize: c.segment === 'SME' ? 1200 : 150, listingExchanges: [...c.exchanges], status: 'OPEN', openDate: day(-1) };
+    const base = { companyName: name, segment: c.segment, lotSize: c.segment === 'SME' ? 1200 : 150, listingExchange: c.exchanges.length > 1 ? 'BOTH' : c.exchanges[0], status: 'OPEN', openDate: day(-1) };
     const website = { ...base, closeDate: day(c.cgClose) };
     await read('CHITTORGARH', website);
     await read(c.exchange, { ...base, closeDate: day(2) });
@@ -161,7 +161,7 @@ describe.skipIf(!process.env.DATABASE_URL)('an exchange date replaces a Chittorg
 
   it('BSE alone does not replace a mainboard date Chittorgarh and NSE agree on', async () => {
     const name = await extra('Aaro Zzqxdt Agreed Limited');
-    const base = { companyName: name, segment: 'MAINBOARD', lotSize: 150, listingExchanges: ['NSE', 'BSE'], status: 'UPCOMING', openDate: day(3) };
+    const base = { companyName: name, segment: 'MAINBOARD', lotSize: 150, listingExchange: 'BOTH', status: 'UPCOMING', openDate: day(3) };
     await read('CHITTORGARH', { ...base, closeDate: day(5) });
     await read('NSE', { ...base, closeDate: day(5) });
     await read('BSE', { ...base, closeDate: day(8) });

@@ -172,8 +172,7 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
       }
     },
     matches: (ipoId, payload) => matchesStored(ipoId, payload),
-    writeDates: (source, payload, ipoId, ownExchange) =>
-      write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId, exchangeDatesReplaceWebsite: true, exchangeDatesFromOwnExchange: ownExchange }),
+    writeDates: (source, payload, ipoId) => write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId }),
     followStatus: createStatusFollower({
       readRow: async (ipoId) => {
         const [row] = await db

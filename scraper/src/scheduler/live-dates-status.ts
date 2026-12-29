@@ -11,6 +11,7 @@
  * what each exchange list said for it, including nothing at all.
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { exchangeOrder } from '../utils/hard-date-order.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
 import { logger } from '../utils/logger.js';
@@ -55,7 +56,6 @@ export interface LiveExchangeReading {
   unread: ReadonlySet<OpeningDaySource>;
 }
 
-const isExchange = (v: unknown): v is OpeningDaySource => v === 'NSE' || v === 'BSE';
 
 /**
  * Who may release an admin-held date (OD-141): the field manifest's rank, NSE first for a mainboard
@@ -65,17 +65,7 @@ export function releaseOrder(t: Pick<LiveIpoTarget, 'segment' | 'listingExchange
   return exchangeOrder({ ...t, designatedExchange: null });
 }
 
-/**
- * The exchanges that can speak for this IPO, its own first (D27: the designated exchange, else the only
- * one it lists on, else NSE for a mainboard issue).
- */
-export function exchangeOrder(t: Pick<LiveIpoTarget, 'segment' | 'listingExchanges' | 'designatedExchange'>): OpeningDaySource[] {
-  const listed = (t.listingExchanges ?? []).filter(isExchange);
-  const designated = t.segment === 'MAINBOARD' && isExchange(t.designatedExchange) ? t.designatedExchange : null;
-  const own: OpeningDaySource = designated ?? (listed.length === 1 ? listed[0] : 'NSE');
-  const all: OpeningDaySource[] = [own, own === 'NSE' ? 'BSE' : 'NSE'];
-  return listed.length === 0 ? all : all.filter((e) => listed.includes(e));
-}
+export { exchangeOrder };
 
 export { isMatchedByCode } from './live-dates-name-proof.js';
 
@@ -88,7 +78,7 @@ export interface LiveDatesDeps {
   /** May this list record change the row's dates: an exchange code, or the name with its proofs? */
   matches: (ipoId: string, payload: OpeningDayPayload) => Promise<boolean>;
   /** SET openDate/closeDate on exactly this stored row. */
-  writeDates: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string, ownExchange: boolean) => Promise<OpeningDayWriteOutcome>;
+  writeDates: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
   /** Requirement 1.5: the status follows the own exchange's dates in the same wake. */
   followStatus: (ipoId: string, source: OpeningDaySource, payload: OpeningDayPayload, datesChanged: boolean, now: Date) => Promise<{ from: string; to: string } | null>;
   /** OD-106: judge an admin-held date; answers are in the field's rank order (OD-141). No hold, nothing happens. */
@@ -209,7 +199,7 @@ export async function runLiveDates(deps: LiveDatesDeps, now: Date = new Date(), 
       if (source && payload) {
         const changed = LIVE_DATE_FIELDS.some((f) => payload[f] !== t[f]);
         const own = source === order[0];
-        const wrote = changed && (await deps.writeDates(source, payload, t.id, own)) === 'updated';
+        const wrote = changed && (await deps.writeDates(source, payload, t.id)) === 'updated';
         if (wrote) {
           summary.written.push({
             companyName: t.companyName,

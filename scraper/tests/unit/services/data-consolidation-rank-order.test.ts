@@ -33,11 +33,12 @@ afterEach(() => {
 
 describe('merge step under the source-order switch', () => {
   const openDate = () => run('openDate', ['DRHP', '2026-12-22'], ['BSE', '2026-12-23']);
+  const price = () => run('priceRangeMin', ['DRHP', 166], ['BSE', 170]);
 
   it.each(['off', 'report'])('%s: the live hold still keeps the first value', async (mode) => {
     process.env.ENABLE_RANK_TABLE_ORDER = mode;
     judge.verdict = verdict('INCOMING');
-    expect((await openDate()).finalValue).toBe('2026-12-22');
+    expect((await price()).finalValue).toBe(166);
   });
 
   it('on: the higher-ranked exchange gets through the live hold', async () => {
