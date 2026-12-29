@@ -4,7 +4,7 @@
  * above every other source for dates, and a repeated exchange value releases the live-IPO hold, so the
  * record is judged here, as a whole, before any of it can be weighed: a one-day window never replaces a
  * stored window of more than one day. A correction notice arrives as a document and is not judged.
- * A website's one-day window is refused for any stored row. The BSE board walk and BSE opening-day job already take only a close-after-open pair
+ * A website's one-day window is refused for any row, a new one included. The BSE board walk and BSE opening-day job already take only a close-after-open pair
  * (`bse-bidding-window.ts`); this covers the record write doors and every NSE reading.
  */
 import { logger } from '../utils/logger.js';
@@ -32,23 +32,32 @@ const day = (v: unknown): string | null => {
 export function refusesOneDayWindow(source: string, incoming: BiddingWindow, stored: StoredWindow | null | undefined): boolean {
   const website = source === 'CHITTORGARH';
   if (source !== 'NSE' && source !== 'BSE' && !website) return false;
-  if (!stored || (stored.offeringType != null && !MULTI_DAY_OFFERINGS.has(String(stored.offeringType)))) return false;
+  // A new row (no stored one) is judged on the record's own offering type.
+  const offeringType = stored ? stored.offeringType : (incoming as StoredWindow).offeringType;
+  if (offeringType != null && !MULTI_DAY_OFFERINGS.has(String(offeringType))) return false;
   const open = day(incoming.openDate);
   if (!open || open !== day(incoming.closeDate)) return false;
-  // E-one-day-window-sets-closed: a website's one-day window is never taken for a stored row, whatever
-  // that row holds; with a blank close date it would otherwise close an IPO from its own label.
+  // E-one-day-window-sets-closed: a website's one-day window is never taken, whatever the row holds;
+  // with a blank close date it would otherwise close an IPO from its own label.
   if (website) return true;
-  const storedOpen = day(stored.openDate);
-  const storedClose = day(stored.closeDate);
-  return !!storedOpen && !!storedClose && storedClose > storedOpen;
+  if (!stored) return false;
+  // E-exchange-one-day-closes-early: an exchange's one-day window is taken only by a row with no dates
+  // or already that one day; a row holding just one of its two dates would be closed early.
+  return day(stored.openDate) !== day(stored.closeDate);
 }
 
-/** The record without the refused window and the status that was read off it. */
-export function withoutRefusedWindow<T extends object>(record: T): T {
+/**
+ * The record without the refused window and the status that was read off it. A new row
+ * (`stored === null`) cannot be created without a status, so it starts as UPCOMING.
+ */
+export function withoutRefusedWindow<T extends object>(record: T, stored?: StoredWindow | null): T {
   const out: Record<string, unknown> = { ...(record as Record<string, unknown>) };
   delete out.openDate;
   delete out.closeDate;
-  if (WINDOW_STATUSES.has(String(out.status))) delete out.status;
+  if (WINDOW_STATUSES.has(String(out.status))) {
+    if (stored === null) out.status = 'UPCOMING';
+    else delete out.status;
+  }
   return out as T;
 }
 
@@ -57,9 +66,9 @@ export function withoutRefusedWindow<T extends object>(record: T): T {
  * closeDate makes the status updater hold UPCOMING -> OPEN and OPEN -> CLOSED, which would freeze the
  * IPO this guard protects. The daily BSE reference read reports the difference.
  */
-export function reportRefusedWindow(source: string, incoming: BiddingWindow, stored: StoredWindow): void {
+export function reportRefusedWindow(source: string, incoming: BiddingWindow, stored: StoredWindow | null): void {
   logger.warn(
-    { counter: 'one_day_window_refused', ipoId: stored.id, slug: stored.slug ?? null, source, incoming: day(incoming.openDate), storedOpen: day(stored.openDate), storedClose: day(stored.closeDate) },
+    { counter: 'one_day_window_refused', ipoId: stored?.id ?? null, slug: stored?.slug ?? null, source, incoming: day(incoming.openDate), storedOpen: day(stored?.openDate), storedClose: day(stored?.closeDate) },
     'one-day window refused: stored dates and status kept'
   );
 }
