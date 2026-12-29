@@ -844,7 +844,7 @@ export async function writeAdminFieldValue(
           : [];
         await IPORepository.applyAdminCorrigendumValue(tx, ipoId, fieldName, newValue);
         // Requirement 1.29: the stored time belonged to the replaced price. The admin may save a time next.
-        if (fieldName === 'currentPrice' && mode.kind !== 'holdShown') await tx.update(schema.ipos).set({ currentPriceUpdatedAt: null }).where(eq(schema.ipos.id, ipoId));
+        if (fieldName === 'currentPrice' && mode.kind !== 'holdShown') await IPORepository.applyAdminCorrigendumValue(tx, ipoId, 'currentPriceUpdatedAt', null);
         if (rebuildsPlan) {
           // §2.8 / §9.2 item 18: the SAME row is corrected (OD-35's new-row rule is for a new offering),
           // and its plan is rebuilt before commit so no walk ever reads ranks for the old type.
