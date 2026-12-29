@@ -1,7 +1,7 @@
 ---
 name: review-diff-agent
 description: >
-  The ONE independent review of a PR (design and diff together: bugs, tests, rule breaks, mobile proof, tier) after PR Gate is green on the ready PR. Dispatch with a PR number and row id only, after review-mechanical.mjs reads clean.
+  The ONE independent review of a PR (design and diff together: bugs, tests, rule breaks, mobile proof, tier) on a ready, green PR. Dispatch with a PR number and row id only, after review-mechanical.mjs reads clean.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: red
