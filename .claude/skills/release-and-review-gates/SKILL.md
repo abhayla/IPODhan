@@ -12,6 +12,9 @@ These four rules stay in `.claude/rules/` because CI scripts and tests read or n
 - `.claude/rules/owner-status-artifact.md`: the board is rendered from data, never hand-edited. Loads under `docs/design/board/**`.
 - `.claude/rules/recurrence-detection-gate.md`: scraper write-path PRs change a detection check or declare `No detection change: <reason>`. Loads under scraper write paths.
 
+A release candidate deployed to staging holds the test site by itself; going live ends the hold. If you give a candidate
+up, deploy the head of main to staging (or close its `staging-hold` issue). `.claude/rules/staging-deploy-cadence.md` R3.
+
 ## Plain-document PRs (owner 2026-12-26, row E-docs-only-checks)
 
 A PR whose every changed file is a plain document merges on "Review lines" alone, which runs the secret scan, decision-number
