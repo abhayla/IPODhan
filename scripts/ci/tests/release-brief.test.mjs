@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict } from '../release-brief.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 
@@ -336,4 +336,17 @@ test('the brief reads both test lists from files and keeps the old failures for 
   assert.equal(codeTests(args, mode).status, 'PASS');
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'old-tests.json'), 'utf8')), { candidate: sha.cand, items: ['desktop | t'] });
   assert.equal(codeTests({ out: dir }, mode).status, 'INPUT MISSING'); // still no go (verdict), but not a fault of the release
+});
+
+// GitHub answers 415 to a workflow dispatch sent as fetch's default text/plain (release 3, 29 Dec 2026).
+test('api sends a JSON body with a JSON content type, and a read without one', async () => {
+  const sent = [];
+  const send = async (url, options) => {
+    sent.push(options);
+    return { ok: true, status: 204 };
+  };
+  await api('actions/workflows/x.yml/dispatches', { method: 'POST', body: { ref: 'main' } }, send);
+  await api('actions/runs/1', {}, send);
+  assert.equal(new Headers(sent[0].headers).get('content-type'), 'application/json');
+  assert.equal(new Headers(sent[1].headers).get('content-type'), null);
 });
