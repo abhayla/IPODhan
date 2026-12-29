@@ -139,7 +139,7 @@ export function listingDayQuoteWriter(redis: Redis) {
         .insert(listingPerformance)
         .values({ ipoId: c.id, symbol: c.symbol, companyName: c.companyName, listingDate: c.listingDate, dataSource: 'SCRAPER', ...figures })
         .onConflictDoUpdate({ target: listingPerformance.ipoId, set: { ...figures, lastUpdated: sql`now()` } });
-      const sources = new FieldSourcesRepository(tx as never, redis);
+      const sources = new FieldSourcesRepository(tx, redis);
       for (const [fieldName, value] of [['listingPrice', open ? price : null], ['listingClosePrice', close ? q.close : null]] as const) {
         if (value === null) continue;
         await sources.trackFieldUpdate({
