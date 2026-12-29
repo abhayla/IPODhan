@@ -88,10 +88,13 @@ export interface HoldableOutcome {
  */
 export function holdOpenForUnanswered<T extends HoldableOutcome>(outcome: T, unanswered: readonly string[]): T {
   if (unanswered.length === 0 || !outcome.writeHappened) return outcome;
-  const state = outcome.state === 'NOT_AVAILABLE_YET' ? outcome.state : ('CHECK_FAILED' as const);
   const known = outcome.cause ?? '';
-  const cause = [known, ...unanswered.filter((f) => !known.includes(f)), NO_ANSWER_MARKER].filter(Boolean).join('; ');
+  const failed = [known, ...unanswered.filter((f) => !known.includes(f))];
+  // A writer gap (OD-99) stays parked under its key: that leaves it uncharged, so it cannot stick at the
+  // attempts cap, and the ask after a writer change reads every rank. No slot asks it, so no marker.
+  if (outcome.gapKey) return { ...outcome, cause: failed.filter(Boolean).join('; ') };
+  const state = outcome.state === 'NOT_AVAILABLE_YET' ? outcome.state : ('CHECK_FAILED' as const);
+  const cause = [...failed, NO_ANSWER_MARKER].filter(Boolean).join('; ');
   // `chosen` stays: the value is on the page, so its source line must still name where it came from.
-  const { gapKey: _gapKey, ...rest } = outcome;
-  return { ...rest, ...(rest.chosen !== undefined ? { chosenShown: true } : {}), state, cause, ...(state === 'CHECK_FAILED' ? { reasonCode: 'SOURCE_UNREACHABLE' } : {}) } as T;
+  return { ...outcome, ...(outcome.chosen !== undefined ? { chosenShown: true } : {}), state, cause, ...(state === 'CHECK_FAILED' ? { reasonCode: 'SOURCE_UNREACHABLE' } : {}) } as T;
 }

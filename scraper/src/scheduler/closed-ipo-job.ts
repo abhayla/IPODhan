@@ -33,6 +33,7 @@ import { logger } from '../utils/logger.js';
 import { FIELD_PLAN_RECLAIM_MAX_ATTEMPTS } from '@ipodhan/shared/repositories';
 import { closeHeldPlanRows, makeClosedIpoHeldReader } from './closed-ipo-plan-settlement.js';
 import { reportWrongCloses, type WrongCloseReport } from './closed-ipo-wrong-close.js';
+import { sendAdminWrongCloses } from '../services/admin-alerts.js';
 import { makeColumnValuesRead } from '../services/field-plan-walk-stored-values.js';
 import { NO_ANSWER_MARKER } from '../services/field-plan-unsettled.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -577,6 +578,7 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
       summary.wrongCloses = report;
       const log = report.wrong > 0 || report.unreadable > 0 ? 'warn' : 'info';
       logger[log](report, 'closed-IPO job: fields marked as filled that should not be');
+      await sendAdminWrongCloses(report, istDayIso(night.startsAt));
     } catch (error) {
       const err = error as Error & { cause?: { message?: string; code?: string } };
       summary.wrongCloses = null;

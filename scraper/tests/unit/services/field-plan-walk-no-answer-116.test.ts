@@ -75,7 +75,6 @@ describe('requirement 1.16: a silent first source keeps the row open whatever th
     ['its value is written', 'accepted'],
     ['its value loses on priority', 'lost'],
     ['its write returns no field result', 'empty'],
-    ['its write is refused structurally', 'skipped'],
   ] as const)('%s', async (_name, write) => {
     for (const first of [timeout, unflagged]) {
       const { r, upsert } = await walk({ answers: { NSE: first, BSE: supplied(10) }, write });
@@ -89,6 +88,22 @@ describe('requirement 1.16: a silent first source keeps the row open whatever th
       expect(r.gapKey).toBeUndefined();
       if (write === 'accepted') expect(r).toMatchObject({ chosen: { source: 'BSE', rank: 2 }, chosenShown: true });
       else expect(r.chosen).toBeUndefined();
+      expect(closesFromRank2(r)).toBeNull();
+    }
+  });
+
+  it('its write is refused structurally: the writer gap key is kept, so a fixed writer is asked again', async () => {
+    for (const first of [timeout, unflagged]) {
+      const { r } = await walk({ answers: { NSE: first, BSE: supplied(10) }, write: 'skipped' });
+      // A gap row is not charged one of the 5 attempts and is offered again when the writer's key changes;
+      // that ask reads every rank, the silent first source included.
+      expect(r.gapKey).toEqual(expect.any(String));
+      expect(r).toMatchObject({ state: 'CHECK_FAILED', reasonCode: 'COVERAGE_GAP' });
+      expect(r.cause).toContain(':WRITE_REFUSED:CONSOLIDATION_DISABLED');
+      expect(r.cause).toMatch(/rank1:NSE:(THROWN|CHECK_FAILED)/);
+      // No slot can ask a parked row, so it must not make the closed-IPO job pick the IPO each night.
+      expect(r.cause).not.toContain('[no-answer]');
+      expect(r.chosen).toBeUndefined();
       expect(closesFromRank2(r)).toBeNull();
     }
   });
