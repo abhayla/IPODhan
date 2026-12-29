@@ -24,7 +24,7 @@ import { LIVE_DATE_FIELDS } from '../../../src/scheduler/live-dates-status.js';
 import { DataConsolidationService } from '../../../src/services/data-consolidation-service.js';
 import type { BSEListRow } from '../../../src/scrapers/bse-api-scraper.js';
 import type { ScrapedIPO } from '../../../src/utils/validators.js';
-import { recordCounts, type StoredFacts, type StoredKey } from '../../../src/scheduler/live-dates-name-proof.js';
+import { recordCounts, type RecordFacts, type StoredFacts, type StoredKey } from '../../../src/scheduler/live-dates-name-proof.js';
 import { createStatusFollower } from '../../../src/scheduler/live-dates-status-follow.js';
 
 const NOW = new Date('2026-09-25T06:00:00Z'); // 11:30 IST
@@ -71,6 +71,7 @@ interface Opts {
   conflicts?: any;
   /** When given, the real match rule judges the record instead of `byCode`. */
   match?: { symbol?: string | null; keys?: StoredKey[]; facts?: Partial<StoredFacts>; sameNamePages?: number };
+  readFacts?: () => Promise<RecordFacts | null>;
   status?: string;
   statusSource?: string;
 }
@@ -135,6 +136,7 @@ function harness(board: Board, o: Opts = {}) {
     matches: async (_id, payload) =>
       o.match
         ? recordCounts({
+            readFacts: o.readFacts,
             payload, storedSymbol: o.match.symbol ?? null, keys: o.match.keys ?? [], sameNamePages: o.match.sameNamePages ?? 1,
             row: { companyName: row.companyName, openDate: row.openDate, closeDate: row.closeDate, priceRangeMin: 100, priceRangeMax: 105, lotSize: 140, issueSize: null, ...o.match.facts },
           })
@@ -384,8 +386,8 @@ describe('a key bound by NAME counts only with a second proof', () => {
     const h = harness('BSE_SME', {
       bse: [bseRow('2026-09-24', '2026-09-29')], sourceOfStored: 'CHITTORGARH' as never,
       match: { keys: [{ source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: '9001', state: 'ACTIVE', boundVia: 'NAME' }] },
+      readFacts: async () => band,
     });
-    h.deps.listFacts = async () => ({ ...band, lotSize: null, issueSize: null });
     await runLiveDates(h.deps, NOW);
     expect(h.row().closeDate).toBe('2026-09-29');
   });
@@ -410,6 +412,29 @@ describe('a key bound by NAME counts only with a second proof', () => {
     expect(h.sets).toEqual([]);
     expect(out.heldNameOnly).toEqual(['Acme Limited (NSE): 2026-09-25 to 2026-09-29']);
     expect(out.failures).toEqual([]);
+  });
+
+  it.each([
+    ['fails', async () => { throw new Error('BSE detail 500'); }],
+    ['never answers', () => new Promise<never>(() => undefined)],
+  ])("the other exchange's detail read %s: the own exchange's date still shows", async (_label, readFacts) => {
+    const h = harness('MAINBOARD', {
+      nse: [nseRow('2026-09-24', '2026-09-30')], bse: [bseRow('2026-09-24', '2026-10-01')],
+      match: { symbol: 'ACME' }, readFacts: readFacts as never,
+    });
+    const bseOnly = h.deps.matches;
+    h.deps.matches = async (id, p) => (p.listingExchange === 'BSE' ? (await (readFacts as () => Promise<unknown>)(), true) : bseOnly(id, p));
+    const out = await runLiveDates(h.deps, NOW, 600);
+    expect(h.row().closeDate).toBe('2026-09-30');
+    expect(out.failures.join(' ')).toContain('BSE Acme Limited');
+  });
+
+  it('an exchange code needs no detail read', async () => {
+    const readFacts = vi.fn(async () => null);
+    const h = harness('NSE_SME', { nse: [nseRow('2026-09-24', '2026-09-29')], match: { symbol: 'ACME' }, readFacts });
+    await runLiveDates(h.deps, NOW);
+    expect(h.row().closeDate).toBe('2026-09-29');
+    expect(readFacts).not.toHaveBeenCalled();
   });
 
   it('a name-only match never reaches the admin-hold override', async () => {

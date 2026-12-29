@@ -16,7 +16,6 @@ import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
 import { logger } from '../utils/logger.js';
 import type { HeldFieldAnswers } from '../services/field-plan-walk.js';
 import { refusesOneDayWindow, reportRefusedWindow } from '../services/one-day-exchange-window.js';
-import type { RecordFacts } from './live-dates-name-proof.js';
 import { listRowPayload, type OpeningDayPayload, type OpeningDaySource, type OpeningDayWriteOutcome } from './opening-day-discovery.js';
 
 export const LIVE_DATE_FIELDS = ['openDate', 'closeDate'] as const;
@@ -88,8 +87,6 @@ export interface LiveDatesDeps {
   resolveId: (payload: OpeningDayPayload) => Promise<string | null>;
   /** May this list record change the row's dates: an exchange code, or the name with its proofs? */
   matches: (ipoId: string, payload: OpeningDayPayload) => Promise<boolean>;
-  /** Price and lot of a record whose list row states none (BSE's board); read only for a changed date. */
-  listFacts?: (payload: OpeningDayPayload) => Promise<RecordFacts | null>;
   /** SET openDate/closeDate on exactly this stored row. */
   writeDates: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string, ownExchange: boolean) => Promise<OpeningDayWriteOutcome>;
   /** Requirement 1.5: the status follows the own exchange's dates in the same wake. */
@@ -121,10 +118,10 @@ export async function runLiveDates(deps: LiveDatesDeps, now: Date = new Date(), 
   if (targets.length === 0) return summary;
 
   const started = Date.now();
-  const bounded = async <T>(label: string, p: Promise<T>): Promise<T> => {
+  const bounded = async <T>(label: string, p: Promise<T>, ms = budgetMs / 2): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label}: no answer within ${budgetMs / 2} ms`)), budgetMs / 2);
+      timer = setTimeout(() => reject(new Error(`${label}: no answer within ${ms} ms`)), ms);
     });
     try {
       return await Promise.race([p, late]);
@@ -184,9 +181,13 @@ export async function runLiveDates(deps: LiveDatesDeps, now: Date = new Date(), 
       for (const s of ['NSE', 'BSE'] as const) {
         const p = usable[s];
         if (!p || !LIVE_DATE_FIELDS.some((f) => p[f] !== t[f])) continue;
-        const listFacts = p.listFacts ?? (await deps.listFacts?.(p)) ?? null;
-        if (await deps.matches(t.id, { ...p, listFacts })) continue;
-        summary.heldNameOnly.push(`${t.companyName} (${s}): ${p.openDate} to ${p.closeDate}`);
+        // The match may read the BSE detail page: bounded, and a failure makes only this exchange unknown.
+        try {
+          if (await bounded(`${s} match`, deps.matches(t.id, p), budgetMs / 6)) continue;
+          summary.heldNameOnly.push(`${t.companyName} (${s}): ${p.openDate} to ${p.closeDate}`);
+        } catch (error) {
+          summary.failures.push(`${s} ${t.companyName}: ${message(error)}`);
+        }
         delete usable[s];
         unknown.add(s);
       }

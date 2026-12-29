@@ -64,6 +64,7 @@ async function matchesStored(ipoId: string, payload: OpeningDayPayload): Promise
   const name = strictIdentityCompanyName(payload.companyName);
   const pages = await db.select({ companyName: ipos.companyName }).from(ipos).where(and(eq(ipos.offeringType, 'IPO'), isNull(ipos.hiddenAt)));
   return recordCounts({
+    readFacts: () => bseListFacts(payload),
     payload,
     storedSymbol: row.symbol,
     keys: await findSourceKeysForIpo(db as never, ipoId),
@@ -152,7 +153,6 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
       }
     },
     matches: (ipoId, payload) => matchesStored(ipoId, payload),
-    listFacts: bseListFacts,
     writeDates: (source, payload, ipoId, ownExchange) =>
       write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId, exchangeDatesReplaceWebsite: true, exchangeDatesFromOwnExchange: ownExchange }),
     followStatus: createStatusFollower({
