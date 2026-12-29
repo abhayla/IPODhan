@@ -5,7 +5,7 @@ import type { ScrapedSubscription } from '../../../src/utils/validators.js';
 // Requirement 1.28: the final pass has ruled that two days repeated the lower total, so the guard lets it in.
 const lower = { ipoCompanyName: 'A Ltd', totalSubscription: 9.4248, qibSubscription: 1, niiSubscription: 11.85, retailSubscription: 2, timestamp: new Date().toISOString() } as ScrapedSubscription;
 
-const write = async (mustBeShown: boolean) => {
+const write = async (lowerRepeatedAfterClose: boolean) => {
   const createSnapshot = vi.fn(async () => ({ id: 'snap-1' }));
   const repo = {
     findIssueContext: async () => null,
@@ -16,7 +16,8 @@ const write = async (mustBeShown: boolean) => {
     db: {},
   };
   await createSubscriptionSnapshot(repo as never, 'ipo-a', lower, {
-    mustBeShown,
+    mustBeShown: true,
+    lowerRepeatedAfterClose,
     fieldSources: { trackFieldUpdate: vi.fn(), findByField: vi.fn(async () => null) } as never,
   });
   return createSnapshot.mock.calls.length;

@@ -47,7 +47,7 @@ describe('a lower total after closing (requirement 1.28)', () => {
     const low = answer(9.4248);
     const { deps, run } = setup(row(9.44), [low, low]);
     expect(await run(day(1), day(2))).toEqual(['SUPPRESSED', 'WRITTEN']);
-    expect(deps.persist).toHaveBeenCalledWith('ipo-a', expect.objectContaining({ totalSubscription: 9.4248, sharesOffered: 1000, totalSharesBid: 9425 }));
+    expect(deps.persist).toHaveBeenCalledWith('ipo-a', expect.objectContaining({ totalSubscription: 9.4248, sharesOffered: 1000, totalSharesBid: 9425 }), { lowerRepeatedAfterClose: true });
     expect(deps.confirm).toHaveBeenCalledWith(SME, 'snap-1');
   });
 

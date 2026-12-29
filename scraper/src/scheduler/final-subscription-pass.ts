@@ -137,7 +137,7 @@ export interface FinalPassDeps {
   heldCorrection(ipoId: string): Promise<string | null>;
   holdCorrection(ipoId: string, figures: string | null): Promise<void>;
   /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
-  persist(ipoId: string, subscription: ScrapedSubscription): Promise<string | null>;
+  persist(ipoId: string, subscription: ScrapedSubscription, options?: { lowerRepeatedAfterClose: true }): Promise<string | null>;
   /** The answer as the write door would store it (subscription-reading-rules); absent = unchanged. */
   asStored?(candidate: FinalPassCandidate, fetched: ScrapedSubscription): Promise<ScrapedSubscription>;
   /** True when an admin lock or subscription field protection covers the IPO. */
@@ -310,7 +310,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         items.push({ ...base, outcome: 'ALREADY_FINAL', ...figures });
         continue;
       }
-      const written = await deps.persist(c.id, fetched);
+      const written = lower ? await deps.persist(c.id, fetched, { lowerRepeatedAfterClose: true }) : await deps.persist(c.id, fetched);
       if (written === null) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the snapshot guard declined the write' });
         if (attempt === FINAL_PASS_MAX_ATTEMPTS && !quiet) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
