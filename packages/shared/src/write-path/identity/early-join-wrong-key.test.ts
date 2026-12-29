@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveIpoRow, type IpoIdentity } from '../../repositories/ipo-identity';
 import { normalizeCompanyNameForMatching } from '../../utils/company-name-normalizer';
 import { generateIPOSlug } from '../../utils/slug';
+import { companyNameRelation } from './early-row';
 import { DEFAULT_IDENTITY_RULES as R } from './rules';
 
 // Requirement 1.18: with the switch on, an ISIN or symbol never takes a record from its own page to another one.
@@ -130,5 +131,18 @@ describe('with the join switch on', () => {
       process.env.ENABLE_EARLY_PAGE_JOIN = 'false';
       expect(await create(over)).toBe('create');
     });
+  });
+});
+
+describe('a page-status token is not part of a name (OD-68)', () => {
+  it.each([
+    ['Rays of Belief Limited- For Profit Social Enterprise', 'Rays of Belief Ltd. O'],
+    ['G.V.Electricals Ltd.', 'G.V. Electricals Ltd. O'],
+  ])('%s is the same name as %s', (stored, incoming) => {
+    expect(companyNameRelation(stored, incoming)).toBe('SAME');
+  });
+
+  it('keeps a last letter that does not follow Ltd/Limited', () => {
+    expect(companyNameRelation('Om Metallogic', 'Om Metallogic P')).not.toBe('SAME');
   });
 });

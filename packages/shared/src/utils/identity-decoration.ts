@@ -33,6 +33,11 @@ const IDENTITY_STOPWORDS = new Set([
  */
 const STATUS_TOKEN = /(\b(?:ltd|limited)\.?(?:\s*\([^)]*\))?)\s+(?:o|p|lt|ct)$/i;
 
+/** OD-68 S1 on a name, nothing else: brackets are words of the name to the early-page rule (requirement 1.18). */
+export function stripPageStatusToken(name: string): string {
+  return name.trim().replace(STATUS_TOKEN, '$1');
+}
+
 /** Corporate-form words only — the STRICT fold keeps every other word, "india" included. */
 const LEGAL_FORM_WORDS = new Set(['limited', 'ltd', 'company', 'co', 'private', 'pvt', 'the']);
 
