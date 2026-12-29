@@ -20,6 +20,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   classifyWithdrawalText,
+  classifyRecordNotes,
   deriveBSEStatus,
   mapBSEToScrapedIPO,
   bseSourceKeys,
@@ -43,22 +44,15 @@ describe('classifyWithdrawalText (BSE Notes/Remarks/Public_Notices)', () => {
 
   const withdrawals: [string, string[]][] = [
     ['The Issue has been withdrawn by the Company.', []],
-    ['Public Notice: withdrawal of the public issue', []],
     ['The IPO stands withdrawn.', []],
     ['The issue of Example Industries Limited has been withdrawn.', ['Example Industries Ltd']],
     ['As informed by company mentioned issue of Dhanwel Hybrid Seeds Limited has been withdrawn', DHANWEL],
-    // withdrawn after an earlier postponement: dead, not postponed
-    ['The issue of Dhanwel Hybrid Seeds Limited, which was postponed, has been withdrawn', DHANWEL],
   ];
   it.each(withdrawals)('maps %j -> WITHDRAWN', (text, names) => {
     expect(classifyWithdrawalText(text, names)).toBe('WITHDRAWN');
   });
 
   const postponements: [string, string[]][] = [
-    ['The Issue has been postponed until further notice.', []],
-    ['Postponement of the public issue', []],
-    ['The offer is deferred.', []],
-    ['The issue is rescheduled.', []],
     // reconstructed spelling of the same shape (kept as an extra case; the real one is pinned above)
     ['The issue of Dhanwel Hybrid Seeds Ltd has been postponed', DHANWEL],
   ];
@@ -113,10 +107,21 @@ describe('classifyWithdrawalText (BSE Notes/Remarks/Public_Notices)', () => {
     expect(classifyWithdrawalText(DHANWEL_7794_NOTE, ['Dhanwel Hybird Seeds Limited'])).toBe('POSTPONED');
   });
 
-  it('withdrawn wins over postponed when a note carries both', () => {
-    expect(
-      classifyWithdrawalText('The issue was postponed on 01 Sep and the issue has been withdrawn on 03 Sep.'),
-    ).toBe('WITHDRAWN');
+  it('withdrawn wins over postponed across a record\'s note fields', () => {
+    expect(classifyRecordNotes(['The issue has been postponed.', 'The issue has been withdrawn.'], [])).toBe('WITHDRAWN');
+  });
+
+  // Whole-note rule (requirement 1.9): a wording that is not listed changes no status; the admin is alerted.
+  it.each([
+    'Public Notice: withdrawal of the public issue',
+    'The issue of Dhanwel Hybrid Seeds Limited, which was postponed, has been withdrawn',
+    'The Issue has been postponed until further notice.',
+    'Postponement of the public issue',
+    'The offer is deferred.',
+    'The issue is rescheduled.',
+    'The issue was postponed on 01 Sep and the issue has been withdrawn on 03 Sep.',
+  ])('not a listed sentence: %j -> no status', (text) => {
+    expect(classifyWithdrawalText(text, DHANWEL)).toBeNull();
   });
 });
 
@@ -172,7 +177,7 @@ describe('deriveBSEStatus with an exchange signal', () => {
     expect(
       deriveBSEStatus(open, close, today, {
         statusCode: 'L',
-        notes: ['', null, 'Public Notice: the issue has been withdrawn'],
+        notes: ['', null, 'Kindly note that the issue has been withdrawn'],
       }),
     ).toBe('WITHDRAWN');
   });
