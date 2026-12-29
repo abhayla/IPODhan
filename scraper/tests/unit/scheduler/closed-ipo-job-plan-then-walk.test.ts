@@ -16,6 +16,7 @@ function walkResult(over: Record<string, unknown> = {}) {
     fieldsSupplied: 0,
     fieldsExhausted: 0,
     fieldsCheckFailed: 0,
+    fieldsSourceUnreached: 0,
     fieldsSkippedProtected: 0,
     fieldsWriteSkipped: 0,
     fieldsNotAvailableYet: 0,
@@ -217,12 +218,32 @@ describe('resourceClosedIpo — OD-79 DONE means every plan row settled', () => 
 
   it('a check that failed in THIS walk keeps SOURCE_UNREACHABLE -- a source actually failed to respond', async () => {
     const d = deps({
-      walk: vi.fn().mockResolvedValue(walkResult({ fieldsAttempted: 4, fieldsSupplied: 2, fieldsCheckFailed: 2 })),
+      walk: vi.fn().mockResolvedValue(walkResult({ fieldsAttempted: 4, fieldsSupplied: 2, fieldsCheckFailed: 2, fieldsSourceUnreached: 1 })),
       readPlanSettlement: settlement({ CHECK_FAILED: 2 }),
     });
     const r = await resourceClosedIpo('ipo-1', d);
     expect(r.outcome).toBe('PARTIAL');
     expect(r.causeClass).toBe('SOURCE_UNREACHABLE');
+    expect(r.causeDetail).toBe('1 field(s) failed because a source did not answer; re-asked after backoff');
+  });
+
+  it('check failures where every source answered (no mapping, value refused) are not SOURCE_UNREACHABLE (OD-80)', async () => {
+    const d = deps({
+      walk: vi.fn().mockResolvedValue(walkResult({ fieldsAttempted: 4, fieldsSupplied: 2, fieldsCheckFailed: 2 })),
+      readPlanSettlement: settlement({ CHECK_FAILED: 2 }),
+    });
+    const r = await resourceClosedIpo('ipo-1', d);
+    expect(r.outcome).toBe('PARTIAL');
+    expect(r.causeClass).toBe('FIELDS_PENDING');
+    expect(r.causeDetail).toContain('CHECK_FAILED 2');
+  });
+
+  it('exhausted fields beside a failed check are not called DOCUMENT_UNOBTAINABLE', async () => {
+    const d = deps({
+      walk: vi.fn().mockResolvedValue(walkResult({ fieldsAttempted: 3, fieldsExhausted: 1, fieldsCheckFailed: 2 })),
+      readPlanSettlement: settlement({ CHECK_FAILED: 2 }),
+    });
+    expect((await resourceClosedIpo('ipo-1', d)).causeClass).toBe('FIELDS_PENDING');
   });
 });
 

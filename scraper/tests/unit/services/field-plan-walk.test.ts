@@ -827,6 +827,24 @@ describe('field-plan walk -- a re-claimable row must not livelock the walk', () 
   });
 });
 
+describe('field-plan walk -- which check failures mean a source did not answer (closed job cause, OD-80)', () => {
+  it.each([
+    ['a thrown fetch', async () => { throw new Error('ETIMEDOUT'); }, 1],
+    ['a page that answered CHECK_FAILED with no gap', async () => ({ outcome: 'CHECK_FAILED' as const, reason: 'HTTP 503' }), 1],
+    ['a field our reader does not map', async () => ({ outcome: 'CHECK_FAILED' as const, reason: 'no mapped field', gap: 'NO_MAPPING' as const }), 0],
+    ['a printed value our check refused', async () => ({ outcome: 'CHECK_FAILED' as const, reason: 'FAILED_VALIDATION: 73 chars' }), 0],
+  ])('%s', async (_name, fetcher, unreached) => {
+    const repo = makeRepo([planRow()]);
+    const result = await walkFieldPlanForIPO(
+      'ipo-1',
+      deps({ fieldPlanRepository: repo as never, sourceFetchers: { NSE: fetcher, BSE: fetcher, DOC: fetcher, CHITTORGARH: fetcher } as never }),
+      openBudget()
+    );
+    expect(result.fieldsCheckFailed).toBe(1);
+    expect(result.fieldsSourceUnreached).toBe(unreached);
+  });
+});
+
 describe('field-plan walk -- a transient failure must NOT retire a field (F1)', () => {
   it('survives THREE consecutive passes of all-ranks transient failure and is still due', async () => {
     // The defect this proves is gone: EXHAUSTED is in TERMINAL_STATES, so the
@@ -1357,6 +1375,25 @@ describe('field-plan walk -- records SUPPLIED only when the consolidator\'s OWN 
     await walkFieldPlanForIPO(IPO_ID, d, openBudget());
 
     expect(repo.recorded[0].state).toBe('CHECK_FAILED');
+  });
+
+  it.each([
+    ['lost to priority', { consolidation: { fieldResults: [{ fieldName: 'issueSize', finalValue: 999, chosenSource: 'CHITTORGARH', hadConflict: true }] } }],
+    ['not verifiable (no field result)', {}],
+    ['refused at the write', { refusedDateFields: ['issueSize'] }],
+  ])('rank1 throws and rank2 is %s -- still counted as a source that did not answer', async (_name, writeResult) => {
+    const repo = makeRepo([planRow({ tableName: 'ipos', rowKey: '', fieldName: 'issue_size', rank1Source: 'NSE', rank2Source: 'BSE' })]);
+    const orch = {
+      consolidatedUpsertIPO: vi.fn(async () => ({ ipoId: IPO_ID, isNew: false, locked: true, skipped: false, ...writeResult })),
+      consolidatedUpsertChildRows: vi.fn(),
+    };
+    const nse = async () => { throw new Error('ETIMEDOUT'); };
+    const d = deps({ fieldPlanRepository: repo as any, orchestrator: orch as any, sourceFetchers: { NSE: nse, BSE: supplied } as any });
+
+    const result = await walkFieldPlanForIPO(IPO_ID, d, openBudget());
+
+    expect(result.fieldsCheckFailed).toBe(1);
+    expect(result.fieldsSourceUnreached).toBe(1);
   });
 
   it('DOC maps to DRHP for the agreement check: a DOC-sourced write whose consolidator result says chosenSource DRHP is a WIN, not a mismatch', async () => {
