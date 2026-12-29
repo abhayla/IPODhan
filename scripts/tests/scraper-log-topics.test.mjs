@@ -28,6 +28,8 @@ const SAMPLES = [
   ['release-proof', 'scraper/src/scheduler/live-dates-status.ts', 'live dates: run complete'],
   ['release-proof', 'scraper/src/services/exchange-pull-notice.ts', 'exchange states the issue is pulled'],
   ['release-proof', 'scraper/src/services/stated-pull-notice.ts', 'pull notice alert not sent'],
+  ['release-proof', 'scraper/src/services/unread-pull-notice.ts', 'Unread pull notice alert not sent'],
+  ['release-proof', 'scraper/src/services/unread-pull-notice.ts', 'Unread pull notice alert failed'],
   ['release-proof', 'scraper/src/services/admin-alerts.ts', 'Admin wrong-close alert NOT sent'],
   ['release-proof', 'scraper/src/services/admin-alerts.ts', 'Admin wrong-close alert failed'],
   ['release-proof', 'scraper/src/services/job-failure-alerts.ts', 'Job failure alert sent'],
