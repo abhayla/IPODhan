@@ -37,6 +37,7 @@ const runDemandBackfillMock = vi.fn().mockResolvedValue(undefined);
 const updateListingPerformanceMock = vi.fn().mockResolvedValue({ totalListedIPOs: 0, existingRecords: 0, newRecordsCreated: 0, recordsUpdated: 0, failures: 0, duration: 1, timestamp: new Date(0).toISOString() });
 const shouldRunListingPerformanceUpdateMock = vi.fn().mockReturnValue(false);
 const dbReturningMock = vi.fn().mockResolvedValue([]);
+const jobRows: Array<Record<string, unknown>> = [];
 // The count query is answered by WHICH statuses it asks for, so a test can say
 // "no OPEN IPO, but one UPCOMING" - the Saturday-evening case that used to
 // trigger the (retired, OD-172) GMP fetch.
@@ -130,6 +131,8 @@ vi.mock('../../src/services/cross-source-disagreement-monitor.js', () => ({
 }));
 vi.mock('@ipodhan/shared', () => ({
   db: {
+    insert: () => ({ values: (v: Record<string, unknown>) => ({ returning: async () => { jobRows.push({ ...v }); return [{ id: 'run-1' }]; } }) }),
+    update: () => ({ set: (v: Record<string, unknown>) => ({ where: async () => { Object.assign(jobRows[jobRows.length - 1], v); } }) }),
     delete: () => ({ where: () => ({ returning: dbReturningMock }) }),
     select: () => ({ from: () => ({ where: dbCountRowsMock }) }),
   },
@@ -147,6 +150,7 @@ vi.mock('@ipodhan/shared/db/schema', () => ({
 }));
 vi.mock('drizzle-orm', () => ({
   lt: vi.fn(),
+  eq: vi.fn(),
   inArray: vi.fn((col: unknown, values: unknown) => ({ col, values })),
   count: vi.fn(() => 'count()'),
 }));
@@ -179,6 +183,7 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
 
   beforeEach(() => {
     vi.clearAllMocks();
+    jobRows.length = 0;
     process.env.ADMIN_API_TOKEN = 'test-admin-token';
     process.env.ENABLE_DUE_STEP_SCHEDULER = 'true';
     process.env.ENABLE_FINAL_SUBSCRIPTION_PASS = 'true';
@@ -336,6 +341,7 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
 
     expect(runNSEScraperMock).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(jobRows).toMatchObject([{ step: 'job:live', status: 'skipped', reason: 'scraper:live held' }]);
   });
 
   it('the live job never calls document, field-plan, closed-IPO or post-step code', async () => {
@@ -390,6 +396,7 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
 
     expect(lockAcquireMock).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
+    expect(jobRows).toMatchObject([{ step: 'job:live', status: 'skipped', reason: 'switched off (ENABLE_DUE_STEP_SCHEDULER)' }]);
   });
 
   it('SIGTERM during a live run releases scraper:live with its own token', async () => {
