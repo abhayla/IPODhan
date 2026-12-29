@@ -223,6 +223,8 @@ export interface FieldPlanWalkResult {
   fieldsClosedNoRow?: number;
   /** Not retired: at least one rank failed transiently (re-asked next data slot) or every rank hit a structural gap (re-asked when its gap key changes, F-152). */
   fieldsCheckFailed: number;
+  /** Of `fieldsCheckFailed`, rows where at least one ranked source did not answer (`sourceDidNotAnswer`). */
+  fieldsSourceUnreached: number;
   fieldsSkippedProtected: number;
   /** Fields whose write was DROPPED — left PENDING, attempts untouched. */
   fieldsWriteSkipped: number;
@@ -825,6 +827,7 @@ export async function walkFieldPlanForIPO(
     fieldsSupplied: 0,
     fieldsExhausted: 0,
     fieldsCheckFailed: 0,
+    fieldsSourceUnreached: 0,
     fieldsSkippedProtected: 0,
     fieldsWriteSkipped: 0,
     fieldsNotAvailableYet: 0,
@@ -1723,6 +1726,7 @@ async function attemptOneField(
       // attempt (#923): a charged row would reach the attempts cap and never
       // be reopened, even after the writer is fixed.
       result.fieldsCheckFailed += 1;
+      if (sourceDidNotAnswer(failures)) result.fieldsSourceUnreached += 1;
       const gap: FieldPlanGapCode = 'WRITER_CANNOT_ACCEPT';
       const cause = `rank${rank}:${source}:WRITE_REFUSED:${verdict.skipReason} ${fieldPlanGapToken(gap)}`;
       // No per-field key (no keys this cycle, or the field left the manifest):
@@ -1877,6 +1881,7 @@ async function attemptOneField(
       // `skipped: false` with a losing value). Settled and re-askable, never
       // a PENDING drop: the write DID happen, it simply did not win.
       result.fieldsCheckFailed += 1;
+      if (sourceDidNotAnswer(failures)) result.fieldsSourceUnreached += 1;
       logger.warn(
         {
           ipoId,
@@ -1984,6 +1989,7 @@ async function attemptOneField(
       return recorded;
     }
     result.fieldsCheckFailed += 1;
+    if (sourceDidNotAnswer(failures)) result.fieldsSourceUnreached += 1;
     const gapKey =
       classified?.allGaps && ipoGapKeys
         ? fieldPlanGapKeyFor(ipoGapKeys, plan.tableName, plan.fieldName, classified.gapCodes)
@@ -2066,6 +2072,7 @@ async function recordAllRefused(
   }
 ): Promise<'SETTLED' | 'SUPERSEDED'> {
   result.fieldsCheckFailed += 1;
+  if (sourceDidNotAnswer(ctx.failures)) result.fieldsSourceUnreached += 1;
   const classified = classifyWalkFailures(ctx.failures);
   const genuineTransient = ctx.sawTransientFailure && (classified === null || !classified.allGaps);
   const cause = [...ctx.refusals, ...(genuineTransient && classified ? [classified.cause] : [])].join('; ');
@@ -2935,6 +2942,22 @@ export function classifyFailure(failures: readonly string[]): { reasonCode: Fiel
   // invisible forever; UNCLASSIFIED keeps the raw cause and makes the gap
   // countable (#785 defect 2's "visible gap" fix).
   return { reasonCode: 'UNCLASSIFIED', cause };
+}
+
+/**
+ * Did any rank fail because its source could not be read (OD-80: never report a site down otherwise)?
+ * A gap (no mapping, no document type, no fetcher), a definitive or a refused value means it answered.
+ * A source page that is down answers CHECK_FAILED without a throw, so an unflagged one counts.
+ */
+export function sourceDidNotAnswer(failures: readonly string[]): boolean {
+  return failures.some(
+    (f) =>
+      f.includes(':THROWN:') ||
+      (f.includes(':CHECK_FAILED:') &&
+        !f.includes('[gap:') &&
+        !f.endsWith(' (definitive)') &&
+        !f.includes(':CHECK_FAILED:FAILED_VALIDATION:'))
+  );
 }
 
 /**
