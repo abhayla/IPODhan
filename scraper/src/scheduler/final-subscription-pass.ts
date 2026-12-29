@@ -60,7 +60,6 @@ export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
 export type FinalPassStage = 'close-day' | 'final' | 'shares';
 const LAST_BIDDING_MINUTE_IST = 18 * 60 + 30;
 const IST_OFFSET_MS = 330 * 60_000;
-const SUB_CATEGORIES = new Set<string>(['bNIISubscription', 'sNIISubscription']);
 /** Longer than the re-ask window, so a confirmed figure is not read again. */
 const DONE_TTL_SECONDS = 40 * 24 * 60 * 60;
 /** The count must outlive the whole re-ask window, or the cap starts again (R-PR2171 W6). */
@@ -187,18 +186,23 @@ export function exchangeAnswerDoubt(fetched: ScrapedSubscription, closeDate: str
   return fetched.fetchTimed ? 'the answer carries no exchange time' : null;
 }
 
-/** A category the reading states a multiple for while the stored row shows none (a stored 0.00 was never read). */
+/**
+ * A category the reading states a multiple for while the stored row shows none (a stored 0.00 was never read).
+ * bNII and sNII count too; where they are blank on purpose (OD-277) the write rules take them off the reading.
+ */
 function fillsBlankCategory(reading: object, stored: object): boolean {
   const next = reading as SubscriptionCounts;
   const last = stored as SubscriptionCounts;
-  return SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !SUB_CATEGORIES.has(times) && !(Number(last[times] ?? 0) > 0) && Number(next[times] ?? 0) > 0);
+  return SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !(Number(last[times] ?? 0) > 0) && Number(next[times] ?? 0) > 0);
 }
+
+const isSubCategory = (times: string): boolean => times === 'bNIISubscription' || times === 'sNIISubscription';
 
 /** A category the stored row shows that the reading does not state at all. */
 function takesCategoryOff(reading: object, stored: object): boolean {
   const next = reading as SubscriptionCounts;
   const last = stored as SubscriptionCounts;
-  return SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !SUB_CATEGORIES.has(times) && Number(last[times] ?? 0) > 0 && (next[times] ?? '') === '');
+  return SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !isSubCategory(times) && Number(last[times] ?? 0) > 0 && (next[times] ?? '') === '');
 }
 
 function parseHeld(value: string | null): { day: string; figures: string } | null {
@@ -247,6 +251,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       }
       if (await deps.isProtected(c.id)) {
         // An admin owns this IPO's subscription; nothing here may overwrite it, so it is done, not retried.
+        // A reading held from before the lock is not the first of two after it.
+        await deps.holdCorrection(c.id, `${today}|protected`);
         await deps.markDone(c.id, stage);
         items.push({ ...base, outcome: 'PROTECTED', attempt });
         continue;

@@ -115,6 +115,48 @@ describe('a blank category of a final row (requirement 1.28)', () => {
   });
 });
 
+// bNII and sNII are categories on the page too (row E-held-reading-not-cleared).
+describe.each(['bNIISubscription', 'sNIISubscription'] as const)('a blank %s of a final row (requirement 1.28)', (cat) => {
+  const mainboard = (figure: number) => answer(9.44, { [cat]: figure });
+  const final = () => row(9.44, { confirmed: true });
+
+  it('is not filled on one reading', async () => {
+    const { deps, run } = setup(final(), [mainboard(14.2)]);
+    await run(day(3));
+    expect(deps.persist).not.toHaveBeenCalled();
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+
+  it('is filled as final when a later day repeats it', async () => {
+    const { deps, run } = setup(final(), [mainboard(14.2), mainboard(14.2)]);
+    expect(await run(day(3), day(4))).toEqual(['SUPPRESSED', 'WRITTEN']);
+    expect(deps.confirm).toHaveBeenCalledWith(SME, 'snap-1');
+  });
+
+  it('waits again when the later reading states another figure for it', async () => {
+    const { deps, run } = setup(final(), [mainboard(14.2), mainboard(17.9)]);
+    await run(day(3), day(4));
+    expect(deps.persist).not.toHaveBeenCalled();
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('a protected IPO drops the reading that was waiting', () => {
+  it('does not count a reading held before the lock as the first of two after it', async () => {
+    const low = answer(9.4248);
+    const { deps, run, done } = setup(row(9.44), [low, low]);
+    let locked = false;
+    deps.isProtected = async () => locked;
+    await run(day(1));
+    locked = true;
+    await run(day(2));
+    locked = false;
+    done.clear();
+    expect(await run(day(3))).toEqual(['SUPPRESSED']);
+    expect(deps.persist).not.toHaveBeenCalled();
+  });
+});
+
 describe('two readings of one day never make a figure final', () => {
   it('waits for a later day after writing a figure in the morning', async () => {
     let stored = row(9.0);

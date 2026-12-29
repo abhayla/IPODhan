@@ -28,10 +28,10 @@ const dropsCategory = (next: SubscriptionCounts, last: SubscriptionCounts): bool
  */
 export const storedHundredths = (v: unknown): number => Math.round(Number(`${Number(v).toFixed(10)}e2`));
 
-/** The category multiples a reading states, as stored; equal strings mean two readings agree on them. */
+/** Every category multiple a reading states, bNII and sNII too; equal strings mean two readings agree on them. */
 export function categoryFigures(reading: object): string {
   const r = reading as SubscriptionCounts;
-  return SUBSCRIPTION_CATEGORY_KEYS.map(([times]) => (SUB_CATEGORIES.has(times) || absent(r[times]) ? '' : storedHundredths(r[times]))).join(',');
+  return SUBSCRIPTION_CATEGORY_KEYS.map(([times]) => (absent(r[times]) ? '' : storedHundredths(r[times]))).join(',');
 }
 
 /**
