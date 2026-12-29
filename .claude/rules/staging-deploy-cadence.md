@@ -29,8 +29,8 @@ third time. Anything unreadable deploys nothing. `deploy-linux.yml` repeats the 
 
 ## R3 — holds are automatic
 
-A manual test-site deploy of anything but the head of main opens a `staging-hold` issue (24 h) before it lands. It
-closes when that commit goes live, when the head of main is deployed to the test site again (giving up), when a newer
+A manual test-site deploy that names a ref, or runs on a branch other than main, opens a `staging-hold` issue (24 h) before it lands. It
+closes when that commit goes live, when main is deployed to the test site with no ref (giving up), when a newer
 candidate replaces it, or when its own deploy fails. Or close the issue by hand. A hand hold is never closed by a
 script: issue labelled `staging-hold` with a line `until: <time, Z or +05:30>`, at most 24 h after it was opened. A
 hold does not stop a manual deploy.
