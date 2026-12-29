@@ -285,6 +285,41 @@ export async function sendAdminInstant(
   }
 }
 
+/** Rows named in a wrong-close alert; the job's log line holds the full list. */
+export const WRONG_CLOSE_ALERT_MAX_ROWS = 10;
+
+/**
+ * Requirement 1.16: the closed-IPO job found fields marked as filled that should not be. One alert with
+ * the count per environment and job night, claimed only once accepted (OD-93). Never throws.
+ */
+export async function sendAdminWrongCloses(
+  report: { wrong: number; rows: ReadonlyArray<{ slug: string; field: string; reason: string }> },
+  night: string,
+  deps?: Pick<AdminAlertDeps, 'env' | 'isClaimed' | 'claim' | 'send'>
+): Promise<void> {
+  if (report.wrong <= 0) return;
+  try {
+    const d = deps ?? (await defaultDeps());
+    const env = d.env ?? process.env.DEPLOY_SLOT ?? 'unknown-env';
+    const key = `admin-wrong-close:${env}:${night}`;
+    if (await d.isClaimed(key)) return;
+    const lines = report.rows.slice(0, WRONG_CLOSE_ALERT_MAX_ROWS).map((r) => `${r.slug} ${r.field} ${r.reason} ${editorLink(r.slug)}`);
+    const rest = report.wrong - lines.length;
+    const out = await d.send('P2', `[${env}] Closed IPO fields wrongly marked as filled: ${report.wrong}`, {
+      body: [...lines, ...(rest > 0 ? [`and ${rest} more (closed-IPO job log)`] : [])].join('\n'),
+      type: 'admin-wrong-close',
+      dedupeKey: key,
+    });
+    if (!out.sent) {
+      logger.warn({ key, reason: out.reason ?? 'unknown' }, 'Admin wrong-close alert NOT sent - will retry on the next job run');
+      return;
+    }
+    await d.claim(key);
+  } catch (err) {
+    logger.warn({ reason: err instanceof Error ? err.message : String(err) }, 'Admin wrong-close alert failed (non-fatal)');
+  }
+}
+
 // ---------------------------------------------------------------- digest
 
 /** One IPO's open admin-queue counts. */

@@ -91,6 +91,28 @@ describe('classifyWithdrawalText (BSE Notes/Remarks/Public_Notices)', () => {
     expect(classifyWithdrawalText(text, names)).toBeNull();
   });
 
+  // PR 2439 review B1/B2: constructed texts and names. A wrong WITHDRAWN can only be undone by an admin.
+  const refused: [string, string[]][] = [
+    ['In case the issue is withdrawn, application money will be refunded.', []],
+    ['The issue is withdrawn if the minimum subscription is not received.', []],
+    ['Refund for the issues has been postponed', []],
+    ['Bids for the issue withdrawn before closing are not counted.', []],
+    ['The NCD issue has been withdrawn.', []],
+    ['The earlier issue has been withdrawn.', []],
+    ['Withdrawal of the issue application is permitted till the closing date.', []],
+    ['The issue of Horizon Infrastructure 2 Limited has been withdrawn', ['Horizon Infrastructure 1 Limited']],
+    ['The issue of Example Properties III Limited has been withdrawn', ['Example Properties II Limited']],
+    ['The issue of Ramesh Textiles Limited has been withdrawn', ['Rajesh Textiles Limited']],
+    ['The issue of Dhanwel Hybrid Seed Limited has been withdrawn', ['Dhanwel Hybrid Seeds Limited']],
+  ];
+  it.each(refused)('does NOT fire on %j', (text, names) => {
+    expect(classifyWithdrawalText(text, names)).toBeNull();
+  });
+
+  it('matches a name with two letters swapped inside one word (BSE 7794 "Hybird")', () => {
+    expect(classifyWithdrawalText(DHANWEL_7794_NOTE, ['Dhanwel Hybird Seeds Limited'])).toBe('POSTPONED');
+  });
+
   it('withdrawn wins over postponed when a note carries both', () => {
     expect(
       classifyWithdrawalText('The issue was postponed on 01 Sep and the issue has been withdrawn on 03 Sep.'),
