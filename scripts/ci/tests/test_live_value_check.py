@@ -141,7 +141,7 @@ class ChildRows(unittest.TestCase):
 
 class Verdict(unittest.TestCase):
     def test_cannot_judge(self):
-        for args in (([], [], {}, []), ([], ['a'], {'b': 'no reader output'}, []), ([], ['a'], {}, ['scraper/src/x.ts'])):
+        for args in (([], [], {}, []), ([], ['a'], {'b': 'no reader output'}, [])):
             self.assertEqual(lvc.overall(*args, False), ('CANNOT-JUDGE', 3))
 
     def test_fail_wins_over_cannot_judge(self):
@@ -440,6 +440,164 @@ class Snapshot(unittest.TestCase):
                 with open(os.path.join(d, rel), 'w') as fh:
                     fh.write(text)
             self.assertEqual(set(files), lvc.import_closure(d, 'scraper/scripts/p.ts'))
+
+
+class BatchedSeed(unittest.TestCase):
+    """One psql per inserted row was 80% of the compare time (row E-live-check-too-slow)."""
+
+    def test_a_seed_writes_with_one_psql_call_in_the_same_order(self):
+        side = lvc.Side('base', '.', 'x', '/tmp', 'postgresql://a:b@localhost:5432/postgres', 1)
+        side.cols = {t: ['id', 'ipo_id', 'company_name', 'data_source', 'type'] for t in
+                     ('ipos', 'ipo_details', 'documents', 'document_fetch_state', 'document_field_receipts', 'field_sources')}
+        calls = []
+        side.psql = lambda sql, url=None: calls.append(sql) or ''
+        doc = {'id': 'd', 'type': 'RHP', 'sha': 's', 'exchange': 'NSE', 'is_active': True,
+               'extraction_status': 'COMPLETED', 'extracted_at': None}
+        side.seed({'ipos': {'id': 'i', 'company_name': 'A'}, 'documents': [doc, {**doc, 'id': 'e'}], 'receipts': [], 'sources': []},
+                  {'ipoDetails': {'dataSource': 'BSE'}})
+        self.assertEqual(len(calls), 1)
+        order = [line.split()[2].split('(')[0] if line.startswith('insert') else line.split()[0] for line in calls[0].splitlines()]
+        self.assertEqual(order, ['truncate', 'ipos', 'ipo_details', 'documents', 'documents'])
+
+
+class ReadCache(unittest.TestCase):
+    """The reader is a function of its code and the file, so one reading serves every run."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.side = os.path.join(self.tmp.name, 'side')
+        for rel, text in {'scraper/scripts/extract_filing.py': 'v1', 'scraper/scripts/test_x.py': 't',
+                          'scraper/src/config/stated-absence-reasons.json': '[]'}.items():
+            self.put(rel, text)
+
+    def put(self, rel, text):
+        os.makedirs(os.path.dirname(os.path.join(self.side, rel)), exist_ok=True)
+        with open(os.path.join(self.side, rel), 'w') as fh:
+            fh.write(text)
+
+    def key(self, sha='s', sme=False, env=None):
+        return lvc.read_key(lvc.reader_digest(self.side, env or {}), sha, 'RHP', sme)
+
+    def test_same_code_and_file_same_key_and_tests_do_not_count(self):
+        first = self.key()
+        self.put('scraper/scripts/test_x.py', 'changed')
+        self.assertEqual(first, self.key())
+
+    def test_reader_data_file_document_segment_or_switch_change_the_key(self):
+        first = self.key()
+        self.assertNotEqual(first, self.key(sha='t'))
+        self.assertNotEqual(first, self.key(sme=True))
+        self.assertNotEqual(first, self.key(env={'EXTRACTOR_MAX_RSS_MB': '1'}))
+        self.put('scraper/src/config/stated-absence-reasons.json', '["x"]')
+        second = self.key()
+        self.assertNotEqual(first, second)
+        self.put('scraper/scripts/extract_filing.py', 'v2')
+        self.assertNotEqual(second, self.key())
+
+
+class Repo(unittest.TestCase):
+    """A throwaway git repository with a read/save path, for the decisions that read commits."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = self.tmp.name
+        self.git('init', '-q', '-b', 'main')
+        self.base = self.commit({'scraper/scripts/persist-filing.ts': "import { a } from '../src/services/saver.js';\n",
+                                 'scraper/src/services/saver.ts': 'export const a = 1;\n',
+                                 'scraper/src/services/night-job.ts': 'export const n = 1;\n'})
+        self.git('checkout', '-q', '-b', 'pr')
+
+    def git(self, *args):
+        return subprocess.run(['git', '-C', self.repo, '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, files):
+        for rel, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.repo, rel)), exist_ok=True)
+            with open(os.path.join(self.repo, rel), 'w') as fh:
+                fh.write(text)
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'c')
+        return self.git('rev-parse', 'HEAD')
+
+
+class Carry(Repo):
+    """A verdict holds on a later commit only when nothing the check runs has changed."""
+
+    def setUp(self):
+        super().setUp()
+        self.head = self.commit({'scraper/src/services/saver.ts': 'export const a = 2;\n'})
+        self.report = {'head': self.head, 'base': self.base, 'verdict': 'PASS', 'judged': ['x'], 'unjudged': {},
+                       'findings': [], 'slugs': ['x'], 'partial': False, 'check': lvc.check_digest(lvc.FLAGS_FILE),
+                       'takenAt': dt.datetime.now(dt.timezone.utc).isoformat(),
+                       'reach': ['scraper/scripts/persist-filing.ts', 'scraper/src/services/saver.ts'],
+                       'exercised': ['scraper/scripts/persist-filing.ts', 'scraper/src/services/saver.ts']}
+
+    def carry(self, head, **change):
+        return lvc.carry(self.repo, {**self.report, **change}, head, 'main')
+
+    def test_tests_docs_and_jobs_the_check_never_runs_keep_the_verdict(self):
+        later = self.commit({'docs/x.md': 'x', 'scraper/src/services/saver.test.ts': 't',
+                             'scraper/src/services/night-job.ts': 'export const n = 2;\n'})
+        out = '\n'.join(self.carry(later))
+        self.assertIn(f'Live values: PASS @ {later[:12]} ', out)
+        self.assertIn(f'carried from {self.head[:12]}', out)
+        self.assertIn(f'Live values tester must run @ {later[:12]}: scraper/src/services/night-job.ts', out)
+
+    def test_a_file_the_check_runs_means_run_again(self):
+        later = self.commit({'scraper/src/services/saver.ts': 'export const a = 3;\n'})
+        with self.assertRaisesRegex(lvc.Refused, 'saver.ts'):
+            self.carry(later)
+
+    def test_any_doubt_means_run_again(self):
+        for files in ({'web/drizzle/migrations/1.sql': 'x'}, {'package-lock.json': '{}'},
+                      {'scraper/src/config/reasons.json': '[]'}, {'scripts/ci/live-value-walk.ts': 'x'}):
+            with self.assertRaisesRegex(lvc.Refused, 'run again'):
+                self.carry(self.commit(files))
+            self.git('reset', '-q', '--hard', self.head)
+        for change in ({'partial': True}, {'unjudged': {'x': 'y'}}, {'check': 'old'}, {'reach': None},
+                       {'takenAt': '2020-01-01T00:00:00+00:00'}, {'verdict': 'PARTIAL-PASS'}):
+            with self.assertRaises(lvc.Refused):
+                self.carry(self.head, **change)
+
+    def test_main_moving_a_file_the_check_runs_means_run_again(self):
+        self.git('checkout', '-q', 'main')
+        self.commit({'scraper/scripts/persist-filing.ts': "import { a } from '../src/services/saver.js';\n// main\n"})
+        self.git('checkout', '-q', 'pr')
+        self.git('merge', '-q', '--no-edit', 'main')
+        with self.assertRaisesRegex(lvc.Refused, 'persist-filing'):
+            self.carry(self.git('rev-parse', 'HEAD'))
+
+
+class TesterMustRun(Repo):
+    def test_a_file_the_check_never_runs_no_longer_needs_a_waiver(self):
+        self.assertEqual(lvc.overall([], ['x'], {}, ['scraper/src/services/night-job.ts'], False), ('PASS', 0))
+        self.assertEqual(lvc.overall([], [], {}, ['a'], False), ('CANNOT-JUDGE', 3))
+        line = lvc.result_line('PASS', 'h' * 40, 'b' * 40, ['x'], ['x'], [], ['a.ts'])
+        self.assertIn('1 files the tester must run', line)
+
+    def gate(self, head, body):
+        return lvc.tester_errors(self.repo, self.base, head, body)
+
+    def test_the_merge_needs_a_tester_line_naming_each_file_on_the_head(self):
+        head = self.commit({'scraper/src/services/night-job.ts': 'export const n = 2;\n'})
+        errors = self.gate(head, 'Live values: PASS @ ' + head[:12])
+        self.assertEqual(len(errors), 1)
+        self.assertIn('night-job.ts', errors[0])
+        ran = f'Tester ran @ {head[:12]}: scraper/src/services/night-job.ts :: ran the job on a local database, 3 rows as expected'
+        self.assertEqual(self.gate(head, ran), [])
+        self.assertTrue(self.gate(head, f'Tester ran @ {head[:12]}: scraper/src/services/night-job.ts :: ok'))
+
+    def test_a_tester_line_on_an_older_commit_holds_only_while_nothing_run_changed(self):
+        head = self.commit({'scraper/src/services/night-job.ts': 'export const n = 2;\n'})
+        ran = f'Tester ran @ {head[:12]}: scraper/src/services/night-job.ts :: ran the job on a local database, 3 rows as expected'
+        self.assertEqual(self.gate(self.commit({'docs/x.md': 'x'}), ran), [])
+        self.assertTrue(self.gate(self.commit({'scraper/src/services/night-job.ts': 'export const n = 3;\n'}), ran))
+
+    def test_a_file_the_save_step_runs_needs_no_tester_line(self):
+        self.assertEqual(self.gate(self.commit({'scraper/src/services/saver.ts': 'export const a = 2;\n'}), ''), [])
 
 
 if __name__ == '__main__':
