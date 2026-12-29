@@ -17,6 +17,7 @@ import type { LiveExchangeReading, LiveIpoTarget } from '../scheduler/live-dates
 import type { OpeningDayPayload, OpeningDaySource, OpeningDayWriteOutcome } from '../scheduler/opening-day-discovery.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '../utils/logger.js';
+import { reportUnreadNotice, type UnreadNoticeDeps, type UnreadNoticeInput } from './unread-pull-notice.js';
 
 export type PulledStatus = 'WITHDRAWN' | 'POSTPONED';
 
@@ -27,6 +28,8 @@ export interface PullNoticeDeps {
   /** SET status on exactly this stored row, through the OD-87 writer (admin hold, IPO lock, consolidation). */
   writeStatus: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
   readTimeoutMs?: number;
+  /** Tests only; production uses Redis claims and the Notifier. */
+  unreadNotice?: UnreadNoticeDeps;
 }
 
 export interface PullNoticeResult {
@@ -44,6 +47,13 @@ function nseNotice(row: OpeningDayPayload): PulledStatus | null {
   return suffix ? (suffix.toUpperCase() as PulledStatus) : null;
 }
 
+// BSE keeps serving a pulled record after the issue is relaunched under a new number (F-128): a record whose
+// window ended before the stored issue opens speaks of that earlier attempt, not of this one.
+function isEarlierAttempt(detail: BSEDetailRow, openDate: string): boolean {
+  const recordClose = parseIssuePeriod(detail.Issue_Period ?? '').close;
+  return !!recordClose && recordClose < openDate;
+}
+
 function bseStatement(
   c: { companyName: string; openDate: string; closeDate: string; symbol: string | null },
   detail: BSEDetailRow,
@@ -53,10 +63,7 @@ function bseStatement(
   // Withdrawn wins: an issue that is both postponed and later withdrawn is dead.
   const status = notes.includes('WITHDRAWN') ? 'WITHDRAWN' : notes.includes('POSTPONED') ? 'POSTPONED' : null;
   if (!status) return null;
-  // BSE keeps serving a pulled record after the issue is relaunched under a new number (F-128): a record whose
-  // window ended before the stored issue opens speaks of that earlier attempt, not of this one.
-  const recordClose = parseIssuePeriod(detail.Issue_Period ?? '').close;
-  if (recordClose && recordClose < c.openDate) return null;
+  if (isEarlierAttempt(detail, c.openDate)) return null;
   const shares = parseInt(String(detail.Issue_Size_No_of_shares || '0').replace(/[,\s]/g, ''), 10);
   return {
     status,
@@ -113,11 +120,15 @@ export async function checkPullNotice(
   const boardKey = reading.rows.BSE?.sourceKeys[0]?.keyValue;
   const ipoNo = boardKey ? Number(boardKey) : stored.bseIpoNo;
   let bseError: unknown = null;
+  const unread: UnreadNoticeInput[] = [];
   if (ipoNo) {
     try {
       const detail = await withDeadline(deps.readBseDetail(ipoNo), deps.readTimeoutMs ?? 10_000);
       const stated = detail ? bseStatement(own, detail) : null;
       if (stated) return await write('BSE', stated.status, stated.payload);
+      if (detail && !isEarlierAttempt(detail, own.openDate)) {
+        unread.push({ companyName: own.companyName, source: 'BSE', texts: [detail.Notes, detail.Remarks, detail.Public_Notices] });
+      }
     } catch (error) {
       bseError = error;
     }
@@ -134,6 +145,9 @@ export async function checkPullNotice(
       closeDate: target.closeDate,
     });
   }
+  // Nothing was written: a text that names a pull in words we do not know tells the admin (open issues only).
+  if (nse) unread.push({ companyName: own.companyName, source: 'NSE', texts: [nse.companyName] });
+  if (target.status === 'OPEN') for (const u of unread) await reportUnreadNotice(u, deps.unreadNotice);
   // A failed BSE read is never silent: the job's exit code carries it.
   if (bseError) throw new Error(`BSE record ${ipoNo} not read: ${errorText(bseError)}`, { cause: bseError });
   return null;

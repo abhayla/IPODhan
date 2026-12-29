@@ -149,3 +149,38 @@ describe('the full BSE scrape reads the same recorded answers', () => {
     expect(ipo.status).toBe(status);
   });
 });
+
+describe('checkPullNotice: a notice it does not understand (requirement 1.9 safety net)', () => {
+  const unread = () => {
+    const send = vi.fn().mockResolvedValue({ sent: true });
+    return { send, notice: { env: 'staging', isClaimed: async () => false, claim: async () => {}, send } };
+  };
+  // Constructed wording: the recorded record 8177 with a note BSE never served.
+  const withNote = (note: string) => async () => ({ ...recorded(8177), Notes: note });
+  const open = target({ companyName: 'Utazzo Services Limited', openDate: '2026-06-23' });
+
+  it('alerts and writes no status', async () => {
+    const { send, notice } = unread();
+    const { d, writeStatus } = deps(8177, { readBseDetail: withNote('The issue has been cancelled'), unreadNotice: notice });
+    expect(await checkPullNotice(open, { rows: {} }, d)).toBeNull();
+    expect(writeStatus).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('alerts on an NSE name suffix it does not understand', async () => {
+    const { send, notice } = unread();
+    const { d, writeStatus } = deps(null, { unreadNotice: notice });
+    await checkPullNotice(open, { rows: { NSE: nsePayload({ companyName: 'IC Electricals Company Limited-Issue cancelled' }) } }, d);
+    expect(writeStatus).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('is silent on the recorded record with no note, on a closed IPO and on an earlier attempt', async () => {
+    const { send, notice } = unread();
+    await checkPullNotice(open, { rows: {} }, deps(8177, { unreadNotice: notice }).d);
+    const cancelled = { readBseDetail: withNote('The issue has been cancelled'), unreadNotice: notice };
+    await checkPullNotice({ ...open, status: 'CLOSED' }, { rows: {} }, deps(8177, cancelled).d);
+    await checkPullNotice({ ...open, openDate: '2027-08-19', closeDate: '2027-08-21' }, { rows: {} }, deps(8177, cancelled).d);
+    expect(send).not.toHaveBeenCalled();
+  });
+});

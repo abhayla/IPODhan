@@ -20,6 +20,7 @@ import { parseBseParties } from '../services/bse-party-parser.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
 import { parseIstMdyToUtcIso } from '../utils/date-string-parsing.js';
+import { reportUnreadBseNotice } from '../services/unread-pull-notice.js';
 
 const BSE_API_BASE = 'https://api.bseindia.com/BseIndiaAPI/api/';
 const BSE_HEADERS = {
@@ -229,23 +230,30 @@ export function classifyWithdrawalText(
   // The statement must OPEN its sentence, after known lead-in words only: "in case the issue is withdrawn", "refund
   // for the issue has been postponed" and "the NCD issue" are about something else.
   const lead = String.raw`(?<=(?:^|[.;|]|\b(?:postponed|deferred)(?:\s+on\s+[^.;|,]{1,20})?\s+and)\s*` +
-    String.raw`(?:(?:public\s+notice|note)\s*[:-]\s*)?(?:as\s+informed\s+by\s+(?:the\s+)?company\s*,?\s*)?` +
-    String.raw`(?:mentioned\s+|the\s+)?(?:initial\s+)?)`;
-  const unconditional = String.raw`(?!\s+(?:if|in\s+case|in\s+the\s+event|unless)\b)`;
+    String.raw`(?:(?:public\s+notice|notice|note)\s*(?:[:-]|for\b)\s*)?(?:(?:kindly|please)\s+note\s+that\s*,?\s*)?` +
+    String.raw`(?:due\s+to\s+[^.;|,]{1,60},\s*)?(?:(?:the\s+)?company\s+has\s+informed\s+(?:the\s+(?:exchange|bse)\s+)?that\s*,?\s*)?` +
+    String.raw`(?:as\s+informed\s+by\s+(?:the\s+)?company\s*,?\s*)?(?:mentioned\s+|the\s+(?:above\s+(?:mentioned\s+)?)?)?(?:initial\s+)?(?:sme\s+)?)`;
+  // Also after a comma or "only", and "the issue withdrawn bids" is about bids.
+  const unconditional = String.raw`(?!\s*,?\s*(?:only\s+)?(?:if|in\s+case|in\s+the\s+event|unless)\b|\s+(?:bids?|applications?)\b)`;
   const nounEnds = String.raw`(?=\s*(?:[.;|]|$))`;
+  const decided = String.raw`company\s+has\s+decided\s+to\s+`;
+  const theIssue = String.raw`\s+(?:the\s+)?${subject}(?=\s*(?:[.;|]|$)|\s+due\s+to\b)`;
   const withdrawn = new RegExp(
-    String.raw`${lead}(?:(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+been\s+|is\s+|stands\s+)?withdrawn${unconditional})` +
-      String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject}${nounEnds}))`,
+    String.raw`${lead}(?:(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+(?:now\s+)?been\s+|is\s+|stands\s+)?withdrawn${unconditional})` +
+      String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject}${nounEnds})|(?:${decided}withdraw${theIssue}))`,
     'gi',
   );
   const postponed = new RegExp(
-    String.raw`${lead}(?:(?:${subject}${ofCompany}\s+(?:has\s+been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled)${unconditional})` +
-      String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject}${nounEnds}))`,
+    String.raw`${lead}(?:(?:${subject}${ofCompany}\s+(?:has\s+(?:now\s+)?been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled)${unconditional})` +
+      String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject}${nounEnds})|(?:${decided}(?:postpone|defer)${theIssue}))`,
     'gi',
   );
   const own = recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0);
   const fires = (re: RegExp): boolean => {
     for (const m of t.matchAll(re)) {
+      // A condition in the sentence before ("If ... . The issue is withdrawn in such cases.") is not a statement.
+      const before = t.slice(0, m.index).replace(/\b(Ltd|Pvt|Co|No|Rs|Re)\./gi, '$1').split(/[.;|]/);
+      if (/\b(?:if|in\s+case|in\s+the\s+event|unless)\b/i.test(before.at(-2) ?? '')) continue;
       const named = m[1];
       if (named === undefined) return true;
       const folded = foldCompanyIdentity(named);
@@ -794,6 +802,7 @@ export async function scrapeBSEViaAPI(): Promise<BSEApiScrapeResult> {
         }
         const ipo = mapBSEToScrapedIPO(row, detail);
         result.ipos.push(ipo);
+        await reportUnreadBseNotice(ipo, detail);
 
         // Stage C: best-effort subscription capture (a failure must not drop the IPO).
         try {
