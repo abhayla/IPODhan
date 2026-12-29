@@ -416,9 +416,14 @@ function isExchangePostponement(fieldName: string, existingSource: ScraperSource
   );
 }
 
-/** False only when the IPO's venues are known and this exchange is not one of them (OD-64). */
-function isListedOn(exchange: ScraperSource, venues: readonly string[] | null | undefined): boolean {
-  return !venues?.length || venues.includes(exchange);
+/**
+ * The exchange whose date replaces a website date on one reading: NSE where the IPO lists there, BSE only
+ * on a BSE-only IPO. An equal NSE reading does not re-stamp a website date (OD-73), so on a two-exchange
+ * IPO BSE alone could otherwise overwrite a date NSE states (D202).
+ */
+function isFirstExchangeFor(exchange: ScraperSource, venues: readonly string[] | null | undefined): boolean {
+  if (exchange === 'NSE') return !venues?.length || venues.includes('NSE');
+  return exchange === 'BSE' && !!venues?.includes('BSE') && !venues.includes('NSE');
 }
 
 /** IPO lifecycle states in which a HIGH_VALUE field dispute must HOLD rather than assert one-sided. */
@@ -610,10 +615,6 @@ function resolveTzSignatureTiebreak(
   if (!DATE_FIELDS_WITH_TZ_TIEBREAK.has(fieldName)) return null;
   if (existingSource !== 'NSE' && incomingSource !== 'NSE') return null;
   if (existingSource === incomingSource) return null;
-  // D202: a website never replaces an exchange date; the stored NSE date stands against it.
-  if (existingSource === 'NSE' && incomingSource === 'CHITTORGARH') {
-    return { chosenValue: existingValue, chosenSource: existingSource };
-  }
 
   // W-160b: was `new Date(existingValue/incomingValue)` — a bound local-TZ
   // parse of raw date strings (T-327 class); `toUtcEpochMs` computes the
@@ -3003,13 +3004,20 @@ export class DataConsolidationService {
    * itself still applies. Returns null when neither escape fires (the
    * caller falls through to the ordinary HOLD).
    */
-  private async resolveOpenHoldRows(ipoId: string, tableName: string, rowKey: string, fieldName: string, winner: ScraperSource): Promise<void> {
+  private async resolveWebsiteDateRows(ipoId: string, tableName: string, rowKey: string, fieldName: string, winner: ScraperSource): Promise<void> {
+    await this.resolveOpenHoldRows(ipoId, tableName, rowKey, fieldName, winner, (row) =>
+      isBehaviourConflict(row) && (row.source1 === 'CHITTORGARH' || row.source2 === 'CHITTORGARH')
+    );
+  }
+
+  private async resolveOpenHoldRows(ipoId: string, tableName: string, rowKey: string, fieldName: string, winner: ScraperSource,
+    matches: (row: any) => boolean = (row) => row.resolutionReason === 'HELD_DISPUTED_HIGH_VALUE_LIVE'
+  ): Promise<void> {
     if (this.currentShadowMode) return;
     try {
       const open = ((await this.dataConflictsRepository.findUnresolvedForIPO(ipoId)) ?? []).filter(
         (row: any) =>
-          row.tableName === tableName && (row.rowKey ?? '') === rowKey && row.fieldName === fieldName &&
-          row.resolutionReason === 'HELD_DISPUTED_HIGH_VALUE_LIVE'
+          row.tableName === tableName && (row.rowKey ?? '') === rowKey && row.fieldName === fieldName && matches(row)
       );
       for (const row of open) {
         await this.dataConflictsRepository.resolveConflict(row.id, {
@@ -3401,15 +3409,21 @@ export class DataConsolidationService {
       const liveDatesReplace =
         (fieldName === 'openDate' || fieldName === 'closeDate') &&
         EXCHANGE_SOURCES.has(incomingSource) &&
-        ((existingSource === 'CHITTORGARH' && (liveJob || isListedOn(incomingSource, params.listingExchanges))) ||
+        ((existingSource === 'CHITTORGARH' && (liveJob || isFirstExchangeFor(incomingSource, params.listingExchanges))) ||
           (liveJob && params.exchangeDatesFromOwnExchange === true && EXCHANGE_SOURCES.has(existingSource))) &&
         datesSatisfyOrderInvariant(incomingDates.openDate, incomingDates.closeDate, incomingDates.listingDate, incomingDates.segment);
 
-      const tiebreak = liveDatesReplace
+      // D202: a stored exchange date stands against a website, by any number of days.
+      const exchangeDateStands =
+        (fieldName === 'openDate' || fieldName === 'closeDate') &&
+        EXCHANGE_SOURCES.has(existingSource) &&
+        incomingSource === 'CHITTORGARH';
+
+      const tiebreak = liveDatesReplace || exchangeDateStands
         ? null
         : resolveTzSignatureTiebreak(fieldName, existingValue, existingSource, incomingValue, incomingSource);
 
-      const holdEscape = tiebreak || liveDatesReplace
+      const holdEscape = tiebreak || liveDatesReplace || exchangeDateStands
         ? null
         : await this.resolveHighValueHoldEscape({
             ipoId,
@@ -3426,7 +3440,7 @@ export class DataConsolidationService {
       if (tiebreak) {
         chosenSource = tiebreak.chosenSource;
         chosenValue = tiebreak.chosenValue;
-        resolutionReason = tiebreak.chosenSource === 'NSE' ? OUTCOME_CODE.SOURCE_PRIORITY : OUTCOME_CODE.TZ_SIGNATURE_TIEBREAK_PREFER_NON_NSE;
+        resolutionReason = OUTCOME_CODE.TZ_SIGNATURE_TIEBREAK_PREFER_NON_NSE;
         tiebreakResolved = true;
       } else if (holdEscape) {
         chosenSource = holdEscape.chosenSource;
@@ -3453,8 +3467,11 @@ export class DataConsolidationService {
         chosenValue = incomingValue;
         resolutionReason = OUTCOME_CODE.SOURCE_PRIORITY;
         tiebreakResolved = true;
-        // An open hold row would keep the status updater from closing the IPO.
-        await this.resolveOpenHoldRows(ipoId, tableName, rowKey, fieldName, incomingSource);
+      } else if (exchangeDateStands) {
+        chosenSource = existingSource;
+        chosenValue = existingValue;
+        resolutionReason = OUTCOME_CODE.SOURCE_PRIORITY;
+        tiebreakResolved = true;
       } else {
         // HOLD: keep the previously-published value, never assert either
         // side. `hold_status_transition` naming mirrors the status-updater's
@@ -3797,7 +3814,15 @@ export class DataConsolidationService {
     // has no refresh right — under its own reason and INFO severity. Every other same-source
     // resolution (a granted refresh, a time-based update) stays out of the table (T-286).
     const selfChange = resolutionReason === SOURCE_CHANGED_OWN_VALUE;
+    // D202: an exchange date against a website date is settled. An unresolved row on an open or close date
+    // keeps the status updater from moving the IPO on, so none is written and earlier ones are closed.
+    const settledForExchange =
+      (fieldName === 'openDate' || fieldName === 'closeDate') &&
+      EXCHANGE_SOURCES.has(chosenSource) &&
+      (chosenSource === existingSource ? incomingSource : existingSource) === 'CHITTORGARH';
+    if (settledForExchange) await this.resolveWebsiteDateRows(ipoId, tableName, rowKey, fieldName, chosenSource);
     if (
+      !settledForExchange &&
       FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION &&
       !this.currentShadowMode &&
       // OD-144: the OD-142 queue item already records the kept value and its source; a planned

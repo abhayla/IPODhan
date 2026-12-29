@@ -131,4 +131,42 @@ describe.skipIf(!process.env.DATABASE_URL)('an exchange date replaces a Chittorg
     await read('CHITTORGARH', website);
     expect(await stored(c.name)).toEqual({ openDate: exchange.openDate, closeDate: exchange.closeDate });
   }, 60000);
+
+  const extra = async (name: string) => {
+    await db.delete(schema.ipos).where(eq(schema.ipos.companyName, name));
+    return name;
+  };
+  const statusOnceClosed = async (name: string, daysAhead: number) => {
+    const { updateIPOStatuses } = await import('../../../web/lib/services/status-updater-service.js');
+    await updateIPOStatuses({ now: new Date(Date.now() + daysAhead * 86_400_000) });
+    const [row] = await db.select().from(schema.ipos).where(eq(schema.ipos.companyName, name));
+    await db.delete(schema.ipos).where(eq(schema.ipos.companyName, name));
+    return row.status;
+  };
+
+  it.each([
+    { exchange: 'NSE', exchanges: ['NSE'], segment: 'SME', cgClose: 3, word: 'Wren' },
+    { exchange: 'NSE', exchanges: ['NSE', 'BSE'], segment: 'MAINBOARD', cgClose: 5, word: 'Yew' },
+    { exchange: 'BSE', exchanges: ['BSE'], segment: 'SME', cgClose: 3, word: 'Zinc' },
+  ] as const)('$exchange $segment closes on its date while Chittorgarh still differs', async (c) => {
+    const name = await extra(`${c.word} Zzqxdt Closing Limited`);
+    const base = { companyName: name, segment: c.segment, lotSize: c.segment === 'SME' ? 1200 : 150, listingExchanges: [...c.exchanges], status: 'OPEN', openDate: day(-1) };
+    const website = { ...base, closeDate: day(c.cgClose) };
+    await read('CHITTORGARH', website);
+    await read(c.exchange, { ...base, closeDate: day(2) });
+    await read('CHITTORGARH', website);
+    expect((await stored(name)).closeDate).toBe(day(2));
+    expect(await statusOnceClosed(name, 3)).toBe('CLOSED');
+  }, 60000);
+
+  it('BSE alone does not replace a mainboard date Chittorgarh and NSE agree on', async () => {
+    const name = await extra('Aaro Zzqxdt Agreed Limited');
+    const base = { companyName: name, segment: 'MAINBOARD', lotSize: 150, listingExchanges: ['NSE', 'BSE'], status: 'UPCOMING', openDate: day(3) };
+    await read('CHITTORGARH', { ...base, closeDate: day(5) });
+    await read('NSE', { ...base, closeDate: day(5) });
+    await read('BSE', { ...base, closeDate: day(8) });
+    await read('BSE', { ...base, closeDate: day(8) });
+    expect((await stored(name)).closeDate).toBe(day(5));
+    await db.delete(schema.ipos).where(eq(schema.ipos.companyName, name));
+  }, 60000);
 });
