@@ -96,7 +96,7 @@ vi.mock('@ipodhan/shared/db/schema', () => ({
   scraperLogs: { createdAt: 'created_at' },
   scraperSteps: { __table: 'scraper_steps' },
 }));
-vi.mock('drizzle-orm', () => ({ lt: vi.fn() }));
+vi.mock('drizzle-orm', () => ({ lt: vi.fn(), sql: vi.fn(), eq: vi.fn() }));
 
 describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', () => {
   const originalArgv = process.argv;

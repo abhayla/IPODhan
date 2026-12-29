@@ -222,7 +222,7 @@ describe('item 7 S4 - the opening-day check runs as its own --job=opening wake u
 
   it('requirement 1.13: the run records its job, start and result', async () => {
     await runWith(['--source=all', '--job=opening'], THURSDAY_0945_IST);
-    expect(jobRows).toEqual([expect.objectContaining({ step: 'job:opening', status: 'ok', createdAt: THURSDAY_0945_IST })]);
+    expect(jobRows).toEqual([expect.objectContaining({ step: 'job:opening', status: 'ok' })]);
   });
 
   it('requirement 1.13: a wake that finds the lock held is recorded as skipped, not as a run', async () => {

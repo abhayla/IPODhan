@@ -1,13 +1,13 @@
 /**
  * Workflow 1 requirement 1.13: every job run records its start, end and result, so a missed or dead run can be told
  * from a quiet one. One `scraper_steps` row per run, `step = 'job:<name>'`:
- *   - inserted at START as status 'running' (created_at = start);
+ *   - inserted at START as status 'running' (created_at = start, on the DATABASE clock: it is ordered against other rows);
  *   - updated at END to ok | failed | skipped, with duration_ms (end = created_at + duration_ms).
  * A row still 'running' long after the wake ceiling means the process died. No row at all means it never started.
  * Recording is bounded and never throws: a job never fails because its record failed.
  */
 import { randomUUID } from 'crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '@ipodhan/shared';
 import { scraperSteps } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from '../scheduler/wake-trigger.js';
@@ -24,7 +24,8 @@ const SIGNAL_EXIT_CODE = 130;
 
 export interface JobRun {
   name: string;
-  startedAt: Date;
+  /** Monotonic, for the duration only: the stored time comes from the database. */
+  startedMs: number;
   cycleId: string;
   rowId: Promise<string | null>;
   skipped?: string;
@@ -51,11 +52,10 @@ const rowOf = (run: JobRun, status: string, reason: string | null, durationMs: n
   reason,
   durationMs,
   trigger: readWakeTrigger(),
-  createdAt: run.startedAt,
 });
 
 function open(name: string): JobRun {
-  const run: JobRun = { name, startedAt: new Date(), cycleId: randomUUID(), rowId: Promise.resolve(null), ended: false };
+  const run: JobRun = { name, startedMs: performance.now(), cycleId: randomUUID(), rowId: Promise.resolve(null), ended: false };
   run.rowId = (async () => {
     const [row] = await db.insert(scraperSteps).values(rowOf(run, 'running', 'started', 0)).returning({ id: scraperSteps.id });
     return row?.id ?? null;
@@ -69,14 +69,15 @@ function open(name: string): JobRun {
 async function close(run: JobRun, status: EndStatus, reason: string | null): Promise<void> {
   if (run.ended) return;
   run.ended = true;
-  const durationMs = Date.now() - run.startedAt.getTime();
+  const durationMs = Math.round(performance.now() - run.startedMs);
   const trimmed = reason === null ? null : reason.slice(0, MAX_REASON_CHARS);
   await raceWithTimeout(
     async () => {
       try {
         const id = await run.rowId;
         if (id) await db.update(scraperSteps).set({ status, reason: trimmed, durationMs }).where(eq(scraperSteps.id, id));
-        else await db.insert(scraperSteps).values(rowOf(run, status, trimmed, durationMs));
+        // The start write failed: the database default would date the row at the END of the run.
+        else await db.insert(scraperSteps).values({ ...rowOf(run, status, trimmed, durationMs), createdAt: sql`now() - ${durationMs} * interval '1 millisecond'` });
       } catch (error) {
         logRecordError(run.name, 'end', error);
       }

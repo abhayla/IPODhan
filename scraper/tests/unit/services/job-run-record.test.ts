@@ -43,7 +43,8 @@ describe('job run record (requirement 1.13)', () => {
     await endJobRun(0);
     expect(inserted).toHaveLength(1);
     expect(inserted[0]).toMatchObject({ step: 'job:price', status: 'running', reason: 'started', durationMs: 0 });
-    expect(inserted[0].createdAt).toBeInstanceOf(Date);
+    // Ordered against database-stamped times, so the database clock dates it (column default).
+    expect(inserted[0]).not.toHaveProperty('createdAt');
     expect(updated).toEqual([expect.objectContaining({ status: 'ok', reason: null, durationMs: expect.any(Number) })]);
   });
 
@@ -89,7 +90,7 @@ describe('job run record (requirement 1.13)', () => {
     await new Promise((r) => setImmediate(r));
     insertError = null;
     await endJobRun(0);
-    expect(inserted).toEqual([expect.objectContaining({ step: 'job:opening', status: 'ok' })]);
+    expect(inserted).toEqual([expect.objectContaining({ step: 'job:opening', status: 'ok', createdAt: expect.anything() })]);
   });
 
   it('a failed end write is swallowed', async () => {
