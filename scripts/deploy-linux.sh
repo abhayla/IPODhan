@@ -3175,9 +3175,16 @@ install_scraper_cron() {
   # intent as prod's 09:45.
   local opening_cron="${SCRAPER_OPENING_CRON:-}"
   if [ -z "$opening_cron" ]; then
-    if [ "$SLOT" = "prod" ]; then opening_cron='45 9 * * *'; else opening_cron='40 9 * * *'; fi
+    if [ "$SLOT" = "prod" ]; then opening_cron='45,52 9 * * *'; else opening_cron='40,55 9 * * *'; fi
   fi
-  local opening_line="$opening_cron $wake_cmd opening >> $SCRAPER_WAKE_LOG 2>&1 $opening_marker"
+  # Requirement 1.7 (D213): repeat every 15 minutes until the job marks the day
+  # done; the job itself refuses at/after 14:00 IST. Clear of :00/:30.
+  local opening_repeat_cron="${SCRAPER_OPENING_REPEAT_CRON:-}"
+  if [ -z "$opening_repeat_cron" ]; then
+    if [ "$SLOT" = "prod" ]; then opening_repeat_cron='7,22,37,52 10-13 * * *'; else opening_repeat_cron='2,17,32,47 10-13 * * *'; fi
+  fi
+  local opening_line="$opening_cron $wake_cmd opening >> $SCRAPER_WAKE_LOG 2>&1 $opening_marker
+$opening_repeat_cron $wake_cmd opening >> $SCRAPER_WAKE_LOG 2>&1 $opening_marker"
   local opening_enabled=1
   [ "${DEPLOY_SCRAPER_OPENING_JOB:-1}" = "0" ] && opening_enabled=0
 
