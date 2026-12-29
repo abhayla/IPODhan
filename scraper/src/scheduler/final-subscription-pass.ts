@@ -198,11 +198,23 @@ function fillsBlankCategory(reading: object, stored: object): boolean {
 
 const isSubCategory = (times: string): boolean => times === 'bNIISubscription' || times === 'sNIISubscription';
 
-/** A category the stored row shows that the reading does not state at all. */
-function takesCategoryOff(reading: object, stored: object): boolean {
+/**
+ * A category the stored row shows that the reading does not state at all. bNII and sNII are asked separately, of
+ * the source's own answer: the write rules take them off a BSE SME on purpose (OD-277).
+ */
+function takesCategoryOff(reading: object, stored: object, subCategories = false): boolean {
   const next = reading as SubscriptionCounts;
   const last = stored as SubscriptionCounts;
-  return SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => !isSubCategory(times) && Number(last[times] ?? 0) > 0 && (next[times] ?? '') === '');
+  return SUBSCRIPTION_CATEGORY_KEYS.some(([times]) => isSubCategory(times) === subCategories && Number(last[times] ?? 0) > 0 && (next[times] ?? '') === '');
+}
+
+/** bNII or sNII stated by both with another figure. */
+function changesSubCategory(reading: object, stored: object): boolean {
+  const next = reading as SubscriptionCounts;
+  const last = stored as SubscriptionCounts;
+  return SUBSCRIPTION_CATEGORY_KEYS.some(
+    ([times]) => isSubCategory(times) && Number(last[times] ?? 0) > 0 && (next[times] ?? '') !== '' && storedHundredths(next[times]) !== storedHundredths(last[times])
+  );
 }
 
 function parseHeld(value: string | null): { day: string; figures: string } | null {
@@ -281,10 +293,11 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const sameTotal = !!stored && takenAfterClose(stored.at) && storedHundredths(stored.total) === storedHundredths(fetched.totalSubscription);
       const corrected = !!ruled && readingCorrectsCategory(ruled, stored!.counts!);
       const fillsBlank = !!ruled && fillsBlankCategory(ruled, stored!.counts!);
-      const agrees = sameTotal && !sharesMissing && !corrected && !(stored!.confirmed && fillsBlank);
+      const otherSub = !!ruled && changesSubCategory(ruled, stored!.counts!);
+      const agrees = sameTotal && !sharesMissing && !corrected && !(stored!.confirmed && (fillsBlank || otherSub));
       // A Chittorgarh fill is a stand-in, so the exchange's own figure replaces it at once, lower or not.
       const lower = !!stored && !stored.chittorgarhFill && storedHundredths(fetched.totalSubscription) < storedHundredths(stored.total);
-      const needsLaterDay = lower || (sameTotal && stored!.confirmed && (corrected || fillsBlank));
+      const needsLaterDay = lower || (sameTotal && stored!.confirmed && (corrected || fillsBlank || otherSub));
       const readFigures = `${storedHundredths(fetched.totalSubscription)};${categoryFigures(read)}`;
       const held = parseHeld(await deps.heldCorrection(c.id));
       const repeats = held?.figures === readFigures;
@@ -295,8 +308,10 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the answer carries no exchange time, so it confirms nothing' });
         continue;
       }
-      if (lower && (!(fetched.totalSubscription > 0) || (!!ruled && takesCategoryOff(ruled, stored!.counts!)))) {
-        items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: `the lower total ${fetched.totalSubscription} is zero or lacks a category the stored figure shows` });
+      // A lower or a confirmed figure is never written by a reading that would blank one of its categories.
+      const blanks = !!ruled && (takesCategoryOff(ruled, stored!.counts!) || takesCategoryOff(fetched, stored!.counts!, true));
+      if ((lower && !(fetched.totalSubscription > 0)) || (blanks && !agrees && (lower || stored!.confirmed))) {
+        items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: `the total ${fetched.totalSubscription} is zero or lacks a category the stored figure shows` });
         continue;
       }
       const repeatedFromEarlierDay = repeats && held!.day < today;

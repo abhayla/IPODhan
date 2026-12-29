@@ -141,6 +141,40 @@ describe.each(['bNIISubscription', 'sNIISubscription'] as const)('a blank %s of 
   });
 });
 
+// Review R-E-held-reading-not-cleared-1 (B1, W1, W2): a proven final category is never blanked.
+describe('a category of a final row is never blanked or changed by too little', () => {
+  const counts = { qibSubscription: '1.00', niiSubscription: '11.85', retailSubscription: '2.00', sNIISubscription: '14.20' };
+  const final = () => row(9.44, { confirmed: true, counts });
+  const stated = { sNIISubscription: 14.2 } as Partial<ScrapedSubscription>;
+
+  it.each([
+    ['NII', { ...stated, niiSubscription: undefined }],
+    ['retail', { ...stated, retailSubscription: undefined }],
+    ['sNII', {}],
+  ])('keeps it when two days of readings lack %s', async (_name, over) => {
+    const a = answer(9.44, { bNIISubscription: 14.2, ...over } as Partial<ScrapedSubscription>);
+    const { deps, run } = setup(final(), [a, a]);
+    await run(day(3), day(4));
+    expect(deps.persist).not.toHaveBeenCalled();
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+
+  it('is not changed by one reading that also adds share counts', async () => {
+    const { deps, run } = setup(final(), [answer(9.44, { sNIISubscription: 17.9 } as Partial<ScrapedSubscription>)]);
+    await run(day(3));
+    expect(deps.persist).not.toHaveBeenCalled();
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+
+  it('still lets the write rules blank bNII and sNII on purpose (OD-277)', async () => {
+    const a = answer(9.44, stated);
+    const { deps, run } = setup(final(), [a]);
+    deps.asStored = async (_c, f) => ({ ...f, sNIISubscription: undefined });
+    await run(day(3));
+    expect(deps.persist).toHaveBeenCalled();
+  });
+});
+
 describe('a protected IPO drops the reading that was waiting', () => {
   it('does not count a reading held before the lock as the first of two after it', async () => {
     const low = answer(9.4248);
