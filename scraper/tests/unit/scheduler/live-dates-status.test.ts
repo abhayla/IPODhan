@@ -1,0 +1,236 @@
+import { describe, it, expect, vi } from 'vitest';
+import { decideExchangeOverride } from '@ipodhan/shared/services/exchange-override-rule';
+
+/**
+ * Requirement 1.8 (D208, row W1-08): an open or close date an exchange changes shows after one reading.
+ * Real step, real list narrowing, real opening-day writer and real DataConsolidationService; only the
+ * repositories are fakes.
+ */
+vi.mock('../../../src/config/feature-flags.js', () => ({
+  FEATURE_FLAGS: {
+    ENABLE_SOURCE_TRACKING: true, ENABLE_CONFLICT_DETECTION: false, ENABLE_DATA_CONSOLIDATION: true,
+    SHADOW_MODE: false, DEBUG_DATA_FLOW: false, ENABLE_EARLY_DETECTION: false, SOURCE_TRACKING_PERCENTAGE: 100,
+    CONFLICT_DETECTION_PERCENTAGE: 0, CONSOLIDATION_PERCENTAGE: 100, MAX_CONFLICTS_PER_IPO: 50,
+    SOURCE_TRACKING_BATCH_SIZE: 100, ENABLED_SCRAPERS: [], ENABLED_IPO_IDS: [],
+  },
+  shouldUseFeature: () => true,
+  getFeatureStatus: vi.fn(),
+  validateFeatureFlags: vi.fn(),
+}));
+
+import { runLiveDates, exchangeOrder, isLiveDatesWindowIST, type LiveDatesDeps, type LiveIpoTarget } from '../../../src/scheduler/live-dates-status.js';
+import { createOpeningDayWriter } from '../../../src/scheduler/opening-day-discovery.js';
+import { LIVE_DATE_FIELDS } from '../../../src/scheduler/live-dates-status.js';
+import { DataConsolidationService } from '../../../src/services/data-consolidation-service.js';
+import type { BSEListRow } from '../../../src/scrapers/bse-api-scraper.js';
+import type { ScrapedIPO } from '../../../src/utils/validators.js';
+
+const NOW = new Date('2026-09-25T06:00:00Z'); // 11:30 IST
+const inert = () =>
+  new Proxy({}, { get: (_t, p) => (p === 'then' ? undefined : vi.fn(async () => (String(p) === 'findByField' ? null : []))) }) as any;
+
+type Board = 'MAINBOARD' | 'NSE_SME' | 'BSE_SME';
+const shape: Record<Board, { segment: string; listingExchanges: string[]; source: 'NSE' | 'BSE' }> = {
+  MAINBOARD: { segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'], source: 'NSE' },
+  NSE_SME: { segment: 'SME', listingExchanges: ['NSE'], source: 'NSE' },
+  BSE_SME: { segment: 'SME', listingExchanges: ['BSE'], source: 'BSE' },
+};
+
+function stored(board: Board) {
+  return {
+    id: '00000000-0000-4000-8000-000000000018',
+    slug: 'acme-limited',
+    companyName: 'Acme Limited',
+    status: 'OPEN',
+    openDate: '2026-09-24',
+    closeDate: '2026-09-28',
+    segment: shape[board].segment,
+    listingExchanges: shape[board].listingExchanges,
+    offeringType: 'IPO',
+    priceRangeMin: 100,
+    lotSize: 140,
+  } as Record<string, any>;
+}
+
+const nseRow = (open: string, close: string): ScrapedIPO =>
+  ({ companyName: 'Acme Limited', openDate: open, closeDate: close, status: 'OPEN', symbol: 'ACME', offeringType: 'IPO', sourceKeys: [] }) as any;
+const bseRow = (open: string, close: string): BSEListRow =>
+  ({ Scrip_name: 'Acme Limited', Start_Dt: `${open}T00:00:00`, End_Dt: `${close}T00:00:00`, Status: 'L', IR_flag: 'IPO', IR_FLAG_FULL: 'Book Building', IPO_NO: 9001, Scrip_cd: 5 }) as any;
+
+interface Opts {
+  nse?: ScrapedIPO[] | Error;
+  bse?: BSEListRow[] | Error;
+  held?: string[];
+  bind?: boolean;
+  target?: Partial<LiveIpoTarget>;
+  releaseHeld?: LiveDatesDeps['releaseHeld'];
+  sourceOfStored?: 'NSE' | 'BSE';
+}
+
+function harness(board: Board, o: Opts = {}) {
+  let row = stored(board);
+  const sets: Array<Record<string, any>> = [];
+  const create = vi.fn();
+  const ipoRepository = {
+    bindSourceKeys: vi.fn(async () => undefined),
+    updateReportingHolds: vi.fn(async (_id: string, data: Record<string, any>) => {
+      sets.push({ ...data });
+      row = { ...row, ...data };
+      return { dropped: [] as string[] };
+    }),
+    create,
+  };
+  const provenance = ['openDate', 'closeDate', 'status', 'companyName'].map((fieldName) => ({
+    fieldName, tableName: 'ipos', rowKey: '', source: o.sourceOfStored ?? shape[board].source, confidence: 95,
+    updatedAt: new Date('2026-09-23T04:00:00Z'),
+  }));
+  const trackFieldUpdate = vi.fn(async (input: { fieldName: string; source: string }) => {
+    const p = provenance.find((x) => x.fieldName === input.fieldName);
+    if (p) p.source = input.source;
+  });
+  const fieldSources = new Proxy({ findByIPOId: vi.fn(async () => provenance), trackFieldUpdate }, {
+    get: (t: any, p) => t[p] ?? (p === 'then' ? undefined : vi.fn(async () => (String(p) === 'findByField' ? null : []))),
+  }) as any;
+  const service = new DataConsolidationService(fieldSources, inert());
+  const resolveIpoRow = vi.fn(async () => (o.bind === false ? null : { ...row }));
+  const write = createOpeningDayWriter({
+    ipoRepository: ipoRepository as any,
+    resolveIpoRow,
+    inferBoundVia: () => 'KEY',
+    withSourceKeyLineage: async <T,>(fn: () => Promise<T>) => fn(),
+    noWriteErrorNames: new Set<string>(),
+    fieldProtection: {
+      isIPOLocked: async () => false,
+      filterProtectedFields: async (_i: string, _t: string, data: any) => ({
+        filtered: Object.fromEntries(Object.entries(data).filter(([k]) => !(o.held ?? []).includes(k))),
+      }),
+    },
+    consolidateFields: (input: any) => service.consolidateIPOData(input),
+    failureRecorder: inert(),
+    fieldSources: fieldSources,
+    sourceTrackingEnabled: true,
+    normalizeName: (n: string) => n.toLowerCase(),
+    identitySlug: () => 'acme-limited',
+  });
+  const answer = <T,>(v: T[] | Error | undefined, fallback: T[]) => async () => {
+    if (v instanceof Error) throw v;
+    return v ?? fallback;
+  };
+  const deps: LiveDatesDeps = {
+    loadTargets: async () => [
+      { ...row, designatedExchange: null, ...o.target } as LiveIpoTarget,
+    ],
+    fetchNseList: answer<ScrapedIPO>(o.nse, []),
+    fetchBseList: answer<BSEListRow>(o.bse, []),
+    resolveId: async () => (o.bind === false ? null : row.id),
+    writeDates: (source, payload, ipoId) => write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (r) => r.id === ipoId }),
+    releaseHeld: o.releaseHeld ?? (async () => ({ holdReleased: false })),
+    storedSources: async () => Object.fromEntries(provenance.map((p) => [p.fieldName, p.source])),
+    recordSource: async (_id, fieldName, source) => { await trackFieldUpdate({ fieldName, source }); },
+  };
+  return { deps, sets, create, row: () => row };
+}
+
+describe('requirement 1.8: a changed date of an open IPO shows after one reading', () => {
+  it.each(['MAINBOARD', 'NSE_SME', 'BSE_SME'] as const)('%s: an extended close date is written, and only the date', async (board) => {
+    const lists = shape[board].source === 'NSE' ? { nse: [nseRow('2026-09-24', '2026-09-30')] } : { bse: [bseRow('2026-09-24', '2026-09-30')] };
+    const h = harness(board, lists);
+    const out = await runLiveDates(h.deps, NOW);
+    expect(h.sets).toEqual([{ closeDate: '2026-09-30' }]);
+    expect(out.written).toHaveLength(1);
+    expect(out.failures).toEqual([]);
+  });
+
+  it('a changed open date is written', async () => {
+    const h = harness('NSE_SME', { nse: [nseRow('2026-09-25', '2026-09-29')] });
+    await runLiveDates(h.deps, NOW);
+    expect(h.row()).toMatchObject({ openDate: '2026-09-25', closeDate: '2026-09-29', status: 'OPEN', priceRangeMin: 100, lotSize: 140 });
+  });
+
+  it('the exchanges differ: the own exchange counts first', async () => {
+    const h = harness('MAINBOARD', {
+      nse: [nseRow('2026-09-24', '2026-09-30')], bse: [bseRow('2026-09-24', '2026-10-01')],
+    });
+    await runLiveDates(h.deps, NOW);
+    expect(h.row().closeDate).toBe('2026-09-30');
+  });
+
+  it('the own exchange list cannot be read: the other exchange does not decide, and the failure is reported', async () => {
+    const h = harness('MAINBOARD', { nse: new Error('NSE 403'), bse: [bseRow('2026-09-24', '2026-10-01')] });
+    const out = await runLiveDates(h.deps, NOW);
+    expect(h.sets).toEqual([]);
+    expect(out.failures.join(' ')).toContain('NSE 403');
+  });
+
+  it('a BSE one-day window is ignored', async () => {
+    const h = harness('BSE_SME', { bse: [bseRow('2026-09-25', '2026-09-25')] });
+    await runLiveDates(h.deps, NOW);
+    expect(h.sets).toEqual([]);
+  });
+
+  it('a row that binds to no stored IPO creates nothing', async () => {
+    const h = harness('NSE_SME', { nse: [nseRow('2026-09-24', '2026-09-30')], bind: false });
+    await runLiveDates(h.deps, NOW);
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.sets).toEqual([]);
+  });
+
+  it('an open IPO on neither list changes nothing and is named once', async () => {
+    const h = harness('NSE_SME', { nse: [], bse: [] });
+    const out = await runLiveDates(h.deps, NOW);
+    expect(h.sets).toEqual([]);
+    expect(out.onNoList).toEqual(['Acme Limited']);
+  });
+
+  it('an admin-held date the exchange still states as before is kept', async () => {
+    const releaseHeld = vi.fn(async (_id: string, field: string, answers: any) => ({
+      holdReleased: field === 'closeDate' && decideExchangeOverride({ adminValue: '2026-09-29', exchangeAtSave: { NSE: '2026-09-28' }, answers }).kind === 'REPLACE',
+    }));
+    const h = harness('NSE_SME', { nse: [nseRow('2026-09-24', '2026-09-28')], held: ['closeDate'], releaseHeld });
+    await runLiveDates(h.deps, NOW);
+    expect(h.sets).toEqual([]);
+  });
+
+  it('a newer exchange date replaces an admin-held date through the override (which alerts)', async () => {
+    const releaseHeld = vi.fn(async (_id: string, field: string, answers: any) => ({
+      holdReleased: field === 'closeDate' && decideExchangeOverride({ adminValue: '2026-09-28', exchangeAtSave: { NSE: '2026-09-28' }, answers }).kind === 'REPLACE',
+    }));
+    const h = harness('NSE_SME', { nse: [nseRow('2026-09-24', '2026-09-30')], held: ['closeDate'], releaseHeld });
+    const out = await runLiveDates(h.deps, NOW);
+    expect(out.adminReplaced).toEqual([{ companyName: 'Acme Limited', field: 'closeDate' }]);
+    expect(releaseHeld).toHaveBeenCalledWith(expect.any(String), 'closeDate', [{ source: 'NSE', value: '2026-09-30', outcome: 'SUPPLIED' }]);
+  });
+
+  it('no open IPO: no list is read', async () => {
+    const h = harness('NSE_SME');
+    const fetchNseList = vi.fn(async () => []);
+    await runLiveDates({ ...h.deps, loadTargets: async () => [], fetchNseList }, NOW);
+    expect(fetchNseList).not.toHaveBeenCalled();
+  });
+});
+
+describe('a date a website stored first', () => {
+  it('the exchange takes it over while they agree, so its later extension shows', async () => {
+    const lists = [nseRow('2026-09-24', '2026-09-28')];
+    const h = harness('NSE_SME', { nse: lists, sourceOfStored: 'CHITTORGARH' as never });
+    await runLiveDates(h.deps, NOW);
+    lists[0] = nseRow('2026-09-24', '2026-09-30');
+    await runLiveDates(h.deps, NOW);
+    expect(h.row().closeDate).toBe('2026-09-30');
+  });
+});
+
+describe('when the step runs and whom it believes', () => {
+  it.each([
+    ['09:59', false], ['10:00', true], ['18:30', true], ['18:35', true], ['18:59', true], ['19:00', false], ['23:35', false],
+  ])('%s IST -> %s', (time, expected) => {
+    expect(isLiveDatesWindowIST(new Date(`2026-09-25T${time}:00+05:30`))).toBe(expected);
+  });
+
+  it('orders the exchanges: designated, else the only venue, else NSE', () => {
+    expect(exchangeOrder({ segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'], designatedExchange: 'BSE' })).toEqual(['BSE', 'NSE']);
+    expect(exchangeOrder({ segment: 'SME', listingExchanges: ['BSE'], designatedExchange: null })).toEqual(['BSE']);
+    expect(exchangeOrder({ segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'], designatedExchange: null })).toEqual(['NSE', 'BSE']);
+    expect(exchangeOrder({ segment: null, listingExchanges: null, designatedExchange: null })).toEqual(['NSE', 'BSE']);
+  });
+});

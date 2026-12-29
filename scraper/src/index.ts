@@ -97,6 +97,8 @@ import { writeFieldSourcesSnapshot } from './scheduler/closed-ipo-snapshot.js';
 import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './scheduler/opening-day-check.js';
 import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorder } from './scheduler/opening-day-discovery.js';
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
+import { isLiveDatesWindowIST } from './scheduler/live-dates-status.js';
+import { runLiveDatesStep } from './scheduler/live-dates-wiring.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, fetchBSESubscription } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
@@ -640,6 +642,9 @@ async function runLiveFiguresJob(): Promise<number> {
 
   const work = async (): Promise<void> => {
     const now = new Date();
+
+    // Requirement 1.8 (D208): open IPOs' dates, 10:00 to 18:30 plus the one wake after it.
+    if (isLiveDatesWindowIST(now)) await runLiveStep('live:dates', () => runLiveDatesStep(now));
 
     // Subscription + demand graph: bidding hours only, OPEN IPOs only (OD-28).
     if (!isBiddingHoursIST(now)) {
