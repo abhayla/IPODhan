@@ -10,7 +10,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { readerVisibleSubscription } from '../utils/subscription-book';
 import type Redis from 'ioredis';
 import { identityRulesFrom, type IdentityRules } from '../write-path/identity/rules';
-import { EARLY_HOLD_MARK, type EarlyDecision, type JoinRow } from '../write-path/identity/early-row';
+import { EARLY_HOLD_MARK, type JoinRow } from '../write-path/identity/early-row';
 import { BaseRepository } from './base-repository';
 import {
   ipos,
@@ -1081,29 +1081,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   }
 
   /** OD-255: the rows an arriving exchange record is judged against, and the admin-editable limits. */
-  async loadEarlyJoinInput(exchange: 'NSE' | 'BSE', incomingSlug: string): Promise<{ rows: Array<JoinRow & { slug: string; cin: string | null; status: string }>; rules: IdentityRules; decided: EarlyDecision }> {
-    const answers = await this.db.execute(sql`
-      SELECT claim->'decision'->>'outcome' AS outcome, claim->'decision'->>'ipoId' AS "ipoId", candidates
-        FROM identity_holds
-       WHERE state = 'DECIDED' AND incoming_slug = ${incomingSlug} AND claim->'decision' IS NOT NULL
-       ORDER BY closed_at`);
-    // Oldest first, so a later answer about the same page replaces an earlier one.
-    let sameAs: string | null = null;
-    const notIds = new Set<string>();
-    for (const a of (answers as unknown as { rows: Array<{ outcome: string; ipoId: string | null; candidates: Array<{ id: string }> }> }).rows) {
-      if (a.outcome === 'same' && a.ipoId) {
-        sameAs = a.ipoId;
-        notIds.delete(a.ipoId);
-      } else if (a.outcome === 'different') {
-        for (const c of a.candidates) notIds.add(c.id);
-        if (sameAs && notIds.has(sameAs)) sameAs = null;
-      }
-    }
+  async loadEarlyJoinInput(exchange: 'NSE' | 'BSE'): Promise<{ rows: Array<JoinRow & { slug: string; cin: string | null; status: string }>; rules: IdentityRules }> {
     const stored = await this.db.execute(sql`SELECT rule_key AS "ruleKey", value FROM identity_rules`);
     const rules = identityRulesFrom((stored as unknown as { rows: Array<{ ruleKey: string; value: string }> }).rows);
     const found = await this.db.execute(sql`
       SELECT id::text AS id, slug, company_name AS name, segment::text AS segment, status::text AS status, cin,
-             open_date::text AS "openDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
+             open_date::text AS "openDate", close_date::text AS "closeDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
              COALESCE(symbol, '') <> '' AS "nseKey",
              (bse_ipo_no IS NOT NULL OR COALESCE(bse_scrip_code, '') <> '') AS "bseKey"
         FROM ipos
@@ -1116,7 +1099,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       early: !(exchange === 'NSE' ? nseKey : bseKey) && row.status !== 'LISTED' && ((!nseKey && !bseKey) || row.status === 'UPCOMING' || row.status === 'OPEN'),
       unkeyed: !nseKey && !bseKey,
     }));
-    return { rows, rules, decided: { sameAs, notIds: [...notIds] } };
+    return { rows, rules };
   }
 
   /** OD-256: the durable half of an early-page hold; the identity cycle copies it to the admin list. */

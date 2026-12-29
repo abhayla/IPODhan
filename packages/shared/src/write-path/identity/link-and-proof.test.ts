@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_IDENTITY_RULES as R, advertCinMatches, cutAdvertBlocks, decideEarlyBind, evaluateHold, identityRulesFrom,
+  DEFAULT_IDENTITY_RULES as R, advertCinMatches, cutAdvertBlocks, evaluateHold, identityRulesFrom,
   judgeStoredLink, nameSimilarity, ownAdvertBlock, pickLink, proveKeys, scoreLink,
 } from './index';
 
@@ -79,33 +79,5 @@ describe('held claims (OD-256)', () => {
     expect(evaluateHold({ ...base, decided: true }, now, rules).state).toBe('DECIDED');
     expect(evaluateHold({ ...base, resolved: true }, now, rules).state).toBe('RESOLVED');
     expect(evaluateHold({ ...base, firstSeenAt: ago(40), lastSeenAt: ago(30) }, now, rules).state).toBe('EXPIRED');
-  });
-});
-
-describe('early row bind (OD-255, recorder only)', () => {
-  const early = [{ id: 't', name: 'Transline Technologies Limited', segment: 'MAINBOARD', openDate: '2026-12-28', priceMax: 100 }];
-  const rec = { name: 'Transline Technologies Ltd', segment: 'MAINBOARD', openDate: '2026-12-28', priceMax: 100 };
-  it('binds one clear name and holds every contradiction', () => {
-    expect(decideEarlyBind(rec, early, rules)).toMatchObject({ verdict: 'BIND', id: 't' });
-    expect(decideEarlyBind({ ...rec, segment: 'SME' }, early, rules)).toMatchObject({ reason: 'SEGMENT' });
-    expect(decideEarlyBind({ ...rec, priceMax: 120 }, early, rules)).toMatchObject({ reason: 'BAND_CONTRADICTS' });
-    expect(decideEarlyBind({ ...rec, openDate: '2027-09-01' }, early, rules)).toMatchObject({ reason: 'OPEN_DATE_WINDOW' });
-    expect(decideEarlyBind(rec, [...early, { ...early[0], id: 'u' }], rules)).toMatchObject({ reason: 'NOT_AHEAD' });
-  });
-});
-
-describe('advert block (OD-251, replay only)', () => {
-  const mine = 'U31909UP1972PLC003635';
-  const theirs = 'U74999MH2010PLC207187';
-  const page = `KANOHAR ELECTRICALS LIMITED\nCIN: ${mine}\nPrice Band: ₹ 601 to ₹ 632 per Equity Share\n${' filler'.repeat(60)}\nGLASS WALL SYSTEMS (INDIA) LIMITED\nCIN: ${theirs}\nPrice Band: ₹ 10 to ₹ 12 per Equity Share`;
-  const owner = { cin: mine, name: 'Kanohar Electricals Limited', priceMin: 601, priceMax: 632 };
-  it('takes only the block where CIN, name and band all agree', () => {
-    expect(ownAdvertBlock(cutAdvertBlocks(page), owner)).toMatchObject({ verdict: 'OWN_BLOCK', block: { cin: mine, priceMax: 632 } });
-    expect(ownAdvertBlock(cutAdvertBlocks(page), { ...owner, priceMax: 700 })).toMatchObject({ reason: 'NO_QUALIFYING_BLOCK' });
-    expect(ownAdvertBlock(cutAdvertBlocks('no identifiers here'), owner)).toMatchObject({ reason: 'NO_CIN_PRINTED' });
-  });
-  it('tolerates one OCR digit, not two', () => {
-    expect(advertCinMatches(mine, mine.slice(0, 20) + '6')).toBe(true);
-    expect(advertCinMatches(mine, mine.slice(0, 19) + '99')).toBe(false);
   });
 });

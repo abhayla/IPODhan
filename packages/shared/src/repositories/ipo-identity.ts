@@ -148,6 +148,8 @@ export interface IpoIdentity {
    * corroborate) — see `resolveIpoRow`.
    */
   openDate?: string | Date | null;
+  /** Incoming close_date. Read only by the early-page join (requirement 1.18). */
+  closeDate?: string | Date | null;
   /**
    * Incoming price_range_min (integer, whole rupees), when the caller has
    * one. Same role as `openDate`: a corroborating key for tier 3b only.
@@ -504,21 +506,19 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
   const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
   if (typeof repo.loadEarlyJoinInput !== 'function') return null;
 
-  const { rows, rules, decided } = await repo.loadEarlyJoinInput(exchange, identity.slug);
+  const { rows, rules } = await repo.loadEarlyJoinInput(exchange);
   const candidates = rows.filter((r) => !cinContradiction(cin, r.cin));
   const decision = decideEarlyJoin(
     {
       name: identity.companyName,
       segment: identity.segment ?? null,
       openDate: toCalendarDateString(identity.openDate ?? null),
+      closeDate: toCalendarDateString(identity.closeDate ?? null),
       priceMin: Number(identity.priceRangeMin) || null,
       priceMax: Number(identity.priceRangeMax) || null,
-      // The exchanges' issue figure is shares offered x floor price, not the issue size: never compared.
-      issueSize: null,
     },
     candidates,
-    rules,
-    decided
+    rules
   );
   if (decision.verdict === 'NONE') return null;
   if (decision.verdict === 'BIND') {

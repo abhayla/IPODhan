@@ -1,51 +1,130 @@
 import { describe, expect, it } from 'vitest';
-import { decideEarlyJoin, sameCompanySimilarity, type JoinRow } from './early-row';
+import { REPLAY_270 } from './__fixtures__/early-join-replay-270';
+import { companyNameRelation, decideEarlyJoin, type JoinRow } from './early-row';
 import { DEFAULT_IDENTITY_RULES as R } from './rules';
 
-const record = { name: 'Transline Technologies Limited', segment: 'MAINBOARD', openDate: '2026-12-28', priceMin: 100, priceMax: 105 };
+// Requirement 1.18 on the workflow page (D255). One fixed rule decides, never a person.
+const record = { name: 'Shriram Food Industry Limited', segment: 'SME', openDate: '2026-12-28', closeDate: '2026-12-30', priceMin: 100, priceMax: 105 };
 const row = (id: string, name: string, over: Partial<JoinRow> = {}): JoinRow =>
-  ({ id, name, segment: 'MAINBOARD', openDate: '2026-12-28', priceMin: 100, priceMax: 105, early: true, unkeyed: true, ...over });
+  ({ id, name, segment: 'SME', openDate: '2026-12-28', closeDate: '2026-12-30', priceMin: 100, priceMax: 105, early: true, unkeyed: true, ...over });
+const decide = (rec: Partial<typeof record> | object, rows: JoinRow[]) => decideEarlyJoin({ ...record, ...rec }, rows, R);
+const BIND = { verdict: 'BIND', id: 'p' };
+const NONE = { verdict: 'NONE' };
+const day = (n: number) => new Date(Date.UTC(2026, 11, 28 + n)).toISOString().slice(0, 10);
 
-describe('early page join decision (OD-255 / OD-256)', () => {
-  it('does not read a shared industry word as the same company', () => {
-    expect(sameCompanySimilarity('Aegeus Technologies', 'Transline Technologies')).toBeLessThan(R['early.name_min']);
-    expect(sameCompanySimilarity('Oneindig Technologies', 'Conceptia Technologies')).toBeLessThan(R['early.name_min']);
-    expect(sameCompanySimilarity('Shriram Food Industry', 'Shriram Food Industry Limited')).toBe(1);
+describe('same name', () => {
+  it.each([
+    ['Shriram Food Industry', 'Shriram Food Industry Limited'],
+    ['Oswal Cables', 'OSWAL CABLES LTD.'],
+    ['Shriram Food', 'Shriram Foods Private Limited'],
+    ['Mehta & Sons Agro', 'Mehta and Sons Agro Limited'],
+    ['Eco Fuel Systems', 'Ecofuel Systems Limited'],
+    ['Kamal Polyplast (India)', 'Kamal Polyplast Limited'],
+    ['Transline Technologies', 'Transline Technology Limited'],
+    ['Hi-Tech Pipes Coating', 'Hitech Pipes Coating Limited'],
+    ['Pine Labs', 'Pine Labs (Pine Labs One) Limited'],
+    ['ICICI Prudential AMC', 'ICICI Prudential Asset Management Company Limited'],
+  ])('%s / %s', (page, name) => {
+    expect(companyNameRelation(page, name)).toBe('SAME');
+    expect(decide({ name }, [row('p', page)])).toEqual(BIND);
   });
 
-  it('joins the one early page of the same company, also when the date moved', () => {
-    expect(decideEarlyJoin({ ...record, openDate: '2027-01-08' }, [row('t', 'Transline Technologies'), row('a', 'Aegeus Technologies', { early: false, unkeyed: false })], R))
-      .toEqual({ verdict: 'BIND', id: 't' });
+  it('joins within 180 days of the opening date, whatever the band says, and not beyond', () => {
+    const page = [row('p', 'Shriram Food Industry')];
+    expect(decide({ openDate: day(180), closeDate: day(182), priceMin: 130, priceMax: 140 }, page)).toEqual(BIND);
+    expect(decide({ openDate: day(181) }, page)).toEqual(NONE);
+    expect(decide({ openDate: null, closeDate: null, priceMin: null, priceMax: null }, page)).toEqual(BIND);
   });
 
-  it('holds on a contradiction and on two equal pages', () => {
-    expect(decideEarlyJoin({ ...record, priceMax: 140 }, [row('t', 'Transline Technologies')], R)).toMatchObject({ verdict: 'HOLD', reason: 'BAND_CONTRADICTS' });
-    expect(decideEarlyJoin(record, [row('t', 'Transline Technologies'), row('u', 'Transline Technologies Ltd')], R)).toMatchObject({ verdict: 'HOLD', reason: 'NOT_AHEAD' });
+  it('never joins across a board both state; an unstated board does not stop it', () => {
+    expect(decide({ segment: 'MAINBOARD' }, [row('p', 'Shriram Food Industry')])).toEqual(NONE);
+    expect(decide({ segment: null }, [row('p', 'Shriram Food Industry')])).toEqual(BIND);
   });
 
-  it('holds another name on the same segment, date and band; leaves anything else alone', () => {
-    expect(decideEarlyJoin(record, [row('k', 'Kamal Foods')], R)).toEqual({ verdict: 'HOLD', reason: 'SAME_FACTS_OTHER_NAME', ids: ['k'] });
-    expect(decideEarlyJoin({ ...record, priceMax: 110 }, [row('k', 'Kamal Foods')], R)).toEqual({ verdict: 'NONE' });
+  it('holds two pages of the same name, and leaves a record to the page that already has this exchange key', () => {
+    expect(decide({}, [row('p', 'Shriram Food Industry'), row('q', 'Shriram Food Industry Ltd')])).toMatchObject({ verdict: 'HOLD', reason: 'TWO_PAGES', ids: ['p', 'q'] });
+    expect(decide({}, [row('o', 'Shriram Food Industry', { early: false, unkeyed: false })])).toEqual(NONE);
   });
 
-  it('leaves the record alone when a row that already has this exchange key is clearly the closer name', () => {
-    expect(decideEarlyJoin(record, [row('o', 'Transline Technologies', { early: false, unkeyed: false }), row('e', 'Translink Technologies')], R)).toEqual({ verdict: 'NONE' });
+  it('takes the page of the same name over a page whose name only starts it', () => {
+    expect(decide({}, [row('s', 'Shriram Food'), row('p', 'Shriram Food Industry')])).toEqual(BIND);
+  });
+});
+
+describe.each([
+  ['a short name, last word exact', 'SHORT', 'Shriram Food'],
+  ['one spelling slip in one word of 5 letters or more', 'SLIP', 'Shriran Food Industry'],
+] as const)('%s', (_label, relation, page) => {
+  const rows = [row('p', page)];
+  it('joins only when opening date, closing date and price band are all present and equal', () => {
+    expect(companyNameRelation(page, record.name)).toBe(relation);
+    expect(decide({}, rows)).toEqual(BIND);
   });
 
-  it('needs the lead over every row, also one just under the name floor (OD-255)', () => {
-    const balaji = { name: 'Shree Balaji Foods', segment: 'SME', openDate: '2026-12-28' };
-    const rows = [row('m', 'Shree Balaji Metals', { segment: 'SME' }), row('r', 'Shri Ram Foods', { segment: 'SME' })];
-    expect(sameCompanySimilarity(balaji.name, 'Shri Ram Foods')).toBeLessThan(R['early.name_min']);
-    expect(decideEarlyJoin(balaji, rows, R)).toMatchObject({ verdict: 'HOLD', reason: 'NOT_AHEAD' });
+  it.each([['openDate', day(1)], ['closeDate', day(5)], ['priceMin', 99], ['priceMax', 110]])('gives its own page when %s differs', (key, value) => {
+    expect(decide({ [key]: value }, rows)).toEqual(NONE);
   });
 
-  it('follows the admin answer: same company joins that page, different company never does (row E-early-join-hold-release)', () => {
-    const other = { ...record, priceMax: 140 };
-    const pages = [row('t', 'Transline Technologies')];
-    expect(decideEarlyJoin(other, pages, R, { sameAs: 't', notIds: [] })).toEqual({ verdict: 'BIND', id: 't' });
-    expect(decideEarlyJoin(other, pages, R, { sameAs: null, notIds: ['t'] })).toEqual({ verdict: 'NONE' });
-    expect(decideEarlyJoin(record, [row('k', 'Kamal Foods')], R, { sameAs: null, notIds: ['k'] })).toEqual({ verdict: 'NONE' });
-    // A page that is no longer joinable (hidden, withdrawn) is judged as before.
-    expect(decideEarlyJoin(other, pages, R, { sameAs: 'gone', notIds: [] })).toMatchObject({ verdict: 'HOLD' });
+  it.each(['openDate', 'closeDate', 'priceMin', 'priceMax'])('creates nothing while %s is missing on either side', (key) => {
+    const held = { verdict: 'HOLD', reason: 'DATA_MISSING', ids: ['p'] };
+    expect(decide({ [key]: null }, rows)).toEqual(held);
+    expect(decide({}, [row('p', page, { [key]: null })])).toEqual(held);
+  });
+});
+
+describe('any other difference is another company with its own page', () => {
+  it.each([
+    ['Shree Ganesh Textiles', 'Shree Ganesh Remedies Limited'],
+    ['Sunrise Infra', 'Sunrise Infratech Limited'],
+    ['Sunrise Infra', 'Sunrise Industries Limited'],
+    ['Adani Power', 'Adani Ports Limited'],
+    ['Laxmi India Finance', 'Laxmi Finance Limited'],
+    ['Transline Technologies', 'Aegeus Technologies Limited'],
+    ['Conceptia Technologies', 'Oneindig Technologies Limited'],
+    ['Gujarat Peanut', 'Gujarat Toolroom Limited'],
+    ['Maharaja Polyfab', 'Maharaja Polypack Limited'],
+    ['Ganga Forging', 'Ganga Foundry Limited'],
+    ['Krishna Strapping Solutions', 'Krishna Shipping Solutions Limited'],
+    ['National Plastic Industries', 'National Plywood Industries Limited'],
+    ['Jyoti Global Plast', 'Jyoti CNC Automation Limited'],
+    ['Kamal Foods', 'Zenith Agro Processing Limited'],
+    ['Shree Balaji Foods', 'Shree Balaji Metals'],
+  ])('%s / %s, even on the same dates and band', (page, name) => {
+    expect(companyNameRelation(page, name)).toBe('DIFFERENT');
+    expect(decide({ name }, [row('p', page)])).toEqual(NONE);
+  });
+});
+
+// Accepted limits of the approved rule (D255): pinned so that a change to them is a decision, not an accident.
+describe('documented limits', () => {
+  it.each([
+    ['Vertex Technologies', 'Vertex Tech Engineering Limited'],
+    ['Kamal Foods', 'Kamal Foods Exports Limited'],
+    ['Sunrise Infra', 'Sunrise Infra Developers Limited'],
+  ])('%s takes %s when dates and band are identical, and not otherwise', (page, name) => {
+    expect(decide({ name }, [row('p', page)])).toEqual(BIND);
+    expect(decide({ name, priceMax: 110 }, [row('p', page)])).toEqual(NONE);
+  });
+
+  it('Oswal Cables / Oswal Cable Industries gets a second page until CIN or ISIN joins them', () => {
+    expect(decide({ name: 'Oswal Cable Industries Limited' }, [row('p', 'Oswal Cables')])).toEqual(NONE);
+  });
+});
+
+describe('270 real BSE records with their Chittorgarh page names', () => {
+  const lines = REPLAY_270;
+  const pages = lines.map(([name, openDate, closeDate, cap], i) => row(String(i), name, { segment: null, openDate, closeDate, priceMin: null, priceMax: cap }));
+  const run = (own: boolean) => lines.map(([, , , , name, openDate, closeDate, priceMin, priceMax], i) => {
+    const d = decideEarlyJoin({ name, openDate, closeDate, priceMin, priceMax }, own ? pages : pages.filter((_, j) => j !== i), R);
+    return d.verdict === 'BIND' ? (d.id === String(i) ? 'right' : `wrong ${name} -> ${pages[Number(d.id)].name}`) : d.verdict;
+  });
+
+  it('joins each to its own page', () => {
+    expect(lines).toHaveLength(270);
+    expect(run(true).filter((v) => v !== 'right')).toEqual([]);
+  });
+
+  it('joins none to another page when its own page is missing', () => {
+    expect(run(false).filter((v) => v !== 'NONE')).toEqual([]);
   });
 });

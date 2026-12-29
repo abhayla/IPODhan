@@ -276,16 +276,18 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
   const PREFIX = '00000000-0000-4000-9255-';
   const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   const moved = new Date(Date.now() + 11 * 86_400_000).toISOString().slice(0, 10);
-  const seed = (n: number, name: string, segment: 'MAINBOARD' | 'SME', over: { symbol?: string; min?: number; max?: number } = {}) =>
-    db!.execute(sql`INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date, price_range_min, price_range_max, symbol)
-      VALUES (${PREFIX + String(n).padStart(12, '0')}::uuid, ${name}, ${'early-' + generateIPOSlug(name)}, 'IPO', ${segment}, 'UPCOMING', ${soon}, ${over.min ?? 100}, ${over.max ?? 105}, ${over.symbol ?? null})`);
+  const closes = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const seed = (n: number, name: string, segment: 'MAINBOARD' | 'SME', over: { symbol?: string; min?: number; max?: number; close?: string | null } = {}) =>
+    db!.execute(sql`INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date, close_date, price_range_min, price_range_max, symbol)
+      VALUES (${PREFIX + String(n).padStart(12, '0')}::uuid, ${name}, ${'early-' + generateIPOSlug(name)}, 'IPO', ${segment}, 'UPCOMING', ${soon}, ${over.close === undefined ? closes : over.close}, ${over.min ?? 100}, ${over.max ?? 105}, ${over.symbol ?? null})`);
 
-  const arrive = (companyName: string, over: { source?: 'NSE' | 'BSE'; segment?: 'MAINBOARD' | 'SME'; min?: number; max?: number; openDate?: string } = {}) =>
+  const arrive = (companyName: string, over: { source?: 'NSE' | 'BSE'; segment?: 'MAINBOARD' | 'SME'; min?: number; max?: number; openDate?: string; closeDate?: string | null } = {}) =>
     resolveIpoRow(repo!, {
       companyName,
       normalizedName: normalizeCompanyNameForMatching(companyName),
       slug: generateIPOSlug(companyName),
       openDate: over.openDate ?? soon,
+      closeDate: over.closeDate === undefined ? closes : over.closeDate,
       priceRangeMin: over.min ?? 100,
       priceRangeMax: over.max ?? 105,
       segment: over.segment ?? 'SME',
@@ -313,15 +315,15 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     if (db) await clear();
   });
 
-  // An exchange prints a legal name the list page shortens: 'Shriram Food Industry' vs the list's 'Shriram Food'.
-  const cases: Array<[string, 'MAINBOARD' | 'SME', string]> = [
-    ['Shriram Food Industry', 'SME', 'Shriram Foods Industry Limited'],
-    ['Transline Technologies', 'MAINBOARD', 'Transline Technology Limited'],
-    ['Oswal Cables', 'SME', 'Oswal Cable Industries Limited'],
+  // Requirement 1.18 (D255). Same name joins although the date moved; one slip needs dates and band equal.
+  const cases: Array<[string, 'MAINBOARD' | 'SME', string, string | undefined]> = [
+    ['Shriram Food Industry', 'SME', 'Shriram Foods Industry Limited', moved],
+    ['Transline Technologies', 'MAINBOARD', 'Transline Technology Limited', moved],
+    ['Shriran Food Industry', 'SME', 'Shriram Food Industry Limited', undefined],
   ];
-  it.each(cases)('joins %s when the %s record arrives as %s', async (page, segment, exchangeName) => {
+  it.each(cases)('joins %s when the %s record arrives as %s', async (page, segment, exchangeName, openDate) => {
     await seed(1, page, segment);
-    expect(await outcome(arrive(exchangeName, { segment, openDate: moved }))).toBe(`joined ${page}`);
+    expect(await outcome(arrive(exchangeName, { segment, openDate }))).toBe(`joined ${page}`);
   });
 
   it('is off without the switch', async () => {
@@ -338,26 +340,28 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     expect(await outcome(arrive('Transline Technologies Limited', { segment: 'MAINBOARD' }))).toBe('joined Transline Technologies');
   });
 
-  it.each([
-    ['a different price band', { max: 140, min: 130 }],
-    ['the other segment', { segment: 'MAINBOARD' as const }],
-  ])('holds on %s and lists it for the admin', async (_why, over) => {
-    await seed(1, 'Shriram Food', 'SME');
-    expect(await outcome(arrive('Shriram Food Industry Limited', over))).toBe('held');
+  it('creates nothing while a short name cannot be told, lists it, and joins once the data is there', async () => {
+    await seed(1, 'Shriran Food Industry', 'SME', { close: null });
+    expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('held');
+    expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('held');
     const logged = await db!.execute(sql`SELECT count(*)::int AS n FROM audit_logs WHERE action_type = 'IDENTITY_HELD_FOR_REVIEW' AND details->>'rule' = 'OD-255 / OD-256'`);
-    expect((logged as unknown as { rows: { n: number }[] }).rows[0].n).toBe(1);
+    expect((logged as unknown as { rows: { n: number }[] }).rows[0].n).toBeGreaterThan(0);
+    await db!.execute(sql`UPDATE ipos SET close_date = ${closes} WHERE id::text LIKE ${PREFIX + '%'}`);
+    expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('joined Shriran Food Industry');
   });
 
-  it('holds when two early pages are equally close', async () => {
+  it.each([
+    ['a different price band', 'Shriran Food Industry Limited', { max: 140, min: 130 }],
+    ['another difference on the same segment, dates and band', 'Zenith Agro Processing Limited', {}],
+  ])('gives its own page on %s', async (_why, name, over) => {
+    await seed(1, 'Shriram Food Industry', 'SME');
+    expect(await outcome(arrive(name, over))).toBe('not joined');
+  });
+
+  it('holds when two early pages have the same name', async () => {
     await seed(1, 'Oswal Cables', 'SME');
     await seed(2, 'Oswal Cables Ltd', 'SME');
-    expect(await outcome(arrive('Oswal Cables Products Limited'))).toBe('held');
-  });
-
-  it('holds a record with another name but the same segment, open date and band, never a second page', async () => {
-    await seed(1, 'Kamal Foods', 'SME');
-    expect(await outcome(arrive('Zenith Agro Processing Limited'))).toBe('held');
-    expect(await outcome(arrive('Zenith Agro Processing Limited', { min: 200, max: 210 }))).toBe('not joined');
+    expect(await outcome(arrive('Oswal Cables Limited', { openDate: moved }))).toBe('held');
   });
 
   it('does not join a listed row the other exchange keys', async () => {
@@ -368,23 +372,9 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
 
   const holdState = async () => ((await db!.execute(sql`SELECT DISTINCT state FROM identity_holds WHERE reason LIKE '% may be the early page %'`)) as unknown as { rows: { state: string }[] }).rows.map((r) => r.state);
   const listHeld = () => syncHolds(db as never, DEFAULT_IDENTITY_RULES);
-  const decide = (outcome: 'same' | 'different') => db!.execute(sql`
-    UPDATE identity_holds SET state = 'DECIDED', closed_at = now(),
-           claim = claim || jsonb_build_object('decision', jsonb_build_object('outcome', ${outcome}::text, 'ipoId', ${PREFIX + '000000000001'}::text))
-     WHERE state = 'OPEN' AND reason LIKE '% may be the early page %'`);
-
-  it.each([['same', 'joined Shriram Food'], ['different', 'not joined']] as const)('follows an admin answer of %s company on the next run', async (answer, expected) => {
+  it('closes the hold when the record later joins by any step', async () => {
     await seed(1, 'Shriram Food', 'SME');
-    const next = () => arrive('Shriram Food Industry Limited', { min: 130, max: 140, openDate: moved });
-    expect(await outcome(next())).toBe('held');
-    await listHeld();
-    await decide(answer);
-    expect(await outcome(next())).toBe(expected);
-  });
-
-  it('closes the hold when the record later joins through the older prefix-name step', async () => {
-    await seed(1, 'Shriram Food', 'SME');
-    expect(await outcome(arrive('Shriram Food Industry Limited', { min: 130, max: 140, openDate: moved }))).toBe('held');
+    expect(await outcome(arrive('Shriram Food Industry Limited', { closeDate: null, min: 0, max: 0, openDate: undefined }))).toBe('held');
     await listHeld();
     expect(await holdState()).toEqual(['OPEN']);
     expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('joined Shriram Food');

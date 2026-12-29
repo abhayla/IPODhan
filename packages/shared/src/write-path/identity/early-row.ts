@@ -1,6 +1,6 @@
-// OD-255: does a later exchange record join the early row made from the list? One decision, read by the
-// recorder and by the live join. Name uniqueness, never dates as the key.
-import { daysBetweenIso, foldForScore, nameSimilarity } from './link-score';
+// Requirement 1.18 (D255): does a later exchange record join the early page made from the list? One fixed rule,
+// never a person, read by the live join and by the recorder.
+import { daysBetweenIso } from './link-score';
 import type { IdentityRules } from './rules';
 
 export interface EarlyRow {
@@ -8,47 +8,76 @@ export interface EarlyRow {
   name: string;
   segment?: string | null;
   openDate?: string | null;
+  closeDate?: string | null;
   priceMin?: number | null;
   priceMax?: number | null;
-  issueSize?: number | null;
 }
 
-// Words many Indian issuers share: a likeness made of these is not a likeness of two companies.
-const SHARED_WORDS = new Set([
-  'technologies', 'technology', 'industries', 'industry', 'india', 'indian', 'solutions', 'services', 'enterprises', 'enterprise',
-  'infrastructure', 'projects', 'international', 'group', 'holdings', 'systems', 'engineering', 'global', 'ventures', 'exports',
-]);
+const SHORT_FORMS: Record<string, string> = {
+  amc: 'asset management company', pru: 'prudential', pvt: 'private', ltd: 'limited', inds: 'industries', ind: 'industries',
+  tech: 'technologies', corp: 'corporation', intl: 'international', infra: 'infrastructure', engg: 'engineering', co: 'company',
+};
+const IGNORED_WORDS = new Set(['limited', 'private', 'company', 'the', 'ipo', 'and']);
+const SLIP_MIN_LENGTH = 5;
 
-const ownWords = (name: string) => foldForScore(name).split(' ').filter((w) => !SHARED_WORDS.has(w)).join(' ');
+const singular = (w: string) =>
+  w.length > 4 && w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
 
-/** Name similarity that also needs the words that tell two companies apart to agree. */
-export function sameCompanySimilarity(a: string, b: string): number {
-  const whole = nameSimilarity(a, b);
-  const x = ownWords(a), y = ownWords(b);
-  return x && y ? Math.min(whole, nameSimilarity(x, y)) : whole;
+const nameWords = (name: string, expand = true) =>
+  name.toLowerCase().replace(/\(\s*india\s*\)/g, ' ').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+    .flatMap((w) => (expand ? SHORT_FORMS[w] ?? w : w).split(' '))
+    .filter((w) => w && !IGNORED_WORDS.has(w));
+
+/** Every spacing-free reading of a name: with and without a bracketed alias, short forms written out or not. */
+const readings = (name: string) =>
+  [name.replace(/[()]/g, ' '), name.replace(/\([^)]*\)/g, ' ')]
+    .flatMap((v) => [true, false].map((expand) => nameWords(v, expand).map(singular).join('')))
+    .filter(Boolean);
+
+/** One letter added, dropped or changed, or two neighbours swapped. */
+function oneSlip(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1 || Math.max(a.length, b.length) < SLIP_MIN_LENGTH) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : b.slice(i + 1) === a.slice(i);
 }
 
-export type EarlyBind =
-  | { verdict: 'BIND'; id: string; name: number; runnerUp: number }
-  | { verdict: 'HOLD'; reason: 'NO_NAME_MATCH' | 'NOT_AHEAD' | 'SEGMENT' | 'OPEN_DATE_WINDOW' | 'BAND_CONTRADICTS' | 'SIZE_CONTRADICTS' };
+export type NameRelation = 'SAME' | 'SHORT' | 'SLIP' | 'DIFFERENT';
 
-const differs = (a: number | null | undefined, b: number | null | undefined, tolerance = 0) =>
-  !!a && !!b && Math.abs(a - b) / b > tolerance;
+export function companyNameRelation(a: string, b: string): NameRelation {
+  const other = new Set(readings(b));
+  if (readings(a).some((r) => other.has(r))) return 'SAME';
+  const withoutAlias = (n: string) => n.replace(/\((?!\s*india\s*\))[^)]*\)/gi, ' ');
+  const x = nameWords(withoutAlias(a));
+  const y = nameWords(withoutAlias(b));
+  const [short, full] = x.length < y.length ? [x, y] : [y, x];
+  // The short name's last word must be exactly the same word: 'Oswal Cables' does not start 'Oswal Cable Industries'.
+  const starts = short.length > 0 && short.length < full.length
+    && short.every((w, i) => (i === short.length - 1 ? w === full[i] : singular(w) === singular(full[i])));
+  if (starts) return 'SHORT';
+  if (x.length !== y.length) return 'DIFFERENT';
+  const unlike = x.map((w, i) => [w, y[i]]).filter(([p, q]) => singular(p) !== singular(q));
+  return unlike.length === 1 && oneSlip(unlike[0][0], unlike[0][1]) ? 'SLIP' : 'DIFFERENT';
+}
 
-export function decideEarlyBind(record: Omit<EarlyRow, 'id'>, rows: readonly EarlyRow[], r: IdentityRules): EarlyBind {
-  const ranked = rows.map((row) => ({ row, name: sameCompanySimilarity(record.name, row.name) })).sort((a, b) => b.name - a.name);
-  const best = ranked[0];
-  if (!best || best.name < r['early.name_min']) return { verdict: 'HOLD', reason: 'NO_NAME_MATCH' };
-  const runnerUp = ranked[1]?.name ?? 0;
-  // A tolerance, so 0.8 vs 0.7 is read as exactly 0.1 ahead.
-  if (best.name - runnerUp < r['early.name_lead'] - 1e-9) return { verdict: 'HOLD', reason: 'NOT_AHEAD' };
-  const row = best.row;
-  if (record.segment && row.segment && record.segment !== row.segment) return { verdict: 'HOLD', reason: 'SEGMENT' };
-  const shift = daysBetweenIso(record.openDate, row.openDate);
-  if (shift !== null && Math.abs(shift) > r['early.window_days']) return { verdict: 'HOLD', reason: 'OPEN_DATE_WINDOW' };
-  if (differs(record.priceMin, row.priceMin) || differs(record.priceMax, row.priceMax)) return { verdict: 'HOLD', reason: 'BAND_CONTRADICTS' };
-  if (differs(record.issueSize, row.issueSize, r['link.size_tolerance'])) return { verdict: 'HOLD', reason: 'SIZE_CONTRADICTS' };
-  return { verdict: 'BIND', id: row.id, name: best.name, runnerUp };
+/** JOIN: it is this page. WAIT: cannot be told yet, so nothing is created. NO: another company. */
+export interface PageJudgement { relation: NameRelation; verdict: 'JOIN' | 'WAIT' | 'NO' }
+
+export function judgeEarlyPage(record: Omit<EarlyRow, 'id'>, page: Omit<EarlyRow, 'id'>, r: IdentityRules): PageJudgement {
+  const relation = companyNameRelation(page.name, record.name);
+  const no: PageJudgement = { relation, verdict: 'NO' };
+  if (relation === 'DIFFERENT' || (record.segment && page.segment && record.segment !== page.segment)) return no;
+  if (relation === 'SAME') {
+    const shift = daysBetweenIso(record.openDate, page.openDate);
+    return shift !== null && Math.abs(shift) > r['early.window_days'] ? no : { relation, verdict: 'JOIN' };
+  }
+  const terms = [
+    [record.openDate, page.openDate], [record.closeDate, page.closeDate],
+    [record.priceMin, page.priceMin], [record.priceMax, page.priceMax],
+  ];
+  if (terms.some(([a, b]) => a && b && a !== b)) return no;
+  return { relation, verdict: terms.every(([a, b]) => a && b) ? 'JOIN' : 'WAIT' };
 }
 
 export interface JoinRow extends EarlyRow {
@@ -61,36 +90,21 @@ export interface JoinRow extends EarlyRow {
 export type EarlyJoin =
   | { verdict: 'NONE' }
   | { verdict: 'BIND'; id: string }
-  | { verdict: 'HOLD'; reason: string; ids: string[] };
+  | { verdict: 'HOLD'; reason: 'TWO_PAGES' | 'DATA_MISSING'; ids: string[] };
 
-/** Written into the reason of every early-page hold; the admin screen and the join read it back. */
+/** Written into the reason of every early-page hold, so a later join by any step can close it. */
 export const EARLY_HOLD_MARK = ' may be the early page ';
 
-/** What the admin said about a held record: it IS that page, and / or it is NOT these pages. */
-export interface EarlyDecision { sameAs: string | null; notIds: readonly string[] }
-
-const equalKnown = (a: unknown, b: unknown) => a != null && a !== '' && a === b;
-
-/** OD-255 / OD-256: join the early row, hold for review, or leave the record to the ordinary path. */
-export function decideEarlyJoin(record: Omit<EarlyRow, 'id'>, all: readonly JoinRow[], r: IdentityRules, decided?: EarlyDecision): EarlyJoin {
-  // The person's answer outranks the name, band and date tests; a page no longer joinable is judged as usual.
-  if (decided?.sameAs && all.some((row) => row.id === decided.sameAs)) return { verdict: 'BIND', id: decided.sameAs };
-  const rows = decided ? all.filter((row) => !decided.notIds.includes(row.id)) : all;
-  const ranked = rows
-    .map((row) => ({ row, name: sameCompanySimilarity(record.name, row.name) }))
-    .filter((c) => c.name >= r['early.name_min'])
-    .sort((a, b) => b.name - a.name);
-  const bestEarly = ranked.find((c) => c.row.early);
-  if (!bestEarly) {
-    // A renamed issuer: another name, yet the same segment, open date and price band. Held, never doubled.
-    const twins = rows.filter((row) => row.unkeyed && equalKnown(record.segment, row.segment) && equalKnown(record.openDate, row.openDate)
-      && equalKnown(record.priceMin, row.priceMin) && equalKnown(record.priceMax, row.priceMax));
-    return twins.length ? { verdict: 'HOLD', reason: 'SAME_FACTS_OTHER_NAME', ids: twins.map((t) => t.id) } : { verdict: 'NONE' };
-  }
-  // A row that already carries this exchange's key is clearly the better name: the early row is another company.
-  if (!ranked[0].row.early && ranked[0].name - bestEarly.name >= r['early.name_lead'] - 1e-9) return { verdict: 'NONE' };
-  // The lead is measured over every row (OD-255), also one too unlike the record to be a candidate.
-  const bind = decideEarlyBind(record, rows, r);
-  if (bind.verdict === 'HOLD') return { verdict: 'HOLD', reason: bind.reason, ids: [bestEarly.row.id, ...ranked.filter((c) => c !== bestEarly).map((c) => c.row.id)] };
-  return bind.id === bestEarly.row.id ? { verdict: 'BIND', id: bind.id } : { verdict: 'NONE' };
+/** Join the one early page, hold (create nothing, ask again next run), or leave the record to the ordinary path. */
+export function decideEarlyJoin(record: Omit<EarlyRow, 'id'>, rows: readonly JoinRow[], r: IdentityRules): EarlyJoin {
+  const judged = rows.map((row) => ({ row, ...judgeEarlyPage(record, row, r) }));
+  const joins = judged.filter((j) => j.verdict === 'JOIN');
+  // A page of the same name outranks pages whose name only starts it or is one slip away.
+  const sameName = joins.filter((j) => j.relation === 'SAME');
+  const best = sameName.length ? sameName : joins;
+  if (best.length === 1) return best[0].row.early ? { verdict: 'BIND', id: best[0].row.id } : { verdict: 'NONE' };
+  const open = best.length ? best : judged.filter((j) => j.verdict === 'WAIT');
+  if (!open.some((j) => j.row.early)) return { verdict: 'NONE' };
+  const ids = [...open].sort((a, b) => Number(b.row.early) - Number(a.row.early)).map((j) => j.row.id);
+  return { verdict: 'HOLD', reason: best.length ? 'TWO_PAGES' : 'DATA_MISSING', ids };
 }
