@@ -1,8 +1,9 @@
 /**
  * Requirement 1.9 safety net: an exchange note that names a withdrawal, postponement or cancellation of the issue, and
  * that is not one of the listed sentences, tells the admin once. It never changes a status (D211: fixed rules only).
- * A conditional or unclear note alerts too, also one that seems to be about another company: who a free-text note is
- * about is not judged by a list of wordings. Only the ordinary wording about bids and money is silent.
+ * The alert has no exceptions: any note that is not a listed sentence and holds one of the stems below alerts, a
+ * condition, bid or money wording, or another company's name included. Every exception list is a place where a real
+ * notice can hide; a false alert costs one glance.
  */
 import { createHash } from 'node:crypto';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
@@ -10,18 +11,8 @@ import { logger } from '../utils/logger.js';
 import { sendOwnerAlert } from './owner-notify.js';
 import { classifyWithdrawalText, normalizeNoticeText } from '../scrapers/bse-api-scraper.js';
 
-const POSTPONES = /\b(?:postpon\w*|defer(?:s|red|ral|ment)?|reschedul\w*)\b/i;
-const WITHDRAWS = /\b(?:withdr[ae]w\w*|cancel\w*|call(?:s|ed|ing)?\s+off|abandon\w*)\b/i;
-const SUBJECT = /\b(?:issues?|ipo|offer(?:ing)?)\b/i;
-/** A note of one to three words ("Postponed") can only be about the record that carries it. */
-const BARE_NOTE = /^\W*(?:\w+\W+){0,2}\w+\W*$/;
-/** Removed before looking: what an investor does with a bid, and money or tax words that share the verbs. */
-const NOT_THE_ISSUE: RegExp[] = [
-  /\b(?:withdraws?|withdrawing|withdrew|withdrawal\s+of|cancels?|cancell?ing|cancellation\s+of)(?:\s+or\s+\w+)?(?:\s+(?:of|their|the|his|her|your|an?|any|such|size))*\s+(?:bids?|applications?|mandates?|money|amount|funds|cheques?|requests?)\b/gi,
-  /\b(?:bids?|applications?|mandates?)(?:\s+(?:once|already|so|shall|will|can|cannot|may|must|be|being|been|is|are|was|were|not|get|gets)){0,3}\s+(?:withdr[ae]w\w*|cancel\w*)/gi,
-  /\b(?:withdrawn|cancelled)\s+(?:bids?|applications|mandates?|cheques?)\b/gi,
-  /\bdeferred\s+(?:tax|payment|revenue|consideration)\b/gi,
-];
+const POSTPONES = /\b(?:postpon|defer|reschedul|suspend)\w*/i;
+const WITHDRAWS = /\b(?:withdr[ae]w\w*|cancel\w*|call(?:s|ed|ing)?[\s-]*off|abandon\w*|scrap\w*)/i;
 /** "issue of <Name> Limited": used only for a hint in the alert, never to drop it. */
 const ISSUE_OF_COMPANY = /\b(?:issue|ipo|offer|offering)\s+of\s+([^.;|,]{1,120}?\s(?:ltd\b|limited\b))/i;
 
@@ -35,11 +26,6 @@ async function defaultDeps(): Promise<UnreadNoticeDeps> {
     // No expiry: the same note is never sent twice, so standing boilerplate does not repeat.
     claim: async (key) => void (await redis.set(key, '1')),
   };
-}
-
-function namesPull(note: string): boolean {
-  const rest = NOT_THE_ISSUE.reduce((text, re) => text.replace(re, ' '), note.replace(/\s+/g, ' '));
-  return (POSTPONES.test(rest) || WITHDRAWS.test(rest)) && (SUBJECT.test(rest) || BARE_NOTE.test(note));
 }
 
 function seemsAnotherCompany(note: string, recordNames: readonly (string | null | undefined)[]): boolean {
@@ -56,7 +42,7 @@ export function unreadPullNotes(
 ): string[] {
   const found = new Map<string, string>();
   for (const text of texts) {
-    if (!text || classifyWithdrawalText(text, recordNames) || !namesPull(text)) continue;
+    if (!text || classifyWithdrawalText(text, recordNames) || !(POSTPONES.test(text) || WITHDRAWS.test(text))) continue;
     found.set(normalizeNoticeText(text), text.replace(/\s+/g, ' ').trim());
   }
   return [...found.values()];

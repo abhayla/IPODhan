@@ -155,18 +155,32 @@ describe('a note that seems to name another company: no status, still an alert',
   });
 });
 
-describe('notes that send nothing', () => {
+describe('no exceptions: any stem of a pull in a note that is not listed alerts and changes nothing', () => {
   it.each([
+    // The tester's silent notes on PR 2450 head dba7620d.
+    'The issue has been called-off',
+    'The company has decided to withdraw.',
+    'Bidding has been postponed until further notice',
+    'The listing has been cancelled by the company',
+    'Due to withdrawal, all applications are cancelled',
+    'The Board has decided not to proceed and to withdraw the DRHP',
+    'Bidding is suspended',
+    'The company has scrapped its plan',
+    'It was called off',
+    'The launch is deferred',
+    // Bid and money wording alerts too: one glance, never a missed notice.
+    'Withdrawal of application for the public issue',
+    'The company withdrew the application for the issue',
     'Withdrawal of bids by retail investors is permitted until the issue closing date',
-    'Retail investors can withdraw their bids during the issue period',
-    'QIB bidders are not allowed to withdraw or lower the size of their application in the offer',
-    'Bids once cancelled cannot be reinstated in the issue',
     'Applicants must attach a cancelled cheque with the issue form',
-    'IPO withdrawn applications will be refunded',
-    'The issue withdrawn bids are void',
-    'Sponsor Bank: HDFC Bank Limited',
-    'Issue Period 1 May 2026 to 4 May 2026',
-  ])('bids, money or nothing: %s', (note) => expect(unreadPullNotes([note], OWN)).toEqual([]));
+  ])('%s', (note) => {
+    expect(classifyWithdrawalText(note, OWN)).toBeNull();
+    expect(unreadPullNotes([note], OWN)).toHaveLength(1);
+  });
+
+  it.each(['Sponsor Bank: HDFC Bank Limited', 'Issue Period 1 May 2026 to 4 May 2026'])('no stem, no alert: %s', (note) =>
+    expect(unreadPullNotes([note], OWN)).toEqual([]),
+  );
 });
 
 describe('reportUnreadNotice', () => {
