@@ -324,4 +324,43 @@ describe('SME findings in the 09:00 digest (none is lost)', () => {
     }
     expect(seen.sort()).toEqual(names(60).sort());
   });
+
+  it('holds the longest 09:00 message under the channel limit and saves only the findings on it', async () => {
+    const long = (prefix: string, i: number) => `${prefix} ${i} ${'Very Long Company Name Industries '.repeat(3)}Limited`;
+    const ipos = Array.from({ length: 80 }, (_, i) =>
+      ipo({ ipoId: `p${i}`, slug: `planted-${'long-slug-'.repeat(6)}${i}`, companyName: long('Planted', i), employeeReserved: 5 }));
+    // Every category blank, and the check failing on one IPO, so the SME part is as long as it gets.
+    const blank = right({ scope: 'NSE_ONLY', qibSubscription: null, niiSubscription: null, retailSubscription: null });
+    const h = harness(ipos, blank, {
+      shownReading: async (id) => {
+        if (id === 'p0') throw new Error('x'.repeat(900));
+        return blank as never;
+      },
+    });
+    const others = queue(200, 'OPEN', `open-${'long-slug-'.repeat(6)}`).map((c, i) => ({ ...c, companyName: long('Open', i), disagreements: 999 }));
+    let title = '';
+    let body = '';
+    await runAdminDigest({
+      now: NOW,
+      env: 'staging',
+      isClaimed: async () => false,
+      claim: async () => {},
+      send: async (_severity, t, opts) => {
+        title = t;
+        body = opts.body ?? '';
+        return { sent: true };
+      },
+      loadQueueCounts: async () => others,
+      loadEvents: async () => [],
+      lastSentAt: async () => new Date(NOW.getTime() - 86_400_000),
+      loadJobFailureLines: async () => Array.from({ length: 8 }, (_, i) => `- Job number ${i} failed 99 times: ${'y'.repeat(180)}`),
+      loadSmePart: (now) => runSmeCategoryCheck(h.deps, now),
+    });
+    expect(`${title}\n${body}`.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS);
+    const listed = body.split('\n').filter((l) => l.startsWith('- Planted '));
+    expect(listed.length).toBeGreaterThan(0);
+    const saved = new Set([...h.states].filter(([, v]) => v).map(([k]) => k.split(':')[1]!));
+    expect(saved.size).toBe(listed.length);
+    for (const id of saved) expect(listed.some((l) => l.includes(`/${ipos[Number(id.slice(1))]!.slug}`))).toBe(true);
+  });
 });
