@@ -909,6 +909,7 @@ async function guardSourcePrecedence(
       ipoStatus: ctx.existing.status ?? null,
       storedValue: ctx.existing[f],
       incomingValue: payload[f],
+      storedDates: { openDate: ctx.existing.openDate, closeDate: ctx.existing.closeDate },
     });
     if (!decision.allowed) {
       keepStored(f);
