@@ -22,6 +22,8 @@ import {
   type OutcomeCodeName,
 } from '../../../src/services/consolidation-outcome-codes.js';
 import { IPO_HIDDEN_SKIP_REASON } from '../../../src/services/field-plan-walk.js';
+import { heldRowClose } from '../../../src/scheduler/closed-ipo-plan-settlement.js';
+import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
 
 const IPO_ID = '00000000-0000-4000-8000-000000001379';
 const RULE = 'face_value_equity_enum';
@@ -144,6 +146,77 @@ describe('#1379 a value refused at the write moves to rank 2 in the same pass (Â
     expect(recorded[0]).toMatchObject({ state: 'SUPPLIED', chosen: { source: 'BSE', rank: 2 } });
     expect(result.fieldsSupplied).toBe(1);
     expect(result.fieldsCheckFailed).toBe(0);
+  });
+
+  it('a structural write refusal at rank 2 keeps the rank 1 refusal, so the closed-IPO pass leaves the row open', async () => {
+    const { d, recorded, orchestrator } = setup({ answers: { NSE: supplied(3), BSE: supplied(10) } });
+    const refuse = orchestrator.consolidatedUpsertIPO.getMockImplementation()!;
+    orchestrator.consolidatedUpsertIPO.mockImplementation(async (scraped: any, source: any) =>
+      source === 'BSE' ? ({ skipped: true, skipReason: 'CONSOLIDATION_DISABLED' } as any) : refuse(scraped, source)
+    );
+    await walkFieldPlanForIPO(IPO_ID, d, budget());
+    expect(recorded[0].cause).toContain('rank2:BSE:WRITE_REFUSED:CONSOLIDATION_DISABLED');
+    expect(recorded[0].cause).toContain(`rank1:NSE:VALIDATION_REFUSED:VALIDATION_RULE_FAILED:${RULE}`);
+    const row = { state: recorded[0].state, reasonCode: recorded[0].reasonCode, cause: `[gap-key:${recorded[0].gapKey}] ${recorded[0].cause}`, ranks: ['NSE', 'BSE'] };
+    expect(heldRowClose(row, { present: true, source: 'BSE' })).toBeNull();
+  });
+
+  // Every outcome after a refusal that the closed-IPO pass could close (requirement 1.16): the row the walk
+  // really records must stay open when the refused source ranks at or above the holder of the stored value.
+  it.each([
+    ['every rank refused (parked under the validation key)', { NSE: supplied(3), BSE: supplied(4) }, undefined],
+    ['a priority loss after a refusal', { NSE: supplied(3), BSE: supplied(10) }, 'lost'],
+    ['no field result after a refusal', { NSE: supplied(3), BSE: supplied(10) }, 'empty'],
+    ['rank 1 not published yet and a refused provisional value', { NSE: { outcome: 'NOT_AVAILABLE_YET' } as Answer, BSE: supplied(3) }, undefined],
+  ])('after %s the closed-IPO pass leaves the row open', async (_name, answers, bse) => {
+    const { d, recorded, orchestrator } = setup({ answers });
+    const refuse = orchestrator.consolidatedUpsertIPO.getMockImplementation()!;
+    orchestrator.consolidatedUpsertIPO.mockImplementation(async (scraped: any, source: any) => {
+      if (source !== 'BSE' || !bse) return refuse(scraped, source);
+      return consolidatedUpsertResultFixture({
+        ipoId: IPO_ID,
+        fieldResults: bse === 'empty' ? [] : [fieldResult('faceValue', 2, 'NSE', { rejectedSources: [{ source: 'BSE', value: 10, reason: 'lower priority than NSE' }] })],
+      });
+    });
+    await walkFieldPlanForIPO(IPO_ID, d, budget());
+    const r = recorded[0];
+    const cause = r.gapKey ? `[gap-key:${r.gapKey}] ${r.cause}` : r.cause;
+    expect(cause).toContain('VALIDATION_REFUSED');
+    const row = { state: r.state, reasonCode: r.reasonCode ?? null, cause, ranks: ['NSE', 'BSE'] };
+    expect(heldRowClose(row, { present: true, source: 'BSE' })).toBeNull();
+    expect(heldRowClose(row, { present: true, source: 'NSE' })).toBeNull();
+  });
+
+  // A source that reads a value and refuses it ITSELF answers CHECK_FAILED: the same question stays open
+  // for it, whatever a lower rank then does.
+  const selfRefused = { outcome: 'CHECK_FAILED', reason: 'FAILED_VALIDATION: face value 3 is not one of 1/2/5/10' } as Answer;
+  it.each([
+    ['the lower rank is not published yet', selfRefused, { outcome: 'NOT_AVAILABLE_YET' } as Answer, undefined, 'BSE', false],
+    ['the lower rank value gets no field result', selfRefused, supplied(10), 'empty', 'CHITTORGARH', false],
+    ['the lower rank write is refused structurally', selfRefused, supplied(10), 'skipped', 'BSE', false],
+    ['(may close) rank 1 does not print the field and no field result returns', { outcome: 'NOT_PRINTED' } as Answer, supplied(10), 'empty', 'CHITTORGARH', true],
+  ])('a fetcher refusal, %s', async (_name, first, second, write, holder, closes) => {
+    const verdictWriter = FEATURE_FLAGS.ENABLE_VERDICT_WRITER;
+    FEATURE_FLAGS.ENABLE_VERDICT_WRITER = true;
+    try {
+      const ranks = ['BSE', 'CHITTORGARH'];
+      const { d, recorded, orchestrator } = setup({ ranks, answers: { BSE: first, CHITTORGARH: second } });
+      if (write) {
+        orchestrator.consolidatedUpsertIPO.mockImplementation(async () =>
+          write === 'skipped'
+            ? ({ skipped: true, skipReason: 'CONSOLIDATION_DISABLED' } as any)
+            : consolidatedUpsertResultFixture({ ipoId: IPO_ID, fieldResults: [] })
+        );
+      }
+      await walkFieldPlanForIPO(IPO_ID, d, budget());
+      const r = recorded[0];
+      const cause = r.gapKey ? `[gap-key:${r.gapKey}] ${r.cause}` : r.cause;
+      const row = { state: r.state, reasonCode: r.reasonCode ?? null, cause, ranks, answers: r.answers };
+      const held = heldRowClose(row, { present: true, source: holder });
+      expect(held).toEqual(closes ? { source: holder, rank: 2 } : null);
+    } finally {
+      FEATURE_FLAGS.ENABLE_VERDICT_WRITER = verdictWriter;
+    }
   });
 
   it('state 2: rank 2 is refused too -> CHECK_FAILED / FAILED_VALIDATION, both refusals in the cause, parked under the validation key (no slot re-ask)', async () => {
