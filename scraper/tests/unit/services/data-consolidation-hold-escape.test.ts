@@ -105,8 +105,8 @@ describe('W-160 round 2 — exchange consensus / date-invariant HOLD escapes (Ka
   });
 
   const kanoharExisting = () => [
-    fieldSourceRow('openDate', 'CHITTORGARH', '2026-12-09'),
-    fieldSourceRow('closeDate', 'CHITTORGARH', '2026-12-12'),
+    fieldSourceRow('openDate', 'DRHP', '2026-12-09'),
+    fieldSourceRow('closeDate', 'DRHP', '2026-12-12'),
   ];
   const kanoharExistingData = {
     status: 'UPCOMING',
@@ -154,7 +154,7 @@ describe('W-160 round 2 — exchange consensus / date-invariant HOLD escapes (Ka
         tableName: 'ipos',
         rowKey: '',
         fieldName: 'closeDate',
-        source1: 'CHITTORGARH',
+        source1: 'DRHP',
         value1: '2026-12-12',
         source2: 'DRHP',
         value2: '2026-09-11',
@@ -193,7 +193,7 @@ describe('W-160 round 2 — exchange consensus / date-invariant HOLD escapes (Ka
       tableName: 'ipos',
       rowKey: '',
       fieldName: 'closeDate',
-      source1: 'CHITTORGARH',
+      source1: 'DRHP',
       value1: '2026-12-12',
       // NSE (the incoming source itself), so escape (a) exchange consensus cannot fire first.
       source2: 'NSE',

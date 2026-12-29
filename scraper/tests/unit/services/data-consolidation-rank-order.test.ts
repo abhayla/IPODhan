@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe('merge step under the source-order switch', () => {
-  const openDate = () => run('openDate', ['CHITTORGARH', '2026-12-22'], ['BSE', '2026-12-23']);
+  const openDate = () => run('openDate', ['DRHP', '2026-12-22'], ['BSE', '2026-12-23']);
 
   it.each(['off', 'report'])('%s: the live hold still keeps the first value', async (mode) => {
     process.env.ENABLE_RANK_TABLE_ORDER = mode;

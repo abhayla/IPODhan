@@ -413,6 +413,11 @@ function isExchangePostponement(fieldName: string, existingSource: ScraperSource
   );
 }
 
+/** False only when the IPO's venues are known and this exchange is not one of them (OD-64). */
+function isListedOn(exchange: ScraperSource, venues: readonly string[] | null | undefined): boolean {
+  return !venues?.length || venues.includes(exchange);
+}
+
 /** IPO lifecycle states in which a HIGH_VALUE field dispute must HOLD rather than assert one-sided. */
 const LIVE_STATUSES = new Set<string>(['UPCOMING', 'OPEN']);
 
@@ -602,6 +607,10 @@ function resolveTzSignatureTiebreak(
   if (!DATE_FIELDS_WITH_TZ_TIEBREAK.has(fieldName)) return null;
   if (existingSource !== 'NSE' && incomingSource !== 'NSE') return null;
   if (existingSource === incomingSource) return null;
+  // D202: a website never replaces an exchange date; the stored NSE date stands against it.
+  if (existingSource === 'NSE' && incomingSource === 'CHITTORGARH') {
+    return { chosenValue: existingValue, chosenSource: existingSource };
+  }
 
   // W-160b: was `new Date(existingValue/incomingValue)` — a bound local-TZ
   // parse of raw date strings (T-327 class); `toUtcEpochMs` computes the
@@ -3376,15 +3385,16 @@ export class DataConsolidationService {
         segment: undefined,
       };
 
-      // Requirement 1.8 (D208, D202): for an open IPO the live job matched, an exchange's open or close
-      // date replaces one Chittorgarh stored (and the own exchange also the other exchange's), on the
-      // first reading and for a change of one day too. A date from an offer document is still held.
+      // Requirement 1.5 (D202): on an upcoming or open IPO its own exchange replaces a Chittorgarh open or
+      // close date on the first reading, by any number of days. Requirement 1.8 (D208): for an open IPO the
+      // live job matched, the own exchange also replaces the other exchange's date. A date from an offer
+      // document is still held.
+      const liveJob = params.exchangeDatesReplaceWebsite === true && ipoStatus === 'OPEN';
       const liveDatesReplace =
-        params.exchangeDatesReplaceWebsite === true &&
-        ipoStatus === 'OPEN' &&
         (fieldName === 'openDate' || fieldName === 'closeDate') &&
         EXCHANGE_SOURCES.has(incomingSource) &&
-        (existingSource === 'CHITTORGARH' || (params.exchangeDatesFromOwnExchange === true && EXCHANGE_SOURCES.has(existingSource))) &&
+        ((existingSource === 'CHITTORGARH' && (liveJob || isListedOn(incomingSource, params.listingExchanges))) ||
+          (liveJob && params.exchangeDatesFromOwnExchange === true && EXCHANGE_SOURCES.has(existingSource))) &&
         datesSatisfyOrderInvariant(incomingDates.openDate, incomingDates.closeDate, incomingDates.listingDate, incomingDates.segment);
 
       const tiebreak = liveDatesReplace
@@ -3408,7 +3418,7 @@ export class DataConsolidationService {
       if (tiebreak) {
         chosenSource = tiebreak.chosenSource;
         chosenValue = tiebreak.chosenValue;
-        resolutionReason = OUTCOME_CODE.TZ_SIGNATURE_TIEBREAK_PREFER_NON_NSE;
+        resolutionReason = tiebreak.chosenSource === 'NSE' ? OUTCOME_CODE.SOURCE_PRIORITY : OUTCOME_CODE.TZ_SIGNATURE_TIEBREAK_PREFER_NON_NSE;
         tiebreakResolved = true;
       } else if (holdEscape) {
         chosenSource = holdEscape.chosenSource;
