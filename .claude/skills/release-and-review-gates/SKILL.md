@@ -57,7 +57,8 @@ prints `Live values tester must run @ <head>: <file>` for each. The separate tes
 **A later commit:** `python3 scripts/ci/live-value-check.py carry --report <file from --report> --head <new head>` prints the
 lines for the new head when nothing the run can execute has changed (tests, docs, web pages, unimported jobs), and refuses
 otherwise. Add `--body-file <PR body>` to restamp waiver lines. The script decides; never restamp a line by hand. An older
-tester line holds on the same terms. So always run with `--report`.
+tester line is void after any later change to code under `scraper/`, `scripts/` or `packages/` (tests and docs excepted).
+A deleted or renamed code file needs its tester line too. So always run with `--report`.
 
 **Time:** reader outputs are kept in `/mnt/project-files/live-read-cache/`, so a document is read again only when the reader,
 its switches, its packages or the file changes.

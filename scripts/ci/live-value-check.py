@@ -1027,12 +1027,6 @@ def python_closure(root, entry):
 READ_SAVE_PATH = re.compile(r'^(scraper/src/|scraper/scripts/.*\.py$|scraper/scripts/persist-filing\.ts$|packages/shared/src/)')
 
 
-def present(repo, sha, files):
-    """The files a tester can run: a deleted source file is left out (its importers changed, and are judged themselves)."""
-    there = set(sh(['git', '-C', repo, 'ls-tree', '-r', '--name-only', sha]).splitlines())
-    return [f for f in files if f in there or not f.endswith(('.ts', '.py'))]
-
-
 def unexercised_files(changed, closure):
     return sorted(f for f in changed
                   if READ_SAVE_PATH.match(f) and not re.search(r'(\.(test|spec)\.ts|(^|/)test_[^/]*\.py)$', f)
@@ -1102,7 +1096,7 @@ def carry(repo, report, head_ref, main_ref='origin/main', flags=FLAGS_FILE, body
     if touched:
         raise Refused(f"these changed since that run and the check may run them: {', '.join(touched[:8])}" + again)
     changed = sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', f'{base}...{head}']).split()
-    tester = present(repo, head, unexercised_files(changed, set(report['exercised'])))
+    tester = unexercised_files(changed, set(report['exercised']))
     findings = report['findings']
     out = [run_line(head, findings)]
     out += tester_lines(head, tester)
@@ -1124,12 +1118,19 @@ def tester_lines(head, files):
     return [f'Live values tester must run @ {head[:12]}: {f}' for f in files]
 
 
+def voids_tester_line(path, reach):
+    """What a tester ran may depend on any code under these folders, imported or not (scripts, data, config)."""
+    if TEST_FILE.search(path) or path.endswith('.md'):
+        return False
+    return path.startswith(('scraper/', 'scripts/', 'packages/')) or not cannot_affect(path, reach)
+
+
 TESTER_RAN = re.compile(r'^\s{0,3}tester ran\s*@\s*([0-9a-f]{7,40})\s*:\s*(\S+)\s+::\s+(?!<)\S.{19,}$', re.I | re.M)
 
 
 def tester_errors(repo, base_ref, head_ref, body):
     """The merge rule for files the check cannot execute: a tester line names each, on this commit, or on an earlier
-    one when neither the file, anything it imports, nor anything the check runs has changed since."""
+    one when no code under scraper/, scripts/ or a shared package, and nothing the check runs, has changed since."""
     head = resolve(repo, head_ref)
     base = sh(['git', '-C', repo, 'merge-base', base_ref, head]).strip()
     changed = sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', f'{base}...{head}']).split()
@@ -1141,7 +1142,7 @@ def tester_errors(repo, base_ref, head_ref, body):
             for name, sha in (('base', base), ('head', head)):
                 roots[name] = os.path.join(tmp, name)
                 sh(['git', '-C', repo, 'worktree', 'add', '--detach', '--force', roots[name], sha])
-            files = present(repo, head, unexercised_files(changed, exercised_files(roots['base']) | exercised_files(roots['head'])))
+            files = unexercised_files(changed, exercised_files(roots['base']) | exercised_files(roots['head']))
             reach = reach_files(roots['head']) if files else set()
             imports = {f: import_closure(roots['head'], f) | {f} for f in files}
         finally:
@@ -1154,7 +1155,7 @@ def tester_errors(repo, base_ref, head_ref, body):
         if subprocess.run(['git', '-C', repo, 'cat-file', '-e', sha + '^{commit}'], capture_output=True).returncode:
             return False
         later = changed_between(repo, sha, head)
-        return not imports[path] & set(later) and all(cannot_affect(f, reach) for f in later)
+        return not imports[path] & set(later) and not any(voids_tester_line(f, reach) for f in later)
 
     ran = [(m[1].lower(), m[2]) for m in TESTER_RAN.finditer(body.replace('\r', ''))]
     return [f"the live values check does not run {f}: a tester runs it, and the PR body carries "
@@ -1217,7 +1218,7 @@ def cmd_run(a):
             closure |= import_closure(side.dir, 'scraper/scripts/persist-filing.ts')
             if a.read_documents or reader_changed:
                 closure |= python_closure(side.dir, 'scraper/scripts/extract_filing.py')
-        unexercised = present(repo, head, unexercised_files(changed, closure | walk_closure))
+        unexercised = unexercised_files(changed, closure | walk_closure)
         walk_changed = bool(set(changed) & walk_closure)
         reach = sorted(reach_files(sides[0].dir) | reach_files(sides[1].dir))
         exercised = sorted(exercised_files(sides[0].dir) | exercised_files(sides[1].dir))

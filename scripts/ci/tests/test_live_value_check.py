@@ -610,11 +610,44 @@ class ReviewWarnings(Repo):
         ran = f'Tester ran @ {head[:12]}: scraper/src/services/night-job.ts :: ran it, 3 rows in <5 s as expected'
         self.assertEqual(lvc.tester_errors(self.repo, self.base, head, ran), [])
 
-    def test_a_fixture_or_a_deleted_file_needs_no_tester(self):
+    def test_a_fixture_needs_no_tester(self):
         head = self.commit({'packages/shared/src/write-path/__fixtures__/replay.ts': 'export const r = 1;\n'})
-        os.remove(os.path.join(self.repo, 'scraper/src/services/night-job.ts'))
-        head = self.commit({})
         self.assertEqual(lvc.tester_errors(self.repo, self.base, head, ''), [])
+
+
+class TesterFindings(Repo):
+    """The two gaps the tester of PR 2428 found."""
+
+    JOB = 'scraper/src/services/night-job.ts'
+
+    def ran(self, head, path=JOB):
+        return f'Tester ran @ {head[:12]}: {path} :: ran the job on a local database, 3 rows as expected'
+
+    def test_a_deleted_or_renamed_code_file_is_named(self):
+        for change in (('rm', '-q', self.JOB), ('mv', self.JOB, 'scraper/src/services/day-job.ts')):
+            self.git(*change)
+            head = self.commit({})
+            errors = lvc.tester_errors(self.repo, self.base, head, '')
+            self.assertTrue(any(self.JOB in e for e in errors), (change, errors))
+            report = {'head': self.base, 'base': self.base, 'verdict': 'PASS', 'judged': ['x'], 'unjudged': {},
+                      'findings': [], 'slugs': ['x'], 'partial': False, 'check': lvc.check_digest(lvc.FLAGS_FILE),
+                      'takenAt': dt.datetime.now(dt.timezone.utc).isoformat(),
+                      'reach': ['scraper/src/services/saver.ts'], 'exercised': ['scraper/src/services/saver.ts']}
+            out = lvc.carry(self.repo, report, head, 'main')
+            self.assertIn(f'Live values tester must run @ {head[:12]}: {self.JOB}', out)
+            self.git('reset', '-q', '--hard', self.base)
+
+    def test_a_later_code_change_under_scraper_scripts_or_shared_voids_the_tester_line(self):
+        head = self.commit({self.JOB: 'export const n = 2;\n'})
+        for path in ('scripts/lib/calendar.mjs', 'scripts/run.sh', 'scraper/src/services/other.ts',
+                     'scraper/config/list.json', 'packages/shared/src/unused.ts', 'package-lock.json'):
+            later = self.commit({path: 'x\n'})
+            errors = lvc.tester_errors(self.repo, self.base, later, self.ran(head))
+            self.assertTrue(any(self.JOB in e for e in errors), path)
+            self.git('reset', '-q', '--hard', head)
+        later = self.commit({'docs/x.md': 'x', 'scraper/README.md': 'x', 'scraper/tests/unit/a.test.ts': 'x',
+                             'scripts/tests/b.sh': 'x', 'web/app/page.tsx': 'x'})
+        self.assertEqual(lvc.tester_errors(self.repo, self.base, later, self.ran(head)), [])
 
     def test_carry_restamps_the_waiver_summary_line_too(self):
         head = self.commit({'scraper/src/services/saver.ts': 'export const a = 2;\n'})
