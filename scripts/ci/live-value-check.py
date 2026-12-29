@@ -10,11 +10,14 @@ Case it was built for: PR 2290 wrote Travelstack's fresh issue 200.00 cr over th
   live-value-check.py snapshot --out DIR            read the live list and pages; print the provenance reads to run
   live-value-check.py snapshot --out DIR --dispatch also run those read-only Actions reads and save their logs
   live-value-check.py run --snapshot DIR --inputs DIR --head <ref> [--base <ref>] [--read-documents]
+  live-value-check.py carry --report FILE --head <ref>     does an earlier run's verdict still hold on this commit?
+  live-value-check.py tester-gate --head <ref> --body-file FILE   is every file the run cannot execute named by a tester?
 
 It never writes anywhere but the local databases lvcheck_base and lvcheck_head, and never reaches the server by SSH.
 A document that cannot be downloaded here is read from the server's stored copy (document-copies-read.yml, read-only),
 accepted only when its bytes match the fingerprint the live page stores; with no such copy the IPO stays not judged.
 Exit: 0 pass, 1 a right value changed, 2 refused to run, 3 cannot judge or partial run (--slugs or --base).
+A changed file that neither step runs is listed as 'Live values tester must run'; the PR's merge check asks for it.
 Only a plain 'Live values: PASS @ <sha>' line satisfies the pre-review paperwork check.
 """
 import argparse
@@ -26,6 +29,7 @@ import gzip
 import html
 import hashlib
 import http.client
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -39,6 +43,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 import zipfile
 import zlib
 
@@ -63,6 +68,10 @@ WALK_RUN_FILES = {f'scraper/src/services/{n}.ts' for n in
 WALK_TABLES = ('ipos', 'ipo_details')  # the tables whose receipts the document fetcher reads values from
 OLD_RECEIPT = re.compile(r'^  receipt (\w+)\.(\w+)(?:\[(.*?)\])? (\w+)-(\w+) = (.*) \((TEXT|OCR|MIXED|null)\)$')
 FLAGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live-value-flags.env')
+# Reader outputs kept between runs, keyed by everything the reader reads (see reader_digest).
+READ_CACHE = '/mnt/project-files/live-read-cache'
+READ_JOBS = 4
+CARRY_MAX_HOURS = 24
 
 
 class Refused(Exception):
@@ -240,10 +249,11 @@ def judge(slug, live, base, head, known, public=None, blank=frozenset(), witness
 
 
 def overall(findings, judged, unjudged, unexercised, partial_scope):
-    """unjudged: {slug: reason}. Returns (word, exit code)."""
+    """unjudged: {slug: reason}. Returns (word, exit code). A file no step runs does not change the word: the run
+    names it, and the merge check holds the PR until a tester line names it (tester_errors)."""
     if any(f['verdict'] == 'FAIL' for f in findings):
         return 'FAIL', 1
-    if not judged or unjudged or unexercised or any(f['verdict'] == 'CANNOT' for f in findings):
+    if not judged or unjudged or any(f['verdict'] == 'CANNOT' for f in findings):
         return 'CANNOT-JUDGE', 3
     return ('PARTIAL-PASS', 3) if partial_scope else ('PASS', 0)
 
@@ -485,6 +495,7 @@ class Side:
         self.url = u._replace(path='/' + self.db).geturl()
         self.redis_port = redis_port
         self.cols = {}
+        self.batch = None
 
     def psql(self, sql, url=None):
         p = subprocess.run(['psql', url or self.url, '-v', 'ON_ERROR_STOP=1', '-Atq'], input=sql, text=True, encoding='utf-8', errors='replace', capture_output=True)
@@ -534,13 +545,18 @@ class Side:
     def insert(self, table, row):
         row = {k: v for k, v in row.items() if k in self.columns(table) and v is not None}
         names = ','.join(row)
-        self.psql(f'insert into {table}({names}) select {names} from jsonb_populate_record(null::{table},{quote(json.dumps(row))}::jsonb);')
+        sql = f'insert into {table}({names}) select {names} from jsonb_populate_record(null::{table},{quote(json.dumps(row))}::jsonb);'
+        if self.batch is None:
+            self.psql(sql)
+        else:
+            self.batch.append(sql)
 
     def seed(self, prov, api):
         """Returns {(table, field)} whose live value is really known."""
         known = set()
         ipo = dict(prov['ipos'])
-        self.psql('truncate ipos cascade;')
+        # One psql for the whole IPO, the same statements in the same order: one per row was most of the run.
+        self.batch = ['truncate ipos cascade;']
         ipo.pop('registrar_id', None)
         known |= {('ipos', k) for k in prov['ipos'] if k != 'registrar_id'}
         self.insert('ipos', ipo)
@@ -588,6 +604,8 @@ class Side:
                                           'updated_at': at, 'created_at': at, 'previous_value': text(prev),
                                           'previous_source': text(psrc), 'verdict': text(verdict), 'updated_by': by,
                                           'data_lineage': with_ocr(parsed(lineage), ocr), 'witnesses': parsed(witnesses)})
+        sql, self.batch = '\n'.join(self.batch), None
+        self.psql(sql)
         return known
 
     def sources(self):
@@ -857,18 +875,105 @@ def wanted_documents(slugs, provs, snapshot, inputs, reader_changed):
     return out
 
 
-def read_document(sides, reader_changed, doc_type, sme, out_dir):
-    """Run each side's own reader on the same PDF (once when the reader did not change)."""
-    pdf = os.path.join(out_dir, f'{doc_type}.pdf')
-    for side in (sides if reader_changed else sides[:1]):
-        cmd = [sys.executable, os.path.join(side.dir, 'scraper', 'scripts', 'extract_filing.py'), pdf, '--doc-type', doc_type]
-        p = subprocess.run(cmd + (['--sme'] if sme else []), capture_output=True, env=side.env, timeout=3600)
-        if p.returncode:
-            return f"{side.name} reader exit {p.returncode}: {(p.stdout + p.stderr).decode('utf-8', 'replace').strip()[-200:]}"
-        name = f'{doc_type}.{side.name}.json' if reader_changed else f'{doc_type}.json'
-        with open(os.path.join(out_dir, name), 'wb') as fh:
-            fh.write(p.stdout)
+def reader_digest(root, env):
+    """Everything a reading depends on besides the file: the reader's code and data, its switches and its packages."""
+    h = hashlib.sha256()
+    found = glob.glob(os.path.join(root, 'scraper/scripts/**/*'), recursive=True) + glob.glob(os.path.join(root, 'scraper/src/config/*.json'))
+    for path in sorted(found):
+        rel = os.path.relpath(path, root).replace(os.sep, '/')
+        if os.path.isfile(path) and not re.search(r'\.(ts|mjs|pyc)$|(^|/)test_[^/]*\.py$|/(fixtures|__pycache__|node_modules)/', rel):
+            with open(path, 'rb') as fh:
+                h.update(rel.encode() + b'\0' + hashlib.sha256(fh.read()).digest())
+    switches = sorted((k, v) for k, v in env.items() if k.startswith(('EXTRACTOR_', 'ENABLE_', 'OCR_', 'TESSDATA')))
+    packages = sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions())
+    try:
+        ocr = subprocess.run(['tesseract', '--version'], capture_output=True, text=True).stdout.split('\n')[0]
+    except OSError:
+        ocr = 'none'
+    h.update(json.dumps([switches, packages, ocr, sys.version]).encode())
+    return h.hexdigest()
+
+
+def read_key(digest, sha256, doc_type, sme):
+    return hashlib.sha256(json.dumps([digest, sha256, doc_type, bool(sme)]).encode()).hexdigest()
+
+
+def cache_copy(src, dst):
+    """Atomic, because the cache is a folder many sessions write."""
+    try:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        tmp = f'{dst}.{uuid.uuid4().hex}.tmp'
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+    except OSError as e:
+        print(f'reader cache not written: {e}')
+
+
+def whole_reading(path):
+    """A reading that stopped before every page is this machine's fault of the moment: never kept for a later run."""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            d = json.load(fh)
+        return d.get('extraction_status') in ('OK', 'OK_OCR', 'PARTIAL', 'PARTIAL_OCR') and not d.get('unread_pages')
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def read_document(side, doc_type, sme, pdf, out):
+    """Run that side's own reader on the PDF. None, or why it failed."""
+    cmd = [sys.executable, os.path.join(side.dir, 'scraper', 'scripts', 'extract_filing.py'), pdf, '--doc-type', doc_type]
+    p = subprocess.run(cmd + (['--sme'] if sme else []), capture_output=True, env=side.env, timeout=3600)
+    if p.returncode:
+        return f"{side.name} reader exit {p.returncode}: {(p.stdout + p.stderr).decode('utf-8', 'replace').strip()[-200:]}"
+    with open(out, 'wb') as fh:
+        fh.write(p.stdout)
     return None
+
+
+def output_names(doc_type, sides, reader_changed):
+    """(side, file name) for each reading this run needs: once when the reader did not change."""
+    return [(s, f'{doc_type}.{s.name}.json') for s in sides] if reader_changed else [(sides[0], f'{doc_type}.json')]
+
+
+def read_all(sides, reader_changed, wanted, sme_of, cache, fetch=obtain_documents, read=read_document):
+    """Fill the reader outputs for wanted (wanted_documents' shape): from the cache where the same reader has read the
+    same file, else download and read, READ_JOBS at a time. Returns {(slug, doc_type): why it could not be had}."""
+    digests = {s.name: reader_digest(s.dir, s.env) for s in sides} if cache else {}
+    jobs, download_me, hits = [], [], 0
+    for key, url, sha256, size, pdf in wanted:
+        slug, doc_type = key
+        missing = []
+        for side, name in output_names(doc_type, sides, reader_changed):
+            out = os.path.join(os.path.dirname(pdf), name)
+            stored = os.path.join(cache, read_key(digests[side.name], sha256, doc_type, sme_of[slug]) + '.json') if cache and sha256 else None
+            if stored and os.path.isfile(stored):
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                shutil.copyfile(stored, out)
+                hits += 1
+            else:
+                missing.append((key, side, pdf, out, stored))
+        if missing:
+            jobs += missing
+            download_me.append((key, url, sha256, size, pdf))
+    why = fetch(download_me) if download_me else {}
+    todo = [j for j in jobs if j[0] not in why]
+    print(f'documents: {hits} readings reused from the cache, {len(todo)} to read', flush=True)
+
+    def one(job):
+        (slug, doc_type), side, pdf, out, stored = job
+        try:
+            failed = read(side, doc_type, sme_of[slug], pdf, out)
+        except (OSError, subprocess.SubprocessError) as e:
+            failed = f'{side.name} reader failed: {e}'
+        if not failed and stored and whole_reading(out):
+            cache_copy(out, stored)
+        print(f'read {slug} {doc_type} ({side.name}): {failed or "ok"}', flush=True)
+        return job[0], failed
+    with ThreadPoolExecutor(READ_JOBS) as pool:
+        for key, failed in pool.map(one, todo):
+            if failed:
+                why[key] = failed
+    return why
 
 
 def import_closure(root, entry):
@@ -882,7 +987,11 @@ def import_closure(root, entry):
         with open(os.path.join(root, rel), encoding='utf-8') as fh:
             text = fh.read()
         for spec in re.findall(r"""(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]""", text):
-            if spec.startswith('.'):
+            alias = next((d for a, d in (('@shared/', 'packages/shared/src/'), ('@scraper/', 'scraper/src/'), ('@web/', 'web/'))
+                          if spec.startswith(a)), None)
+            if alias:
+                base = os.path.normpath(alias + spec.split('/', 1)[1])
+            elif spec.startswith('.'):
                 base = os.path.normpath(os.path.join(os.path.dirname(rel), spec))
             elif spec.startswith('@ipodhan/shared'):
                 base = os.path.normpath('packages/shared/src/' + spec[len('@ipodhan/shared'):].lstrip('/'))
@@ -921,7 +1030,137 @@ READ_SAVE_PATH = re.compile(r'^(scraper/src/|scraper/scripts/.*\.py$|scraper/scr
 def unexercised_files(changed, closure):
     return sorted(f for f in changed
                   if READ_SAVE_PATH.match(f) and not re.search(r'(\.(test|spec)\.ts|(^|/)test_[^/]*\.py)$', f)
+                  and not re.search(r'(^|/)(__fixtures__|fixtures)/', f)
                   and f not in closure)
+
+
+def exercised_files(root):
+    """The files the save step, the walk and the reader run: a change to any other file says nothing to this check."""
+    return (walk_run_files(root) | import_closure(root, 'scraper/scripts/persist-filing.ts')
+            | python_closure(root, 'scraper/scripts/extract_filing.py'))
+
+
+def reach_files(root):
+    """Deliberately wider than exercised_files: everything any step can so much as import. Used only to decide that a
+    verdict may be carried to a later commit, where a file wrongly left out would skip a run."""
+    out = exercised_files(root)
+    for entry in (WALK_ENTRY, *WALK_RUN_FILES):
+        out |= import_closure(root, entry)
+    return out
+
+
+TEST_FILE = re.compile(r'(\.(test|spec)\.[cm]?[jt]sx?$|(^|/)test_[^/]*\.py$|(^|/)(tests|__tests__)/)')
+NEVER_RUN = re.compile(r'^(docs/|\.claude/|\.github/|web/(app|components|public|tests)/|scripts/(?!ci/live-value))')
+
+
+def cannot_affect(path, reach):
+    """True only when a change to this file cannot change a verdict. Anything not recognised answers False."""
+    if TEST_FILE.search(path) or path.endswith('.md') or NEVER_RUN.match(path):
+        return True
+    return bool(re.match(r'^(scraper|packages/shared)/src/.*\.ts$', path)) and path not in reach
+
+
+def check_digest(flags):
+    """The check itself: a changed script, walk driver or switch file means the old verdict was another check's."""
+    h = hashlib.sha256()
+    for path in (os.path.abspath(__file__), WALK_DRIVER, flags):
+        with open(path, 'rb') as fh:
+            h.update(hashlib.sha256(fh.read()).digest())
+    return h.hexdigest()
+
+
+def changed_between(repo, a, b):
+    return sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', a, b]).split()
+
+
+def resolve(repo, ref):
+    return sh(['git', '-C', repo, 'rev-parse', '--verify', ref + '^{commit}']).strip()
+
+
+def carry(repo, report, head_ref, main_ref='origin/main', flags=FLAGS_FILE, body=''):
+    """The lines for head_ref when an earlier run's verdict still holds there; Refused means run the check again."""
+    again = ': run again'
+    need = ('head', 'base', 'verdict', 'judged', 'unjudged', 'findings', 'slugs', 'partial', 'check', 'takenAt', 'reach', 'exercised')
+    if any(report.get(k) is None for k in need):
+        raise Refused('this report does not say what its run executed' + again)
+    if report['partial'] or report['unjudged'] or not report['judged'] or report['verdict'] == 'PARTIAL-PASS':
+        raise Refused('only a full run that judged every IPO can be carried' + again)
+    if report['check'] != check_digest(flags):
+        raise Refused('the check script or its switches changed since that run' + again)
+    check_age(dt.datetime.fromisoformat(report['takenAt']), dt.datetime.now(dt.timezone.utc), CARRY_MAX_HOURS)
+    old, head = resolve(repo, report['head']), resolve(repo, head_ref)
+    base = sh(['git', '-C', repo, 'merge-base', main_ref, head]).strip()
+    reach = set(report['reach'])
+    touched = sorted({f for a, b in ((old, head), (resolve(repo, report['base']), base))
+                      for f in changed_between(repo, a, b) if not cannot_affect(f, reach)})
+    if touched:
+        raise Refused(f"these changed since that run and the check may run them: {', '.join(touched[:8])}" + again)
+    changed = sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', f'{base}...{head}']).split()
+    tester = unexercised_files(changed, set(report['exercised']))
+    findings = report['findings']
+    out = [run_line(head, findings)]
+    out += tester_lines(head, tester)
+    # A waiver names a value the run printed; the values are unchanged, so the same lines are restamped for this commit.
+    waived = False
+    for m in re.finditer(r'^\s{0,3}(live values\s*:\s*waived\s*@\s*|live value waived\s*@\s*)([0-9a-f]{7,40})\b(.*)$',
+                         body.replace('\r', ''), re.I | re.M):
+        if old.startswith(m[2].lower()):
+            out.append(m[1] + head[:12] + m[3].rstrip())
+            waived = waived or m[1].lower().startswith('live values')
+    result = result_line(report['verdict'], head, base, report['judged'], report['slugs'], findings, tester)[:-1] \
+        + f'; carried from {old[:12]})'
+    # The PR body takes one 'Live values:' line: the waiver when there is one, else the run's result.
+    out.append(f'carried run result, not for the PR body: {result}' if waived else result)
+    return out
+
+
+def tester_lines(head, files):
+    return [f'Live values tester must run @ {head[:12]}: {f}' for f in files]
+
+
+def voids_tester_line(path, reach):
+    """What a tester ran may depend on any code under these folders, imported or not (scripts, data, config)."""
+    if TEST_FILE.search(path) or path.endswith('.md'):
+        return False
+    return path.startswith(('scraper/', 'scripts/', 'packages/')) or not cannot_affect(path, reach)
+
+
+TESTER_RAN = re.compile(r'^\s{0,3}tester ran\s*@\s*([0-9a-f]{7,40})\s*:\s*(\S+)\s+::\s+(?!<)\S.{19,}$', re.I | re.M)
+
+
+def tester_errors(repo, base_ref, head_ref, body):
+    """The merge rule for files the check cannot execute: a tester line names each, on this commit, or on an earlier
+    one when no code under scraper/, scripts/ or a shared package, and nothing the check runs, has changed since."""
+    head = resolve(repo, head_ref)
+    base = sh(['git', '-C', repo, 'merge-base', base_ref, head]).strip()
+    changed = sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', f'{base}...{head}']).split()
+    if not unexercised_files(changed, set()):
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        roots = {}
+        try:
+            for name, sha in (('base', base), ('head', head)):
+                roots[name] = os.path.join(tmp, name)
+                sh(['git', '-C', repo, 'worktree', 'add', '--detach', '--force', roots[name], sha])
+            files = unexercised_files(changed, exercised_files(roots['base']) | exercised_files(roots['head']))
+            reach = reach_files(roots['head']) if files else set()
+            imports = {f: import_closure(roots['head'], f) | {f} for f in files}
+        finally:
+            for d in roots.values():
+                subprocess.run(['git', '-C', repo, 'worktree', 'remove', '--force', d], capture_output=True)
+
+    def holds(sha, path):
+        if head.startswith(sha):
+            return True
+        if subprocess.run(['git', '-C', repo, 'cat-file', '-e', sha + '^{commit}'], capture_output=True).returncode:
+            return False
+        later = changed_between(repo, sha, head)
+        return not imports[path] & set(later) and not any(voids_tester_line(f, reach) for f in later)
+
+    ran = [(m[1].lower(), m[2]) for m in TESTER_RAN.finditer(body.replace('\r', ''))]
+    return [f"the live values check does not run {f}: a tester runs it, and the PR body carries "
+            f"'Tester ran @ {head[:12]}: {f} :: <what was run and what it showed>'"
+            for f in files if not any(path == f and holds(sha, f) for sha, path in ran)]
 
 
 def read_flags(path):
@@ -960,7 +1199,7 @@ def cmd_run(a):
         raise Refused('no IPO to check: the snapshot has no current list and --slugs was not given')
     # A narrowed IPO list or a hand-picked base is a try-out, never the PASS a review asks for.
     partial = (bool(named) and not set(meta.get('current') or [None]) <= set(named)) or bool(a.base)
-    changed = sh(['git', '-C', repo, 'diff', '--name-only', f'{base}...{head}' if base != head else f'{base}..{head}']).split()
+    changed = sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', f'{base}...{head}' if base != head else f'{base}..{head}']).split()
     reader_changed = any(f.startswith('scraper/scripts/') and f.endswith('.py') and '/test_' not in f for f in changed)
 
     findings, judged, unjudged, notes = [], [], {}, []
@@ -981,7 +1220,18 @@ def cmd_run(a):
                 closure |= python_closure(side.dir, 'scraper/scripts/extract_filing.py')
         unexercised = unexercised_files(changed, closure | walk_closure)
         walk_changed = bool(set(changed) & walk_closure)
-        not_had = obtain_documents(wanted_documents(slugs, provs, a.snapshot, inputs, reader_changed)) if a.read_documents else {}
+        reach = sorted(reach_files(sides[0].dir) | reach_files(sides[1].dir))
+        exercised = sorted(exercised_files(sides[0].dir) | exercised_files(sides[1].dir))
+        not_had = {}
+        if a.read_documents:
+            wanted = wanted_documents(slugs, provs, a.snapshot, inputs, reader_changed)
+            sme_of = {}
+            for (slug, _), *_rest in wanted:
+                with open(os.path.join(a.snapshot, f'api-{slug}.json')) as fh:
+                    api = json.load(fh)
+                sme_of[slug] = api.get('data', api)['ipo'].get('segment') == 'SME'
+            cache = a.read_cache if a.read_cache and os.path.isdir(os.path.dirname(a.read_cache.rstrip('/')) or '.') else None
+            not_had = read_all(sides, reader_changed, wanted, sme_of, cache)
         for slug in slugs:
             prov, api_path = provs.get(slug), os.path.join(a.snapshot, f'api-{slug}.json')
             if not prov or not prov['ipos'] or not os.path.isfile(api_path):
@@ -1025,8 +1275,7 @@ def cmd_run(a):
                     if not linked(api, doc):
                         why = 'the live page does not link this document'
                     else:
-                        why = not_had.get((slug, doc_type)) or read_document(
-                            sides, reader_changed, doc_type, api['ipo'].get('segment') == 'SME', os.path.join(inputs, slug))
+                        why = not_had.get((slug, doc_type))
                     if not why:
                         pair, why = inputs_for(inputs, slug, doc_type, reader_changed)
                 if pair:
@@ -1077,11 +1326,15 @@ def cmd_run(a):
     report(findings, judged, unjudged, notes, unexercised)
     word, code = overall(findings, judged, unjudged, unexercised, partial)
     print('\n' + run_line(head, findings))
-    print(result_line(word, head, base, judged, slugs, findings))
+    for line in tester_lines(head, unexercised):
+        print(line)
+    print(result_line(word, head, base, judged, slugs, findings, unexercised))
     if a.report:
         with open(a.report, 'w') as fh:
             json.dump({'head': head, 'base': base, 'verdict': word, 'judged': judged, 'unjudged': unjudged,
-                       'unexercised': unexercised, 'findings': findings}, fh, indent=1, default=str)
+                       'unexercised': unexercised, 'findings': findings, 'slugs': slugs, 'partial': partial,
+                       'check': check_digest(a.flags), 'takenAt': taken.isoformat(), 'reach': reach,
+                       'exercised': exercised}, fh, indent=1, default=str)
     return code
 
 
@@ -1104,7 +1357,7 @@ def report(findings, judged, unjudged, notes, unexercised):
     for s, r in unjudged.items():
         print(f"  NOT JUDGED {s}: {r}")
     for f in unexercised:
-        print(f'  NOT EXERCISED {f}: neither the filing save step nor the document walk runs it, so this run says nothing about it')
+        print(f'  NOT EXERCISED {f}: neither the filing save step nor the document walk runs it, so a tester must run it before the merge')
 
 
 def run_line(head, findings):
@@ -1112,11 +1365,30 @@ def run_line(head, findings):
     return f"Live values run: @ {head[:12]} {sum(f['verdict'] in ('FAIL', 'CANNOT') for f in findings)} values need a waiver"
 
 
-def result_line(word, head, base, judged, slugs, findings):
+def result_line(word, head, base, judged, slugs, findings, tester=()):
     n = {v: sum(f['verdict'] == v for f in findings) for v in ('FAIL', 'CANNOT', 'PROVEN', 'FILLED', 'UNSEEN')}
     return (f"Live values: {word} @ {head[:12]} (base {base[:12]}; judged {len(judged)} of {len(slugs)} IPOs; "
             f"{n['FAIL'] + n['CANNOT']} values need a waiver; {n['FILLED']} blanks filled; {n['PROVEN']} proven by NSE/BSE; "
-            f"{n['UNSEEN']} child rows readers do not see)")
+            f"{n['UNSEEN']} child rows readers do not see"
+            + (f'; {len(tester)} files the tester must run' if tester else '') + ')')
+
+
+def cmd_carry(a):
+    repo = sh(['git', 'rev-parse', '--show-toplevel']).strip()
+    with open(a.report) as fh:
+        report = json.load(fh)
+    body = read_text(a.body_file) if a.body_file else ''
+    print('\n'.join(carry(repo, report, a.head, flags=a.flags, body=body)))
+    return 0
+
+
+def cmd_tester_gate(a):
+    repo = sh(['git', 'rev-parse', '--show-toplevel']).strip()
+    errors = tester_errors(repo, a.base, a.head, read_text(a.body_file))
+    for e in errors:
+        print(f'::error::{e}')
+    print('tester gate: ' + (f'{len(errors)} files not yet run by a tester' if errors else 'pass'))
+    return 1 if errors else 0
 
 
 def main(argv=None):
@@ -1136,9 +1408,19 @@ def main(argv=None):
     r.add_argument('--db-admin', default=os.environ.get('LVC_DB_ADMIN', 'postgresql://aq:aq@localhost:5432/postgres'))
     r.add_argument('--max-age-hours', type=float, default=24)
     r.add_argument('--report')
+    r.add_argument('--read-cache', default=os.environ.get('LVC_READ_CACHE', READ_CACHE))
+    c = sub.add_parser('carry')
+    c.add_argument('--report', required=True)
+    c.add_argument('--head', required=True)
+    c.add_argument('--body-file', help='the PR body, so its waiver lines are restamped for this commit')
+    c.add_argument('--flags', default=FLAGS_FILE)
+    t = sub.add_parser('tester-gate')
+    t.add_argument('--head', required=True)
+    t.add_argument('--base', default='origin/main')
+    t.add_argument('--body-file', required=True)
     a = ap.parse_args(argv)
     try:
-        return cmd_snapshot(a) if a.cmd == 'snapshot' else cmd_run(a)
+        return {'snapshot': cmd_snapshot, 'run': cmd_run, 'carry': cmd_carry, 'tester-gate': cmd_tester_gate}[a.cmd](a)
     except Refused as e:
         print(f'REFUSED: {e}', file=sys.stderr)
         return 2
