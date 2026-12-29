@@ -295,4 +295,18 @@ describe('early-row recorder judges the right company (requirement 1.18)', () =>
     await db.execute(sql`UPDATE ipos SET close_date = ${day(5)} WHERE slug = 'midt-e18-short'`);
     expect(await mine()).toMatchObject([{ slug: 'midt-e18-short', verdict: 'BIND 939777' }]);
   });
+
+  it('judges again a stored verdict of the old rule, and a page outside the sample is still a candidate', async () => {
+    await clear();
+    await addPageRow();
+    await addRecord('midt-e18-own', 'Midtransline Technologies Limited', 'MIDTTRAN');
+    await db.execute(sql`INSERT INTO identity_observations (kind, claim_key, ipo_id, observed_on, payload)
+      SELECT 'EARLY_BIND', '939777', id, ${day(0)}, '{"verdict":"BIND 939777","correct":false}'::jsonb FROM ipos WHERE slug = 'midt-e18-own'`);
+    expect(await mine()).toMatchObject([{ slug: 'midt-e18-own', correct: true }]);
+    expect(await mine()).toEqual([]);
+    await db.execute(sql`DELETE FROM identity_observations WHERE kind = 'EARLY_BIND' AND claim_key = '939777'`);
+    await db.execute(sql`INSERT INTO ipos (company_name, slug, offering_type, segment, status, open_date, verifier_url)
+      VALUES ('Midtransline Technologies', 'midt-e18-twin', 'IPO', 'SME', 'UPCOMING', ${day(3)}, 'https://www.chittorgarh.com/ipo/midt-twin-ipo/939778/')`);
+    expect(await mine()).toMatchObject([{ verdict: 'HOLD TWO_PAGES' }]);
+  });
 });

@@ -493,16 +493,30 @@ function currentIdentifier(candidate: { [k: string]: unknown }, column: 'cin' | 
   return v ? v : null;
 }
 
+/** The exchange whose record the early-page rule judges, or null: switch off, not an exchange record, not an IPO. */
+function earlyJoinExchange(identity: IpoIdentity): 'NSE' | 'BSE' | null {
+  if (process.env.ENABLE_EARLY_PAGE_JOIN !== 'true') return null;
+  if (identity.offeringType && identity.offeringType !== 'IPO') return null;
+  const sources = new Set((identity.sourceKeys ?? []).map((k) => k.source));
+  return sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
+}
+
+/** An early page is joined only by the early-page rule: a prefix or fuzzy name guess may not take it first. */
+async function isEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, id: string): Promise<boolean> {
+  const exchange = earlyJoinExchange(identity);
+  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput'>>;
+  if (!exchange || typeof repo.loadEarlyJoinInput !== 'function') return false;
+  return (await repo.loadEarlyJoinInput(exchange)).rows.some((r) => r.id === id && r.early);
+}
+
 /**
  * OD-255 / OD-256: an exchange record that nothing else binds is judged against the early pages made
  * from the Chittorgarh list. Behind ENABLE_EARLY_PAGE_JOIN (off unless 'true'). A failed lookup
  * fails the record, never creates: creating blind is how a page gets doubled.
  */
 async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, cin: string | null): Promise<IPO | null> {
-  if (process.env.ENABLE_EARLY_PAGE_JOIN !== 'true') return null;
-  const sources = new Set((identity.sourceKeys ?? []).map((k) => k.source));
-  const exchange = sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
-  if (!exchange || (identity.offeringType && identity.offeringType !== 'IPO')) return null;
+  const exchange = earlyJoinExchange(identity);
+  if (!exchange) return null;
   const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
   if (typeof repo.loadEarlyJoinInput !== 'function') return null;
 
@@ -1282,6 +1296,11 @@ async function resolveIpoRowByOrderWithTier(
         error: foldError instanceof Error ? foldError.message : String(foldError),
       }, '[OD-68] identity-fold tier failed (non-fatal) - continuing without it');
     }
+  }
+
+  if (nameMatch && !keyMatch && (nameMatchIsTier3b || nameMatchIsFuzzy) && await isEarlyPage(ipoRepository, identity, nameMatch.id)) {
+    nameMatch = null;
+    nameMatchIsTier3b = false;
   }
 
   if (!nameMatch && !keyMatch && !aliasHold) {

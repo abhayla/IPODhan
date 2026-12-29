@@ -81,3 +81,19 @@ describe('held claims (OD-256)', () => {
     expect(evaluateHold({ ...base, firstSeenAt: ago(40), lastSeenAt: ago(30) }, now, rules).state).toBe('EXPIRED');
   });
 });
+
+describe('advert block (OD-251, replay only)', () => {
+  const mine = 'U31909UP1972PLC003635';
+  const theirs = 'U74999MH2010PLC207187';
+  const page = `KANOHAR ELECTRICALS LIMITED\nCIN: ${mine}\nPrice Band: ₹ 601 to ₹ 632 per Equity Share\n${' filler'.repeat(60)}\nGLASS WALL SYSTEMS (INDIA) LIMITED\nCIN: ${theirs}\nPrice Band: ₹ 10 to ₹ 12 per Equity Share`;
+  const owner = { cin: mine, name: 'Kanohar Electricals Limited', priceMin: 601, priceMax: 632 };
+  it('takes only the block where CIN, name and band all agree', () => {
+    expect(ownAdvertBlock(cutAdvertBlocks(page), owner)).toMatchObject({ verdict: 'OWN_BLOCK', block: { cin: mine, priceMax: 632 } });
+    expect(ownAdvertBlock(cutAdvertBlocks(page), { ...owner, priceMax: 700 })).toMatchObject({ reason: 'NO_QUALIFYING_BLOCK' });
+    expect(ownAdvertBlock(cutAdvertBlocks('no identifiers here'), owner)).toMatchObject({ reason: 'NO_CIN_PRINTED' });
+  });
+  it('tolerates one OCR digit, not two', () => {
+    expect(advertCinMatches(mine, mine.slice(0, 20) + '6')).toBe(true);
+    expect(advertCinMatches(mine, mine.slice(0, 19) + '99')).toBe(false);
+  });
+});

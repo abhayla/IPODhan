@@ -358,6 +358,19 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     expect(await outcome(arrive(name, over))).toBe('not joined');
   });
 
+  // Review B1 on PR 2425: the older prefix-name and fuzzy-name steps run first and must not overrule the rule.
+  const other = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  it.each([
+    ['Kamal Foods', 'Kamal Foods Exports Limited', { closeDate: other }, 'not joined'],
+    ['Kamal Foods', 'Kamal Foods Exports Limited', { max: 140 }, 'not joined'],
+    ['Shriram Food', 'Shriram Food Industry Limited', { closeDate: null }, 'held'],
+    ['Krishna Strapping Solutions', 'Krishna Shipping Solutions Limited', {}, 'not joined'],
+    ['Shriram Food Industry', 'Shriram Foad Industry Limited', { closeDate: other, max: 140 }, 'not joined'],
+  ] as const)('lets no older name step join %s with %s', async (page, name, over, expected) => {
+    await seed(1, page, 'SME');
+    expect(await outcome(arrive(name, over))).toBe(expected);
+  });
+
   it('holds when two early pages have the same name', async () => {
     await seed(1, 'Oswal Cables', 'SME');
     await seed(2, 'Oswal Cables Ltd', 'SME');

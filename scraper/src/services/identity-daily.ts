@@ -288,6 +288,9 @@ const earlyFacts = (r: Record<string, unknown>): Omit<EarlyRow, 'id'> => ({
   closeDate: (r.closeDate as string | null) ?? null, priceMin: (r.priceMin as number | null) ?? null, priceMax: (r.priceMax as number | null) ?? null,
 });
 
+/** The requirement whose rule a stored verdict was judged by. */
+const EARLY_RULE = '1.18';
+
 export interface EarlyRecorderResult { recorded: string[]; binds: Array<{ pageId: string; slug: string; verdict: string; correct: boolean | null; twins: number }> }
 
 /**
@@ -313,8 +316,8 @@ export async function runEarlyRowRecorder(db: IdentityDb, rules: IdentityRules, 
     known.add(p.pageId);
     out.recorded.push(`${p.pageId}:${p.name}:${p.openDate}`);
   }
-  const judged = new Map(sqlRows<{ key: string; ipoId: string | null; verdict: string | null; unproven: boolean | null }>(await db.execute(sql`
-    SELECT claim_key AS key, ipo_id::text AS "ipoId", payload->>'verdict' AS verdict, payload->'correct' = 'null'::jsonb AS unproven FROM identity_observations WHERE kind = 'EARLY_BIND'`)).map((r) => [r.key, r]));
+  const judged = new Map(sqlRows<{ key: string; ipoId: string | null; verdict: string | null; rule: string | null; right: boolean | null }>(await db.execute(sql`
+    SELECT claim_key AS key, ipo_id::text AS "ipoId", payload->>'verdict' AS verdict, payload->>'rule' AS rule, payload->'correct' = 'true'::jsonb AS right FROM identity_observations WHERE kind = 'EARLY_BIND'`)).map((r) => [r.key, r]));
   // The list prints no price band: a page's band and dates come from the row made from it, once there is one.
   const early: EarlyRow[] = seen.map((s) => {
     const own = rows.find((r) => r.fromExchange !== true && pageIdOfLink(r.verifierUrl as string | null) === s.key);
@@ -322,23 +325,25 @@ export async function runEarlyRowRecorder(db: IdentityDb, rules: IdentityRules, 
     return { ...(own ? earlyFacts(own) : listed), name: listed.name, id: s.key };
   });
   for (const e of early) {
-    const before = judged.get(e.id);
-    if (before && !before.verdict?.startsWith('HOLD') && before.unproven !== true) continue;
+    // A verdict stored under an earlier rule says nothing about this one.
+    const before = judged.get(e.id)?.rule === EARLY_RULE ? judged.get(e.id) : undefined;
+    if (before?.right) continue;
     // The exchange record of this issue: the row holding the page, else one the rule does not call another company.
     const exchangeRows = rows.filter((r) => r.fromExchange === true);
     const alike = exchangeRows.map((row) => ({ row, ...judgeEarlyPage(earlyFacts(row), e, rules) })).filter((c) => c.verdict !== 'NO');
     const record = exchangeRows.find((r) => pageIdOfLink(r.verifierUrl as string | null) === e.id)
       ?? (alike.find((c) => c.relation === 'SAME') ?? alike[0])?.row;
-    // A held page is judged again on every run; an unproven one when a different record appears.
+    // A held page is judged again on every run; any other verdict not proven right when a different record appears.
     if (!record || (before?.ipoId === String(record.id) && !before.verdict?.startsWith('HOLD'))) continue;
     const pagesNow: JoinRow[] = early.map((p) => ({ ...p, early: true, unkeyed: true }));
-    const others: JoinRow[] = rows.filter((r) => r.id !== record.id && pageIdOfLink(r.verifierUrl as string | null) === null)
+    const sampled = new Set(early.map((p) => p.id));
+    const others: JoinRow[] = rows.filter((r) => r.id !== record.id && !sampled.has(pageIdOfLink(r.verifierUrl as string | null) ?? ''))
       .map((r) => ({ ...earlyFacts(r), id: `row:${String(r.id)}`, early: false, unkeyed: r.fromExchange !== true }));
     const join = decideEarlyJoin(earlyFacts(record), [...pagesNow, ...others], rules);
     const twins = rows.filter((r) => r.id !== record.id && nameSimilarity(String(r.name), String(record.name)) >= SAME_NAME).length;
-    if (before) await db.execute(sql`DELETE FROM identity_observations WHERE kind = 'EARLY_BIND' AND claim_key = ${e.id}`);
+    if (judged.has(e.id)) await db.execute(sql`DELETE FROM identity_observations WHERE kind = 'EARLY_BIND' AND claim_key = ${e.id}`);
     const result = { pageId: e.id, slug: String(record.slug), verdict: join.verdict === 'BIND' ? `BIND ${join.id}` : join.verdict === 'HOLD' ? `HOLD ${join.reason}` : 'OWN_PAGE', correct: rightJoin(join, record, e), twins };
-    await saveObservation(db, { kind: 'EARLY_BIND', claimKey: e.id, ipoId: String(record.id), observedOn: today, payload: { ...result, pageName: e.name } });
+    await saveObservation(db, { kind: 'EARLY_BIND', claimKey: e.id, ipoId: String(record.id), observedOn: today, payload: { ...result, pageName: e.name, rule: EARLY_RULE } });
     out.binds.push(result);
   }
   return out;
