@@ -112,6 +112,42 @@ describe('with the join switch on', () => {
       }
     });
 
+    // The own page is whatever rule 1.18 would join, not only the same name.
+    it.each([
+      ['a short name', 'Sona Metals', 'Sona Metals Industries Limited'],
+      ['the longer name on the page', 'Sona Metals Industries', 'Sona Metals Limited'],
+      ['one spelling slip', 'Vertex Securities Holdings', 'Vertex Securitees Holdings Limited'],
+    ])('does not take the record from its own page found by %s', async (_label, ownName, recordName) => {
+      for (const status of ['CLOSED', 'LISTED']) {
+        const other = page('other', 'Zeta Widgets', { status, symbol: 'KWAL' });
+        for (const nseKey of [false, true]) {
+          expect(await arrive(repository([other, page('own', ownName, { nseKey })], false).repo, recordName, { symbol: 'KWAL' })).toBe('own');
+        }
+      }
+    });
+
+    it.each(['CLOSED', 'LISTED'])('gives a record with no page of its own a new one, never that page (%s)', async (status) => {
+      const other = page('other', 'Zeta Widgets', { status, symbol: 'KWAL' });
+      expect(await arrive(repository([other], false).repo, NAME, { symbol: 'KWAL' })).toBe('create');
+      // A name step may not put it back there either.
+      const fuzzy = repository([other], false).repo as unknown as Record<string, unknown>;
+      fuzzy.findByFuzzyName = async () => ({ ...other, slug: 'zeta-widgets', cin: null });
+      expect(await arrive(fuzzy as never, NAME, { symbol: 'KWAL' })).toBe('create');
+    });
+
+    it('holds the record where rule 1.18 cannot tell the page and the record apart yet', async () => {
+      const other = page('other', 'Sona Metals', { status: 'LISTED', symbol: 'KWAL' });
+      const { repo, held } = repository([other], false);
+      expect(await arrive(repo, 'Sona Metals Industries Limited', { symbol: 'KWAL', priceRangeMin: null, priceRangeMax: null })).toBe('held');
+      expect(held).toHaveLength(1);
+    });
+
+    it('leaves a record of another offering type (rights) as it was', async () => {
+      const other = page('other', 'Zeta Widgets', { status: 'LISTED', symbol: 'KWAL' });
+      const own = page('own', NAME);
+      expect(await arrive(repository([other, own], false).repo, NAME, { symbol: 'KWAL', offeringType: 'RIGHTS' })).toBe('other');
+    });
+
     it('still joins the page of the same company that carries the symbol', async () => {
       const keyed = page('keyed', NAME, { status: 'LISTED', symbol: 'KWAL', nseKey: true });
       expect(await arrive(repository([keyed]).repo, NAME, { symbol: 'KWAL' })).toBe('keyed');

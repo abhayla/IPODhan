@@ -79,7 +79,8 @@ async function ingest(rec: {
   symbol?: string | null;
   isin?: string | null;
 }, override?: { by: string; reason: string }): Promise<'bound' | 'created' | 'held'> {
-  // With the join switch on the resolver itself may hold (requirement 1.18); a human override then creates.
+  // With the join switch on the resolver itself may hold (requirement 1.18), also on a price band alone beside a
+  // listed page (S2: held, as with the switch off); a human override then creates.
   try {
     const bound = await resolveIpoRow(repo!, {
       companyName: rec.companyName,
