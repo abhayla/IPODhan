@@ -3,7 +3,7 @@ name: PR Gate
 # Row E-github-checks-queued: a draft PR skips the heavy jobs; "Ready for review" runs them. A skipped job reads as
 # success on GitHub, so the run name below tells scripts/ci/wait-for-pr-checks.mjs that a draft run proves nothing.
 # The mark must stay exactly that script's DRAFT_SKIP_MARK (its test checks this).
-run-name: "${{ github.event.pull_request.draft && format('{0} [draft: reader shards not run]', github.event.pull_request.title) || '' }}"
+run-name: "${{ github.event.pull_request.draft && format('[draft: reader shards not run] {0}', github.event.pull_request.title) || '' }}"
 
 # Minimal, always-on check for every PR into main. Deliberately narrow (lint +
 # type-check + unit tests only, no E2E/Lighthouse) so it stays fast and cheap
