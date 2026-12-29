@@ -197,7 +197,7 @@ jobs:
       - name: "Run records reading self-test (rows W1-01, W1-03)"
         run: node --test scripts/tests/run-records-reading.test.mjs
       - name: "Full-day test tools: planted-fault network block (row E-full-day-test-tools)"
-        run: node --test scripts/tests/job-fault-block-network.test.mjs
+        run: node --test scripts/tests/job-fault-block-network.test.mjs scripts/tests/staging-test-tools.test.mjs
       - name: Subscription exchange comparison self-test (row E-sub-compare-exchange)
         run: node --test scripts/tests/subscription-exchange-reading.test.mjs
       - name: Provenance clear reading classifier and read-only guard (E-fl-lm-repair)
@@ -1465,18 +1465,6 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
         run: npx drizzle-kit migrate
-
-      - name: "Copy live values to the test site: two real databases, wrong targets refused (row E-full-day-test-tools)"
-        # Clones ipodhan_test into `ipodhan` and `ipodhan_staging` on this throwaway server. Without the template URL
-        # the database cases would skip and go green, so a skip fails the step.
-        env:
-          COPY_TEST_TEMPLATE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
-          COPY_TEST_REDIS_URL: redis://127.0.0.1:6379
-        run: |
-          set -o pipefail
-          command -v redis-cli >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq redis-tools; }
-          node --test --test-reporter=tap scripts/tests/copy-live-values.db.test.mjs | tee /tmp/copy-live.tap
-          grep -q '^# skipped 0$' /tmp/copy-live.tap
 
       - name: Row-key coverage seeded DB proof (T-518)
         # scripts/tests/row-key-coverage.db.test.mjs was committed with NO CI

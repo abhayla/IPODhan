@@ -4,19 +4,24 @@ run-name: Test-site fault - ${{ inputs.action }} ${{ inputs.job }}
 # Row E-full-day-test-tools, requirements 1.7, 1.14 and 1.15. Leaves one request that the NEXT scheduled run of that
 # job on the TEST site takes and deletes: skip = the job is not started; fail = that run is refused every outside
 # connection. Unused after 26 h it expires. The live site cannot read it (scripts/lib/test-fault.sh, tested by
-# scripts/tests/test-fault.test.sh). There is no slot input. Refused while a release holds the test site. Manual only.
+# scripts/tests/test-fault.test.sh). There is no slot input. Refused while a release holds the test site: the release
+# runs action=hold with a note, and action=lift when it is live or stopped. Manual only.
 on:
   workflow_dispatch:
     inputs:
       action:
         type: choice
-        options: [status, skip, fail, clear]
+        options: [status, skip, fail, clear, hold, lift]
         default: status
       job:
         description: 'skip or fail: which job'
         type: choice
         options: [opening, data, live, closed, price]
         default: opening
+      note:
+        description: 'hold: who holds the test site and why'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -39,11 +44,14 @@ jobs:
         env:
           ACTION: ${{ inputs.action }}
           JOB: ${{ inputs.job }}
+          NOTE: ${{ inputs.note }}
         run: |
           set -uo pipefail
           case "$ACTION" in
             status) bash scripts/ops/staging-test-tools.sh status ;;
             skip|fail) bash scripts/ops/staging-test-tools.sh fault "$ACTION" "$JOB" ;;
             clear) bash scripts/ops/staging-test-tools.sh fault clear ;;
+            hold) bash scripts/ops/staging-test-tools.sh hold "$NOTE" ;;
+            lift) bash scripts/ops/staging-test-tools.sh lift ;;
             *) echo "REFUSED: unknown action"; exit 1 ;;
           esac
