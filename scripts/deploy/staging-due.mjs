@@ -31,8 +31,9 @@ export function activeHold(issues, now) {
     const until = /^\s*until:\s*(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))\s*$/im.exec(i.body ?? '')?.[1];
     const cap = Date.parse(i.created_at) + MAX_HOLD_MS;
     if (!Number.isFinite(cap)) return `issue #${i.number} is labelled ${HOLD_LABEL} and its opening time cannot be read: held`;
-    const end = until ? Math.min(Date.parse(until.replace(' ', 'T')), cap) : cap;
-    if (end > now) return `issue #${i.number} holds staging until ${ist(end)}${until ? '' : " (no readable 'until:' line, so the 24 h limit applies)"}`;
+    const asked = until ? Date.parse(until.replace(' ', 'T')) : NaN; // an impossible time such as 24:30 is NaN
+    const end = Number.isFinite(asked) ? Math.min(asked, cap) : cap;
+    if (end > now) return `issue #${i.number} holds staging until ${ist(end)}${Number.isFinite(asked) ? '' : " (no readable 'until:' line, so the 24 h limit applies)"}`;
   }
   return null;
 }
@@ -72,7 +73,7 @@ export function stagingDue({ head, headAt, served, builtAt, offMain, onProd, cha
   if (load >= cpuCount) return no(`box load ${load.toFixed(2)} is at or above its ${cpuCount} CPUs`);
   // Any conclusion counts: a success that leaves the served sha unreadable must not redeploy every 10 minutes.
   const tries = deployRuns.filter((r) => r.head_sha === head && r.status === 'completed' && !r.head_branch?.startsWith('release/'));
-  if (tries.length >= MAX_DEPLOYS_PER_HEAD) return no(`${tries.length} deploys of ${head.slice(0, 12)} already ran and staging does not serve it: fix the cause or deploy by hand`);
+  if (tries.length >= MAX_DEPLOYS_PER_HEAD) return no(`${tries.length} deploys of ${head.slice(0, 12)} already ran and staging does not serve it now (failed, or replaced since): deploy by hand or wait for main to move`);
   if (tries.some((r) => now - Date.parse(r.updated_at) < RETRY_AFTER_MS)) return no(`a deploy of ${head.slice(0, 12)} ran under an hour ago`);
   return { due: true, why: `main ${head.slice(0, 12)} quiet for ${Math.floor(quiet / 60_000)} min; staging serves ${served.slice(0, 12)}` };
 }
@@ -108,11 +109,12 @@ async function version(urls) {
 }
 
 function stagingUrls() {
-  let port = '3000';
+  // Never guess a port: another slot (production) may answer on it and make staging look clear.
+  let port;
   try {
-    port = /^PORT=(\d+)/m.exec(readFileSync('/var/www/ipodhan/shared/env/staging/web.env.local', 'utf8'))?.[1] ?? port;
-  } catch { /* the public endpoint below is the second read */ }
-  return [`http://127.0.0.1:${port}/api/version`, `https://staging.ipodhan.com/api/version?cb=${Date.now()}`];
+    port = /^PORT=(\d+)/m.exec(readFileSync('/var/www/ipodhan/shared/env/staging/web.env.local', 'utf8'))?.[1];
+  } catch { /* only the public address then */ }
+  return [...(port ? [`http://127.0.0.1:${port}/api/version`] : []), `https://staging.ipodhan.com/api/version?cb=${Date.now()}`];
 }
 
 // compare/base...head: 'ahead' or 'diverged' means head has commits base lacks.

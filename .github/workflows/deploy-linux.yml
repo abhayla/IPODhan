@@ -233,7 +233,8 @@ jobs:
       # unreachable precisely BECAUSE it needs the new code, and a pipeline
       # that quietly stops deploying is how a broken staging goes unnoticed
       # for a day. Erring toward a deploy is recoverable; erring toward
-      # silence is not.
+      # silence is not. (A window run with an unreadable served sha no longer
+      # reaches this step: the hold step above refuses it.)
       # A window run checks here too, from main's copy: the VPS asks with whatever script the deployed sha carries,
       # so only this step can protect a held or release-candidate staging from an older script.
       - name: Keep a held or release-candidate staging (mode=window)

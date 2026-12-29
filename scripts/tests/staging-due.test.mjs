@@ -97,6 +97,8 @@ test('every hold ends by a time limit: 24 h from when it was opened', () => {
   assert.equal(activeHold([hold(3, '', 24 * 60 + 1)], NOW), null);
   assert.equal(activeHold([hold(4, 'until: 2030-01-01T00:00Z', 24 * 60 + 1)], NOW), null, 'a far until is cut to 24 h');
   assert.match(activeHold([hold(5, 'until: 2026-12-27 23:00+05:30')], NOW), /holds staging/);
+  assert.match(activeHold([hold(7, 'until: 2026-12-27T24:30+05:30')], NOW), /no readable/, 'an impossible time keeps the hold');
+  assert.match(activeHold([hold(8, 'until: 2026-12-32T10:00Z')], NOW), /holds staging/);
   assert.match(activeHold([{ number: 6, body: '' }], NOW), /cannot be read/);
 });
 

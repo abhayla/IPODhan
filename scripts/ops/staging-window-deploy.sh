@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Asks, from the VPS's own root crontab every 10 minutes, whether staging should
+# Asks, each time the VPS's own root crontab fires it, whether staging should
 # deploy main now, and dispatches deploy-linux.yml if it should (D163, rule
 # .claude/rules/staging-deploy-cadence.md).
 #

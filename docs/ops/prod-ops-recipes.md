@@ -1019,7 +1019,7 @@ unchanged code.
 
 **Holds (29 Dec 2026).** Each firing first asks `scripts/deploy/staging-due.mjs`; its `DUE` / `NOT DUE: <reason>`
 line is in the log. To hold staging, open an issue labelled `staging-hold` with `until: <time with zone>` and close it
-when done; rule `.claude/rules/staging-deploy-cadence.md` R2a. Check the answer any time, without deploying:
+when done; rule `.claude/rules/staging-deploy-cadence.md` R3. Check the answer any time, without deploying:
 `node scripts/deploy/staging-due.mjs --guard-only`.
 
 **The manual button.** `scripts/ops/deploy-staging-now.sh --reason "<text>"`, run from a laptop
