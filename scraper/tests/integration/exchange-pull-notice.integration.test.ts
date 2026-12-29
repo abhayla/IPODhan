@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq, inArray } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
+import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { asArray, type BSEDetailRow } from '../../src/scrapers/bse-api-scraper';
 import { runLiveDates } from '../../src/scheduler/live-dates-status';
 import { buildLiveDatesDeps } from '../../src/scheduler/live-dates-wiring';
@@ -66,7 +68,7 @@ const stored = async (id: string) => (await db!.select().from(schema.ipos).where
 
 beforeAll(async () => {
   if (!DATABASE_URL) return;
-  pool = new Pool({ connectionString: DATABASE_URL, max: 4, options: '-c timezone=UTC' });
+  pool = createUtcPool({ ...resolveTestPoolTarget(), max: 4 }) as Pool;
   db = drizzle(pool, { schema });
 });
 beforeEach(async () => { if (db) await cleanup(); });
