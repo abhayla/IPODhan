@@ -784,26 +784,13 @@ FAKECRON
   # (prod install from earlier in this case), exactly once, and about 09:45
   # IST -- clear of prod's data (:00/:30), live (:05/:35) and closed
   # (:10/:40) minutes.
-  OPENING_LINES10="$(echo "$STORED" | grep -cF 'ipodhan-scraper-opening:prod' || true)"
-  if [ "${OPENING_LINES10:-0}" -eq 1 ] && echo "$STORED" | grep -F 'ipodhan-scraper-opening:prod' | grep -qF 'scraper-wake.sh opening'; then
-    pass "case 10: the opening-day check line REALLY reaches the crontab, exactly once after two installs"
+  OPENING_PROD10="$(echo "$STORED" | grep -F 'ipodhan-scraper-opening:prod' || true)"
+  OPENING_TIMES10="$(echo "$OPENING_PROD10" | grep -F 'scraper-wake.sh opening' | awk '{print $1" "$2}' | paste -sd'|' -)"
+  if [ "$OPENING_TIMES10" = "45,52 9|7,22,37,52 10-13" ]; then
+    pass "case 10: prod opening-day check reaches the crontab once after two installs: 09:45, 09:52, then every 15 min to 13:52 (requirement 1.7), clear of :00/:30, :05/:35, :10/:40"
   else
-    fail "case 10: expected exactly one stored opening-day line, found ${OPENING_LINES10:-0}"
+    fail "case 10: prod opening-day crontab times are '$OPENING_TIMES10'"
     echo "$STORED"
-  fi
-  OPENING_CRON_LINE10="$(echo "$STORED" | grep -F 'ipodhan-scraper-opening:prod' | grep -oE '^[^ ]+ [^ ]+')"
-  OPENING_MIN10="$(echo "$OPENING_CRON_LINE10" | awk '{print $1}')"
-  OPENING_HOUR10="$(echo "$OPENING_CRON_LINE10" | awk '{print $2}')"
-  COLLIDES_OPEN10=0
-  for m in $(echo "$OPENING_MIN10" | tr ',' ' '); do
-    case ",0,30," in *",$m,"*) COLLIDES_OPEN10=1 ;; esac
-    case ",5,35," in *",$m,"*) COLLIDES_OPEN10=1 ;; esac
-    case ",10,40," in *",$m,"*) COLLIDES_OPEN10=1 ;; esac
-  done
-  if [ "$COLLIDES_OPEN10" -eq 0 ] && [ "$OPENING_HOUR10" = "9" ] && [ -n "$OPENING_MIN10" ]; then
-    pass "case 10: prod opening-day check fires at hour 9, minute $OPENING_MIN10 IST - clear of every data/live/closed minute"
-  else
-    fail "case 10: prod opening-day cron '$OPENING_MIN10 $OPENING_HOUR10' collides with an existing wake or is not near 09:45 IST"
   fi
 
   # DEPLOY_SCRAPER_OPENING_JOB=0 must REMOVE this slot's opening-day line
@@ -837,19 +824,11 @@ FAKECRON
   # Item 7 S4: staging's opening-day minute must not collide with staging's
   # OWN data wake (:15/:45) -- 09:45 IST would collide since staging's data
   # wake fires at :15/:45 every hour, including 09:45.
-  OPENING_CRON_LINE10S="$(echo "$STORED_STAGING10" | grep -F 'ipodhan-scraper-opening:staging' | grep -oE '^[^ ]+ [^ ]+')"
-  OPENING_MIN10S="$(echo "$OPENING_CRON_LINE10S" | awk '{print $1}')"
-  OPENING_HOUR10S="$(echo "$OPENING_CRON_LINE10S" | awk '{print $2}')"
-  COLLIDES_OPEN10S=0
-  for m in $(echo "$OPENING_MIN10S" | tr ',' ' '); do
-    case ",15,45," in *",$m,"*) COLLIDES_OPEN10S=1 ;; esac
-    case ",20,50," in *",$m,"*) COLLIDES_OPEN10S=1 ;; esac
-    case ",25,55," in *",$m,"*) COLLIDES_OPEN10S=1 ;; esac
-  done
-  if [ "$COLLIDES_OPEN10S" -eq 0 ] && [ "$OPENING_HOUR10S" = "9" ] && [ -n "$OPENING_MIN10S" ]; then
-    pass "case 10: staging opening-day check fires at hour 9, minute $OPENING_MIN10S IST - clear of staging's data (15,45)/live (20,50)/closed (25,55) minutes"
+  OPENING_TIMES10S="$(echo "$STORED_STAGING10" | grep -F 'ipodhan-scraper-opening:staging' | awk '{print $1" "$2}' | paste -sd'|' -)"
+  if [ "$OPENING_TIMES10S" = "40,55 9|2,17,32,47 10-13" ]; then
+    pass "case 10: staging opening-day check fires 09:40, 09:55, then every 15 min to 13:47, clear of staging's data (15,45) and live (20,50) minutes"
   else
-    fail "case 10: staging opening-day cron '$OPENING_MIN10S $OPENING_HOUR10S' collides with an existing staging wake or is not near 09:45 IST"
+    fail "case 10: staging opening-day crontab times are '$OPENING_TIMES10S'"
   fi
 
   # A crontab write that FAILS must warn loudly, never pass silently.

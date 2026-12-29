@@ -1869,10 +1869,10 @@ describe('field-plan walk -- S3a behaviour-neutrality (A3, table-driven over out
       expect: { state: 'SUPPLIED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0, chosenSource: 'NSE' },
     },
     {
-      name: 'rank1 CHECK_FAILED (transient), rank2 SUPPLIED -> rank2 wins, SUPPLIED',
+      name: 'rank1 CHECK_FAILED (transient), rank2 SUPPLIED -> rank2 is written, the row stays open (requirement 1.16)',
       rank1: { kind: 'CHECK_FAILED_TRANSIENT' },
       rank2: { kind: 'SUPPLIED', value: 2 },
-      expect: { state: 'SUPPLIED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0, chosenSource: 'BSE' },
+      expect: { state: 'CHECK_FAILED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0 },
     },
     {
       name: 'rank1 NOT_PRINTED, rank2 NOT_PRINTED -> EXHAUSTED',
@@ -2209,7 +2209,7 @@ describe('field-plan walk -- OD-103: every ranked answer is a witness, not only 
     expect(result.fieldsCheckFailed).toBe(1);
     expect(repo.recorded[0].state).toBe('CHECK_FAILED');
     // The plan row's cause is the LAST failure (classifyFailure), unchanged by this slice.
-    expect(repo.recorded[0].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET');
+    expect(repo.recorded[0].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET; [no-answer]');
     expect(orchestrator.consolidatedUpsertIPO).not.toHaveBeenCalled();
     expect(trackWitnessVerdict).not.toHaveBeenCalled();
   });

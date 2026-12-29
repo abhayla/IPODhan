@@ -475,6 +475,9 @@ function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | 
 /** A writer's filter for the values it only kept from the row it read, run just before the SET. */
 export type OmitKeptValues = (patch: Record<string, unknown>) => Record<string, unknown>;
 
+/** The `ipos` price and the time it was read at: one reading. */
+const CURRENT_PRICE_WITH_TIME: readonly string[] = ['currentPrice', 'currentPriceUpdatedAt'];
+
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
     super(db, redis);
@@ -1091,12 +1094,13 @@ export class IPORepository extends BaseRepository implements IIPORepository {
              (bse_ipo_no IS NOT NULL OR COALESCE(bse_scrip_code, '') <> '') AS "bseKey"
         FROM ipos
        WHERE offering_type = 'IPO' AND hidden_at IS NULL AND status <> 'WITHDRAWN'
-         AND (open_date IS NULL OR open_date >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
+         AND (COALESCE(open_date, close_date, listing_date) IS NULL
+              OR COALESCE(open_date, close_date, listing_date) >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
     type Stored = JoinRow & { slug: string; cin: string | null; status: string; nseKey: boolean; bseKey: boolean };
     const rows = (found as unknown as { rows: Stored[] }).rows.map(({ nseKey, bseKey, ...row }) => ({
       ...row,
-      // A page the other exchange already keys is joinable only while it is still upcoming or open.
-      early: !(exchange === 'NSE' ? nseKey : bseKey) && row.status !== 'LISTED' && ((!nseKey && !bseKey) || row.status === 'UPCOMING' || row.status === 'OPEN'),
+      // Any status: the second exchange may send its record after the page has closed or listed.
+      early: !(exchange === 'NSE' ? nseKey : bseKey),
       unkeyed: !nseKey && !bseKey,
     }));
     return { rows, rules };
@@ -1956,10 +1960,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           });
         }
         const patch = filtered.patch as Record<string, unknown>;
-        // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all.
-        const together = doorOption?.writeTogether ?? [];
+        // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all,
+        // whichever save path sends them (requirement 1.29).
         const heldFields = filtered.hold.protectedFields;
-        if (together.some((c) => heldFields.has(c))) {
+        for (const together of [CURRENT_PRICE_WITH_TIME, doorOption?.writeTogether ?? []]) {
+          if (!together.some((c) => heldFields.has(c))) continue;
           for (const column of together) {
             if (!(column in patch)) continue;
             delete patch[column];

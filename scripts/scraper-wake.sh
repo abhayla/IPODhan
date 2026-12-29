@@ -80,6 +80,10 @@ fi
 if [ -f "$SCRIPT_DIR/lib/redis-cli-auth.sh" ]; then
   . "$SCRIPT_DIR/lib/redis-cli-auth.sh"
 fi
+# Planted job faults, test site only. Guarded: a missing helper means no fault is ever read.
+if [ -f "$SCRIPT_DIR/lib/test-fault.sh" ]; then
+  . "$SCRIPT_DIR/lib/test-fault.sh"
+fi
 # Review round 5, item D: pm2 passes DEPLOY_SLOT; cron does not (#660 --
 # cron-launched staging wakes had NO DEPLOY_SLOT at all, which
 # feature-flags.ts's slotAwareFlagDefault() reads to pick a flag's per-slot
@@ -742,6 +746,21 @@ if lock_is_held; then
     notify_no_expiry_lock
   fi
   exit 0
+fi
+
+# A planted one-shot fault (scripts/lib/test-fault.sh, which refuses everywhere but the test site). Taken only here,
+# after the lock check, so a skipped-on-lock wake does not use it up.
+if command -v test_fault_take >/dev/null 2>&1; then
+  case "$(test_fault_take "$SCRAPER_JOB" "$REPO_ROOT" "${DEPLOY_SLOT_NAME:-}" "$SCRAPER_LOCK_KEY" "$SCRAPER_WAKE_TRIGGER")" in
+    skip)
+      log "wake-test-fault: job=$SCRAPER_JOB mode=skip - a planted request: the job is NOT started and writes no run record"
+      exit 0
+      ;;
+    fail)
+      log "wake-test-fault: job=$SCRAPER_JOB mode=fail - a planted request: this one run is refused every outside connection"
+      export NODE_OPTIONS="${NODE_OPTIONS:-} --import=$SCRIPT_DIR/ops/job-fault-block-network.mjs"
+      ;;
+  esac
 fi
 
 log "wake-starting: job=$SCRAPER_JOB, lock $SCRAPER_LOCK_KEY is free; starting a cycle under a ${SCRAPER_CEILING_SECONDS}s hung-process ceiling (OD-55)"
