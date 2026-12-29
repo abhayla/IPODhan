@@ -18,8 +18,11 @@
  * floor (scripts/audit-detection-floor.mjs) is plain Node and cannot import this
  * TypeScript; a unit test pins its literal list to the same constant.
  */
-import { sql, type SQL } from 'drizzle-orm';
-import { FIELD_PLAN_TERMINAL_STATES, FieldSourcesRepository } from '@ipodhan/shared/repositories';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
+import { FIELD_PLAN_TERMINAL_STATES } from '@ipodhan/shared/repositories';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { columnToCamelCase } from '../config/field-name-case.js';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import {
   columnProvenance,
@@ -129,15 +132,113 @@ type HeldDb = Parameters<typeof makeColumnValuesRead>[0] & ExecDb;
 
 /** The stored-value read of the walk (OD-311), over every table a closed IPO's plan names. */
 export function makeClosedIpoHeldReader(db: HeldDb): StoredValueReader {
-  const fieldSources = new FieldSourcesRepository(db as never, undefined as never);
+  // Read straight from the table: this job holds no cache, and a walk of the same run has just written.
+  const sourcesOf = (ipoId: string, tableName: string) =>
+    (db as unknown as NodePgDatabase<typeof schema>)
+      .select()
+      .from(schema.fieldSources)
+      .where(and(eq(schema.fieldSources.ipoId, ipoId), eq(schema.fieldSources.tableName, tableName)));
   return makeStoredValueReader(
     {
       columnValues: makeColumnValuesRead(db),
       provenance: async (ipoId, tableName, camelFieldName) =>
-        columnProvenance(await fieldSources.findByTable(ipoId, tableName), camelFieldName),
+        columnProvenance(await sourcesOf(ipoId, tableName), camelFieldName),
       documents: makeStoredDocumentsRead(db),
       manifestDocumentType: (tableName, fieldName) => loadFieldManifest().fields[`${tableName}.${fieldName}`]?.documentType,
     },
     CLOSED_IPO_HELD_TABLES
   );
+}
+
+interface OpenPlanRow {
+  id: string;
+  ipo_id: string;
+  table_name: string;
+  field_name: string;
+  state: string;
+  reason_code: string | null;
+  cause: string | null;
+  rank1_source: string | null;
+  rank2_source: string | null;
+  rank3_source: string | null;
+}
+
+const rowsOf = <T>(result: unknown): T[] => ((result as { rows?: T[] }).rows ?? (result as T[])) as T[];
+
+export interface HeldCloseSummary {
+  /** Plan rows closed because the value is held, per `table.field`. */
+  closed: number;
+  closedByField: Record<string, number>;
+  /** IPOs recorded as completed by this pass. */
+  completed: string[];
+  /** Rows whose stored value could not be read; they stay open. */
+  unreadable: number;
+}
+
+/**
+ * The closed-IPO job's last step (requirement 1.16): for the IPOs closed in the window, close every open
+ * plan row whose value is held, then record the IPOs with nothing left open as completed. No stored value
+ * and no `field_sources` record is changed. Without this a row parked under a gap key, or left open by a
+ * refused or out-ranked answer, stayed open although the page shows the value.
+ */
+export async function closeHeldPlanRows(
+  db: ExecDb,
+  params: { closedSince: string; today: string; now: Date; reader: StoredValueReader }
+): Promise<HeldCloseSummary> {
+  const summary: HeldCloseSummary = { closed: 0, closedByField: {}, completed: [], unreadable: 0 };
+  const inWindow = sql`i.close_date >= ${params.closedSince}::date AND i.close_date < ${params.today}::date
+    AND upper(i.status::text) IN ('CLOSED', 'LISTED') AND i.hidden_at IS NULL`;
+  const at = sql`(${params.now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+
+  const open = rowsOf<OpenPlanRow>(
+    await db.execute(sql`
+      SELECT p.id, p.ipo_id, p.table_name, p.field_name, p.state::text AS state, p.reason_code, p.cause,
+             p.rank1_source, p.rank2_source, p.rank3_source
+        FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
+       WHERE ${inWindow} AND p.row_key = '' AND p.state IN ('CHECK_FAILED', 'NOT_AVAILABLE_YET')
+         AND p.claimed_at IS NULL AND p.reopened_under_policy IS NULL`)
+  );
+
+  for (const row of open) {
+    let stored: StoredValue;
+    try {
+      stored = await params.reader(row.ipo_id, row.table_name, columnToCamelCase(row.field_name), row.field_name);
+    } catch {
+      summary.unreadable += 1;
+      continue;
+    }
+    const held = heldRowClose(
+      { state: row.state, reasonCode: row.reason_code, cause: row.cause, ranks: [row.rank1_source, row.rank2_source, row.rank3_source] },
+      stored
+    );
+    if (!held) continue;
+    // Guarded on what was read: a walker that claimed or re-settled the row since keeps its own result.
+    const written = rowsOf<unknown>(
+      await db.execute(sql`
+        UPDATE ipo_field_plan
+           SET state = 'SUPPLIED', next_due_at = NULL, reason_code = NULL, cause = ${`STORED_BY_WRITER:${held.source}`},
+               chosen_source = ${held.source}, chosen_rank = ${held.rank}, chosen_document_id = ${stored.documentId ?? null}::uuid,
+               chosen_document_type = ${stored.documentType ?? null}, chosen_sha256 = ${stored.sha256 ?? null}, chosen_page = NULL,
+               updated_at = ${at}
+         WHERE id = ${row.id}::uuid AND state::text = ${row.state} AND claimed_at IS NULL AND cause IS NOT DISTINCT FROM ${row.cause}
+        RETURNING id`)
+    );
+    if (written.length === 0) continue;
+    summary.closed += 1;
+    const key = `${row.table_name}.${row.field_name}`;
+    summary.closedByField[key] = (summary.closedByField[key] ?? 0) + 1;
+  }
+
+  const completed = rowsOf<{ ipo_id: string }>(
+    await db.execute(sql`
+      UPDATE closed_ipo_resourcing r
+         SET outcome = 'DONE', cause_class = NULL, cause_detail = NULL, fields_left_empty = 0, updated_at = ${at}
+        FROM ipos i
+       WHERE i.id = r.ipo_id AND ${inWindow} AND r.outcome <> 'DONE'
+         AND EXISTS (SELECT 1 FROM ipo_field_plan p WHERE p.ipo_id = r.ipo_id)
+         AND NOT EXISTS (SELECT 1 FROM ipo_field_plan p WHERE p.ipo_id = r.ipo_id AND ${unsettledPlanStatePredicate(sql.raw('p.state'))})
+      RETURNING r.ipo_id`)
+  );
+  summary.completed = completed.map((r) => r.ipo_id);
+  return summary;
 }
