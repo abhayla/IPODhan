@@ -2850,7 +2850,6 @@ async function triggerDataQualityWatchdog(): Promise<StepResult> {
  * ledger's consecutive-failure check sees a digest that never leaves), and the next wake retries it.
  */
 async function triggerAdminDigest(): Promise<StepResult> {
-  const smeFailure = await reportSmeCategoryProblems(); // requirement 1.30: recorded first, so this digest lists it
   const env = process.env.DEPLOY_SLOT ?? 'unknown-env';
   const redis = getRedisClient() as unknown as Parameters<typeof redisDigestStore>[0];
   const claims = redisClaims(redis);
@@ -2860,7 +2859,8 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
   await sweepFailedJobs();
   const r = await runAdminDigest({
-    loadJobFailureLines: async (since) => [...(smeFailure ? [smeFailure] : []), ...(await jobFailureDigestLines(since))],
+    loadJobFailureLines: jobFailureDigestLines,
+    loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     lastSentAt: lastSent.get,
     markSent: lastSent.set,
     env,

@@ -325,6 +325,8 @@ export interface AdminDigestDeps {
   markSentAuditIds?(ids: string[]): Promise<void>;
   /** Requirement 1.14: job failures since `since` that raised no alert. Listed first, so never cut off. */
   loadJobFailureLines?(since: Date): Promise<string[]>;
+  /** Requirement 1.30: its own part of the message, outside the DIGEST_MAX_IPOS limit. */
+  loadSmePart?(now: Date): Promise<DigestSmePart | null>;
   /** When the last digest was accepted by the Notifier (null: never). The window starts there. */
   lastSentAt?(): Promise<Date | null>;
   markSent?(at: Date): Promise<void>;
@@ -342,6 +344,40 @@ export interface AdminDigestResult {
 
 /** Max IPO blocks in one message (a Telegram message is capped at 4096 characters). */
 export const DIGEST_MAX_IPOS = 25;
+
+/** A message is one Telegram message; the job lines and the SME part are kept inside it. */
+export const DIGEST_MAX_CHARS = 4096;
+/** Room for the title and the closing "more IPO(s)" line. */
+const SME_PART_MARGIN_CHARS = 300;
+
+export interface DigestSmeEntry {
+  line: string;
+  /** Saves the findings on this line as reported. Called only after an accepted message held the line. */
+  accepted(): Promise<void>;
+}
+
+export interface DigestSmePart {
+  /** Set when the check did not finish. */
+  failure: string | null;
+  entries: DigestSmeEntry[];
+}
+
+/** The SME lines that fit in `room` characters; an entry left out is not saved, so it comes again. */
+function fitSmePart(part: DigestSmePart | null, room: number): { lines: string[]; listed: DigestSmeEntry[] } {
+  if (!part || (!part.failure && part.entries.length === 0)) return { lines: [], listed: [] };
+  const lines = ['SME category figures:', ...(part.failure ? [part.failure] : [])];
+  const listed: DigestSmeEntry[] = [];
+  let used = lines.join('\n').length;
+  for (const entry of part.entries) {
+    if (used + entry.line.length + 1 > room) break;
+    used += entry.line.length + 1;
+    lines.push(entry.line);
+    listed.push(entry);
+  }
+  const rest = part.entries.length - listed.length;
+  if (rest > 0) lines.push(`... and ${rest} more SME IPO(s), in the next message`);
+  return { lines, listed };
+}
 
 interface IpoBlock {
   slug: string;
@@ -480,7 +516,13 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
   });
   const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
-  const body = jobLines.length === 0 ? digest.body : ['Jobs that failed:', ...jobLines, digest.body].join('\n');
+  const jobPart = jobLines.length === 0 ? [] : ['Jobs that failed:', ...jobLines];
+  const sme = fitSmePart(
+    deps.loadSmePart ? await deps.loadSmePart(now) : null,
+    DIGEST_MAX_CHARS - SME_PART_MARGIN_CHARS - jobPart.join('\n').length
+  );
+  // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
+  const body = [...jobPart, ...sme.lines, digest.body].join('\n');
   const title = jobLines.length === 0 ? digest.title : `${digest.title}, ${jobLines.length} job(s) failed`;
   const out = await deps.send('P2', title, { body, type: 'admin-digest', dedupeKey: key });
   if (!out.sent) {
@@ -493,6 +535,13 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     if (deps.markSentAuditIds) await deps.markSentAuditIds([...seen]);
   } catch (err) {
     logger.warn({ key, reason: err instanceof Error ? err.message : String(err) }, 'Admin digest sent, but its claim / last-sent write FAILED - the Notifier dedupeKey guards a repeat');
+  }
+  for (const entry of sme.listed) {
+    try {
+      await entry.accepted();
+    } catch (err) {
+      logger.warn({ key, reason: err instanceof Error ? err.message : String(err) }, 'SME category finding sent, but not saved as reported - it will be sent again');
+    }
   }
   logger.info({ key, ipos: digest.ipos }, 'Admin digest sent (OD-112)');
   return { ...base, due: true, sent: true, ipos: digest.ipos };

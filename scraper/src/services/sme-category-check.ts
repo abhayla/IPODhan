@@ -6,7 +6,8 @@
  * A blank has a reason only when the issue does not have that category, or an admin holds that category or
  * locks the IPO (D101: the reason is proven for that IPO). NSE states bids for SME bNII and sNII but no
  * multiple (OD-361), so a blank one is reported like any other category. A BSE SME NII the write rules left blank because they could not prove
- * it (OD-277) is reported in its own group. A category is reported again only when its state changes.
+ * it (OD-277) is reported in its own group. A category is reported again only when its state changes, and
+ * counts as reported only after an accepted digest held it.
  */
 import { sql } from 'drizzle-orm';
 import { db, getRedisClient, createFieldProtectionService } from '@ipodhan/shared';
@@ -16,7 +17,15 @@ import { SUBSCRIPTION_CATEGORY_FILL_METHOD } from '@ipodhan/shared/utils/subscri
 import { logger } from '../utils/logger.js';
 import { istDayMinus } from '../scheduler/final-subscription-pass.js';
 import { isUnstatedZero, planStoredSmeNii, SUBSCRIPTION_CATEGORY_KEYS, type StoredSmeNii } from './subscription-reading-rules.js';
-import { istMinuteOfDay, redisDigestStore, ADMIN_DIGEST_TIME_IST_MINUTES, type RecordedAdminEvent } from './admin-alerts.js';
+import {
+  istMinuteOfDay,
+  editorLink,
+  ADMIN_DIGEST_TIME_IST_MINUTES,
+  ADMIN_EVENT_LABELS,
+  type DigestSmeEntry,
+  type DigestSmePart,
+  type RecordedAdminEvent,
+} from './admin-alerts.js';
 
 /** D177: only IPOs closed within this many days are checked. */
 export const SME_CHECK_WINDOW_DAYS = 7;
@@ -51,7 +60,6 @@ export interface SmeCategoryCheckDeps {
   /** The state of this category when last reported; '' or null = nothing wrong then. */
   lastState(key: string): Promise<string | null>;
   saveState(key: string, state: string): Promise<void>;
-  record(event: RecordedAdminEvent): Promise<void>;
 }
 
 type Finding = Pick<RecordedAdminEvent, 'type' | 'field' | 'detail'>;
@@ -112,21 +120,31 @@ const errorText = (error: unknown): string => {
   return cause ? `${message} (${cause})` : message;
 };
 
+/** The digest line's reason: one line, short, and never the SQL of a failed query. */
+const MAX_REASON_CHARS = 160;
+const plainReason = (error: unknown): string => {
+  const cause = (error as { cause?: { message?: string } } | null)?.cause?.message;
+  const raw = cause || (error instanceof Error ? error.message : String(error));
+  const text = raw.replace(/\s+/g, ' ').replace(/Failed query:.*/i, 'a database query failed');
+  return text.length > MAX_REASON_CHARS ? `${text.slice(0, MAX_REASON_CHARS)}...` : text;
+};
+
 /** The digest's line when the check did not finish, so a clean digest never hides a broken check. */
 const notFinished = (reason: string): string => `- SME category check did not finish: ${reason}`;
 
-export async function runSmeCategoryCheck(deps: SmeCategoryCheckDeps, now: Date): Promise<string | null> {
+export async function runSmeCategoryCheck(deps: SmeCategoryCheckDeps, now: Date): Promise<DigestSmePart | null> {
   if (istMinuteOfDay(now) < ADMIN_DIGEST_TIME_IST_MINUTES) return null;
   let ipos: SmeCheckIpo[];
   try {
     ipos = await deps.loadClosed(istDayMinus(now, SME_CHECK_WINDOW_DAYS), istDayMinus(now, 1));
   } catch (error) {
     logger.warn({ reason: errorText(error) }, 'SME category check: IPOs not read (non-fatal)');
-    return notFinished(errorText(error));
+    return { failure: notFinished(plainReason(error)), entries: [] };
   }
-  let reported = 0;
+  const entries: DigestSmeEntry[] = [];
   const failed: string[] = [];
-  for (const ipo of ipos) {
+  // Oldest close first: what does not fit in today's message has the fewest days left in the window.
+  for (const ipo of [...ipos].sort((a, b) => a.closeDate.localeCompare(b.closeDate) || a.slug.localeCompare(b.slug))) {
     try {
       if (await deps.isLocked(ipo.ipoId)) continue;
       const reading = await deps.shownReading(ipo.ipoId);
@@ -135,24 +153,34 @@ export async function runSmeCategoryCheck(deps: SmeCategoryCheckDeps, now: Date)
       for (const finding of judgeSmeCategories(ipo, reading, fromChittorgarh)) {
         if (!(await deps.isHeld(ipo.ipoId, finding.field.split('.')[1]!))) findings.push(finding);
       }
+      const texts: string[] = [];
+      const toSave: Array<[string, string]> = [];
       for (const field of CHECKED_FIELDS) {
         const finding = findings.find((f) => f.field === field);
         const state = finding?.type ?? '';
         const key = `sme-category-state:${ipo.ipoId}:${field}`;
         if (((await deps.lastState(key)) ?? '') === state) continue;
         if (finding) {
-          await deps.record({ ...finding, at: now.toISOString(), ipoId: ipo.ipoId, slug: ipo.slug, companyName: ipo.companyName, status: ipo.status });
-          reported++;
+          texts.push(`${ADMIN_EVENT_LABELS[finding.type]} (${finding.field.split('.')[1]})`);
+          toSave.push([key, state]);
+        } else {
+          await deps.saveState(key, state);
         }
-        await deps.saveState(key, state);
       }
+      if (texts.length === 0) continue;
+      entries.push({
+        line: `- ${ipo.companyName} (${ipo.status}): ${texts.join('; ')} - ${editorLink(ipo.slug)}`,
+        accepted: async () => {
+          for (const [key, state] of toSave) await deps.saveState(key, state);
+        },
+      });
     } catch (error) {
       logger.warn({ slug: ipo.slug, reason: errorText(error) }, 'SME category check: IPO not checked (non-fatal)');
-      failed.push(`${ipo.slug}: ${errorText(error)}`);
+      failed.push(`${ipo.slug}: ${plainReason(error)}`);
     }
   }
-  logger.info({ checked: ipos.length, reported }, 'SME category check (requirement 1.30)');
-  return failed.length ? notFinished(`${failed.length} IPO(s), first ${failed[0]}`) : null;
+  logger.info({ checked: ipos.length, toReport: entries.length }, 'SME category check (requirement 1.30)');
+  return { failure: failed.length ? notFinished(`${failed.length} IPO(s), first ${failed[0]}`) : null, entries };
 }
 
 function productionDeps(): SmeCategoryCheckDeps {
@@ -160,7 +188,6 @@ function productionDeps(): SmeCategoryCheckDeps {
   const subscriptions = new SubscriptionRepository(db, redis);
   const protection = createFieldProtectionService(db, redis);
   const env = process.env.DEPLOY_SLOT ?? 'unknown-env';
-  const store = redisDigestStore(redis as unknown as Parameters<typeof redisDigestStore>[0], env);
   return {
     loadClosed: async (fromIso, toIso) => {
       const res = await db.execute(sql`
@@ -186,16 +213,15 @@ function productionDeps(): SmeCategoryCheckDeps {
     isHeld: async (ipoId, column) => (await protection.isFieldProtected(ipoId, 'subscriptions', column)).isProtected,
     lastState: (key) => redis.get(`${env}:${key}`),
     saveState: async (key, state) => void (await redis.set(`${env}:${key}`, state, 'EX', REPORTED_TTL_SECONDS)),
-    record: store.record,
   };
 }
 
-/** The data wake's one call, before the digest is built. Never throws; returns the digest line on failure. */
-export async function reportSmeCategoryProblems(): Promise<string | null> {
+/** The digest's SME part, asked for when the day's digest is built. Never throws. */
+export async function reportSmeCategoryProblems(now: Date): Promise<DigestSmePart | null> {
   try {
-    return await runSmeCategoryCheck(productionDeps(), new Date());
+    return await runSmeCategoryCheck(productionDeps(), now);
   } catch (error) {
     logger.warn({ reason: errorText(error) }, 'SME category check failed (non-fatal)');
-    return notFinished(errorText(error));
+    return { failure: notFinished(plainReason(error)), entries: [] };
   }
 }
