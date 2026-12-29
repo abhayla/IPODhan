@@ -1726,6 +1726,7 @@ async function attemptOneField(
       // attempt (#923): a charged row would reach the attempts cap and never
       // be reopened, even after the writer is fixed.
       result.fieldsCheckFailed += 1;
+      if (sourceDidNotAnswer(failures)) result.fieldsSourceUnreached += 1;
       const gap: FieldPlanGapCode = 'WRITER_CANNOT_ACCEPT';
       const cause = `rank${rank}:${source}:WRITE_REFUSED:${verdict.skipReason} ${fieldPlanGapToken(gap)}`;
       // No per-field key (no keys this cycle, or the field left the manifest):
@@ -1880,6 +1881,7 @@ async function attemptOneField(
       // `skipped: false` with a losing value). Settled and re-askable, never
       // a PENDING drop: the write DID happen, it simply did not win.
       result.fieldsCheckFailed += 1;
+      if (sourceDidNotAnswer(failures)) result.fieldsSourceUnreached += 1;
       logger.warn(
         {
           ipoId,
@@ -2070,6 +2072,7 @@ async function recordAllRefused(
   }
 ): Promise<'SETTLED' | 'SUPERSEDED'> {
   result.fieldsCheckFailed += 1;
+  if (sourceDidNotAnswer(ctx.failures)) result.fieldsSourceUnreached += 1;
   const classified = classifyWalkFailures(ctx.failures);
   const genuineTransient = ctx.sawTransientFailure && (classified === null || !classified.allGaps);
   const cause = [...ctx.refusals, ...(genuineTransient && classified ? [classified.cause] : [])].join('; ');

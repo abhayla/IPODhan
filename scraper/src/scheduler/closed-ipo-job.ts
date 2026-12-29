@@ -782,7 +782,7 @@ export interface ClosedIpoResourceResult {
  *                                          claim: the unwalked rest must not be sealed DONE)
  *   - settle calls threw   -> FAILED / WRITE_SKIPPED
  *   - writes dropped       -> PARTIAL / WRITE_SKIPPED
- *   - a check failed in THIS walk  -> PARTIAL / SOURCE_UNREACHABLE (a source did not respond)
+ *   - a source did not answer in THIS walk -> PARTIAL / SOURCE_UNREACHABLE (other failed checks: FIELDS_PENDING)
  *   - all exhausted, none supplied -> PARTIAL / DOCUMENT_UNOBTAINABLE
  * And last, OD-79: DONE only when EVERY plan row of the IPO is settled (OD-73), whatever
  * the walk asked. The unsettled count is read after the walk on every path that could
@@ -869,7 +869,7 @@ export async function resourceClosedIpo(ipoId: string, deps: ResourceClosedIpoDe
       fieldsLeftEmpty,
     };
   }
-  if (walk.fieldsExhausted - (walk.fieldsClosedNoRow ?? 0) > 0 && walk.fieldsSupplied === 0) {
+  if (walk.fieldsCheckFailed === 0 && walk.fieldsExhausted - (walk.fieldsClosedNoRow ?? 0) > 0 && walk.fieldsSupplied === 0) {
     return {
       outcome: 'PARTIAL',
       causeClass: 'DOCUMENT_UNOBTAINABLE',

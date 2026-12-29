@@ -1377,6 +1377,25 @@ describe('field-plan walk -- records SUPPLIED only when the consolidator\'s OWN 
     expect(repo.recorded[0].state).toBe('CHECK_FAILED');
   });
 
+  it.each([
+    ['lost to priority', { consolidation: { fieldResults: [{ fieldName: 'issueSize', finalValue: 999, chosenSource: 'CHITTORGARH', hadConflict: true }] } }],
+    ['not verifiable (no field result)', {}],
+    ['refused at the write', { refusedDateFields: ['issueSize'] }],
+  ])('rank1 throws and rank2 is %s -- still counted as a source that did not answer', async (_name, writeResult) => {
+    const repo = makeRepo([planRow({ tableName: 'ipos', rowKey: '', fieldName: 'issue_size', rank1Source: 'NSE', rank2Source: 'BSE' })]);
+    const orch = {
+      consolidatedUpsertIPO: vi.fn(async () => ({ ipoId: IPO_ID, isNew: false, locked: true, skipped: false, ...writeResult })),
+      consolidatedUpsertChildRows: vi.fn(),
+    };
+    const nse = async () => { throw new Error('ETIMEDOUT'); };
+    const d = deps({ fieldPlanRepository: repo as any, orchestrator: orch as any, sourceFetchers: { NSE: nse, BSE: supplied } as any });
+
+    const result = await walkFieldPlanForIPO(IPO_ID, d, openBudget());
+
+    expect(result.fieldsCheckFailed).toBe(1);
+    expect(result.fieldsSourceUnreached).toBe(1);
+  });
+
   it('DOC maps to DRHP for the agreement check: a DOC-sourced write whose consolidator result says chosenSource DRHP is a WIN, not a mismatch', async () => {
     const repo = makeRepo([planRow({ tableName: 'ipos', rowKey: '', fieldName: 'issue_size', rank1Source: 'DOC' })]);
     const orch = {

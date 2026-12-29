@@ -237,6 +237,14 @@ describe('resourceClosedIpo — OD-79 DONE means every plan row settled', () => 
     expect(r.causeClass).toBe('FIELDS_PENDING');
     expect(r.causeDetail).toContain('CHECK_FAILED 2');
   });
+
+  it('exhausted fields beside a failed check are not called DOCUMENT_UNOBTAINABLE', async () => {
+    const d = deps({
+      walk: vi.fn().mockResolvedValue(walkResult({ fieldsAttempted: 3, fieldsExhausted: 1, fieldsCheckFailed: 2 })),
+      readPlanSettlement: settlement({ CHECK_FAILED: 2 }),
+    });
+    expect((await resourceClosedIpo('ipo-1', d)).causeClass).toBe('FIELDS_PENDING');
+  });
 });
 
 // Review round 4.
