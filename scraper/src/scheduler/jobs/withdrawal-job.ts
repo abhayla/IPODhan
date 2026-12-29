@@ -133,7 +133,10 @@ export async function runWithdrawalJob(deps: WithdrawalJobDeps = {}): Promise<Wi
   });
   const rows = await loadCandidates();
   const result: WithdrawalJobResult = { candidates: rows.length, withdrawn: [], lifted: [], held: [], failed: [], listsRead: true };
-  if (rows.length === 0) return result;
+  if (rows.length === 0) {
+    logger.info({ ...result }, '[withdrawal] read complete: no IPO to judge');
+    return result;
+  }
 
   const nseRows = await listOrEmpty('NSE', deps.fetchNse ?? (async () => (await fetchNseEquityMasters()).rows));
   const bseRows = await listOrEmpty('BSE', deps.fetchBse ?? (async () => (await fetchBseScripMaster()).rows));
