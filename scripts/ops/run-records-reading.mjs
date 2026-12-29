@@ -12,7 +12,7 @@ const DAY_MS = 86_400_000;
 // The job can only be read off a start, skip, signal or ceiling line; "complete" and "failed" carry just the elapsed seconds.
 const MATCH_SLACK_S = 8;
 const DATA_SLOTS_IST = ['00:00', '08:00', '14:00'];
-const GUARD_COUNTERS = ['one_day_window_refused', 'website_close_before_stored_open'];
+const GUARD_COUNTERS = ['one_day_window_refused', 'website_close_before_stored_open', 'website_status_ahead_of_dates'];
 
 export const cut = (v, n = 200) => {
   const s = String(v ?? '')
@@ -44,6 +44,7 @@ export function createLogSummary(since) {
   const counted = new Map();
   const finalItems = new Map();
   const guards = new Map();
+  const kpi = [];
   let first = null;
   let last = null;
   let read = 0;
@@ -90,7 +91,10 @@ export function createLogSummary(since) {
 
     if (GUARD_COUNTERS.includes(json.counter)) {
       count(`counter ${json.counter}`, ms);
-      const what = { slug: json.slug, source: json.source, incoming: json.incoming, refusedClose: json.refusedClose, storedOpen: json.storedOpen };
+      const what = {
+        ipoId: json.ipoId, slug: json.slug, source: json.source, from: json.from, to: json.to, incoming: json.incoming,
+        refusedClose: json.refusedClose, storedOpen: json.storedOpen, openDate: json.openDate, closeDate: json.closeDate,
+      };
       guards.set(`${json.counter} ${JSON.stringify(what)}`, ms);
       return;
     }
@@ -104,6 +108,8 @@ export function createLogSummary(since) {
         failures: json.failures ?? [],
         error: json.error,
       });
+    } else if (msg === 'kpi period fill complete') {
+      kpi.push({ ms, json });
     } else if (/^closed-IPO (job|plan)/.test(msg)) {
       if (/plan-then-walk complete/.test(msg)) count('closed: one IPO walked', ms);
       else closed.push({ ms, msg, detail: { ...json, level: undefined, time: undefined, pid: undefined, hostname: undefined, msg: undefined } });
@@ -188,6 +194,12 @@ export function createLogSummary(since) {
       out.push(`OPENING ${istStamp(o.ms)} ${cut(o.msg, 160)}${extra ? ` ${cut(extra, 700)}` : ''}`);
     }
 
+    out.push('== KPI PERIOD FILL runs (newest last)');
+    for (const { ms, json: k } of kpi.slice(-20)) {
+      const failed = k.failed ?? [];
+      out.push(`KPI_FILL ${istStamp(ms)} candidates=${k.candidates} read=${k.read} stamped=${k.stamped} replaced=${(k.replaced ?? []).length} unproven=${k.unproven} failed=${failed.length} deferred=${k.deferred} systemic=${k.systemicFailure}${failed.length ? ` failures=${cut(JSON.stringify(failed), 400)}` : ''}`);
+    }
+
     out.push('== CLOSED-IPO JOB lines');
     const closedSeen = new Map();
     for (const c of closed) {
@@ -199,7 +211,7 @@ export function createLogSummary(since) {
     }
     for (const { n, c } of closedSeen.values()) out.push(`CLOSED_LOG ${istStamp(c.ms)} x${n} ${cut(c.msg, 90)} ${cut(JSON.stringify(c.detail), 300)}`);
 
-    out.push('== REFUSED DATES per IPO (distinct, newest last)');
+    out.push('== REFUSED DATES AND STATUS per IPO (distinct, newest last)');
     for (const [item, ms] of [...guards].sort((a, b) => a[1] - b[1]).slice(-40)) out.push(`GUARD ${istStamp(ms)} ${cut(item, 260)}`);
 
     out.push('== COUNTS per IST day');

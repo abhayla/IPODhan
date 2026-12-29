@@ -160,6 +160,14 @@ const SCHEMA_OF: Readonly<Record<string, { exportName: string; ipoColumn: string
 
 type Database = { select: (...args: any[]) => any };
 
+/** Whether a stored value of this field can be read at all; a computed or renamed field has no column. */
+export function hasStoredColumn(tableName: string, camelFieldName: string): boolean {
+  const all = schema as Record<string, any>;
+  const exportName = tableName === 'registrars' ? 'registrars' : SCHEMA_OF[tableName]?.exportName;
+  const table = exportName ? all[exportName] : undefined;
+  return !!table && camelFieldName in (getTableColumns(table) as Record<string, unknown>);
+}
+
 /** The column read over drizzle. A table or column the schema does not have answers no values. */
 export function makeColumnValuesRead(database: Database): StoredValueReads['columnValues'] {
   return async (ipoId, tableName, camelFieldName) => {

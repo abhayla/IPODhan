@@ -377,10 +377,44 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     expect(await outcome(arrive('Oswal Cables Limited', { openDate: moved }))).toBe('held');
   });
 
-  it('does not join a listed row the other exchange keys', async () => {
+  // W5 on PR 2422: the second exchange may send its record after the page has closed or listed.
+  const status = (s: string) => db!.execute(sql`UPDATE ipos SET status = ${s} WHERE id::text LIKE ${PREFIX + '%'}`);
+  const pages = async () => ((await db!.execute(sql`SELECT count(*)::int AS n FROM ipos WHERE id::text LIKE ${PREFIX + '%'}`)) as unknown as { rows: { n: number }[] }).rows[0].n;
+  // Variant names the older name steps cannot bind: before the fix the record went on to create a second page.
+  it.each([
+    ['CLOSED', 'ICICI Prudential AMC', 'ICICI Prudential Asset Management Company Limited'],
+    ['LISTED', 'ICICI Prudential AMC', 'ICICI Prudential Asset Management Company Limited'],
+    ['CLOSED', 'Shriram Food Inds', 'Shriram Food Industries Limited'],
+    ['LISTED', 'Shriram Food Inds', 'Shriram Food Industries Limited'],
+  ])('joins a late second-exchange record to the %s page the other exchange keys: %s', async (s, page, name) => {
+    await seed(1, page, 'SME', { symbol: 'SHRIRAM' });
+    await status(s);
+    expect(await outcome(arrive(name, { source: 'BSE', openDate: moved }))).toBe(`joined ${page}`);
+    expect(await pages()).toBe(1);
+  });
+
+  it.each(['CLOSED', 'LISTED'])('creates nothing for a late record it cannot judge against a %s page', async (s) => {
     await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
-    await db!.execute(sql`UPDATE ipos SET status = 'LISTED' WHERE id::text LIKE ${PREFIX + '%'}`);
+    await status(s);
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE', closeDate: null }))).toBe('held');
+  });
+
+  it('joins a late record to a listed page that has no exchange key', async () => {
+    await seed(1, 'Shriram Food', 'SME');
+    await status('LISTED');
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE' }))).toBe('joined Shriram Food');
+  });
+
+  it('gives another company its own page beside a listed one with other dates', async () => {
+    await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
+    await status('LISTED');
     expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE', openDate: moved }))).toBe('not joined');
+  });
+
+  it('leaves alone a listed page long past the window whose opening date was never stored', async () => {
+    await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
+    await db!.execute(sql`UPDATE ipos SET status = 'LISTED', open_date = NULL, close_date = NULL, listing_date = current_date - 900 WHERE id::text LIKE ${PREFIX + '%'}`);
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE' }))).toBe('not joined');
   });
 
   const holdState = async () => ((await db!.execute(sql`SELECT DISTINCT state FROM identity_holds WHERE reason LIKE '% may be the early page %'`)) as unknown as { rows: { state: string }[] }).rows.map((r) => r.state);

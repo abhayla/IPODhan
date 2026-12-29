@@ -44,3 +44,57 @@ export function causeSegments(cause: string): CauseSegment[] {
     return { source, unsettled };
   });
 }
+
+/**
+ * Did any rank fail because its source could not be read (OD-80: never report a site down otherwise)?
+ * A gap (no mapping, no document type, no fetcher), a definitive or a refused value means it answered.
+ * A source page that is down answers CHECK_FAILED without a throw, so an unflagged one counts.
+ */
+export function sourceDidNotAnswer(failures: readonly string[]): boolean {
+  return failures.some(
+    (f) =>
+      f.includes(':THROWN:') ||
+      (f.includes(':CHECK_FAILED:') &&
+        !f.includes('[gap:') &&
+        !f.endsWith(DEFINITIVE_SUFFIX) &&
+        !f.includes(':CHECK_FAILED:FAILED_VALIDATION:'))
+  );
+}
+
+/** Stamped on the cause of a row held open for this reason; the closed-IPO job asks such a row again. */
+export const NO_ANSWER_MARKER = '[no-answer]';
+
+/** The failures of the sources ranked ABOVE `rank` that did not answer in this pass. */
+export function unansweredAbove(failures: readonly string[], rank: number): string[] {
+  return failures.filter((f) => {
+    const at = /^rank(\d):/.exec(f);
+    return at !== null && Number(at[1]) < rank && sourceDidNotAnswer([f]);
+  });
+}
+
+export interface HoldableOutcome {
+  writeHappened: boolean;
+  state?: string;
+  reasonCode?: string | null;
+  cause?: string | null;
+  gapKey?: string | null;
+  chosen?: unknown;
+  chosenShown?: boolean;
+}
+
+/**
+ * Requirement 1.16: while a better source has not answered, a lower source may show its value but may not
+ * CLOSE the field, and no other ending may park it: the row stays open so that source is asked again.
+ */
+export function holdOpenForUnanswered<T extends HoldableOutcome>(outcome: T, unanswered: readonly string[]): T {
+  if (unanswered.length === 0 || !outcome.writeHappened) return outcome;
+  const known = outcome.cause ?? '';
+  const failed = [known, ...unanswered.filter((f) => !known.includes(f))];
+  // A writer gap (OD-99) stays parked under its key: that leaves it uncharged, so it cannot stick at the
+  // attempts cap, and the ask after a writer change reads every rank. No slot asks it, so no marker.
+  if (outcome.gapKey) return { ...outcome, cause: failed.filter(Boolean).join('; ') };
+  const state = outcome.state === 'NOT_AVAILABLE_YET' ? outcome.state : ('CHECK_FAILED' as const);
+  const cause = [...failed, NO_ANSWER_MARKER].filter(Boolean).join('; ');
+  // `chosen` stays: the value is on the page, so its source line must still name where it came from.
+  return { ...outcome, ...(outcome.chosen !== undefined ? { chosenShown: true } : {}), state, cause, ...(state === 'CHECK_FAILED' ? { reasonCode: 'SOURCE_UNREACHABLE' } : {}) } as T;
+}

@@ -28,7 +28,12 @@ vi.mock('@ipodhan/shared', () => ({
   },
 }));
 
-import { startJobRun, endJobRun, noteJobSkipped, noteJobFailure, recordJobRun } from '../../../src/services/job-run-record.js';
+const alerted: Array<[string, string | null]> = [];
+vi.mock('../../../src/services/job-failure-alerts.js', () => ({
+  alertFailedRun: async (job: string, reason: string | null) => void alerted.push([job, reason]),
+}));
+
+import { startJobRun, endJobRun, noteJobSkipped, noteJobFailure, noteJobRemark, recordJobRun } from '../../../src/services/job-run-record.js';
 
 describe('job run record (requirement 1.13)', () => {
   beforeEach(() => {
@@ -36,6 +41,14 @@ describe('job run record (requirement 1.13)', () => {
     updated.length = 0;
     insertError = null;
     updateError = null;
+  });
+
+  it('keeps a remark on a run that fails for another reason', async () => {
+    startJobRun('data');
+    noteJobRemark('kept our value');
+    noteJobFailure('BSE list not read');
+    await endJobRun(1);
+    expect(updated[0]).toMatchObject({ status: 'failed', reason: 'BSE list not read; kept our value' });
   });
 
   it('writes the start at once, then the end and result on the same row', async () => {
