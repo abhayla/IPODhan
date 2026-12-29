@@ -13,6 +13,7 @@ vi.mock('../../src/services/owner-notify.js', () => ({
 
 import { getRedisClient } from '@ipodhan/shared';
 import { sweepFailedJobs, jobFailureDigestLines } from '../../src/services/job-failure-alerts.js';
+import { loadMissedRuns } from '../../src/services/job-absence-monitor.js';
 
 /** Requirement 1.14: the failed-run and open-IPO queries against a real Postgres and Redis. SKIPS without a database. */
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -56,5 +57,14 @@ describe.skipIf(!DATABASE_URL)('job failure alerts on a real database', () => {
     const lines = await jobFailureDigestLines(new Date(Date.now() - 24 * 3_600_000));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('Closed IPO job failed once');
+  });
+
+  it('requirement 1.15: reads the job records back in UTC and names a job with no run since its slot', async () => {
+    expect((await loadMissedRuns('staging', new Date())).map((m) => m.job)).not.toContain('live');
+    const later = new Date(Date.now() + 3 * 3_600_000);
+    const missed = await loadMissedRuns('staging', later);
+    expect(missed.map((m) => m.job)).toEqual(expect.arrayContaining(['data', 'live']));
+    // The first record seeded above is 3 hours old: a shifted timestamp would let older slots through.
+    for (const m of missed) expect(m.dueAt.getTime()).toBeGreaterThanOrEqual(Date.now() - 3 * 3_600_000 - 60_000);
   });
 });
