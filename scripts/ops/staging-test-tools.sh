@@ -127,7 +127,8 @@ prepare_load() {
   refuse_if_held
   TEST_URL="$(env_value "$ROOT/shared/env/staging/web.env.local" DATABASE_URL)"
   [ -n "$TEST_URL" ] || refuse "DATABASE_URL not set for the test site"
-  [ "$(psql "$TEST_URL" -Atc 'SELECT current_database()')" = "ipodhan_staging" ] || refuse "the target is not the test-site database ipodhan_staging"
+  # Client errors name hosts and users, and this log is public: their stderr is not printed.
+  [ "$(psql "$TEST_URL" -Atc 'SELECT current_database()' 2>/dev/null)" = "ipodhan_staging" ] || refuse "the target is not the test-site database ipodhan_staging"
   pg_from
   take_job_locks
 }
@@ -140,7 +141,7 @@ copy() {
   umask 077
   work="$BACKUP_DIR/$(date -u '+%Y%m%dT%H%M%SZ')"
   mkdir -p "$work"
-  pg_dump "$TEST_URL" -Fc -f "$work/test-site-before.dump" || refuse "the copy of the test-site database failed; nothing was changed"
+  pg_dump "$TEST_URL" -Fc -f "$work/test-site-before.dump" 2>"$work/pg_dump.log" || refuse "the copy of the test-site database failed; nothing was changed"
   echo "test-site database saved: $work/test-site-before.dump"
   local rc=0
   LIVE_DATABASE_URL="$live_url" TEST_DATABASE_URL="$TEST_URL" node "$HERE/copy-live-values.mjs" copy "$work" || rc=$?

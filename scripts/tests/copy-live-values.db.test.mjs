@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { copy, restore, COPY_TABLES, KEEP_TABLES, UNTOUCHED_TABLES, Refused } from '../ops/copy-live-values.mjs';
+import { copy, restore, COPY_TABLES, KEEP_TABLES, UNTOUCHED_TABLES, Refused, describeError } from '../ops/copy-live-values.mjs';
 
 const templateUrl = process.env.COPY_TEST_TEMPLATE_URL;
 const skip = templateUrl ? false : 'COPY_TEST_TEMPLATE_URL not set';
@@ -21,6 +21,13 @@ test('every table in the schema is classified, so a new table cannot be emptied 
   const classified = [...COPY_TABLES, ...KEEP_TABLES, ...UNTOUCHED_TABLES].sort();
   assert.equal(new Set(classified).size, classified.length, 'a table is in two lists');
   assert.deepEqual(tables, classified);
+});
+
+test('a database error is logged without the row values Postgres puts in it (the Actions log is public)', () => {
+  const error = Object.assign(new Error('invalid input syntax for type uuid: "secret@example.test"'), {
+    code: '23502', table: 'audit_logs', column: 'ip_address', detail: 'Failing row contains (secret@example.test, 10.0.0.1).',
+  });
+  assert.equal(describeError(error), 'error code 23502, table audit_logs, column ip_address');
 });
 
 test('login, admin, user and session tables are never copied', () => {

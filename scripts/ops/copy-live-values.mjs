@@ -328,6 +328,19 @@ export async function restore({ Client, testUrl, backupDir, log = console.log })
   }
 }
 
+/**
+ * The line a failure prints. The Actions log is PUBLIC and Postgres puts row values in `detail` and sometimes in the
+ * message, so a database error is named by its code, table, column and constraint only; a connection error by its code.
+ */
+export function describeError(error) {
+  if (error instanceof Refused) return error.message;
+  if (typeof error?.code === 'string') {
+    const at = ['table', 'column', 'constraint'].filter((k) => error[k]).map((k) => `${k} ${error[k]}`);
+    return [`error code ${error.code}`, ...at].join(', ');
+  }
+  return error?.message ?? String(error);
+}
+
 async function main([mode, dir]) {
   if ((mode !== 'copy' && mode !== 'restore') || !dir) throw new Refused('usage: copy-live-values.mjs copy <work-dir> | restore <backup-dir>');
   const from = process.env.PG_FROM ?? fileURLToPath(new URL('../../package.json', import.meta.url));
@@ -340,8 +353,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main(process.argv.slice(2)).then(
     (code) => { process.exitCode = code; },
     (error) => {
-      const cause = error.cause ? `, cause ${error.cause.message}` : '';
-      console.log(`${error instanceof Refused ? 'REFUSED' : 'FAILED'}: ${error.message} (code ${error.code ?? 'n/a'}${cause}${error.detail ? `, detail ${error.detail}` : ''}). The test site was not changed.`);
+      console.log(`${error instanceof Refused ? 'REFUSED' : 'FAILED'}: ${describeError(error)}. The test site was not changed.`);
       console.log('COPY_VERDICT=NOT_DONE');
       process.exitCode = 1;
     },
