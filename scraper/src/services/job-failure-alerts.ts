@@ -170,7 +170,7 @@ export async function alertFailedRun(job: string, reason: string | null): Promis
   await raceWithTimeout(
     async () => {
       try {
-        await alertJobFailure({ job, at: new Date(), reason }, await defaultDeps());
+        await alertJobFailure({ job, at: new Date(), reason }, await defaultDeps()); // app-clock-ok: the alert's IST day and text only
       } catch (error) {
         logger.warn({ job, reason: errorText(error) }, 'Job failure alert failed (non-fatal)');
       }

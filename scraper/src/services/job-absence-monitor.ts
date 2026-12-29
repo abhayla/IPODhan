@@ -127,7 +127,7 @@ async function slotsOf(job: TimedJob, env: 'prod' | 'staging', input: JobAbsence
 function lastJudgedSlot(job: TimedJob, slots: Date[], now: Date): { dueAt: Date; at: Date } | null {
   for (let i = slots.length - 1; i >= 0; i--) {
     const next = job === 'opening' ? new Date(slots[i].getTime() + DAY_MS) : slots[i + 1];
-    if (next && next.getTime() + GRACE_MS <= now.getTime()) return { dueAt: slots[i], at: next };
+    if (next && next.getTime() + GRACE_MS <= now.getTime()) return { dueAt: slots[i], at: next }; // app-clock-ok: a timetable slot, not a stamp; GRACE_MS covers clock skew
   }
   return null;
 }
@@ -159,7 +159,7 @@ export async function findMissedRuns(input: JobAbsenceInput): Promise<MissedRun[
     if (overdue >= 0) {
       // Still missing a day later is a new miss, so it is reported again.
       const latest = now.getTime() - (overdue % DAY_MS);
-      missed.push({ job: 'withdrawal', at: new Date(latest), dueAt: new Date(latest - DAY_MS) });
+      missed.push({ job: 'withdrawal', at: new Date(latest), dueAt: new Date(latest - DAY_MS) }); // app-clock-ok: alert day and text only, never stored or ordered against a row
     }
   }
   return missed;

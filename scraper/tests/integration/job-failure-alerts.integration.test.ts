@@ -1,6 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 
 const sends: Array<{ title: string; body: string }> = [];
@@ -11,7 +9,7 @@ vi.mock('../../src/services/owner-notify.js', () => ({
   },
 }));
 
-import { getRedisClient } from '@ipodhan/shared';
+import { db, getRedisClient } from '@ipodhan/shared';
 import { sweepFailedJobs, jobFailureDigestLines } from '../../src/services/job-failure-alerts.js';
 import { loadMissedRuns } from '../../src/services/job-absence-monitor.js';
 
@@ -19,8 +17,6 @@ import { loadMissedRuns } from '../../src/services/job-absence-monitor.js';
 const DATABASE_URL = process.env.DATABASE_URL;
 const IPO = '00000000-0000-4000-8000-000000114001';
 const CYCLE = '00000000-0000-4000-8000-000000114002';
-let pool: Pool;
-let db: ReturnType<typeof drizzle>;
 
 async function cleanup(): Promise<void> {
   await db.execute(sql`DELETE FROM scraper_steps WHERE cycle_id = ${CYCLE}::uuid`);
@@ -32,8 +28,6 @@ async function cleanup(): Promise<void> {
 
 describe.skipIf(!DATABASE_URL)('job failure alerts on a real database', () => {
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
-    db = drizzle(pool);
     await cleanup();
     await db.execute(sql`INSERT INTO ipos (id, company_name, slug, category, status, open_date, close_date)
       VALUES (${IPO}::uuid, 'Req114 Open Ltd', 'req114-open-ltd', 'SME', 'OPEN', current_date, current_date + 2)`);
@@ -47,7 +41,6 @@ describe.skipIf(!DATABASE_URL)('job failure alerts on a real database', () => {
 
   afterAll(async () => {
     await cleanup();
-    await pool.end();
   });
 
   it('alerts the failed and the dead current-IPO jobs once, and leaves the rest to the digest', async () => {
