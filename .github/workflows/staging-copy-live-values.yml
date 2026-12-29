@@ -26,9 +26,10 @@ on:
 permissions:
   contents: read
 
-# The deploy's own staging queue: never during a deploy or a pre-flight.
+# Its own queue: in the deploy's queue a second waiting run would cancel a waiting deploy. A deploy and a copy still
+# cannot overlap: both take the test site's scraper locks and refuse when the other holds them.
 concurrency:
-  group: deploy-linux-staging
+  group: staging-test-values
   cancel-in-progress: false
 
 jobs:

@@ -8,9 +8,12 @@ pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; FAILED=1; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# The server's layout: current and current-staging are SYMLINKS to a release folder one level deeper.
 for d in current-staging current; do
-  mkdir -p "$TMP/$d/scripts" "$TMP/$d/scraper"
-  cp -r "$HERE/scripts/scraper-wake.sh" "$HERE/scripts/lib" "$HERE/scripts/ops" "$TMP/$d/scripts/"
+  r="$TMP/releases-$d/r1"
+  mkdir -p "$r/scripts" "$r/scraper"
+  cp -r "$HERE/scripts/scraper-wake.sh" "$HERE/scripts/lib" "$HERE/scripts/ops" "$r/scripts/"
+  ln -s "$r" "$TMP/$d"
 done
 FAULTS="$TMP/shared/test-faults/staging"
 mkdir -p "$FAULTS"

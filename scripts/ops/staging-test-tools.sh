@@ -27,9 +27,10 @@ JOBS="data live closed opening price"
 FAULT_HOURS=26
 LOCK_SECONDS=1800
 BACKUPS_KEPT=2
-CACHE_NAMESPACES="admin anchor calendar details documents financial financials ipo ipos listing peers pipeline reference registrar registrars review reviews score subscription"
+CACHE_NAMESPACES="admin anchor calendar details documents financial financials ipo ipos listing peers pipeline reference registrar registrars review reviews score subscription protection conflicts demand field-source field-sources market_holidays sectors"
 
-refuse() { echo "REFUSED: $1"; exit 1; }
+# stderr, so that a refusal inside $( ) is still seen.
+refuse() { echo "REFUSED: $1" >&2; exit 1; }
 
 env_value() { # FILE KEY
   [ -r "$1" ] || refuse "$1 missing or unreadable"
@@ -146,9 +147,10 @@ copy() {
   local rc=0
   LIVE_DATABASE_URL="$live_url" TEST_DATABASE_URL="$TEST_URL" node "$HERE/copy-live-values.mjs" copy "$work" || rc=$?
   rm -rf "$work/live"
+  # A failed copy changed nothing, so its backup is removed and never pushes a good one out.
+  if [ "$rc" -ne 0 ]; then rm -rf "$work"; exit "$rc"; fi
   # Newest kept, older removed (names are UTC stamps, so they sort by age).
   ls -1d "$BACKUP_DIR"/*/ 2>/dev/null | head -n -"$BACKUPS_KEPT" | xargs -r rm -rf
-  [ "$rc" -eq 0 ] || exit "$rc"
   clear_test_cache
   echo "to undo: staging-test-tools.sh restore $(basename "$work")"
 }
@@ -158,6 +160,10 @@ restore() {
   case "$name" in ''|*[!0-9TZ]*) refuse "usage: restore <backup name, see status>" ;; esac
   [ -d "$BACKUP_DIR/$name/backup" ] || refuse "no backup $name"
   prepare_load
+  umask 077
+  local saved="$BACKUP_DIR/$name/test-site-before-restore.dump"
+  pg_dump "$TEST_URL" -Fc -f "$saved" 2>/dev/null || refuse "the copy of the test-site database failed; nothing was changed"
+  echo "test-site database saved: $saved"
   TEST_DATABASE_URL="$TEST_URL" node "$HERE/copy-live-values.mjs" restore "$BACKUP_DIR/$name/backup"
   clear_test_cache
 }

@@ -154,8 +154,14 @@ test('copy brings live values, keeps the trial records and the test site own row
   assert.ok(lines.some((l) => l.startsWith('TABLE identity_observations before=3 after=3')));
   assert.deepEqual(await sql('live', 'SELECT id, slug, hidden_by FROM ipos'), liveStart);
 
+  // A trial record written after the copy survives the undo.
+  await sql('test', `INSERT INTO identity_observations (kind, claim_key, observed_on, payload) VALUES ('EARLY_ROW', '9', '2026-12-29', '{}')`);
   assert.equal(await restore({ Client, testUrl: urls.test, backupDir: join(dir, 'backup'), log: quiet }), 0);
-  assert.deepEqual(await snapshot(), start);
+  const undone = await snapshot();
+  assert.deepEqual(undone.early.filter((r) => r.claim_key !== '9'), start.early);
+  assert.equal(undone.early.filter((r) => r.claim_key === '9').length, 1);
+  assert.deepEqual({ ...undone, early: [] }, { ...start, early: [] });
+  await sql('test', `DELETE FROM identity_observations WHERE claim_key = '9'`);
 });
 
 // The workflow's script itself, on a made-up deploy root over the same two databases and a local Redis.

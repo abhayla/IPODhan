@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-linux-staging
+  group: staging-test-fault
   cancel-in-progress: false
 
 jobs:

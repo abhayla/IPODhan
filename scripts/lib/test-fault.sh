@@ -12,7 +12,8 @@ test_fault_take() {
   [ "$3" = "staging" ] || return 0
   case "$4" in staging:*) : ;; *) return 0 ;; esac
   [ "$5" = "schedule" ] || return 0
-  _tf_file="$2/../shared/test-faults/staging/$1"
+  # current-staging is a symlink: "$2/.." would resolve inside its TARGET's parent, so the name is cut off instead.
+  _tf_file="${2%/current-staging}/shared/test-faults/staging/$1"
   [ -f "$_tf_file" ] || return 0
   # Renamed first, so two wakes can never both use one request.
   mv "$_tf_file" "$_tf_file.taken.$$" 2>/dev/null || return 0

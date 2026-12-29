@@ -63,7 +63,13 @@ export const ADMIN_NAME_COLUMNS = {
   ipo_reviews: ['moderated_by'],
 };
 /** Free text an admin typed: not copied. */
-export const ADMIN_NOTE_COLUMNS = { field_protection_metadata: ['edit_note'], data_conflicts: ['admin_note'] };
+export const ADMIN_NOTE_COLUMNS = {
+  ipos: ['hidden_reason'],
+  field_protection_metadata: ['edit_note'],
+  data_conflicts: ['admin_note'],
+  field_source_overrides: ['reason'],
+  ipo_field_overrides: ['reason'],
+};
 
 const BATCH_BYTES = 4 * 1024 * 1024;
 const q = (name) => `"${name.replaceAll('"', '""')}"`;
@@ -126,7 +132,7 @@ export function loadOrder(tables, fks) {
 /** One jsonb text per row into <dir>/<table>.ndjson. jsonb text holds no raw newline, and JS never parses it. */
 async function exportTable(client, dir, table, cols, adminWords) {
   const select = cols.map((c) => {
-    if (ADMIN_NOTE_COLUMNS[table]?.includes(c.c) && adminWords) return c.nullable ? `NULL AS ${q(c.c)}` : `'' AS ${q(c.c)}`;
+    if (ADMIN_NOTE_COLUMNS[table]?.includes(c.c) && adminWords) return c.nullable ? `NULL AS ${q(c.c)}` : `'not copied' AS ${q(c.c)}`;
     if (ADMIN_NAME_COLUMNS[table]?.includes(c.c) && adminWords?.length) {
       const hit = `lower(${q(c.c)}::text) = ANY($1::text[])`;
       const to = c.type === 'uuid' ? (c.nullable ? 'NULL' : `'00000000-0000-0000-0000-000000000000'::uuid`) : `'admin'`;
@@ -182,10 +188,12 @@ async function setSequences(client, table, cols) {
 }
 
 /**
- * Replaces the test site's rows with the files in `dir`, inside one transaction. `keep` = tables whose current rows
- * stay (copy); restore passes [] because the backup holds them too.
+ * Replaces the test site's rows with the files in `dir`, inside one transaction. The KEEP tables' CURRENT rows stay,
+ * in a copy and in a restore. `fromBackup` (restore): a kept row also gets back the IPO link it had before the copy,
+ * and a row the copy had to drop returns.
  */
-async function load(client, dir, keep, log) {
+async function load(client, dir, { fromBackup = false }, log) {
+  const keep = KEEP_TABLES;
   const columns = await columnsOf(client);
   const fks = await foreignKeys(client);
   const tables = ALL_WRITTEN.filter((t) => columns.has(t));
@@ -226,7 +234,10 @@ async function load(client, dir, keep, log) {
 
     for (const t of order.filter((k) => keep.includes(k))) {
       let dropped = 0;
-      for (const f of fks.filter((x) => x.child === t && x.parent === 'ipos')) {
+      const links = fks.filter((x) => x.child === t && x.parent === 'ipos');
+      if (fromBackup && links.length && existsSync(join(dir, `${t}.ndjson`))) await relink(client, dir, t, columns.get(t), links);
+      const current = await count(client, `keep_${t}`);
+      for (const f of links) {
         const tmp = q(`keep_${t}`);
         const missing = `${tmp}.${q(f.col)} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ipos n WHERE n.id = ${tmp}.${q(f.col)})`;
         await client.query(`UPDATE ${tmp} SET ${q(f.col)} = n.id FROM old_ipos o JOIN ipos n ON n.slug = o.slug WHERE ${missing} AND o.id = ${tmp}.${q(f.col)}`);
@@ -236,7 +247,7 @@ async function load(client, dir, keep, log) {
       const list = [...columns.get(t).keys()].map(q).join(', ');
       await client.query(`INSERT INTO ${q(t)} (${list}) OVERRIDING SYSTEM VALUE SELECT ${list} FROM ${q(`keep_${t}`)}`);
       const after = await count(client, t);
-      if (after !== before.get(t) - dropped) throw new Error(`${t}: kept ${before.get(t)} rows but ${after} stored`);
+      if (after !== current - dropped) throw new Error(`${t}: kept ${current} rows but ${after} stored`);
       report.push({ table: t, before: before.get(t), after, note: dropped ? `test-site rows kept; ${dropped} dropped (their IPO is not on live)` : 'test-site rows kept' });
     }
     await client.query('COMMIT');
@@ -246,6 +257,29 @@ async function load(client, dir, keep, log) {
   }
   for (const r of report) log(`TABLE ${r.table} before=${r.before} after=${r.after}${r.note ? ` (${r.note})` : ''}`);
   return report;
+}
+
+/** Puts the backup's IPO links back on the kept rows (matched by primary key) and re-adds rows the copy dropped. */
+async function relink(client, dir, t, cols, links) {
+  const { rows } = await client.query(
+    `SELECT a.attname AS c FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+      WHERE i.indrelid = $1::regclass AND i.indisprimary`,
+    [t],
+  );
+  if (!rows.length) return;
+  const file = join(dir, `${t}.ndjson`);
+  const was = q(`was_${t}`);
+  const tmp = q(`keep_${t}`);
+  await client.query(`CREATE TEMP TABLE ${was} (LIKE ${q(t)} INCLUDING DEFAULTS) ON COMMIT DROP`);
+  await insertFile(client, file, t, was, await fileColumns(file, cols));
+  const same = rows.map((r) => `${tmp}.${q(r.c)} = w.${q(r.c)}`).join(' AND ');
+  for (const f of links) {
+    await client.query(`UPDATE ${tmp} SET ${q(f.col)} = w.${q(f.col)} FROM ${was} w WHERE ${same} AND w.${q(f.col)} IS NOT NULL`);
+  }
+  // Only a table whose link cannot be empty ever loses a row in a copy.
+  if (links.some((f) => !cols.get(f.col).nullable)) {
+    await client.query(`INSERT INTO ${tmp} SELECT * FROM ${was} w WHERE NOT EXISTS (SELECT 1 FROM ${tmp} WHERE ${same})`);
+  }
 }
 
 /** The columns a file carries that the test site also has. */
@@ -304,7 +338,7 @@ export async function copy({ Client, liveUrl, testUrl, workDir, log = console.lo
     await exportAll(live, exported, shared, liveColumns, { has: (t, c) => testColumns.get(t).has(c) }, words, log);
     await live.query('ROLLBACK');
 
-    await load(test, exported, KEEP_TABLES, log);
+    await load(test, exported, {}, log);
     log('COPY_VERDICT=DONE');
     return 0;
   } finally {
@@ -320,7 +354,7 @@ export async function restore({ Client, testUrl, backupDir, log = console.log })
   try {
     await test.connect();
     await assertDatabase(test, TEST_DB, 'target');
-    await load(test, backupDir, [], log);
+    await load(test, backupDir, { fromBackup: true }, log);
     log('COPY_VERDICT=RESTORED');
     return 0;
   } finally {
