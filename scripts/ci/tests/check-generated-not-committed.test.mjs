@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { committed, GENERATED } from '../check-generated-not-committed.mjs';
+import { committed, emptyReadIsReal, GENERATED } from '../check-generated-not-committed.mjs';
 import { GATE_FILES } from '../review-tiers.mjs';
 
 const read = (p) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8');
@@ -16,4 +16,11 @@ test('both files are ignored by git, the required check runs this, and changing 
   for (const f of GENERATED) assert.ok(ignored.includes(f), f);
   assert.match(read('.github/workflows/review-gate.yml'), /node scripts\/ci\/check-generated-not-committed\.mjs/);
   assert.ok(GATE_FILES.includes('scripts/ci/check-generated-not-committed.mjs'));
+});
+
+test('an empty file list passes only when GitHub also counts no changed file (join PR 2454)', () => {
+  assert.equal(emptyReadIsReal([], 0), true);
+  assert.equal(emptyReadIsReal([], 3), false);
+  assert.equal(emptyReadIsReal([], NaN), false);
+  assert.equal(emptyReadIsReal([{ status: 'added', filename: 'a' }], 1), true);
 });
