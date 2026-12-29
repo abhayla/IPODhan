@@ -4,7 +4,8 @@
  * maker's shares. It reads and reports only: it writes no IPO value and never fails the data run.
  *
  * A blank has a reason only when the issue does not have that category, or an admin holds the IPO (D101:
- * the reason is proven for that IPO). A figure the write rules could not prove is reported.
+ * the reason is proven for that IPO). A BSE SME NII the write rules left blank because they could not prove
+ * it (OD-277) is reported in its own group. A category is reported again only when its state changes.
  */
 import { sql } from 'drizzle-orm';
 import { db, getRedisClient, createFieldProtectionService } from '@ipodhan/shared';
@@ -18,7 +19,7 @@ import { istMinuteOfDay, redisDigestStore, ADMIN_DIGEST_TIME_IST_MINUTES, type R
 
 /** D177: only IPOs closed within this many days are checked. */
 export const SME_CHECK_WINDOW_DAYS = 7;
-/** Longer than the window, so a finding is never reported twice. */
+/** Longer than the window, so an unchanged finding is never reported twice. */
 const REPORTED_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export interface SmeCheckIpo {
@@ -44,8 +45,9 @@ export interface SmeCategoryCheckDeps {
   /** A Chittorgarh-filled NII already leaves the market maker out (OD-319). */
   niiFromChittorgarh(ipoId: string, snapshotId: string): Promise<boolean>;
   isProtected(ipoId: string): Promise<boolean>;
-  wasReported(key: string): Promise<boolean>;
-  markReported(key: string): Promise<void>;
+  /** The state of this category when last reported; '' or null = nothing wrong then. */
+  lastState(key: string): Promise<string | null>;
+  saveState(key: string, state: string): Promise<void>;
   record(event: RecordedAdminEvent): Promise<void>;
 }
 
@@ -61,10 +63,15 @@ function hasCategory(times: string, ipo: SmeCheckIpo, offered: number): boolean 
   return times === 'niiSubscription' || times === 'retailSubscription';
 }
 
+const isBlank = (reading: ShownReading, [times, offered, bid]: readonly [string, string, string]): boolean => {
+  const value = reading[times];
+  return value === null || value === undefined || value === '' || isUnstatedZero(value, reading[offered], reading[bid]);
+};
+
 function countsMarketMaker(ipo: SmeCheckIpo, reading: ShownReading): boolean {
   if (reading.scope === 'BSE_ONLY') {
     const plan = planStoredSmeNii({ ...reading, timestamp: reading.timestamp.toISOString() }, ipo);
-    if (plan.verdict === 'RECALCULATED' || (plan.verdict === 'BLANKED' && reading.niiSubscription !== null)) return true;
+    if (plan.verdict === 'RECALCULATED' || plan.verdict === 'BLANKED') return true;
   }
   const { niiReserved, marketMakerShares } = ipo;
   return !!niiReserved && !!marketMakerShares && Number(reading.niiSharesOffered) === niiReserved + marketMakerShares;
@@ -73,16 +80,23 @@ function countsMarketMaker(ipo: SmeCheckIpo, reading: ShownReading): boolean {
 export function judgeSmeCategories(ipo: SmeCheckIpo, reading: ShownReading | null, niiFromChittorgarh: boolean): Finding[] {
   if (!reading) return [blankFinding('totalSubscription', 'no subscription figures at all after closing')];
   const findings: Finding[] = [];
-  for (const [times, offeredKey, bidKey] of SUBSCRIPTION_CATEGORY_KEYS) {
-    const value = reading[times];
-    const blank = value === null || value === undefined || value === '' || isUnstatedZero(value, reading[offeredKey], reading[bidKey]);
-    if (blank && hasCategory(times, ipo, Number(reading[offeredKey] ?? 0))) findings.push(blankFinding(times, `${times} is blank`));
+  for (const keys of SUBSCRIPTION_CATEGORY_KEYS) {
+    const [times, offeredKey] = keys;
+    if (!isBlank(reading, keys) || !hasCategory(times, ipo, Number(reading[offeredKey] ?? 0))) continue;
+    // Other categories were read, so this NII is the write rule's blank and not a missing reading.
+    const onPurpose = times === 'niiSubscription' && reading.scope === 'BSE_ONLY' && SUBSCRIPTION_CATEGORY_KEYS.some((other) => !isBlank(reading, other));
+    findings.push(onPurpose
+      ? { type: 'sme-category-not-proven', field: `subscriptions.${times}`, detail: 'NII left blank: the market maker could not be taken out (OD-277)' }
+      : blankFinding(times, `${times} is blank`));
   }
-  if (!niiFromChittorgarh && countsMarketMaker(ipo, reading)) {
+  const nii = SUBSCRIPTION_CATEGORY_KEYS.find(([times]) => times === 'niiSubscription')!;
+  if (!niiFromChittorgarh && !isBlank(reading, nii) && countsMarketMaker(ipo, reading)) {
     findings.push({ type: 'sme-nii-market-maker', field: 'subscriptions.niiSubscription', detail: `NII ${reading.niiSubscription} on ${reading.niiSharesOffered} shares, market maker ${ipo.marketMakerShares ?? 'not known'}` });
   }
   return findings;
 }
+
+const CHECKED_FIELDS = ['totalSubscription', ...SUBSCRIPTION_CATEGORY_KEYS.map(([times]) => times)].map((column) => `subscriptions.${column}`);
 
 const errorText = (error: unknown): string => {
   const cause = (error as { cause?: { message?: string } } | null)?.cause?.message;
@@ -105,12 +119,17 @@ export async function runSmeCategoryCheck(deps: SmeCategoryCheckDeps, now: Date)
       if (await deps.isProtected(ipo.ipoId)) continue;
       const reading = await deps.shownReading(ipo.ipoId);
       const fromChittorgarh = !!reading && (await deps.niiFromChittorgarh(ipo.ipoId, reading.id));
-      for (const finding of judgeSmeCategories(ipo, reading, fromChittorgarh)) {
-        const key = `sme-category-check:${finding.type}:${ipo.ipoId}:${finding.field}`;
-        if (await deps.wasReported(key)) continue;
-        await deps.record({ ...finding, at: now.toISOString(), ipoId: ipo.ipoId, slug: ipo.slug, companyName: ipo.companyName, status: ipo.status });
-        await deps.markReported(key);
-        reported++;
+      const findings = judgeSmeCategories(ipo, reading, fromChittorgarh);
+      for (const field of CHECKED_FIELDS) {
+        const finding = findings.find((f) => f.field === field);
+        const state = finding?.type ?? '';
+        const key = `sme-category-state:${ipo.ipoId}:${field}`;
+        if (((await deps.lastState(key)) ?? '') === state) continue;
+        if (finding) {
+          await deps.record({ ...finding, at: now.toISOString(), ipoId: ipo.ipoId, slug: ipo.slug, companyName: ipo.companyName, status: ipo.status });
+          reported++;
+        }
+        await deps.saveState(key, state);
       }
     } catch (error) {
       logger.warn({ slug: ipo.slug, reason: errorText(error) }, 'SME category check: IPO not checked (non-fatal)');
@@ -147,8 +166,8 @@ function productionDeps(): SmeCategoryCheckDeps {
       return (res as unknown as { rows: unknown[] }).rows.length > 0;
     },
     isProtected: (ipoId) => isSubscriptionWriteProtected(protection, ipoId),
-    wasReported: async (key) => (await redis.exists(`${env}:${key}`)) > 0,
-    markReported: async (key) => void (await redis.set(`${env}:${key}`, '1', 'EX', REPORTED_TTL_SECONDS)),
+    lastState: (key) => redis.get(`${env}:${key}`),
+    saveState: async (key, state) => void (await redis.set(`${env}:${key}`, state, 'EX', REPORTED_TTL_SECONDS)),
     record: store.record,
   };
 }

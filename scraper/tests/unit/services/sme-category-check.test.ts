@@ -49,14 +49,14 @@ const withMaker = () => right({ niiSharesOffered: 500, niiSharesBid: 1300, niiSu
 
 function harness(ipos: SmeCheckIpo[], reading: unknown, over: Partial<SmeCategoryCheckDeps> = {}) {
   const events: RecordedAdminEvent[] = [];
-  const reported = new Set<string>();
+  const states = new Map<string, string>();
   const deps: SmeCategoryCheckDeps = {
     loadClosed: vi.fn(async () => ipos),
     shownReading: async () => reading as never,
     niiFromChittorgarh: async () => false,
     isProtected: async () => false,
-    wasReported: async (k) => reported.has(k),
-    markReported: async (k) => void reported.add(k),
+    lastState: async (k) => states.get(k) ?? null,
+    saveState: async (k, v) => void states.set(k, v),
     record: async (e) => void events.push(e),
     ...over,
   };
@@ -89,8 +89,8 @@ describe('runSmeCategoryCheck', () => {
     await runSmeCategoryCheck(h.deps, NOW);
     await runSmeCategoryCheck(h.deps, NOW);
     expect(found(h.events)).toEqual([
-      'sme-category-blank:subscriptions.retailSubscription',
       'sme-nii-market-maker:subscriptions.niiSubscription',
+      'sme-category-blank:subscriptions.retailSubscription',
     ]);
   });
 
@@ -155,6 +155,33 @@ describe('runSmeCategoryCheck', () => {
     expect(events.map((e) => e.slug)).toEqual(['apar', 'neptune']);
     const broken = harness([], null, { loadClosed: async () => { throw new Error('db down'); } });
     await expect(runSmeCategoryCheck(broken.deps, NOW)).resolves.toBeUndefined();
+  });
+
+  it('lists a BSE SME NII the write rules left blank in its own group, apart from blanks and wrong figures', async () => {
+    const h = harness([ipo()], right({ niiSubscription: null, niiSharesOffered: null, niiSharesBid: null }));
+    await runSmeCategoryCheck(h.deps, NOW);
+    expect(found(h.events)).toEqual(['sme-category-not-proven:subscriptions.niiSubscription']);
+    const { body } = buildAdminDigest([], h.events, { env: 'staging', day: '2026-12-30' });
+    expect(body).toContain('Category blank on purpose, not proven (subscriptions.niiSubscription)');
+  });
+
+  it('reports a category again only when its state changes', async () => {
+    let reading: Record<string, unknown> = right({ retailSubscription: null });
+    const h = harness([ipo()], null, { shownReading: async () => reading as never });
+    const later = (day: number) => new Date(NOW.getTime() + day * 86_400_000);
+    await runSmeCategoryCheck(h.deps, NOW);
+    await runSmeCategoryCheck(h.deps, later(1));
+    reading = right();
+    await runSmeCategoryCheck(h.deps, later(2));
+    reading = right({ retailSubscription: null });
+    await runSmeCategoryCheck(h.deps, later(3));
+    reading = withMaker();
+    await runSmeCategoryCheck(h.deps, later(4));
+    expect(found(h.events)).toEqual([
+      'sme-category-blank:subscriptions.retailSubscription',
+      'sme-category-blank:subscriptions.retailSubscription',
+      'sme-nii-market-maker:subscriptions.niiSubscription',
+    ]);
   });
 
   it('shows both findings in the digest in plain words', async () => {
