@@ -1291,3 +1291,12 @@ gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
   an older waiting one.
 - `-f shadow=true` starts nothing: it reads the pre-flight, comparison and audit runs the release already made and
   says "would be GO-READY / NOT-READY". Use it to compare with a release run by hand.
+
+## Skip or fail one job once on the test site
+
+Workflow `staging-test-fault.yml` (manual, test site only; requirements 1.7, 1.14, 1.15).
+
+- `action=skip` or `fail` with a job: the NEXT scheduled run of that job on the test site is skipped, or fails, once.
+  Unused after 26 h it expires. `clear` removes it, `status` shows what waits.
+- **A release holds the test site:** run `action=hold` with a note when the release takes the test site, `action=lift`
+  when it is live or stopped. While held, waiting faults are removed and new ones refused. Nothing sets it by itself.

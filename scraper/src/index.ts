@@ -95,6 +95,7 @@ import {
 } from './scheduler/closed-ipo-job.js';
 import { writeFieldSourcesSnapshot } from './scheduler/closed-ipo-snapshot.js';
 import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './scheduler/opening-day-check.js';
+import { openingDaySkipReason, markOpeningDayDone } from './scheduler/opening-day-repeat.js';
 import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorder } from './scheduler/opening-day-discovery.js';
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
 import { isLiveDatesWindowIST } from './scheduler/live-dates-status.js';
@@ -157,6 +158,8 @@ import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
+import { sweepFailedJobs, jobFailureDigestLines } from './services/job-failure-alerts.js';
+import { startJobRun, endJobRun, noteJobSkipped, noteJobFailure, recordJobRun } from './services/job-run-record.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
@@ -561,6 +564,7 @@ async function runLiveFiguresJob(): Promise<number> {
     // cycle still fetches every source on every wake. A second
     // job doing the same would double every live fetch, so this one stands down.
     logger.info('Live-figures job: ENABLE_DUE_STEP_SCHEDULER is off — the legacy data cycle owns every source; nothing to do');
+    noteJobSkipped('switched off (ENABLE_DUE_STEP_SCHEDULER)');
     return 0;
   }
 
@@ -571,6 +575,7 @@ async function runLiveFiguresJob(): Promise<number> {
       { lockResource: LIVE_LOCK_RESOURCE },
       'Live-figures job: previous live run still holds scraper:live (a live run is a few HTTP reads, so it is stuck) — skipping this occurrence, exit 0'
     );
+    noteJobSkipped('scraper:live held');
     return 0;
   }
   logger.info(
@@ -601,6 +606,7 @@ async function runLiveFiguresJob(): Promise<number> {
     const exitCode = errors.length > 0 ? 1 : 130;
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseLiveLock(), { timeoutMs: releaseTimeoutMs, label: 'live lock release' })
+      .then(() => endJobRun(exitCode))
       .then(() => finishRunOnSignal())
       .finally(() => process.exit(exitCode));
   };
@@ -713,6 +719,7 @@ async function runLiveFiguresJob(): Promise<number> {
 
   if (errors.length > 0) {
     logger.error({ errors }, 'Live-figures job completed with errors');
+    noteJobFailure(errors.join('; '));
     return 1;
   }
   logger.info('Live-figures job completed successfully');
@@ -764,6 +771,7 @@ async function runClosedIpoWake(): Promise<number> {
   // A disabled closed wake must never make a data wake skip.
   if (!FEATURE_FLAGS.ENABLE_CLOSED_IPO_JOB) {
     logger.info('closed-IPO job disabled (ENABLE_CLOSED_IPO_JOB=false)');
+    noteJobSkipped('switched off (ENABLE_CLOSED_IPO_JOB)');
     return 0;
   }
 
@@ -789,6 +797,7 @@ async function runClosedIpoWake(): Promise<number> {
       { lockResource: CYCLE_LOCK_RESOURCE, holderStartedAt },
       `closed-IPO job skipped: heavy lock held since ${holderStartedAt}`
     );
+    noteJobSkipped('heavy lock held');
     return 0;
   }
 
@@ -811,6 +820,7 @@ async function runClosedIpoWake(): Promise<number> {
     logger.warn({ signal }, 'Closed-IPO job: signal received — releasing scraper:cycle before exit');
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseCycleLockForClosedJob(), { timeoutMs: releaseTimeoutMs, label: 'closed-IPO cycle lock release' })
+      .then(() => endJobRun(130))
       .then(() => finishRunOnSignal())
       .finally(() => process.exit(130));
   };
@@ -843,6 +853,7 @@ async function runClosedIpoWake(): Promise<number> {
         { lastRunAt: lastRunAt?.toISOString() ?? 'never' },
         'closed-IPO job already ran tonight — 22:00 IST boundary already served'
       );
+      noteJobSkipped('already ran tonight');
       return 0;
     }
 
@@ -886,6 +897,7 @@ async function runClosedIpoWake(): Promise<number> {
         { error: error instanceof Error ? error.message : String(error) },
         'Closed-IPO job failed (non-fatal)'
       );
+      noteJobFailure(error instanceof Error ? error.message : String(error));
       exitCode = 1;
     }
   } finally {
@@ -918,6 +930,13 @@ async function runClosedIpoWake(): Promise<number> {
 async function runOpeningDayCheckWake(): Promise<number> {
   const now = new Date();
   const redis = getRedisClient();
+  // Requirement 1.7: a repeat wake after success, or at/after 14:00, takes no lock.
+  const skip = await openingDaySkipReason(redis, istDayIso(now), now);
+  if (skip) {
+    logger.info({ reason: skip }, 'Opening-day check: nothing to do');
+    noteJobSkipped(skip);
+    return 0;
+  }
   const lock = new DistributedLock(redis);
   const lockResult = await lock.acquire(CYCLE_LOCK_RESOURCE, { ttl: CYCLE_LOCK_TTL_MS });
 
@@ -932,6 +951,7 @@ async function runOpeningDayCheckWake(): Promise<number> {
       { lockResource: CYCLE_LOCK_RESOURCE },
       'opening-day check skipped: heavy lock held (start time unknown)'
     );
+    noteJobSkipped('heavy lock held');
     return 0;
   }
 
@@ -954,6 +974,7 @@ async function runOpeningDayCheckWake(): Promise<number> {
     logger.warn({ signal }, 'Opening-day check: signal received — releasing scraper:cycle before exit');
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseCycleLockForOpeningCheck(), { timeoutMs: releaseTimeoutMs, label: 'opening-day check cycle lock release' })
+      .then(() => endJobRun(130))
       .then(() => finishRunOnSignal())
       .finally(() => process.exit(130));
   };
@@ -1047,12 +1068,17 @@ async function runOpeningDayCheckWake(): Promise<number> {
         'Opening-day check: run complete'
       );
     }
-    if (failures.length > 0) exitCode = 1;
+    if (failures.length > 0) {
+      noteJobFailure(JSON.stringify(failures));
+      exitCode = 1;
+    }
+    if (await markOpeningDayDone(redis, summary)) logger.info({ todayIst: summary.todayIso }, 'Opening-day check: done for the day');
   } catch (error) {
     logger.error(
       { error: error instanceof Error ? error.message : String(error) },
       'Opening-day check failed (non-fatal)'
     );
+    noteJobFailure(error instanceof Error ? error.message : String(error));
     exitCode = 1;
   } finally {
     process.removeListener('SIGTERM', onSignal);
@@ -1777,6 +1803,8 @@ export async function main() {
       return;
     }
     const job = jobArg as ScraperJob;
+    // Requirement 1.13. A manual single-source run is not the scheduled data job.
+    if (job !== 'data' || source === 'all') startJobRun(job);
 
     // T-340: refuse to start a --source=all cycle without the env the
     // post-scrape steps need — see assertRequiredEnvForCycle's doc comment.
@@ -1840,6 +1868,9 @@ export async function main() {
     // returns here and never reaches the data cycle's lock, steps or post-steps.
     if (job === 'live') {
       const liveExitCode = await runLiveFiguresJob();
+      await endJobRun(liveExitCode);
+      // Requirement 1.15: the live wake also looks, so a dead data job is noticed.
+      await raceWithTimeout(() => sweepFailedJobs(), { timeoutMs: 20_000, label: 'job sweep from the live wake' });
       await finishRun();
       process.exit(liveExitCode);
       return;
@@ -1853,6 +1884,7 @@ export async function main() {
     if (job === 'closed') {
       const closedExitCode = await runClosedIpoWake();
       await runLinkedFinalDocWake(); // OD-344, after scraper:cycle is released
+      await endJobRun(closedExitCode);
       await finishRun();
       process.exit(closedExitCode);
       return;
@@ -1864,6 +1896,7 @@ export async function main() {
     // steps or post-steps.
     if (job === 'opening') {
       const openingExitCode = await runOpeningDayCheckWake();
+      await endJobRun(openingExitCode);
       await finishRun();
       process.exit(openingExitCode);
       return;
@@ -1874,6 +1907,7 @@ export async function main() {
     // price columns and its own row state, and returns here.
     if (job === 'price') {
       const priceExitCode = await runPostListingPriceWake();
+      await endJobRun(priceExitCode);
       await finishRun();
       process.exit(priceExitCode);
       return;
@@ -1891,6 +1925,8 @@ export async function main() {
       const lockResult = await lock.acquire(CYCLE_LOCK_RESOURCE, { ttl: CYCLE_LOCK_TTL_MS });
       if (!lockResult.acquired) {
         logger.warn('Due-step cycle: previous cycle still running (scraper:cycle Redis lock held) — exiting 0 without doing anything');
+        noteJobSkipped('previous cycle still holds scraper:cycle');
+        await endJobRun(0);
         process.exit(0);
       }
       cycleLock = { lock, token: lockResult.token };
@@ -1958,7 +1994,7 @@ export async function main() {
         void raceWithTimeout(
           () => releaseHeldLocks().then(() => releaseCycleLock()),
           { timeoutMs: releaseTimeoutMs, label: 'lock release' }
-        ).then(() => finishRunOnSignal()).finally(() => process.exit(exitCode));
+        ).then(() => endJobRun(exitCode)).then(() => finishRunOnSignal()).finally(() => process.exit(exitCode));
       };
       process.once('SIGTERM', onSignal);
       process.once('SIGINT', onSignal);
@@ -2171,6 +2207,7 @@ export async function main() {
       logger.info('Scraper completed successfully');
       await flushOwnerNotify();
       await releaseCycleLock();
+      await endJobRun(0);
       await finishShadowRun();
       await flushOwnerNotify();
       process.exit(0);
@@ -2181,6 +2218,8 @@ export async function main() {
       }
       await flushOwnerNotify();
       await releaseCycleLock();
+      noteJobFailure(combinedResult.errors.join('; '));
+      await endJobRun(1);
       await finishShadowRun();
       await flushOwnerNotify();
       process.exit(1);
@@ -2193,6 +2232,8 @@ export async function main() {
     );
     await flushOwnerNotify();
     await releaseCycleLock();
+    noteJobFailure(error instanceof Error ? error.message : String(error));
+    await endJobRun(1);
     await finishShadowRun();
     await flushOwnerNotify();
     process.exit(1);
@@ -2244,7 +2285,8 @@ async function triggerStatusUpdate(): Promise<StepResult> {
     const now = new Date();
     if (await isCatchUpCadenceDue(redis, WITHDRAWAL_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
       // Once a day; a run that could not read a list or judge a row is tried again on the next wake.
-      const read = await runWithdrawalJob();
+      const read = await recordJobRun('withdrawal', () => runWithdrawalJob(), (r) =>
+        !r.listsRead ? 'an exchange list was not read' : r.failed.length > 0 ? `not judged: ${r.failed.join(', ')}` : null);
       if (read.listsRead && read.failed.length === 0) await markCatchUpCadenceRan(redis, WITHDRAWAL_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
     }
   } catch (error) {
@@ -2816,7 +2858,9 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const loadAudit = dbAuditEventsLoader(db as unknown as Parameters<typeof dbAuditEventsLoader>[0]);
   const lastSent = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], digestLastSentKey(env));
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
+  await sweepFailedJobs();
   const r = await runAdminDigest({
+    loadJobFailureLines: jobFailureDigestLines,
     lastSentAt: lastSent.get,
     markSent: lastSent.set,
     env,

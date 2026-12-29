@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { sendOwnerAlert } from './owner-notify.js';
+import { hasConditionedPullStatement } from '../scrapers/bse-api-scraper.js';
 
 const PULL = /\b(?:postpon\w*|defer(?:s|red|ral|ment)?|reschedul\w*|withdr[ae]w\w*|cancel\w*|call(?:ed|ing)\s+off|abandon\w*)\b/i;
 const SUBJECT = /\b(?:issues?|ipo|offer(?:ing)?)\b/i;
@@ -43,7 +44,9 @@ export function unreadPullSentences(texts: readonly (string | null | undefined)[
     const sentences = text.replace(/\s+/g, ' ').replace(/\b(Ltd|Pvt|Co|No|Rs|Re)\./gi, '$1').split(/[.;|](?=\s|$)/);
     for (const raw of sentences) {
       const sentence = raw.trim();
-      if (!sentence || (CONDITIONAL.test(sentence) && !STATED_THEN_CONDITION.test(sentence))) continue;
+      if (!sentence) continue;
+      // Boilerplate with a condition is silent; a statement of the pull that hangs on one is not.
+      if (CONDITIONAL.test(sentence) && !STATED_THEN_CONDITION.test(sentence) && !hasConditionedPullStatement(sentence)) continue;
       const rest = NOT_THE_ISSUE.reduce((s, re) => s.replace(re, ' '), sentence);
       if (PULL.test(rest) && SUBJECT.test(sentence)) found.push(sentence);
     }

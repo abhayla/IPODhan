@@ -156,12 +156,12 @@ export async function checkPullNotice(
   }
   if (unstored) {
     await deps.alertUnwritten?.({ ipoId: target.id, companyName: target.companyName, ...unstored });
-    return unstored;
+  } else {
+    // Nothing was written: a text that names a pull in words we do not know tells the admin (open issues only).
+    if (nse) unread.push({ companyName: own.companyName, source: 'NSE', texts: [nse.companyName] });
+    if (target.status === 'OPEN') for (const u of unread) await reportUnreadNotice(u, deps.unreadNotice);
   }
-  // Nothing was written: a text that names a pull in words we do not know tells the admin (open issues only).
-  if (nse) unread.push({ companyName: own.companyName, source: 'NSE', texts: [nse.companyName] });
-  if (target.status === 'OPEN') for (const u of unread) await reportUnreadNotice(u, deps.unreadNotice);
   // A failed BSE read is never silent: the job's exit code carries it.
   if (bseError) throw new Error(`BSE record ${ipoNo} not read: ${errorText(bseError)}`, { cause: bseError });
-  return null;
+  return unstored;
 }

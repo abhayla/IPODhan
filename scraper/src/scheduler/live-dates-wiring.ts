@@ -66,6 +66,7 @@ async function matchesStored(ipoId: string, payload: OpeningDayPayload): Promise
   const name = strictIdentityCompanyName(payload.companyName);
   const pages = await db.select({ companyName: ipos.companyName }).from(ipos).where(and(eq(ipos.offeringType, 'IPO'), isNull(ipos.hiddenAt)));
   return recordCounts({
+    readFacts: () => bseListFacts(payload),
     payload,
     storedSymbol: row.symbol,
     keys: await findSourceKeysForIpo(db as never, ipoId),
@@ -138,7 +139,12 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
     readBseDetail: fetchBSEDetail,
     writeStatus: (source, payload, ipoId) =>
       write(source, payload, { fields: ['status'], mayWrite: (row) => row.id === ipoId, statedPullNotice: true }),
-    alertUnwritten: (notice) => alertUnwrittenNotice(notice, { send: sendOwnerAlert, ...redisClaims(redis as never) }),
+    alertUnwritten: (notice) => alertUnwrittenNotice(notice, {
+      send: sendOwnerAlert,
+      isClaimed: redisClaims(redis as never).isClaimed,
+      // Longer than any issue stays open, so one unsaved notice alerts once.
+      claim: async (key) => void (await redis.set(key, '1', 'EX', 2_592_000)),
+    }),
   };
   return {
     loadTargets: loadOpenTargets,
@@ -166,7 +172,6 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
       }
     },
     matches: (ipoId, payload) => matchesStored(ipoId, payload),
-    listFacts: bseListFacts,
     writeDates: (source, payload, ipoId, ownExchange) =>
       write(source, payload, { fields: LIVE_DATE_FIELDS, mayWrite: (row) => row.id === ipoId, exchangeDatesReplaceWebsite: true, exchangeDatesFromOwnExchange: ownExchange }),
     followStatus: createStatusFollower({

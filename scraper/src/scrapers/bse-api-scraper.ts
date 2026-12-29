@@ -215,7 +215,23 @@ export function classifyWithdrawalText(
   text: string | null | undefined,
   recordNames: readonly (string | null | undefined)[] = [],
 ): 'WITHDRAWN' | 'POSTPONED' | null {
-  if (!text) return null;
+  return readPullStatement(text, recordNames).status;
+}
+
+/** True when the text words a pull as the rules know it, but hangs it on a condition: no status, the admin looks. */
+export function hasConditionedPullStatement(text: string): boolean {
+  return readPullStatement(text, []).conditioned;
+}
+
+/** Anywhere in the statement's own sentence, one of these means the issue is not stated as pulled. */
+const CONDITION =
+  /\b(?:if|in\s+case|in\s+the\s+event|unless|when(?:ever)?|where(?!as\b)|should|subject\s+to|provided\s+(?:that|there|no|the\s+(?:minimum|exchange|company))|conditional|on\s+(?:the\s+)?condition|(?:as|so)\s+long\s+as|in\s+such\s+(?:an?\s+)?(?:cases?|events?))\b|,\s*provided\b/i;
+
+function readPullStatement(
+  text: string | null | undefined,
+  recordNames: readonly (string | null | undefined)[],
+): { status: 'WITHDRAWN' | 'POSTPONED' | null; conditioned: boolean } {
+  if (!text) return { status: null, conditioned: false };
   const t = text.replace(/\s+/g, ' ');
   // "the issues has been postponed" is BSE's own wording (IPO_NO 7698).
   const subject = String.raw`(?:public\s+)?(?:issue|(?<=\bthe\s)issues|ipo|offer|offering)`;
@@ -233,27 +249,40 @@ export function classifyWithdrawalText(
     String.raw`(?:(?:public\s+notice|notice|note)\s*(?:[:-]|for\b)\s*)?(?:(?:kindly|please)\s+note\s+that\s*,?\s*)?` +
     String.raw`(?:due\s+to\s+[^.;|,]{1,60},\s*)?(?:(?:the\s+)?company\s+has\s+informed\s+(?:the\s+(?:exchange|bse)\s+)?that\s*,?\s*)?` +
     String.raw`(?:as\s+informed\s+by\s+(?:the\s+)?company\s*,?\s*)?(?:mentioned\s+|the\s+(?:above\s+(?:mentioned\s+)?)?)?(?:initial\s+)?(?:sme\s+)?)`;
-  // Also after a comma or "only", and "the issue withdrawn bids" is about bids.
-  const unconditional = String.raw`(?!\s*,?\s*(?:only\s+)?(?:if|in\s+case|in\s+the\s+event|unless)\b|\s+(?:bids?|applications?)\b)`;
+  // "the issue withdrawn bids" is about bids.
+  const notBids = String.raw`(?!\s+(?:bids?|applications?)\b)`;
   const nounEnds = String.raw`(?=\s*(?:[.;|]|$))`;
   const decided = String.raw`company\s+has\s+decided\s+to\s+`;
   const theIssue = String.raw`\s+(?:the\s+)?${subject}(?=\s*(?:[.;|]|$)|\s+due\s+to\b)`;
   const withdrawn = new RegExp(
-    String.raw`${lead}(?:(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+(?:now\s+)?been\s+|is\s+|stands\s+)?withdrawn${unconditional})` +
+    String.raw`${lead}(?:(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+(?:now\s+)?been\s+|is\s+|stands\s+)?withdrawn${notBids})` +
       String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject}${nounEnds})|(?:${decided}withdraw${theIssue}))`,
     'gi',
   );
   const postponed = new RegExp(
-    String.raw`${lead}(?:(?:${subject}${ofCompany}\s+(?:has\s+(?:now\s+)?been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled)${unconditional})` +
+    String.raw`${lead}(?:(?:${subject}${ofCompany}\s+(?:has\s+(?:now\s+)?been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled)${notBids})` +
       String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject}${nounEnds})|(?:${decided}(?:postpone|defer)${theIssue}))`,
     'gi',
   );
   const own = recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0);
+  // Same length as `t`, so a match index holds: an abbreviation's dot does not end a sentence.
+  const flat = t.replace(/\b(Ltd|Pvt|Co|No|Rs|Re)\./gi, '$1 ');
+  let conditioned = false;
+  const isConditioned = (from: number, to: number): boolean => {
+    const before = flat.slice(0, from).split(/[.;|]/);
+    const after = flat.slice(to).split(/[.;|](?=\s|$)/)[0];
+    // A condition in the sentence before ("If ... . The issue is withdrawn in such cases.") counts too.
+    return (
+      /\b(?:if|in\s+case|in\s+the\s+event|unless)\b/i.test(before.at(-2) ?? '') ||
+      CONDITION.test(`${before.at(-1)}${flat.slice(from, to)}${after}`)
+    );
+  };
   const fires = (re: RegExp): boolean => {
     for (const m of t.matchAll(re)) {
-      // A condition in the sentence before ("If ... . The issue is withdrawn in such cases.") is not a statement.
-      const before = t.slice(0, m.index).replace(/\b(Ltd|Pvt|Co|No|Rs|Re)\./gi, '$1').split(/[.;|]/);
-      if (/\b(?:if|in\s+case|in\s+the\s+event|unless)\b/i.test(before.at(-2) ?? '')) continue;
+      if (isConditioned(m.index, m.index + m[0].length)) {
+        conditioned = true;
+        continue;
+      }
       const named = m[1];
       if (named === undefined) return true;
       const folded = foldCompanyIdentity(named);
@@ -262,9 +291,8 @@ export function classifyWithdrawalText(
     return false;
   };
   // Withdrawn wins: an issue that is both postponed and later withdrawn is dead.
-  if (fires(withdrawn)) return 'WITHDRAWN';
-  if (fires(postponed)) return 'POSTPONED';
-  return null;
+  const status = fires(withdrawn) ? 'WITHDRAWN' : fires(postponed) ? 'POSTPONED' : null;
+  return { status, conditioned };
 }
 
 /**
@@ -625,7 +653,13 @@ export function isBseIpoBoardRow(r: Pick<BSEListRow, 'IR_flag' | 'IR_FLAG_FULL'>
  */
 export async function fetchBSEBoard(): Promise<BSEListRow[]> {
   const listJson = await retryWithExponentialBackoff(
-    () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
+    async () => {
+      const json = await fetchBSEJson<unknown>('IPO_HomePageDetail/w');
+      // An answer with no list is a failed read, never "no IPOs": `asArray` would turn it into [].
+      const hasList = Array.isArray(json) || (!!json && typeof json === 'object' && Object.values(json).some(Array.isArray));
+      if (!hasList) throw new Error('BSE board answered with no list');
+      return json;
+    },
     3,
     1000
   );

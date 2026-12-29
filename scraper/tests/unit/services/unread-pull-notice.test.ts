@@ -143,3 +143,34 @@ describe('wordings the tester of PR 2439 found (made up)', () => {
     expect(unreadPullSentences([note])).toHaveLength(1);
   });
 });
+
+describe('every conditional wording of cases_from_tester changes no status and alerts once', () => {
+  it.each([
+    'The issue is withdrawn, if minimum subscription is not received.',
+    'If the minimum subscription is not received. The issue is withdrawn in such cases.',
+    'When the minimum subscription is not received. The issue is withdrawn in such cases.',
+    'The issue is withdrawn only if the minimum subscription is not received.',
+    'The issue is withdrawn when minimum subscription is not received.',
+    'The issue stands withdrawn when minimum subscription is not received.',
+    'The issue is withdrawn subject to approval of the exchange.',
+    'The issue is withdrawn, subject to approval of the exchange.',
+    'The issue has been withdrawn by the company subject to approval of the exchange.',
+    'The issue is withdrawn provided that no bids are received.',
+    'The issue is withdrawn, provided that no bids are received.',
+    'The issue is withdrawn, unless extended.',
+    'The issue stands withdrawn in case minimum subscription is not received.',
+    'The issue is postponed, if required.',
+    'The issue is postponed where the exchange so directs.',
+    'Kindly note that the issue is withdrawn if minimum subscription is not received.',
+    'The issue of Alpha Ltd. has been withdrawn subject to SEBI approval.',
+  ])('%s', (note) => {
+    expect(classifyWithdrawalText(note, ['Alpha Limited'])).toBeNull();
+    expect(unreadPullSentences([note])).toHaveLength(1);
+  });
+
+  it.each([
+    ['The issue has been withdrawn. Refunds are subject to bank processing.', 'WITHDRAWN'],
+    ['The issue has been withdrawn as per information provided by the company.', 'WITHDRAWN'],
+    ['Due to market conditions, the issue has been postponed. New dates will be announced when decided.', 'POSTPONED'],
+  ])('a condition elsewhere or no condition: %s', (note, status) => expect(classifyWithdrawalText(note)).toBe(status));
+});

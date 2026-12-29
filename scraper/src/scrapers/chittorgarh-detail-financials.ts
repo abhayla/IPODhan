@@ -166,6 +166,20 @@ function locateFinancialTable(html: string): FinancialTable {
   return { rows, periods: periods as Period[], factor: unit.factor, idx };
 }
 
+/**
+ * True when this per-year column is for a year the page will never print (requirement 1.16). The table holds
+ * the last three full years and only moves forward, so a year before the oldest of three is never added; with
+ * fewer than three full years, or no readable table, the year may still appear.
+ */
+export function isYearOlderThanChittorgarhTable(html: string, column: string): boolean {
+  const fy = column.match(/^(?:totalIncome|profit|ebitda)Fy(20\d{2})$/)?.[1];
+  if (!fy) return false;
+  const located = locateFinancialTable(html);
+  if (!('periods' in located)) return false;
+  const years = new Set(located.periods.map(fiscalYearOf).filter((y): y is number => y !== null));
+  return years.size >= FY_SLOTS.length && Number(fy) < Math.min(...years);
+}
+
 function readFinancialTable(html: string, out: Map<string, DetailRead>): void {
   const keys = [
     ...PER_FY_ROWS.flatMap(([p]) => FY_SLOTS.map((y) => `${p}Fy${y}`)),
