@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '@ipodhan/shared';
 import { scraperSteps } from '@ipodhan/shared/db/schema';
+import { alertFailedRun } from './job-failure-alerts.js';
 import { readWakeTrigger } from '../scheduler/wake-trigger.js';
 import logger from '../utils/logger.js';
 import { raceWithTimeout } from '../utils/race-with-timeout.js';
@@ -30,6 +31,7 @@ export interface JobRun {
   rowId: Promise<string | null>;
   skipped?: string;
   failure?: string;
+  remark?: string;
   ended: boolean;
 }
 
@@ -84,6 +86,7 @@ async function close(run: JobRun, status: EndStatus, reason: string | null): Pro
     },
     { timeoutMs: RECORD_TIMEOUT_MS, label: 'job run record' }
   );
+  if (status === 'failed') await alertFailedRun(run.name, trimmed);
 }
 
 /** Start the record of this process's job. Does not wait for the database. */
@@ -100,11 +103,16 @@ export function noteJobFailure(reason: string): void {
   if (current) current.failure = reason;
 }
 
+/** Something the run completed with but a reader of the record should see. */
+export function noteJobRemark(remark: string): void {
+  if (current) current.remark = remark;
+}
+
 /** End the current record from the process's exit code. A second call does nothing. */
 export async function endJobRun(exitCode: number): Promise<void> {
   const run = current;
   if (!run) return;
-  if (exitCode === 0) return close(run, run.skipped ? 'skipped' : 'ok', run.skipped ?? null);
+  if (exitCode === 0) return close(run, run.skipped ? 'skipped' : 'ok', run.skipped ?? run.remark ?? null);
   const fallback = exitCode === SIGNAL_EXIT_CODE ? 'stopped by a signal' : `exit code ${exitCode}`;
   return close(run, 'failed', run.failure || fallback);
 }

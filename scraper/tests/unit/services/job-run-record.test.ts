@@ -28,6 +28,11 @@ vi.mock('@ipodhan/shared', () => ({
   },
 }));
 
+const alerted: Array<[string, string | null]> = [];
+vi.mock('../../../src/services/job-failure-alerts.js', () => ({
+  alertFailedRun: async (job: string, reason: string | null) => void alerted.push([job, reason]),
+}));
+
 import { startJobRun, endJobRun, noteJobSkipped, noteJobFailure, recordJobRun } from '../../../src/services/job-run-record.js';
 
 describe('job run record (requirement 1.13)', () => {

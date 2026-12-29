@@ -1,0 +1,191 @@
+/**
+ * Workflow 1 requirement 1.14 (D215): a failed job alerts the owner the same day, once per job per IST
+ * day, when open or upcoming IPOs are affected. Every other job failure is a line in the 09:00 digest.
+ *
+ * Two callers: the job-run record when a run ends failed (at once), and the data wake before the digest
+ * (`sweepFailedJobs`, which also catches a dead process and retries an alert the Notifier refused).
+ * Notifier only (OD-112). Nothing here ever throws into a job.
+ */
+import { and, gte, inArray, like, sql } from 'drizzle-orm';
+import { db, getRedisClient } from '@ipodhan/shared';
+import { scraperSteps } from '@ipodhan/shared/db/schema';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { logger } from '../utils/logger.js';
+import { raceWithTimeout } from '../utils/race-with-timeout.js';
+import { redisClaims } from './live-slot-miss-monitor.js';
+import { sendOwnerAlert } from './owner-notify.js';
+
+const JOB_PREFIX = 'job:';
+const HOUR_MS = 3_600_000;
+/** A run still 'running' after this has died (the wake ceiling, job-run-record.ts). */
+const DEAD_RUN_AFTER_MS = 2 * HOUR_MS;
+const SWEEP_LOOKBACK_MS = 24 * HOUR_MS;
+const ALERT_TIMEOUT_MS = 4000;
+const MAX_REASON_CHARS = 200;
+
+const JOB_NAMES: Record<string, string> = {
+  data: 'Data job',
+  live: 'Live figures job',
+  opening: 'Opening-day check',
+  closed: 'Closed IPO job',
+  price: 'Price after listing job',
+  withdrawal: 'Withdrawn IPO check',
+};
+
+/** The jobs whose work is open or upcoming IPOs. The others work only on closed or listed ones. */
+const CURRENT_IPO_JOBS: ReadonlySet<string> = new Set(['data', 'live', 'opening']);
+
+export interface JobFailure {
+  job: string;
+  /** When the run failed. */
+  at: Date;
+  reason: string | null;
+}
+
+export interface JobFailureDeps {
+  env: string;
+  now?: Date;
+  isClaimed(key: string): Promise<boolean>;
+  claim(key: string): Promise<void>;
+  send: typeof sendOwnerAlert;
+  hasCurrentIpos(): Promise<boolean>;
+  loadFailures(since: Date): Promise<JobFailure[]>;
+}
+
+export type JobFailureOutcome = 'sent' | 'already-sent' | 'digest' | 'unsent';
+
+export const jobFailureKey = (env: string, job: string, at: Date): string => `job-fail:${env}:${job}:${istDayIso(at)}`;
+
+const jobName = (job: string): string => JOB_NAMES[job] ?? `${job} job`;
+
+const istTime = (at: Date): string =>
+  `${at.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} IST`;
+
+function plainReason(reason: string | null): string {
+  if (!reason) return 'no reason recorded';
+  const exit = /^exit code (\d+)$/.exec(reason);
+  const text = exit ? `the job ended with an error (exit code ${exit[1]})` : reason.replace(/\s+/g, ' ');
+  return text.length > MAX_REASON_CHARS ? `${text.slice(0, MAX_REASON_CHARS)}...` : text;
+}
+
+const errorText = (error: unknown): string => {
+  const cause = (error as { cause?: { message?: string } } | null)?.cause?.message;
+  const message = error instanceof Error ? error.message : String(error);
+  return cause ? `${message} (${cause})` : message;
+};
+
+export function failureFromRow(
+  row: { step: string; status: string; reason: string | null; durationMs: number; createdAt: Date },
+  now: Date
+): JobFailure | null {
+  const job = row.step.slice(JOB_PREFIX.length);
+  if (row.status === 'failed') return { job, at: new Date(row.createdAt.getTime() + row.durationMs), reason: row.reason };
+  const deadAt = new Date(row.createdAt.getTime() + DEAD_RUN_AFTER_MS);
+  if (row.status !== 'running' || deadAt > now) return null;
+  return { job, at: deadAt, reason: 'the job did not finish (its process stopped)' };
+}
+
+async function defaultDeps(): Promise<JobFailureDeps> {
+  return {
+    env: process.env.DEPLOY_SLOT ?? 'unknown-env',
+    send: sendOwnerAlert,
+    ...redisClaims(getRedisClient() as never),
+    hasCurrentIpos: async () => {
+      const result = (await db.execute(
+        sql`SELECT count(*)::int AS n FROM ipos WHERE hidden_at IS NULL AND status::text IN ('UPCOMING', 'OPEN')`
+      )) as unknown as { rows: Array<{ n: number }> };
+      return Number(result.rows[0]?.n ?? 0) > 0;
+    },
+    loadFailures: async (since) => {
+      const now = new Date();
+      const rows = await db
+        .select()
+        .from(scraperSteps)
+        .where(
+          and(
+            like(scraperSteps.step, `${JOB_PREFIX}%`),
+            inArray(scraperSteps.status, ['failed', 'running']),
+            // A run starts up to the dead-run ceiling before it fails.
+            gte(scraperSteps.createdAt, new Date(since.getTime() - DEAD_RUN_AFTER_MS))
+          )
+        );
+      return rows
+        .map((r) => failureFromRow(r, now))
+        .filter((f): f is JobFailure => f !== null && f.at >= since)
+        .sort((a, b) => a.at.getTime() - b.at.getTime());
+    },
+  };
+}
+
+export async function alertJobFailure(failure: JobFailure, deps: JobFailureDeps): Promise<JobFailureOutcome> {
+  if (!CURRENT_IPO_JOBS.has(failure.job)) return 'digest';
+  const key = jobFailureKey(deps.env, failure.job, failure.at);
+  if (await deps.isClaimed(key)) return 'already-sent';
+  let affected = true;
+  try {
+    affected = await deps.hasCurrentIpos();
+  } catch (error) {
+    logger.warn({ job: failure.job, reason: errorText(error) }, 'Job failure alert: IPO count not read - alerting');
+  }
+  if (!affected) return 'digest';
+  const name = jobName(failure.job);
+  const out = await deps.send('P1', `[${deps.env}] ${name} failed`, {
+    body: `${name} failed on ${istTime(failure.at)}: ${plainReason(failure.reason)}\nOpen or upcoming IPOs may be showing old data. No further alert for this job today.`,
+    type: 'job-failed',
+    dedupeKey: key,
+  });
+  if (!out.sent) {
+    logger.warn({ key, reason: out.reason }, 'Job failure alert NOT sent - retried on the next data wake');
+    return 'unsent';
+  }
+  await deps.claim(key);
+  logger.info({ key }, 'Job failure alert sent');
+  return 'sent';
+}
+
+/** The job-run record's hook: a run has just ended failed. Bounded, never throws. */
+export async function alertFailedRun(job: string, reason: string | null): Promise<void> {
+  await raceWithTimeout(
+    async () => {
+      try {
+        await alertJobFailure({ job, at: new Date(), reason }, await defaultDeps());
+      } catch (error) {
+        logger.warn({ job, reason: errorText(error) }, 'Job failure alert failed (non-fatal)');
+      }
+    },
+    { timeoutMs: ALERT_TIMEOUT_MS, label: 'job failure alert' }
+  );
+}
+
+/** Every failure of the last day that has not been alerted yet. Never throws. */
+export async function sweepFailedJobs(deps?: JobFailureDeps): Promise<void> {
+  try {
+    const d = deps ?? (await defaultDeps());
+    const now = d.now ?? new Date();
+    for (const failure of await d.loadFailures(new Date(now.getTime() - SWEEP_LOOKBACK_MS))) {
+      await alertJobFailure(failure, d);
+    }
+  } catch (error) {
+    logger.warn({ reason: errorText(error) }, 'Job failure sweep failed (non-fatal)');
+  }
+}
+
+/** One digest line per job for the failures since the last digest that raised no alert. Never throws. */
+export async function jobFailureDigestLines(since: Date, deps?: JobFailureDeps): Promise<string[]> {
+  try {
+    const d = deps ?? (await defaultDeps());
+    const byJob = new Map<string, JobFailure[]>();
+    for (const failure of await d.loadFailures(since)) {
+      if (await d.isClaimed(jobFailureKey(d.env, failure.job, failure.at))) continue;
+      byJob.set(failure.job, [...(byJob.get(failure.job) ?? []), failure]);
+    }
+    return [...byJob].map(([job, failures]) => {
+      const last = failures.reduce((a, b) => (b.at > a.at ? b : a));
+      const times = failures.length === 1 ? 'once' : `${failures.length} times`;
+      return `- ${jobName(job)} failed ${times}, last on ${istTime(last.at)}: ${plainReason(last.reason)}`;
+    });
+  } catch (error) {
+    logger.warn({ reason: errorText(error) }, 'Job failures for the digest not read (non-fatal)');
+    return [`- Job failures could not be read: ${plainReason(errorText(error))}`];
+  }
+}

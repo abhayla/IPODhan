@@ -155,6 +155,7 @@ import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
+import { sweepFailedJobs, jobFailureDigestLines } from './services/job-failure-alerts.js';
 import { startJobRun, endJobRun, noteJobSkipped, noteJobFailure, recordJobRun } from './services/job-run-record.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
@@ -2841,7 +2842,9 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const loadAudit = dbAuditEventsLoader(db as unknown as Parameters<typeof dbAuditEventsLoader>[0]);
   const lastSent = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], digestLastSentKey(env));
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
+  await sweepFailedJobs();
   const r = await runAdminDigest({
+    loadJobFailureLines: jobFailureDigestLines,
     lastSentAt: lastSent.get,
     markSent: lastSent.set,
     env,
