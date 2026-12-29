@@ -172,7 +172,7 @@ describe('runFinalSubscriptionPass', () => {
     const other: FinalPassCandidate = { ...ENCUBE, id: 'ipo-b', companyName: 'B Ltd', symbol: 'B' };
     const fetchFinal = vi.fn()
       .mockRejectedValueOnce(new Error('fetch failed', { cause: 'ECONNRESET' }))
-      .mockResolvedValueOnce(sub(3.5));
+      .mockResolvedValueOnce(sub(85.96));
     const { deps } = makeDeps({ loadCandidates: vi.fn().mockResolvedValue([ENCUBE, other]), fetchFinal });
     const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
     expect(r.items.map((i) => i.outcome)).toEqual(['ERROR', 'WRITTEN']);
@@ -346,12 +346,14 @@ describe('which reading may be kept as final', () => {
   const twoWeeksLater = new Date('2026-12-20T05:00:00Z');
   const preClose = (total: number) => ({ ...sub(total), timestamp: '2026-12-07T09:00:00.000Z' }) as ScrapedSubscription;
 
-  it('a figure written over a different stored one is not final until a second read agrees', async () => {
+  it('a figure written over a different stored one is not final until a read on a later day agrees', async () => {
     const { deps, done } = makeDeps({ latest: vi.fn().mockResolvedValue(after(85.0)) });
     await runFinalSubscriptionPass(deps, nextMorning);
     expect(done.size).toBe(0);
     (deps.latest as ReturnType<typeof vi.fn>).mockResolvedValue(after(85.96));
-    const r = await runFinalSubscriptionPass(deps, nextMorning);
+    await runFinalSubscriptionPass(deps, nextMorning);
+    expect(done.size).toBe(0);
+    const r = await runFinalSubscriptionPass(deps, new Date('2026-12-09T03:30:00Z'));
     expect(r.items[0].outcome).toBe('ALREADY_FINAL');
     expect([...done]).toEqual(['final:ipo-encube']);
     expect(deps.confirm).toHaveBeenCalledWith(ENCUBE, 'snap-0');
