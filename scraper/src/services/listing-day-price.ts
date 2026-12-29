@@ -44,6 +44,9 @@ export interface ListingDayIpo {
   symbol: string | null;
   /** Sourced or fixed price only, never the cap of a band: an IPO can be priced below its cap. */
   issuePrice: number | null;
+  /** The price band: a previous close outside it is not the issue price. */
+  priceBandMin?: number | null;
+  priceBandMax?: number | null;
   listingExchanges: readonly string[] | null;
   designatedExchange: string | null;
 }
@@ -120,11 +123,15 @@ function isFirstDay(row: DailyRow, issuePrice: number | null): boolean {
   return issuePrice !== null && paise(row.prevClose) === paise(issuePrice);
 }
 
-/** RHP's designated exchange, else the only listing exchange, else BSE (as `chooseRuleSet` does for a mainboard). */
+/**
+ * RHP's designated exchange when the IPO lists on it, else the only listing exchange, else BSE (as `chooseRuleSet`
+ * does for a mainboard).
+ */
 export function exchangeOrder(ipo: Pick<ListingDayIpo, 'designatedExchange' | 'listingExchanges'>): [Exchange, Exchange] {
   const named = upper(ipo.designatedExchange);
   const only = ipo.listingExchanges?.length === 1 ? upper(ipo.listingExchanges[0]) : '';
-  const own = named === 'NSE' || named === 'BSE' ? named : only === 'NSE' ? 'NSE' : 'BSE';
+  const listed = !ipo.listingExchanges?.length || ipo.listingExchanges.map(upper).includes(named);
+  const own = listed && (named === 'NSE' || named === 'BSE') ? named : only === 'NSE' ? 'NSE' : 'BSE';
   return own === 'NSE' ? ['NSE', 'BSE'] : ['BSE', 'NSE'];
 }
 
@@ -173,6 +180,25 @@ function statedIssuePrice(ipo: ListingDayIpo, isin: string, files: Record<Exchan
   const bse = findRow(ipo, isin, files.BSE.rows);
   const nse = findRow(ipo, isin, files.NSE.rows);
   return bse?.prevClose === 0 && nse && nse.prevClose > 0 ? nse.prevClose : null;
+}
+
+/** NSE states the issue price as the previous close of a new listing; the band bounds what may be read as one. */
+export function issueFromPreviousClose(prevClose: number, ipo: Pick<ListingDayIpo, 'priceBandMin' | 'priceBandMax'>): number | null {
+  const min = Number(ipo.priceBandMin);
+  const max = Number(ipo.priceBandMax);
+  return min > 0 && max > 0 && paise(prevClose) >= paise(min) && paise(prevClose) <= paise(max) ? prevClose : null;
+}
+
+export interface SecurityKeys {
+  isin: string | null;
+  bseScripCode: string | null;
+  symbol: string | null;
+}
+
+export function holdsSecurity(rows: DailyRow[], keys: SecurityKeys): boolean {
+  const isin = upper(keys.isin);
+  const symbol = upper(keys.symbol);
+  return rows.some((r) => isSecurity(r, isin, keys.bseScripCode) || (r.exchange === 'NSE' && !!symbol && upper(r.symbol) === symbol));
 }
 
 export function decideListingDay(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ListingDayDecision {

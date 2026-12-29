@@ -338,10 +338,24 @@ async function readListingDayPrices(redis: ReturnType<typeof getRedisClient>): P
     if (summary.changed.length > 0) logger.warn({ changed: summary.changed }, 'Daily file replaced stored listing day prices');
     if (summary.failed.length > 0) logger.error({ failed: summary.failed }, 'Listing day price writes failed (non-fatal)');
     if (summary.fileErrors.length > 0) logger.warn({ fileErrors: summary.fileErrors }, 'Exchange daily file reads failed (retried next cycle)');
+    await reportUnconfirmedListingPrices(redis);
     return summary.written.length;
   } catch (error) {
     logger.error({ errorChain: describeDbCause(error).chain }, 'Listing day price read failed (non-fatal)');
     return 0;
+  }
+}
+
+/** Loaded on use: the digest and holiday modules are not part of the listing report's own imports. */
+async function reportUnconfirmedListingPrices(redis: ReturnType<typeof getRedisClient>): Promise<void> {
+  try {
+    const today = istDayIso();
+    const waiting = selectListingDayCandidates(await loadListingDayRows(), today, LIVE_WINDOW_DAYS);
+    if (waiting.length === 0) return;
+    const { reportUnconfirmedListingPrices: report } = await import('../services/listing-price-unconfirmed.js');
+    await report(waiting, redis, today);
+  } catch (error) {
+    logger.warn({ error: error instanceof Error ? error.message : String(error) }, 'Unconfirmed listing price report failed (non-fatal)');
   }
 }
 

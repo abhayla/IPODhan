@@ -353,11 +353,19 @@ describe.skipIf(!process.env.DATABASE_URL)('the exchange listing price wins over
     expect(selectListingDayCandidates(await loadListingDayRows(), '2026-12-28', 45).map((r) => r.slug)).not.toContain('d233-after');
   });
 
-  it('keeps a held gain when a report-step value on a locked IPO is filled over', async () => {
+  it('works the gain again, held or not, when a report-step value on a locked IPO is filled over', async () => {
     await seed({ slug: 'd233-gain', locked: true, held: ['listingGainPercent'], price: null, close: null });
     await q(sql`DELETE FROM field_sources WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-gain')`);
     await q(sql`UPDATE listing_performance SET listing_price = 90, listing_gain_percent = 9 WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-gain')`);
     await run('d233-gain');
-    expect(await stored('d233-gain')).toMatchObject({ price: 63, gain: 9 });
+    expect(await stored('d233-gain')).toMatchObject({ price: 63, gain: 5 });
+  });
+
+  it('works the gain again when only the gain is held and the file writes the price', async () => {
+    await seed({ slug: 'd233-gain-only', held: ['listingGainPercent'], price: null, close: null });
+    await q(sql`DELETE FROM field_sources WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-gain-only')`);
+    await q(sql`UPDATE listing_performance SET listing_price = 90, listing_gain_percent = 9 WHERE ipo_id IN (SELECT id FROM ipos WHERE slug = 'd233-gain-only')`);
+    await run('d233-gain-only');
+    expect(await stored('d233-gain-only')).toMatchObject({ price: 63, open: 63, gain: 5 });
   });
 });

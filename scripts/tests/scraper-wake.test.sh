@@ -365,6 +365,14 @@ if [ "$PRICE_LOCK6" = "prod:lock:resource:scraper:live" ]; then
 else
   fail "case 6: a price wake reads '$PRICE_LOCK6', not scraper:live"
 fi
+# Requirement 1.11: the listing-day job has its own lock, so the price job's run
+# never delays the 10:16 read.
+LISTING_LOCK6="$(lock_key_for_job listing)"
+if [ "$LISTING_LOCK6" = "prod:lock:resource:scraper:listing-day" ]; then
+  pass "case 6: a listing wake reads its own scraper:listing-day lock (requirement 1.11)"
+else
+  fail "case 6: a listing wake reads '$LISTING_LOCK6', not scraper:listing-day"
+fi
 # OD-27: the live wake must read its OWN lock. Reading scraper:cycle would let
 # a data job holding the heavy lock for hours skip every live wake - the exact
 # thing the owner's rule forbids.
