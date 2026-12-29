@@ -1279,11 +1279,13 @@ gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
   `GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> --ref <branch> --reviews page1.txt --reviews page2.txt`.
   A change counts as reviewed only when a record there covers its final head; with no export, or one whose newest
   record is over 24 h old, the review check reads INPUT MISSING.
-- A check that lacks something only the caller has reads **INPUT MISSING** and names the flag (`--reviews`, `--tests-prod`, `--tests-candidate`, `--last-old-tests`, `--known-red`, `--planned-cut`). It is still NOT-READY; it is not a fault of the release. A `release/prod-*` branch whose head is the candidate is found without `--ref`.
+- A check that lacks something only the caller has reads **INPUT MISSING** and names the flag (`--reviews`, `--tests-prod`, `--tests-candidate`, `--last-old-tests`, `--known-red`). It is still NOT-READY; it is not a fault of the release. A `release/prod-*` branch whose head is the candidate is found without `--ref`.
 - A release branch built on the live version with `git cherry-pick -x` is supported: each commit's last line, "(cherry picked from commit X)", names the pull request. A pick that git would not produce by itself from that change (a hand resolution, an edit, a source not on main) fails "Cherry-picked changes are the reviewed ones" until an R record (PASS) or REL record (GO) on this candidate names that PR. Keep the `-x` line last: do not edit a picked commit's message.
 - Red items that were there before (D175): export the tracker row `issues/E-release-script-known-worse` (`db_get` with `as_file`) and pass `--known-red <file>`. A red comparison or worse audit passes only when each red item is in its `known_red` list with `check`, `item`, `cause`, `row` and `owner`; anything the run does not name one item at a time stays a NO-GO. A differing or invariant item, and every audit item, also needs `site` set to the value shown now (printed as `[site: "..."]`, after `now` on a `CHANGED` line, or after the dash on an audit offender line). A run from a release older than this prints no value on NEW and WORSE items: the brief marks them `VALUE NOT CHECKED` and the release reviewer compares them by hand (OD-390).
-- If `--ref` is not a `release/*` branch, pass `--planned-cut <ISO time with zone>` (the 2 h review rule is read from
-  it). A live brief also starts `provenance-readings.yml` on staging, one run per 8 current IPOs, when the candidate
+- "Release review GO after the last proof and audit" passes only when the newest REL record of this sha is a GO carrying
+  `go_at`, `proof_done`, `audit_done` (ISO with zone, the GO later than both) and `blockers: none`. There is no time gap
+  before the cut (D260). `--planned-cut` is ignored.
+- A live brief also starts `provenance-readings.yml` on staging, one run per 8 current IPOs, when the candidate
   takes a new reader version; those runs use the staging deploy queue.
 - While it runs, start no deploy: the audit readings share each slot's deploy queue, where a newer waiting run cancels
   an older waiting one.
