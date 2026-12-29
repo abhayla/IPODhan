@@ -196,6 +196,8 @@ jobs:
         run: node --test scripts/tests/field-trace-reading.test.mjs
       - name: "Run records reading self-test (rows W1-01, W1-03)"
         run: node --test scripts/tests/run-records-reading.test.mjs
+      - name: "Full-day test tools: planted-fault network block (row E-full-day-test-tools)"
+        run: node --test scripts/tests/job-fault-block-network.test.mjs
       - name: Subscription exchange comparison self-test (row E-sub-compare-exchange)
         run: node --test scripts/tests/subscription-exchange-reading.test.mjs
       - name: Provenance clear reading classifier and read-only guard (E-fl-lm-repair)
@@ -1464,6 +1466,18 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
         run: npx drizzle-kit migrate
 
+      - name: "Copy live values to the test site: two real databases, wrong targets refused (row E-full-day-test-tools)"
+        # Clones ipodhan_test into `ipodhan` and `ipodhan_staging` on this throwaway server. Without the template URL
+        # the database cases would skip and go green, so a skip fails the step.
+        env:
+          COPY_TEST_TEMPLATE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
+          COPY_TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          set -o pipefail
+          command -v redis-cli >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq redis-tools; }
+          node --test --test-reporter=tap scripts/tests/copy-live-values.db.test.mjs | tee /tmp/copy-live.tap
+          grep -q '^# skipped 0$' /tmp/copy-live.tap
+
       - name: Row-key coverage seeded DB proof (T-518)
         # scripts/tests/row-key-coverage.db.test.mjs was committed with NO CI
         # job invoking it — a check that exists and measures nothing. This is
@@ -2040,6 +2054,8 @@ jobs:
       # once, and all seven turned this suite red.
       - name: Run scraper wake-wrapper test suite (lock-skip + 2h ceiling)
         run: bash scripts/tests/scraper-wake.test.sh
+      - name: "Planted job faults are honoured only on the test site, once (row E-full-day-test-tools)"
+        run: bash scripts/tests/test-fault.test.sh
 
   # Recurrence loop, part 1 (2026-09-06): the "share count stored as issue
   # size" class was fixed on one write path in August and recurred on

@@ -1,0 +1,56 @@
+name: Copy live IPO values to the test site
+run-name: Test-site values - ${{ inputs.action }}
+
+# Row E-full-day-test-tools (for the W1-21 full-day test). Reads the live database through a read-only session and
+# writes ONLY the test-site database ipodhan_staging: IPO tables only, never login, admin, user or session tables.
+# There is no slot input. Refused while a release holds the test site (action=hold, set by the release thread) or a
+# data job runs there. The test site's database is saved first; the load is one transaction. Manual only.
+# Script: scripts/ops/staging-test-tools.sh (tested by scripts/tests/copy-live-values.db.test.mjs).
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'status | copy | restore (needs name) | hold (needs note) | lift'
+        type: choice
+        options: [status, copy, restore, hold, lift]
+        default: status
+      name:
+        description: 'restore: backup name, as status prints it'
+        type: string
+        default: ''
+      note:
+        description: 'hold: who holds the test site and why'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# The deploy's own staging queue: never during a deploy or a pre-flight.
+concurrency:
+  group: deploy-linux-staging
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: ${{ inputs.action }}
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          NAME: ${{ inputs.name }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          set -uo pipefail
+          case "$ACTION" in
+            status|copy|lift) bash scripts/ops/staging-test-tools.sh "$ACTION" ;;
+            restore) bash scripts/ops/staging-test-tools.sh restore "$NAME" ;;
+            hold) bash scripts/ops/staging-test-tools.sh hold "$NOTE" ;;
+            *) echo "REFUSED: unknown action"; exit 1 ;;
+          esac

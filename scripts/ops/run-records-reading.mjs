@@ -225,6 +225,13 @@ const REASONS_SQL = `
   SELECT step, status, left(reason, 160) AS reason, count(*)::int AS n,
          to_char(max((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'), 'MM-DD HH24:MI') AS last
     FROM scraper_steps WHERE created_at >= $1 AND status <> 'ok' GROUP BY 1, 2, 3 ORDER BY n DESC LIMIT 40`;
+// W1-21: one line per run of the data job's discovery step and of every job (W1-13), with its time, so the full-day
+// test can tell a slot run from a run between slots, and two jobs at once from one after the other.
+const RUNS_SQL = `
+  SELECT to_char((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS') AS at, step, status,
+         duration_ms, left(coalesce(reason, ''), 160) AS reason
+    FROM scraper_steps WHERE created_at >= $1 AND (step = 'primarySourceDiscovery' OR step LIKE 'job:%')
+   ORDER BY created_at DESC LIMIT 1500`;
 const CLOSED_SQL = `
   SELECT i.slug, i.status::text AS status, i.close_date::text AS close_date, r.outcome::text AS outcome, r.cause_class::text AS cause,
          left(r.cause_detail, 140) AS detail, r.attempts, r.fields_written, r.fields_left_empty,
@@ -261,6 +268,7 @@ async function readDb(env) {
       console.log(`STEP ${r.day} ${r.step} ok=${r.ok} failed=${r.failed} skipped=${r.skipped} by_deploy=${r.by_deploy} first=${r.first} last=${r.last}`);
     }
     for (const r of (await client.query(REASONS_SQL, [sinceNaive])).rows) console.log(`STEP_REASON ${r.step} ${r.status} n=${r.n} last=${r.last} ${cut(r.reason, 160)}`);
+    for (const r of (await client.query(RUNS_SQL, [sinceNaive])).rows.reverse()) console.log(`RUN ${r.at} ${r.step} ${r.status} ${r.duration_ms} ${cut(r.reason, 160)}`);
     const closed = (await client.query(CLOSED_SQL, [since.toISOString()])).rows;
     const tally = {};
     for (const r of closed) {

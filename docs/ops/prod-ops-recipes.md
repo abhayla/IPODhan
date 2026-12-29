@@ -1291,3 +1291,19 @@ gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
   an older waiting one.
 - `-f shadow=true` starts nothing: it reads the pre-flight, comparison and audit runs the release already made and
   says "would be GO-READY / NOT-READY". Use it to compare with a release run by hand.
+
+## 19. Full-day test tools (test site only)
+
+Both are manual workflows; neither has a slot input, and nothing here writes the live site.
+
+- **A release holds the test site:** run `staging-copy-live-values.yml` with `action=hold` and a note when the release
+  takes the test site, `action=lift` when it is live or stopped. While held, the copy and the job faults are refused.
+  The hold is a file on the server; nothing sets it by itself.
+- **Copy live IPO values to the test site:** same workflow, `action=copy`. Undo: `action=status` prints the backup
+  names, then `action=restore` with `name=<backup>`. The last two backups are kept.
+- **Make one job skip or fail once:** `staging-test-fault.yml`, `action=skip|fail`, `job=opening|data|live|closed|price`.
+  The next scheduled run of that job takes the request and deletes it; unused, it expires after 26 h. `skip` = the job
+  is not started (requirement 1.15). `fail` = that run is refused every outside connection (1.7, 1.14); a run that
+  makes no outside request (for example the live job outside bidding hours) does not fail, and a browser or python
+  fetch is not blocked. The test site must be serving a build that has `scripts/lib/test-fault.sh`.
+
