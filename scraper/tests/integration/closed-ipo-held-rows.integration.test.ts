@@ -1,9 +1,8 @@
 // implements: requirement 1.16 "An IPO with all its values is recorded as completed" (E-closed-job-filled-stay-open)
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq, sql } from 'drizzle-orm';
 import * as schema from '../../../packages/shared/src/db/schema';
+import { cleanupTestDb, getTestDb } from '../test-utils/db';
 
 /**
  * The REAL closed-IPO job against ipodhan_test: its real candidate queries and its real held-row pass.
@@ -18,8 +17,7 @@ const NOW = new Date('2026-12-29T17:00:00Z'); // 22:30 IST
 const AT = '2026-12-26 15:07:46';
 
 describe.skipIf(!DATABASE_URL)('closed-IPO job closes rows that hold a value', () => {
-  let pool: Pool;
-  let db: ReturnType<typeof drizzle>;
+  let db: Awaited<ReturnType<typeof getTestDb>>;
 
   const clean = async () => {
     for (const table of ['closed_ipo_resourcing', 'ipo_field_plan', 'field_sources', 'ipo_valuation', 'documents']) {
@@ -62,10 +60,7 @@ describe.skipIf(!DATABASE_URL)('closed-IPO job closes rows that hold a value', (
   };
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 4, options: '-c timezone=UTC' });
-    const { rows: name } = await pool.query('select current_database()');
-    if (name[0].current_database !== 'ipodhan_test') throw new Error(`Refusing to run on ${name[0].current_database}`);
-    db = drizzle(pool, { schema });
+    db = await getTestDb();
     await clean();
     await db.execute(sql`
       INSERT INTO ipos (id, company_name, slug, category, segment, listing_exchanges, status, open_date, close_date)
@@ -90,9 +85,9 @@ describe.skipIf(!DATABASE_URL)('closed-IPO job closes rows that hold a value', (
   });
 
   afterAll(async () => {
-    if (!pool) return;
+    if (!db) return;
     await clean();
-    await pool.end();
+    await cleanupTestDb();
   });
 
   it('closes the rows whose value is stored, keeps the empty one open, and the IPO stays PARTIAL', async () => {
