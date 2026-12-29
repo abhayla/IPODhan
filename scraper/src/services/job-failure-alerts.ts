@@ -4,6 +4,7 @@
  *
  * Two callers: the job-run record when a run ends failed (at once), and the data wake before the digest
  * (`sweepFailedJobs`, which also catches a dead process and retries an alert the Notifier refused).
+ * A job that never started (requirement 1.15, job-absence-monitor.ts) takes the same route.
  * Notifier only (OD-112). Nothing here ever throws into a job.
  */
 import { and, gte, inArray, like, sql } from 'drizzle-orm';
@@ -12,6 +13,7 @@ import { scraperSteps } from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '../utils/logger.js';
 import { raceWithTimeout } from '../utils/race-with-timeout.js';
+import { loadMissedRuns, type MissedRun } from './job-absence-monitor.js';
 import { redisClaims } from './live-slot-miss-monitor.js';
 import { sendOwnerAlert } from './owner-notify.js';
 
@@ -40,7 +42,11 @@ export interface JobFailure {
   /** When the run failed. */
   at: Date;
   reason: string | null;
+  /** Set for a job that never started (requirement 1.15): the slot that got no run. */
+  missedSlot?: Date;
 }
+
+export const missedToFailure = (m: MissedRun): JobFailure => ({ job: m.job, at: m.at, reason: null, missedSlot: m.dueAt });
 
 export interface JobFailureDeps {
   env: string;
@@ -109,8 +115,12 @@ async function defaultDeps(): Promise<JobFailureDeps> {
             gte(scraperSteps.createdAt, new Date(since.getTime() - DEAD_RUN_AFTER_MS))
           )
         );
-      return rows
-        .map((r) => failureFromRow(r, now))
+      // A check that cannot run must not hide the failures already read.
+      const missed = await loadMissedRuns(process.env.DEPLOY_SLOT ?? '', now).catch((error: unknown) => {
+        logger.warn({ reason: errorText(error) }, 'Jobs that never started not checked (non-fatal)');
+        return [];
+      });
+      return [...rows.map((r) => failureFromRow(r, now)), ...missed.map(missedToFailure)]
         .filter((f): f is JobFailure => f !== null && f.at >= since)
         .sort((a, b) => a.at.getTime() - b.at.getTime());
     },
@@ -134,8 +144,11 @@ export async function alertJobFailure(failure: JobFailure, deps: JobFailureDeps)
   }
   if (!affected) return 'digest';
   const name = jobName(failure.job);
-  const out = await deps.send('P1', `[${deps.env}] ${name} failed`, {
-    body: `${name} failed on ${istTime(failure.at)}: ${plainReason(failure.reason)}\nOpen or upcoming IPOs may be showing old data. No further alert for this job today.`,
+  const what = failure.missedSlot
+    ? `${name} was due on ${istTime(failure.missedSlot)} and had not run by ${istTime(failure.at)}.`
+    : `${name} failed on ${istTime(failure.at)}: ${plainReason(failure.reason)}`;
+  const out = await deps.send('P1', `[${deps.env}] ${name} ${failure.missedSlot ? 'did not start' : 'failed'}`, {
+    body: `${what}\nOpen or upcoming IPOs may be showing old data. No further alert for this job today.`,
     type: 'job-failed',
     dedupeKey: key,
   });
@@ -186,10 +199,13 @@ export async function jobFailureDigestLines(since: Date, deps?: JobFailureDeps):
     const byJob = new Map<string, JobFailure[]>();
     for (const failure of await d.loadFailures(since)) {
       if (await d.isClaimed(jobFailureKey(d.env, failure.job, failure.at))) continue;
-      byJob.set(failure.job, [...(byJob.get(failure.job) ?? []), failure]);
+      const group = `${failure.job}:${failure.missedSlot ? 'missed' : 'failed'}`;
+      byJob.set(group, [...(byJob.get(group) ?? []), failure]);
     }
-    return [...byJob].map(([job, failures]) => {
+    return [...byJob.values()].map((failures) => {
       const last = failures.reduce((a, b) => (b.at > a.at ? b : a));
+      const job = last.job;
+      if (last.missedSlot) return `- ${jobName(job)} did not start: due on ${istTime(last.missedSlot)}, no run by ${istTime(last.at)}`;
       const times = failures.length === 1 ? 'once' : `${failures.length} times`;
       return `- ${jobName(job)} failed ${times}, last on ${istTime(last.at)}: ${plainReason(last.reason)}`;
     });
