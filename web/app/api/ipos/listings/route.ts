@@ -22,6 +22,7 @@ import { eq, and, gte, lte, desc, asc, sql, inArray, notInArray } from 'drizzle-
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { attachHeldCurrentPrices } from '@ipodhan/shared/services/held-current-price';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import { servedGainSql, servedListingGainSql } from '@/lib/repositories/served-gain-sql';
@@ -241,7 +242,7 @@ export async function GET(request: NextRequest) {
     // null in the list, as on the detail page. `issuePrice` displays the price band's cap as its
     // fallback, so it is hidden with `ipos.price_range_max`.
     const now = new Date();
-    const data = ipoListings.map((raw) => {
+    const data = (await attachHeldCurrentPrices(db, ipoListings, (r) => r.id)).map((raw) => {
       const subscription = subscriptionMap.get(raw.id);
       const naIpos = new Set(notApplicableColumns(raw, 'ipos'));
       const naListing = new Set(notApplicableColumns(raw, 'listing_performance'));
@@ -267,6 +268,7 @@ export async function GET(request: NextRequest) {
           currentPriceNseAsOf: ipo.currentPriceNseAsOf,
           currentGainPercent: raw.currentGainPercent,
           shareActionExDate: raw.shareActionExDate,
+          heldPrice: raw.heldPrice,
         },
         now,
       );
