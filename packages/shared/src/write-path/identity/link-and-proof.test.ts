@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_IDENTITY_RULES as R, advertCinMatches, cutAdvertBlocks, decideEarlyBind, evaluateHold, identityRulesFrom,
+  DEFAULT_IDENTITY_RULES as R, advertCinMatches, cutAdvertBlocks, evaluateHold, identityRulesFrom,
   judgeStoredLink, nameSimilarity, ownAdvertBlock, pickLink, proveKeys, scoreLink,
 } from './index';
 
@@ -79,18 +79,6 @@ describe('held claims (OD-256)', () => {
     expect(evaluateHold({ ...base, decided: true }, now, rules).state).toBe('DECIDED');
     expect(evaluateHold({ ...base, resolved: true }, now, rules).state).toBe('RESOLVED');
     expect(evaluateHold({ ...base, firstSeenAt: ago(40), lastSeenAt: ago(30) }, now, rules).state).toBe('EXPIRED');
-  });
-});
-
-describe('early row bind (OD-255, recorder only)', () => {
-  const early = [{ id: 't', name: 'Transline Technologies Limited', segment: 'MAINBOARD', openDate: '2026-12-28', priceMax: 100 }];
-  const rec = { name: 'Transline Technologies Ltd', segment: 'MAINBOARD', openDate: '2026-12-28', priceMax: 100 };
-  it('binds one clear name and holds every contradiction', () => {
-    expect(decideEarlyBind(rec, early, rules)).toMatchObject({ verdict: 'BIND', id: 't' });
-    expect(decideEarlyBind({ ...rec, segment: 'SME' }, early, rules)).toMatchObject({ reason: 'SEGMENT' });
-    expect(decideEarlyBind({ ...rec, priceMax: 120 }, early, rules)).toMatchObject({ reason: 'BAND_CONTRADICTS' });
-    expect(decideEarlyBind({ ...rec, openDate: '2027-09-01' }, early, rules)).toMatchObject({ reason: 'OPEN_DATE_WINDOW' });
-    expect(decideEarlyBind(rec, [...early, { ...early[0], id: 'u' }], rules)).toMatchObject({ reason: 'NOT_AHEAD' });
   });
 });
 

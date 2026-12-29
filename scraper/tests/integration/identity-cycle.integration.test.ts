@@ -266,4 +266,47 @@ describe('early-row recorder judges the right company (requirement 1.18)', () =>
     await add('midt-e18-own', 'Midtransline Technologies Limited', 'MIDTTRAN');
     expect((await run()).binds.filter((b) => b.pageId === '939777')).toMatchObject([{ slug: 'midt-e18-own' }]);
   });
+
+  // The page prints no band in the list, so the band and close date come from the page's own row.
+  const addPageRow = () => db.execute(sql`
+    INSERT INTO ipos (company_name, slug, offering_type, segment, status, open_date, close_date, price_range_min, price_range_max, verifier_url)
+    VALUES ('Midtransline Technologies', 'midt-e18-page', 'IPO', 'SME', 'UPCOMING', ${day(3)}, ${day(5)}, 100, 105, ${PAGE_URL})`);
+  const addRecord = (slug: string, name: string, symbol: string, close: string | null = day(5)) => db.execute(sql`
+    INSERT INTO ipos (company_name, slug, offering_type, segment, status, open_date, close_date, price_range_min, price_range_max, symbol)
+    VALUES (${name}, ${slug}, 'IPO', 'SME', 'UPCOMING', ${day(3)}, ${close}, 100, 105, ${symbol})`);
+  const mine = async () => (await run()).binds.filter((b) => b.pageId === '939777');
+
+  it('does not count a look-alike as correct, and judges again when the right record arrives (row E-early-join-hold-release)', async () => {
+    await clear();
+    await addPageRow();
+    await addRecord('midt-e18-like', 'Midtransline Technologies Exports', 'MIDTLIKE');
+    expect(await mine()).toMatchObject([{ slug: 'midt-e18-like', verdict: 'BIND 939777', correct: null }]);
+    await addRecord('midt-e18-own', 'Midtransline Technologies Limited', 'MIDTTRAN');
+    expect(await mine()).toMatchObject([{ slug: 'midt-e18-own', verdict: 'BIND 939777', correct: true }]);
+  });
+
+  it('judges a held record again once its data is complete, and never takes another company', async () => {
+    await clear();
+    await addPageRow();
+    await addRecord('midt-e18-other', 'Midaegeus Technologies Ltd', 'MIDTAEG');
+    expect(await mine()).toEqual([]);
+    await addRecord('midt-e18-short', 'Midtransline Technologies Exports', 'MIDTEXP', null);
+    expect(await mine()).toMatchObject([{ slug: 'midt-e18-short', verdict: 'HOLD DATA_MISSING', correct: false }]);
+    await db.execute(sql`UPDATE ipos SET close_date = ${day(5)} WHERE slug = 'midt-e18-short'`);
+    expect(await mine()).toMatchObject([{ slug: 'midt-e18-short', verdict: 'BIND 939777' }]);
+  });
+
+  it('judges again a stored verdict of the old rule, and a page outside the sample is still a candidate', async () => {
+    await clear();
+    await addPageRow();
+    await addRecord('midt-e18-own', 'Midtransline Technologies Limited', 'MIDTTRAN');
+    await db.execute(sql`INSERT INTO identity_observations (kind, claim_key, ipo_id, observed_on, payload)
+      SELECT 'EARLY_BIND', '939777', id, ${day(0)}, '{"verdict":"BIND 939777","correct":false}'::jsonb FROM ipos WHERE slug = 'midt-e18-own'`);
+    expect(await mine()).toMatchObject([{ slug: 'midt-e18-own', correct: true }]);
+    expect(await mine()).toEqual([]);
+    await db.execute(sql`DELETE FROM identity_observations WHERE kind = 'EARLY_BIND' AND claim_key = '939777'`);
+    await db.execute(sql`INSERT INTO ipos (company_name, slug, offering_type, segment, status, open_date, verifier_url)
+      VALUES ('Midtransline Technologies', 'midt-e18-twin', 'IPO', 'SME', 'UPCOMING', ${day(3)}, 'https://www.chittorgarh.com/ipo/midt-twin-ipo/939778/')`);
+    expect(await mine()).toMatchObject([{ verdict: 'HOLD TWO_PAGES' }]);
+  });
 });

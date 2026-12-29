@@ -10,7 +10,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { readerVisibleSubscription } from '../utils/subscription-book';
 import type Redis from 'ioredis';
 import { identityRulesFrom, type IdentityRules } from '../write-path/identity/rules';
-import type { JoinRow } from '../write-path/identity/early-row';
+import { EARLY_HOLD_MARK, type JoinRow } from '../write-path/identity/early-row';
 import { BaseRepository } from './base-repository';
 import {
   ipos,
@@ -1086,7 +1086,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const rules = identityRulesFrom((stored as unknown as { rows: Array<{ ruleKey: string; value: string }> }).rows);
     const found = await this.db.execute(sql`
       SELECT id::text AS id, slug, company_name AS name, segment::text AS segment, status::text AS status, cin,
-             open_date::text AS "openDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
+             open_date::text AS "openDate", close_date::text AS "closeDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
              COALESCE(symbol, '') <> '' AS "nseKey",
              (bse_ipo_no IS NOT NULL OR COALESCE(bse_scrip_code, '') <> '') AS "bseKey"
         FROM ipos
@@ -1116,7 +1116,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async closeEarlyJoinHolds(slug: string): Promise<void> {
     await this.db.execute(sql`
       UPDATE identity_holds SET state = 'RESOLVED', closed_at = now()
-       WHERE state = 'OPEN' AND incoming_slug = ${slug} AND reason LIKE '% may be the early page %'`);
+       WHERE state = 'OPEN' AND incoming_slug = ${slug} AND reason LIKE ${`%${EARLY_HOLD_MARK}%`}`);
   }
 
   async findByCin(cin: string | null | undefined): Promise<IPO[]> {
