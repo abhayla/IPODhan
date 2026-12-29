@@ -1,0 +1,195 @@
+/**
+ * Requirement 1.8 (D208, row W1-08): the live job reads the two exchange LISTS and shows a changed open
+ * or close date of an open IPO within one wake. Only stored rows are touched: nothing is created, and
+ * the only fields written are openDate and closeDate, through the same identity, lock, admin-hold and
+ * consolidation door the opening-day check uses (`createOpeningDayWriter`).
+ *
+ * The IPO's own exchange counts first. A date an admin set is replaced only through the OD-106 override
+ * (`applyExchangeOverride`), which alerts.
+ *
+ * Postponed and withdrawn (requirement 1.9) plug into `onTarget`: it is called once per open IPO with
+ * what each exchange list said for it, including nothing at all.
+ */
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import type { ScrapedIPO } from '../utils/validators.js';
+import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
+import { logger } from '../utils/logger.js';
+import type { HeldFieldAnswers } from '../services/field-plan-walk.js';
+import { listRowPayload, type OpeningDayPayload, type OpeningDaySource, type OpeningDayWriteOutcome } from './opening-day-discovery.js';
+
+export const LIVE_DATE_FIELDS = ['openDate', 'closeDate'] as const;
+export type LiveDateField = (typeof LIVE_DATE_FIELDS)[number];
+
+/** The whole step shares the live job's 3.5 minute deadline with the subscription reads. */
+export const LIVE_DATES_BUDGET_MS = 60_000;
+
+/**
+ * 10:00 up to 18:59 IST. The live wake runs every 30 minutes, so exactly one wake falls after 18:30:
+ * the one more reading D208 asks for.
+ */
+export function isLiveDatesWindowIST(now: Date): boolean {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(now)
+    .split(':')
+    .map(Number);
+  const minutes = h * 60 + m;
+  return minutes >= 10 * 60 && minutes < 19 * 60;
+}
+
+/** A stored IPO that is open today (or closed today: an extension is often announced on the close day). */
+export interface LiveIpoTarget {
+  id: string;
+  companyName: string;
+  status: string;
+  openDate: string | null;
+  closeDate: string | null;
+  segment: string | null;
+  listingExchanges: readonly string[] | null;
+  designatedExchange: string | null;
+}
+
+/** What each exchange's list said for one target; a list that could not be read is in `unread`. */
+export interface LiveExchangeReading {
+  rows: Partial<Record<OpeningDaySource, OpeningDayPayload>>;
+  unread: ReadonlySet<OpeningDaySource>;
+}
+
+const isExchange = (v: unknown): v is OpeningDaySource => v === 'NSE' || v === 'BSE';
+
+/**
+ * The exchanges that can speak for this IPO, its own first (D27: the designated exchange, else the only
+ * one it lists on, else NSE for a mainboard issue).
+ */
+export function exchangeOrder(t: Pick<LiveIpoTarget, 'segment' | 'listingExchanges' | 'designatedExchange'>): OpeningDaySource[] {
+  const listed = (t.listingExchanges ?? []).filter(isExchange);
+  const designated = t.segment === 'MAINBOARD' && isExchange(t.designatedExchange) ? t.designatedExchange : null;
+  const own: OpeningDaySource = designated ?? (listed.length === 1 ? listed[0] : 'NSE');
+  const all: OpeningDaySource[] = [own, own === 'NSE' ? 'BSE' : 'NSE'];
+  return listed.length === 0 ? all : all.filter((e) => listed.includes(e));
+}
+
+export interface LiveDatesDeps {
+  loadTargets: (todayIso: string) => Promise<LiveIpoTarget[]>;
+  fetchNseList: () => Promise<ScrapedIPO[]>;
+  fetchBseList: () => Promise<BSEListRow[]>;
+  /** The stored id a list row binds to, or null (no row, held for review, hidden). Throws on a real error. */
+  resolveId: (payload: OpeningDayPayload) => Promise<string | null>;
+  /** SET openDate/closeDate on exactly this stored row. */
+  writeDates: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
+  /** OD-106: judge an admin-held date; answers are in the IPO's exchange order. No hold, nothing happens. */
+  releaseHeld: (ipoId: string, field: LiveDateField, answers: HeldFieldAnswers) => Promise<{ holdReleased: boolean }>;
+  /** `field_sources.source` of each stored date. */
+  storedSources: (ipoId: string) => Promise<Partial<Record<LiveDateField, string>>>;
+  /** Records the exchange as the source of a date it states unchanged. */
+  recordSource: (ipoId: string, field: LiveDateField, source: OpeningDaySource) => Promise<void>;
+  /** Requirement 1.9 plugs in here. */
+  onTarget?: (target: LiveIpoTarget, reading: LiveExchangeReading) => Promise<void>;
+}
+
+export interface LiveDatesSummary {
+  targets: number;
+  written: Array<{ companyName: string; source: OpeningDaySource; from: string; to: string }>;
+  adminReplaced: Array<{ companyName: string; field: LiveDateField }>;
+  /** Open IPOs on neither list: nothing changes, one report line. */
+  onNoList: string[];
+  failures: string[];
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export async function runLiveDates(deps: LiveDatesDeps, now: Date = new Date(), budgetMs = LIVE_DATES_BUDGET_MS): Promise<LiveDatesSummary> {
+  const summary: LiveDatesSummary = { targets: 0, written: [], adminReplaced: [], onNoList: [], failures: [] };
+  const targets = await deps.loadTargets(istDayIso(now));
+  summary.targets = targets.length;
+  if (targets.length === 0) return summary;
+
+  const started = Date.now();
+  const bounded = async <T>(label: string, p: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label}: no answer within ${budgetMs / 2} ms`)), budgetMs / 2);
+    });
+    try {
+      return await Promise.race([p, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const [nse, bse] = await Promise.allSettled([bounded('NSE list', deps.fetchNseList()), bounded('BSE list', deps.fetchBseList())]);
+  const unread = new Set<OpeningDaySource>();
+  if (nse.status === 'rejected') { unread.add('NSE'); summary.failures.push(`NSE list: ${message(nse.reason)}`); }
+  if (bse.status === 'rejected') { unread.add('BSE'); summary.failures.push(`BSE list: ${message(bse.reason)}`); }
+
+  const todayIso = istDayIso(now);
+  const payloads: Array<[OpeningDaySource, OpeningDayPayload]> = [];
+  for (const row of nse.status === 'fulfilled' ? nse.value : []) {
+    const p = listRowPayload('NSE', row, todayIso);
+    if (p) payloads.push(['NSE', p]);
+  }
+  for (const row of bse.status === 'fulfilled' ? bse.value : []) {
+    const p = listRowPayload('BSE', row, todayIso);
+    if (p) payloads.push(['BSE', p]);
+  }
+
+  const wanted = new Set(targets.map((t) => t.id));
+  const readings = new Map<string, LiveExchangeReading['rows']>();
+  for (const [source, payload] of payloads) {
+    try {
+      const id = await deps.resolveId(payload);
+      if (id && wanted.has(id)) readings.set(id, { ...readings.get(id), [source]: payload });
+    } catch (error) {
+      summary.failures.push(`${source} ${payload.companyName}: ${message(error)}`);
+    }
+  }
+
+  for (const t of targets) {
+    if (Date.now() - started > budgetMs) {
+      summary.failures.push(`live dates: budget of ${budgetMs} ms used up, ${t.companyName} and later IPOs wait for the next wake`);
+      break;
+    }
+    const rows = readings.get(t.id) ?? {};
+    if (!rows.NSE && !rows.BSE && unread.size === 0) summary.onNoList.push(t.companyName);
+    const order = exchangeOrder(t);
+    try {
+      for (const field of LIVE_DATE_FIELDS) {
+        // A silent or unread higher exchange is UNKNOWN, so it never hands the decision down (OD-145).
+        const answers = order.map((source) =>
+          rows[source]
+            ? { source, value: rows[source]![field], outcome: 'SUPPLIED' }
+            : { source, value: null, outcome: 'NOT_AVAILABLE_YET' }
+        );
+        if ((await deps.releaseHeld(t.id, field, answers as HeldFieldAnswers)).holdReleased) {
+          summary.adminReplaced.push({ companyName: t.companyName, field });
+        }
+      }
+
+      // Own exchange first. An unread one may disagree with the other, so that IPO waits a wake.
+      const source = order.find((s) => rows[s] || unread.has(s));
+      const payload = source ? rows[source] : undefined;
+      if (source && payload) {
+        const changed = LIVE_DATE_FIELDS.some((f) => payload[f] !== t[f]);
+        const stored = await deps.storedSources(t.id);
+        for (const f of LIVE_DATE_FIELDS) {
+          // A date a website or document stored, which the exchange now states too, becomes the
+          // exchange's. Its later extension is then that exchange moving its own date, not a dispute
+          // between two sources, which the live hold would keep for a person.
+          if (payload[f] === t[f] && stored[f] !== 'ADMIN' && !isExchange(stored[f])) await deps.recordSource(t.id, f, source);
+        }
+        if (changed && (await deps.writeDates(source, payload, t.id)) === 'updated') {
+          summary.written.push({
+            companyName: t.companyName,
+            source,
+            from: `${t.openDate} to ${t.closeDate}`,
+            to: `${payload.openDate} to ${payload.closeDate}`,
+          });
+        }
+      }
+      await deps.onTarget?.(t, { rows, unread });
+    } catch (error) {
+      summary.failures.push(`${t.companyName}: ${message(error)}`);
+    }
+  }
+
+  logger.info(summary, 'live dates: run complete');
+  return summary;
+}
