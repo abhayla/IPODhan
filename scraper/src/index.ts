@@ -518,12 +518,12 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null && !hasMissingCategoryCounts(latest), counts: latest, confirmed: isSettled(finality), chittorgarhFill: finality.state === 'chittorgarh' };
     },
     confirm: (c, snapshotId) => confirmReading(fieldSources, c.id, c.bseIpoNo ? 'BSE' : 'NSE', snapshotId),
-    persist: async (ipoId, subscription, options) => {
+    persist: async (ipoId, subscription) => {
       const validated = validateSubscriptionData(subscription);
       if (!validated.success) throw new Error(`Final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
       // Only the NSE whole-market reading carries `coverage`; the BSE one is BSE's own book.
       const source = validated.data!.coverage ? 'NSE' : 'BSE';
-      const id = await createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source, redis, mustBeShown: true, ...options });
+      const id = await createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source, redis, mustBeShown: true });
       if (id !== null) await markReading(fieldSources, ipoId, source, id, validated.data!.timestamp);
       return id;
     },
