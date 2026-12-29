@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -27,6 +28,7 @@ const run = (job: string, startedAt: Date, over: Partial<JobRunRow> = {}): JobRu
   status: 'ok',
   reason: null,
   durationMs: 20_000,
+  trigger: 'schedule',
   ...over,
 });
 
@@ -86,6 +88,22 @@ describe('a job that never started (requirement 1.15)', () => {
     expect(await missedJobs(input(before, healthy(before, stopped)))).toEqual([]);
     const after = ist('2026-12-30', '09:50');
     expect(await missedJobs(input(after, healthy(after, stopped)))).toEqual(['opening']);
+  });
+
+  it.each(['opening', 'closed'] as const)('%s lost on one day stays a miss although the next day runs as usual', async (job) => {
+    const lost = job === 'opening' ? '2026-12-29' : '2026-12-28';
+    const now = ist('2026-12-30', job === 'opening' ? '10:00' : '09:00');
+    const rows = healthy(now).filter((r) => !(r.job === job && r.startedAt >= ist(lost, '00:00') && r.startedAt < ist(lost, '23:59')));
+    expect(await missedJobs(input(now, rows))).toEqual([job]);
+  });
+
+  it('a deploy across two live slots is silent, and a job still dead after it is not', async () => {
+    const now = ist('2026-12-29', '10:38');
+    const stopped = { live: ist('2026-12-29', '10:05'), data: ist('2026-12-29', '10:30') };
+    const deploy = run('data', ist('2026-12-29', '10:37'), { trigger: 'deploy' });
+    expect(await missedJobs(input(now, [...healthy(now, stopped), deploy]))).toEqual([]);
+    const later = ist('2026-12-29', '11:40');
+    expect(await missedJobs(input(later, [...healthy(later, { live: ist('2026-12-29', '10:05') }), deploy]))).toEqual(['live']);
   });
 
   it('closed IPO job not run at night is noticed at the next 22:00, and a run made up in the morning is silent', async () => {
@@ -210,6 +228,23 @@ describe('the timetable is the one deploy-linux.sh installs', () => {
     const expected = (a: string, b: string) => [...minutes(a), ...minutes(b)].filter(inWindow);
     expect(expected(prod, prodClose)).toEqual(JOB_TIMETABLE.prod.price);
     expect(expected(staging, stagingClose)).toEqual(JOB_TIMETABLE.staging.price);
+  });
+});
+
+describe('a job switched off at deploy', () => {
+  const script = readFileSync(new URL('../../../../scripts/deploy-linux.sh', import.meta.url), 'utf8');
+  const install = /^install_scraper_cron\(\) \{$[\s\S]*?^\}$/m.exec(script)![0];
+  const dryRun = (env: Record<string, string>) =>
+    execFileSync('bash', ['-c', `set -eu; log(){ echo "$*"; }; SLOT=prod; DRY_RUN=1; CURRENT_LINK=/srv/current
+SCRAPER_CRON='*/30 * * * *'; SCRAPER_CRON_MARKER=m; SCRAPER_WAKE_LOG=/tmp/w.log
+${install}
+install_scraper_cron`], { env: { PATH: process.env.PATH!, ...env }, encoding: 'utf8' });
+
+  it('every cron line tells the running scraper, so its missed-job check stays quiet for that job', () => {
+    const lines = dryRun({ DEPLOY_SCRAPER_LIVE_JOB: '0' }).split('\n').filter((l) => l.includes('would install'));
+    expect(lines.length).toBeGreaterThan(3);
+    for (const line of lines) expect(line).toContain('SCRAPER_WAKE_TRIGGER=schedule DEPLOY_SCRAPER_LIVE_JOB=0 /srv/current/');
+    expect(dryRun({})).toContain('SCRAPER_WAKE_TRIGGER=schedule /srv/current/');
   });
 });
 

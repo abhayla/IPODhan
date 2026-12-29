@@ -3121,7 +3121,14 @@ install_scraper_cron() {
   # #663 crontab check (cadence prefix + current-symlink fragment) and the
   # marker filter below are unchanged, and an old unlabelled line is replaced
   # by marker like any other.
-  local wake_cmd="SCRAPER_WAKE_TRIGGER=schedule $wake_script"
+  # W1-15: a job switched off here gets no cron line. The running scraper must
+  # know, or its missed-job check alerts for it, so every line carries the switch.
+  local off="" job switch
+  for job in LIVE CLOSED OPENING PRICE; do
+    switch="DEPLOY_SCRAPER_${job}_JOB"
+    if [ "${!switch:-1}" = "0" ]; then off="$off $switch=0"; fi
+  done
+  local wake_cmd="SCRAPER_WAKE_TRIGGER=schedule$off $wake_script"
   # The wrapper is cwd-independent by design, so cron needs no `cd`. Output is
   # appended to a slot-scoped log because a cron job's stdout otherwise goes to
   # local mail nobody reads - and the skip/ceiling lines ARE the proof artifact
