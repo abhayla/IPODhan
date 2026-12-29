@@ -957,6 +957,7 @@ def read_all(sides, reader_changed, wanted, sme_of, cache, fetch=obtain_document
             failed = f'{side.name} reader failed: {e}'
         if not failed and stored:
             cache_copy(out, stored)
+        print(f'read {slug} {doc_type} ({side.name}): {failed or "ok"}', flush=True)
         return job[0], failed
     with ThreadPoolExecutor(READ_JOBS) as pool:
         for key, failed in pool.map(one, todo):
