@@ -187,6 +187,12 @@ describe('only a known ending after "withdrawn" / "postponed" states the pull (r
     'The issue is withdrawn on receipt of a direction.',
     'The issue is postponed until approval is received.',
     'The issue is withdrawn by the company once minimum subscription fails.',
+    'The issue is withdrawn and all money refunded once minimum subscription fails.',
+    'The issue is withdrawn and applications stand cancelled after the minimum is missed.',
+    'The issue is withdrawn due to the rule that applies on failure of minimum subscription.',
+    'The issue is withdrawn in the absence of minimum subscription.',
+    'The issue is withdrawn failing minimum subscription.',
+    'Due to any shortfall, the issue is withdrawn upon the closing date.',
     'The issue is withdrawn due to any failure upon which the board so decides.',
     'The issue is withdrawn as per regulation 45 on non-receipt of minimum subscription.',
   ])('not understood: no status, one alert: %s', (note) => {

@@ -241,8 +241,12 @@ const KNOWN_ENDING = new RegExp(
   'i',
 );
 
-/** A reason or an actor can still carry a condition ("by the company once ..."). Not read after "and ...". */
-const LATER_CONDITION = /^(?!\s*,?\s*(?:and|&)\b).*\b(?:once|upon|when(?:ever)?|should|where|on\s+non)\b/i;
+/**
+ * A safe ending can still carry a condition later ("by the company once ...", "and money refunded after ...").
+ * "when finalised" and "should contact" do not govern the pull.
+ */
+const LATER_CONDITION =
+  /\b(?:once|upon|after|failing|where|whenever|in\s+the\s+absence\s+of|on\s+(?:non|failure|receipt)|when(?!\s+(?:finali[sz]ed|decided|available|announced))|should(?!\s+(?:contact|note|approach)))\b/i;
 
 function readPullStatement(
   text: string | null | undefined,

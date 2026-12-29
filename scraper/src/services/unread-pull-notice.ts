@@ -45,8 +45,13 @@ export function unreadPullSentences(texts: readonly (string | null | undefined)[
     for (const raw of sentences) {
       const sentence = raw.trim();
       if (!sentence) continue;
-      // Boilerplate with a condition is silent; a statement of the pull that the rules cannot take is not.
-      if (CONDITIONAL.test(sentence) && !STATED_THEN_CONDITION.test(sentence) && !hasUnclearPullStatement(sentence)) continue;
+      // A statement of the pull that the rules cannot take always reaches the admin, whatever words follow it.
+      if (hasUnclearPullStatement(sentence)) {
+        found.push(sentence);
+        continue;
+      }
+      // Boilerplate with a condition is silent.
+      if (CONDITIONAL.test(sentence) && !STATED_THEN_CONDITION.test(sentence)) continue;
       const rest = NOT_THE_ISSUE.reduce((s, re) => s.replace(re, ' '), sentence);
       if (PULL.test(rest) && SUBJECT.test(sentence)) found.push(sentence);
     }
