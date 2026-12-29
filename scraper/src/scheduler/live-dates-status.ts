@@ -16,6 +16,7 @@ import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
 import { logger } from '../utils/logger.js';
 import type { HeldFieldAnswers } from '../services/field-plan-walk.js';
 import { refusesOneDayWindow, reportRefusedWindow } from '../services/one-day-exchange-window.js';
+import type { RecordFacts } from './live-dates-name-proof.js';
 import { listRowPayload, type OpeningDayPayload, type OpeningDaySource, type OpeningDayWriteOutcome } from './opening-day-discovery.js';
 
 export const LIVE_DATE_FIELDS = ['openDate', 'closeDate'] as const;
@@ -77,18 +78,7 @@ export function exchangeOrder(t: Pick<LiveIpoTarget, 'segment' | 'listingExchang
   return listed.length === 0 ? all : all.filter((e) => listed.includes(e));
 }
 
-/** A symbol the row stores, or a key already bound to it. Pure. */
-export function isMatchedByCode(
-  payload: Pick<OpeningDayPayload, 'symbol' | 'sourceKeys'>,
-  storedSymbol: string | null,
-  storedKeys: ReadonlyArray<{ source: string; keyType: string; keyValue: string; state?: string | null }>
-): boolean {
-  const same = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
-  if (payload.symbol && storedSymbol && same(payload.symbol, storedSymbol)) return true;
-  return payload.sourceKeys.some((k) =>
-    storedKeys.some((s) => (s.state ?? 'ACTIVE') === 'ACTIVE' && s.source === k.source && s.keyType === k.keyType && same(s.keyValue, String(k.keyValue)))
-  );
-}
+export { isMatchedByCode } from './live-dates-name-proof.js';
 
 export interface LiveDatesDeps {
   loadTargets: (todayIso: string) => Promise<LiveIpoTarget[]>;
@@ -96,10 +86,14 @@ export interface LiveDatesDeps {
   fetchBseList: () => Promise<BSEListRow[]>;
   /** The stored id a list row binds to, or null (no row, held for review, hidden). Throws on a real error. */
   resolveId: (payload: OpeningDayPayload) => Promise<string | null>;
-  /** Is this list record tied to the row by an exchange code (symbol or a stored source key), not by name alone? */
-  matchedByCode: (ipoId: string, payload: OpeningDayPayload) => Promise<boolean>;
+  /** May this list record change the row's dates: an exchange code, or the name with its proofs? */
+  matches: (ipoId: string, payload: OpeningDayPayload) => Promise<boolean>;
+  /** Price and lot of a record whose list row states none (BSE's board); read only for a changed date. */
+  listFacts?: (payload: OpeningDayPayload) => Promise<RecordFacts | null>;
   /** SET openDate/closeDate on exactly this stored row. */
-  writeDates: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string, byCode: boolean) => Promise<OpeningDayWriteOutcome>;
+  writeDates: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string, ownExchange: boolean) => Promise<OpeningDayWriteOutcome>;
+  /** Requirement 1.5: the status follows the own exchange's dates in the same wake. */
+  followStatus: (ipoId: string, source: OpeningDaySource, payload: OpeningDayPayload, datesChanged: boolean, now: Date) => Promise<{ from: string; to: string } | null>;
   /** OD-106: judge an admin-held date; answers are in the field's rank order (OD-141). No hold, nothing happens. */
   releaseHeld: (ipoId: string, field: LiveDateField, answers: HeldFieldAnswers) => Promise<{ holdReleased: boolean }>;
   /** Requirement 1.9 plugs in here. */
@@ -110,6 +104,9 @@ export interface LiveDatesSummary {
   targets: number;
   written: Array<{ companyName: string; source: OpeningDaySource; from: string; to: string }>;
   adminReplaced: Array<{ companyName: string; field: LiveDateField }>;
+  statusFollowed: Array<{ companyName: string; from: string; to: string }>;
+  /** A changed date from a record matched by name without its proofs: nothing written. */
+  heldNameOnly: string[];
   /** Open IPOs on neither list: nothing changes, one report line. */
   onNoList: string[];
   failures: string[];
@@ -118,7 +115,7 @@ export interface LiveDatesSummary {
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export async function runLiveDates(deps: LiveDatesDeps, now: Date = new Date(), budgetMs = LIVE_DATES_BUDGET_MS): Promise<LiveDatesSummary> {
-  const summary: LiveDatesSummary = { targets: 0, written: [], adminReplaced: [], onNoList: [], failures: [] };
+  const summary: LiveDatesSummary = { targets: 0, written: [], adminReplaced: [], statusFollowed: [], heldNameOnly: [], onNoList: [], failures: [] };
   const targets = await deps.loadTargets(istDayIso(now));
   summary.targets = targets.length;
   if (targets.length === 0) return summary;
@@ -184,6 +181,15 @@ export async function runLiveDates(deps: LiveDatesDeps, now: Date = new Date(), 
     }
     const order = exchangeOrder(t);
     try {
+      for (const s of ['NSE', 'BSE'] as const) {
+        const p = usable[s];
+        if (!p || !LIVE_DATE_FIELDS.some((f) => p[f] !== t[f])) continue;
+        const listFacts = p.listFacts ?? (await deps.listFacts?.(p)) ?? null;
+        if (await deps.matches(t.id, { ...p, listFacts })) continue;
+        summary.heldNameOnly.push(`${t.companyName} (${s}): ${p.openDate} to ${p.closeDate}`);
+        delete usable[s];
+        unknown.add(s);
+      }
       for (const field of LIVE_DATE_FIELDS) {
         // A silent or unread higher exchange is UNKNOWN, so it never hands the decision down (OD-145).
         const answers = releaseOrder(t).map((source) =>
@@ -201,13 +207,20 @@ export async function runLiveDates(deps: LiveDatesDeps, now: Date = new Date(), 
       const payload = source ? usable[source] : undefined;
       if (source && payload) {
         const changed = LIVE_DATE_FIELDS.some((f) => payload[f] !== t[f]);
-        if (changed && (await deps.writeDates(source, payload, t.id, await deps.matchedByCode(t.id, payload))) === 'updated') {
+        const own = source === order[0];
+        const wrote = changed && (await deps.writeDates(source, payload, t.id, own)) === 'updated';
+        if (wrote) {
           summary.written.push({
             companyName: t.companyName,
             source,
             from: `${t.openDate} to ${t.closeDate}`,
             to: `${payload.openDate} to ${payload.closeDate}`,
           });
+        }
+        if (own) {
+          const datesChanged = wrote || summary.adminReplaced.some((a) => a.companyName === t.companyName);
+          const followed = await deps.followStatus(t.id, source, payload, datesChanged, now);
+          if (followed) summary.statusFollowed.push({ companyName: t.companyName, ...followed });
         }
       }
       await deps.onTarget?.(t, { rows, unread });

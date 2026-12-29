@@ -33,6 +33,8 @@ import type { DeferredFailureRecord } from '../services/data-consolidation-servi
 /** The only fields this job claims (OD-87). Keys are the consolidation input's camelCase names. */
 export const OPENING_DAY_FIELDS = ['companyName', 'status', 'openDate', 'closeDate'] as const;
 
+import type { RecordFacts } from './live-dates-name-proof.js';
+
 export type OpeningDaySource = 'NSE' | 'BSE';
 
 /**
@@ -52,6 +54,8 @@ export interface OpeningDayPayload {
   /** NSE: the offeringType NSE's own mapper derived; BSE board: 'IPO'. Only 'IPO' is ever written. */
   offeringType: string;
   sourceKeys: NonNullable<ScrapedIPO['sourceKeys']>;
+  /** Price and lot as the list states them; read only by the live dates step's name proof. */
+  listFacts?: RecordFacts | null;
 }
 
 /**
@@ -124,8 +128,10 @@ export function listRowPayload(source: 'NSE', row: ScrapedIPO, todayIso: string)
 export function listRowPayload(source: 'BSE', row: BSEListRow, todayIso: string): OpeningDayPayload | null;
 export function listRowPayload(source: OpeningDaySource, row: ScrapedIPO | BSEListRow, todayIso: string): OpeningDayPayload | null {
   if (source === 'BSE') return narrowBse(row as BSEListRow, todayIso);
-  const p = narrowNse(row as ScrapedIPO);
-  return p && p.offeringType === 'IPO' ? p : null;
+  const r = row as ScrapedIPO;
+  const p = narrowNse(r);
+  if (!p || p.offeringType !== 'IPO') return null;
+  return { ...p, listFacts: { priceRangeMin: r.priceRangeMin, priceRangeMax: r.priceRangeMax, lotSize: r.lotSize, issueSize: r.issueSize } };
 }
 
 /**
@@ -231,6 +237,7 @@ export interface OpeningDayWriterCollaborators {
     confidence: number;
     offeringType?: string;
     exchangeDatesReplaceWebsite?: boolean;
+    exchangeDatesFromOwnExchange?: boolean;
   }) => Promise<{
     fieldResults: Array<{ fieldName: string; finalValue: any; rejectedSources?: Array<{ source: string }> }>;
     /** E-A36b: gate refusals for an IPO with no row yet, recorded with the created id after the create. */
@@ -314,10 +321,12 @@ export interface OpeningDayWriteOptions {
   fields?: readonly (typeof OPENING_DAY_FIELDS)[number][];
   /** When given: only an existing row it accepts is touched. Nothing is created or bound otherwise. */
   mayWrite?: (existing: { id: string }) => boolean;
-  /** Requirement 1.8: the record matched by exchange code, so it outranks a Chittorgarh date on an open IPO. */
+  /** Requirement 1.8: a matched record of the live dates step outranks a Chittorgarh date on an open IPO. */
   exchangeDatesReplaceWebsite?: boolean;
   /** Requirement 1.9: the status is one an exchange states in its own notice about this IPO. */
   statedPullNotice?: boolean;
+  /** The record is from the IPO's own exchange, so it also outranks the other exchange's date. */
+  exchangeDatesFromOwnExchange?: boolean;
 }
 
 /** The identity claim one list row makes, as handed to `resolveIpoRow`. */
@@ -432,6 +441,7 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         source,
         ...(options.exchangeDatesReplaceWebsite ? { exchangeDatesReplaceWebsite: true } : {}),
         ...(options.statedPullNotice ? { statedPullNotice: true } : {}),
+        ...(options.exchangeDatesFromOwnExchange ? { exchangeDatesFromOwnExchange: true } : {}),
         existingData: existing
           ? Object.fromEntries([...OPENING_DAY_FIELDS, 'offeringType', 'segment'].map((f) => [f, existing[f]]))
           : undefined,
