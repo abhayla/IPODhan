@@ -38,6 +38,7 @@ export async function reportUnconfirmedPrices(waiting: ListingDayCandidate[], de
     const key = `listing-price-unconfirmed:${c.id}:${deps.today}`;
     if (await deps.isClaimed(key)) continue;
     await deps.record({
+      // app-clock-ok: the digest entry time is shown in the admin digest, never ordered against a database time
       at: (deps.now ?? new Date()).toISOString(), type: 'listing-price-unconfirmed', ipoId: c.id, slug: c.slug, status: 'LISTED',
       field: 'listing_performance.listingPrice', detail: `listed ${c.listingDate}, no exchange daily file has confirmed the price`, companyName: c.companyName,
     });
