@@ -77,6 +77,21 @@ export async function readBseDayFigures(scripCode: string, fetchRaw: BseRawFetch
   };
 }
 
+/** One download per exchange and day in a run: the first-day proof asks for the same files for every IPO. */
+export function oncePerFile(fetchFile: (exchange: Exchange, isoDay: string) => Promise<DailyFileRead>) {
+  const reads = new Map<string, Promise<DailyFileRead>>();
+  return (exchange: Exchange, isoDay: string): Promise<DailyFileRead> => {
+    const key = `${exchange}:${isoDay}`;
+    let read = reads.get(key);
+    if (!read) {
+      read = fetchFile(exchange, isoDay);
+      reads.set(key, read);
+      read.catch(() => reads.delete(key));
+    }
+    return read;
+  };
+}
+
 export interface ListingDayQuoteWrite {
   exchange: Exchange;
   url: string;

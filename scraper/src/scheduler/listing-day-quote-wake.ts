@@ -11,7 +11,7 @@ import { fetchDailyFile } from '../scrapers/exchange-daily-file.js';
 import { fetchNseSymbolQuoteRaw } from '../scrapers/nse-api-client.js';
 import { fetchBseScripMaster } from '../scrapers/bse-scrip-master.js';
 import { runListingDayPrices, selectListingDayCandidates } from '../scrapers/listing-day-price-step.js';
-import { istMinutes, OPEN_READ_IST_MINUTES, readBseDayFigures, readNseDayFigures, runListingDayQuotes, selectQuoteCandidates } from '../scrapers/listing-day-quote.js';
+import { istMinutes, oncePerFile, OPEN_READ_IST_MINUTES, readBseDayFigures, readNseDayFigures, runListingDayQuotes, selectQuoteCandidates } from '../scrapers/listing-day-quote.js';
 import { createPacer, defaultBseRawFetch, EXCHANGE_CALL_GAP_MS, EXCHANGE_REQUEST_TIMEOUT_MS } from '../scrapers/post-listing-quote.js';
 import { listingDayQuoteWriter, listingDayWriter, loadListingDayRows } from '../services/listing-day-price-store.js';
 
@@ -40,8 +40,9 @@ export async function runListingDayQuoteWake(now: Date = new Date()): Promise<Li
       return idle;
     }
     token = lockResult.token;
+    const fetchFile = oncePerFile(fetchDailyFile);
     const files = await runListingDayPrices(selectListingDayCandidates(await listingToday(), today, 0), {
-      fetchFile: fetchDailyFile,
+      fetchFile,
       write: listingDayWriter(redis),
     });
     const pace = createPacer(EXCHANGE_CALL_GAP_MS);
@@ -66,7 +67,7 @@ export async function runListingDayQuoteWake(now: Date = new Date()): Promise<Li
         }
         return scrips.get(isin) ?? null;
       },
-      fetchFile: fetchDailyFile,
+      fetchFile,
       write: listingDayQuoteWriter(redis),
     });
     logger.info({ file: files, quote: summary }, 'Listing day job: run complete');

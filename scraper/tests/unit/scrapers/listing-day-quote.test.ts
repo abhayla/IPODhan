@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   readBseDayFigures, readNseDayFigures, runListingDayQuotes, selectQuoteCandidates,
-  type DayFigures, type ListingDayQuoteDeps, type ListingDayQuoteWrite,
+  type DayFigures, type ListingDayQuoteDeps, type ListingDayQuoteWrite, oncePerFile,
 } from '../../../src/scrapers/listing-day-quote.js';
 import type { ListingDayCandidate } from '../../../src/scrapers/listing-day-price-step.js';
 import type { DailyFileRead, Exchange } from '../../../src/services/listing-day-price.js';
@@ -86,5 +86,24 @@ describe('the exchange answers', () => {
     const read = await readBseDayFigures('545090', async () => ({ status: 200, body }));
     expect(read).toMatchObject({ kind: 'figures', figures: { exchange: 'BSE', open: 72, close: null } });
     expect(await readBseDayFigures('545090', async () => ({ status: 403, body: 'Access Denied' }))).toMatchObject({ kind: 'none' });
+  });
+});
+
+describe('oncePerFile', () => {
+  it('downloads each exchange and day once, and tries again after a failed download', async () => {
+    const calls: string[] = [];
+    let fail = true;
+    const read = oncePerFile(async (exchange, day) => {
+      calls.push(`${exchange}:${day}`);
+      if (exchange === 'BSE' && fail) {
+        fail = false;
+        throw new Error('timeout');
+      }
+      return { kind: 'unavailable' } as never;
+    });
+    await Promise.all([read('NSE', '2026-12-28'), read('NSE', '2026-12-28'), read('NSE', '2026-12-24')]);
+    await expect(read('BSE', '2026-12-28')).rejects.toThrow('timeout');
+    await read('BSE', '2026-12-28');
+    expect(calls).toEqual(['NSE:2026-12-28', 'NSE:2026-12-24', 'BSE:2026-12-28', 'BSE:2026-12-28']);
   });
 });
