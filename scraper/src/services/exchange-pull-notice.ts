@@ -9,6 +9,7 @@
 import {
   bseSourceKeys,
   classifyWithdrawalText,
+  parseIssuePeriod,
   parsePriceBand,
   type BSEDetailRow,
 } from '../scrapers/bse-api-scraper.js';
@@ -52,6 +53,10 @@ function bseStatement(
   // Withdrawn wins: an issue that is both postponed and later withdrawn is dead.
   const status = notes.includes('WITHDRAWN') ? 'WITHDRAWN' : notes.includes('POSTPONED') ? 'POSTPONED' : null;
   if (!status) return null;
+  // BSE keeps serving a pulled record after the issue is relaunched under a new number (F-128): a record whose
+  // window ended before the stored issue opens speaks of that earlier attempt, not of this one.
+  const recordClose = parseIssuePeriod(detail.Issue_Period ?? '').close;
+  if (recordClose && recordClose < c.openDate) return null;
   const shares = parseInt(String(detail.Issue_Size_No_of_shares || '0').replace(/[,\s]/g, ''), 10);
   return {
     status,
@@ -104,9 +109,9 @@ export async function checkPullNotice(
     return { source, status, outcome };
   };
 
-  // A BSE row not yet linked to its number is still on the board, so the board's number serves.
+  // The board's number is the record BSE serves today; the stored one serves an issue that has left the board.
   const boardKey = reading.rows.BSE?.sourceKeys[0]?.keyValue;
-  const ipoNo = stored.bseIpoNo ?? (boardKey ? Number(boardKey) : null);
+  const ipoNo = boardKey ? Number(boardKey) : stored.bseIpoNo;
   let bseError: unknown = null;
   if (ipoNo) {
     try {

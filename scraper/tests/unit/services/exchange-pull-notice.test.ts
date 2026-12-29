@@ -61,16 +61,16 @@ const nsePayload = (over: Partial<OpeningDayPayload> = {}): OpeningDayPayload =>
 
 describe('checkPullNotice: BSE', () => {
   it.each([
-    [7794, 'Dhanwel Hybrid Seeds Limited', 'POSTPONED'],
-    [7698, 'Leapfrog Engineering Services Limited', 'POSTPONED'],
-    [7799, 'Twinkle Papers Limited', 'WITHDRAWN'],
-  ])('recorded answer %i writes the stated status and keeps the stored dates', async (n, companyName, status) => {
+    [7794, 'Dhanwel Hybrid Seeds Limited', 'POSTPONED', '2026-06-23'],
+    [7698, 'Leapfrog Engineering Services Limited', 'POSTPONED', '2026-04-22'],
+    [7799, 'Twinkle Papers Limited', 'WITHDRAWN', '2026-06-29'],
+  ])('recorded answer %i writes the stated status and keeps the stored dates', async (n, companyName, status, openDate) => {
     const { d, writeStatus } = deps(n);
-    const out = await checkPullNotice(target({ companyName }), { rows: {} }, d);
+    const out = await checkPullNotice(target({ companyName, openDate, closeDate: '2026-07-02' }), { rows: {} }, d);
     expect(out).toEqual({ source: 'BSE', status, outcome: 'updated' });
     const [source, payload, ipoId] = writeStatus.mock.calls[0];
     expect([source, ipoId]).toEqual(['BSE', 'ipo-1']);
-    expect(payload).toMatchObject({ companyName, status, openDate: '2026-06-23', closeDate: '2026-06-25', offeringType: 'IPO' });
+    expect(payload).toMatchObject({ companyName, status, openDate, closeDate: '2026-07-02', offeringType: 'IPO' });
     expect(payload.sourceKeys[0]).toMatchObject({ source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: String(n) });
     expect(payload.sourceKeys[0].attrs.postponed).toBe(status === 'POSTPONED');
   });
@@ -86,6 +86,20 @@ describe('checkPullNotice: BSE', () => {
     const bse = nsePayload({ listingExchange: 'BSE', sourceKeys: [{ source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: '7799' }] as never });
     await checkPullNotice(target({ companyName: 'Twinkle Papers Limited' }), { rows: { BSE: bse } }, d);
     expect(writeStatus.mock.calls[0][1].status).toBe('WITHDRAWN');
+  });
+
+  it("an earlier attempt's record does not pull the relaunched issue (Dhanwel 7794 after its relaunch)", async () => {
+    const { d, writeStatus } = deps(7794);
+    expect(await checkPullNotice(target({ openDate: '2026-08-19', closeDate: '2026-08-21' }), { rows: {} }, d)).toBeNull();
+    expect(writeStatus).not.toHaveBeenCalled();
+  });
+
+  it("the board's record is read before an older stored number", async () => {
+    const { d, writeStatus } = deps(7794);
+    const bse = nsePayload({ listingExchange: 'BSE', sourceKeys: [{ source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: '8177' }] as never });
+    await checkPullNotice(target(), { rows: { BSE: bse } }, d);
+    expect(d.readBseDetail).toHaveBeenCalledWith(8177);
+    expect(writeStatus).not.toHaveBeenCalled();
   });
 
   it('a failed read is thrown with its cause, so the job reports it', async () => {

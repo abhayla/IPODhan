@@ -20,9 +20,9 @@ vi.hoisted(() => { process.env.ENABLE_SOURCE_TRACKING = 'true'; });
 const DATABASE_URL = process.env.DATABASE_URL;
 
 const CASES = [
-  { ipoNo: 7794, name: 'Dhanwel Hybrid Seeds Limited', symbol: 'DHANWEL', status: 'POSTPONED' },
-  { ipoNo: 7698, name: 'Leapfrog Engineering Services Limited', symbol: 'LESL', status: 'POSTPONED' },
-  { ipoNo: 7799, name: 'Twinkle Papers Limited', symbol: 'TWINKLE', status: 'WITHDRAWN' },
+  { ipoNo: 7794, open: '2026-06-23', name: 'Dhanwel Hybrid Seeds Limited', symbol: 'DHANWEL', status: 'POSTPONED' },
+  { ipoNo: 7698, open: '2026-04-22', name: 'Leapfrog Engineering Services Limited', symbol: 'LESL', status: 'POSTPONED' },
+  { ipoNo: 7799, open: '2026-06-29', name: 'Twinkle Papers Limited', symbol: 'TWINKLE', status: 'WITHDRAWN' },
 ] as const;
 
 const recorded = (n: number): BSEDetailRow =>
@@ -46,7 +46,7 @@ async function cleanup() {
 async function seedOpen(c: (typeof CASES)[number]): Promise<string> {
   const [row] = await db!.insert(schema.ipos).values({
     companyName: c.name, slug: computeIpoIdentitySlug({ companyName: c.name } as never), symbol: c.symbol,
-    status: 'OPEN', offeringType: 'IPO', segment: 'SME', listingExchanges: ['BSE'], openDate: '2026-06-23', closeDate: '2026-06-25', bseIpoNo: c.ipoNo,
+    status: 'OPEN', offeringType: 'IPO', segment: 'SME', listingExchanges: ['BSE'], openDate: c.open, closeDate: '2026-07-02', bseIpoNo: c.ipoNo,
   } as never).returning();
   await db!.insert(schema.ipoSourceKeys).values({
     ipoId: row.id, source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: String(c.ipoNo), state: 'ACTIVE',
@@ -83,7 +83,7 @@ describe.skipIf(!DATABASE_URL)('exchange pull notice in the live dates step (W1-
     expect(out.onNoList).toContain(c.name);
     const row = await stored(id);
     expect(row.status).toBe(c.status);
-    expect([row.openDate, row.closeDate, row.companyName]).toEqual(['2026-06-23', '2026-06-25', c.name]);
+    expect([row.openDate, row.closeDate, row.companyName]).toEqual([c.open, '2026-07-02', c.name]);
     const prov = await db!.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, id));
     expect(prov.filter((p) => p.fieldName === 'status').map((p) => p.source)).toEqual(['BSE']);
   });
