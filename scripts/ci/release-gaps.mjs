@@ -1,8 +1,9 @@
-// Checks the hand release review made and the brief did not (C39, 27 Dec 2026): the review starts 2 h before the
-// cut, the documents of current IPOs are read by the new reader, and what a merge-only head adds.
+// Checks the hand release review made and the brief did not (C39, 27 Dec 2026): the GO comes after the proofs
+// and audits, the documents of current IPOs are read by the new reader, and what a merge-only head adds.
 import { execFileSync } from 'node:child_process';
 
-import { cutTiming } from './review-mechanical.mjs';
+import { goTiming } from './review-mechanical.mjs';
+import { latest } from './release-reviews.mjs';
 
 const same = (a, b) => typeof a === 'string' && a.length >= 9 && (b.startsWith(a) || a.startsWith(b));
 
@@ -12,11 +13,14 @@ export function handEditedFrom({ before, fetched, present, cwd }) {
   return (pull, heads) => handEditedSince(fetched(pull), [...new Set(heads.filter(present))], before(pull), cwd);
 }
 
-/** OD-200: the earliest release review of exactly this sha, against when its release branch was made. */
-export function judgeReviewTiming({ records, candidate, branchCreated, plannedCut }) {
-  const starts = records.filter((r) => r.stage === 'REL' && same(r.sha, candidate) && r.started).map((r) => r.started).sort((a, b) => Date.parse(a) - Date.parse(b));
-  if (!starts.length) return { ok: false, why: `no release review record with a start time names ${candidate.slice(0, 12)}` };
-  return cutTiming({ started: starts[0], plannedCut, branchCreated });
+/** D260: the newest release review of exactly this sha is a GO, given after the last proof and audit, with no open blocker. */
+export function judgeReleaseGo({ records, candidate }) {
+  const own = records.filter((r) => r.stage === 'REL' && same(r.sha, candidate));
+  if (!own.length) return { ok: false, why: `no release review record names ${candidate.slice(0, 12)}` };
+  const r = latest(own);
+  if (!/^GO\b(?! WITH)/.test(String(r.verdict))) return { ok: false, why: `${r.id} says ${r.verdict}, not a GO on this candidate` };
+  const got = goTiming({ candidate, goSha: r.sha, goAt: r.go_at, proofDone: r.proof_done, auditDone: r.audit_done, blockers: r.blockers });
+  return { ok: got.ok, why: `${r.id}: ${got.why}` };
 }
 
 const FLOOR = /^\s*'(extract_filing\.py@[^']+)':\s*\[([^\]]*)\]/gm;

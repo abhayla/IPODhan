@@ -501,7 +501,7 @@ function earlyJoinExchange(identity: IpoIdentity): 'NSE' | 'BSE' | null {
   return sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
 }
 
-/** An early page is joined only by the early-page rule: a prefix or fuzzy name guess may not take it first. */
+/** An early page is joined only by the early-page rule or by an identifier: no name tier may take it on its own. */
 async function isEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, id: string): Promise<boolean> {
   const exchange = earlyJoinExchange(identity);
   const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput'>>;
@@ -1298,7 +1298,8 @@ async function resolveIpoRowByOrderWithTier(
     }
   }
 
-  if (nameMatch && !keyMatch && (nameMatchIsTier3b || nameMatchIsFuzzy) && await isEarlyPage(ipoRepository, identity, nameMatch.id)) {
+  // Every name tier above ends here: a new one must stay above this line, or it joins unjudged.
+  if (nameMatch && nameMatch.id !== keyMatch?.id && await isEarlyPage(ipoRepository, identity, nameMatch.id)) {
     nameMatch = null;
     nameMatchIsTier3b = false;
   }
