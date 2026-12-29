@@ -416,7 +416,6 @@ const ON_MAIN = {
   'the deploy script': { run: 'bash scripts/deploy-linux.sh' },
   'the DB tunnel script': { run: 'bash scripts/ops/db-tunnel.sh start' },
   'the deploy-and-watch script': { run: 'bash scripts/ops/deploy-and-watch.sh staging' },
-  'the staging window deploy script': { run: 'sh scripts/ops/staging-window-deploy.sh' },
   'a vps-*.sh script': { run: 'bash scripts/vps-disk-hygiene.sh' },
 };
 const stepYamlOf = ({ run, env, wd }) => [

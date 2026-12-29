@@ -103,7 +103,8 @@ fail() { echo "FAIL: $1" >&2; FAILED=1; }
 
 # The real scraper-wake line: the one entry a widened marker would also strip.
 WAKE_LINE='15,45 * * * * /var/www/ipodhan/current-staging/scripts/scraper-wake.sh data >> /var/log/ipodhan-scraper-wake-staging.log 2>&1 # ipodhan-scraper-wake:staging'
-OLD_LINE='30 13,21 * * * /var/www/ipodhan/current-staging/scripts/ops/staging-window-deploy.sh >> /var/log/ipodhan-staging-window.log 2>&1 # ipodhan-staging-window'
+# Removal matches the trailing marker; the command path in this fixture does not matter.
+OLD_LINE='30 13,21 * * * /var/www/ipodhan/current-staging/scripts/ops/old-window-script.sh >> /var/log/ipodhan-staging-window.log 2>&1 # ipodhan-staging-window'
 
 seed() { printf '%s\n%s\n' "$WAKE_LINE" "$OLD_LINE" > "$1"; }
 
