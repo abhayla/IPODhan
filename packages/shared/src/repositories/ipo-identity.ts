@@ -508,10 +508,10 @@ function earlyJoinExchange(identity: IpoIdentity): 'NSE' | 'BSE' | 'UNKNOWN' | n
   return sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
 }
 
-/** For an UNKNOWN record the early pages are the ones with no exchange key at all. */
+/** An UNKNOWN record's exchange is not known, so no page is safe from it on a name: every page is judged by the rule. */
 async function loadEarlyPages(repo: Pick<IPORepository, 'loadEarlyJoinInput'>, exchange: 'NSE' | 'BSE' | 'UNKNOWN') {
   const input = await repo.loadEarlyJoinInput(exchange === 'UNKNOWN' ? 'NSE' : exchange);
-  return exchange === 'UNKNOWN' ? { ...input, rows: input.rows.map((r) => ({ ...r, early: r.unkeyed })) } : input;
+  return exchange === 'UNKNOWN' ? { ...input, rows: input.rows.map((r) => ({ ...r, early: true })) } : input;
 }
 
 /** An early page is joined only by the early-page rule or by an identifier: no name tier may take it on its own. */
@@ -534,7 +534,9 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
   if (typeof repo.loadEarlyJoinInput !== 'function') return null;
 
   const { rows, rules } = await loadEarlyPages(repo as Pick<IPORepository, 'loadEarlyJoinInput'>, exchange);
-  const candidates = rows.filter((r) => !cinContradiction(cin, r.cin));
+  // A known CIN or ISIN that differs proves another company (OD-69): that page is neither joined nor waited for.
+  const isin = normalizeSourceKeyValue(identity.isin);
+  const candidates = rows.filter((r) => !cinContradiction(cin, r.cin) && !(isin && r.isin && normalizeSourceKeyValue(r.isin) !== isin));
   const decision = decideEarlyJoin(
     {
       name: identity.companyName,

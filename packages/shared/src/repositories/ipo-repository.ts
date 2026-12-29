@@ -1081,11 +1081,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   }
 
   /** OD-255: the rows an arriving exchange record is judged against, and the admin-editable limits. */
-  async loadEarlyJoinInput(exchange: 'NSE' | 'BSE'): Promise<{ rows: Array<JoinRow & { slug: string; cin: string | null; status: string }>; rules: IdentityRules }> {
+  async loadEarlyJoinInput(exchange: 'NSE' | 'BSE'): Promise<{ rows: Array<JoinRow & { slug: string; cin: string | null; isin: string | null; status: string }>; rules: IdentityRules }> {
     const stored = await this.db.execute(sql`SELECT rule_key AS "ruleKey", value FROM identity_rules`);
     const rules = identityRulesFrom((stored as unknown as { rows: Array<{ ruleKey: string; value: string }> }).rows);
     const found = await this.db.execute(sql`
-      SELECT id::text AS id, slug, company_name AS name, segment::text AS segment, status::text AS status, cin,
+      SELECT id::text AS id, slug, company_name AS name, segment::text AS segment, status::text AS status, cin, isin,
              open_date::text AS "openDate", close_date::text AS "closeDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
              COALESCE(symbol, '') <> '' AS "nseKey",
              (bse_ipo_no IS NOT NULL OR COALESCE(bse_scrip_code, '') <> '') AS "bseKey"
@@ -1093,7 +1093,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
        WHERE offering_type = 'IPO' AND hidden_at IS NULL AND status <> 'WITHDRAWN'
          AND (COALESCE(open_date, close_date, listing_date) IS NULL
               OR COALESCE(open_date, close_date, listing_date) >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
-    type Stored = JoinRow & { slug: string; cin: string | null; status: string; nseKey: boolean; bseKey: boolean };
+    type Stored = JoinRow & { slug: string; cin: string | null; isin: string | null; status: string; nseKey: boolean; bseKey: boolean };
     const rows = (found as unknown as { rows: Stored[] }).rows.map(({ nseKey, bseKey, ...row }) => ({
       ...row,
       // Any status: the second exchange may send its record after the page has closed or listed.
@@ -1468,6 +1468,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         priceRangeMin: ipos.priceRangeMin,
         status: ipos.status,
         cin: ipos.cin,
+        isin: ipos.isin,
       })
       .from(ipos)
       .where(sql`${ipos.offeringType} = ${offeringType} AND ${ipos.segment} = ${data.segment} AND ${ipos.status} <> 'WITHDRAWN'`);
@@ -1482,8 +1483,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const incomingPrice = toPrice(data.priceRangeMin);
     const WINDOW_DAYS = 180;
     const incomingCin = normalizeCin(data.cin ?? null);
+    const incomingIsin = data.isin?.trim().toUpperCase() || null;
     const candidates = rows.filter((row) => {
       if (strictIdentityCompanyName(row.companyName) !== fold) return false;
+      // Two known ISINs that differ are two companies: the hold ends by itself, nobody confirms (D254).
+      if (incomingIsin && row.isin && row.isin.trim().toUpperCase() !== incomingIsin) return false;
       // OD-69: a known CIN that differs proves another company - nothing to hold for.
       const rowCin = normalizeCin(row.cin ?? null);
       if (incomingCin && rowCin && incomingCin !== rowCin) return false;

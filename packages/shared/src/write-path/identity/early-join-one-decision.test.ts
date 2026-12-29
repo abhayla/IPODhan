@@ -33,7 +33,7 @@ function repository(pages: Page[], named?: Page, step = 'findByFuzzyName') {
       rules: R,
       rows: pages.map((p) => ({
         id: p.id, slug: generateIPOSlug(p.companyName), name: p.companyName, segment: 'SME', status: p.status, cin: null,
-        openDate: p.openDate, closeDate: p.closeDate, priceMin: p.priceRangeMin, priceMax: p.priceRangeMax,
+        isin: p.isin ?? null, openDate: p.openDate, closeDate: p.closeDate, priceMin: p.priceRangeMin, priceMax: p.priceRangeMax,
         early: !(exchange === 'NSE' ? p.nseKey : p.bseKey), unkeyed: !p.nseKey && !p.bseKey,
       })),
     }),
@@ -132,5 +132,34 @@ describe('a record that may be from an exchange never joins by name alone', () =
   it('a list record is not judged as an exchange record', async () => {
     const own = repository([early], early);
     expect(await arrive(own, 'Shriram Food Industry', { sourceKeys: [{ source: 'CHITTORGARH', keyType: 'CG_PAGE_ID', keyValue: '9' }] })).toBe('early');
+  });
+});
+
+// Tester of PR 2425 (W7): the NSE browser fallback sends records with no source key. They follow the rule a keyed record follows.
+describe('a record with no source key follows the same rule as one with a key', () => {
+  const PAIRS = [
+    ['Krishnamurthy Agro Infrastructure', 'Krishnamurthy Aqua Infrastructure Limited'],
+    ['Global Infotech Solutions', 'Global Infratech Solutions Limited'],
+    ['Kwality Pharma (Agra)', 'Kwality Pharma (Delhi) Limited'],
+  ] as const;
+  const PAGE_KEYS = [['no exchange key', {}], ['the BSE key', { bseKey: true }], ['the NSE key', { nseKey: true }]] as const;
+
+  describe.each(PAGE_KEYS)('page holding %s', (_label, keys) => {
+    it.each(PAIRS)('%s / %s', async (pageName, record) => {
+      const p = page('p', pageName, keys);
+      for (const step of STEPS) {
+        expect(await arrive(repository([p], p, step), record, { sourceKeys: null })).toBe('own page');
+      }
+    });
+  });
+});
+
+describe('an ISIN ends an early-page hold', () => {
+  it('a page with another known ISIN is not the page a short name is waiting for', async () => {
+    const p = page('p', 'Shriram Food', { isin: 'INE000A01011' });
+    const missing = { closeDate: null };
+    expect(await arrive(repository([p]), 'Shriram Food Industry', missing)).toBe('held');
+    expect(await arrive(repository([p]), 'Shriram Food Industry', { ...missing, isin: 'INE000B01019' })).toBe('own page');
+    expect(await arrive(repository([p]), 'Shriram Food Industry', { ...missing, isin: 'INE000A01011' })).toBe('p');
   });
 });

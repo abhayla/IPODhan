@@ -77,12 +77,14 @@ async function ingest(rec: {
   priceRangeMin: number | null;
   segment: 'MAINBOARD' | 'SME';
   symbol?: string | null;
+  isin?: string | null;
 }, override?: { by: string; reason: string }): Promise<'bound' | 'created' | 'held'> {
   const bound = await resolveIpoRow(repo!, {
     companyName: rec.companyName,
     normalizedName: normalizeCompanyNameForMatching(rec.companyName),
     slug: generateIPOSlug(rec.companyName),
     symbol: rec.symbol ?? null,
+    isin: rec.isin ?? null,
     openDate: rec.openDate,
     priceRangeMin: rec.priceRangeMin,
     segment: rec.segment,
@@ -98,6 +100,7 @@ async function ingest(rec: {
       openDate: rec.openDate,
       priceRangeMin: rec.priceRangeMin,
       symbol: rec.symbol ?? null,
+      isin: rec.isin ?? null,
     } as never, override ? { identityHoldOverride: override } : undefined);
     return 'created';
   } catch (e) {
@@ -179,6 +182,14 @@ describe.skipIf(!DATABASE_URL)('OD-68 matching on the real resolver + create pat
     expect(await ingest({ companyName: 'Rays of Belief Ltd.', openDate: '2026-09-01', priceRangeMin: 300, segment: 'MAINBOARD' })).toBe('held');
     const again = await db!.execute(sql`SELECT count(*)::int AS n FROM audit_logs WHERE action_type = 'IDENTITY_HELD_FOR_REVIEW'`);
     expect(again.rows[0]).toEqual({ n: 1 });
+  });
+
+  it('the hold ends by itself once both ISINs are known and differ: the other company gets its own page', async () => {
+    const other = { companyName: 'Rays of Belief (North) Ltd.', openDate: '2026-09-01', priceRangeMin: 300, segment: 'MAINBOARD' as const };
+    await db!.execute(sql`UPDATE ipos SET isin = 'INE000A01011' WHERE id = ${ID.rays}::uuid`);
+    expect(await ingest(other)).toBe('held');
+    expect(await ingest({ ...other, isin: 'INE000B01019' })).toBe('created');
+    expect(await ingest({ ...other, isin: 'INE000B01019' })).toBe('bound');
   });
 
   it('MAJOR-2 override: a human override creates the held record and records who and why', async () => {
