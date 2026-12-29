@@ -79,37 +79,60 @@ describe.skipIf(!DATABASE_URL)('outdated returns (ipodhan_test)', () => {
     expect(await proofs()).toEqual([]);
   });
 
-  // A replaced file: the old bytes prove nothing about the new ones, whatever the document's status.
+  // Ruling 30 Dec 02:38 IST: a replaced file's old returns go only when the new file will be read.
+  const BOTH = ['roe=3.46', 'ronw=3.35'];
+  const receipts = async () => Number(rows(await db.execute(sql`
+    SELECT count(*) AS n FROM document_field_receipts WHERE document_id = ${DOC}::uuid AND field_name IN ('roe', 'ronw')`))[0].n);
+  const store = (from: string, error: string | null) =>
+    db.execute(sql`UPDATE documents SET extraction_status = ${from}, extraction_error = ${error} WHERE id = ${DOC}::uuid`);
+  const olderIpo = () => db.execute(sql`UPDATE ipos SET status = 'LISTED', close_date = '2020-01-10' WHERE id = ${IPO}::uuid`);
+  const adminHold = () => db.execute(sql`
+    INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
+    VALUES (${IPO}::uuid, ${'documents:' + DOC}, 'extractionStatus', true)`);
+  const FAILURE = 'extractor: timed out';
+
   it.each([
     ['PENDING', null, 'PENDING'],
     ['IN_PROGRESS', null, 'IN_PROGRESS'],
     ['COMPLETED', null, 'PENDING'],
-    ['FAILED', 'extractor: timed out', 'FAILED'],
-    ['MANUAL_REVIEW', 'extractor: timed out', 'MANUAL_REVIEW'],
+    ['FAILED', FAILURE, 'FAILED'],
     ['FAILED', ANOTHER, 'FAILED'],
-  ])('a replaced file of a current IPO stored as %s (%s) shows no old return and ends %s', async (from, error, to) => {
-    await db.execute(sql`UPDATE documents SET extraction_status = ${from}, extraction_error = ${error} WHERE id = ${DOC}::uuid`);
+  ])('current IPO, replaced file stored as %s (%s): it will be read, so no old return, ends %s', async (from, error, to) => {
+    await store(from, error);
     await replace(NEW);
+    expect(await receipts()).toBe(0);
     expect(await proofs()).toEqual([]);
     expect(await status()).toBe(to);
-    await write({ status: 'FAILED', error: 'extractor: timed out' });
+    await write({ status: 'FAILED', error: FAILURE });
     expect(await proofs()).toEqual([]);
   });
 
-  it('an admin hold on the document status wins: nothing is queued and the old return still goes', async () => {
-    await db.execute(sql`
-      INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
-      VALUES (${IPO}::uuid, ${'documents:' + DOC}, 'extractionStatus', true)`);
+  it('current IPO, replaced file parked for manual review: it is not read, so the older return stays', async () => {
+    await store('MANUAL_REVIEW', FAILURE);
     await replace(NEW);
-    expect(await status()).toBe('COMPLETED');
-    expect(await proofs()).toEqual([]);
+    expect(await status()).toBe('MANUAL_REVIEW');
+    expect(await proofs()).toEqual(BOTH);
   });
 
-  it('an older IPO is not queued again, and its replaced file shows no old return', async () => {
-    await db.execute(sql`UPDATE ipos SET status = 'LISTED', close_date = '2020-01-10' WHERE id = ${IPO}::uuid`);
-    await replace(NEW);
-    expect(await status()).toBe('COMPLETED');
-    expect(await proofs()).toEqual([]);
+  // [status, error, what a reader sees: the same as on main]
+  const AS_ON_MAIN: [string, string | null, string[]][] = [
+    ['PENDING', null, []],
+    ['IN_PROGRESS', null, BOTH],
+    ['COMPLETED', null, BOTH],
+    ['FAILED', FAILURE, BOTH],
+    ['FAILED', ANOTHER, []],
+    ['MANUAL_REVIEW', FAILURE, BOTH],
+  ];
+
+  describe.each([['an older IPO', olderIpo], ['a status an admin holds', adminHold]])('replaced file, %s', (_label, arrange) => {
+    it.each(AS_ON_MAIN)('stored as %s (%s): nothing is queued and no receipt goes', async (from, error, seen) => {
+      await arrange();
+      await store(from, error);
+      await replace(NEW);
+      expect(await status()).toBe(from);
+      expect(await receipts()).toBe(2);
+      expect(await proofs()).toEqual(seen);
+    });
   });
 
   it('the same bytes change nothing', async () => {
@@ -118,9 +141,15 @@ describe.skipIf(!DATABASE_URL)('outdated returns (ipodhan_test)', () => {
     expect(await proofs()).toEqual(['roe=3.46', 'ronw=3.35']);
   });
 
-  it('another document type resolving to the URL with new bytes queues nothing and drops the old return', async () => {
+  it('another document type resolving to the URL queues nothing, so the older return stays', async () => {
     await replace(NEW, 'DRHP');
     expect(await status()).toBe('COMPLETED');
+    expect(await proofs()).toEqual(BOTH);
+  });
+
+  it('another document type replacing a file that still waits for a read drops the old return', async () => {
+    await store('FAILED', FAILURE);
+    await replace(NEW, 'DRHP');
     expect(await proofs()).toEqual([]);
   });
 
