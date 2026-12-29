@@ -74,7 +74,7 @@ export function unansweredAbove(failures: readonly string[], rank: number): stri
 
 export interface HoldableOutcome {
   writeHappened: boolean;
-  state?: 'PENDING' | 'SUPPLIED' | 'NOT_PRINTED' | 'NOT_AVAILABLE_YET' | 'CHECK_FAILED' | 'EXHAUSTED';
+  state?: string;
   reasonCode?: string | null;
   cause?: string | null;
   gapKey?: string | null;
