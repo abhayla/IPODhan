@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { api, contains, guard, guardFacts, liveDataRun, runs, stagingDue, HOLD_LABEL, MAX_HOLD_MS, QUIET_MS } from './staging-due.mjs';
+import { activeHold, api, contains, guard, guardFacts, liveDataRun, runs, stagingDue, HOLD_LABEL, MAX_HOLD_MS, QUIET_MS } from './staging-due.mjs';
 
 export const SKIP_QUIET_AFTER_MS = 15 * 60 * 1000;
 export const ALERT_AFTER_MS = 30 * 60 * 1000;
@@ -24,15 +24,25 @@ export function behindSince(commits, head) {
   return oldest ? Date.parse(oldest.commit.committer.date) : null;
 }
 
+/** When the last hold ended, by being closed or by its time running out. The alert and retry limits start there. */
+export function holdEnded(holds, now) {
+  const ends = holds.map((i) => {
+    if (i.closed_at) return Date.parse(i.closed_at);
+    return activeHold([i], now) ? NaN : Math.min(Date.parse(i.created_at) + MAX_HOLD_MS, Date.parse(/^\s*until:\s*(\S+)/im.exec(i.body ?? '')?.[1] ?? '') || Infinity);
+  });
+  return Math.max(0, ...ends.filter((t) => t <= now));
+}
+
 /** What to do now. state: current | held | dispatch | wait. */
-export function plan({ since, queueRuns, deployRuns, headAt, now, ...facts }) {
-  const age = now - since;
-  const waited = age >= Math.max(SKIP_QUIET_AFTER_MS, QUIET_MS);
+export function plan({ since, freedAt = 0, queueRuns, deployRuns, headAt, now, ...facts }) {
+  const age = now - Math.max(since, freedAt);
+  const waited = now - since >= Math.max(SKIP_QUIET_AFTER_MS, QUIET_MS);
   const got = stagingDue({ ...facts, now, headAt: waited ? new Date(since).toISOString() : headAt, deployRuns: [...deployRuns, ...queueRuns] });
   const current = facts.served && (facts.head.startsWith(facts.served) || (facts.changed && facts.changed.every((f) => f.endsWith('.md') || f.startsWith('docs/'))));
   if (current) return { state: 'current', why: got.why, alert: false, again: false };
   const block = guard({ ...facts, now });
-  if (block && !block.undecided) return { state: 'held', why: block.why, alert: false, again: false };
+  // A release check ends by itself, so keep looking; a hold or a candidate restarts this when it is closed.
+  if (block && !block.undecided) return { state: 'held', why: block.why, alert: false, again: block.why.startsWith('release check') && age < RETRY_FOR_MS };
   const state = got.due ? 'dispatch' : 'wait';
   return { state, why: got.why, alert: state === 'wait' && age > ALERT_AFTER_MS, again: age < RETRY_FOR_MS };
 }
@@ -40,17 +50,17 @@ export function plan({ since, queueRuns, deployRuns, headAt, now, ...facts }) {
 const autoSha = (issue) => /^auto-sha:\s*([0-9a-f]{40})\s*$/m.exec(issue.body ?? '')?.[1] ?? null;
 
 /**
- * The release hold around a deploy. A test-site deploy of anything but the head of main is a candidate: hold before
- * it lands. It ends when it goes live, when main's head goes back on the test site, when a newer candidate replaces
+ * The release hold around a deploy. A test-site deploy that names a ref, or runs on a branch other than main, is a
+ * candidate (a release branch can start at main's own head): hold before it lands. It ends when it goes live, when main's head goes back on the test site, when a newer candidate replaces
  * it, or when its own deploy fails. A hold a person opened (no auto-sha line) is never closed here.
  */
-export function settle({ phase, slot, sha, mainHead, ok, holds, contained = () => false }) {
+export function settle({ phase, slot, sha, isMain, ok, holds, contained = () => false }) {
   const mine = holds.filter(autoSha);
   const numbers = (list) => list.map((i) => i.number);
-  if (phase === 'before') return { open: slot === 'staging' && sha !== mainHead && !mine.some((i) => autoSha(i) === sha), close: [] };
+  if (phase === 'before') return { open: slot === 'staging' && !isMain && !mine.some((i) => autoSha(i) === sha), close: [] };
   if (slot === 'prod') return { open: false, close: ok ? numbers(mine.filter((i) => contained(autoSha(i)))) : [] };
   if (!ok) return { open: false, close: numbers(mine.filter((i) => autoSha(i) === sha)) };
-  return { open: false, close: numbers(mine.filter((i) => sha === mainHead || autoSha(i) !== sha)) };
+  return { open: false, close: numbers(mine.filter((i) => isMain || autoSha(i) !== sha)) };
 }
 
 // ---- collectors and writes ----
@@ -116,7 +126,9 @@ async function facts() {
   }
   const shared = queueWorkflows();
   const queued = (await Promise.all(['queued', 'in_progress', 'waiting', 'pending', 'requested'].map((s) => api(`actions/runs?status=${s}&per_page=100`)))).flatMap((r) => r.workflow_runs);
-  return { ...base, head, headAt, since, changed, queueRuns: queued.filter((r) => shared.has(r.path)) };
+  const closed = await api(`issues?state=closed&labels=${HOLD_LABEL}&sort=updated&per_page=10`);
+  const freedAt = holdEnded([...base.holds, ...closed], base.now);
+  return { ...base, head, headAt, since, freedAt, changed, queueRuns: queued.filter((r) => shared.has(r.path)) };
 }
 
 async function update() {
@@ -136,7 +148,7 @@ async function watch() {
   const f = await facts();
   const got = plan({ ...f, deployRuns: [], liveRun: false, load: 0, cpuCount: 1 });
   say(`${got.state.toUpperCase()}: ${got.why}`);
-  if ((got.state === 'dispatch' || got.state === 'wait') && f.now - f.since > WATCH_ALERT_AFTER_MS) await raise(f.head, got.why);
+  if ((got.state === 'dispatch' || got.state === 'wait') && f.now - Math.max(f.since, f.freedAt) > WATCH_ALERT_AFTER_MS) await raise(f.head, got.why);
 }
 
 async function hold(phase) {
@@ -150,13 +162,11 @@ async function hold(phase) {
   } catch {
     sha = rev(ref);
   }
-  // A run of main with no ref is not a candidate even if main moved while it waited.
   const isMain = ref === 'main' || (!ref && process.env.GITHUB_REF === 'refs/heads/main');
-  const mainHead = isMain ? sha : (await api('commits/main')).sha;
   const holds = await openIssues(HOLD_LABEL);
   const inProd = new Map();
   if (slot === 'prod') for (const s of holds.map(autoSha).filter(Boolean)) inProd.set(s, (await contains(sha, s)) === true);
-  const got = settle({ phase, slot, sha, mainHead, ok: result === 'success', holds, contained: (s) => inProd.get(s) === true });
+  const got = settle({ phase, slot, sha, isMain, ok: result === 'success', holds, contained: (s) => inProd.get(s) === true });
   if (got.open) {
     const until = new Date(Date.now() + MAX_HOLD_MS).toISOString();
     const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
