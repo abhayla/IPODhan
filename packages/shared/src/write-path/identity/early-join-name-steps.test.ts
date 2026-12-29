@@ -16,7 +16,7 @@ const NAME_FINDERS = {
   findLiveByOpenDate: 'list',
 } as const;
 /** Finders that go by an identifier, not a name. */
-const KEY_FINDERS = ['findByCin', 'findByIsin', 'findAllByIsin', 'findBySymbol', 'findAllBySymbol', 'findByIdUncached'];
+const KEY_FINDERS = ['findByCin', 'findByIsin', 'findAllByIsin', 'findBySymbol', 'findAllBySymbol', 'findByIdUncached', 'findDisputedKeysOnRow'];
 
 const dates = { openDate: '2026-12-28', closeDate: '2026-12-30' };
 const pairs: Array<[string, string, number | null]> = [
@@ -74,9 +74,10 @@ describe('no name step joins an early page on its own', () => {
     }
   });
 
-  it('knows every finder the resolver calls, so a new name step has to be walked above', () => {
+  it('knows every finder the resolver names, so a new name step has to be walked above', () => {
     const source = readFileSync(new URL('../../repositories/ipo-identity.ts', import.meta.url), 'utf8');
-    const called = [...source.matchAll(/(?:ipoRepository|repo)\s*(?:\??\.)\s*(find\w+)|\{\s*(find\w+)\?:/g)].map((m) => m[1] ?? m[2]);
-    expect([...new Set(called)].filter((f) => !KEY_FINDERS.includes(f)).sort()).toEqual(Object.keys(NAME_FINDERS).sort());
+    // Every finder named in the file, however it is called: a cast, a destructure or a string lookup included.
+    const named = new Set(source.match(/\bfind[A-Z]\w*/g) ?? []);
+    expect([...named].filter((f) => !KEY_FINDERS.includes(f)).sort()).toEqual(Object.keys(NAME_FINDERS).sort());
   });
 });

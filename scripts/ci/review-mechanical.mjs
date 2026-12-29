@@ -38,6 +38,11 @@ export function ciReading(allRuns, required = [], { draft = false } = {}) {
   for (const c of checkRuns) {
     seen.add(c.name);
     if (draft && c.name === DRAFT_EXPECTED_RED) continue;
+    // pr-gate.yml skips this job only on a draft, and a skipped job reads as success on GitHub: nothing was tested.
+    if (c.name === PR_GATE_CHECK && c.conclusion === 'skipped') {
+      bad.push(`${c.name}: not run (skipped on a draft; mark the PR ready and wait for PR Gate)`);
+      continue;
+    }
     const ok = c.status === 'completed' && ['success', 'skipped', 'neutral'].includes(c.conclusion);
     if (!ok) bad.push(`${c.name}: ${c.status === 'completed' ? c.conclusion : c.status}`);
   }

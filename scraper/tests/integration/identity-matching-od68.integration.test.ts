@@ -77,12 +77,14 @@ async function ingest(rec: {
   priceRangeMin: number | null;
   segment: 'MAINBOARD' | 'SME';
   symbol?: string | null;
+  isin?: string | null;
 }, override?: { by: string; reason: string }): Promise<'bound' | 'created' | 'held'> {
   const bound = await resolveIpoRow(repo!, {
     companyName: rec.companyName,
     normalizedName: normalizeCompanyNameForMatching(rec.companyName),
     slug: generateIPOSlug(rec.companyName),
     symbol: rec.symbol ?? null,
+    isin: rec.isin ?? null,
     openDate: rec.openDate,
     priceRangeMin: rec.priceRangeMin,
     segment: rec.segment,
@@ -98,6 +100,7 @@ async function ingest(rec: {
       openDate: rec.openDate,
       priceRangeMin: rec.priceRangeMin,
       symbol: rec.symbol ?? null,
+      isin: rec.isin ?? null,
     } as never, override ? { identityHoldOverride: override } : undefined);
     return 'created';
   } catch (e) {
@@ -179,6 +182,14 @@ describe.skipIf(!DATABASE_URL)('OD-68 matching on the real resolver + create pat
     expect(await ingest({ companyName: 'Rays of Belief Ltd.', openDate: '2026-09-01', priceRangeMin: 300, segment: 'MAINBOARD' })).toBe('held');
     const again = await db!.execute(sql`SELECT count(*)::int AS n FROM audit_logs WHERE action_type = 'IDENTITY_HELD_FOR_REVIEW'`);
     expect(again.rows[0]).toEqual({ n: 1 });
+  });
+
+  it('the hold ends by itself once both ISINs are known and differ: the other company gets its own page', async () => {
+    const other = { companyName: 'Rays of Belief (North) Ltd.', openDate: '2026-09-01', priceRangeMin: 300, segment: 'MAINBOARD' as const };
+    await db!.execute(sql`UPDATE ipos SET isin = 'INE000A01011' WHERE id = ${ID.rays}::uuid`);
+    expect(await ingest(other)).toBe('held');
+    expect(await ingest({ ...other, isin: 'INE000B01019' })).toBe('created');
+    expect(await ingest({ ...other, isin: 'INE000B01019' })).toBe('bound');
   });
 
   it('MAJOR-2 override: a human override creates the held record and records who and why', async () => {
@@ -409,6 +420,25 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
     await status('LISTED');
     expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE', openDate: moved }))).toBe('not joined');
+  });
+
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const listedPage = async (name: string) => {
+    await seed(1, name, 'SME', { symbol: 'LATE' });
+    await db!.execute(sql`UPDATE ipos SET status = 'LISTED', open_date = ${day(-20)}, close_date = ${day(-18)} WHERE id::text LIKE ${PREFIX + '%'}`);
+  };
+
+  it('joins a late record to a listed page whose stored name carries title text', async () => {
+    const name = 'Rays of Belief Limited- For Profit Social Enterprise';
+    await listedPage(name);
+    const late = { source: 'BSE' as const, openDate: day(-20), closeDate: day(-17) };
+    expect(await outcome(arrive('Rays of Belief Limited', late))).toBe(`joined ${name}`);
+  });
+
+  it('holds a late record with the same name, later dates and another band beside a listed page', async () => {
+    await listedPage('Kamal Polyplast');
+    const late = { source: 'BSE' as const, openDate: day(30), closeDate: day(33), min: 210, max: 221 };
+    expect(await outcome(arrive('Kamal Polyplast Limited', late))).toBe('held');
   });
 
   it('leaves alone a listed page long past the window whose opening date was never stored', async () => {

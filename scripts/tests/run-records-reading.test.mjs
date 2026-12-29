@@ -125,3 +125,25 @@ test('the database reading prints one RUN line per discovery and job run, oldest
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the two refused-date counters are counted and named by IPO', () => {
+  const line = (time) => app(time, 'one-day window refused: stored dates and status kept', { counter: 'one_day_window_refused', slug: 'x-ltd', source: 'BSE' });
+  const out = run([line('2026-12-29T05:00:00Z'), line('2026-12-29T05:30:00Z')]);
+  assert.ok(out.some((l) => /^COUNT 2026-12-29 counter one_day_window_refused n=2 /.test(l)));
+  assert.equal(out.filter((l) => l.startsWith('GUARD ') && l.includes('x-ltd')).length, 1);
+});
+
+test('a website status refused against the stored dates is counted and printed with what was refused', () => {
+  const out = run([app('2026-12-29T05:00:00Z', 'website status refused: the stored bidding dates do not support it', { counter: 'website_status_ahead_of_dates', ipoId: 7, from: 'UPCOMING', to: 'CLOSED', source: 'CHITTORGARH', openDate: '2026-12-30', closeDate: '2027-01-02' })]);
+  assert.ok(out.some((l) => /^COUNT 2026-12-29 counter website_status_ahead_of_dates n=1 /.test(l)));
+  assert.match(out.find((l) => l.startsWith('GUARD ')), /"ipoId":7.*"from":"UPCOMING","to":"CLOSED".*"closeDate":"2027-01-02"/);
+});
+
+test('the KPI fill summary line is printed with its counts, and the workflow selects every line the reader handles', () => {
+  const out = run([app('2026-12-29T18:31:00Z', 'kpi period fill complete', { candidates: 3, read: 2, stamped: 1, replaced: [{ slug: 'a-ltd', fields: ['roe'] }], unproven: 1, failed: ['b-ltd: timeout'], deferred: 1, systemicFailure: false })]);
+  assert.match(out.join('\n'), /^KPI_FILL 2026-12-30 00:01 candidates=3 read=2 stamped=1 replaced=1 unproven=1 failed=1 deferred=1 systemic=false failures=\["b-ltd: timeout"\]$/m);
+  assert.ok(read('scraper/src/services/kpi-period-fill.ts').includes("'kpi period fill complete'"));
+  const pattern = new RegExp(/PATTERN='(.*)'$/m.exec(read('.github/workflows/run-records-readings.yml'))[1].replace('[[:space:]]', '\\s'));
+  for (const c of ['one_day_window_refused', 'website_close_before_stored_open', 'website_status_ahead_of_dates']) assert.match(`{"counter":"${c}"}`, pattern);
+  assert.match('{"msg":"kpi period fill complete"}', pattern);
+});

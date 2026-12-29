@@ -245,3 +245,18 @@ test('a scraper, write path or reader change records its case in a module spec o
   assert.match(bad(passed, ['scraper/src/a.ts'], { created_at: '2026-12-27T08:00:00Z' }), /Spec case/);
   assert.match(bad(bare, ['scraper/src/a.ts'], { created_at: '2026-12-26T08:00:00Z' }), /Spec case/, 'open without a PASS');
 });
+
+// Row E-github-checks-queued: PR Gate skips lint and unit tests on a draft. Skipped must never read as tested.
+test('ciReading reports skipped lint and unit tests as not run, on a draft and on a PR just marked ready', () => {
+  const runs = [
+    { name: REQUIRED_PR_CHECKS[0], status: 'completed', conclusion: 'skipped' },
+    { name: REQUIRED_PR_CHECKS[1], status: 'completed', conclusion: 'success' },
+    { name: 'Web production build (next build)', status: 'completed', conclusion: 'skipped' },
+  ];
+  for (const draft of [true, false]) {
+    const r = ciReading(runs, REQUIRED_PR_CHECKS, { draft });
+    assert.equal(r.ok, false);
+    assert.equal(r.bad.length, 1);
+    assert.match(r.bad[0], /^Lint, Type-check & Unit Tests: not run/);
+  }
+});
