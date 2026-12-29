@@ -382,8 +382,8 @@ export const DIGEST_MAX_IPOS = 25;
 
 /** A message is one Telegram message; the job lines and the SME part are kept inside it. */
 export const DIGEST_MAX_CHARS = 4096;
-/** Room for the title and the closing "more IPO(s)" line. */
-const SME_PART_MARGIN_CHARS = 300;
+/** Room for the title, the IPO list's first line and its closing "more IPO(s)" line. */
+const DIGEST_FIXED_CHARS = 500;
 
 export interface DigestSmeEntry {
   line: string;
@@ -438,7 +438,7 @@ export function eventDay(at: string): string {
 export function buildAdminDigest(
   counts: QueueCountRow[],
   events: RecordedAdminEvent[],
-  opts: { env: string; day: string; windowLabel?: string }
+  opts: { env: string; day: string; windowLabel?: string; maxListChars?: number }
 ): { title: string; body: string; ipos: number } {
   const blocks = new Map<string, IpoBlock>();
   const blockFor = (slug: string, companyName: string, status: string, nearest: string | null): IpoBlock => {
@@ -490,15 +490,21 @@ export function buildAdminDigest(
   const lines: string[] = [
     `${ordered.length} IPO(s) need attention (${liveCount} live): ${totalDis} disagreement(s), ${totalMiss} missing value(s), ${totalEvents} event(s) ${opts.windowLabel ?? 'in the last 24 h'}.`,
   ];
+  let listChars = 0;
+  let shown = 0;
   for (const b of ordered.slice(0, DIGEST_MAX_IPOS)) {
     const parts: string[] = [];
     if (b.disagreements) parts.push(`${b.disagreements} disagreement(s)`);
     if (b.missing) parts.push(`${b.missing} missing`);
     for (const [label, n] of b.events) parts.push(`${label} x${n}`);
-    lines.push(`- ${b.companyName} (${b.status}): ${parts.join('; ')} - ${editorLink(b.slug)}`);
+    const line = `- ${b.companyName} (${b.status}): ${parts.join('; ')} - ${editorLink(b.slug)}`;
+    listChars += line.length + 1;
+    if (opts.maxListChars !== undefined && listChars > opts.maxListChars) break;
+    lines.push(line);
+    shown++;
   }
-  if (ordered.length > DIGEST_MAX_IPOS) {
-    const rest = ordered.slice(DIGEST_MAX_IPOS);
+  if (ordered.length > shown) {
+    const rest = ordered.slice(shown);
     lines.push(`... and ${rest.length} more IPO(s); full list: ${publicBaseUrl()}/admin/conflicts`);
   }
   return {
@@ -545,17 +551,20 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     return true;
   });
   const events = [...storeEvents, ...freshAudit];
-  const digest = buildAdminDigest(counts, events, {
-    env,
-    day,
-    windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
-  });
   const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
   const jobPart = jobLines.length === 0 ? [] : ['Jobs that failed:', ...jobLines];
   const sme = fitSmePart(
     deps.loadSmePart ? await deps.loadSmePart(now) : null,
-    DIGEST_MAX_CHARS - SME_PART_MARGIN_CHARS - jobPart.join('\n').length
+    DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - jobPart.join('\n').length
   );
+  const before = [...jobPart, ...sme.lines].join('\n');
+  const digest = buildAdminDigest(counts, events, {
+    env,
+    day,
+    windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
+    // A message the channel refuses would lose findings already saved as reported (requirement 1.30).
+    maxListChars: sme.listed.length ? DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - before.length : undefined,
+  });
   // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
   const body = [...jobPart, ...sme.lines, digest.body].join('\n');
   const title = jobLines.length === 0 ? digest.title : `${digest.title}, ${jobLines.length} job(s) failed`;

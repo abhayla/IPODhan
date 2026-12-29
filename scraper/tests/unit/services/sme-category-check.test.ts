@@ -318,8 +318,8 @@ describe('SME findings in the 09:00 digest (none is lost)', () => {
     const seen: string[] = [];
     for (const day of [30, 31, 32, 33, 34, 35]) {
       const body = await digest(h.deps, others, day);
-      const sme = body.slice(0, body.indexOf('IPO(s) need attention'));
-      expect(sme.length).toBeLessThan(DIGEST_MAX_CHARS);
+      // With SME findings on it, the whole message (title included, about 100 characters) fits.
+      if (listedIn(body).length) expect(body.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS - 100);
       seen.push(...listedIn(body));
     }
     expect(seen.sort()).toEqual(names(60).sort());
