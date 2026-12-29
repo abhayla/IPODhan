@@ -147,6 +147,7 @@ import { subscriptionFinality } from '@ipodhan/shared/utils/subscription-finalit
 import { confirmReading, isSettled, markReading } from './services/final-subscription-marks.js';
 import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
 import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
+import { reportSmeCategoryProblems } from './services/sme-category-check.js';
 import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
 import { createSubscriptionSnapshot, resolveSubscriptionScope } from './services/data-persister.js';
 import { applySubscriptionReadingRules } from './services/subscription-reading-rules.js';
@@ -2804,6 +2805,7 @@ async function triggerDataQualityWatchdog(): Promise<StepResult> {
  * ledger's consecutive-failure check sees a digest that never leaves), and the next wake retries it.
  */
 async function triggerAdminDigest(): Promise<StepResult> {
+  await reportSmeCategoryProblems(); // requirement 1.30: recorded first, so this digest lists it
   const env = process.env.DEPLOY_SLOT ?? 'unknown-env';
   const redis = getRedisClient() as unknown as Parameters<typeof redisDigestStore>[0];
   const claims = redisClaims(redis);
