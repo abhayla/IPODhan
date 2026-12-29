@@ -358,6 +358,12 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     expect(await outcome(arrive('Zenith Agro Processing Limited', { min: 200, max: 210 }))).toBe('not joined');
   });
 
+  it('does not join a listed row the other exchange keys', async () => {
+    await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
+    await db!.execute(sql`UPDATE ipos SET status = 'LISTED' WHERE id::text LIKE ${PREFIX + '%'}`);
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE', openDate: moved }))).toBe('not joined');
+  });
+
   it('joins the BSE record to a page the NSE record already joined', async () => {
     await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
     expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE' }))).toBe('joined Shriram Food');

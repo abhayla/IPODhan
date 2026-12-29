@@ -80,7 +80,8 @@ export function decideEarlyJoin(record: Omit<EarlyRow, 'id'>, rows: readonly Joi
   }
   // A row that already carries this exchange's key is clearly the better name: the early row is another company.
   if (!ranked[0].row.early && ranked[0].name - bestEarly.name >= r['early.name_lead'] - 1e-9) return { verdict: 'NONE' };
-  const bind = decideEarlyBind(record, ranked.map((c) => c.row), r);
+  // The lead is measured over every row (OD-255), also one too unlike the record to be a candidate.
+  const bind = decideEarlyBind(record, rows, r);
   if (bind.verdict === 'HOLD') return { verdict: 'HOLD', reason: bind.reason, ids: [bestEarly.row.id, ...ranked.filter((c) => c !== bestEarly).map((c) => c.row.id)] };
   return bind.id === bestEarly.row.id ? { verdict: 'BIND', id: bind.id } : { verdict: 'NONE' };
 }

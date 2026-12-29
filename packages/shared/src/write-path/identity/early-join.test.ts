@@ -31,4 +31,11 @@ describe('early page join decision (OD-255 / OD-256)', () => {
   it('leaves the record alone when a row that already has this exchange key is clearly the closer name', () => {
     expect(decideEarlyJoin(record, [row('o', 'Transline Technologies', { early: false, unkeyed: false }), row('e', 'Translink Technologies')], R)).toEqual({ verdict: 'NONE' });
   });
+
+  it('needs the lead over every row, also one just under the name floor (OD-255)', () => {
+    const balaji = { name: 'Shree Balaji Foods', segment: 'SME', openDate: '2026-12-28' };
+    const rows = [row('m', 'Shree Balaji Metals', { segment: 'SME' }), row('r', 'Shri Ram Foods', { segment: 'SME' })];
+    expect(sameCompanySimilarity(balaji.name, 'Shri Ram Foods')).toBeLessThan(R['early.name_min']);
+    expect(decideEarlyJoin(balaji, rows, R)).toMatchObject({ verdict: 'HOLD', reason: 'NOT_AHEAD' });
+  });
 });

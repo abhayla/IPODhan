@@ -501,7 +501,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
   const sources = new Set((identity.sourceKeys ?? []).map((k) => k.source));
   const exchange = sources.has('NSE') ? 'NSE' : sources.has('BSE') ? 'BSE' : null;
   if (!exchange || (identity.offeringType && identity.offeringType !== 'IPO')) return null;
-  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold' | 'closeEarlyJoinHolds'>> & IPORepository;
+  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
   if (typeof repo.loadEarlyJoinInput !== 'function') return null;
 
   const { rows, rules } = await repo.loadEarlyJoinInput(exchange);
@@ -524,7 +524,6 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
     const row = await ipoRepository.findByIdUncached(decision.id);
     if (!row) return null;
     logger.info({ companyName: identity.companyName, exchange, ipoId: row.id, slug: row.slug }, '[OD-255] exchange record joined the early page');
-    await repo.closeEarlyJoinHolds?.(identity.slug);
     return row as IPO;
   }
 
@@ -768,7 +767,10 @@ async function resolveIpoRowVisibleOrHidden(
 ): Promise<IPO | IPOWithRelations | null> {
   const keys = normalizeSourceKeyRefs(rawIdentity.sourceKeys ?? []);
   const db = keys.length > 0 ? sourceKeyDb(ipoRepository) : null;
-  if (!db) return refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, await resolveIpoRowByOrderWithTier(ipoRepository, rawIdentity));
+  if (!db) {
+    const ordered = await resolveIpoRowByOrderWithTier(ipoRepository, rawIdentity);
+    return closingJoinHold(ipoRepository, ordered.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, ordered));
+  }
 
   const byKey = await resolveBySourceKeys(db, rawIdentity, keys);
   switch (byKey.kind) {
@@ -843,7 +845,12 @@ async function resolveIpoRowVisibleOrHidden(
       throw heldError(rawIdentity, row, plan.reason ?? 'key_contradiction on a fallback bind');
     }
   }
-  return refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound);
+  return closingJoinHold(ipoRepository, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
+}
+
+async function closingJoinHold<T>(ipoRepository: IPORepository, joinedSlug: string | undefined, row: T): Promise<T> {
+  if (joinedSlug) await (ipoRepository as { closeEarlyJoinHolds?: (slug: string) => Promise<void> }).closeEarlyJoinHolds?.(joinedSlug);
+  return row;
 }
 
 /**
@@ -856,6 +863,8 @@ export type IpoBindTier = 'cin' | 'isin' | 'symbol' | 'alias' | 'name';
 interface OrderResolution {
   row: IPO | IPOWithRelations | null;
   tier: IpoBindTier | null;
+  /** Set when the early-page join bound it: its open hold is closed once every later check has passed. */
+  joinedSlug?: string;
 }
 
 /**
@@ -1273,7 +1282,7 @@ async function resolveIpoRowByOrderWithTier(
   if (!nameMatch && !keyMatch && !aliasHold) {
     const joined = await joinEarlyPage(ipoRepository, identity, cin);
     // A name-tier bind: a row an admin created still needs one of its identifiers (OD-111).
-    if (joined) return { row: joined, tier: 'name' };
+    if (joined) return { row: joined, tier: 'name', joinedSlug: identity.slug };
   }
 
   if (!keyMatch) {

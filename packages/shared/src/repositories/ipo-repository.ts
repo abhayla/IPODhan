@@ -1095,7 +1095,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     type Stored = JoinRow & { slug: string; cin: string | null; status: string; nseKey: boolean; bseKey: boolean };
     const rows = (found as unknown as { rows: Stored[] }).rows.map(({ nseKey, bseKey, ...row }) => ({
       ...row,
-      early: exchange === 'NSE' ? !nseKey : !bseKey,
+      // A page the other exchange already keys is joinable only while it is still upcoming or open.
+      early: !(exchange === 'NSE' ? nseKey : bseKey) && row.status !== 'LISTED' && ((!nseKey && !bseKey) || row.status === 'UPCOMING' || row.status === 'OPEN'),
       unkeyed: !nseKey && !bseKey,
     }));
     return { rows, rules };
