@@ -1,6 +1,13 @@
-import { describe, it, expect, vi } from 'vitest';
-import { openingDaySkipReason, markOpeningDayDone, openingDayDoneKey } from '../../../src/scheduler/opening-day-repeat.js';
-import type { OpeningDaySummary } from '../../../src/scheduler/opening-day-discovery.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import {
+  openingDaySkipReason,
+  markOpeningDayDone,
+  openingDayDoneKey,
+  openingDayCheckWorked,
+  OPENING_DAY_LIST_TIMEOUT_MS,
+} from '../../../src/scheduler/opening-day-repeat.js';
+import { runOpeningDayDiscovery, type OpeningDayDeps, type OpeningDaySummary } from '../../../src/scheduler/opening-day-discovery.js';
+import { fetchBSEBoard } from '../../../src/scrapers/bse-api-scraper.js';
 
 const DAY = '2026-12-30';
 const ist = (hhmm: string) => new Date(`${DAY}T${hhmm}:00+05:30`);
@@ -53,5 +60,44 @@ describe('requirement 1.7: the opening-day check repeats until it works, never a
     const down = { get: vi.fn().mockRejectedValue(new Error('redis')), set: vi.fn().mockRejectedValue(new Error('redis')) };
     expect(await openingDaySkipReason(down, DAY, ist('10:07'))).toBeNull();
     expect(await markOpeningDayDone(down, summary())).toBe(false);
+  });
+});
+
+describe('requirement 1.7: a list that was not read keeps the check repeating (PR 2430 review W1, W2)', () => {
+  const run = async (over: Partial<OpeningDayDeps>) =>
+    runOpeningDayDiscovery(
+      { fetchNseList: async () => [], fetchBseList: fetchBSEBoard, storedOpeningOn: async () => [], writeRow: async () => 'unchanged', ...over },
+      ist('13:52')
+    );
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['an error object', { Message: 'An error has occurred.' }],
+    ['null', null],
+    ['a text', 'Access Denied'],
+  ])('a BSE answer with no list (%s) is a failed read', async (_name, body) => {
+    vi.useFakeTimers();
+    vi.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, status: 200, json: async () => body }) as any);
+    const pending = run({});
+    await vi.advanceTimersByTimeAsync(10_000);
+    const result = await pending;
+    expect(result.failures.join()).toContain('BSE list');
+    expect(openingDayCheckWorked(result)).toBe(false);
+  });
+
+  it.each([[[]], [{ Table: [] }]])('an empty BSE list %j is a successful read', async (body) => {
+    vi.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, status: 200, json: async () => body }) as any);
+    expect((await run({})).failures).toEqual([]);
+  });
+
+  it.each(['fetchNseList', 'fetchBseList'] as const)('a stalled %s ends the run well before 14:00 as a failed read', async (name) => {
+    vi.useFakeTimers();
+    let settled: OpeningDaySummary | undefined;
+    void run({ fetchBseList: async () => [], [name]: () => new Promise<never>(() => {}) }).then((r) => (settled = r));
+    await vi.advanceTimersByTimeAsync(OPENING_DAY_LIST_TIMEOUT_MS);
+    expect(settled?.failures.join()).toContain(`no answer in ${OPENING_DAY_LIST_TIMEOUT_MS / 1000} s`);
   });
 });
