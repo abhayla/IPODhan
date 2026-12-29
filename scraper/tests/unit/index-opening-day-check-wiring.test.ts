@@ -50,6 +50,7 @@ const lockGetTTLMock = vi.fn().mockResolvedValue(-2);
 
 const redisGetMock = vi.fn().mockResolvedValue(null);
 const redisSetMock = vi.fn().mockResolvedValue('OK');
+const jobRows: Array<Record<string, unknown>> = [];
 
 vi.mock('../../src/scrapers/nse-scraper-orchestrator-v2.js', () => ({ runNSEScraper: runNSEScraperMock }));
 vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScraper: runBSEScraperMock }));
@@ -142,6 +143,8 @@ vi.mock('@ipodhan/shared', () => ({
   inferBoundVia: vi.fn(),
   SOURCE_KEY_NO_WRITE_ERROR_NAMES: new Set<string>(),
   db: {
+    insert: () => ({ values: (v: Record<string, unknown>) => ({ returning: async () => { jobRows.push({ ...v }); return [{ id: 'run-1' }]; } }) }),
+    update: () => ({ set: (v: Record<string, unknown>) => ({ where: async () => { Object.assign(jobRows[jobRows.length - 1], v); } }) }),
     delete: () => ({ where: () => ({ returning: vi.fn().mockResolvedValue([]) }) }),
     select: () => ({ from: () => ({ where: (...args: unknown[]) => {
       // countIposByStatus's shape: where(...) resolves directly to rows.
@@ -189,6 +192,7 @@ describe('item 7 S4 - the opening-day check runs as its own --job=opening wake u
 
   beforeEach(() => {
     vi.clearAllMocks();
+    jobRows.length = 0;
     process.env.ADMIN_API_TOKEN = 'test-admin-token';
     process.env.ENABLE_DUE_STEP_SCHEDULER = 'true';
     exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
@@ -214,6 +218,28 @@ describe('item 7 S4 - the opening-day check runs as its own --job=opening wake u
     vi.unstubAllGlobals();
     exitSpy.mockRestore();
     vi.resetModules();
+  });
+
+  it('requirement 1.13: the run records its job, start and result', async () => {
+    await runWith(['--source=all', '--job=opening'], THURSDAY_0945_IST);
+    expect(jobRows).toEqual([expect.objectContaining({ step: 'job:opening', status: 'ok' })]);
+  });
+
+  it('requirement 1.13: a wake that finds the lock held is recorded as skipped, not as a run', async () => {
+    lockAcquireMock.mockResolvedValue({ acquired: false });
+    await runWith(['--source=all', '--job=opening'], THURSDAY_0945_IST);
+    expect(jobRows).toEqual([expect.objectContaining({ step: 'job:opening', status: 'skipped', reason: 'heavy lock held' })]);
+  });
+
+  it('requirement 1.13: a failed read is recorded as failed with its reason', async () => {
+    runOpeningDayDiscoveryMock.mockRejectedValueOnce(new Error('NSE list 503'));
+    await runWith(['--source=all', '--job=opening'], THURSDAY_0945_IST);
+    expect(jobRows).toEqual([expect.objectContaining({ step: 'job:opening', status: 'failed', reason: 'NSE list 503' })]);
+  });
+
+  it('requirement 1.13: a price wake outside market hours is recorded as skipped', async () => {
+    await runWith(['--source=all', '--job=price'], istDate(2026, 9, 3, 21, 0));
+    expect(jobRows).toEqual([expect.objectContaining({ step: 'job:price', status: 'skipped', reason: 'outside market hours' })]);
   });
 
   it('§2.1: with an IPO opening today, the check acquires scraper:cycle, runs the two exchange list calls only (OD-87), releases the lock, and never calls the document/extraction path', async () => {

@@ -52,6 +52,7 @@ const NOT_A_READER_SURFACE: Record<string, string> = {
   'web/lib/scrapers/sources/prospectus-scraper.ts': 'scraper write path',
   'packages/shared/src/services/admin-field-write.ts': 'the admin field writer; admins edit hidden rows too',
   'packages/shared/src/services/admin-list-hold.ts': 'admin list-ownership row lock (item 8) for list writers; never a reader read',
+  'packages/shared/src/services/held-current-price.ts': 'reads admin holds only for the ids of rows a reader query already filtered',
   'packages/shared/src/services/corrigendum-suggestions.ts': 'writes admin conflict-queue suggestions, never a reader read',
 };
 

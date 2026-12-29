@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   warn: vi.fn(),
 }));
 
-vi.mock('@/lib/db', () => ({ db: { select: h.select }, ipos: {}, listingPerformance: {} }));
+vi.mock('@/lib/db', () => ({ db: { select: h.select, execute: async () => ({ rows: [] }) }, ipos: {}, listingPerformance: {} }));
 vi.mock('@/lib/db/public-ipo-columns', () => ({ PUBLIC_IPO_COLUMNS: {} }));
 vi.mock('@/lib/cache/redis-client', () => ({
   getRedisClient: () => ({
