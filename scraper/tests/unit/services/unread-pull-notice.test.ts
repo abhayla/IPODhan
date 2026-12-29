@@ -120,16 +120,42 @@ describe('a conditional or unclear note changes no status and alerts', () => {
   });
 });
 
-describe('notes that send nothing', () => {
+describe('a note that seems to name another company: no status, still an alert', () => {
   it.each([
     'As informed by company mentioned issue of Dhanwel Hybrid Seeds Limited has been postponed',
     'The issue of XYZ Limited has been withdrawn',
     'The IPO of Beta Infra Ltd. stands called off',
-  ])('another company: %s', (note) => {
+    // Review 3 of PR 2450: this company's own pull, worded so that a name rule read it as another's.
+    'The issue of equity shares of Alpha Limited has been withdrawn',
+    'The IPO of M/s Alpha Limited has been withdrawn',
+    'The company has withdrawn application for the issue',
+  ])('%s', (note) => {
     expect(classifyWithdrawalText(note, OWN)).toBeNull();
-    expect(unreadPullNotes([note], OWN)).toEqual([]);
+    expect(unreadPullNotes([note], OWN)).toHaveLength(1);
   });
 
+  it('hints at the other company, and sends the same text once', async () => {
+    const claimed = new Set<string>();
+    const send = vi.fn().mockResolvedValue({ sent: true });
+    const deps: UnreadNoticeDeps = { env: 'staging', isClaimed: async (k) => claimed.has(k), claim: async (k) => void claimed.add(k), send };
+    const input = { companyName: 'Alpha Limited', source: 'BSE' as const, texts: ['The issue of XYZ Limited has been withdrawn'] };
+    expect(await reportUnreadNotice(input, deps)).toBe(true);
+    expect(await reportUnreadNotice({ ...input, companyName: 'Alpha Ltd' }, deps)).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][2].body).toContain('seems to name another company');
+  });
+
+  it('gives no hint when the phrase holds this company name', async () => {
+    const send = vi.fn().mockResolvedValue({ sent: true });
+    await reportUnreadNotice(
+      { companyName: 'Alpha Limited', source: 'BSE', texts: ['The issue of equity shares of Alpha Limited has been withdrawn'] },
+      { env: 'staging', isClaimed: async () => false, claim: async () => {}, send },
+    );
+    expect(send.mock.calls[0][2].body).not.toContain('another company');
+  });
+});
+
+describe('notes that send nothing', () => {
   it.each([
     'Withdrawal of bids by retail investors is permitted until the issue closing date',
     'Retail investors can withdraw their bids during the issue period',
