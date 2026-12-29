@@ -32,18 +32,11 @@ name: Deploy Linux (Migration M3)
 #     hour apart, via `gh run list --workflow deploy-linux.yml`: 29 `push`
 #     events, 1 `workflow_dispatch`, ZERO `schedule` runs. It never fired.
 #
-# The owner's rule: staging deploys in scheduled WINDOWS, driven by a timer
-# that is proven to actually fire — the VPS's own root crontab (see
-# `scripts/ops/staging-window-deploy.sh`, installed by
-# `scripts/deploy-linux.sh`'s `install_scraper_cron`-style idempotent cron
-# line). The cron entry runs `gh workflow run deploy-linux.yml -f
-# mode=window`, which lands here as an ordinary `workflow_dispatch` — this
-# workflow itself has NO automatic trigger, only `workflow_dispatch`. A
-# `mode=window` dispatch still runs the served-vs-head + docs-only skip
-# logic below (so two windows in the same cycle, or a window with nothing
-# new, correctly no-op); a `mode=manual` dispatch (the capped manual button,
-# `scripts/ops/deploy-staging-now.sh`) always deploys unconditionally, same
-# as every dispatch did before this change.
+# This workflow itself has NO automatic trigger, only `workflow_dispatch`.
+# `.github/workflows/staging-auto.yml` dispatches `slot=staging mode=window`
+# after a merge to main (no server timer since 29 Dec 2026). A `mode=window`
+# dispatch still runs the served-vs-head + docs-only skip logic below; a
+# `mode=manual` dispatch always deploys unconditionally.
 #
 # This is still an INTERIM measure for the box's load. Item 23 (build in CI,
 # ship an artifact) is the real fix — once a deploy is unpack-and-flip
@@ -99,6 +92,7 @@ jobs:
     permissions:
       contents: read
       actions: read # the prod pre-flight gate lists release-preflight.yml runs
+      issues: write # staging-hold issues: read by a window run, opened by a candidate deploy
     outputs:
       slot: ${{ steps.slot.outputs.slot }}
       proceed: ${{ steps.gate.outputs.proceed }}
@@ -232,9 +226,41 @@ jobs:
       # unreachable precisely BECAUSE it needs the new code, and a pipeline
       # that quietly stops deploying is how a broken staging goes unnoticed
       # for a day. Erring toward a deploy is recoverable; erring toward
-      # silence is not.
+      # silence is not. (A window run with an unreadable served sha no longer
+      # reaches this step: the hold step above refuses it.)
+      # A window run checks here too, from main's copy: the VPS asks with whatever script the deployed sha carries,
+      # so only this step can protect a held or release-candidate staging from an older script.
+      - name: Keep a held or release-candidate staging (mode=window)
+        id: hold
+        if: inputs.mode == 'window' && inputs.slot == 'staging'
+        shell: bash --noprofile --norc -o pipefail {0}
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+        run: |
+          rc=0
+          out="$(node scripts/deploy/staging-due.mjs --guard-only 2>&1)" || rc=$?
+          printf '%s\n' "$out" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -eq 1 ] && grep -q '^HELD:' <<<"$out"; then
+            echo "held=true" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -ne 0 ] || ! grep -q '^CLEAR:' <<<"$out"; then
+            echo "REFUSED: could not check the staging hold (exit $rc), nothing deployed"
+            exit 1
+          fi
+
+      # Row E-test-site-update-without-server-timer: a candidate holds the test site before it lands. Never fails
+      # the deploy: an unheld candidate that is not in main is still kept by the guard above.
+      - name: Hold the test site for a candidate
+        if: inputs.mode != 'window' && inputs.slot == 'staging'
+        continue-on-error: true
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+          SLOT: ${{ inputs.slot }}
+          DEPLOY_REF: ${{ inputs.ref }}
+        run: node scripts/deploy/staging-auto.mjs hold
+
       - name: Decide whether a window staging deploy is needed
         id: gate
+        if: steps.hold.outputs.held != 'true'
         # Explicit shell, no -e: this step's own branches decide success vs
         # failure via `proceed=true|false` + exit 0 on every path. GitHub
         # Actions' bare `shell: bash` implicitly runs `bash -e -o pipefail`,

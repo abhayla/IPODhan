@@ -29,7 +29,7 @@ stays an immutable checkout whose sha is still true.
 | `scripts/tests/deploy-staging-now.test.sh`, `scripts/tests/deploy-linux*.test.sh` (bash tests under `deploy-script-tests` job, pr-gate.yml:813) | the test harness: a fake `$ROOT` with `releases-<slot>/` and `current-<slot>` |
 | `scraper/src/config/field-manifest-loader.ts` `DEFAULT_MANIFEST_PATH` and `validateFieldManifestAtStartup` (`index.ts:616-622`) | the start-time validation the plan relies on (finding 11); the loader reads through the symlink — no code change |
 | S0b's start log line `field-manifest: version=… sha256=…` | the proof line; S5 appends ` config_sha=<git sha or 'release'>` read from `$ROOT/shared/config/$SLOT/CONFIG_SHA` |
-| `scripts/ops/staging-window-deploy.sh` | unchanged; a window deploy re-links the shared config (inherits it), it never overwrites it |
+| a test-site window deploy (`.github/workflows/staging-auto.yml`) | unchanged; a window deploy re-links the shared config (inherits it), it never overwrites it |
 
 ### Changes
 

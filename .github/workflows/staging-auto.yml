@@ -1,0 +1,103 @@
+name: Test site follows main
+
+# Row E-test-site-update-without-server-timer: GitHub starts the test-site update, not a timer on the server.
+# A push to main waits 10 quiet minutes, then the box's runner asks scripts/deploy/staging-auto.mjs whether a
+# `deploy-linux.yml slot=staging mode=window` run is due. While it is not (data run, release check, busy queue) the
+# run starts itself again. A hold or a release candidate stops it. A merge not served after 30 minutes opens one
+# issue labelled staging-missed-update. GitHub `schedule` starts late or not at all here, so it is only a backstop.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7,37 * * * *'
+  issues:
+    types: [closed, unlabeled]
+  # After any deploy, outside its queue: close the holds that are over (live, failed, given up).
+  workflow_run:
+    workflows: ['Deploy Linux (Migration M3)']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      delay_minutes:
+        description: 'Minutes to wait before looking (set by the run itself when it retries)'
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+jobs:
+  wait:
+    name: Wait for main to be quiet
+    if: github.event_name != 'issues' || github.event.label.name == 'staging-hold' || contains(github.event.issue.labels.*.name, 'staging-hold')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Sleep
+        env:
+          MINUTES: ${{ github.event_name == 'push' && '10' || inputs.delay_minutes || '0' }}
+        run: sleep "$(( ${MINUTES%.*} * 60 ))"
+
+  update:
+    name: Update the test site if due
+    needs: wait
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 5
+    # One at a time; a newer waiting run replaces an older one, so retry chains cannot pile up.
+    concurrency:
+      group: staging-auto-update
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write # dispatches deploy-linux.yml
+      issues: write # reads holds, writes the one missed-update alert
+    outputs:
+      again: ${{ steps.update.outputs.again }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      # A sparse checkout by another workflow can leave this shared workspace without scripts/ (C21).
+      - name: Restore a full working tree
+        run: |
+          git sparse-checkout disable || true
+          git reset --hard HEAD
+      - name: Decide and dispatch
+        id: update
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+        run: node scripts/deploy/staging-auto.mjs update
+
+  retry:
+    name: Look again
+    needs: update
+    if: needs.update.outputs.again == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start this workflow again in 4 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run staging-auto.yml --repo "$GITHUB_REPOSITORY" --ref main -f delay_minutes=4
+
+  watch:
+    name: Alert if the box's runner is not updating
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+        run: node scripts/deploy/staging-auto.mjs watch

@@ -150,6 +150,7 @@ import { subscriptionFinality } from '@ipodhan/shared/utils/subscription-finalit
 import { confirmReading, isSettled, markReading } from './services/final-subscription-marks.js';
 import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
 import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
+import { reportSmeCategoryProblems } from './services/sme-category-check.js';
 import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
 import { createSubscriptionSnapshot, resolveSubscriptionScope } from './services/data-persister.js';
 import { applySubscriptionReadingRules } from './services/subscription-reading-rules.js';
@@ -2861,6 +2862,7 @@ async function triggerAdminDigest(): Promise<StepResult> {
   await sweepFailedJobs();
   const r = await runAdminDigest({
     loadJobFailureLines: jobFailureDigestLines,
+    loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     lastSentAt: lastSent.get,
     markSent: lastSent.set,
     env,

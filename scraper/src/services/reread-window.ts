@@ -4,21 +4,10 @@
  * later consolidated scan finds them; one of them can be named for a re-read when a value is known wrong.
  * Replaces D160's "only the affected documents" (spec docs/modules/document-reading-spec.md).
  */
-import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { REREAD_WINDOW_DAYS_AFTER_CLOSE, inRereadWindow } from '@ipodhan/shared/utils/reread-window';
 import logger from '../utils/logger.js';
 
-export const REREAD_WINDOW_DAYS_AFTER_CLOSE = 7;
-
-export function inRereadWindow(
-  ipo: { status?: string | null; closeDate?: Date | string | null },
-  now: Date
-): boolean {
-  const status = String(ipo.status ?? '').toUpperCase();
-  if (status === 'WITHDRAWN' || status === 'POSTPONED') return false;
-  const close = ipo.closeDate ? new Date(ipo.closeDate) : null;
-  if (!close || !Number.isFinite(close.getTime())) return status === 'UPCOMING' || status === 'OPEN';
-  return istDayIso(close) >= istDayIso(new Date(now.getTime() - REREAD_WINDOW_DAYS_AFTER_CLOSE * 86_400_000));
-}
+export { REREAD_WINDOW_DAYS_AFTER_CLOSE, inRereadWindow };
 
 /** IPO ids named for a re-read; `scripts/reread-one-ipo.ts` adds them, one finished read removes them. */
 export const REREAD_REQUEST_KEY = 'reread:requested';
