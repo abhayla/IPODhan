@@ -207,7 +207,7 @@ describe('a stored category that the reading corrects on an unchanged total', ()
     expect(d.confirm).not.toHaveBeenCalled();
   });
   it('keeps the stored row when every category agrees to two decimals', async () => {
-    const { d, outcome } = await run({ ...ruled, niiSubscription: 2.975 });
+    const { d, outcome } = await run({ ...ruled, niiSubscription: 2.975, niiSharesBid: stored.niiSharesBid });
     expect(outcome).toBe('ALREADY_FINAL');
     expect(d.persist).not.toHaveBeenCalled();
   });
