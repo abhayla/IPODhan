@@ -1,0 +1,9 @@
+{
+  "postponed-7794": { "kind": "detail", "from": "scraper/tests/fixtures/bse/bse-detail-7794-recorded-2026-12-29.json" },
+  "postponed-7698": { "kind": "detail", "from": "scraper/tests/fixtures/bse/bse-detail-7698-recorded-2026-12-29.json" },
+  "withdrawn-7799": { "kind": "detail", "from": "scraper/tests/fixtures/bse/bse-detail-7799-recorded-2026-12-29.json" },
+  "date-moved": { "kind": "board", "endDays": 3 },
+  "closes-later": { "kind": "board", "endDays": 1 },
+  "missing-from-list": { "kind": "board", "remove": true },
+  "lower-final-total": { "kind": "demand", "factor": 0.9 }
+}

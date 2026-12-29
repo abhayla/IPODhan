@@ -122,3 +122,10 @@ test('the database reading prints one RUN line per discovery and job run, oldest
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the two refused-date counters are counted and named by IPO', () => {
+  const line = (time) => app(time, 'one-day window refused: stored dates and status kept', { counter: 'one_day_window_refused', slug: 'x-ltd', source: 'BSE' });
+  const out = run([line('2026-12-29T05:00:00Z'), line('2026-12-29T05:30:00Z')]);
+  assert.ok(out.some((l) => /^COUNT 2026-12-29 counter one_day_window_refused n=2 /.test(l)));
+  assert.equal(out.filter((l) => l.startsWith('GUARD ') && l.includes('x-ltd')).length, 1);
+});

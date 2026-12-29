@@ -1300,3 +1300,14 @@ Workflow `staging-test-fault.yml` (manual, test site only; requirements 1.7, 1.1
   Unused after 26 h it expires. `clear` removes it, `status` shows what waits.
 - **A release holds the test site:** run `action=hold` with a note when the release takes the test site, `action=lift`
   when it is live or stopped. While held, waiting faults are removed and new ones refused. Nothing sets it by itself.
+
+### Replay a saved exchange answer (same workflow)
+
+- `action=replay` with a case and an IPO slug of the test site: the NEXT scheduled live-figures run (:20 / :50) reads
+  the case's answer for that IPO, once. Every other address goes to the real site.
+- Cases: `postponed-7794`, `postponed-7698`, `withdrawn-7799` (OPEN IPO with a BSE number); `date-moved`,
+  `closes-later`, `missing-from-list` (OPEN, BSE only); `lower-final-total` (CLOSED, BSE only; a lower total is stored
+  only when it is seen on two days, so plant it on two days, outside 10:00-18:30 IST).
+- The IPO's rows are saved before the run. A failed run is put back at once; a finished run stays visible for 20
+  minutes and the next wake puts it back. `action=restore` does it now; `action=hold` does it too.
+- `action=status` shows what the last replay did.

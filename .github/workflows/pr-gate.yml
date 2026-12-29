@@ -197,7 +197,7 @@ jobs:
       - name: "Run records reading self-test (rows W1-01, W1-03)"
         run: node --test scripts/tests/run-records-reading.test.mjs
       - name: "Full-day test tools: planted-fault network block (row E-full-day-test-tools)"
-        run: node --test scripts/tests/job-fault-block-network.test.mjs scripts/tests/staging-test-tools.test.mjs
+        run: node --test scripts/tests/job-fault-block-network.test.mjs scripts/tests/staging-test-tools.test.mjs scripts/tests/replay-exchange.test.mjs
       - name: Subscription exchange comparison self-test (row E-sub-compare-exchange)
         run: node --test scripts/tests/subscription-exchange-reading.test.mjs
       - name: Provenance clear reading classifier and read-only guard (E-fl-lm-repair)
@@ -2044,6 +2044,8 @@ jobs:
         run: bash scripts/tests/scraper-wake.test.sh
       - name: "Planted job faults are honoured only on the test site, once (row E-full-day-test-tools)"
         run: bash scripts/tests/test-fault.test.sh
+      - name: "A replayed exchange answer reaches the test site only, and the row is put back (row E-replay-exchange-answers)"
+        run: bash scripts/tests/test-replay.test.sh
 
   # Recurrence loop, part 1 (2026-09-06): the "share count stored as issue
   # size" class was fixed on one write path in August and recurred on

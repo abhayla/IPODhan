@@ -12,6 +12,7 @@ const DAY_MS = 86_400_000;
 // The job can only be read off a start, skip, signal or ceiling line; "complete" and "failed" carry just the elapsed seconds.
 const MATCH_SLACK_S = 8;
 const DATA_SLOTS_IST = ['00:00', '08:00', '14:00'];
+const GUARD_COUNTERS = ['one_day_window_refused', 'website_close_before_stored_open'];
 
 export const cut = (v, n = 200) => {
   const s = String(v ?? '')
@@ -42,6 +43,7 @@ export function createLogSummary(since) {
   const closed = [];
   const counted = new Map();
   const finalItems = new Map();
+  const guards = new Map();
   let first = null;
   let last = null;
   let read = 0;
@@ -86,6 +88,12 @@ export function createLogSummary(since) {
       return;
     }
 
+    if (GUARD_COUNTERS.includes(json.counter)) {
+      count(`counter ${json.counter}`, ms);
+      const what = { slug: json.slug, source: json.source, incoming: json.incoming, refusedClose: json.refusedClose, storedOpen: json.storedOpen };
+      guards.set(`${json.counter} ${JSON.stringify(what)}`, ms);
+      return;
+    }
     const msg = String(json.msg ?? '');
     if (/opening-day check/i.test(msg)) {
       opening.push({
@@ -190,6 +198,9 @@ export function createLogSummary(since) {
       closedSeen.set(key, row);
     }
     for (const { n, c } of closedSeen.values()) out.push(`CLOSED_LOG ${istStamp(c.ms)} x${n} ${cut(c.msg, 90)} ${cut(JSON.stringify(c.detail), 300)}`);
+
+    out.push('== REFUSED DATES per IPO (distinct, newest last)');
+    for (const [item, ms] of [...guards].sort((a, b) => a[1] - b[1]).slice(-40)) out.push(`GUARD ${istStamp(ms)} ${cut(item, 260)}`);
 
     out.push('== COUNTS per IST day');
     for (const [key, row] of [...counted].sort((a, b) => a[0].localeCompare(b[0]))) out.push(`COUNT ${key} n=${row.n} first=${istTime(row.first)} last=${istTime(row.last)}`);
