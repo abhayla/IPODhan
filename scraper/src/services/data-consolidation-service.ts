@@ -81,6 +81,7 @@ import {
   LADDER_EVIDENCE_FIELDS,
   type StatusEvidence,
 } from '@ipodhan/shared/utils/ipo-status-ladder';
+import { statusRunsAheadOfWindow, type StoredBiddingDates } from './website-status-guard.js';
 import { toUtcEpochDay, toUtcEpochMs } from '../utils/date-string-parsing.js';
 import { documentBidDateRefused } from './document-bid-date-guard.js';
 import { validateFieldValue, type ValidationRule } from './field-extraction-validation.js';
@@ -729,10 +730,14 @@ export function fallbackDoorMayReplaceStoredValue(params: {
   ipoStatus: string | null | undefined;
   storedValue: unknown;
   incomingValue: unknown;
+  storedDates?: StoredBiddingDates;
 }): { allowed: boolean; reason: string } {
   const { fieldName, holderSource, incomingSource } = params;
   if (fieldName === 'status' && incomingSource !== 'ADMIN' && isBackwardMove(params.storedValue, params.incomingValue)) {
     return { allowed: false, reason: 'BACKWARD_STATUS_NEEDS_EVIDENCE' };
+  }
+  if (fieldName === 'status' && statusRunsAheadOfWindow(incomingSource, params.incomingValue, params.storedDates ?? {})) {
+    return { allowed: false, reason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES };
   }
   // This door does not know the document type, so it refuses even a later advertisement date; the next consolidated write decides.
   if (
@@ -2768,6 +2773,45 @@ export class DataConsolidationService {
         evidence: params.ladderEvidence ?? [],
       });
       if (refused) return refused;
+
+      const stored = { openDate: params.heldDates?.openDate, closeDate: params.heldDates?.closeDate };
+      if (statusRunsAheadOfWindow(incomingSource, incomingValue, stored)) {
+        logger.warn(
+          { counter: 'website_status_ahead_of_dates', ipoId, from: storedValue, to: incomingValue, source: incomingSource, ...stored },
+          'website status refused: the stored bidding dates do not support it'
+        );
+        const keptSource = existingSource ?? incomingSource;
+        // Spec row 8: a status that contradicts the dates is a conflict (same shape as BACKWARD_STATUS_KEPT).
+        if (FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION && !this.currentShadowMode && keptSource !== incomingSource) {
+          try {
+            await this.dataConflictsRepository.upsertConflict({
+              ipoId,
+              tableName,
+              rowKey,
+              fieldName,
+              source1: keptSource,
+              value1: String(storedValue),
+              source2: incomingSource,
+              value2: String(incomingValue),
+              resolvedSource: keptSource,
+              resolutionReason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES,
+              severity: 'WARNING',
+            });
+          } catch (error) {
+            logger.warn(
+              { ipoId, error: error instanceof Error ? error.message : String(error) },
+              'STATUS_AHEAD_OF_DATES conflict row not written (non-fatal)'
+            );
+          }
+        }
+        return {
+          fieldName,
+          finalValue: storedValue,
+          chosenSource: keptSource,
+          hadConflict: false,
+          rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES }],
+        };
+      }
     }
 
     // Case 3: Conflict detected - resolve based on priority

@@ -703,10 +703,10 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       // E-utazzo-dates-conflict: judged before the filter below, which drops admin-held dates and would
       // leave the status read off a refused one-day window to be written on its own.
       let judgedIPO = validatedIPO;
-      const exchangeRecord = scraperName === 'NSE' || scraperName === 'BSE';
-      const storedRow = exchangeRecord ? await freshIpoRow(this.ipoRepository, existingIPO) : null;
+      const judgedSource = scraperName === 'NSE' || scraperName === 'BSE' || scraperName === 'CHITTORGARH';
+      const storedRow = judgedSource ? await freshIpoRow(this.ipoRepository, existingIPO) : null;
       if (refusesOneDayWindow(scraperName, validatedIPO, storedRow)) {
-        reportRefusedWindow(scraperName as 'NSE' | 'BSE', validatedIPO, storedRow!);
+        reportRefusedWindow(scraperName, validatedIPO, storedRow!);
         judgedIPO = withoutRefusedWindow(validatedIPO);
         filteredIPOData = judgedIPO;
       }
