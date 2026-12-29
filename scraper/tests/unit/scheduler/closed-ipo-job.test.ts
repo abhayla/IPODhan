@@ -223,7 +223,7 @@ describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-popula
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(order).toEqual(['reconcile', 'select', 'select', 'select', 'select', 'select']); // reopen, requeue, night count, main picks, reader lane
+    expect(order).toEqual(['reconcile', 'select', 'select', 'select', 'select', 'select', 'select', 'select']); // reopen, requeue, night count, main picks, reader lane, held rows, completed IPOs
   });
 
   it('a throwing reconcile is non-fatal: selection still runs', async () => {
@@ -238,7 +238,7 @@ describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-popula
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(stub.execute).toHaveBeenCalledTimes(5);
+    expect(stub.execute).toHaveBeenCalledTimes(7);
   });
 
   it('walks an IPO returned by both the main query and the reader lane once', async () => {
