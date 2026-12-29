@@ -3,8 +3,9 @@
  * admin digest when a category subscription is blank without a reason, or NII still counts the market
  * maker's shares. It reads and reports only: it writes no IPO value and never fails the data run.
  *
- * A blank has a reason only when the issue does not have that category, or an admin holds the IPO (D101:
- * the reason is proven for that IPO). A BSE SME NII the write rules left blank because they could not prove
+ * A blank has a reason only when the issue does not have that category, or an admin holds that category or
+ * locks the IPO (D101: the reason is proven for that IPO). NSE states bids for SME bNII and sNII but no
+ * multiple (OD-361), so a blank one is reported like any other category. A BSE SME NII the write rules left blank because they could not prove
  * it (OD-277) is reported in its own group. A category is reported again only when its state changes.
  */
 import { sql } from 'drizzle-orm';
@@ -13,7 +14,7 @@ import { SubscriptionRepository } from '@ipodhan/shared/repositories';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { SUBSCRIPTION_CATEGORY_FILL_METHOD } from '@ipodhan/shared/utils/subscription-finality';
 import { logger } from '../utils/logger.js';
-import { isSubscriptionWriteProtected, istDayMinus } from '../scheduler/final-subscription-pass.js';
+import { istDayMinus } from '../scheduler/final-subscription-pass.js';
 import { isUnstatedZero, planStoredSmeNii, SUBSCRIPTION_CATEGORY_KEYS, type StoredSmeNii } from './subscription-reading-rules.js';
 import { istMinuteOfDay, redisDigestStore, ADMIN_DIGEST_TIME_IST_MINUTES, type RecordedAdminEvent } from './admin-alerts.js';
 
@@ -44,7 +45,9 @@ export interface SmeCategoryCheckDeps {
   shownReading(ipoId: string): Promise<ShownReading | null>;
   /** A Chittorgarh-filled NII already leaves the market maker out (OD-319). */
   niiFromChittorgarh(ipoId: string, snapshotId: string): Promise<boolean>;
-  isProtected(ipoId: string): Promise<boolean>;
+  isLocked(ipoId: string): Promise<boolean>;
+  /** True when an admin holds this one column of the IPO's subscription. */
+  isHeld(ipoId: string, column: string): Promise<boolean>;
   /** The state of this category when last reported; '' or null = nothing wrong then. */
   lastState(key: string): Promise<string | null>;
   saveState(key: string, state: string): Promise<void>;
@@ -56,8 +59,13 @@ type Finding = Pick<RecordedAdminEvent, 'type' | 'field' | 'detail'>;
 const blankFinding = (column: string, detail: string): Finding => ({ type: 'sme-category-blank', field: `subscriptions.${column}`, detail });
 
 /** True when the issue has this category, so a blank needs explaining. */
-function hasCategory(times: string, ipo: SmeCheckIpo, offered: number): boolean {
+function hasCategory(times: string, ipo: SmeCheckIpo, offered: number, reading: ShownReading): boolean {
   if (offered > 0) return true;
+  if (times === 'bNIISubscription' || times === 'sNIISubscription') {
+    // A book-built issue splits NII on NSE; BSE is judged by whether its book states the split.
+    const split = [reading.bNiiSharesBid, reading.sNiiSharesBid].some((bid) => bid !== null && bid !== undefined);
+    return ipo.issueType !== 'FIXED_PRICE' && (reading.scope !== 'BSE_ONLY' || split);
+  }
   if (times === 'qibSubscription') return ipo.issueType !== 'FIXED_PRICE' && ipo.qibReserved !== 0;
   if (times === 'employeeSubscription') return (ipo.employeeReserved ?? 0) > 0;
   return times === 'niiSubscription' || times === 'retailSubscription';
@@ -82,7 +90,7 @@ export function judgeSmeCategories(ipo: SmeCheckIpo, reading: ShownReading | nul
   const findings: Finding[] = [];
   for (const keys of SUBSCRIPTION_CATEGORY_KEYS) {
     const [times, offeredKey] = keys;
-    if (!isBlank(reading, keys) || !hasCategory(times, ipo, Number(reading[offeredKey] ?? 0))) continue;
+    if (!isBlank(reading, keys) || !hasCategory(times, ipo, Number(reading[offeredKey] ?? 0), reading)) continue;
     // Other categories were read, so this NII is the write rule's blank and not a missing reading.
     const onPurpose = times === 'niiSubscription' && reading.scope === 'BSE_ONLY' && SUBSCRIPTION_CATEGORY_KEYS.some((other) => !isBlank(reading, other));
     findings.push(onPurpose
@@ -104,22 +112,29 @@ const errorText = (error: unknown): string => {
   return cause ? `${message} (${cause})` : message;
 };
 
-export async function runSmeCategoryCheck(deps: SmeCategoryCheckDeps, now: Date): Promise<void> {
-  if (istMinuteOfDay(now) < ADMIN_DIGEST_TIME_IST_MINUTES) return;
+/** The digest's line when the check did not finish, so a clean digest never hides a broken check. */
+const notFinished = (reason: string): string => `- SME category check did not finish: ${reason}`;
+
+export async function runSmeCategoryCheck(deps: SmeCategoryCheckDeps, now: Date): Promise<string | null> {
+  if (istMinuteOfDay(now) < ADMIN_DIGEST_TIME_IST_MINUTES) return null;
   let ipos: SmeCheckIpo[];
   try {
     ipos = await deps.loadClosed(istDayMinus(now, SME_CHECK_WINDOW_DAYS), istDayMinus(now, 1));
   } catch (error) {
     logger.warn({ reason: errorText(error) }, 'SME category check: IPOs not read (non-fatal)');
-    return;
+    return notFinished(errorText(error));
   }
   let reported = 0;
+  const failed: string[] = [];
   for (const ipo of ipos) {
     try {
-      if (await deps.isProtected(ipo.ipoId)) continue;
+      if (await deps.isLocked(ipo.ipoId)) continue;
       const reading = await deps.shownReading(ipo.ipoId);
       const fromChittorgarh = !!reading && (await deps.niiFromChittorgarh(ipo.ipoId, reading.id));
-      const findings = judgeSmeCategories(ipo, reading, fromChittorgarh);
+      const findings: Finding[] = [];
+      for (const finding of judgeSmeCategories(ipo, reading, fromChittorgarh)) {
+        if (!(await deps.isHeld(ipo.ipoId, finding.field.split('.')[1]!))) findings.push(finding);
+      }
       for (const field of CHECKED_FIELDS) {
         const finding = findings.find((f) => f.field === field);
         const state = finding?.type ?? '';
@@ -133,9 +148,11 @@ export async function runSmeCategoryCheck(deps: SmeCategoryCheckDeps, now: Date)
       }
     } catch (error) {
       logger.warn({ slug: ipo.slug, reason: errorText(error) }, 'SME category check: IPO not checked (non-fatal)');
+      failed.push(`${ipo.slug}: ${errorText(error)}`);
     }
   }
   logger.info({ checked: ipos.length, reported }, 'SME category check (requirement 1.30)');
+  return failed.length ? notFinished(`${failed.length} IPO(s), first ${failed[0]}`) : null;
 }
 
 function productionDeps(): SmeCategoryCheckDeps {
@@ -165,18 +182,20 @@ function productionDeps(): SmeCategoryCheckDeps {
            AND data_lineage->>'snapshotId' = ${snapshotId} LIMIT 1`);
       return (res as unknown as { rows: unknown[] }).rows.length > 0;
     },
-    isProtected: (ipoId) => isSubscriptionWriteProtected(protection, ipoId),
+    isLocked: (ipoId) => protection.isIPOLocked(ipoId),
+    isHeld: async (ipoId, column) => (await protection.isFieldProtected(ipoId, 'subscriptions', column)).isProtected,
     lastState: (key) => redis.get(`${env}:${key}`),
     saveState: async (key, state) => void (await redis.set(`${env}:${key}`, state, 'EX', REPORTED_TTL_SECONDS)),
     record: store.record,
   };
 }
 
-/** The data wake's one call, before the digest is built. Never throws. */
-export async function reportSmeCategoryProblems(): Promise<void> {
+/** The data wake's one call, before the digest is built. Never throws; returns the digest line on failure. */
+export async function reportSmeCategoryProblems(): Promise<string | null> {
   try {
-    await runSmeCategoryCheck(productionDeps(), new Date());
+    return await runSmeCategoryCheck(productionDeps(), new Date());
   } catch (error) {
     logger.warn({ reason: errorText(error) }, 'SME category check failed (non-fatal)');
+    return notFinished(errorText(error));
   }
 }

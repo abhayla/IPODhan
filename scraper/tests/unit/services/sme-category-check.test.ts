@@ -4,6 +4,8 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { runSmeCategoryCheck, type SmeCategoryCheckDeps, type SmeCheckIpo } from '../../../src/services/sme-category-check.js';
+import { transformSmeBidDetails } from '../../../src/scrapers/nse-subscription-parser.js';
+import { readFileSync } from 'node:fs';
 import { buildAdminDigest, type RecordedAdminEvent } from '../../../src/services/admin-alerts.js';
 
 vi.mock('@ipodhan/shared', () => ({ db: {}, getRedisClient: () => ({}), createFieldProtectionService: () => ({}) }));
@@ -54,7 +56,8 @@ function harness(ipos: SmeCheckIpo[], reading: unknown, over: Partial<SmeCategor
     loadClosed: vi.fn(async () => ipos),
     shownReading: async () => reading as never,
     niiFromChittorgarh: async () => false,
-    isProtected: async () => false,
+    isLocked: async () => false,
+    isHeld: async () => false,
     lastState: async (k) => states.get(k) ?? null,
     saveState: async (k, v) => void states.set(k, v),
     record: async (e) => void events.push(e),
@@ -95,13 +98,13 @@ describe('runSmeCategoryCheck', () => {
   });
 
   it('reports the market maker inside an NSE SME NII, against the reserved NII shares', async () => {
-    const h = harness([ipo({ niiReserved: 400 })], { ...withMaker(), scope: 'CONSOLIDATED' });
+    const h = harness([ipo({ niiReserved: 400 })], { ...withMaker(), scope: 'NSE_ONLY', bNIISubscription: '1.00', sNIISubscription: '1.00' });
     await runSmeCategoryCheck(h.deps, NOW);
     expect(found(h.events)).toEqual(['sme-nii-market-maker:subscriptions.niiSubscription']);
   });
 
   it('reports a category with no share counts as blank (NSE SME answer)', async () => {
-    const h = harness([ipo()], right({ scope: 'CONSOLIDATED', qibSharesOffered: null, qibSubscription: null }));
+    const h = harness([ipo()], right({ scope: 'NSE_ONLY', qibSharesOffered: null, qibSubscription: null, bNIISubscription: '1.00', sNIISubscription: '1.00' }));
     await runSmeCategoryCheck(h.deps, NOW);
     expect(found(h.events)).toEqual(['sme-category-blank:subscriptions.qibSubscription']);
   });
@@ -128,8 +131,42 @@ describe('runSmeCategoryCheck', () => {
     expect(found(h.events)).toEqual(['sme-category-blank:subscriptions.employeeSubscription']);
   });
 
+  it('a hold on one category does not hide an NII that still counts the market maker', async () => {
+    const h = harness([ipo()], right({ ...withMaker(), qibSubscription: null }), {
+      isHeld: async (_id, column) => column === 'qibSubscription',
+    });
+    await runSmeCategoryCheck(h.deps, NOW);
+    expect(found(h.events)).toEqual(['sme-nii-market-maker:subscriptions.niiSubscription']);
+  });
+
+  it('reports blank bNII and sNII on a saved NSE SME answer, which states their bids but no multiple', async () => {
+    const saved = JSON.parse(readFileSync(new URL('../../fixtures/nse/ipo-detail-GREENASIA.live-2026-10-03.json', import.meta.url), 'utf8'));
+    const read = transformSmeBidDetails(saved, 'GREENASIA', 'Green Asia')!;
+    expect(Number(read.sNiiSharesBid)).toBeGreaterThan(0);
+    const h = harness([ipo({ marketMakerShares: null })], { ...read, id: 's1', scope: 'NSE_ONLY', timestamp: NOW });
+    await runSmeCategoryCheck(h.deps, NOW);
+    expect(found(h.events)).toEqual(expect.arrayContaining([
+      'sme-category-blank:subscriptions.bNIISubscription',
+      'sme-category-blank:subscriptions.sNIISubscription',
+    ]));
+  });
+
+  it('a fixed price NSE SME issue has no bNII or sNII to report', async () => {
+    const h = harness([ipo({ issueType: 'FIXED_PRICE' })], right({ scope: 'NSE_ONLY', qibSharesOffered: 0, qibSubscription: null }));
+    await runSmeCategoryCheck(h.deps, NOW);
+    expect(h.events).toEqual([]);
+  });
+
+  it('says why when it could not finish, for the digest', async () => {
+    const down = harness([], null, { loadClosed: async () => { throw new Error('db down'); } });
+    expect(await runSmeCategoryCheck(down.deps, NOW)).toContain('db down');
+    const one = harness([ipo()], null, { shownReading: async () => { throw new Error('read failed'); } });
+    expect(await runSmeCategoryCheck(one.deps, NOW)).toContain('neptune: read failed');
+    expect(await runSmeCategoryCheck(harness([ipo()], right()).deps, NOW)).toBeNull();
+  });
+
   it('leaves an IPO an admin holds alone', async () => {
-    const h = harness([ipo()], null, { isProtected: async () => true });
+    const h = harness([ipo()], null, { isLocked: async () => true });
     await runSmeCategoryCheck(h.deps, NOW);
     expect(h.events).toEqual([]);
   });
@@ -149,12 +186,12 @@ describe('runSmeCategoryCheck', () => {
         events.push(e);
       },
     });
-    await expect(runSmeCategoryCheck(h.deps, NOW)).resolves.toBeUndefined();
+    await expect(runSmeCategoryCheck(h.deps, NOW)).resolves.toContain('redis down');
     down = false;
     await runSmeCategoryCheck(h.deps, NOW);
     expect(events.map((e) => e.slug)).toEqual(['apar', 'neptune']);
     const broken = harness([], null, { loadClosed: async () => { throw new Error('db down'); } });
-    await expect(runSmeCategoryCheck(broken.deps, NOW)).resolves.toBeUndefined();
+    await expect(runSmeCategoryCheck(broken.deps, NOW)).resolves.toContain('db down');
   });
 
   it('lists a BSE SME NII the write rules left blank in its own group, apart from blanks and wrong figures', async () => {
