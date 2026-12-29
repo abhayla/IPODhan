@@ -4,37 +4,47 @@ paths:
   - ".github/workflows/release-preflight.yml"
   - "scripts/deploy*"
   - "scripts/ops/**"
+  - "scripts/deploy/staging-*.mjs"
+  - ".github/workflows/staging-auto.yml"
 ---
 
-# Staging deploy cadence — every 10 minutes, held when a release needs the site
+# Staging deploy cadence — after each merge, held when a release needs the site
 
-version: "2.0.0" (owner rule 2026-09-16; 29 Dec 2026, row E-test-site-self-update: a window updates staging only when
-nothing holds it). Why, recipe and log: `docs/ops/prod-ops-recipes.md` §14.
+version: "3.0.0" (29 Dec 2026, rows E-test-site-self-update and E-test-site-update-without-server-timer: GitHub Actions
+starts the update; no server timer, no `gh` login on the box). Recipe: `docs/ops/prod-ops-recipes.md` §14.
 
-## R1 — `main` never auto-deploys on push
+## R1 — GitHub starts it; `deploy-linux.yml` never triggers on push
 
-`deploy-linux.yml` has only `workflow_dispatch`. The VPS crontab (never GitHub `schedule`, measured never to fire) runs
-`scripts/ops/staging-window-deploy.sh` every 10 minutes (marker `# ipodhan-staging-window`).
+`deploy-linux.yml` has only `workflow_dispatch`. `.github/workflows/staging-auto.yml` runs on a push to `main`, waits
+10 quiet minutes and dispatches `slot=staging mode=window`. It looks again every 4 minutes while something is in the
+way, for up to 2 hours; a `schedule` backstop covers the rest (GitHub starts schedules late or not at all).
 
-## R2 — a window updates staging only when `scripts/deploy/staging-due.mjs` says DUE
+## R2 — update only when `scripts/deploy/staging-due.mjs` says DUE
 
-Main quiet for 20 minutes; no hold (R3); staging serves no release candidate (R4); no release check, data run or deploy
-running; load below the CPU count; not the same head again within an hour or a third time. Anything unreadable holds and
-pages. `deploy-linux.yml` repeats the hold, candidate and release-check tests from main's copy (`--guard-only`), because
-the VPS runs the script of whatever sha is deployed.
+Main quiet 10 minutes (skipped once a merge is 15 minutes unserved, so steady merging cannot delay it); no hold (R3);
+no release candidate (R4); no release check, data run, or queued or running workflow of the test-site deploy queue (a
+new dispatch would cancel the waiting one); load below the CPU count; not the same head again within 10 minutes or a
+third time. Anything unreadable deploys nothing. `deploy-linux.yml` repeats the hold, candidate and release-check tests
+(`--guard-only`).
 
-## R3 — holding staging
+## R3 — holds are automatic
 
-A release thread holds before it deploys a candidate and closes the issue when production is done:
-`gh api repos/abhayla/IPODhan/issues -f title='staging hold: <row>' -f 'labels[]=staging-hold' -f body='until: <time, Z or +05:30>'`
-It ends at that time, at most 24 h after the issue was opened. It does not stop a queued, running or manual deploy.
+A manual test-site deploy of anything but the head of main opens a `staging-hold` issue (24 h) before it lands. It
+closes when that commit goes live, when the head of main is deployed to the test site again (giving up), when a newer
+candidate replaces it, or when its own deploy fails. Or close the issue by hand. A hand hold is never closed by a
+script: issue labelled `staging-hold` with a line `until: <time, Z or +05:30>`, at most 24 h after it was opened. A
+hold does not stop a manual deploy.
 
-## R4 — a candidate is kept without a hold
+## R4 — a candidate is kept even if its hold is missing
 
-A served sha that is not in main and that production does not serve is not replaced for 24 h after its build. A
-candidate that is an ancestor of main is protected only by a hold.
+A served sha that is not in main and that production does not serve is not replaced for 24 h after its build.
 
-## R5 — manual button and prod
+## R5 — one missed update, one alert
+
+A merge not served after 30 minutes with nothing holding it opens one `staging-missed-update` issue (and pages the
+notifier); it closes when the site catches up. A scheduled `watch` job covers a dead box runner (60 minutes).
+
+## R6 — manual button and prod
 
 `scripts/ops/deploy-staging-now.sh --reason "<text>"` dispatches `mode=manual`, capped at 2 a day unless `--override`.
 The only route to prod is a `slot=prod` dispatch from `release/prod-<date>` (`.claude/rules/branching-model.md`); the
@@ -44,6 +54,6 @@ The only route to prod is a `slot=prod` dispatch from `release/prod-<date>` (`.c
 
 - MUST NOT add a `push` or `schedule` trigger to `deploy-linux.yml`.
 - MUST NOT replace a held staging or an unreleased candidate by a window.
+- MUST NOT dispatch into the test-site deploy queue while one of its runs waits or runs.
 - MUST refuse a `mode=window` dispatch against `slot=prod`.
-- MUST keep the manual button's cap and reason.
 - MUST NOT change the only route to prod in a staging-cadence change.

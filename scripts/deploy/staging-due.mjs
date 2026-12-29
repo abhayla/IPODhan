@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 // Should staging take main now? (row E-test-site-self-update, rule .claude/rules/staging-deploy-cadence.md)
-// The VPS cron asks; a deploy is dispatched only when main has been quiet for 20 minutes and nothing is in the way.
+// GitHub Actions asks (staging-auto.mjs); a deploy is dispatched only when main has been quiet for 10 minutes and nothing is in the way.
 // The test site often serves a release candidate built beside main, so three things protect it: a hold a release
 // thread sets (it always ends by a time limit), the candidate check below, and the same two checks run again by
-// deploy-linux.yml itself (`--guard-only`), because the VPS runs whatever script the deployed sha carries.
+// deploy-linux.yml itself (`--guard-only`), so a release branch's copy of the start script cannot bypass them.
 // Exit 0 = due (or clear), 1 = not due (or held), 2 = could not decide (nothing is deployed). The reason is printed.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
-import { cpus, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-export const QUIET_MS = 20 * 60 * 1000;
+export const QUIET_MS = 10 * 60 * 1000;
 export const MAX_HOLD_MS = 24 * 60 * 60 * 1000;
 export const CANDIDATE_MS = 24 * 60 * 60 * 1000;
-export const RETRY_AFTER_MS = 60 * 60 * 1000;
+export const RETRY_AFTER_MS = 10 * 60 * 1000;
 export const MAX_DEPLOYS_PER_HEAD = 2;
 export const HOLD_LABEL = 'staging-hold';
 // Workflows that read staging for a release: while one is queued or running, the sha it reads must not move.
@@ -71,26 +70,27 @@ export function stagingDue({ head, headAt, served, builtAt, offMain, onProd, cha
   if (liveRun !== false) return no(liveRun === true ? 'a staging data run is live' : 'cannot tell whether a data run is live');
   if (deployRuns.some((r) => BUSY.has(r.status))) return no('a deploy is already queued or running');
   if (load >= cpuCount) return no(`box load ${load.toFixed(2)} is at or above its ${cpuCount} CPUs`);
-  // Any conclusion counts: a success that leaves the served sha unreadable must not redeploy every 10 minutes.
+  // Any conclusion counts: a success that leaves the served sha unreadable must not redeploy again and again.
   const tries = deployRuns.filter((r) => r.head_sha === head && r.status === 'completed' && !r.head_branch?.startsWith('release/'));
   if (tries.length >= MAX_DEPLOYS_PER_HEAD) return no(`${tries.length} deploys of ${head.slice(0, 12)} already ran and staging does not serve it now (failed, or replaced since): deploy by hand or wait for main to move`);
-  if (tries.some((r) => now - Date.parse(r.updated_at) < RETRY_AFTER_MS)) return no(`a deploy of ${head.slice(0, 12)} ran under an hour ago`);
+  if (tries.some((r) => now - Date.parse(r.updated_at) < RETRY_AFTER_MS)) return no(`a deploy of ${head.slice(0, 12)} ran under 10 minutes ago`);
   return { due: true, why: `main ${head.slice(0, 12)} quiet for ${Math.floor(quiet / 60_000)} min; staging serves ${served.slice(0, 12)}` };
 }
 
-// ---- collectors (VPS only) ----
+// ---- collectors ----
 
 const REPO = process.env.STAGING_WINDOW_REPO || 'abhayla/IPODhan';
-// The VPS has the gh CLI; the Actions runner does not, so the workflow passes its token in STAGING_GUARD_TOKEN.
-async function api(path) {
+// The Actions runner has no gh CLI, so workflows pass their token in STAGING_GUARD_TOKEN; a person can run this with gh.
+export async function api(path, { method = 'GET', body } = {}) {
   const token = process.env.STAGING_GUARD_TOKEN;
   if (!token) {
-    // install-order-ok: runs the gh binary on the VPS; no test reaches it
+    if (method !== 'GET') throw new Error(`STAGING_GUARD_TOKEN is needed to ${method} ${path}`);
+    // install-order-ok: runs the gh binary of whoever checks by hand; no test reaches it
     return JSON.parse(execFileSync(process.env.GH_BIN || 'gh', ['api', `repos/${REPO}/${path}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }));
   }
-  const res = await fetch(`https://api.github.com/repos/${REPO}/${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}`);
-  return res.json();
+  const res = await fetch(`https://api.github.com/repos/${REPO}/${path}`, { method, body: body && JSON.stringify(body), headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`GitHub ${res.status} for ${method} ${path}`);
+  return res.status === 204 ? null : res.json();
 }
 
 /** The sha and build time a site reports on /api/version, or null. */
@@ -118,7 +118,7 @@ function stagingUrls() {
 }
 
 // compare/base...head: 'ahead' or 'diverged' means head has commits base lacks.
-async function contains(base, head) {
+export async function contains(base, head) {
   try {
     const { status } = await api(`compare/${base}...${head}`);
     return status === 'behind' || status === 'identical';
@@ -128,10 +128,10 @@ async function contains(base, head) {
   }
 }
 
-const runs = async (workflow) => (await api(`actions/workflows/${workflow}/runs?per_page=30`)).workflow_runs;
+export const runs = async (workflow) => (await api(`actions/workflows/${workflow}/runs?per_page=30`)).workflow_runs;
 
 /** Everything `guard` needs. */
-async function guardFacts() {
+export async function guardFacts() {
   const staging = await version(stagingUrls());
   const served = staging?.sha ?? null;
   let offMain = null;
@@ -150,7 +150,7 @@ async function guardFacts() {
 }
 
 // The same pattern the deploy refuses on (live_cron_wake_pids in deploy-linux.sh), for the staging slot.
-function liveDataRun() {
+export function liveDataRun() {
   const link = process.env.STAGING_CURRENT_LINK || '/var/www/ipodhan/current-staging';
   try {
     // install-order-ok: pgrep, a system binary
@@ -162,40 +162,13 @@ function liveDataRun() {
 }
 
 async function main(argv) {
-  if (argv.includes('--guard-only')) {
-    const block = guard(await guardFacts());
-    console.log(block ? `HELD: ${block.why}` : 'CLEAR: no hold and no release candidate on staging');
-    process.exit(!block ? 0 : block.undecided ? 2 : 1);
-  }
-  const main_ = await api('commits/main');
-  const head = main_.sha;
-  const facts = await guardFacts();
-  const { served } = facts;
-  let changed = null;
-  if (served && !head.startsWith(served)) {
-    try {
-      const files = (await api(`compare/${served}...${head}`)).files ?? [];
-      // The compare API cuts the list at 300 files: a cut list is treated as deployable.
-      changed = files.length && files.length < 300 ? files.map((f) => f.filename) : null;
-    } catch (err) {
-      console.error(`change list not read: ${err.message.split('\n')[0]}`);
-    }
-  }
-  const decision = stagingDue({
-    ...facts,
-    head,
-    headAt: main_.commit.committer.date,
-    changed,
-    deployRuns: await runs('deploy-linux.yml'),
-    liveRun: liveDataRun(),
-    load: loadavg()[1],
-    cpuCount: cpus().length,
-  });
-  console.log(`${decision.due ? 'DUE' : 'NOT DUE'}: ${decision.why}`);
-  process.exit(decision.due ? 0 : decision.undecided ? 2 : 1);
+  if (!argv.includes('--guard-only')) throw new Error('usage: staging-due.mjs --guard-only');
+  const block = guard(await guardFacts());
+  console.log(block ? `HELD: ${block.why}` : 'CLEAR: no hold and no release candidate on staging');
+  process.exit(!block ? 0 : block.undecided ? 2 : 1);
 }
 
-// Real paths on both sides: cron reaches this file through the current-staging symlink.
+// Real paths on both sides: the file can be reached through a symlink.
 function runDirectly() {
   try {
     return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));

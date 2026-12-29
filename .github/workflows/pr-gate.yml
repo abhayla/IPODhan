@@ -157,7 +157,7 @@ jobs:
         run: node --test scripts/tests/opening-day-check.test.mjs scripts/tests/promises.test.mjs
 
       - name: "Review mechanical checks (rule independent-review.md R3)"
-        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/tests/staging-due.test.mjs
+        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/tests/staging-due.test.mjs scripts/tests/staging-auto.test.mjs
 
       - name: "Live values check (row E-live-values-before-review)"
         run: python3 -m unittest scripts/ci/tests/test_live_value_check.py
@@ -1947,7 +1947,7 @@ jobs:
       # triggers, the manual button that replaced "just dispatch it", and the
       # deploy-linux.sh cron-install idempotency they both depend on. Named
       # explicitly, same as every other suite in this job - pr-gate never globs.
-      - name: Run staging window cron install test suite (deploy-linux.sh)
+      - name: Run old staging window cron removal test suite (deploy-linux.sh)
         run: bash scripts/tests/staging-window-cron.test.sh
 
       # #348: a merged change to vps-data-audit-cron.sh used to take effect
@@ -1959,9 +1959,6 @@ jobs:
       # a WARN line naming the cause.
       - name: Run VPS data-audit cron self-reexec test suite (#348)
         run: bash scripts/tests/vps-cron-reexec.test.sh
-
-      - name: Run staging window deploy script test suite (VPS cron payload)
-        run: bash scripts/tests/staging-window-deploy.test.sh
 
       - name: Run staging-now manual button test suite (capped 2/day)
         run: bash scripts/tests/deploy-staging-now.test.sh

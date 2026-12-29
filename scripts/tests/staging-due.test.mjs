@@ -37,13 +37,13 @@ test('a live data run holds the update', () => {
   assert.match(due({ liveRun: true }).why, /data run is live/);
 });
 
-test('two merges within 20 minutes give one update, 20 minutes after the second', () => {
+test('two merges within 10 minutes give one update, 10 minutes after the second', () => {
   const first = NOW - 30 * 60_000;
-  const second = first + 15 * 60_000;
+  const second = first + 8 * 60_000;
   const at = (now, headAt) => due({ now, headAt: new Date(headAt).toISOString() }).due;
-  assert.equal(at(second - 60_000, first), false, '14 min after the first merge');
-  assert.equal(at(first + 25 * 60_000, second), false, '25 min after the first, 10 after the second');
-  assert.equal(at(second + 20 * 60_000, second), true);
+  assert.equal(at(second - 60_000, first), false, '7 min after the first merge');
+  assert.equal(at(first + 12 * 60_000, second), false, '12 min after the first, 4 after the second');
+  assert.equal(at(second + 10 * 60_000, second), true);
 });
 
 test('a release candidate built beside main is not replaced, with no hold set', () => {
@@ -66,7 +66,7 @@ test('each reason holds the deploy and names itself', () => {
   const cases = [
     [{ served: HEAD.slice(0, 12) }, /already serves/],
     [{ changed: ['docs/a.md', 'README.md'] }, /only documents/],
-    [{ headAt: ago(19) }, /20 quiet minutes/],
+    [{ headAt: ago(9) }, /10 quiet minutes/],
     [{ headAt: 'not a time' }, /quiet minutes/],
     [{ proofRuns: [{ status: 'in_progress', name: 'Release brief' }] }, /release check running/],
     [{ liveRun: null }, /cannot tell/],
@@ -80,10 +80,10 @@ test('each reason holds the deploy and names itself', () => {
   }
 });
 
-test('a head that already ran a deploy waits an hour, and two runs stop the retries, whatever they concluded', () => {
+test('a head that already ran a deploy waits 10 minutes, and two runs stop the retries, whatever they concluded', () => {
   const ran = (min, conclusion = 'failure') => ({ head_sha: HEAD, head_branch: 'main', status: 'completed', conclusion, updated_at: ago(min) });
   for (const c of ['failure', 'timed_out', 'cancelled', 'success']) {
-    assert.equal(due({ deployRuns: [ran(30, c)] }).due, false, c);
+    assert.equal(due({ deployRuns: [ran(9, c)] }).due, false, c);
     assert.match(due({ deployRuns: [ran(90, c), ran(200, c)] }).why, /2 deploys/, c);
   }
   assert.equal(due({ deployRuns: [ran(90)] }).due, true);

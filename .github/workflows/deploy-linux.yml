@@ -32,18 +32,11 @@ name: Deploy Linux (Migration M3)
 #     hour apart, via `gh run list --workflow deploy-linux.yml`: 29 `push`
 #     events, 1 `workflow_dispatch`, ZERO `schedule` runs. It never fired.
 #
-# The owner's rule: staging deploys in scheduled WINDOWS, driven by a timer
-# outside GitHub — the VPS's own crontab, every 10 minutes (see
-# `scripts/ops/staging-window-deploy.sh`, installed by
-# `scripts/deploy-linux.sh`'s `install_scraper_cron`-style idempotent cron
-# line). The cron entry runs `gh workflow run deploy-linux.yml -f
-# mode=window`, which lands here as an ordinary `workflow_dispatch` — this
-# workflow itself has NO automatic trigger, only `workflow_dispatch`. A
-# `mode=window` dispatch still runs the served-vs-head + docs-only skip
-# logic below (so two windows in the same cycle, or a window with nothing
-# new, correctly no-op); a `mode=manual` dispatch (the capped manual button,
-# `scripts/ops/deploy-staging-now.sh`) always deploys unconditionally, same
-# as every dispatch did before this change.
+# This workflow itself has NO automatic trigger, only `workflow_dispatch`.
+# `.github/workflows/staging-auto.yml` dispatches `slot=staging mode=window`
+# after a merge to main (no server timer since 29 Dec 2026). A `mode=window`
+# dispatch still runs the served-vs-head + docs-only skip logic below; a
+# `mode=manual` dispatch always deploys unconditionally.
 #
 # This is still an INTERIM measure for the box's load. Item 23 (build in CI,
 # ship an artifact) is the real fix — once a deploy is unpack-and-flip
@@ -99,7 +92,7 @@ jobs:
     permissions:
       contents: read
       actions: read # the prod pre-flight gate lists release-preflight.yml runs
-      issues: read # a mode=window run reads the staging-hold issues
+      issues: write # staging-hold issues: read by a window run, opened by a candidate deploy
     outputs:
       slot: ${{ steps.slot.outputs.slot }}
       proceed: ${{ steps.gate.outputs.proceed }}
@@ -253,6 +246,17 @@ jobs:
             echo "REFUSED: could not check the staging hold (exit $rc), nothing deployed"
             exit 1
           fi
+
+      # Row E-test-site-update-without-server-timer: a candidate holds the test site before it lands. Never fails
+      # the deploy: an unheld candidate that is not in main is still kept by the guard above.
+      - name: Hold the test site for a candidate
+        if: inputs.mode != 'window' && inputs.slot == 'staging'
+        continue-on-error: true
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+          SLOT: ${{ inputs.slot }}
+          DEPLOY_REF: ${{ inputs.ref }}
+        run: node scripts/deploy/staging-auto.mjs hold before
 
       - name: Decide whether a window staging deploy is needed
         id: gate
@@ -671,3 +675,30 @@ jobs:
           if [ "$RESPONSE" != "202" ]; then
             echo "WARNING: Notifier did not return 202 - owner alert may not have been delivered (the $OUTCOME_WORD deploy is already reflected by this job's status)." >&2
           fi
+
+  # Ends the automatic staging hold: the candidate went live, main went back on the test site, or its deploy failed.
+  settle-hold:
+    name: Settle the test-site hold
+    needs: [decide, deploy]
+    if: always() && needs.decide.result == 'success' && needs.deploy.result != 'skipped' && inputs.mode != 'window'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+      actions: write # closing with the workflow token starts nothing, so the test-site update is started here
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Settle
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+          SLOT: ${{ inputs.slot }}
+          DEPLOY_REF: ${{ inputs.ref }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+        run: node scripts/deploy/staging-auto.mjs hold after
