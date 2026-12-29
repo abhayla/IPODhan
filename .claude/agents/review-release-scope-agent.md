@@ -1,7 +1,7 @@
 ---
 name: review-release-scope-agent
 description: >
-  The ONE independent review of a production release (scope and final proofs together) on the frozen candidate, after its staging proofs and audits. Dispatch with the candidate sha, the PR list and the release row.
+  The ONE independent review of a production release (scope and final proofs together) on the frozen candidate, after proofs and audits. Dispatch with the candidate sha, the PR list and the release row.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: orange
