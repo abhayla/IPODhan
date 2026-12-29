@@ -9,6 +9,7 @@
 import { eq, getTableColumns } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { familyForField } from '../../config/plan-supersession-rule.mjs';
+import { toUtcEpochMs } from '../utils/date-string-parsing.js';
 
 export interface StoredValue {
   present: boolean;
@@ -46,7 +47,8 @@ const documentIdOf = (r: FieldSourceRow): string | null => (r.dataLineage as { d
  * the table (`ipo_intermediaries.rows`), so it is read from there.
  */
 export function columnProvenance(records: readonly FieldSourceRow[], camelFieldName: string): StoredProvenance[] {
-  const at = (r: FieldSourceRow) => new Date(r.updatedAt ?? 0).getTime();
+  // NaN when the write time is unreadable, so such a record never pairs with a whole-row record.
+  const at = (r: FieldSourceRow) => toUtcEpochMs(r.updatedAt) ?? Number.NaN;
   return records
     .filter((r) => r.fieldName === camelFieldName)
     .map((r) => {
