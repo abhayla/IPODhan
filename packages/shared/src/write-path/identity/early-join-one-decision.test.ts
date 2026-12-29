@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveIpoRow } from '../../repositories/ipo-identity';
 import { normalizeCompanyNameForMatching } from '../../utils/company-name-normalizer';
 import { generateIPOSlug } from '../../utils/slug';
+import { companyNameRelation } from './early-row';
 import { DEFAULT_IDENTITY_RULES as R } from './rules';
 
 // Requirement 1.18: one decision for every way a record reaches a page by name.
@@ -161,5 +162,33 @@ describe('an ISIN ends an early-page hold', () => {
     expect(await arrive(repository([p]), 'Shriram Food Industry', missing)).toBe('held');
     expect(await arrive(repository([p]), 'Shriram Food Industry', { ...missing, isin: 'INE000B01019' })).toBe('own page');
     expect(await arrive(repository([p]), 'Shriram Food Industry', { ...missing, isin: 'INE000A01011' })).toBe('p');
+  });
+});
+
+// Tester of PR 2434: a page whose stored name still carries title text, and a late record from the other exchange.
+describe.each(['LISTED', 'CLOSED'])('a %s page with title text in its name', (status) => {
+  const NAME = 'Rays of Belief Limited- For Profit Social Enterprise';
+  const otherClose = { closeDate: '2026-12-04' };
+  const nse = { sourceKeys: [{ source: 'NSE' as const, keyType: 'NSE_ISSUE' as const, keyValue: 'RAYS|EQ' }] };
+
+  it.each([['BSE', { bseKey: true }, nse], ['NSE', { nseKey: true }, {}]] as const)(
+    'keyed by %s is joined by the other exchange, never doubled',
+    async (_exchange, keys, record) => {
+      const p = page('p', NAME, { status, ...keys });
+      expect(await arrive(repository([p]), 'Rays of Belief Limited', { ...otherClose, ...record })).toBe('p');
+    }
+  );
+
+  it('holds a record with other dates and band, and changes nothing', async () => {
+    const p = page('p', NAME, { status, bseKey: true });
+    const other = { openDate: '2026-12-20', closeDate: '2026-12-22', priceRangeMin: 130, priceRangeMax: 140, ...nse };
+    expect(await arrive(repository([p]), 'Rays of Belief Limited', other)).toBe('held');
+  });
+});
+
+describe('text after the legal form is title text, a dash inside a name is not', () => {
+  it('reads the title text off a name', () => {
+    expect(companyNameRelation('Rays of Belief Limited- For Profit Social Enterprise', 'Rays of Belief Limited')).toBe('SAME');
+    expect(companyNameRelation('Sunrise Foods - Unit Two', 'Sunrise Foods - Unit Five')).toBe('DIFFERENT');
   });
 });

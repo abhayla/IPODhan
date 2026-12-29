@@ -29,6 +29,9 @@ const plainWords = (name: string, expand: boolean) =>
     .flatMap((w) => (expand ? SHORT_FORMS[w] ?? w : w).split(' '))
     .filter((w) => w && !IGNORED_WORDS.has(w));
 
+/** A stored name may still carry the exchange's title text after "Limited - ..." (OD-68): it is not part of the name. */
+const untitled = (name: string) => name.replace(/(\b(?:limited|ltd)\b\.?)\s*-\s+.*$/i, '$1');
+
 /** Words in brackets are words of the name; only (India), and a bracket repeating the name's own words, add nothing. */
 const nameWords = (name: string, expand = true) => {
   const text = name.replace(/\(\s*india\s*\)/gi, ' ');
@@ -56,7 +59,9 @@ function oneSlip(a: string, b: string): boolean {
 
 export type NameRelation = 'SAME' | 'SHORT' | 'SLIP' | 'DIFFERENT';
 
-export function companyNameRelation(a: string, b: string): NameRelation {
+export function companyNameRelation(first: string, second: string): NameRelation {
+  const a = untitled(first);
+  const b = untitled(second);
   const other = new Set(readings(b));
   if (readings(a).some((r) => other.has(r))) return 'SAME';
   const x = nameWords(a);
