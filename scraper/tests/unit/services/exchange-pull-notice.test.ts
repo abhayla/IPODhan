@@ -5,16 +5,15 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
-import {
-  checkExchangePullNotices,
-  type PullNoticeCandidate,
-  type PullNoticeDeps,
-} from '../../../src/services/exchange-pull-notice.js';
+import { checkPullNotice, type PullNoticeDeps } from '../../../src/services/exchange-pull-notice.js';
+import type { LiveIpoTarget } from '../../../src/scheduler/live-dates-status.js';
+import type { OpeningDayPayload } from '../../../src/scheduler/opening-day-discovery.js';
 import { asArray, mapBSEToScrapedIPO, type BSEDetailRow } from '../../../src/scrapers/bse-api-scraper.js';
 import type { ScrapedIPO } from '../../../src/types/index.js';
 
 vi.mock('../../../src/utils/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
 const recorded = (n: number): BSEDetailRow =>
@@ -22,114 +21,105 @@ const recorded = (n: number): BSEDetailRow =>
     JSON.parse(readFileSync(new URL(`../../fixtures/bse/bse-detail-${n}-recorded-2026-12-29.json`, import.meta.url), 'utf8')),
   )[0];
 
-const candidate = (over: Partial<PullNoticeCandidate> = {}): PullNoticeCandidate => ({
+const target = (over: Partial<LiveIpoTarget> = {}): LiveIpoTarget => ({
   id: 'ipo-1',
   companyName: 'Dhanwel Hybrid Seeds Limited',
-  symbol: 'DHANWEL',
-  segment: 'SME',
+  status: 'OPEN',
   openDate: '2026-06-23',
   closeDate: '2026-06-25',
-  bseIpoNo: 7794,
+  segment: 'SME',
+  listingExchanges: ['BSE'],
+  designatedExchange: null,
   ...over,
 });
 
-function deps(over: Partial<PullNoticeDeps> = {}) {
-  const writeRow = vi.fn().mockResolvedValue('updated');
+function deps(bseIpoNo: number | null, over: Partial<PullNoticeDeps> = {}) {
+  const writeStatus = vi.fn().mockResolvedValue('updated');
   return {
-    writeRow,
+    writeStatus,
     d: {
+      storedKeys: async () => ({ bseIpoNo, symbol: 'SYM' }),
       readBseDetail: vi.fn(async (n: number) => recorded(n)),
-      writeRow,
-      bseBoardIpoNos: new Set<number>(),
-      nseList: [] as ScrapedIPO[],
+      writeStatus,
       ...over,
     } as PullNoticeDeps,
   };
 }
 
-describe('checkExchangePullNotices: BSE', () => {
+const nsePayload = (over: Partial<OpeningDayPayload> = {}): OpeningDayPayload => ({
+  companyName: 'IC Electricals Company Limited',
+  status: 'OPEN',
+  openDate: '2026-06-25',
+  closeDate: '2026-06-30',
+  symbol: 'ICEL',
+  segment: 'SME',
+  listingExchange: 'NSE',
+  offeringType: 'IPO',
+  sourceKeys: [],
+  ...over,
+});
+
+describe('checkPullNotice: BSE', () => {
   it.each([
     [7794, 'Dhanwel Hybrid Seeds Limited', 'POSTPONED'],
     [7698, 'Leapfrog Engineering Services Limited', 'POSTPONED'],
     [7799, 'Twinkle Papers Limited', 'WITHDRAWN'],
   ])('recorded answer %i writes the stated status and keeps the stored dates', async (n, companyName, status) => {
-    const { d, writeRow } = deps();
-    const out = await checkExchangePullNotices([candidate({ bseIpoNo: n, companyName })], d);
-    expect(writeRow).toHaveBeenCalledTimes(1);
-    const [source, payload] = writeRow.mock.calls[0];
-    expect(source).toBe('BSE');
+    const { d, writeStatus } = deps(n);
+    const out = await checkPullNotice(target({ companyName }), { rows: {} }, d);
+    expect(out).toEqual({ source: 'BSE', status, outcome: 'updated' });
+    const [source, payload, ipoId] = writeStatus.mock.calls[0];
+    expect([source, ipoId]).toEqual(['BSE', 'ipo-1']);
     expect(payload).toMatchObject({ companyName, status, openDate: '2026-06-23', closeDate: '2026-06-25', offeringType: 'IPO' });
     expect(payload.sourceKeys[0]).toMatchObject({ source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: String(n) });
     expect(payload.sourceKeys[0].attrs.postponed).toBe(status === 'POSTPONED');
-    expect(out.written).toEqual([{ companyName, source: 'BSE', status, outcome: 'updated' }]);
   });
 
-  it('an IPO missing from the BSE board with no note changes nothing and gives one report line', async () => {
-    const { d, writeRow } = deps();
-    const out = await checkExchangePullNotices(
-      [candidate({ bseIpoNo: 8177, companyName: 'Utazzo Services Limited', symbol: 'UTAZZO' })],
-      d,
-    );
-    expect(writeRow).not.toHaveBeenCalled();
-    expect(out.report).toHaveLength(1);
-    expect(out.report[0]).toContain('Utazzo Services Limited');
-    expect(out.report[0]).toContain('BSE');
+  it('a record with no note (Utazzo, 8177) writes nothing, on the board or off it', async () => {
+    const { d, writeStatus } = deps(8177);
+    expect(await checkPullNotice(target({ companyName: 'Utazzo Services Limited' }), { rows: {} }, d)).toBeNull();
+    expect(writeStatus).not.toHaveBeenCalled();
   });
 
-  it('on the board with no note: nothing written, nothing reported', async () => {
-    const { d, writeRow } = deps({ bseBoardIpoNos: new Set([8177]) });
-    const out = await checkExchangePullNotices([candidate({ bseIpoNo: 8177, companyName: 'Utazzo Services Limited' })], d);
-    expect(writeRow).not.toHaveBeenCalled();
-    expect(out.report).toEqual([]);
+  it('a row with no stored number reads the record the board names', async () => {
+    const { d, writeStatus } = deps(null);
+    const bse = nsePayload({ listingExchange: 'BSE', sourceKeys: [{ source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: '7799' }] as never });
+    await checkPullNotice(target({ companyName: 'Twinkle Papers Limited' }), { rows: { BSE: bse } }, d);
+    expect(writeStatus.mock.calls[0][1].status).toBe('WITHDRAWN');
   });
 
-  it('a list that was not read is not an absence', async () => {
-    const { d } = deps({ bseBoardIpoNos: null, nseList: null });
-    const out = await checkExchangePullNotices([candidate({ bseIpoNo: 8177 }), candidate({ bseIpoNo: null })], d);
-    expect(out.report).toEqual([]);
-  });
-
-  it('one failed read is reported and does not stop the next IPO', async () => {
-    const { d, writeRow } = deps({
-      readBseDetail: vi.fn(async (n: number) => {
-        if (n === 1) throw new Error('BSE API HTTP 403', { cause: new Error('denied') });
-        return recorded(n);
-      }),
+  it('a failed read is thrown with its cause, so the job reports it', async () => {
+    const { d } = deps(1, {
+      readBseDetail: async () => {
+        throw new Error('BSE API HTTP 403', { cause: new Error('denied') });
+      },
     });
-    const out = await checkExchangePullNotices(
-      [candidate({ bseIpoNo: 1, companyName: 'A Ltd' }), candidate({ bseIpoNo: 7794 })],
-      d,
-    );
-    expect(out.failures).toEqual(['BSE A Ltd: BSE API HTTP 403 (denied)']);
-    expect(writeRow).toHaveBeenCalledTimes(1);
+    await expect(checkPullNotice(target(), { rows: {} }, d)).rejects.toThrow('BSE record 1 not read: BSE API HTTP 403 (denied)');
   });
 });
 
-describe('checkExchangePullNotices: NSE (no saved NSE answer exists; wording from finding F-127)', () => {
-  const nseRow = (over: Partial<ScrapedIPO>) =>
-    ({ companyName: 'IC Electricals Company Limited', symbol: 'ICEL', status: 'OPEN', ...over }) as ScrapedIPO;
-  const c = candidate({ bseIpoNo: null, symbol: 'ICEL', companyName: 'IC Electricals Company Limited' });
+describe('checkPullNotice: NSE (no saved NSE answer exists; wording from finding F-127)', () => {
+  const t = target({ companyName: 'IC Electricals Company Limited', listingExchanges: ['NSE'] });
 
   it.each([
     [{ companyName: 'IC Electricals Company Limited-Issue postponed' }, 'POSTPONED'],
     [{ companyName: 'IC Electricals Company Limited - Issue Withdrawn' }, 'WITHDRAWN'],
     [{ status: 'POSTPONED' as const }, 'POSTPONED'],
-  ])('%j -> %s', async (row, status) => {
-    const { d, writeRow } = deps({ nseList: [nseRow(row)] });
-    await checkExchangePullNotices([c], d);
-    expect(writeRow.mock.calls[0]).toEqual([
+  ])('%j -> %s, under the stored name and dates', async (row, status) => {
+    const { d, writeStatus } = deps(null);
+    await checkPullNotice(t, { rows: { NSE: nsePayload(row) } }, d);
+    expect(writeStatus.mock.calls[0]).toEqual([
       'NSE',
-      expect.objectContaining({ companyName: 'IC Electricals Company Limited', status, symbol: 'ICEL' }),
+      expect.objectContaining({ companyName: 'IC Electricals Company Limited', status, openDate: '2026-06-23', closeDate: '2026-06-25' }),
+      'ipo-1',
     ]);
   });
 
-  it('a plain row writes nothing; a missing row writes nothing and is reported', async () => {
-    const plain = deps({ nseList: [nseRow({})] });
-    expect((await checkExchangePullNotices([c], plain.d)).report).toEqual([]);
-    const gone = deps({ nseList: [] });
-    expect((await checkExchangePullNotices([c], gone.d)).report).toHaveLength(1);
-    expect(plain.writeRow).not.toHaveBeenCalled();
-    expect(gone.writeRow).not.toHaveBeenCalled();
+  it('a plain row and a missing row write nothing', async () => {
+    const { d, writeStatus } = deps(null);
+    expect(await checkPullNotice(t, { rows: { NSE: nsePayload() } }, d)).toBeNull();
+    expect(await checkPullNotice(t, { rows: {} }, d)).toBeNull();
+    expect(writeStatus).not.toHaveBeenCalled();
   });
 });
 

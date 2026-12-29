@@ -30,7 +30,8 @@ import { initStepLedger } from '../services/step-ledger.js';
 import { recordDiscoverySteps } from '../services/step-ledger-recorders.js';
 import { invalidateIPOCaches } from '../services/cache-invalidator.js';
 import { fetchCurrentIssueList } from '../scrapers/nse-api-client.js';
-import { fetchBSEBoard } from '../scrapers/bse-api-scraper.js';
+import { fetchBSEBoard, fetchBSEDetail } from '../scrapers/bse-api-scraper.js';
+import { checkPullNotice, type PullNoticeDeps } from '../services/exchange-pull-notice.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 import { createOpeningDayWriter, createProvenanceRecorder, openingDayIdentity } from './opening-day-discovery.js';
@@ -102,8 +103,18 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
     ...redisClaims(redis as never),
     invalidateCaches: (ipoId, slug, field) => invalidateIPOCaches(redis as never, ipoId, slug, field),
   });
+  const pullNotice: PullNoticeDeps = {
+    storedKeys: async (ipoId) =>
+      (await db.select({ bseIpoNo: ipos.bseIpoNo, symbol: ipos.symbol }).from(ipos).where(eq(ipos.id, ipoId)))[0] ?? { bseIpoNo: null, symbol: null },
+    readBseDetail: fetchBSEDetail,
+    writeStatus: (source, payload, ipoId) => write(source, payload, { fields: ['status'], mayWrite: (row) => row.id === ipoId }),
+  };
   return {
     loadTargets: loadOpenTargets,
+    // Requirement 1.9: postponed and withdrawn.
+    onTarget: async (target, reading) => {
+      await checkPullNotice(target, reading, pullNotice);
+    },
     fetchNseList: fetchCurrentIssueList,
     fetchBseList: fetchBSEBoard,
     resolveId: async (payload) => {

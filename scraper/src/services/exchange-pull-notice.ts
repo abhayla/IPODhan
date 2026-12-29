@@ -1,8 +1,8 @@
 /**
- * W1-09 (requirement 1.9): show a postponed or withdrawn OPEN issue within one live wake. Only a status the exchange
- * states is written: BSE's own notes on the IPO's record, or NSE's status text / name suffix on its current list.
- * An IPO that is missing from a list changes nothing and gives one report line. The write goes through the OD-87
- * writer, so admin holds, IPO locks and the consolidation status rules apply.
+ * W1-09 (requirement 1.9): show a postponed or withdrawn open issue within one live wake. It is the `onTarget` hook of
+ * the live dates step. Only a status the exchange states is written: BSE's own notes on the IPO's record, or NSE's
+ * status text / name suffix on its current list. No statement, no write: an IPO missing from both lists is already one
+ * report line of the dates step (`onNoList`).
  *
  * The BSE record is read by IPO number, not picked from the board: a pulled issue can leave the board.
  */
@@ -12,63 +12,39 @@ import {
   parsePriceBand,
   type BSEDetailRow,
 } from '../scrapers/bse-api-scraper.js';
+import type { LiveExchangeReading, LiveIpoTarget } from '../scheduler/live-dates-status.js';
 import type { OpeningDayPayload, OpeningDaySource, OpeningDayWriteOutcome } from '../scheduler/opening-day-discovery.js';
-import type { ScrapedIPO } from '../utils/validators.js';
-import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { logger } from '../utils/logger.js';
 
 export type PulledStatus = 'WITHDRAWN' | 'POSTPONED';
 
-/** A stored OPEN IPO. */
-export interface PullNoticeCandidate {
-  id: string;
-  companyName: string;
-  symbol: string | null;
-  segment: OpeningDayPayload['segment'] | null;
-  openDate: string;
-  closeDate: string;
-  /** `ipos.bse_ipo_no` (the ACTIVE BSE_IPO_NO key, OD-85); null = not on BSE. */
-  bseIpoNo: number | null;
-}
-
 export interface PullNoticeDeps {
+  /** `ipos.bse_ipo_no` (the ACTIVE BSE_IPO_NO key, OD-85) and symbol of one stored row. */
+  storedKeys: (ipoId: string) => Promise<{ bseIpoNo: number | null; symbol: string | null }>;
   readBseDetail: (ipoNo: number) => Promise<BSEDetailRow | null>;
-  writeRow: (source: OpeningDaySource, payload: OpeningDayPayload) => Promise<OpeningDayWriteOutcome>;
-  /** IPO numbers on the BSE board in this run; null when the board was not read. */
-  bseBoardIpoNos: ReadonlySet<number> | null;
-  /** NSE current-issue list of this run; null when it was not read. */
-  nseList: readonly ScrapedIPO[] | null;
+  /** SET status on exactly this stored row, through the OD-87 writer (admin hold, IPO lock, consolidation). */
+  writeStatus: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
   readTimeoutMs?: number;
 }
 
-export interface PullNoticeSummary {
-  written: Array<{ companyName: string; source: OpeningDaySource; status: PulledStatus; outcome: OpeningDayWriteOutcome }>;
-  /** One line per IPO missing from its exchange list with no stated notice. */
-  report: string[];
-  failures: string[];
+export interface PullNoticeResult {
+  source: OpeningDaySource;
+  status: PulledStatus;
+  outcome: OpeningDayWriteOutcome;
 }
 
 /** NSE puts the notice at the end of the company name ("… Limited-Issue postponed", F-127). */
 const NSE_NAME_NOTICE = /\s*[-–—]\s*issue\s+(postponed|withdrawn)\s*$/i;
 
-function nseNotice(row: ScrapedIPO): PulledStatus | null {
+function nseNotice(row: OpeningDayPayload): PulledStatus | null {
   if (row.status === 'WITHDRAWN' || row.status === 'POSTPONED') return row.status;
-  const suffix = NSE_NAME_NOTICE.exec(row.companyName ?? '')?.[1];
+  const suffix = NSE_NAME_NOTICE.exec(row.companyName)?.[1];
   return suffix ? (suffix.toUpperCase() as PulledStatus) : null;
 }
 
-function nseRowFor(c: PullNoticeCandidate, list: readonly ScrapedIPO[]): ScrapedIPO | undefined {
-  const symbol = c.symbol?.trim().toUpperCase();
-  const name = foldCompanyIdentity(c.companyName);
-  return list.find(
-    (r) =>
-      (symbol && r.symbol?.trim().toUpperCase() === symbol) ||
-      foldCompanyIdentity((r.companyName ?? '').replace(NSE_NAME_NOTICE, '')) === name,
-  );
-}
-
 function bseStatement(
-  c: PullNoticeCandidate,
+  c: { companyName: string; openDate: string; closeDate: string; symbol: string | null },
   detail: BSEDetailRow,
 ): { status: PulledStatus; payload: OpeningDayPayload } | null {
   const names = [c.companyName, detail.ScripName];
@@ -114,51 +90,46 @@ function errorText(error: unknown): string {
   return error.cause instanceof Error ? `${error.message} (${error.cause.message})` : error.message;
 }
 
-export async function checkExchangePullNotices(
-  candidates: readonly PullNoticeCandidate[],
+export async function checkPullNotice(
+  target: LiveIpoTarget,
+  reading: Pick<LiveExchangeReading, 'rows'>,
   deps: PullNoticeDeps,
-): Promise<PullNoticeSummary> {
-  const summary: PullNoticeSummary = { written: [], report: [], failures: [] };
-
-  const write = async (source: OpeningDaySource, status: PulledStatus, payload: OpeningDayPayload) => {
-    const outcome = await deps.writeRow(source, payload);
-    summary.written.push({ companyName: payload.companyName, source, status, outcome });
+): Promise<PullNoticeResult | null> {
+  if (!target.openDate || !target.closeDate) return null;
+  const stored = await deps.storedKeys(target.id);
+  const own = { companyName: target.companyName, openDate: target.openDate, closeDate: target.closeDate, symbol: stored.symbol };
+  const write = async (source: OpeningDaySource, status: PulledStatus, payload: OpeningDayPayload): Promise<PullNoticeResult> => {
+    const outcome = await deps.writeStatus(source, payload, target.id);
+    logger.warn({ companyName: target.companyName, source, status, outcome }, 'exchange states the issue is pulled');
+    return { source, status, outcome };
   };
-  const missing = (c: PullNoticeCandidate, where: string) =>
-    summary.report.push(`${c.companyName}: not on the ${where}; no notice stated, status kept`);
 
-  for (const c of candidates) {
-    const onBse = c.bseIpoNo != null;
+  // A BSE row not yet linked to its number is still on the board, so the board's number serves.
+  const boardKey = reading.rows.BSE?.sourceKeys[0]?.keyValue;
+  const ipoNo = stored.bseIpoNo ?? (boardKey ? Number(boardKey) : null);
+  let bseError: unknown = null;
+  if (ipoNo) {
     try {
-      if (onBse) {
-        const detail = await withDeadline(deps.readBseDetail(c.bseIpoNo!), deps.readTimeoutMs ?? 20_000);
-        const stated = detail ? bseStatement(c, detail) : null;
-        if (stated) {
-          await write('BSE', stated.status, stated.payload);
-          continue;
-        }
-      }
-      const nse = deps.nseList ? nseRowFor(c, deps.nseList) : undefined;
-      const status = nse ? nseNotice(nse) : null;
-      if (status) {
-        await write('NSE', status, {
-          companyName: c.companyName,
-          status,
-          openDate: c.openDate,
-          closeDate: c.closeDate,
-          symbol: nse!.symbol ?? c.symbol,
-          segment: c.segment ?? undefined,
-          listingExchange: 'NSE',
-          offeringType: 'IPO',
-          sourceKeys: nse!.sourceKeys ?? [],
-        });
-        continue;
-      }
-      if (onBse && deps.bseBoardIpoNos && !deps.bseBoardIpoNos.has(c.bseIpoNo!)) missing(c, 'BSE board');
-      else if (!onBse && deps.nseList && !nse) missing(c, 'NSE current-issue list');
+      const detail = await withDeadline(deps.readBseDetail(ipoNo), deps.readTimeoutMs ?? 10_000);
+      const stated = detail ? bseStatement(own, detail) : null;
+      if (stated) return await write('BSE', stated.status, stated.payload);
     } catch (error) {
-      summary.failures.push(`${onBse ? 'BSE' : 'NSE'} ${c.companyName}: ${errorText(error)}`);
+      bseError = error;
     }
   }
-  return summary;
+
+  const nse = reading.rows.NSE;
+  const status = nse ? nseNotice(nse) : null;
+  if (nse && status) {
+    return write('NSE', status, {
+      ...nse,
+      companyName: target.companyName,
+      status,
+      openDate: target.openDate,
+      closeDate: target.closeDate,
+    });
+  }
+  // A failed BSE read is never silent: the job's exit code carries it.
+  if (bseError) throw new Error(`BSE record ${ipoNo} not read: ${errorText(bseError)}`, { cause: bseError });
+  return null;
 }
