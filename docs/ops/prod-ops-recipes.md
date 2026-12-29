@@ -75,7 +75,7 @@ Rollback = the same command with `-f ref=<previous sha>` (must be an ancestor on
 or `scripts/ops/deploy-and-watch.sh <date> <sha> --rollback-to <prev-sha>` to control which sha the
 printed rollback command names.
 The deploy log IS the Actions run log (`scripts/deploy-linux.sh` prints `==> ...` lines); nothing is written on the box.
-NEVER push a non-md file straight to `main`: the write-ratchet (`scripts/check-write-ratchet.mjs`) scans the whole tree incl. docs/, and a raw-SQL template pushed to main on 2026-09-06 turned every open PR gate red. Code-like files go through a PR. Staging no longer auto-deploys on push at all — see §14 for the current cadence (windows at 13:30/21:30 IST, plus a manual button capped 2/day).
+NEVER push a non-md file straight to `main`: the write-ratchet (`scripts/check-write-ratchet.mjs`) scans the whole tree incl. docs/, and a raw-SQL template pushed to main on 2026-09-06 turned every open PR gate red. Code-like files go through a PR. Staging no longer auto-deploys on push at all — see §14 for the current cadence (a check every 10 minutes, plus a manual button capped 2/day).
 Tag after verification: `git tag -a prod-<date> <sha> -m "..." && git push origin prod-<date>` (a tag push does not deploy).
 
 ## 4. Post-deploy verification
@@ -1003,12 +1003,12 @@ automatic trigger at all now — only `workflow_dispatch`, with a `mode` input (
 or `window`). The reliable timer is the box's own root crontab, the same mechanism the scraper
 wake already uses.
 
-**The two windows.** 13:30 and 21:30 IST, installed by `scripts/deploy-linux.sh`'s
+**The timer.** Every 10 minutes (it dispatches only when due), installed by `scripts/deploy-linux.sh`'s
 `install_staging_window_cron` (staging slot only — a prod deploy never installs or touches this
 line), idempotent and marker-scoped exactly like the scraper wake line:
 
 ```
-30 13,21 * * * /var/www/ipodhan/current-staging/scripts/ops/staging-window-deploy.sh >> /var/log/ipodhan-staging-window.log 2>&1 # ipodhan-staging-window
+*/10 * * * * /var/www/ipodhan/current-staging/scripts/ops/staging-window-deploy.sh >> /var/log/ipodhan-staging-window.log 2>&1 # ipodhan-staging-window
 ```
 
 The payload, `scripts/ops/staging-window-deploy.sh`, runs `gh workflow run deploy-linux.yml -f

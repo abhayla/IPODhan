@@ -33,7 +33,7 @@ name: Deploy Linux (Migration M3)
 #     events, 1 `workflow_dispatch`, ZERO `schedule` runs. It never fired.
 #
 # The owner's rule: staging deploys in scheduled WINDOWS, driven by a timer
-# that is proven to actually fire — the VPS's own root crontab (see
+# outside GitHub — the VPS's own crontab, every 10 minutes (see
 # `scripts/ops/staging-window-deploy.sh`, installed by
 # `scripts/deploy-linux.sh`'s `install_scraper_cron`-style idempotent cron
 # line). The cron entry runs `gh workflow run deploy-linux.yml -f

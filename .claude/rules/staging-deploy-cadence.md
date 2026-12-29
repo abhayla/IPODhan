@@ -6,7 +6,7 @@ paths:
   - "scripts/ops/**"
 ---
 
-# Staging deploy cadence — windows, held when a release needs the site
+# Staging deploy cadence — every 10 minutes, held when a release needs the site
 
 version: "2.0.0" (owner rule 2026-09-16; 29 Dec 2026, row E-test-site-self-update: a window updates staging only when
 nothing holds it). Why, recipe and log: `docs/ops/prod-ops-recipes.md` §14.
@@ -14,7 +14,7 @@ nothing holds it). Why, recipe and log: `docs/ops/prod-ops-recipes.md` §14.
 ## R1 — `main` never auto-deploys on push
 
 `deploy-linux.yml` has only `workflow_dispatch`. The VPS crontab (never GitHub `schedule`, measured never to fire) runs
-`scripts/ops/staging-window-deploy.sh` at 13:30 and 21:30 IST (marker `# ipodhan-staging-window`).
+`scripts/ops/staging-window-deploy.sh` every 10 minutes (marker `# ipodhan-staging-window`).
 
 ## R2 — a window updates staging only when `scripts/deploy/staging-due.mjs` says DUE
 
