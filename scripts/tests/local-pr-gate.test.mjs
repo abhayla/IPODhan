@@ -275,7 +275,7 @@ test('conditions: a step-level continue-on-error is refused (it would pass in CI
 });
 
 test('conditions: a job-level if on a CI-only job is listed, not an error (it never runs here)', () => {
-  withMutatedWorkflow((y) => y.replace('\n  test-first:\n', "\n  test-first:\n    if: github.event_name == 'push'\n"), (p) => {
+  withMutatedWorkflow((y) => y.replace('    if: ${{ !github.event.pull_request.draft }}\n', "    if: github.event_name == 'push'\n"), (p) => {
     assert.deepEqual(errorsOf(p), []);
   });
 });
