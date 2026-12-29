@@ -16,6 +16,7 @@
  * 8. Release lock
  */
 
+import { websiteCloseBeforeStoredOpen } from './website-status-guard.js';
 import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
 import { recordDeferredFailures, logUndeliveredFailures } from './new-ipo-failure-records.js';
 import type {
@@ -384,6 +385,17 @@ export class DataConsolidationOrchestrator {
           for (const key of refused) delete (incomingData as any)[key];
           refusedDateFields = [...refused];
         }
+      }
+
+      // E-one-day-window-sets-closed: judged on the STORED open date, since this record's own open date
+      // may not be written (a higher source holds it) while its earlier close date fills a blank.
+      if (websiteCloseBeforeStoredOpen(source, incomingData.closeDate, existingIPO?.openDate)) {
+        logger.warn(
+          { counter: 'website_close_before_stored_open', slug, ipoId: existingIPO?.id ?? null, source, refusedClose: incomingData.closeDate, storedOpen: existingIPO?.openDate },
+          'website close date refused: before the stored open date'
+        );
+        delete (incomingData as any).closeDate;
+        refusedDateFields = [...refusedDateFields, 'closeDate'];
       }
 
       // #721 (OD-131, review r2): spec §1.2 row 4 lot economics (Rule 9) on the MERGED view of the

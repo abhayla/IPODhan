@@ -22,6 +22,9 @@ const SAMPLES = [
   ['od-131', 'scraper/src/services/data-persister.ts', 'OD-131 - refused value(s) not stored'],
   ['holiday-list', 'scraper/src/index.ts', 'reference:HOLIDAY_LIST'],
   ['value-fill', 'scraper/src/services/chittorgarh-value-fill.ts', 'chittorgarh value fill complete'],
+  ['release-proof', 'scraper/src/scheduler/jobs/withdrawal-job.ts', '[withdrawal] read complete'],
+  ['release-proof', 'scraper/src/index.ts', 'Withdrawal read failed (non-fatal)'],
+  ['release-proof', 'scraper/src/services/chittorgarh-sme-category-fill.ts', 'chittorgarh sme category fill complete'],
 ];
 
 test('every offered topic has a case', () => {

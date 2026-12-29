@@ -36,10 +36,10 @@ export function staleExportWarning(newest, candidateTime) {
 
 const sameSha = (a, b) => a.length >= 9 && (b.startsWith(a) || a.startsWith(b));
 // A record's own day and round, never updatedAt: records are edited after the fact. On a tie the refusal counts.
-const order = (r) => [r.id.slice(0, 8), String(Number(/-(\d+)$/.exec(r.id)?.[1] ?? 0)).padStart(3, '0'), String(r.verdict).startsWith('PASS') ? 0 : 1].join('|');
-const latest = (list) => [...list].sort((a, b) => order(a).localeCompare(order(b))).at(-1);
+const order = (r) => [r.id.slice(0, 8), String(Number(/-(\d+)$/.exec(r.id)?.[1] ?? 0)).padStart(3, '0'), /^(PASS|GO)\b/.test(String(r.verdict)) ? 0 : 1].join('|');
+export const latest = (list) => [...list].sort((a, b) => order(a).localeCompare(order(b))).at(-1);
 export const latestFor = (records, number) => latest(records.filter((r) => /^R($|\W)/.test(r.stage ?? '') && typeof r.sha === 'string' && numbersIn(r.pr).includes(number)));
-const numbersIn = (pr) => (String(pr ?? '').match(/\b\d{3,6}\b/g) ?? []).map(Number);
+export const numbersIn = (pr) => (String(pr ?? '').match(/\b\d{3,6}\b/g) ?? []).map(Number);
 export const groupMembers = (body) => numbersIn(/^\s*Group members:(.*)$/im.exec(body ?? '')?.[1]);
 
 /**

@@ -335,5 +335,5 @@ test('the brief reads both test lists from files and keeps the old failures for 
   const mode = { prodSha: sha.prod, candidate: sha.cand, knownRed: [{ check: 'tests', item: 'desktop | t', cause: 'why', row: 'E-x', owner: 'Coordinator' }] };
   assert.equal(codeTests(args, mode).status, 'PASS');
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'old-tests.json'), 'utf8')), { candidate: sha.cand, items: ['desktop | t'] });
-  assert.equal(codeTests({ out: dir }, mode).status, 'FAIL');
+  assert.equal(codeTests({ out: dir }, mode).status, 'INPUT MISSING'); // still no go (verdict), but not a fault of the release
 });

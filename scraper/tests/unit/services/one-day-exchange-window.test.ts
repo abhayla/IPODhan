@@ -12,7 +12,14 @@ describe('one-day exchange window decision (E-utazzo-dates-conflict)', () => {
   });
 
   it('a document, correction notice or admin still moves the window', () => {
-    for (const source of ['DRHP', 'ADMIN', 'CHITTORGARH']) expect(refusesOneDayWindow(source, oneDay, stored)).toBe(false);
+    for (const source of ['DRHP', 'ADMIN']) expect(refusesOneDayWindow(source, oneDay, stored)).toBe(false);
+  });
+
+  // E-one-day-window-sets-closed: a website's one-day window is never taken, even over blank stored dates.
+  it("refuses a website's one-day window for any stored row", () => {
+    expect(refusesOneDayWindow('CHITTORGARH', oneDay, stored)).toBe(true);
+    expect(refusesOneDayWindow('CHITTORGARH', oneDay, { ...stored, openDate: '2026-12-28', closeDate: null })).toBe(true);
+    expect(refusesOneDayWindow('CHITTORGARH', oneDay, null)).toBe(false);
   });
 
   it('a real one-day window is accepted when nothing longer is stored', () => {
