@@ -72,6 +72,50 @@ export function summarise(folders, now) {
   return { bytes, files, perFolder, byType, byAge };
 }
 
+const sha8 = (name) => /-([0-9a-f]{8})\.pdf$/i.exec(name)?.[1]?.toLowerCase() ?? null;
+
+/** Copies of the same bytes, files with no document row, and what the last 7 days of files are. */
+export function classifyFiles(folders, docs, now) {
+  const rows = new Map();
+  for (const d of docs) {
+    if (!d.sha256) continue;
+    const key = `${d.ipo_id}/${d.sha256.slice(0, 8)}`;
+    const at = new Date(d.created_at).getTime();
+    rows.set(key, Math.min(rows.get(key) ?? Infinity, at));
+  }
+  const tally = () => ({ files: 0, bytes: 0 });
+  const out = { extraCopies: tally(), noRow: tally(), recentNewDocument: tally(), recentOlderDocument: tally(), recentNoRow: tally() };
+  const add = (t, f) => { t.files++; t.bytes += f.bytes; };
+  const seen = new Set();
+  for (const [folder, list] of folders) {
+    for (const f of list) {
+      const sha = sha8(f.name);
+      const copy = sha ? `${sha}/${f.bytes}` : null;
+      if (copy && seen.has(copy)) add(out.extraCopies, f);
+      if (copy) seen.add(copy);
+      const created = sha ? rows.get(`${folder}/${sha}`) : undefined;
+      if (created === undefined) add(out.noRow, f);
+      if (now - f.mtime > 7 * DAY_MS) continue;
+      if (created === undefined) add(out.recentNoRow, f);
+      else add(now - created <= 7 * DAY_MS ? out.recentNewDocument : out.recentOlderDocument, f);
+    }
+  }
+  return out;
+}
+
+/** Final filings of current IPOs that were read once and are no longer on disk (a re-read downloads them again). */
+export function missingCurrentFinals(folders, docs, ipoRows, now) {
+  const current = new Set(
+    ipoRows
+      .filter((r) => ['OPEN', 'UPCOMING'].includes(String(r.status).toUpperCase()) ||
+        (r.close_date && now - Date.parse(r.close_date) <= 7 * DAY_MS && now >= Date.parse(r.close_date)))
+      .map((r) => String(r.id))
+  );
+  return docs.filter((d) => current.has(String(d.ipo_id)) && d.sha256 && d.extraction_status === 'COMPLETED' &&
+    ['RHP', 'PROSPECTUS'].includes(d.type) &&
+    !(folders.get(String(d.ipo_id)) ?? []).some((f) => sha8(f.name) === d.sha256.slice(0, 8)));
+}
+
 /** Plain reason an IPO's folder is still here, from the same inputs and decision the purge uses. */
 export function keptBecause(row, decide, opts) {
   if (!row) return 'no IPO row (orphan folder, the purge never visits it)';
@@ -121,6 +165,7 @@ async function main() {
   const { folders, errors } = walkStore(storeDir);
   const s = summarise(folders, now);
   console.log(`measured_at=${new Date(now).toISOString()} store=${storeDir}`);
+  console.log(`limit_set_on_server=${process.env.PROSPECTUS_STORE_MAX_GB ? 'yes' : 'no (code default)'}`);
   console.log(`held_bytes=${s.bytes} limit_bytes=${limit} used=${((s.bytes / limit) * 100).toFixed(2)}% files=${s.files} folders=${s.perFolder.length}`);
   try {
     const d = statfsSync(storeDir);
@@ -139,9 +184,20 @@ async function main() {
   const client = new pg.Client({ connectionString: url, options: '-c timezone=UTC' });
   await client.connect();
   let rows;
+  let docs;
+  let currentRows;
   try {
     await client.query('BEGIN READ ONLY');
     rows = (await client.query(SQL, [s.perFolder.map((f) => f.name).filter((n) => UUID.test(n))])).rows;
+    currentRows = (await client.query(
+      `SELECT id, status::text AS status, close_date::text AS close_date FROM ipos
+        WHERE offering_type = 'IPO' AND (status::text IN ('OPEN', 'UPCOMING') OR close_date >= current_date - 7)`
+    )).rows;
+    docs = (await client.query(
+      `SELECT ipo_id::text AS ipo_id, type::text AS type, sha256, created_at, extraction_status, file_size::float8 AS file_size
+         FROM documents WHERE ipo_id = ANY($1::uuid[])`,
+      [[...new Set([...rows, ...currentRows].map((r) => String(r.id)))]]
+    )).rows;
     await client.query('ROLLBACK');
   } finally {
     await client.end();
@@ -164,6 +220,9 @@ async function main() {
     return `ipo ${mb(f.bytes)} files=${f.files} stored=${istDay(f.oldest)}..${istDay(f.newest)} status=${row?.status ?? '-'} close=${row?.close_date ?? '-'} kept=${why} ` +
       `never_extracted=[${row?.never_extracted ?? ''}] textless=[${row?.textless ?? ''}] ${row?.company_name ?? f.name}`;
   });
+  for (const [name, v] of Object.entries(classifyFiles(folders, docs, now))) console.log(`class ${name}: ${v.files} files ${mb(v.bytes)}`);
+  const missing = missingCurrentFinals(folders, docs, currentRows, now);
+  console.log(`current_finals_not_on_disk: ${missing.length} files ${mb(missing.reduce((n, d) => n + (d.file_size ?? 0), 0))} current_ipos=${currentRows.length}`);
   console.log('(a pending re-read is not evaluated here: such an IPO can read "purge due")');
   for (const [why, v] of [...reasons].sort((a, b) => b[1].bytes - a[1].bytes)) console.log(`reason ${why}: ${v.folders} IPOs ${mb(v.bytes)}`);
   for (const line of lines) console.log(line);

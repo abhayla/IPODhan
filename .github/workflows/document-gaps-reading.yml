@@ -96,5 +96,8 @@ jobs:
             set +a
             db="$(node -e "const c=new (require('pg').Client)({connectionString:process.env.DATABASE_URL});c.connect().then(()=>c.query('SELECT current_database() AS db')).then((r)=>{console.log(r.rows[0].db);return c.end()}).catch((e)=>{console.error('database check failed: '+(e.code||'')+' '+e.message);process.exit(1)})")" || { echo "REFUSED: the database could not be asked its name"; exit 1; }
             [ "$db" = "$EXPECT_DB" ] || { echo "REFUSED: expected database $EXPECT_DB, connected to $db"; exit 1; }
+            # What else is on the disk (sizes only, no file is opened).
+            df -h "$ROOT" | sed 's/^/df /'
+            du -sm "$ROOT"/* "$ROOT"/shared/* /var/log /var/lib/postgresql /var/backups /home /tmp 2>/dev/null | sort -rn | head -20 | sed 's/^/du_mb /' || true
             STORE_DIR="${PROSPECTUS_STORE_DIR:-$ROOT/shared/prospectus/$SLOT}" RELEASE="$RELEASE" node "$SCRIPT"
           )

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { walkStore, summarise, keptBecause } from '../audit-document-store-size.mjs';
+import { walkStore, summarise, keptBecause, classifyFiles } from '../audit-document-store-size.mjs';
 
 test('totals by folder, type and age; nothing on disk changes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'store-'));
@@ -30,4 +30,16 @@ test('the script cannot write or delete', () => {
   const src = readFileSync(new URL('../audit-document-store-size.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /\b(writeFile|rm|rmSync|unlink|unlinkSync|rename|INSERT|UPDATE|DELETE)\b/);
   assert.match(src, /BEGIN READ ONLY/);
+});
+
+test('copies, rowless files and saved-again files are told apart', () => {
+  const now = Date.now();
+  const file = (name) => ({ name, bytes: 10, mtime: now });
+  const folders = new Map([['a', [file('RHP-0123abcd.pdf'), file('PROSPECTUS-0123abcd.pdf'), file('DRHP-ffffffff.pdf')]]]);
+  const docs = [{ ipo_id: 'a', sha256: `0123abcd${'0'.repeat(56)}`, created_at: new Date(now - 30 * 86_400_000) }];
+  const c = classifyFiles(folders, docs, now);
+  assert.equal(c.extraCopies.files, 1);
+  assert.equal(c.noRow.files, 1);
+  assert.equal(c.recentOlderDocument.files, 2);
+  assert.equal(c.recentNoRow.files, 1);
 });
