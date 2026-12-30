@@ -221,7 +221,9 @@ export async function runListingDayPrices(candidates: ListingDayCandidate[], dep
         await save(c, decision);
         continue;
       }
-      const proven = decision.reason === 'no-issue-price' ? await decideByPreviousClose(c, stored, read) : null;
+      // With no issue price an NSE row is not yet provably a first day, so it can read as "no-row" too.
+      const unpriced = decision.reason === 'no-issue-price' || (decision.reason === 'no-row' && !c.issuePrice);
+      const proven = unpriced ? await decideByPreviousClose(c, stored, read) : null;
       if (proven) {
         await save(c, proven);
         continue;

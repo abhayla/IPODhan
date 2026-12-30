@@ -1,0 +1,73 @@
+/**
+ * Row E-sagar-listing-price-missing (requirement 1.10): on 30 Dec 2026 Sagar Defence stayed "Closed" with no price.
+ * Its record held a symbol but no ISIN, no scrip code and no issue price; BSE cuts the name to 30 characters and NSE
+ * abbreviates it. Every row of the two fixtures is a line of that day's real BSE and NSE files.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { decideListingDay, parseDailyFile, sharedCutNames, type DailyFileRead, type ListingDayIpo } from '../../../src/services/listing-day-price.js';
+import { runListingDayPrices, type ListingDayCandidate, type ListingDayPrice } from '../../../src/scrapers/listing-day-price-step.js';
+
+const text = (name: string) => readFileSync(new URL(`../../fixtures/exchange-daily/${name}`, import.meta.url), 'utf8');
+const ok = (exchange: 'NSE' | 'BSE', csv: string): DailyFileRead => ({ state: 'ok', url: `test://${exchange}`, rows: parseDailyFile(csv, exchange)! });
+const absent: DailyFileRead = { state: 'absent' };
+const BSE = text('bse-20261230.csv');
+const NSE = text('nse-20261230.csv');
+const both = { BSE: ok('BSE', BSE), NSE: ok('NSE', NSE) };
+
+const sagar: ListingDayIpo = {
+  companyName: 'Sagar Defence Engineering', listingDate: '2026-12-30', isin: null, bseScripCode: null, symbol: 'SDE', issuePrice: null,
+  priceBandMin: 93, priceBandMax: 98, listingExchanges: ['NSE', 'BSE'], designatedExchange: null,
+};
+const bseOnly = { ...sagar, listingExchanges: ['BSE'] };
+const blank = { kind: 'none', reason: 'no-row' };
+
+async function step(over: Partial<ListingDayCandidate>, files: { BSE: DailyFileRead; NSE: DailyFileRead }) {
+  const written: ListingDayPrice[] = [];
+  const candidate: ListingDayCandidate = {
+    ...sagar, id: '1', slug: 'sagar', companyName: 'Sagar Defence Engineering', offeringType: 'IPO', storedSource: null, storedListingPrice: null, storedOpen: null,
+    closeDate: '2026-12-24', ...over,
+  };
+  const summary = await runListingDayPrices([candidate], {
+    today: '2026-12-30',
+    fetchFile: async (exchange, day) => (day === '2026-12-30' ? files[exchange] : day === '2026-12-29' ? ok(exchange, BSE.split('\n')[0]) : absent),
+    write: async (_c, price) => void written.push(price),
+  });
+  return { written, summary };
+}
+
+describe('a listing whose name both exchanges shorten', () => {
+  it('Sagar Defence, mainboard on both exchanges, gets the BSE open and close and the issue price NSE states', () => {
+    expect(decideListingDay(sagar, both)).toMatchObject({ kind: 'price', exchange: 'BSE', isin: 'INE0H1W01021', open: 104.9, close: 97.11, issuePrice: 98 });
+  });
+  it('NSE designated: the NSE open', () => {
+    expect(decideListingDay({ ...sagar, designatedExchange: 'NSE' }, both)).toMatchObject({ kind: 'price', exchange: 'NSE', open: 105, issuePrice: 98 });
+  });
+  it('BSE SME: the cut name and the first day prove it; no issue price is made up', () => {
+    expect(decideListingDay(bseOnly, { BSE: ok('BSE', BSE), NSE: absent })).toMatchObject({ kind: 'price', exchange: 'BSE', open: 104.9, issuePrice: null, gainPercent: null });
+  });
+  it('BSE SME with no symbol either: the name BSE cut at 30 characters and the first day prove it', () => {
+    expect(decideListingDay({ ...bseOnly, symbol: null }, { BSE: ok('BSE', BSE), NSE: absent })).toMatchObject({ kind: 'price', isin: 'INE0H1W01021' });
+  });
+  it('NSE SME with an abbreviated name: symbol, previous close in the band and no earlier trade give the price', async () => {
+    const { written } = await step({ listingExchanges: ['NSE'] }, { NSE: ok('NSE', NSE), BSE: absent });
+    expect(written).toMatchObject([{ exchange: 'NSE', open: 105, close: 97.11, issuePrice: 98 }]);
+  });
+  it('a previous close outside the band is not the issue price: blank', async () => {
+    const { written } = await step({ listingExchanges: ['NSE'], priceBandMin: 120, priceBandMax: 130 }, { NSE: ok('NSE', NSE), BSE: absent });
+    expect(written).toEqual([]);
+  });
+  it('another company of a like name, or a security that traded before, is never picked', () => {
+    expect(decideListingDay({ ...bseOnly, symbol: 'ZZZ', companyName: 'Sagar Defence Systems' }, { BSE: ok('BSE', BSE), NSE: absent })).toEqual(blank);
+    const older = BSE.replace(',0.00,,97.11,', ',96.00,,97.11,');
+    expect(decideListingDay(bseOnly, { BSE: ok('BSE', older), NSE: absent })).toEqual(blank);
+  });
+  it('two companies with the same first 30 characters are held', () => {
+    expect([...sharedCutNames([
+      { id: 'a', companyName: 'Sagar Defence Engineering' },
+      { id: 'b', companyName: 'Sagar Defence Engineering Limited' },
+      { id: 'c', companyName: 'Sagar Defence Systems' },
+    ])].sort()).toEqual(['a', 'b']);
+    expect(decideListingDay({ ...bseOnly, symbol: null, cutNameShared: true }, { BSE: ok('BSE', BSE), NSE: absent })).toEqual(blank);
+  });
+});
