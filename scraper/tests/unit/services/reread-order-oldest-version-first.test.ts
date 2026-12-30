@@ -77,7 +77,7 @@ describe('OD-330: the filing read at the oldest version goes first', () => {
 
   it('open and upcoming IPOs still come before every listed one, and older closed ones after', () => {
     const open = ipo('open-now', 'OPEN', '2026-12-23', '2026-12-28');
-    const older = ipo('older', 'LISTED', '2026-09-01', '2026-09-03');
+    const older = { ...ipo('older', 'LISTED', '2026-11-22', '2026-11-24'), listingDate: '2026-11-01' };
     const read = new Map<string, string | null>([['open-now/RHP', version('0001c')], ['listed-1/RHP', version('0001a')]]);
     const visits = queue([older, listed(1), open], read);
     expect(finals(visits)).toEqual(['open-now', 'listed-1']);

@@ -57,7 +57,8 @@ import {
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { coverWebsiteEvidence } from './filing-field-evidence.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
-import { storeDocument, getStoreDir, hasStoredFile } from './document-store.js';
+import { basename } from 'node:path';
+import { storeDocument, getStoreDir, hasStoredFile, type StoreResult } from './document-store.js';
 import {
   isEarlierOfferDocument,
   isUnchangedSinceStored,
@@ -1652,6 +1653,7 @@ export class DocumentDiscoveryRunner {
       sha256: verdict.sha256,
       storeDir: this.deps.storeDir ?? getStoreDir(),
     });
+    this.warnAboutStore(stored);
     if (!stored.stored) {
       attempts.push({
         source: candidate.source,
@@ -1776,6 +1778,21 @@ export class DocumentDiscoveryRunner {
     });
     this.noteEarlierDocument(candidate.url, ipo.id, held.type as string, docType);
     return true;
+  }
+
+  /** Owner alert for a refused file or a store at 80%: one per kind, store and IST day (Notifier drops a repeated key). */
+  private warnAboutStore(result: StoreResult): void {
+    const body = 'detail' in result ? result.detail : result.nearlyFull;
+    if (!body) return;
+    const kind = result.stored ? 'nearly-full' : 'refused';
+    const slot = basename(this.deps.storeDir ?? getStoreDir());
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const title = result.stored ? 'Document store is over 80% full' : 'An offer document was refused: no room to store it';
+    notifyOwner('P2', `${title} (${slot})`, {
+      body,
+      type: `document-store-${kind}`,
+      dedupeKey: `document-store-${kind}:${slot}:${day}`,
+    });
   }
 
   /**

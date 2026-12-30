@@ -3,6 +3,7 @@
  * column is within 0.5 points. A proven one is never blanked: a difference raises an alarm (OD-324). Chittorgarh's
  * figure is never shown or stored as ours. Runs in every slot: it decides only about our own figure.
  */
+import { chittorgarhFetch, readChittorgarhReport } from '../scrapers/nse-host-guard.js';
 import { noteJobRemark } from './job-run-record.js';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -273,12 +274,13 @@ export function makePromoterHoldingCheckDeps(args: {
   const loadList = async (year: number): Promise<Map<string, string>> => {
     const urls = new Map<string, string>();
     for (let page = 1; page <= 100; page++) {
-      const res = await fetch(`${LIST_URL}/${page}/10/${year}/${year}-${String(year + 1).slice(2)}/0/all/0?search=&v=15-11`, {
+      const res = await chittorgarhFetch(`${LIST_URL}/${page}/10/${year}/${year}-${String(year + 1).slice(2)}/0/all/0?search=&v=15-11`, {
         headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.chittorgarh.com/' },
         signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw new Error(`chittorgarh IPO list ${year} answered ${res.status}`);
-      const rows = ((await res.json()) as { reportTableData?: Array<Record<string, unknown>> }).reportTableData ?? [];
+      const rows = (await readChittorgarhReport<{ reportTableData: Array<Record<string, unknown>> }>(res, 'report 118'))
+        .reportTableData;
       if (page === 1 && rows.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no rows`);
       const usable = rows.filter((r) => r.Company && r['~urlrewrite_folder_name'] && r['~id']);
       if (rows.length > 0 && usable.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no usable rows`);
