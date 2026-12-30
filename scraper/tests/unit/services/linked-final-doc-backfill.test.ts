@@ -48,7 +48,10 @@ describe('selectLinkedFinalDocs', () => {
   });
 
   it('takes none for an IPO closed over one month ago, whose files are removed (D292)', () => {
-    expect(select([row({ openDate: '2025-12-15', closeDate: '2025-12-19' })])).toHaveLength(0);
+    const traded = { listingDate: '2025-12-24', tradedDay: '2025-12-24' };
+    expect(select([row({ openDate: '2025-12-15', closeDate: '2025-12-19', ...traded })])).toHaveLength(0);
+    // No exchange record that it traded: the files are kept, so the final document is still wanted.
+    expect(select([row({ openDate: '2025-12-15', closeDate: '2025-12-19' })])).toHaveLength(1);
     // Dates that disagree (opens after it closed) are doubt, so nothing is skipped as removed.
     expect(select([row({ openDate: '2026-01-01', closeDate: '2025-12-19' })])).toHaveLength(1);
     expect(select([row({ openDate: '2025-12-15', closeDate: '2025-12-20' })])).toHaveLength(1);

@@ -123,12 +123,13 @@ describe('E1687 loadCandidateIpos (the backlog never starves in-window rows)', (
 
   it('D292: nothing is fetched or demoted for an IPO closed over one month ago; a postponed one stays', async () => {
     dbExecuteMock.mockResolvedValueOnce({ rows: [
-      sqlRow('removed', { listing_date: daysAgo(2), close_date: daysAgo(40) }),
+      sqlRow('removed', { listing_date: daysAgo(34), close_date: daysAgo(40), traded_day: daysAgo(34) }),
+      sqlRow('no-proof', { listing_date: daysAgo(2), close_date: daysAgo(40) }),
       sqlRow('recent', { listing_date: daysAgo(2), close_date: daysAgo(20) }),
       sqlRow('utazzo', { status: 'POSTPONED', listing_date: null, close_date: daysAgo(90) }),
     ] });
     const { candidates } = await loadCandidateIpos(deps as never);
-    expect(candidates.map((c) => c.id).sort()).toEqual(['recent', 'utazzo']);
+    expect(candidates.map((c) => c.id).sort()).toEqual(['no-proof', 'recent', 'utazzo']);
   });
 
   const backlogRows = (n: number) =>

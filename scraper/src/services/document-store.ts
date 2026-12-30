@@ -439,6 +439,9 @@ export interface IpoPurgeInputs {
   openDate?: Date | string | null;
   /** IST day of `ipos.postponed_at`, read by the D292 rule. */
   postponedDay?: Date | string | null;
+  /** `ipos.listing_date` and `TRADED_DAY_SQL`, the D292 proof; either one absent keeps the files. */
+  listingDate?: Date | string | null;
+  tradedDay?: Date | string | null;
   /** `document_fetch_state` rows not EXTRACTED / NOT_APPLICABLE. */
   unreadCount: number;
   /** COMPLETED documents with no stored page text (item 18 slice 2 veto). */
@@ -475,11 +478,13 @@ export function decideIpoPurge(
   if (inputs.eligible === false) return { purge: false, reason: 'not_a_purge_candidate' };
   const retentionDays = opts.retentionDays ?? DEFAULT_RETENTION_DAYS;
   const now = opts.now ?? new Date();
-  // D292: decided on the stored close date alone, above every hold (no text, unread, re-read, 7-day clock).
+  // D292: decided on the close date and the trading proof, above every hold (no text, unread, re-read, 7-day clock).
   const closed = closedRemovalVerdict({
     closeDate: inputs.closeDate,
     openDate: inputs.openDate,
     postponedDay: inputs.postponedDay,
+    listingDate: inputs.listingDate,
+    tradedDay: inputs.tradedDay,
     status: inputs.withdrawn ? 'WITHDRAWN' : inputs.status,
     todayIst: istDayIso(now),
   });

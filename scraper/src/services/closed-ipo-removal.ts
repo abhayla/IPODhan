@@ -2,9 +2,10 @@
  * D292 (requirement 2B.19): an IPO that closed more than one calendar month ago keeps no stored
  * files. Rows, statuses, source links and page values stay.
  *
- * Removal cannot be undone, so it needs proof the date ladder did not make up: status LISTED, dates
- * that agree, and dates newer than any postponement. CLOSED is not proof, because the status step just
- * before the purge derives it from the same close date. Any doubt keeps the files.
+ * Removal cannot be undone, so it needs proof the date rules did not make up: an exchange saw the
+ * share trade, on or after the listing date and after any postponement. Status and timetable dates are
+ * not proof, because the status step just before the purge derives the one from the other. Any doubt
+ * keeps the files.
  *
  * No imports on purpose: `scripts/audit-document-store-size.mjs` loads this file from a plain
  * checkout to print the dry-run list, so the dry run and the purge are one decision.
@@ -17,10 +18,8 @@ export type ClosedRemovalVerdict =
   | 'keep_postponed'
   /** Not LISTED or CLOSED: an open, upcoming or relaunched issue can still carry an old close date. */
   | 'keep_state_not_ended'
-  /** CLOSED over one month ago without listing. */
-  | 'keep_not_listed'
-  /** The stored close date predates a postponement, so it is the old timetable's. */
-  | 'keep_relaunched'
+  /** Closed over one month ago, but no exchange record shows that the share traded. */
+  | 'keep_no_trade_proof'
   | 'keep_dates_disagree'
   | 'keep_no_close_date'
   | 'keep_future_close'
@@ -71,6 +70,10 @@ export function closedRemovalVerdict(ipo: {
   status: string | null | undefined;
   /** Required: IST day of `ipos.postponed_at`. */
   postponedDay: Date | string | null | undefined;
+  /** Required: `ipos.listing_date`. */
+  listingDate: Date | string | null | undefined;
+  /** Required: the latest exchange trading day, read with `TRADED_DAY_SQL`. */
+  tradedDay: Date | string | null | undefined;
   todayIst: string;
 }): ClosedRemovalVerdict {
   const status = String(ipo.status ?? '').toUpperCase();
@@ -82,8 +85,12 @@ export function closedRemovalVerdict(ipo: {
   if (close > ipo.todayIst) return 'keep_future_close';
   const open = storedDay(ipo.openDate);
   if (open && open > close) return 'keep_dates_disagree';
-  const postponed = storedDay(ipo.postponedDay);
-  if (postponed && close <= postponed) return 'keep_relaunched';
   if (close >= oneMonthBefore(ipo.todayIst)) return 'within_month';
-  return status === 'LISTED' ? 'remove' : 'keep_not_listed';
+  const listing = storedDay(ipo.listingDate);
+  const traded = storedDay(ipo.tradedDay);
+  const postponed = storedDay(ipo.postponedDay);
+  const proven =
+    listing !== null && traded !== null && traded >= listing && traded <= ipo.todayIst &&
+    (postponed === null || traded > postponed);
+  return proven ? 'remove' : 'keep_no_trade_proof';
 }
