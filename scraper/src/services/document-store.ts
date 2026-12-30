@@ -437,6 +437,8 @@ export interface IpoPurgeInputs {
   /** `ipos.status` and `ipos.open_date`, read by the D292 rule. */
   status?: string | null;
   openDate?: Date | string | null;
+  /** IST day of `ipos.postponed_at`, read by the D292 rule. */
+  postponedDay?: Date | string | null;
   /** `document_fetch_state` rows not EXTRACTED / NOT_APPLICABLE. */
   unreadCount: number;
   /** COMPLETED documents with no stored page text (item 18 slice 2 veto). */
@@ -477,6 +479,7 @@ export function decideIpoPurge(
   const closed = closedRemovalVerdict({
     closeDate: inputs.closeDate,
     openDate: inputs.openDate,
+    postponedDay: inputs.postponedDay,
     status: inputs.withdrawn ? 'WITHDRAWN' : inputs.status,
     todayIst: istDayIso(now),
   });

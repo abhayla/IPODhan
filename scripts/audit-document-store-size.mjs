@@ -124,6 +124,7 @@ export function keptBecause(row, decide, opts) {
     {
       closeDate: row.close_date ?? null,
       openDate: row.open_date ?? null,
+      postponedDay: row.postponed_day ?? null,
       status: row.status ?? null,
       withdrawn: String(row.status).toUpperCase() === 'WITHDRAWN',
       unreadCount: Number(row.unread_count),
@@ -147,7 +148,7 @@ export function dryRunRemoval(perFolder, byId, verdict, todayIst) {
       kept.push({ ...f, row, why: row ? 'not an IPO or hidden' : 'no IPO row' });
       continue;
     }
-    const why = verdict({ closeDate: row.close_date, openDate: row.open_date, status: row.status, todayIst });
+    const why = verdict({ closeDate: row.close_date, openDate: row.open_date, status: row.status, postponedDay: row.postponed_day, todayIst });
     (why === 'remove' ? remove : kept).push({ ...f, row, why });
   }
   return { remove, kept };
@@ -155,6 +156,7 @@ export function dryRunRemoval(perFolder, byId, verdict, todayIst) {
 
 const SQL = `
   SELECT i.id, i.company_name, i.status::text AS status, i.close_date::text AS close_date, i.open_date::text AS open_date,
+         (i.postponed_at + interval '330 minutes')::date::text AS postponed_day,
          (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS purge_eligible,
          (SELECT count(*) FROM document_fetch_state s WHERE s.ipo_id = i.id
              AND s.state::text NOT IN ('EXTRACTED', 'NOT_APPLICABLE'))::int AS unread_count,

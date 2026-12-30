@@ -1130,6 +1130,7 @@ async function enrichRotatingCandidates(
 export const CANDIDATE_IPOS_SQL = `
     SELECT i.id, i.company_name, i.slug, i.symbol, i.segment, i.status, i.price_range_min,
            i.price_range_max, i.open_date, i.listing_date, i.close_date, i.cin, i.bse_ipo_no,
+           (i.postponed_at + interval '330 minutes')::date::text AS postponed_day,
            i.company_website, i.verifier_url, i.lead_managers, i.listing_exchanges,
            i.offering_type,
            -- E-fl-fixedprice-board-shape: the authoritative fixed-price signal (exchange / Chittorgarh issue type),
@@ -1283,6 +1284,7 @@ export async function loadCandidateIpos(deps: {
         closeDate: r.close_date as Date | string | null,
         openDate: r.open_date as Date | string | null,
         status: r.status as string | null,
+        postponedDay: r.postponed_day as string | null,
         todayIst,
       });
       if (closed === 'remove') return false;
@@ -1720,6 +1722,7 @@ export const REREAD_LOG_IDS_CAP = 10;
 export type RereadIpoRow = ExtractionOnlyCandidate & {
   closeDate: Date | string | null;
   openDate?: Date | string | null;
+  postponedDay?: string | null;
   listingDate?: Date | string | null;
   status?: string | null;
   purgeInputs: IpoPurgeInputs | null;
@@ -1798,7 +1801,7 @@ export function selectRereadCandidates(
     const requested = options.requested?.has(ipo.id) === true;
     const inWindow = requested || inRereadWindow({ status, closeDate: close }, now);
     // D292: its files are about to go and are not read again; a named single-IPO correction still is.
-    const goes = ipo.purgeInputs?.eligible !== false && closedRemovalVerdict({ closeDate: ipo.closeDate, openDate: ipo.openDate, status, todayIst: istDayIso(now) }) === 'remove';
+    const goes = ipo.purgeInputs?.eligible !== false && closedRemovalVerdict({ closeDate: ipo.closeDate, openDate: ipo.openDate, status, postponedDay: ipo.postponedDay, todayIst: istDayIso(now) }) === 'remove';
     if (goes && !requested) continue;
     let pendingDocuments = 0;
     let anchorPending = false;
@@ -1843,7 +1846,7 @@ export function selectRereadCandidates(
       ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: true }, { retentionDays, maxRetentionDays, now })
       : null;
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
-    const { closeDate: _c, openDate: _o, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
+    const { closeDate: _c, openDate: _o, postponedDay: _pd, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
     const candidate = { ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion, requested, outsideRereadWindow: !inWindow, pendingDocuments }; // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
     if (pending) out.candidates.push(candidate);
     if (anchorPending) out.anchors!.push(candidate);
@@ -1964,6 +1967,7 @@ export function purgeInputsFromRow(row: Record<string, unknown>): IpoPurgeInputs
     withdrawn: String(row.status ?? '').toUpperCase() === 'WITHDRAWN',
     status: (row.status as string | null) ?? null,
     openDate: (row.open_date as Date | string | null) ?? null,
+    postponedDay: (row.postponed_day as string | null) ?? null,
     unreadCount: Number(row.unread_count ?? 0),
     textlessCount: Number(row.textless_count ?? 0),
     latestExtractedAt: (row.latest_extracted_at as Date | string | null) ?? null,
@@ -1982,6 +1986,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
   const result = await db.execute(sql`
     SELECT i.id, i.company_name AS "companyName", i.slug, i.segment, i.close_date AS "closeDate",
            i.open_date AS "openDate", i.listing_date AS "listingDate", i.status::text AS status,
+           (i.postponed_at + interval '330 minutes')::date::text AS "postponedDay",
            d.id AS "documentId", d.type::text AS type, d.sha256 AS "sha256",
            d.url AS "url", d.extraction_error AS "extractionError", d.is_active AS "isActive",
            COALESCE(
@@ -2031,6 +2036,7 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
         segment: (r.segment as string | null) ?? null,
         closeDate: (r.closeDate as Date | string | null) ?? null,
         openDate: (r.openDate as Date | string | null) ?? null,
+        postponedDay: (r.postponedDay as string | null) ?? null,
         listingDate: (r.listingDate as Date | string | null) ?? null,
         status: (r.status as string | null) ?? null,
         purgeInputs: purgeInputsById.get(id) ?? null,
@@ -3572,6 +3578,7 @@ export const PURGE_INPUTS_SELECT_SQL = `
            i.slug,
            i.close_date,
            i.open_date,
+           (i.postponed_at + interval '330 minutes')::date::text AS postponed_day,
            i.status,
            count(s.id) FILTER (
              WHERE s.state NOT IN ('EXTRACTED', 'NOT_APPLICABLE')
@@ -3730,7 +3737,7 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
   const held: string[] = [];
 
   const summary: PurgeSummary = { candidates: 0, purged: 0, filesDeleted: 0, bytesFreed: 0, rereadHeld: 0 };
-  const keptUndated: string[] = [];
+  const kept: { ipo: string; mb: number; reason: string }[] = [];
   const storeBytesBefore = await getStoreSizeBytes();
   for (const row of rows) {
     const status = String(row.status ?? '').toUpperCase();
@@ -3748,7 +3755,7 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
     if (!decision.purge) {
       if (decision.reason === 'reread_pending') held.push(String(row.id));
       if (decision.reason.startsWith('keep_') && storedFileNames(String(row.id)).length > 0) {
-        keptUndated.push(`${String(row.slug ?? row.id)} ${decision.reason}`);
+        kept.push({ ipo: String(row.slug ?? row.id), mb: megabytes(storedBytes([String(row.id)])), reason: decision.reason });
       }
       if (decision.reason === 'held_own_window') {
         logger.info(
@@ -3802,11 +3809,9 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
       'Purged IPO document PDFs'
     );
   }
-  if (keptUndated.length > 0) {
-    logger.info(
-      { count: keptUndated.length, ipos: keptUndated.slice(0, REREAD_LOG_IDS_CAP) },
-      'Kept: postponed, no close date or a close date still ahead (D292)'
-    );
+  if (kept.length > 0) {
+    // Every one, uncapped: a file held here is never deleted, so this line is where it stays seen.
+    logger.info({ count: kept.length, ipos: kept }, 'Kept: state or dates do not say the IPO ended (D292)');
   }
   if (summary.filesDeleted > 0) {
     logger.info(

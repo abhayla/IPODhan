@@ -22,7 +22,7 @@ import { decideIpoPurge, type IpoPurgeInputs, type StoredFileState } from '../..
 const NOW = new Date('2026-10-03T06:00:00Z');
 // The purge's own inputs (decideIpoPurge): every document read and extracted unless overridden.
 const inputs = (closeDate: string | null, latestExtractedAt: string | null, extra: Partial<IpoPurgeInputs> = {}): IpoPurgeInputs => ({
-  closeDate, status: 'CLOSED', withdrawn: false, unreadCount: 0, textlessCount: 0, latestExtractedAt,
+  closeDate, status: 'LISTED', withdrawn: false, unreadCount: 0, textlessCount: 0, latestExtractedAt,
   documentCount: 1, unextractedCount: 0, eligible: true, ...extra,
 });
 const ipo = (id: string, closeDate: string | null, latestExtractedAt: string | null, extra: Partial<IpoPurgeInputs> = {}) => ({

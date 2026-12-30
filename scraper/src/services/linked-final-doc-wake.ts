@@ -40,6 +40,7 @@ const READS_PER_IPO = 2;
 export const LINKED_FINAL_DOCS_SQL = `
     SELECT i.id AS "ipoId", i.company_name AS "companyName", i.slug, i.symbol, i.segment, i.cin,
            i.open_date AS "openDate", i.close_date AS "closeDate", i.listing_date AS "listingDate",
+           (i.postponed_at + interval '330 minutes')::date::text AS "postponedDay",
            d.id AS "documentId", d.type::text AS type, d.url, d.exchange::text AS exchange, d.sha256,
            d.extraction_status::text AS "extractionStatus", d.extraction_error AS "extractionError",
            d.retry_count AS "retryCount"

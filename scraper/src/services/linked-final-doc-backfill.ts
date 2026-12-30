@@ -36,6 +36,7 @@ export interface LinkedDocRow {
   segment: string | null;
   cin: string | null;
   openDate: string | Date | null;
+  postponedDay?: string | null;
   closeDate: string | Date | null;
   listingDate: string | Date | null;
   documentId: string;
@@ -95,7 +96,7 @@ export function selectLinkedFinalDocs(
   for (const row of rows) {
     if (thirdParty.test(row.url) || settled(row.extractionError, options.version)) continue;
     // D292: an IPO closed over one month ago keeps no files, so none is fetched for it.
-    if (closedRemovalVerdict({ closeDate: row.closeDate, openDate: row.openDate, status: 'LISTED', todayIst }) === 'remove') continue;
+    if (closedRemovalVerdict({ closeDate: row.closeDate, openDate: row.openDate, status: 'LISTED', postponedDay: row.postponedDay, todayIst }) === 'remove') continue;
     // A file still on disk is the extraction-only pass's work (OD-98).
     if (row.sha256 && options.hasFile(row)) continue;
     const gate = documentExtractionBlocked(

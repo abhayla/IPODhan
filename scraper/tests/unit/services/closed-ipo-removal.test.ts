@@ -9,7 +9,7 @@ import { decideIpoPurge, purgeIpoDocuments, type IpoPurgeInputs } from '../../..
 const TODAY = '2026-12-31';
 const NOW = new Date('2026-12-31T06:00:00Z');
 const verdict = (closeDate: string | null, status = 'LISTED') =>
-  closedRemovalVerdict({ closeDate, openDate: null, status, todayIst: TODAY });
+  closedRemovalVerdict({ closeDate, openDate: null, status, postponedDay: null, todayIst: TODAY });
 /** Every hold at once: no stored text, unread, re-read waiting, read a moment ago. */
 const held = (closeDate: string | null, extra: Partial<IpoPurgeInputs> = {}): IpoPurgeInputs => ({
   closeDate, status: 'LISTED', withdrawn: false, unreadCount: 1, textlessCount: 1,
@@ -60,12 +60,28 @@ describe('D292: one calendar month after close', () => {
     expect(decideIpoPurge(inputs, { now: NOW })).toEqual({ purge: false, reason: 'keep_state_not_ended' });
   });
 
-  it.each(['CLOSED', 'LISTED'])('removes an ended IPO: %s', (status) => {
-    expect(verdict('2026-11-29', status)).toBe('remove');
+  it('removes only a LISTED IPO: CLOSED over a month is kept and named, a month or less keeps the old rule', () => {
+    expect(verdict('2026-11-29', 'LISTED')).toBe('remove');
+    expect(verdict('2026-11-29', 'CLOSED')).toBe('keep_not_listed');
+    expect(verdict('2026-11-30', 'CLOSED')).toBe('within_month');
+    expect(decideIpoPurge(held('2026-11-29', { status: 'CLOSED', rereadPending: false }), { now: NOW })).toEqual({
+      purge: false,
+      reason: 'keep_not_listed',
+    });
+  });
+
+  it('keeps dates that predate a postponement, even when the status says LISTED', () => {
+    const postponedDay = '2026-03-01';
+    expect(decideIpoPurge(held('2026-01-10', { postponedDay }), { now: NOW })).toEqual({
+      purge: false,
+      reason: 'keep_relaunched',
+    });
+    // A close date set after the postponement is the new timetable's.
+    expect(decideIpoPurge(held('2026-04-10', { postponedDay }), { now: NOW }).purge).toBe(true);
   });
 
   it('a relaunched IPO whose open date is after the stored close date is kept, whatever its state', () => {
-    const relaunch = { closeDate: '2026-01-10', openDate: '2026-12-28', status: 'CLOSED', todayIst: TODAY };
+    const relaunch = { closeDate: '2026-01-10', openDate: '2026-12-28', status: 'CLOSED', postponedDay: null, todayIst: TODAY };
     expect(closedRemovalVerdict(relaunch)).toBe('keep_dates_disagree');
     expect(decideIpoPurge(held('2026-01-10', { status: 'CLOSED', openDate: '2026-12-28' }), { now: NOW })).toEqual({
       purge: false,
