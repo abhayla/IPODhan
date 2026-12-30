@@ -700,11 +700,11 @@ async function holdAliasOnlyMatch(ipoRepository: IPORepository, identity: IpoIde
     candidatePriceRangeMax: (c as { priceRangeMax?: unknown }).priceRangeMax ?? null,
   };
   logger.warn({ incoming: { ...incoming, priceRangeMax: bounds.incomingPriceRangeMax }, candidateId: c.id, candidateSlug: c.slug, ...bounds, reason: hold.reason },
-    'identity_held_for_review: [§9.2 item 26] alias-only match not corroborated - NOT bound, NOT created (OD-68)');
+    'identity_held_for_review: identifier match not corroborated - NOT bound, NOT created (OD-68)');
   const recorder = (ipoRepository as { recordAliasIdentityHold?: (...a: unknown[]) => Promise<void> }).recordAliasIdentityHold;
   if (typeof recorder === 'function') await recorder.call(ipoRepository, incoming, candidates, hold.reason, identity.holdOrigin);
   throw new IdentityHeldForReviewError(
-    `resolveIpoRow: "${identity.companyName}" held for review (OD-68, §9.2 item 26) - ${hold.reason}; candidate ${c.slug}; nothing written`,
+    `resolveIpoRow: "${identity.companyName}" held for review (OD-68) - ${hold.reason}; candidate ${c.slug}; nothing written`,
     incoming,
     candidates
   );
@@ -982,6 +982,7 @@ async function resolveIpoRowVisibleOrHidden(
       logger.warn({ companyName: rawIdentity.companyName, ipoId: row.id, reason: plan.reason }, '[OD-85] key_contradiction on a fallback bind - held');
       throw heldError(rawIdentity, row, plan.reason ?? 'key_contradiction on a fallback bind');
     }
+    await holdSymbolBindOfAnotherCompany(ipoRepository, rawIdentity, bound);
   }
   return closingJoinHold(ipoRepository, rawIdentity, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
 }
@@ -1007,6 +1008,30 @@ interface OrderResolution {
   tier: IpoBindTier | null;
   /** Set when the early-page join bound it: its open hold is closed once every later check has passed. */
   joinedSlug?: string;
+}
+
+/**
+ * Requirement 3.2: a symbol that points to another company is held. An exchange record bound by its symbol alone,
+ * whose name is a different company's and whose CIN does not prove the same one, writes nothing: not the
+ * name, not the band, and its keys are not saved. A shortened or one-letter-off name is left to the write doors.
+ */
+async function holdSymbolBindOfAnotherCompany(
+  ipoRepository: IPORepository,
+  rawIdentity: IpoIdentity,
+  bound: OrderResolution
+): Promise<void> {
+  const { row, tier } = bound;
+  if (!row || tier !== 'symbol') return;
+  if (!(rawIdentity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE')) return;
+  const identity = stripIncomingDecoration(rawIdentity);
+  const stored = row.companyName ?? '';
+  if (!identity.companyName || !stored || companyNameRelation(stored, identity.companyName) !== 'DIFFERENT') return;
+  if (strictIdentityCompanyName(stored) === strictIdentityCompanyName(identity.companyName)) return;
+  if (sameCinCompany(normalizeCin(identity.cin), normalizeCin((row as { cin?: string | null }).cin ?? null))) return;
+  await holdAliasOnlyMatch(ipoRepository, identity, {
+    candidate: row as IPO,
+    reason: `symbol ${identity.symbol} points to "${stored}", another company than "${identity.companyName}" (requirement 3.2)`,
+  });
 }
 
 /**

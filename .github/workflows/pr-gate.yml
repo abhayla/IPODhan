@@ -1578,6 +1578,7 @@ jobs:
           npx vitest run -c vitest.integration.config.ts
           tests/integration/outdated-returns.integration.test.ts
           tests/integration/live-same-ipo-proof.integration.test.ts
+          tests/integration/live-name-rename.integration.test.ts
           tests/integration/bse-document-scraper.integration.test.ts
           tests/integration/filing-objectives-write.integration.test.ts
           tests/integration/group22-reader-fields-save.integration.test.ts
