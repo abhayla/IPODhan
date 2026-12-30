@@ -306,7 +306,8 @@ def missing_parts(snapshot):
     for s in slugs:
         out += [f'{kind} of {s}' for kind, name in (('api answer', f'api-{s}.json'), ('public page', f'public-{s}.txt'))
                 if not os.path.isfile(os.path.join(snapshot, name))]
-        if s not in provs:
+        got = provs.get(s)
+        if not got or not got.get('ipos') or got['unparsed'] or got['truncated']:
             out.append(f'provenance of {s}')
     return out
 
@@ -375,8 +376,38 @@ def publish_reading(snapshot, store):
     return f'shared reading: {final}'
 
 
+def fresh_json(url):
+    """Past the edge cache, which serves a public answer for up to 5 minutes."""
+    return get_json(f"{url}{'&' if '?' in url else '?'}cb={uuid.uuid4().hex}")
+
+
 def live_version():
-    return get_json(f'{SITE}/api/version')['data']['sha']
+    return fresh_json(f'{SITE}/api/version')['data']['sha']
+
+
+# The blocks of the public answer whose stored values the run judges against.
+STORED_BLOCKS = ('ipo', 'ipoDetails', 'financialData', 'documents')
+
+
+def stored_values(api):
+    """Those blocks without what moves on its own: timestamps and the listing status."""
+    def strip(v):
+        if isinstance(v, dict):
+            return {k: strip(x) for k, x in v.items() if not k.endswith('At') and k != 'status'}
+        return [strip(x) for x in v] if isinstance(v, list) else v
+    api = api.get('data', api)
+    return {k: strip(api.get(k)) for k in STORED_BLOCKS}
+
+
+def values_moved(snapshot):
+    """IPOs whose stored values on the site are no longer the reading's: a blank filled since would pass unseen."""
+    moved = []
+    for slug in read_meta(snapshot)['current']:
+        with open(os.path.join(snapshot, f'api-{slug}.json')) as fh:
+            saved = json.load(fh)
+        if stored_values(saved) != stored_values(fresh_json(f'{SITE}/api/ipos/{slug}')):
+            moved.append(slug)
+    return moved
 
 
 def inputs_for(inputs_dir, slug, doc_type, reader_changed):
@@ -528,10 +559,10 @@ def run_slot(run, job_names):
 def refuse_if_live_queue_busy(runs, workflows, job_names):
     """The read shares the production deploy queue, and GitHub cancels an older PENDING run there: never push one out.
 
-    A run with no readable slot blocks too, except a 'pending' one while no production run is unfinished: it waits
-    behind a run of its own group, and every running production run shows its slot, so it can only be test-site.
+    A run with no readable slot blocks too, except a 'pending' one while a test-site run is unfinished and no
+    production run is: it waits behind that run.
     """
-    live, unknown = [], []
+    live, unknown, waiting, test_site = [], [], [], False
     for r in runs:
         if r['status'] == 'completed' or r.get('path', '').split('@')[0] not in workflows:
             continue
@@ -539,8 +570,12 @@ def refuse_if_live_queue_busy(runs, workflows, job_names):
         line = f"{r['name']} #{r['id']} {r['status']}"
         if slot == 'prod':
             live.append(line)
-        elif slot is None and r['status'] != 'pending':
-            unknown.append(f'{line} (slot not shown yet)')
+        elif slot == 'staging':
+            test_site = True
+        else:
+            (waiting if r['status'] == 'pending' else unknown).append(f'{line} (slot not shown yet)')
+    if not test_site:
+        unknown += waiting
     busy = sorted(live + unknown)
     if busy:
         raise Refused(f"the live deploy queue is busy, a read now could cancel a waiting run: {'; '.join(busy)}")
@@ -599,7 +634,10 @@ def cmd_snapshot(a):
         found, passed = shared_reading(a.shared, live_sha, slugs, dt.datetime.now(dt.timezone.utc))
         for line in passed:
             print(f'shared reading not used: {line}')
-        if found:
+        moved = values_moved(found) if found else []
+        if moved:
+            print(f"shared reading not used: stored values have changed since it was taken ({', '.join(moved)})")
+        elif found:
             copy_reading(found, a.out)
             meta = read_meta(a.out)
             print(f"reused the shared reading {found} (live version {meta['liveSha']}, taken {meta['takenAt']}) into {a.out}; nothing new was read")

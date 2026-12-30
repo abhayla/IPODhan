@@ -425,6 +425,10 @@ class LiveQueue(unittest.TestCase):
             with self.assertRaises(lvc.Refused):
                 self.check(runs, jobs)
 
+    def test_a_pending_run_with_nothing_seen_ahead_of_it_refuses(self):
+        with self.assertRaises(lvc.Refused):
+            self.check([a_run(4, 'deploy-linux.yml', 'pending')])
+
     def test_ci_run_and_test_site_deploy_never_refuse(self):
         self.check([a_run(1, 'pr-gate.yml', title='PR Gate'), a_run(2, 'review-gate.yml', 'queued'),
                     a_run(3, 'deploy-linux.yml'), a_run(4, 'deploy-linux.yml', 'pending'),
@@ -447,7 +451,7 @@ class LiveQueue(unittest.TestCase):
 def a_reading(folder, sha='aaa1111111', taken=NOW - dt.timedelta(hours=2), slugs=('x-ltd',), drop=()):
     os.makedirs(folder, exist_ok=True)
     files = {'meta.json': json.dumps({'takenAt': taken.isoformat(), 'liveSha': sha, 'current': list(slugs)}),
-             'prov-0.txt': ''.join(f'===== {s} =====\n' for s in slugs)}
+             'prov-0.txt': ''.join(f'===== {s} =====\nipos: {{"id":"1"}}\n' for s in slugs)}
     for s in slugs:
         files[f'api-{s}.json'] = '{}'
         files[f'public-{s}.txt'] = 'page'
@@ -507,6 +511,12 @@ class SharedReading(unittest.TestCase):
             self.assertIn('incomplete', str(c.exception))
         self.assertIsNone(self.find()[0])
 
+    def test_a_bare_provenance_header_is_not_a_complete_reading(self):
+        folder = a_reading(os.path.join(self.tmp, 'bare'))
+        with open(os.path.join(folder, 'prov-0.txt'), 'w') as fh:
+            fh.write('===== x-ltd =====\n')
+        self.assertIn('provenance of x-ltd', lvc.missing_parts(folder))
+
     def test_a_changed_current_list_and_an_empty_store_give_nothing(self):
         self.assertIsNone(self.find()[0])
         self.publish()
@@ -530,9 +540,14 @@ class SnapshotCommand(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name
         self.dispatched = []
+        self.isin = None
+        self.urls = []
 
         def get_json(url):
-            if url.endswith('/api/version'):
+            self.urls.append(url)
+            if '/api/ipos/x-ltd' in url:
+                return {'data': {'ipo': {'isin': self.isin, 'status': 'CLOSED', 'updatedAt': str(len(self.urls))}}}
+            if '/api/version' in url:
                 return {'data': {'sha': 'aaa1111111'}}
             if '/api/ipos?' in url:
                 return {'data': [{'slug': 'x-ltd', 'status': 'OPEN'}], 'pagination': {'hasMore': False}}
@@ -541,7 +556,7 @@ class SnapshotCommand(unittest.TestCase):
         def dispatch(batches, out):
             self.dispatched.append(batches)
             with open(os.path.join(out, 'prov-0.txt'), 'w') as fh:
-                fh.write('===== x-ltd =====\n')
+                fh.write('===== x-ltd =====\nipos: {"id":"1"}\n')
 
         def save_public(slug, path):
             with open(path, 'w') as fh:
@@ -565,6 +580,17 @@ class SnapshotCommand(unittest.TestCase):
         self.assertEqual(len(self.dispatched), 1)
         self.take('three', '--fresh')
         self.assertEqual(len(self.dispatched), 2)
+
+    def test_a_value_filled_since_the_reading_takes_a_new_one(self):
+        self.take('one')
+        self.isin = 'INE0LDS01021'
+        self.assertIn('stored values have changed', self.take('two'))
+        self.assertEqual(len(self.dispatched), 2)
+
+    def test_the_version_is_read_past_the_edge_cache(self):
+        self.take('one')
+        versions = [u for u in self.urls if '/api/version' in u]
+        self.assertTrue(versions and all('?cb=' in u for u in versions), versions)
 
 
 class Snapshot(unittest.TestCase):
