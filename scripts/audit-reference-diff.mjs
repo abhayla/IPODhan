@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, windowStart, isCurrentIpo, currentInvariants, CLOSED_WITHIN_DAYS, kpiCoverageShortfall, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode, siteValueSuffixes } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, windowStart, isCurrentIpo, currentInvariants, CLOSED_WITHIN_DAYS, kpiCoverageShortfall, diffAgainstBaseline, fieldCountDelta, coverageShrank, lostFromWindow, applyExceptions, worseThan, guardExitCode, siteValueSuffixes } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -261,13 +261,15 @@ async function main() {
     // A new IPO is listed under its own label, not as a worsened field, but its failures still fail the run (OD-187); the baseline is stored only when they are fixed or accepted.
     for (const n of d.newIpos) console.log(`  NEW-IPO ${n.ipo} (${n.label}): ${n.items.length} failing item(s): ${n.items.join(', ')}`);
     for (const k of d.changed) console.log(`  CHANGED ${k}`);
+    const lost = lostFromWindow(report, baseline);
+    for (const id of lost) console.log(`  NEW  not_compared | ${id}`);
     for (const k of d.fixed) console.log(`  FIXED ${k}`);
     for (const k of d.notCompared) console.log(`  NOT-COMPARED ${k}`);
     // A count is not a reading (signal-ownership R1): a rise in a field's failing count is printed with the IPOs behind it, split into WORSE (compared in both runs) and NEW-ENTITY (created after the baseline).
     for (const c of fieldCountDelta(report, baseline)) console.log(`  COUNT ${c.field} ${c.kind}: ${c.before} -> ${c.after} | WORSE (in both runs): ${c.worse.join(', ') || 'none'} | NEW-ENTITY (not in baseline): ${c.newEntities.join(', ') || 'none'}`);
     const newNet = newStoredNetLegs(report, baseline);
     for (const k of newNet) console.log(`  NEW  sme_net_leg ${k}`);
-    baselineNew = d.added.length + d.changed.length + d.newIpos.reduce((n, i) => n + i.items.length, 0) + newNet.length;
+    baselineNew = d.added.length + d.changed.length + d.newIpos.reduce((n, i) => n + i.items.length, 0) + newNet.length + lost.length;
     if (baselineNew > 0) console.error(`BASELINE FAIL: ${baselineNew} failing item(s) are NEW or CHANGED since the last accepted run (each named above)`);
   }
   const otherPath = arg('no-worse-than', null);

@@ -639,18 +639,25 @@ export function fieldCountDelta(current, earlier) {
     .map((g) => ({ ...g, worse: g.worse.sort(), newEntities: g.newEntities.sort() }));
 }
 
+/**
+ * IPOs of the accepted run that are still inside today's window and are not compared now. A baseline written
+ * before the window existed carries none to judge.
+ */
+export function lostFromWindow(current, baseline) {
+  if (!current?.window || !baseline?.window) return [];
+  const compared = comparedIds(current);
+  return (baseline.results ?? [])
+    .filter((r) => isCurrentIpo({ openDate: r.openDate, closeDate: r.closeDate }, current.window.since))
+    .map((r) => r.refSlug ?? r.name)
+    .filter((id) => !compared.has(id))
+    .sort();
+}
+
 /** Rows read on each side; a run that read far fewer than the accepted one compared less, it did not fix more. */
 export function coverageShrank(current, baseline) {
   const out = [];
-  // With a rolling window (D223) the reference count moves on its own, so it is judged by identity: every IPO of the
-  // accepted run that is still inside today's window must be compared again. A baseline with no window is not judged so.
+  // With a rolling window (D223) the reference count moves on its own; lostFromWindow judges it by identity.
   const pairs = current?.window ? [['siteRows', 0.95]] : [['referenceRows', 0.9], ['siteRows', 0.95]];
-  if (current?.window && baseline?.window) {
-    const compared = comparedIds(current);
-    const due = (baseline.results ?? []).filter((r) => isCurrentIpo({ openDate: r.openDate, closeDate: r.closeDate }, current.window.since));
-    const lost = due.map((r) => r.refSlug ?? r.name).filter((id) => !compared.has(id));
-    if (lost.length > due.length * 0.1) out.push(`IPOs still in the window and not compared now: ${lost.join(', ')}`);
-  }
   for (const [name, floor] of pairs) {
     const was = baseline?.coverage?.[name];
     const is = current?.coverage?.[name];

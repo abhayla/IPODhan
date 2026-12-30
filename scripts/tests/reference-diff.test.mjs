@@ -653,13 +653,18 @@ test('D223: IPOs leaving the window do not count as a run that compared less', (
   assert.equal(after.report.results.some((r) => r.name === 'closed-seven-days'), false);
 });
 
-test('D223: a current IPO of the accepted run that vanished from the reference is a coverage failure', () => {
-  const before = runScript(winWorld());
-  const w = winWorld();
-  w.report82 = w.report82.filter((r) => r['~IPO'] !== 'open-now');
+test('D223: one of ten current IPOs vanishing from the reference turns the run red by name, and can be accepted', () => {
+  const ten = () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `open-${i}`);
+    return { now: WIN_NOW, report82: ids.map((s) => winRef(s, '2027-01-14', '2027-01-18')), site: ids.map((s) => winSite(s, 'OPEN', '2027-01-14', '2027-01-18')) };
+  };
+  const before = runScript(ten());
+  const w = ten();
+  w.report82 = w.report82.filter((r) => r['~IPO'] !== 'open-3');
   const after = runScript(w, ['--baseline', before.out]);
-  assert.equal(after.code, 2, after.log);
-  assert.match(after.log, /COVERAGE FAIL.*open-now/);
+  assert.equal(after.code, 1, after.log);
+  assert.match(after.log, /NEW {2}not_compared \| open-3/);
+  assert.equal(runScript(w, ['--baseline', after.out]).code, 0);
 });
 
 test('D223: the first windowed run reads an old 400-day baseline without a coverage failure', () => {
