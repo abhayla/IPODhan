@@ -208,6 +208,7 @@ async function main(argv) {
       files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
       { readBase: (p) => raw(p, pr.base.sha), readHead: (p) => raw(p, pr.head.sha) }, { changedFiles: pr.changed_files },
     );
+    const previousFilenames = files.map((f) => f.previous_filename).filter(Boolean);
     const r = paperworkReading({ pr, filenames, previousFilenames, computed, row, checkRuns: runs, statuses, required });
     if (!r.review) { console.log(`PAPERWORK: NO REVIEW: ${r.why}`); process.exit(3); }
     console.log(r.bad.length === 0 ? `PAPERWORK: PASS @ ${pr.head.sha.slice(0, 12)} tier ${computed.tier}` : `PAPERWORK: FAIL (NOT DISPATCHABLE, not a review BLOCK): ${r.bad.join('; ')}`);
